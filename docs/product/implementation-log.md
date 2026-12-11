@@ -1,5 +1,28 @@
 # nohmi — Implementation Log
 
+## 2026-12-11 — Ritual Show and Decide steps (NOH-59)
+
+Steps 4 and 5 of the [rituals spec](../design/redesigns/rituals/spec.md) build order, first slice.
+A ritual step is now Ask (a question, as before), Show or Decide. A missing type is Ask, so stored
+rituals need no migration.
+
+- **Show** is a live, read-only view of one source, always answered. Sources: "Today at a glance"
+  (`today.glance`, from `GET /v1/today/glance`) and "Left to spend and the next bill"
+  (`finances.left_to_spend`, from `GET /v1/finances/glance`). The API refuses an answer to a Show
+  step.
+- **Decide** lists what waits on you in one source, each row opening the real record, and is done
+  when you tap Done deciding. Sources: "What needs you today" (`today.needs_you`) and "Open Finance
+  questions" (`finances.open_questions`). Answering the cards themselves still happens where they
+  live; the shared decision card inside the ritual comes with the shared card work.
+- Show and Decide steps are stored as checkbox steps with a `type` and `source`, so the Mac's
+  offline queue keeps working; the Mac counts a Show step as answered.
+- `ritualSourceView` in the domain package turns each published answer into the step's lines, so
+  web, iPhone and the Mac show the same thing. The web Today card, the Mac's Today card and the
+  iPhone ritual sheet read live data; the Mac's opt-in floating window points to nohmi instead.
+- Web and iPhone editors offer Ask, Show or Decide per step, with the source to show or decide on.
+- Not in this slice: Tasks and Calendar sources (they follow the stacked-draft rule), moving the
+  Sunday plan and payday onto rituals, and the payday event trigger they need.
+
 ## 2026-12-11 — Rituals become general definitions (NOH-59)
 
 [NOH-59](https://linear.app/nohmi/issue/NOH-59) step 1 of the [rituals spec](../design/redesigns/rituals/spec.md)

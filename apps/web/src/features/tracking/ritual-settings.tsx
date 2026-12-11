@@ -3,8 +3,13 @@ import {
   type RitualDefinition,
   type RitualState,
   type RitualStep,
+  type RitualStepSource,
+  type RitualStepType,
   ritualDefinitionInputSchema,
+  ritualSourceLabels,
+  ritualStepSources,
   ritualStepSuggestion,
+  ritualStepType,
 } from "@personal-os/domain";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Reorder, useDragControls } from "motion/react";
@@ -64,6 +69,21 @@ const responseTypes: { value: RitualStep["kind"]; label: string }[] = [
   { value: "number", label: "Number entry" },
   { value: "multiple_choice", label: "Multiple choice" },
 ];
+const stepTypes: { value: RitualStepType; label: string }[] = [
+  { value: "ask", label: "Ask: a question you answer" },
+  { value: "show", label: "Show: a live view, nothing to fill in" },
+  { value: "decide", label: "Decide: what waits on you, then Done" },
+];
+const stepTypeNames: Record<RitualStepType, string> = {
+  ask: "Ask",
+  show: "Show",
+  decide: "Decide",
+};
+/** The change that turns a step into another type, keeping its prompt and days. */
+function stepTypeChange(type: RitualStepType): Partial<RitualStep> {
+  if (type === "ask") return { type: undefined, source: undefined };
+  return { type, source: ritualStepSources[type][0], kind: "checkbox", options: undefined };
+}
 export function RitualSettings({
   timeZone,
   view = "morning",
@@ -497,28 +517,67 @@ function RitualForm({
                         />
                       </Field>
                       <Field>
-                        <FieldLabel htmlFor={`${kind}-${step.id}-type`}>Response type</FieldLabel>
+                        <FieldLabel htmlFor={`${kind}-${step.id}-step-type`}>Step</FieldLabel>
                         <NativeSelect
-                          id={`${kind}-${step.id}-type`}
-                          value={step.kind}
-                          onChange={(e) => {
-                            const nextKind = e.target.value as RitualStep["kind"];
-                            update(step.id, {
-                              kind: nextKind,
-                              options:
-                                nextKind === "multiple_choice"
-                                  ? (step.options ?? ["Yes", "No"])
-                                  : undefined,
-                            });
-                          }}
+                          id={`${kind}-${step.id}-step-type`}
+                          value={ritualStepType(step)}
+                          onChange={(e) =>
+                            update(step.id, stepTypeChange(e.target.value as RitualStepType))
+                          }
                         >
-                          {responseTypes.map((type) => (
+                          {stepTypes.map((type) => (
                             <NativeSelectOption key={type.value} value={type.value}>
                               {type.label}
                             </NativeSelectOption>
                           ))}
                         </NativeSelect>
                       </Field>
+                      {ritualStepType(step) !== "ask" ? (
+                        <Field>
+                          <FieldLabel htmlFor={`${kind}-${step.id}-source`}>
+                            {ritualStepType(step) === "show" ? "Shows" : "Decides on"}
+                          </FieldLabel>
+                          <NativeSelect
+                            id={`${kind}-${step.id}-source`}
+                            value={step.source ?? ""}
+                            onChange={(e) =>
+                              update(step.id, { source: e.target.value as RitualStepSource })
+                            }
+                          >
+                            {ritualStepSources[ritualStepType(step) as "show" | "decide"].map(
+                              (source) => (
+                                <NativeSelectOption key={source} value={source}>
+                                  {ritualSourceLabels[source]}
+                                </NativeSelectOption>
+                              ),
+                            )}
+                          </NativeSelect>
+                        </Field>
+                      ) : (
+                        <Field>
+                          <FieldLabel htmlFor={`${kind}-${step.id}-type`}>Response type</FieldLabel>
+                          <NativeSelect
+                            id={`${kind}-${step.id}-type`}
+                            value={step.kind}
+                            onChange={(e) => {
+                              const nextKind = e.target.value as RitualStep["kind"];
+                              update(step.id, {
+                                kind: nextKind,
+                                options:
+                                  nextKind === "multiple_choice"
+                                    ? (step.options ?? ["Yes", "No"])
+                                    : undefined,
+                              });
+                            }}
+                          >
+                            {responseTypes.map((type) => (
+                              <NativeSelectOption key={type.value} value={type.value}>
+                                {type.label}
+                              </NativeSelectOption>
+                            ))}
+                          </NativeSelect>
+                        </Field>
+                      )}
                       <Field>
                         <FieldLabel htmlFor={`${kind}-${step.id}-requirement`}>Required</FieldLabel>
                         <Switch
@@ -615,7 +674,7 @@ function SortableStep({
                 {step.label || `New step ${index + 1}`}
               </span>
               <span className="block truncate text-xs font-normal text-muted-foreground">
-                {`${responseTypes.find((type) => type.value === step.kind)?.label ?? step.kind} · ${step.optional ? "Optional" : "Required"} · ${!step.days || step.days.length === 7 ? "Every day" : step.days.map((day) => dayNames[day]?.slice(0, 3)).join(", ")}`}
+                {`${ritualStepType(step) === "ask" ? (responseTypes.find((type) => type.value === step.kind)?.label ?? step.kind) : `${stepTypeNames[ritualStepType(step)]} · ${step.source ? ritualSourceLabels[step.source] : ""}`} · ${step.optional ? "Optional" : "Required"} · ${!step.days || step.days.length === 7 ? "Every day" : step.days.map((day) => dayNames[day]?.slice(0, 3)).join(", ")}`}
               </span>
             </span>
             <ChevronRightIcon

@@ -119,15 +119,17 @@ vi.mock("../../components/forms/form-save", () => ({
 }));
 vi.mock("../../components/forms/enum-choice", () => ({
   EnumChoice: ({
+    label,
     options,
     onChange,
     disabled,
   }: {
+    label: string;
     disabled?: boolean;
     options: { label: string; value: string }[];
     onChange: (value: string) => void;
   }) => {
-    if (!h.lateType) h.lateType = onChange;
+    if (!h.lateType && label === "Step type") h.lateType = onChange;
     return (
       <div>
         {options.map((option) => (
@@ -277,6 +279,28 @@ it("saves schedule and step configuration edits together without issuing prematu
         definition.steps[1],
         { id: "11111111-1111-4111-8111-111111111111", label: "Next action", kind: "checkbox" },
       ],
+    }),
+  );
+});
+
+it("turns a step into a Show step with one of its sources", async () => {
+  render(<RitualEditorScreen />);
+  fireEvent.click(screen.getAllByText("Show")[0]);
+  expect(screen.getAllByText("Today at a glance")).toHaveLength(1);
+  fireEvent.click(screen.getByText("Left to spend and the next bill"));
+  fireEvent.click(screen.getByText("Save changes"));
+  await waitFor(() => expect(h.back).toHaveBeenCalled());
+  expect(h.save).toHaveBeenCalledWith(
+    ritualId,
+    expect.objectContaining({
+      steps: expect.arrayContaining([
+        expect.objectContaining({
+          id: "step",
+          kind: "checkbox",
+          type: "show",
+          source: "finances.left_to_spend",
+        }),
+      ]),
     }),
   );
 });

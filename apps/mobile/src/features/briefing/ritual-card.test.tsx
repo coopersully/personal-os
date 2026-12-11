@@ -24,6 +24,7 @@ vi.mock("@tanstack/react-query", async () => {
 type Action = { label: string; onClick: () => void };
 const h = vi.hoisted(() => ({
   api: {} as Record<string, ReturnType<typeof vi.fn>>,
+  open: vi.fn(),
   toast: {
     loading: vi.fn(() => "toast-1"),
     success: vi.fn((_title: string, _options?: { id?: string; action?: Action }) => undefined),
@@ -35,6 +36,7 @@ vi.mock("react-native", () => import("../../../test/native"));
 vi.mock("expo-crypto", () => ({ randomUUID: () => "00000000-0000-4000-8000-0000000000aa" }));
 vi.mock("sonner-native", () => ({ toast: h.toast }));
 vi.mock("../rituals/device", () => ({ ritualDeviceId: async () => "device" }));
+vi.mock("./live-data", () => ({ openGlancePath: h.open }));
 vi.mock("../auth/origin", () => ({
   mobileApiOrigin: "https://api.example.test",
   mobileAppOrigin: "https://app.example.test",
@@ -444,4 +446,49 @@ it("says through Sonner when a skipped ritual can no longer be reopened", async 
   });
   expect(h.api.recordRitualAction).not.toHaveBeenCalled();
   expect(screen.queryByText(/reopened/)).toBeNull();
+});
+
+it("shows a Show step's live source and records Done for a Decide step", async () => {
+  const steps: RitualStep[] = [
+    {
+      id: "money",
+      label: "Left to spend",
+      kind: "checkbox",
+      type: "show",
+      source: "finances.left_to_spend",
+    },
+    {
+      id: "needs",
+      label: "What needs you",
+      kind: "checkbox",
+      type: "decide",
+      source: "today.needs_you",
+    },
+  ];
+  const ritual = occurrence(steps);
+  h.api.getCurrentRitual = vi.fn(async () => state(ritual));
+  h.api.getFinanceGlance = vi.fn(async () => ({
+    headline: "You’re okay",
+    reason: null,
+    currencyCode: "USD",
+    leftToSpend: { amountCents: 42000, untilDate: "2026-12-15" },
+    nextBill: null,
+    openQuestions: 0,
+  }));
+  h.api.getTodayGlance = vi.fn(async () => ({
+    needsYou: [{ id: "n1", title: "Reply to Dana", context: null, path: "/mail/1" }],
+  }));
+  h.api.saveRitualResponse = vi.fn(async () => state({ ...ritual, status: "completed" }));
+  mount();
+  const sheet = await openSheet();
+  expect(await within(sheet).findByText("$420.00 left to spend")).toBeTruthy();
+  fireEvent.click(await within(sheet).findByRole("link", { name: "Reply to Dana" }));
+  expect(h.open).toHaveBeenCalledWith("/mail/1");
+  fireEvent.click(await screen.findByRole("button", { name: "Open morning" }));
+  fireEvent.click(
+    within(screen.getByRole("dialog")).getByRole("button", { name: "Done deciding" }),
+  );
+  await waitFor(() => expect(h.api.saveRitualResponse).toHaveBeenCalled());
+  expect(saved(0)[1]).toBe("needs");
+  expect(saved(0)[2]).toMatchObject({ value: true, submitted: true });
 });

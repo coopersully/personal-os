@@ -249,6 +249,47 @@ it("edits multiple choices and shows a full-screen preview without recording res
   await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
 });
 
+it("turns a step into a Show or Decide step with one of its own sources", async () => {
+  mocks.list.mockResolvedValue({ rituals: [] });
+  mocks.history.mockResolvedValue({ items: [], nextCursor: null });
+  mocks.save.mockImplementation(async (id, input) => ({ ...input, id, revision: 1 }));
+  render(
+    <QueryClientProvider
+      client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
+    >
+      <RitualSettings timeZone="UTC" />
+    </QueryClientProvider>,
+  );
+  await screen.findByDisplayValue("06:00");
+  fireEvent.click(screen.getByRole("button", { name: "Edit step 1" }));
+  fireEvent.change(screen.getByRole("combobox", { name: "Step" }), { target: { value: "show" } });
+  expect(screen.queryByRole("combobox", { name: "Response type" })).not.toBeInTheDocument();
+  fireEvent.change(screen.getByRole("combobox", { name: "Shows" }), {
+    target: { value: "finances.left_to_spend" },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Done" }));
+  await waitFor(() =>
+    expect(mocks.save).toHaveBeenCalledWith(
+      expect.any(String),
+      expect.objectContaining({
+        steps: expect.arrayContaining([
+          expect.objectContaining({
+            kind: "checkbox",
+            type: "show",
+            source: "finances.left_to_spend",
+          }),
+        ]),
+      }),
+    ),
+  );
+  expect(screen.getByText(/Show · Left to spend and the next bill/)).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Edit step 1" }));
+  fireEvent.change(screen.getByRole("combobox", { name: "Step" }), { target: { value: "decide" } });
+  expect(screen.getByRole("combobox", { name: "Decides on" })).toHaveValue("today.needs_you");
+  fireEvent.change(screen.getByRole("combobox", { name: "Step" }), { target: { value: "ask" } });
+  expect(screen.getByRole("combobox", { name: "Response type" })).toBeInTheDocument();
+});
+
 it("resets the editor after deleting its history and definition", async () => {
   mocks.list.mockResolvedValue({
     rituals: [

@@ -12,6 +12,8 @@ import {
   ritualIsAnswered,
   ritualPhase,
   ritualSkipUndoMs,
+  ritualStepAnswered,
+  ritualStepType,
   unfinishedOptionalRitualSteps,
 } from "@personal-os/domain";
 import { useEffect, useId, useRef, useState } from "react";
@@ -53,6 +55,7 @@ import {
 import { RitualCardHeader } from "./ritual-card-header.js";
 import { RitualPreviewChecklist } from "./ritual-preview.js";
 import { RitualReadyCard } from "./ritual-ready-card.js";
+import { type RitualSourceLoader, RitualSourceStep } from "./ritual-source-step.js";
 import { RitualWeatherSky, useRitualWeather } from "./ritual-weather-sky.js";
 export const ritualSkippingMessage = "Skipping today’s ritual…";
 /** One skip result for every surface. */
@@ -287,8 +290,11 @@ export function RitualChecklist({
   onMinimize,
   minimizeLabel = "Minimize",
   onPreviewDateChange,
+  loadSource,
 }: {
   state: RitualState;
+  /** Reads what Show and Decide steps display; without it they point to the workspace. */
+  loadSource?: RitualSourceLoader | undefined;
   preview?: boolean;
   /** Shown in place inside a page (the web Today card): no sky, logo or full-window layout. */
   panel?: boolean;
@@ -517,9 +523,7 @@ export function RitualChecklist({
     );
   const answers = latestRitualResponses(occurrence);
   const required = occurrence.definition.steps.filter((step) => !step.optional);
-  const complete = required.filter(
-    (s) => answers[s.id]?.submitted && ritualAnswerIsValid(s, answers[s.id]!.value),
-  ).length;
+  const complete = required.filter((s) => ritualStepAnswered(s, answers[s.id])).length;
   const optional = unfinishedOptionalRitualSteps(occurrence);
   const reminderAt = optional.length
     ? nextRitualReminderAt(occurrence.definition, reminderTime, new Date().toISOString())
@@ -743,28 +747,25 @@ export function RitualChecklist({
             <ul className="flex flex-col gap-5">
               {occurrence.definition.steps.map((step) => (
                 <li key={step.id} className="flex flex-col gap-2">
-                  <Field orientation={step.kind === "checkbox" ? "horizontal" : "vertical"}>
-                    {step.kind === "checkbox" ? (
-                      <>
-                        <Checkbox
-                          id={step.id}
-                          aria-required={!step.optional}
-                          disabled={busy}
-                          checked={answers[step.id]?.value === true}
-                          onCheckedChange={(v) => void respond(step.id, v === true, true)}
-                        />
-                        <FieldLabel htmlFor={step.id}>
-                          {step.label}
-                          {!step.optional ? (
-                            <span aria-hidden="true" className="text-destructive">
-                              *
-                            </span>
-                          ) : null}
-                        </FieldLabel>
-                      </>
-                    ) : (
-                      <>
-                        {step.kind !== "multiple_choice" ? (
+                  {step.source && ritualStepType(step) !== "ask" ? (
+                    <RitualSourceStep
+                      step={{ ...step, source: step.source }}
+                      load={loadSource}
+                      done={answers[step.id]?.value === true}
+                      disabled={busy || preview}
+                      onDone={() => void respond(step.id, true, true)}
+                    />
+                  ) : (
+                    <Field orientation={step.kind === "checkbox" ? "horizontal" : "vertical"}>
+                      {step.kind === "checkbox" ? (
+                        <>
+                          <Checkbox
+                            id={step.id}
+                            aria-required={!step.optional}
+                            disabled={busy}
+                            checked={answers[step.id]?.value === true}
+                            onCheckedChange={(v) => void respond(step.id, v === true, true)}
+                          />
                           <FieldLabel htmlFor={step.id}>
                             {step.label}
                             {!step.optional ? (
@@ -773,66 +774,81 @@ export function RitualChecklist({
                               </span>
                             ) : null}
                           </FieldLabel>
-                        ) : null}
-                        {step.kind === "short_text" ? (
-                          <Textarea
-                            id={step.id}
-                            maxLength={5000}
-                            required={!step.optional}
-                            placeholder="Your answer…"
-                            value={texts[step.id] ?? String(answers[step.id]?.value ?? "")}
-                            onChange={(e) =>
-                              setTexts((old) => ({ ...old, [step.id]: e.target.value }))
-                            }
-                          />
-                        ) : step.kind === "multiple_choice" ? (
-                          <FieldSet>
-                            <FieldLegend>
+                        </>
+                      ) : (
+                        <>
+                          {step.kind !== "multiple_choice" ? (
+                            <FieldLabel htmlFor={step.id}>
                               {step.label}
                               {!step.optional ? (
                                 <span aria-hidden="true" className="text-destructive">
-                                  {" "}
                                   *
                                 </span>
                               ) : null}
-                            </FieldLegend>
-                            <RadioGroup
-                              aria-label={step.label}
-                              aria-required={!step.optional}
-                              value={String(answers[step.id]?.value ?? "")}
-                              disabled={busy}
-                              onValueChange={(value) => void respond(step.id, value, true)}
-                            >
-                              {step.options?.map((option, index) => (
-                                <Field key={option} orientation="horizontal">
-                                  <RadioGroupItem id={`${step.id}-${index}`} value={option} />
-                                  <FieldLabel htmlFor={`${step.id}-${index}`}>{option}</FieldLabel>
-                                </Field>
-                              ))}
-                            </RadioGroup>
-                          </FieldSet>
-                        ) : (
-                          <Input
-                            id={step.id}
-                            type={step.kind}
-                            required={!step.optional}
-                            placeholder={
-                              step.kind === "number"
-                                ? "Enter a number"
-                                : step.kind === "time"
-                                  ? "HH:MM"
-                                  : "YYYY-MM-DD"
-                            }
-                            step={step.kind === "number" ? "any" : undefined}
-                            value={texts[step.id] ?? String(answers[step.id]?.value ?? "")}
-                            onChange={(e) =>
-                              setTexts((old) => ({ ...old, [step.id]: e.target.value }))
-                            }
-                          />
-                        )}
-                      </>
-                    )}
-                  </Field>
+                            </FieldLabel>
+                          ) : null}
+                          {step.kind === "short_text" ? (
+                            <Textarea
+                              id={step.id}
+                              maxLength={5000}
+                              required={!step.optional}
+                              placeholder="Your answer…"
+                              value={texts[step.id] ?? String(answers[step.id]?.value ?? "")}
+                              onChange={(e) =>
+                                setTexts((old) => ({ ...old, [step.id]: e.target.value }))
+                              }
+                            />
+                          ) : step.kind === "multiple_choice" ? (
+                            <FieldSet>
+                              <FieldLegend>
+                                {step.label}
+                                {!step.optional ? (
+                                  <span aria-hidden="true" className="text-destructive">
+                                    {" "}
+                                    *
+                                  </span>
+                                ) : null}
+                              </FieldLegend>
+                              <RadioGroup
+                                aria-label={step.label}
+                                aria-required={!step.optional}
+                                value={String(answers[step.id]?.value ?? "")}
+                                disabled={busy}
+                                onValueChange={(value) => void respond(step.id, value, true)}
+                              >
+                                {step.options?.map((option, index) => (
+                                  <Field key={option} orientation="horizontal">
+                                    <RadioGroupItem id={`${step.id}-${index}`} value={option} />
+                                    <FieldLabel htmlFor={`${step.id}-${index}`}>
+                                      {option}
+                                    </FieldLabel>
+                                  </Field>
+                                ))}
+                              </RadioGroup>
+                            </FieldSet>
+                          ) : (
+                            <Input
+                              id={step.id}
+                              type={step.kind}
+                              required={!step.optional}
+                              placeholder={
+                                step.kind === "number"
+                                  ? "Enter a number"
+                                  : step.kind === "time"
+                                    ? "HH:MM"
+                                    : "YYYY-MM-DD"
+                              }
+                              step={step.kind === "number" ? "any" : undefined}
+                              value={texts[step.id] ?? String(answers[step.id]?.value ?? "")}
+                              onChange={(e) =>
+                                setTexts((old) => ({ ...old, [step.id]: e.target.value }))
+                              }
+                            />
+                          )}
+                        </>
+                      )}
+                    </Field>
+                  )}
                 </li>
               ))}
             </ul>

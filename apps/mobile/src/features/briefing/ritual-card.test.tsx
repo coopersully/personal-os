@@ -11,7 +11,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { errorMessage } from "../tasks/data";
-import { TodayRitualCard } from "./ritual-card";
+import { ritualLiveActivity, TodayRitualCard } from "./ritual-card";
 
 vi.mock("react", async () => {
   const { createRequire } = await import("node:module");
@@ -24,6 +24,7 @@ vi.mock("@tanstack/react-query", async () => {
 type Action = { label: string; onClick: () => void };
 const h = vi.hoisted(() => ({
   api: {} as Record<string, ReturnType<typeof vi.fn>>,
+  live: vi.fn(async (_ritual: unknown) => null),
   toast: {
     loading: vi.fn(() => "toast-1"),
     success: vi.fn((_title: string, _options?: { id?: string; action?: Action }) => undefined),
@@ -35,6 +36,7 @@ vi.mock("react-native", () => import("../../../test/native"));
 vi.mock("expo-crypto", () => ({ randomUUID: () => "00000000-0000-4000-8000-0000000000aa" }));
 vi.mock("sonner-native", () => ({ toast: h.toast }));
 vi.mock("../rituals/device", () => ({ ritualDeviceId: async () => "device" }));
+vi.mock("../widgets/ritual-live-activity", () => ({ syncRitualLiveActivity: h.live }));
 vi.mock("../auth/origin", () => ({
   mobileApiOrigin: "https://api.example.test",
   mobileAppOrigin: "https://app.example.test",
@@ -444,4 +446,29 @@ it("says through Sonner when a skipped ritual can no longer be reopened", async 
   });
   expect(h.api.recordRitualAction).not.toHaveBeenCalled();
   expect(screen.queryByText(/reopened/)).toBeNull();
+});
+
+it("shows the due ritual as a Live Activity and ends it once the ritual is skipped", async () => {
+  mount();
+  await waitFor(() =>
+    expect(h.live).toHaveBeenLastCalledWith({
+      ritualId: "occurrence",
+      title: "Morning",
+      phase: "morning",
+      stepCount: 2,
+      endsAt: "2026-12-07T23:00:00Z",
+    }),
+  );
+  fireEvent.click(await screen.findByRole("button", { name: "Skip morning" }));
+  await waitFor(() => expect(h.live).toHaveBeenLastCalledWith(null));
+  expect(screen.queryByRole("button", { name: "Open morning" })).toBeNull();
+});
+
+it("keeps the Live Activity off for a ritual whose setting is off", () => {
+  const quiet = occurrence([checkbox("water", "Drink water")], {}, "evening");
+  quiet.definition.liveActivity = false;
+  expect(ritualLiveActivity(quiet)).toBeNull();
+  expect(ritualLiveActivity(null)).toBeNull();
+  const evening = occurrence([checkbox("water", "Drink water")], {}, "evening");
+  expect(ritualLiveActivity(evening)).toMatchObject({ phase: "evening", stepCount: 1 });
 });

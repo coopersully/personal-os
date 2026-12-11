@@ -1,5 +1,20 @@
 # nohmi — Implementation Log
 
+## 2026-12-11 — Ritual Live Activity on iPhone (NOH-59, NOH-271)
+
+A due ritual can show as a Live Activity on the Lock Screen and in the Dynamic Island: "Morning
+check-in · ready · 3 steps", and "Whenever you're ready." once its window passes. It shows only when
+the ritual's Live Activity setting is on (by default for the morning, evening, Sunday plan and
+payday templates). The Today ritual card starts it, keeps its step count current and ends it when
+the ritual is done, skipped or over. A tap opens `personal-os://today?ritual=due`. There is no
+countdown, streak or missed-day wording. The activity lives in the shared widget target; the local
+Expo module `modules/ritual-activity` talks to ActivityKit, and the app declares
+`NSSupportsLiveActivities`. This replaces draft #518, rebuilt on main without its #517 base.
+
+- Verified by Swift tests for the attributes' encoding and wording (Mac package), an iOS 17
+  simulator type-check of the widget target, and mobile tests for the bridge and the card wiring.
+  Not run on a simulator or device.
+
 ## 2026-12-11 — Rituals become general definitions (NOH-59)
 
 [NOH-59](https://linear.app/nohmi/issue/NOH-59) step 1 of the [rituals spec](../design/redesigns/rituals/spec.md)

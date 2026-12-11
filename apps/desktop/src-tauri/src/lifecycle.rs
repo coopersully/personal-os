@@ -231,6 +231,7 @@ pub async fn resume_deferred(app: &tauri::AppHandle) {
 fn menu_starts_interaction(id: &str) -> bool {
     matches!(id, "open" | "settings" | "ritual" | "quick")
         || crate::menu_bar::menu_id_is_calendar(id)
+        || crate::menu_bar::menu_id_is_ritual(id)
 }
 /// The tray menu: today's next events first (NOH-187), then the app's own items.
 pub fn tray_menu(
@@ -242,6 +243,7 @@ pub fn tray_menu(
     let mut items: Vec<Box<dyn IsMenuItem<tauri::Wry>>> = Vec::new();
     for (index, row) in rows.iter().enumerate() {
         let (id, enabled) = match row {
+            Row::Ritual(_) => ("ritual-due".to_string(), true),
             Row::Join(_) => ("calendar-join".to_string(), true),
             Row::Outdated => (format!("calendar-outdated-{index}"), false),
             _ => (format!("calendar-event-{index}"), true),
@@ -324,7 +326,7 @@ pub fn setup(app: &tauri::AppHandle) -> Result<(), Box<dyn std::error::Error>> {
                         forward(&app, json!({"action":"open","path":DESKTOP_SETTINGS_ROUTE})).await;
                     });
                 }
-                "ritual" => {
+                "ritual" | "ritual-due" => {
                     tauri::async_runtime::spawn(async move {
                         if crate::ritual::ritual_open(app.clone()).await.is_err() {
                             show(&app);

@@ -394,3 +394,72 @@ it("updates its backing canvas when monitor pixel density changes without a CSS 
   view.unmount();
   expect(next.remove).toHaveBeenCalled();
 });
+
+function cloudContext() {
+  vi.stubGlobal("CanvasRenderingContext2D", class {});
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      observe() {}
+      disconnect() {}
+    },
+  );
+  vi.spyOn(HTMLCanvasElement.prototype, "getBoundingClientRect").mockReturnValue({
+    width: 200,
+    height: 100,
+  } as DOMRect);
+  const putImageData = vi.fn();
+  const context = {
+    createImageData: (w: number, h: number) => ({ data: new Uint8ClampedArray(w * h * 4) }),
+    putImageData,
+    createPattern: () => ({}),
+    setTransform: vi.fn(),
+    fillRect: vi.fn(),
+    clearRect: vi.fn(),
+  } as unknown as CanvasRenderingContext2D;
+  const getContext = vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(context);
+  return { putImageData, getContext, context };
+}
+const opaque = (pixels: Uint8ClampedArray) => {
+  const alphas: number[] = [];
+  for (let index = 3; index < pixels.length; index += 4)
+    if (pixels[index]) alphas.push(pixels[index]!);
+  return alphas;
+};
+
+it("lights moonlit clouds translucently and daylight clouds solidly", async () => {
+  const { resolveRitualSky } = await import("./ritual-sky.js");
+  const { putImageData } = cloudContext();
+  const moonlit = resolveRitualSky({ now: Date.parse("2026-10-27T02:00:00Z"), timeZone: "UTC" });
+  expect(moonlit.celestial).toBe("moon");
+  const view = render(<RitualClouds kind="night" appearance={{ ...moonlit, cover: 0.9 }} />);
+  const night = opaque(putImageData.mock.calls.at(-1)![0].data as Uint8ClampedArray);
+  expect(night.length).toBeGreaterThan(0);
+  expect(night.every((alpha) => alpha >= 165 && alpha < 255)).toBe(true);
+  const dusk = resolveRitualSky({ now: Date.parse("2026-10-27T17:00:00Z"), timeZone: "UTC" });
+  view.rerender(
+    <RitualClouds
+      kind="morning"
+      appearance={{ ...dusk, celestial: "sun", phase: "sunset", cover: 0.9 }}
+    />,
+  );
+  const sunset = opaque(putImageData.mock.calls.at(-1)![0].data as Uint8ClampedArray);
+  expect(sunset.length).toBeGreaterThan(0);
+  expect(sunset.every((alpha) => alpha === 240)).toBe(true);
+});
+
+it("draws without media queries or a reported pixel ratio", () => {
+  const { putImageData } = cloudContext();
+  vi.stubGlobal("matchMedia", undefined);
+  vi.stubGlobal("devicePixelRatio", 0);
+  const view = render(<RitualClouds kind="morning" />);
+  expect(putImageData).toHaveBeenCalledOnce();
+  expect(view.container.querySelector("canvas")!.width).toBe(200);
+});
+
+it("leaves the sky empty when an offscreen texture cannot be drawn", () => {
+  const { putImageData, getContext, context } = cloudContext();
+  getContext.mockReturnValueOnce(context).mockReturnValueOnce(null);
+  render(<RitualClouds kind="morning" />);
+  expect(putImageData).not.toHaveBeenCalled();
+});

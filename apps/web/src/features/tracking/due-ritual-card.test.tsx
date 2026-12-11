@@ -432,3 +432,49 @@ it("names the evening ritual by its product name", async () => {
   expect(screen.getByRole("region", { name: "Evening ritual" })).toBeInTheDocument();
   expect(screen.queryByText(/streak/)).not.toBeInTheDocument();
 });
+it("still settles focus when focus fell from the card to the page while a skip saved", async () => {
+  const initial = state();
+  mocks.read.mockResolvedValue(initial);
+  let finish: (value: unknown) => void = () => {};
+  mocks.action.mockImplementation(
+    () =>
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
+  );
+  setup();
+  const open = await screen.findByRole("button", { name: "Open morning ritual" });
+  open.focus();
+  fireEvent.click(screen.getByRole("button", { name: "Skip for Today" }));
+  await waitFor(() => expect(mocks.action).toHaveBeenCalledOnce());
+  // Focus leaves the card for the page itself rather than another control.
+  open.blur();
+  expect(document.activeElement).toBe(document.body);
+  finish({
+    outcome: "applied",
+    state: { ...initial, current: { ...initial.current!, status: "skipped", revision: 2 } },
+  });
+  await waitFor(() =>
+    expect(screen.queryByRole("region", { name: "Morning ritual" })).not.toBeInTheDocument(),
+  );
+  await waitFor(() =>
+    expect(document.activeElement).toBe(screen.getByRole("heading", { name: "Today" })),
+  );
+});
+it("shows an empty ritual as zero steps without dividing by zero", async () => {
+  const initial = state();
+  mocks.read.mockResolvedValue({
+    ...initial,
+    current: {
+      ...initial.current!,
+      definition: { ...initial.current!.definition, steps: [] },
+    },
+  });
+  setup();
+  await screen.findByRole("button", { name: "Open morning ritual" });
+  const card = screen.getByRole("region", { name: "Morning ritual" });
+  expect(card).toHaveTextContent("0 of 0 steps done");
+  expect(card.querySelector('[data-slot="progress-indicator"]')).toHaveStyle({
+    transform: "translateX(-100%)",
+  });
+});

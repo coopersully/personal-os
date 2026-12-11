@@ -4,7 +4,8 @@ import type { RitualState } from "@personal-os/domain";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { toast } from "sonner";
 import * as ritualBridge from "../desktop/ritual-bridge.js";
-import { RitualChecklist, RitualOverlay } from "./ritual-overlay.js";
+import { RitualChecklist, RitualOverlay, ritualSkippedMessage } from "./ritual-overlay.js";
+import { RitualReadyCard } from "./ritual-ready-card.js";
 
 vi.mock("sonner", () => ({
   toast: { error: vi.fn(), loading: vi.fn(), success: vi.fn(), dismiss: vi.fn() },
@@ -583,4 +584,308 @@ it("reports a failed open through Sonner and keeps the resting card", async () =
   read.mockRestore();
   ready.mockRestore();
   resize.mockRestore();
+});
+
+it("names the evening ritual and its queued state in every skip confirmation", () => {
+  expect(ritualSkippedMessage("night", false)).toBe("Skipped today’s evening ritual");
+  expect(ritualSkippedMessage("night", true)).toBe(
+    "Today’s evening ritual is skipped on this Mac and waiting to sync.",
+  );
+  expect(ritualSkippedMessage("morning", true)).toBe(
+    "Today’s morning ritual is skipped on this Mac and waiting to sync.",
+  );
+});
+
+const night = {
+  ...state,
+  syncStatus: "queued",
+  streakCount: 4,
+  current: {
+    ...state.current!,
+    definition: { ...state.current!.definition, kind: "night", title: "Good evening" },
+  },
+} as RitualState;
+
+it("shows an evening ritual in place on a page with queued sync and no sky", async () => {
+  const view = render(<RitualChecklist state={night} panel saveResponse={vi.fn()} act={vi.fn()} />);
+  expect(screen.getByRole("heading", { level: 2, name: "Good evening" })).toBeInTheDocument();
+  expect(screen.queryByRole("heading", { level: 1 })).not.toBeInTheDocument();
+  expect(view.container.querySelector(".ritual-logo")).toBeNull();
+  expect(view.container.querySelector("canvas")).toBeNull();
+  expect(view.container.querySelector(".ritual-panel")).not.toBeNull();
+  expect(screen.getByRole("status")).toHaveTextContent("Saved on this Mac and waiting to sync");
+  const streak = screen.getByRole("button", { name: "4-day evening streak" });
+  act(() => streak.focus());
+  expect(await screen.findByRole("tooltip")).toHaveTextContent("4-day streak · Last synced");
+});
+
+it("says when streak history is unavailable and when changes need review", () => {
+  render(
+    <RitualChecklist
+      state={{ ...state, syncStatus: "conflict" }}
+      saveResponse={vi.fn()}
+      act={vi.fn()}
+    />,
+  );
+  expect(screen.getByText("Streak history unavailable")).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: /streak/ })).not.toBeInTheDocument();
+  expect(screen.getByRole("status")).toHaveTextContent("Changes need review in Ritual settings");
+});
+
+it("confirms a queued evening skip through Sonner", async () => {
+  vi.mocked(toast.success).mockClear();
+  const action = vi.fn().mockResolvedValue({ outcome: "applied", state: night });
+  render(<RitualChecklist state={night} saveResponse={vi.fn()} act={action} />);
+  fireEvent.click(screen.getByRole("button", { name: "Skip for Today" }));
+  await waitFor(() =>
+    expect(toast.success).toHaveBeenCalledWith(
+      "Today’s evening ritual is skipped on this Mac and waiting to sync.",
+      expect.anything(),
+    ),
+  );
+  expect(
+    screen.queryByText("Today’s evening ritual is skipped on this Mac and waiting to sync."),
+  ).not.toBeInTheDocument();
+});
+
+it("clears the skip progress toast when the skip needs confirmation instead", async () => {
+  vi.mocked(toast.success).mockClear();
+  vi.mocked(toast.dismiss).mockClear();
+  const action = vi.fn().mockResolvedValue({
+    outcome: "confirmation_required",
+    count: 2,
+    challengeId: "challenge",
+    state,
+  });
+  render(<RitualChecklist state={state} saveResponse={vi.fn()} act={action} />);
+  vi.mocked(toast.dismiss).mockClear();
+  fireEvent.click(screen.getByRole("button", { name: "Skip for Today" }));
+  await waitFor(() => expect(toast.dismiss).toHaveBeenCalledTimes(2));
+  const loading = vi.mocked(toast.loading).mock.calls.at(-1);
+  expect(vi.mocked(toast.dismiss).mock.calls.at(-1)?.[0]).toBe(loading?.[1]?.id);
+  expect(toast.success).not.toHaveBeenCalled();
+  expect(toast.error).not.toHaveBeenCalled();
+});
+
+it("answers choice, number, time and date steps with their own controls", async () => {
+  const response = vi.fn().mockImplementation(async (stepId, input) => ({
+    ...state,
+    current: { ...state.current!, revision: 2, responses: [{ ...input, stepId }] },
+  }));
+  render(
+    <RitualChecklist
+      state={
+        {
+          ...state,
+          current: {
+            ...state.current!,
+            definition: {
+              ...state.current!.definition,
+              steps: [
+                { id: "mood", label: "Mood", kind: "multiple_choice", options: ["Calm", "Busy"] },
+                { id: "energy", label: "Energy", kind: "multiple_choice", optional: true },
+                { id: "pages", label: "Pages", kind: "number" },
+                { id: "bed", label: "Bedtime", kind: "time" },
+                { id: "trip", label: "Trip", kind: "date", optional: true },
+              ],
+            },
+          },
+        } as RitualState
+      }
+      saveResponse={response}
+      act={vi.fn()}
+    />,
+  );
+  expect(screen.getByRole("radiogroup", { name: "Mood" })).toHaveAttribute("aria-required", "true");
+  expect(screen.getByRole("radiogroup", { name: "Energy" })).toHaveAttribute(
+    "aria-required",
+    "false",
+  );
+  expect(screen.getByPlaceholderText("Enter a number")).toHaveAttribute("step", "any");
+  expect(screen.getByPlaceholderText("HH:MM")).toHaveAttribute("type", "time");
+  expect(screen.getByPlaceholderText("YYYY-MM-DD")).not.toBeRequired();
+  fireEvent.click(screen.getByRole("radio", { name: "Busy" }));
+  await waitFor(() =>
+    expect(response).toHaveBeenCalledWith(
+      "mood",
+      expect.objectContaining({ value: "Busy", submitted: true }),
+    ),
+  );
+});
+
+it("counts several unfinished optional steps and offers tomorrow for a passed reminder time", async () => {
+  vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-10-17T18:00:00Z") });
+  try {
+    render(
+      <RitualChecklist
+        state={
+          {
+            ...state,
+            current: {
+              ...state.current!,
+              scheduledLocalDate: "2026-10-17",
+              timeZone: "UTC",
+              definition: {
+                ...state.current!.definition,
+                timeZone: "UTC",
+                reminderTime: "08:00",
+                steps: [
+                  { id: "stretch", label: "Stretch", kind: "checkbox", optional: true },
+                  { id: "read", label: "Read", kind: "checkbox", optional: true },
+                ],
+              },
+            },
+          } as RitualState
+        }
+        saveResponse={vi.fn()}
+        act={vi.fn()}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Done" }));
+    expect(screen.getByRole("heading", { name: "2 optional steps left" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("checkbox", { name: "Remind me about these later" }));
+    expect(screen.getByText(/^Tomorrow · UTC\./)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Go back" }));
+    expect(screen.getByRole("region", { name: "Ritual questions" })).toBeInTheDocument();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("presents a ritual preview in the desktop window and closes it through the bridge", async () => {
+  Object.defineProperty(document, "fonts", {
+    configurable: true,
+    value: { ready: Promise.resolve() },
+  });
+  const read = vi
+    .spyOn(ritualBridge, "readRitualState")
+    .mockResolvedValue({ ...state, preview: true } as RitualState);
+  const ready = vi.spyOn(ritualBridge, "ritualContentReady").mockResolvedValue({ expanded: true });
+  const close = vi.spyOn(ritualBridge, "showRitualPreview").mockResolvedValue(undefined);
+  const view = render(<RitualOverlay />);
+  fireEvent.click(await screen.findByRole("button", { name: "Close Preview" }));
+  await waitFor(() => expect(close).toHaveBeenCalledWith(null));
+  expect(screen.queryByRole("button", { name: "Open morning ritual" })).not.toBeInTheDocument();
+  view.unmount();
+  read.mockRestore();
+  ready.mockRestore();
+  close.mockRestore();
+});
+
+it("reports a failed minimize through Sonner and keeps the checklist open", async () => {
+  Object.defineProperty(document, "fonts", {
+    configurable: true,
+    value: { ready: Promise.resolve() },
+  });
+  const read = vi.spyOn(ritualBridge, "readRitualState").mockResolvedValue(state);
+  const ready = vi.spyOn(ritualBridge, "ritualContentReady").mockResolvedValue({ expanded: true });
+  const resize = vi
+    .spyOn(ritualBridge, "setRitualExpanded")
+    .mockRejectedValue(new Error("Ritual window unavailable"));
+  const view = render(<RitualOverlay />);
+  fireEvent.click(await screen.findByRole("button", { name: "Minimize" }));
+  await waitFor(() =>
+    expect(toast.error).toHaveBeenCalledWith(
+      expect.stringContaining("minimize this ritual"),
+      expect.anything(),
+    ),
+  );
+  expect(screen.getByRole("checkbox", { name: "Brush teeth" })).toBeInTheDocument();
+  expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  view.unmount();
+  read.mockRestore();
+  ready.mockRestore();
+  resize.mockRestore();
+});
+
+it("releases a late expansion listener and skips readiness once the window closes", async () => {
+  Object.defineProperty(document, "fonts", {
+    configurable: true,
+    value: { ready: Promise.resolve() },
+  });
+  const unlisten = vi.fn();
+  let attach: (stop: () => void) => void = () => {};
+  const listen = vi.spyOn(ritualBridge, "onRitualExpanded").mockImplementation(
+    () =>
+      new Promise((resolve) => {
+        attach = resolve;
+      }),
+  );
+  const read = vi.spyOn(ritualBridge, "readRitualState").mockResolvedValue(state);
+  const ready = vi.spyOn(ritualBridge, "ritualContentReady").mockResolvedValue(null);
+  const frames: FrameRequestCallback[] = [];
+  const frame = vi.spyOn(window, "requestAnimationFrame").mockImplementation((callback) => {
+    frames.push(callback);
+    return frames.length;
+  });
+  const view = render(<RitualOverlay />);
+  await waitFor(() => expect(read).toHaveBeenCalled());
+  await waitFor(() => expect(frames.length).toBeGreaterThan(0));
+  view.unmount();
+  attach(unlisten);
+  await waitFor(() => expect(unlisten).toHaveBeenCalledTimes(1));
+  act(() => frames.shift()!(0));
+  act(() => frames.shift()!(0));
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  expect(ready).not.toHaveBeenCalled();
+  listen.mockRestore();
+  read.mockRestore();
+  ready.mockRestore();
+  frame.mockRestore();
+});
+
+it("rests an evening ritual with no steps as an empty, openable card", () => {
+  const open = vi.fn();
+  const view = render(
+    <RitualReadyCard
+      occurrence={{
+        ...night.current!,
+        timeZone: "UTC",
+        definition: { ...night.current!.definition, steps: [] },
+      }}
+      weather={undefined}
+      now={Date.parse("2026-10-17T21:05:00Z")}
+      onOpen={open}
+    />,
+  );
+  expect(screen.getByText("Your evening ritual is ready")).toBeInTheDocument();
+  expect(screen.getByText("0 of 0 steps done")).toBeInTheDocument();
+  expect(view.container.querySelector('[data-slot="progress-indicator"]')).toHaveStyle({
+    transform: "translateX(-100%)",
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Open evening ritual" }));
+  expect(open).toHaveBeenCalledTimes(1);
+});
+
+it("retries a failed answer from its Sonner action only while that draft is unchanged", async () => {
+  vi.mocked(toast.error).mockClear();
+  const response = vi
+    .fn()
+    .mockRejectedValueOnce(new Error("Network unavailable"))
+    .mockRejectedValueOnce(new Error("Network unavailable"))
+    .mockImplementation(async (stepId, input) => ({
+      ...state,
+      current: { ...state.current!, revision: 2, responses: [{ ...input, stepId }] },
+    }));
+  render(<RitualChecklist state={state} saveResponse={response} act={vi.fn()} />);
+  fireEvent.click(screen.getByRole("checkbox", { name: "Brush teeth" }));
+  await waitFor(() => expect(toast.error).toHaveBeenCalledTimes(1));
+  const first = vi.mocked(toast.error).mock.calls[0]![1] as unknown as {
+    action: { label: string; onClick: () => void };
+  };
+  expect(first.action.label).toBe("Retry");
+  act(() => first.action.onClick());
+  await waitFor(() => expect(response).toHaveBeenCalledTimes(2));
+  await waitFor(() => expect(toast.error).toHaveBeenCalledTimes(2));
+  const second = vi.mocked(toast.error).mock.calls[1]![1] as unknown as {
+    action: { onClick: () => void };
+  };
+  // A later successful save for the same step clears the failed draft, so a stale Retry does nothing.
+  fireEvent.click(screen.getByRole("checkbox", { name: "Brush teeth" }));
+  await waitFor(() => expect(response).toHaveBeenCalledTimes(3));
+  await waitFor(() => expect(screen.getByRole("checkbox", { name: "Brush teeth" })).toBeEnabled());
+  act(() => second.action.onClick());
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  expect(response).toHaveBeenCalledTimes(3);
+  expect(screen.queryByRole("alert")).not.toBeInTheDocument();
 });

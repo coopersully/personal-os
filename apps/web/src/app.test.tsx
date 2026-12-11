@@ -1889,7 +1889,6 @@ beforeEach(() => {
     definitions: [],
     current: null,
     serverNow: new Date().toISOString(),
-    snoozeCount: 0,
     syncStatus: "saved",
   });
   mocks.listAgentAccessWorkItems.mockResolvedValue({
@@ -1964,10 +1963,16 @@ describe("Personal OS web app", () => {
     const now = Date.now();
     const definition = {
       id: "morning",
-      kind: "morning" as const,
+      owner: "today" as const,
+      template: "morning" as const,
       title: "Good morning",
       enabled: true,
+      trigger: "schedule" as const,
+      eventKind: null,
       time: "06:00",
+      windowEnds: "next_ritual" as const,
+      notify: true,
+      liveActivity: true,
       timeZone: "UTC",
       revision: 1,
       enabledAt: new Date(now - 86400000).toISOString(),
@@ -1986,18 +1991,16 @@ describe("Personal OS web app", () => {
         definition,
         status: "pending",
         revision: 1,
-        snoozedUntil: null,
         settledAt: null,
         responses: [],
         actions: [],
       },
       serverNow: new Date(now).toISOString(),
-      snoozeCount: 0,
       streakCount: 2,
       syncStatus: "saved",
     });
     setup("/today");
-    const card = await screen.findByRole("region", { name: "Morning ritual" });
+    const card = await screen.findByRole("region", { name: "Good morning" });
     const layout = card.parentElement!;
     expect(layout).toHaveAttribute("data-page", "today");
     // The card is the first content on Today (after the page's own feedback slot, if any).

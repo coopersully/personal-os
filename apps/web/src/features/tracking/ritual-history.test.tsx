@@ -13,14 +13,28 @@ const mocks = vi.hoisted(() => ({
   history: vi.fn(),
   export: vi.fn(),
   remove: vi.fn(),
+  rituals: vi.fn(),
   invoke: vi.fn(),
 }));
+const morningRitual = {
+  id: "morning-id",
+  title: "Good morning",
+  template: "morning",
+  time: "06:00",
+} as const;
+const eveningRitual = {
+  id: "evening-id",
+  title: "Good evening",
+  template: "evening",
+  time: "21:00",
+} as const;
 vi.mock("../../api.js", () => ({
   api: {
     getMe: mocks.profile,
     listRitualHistory: mocks.history,
     exportRitualData: mocks.export,
     deleteRitualData: mocks.remove,
+    listRituals: mocks.rituals,
   },
   errorMessage: (e: Error) => e.message,
 }));
@@ -70,6 +84,7 @@ beforeEach(() => {
   mocks.history.mockResolvedValue({ items: [occurrence], nextCursor: null });
   mocks.export.mockResolvedValue({ occurrences: [occurrence] });
   mocks.remove.mockResolvedValue(undefined);
+  mocks.rituals.mockResolvedValue({ rituals: [morningRitual, eveningRitual] });
   vi.stubGlobal("URL", {
     createObjectURL: vi.fn().mockReturnValue("blob:export"),
     revokeObjectURL: vi.fn(),
@@ -113,7 +128,7 @@ it.each([
   expect(screen.getByRole("status", { name: "Loading ritual history" })).toBeInTheDocument();
   expect(mocks.history).not.toHaveBeenCalled();
   await act(async () => resolveProfile({ planningTimezone: "America/New_York" }));
-  await screen.findByRole("button", { name: /Morning Ritual/ });
+  await screen.findByRole("button", { name: /Good morning/ });
   expect(mocks.history).toHaveBeenCalledExactlyOnceWith(undefined, {
     dateFrom,
     dateTo,
@@ -134,7 +149,7 @@ it("retries the missing planning profile before querying history", async () => {
     screen.queryByText(/private profile detail|No rituals|No ritual history/),
   ).not.toBeInTheDocument();
   fireEvent.click(screen.getByRole("button", { name: "Try again" }));
-  await screen.findByRole("button", { name: /Morning Ritual/ });
+  await screen.findByRole("button", { name: /Good morning/ });
   expect(mocks.profile).toHaveBeenCalledTimes(2);
   expect(mocks.history).toHaveBeenCalledTimes(1);
 });
@@ -152,11 +167,11 @@ it("filters, paginates and exports complete response and escape history", async 
     <>
       <RitualHistory />
       <RitualDataAction />
-      <RitualDataAction kind="morning" />
-      <RitualDataAction kind="night" />
+      <RitualDataAction ritual={morningRitual} />
+      <RitualDataAction ritual={eveningRitual} />
     </>,
   );
-  const rows = await screen.findAllByRole("button", { name: /Morning Ritual/ });
+  const rows = await screen.findAllByRole("button", { name: /Good morning/ });
   expect(rows).toHaveLength(1);
   expect(mocks.history).toHaveBeenCalledWith(
     undefined,
@@ -189,11 +204,11 @@ it("filters, paginates and exports complete response and escape history", async 
   );
   fireEvent.click(screen.getByRole("button", { name: "Filters" }));
   fireEvent.keyDown(screen.getByRole("button", { name: /^Ritual:/ }), { key: "ArrowDown" });
-  fireEvent.click(screen.getByRole("menuitemradio", { name: /^Morning$/ }));
+  fireEvent.click(screen.getByRole("menuitemradio", { name: /^Good morning$/ }));
   await waitFor(() =>
     expect(mocks.history).toHaveBeenCalledWith(
       undefined,
-      expect.objectContaining({ kind: "morning" }),
+      expect.objectContaining({ ritualId: "morning-id" }),
     ),
   );
   if (screen.queryByRole("dialog", { name: "Filters" }))
@@ -209,11 +224,11 @@ it("requires explicit deletion and keeps failure visible for retry", async () =>
     <>
       <RitualHistory />
       <RitualDataAction />
-      <RitualDataAction kind="morning" />
-      <RitualDataAction kind="night" />
+      <RitualDataAction ritual={morningRitual} />
+      <RitualDataAction ritual={eveningRitual} />
     </>,
   );
-  await screen.findByRole("button", { name: /Morning Ritual/ });
+  await screen.findByRole("button", { name: /Good morning/ });
   fireEvent.click(screen.getAllByRole("button", { name: "Delete Data" })[0]!);
   fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
   expect(mocks.remove).not.toHaveBeenCalled();
@@ -232,7 +247,7 @@ it("requires explicit deletion and keeps failure visible for retry", async () =>
   fireEvent.click(screen.getByRole("button", { name: "Delete permanently" }));
   expect(await screen.findByText("No rituals in this period")).toBeInTheDocument();
   expect(screen.queryByText(/Couldn’t delete ritual history/)).not.toBeInTheDocument();
-  expect(mocks.remove).toHaveBeenLastCalledWith("night");
+  expect(mocks.remove).toHaveBeenLastCalledWith("evening-id");
   mocks.export.mockRejectedValueOnce(new Error("Export unavailable"));
   if (screen.queryByRole("dialog", { name: "Filters" }))
     fireEvent.click(screen.getByRole("button", { name: "Done" }));
@@ -262,8 +277,8 @@ it("reports unavailable account history", async () => {
     <>
       <RitualHistory />
       <RitualDataAction />
-      <RitualDataAction kind="morning" />
-      <RitualDataAction kind="night" />
+      <RitualDataAction ritual={morningRitual} />
+      <RitualDataAction ritual={eveningRitual} />
     </>,
   );
   await screen.findByRole("region", { name: "History unavailable" });
@@ -341,15 +356,15 @@ it("distinguishes optional not done from accepted and queued follow-ups", async 
     <>
       <RitualHistory />
       <RitualDataAction />
-      <RitualDataAction kind="morning" />
-      <RitualDataAction kind="night" />
+      <RitualDataAction ritual={morningRitual} />
+      <RitualDataAction ritual={eveningRitual} />
     </>,
   );
-  const rows = await screen.findAllByRole("button", { name: /Morning Ritual/ });
+  const rows = await screen.findAllByRole("button", { name: /Good morning/ });
   const expected = ["Reminder scheduled", "Not done", "Reminder waiting to sync"];
   const detailTexts: string[] = [];
   for (let index = 0; index < rows.length; index++) {
-    fireEvent.click(screen.getAllByRole("button", { name: /Morning Ritual/ })[index]!);
+    fireEvent.click(screen.getAllByRole("button", { name: /Good morning/ })[index]!);
     detailTexts.push(screen.getByRole("dialog").textContent ?? "");
     fireEvent.click(screen.getByRole("button", { name: "Close" }));
   }
@@ -379,16 +394,18 @@ it("requests server search and sort and follows page cursors", async () => {
     });
   });
   mount(<RitualHistory />);
-  expect(await screen.findAllByRole("button", { name: /Morning Ritual/ })).toHaveLength(10);
+  expect(await screen.findAllByRole("button", { name: /Good morning|Rare answer/ })).toHaveLength(
+    10,
+  );
   fireEvent.click(screen.getByRole("button", { name: "Next" }));
   await waitFor(() =>
-    expect(screen.getAllByRole("button", { name: /Morning Ritual/ })).toHaveLength(2),
+    expect(screen.getAllByRole("button", { name: /Good morning|Rare answer/ })).toHaveLength(2),
   );
   fireEvent.change(screen.getByRole("textbox", { name: "Search history" }), {
     target: { value: "Rare answer" },
   });
   await waitFor(() =>
-    expect(screen.getAllByRole("button", { name: /Morning Ritual/ })).toHaveLength(1),
+    expect(screen.getAllByRole("button", { name: /Good morning|Rare answer/ })).toHaveLength(1),
   );
   expect(screen.getByText("1–1 of 1 rituals")).toBeInTheDocument();
   fireEvent.change(screen.getByRole("textbox", { name: "Search history" }), {
@@ -398,7 +415,7 @@ it("requests server search and sort and follows page cursors", async () => {
   fireEvent.click(screen.getByRole("menuitemradio", { name: "Oldest First" }));
   await waitFor(() =>
     expect(
-      screen.getAllByRole("button", { name: /Morning Ritual/ })[0]!.closest("tr"),
+      screen.getAllByRole("button", { name: /Good morning|Rare answer/ })[0]!.closest("tr"),
     ).toHaveTextContent("Thu, Oct 1"),
   );
   fireEvent.click(screen.getByRole("button", { name: "Previous week" }));
@@ -409,25 +426,27 @@ it("requests server search and sort and follows page cursors", async () => {
 
 it("puts active filter chips first and restores unfiltered dashed triggers", async () => {
   mount(<RitualHistory />);
-  await screen.findByRole("button", { name: /Morning Ritual/ });
+  await screen.findByRole("button", { name: /Good morning/ });
   expect(screen.queryByRole("button", { name: /^Ritual:/ })).not.toBeInTheDocument();
   fireEvent.click(screen.getByRole("button", { name: "Filters" }));
   const ritual = screen.getByRole("button", { name: /^Ritual:/ });
-  expect(ritual).toHaveTextContent("Both Rituals");
+  expect(ritual).toHaveTextContent("All rituals");
   fireEvent.keyDown(ritual, { key: "ArrowDown" });
-  fireEvent.click(screen.getByRole("menuitemradio", { name: /^Morning$/ }));
-  expect(screen.getByRole("button", { name: "Ritual: Morning" })).toHaveTextContent("Morning");
+  fireEvent.click(screen.getByRole("menuitemradio", { name: /^Good morning$/ }));
+  expect(screen.getByRole("button", { name: "Ritual: Good morning" })).toHaveTextContent(
+    "Good morning",
+  );
   fireEvent.keyDown(screen.getByRole("button", { name: /^Period:/ }), { key: "ArrowDown" });
   fireEvent.click(screen.getByRole("menuitemradio", { name: "All Time" }));
   await waitFor(() =>
     expect(mocks.history).toHaveBeenLastCalledWith(undefined, {
-      kind: "morning",
+      ritualId: "morning-id",
       sort: "newest",
       limit: 10,
     }),
   );
   const filters = within(screen.getByRole("dialog", { name: "Filters" })).getAllByRole("button");
-  expect(filters[0]).toHaveAccessibleName("Ritual: Morning");
+  expect(filters[0]).toHaveAccessibleName("Ritual: Good morning");
   expect(screen.getByRole("button", { name: "Period: All Time" })).toHaveTextContent("All Time");
 });
 
@@ -460,7 +479,7 @@ it("does not confuse failed history with empty history and retries with preserve
   expect(screen.queryByText(/private query detail/)).not.toBeInTheDocument();
   mocks.history.mockResolvedValueOnce({ items: [occurrence], nextCursor: null });
   fireEvent.click(screen.getByRole("button", { name: "Try again" }));
-  await screen.findByRole("button", { name: /Morning Ritual/ });
+  await screen.findByRole("button", { name: /Good morning/ });
   expect(screen.queryByRole("region", { name: "History unavailable" })).not.toBeInTheDocument();
   expect(mocks.history.mock.calls[0]?.[1]).toEqual(mocks.history.mock.lastCall?.[1]);
 });
@@ -472,14 +491,14 @@ it("retains cached records and pagination after a refresh failure", async () => 
       <RitualHistory />
     </QueryClientProvider>,
   );
-  await screen.findByRole("button", { name: /Morning Ritual/ });
+  await screen.findByRole("button", { name: /Good morning/ });
   mocks.history.mockRejectedValue(new Error("network failure"));
   await client.invalidateQueries({ queryKey: ["ritual-history"] });
   await waitFor(() =>
     expect(toast.error).toHaveBeenCalledWith("Couldn’t load ritual history.", expect.any(Object)),
   );
   expect(screen.queryByText("Last available results")).not.toBeInTheDocument();
-  expect(screen.getByRole("button", { name: /Morning Ritual/ })).toBeEnabled();
+  expect(screen.getByRole("button", { name: /Good morning/ })).toBeEnabled();
   expect(screen.getByRole("combobox", { name: "Rows per page" })).toBeEnabled();
   expect(screen.queryByText(/No rituals|No ritual history/)).not.toBeInTheDocument();
   mocks.history.mockResolvedValue({ items: [occurrence], nextCursor: null });
@@ -506,13 +525,13 @@ it("restores the full toolbar after Show All and keeps a direct path back to the
     }),
   );
   mount(<RitualHistory />);
-  await screen.findByRole("button", { name: /Morning Ritual/ });
+  await screen.findByRole("button", { name: /Good morning/ });
   fireEvent.change(screen.getByRole("textbox", { name: "Search history" }), {
     target: { value: "no match" },
   });
   await screen.findByText("No matching rituals");
   fireEvent.click(screen.getByRole("button", { name: "Show all history" }));
-  await screen.findByRole("button", { name: /Morning Ritual/ });
+  await screen.findByRole("button", { name: /Good morning/ });
   expect(screen.getByRole("button", { name: /^Sort:/ })).toBeEnabled();
   expect(screen.getByRole("button", { name: "Table actions" })).toBeEnabled();
   expect(screen.getByRole("combobox", { name: "Rows per page" })).toBeEnabled();
@@ -532,7 +551,8 @@ it("exposes advanced columns and exports submitted answers without leaking draft
         ...occurrence,
         definition: {
           ...occurrence.definition,
-          kind: "night",
+          title: "Good evening",
+          template: "evening",
           steps: [
             { id: "journal", label: "Reflection", kind: "short_text" },
             { id: "draft", label: "Private note", kind: "short_text", optional: true },
@@ -567,7 +587,7 @@ it("exposes advanced columns and exports submitted answers without leaking draft
     nextCursor: null,
   });
   mount(<RitualHistory />);
-  await screen.findByRole("button", { name: /Evening Ritual/ });
+  await screen.findByRole("button", { name: /Good evening/ });
   await user.click(screen.getByRole("button", { name: "Table actions" }));
   await user.click(screen.getByRole("menuitem", { name: "Table Options" }));
   for (const label of ["Written Answer", "Outcome", "Scheduled Time", "Time Zone"]) {
@@ -576,7 +596,8 @@ it("exposes advanced columns and exports submitted answers without leaking draft
   await user.click(screen.getByRole("button", { name: "Done" }));
   expect(screen.getByText("Reflection: A useful reflection")).toBeInTheDocument();
   expect(screen.getByText("America/New_York")).toBeInTheDocument();
-  expect(screen.getByText(/Snoozed 1 time/)).toBeInTheDocument();
+  // Snooze is gone: legacy snooze actions no longer count anywhere in the table.
+  expect(screen.queryByText(/Snoozed/)).not.toBeInTheDocument();
   expect(screen.queryByText("Unsubmitted private draft")).not.toBeInTheDocument();
   await user.click(screen.getByRole("button", { name: "Table actions" }));
   await user.click(screen.getByRole("menuitem", { name: "Export Page" }));
@@ -651,7 +672,7 @@ it("distinguishes saved, empty, unchecked, removed-step and rejected-action evid
   };
   mocks.history.mockResolvedValue({ items: [row], nextCursor: null });
   mount(<RitualHistory />);
-  fireEvent.click(await screen.findByRole("button", { name: /Morning Ritual/ }));
+  fireEvent.click(await screen.findByRole("button", { name: /Good morning/ }));
   const dialog = screen.getByRole("dialog");
   expect(within(dialog).getByText("Done", { exact: true })).toBeVisible();
   expect(within(dialog).getByText("Not done (draft)")).toBeVisible();
@@ -670,7 +691,7 @@ it("explains configuration cancellation in the outcome column and filters it ser
     nextCursor: null,
   });
   mount(<RitualHistory />);
-  await screen.findByRole("button", { name: /Morning Ritual/ });
+  await screen.findByRole("button", { name: /Good morning/ });
   fireEvent.keyDown(screen.getByRole("button", { name: "Table actions" }), { key: "ArrowDown" });
   fireEvent.click(screen.getByRole("menuitem", { name: "Table Options" }));
   const written = screen.getByRole("checkbox", { name: "Written Answer" });
@@ -692,7 +713,7 @@ it("explains configuration cancellation in the outcome column and filters it ser
   fireEvent.click(
     within(screen.getByRole("dialog", { name: "Filters" })).getByRole("button", { name: "Done" }),
   );
-  fireEvent.click(await screen.findByRole("button", { name: /Morning Ritual/ }));
+  fireEvent.click(await screen.findByRole("button", { name: /Good morning/ }));
   expect(
     within(screen.getByRole("dialog")).queryByRole("button", { name: "Interaction Log" }),
   ).not.toBeInTheDocument();
@@ -706,17 +727,17 @@ it("recovers a now-empty cursor page without trapping the user beyond the last a
     ),
   );
   mount(<RitualHistory />);
-  await screen.findByRole("button", { name: /Morning Ritual/ });
+  await screen.findByRole("button", { name: /Good morning/ });
   fireEvent.click(screen.getByRole("button", { name: "Next" }));
   fireEvent.click(await screen.findByRole("button", { name: "Previous page" }));
-  expect(await screen.findByRole("button", { name: /Morning Ritual/ })).toBeVisible();
+  expect(await screen.findByRole("button", { name: /Good morning/ })).toBeVisible();
   expect(screen.getByRole("button", { name: "Previous" })).toBeDisabled();
 });
 
 it("applies month navigation and page-size changes through server criteria with a reset cursor", async () => {
   mocks.history.mockResolvedValue({ items: [occurrence], nextCursor: "next" });
   mount(<RitualHistory />);
-  await screen.findByRole("button", { name: /Morning Ritual/ });
+  await screen.findByRole("button", { name: /Good morning/ });
   fireEvent.click(screen.getByRole("button", { name: "Next" }));
   await waitFor(() => expect(mocks.history).toHaveBeenLastCalledWith("next", expect.anything()));
   fireEvent.click(screen.getByRole("button", { name: "Filters" }));
@@ -749,20 +770,15 @@ it("applies month navigation and page-size changes through server criteria with 
   );
 });
 
-it("summarizes multiple accepted snoozes while excluding a cancelled snooze", async () => {
+it("drops the snooze column and count but still labels legacy snooze and undone skips", async () => {
   mocks.history.mockResolvedValue({
     items: [
       {
         ...occurrence,
         actions: [
           { id: "one", kind: "snooze_confirmed", outcome: "applied", recordedAt: occurrence.dueAt },
-          { id: "two", kind: "snooze_confirmed", outcome: "applied", recordedAt: occurrence.dueAt },
-          {
-            id: "three",
-            kind: "snooze_cancelled",
-            outcome: "applied",
-            recordedAt: occurrence.dueAt,
-          },
+          { id: "two", kind: "skip_applied", outcome: "applied", recordedAt: occurrence.dueAt },
+          { id: "three", kind: "skip_undone", outcome: "applied", recordedAt: occurrence.dueAt },
         ],
       },
     ],
@@ -773,5 +789,32 @@ it("summarizes multiple accepted snoozes while excluding a cancelled snooze", as
     JSON.stringify({ order: ["ritual", "outcome"], hidden: [] }),
   );
   mount(<RitualHistory />);
-  expect(await screen.findByText(/Snoozed 2 times/)).toBeVisible();
+  const row = await screen.findByRole("button", { name: /Good morning/ });
+  expect(screen.queryByRole("columnheader", { name: "Snoozes" })).not.toBeInTheDocument();
+  expect(screen.queryByText(/Snoozed/)).not.toBeInTheDocument();
+  fireEvent.click(row);
+  const dialog = screen.getByRole("dialog");
+  expect(within(dialog).queryByText("Snoozes")).not.toBeInTheDocument();
+  fireEvent.click(within(dialog).getByRole("button", { name: "Interaction Log" }));
+  expect(within(dialog).getByText(/Skip undone/)).toBeVisible();
+});
+
+it("lists each ritual by title in the Ritual filter", async () => {
+  mocks.rituals.mockResolvedValue({
+    rituals: [morningRitual, eveningRitual, { id: "payday-id", title: "Payday", time: "09:00" }],
+  });
+  mount(<RitualHistory />);
+  await screen.findByRole("button", { name: /Good morning/ });
+  fireEvent.click(screen.getByRole("button", { name: "Filters" }));
+  fireEvent.keyDown(screen.getByRole("button", { name: /^Ritual:/ }), { key: "ArrowDown" });
+  expect(screen.getAllByRole("menuitemradio").map((item) => item.textContent?.trim())).toEqual(
+    expect.arrayContaining(["All rituals", "Good morning", "Good evening", "Payday"]),
+  );
+  fireEvent.click(screen.getByRole("menuitemradio", { name: /^Payday$/ }));
+  await waitFor(() =>
+    expect(mocks.history).toHaveBeenLastCalledWith(
+      undefined,
+      expect.objectContaining({ ritualId: "payday-id" }),
+    ),
+  );
 });

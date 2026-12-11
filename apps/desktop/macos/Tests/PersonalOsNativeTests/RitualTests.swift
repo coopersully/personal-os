@@ -32,8 +32,6 @@ final class RitualTests: XCTestCase {
   let current:[String:Any] = ["status":"pending", "dueAt":"1970-01-01T00:15:00Z", "expiresAt":"1970-01-01T00:30:00Z"]
   XCTAssertTrue(ritualShouldPresent(current, now:now, locked:false))
   XCTAssertFalse(ritualShouldPresent(current, now:now, locked:true))
-  var snoozed=current; snoozed["snoozedUntil"]="1970-01-01T00:20:00Z"
-  XCTAssertFalse(ritualShouldPresent(snoozed,now:now,locked:false))
   var done=current;done["status"]="completed"
   XCTAssertFalse(ritualShouldPresent(done,now:now,locked:false))
  }
@@ -84,7 +82,7 @@ extension RitualTests {
    backdrop.hide()
    XCTAssertFalse(backdrop.present(kind: "morning"))
    XCTAssertFalse(card.isVisible)
-   XCTAssertFalse(backdrop.present(kind: "night"))
+   XCTAssertFalse(backdrop.present(kind: "evening"))
   }
   if Thread.isMainThread { check() } else { DispatchQueue.main.sync(execute: check) }
  }

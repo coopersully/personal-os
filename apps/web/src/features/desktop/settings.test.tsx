@@ -865,7 +865,9 @@ describe("background setup", () => {
       notificationAlertsAvailable: true,
     };
     mocks.rituals.mockResolvedValue({
-      rituals: [{ kind: "morning", enabled: true, time: "08:00", timeZone: "America/New_York" }],
+      rituals: [
+        { template: "morning", enabled: true, time: "08:00", timeZone: "America/New_York" },
+      ],
     });
     mocks.invoke.mockImplementation(async (command: string) => {
       if (command === "desktop_settings") return status;
@@ -961,7 +963,9 @@ describe("background setup", () => {
 
   it("does not report a morning routine ready when automatic delivery is paused", async () => {
     mocks.rituals.mockResolvedValue({
-      rituals: [{ kind: "morning", enabled: true, time: "08:00", timeZone: "America/New_York" }],
+      rituals: [
+        { template: "morning", enabled: true, time: "08:00", timeZone: "America/New_York" },
+      ],
     });
     mount();
     await userEvent.click(await screen.findByRole("button", { name: "Review checks" }));
@@ -1198,7 +1202,7 @@ it.each([
   "deliveryHealth",
 ])("withholds routine readiness when %s needs attention", async (key) => {
   mocks.rituals.mockResolvedValue({
-    rituals: [{ kind: "morning", enabled: true, time: "08:00", timeZone: "UTC" }],
+    rituals: [{ template: "morning", enabled: true, time: "08:00", timeZone: "UTC" }],
   });
   mocks.invoke.mockImplementation(async (command: string) => {
     if (command === "desktop_settings") return status;

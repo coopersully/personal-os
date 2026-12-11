@@ -20,13 +20,12 @@ export function ritualDeviceId() {
 export const readRitualState = () =>
   isDesktop() ? invoke<RitualState>("ritual_state") : api.getCurrentRitual();
 export const openCurrentRitual = () => (isDesktop() ? invoke("ritual_open") : Promise.resolve());
-function nativeRitualMutations(autoConfirmRequestId?: string) {
+function nativeRitualMutations() {
   return createRitualsApiClient(<T>(path: string, init?: RequestInit) =>
     invoke<T>("ritual_mutate", {
       path,
       method: init?.method,
       body: JSON.parse(String(init?.body)),
-      ...(autoConfirmRequestId ? { autoConfirmRequestId } : {}),
     }),
   );
 }
@@ -37,13 +36,6 @@ export async function submitRitualAction(
   input: RitualActionInput,
 ): Promise<RitualActionResult> {
   if (!isDesktop()) return api.recordRitualAction(id, input);
-  // Persist the follow-up identifier with the press so native replay can finish after webview exit.
-  if (input.kind === "snooze") {
-    return nativeRitualMutations(crypto.randomUUID()).recordRitualAction(id, {
-      ...input,
-      requireConfirmation: true,
-    });
-  }
   return nativeRitualMutations().recordRitualAction(id, input);
 }
 

@@ -1,5 +1,34 @@
 # nohmi — Implementation Log
 
+## 2026-12-11 — Rituals become general definitions (NOH-59)
+
+[NOH-59](https://linear.app/nohmi/issue/NOH-59) step 1 of the [rituals spec](../design/redesigns/rituals/spec.md)
+build order. This is a hard cutover: the API, web, iPhone and Mac clients change together and an
+older installed client cannot read the new shape.
+
+- **Definitions:** a ritual has an owner workspace (Today, Tasks, Calendar, Finances or Mail), an
+  optional template (morning, evening, Sunday plan, payday), a schedule or event trigger, when its
+  window ends, and notification and Live Activity switches (Live Activity on by default for the
+  four templates). The one-morning/one-night limit and the `kind` column are gone; at most one
+  definition per template, up to ten enabled, and no two scheduled rituals at the same minute.
+  Rituals are saved at `PUT /v1/rituals/:id` and their data deleted at
+  `DELETE /v1/rituals/:id/data`; history filters by `ritualId`.
+- **Migration 0186:** renames stored `night` to `evening` with no alias, rewrites the definition,
+  revision and occurrence JSON, and drops `snoozedUntil` from stored occurrences.
+- **Steps:** up to 20; from the eighth step the editor shows a quiet note that long rituals take
+  more than two minutes. A ritual finishes on its own when every step, optional ones included, has
+  a submitted answer. Done stays available with a "remind me later" choice when only optional steps
+  are left.
+- **Snooze** is removed from the domain, the API and the Mac offline queue. **Skip** is one tap
+  with a ten-second Sonner Undo (`undo_skip`, recorded as `skip_undone`) while the window is open;
+  an offline skip on the Mac has no Undo.
+- **Sky:** the web ritual sky uses the iPhone sky presentation (gradient and haze from the shared
+  `ritualSkyPresentation`); the canvas clouds and atmosphere layers are removed.
+
+- Verified with domain, API integration (including a migration test from the old shape), web,
+  iPhone, Rust and Swift ritual tests. Not verified against production data or on an installed
+  iPhone build.
+
 ## 2026-12-10 — Friends and shared projects in Tasks
 
 A Project can be shared with up to 8 people ([spec](../specs/friends-and-shared-projects.md),

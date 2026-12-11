@@ -4,6 +4,7 @@ import {
   type RitualState,
   type RitualStep,
   ritualDefinitionInputSchema,
+  ritualStepSuggestion,
 } from "@personal-os/domain";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Reorder, useDragControls } from "motion/react";
@@ -70,7 +71,7 @@ export function RitualSettings({
 }: {
   timeZone: string;
   content?: "all" | "checklist";
-  view?: "overview" | "morning" | "night" | "history";
+  view?: "overview" | "morning" | "evening" | "history";
 }) {
   const query = useQuery({ queryKey: ["rituals"], queryFn: api.listRituals });
   // History owns its own collection query; a definitions failure must not block it.
@@ -93,12 +94,12 @@ export function RitualSettings({
       />
       {view === "overview" ? (
         <>
-          {(["morning", "night"] as const).map((kind) => (
+          {(["morning", "evening"] as const).map((kind) => (
             <RitualForm
               key={kind}
               kind={kind}
               content="schedule"
-              definition={query.data.rituals.find((d) => d.kind === kind)}
+              definition={query.data.rituals.find((d) => d.template === kind)}
               timeZone={timeZone}
             />
           ))}
@@ -117,12 +118,12 @@ export function RitualSettings({
             <RitualDataAction />
           </div>
         </>
-      ) : view === "morning" || view === "night" ? (
+      ) : view === "morning" || view === "evening" ? (
         <RitualForm
           key={view}
           kind={view}
           content={content}
-          definition={query.data.rituals.find((d) => d.kind === view)}
+          definition={query.data.rituals.find((d) => d.template === view)}
           timeZone={timeZone}
         />
       ) : null}
@@ -130,19 +131,24 @@ export function RitualSettings({
   );
 }
 function initialDraft(
-  kind: "morning" | "night",
+  kind: "morning" | "evening",
   definition: RitualDefinition | undefined,
   timeZone: string,
 ) {
+  const time = definition?.time ?? (kind === "morning" ? "06:00" : "21:00");
   return {
-    kind,
+    owner: definition?.owner ?? ("today" as const),
+    template: kind,
     title:
-      definition?.title === "Good night"
-        ? "Good evening"
-        : (definition?.title ?? `Good ${kind === "morning" ? "morning" : "evening"}`),
+      definition?.title === "Good night" ? "Good evening" : (definition?.title ?? `Good ${kind}`),
     enabled: definition?.enabled ?? false,
-    reminderTime: defaultRitualReminderTime(definition ?? { kind }),
-    time: definition?.time ?? (kind === "morning" ? "06:00" : "21:00"),
+    trigger: definition?.trigger ?? ("schedule" as const),
+    eventKind: definition?.eventKind ?? null,
+    windowEnds: definition?.windowEnds ?? ("next_ritual" as const),
+    notify: definition?.notify ?? true,
+    liveActivity: definition?.liveActivity ?? true,
+    reminderTime: defaultRitualReminderTime(definition ?? { template: kind, time }),
+    time,
     timeZone,
     steps: definition?.steps ?? [
       { id: crypto.randomUUID(), label: "Brush your teeth", kind: "checkbox" as const },
@@ -156,7 +162,7 @@ function RitualForm({
   definition,
   timeZone,
 }: {
-  kind: "morning" | "night";
+  kind: "morning" | "evening";
   content: "all" | "schedule" | "checklist";
   definition?: RitualDefinition | undefined;
   timeZone: string;
@@ -165,6 +171,8 @@ function RitualForm({
   const label = kind === "morning" ? "Morning" : "Evening";
   const [draft, setDraft] = useState(() => initialDraft(kind, definition, timeZone));
   const revision = useRef(definition?.revision ?? 0);
+  // A new ritual gets its ID here, so retried creates stay one ritual.
+  const ritualId = useRef(definition?.id ?? crypto.randomUUID());
   const saved = useRef(JSON.stringify(draft));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -180,11 +188,13 @@ function RitualForm({
     if (previousDefinitionId.current && !definition) {
       const reset = initialDraft(kind, undefined, timeZone);
       revision.current = 0;
+      ritualId.current = crypto.randomUUID();
       saved.current = JSON.stringify(reset);
       setDraft(reset);
       setError("");
       setPreview(null);
     }
+    if (definition) ritualId.current = definition.id;
     if (!busy && definition && definition.revision > revision.current) {
       const remote = initialDraft(kind, definition, timeZone);
       const base = JSON.parse(saved.current) as typeof draft;
@@ -239,12 +249,12 @@ function RitualForm({
       void api
         // A successful retry can refresh only the revision, leaving serialized
         // fields unchanged. Read its current value when the debounce dispatches.
-        .saveRitual({ ...value.data, expectedRevision: revision.current })
+        .saveRitual(ritualId.current, { ...value.data, expectedRevision: revision.current })
         .then((result) => {
           revision.current = result.revision;
           saved.current = serialized;
           cache.setQueryData<{ rituals: RitualDefinition[] }>(["rituals"], (old) => ({
-            rituals: [...(old?.rituals ?? []).filter((item) => item.kind !== kind), result],
+            rituals: [...(old?.rituals ?? []).filter((item) => item.id !== result.id), result],
           }));
           void cache.invalidateQueries({ queryKey: ["rituals"] });
         })
@@ -273,7 +283,7 @@ function RitualForm({
         .finally(() => setBusy(false));
     }, 500);
     return () => clearTimeout(timer);
-  }, [serialized, dirty, busy, error, cache, kind]);
+  }, [serialized, dirty, busy, error, cache]);
   async function retrySaving() {
     setBusy(true);
     try {
@@ -302,7 +312,7 @@ function RitualForm({
   }
   const previewDefinition: RitualDefinition = {
     ...draft,
-    id: definition?.id ?? `preview-${kind}`,
+    id: ritualId.current,
     revision: revision.current || 1,
     enabledAt: definition?.enabledAt ?? new Date().toISOString(),
   };
@@ -398,7 +408,7 @@ function RitualForm({
             ) : null}
           </SettingsSection>
           <div className="flex justify-end gap-2">
-            <RitualDataAction kind={kind} disabled={busy || dirty || opening} />
+            <RitualDataAction ritual={definition} disabled={busy || dirty || opening} />
           </div>
           <div className="flex flex-col items-start gap-3 empty:hidden">
             {isDesktop() ? (
@@ -455,6 +465,11 @@ function RitualForm({
           }
         >
           <div className="flex flex-col gap-5">
+            {ritualStepSuggestion(draft.steps.length) ? (
+              <p className="text-xs text-muted-foreground">
+                {ritualStepSuggestion(draft.steps.length)}
+              </p>
+            ) : null}
             <Reorder.Group
               as="div"
               axis="y"

@@ -10,7 +10,6 @@ func ritualDate(_ value: Any?) -> Date? {
 }
 func ritualShouldPresent(_ current:[String:Any],now:Date,locked:Bool)->Bool {
  guard !locked,current["status"] as? String == "pending",let due=ritualDate(current["dueAt"]),let expiry=ritualDate(current["expiresAt"]),due<=now,now<expiry else {return false}
- if let snooze=ritualDate(current["snoozedUntil"]),now<snooze {return false}
  return true
 }
 // macOS omits CGSSessionScreenIsLocked in a normal unlocked console session.
@@ -160,7 +159,7 @@ final class RitualBackdrop {
   if animate {
    orderFront(window)
    introSound?.stop()
-   let name = kind == "night" ? "ritual-night-intro" : "ritual-morning-intro"
+   let name = kind == "evening" ? "ritual-night-intro" : "ritual-morning-intro"
    if let url = Bundle.main.url(forResource: name, withExtension: "wav", subdirectory: "sounds") {
     introSound = NSSound(contentsOf: url, byReference: true)
     introSound?.play()

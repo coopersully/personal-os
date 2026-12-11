@@ -6475,7 +6475,7 @@ function SettingsPageContent({
         <RitualSettings view="morning" content="checklist" timeZone={user.planningTimezone} />
       ) : null}
       {section === "ritual-evening" ? (
-        <RitualSettings view="night" content="checklist" timeZone={user.planningTimezone} />
+        <RitualSettings view="evening" content="checklist" timeZone={user.planningTimezone} />
       ) : null}
       {section === "ritual-history" ? (
         <RitualSettings view="history" timeZone={user.planningTimezone} />

@@ -312,7 +312,7 @@ test("the desktop ritual rests as a card and skips with one tap", async ({ page 
   });
   if (viewport) await page.setViewportSize(viewport);
   // Skip is one tap: no dialog, no hold.
-  await page.getByRole("button", { name: "Skip", exact: true }).click();
+  await page.getByRole("button", { name: /^Skip$/ }).click();
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await expect(page.getByRole("button", { name: /Hold to skip/ })).toHaveCount(0);
   await expect(page.getByText("You’re up to date.")).toBeVisible();
@@ -516,7 +516,7 @@ test("a closed Today ritual survives reload, another client can settle it, and s
     expect(again.ok()).toBe(true);
     await page.reload();
     await expect(card).toBeVisible({ timeout: 15000 });
-    await ritual.getByRole("button", { name: "Skip", exact: true }).click();
+    await ritual.getByRole("button", { name: /^Skip$/ }).click();
     await expect(page.getByRole("dialog")).toHaveCount(0);
     await expect(page.getByText("Skipped Browser evening")).toBeVisible();
     await expect(ritual).toHaveCount(0);

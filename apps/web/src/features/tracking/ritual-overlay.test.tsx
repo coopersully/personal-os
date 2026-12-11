@@ -63,7 +63,7 @@ it("keeps minimize and skip beside completion and offers no snooze", () => {
   const done = screen.getByRole("button", { name: "Done" });
   const footer = done.closest('[data-slot="card-footer"]');
   expect(footer).toContainElement(screen.getByRole("button", { name: "Minimize" }));
-  expect(footer).toContainElement(screen.getByRole("button", { name: "Skip", exact: true }));
+  expect(footer).toContainElement(screen.getByRole("button", { name: /^Skip$/ }));
   expect(screen.queryByRole("button", { name: /snooze/i })).not.toBeInTheDocument();
   fireEvent.click(screen.getByRole("button", { name: "Minimize" }));
   expect(minimize).toHaveBeenCalledTimes(1);
@@ -76,7 +76,7 @@ it("shows no Done button when every step is required, only how many steps remain
   expect(screen.queryByRole("button", { name: "Done" })).not.toBeInTheDocument();
   const progress = screen.getByText("2 left · finishes after the last step");
   expect(progress.closest('[data-slot="card-footer"]')).toContainElement(
-    screen.getByRole("button", { name: "Skip", exact: true }),
+    screen.getByRole("button", { name: /^Skip$/ }),
   );
 });
 
@@ -134,9 +134,7 @@ it("autosaves text after a short pause", async () => {
       expect.objectContaining({ submitted: true, value: "Today" }),
     ),
   );
-  await waitFor(() =>
-    expect(screen.getByRole("button", { name: "Skip", exact: true })).toBeEnabled(),
-  );
+  await waitFor(() => expect(screen.getByRole("button", { name: /^Skip$/ })).toBeEnabled());
 });
 
 it("keeps unsaved text after failure and enables explicit completion only after all answers save", async () => {
@@ -202,7 +200,7 @@ it("skips with one tap and no dialog, confirming through Sonner with an Undo", a
       act={action}
     />,
   );
-  fireEvent.click(screen.getByRole("button", { name: "Skip", exact: true }));
+  fireEvent.click(screen.getByRole("button", { name: /^Skip$/ }));
   expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   expect(screen.queryByRole("button", { name: /hold to skip/i })).not.toBeInTheDocument();
   await waitFor(() => expect(action).toHaveBeenCalledTimes(1));
@@ -215,7 +213,7 @@ it("skips with one tap and no dialog, confirming through Sonner with an Undo", a
   );
   expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   expect(screen.queryByText("This ritual changed. Please try again.")).not.toBeInTheDocument();
-  fireEvent.click(screen.getByRole("button", { name: "Skip", exact: true }));
+  fireEvent.click(screen.getByRole("button", { name: /^Skip$/ }));
   await waitFor(() =>
     expect(toast.success).toHaveBeenCalledWith("Skipped Good morning", expect.anything()),
   );
@@ -263,7 +261,7 @@ it("offers no Undo for a skip still waiting to sync on this Mac", async () => {
     },
   });
   render(<RitualChecklist state={state} saveResponse={vi.fn()} act={action} />);
-  fireEvent.click(screen.getByRole("button", { name: "Skip", exact: true }));
+  fireEvent.click(screen.getByRole("button", { name: /^Skip$/ }));
   await waitFor(() =>
     expect(toast.success).toHaveBeenCalledWith(
       "Good morning is skipped on this Mac and waiting to sync.",
@@ -284,7 +282,7 @@ it("reports through Sonner when the Undo fails", async () => {
     })
     .mockRejectedValueOnce(new Error("offline"));
   render(<RitualChecklist state={state} saveResponse={vi.fn()} act={action} />);
-  fireEvent.click(screen.getByRole("button", { name: "Skip", exact: true }));
+  fireEvent.click(screen.getByRole("button", { name: /^Skip$/ }));
   await waitFor(() => expect(toast.success).toHaveBeenCalledTimes(1));
   const options = vi.mocked(toast.success).mock.calls[0]?.[1];
   const undo = options?.action as { onClick: (event: never) => void } | undefined;
@@ -313,9 +311,7 @@ it("adopts a newer remote correction without resubmitting an already saved local
   fireEvent.change(screen.getByRole("textbox", { name: "Journal" }), {
     target: { value: "Local answer" },
   });
-  await waitFor(() =>
-    expect(screen.getByRole("button", { name: "Skip", exact: true })).toBeEnabled(),
-  );
+  await waitFor(() => expect(screen.getByRole("button", { name: /^Skip$/ })).toBeEnabled());
   expect(response).toHaveBeenCalledTimes(1);
   const remote = {
     ...saved,
@@ -401,9 +397,7 @@ it("does not retry a failed draft at the same revision, but resumes after a newe
     "journal",
     expect.objectContaining({ value: "Unsaved answer", expectedRevision: 2 }),
   );
-  await waitFor(() =>
-    expect(screen.getByRole("button", { name: "Skip", exact: true })).toBeEnabled(),
-  );
+  await waitFor(() => expect(screen.getByRole("button", { name: /^Skip$/ })).toBeEnabled());
 });
 
 it("retries readiness while preserving its visible error across successful state polling", async () => {
@@ -642,13 +636,11 @@ it("keeps failed answers retryable and permits discarding only local drafts to r
   await screen.findByRole("button", { name: "Retry saving" });
   expect(screen.getByRole("textbox", { name: "Journal" })).toHaveValue("Keep this answer");
   expect(screen.queryByText("Saving")).not.toBeInTheDocument();
-  expect(screen.getByRole("button", { name: "Skip", exact: true })).toBeDisabled();
+  expect(screen.getByRole("button", { name: /^Skip$/ })).toBeDisabled();
   fireEvent.click(screen.getByRole("button", { name: "Retry saving" }));
   await waitFor(() => expect(response).toHaveBeenCalledTimes(2));
   fireEvent.click(await screen.findByRole("button", { name: "Discard unsaved changes" }));
-  await waitFor(() =>
-    expect(screen.getByRole("button", { name: "Skip", exact: true })).toBeEnabled(),
-  );
+  await waitFor(() => expect(screen.getByRole("button", { name: /^Skip$/ })).toBeEnabled());
   expect(screen.getByRole("textbox", { name: "Journal" })).toHaveValue("");
 });
 
@@ -786,7 +778,7 @@ it("confirms a queued evening skip through Sonner", async () => {
   vi.mocked(toast.success).mockClear();
   const action = vi.fn().mockResolvedValue({ outcome: "applied", state: night });
   render(<RitualChecklist state={night} saveResponse={vi.fn()} act={action} />);
-  fireEvent.click(screen.getByRole("button", { name: "Skip", exact: true }));
+  fireEvent.click(screen.getByRole("button", { name: /^Skip$/ }));
   await waitFor(() =>
     expect(toast.success).toHaveBeenCalledWith(
       "Good evening is skipped on this Mac and waiting to sync.",
@@ -809,7 +801,7 @@ it("clears the skip progress toast when the skip needs confirmation instead", as
   });
   render(<RitualChecklist state={state} saveResponse={vi.fn()} act={action} />);
   vi.mocked(toast.dismiss).mockClear();
-  fireEvent.click(screen.getByRole("button", { name: "Skip", exact: true }));
+  fireEvent.click(screen.getByRole("button", { name: /^Skip$/ }));
   await waitFor(() => expect(toast.dismiss).toHaveBeenCalledTimes(2));
   const loading = vi.mocked(toast.loading).mock.calls.at(-1);
   expect(vi.mocked(toast.dismiss).mock.calls.at(-1)?.[0]).toBe(loading?.[1]?.id);

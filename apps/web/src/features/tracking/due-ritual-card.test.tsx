@@ -429,7 +429,7 @@ it("skips from the opened steps with one tap", async () => {
   setup();
   await openRitual();
   // The opened checklist keeps its longer escape label.
-  const skip = screen.getByRole("button", { name: "Skip", exact: true });
+  const skip = screen.getByRole("button", { name: /^Skip$/ });
   skip.focus();
   fireEvent.click(skip);
   expect(screen.queryByRole("dialog")).not.toBeInTheDocument();

@@ -1,0 +1,357 @@
+import { ApiClientError } from "@personal-os/api-client";
+import {
+  latestRitualResponses,
+  type RitualActionInput,
+  type RitualOccurrence,
+  type RitualState,
+  type RitualStep,
+  ritualAnswerIsValid,
+  ritualDefinitionForDate,
+  ritualIsAnswered,
+  ritualShouldPresent,
+} from "@personal-os/domain";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { randomUUID } from "expo-crypto";
+import { useEffect, useRef, useState } from "react";
+import {
+  Modal,
+  Pressable,
+  type StyleProp,
+  Text,
+  TextInput,
+  View,
+  type ViewStyle,
+} from "react-native";
+import { toast } from "sonner-native";
+import { Icon } from "../../components/icons";
+import { SheetHeader } from "../../components/sheet-header";
+import { radius, spacing, useTheme } from "../../theme";
+import { useAuth } from "../auth/context";
+import { ritualDeviceId } from "../rituals/device";
+import { errorMessage } from "../tasks/data";
+
+const ritualKey = (owner: string | undefined) => ["today", owner, "ritual"] as const;
+type Snapshot = { state: RitualState; receivedAt: number };
+const isConflict = (error: unknown) => error instanceof ApiClientError && error.status === 409;
+const ritualName = (occurrence: RitualOccurrence) =>
+  occurrence.definition.kind === "night" ? "Evening check-in" : "Morning check-in";
+
+/**
+ * The due morning or evening ritual as a resting card. It never covers the screen and never opens
+ * itself: the person opens the checklist when ready. Skip is one tap (Dec 8 rituals decision 6)
+ * with no Undo, because the ritual API has no un-skip. Streaks are a quiet number only.
+ *
+ * Seam: ritual pre-fill belongs here once an agent is connected (`glance.agentConnected`); there
+ * is no pre-fill API yet, so the checklist always starts from the person's own answers.
+ */
+export function TodayRitualCard({ style }: { style?: StyleProp<ViewStyle> } = {}) {
+  const t = useTheme();
+  const { session, state: auth } = useAuth();
+  const api = session.api();
+  const owner = auth.user?.id;
+  const client = useQueryClient();
+  const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const query = useQuery({
+    queryKey: ritualKey(owner),
+    queryFn: async (): Promise<Snapshot> => ({
+      state: await api.getCurrentRitual(),
+      receivedAt: Date.now(),
+    }),
+    enabled: !!owner,
+    refetchInterval: 60_000,
+    meta: { scopedReadFeedback: true },
+  });
+  // A failed read never hides the card silently: one deduplicated, retryable Sonner error.
+  const feedbackId = `today-ritual-${owner}`;
+  const failed = query.isError;
+  const refetch = useRef(query.refetch);
+  refetch.current = query.refetch;
+  useEffect(() => {
+    if (failed)
+      toast.error("Couldn’t check your check-in", {
+        id: feedbackId,
+        description: "Today will try again shortly.",
+        action: { label: "Retry", onClick: () => void refetch.current() },
+      });
+    else toast.dismiss(feedbackId);
+  }, [failed, feedbackId]);
+  useEffect(() => () => void toast.dismiss(feedbackId), [feedbackId]);
+  // Answers, Done and Skip run one at a time so each write carries the latest revision.
+  const queue = useRef<Promise<unknown>>(Promise.resolve());
+
+  const snapshot = query.data;
+  const occurrence = snapshot?.state.current ?? null;
+  // Server time plus elapsed local time, so a wrong device clock cannot show or hide the card.
+  const now = snapshot
+    ? new Date(Date.parse(snapshot.state.serverNow) + Date.now() - snapshot.receivedAt)
+    : null;
+  if (!snapshot || !occurrence || !now || !ritualShouldPresent(occurrence, now.toISOString()))
+    return null;
+  const current = occurrence;
+  const steps = ritualDefinitionForDate(current.definition, current.scheduledLocalDate).steps;
+  const name = ritualName(current);
+  const accept = (next: RitualState) =>
+    client.setQueryData<Snapshot>(ritualKey(owner), { state: next, receivedAt: Date.now() });
+  /** The occurrence as the cache holds it now, or null once it is settled or replaced. */
+  const latest = () => {
+    const cached = client.getQueryData<Snapshot>(ritualKey(owner))?.state.current;
+    return cached?.id === current.id && cached.status === "pending" ? cached : null;
+  };
+  const reread = async () => accept(await api.getCurrentRitual());
+  const mutation = async (revision: number) => ({
+    requestId: randomUUID(),
+    deviceId: await ritualDeviceId(),
+    expectedRevision: revision,
+    observedAt: new Date().toISOString(),
+  });
+  function enqueue<T>(work: () => Promise<T>) {
+    const next = queue.current.then(work, work);
+    queue.current = next.catch(() => {});
+    return next;
+  }
+
+  /** Records Done or Skip at the latest revision; one revision conflict rereads and reapplies. */
+  async function act(kind: Extract<RitualActionInput["kind"], "skip" | "complete">) {
+    if (busy) return;
+    setBusy(true);
+    const id = toast.loading(kind === "skip" ? "Skipping check-in…" : "Finishing check-in…");
+    try {
+      const outcome = await enqueue(async () => {
+        for (let attempt = 0; attempt < 2; attempt++) {
+          const target = latest();
+          if (!target) return "changed";
+          const result = await api.recordRitualAction(target.id, {
+            ...(await mutation(target.revision)),
+            kind,
+          });
+          accept(result.state);
+          if (result.outcome === "applied") return "applied";
+          if (result.outcome !== "conflict") return "changed";
+        }
+        return "changed";
+      });
+      if (outcome === "applied") {
+        toast.success(kind === "skip" ? "Check-in skipped" : "Check-in complete", { id });
+        setOpen(false);
+      } else
+        toast.error("This check-in changed", { id, description: "Open it again to continue." });
+    } catch (error) {
+      toast.error(
+        kind === "skip" ? "Couldn’t skip this check-in" : "Couldn’t finish this check-in",
+        { id, description: errorMessage(error) },
+      );
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  /** Answers save silently in order; a revision conflict rereads once, then only a failure toasts. */
+  function answer(step: RitualStep, value: string | boolean) {
+    const save = async () => {
+      const target = latest();
+      if (!target) return;
+      accept(
+        await api.saveRitualResponse(target.id, step.id, {
+          ...(await mutation(target.revision)),
+          value,
+          submitted: ritualAnswerIsValid(step, value),
+        }),
+      );
+    };
+    void enqueue(async () => {
+      try {
+        try {
+          await save();
+        } catch (error) {
+          if (!isConflict(error)) throw error;
+          await reread();
+          await save();
+        }
+      } catch (error) {
+        toast.error("Couldn’t save this answer", { description: errorMessage(error) });
+      }
+    });
+  }
+
+  const answers = latestRitualResponses(current);
+  const streak = snapshot.state.streakCount ?? 0;
+  return (
+    <View
+      accessibilityLabel={name}
+      style={[
+        {
+          backgroundColor: t.surface,
+          borderRadius: radius.panel,
+          padding: spacing.md,
+          gap: spacing.sm,
+        },
+        style,
+      ]}
+    >
+      <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.sm }}>
+        <Icon name="today" color={t.secondary} size={16} />
+        <View style={{ flex: 1, gap: 2 }}>
+          <Text style={{ color: t.ink, fontSize: 16, fontWeight: "600" }}>{name}</Text>
+          <Text style={{ color: t.secondary, fontSize: 13 }}>
+            {[
+              `${steps.length} ${steps.length === 1 ? "step" : "steps"}`,
+              streak > 1 ? `${streak}-day streak` : null,
+            ]
+              .filter(Boolean)
+              .join(" · ")}
+          </Text>
+        </View>
+      </View>
+      <View style={{ flexDirection: "row", gap: spacing.sm }}>
+        <CardButton
+          label="Open"
+          accessibilityLabel={`Open ${name.toLowerCase()}`}
+          primary
+          onPress={() => setOpen(true)}
+        />
+        <CardButton
+          label="Skip"
+          accessibilityLabel={`Skip ${name.toLowerCase()}`}
+          disabled={busy}
+          onPress={() => void act("skip")}
+        />
+      </View>
+      <Modal
+        visible={open}
+        animationType="slide"
+        presentationStyle="pageSheet"
+        onRequestClose={() => setOpen(false)}
+      >
+        <View style={{ flex: 1, backgroundColor: t.canvas }}>
+          <SheetHeader title={name} onClose={() => setOpen(false)} />
+          <View style={{ padding: spacing.lg, gap: spacing.sm }}>
+            {steps.map((step) => (
+              <RitualStepRow
+                key={step.id}
+                step={step}
+                value={answers[step.id]?.value}
+                save={(value) => answer(step, value)}
+              />
+            ))}
+            <CardButton
+              label="Done"
+              primary
+              disabled={busy || !ritualIsAnswered(current)}
+              onPress={() => void act("complete")}
+            />
+          </View>
+        </View>
+      </Modal>
+    </View>
+  );
+}
+
+function RitualStepRow({
+  step,
+  value,
+  save,
+}: {
+  step: RitualStep;
+  value: string | boolean | undefined;
+  save: (value: string | boolean) => void;
+}) {
+  const t = useTheme();
+  const [draft, setDraft] = useState(typeof value === "string" ? value : "");
+  const label = step.optional ? `${step.label} (optional)` : step.label;
+  if (step.kind === "checkbox")
+    return (
+      <Pressable
+        accessibilityRole="checkbox"
+        accessibilityLabel={step.label}
+        accessibilityState={{ checked: value === true }}
+        onPress={() => save(value !== true)}
+        style={{ flexDirection: "row", alignItems: "center", gap: spacing.sm, minHeight: 44 }}
+      >
+        <Icon name={value === true ? "check" : "add"} color={t.secondary} size={18} />
+        <Text style={{ color: t.ink, fontSize: 16, flex: 1 }}>{label}</Text>
+      </Pressable>
+    );
+  if (step.kind === "multiple_choice")
+    return (
+      <View style={{ gap: spacing.xs }}>
+        <Text style={{ color: t.ink, fontSize: 16 }}>{label}</Text>
+        <View style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing.xs }}>
+          {step.options?.map((option) => (
+            <Pressable
+              key={option}
+              accessibilityRole="radio"
+              accessibilityState={{ checked: value === option }}
+              onPress={() => save(option)}
+              style={{
+                minHeight: 44,
+                justifyContent: "center",
+                paddingHorizontal: spacing.md,
+                borderRadius: 99,
+                backgroundColor: value === option ? t.ink : t.surface,
+              }}
+            >
+              <Text style={{ color: value === option ? t.canvas : t.ink }}>{option}</Text>
+            </Pressable>
+          ))}
+        </View>
+      </View>
+    );
+  return (
+    <View style={{ gap: spacing.xs }}>
+      <Text style={{ color: t.ink, fontSize: 16 }}>{label}</Text>
+      <TextInput
+        accessibilityLabel={step.label}
+        value={draft}
+        onChangeText={setDraft}
+        onBlur={() => draft !== value && save(draft)}
+        onSubmitEditing={() => draft !== value && save(draft)}
+        keyboardType={step.kind === "number" ? "decimal-pad" : "default"}
+        placeholder={step.kind === "time" ? "07:30" : step.kind === "date" ? "2026-12-07" : ""}
+        style={{
+          minHeight: 44,
+          borderRadius: radius.control,
+          backgroundColor: t.surface,
+          color: t.ink,
+          paddingHorizontal: spacing.md,
+        }}
+      />
+    </View>
+  );
+}
+
+function CardButton({
+  label,
+  accessibilityLabel,
+  onPress,
+  primary = false,
+  disabled = false,
+}: {
+  label: string;
+  accessibilityLabel?: string;
+  onPress: () => void;
+  primary?: boolean;
+  disabled?: boolean;
+}) {
+  const t = useTheme();
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={accessibilityLabel ?? label}
+      accessibilityState={{ disabled }}
+      disabled={disabled}
+      onPress={onPress}
+      style={{
+        minHeight: 44,
+        paddingHorizontal: spacing.lg,
+        justifyContent: "center",
+        alignItems: "center",
+        borderRadius: 99,
+        backgroundColor: primary ? t.ink : t.canvas,
+        opacity: disabled ? 0.5 : 1,
+      }}
+    >
+      <Text style={{ color: primary ? t.canvas : t.ink, fontWeight: "600" }}>{label}</Text>
+    </Pressable>
+  );
+}

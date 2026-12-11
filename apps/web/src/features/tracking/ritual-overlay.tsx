@@ -400,14 +400,17 @@ export function RitualChecklist({
   }
   async function escapeAction(kind: RitualActionInput["kind"]) {
     setBusy(true);
-    toast.dismiss(actionToast);
     const requestingReminders =
       kind === "complete" &&
       remindLater &&
       !!stateRef.current.current &&
       unfinishedOptionalRitualSteps(stateRef.current.current).length > 0;
+    // Sonner applies a dismissal on the next animation frame, so dismissing and then reusing the
+    // same id would remove the new loading/result toast (and its Undo) moments after it appears.
+    // Replace the previous toast in place instead.
     if (requestingReminders && !preview) toast.loading("Finishing ritual…", { id: actionToast });
-    if (kind === "skip" && !preview) toast.loading(ritualSkippingMessage, { id: actionToast });
+    else if (kind === "skip" && !preview) toast.loading(ritualSkippingMessage, { id: actionToast });
+    else toast.dismiss(actionToast);
     try {
       const result = await act({
         ...input(),

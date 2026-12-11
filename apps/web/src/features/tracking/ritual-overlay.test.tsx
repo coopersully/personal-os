@@ -774,6 +774,26 @@ it("says when streak history is unavailable and when changes need review", () =>
   expect(screen.getByRole("status")).toHaveTextContent("Changes need review in Ritual settings");
 });
 
+it("keeps the skip result toast by never dismissing the id it is about to reuse", async () => {
+  vi.mocked(toast.dismiss).mockClear();
+  vi.mocked(toast.success).mockClear();
+  const skipped = {
+    ...state,
+    current: { ...state.current!, status: "skipped" as const, revision: 2 },
+  };
+  const action = vi.fn().mockResolvedValue({ outcome: "applied", state: skipped });
+  render(<RitualChecklist state={state} saveResponse={vi.fn()} act={action} />);
+  fireEvent.click(screen.getByRole("button", { name: /^Skip$/ }));
+  await waitFor(() =>
+    expect(toast.success).toHaveBeenCalledWith(
+      "Skipped Good morning",
+      expect.objectContaining({ action: expect.objectContaining({ label: "Undo" }) }),
+    ),
+  );
+  // Sonner applies dismissals a frame later, so a dismiss here would remove the Undo toast.
+  expect(toast.dismiss).not.toHaveBeenCalled();
+});
+
 it("confirms a queued evening skip through Sonner", async () => {
   vi.mocked(toast.success).mockClear();
   const action = vi.fn().mockResolvedValue({ outcome: "applied", state: night });
@@ -802,7 +822,7 @@ it("clears the skip progress toast when the skip needs confirmation instead", as
   render(<RitualChecklist state={state} saveResponse={vi.fn()} act={action} />);
   vi.mocked(toast.dismiss).mockClear();
   fireEvent.click(screen.getByRole("button", { name: /^Skip$/ }));
-  await waitFor(() => expect(toast.dismiss).toHaveBeenCalledTimes(2));
+  await waitFor(() => expect(toast.dismiss).toHaveBeenCalledTimes(1));
   const loading = vi.mocked(toast.loading).mock.calls.at(-1);
   expect(vi.mocked(toast.dismiss).mock.calls.at(-1)?.[0]).toBe(loading?.[1]?.id);
   expect(toast.success).not.toHaveBeenCalled();

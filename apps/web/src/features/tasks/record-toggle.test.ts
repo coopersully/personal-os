@@ -15,7 +15,7 @@ vi.mock("../../api", () => ({ api: { getTask: h.getTask } }));
 vi.mock("./task-completion", () => ({
   useTaskCompletion: (options: unknown) => {
     h.completionOptions.push(options);
-    return { complete: h.complete, reopen: h.reopen, pending: false };
+    return { isCurrent: () => true, complete: h.complete, reopen: h.reopen, pending: false };
   },
 }));
 vi.mock("../reminders/reminder-completion", () => ({

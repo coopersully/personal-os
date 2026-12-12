@@ -386,7 +386,7 @@ import { TasksCreateButton, TasksSidebar } from "./features/tasks/page.js";
 import { TaskDialog } from "./features/tasks/task-dialog.js";
 import { TasksAppBarControls } from "./features/tasks/workspace-header.js";
 import { textingSettingsNavigationItem } from "./features/texting/manifest.js";
-import { TodayPage, todayGlanceQuery } from "./features/today/briefing.js";
+import { TodayPage, useTodayGlanceQuery } from "./features/today/briefing.js";
 import type { SearchAction } from "./features/workspace-search/catalog.js";
 import { WorkspaceFinder } from "./features/workspace-search/search.js";
 import { useWorkspacePreferences } from "./features/workspace-settings/preferences.js";
@@ -1325,7 +1325,11 @@ function AuthenticatedApp({ user }: { user: User }) {
     refetchInterval: 10 * 60_000,
     staleTime: 5 * 60_000,
   });
-  const todayGlance = useQuery({ ...todayGlanceQuery, enabled: isTodayWorkspace });
+  const glanceOptions = useTodayGlanceQuery();
+  const todayGlance = useQuery({
+    ...glanceOptions,
+    enabled: isTodayWorkspace && glanceOptions.enabled,
+  });
   // The narrow dock owns navigation below 900px, so the desktop sidebar has no
   // drawer to dismiss. Destinations still receive this hook so the dock's sheet
   // and the sidebar share one navigation contract.

@@ -1,4 +1,4 @@
-import { sameTaskQueryScope } from "@personal-os/client-features/tasks";
+import { scopedQueryKey } from "@personal-os/client-features/query";
 import {
   dayWords,
   type TodayGlance,
@@ -13,7 +13,7 @@ import { api, errorMessage } from "@/api";
 import { Button } from "@/components/ui/button";
 import { WorkspaceIcon, workspaceIdentities } from "@/components/workspace-identity";
 import { useTaskQueryScope } from "@/features/tasks/task-query";
-import { todayGlanceQuery } from "./glance-query";
+import { useTodayGlanceQuery } from "./glance-query";
 
 /**
  * Today's coverage footer. Every source says when it was checked, and a source that is not
@@ -80,18 +80,19 @@ const financeNeedsReconnect = (data: FinanceAccounts) =>
 
 /** Whether each failed source's own connection health says to reconnect. */
 function useReconnectNeeds(sources: TodayGlanceSource[]) {
+  const { scope } = useTaskQueryScope();
   const failed = (workspace: TodayGlanceWorkspace) =>
     sources.some((source) => source.workspace === workspace && source.coverage === "failed");
   const connectorsFailed = failed("mail") || failed("calendar");
   const connectors = useQuery({
-    enabled: connectorsFailed,
+    enabled: !!scope && connectorsFailed,
     queryFn: () => api.listConnectors(),
-    queryKey: connectorsKey,
+    queryKey: scopedQueryKey("connectors", "today", scope),
   });
   const finances = useQuery({
-    enabled: failed("finances"),
+    enabled: !!scope && failed("finances"),
     queryFn: () => api.listFinanceAccounts(),
-    queryKey: financeAccountsKey,
+    queryKey: scopedQueryKey("finance-accounts", "today", scope),
   });
   return (workspace: TodayGlanceWorkspace): boolean => {
     if (usesConnectors(workspace))
@@ -112,7 +113,8 @@ function useReconnectNeeds(sources: TodayGlanceSource[]) {
 export function useCoverageRetry() {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
-  const { scope, currentScope } = useTaskQueryScope();
+  const { scope, isCurrent } = useTaskQueryScope();
+  const glanceOptions = useTodayGlanceQuery();
   const retrying = useRef(new Set<TodayGlanceWorkspace>());
 
   /** Asks the workspace to sync and says whether its connection needs the person to reconnect. */
@@ -120,24 +122,26 @@ export function useCoverageRetry() {
     try {
       if (usesConnectors(workspace)) {
         const accounts = (await api.listConnectors()).filter(connectorServes(workspace));
+        if (!isCurrent()) return { reconnect: false };
         const reconnect = accounts.filter(connectorNeedsReconnect);
         await Promise.allSettled(
           accounts
             .filter((account) => !reconnect.includes(account))
             .map((account) => api.syncConnector(account.id)),
         );
-        void queryClient.invalidateQueries({ queryKey: connectorsKey });
+        if (isCurrent()) void queryClient.invalidateQueries({ queryKey: connectorsKey });
         return { reconnect: reconnect.length > 0 };
       }
       if (workspace === "finances") {
         const data = await api.listFinanceAccounts();
+        if (!isCurrent()) return { reconnect: false };
         // One sync per connected bank link; accounts that share a link sync together.
         const links = new Map<string, string>();
         for (const account of data.accounts)
           if (account.provider === "plaid" && account.status === "connected")
             links.set(account.providerConnectionId ?? account.id, account.id);
         await Promise.allSettled([...links.values()].map((id) => api.syncFinanceAccount(id)));
-        void queryClient.invalidateQueries({ queryKey: financeAccountsKey });
+        if (isCurrent()) void queryClient.invalidateQueries({ queryKey: financeAccountsKey });
         return { reconnect: financeNeedsReconnect(data) };
       }
     } catch {
@@ -147,39 +151,41 @@ export function useCoverageRetry() {
   }
 
   async function run(workspace: TodayGlanceWorkspace) {
-    const started = scope;
-    if (!started) return;
+    if (!isCurrent()) return;
     const label = workspaceIdentities[workspace].label;
     const id = toast.loading(`Checking ${label}…`);
     const { reconnect } = await syncWorkspace(workspace);
     // An account replaced during the sync gets no reread and no result.
-    if (!sameTaskQueryScope(currentScope(), started)) return void toast.dismiss(id);
+    if (!isCurrent()) return void toast.dismiss(id);
     let glance: TodayGlance;
     try {
-      glance = await queryClient.fetchQuery({ ...todayGlanceQuery, staleTime: 0 });
+      glance = await queryClient.fetchQuery({ ...glanceOptions, staleTime: 0 });
     } catch (error) {
-      if (!sameTaskQueryScope(currentScope(), started)) return void toast.dismiss(id);
+      if (!isCurrent()) return void toast.dismiss(id);
       toast.error(`Couldn’t check ${label}.`, { id, description: errorMessage(error) });
       return;
     }
-    if (!sameTaskQueryScope(currentScope(), started)) return void toast.dismiss(id);
+    if (!isCurrent()) return void toast.dismiss(id);
     const source = glance.sources.find((entry) => entry.workspace === workspace);
-    if (!source || source.coverage === "covered") toast.success(`${label} checked.`, { id });
-    else if (source.coverage === "stale")
+    if (source?.coverage === "covered") toast.success(`${label} checked.`, { id });
+    else if (source?.coverage === "stale")
       toast.info(`${label} is still syncing.`, {
         id,
         description: stillSyncingLine(source, glance.timeZone, new Date()),
       });
-    else if (reconnect)
+    else if (source?.coverage === "failed" && reconnect)
       toast.error(`${label} needs to be reconnected.`, {
         id,
         description: reconnectAdvice(workspace),
-        action: { label: "Reconnect", onClick: () => navigate(reconnectPath(workspace)) },
+        action: {
+          label: "Reconnect",
+          onClick: () => isCurrent() && navigate(reconnectPath(workspace)),
+        },
       });
-    else if (source.coverage === "not_connected")
+    else if (source?.coverage === "not_connected")
       toast.error(`${label} isn’t connected.`, {
         id,
-        action: { label: "Add", onClick: () => navigate(setupPath(workspace)) },
+        action: { label: "Add", onClick: () => isCurrent() && navigate(setupPath(workspace)) },
       });
     else
       toast.error(`${label} still couldn’t be checked.`, {

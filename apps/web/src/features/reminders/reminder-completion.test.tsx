@@ -76,3 +76,17 @@ it("drops a write that resolves after the account was replaced", async () => {
   expect(h.toast.success).not.toHaveBeenCalled();
   expect(h.toast.error).not.toHaveBeenCalled();
 });
+
+it("suppresses success and Undo when the account changes during refresh", async () => {
+  h.api.completeReminder = vi.fn(async () => ({ id, updatedAt: at(2) }));
+  vi.spyOn(queryClient, "invalidateQueries").mockImplementationOnce(async () => {
+    queryClient.setQueryData(["me"], { id: "user-b" });
+  });
+  const { result } = renderHook(() => useReminderCompletion(), { wrapper });
+  await act(async () => {
+    expect(await result.current.setCompleted(id, true, { expectedUpdatedAt: at(1) })).toBe(false);
+  });
+  expect(h.api.completeReminder).toHaveBeenCalledOnce();
+  expect(h.toast.dismiss).toHaveBeenCalledWith("toast-1");
+  expect(h.toast.success).not.toHaveBeenCalled();
+});

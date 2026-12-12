@@ -56,9 +56,10 @@ Start opens its steps in place. Skip offers a ten-second Undo while the window i
 On the Mac, the floating card remains opt-in through the `showDueRituals` desktop setting.
 See the [implementation log](../../product/implementation-log.md) for release status.
 
-**Web implementation (branch, stacked on the glance endpoint).** Web Today renders this
-briefing from the shared glance: verdict, needs you, checklist, coming up (next event and the money
-line), handled count and coverage. Completing a needs-you row keeps focus on the page: the next
+**Web implementation on the review branch.** The shared glance supplies the verdict, a single
+agent-only decision stack, Needs you, checklist, Coming up (next event and money), handled count
+and coverage. An account or server change resets Today. Late reads, answers, retries and Undo
+callbacks belong to the session that started them. Day labels refresh on focus and every minute. Completing a needs-you row keeps focus on the page: the next
 row's control, else the section heading. Coverage names an earlier check's day (“Checked
 yesterday 6:10”). A couldn’t-check or still-syncing source offers Retry, reported through one Sonner
 toast from loading to outcome and disabled until the signed-in account is known; Reconnect appears

@@ -23,6 +23,7 @@ export function useTaskOrReminderToggle() {
     try {
       return await api.getTask(recordId);
     } catch (error) {
+      if (!completion.isCurrent()) return null;
       toast.error(
         classifyMutationError(error, { action: "load this task", safeToRetry: true }).message,
       );
@@ -36,8 +37,9 @@ export function useTaskOrReminderToggle() {
     setBusy(true);
     try {
       if (kind === "reminder") return await reminders.setCompleted(recordId, done);
+      if (!completion.isCurrent()) return false;
       const task = await readTask(recordId);
-      if (!task) return false;
+      if (!task || !completion.isCurrent()) return false;
       // Unchecking offers a ten-second Undo that completes the revision the reopen returned.
       if (!done) return await completion.reopen(task, { offerUndo: true });
       const result = await completion.complete(task);

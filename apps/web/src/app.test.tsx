@@ -1962,7 +1962,8 @@ describe("Personal OS web app", () => {
     });
     setup("/today");
     const card = await screen.findByRole("region", { name: "Good morning" });
-    const layout = card.parentElement!;
+    const layout = card.parentElement;
+    if (!layout) throw new Error("Missing Today layout");
     expect(layout).toHaveAttribute("data-page", "today");
     // The card is the first content on Today (after the page's own feedback slot, if any).
     const contentBefore = Array.from(layout.children)
@@ -9491,7 +9492,9 @@ describe("Personal OS web app", () => {
     const readiness = () => ({
       route: desktopView.location.value,
       queries: [["me"], ["today-glance"]].map((queryKey) => {
-        const state = desktopView.queryClient.getQueryState(queryKey);
+        const state = desktopView.queryClient
+          .getQueryCache()
+          .find({ queryKey, exact: false })?.state;
         return {
           queryKey,
           status: state?.status ?? "missing",

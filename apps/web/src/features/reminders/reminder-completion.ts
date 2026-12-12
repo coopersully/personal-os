@@ -1,4 +1,3 @@
-import { sameTaskQueryScope, type TaskQueryScope } from "@personal-os/client-features/tasks";
 import type { Reminder } from "@personal-os/domain";
 import { useQueryClient } from "@tanstack/react-query";
 import { useRef, useState } from "react";
@@ -22,10 +21,9 @@ export function useReminderCompletion({
   transport?: ReminderCompletionTransport;
 } = {}) {
   const queryClient = useQueryClient();
-  const { scope, currentScope } = useTaskQueryScope();
+  const { isCurrent } = useTaskQueryScope();
   const lock = useRef(false);
   const [pending, setPending] = useState(false);
-  const live = (started: TaskQueryScope) => sameTaskQueryScope(currentScope(), started);
 
   /**
    * Sets a reminder's completion. With `expectedUpdatedAt` (Undo) the write guards on that exact
@@ -39,8 +37,7 @@ export function useReminderCompletion({
       offerUndo = true,
     }: { expectedUpdatedAt?: string; offerUndo?: boolean } = {},
   ): Promise<boolean> {
-    const started = scope;
-    if (!started || lock.current) return false;
+    if (!isCurrent() || lock.current) return false;
     lock.current = true;
     setPending(true);
     const id = toast.loading(done ? "Completing reminder…" : "Reopening reminder…");
@@ -48,13 +45,13 @@ export function useReminderCompletion({
       let saved: Reminder;
       try {
         const expected = expectedUpdatedAt ?? (await transport.getReminder(recordId)).updatedAt;
-        if (!live(started)) {
+        if (!isCurrent()) {
           toast.dismiss(id);
           return false;
         }
         saved = await transport.completeReminder(recordId, done, expected);
       } catch (error) {
-        if (!live(started)) {
+        if (!isCurrent()) {
           toast.dismiss(id);
           return false;
         }
@@ -67,11 +64,15 @@ export function useReminderCompletion({
         );
         return false;
       }
-      if (!live(started)) {
+      if (!isCurrent()) {
         toast.dismiss(id);
         return false;
       }
       await invalidateMaterial(queryClient);
+      if (!isCurrent()) {
+        toast.dismiss(id);
+        return false;
+      }
       toast.success(done ? "Reminder completed." : "Reminder reopened.", {
         id,
         ...(offerUndo

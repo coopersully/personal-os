@@ -135,8 +135,7 @@ decisions ([spec](../design/redesigns/rituals/spec.md)) adjusted the first draft
 
 Web Today (`apps/web/src/features/today/briefing.tsx`) now renders the
 [briefing contract](master-design.md#today-briefing-contract-decided-december-7-2026) from
-`GET /v1/today/glance` alone; it does not re-derive the verdict, order or coverage. Stacked on the
-glance endpoint (PR 505); not merged.
+`GET /v1/today/glance` alone; it does not re-derive the verdict, order or coverage. The shared glance is on main. The web briefing remains in review.
 
 - Shown: the verdict line (including “Last checked 6:10” when stale), at most five needs-you rows
   (title, one context line, workspace icon, link to the record), the daily checklist, the next
@@ -144,8 +143,8 @@ glance endpoint (PR 505); not merged.
   Finances, a “handled today” count linking
   to Activity, and a coverage row per source (“Checked 6:10”, “Still syncing · last checked 6:10”,
   “Couldn’t check”, “Not connected” with an “Add Mail”-style link). An earlier check names its day
-  (“Checked yesterday 6:10”). An unconnected calendar shows no “Coming up” section rather than an
-  empty one.
+  (“Checked yesterday 6:10”). An unconnected calendar never claims an empty schedule. The money line can
+  still appear on its own.
 - Coverage repair: a couldn’t-check or still-syncing source offers Retry, which syncs the owning
   workspace where the web client can and rereads the glance through one Sonner toast from loading
   to outcome; Retry stays disabled until the signed-in account is known. “Reconnect Mail”-style
@@ -155,16 +154,17 @@ glance endpoint (PR 505); not merged.
   uncheck. Tasks go through the shared compare-and-set completion, which now optionally offers
   Undo (reopening the exact completed revision); reminders offer Undo. Feedback is one Sonner
   toast from loading to result, with no inline copy.
-- With an agent connected, per-row reasons show and decision rows answer yes/no through the
-  existing schedule-proposal answer API. Without one, both stay hidden.
+- With an agent connected, Today shows one proposal at a time above Needs you and hides
+  acknowledged answers during refresh. Reasons and decisions stay hidden without an agent.
+- Glance reads are scoped to the account and server. Task and reminder writes, Undo, coverage
+  retries and proposal answers check the initiating session before continuing or showing results.
+  Day labels update on focus and once a minute.
 - Removed from web Today: the schedule timeline, all-day strip, conditions card, the “up next”
   commitment queue with its range filters and pagination, and the local demo card dashboard.
 - Seams: the checklist still comes from the glance seam until the Tasks daily checklist lands
-  (draft PR 470). The due ritual card now sits above the briefing on this local integration branch. “Handled for you” is a count, not an
+  (draft PR 470). The due ritual card now sits above the briefing on the review branch. “Handled for you” is a count, not an
   expandable list.
-- Verified with component unit tests, updated app tests and the Playwright `product`,
-  `installed-task-journey` and `mobile-navigation-refresh` specs on desktop and mobile Chromium.
-  Not verified against a live API or in production.
+- See the [Web Today verification record](../issues/today/05-web-today.md) for checks and gaps.
 
 ## 2026-12-07 — Today glance: server endpoint and MCP tool
 

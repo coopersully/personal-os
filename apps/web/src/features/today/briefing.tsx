@@ -9,7 +9,7 @@ import {
 } from "@personal-os/domain";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type * as React from "react";
-import { useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { toast } from "sonner";
 import { api } from "@/api";
@@ -28,11 +28,12 @@ import {
 } from "@/components/ui/item";
 import { WorkspaceIcon } from "@/components/workspace-identity";
 import { useTaskOrReminderToggle } from "@/features/tasks/record-toggle";
+import { useTaskQueryScope } from "@/features/tasks/task-query";
 import { DueRitualCard } from "@/features/tracking/due-ritual-card";
 import { classifyMutationError } from "@/lib/feedback";
 import { invalidateMaterial } from "@/lib/material-queries";
 import { CoverageSection } from "./coverage";
-import { todayGlanceQuery } from "./glance-query";
+import { useTodayGlanceQuery } from "./glance-query";
 
 /**
  * Today's verdict-first briefing (December 7, 2026 contract). The server's glance is the single
@@ -40,7 +41,7 @@ import { todayGlanceQuery } from "./glance-query";
  * records; every row links to its workspace record and every in-place write goes through that
  * workspace's own API.
  */
-export { todayGlanceQuery, todayGlanceQueryKey } from "./glance-query";
+export { useTodayGlanceQuery } from "./glance-query";
 
 function focusTodayContent() {
   const verdict = document.querySelector<HTMLElement>(".today-briefing__verdict");
@@ -53,9 +54,10 @@ function focusTodayContent() {
 }
 
 export function TodayPage() {
-  const userId = useQuery({ queryKey: ["me"], queryFn: api.getMe }).data?.id;
+  const { scope, generation } = useTaskQueryScope();
+  const userId = scope?.accountId;
   return (
-    <div className="today-briefing" data-page="today">
+    <div key={JSON.stringify([scope, generation])} className="today-briefing" data-page="today">
       {userId ? <DueRitualCard key={userId} userId={userId} onSettled={focusTodayContent} /> : null}
       <BriefingContent />
     </div>
@@ -63,7 +65,18 @@ export function TodayPage() {
 }
 
 function BriefingContent() {
-  const glance = useQuery(todayGlanceQuery);
+  const glance = useQuery(useTodayGlanceQuery());
+  // Refresh day words even when polling returns identical data across midnight.
+  const [now, setNow] = useState(() => new Date());
+  useEffect(() => {
+    const refresh = () => setNow(new Date());
+    const timer = window.setInterval(refresh, 60_000);
+    window.addEventListener("focus", refresh);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener("focus", refresh);
+    };
+  }, []);
   if (glance.isError && !glance.data)
     return (
       <InlineError
@@ -76,7 +89,7 @@ function BriefingContent() {
   return (
     <>
       <QueryFeedback query={glance} title="Couldn’t refresh today’s briefing." staleOnly />
-      <TodayBriefing glance={glance.data} />
+      <TodayBriefing glance={glance.data} now={now} />
     </>
   );
 }
@@ -90,11 +103,9 @@ export function TodayBriefing({
   now?: Date;
 }) {
   const { agentConnected, timeZone } = glance;
-  // Decision rows and per-row reasons are agent-only; the server sends none without an agent,
-  // and the renderer keeps them hidden even if a stale payload carries one.
-  const needsYou = (
-    agentConnected ? glance.needsYou : glance.needsYou.filter((item) => item.kind !== "decision")
-  ).slice(0, TODAY_GLANCE_NEEDS_YOU_LIMIT);
+  const items = glance.needsYou.slice(0, TODAY_GLANCE_NEEDS_YOU_LIMIT);
+  const needsYou = items.filter((item) => item.kind !== "decision");
+  const decisions = agentConnected ? items.filter(isDecision) : [];
   const calendar = glance.sources.find((source) => source.workspace === "calendar");
   const verdictRef = useRef<HTMLHeadingElement>(null);
   const needsYouFocus = useRowFocusHandoff(needsYou, verdictRef);
@@ -109,6 +120,7 @@ export function TodayBriefing({
         {todayGlanceVerdictLine(glance.verdict, timeZone, now)}
       </h2>
 
+      {agentConnected ? <DecisionStack items={decisions} verdict={verdictRef} /> : null}
       {needsYou.length > 0 ? (
         <NeedsYouSection agentConnected={agentConnected} focus={needsYouFocus} items={needsYou} />
       ) : null}
@@ -246,13 +258,17 @@ function NeedsYouSection({
   );
 }
 
-function NeedsYouRow({ agentConnected, item }: { agentConnected: boolean; item: TodayGlanceItem }) {
+function NeedsYouRow({
+  agentConnected,
+  item,
+  children,
+}: {
+  agentConnected: boolean;
+  item: TodayGlanceItem;
+  children?: React.ReactNode;
+}) {
   const completable =
     item.action === "complete" && (item.kind === "task" || item.kind === "reminder");
-  const decision =
-    agentConnected &&
-    item.action === "yes_no" &&
-    (item.workspace === "tasks" || item.workspace === "calendar");
   return (
     <Item
       data-row-id={item.id}
@@ -285,11 +301,7 @@ function NeedsYouRow({ agentConnected, item }: { agentConnected: boolean; item: 
           <p className="today-briefing__reason">{item.reason}</p>
         ) : null}
       </ItemContent>
-      {decision ? (
-        <ItemActions>
-          <DecisionControls item={item as TodayGlanceItem & { workspace: "tasks" | "calendar" }} />
-        </ItemActions>
-      ) : null}
+      {children ? <ItemActions>{children}</ItemActions> : null}
     </Item>
   );
 }
@@ -400,53 +412,85 @@ function MoneyRow({ money }: { money: TodayGlanceMoney }) {
   );
 }
 
-function DecisionControls({
-  item,
+type Decision = TodayGlanceItem & { workspace: "tasks" | "calendar" };
+
+function isDecision(item: TodayGlanceItem): item is Decision {
+  return (
+    item.kind === "decision" &&
+    item.action === "yes_no" &&
+    (item.workspace === "tasks" || item.workspace === "calendar")
+  );
+}
+
+function DecisionStack({
+  items,
+  verdict,
 }: {
-  item: TodayGlanceItem & { workspace: "tasks" | "calendar" };
+  items: Decision[];
+  verdict: React.RefObject<HTMLHeadingElement | null>;
 }) {
   const queryClient = useQueryClient();
+  const { scope, isCurrent } = useTaskQueryScope();
   const [busy, setBusy] = useState(false);
-  // A schedule answer has no faithful inverse, so its result offers no Undo.
-  async function answer(choice: "accept" | "decline") {
-    if (busy) return;
+  // An acknowledged answer stays retired even if the next glance fails or is stale.
+  const [answered, setAnswered] = useState<string[]>([]);
+  const remaining = items.filter((item) => !answered.includes(item.id));
+  const top = remaining[0];
+  const focus = useRowFocusHandoff(remaining.slice(0, 1), verdict);
+  if (!top) return null;
+
+  async function answer(item: Decision, choice: "accept" | "decline") {
+    if (busy || !isCurrent()) return;
     setBusy(true);
     const id = toast.loading("Saving your answer…");
     try {
       await api.answerScheduleProposal(item.workspace, item.recordId, choice);
+      if (!isCurrent()) return void toast.dismiss(id);
+      setAnswered((previous) => [...previous, item.id]);
+      await invalidateMaterial(queryClient);
+      if (!isCurrent()) return void toast.dismiss(id);
+      toast.success(choice === "accept" ? "Schedule updated." : "Proposal declined.", { id });
     } catch (error) {
+      if (!isCurrent()) return void toast.dismiss(id);
       toast.error(
         classifyMutationError(error, { action: "answer this decision", safeToRetry: false })
           .message,
         { id },
       );
+    } finally {
       setBusy(false);
-      return;
     }
-    await invalidateMaterial(queryClient);
-    toast.success(choice === "accept" ? "Schedule updated." : "Proposal declined.", { id });
-    setBusy(false);
   }
+
   return (
-    <div className="today-briefing__decision">
-      <Button
-        aria-label={`Yes, ${item.title}`}
-        disabled={busy}
-        onClick={() => void answer("accept")}
-        size="sm"
-      >
-        Yes
-      </Button>
-      <Button
-        aria-label={`No, ${item.title}`}
-        disabled={busy}
-        onClick={() => void answer("decline")}
-        size="sm"
-        variant="outline"
-      >
-        No
-      </Button>
-    </div>
+    <section aria-labelledby="today-decide" className="today-briefing__section">
+      <h3 id="today-decide" className="today-briefing__label" ref={focus.heading} tabIndex={-1}>
+        {remaining.length > 1 ? `Decide · 1 of ${remaining.length}` : "Decide"}
+      </h3>
+      <ItemGroup aria-label="Decide" ref={focus.list} onFocus={focus.onFocus}>
+        <NeedsYouRow agentConnected item={top} key={top.id}>
+          <div className="today-briefing__decision">
+            <Button
+              aria-label={`Yes, ${top.title}`}
+              aria-disabled={busy || !scope}
+              onClick={() => void answer(top, "accept")}
+              size="sm"
+            >
+              Yes
+            </Button>
+            <Button
+              aria-label={`No, ${top.title}`}
+              aria-disabled={busy || !scope}
+              onClick={() => void answer(top, "decline")}
+              size="sm"
+              variant="outline"
+            >
+              No
+            </Button>
+          </div>
+        </NeedsYouRow>
+      </ItemGroup>
+    </section>
   );
 }
 

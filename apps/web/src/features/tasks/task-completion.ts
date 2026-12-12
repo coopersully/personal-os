@@ -1,10 +1,9 @@
+import { readInScope } from "@personal-os/client-features/query";
 import {
   completeTaskCommand,
   reconcileTaskCompletion,
-  sameTaskQueryScope,
   type TaskCompletionResult,
   type TaskDestinationOrigin,
-  type TaskQueryScope,
   taskCompletionCachePlan,
   taskCompletionLoadingTitle,
   taskCompletionNotice,
@@ -48,31 +47,35 @@ export function useTaskCompletion({
   transport?: CompletionTransport;
 } = {}) {
   const queryClient = useQueryClient();
-  const { scope, currentScope } = useTaskQueryScope();
+  const { scope, currentScope, isCurrent } = useTaskQueryScope();
   useDiscardReplacedTaskScope(scope);
   const lock = useRef(false);
   const [pending, setPending] = useState(false);
   const unresolved = useRef(new Map<string, { target: Target; cause: unknown }>());
-  const live = (started: TaskQueryScope) => sameTaskQueryScope(currentScope(), started);
 
   async function complete(target: Target): Promise<TaskCompletionResult | null> {
     const started = scope;
-    if (!started || lock.current) return null;
+    if (!started || !isCurrent() || lock.current) return null;
     lock.current = true;
     setPending(true);
     const prior = unresolved.current.get(target.id);
     const id = toast.loading(taskCompletionLoadingTitle(!!prior));
     let result: TaskCompletionResult;
     try {
+      const guarded = {
+        completeTask: transport.completeTask,
+        getTask: (taskId: string) =>
+          readInScope({ scope: started, currentScope, read: () => transport.getTask(taskId) }),
+      };
       result = prior
-        ? await reconcileTaskCompletion(transport, prior.target, prior.cause)
-        : await completeTaskCommand(transport, target);
+        ? await reconcileTaskCompletion(guarded, prior.target, prior.cause)
+        : await completeTaskCommand(guarded, target);
     } catch (error) {
       result = { kind: "rejected", error };
     }
     try {
       // A response for a replaced account never reaches the next account's cache or toasts.
-      if (!live(started)) {
+      if (!isCurrent()) {
         toast.dismiss(id);
         return { kind: "abandoned" };
       }
@@ -80,9 +83,16 @@ export function useTaskCompletion({
         unresolved.current.set(target.id, { target: prior?.target ?? target, cause: result.error });
       else unresolved.current.delete(target.id);
       if (result.kind !== "rejected")
-        await applyTaskCachePlan(queryClient, taskCompletionCachePlan(started, target.id, result));
+        await applyTaskCachePlan(queryClient, taskCompletionCachePlan(started, target.id, result), {
+          scope: started,
+          currentScope,
+        });
       // Today's glance, agenda and task lists all read from these material queries.
-      await invalidateMaterial(queryClient);
+      if (isCurrent()) await invalidateMaterial(queryClient);
+      if (!isCurrent()) {
+        toast.dismiss(id);
+        return { kind: "abandoned" };
+      }
       present(result, id, target);
       return result;
     } finally {
@@ -139,7 +149,7 @@ export function useTaskCompletion({
   ): Promise<boolean> {
     const started = scope;
     const reopenTask = transport.reopenTask;
-    if (!started || !reopenTask || lock.current) return false;
+    if (!started || !isCurrent() || !reopenTask || lock.current) return false;
     lock.current = true;
     setPending(true);
     const id = toast.loading("Reopening task…");
@@ -151,7 +161,7 @@ export function useTaskCompletion({
       } catch (error) {
         failure = error ?? new Error("Reopen failed");
       }
-      if (!live(started)) {
+      if (!isCurrent()) {
         toast.dismiss(id);
         return false;
       }
@@ -165,6 +175,10 @@ export function useTaskCompletion({
       }
       // Material invalidation includes every ["tasks"] read as well as Today's glance.
       await invalidateMaterial(queryClient);
+      if (!isCurrent()) {
+        toast.dismiss(id);
+        return false;
+      }
       const undoTarget = undoReopen ? reopened : null;
       toast.success("Task reopened.", {
         id,
@@ -182,5 +196,5 @@ export function useTaskCompletion({
     }
   }
 
-  return { complete, pending, reopen };
+  return { complete, pending, reopen, isCurrent };
 }

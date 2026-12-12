@@ -30,7 +30,7 @@ vi.mock("../../api", () => ({
   errorMessage: (error: Error) => error.message,
 }));
 
-const origin = window.location.origin;
+const origin = new URL(import.meta.env.VITE_API_BASE_URL || "/", window.location.origin).origin;
 const scopeA = { accountId: "user-a", origin };
 const ids = ["00000000-0000-4000-8000-000000000146", "00000000-0000-4000-8000-000000000147"];
 
@@ -386,4 +386,21 @@ it("drops a reopen (including Undo) that resolves after the account was replaced
   expect(h.toast.dismiss).toHaveBeenCalledWith("toast-1");
   expect(h.toast.success).not.toHaveBeenCalled();
   expect(h.toast.error).not.toHaveBeenCalled();
+});
+
+it("rejects a retained Undo after the account changes before dispatch", async () => {
+  server();
+  h.api.reopenTask = vi.fn();
+  const { result } = renderHook(() => useTaskCompletion({ offerUndo: true }), {
+    wrapper: wrapper(queryClient),
+  });
+  await act(async () => {
+    await result.current.complete({ id: ids[0] as string, revision: 3 });
+  });
+  const undo = h.toast.success.mock.calls[0]?.[1]?.action;
+  expect(undo?.label).toBe("Undo");
+  act(() => queryClient.setQueryData(["me"], { id: "user-b" }));
+  await act(async () => undo?.onClick?.());
+  expect(h.api.reopenTask).not.toHaveBeenCalled();
+  expect(h.toast.loading).toHaveBeenCalledOnce();
 });

@@ -6,6 +6,8 @@ import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { PropsWithChildren } from "react";
 import { MemoryRouter } from "react-router-dom";
+import { currentApiOrigin } from "@/api-origin";
+import { createAppQueryClient } from "@/lib/query-client";
 import { TodayBriefing, TodayPage } from "./briefing";
 
 type ToastOptions = {
@@ -94,7 +96,7 @@ const show = (value: TodayGlance, now = today) =>
 
 beforeEach(() => {
   vi.clearAllMocks();
-  h.api = {};
+  h.api = { getMe: vi.fn(async () => ({ id: "user-a" })) };
   queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   queryClient.setQueryDefaults(["me"], { staleTime: Number.POSITIVE_INFINITY });
   queryClient.setQueryData(["me"], { id: "user-a" });
@@ -302,6 +304,19 @@ describe("needs you focus", () => {
     const promise = new Promise<T>((done) => (release = done));
     return { promise, release };
   }
+
+  it("abandons completion if the account changes during the task read", async () => {
+    const read = controlled<{ id: string; revision: number; lifecycle: string }>();
+    h.api.getTask = vi.fn(() => read.promise);
+    h.api.completeTask = vi.fn();
+    show(glance());
+    await userEvent.click(screen.getByRole("checkbox", { name: "Complete Task 1" }));
+    expect(h.api.getTask).toHaveBeenCalledOnce();
+    act(() => queryClient.setQueryData(["me"], { id: "user-b" }));
+    await act(async () => read.release({ id: uuid(1), revision: 3, lifecycle: "open" }));
+    expect(h.api.completeTask).not.toHaveBeenCalled();
+    expect(h.toast.loading).not.toHaveBeenCalled();
+  });
 
   it("keeps a pending control focusable and moves focus to the next row when the row leaves", async () => {
     const task = { id: uuid(1), revision: 3, lifecycle: "open" };
@@ -746,7 +761,8 @@ describe("handled and coverage", () => {
     await act(async () => release());
     await waitFor(() => expect(h.toast.dismiss).toHaveBeenCalledWith("toast-1"));
     expect(h.api.getTodayGlance).not.toHaveBeenCalled();
-    expect(queryClient.getQueryData(["today-glance"])).toBeUndefined();
+    expect(h.api.syncConnector).not.toHaveBeenCalled();
+    expect(queryClient.getQueriesData({ queryKey: ["today-glance"] })).toEqual([]);
     expect(h.toast.success).not.toHaveBeenCalled();
     expect(h.toast.error).not.toHaveBeenCalled();
     expect(h.toast.info).not.toHaveBeenCalled();
@@ -885,6 +901,74 @@ describe("agent-only parts", () => {
     expect(screen.queryByRole("button", { name: /Yes,/ })).not.toBeInTheDocument();
   });
 
+  it("keeps one proposal actionable, ignores competing taps and advances after confirmation", async () => {
+    const second = {
+      ...decision,
+      id: "next",
+      workspace: "tasks" as const,
+      recordId: uuid(42),
+      title: "Schedule review",
+    };
+    let release = () => {};
+    h.api.answerScheduleProposal = vi
+      .fn()
+      .mockImplementationOnce(
+        () =>
+          new Promise<void>((resolve) => {
+            release = resolve;
+          }),
+      )
+      .mockResolvedValue({});
+    show(glance({ agentConnected: true, needsYou: [decision, second, reasoned] }));
+    expect(screen.getByRole("heading", { name: "Decide · 1 of 2" })).toBeVisible();
+    expect(screen.queryByText(second.title)).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Yes, Move focus block" }));
+    const no = screen.getByRole("button", { name: "No, Move focus block" });
+    expect(no).toHaveAttribute("aria-disabled", "true");
+    await userEvent.click(no);
+    expect(h.api.answerScheduleProposal).toHaveBeenCalledOnce();
+    await act(async () => release());
+    expect(screen.getByRole("heading", { name: "Decide" })).toHaveFocus();
+    expect(screen.queryByText(decision.title)).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "No, Schedule review" }));
+    expect(h.api.answerScheduleProposal).toHaveBeenLastCalledWith("tasks", uuid(42), "decline");
+    expect(h.toast.success).toHaveBeenLastCalledWith("Proposal declined.", { id: "toast-1" });
+    expect(screen.getByRole("heading", { level: 2 })).toHaveFocus();
+  });
+
+  it("leaves a rejected proposal available for a deliberate retry", async () => {
+    h.api.answerScheduleProposal = vi
+      .fn()
+      .mockRejectedValueOnce(new Error("offline"))
+      .mockResolvedValue({});
+    show(glance({ agentConnected: true, needsYou: [decision] }));
+    const no = screen.getByRole("button", { name: "No, Move focus block" });
+    await userEvent.click(no);
+    expect(h.toast.error).toHaveBeenCalledWith(expect.any(String), { id: "toast-1" });
+    expect(screen.queryByText("offline")).toBeNull();
+    await userEvent.click(no);
+    expect(h.api.answerScheduleProposal).toHaveBeenCalledTimes(2);
+    expect(h.toast.success).toHaveBeenCalledOnce();
+  });
+
+  it("drops a late answer before refreshing a replacement account", async () => {
+    let release = () => {};
+    h.api.answerScheduleProposal = vi.fn(
+      () =>
+        new Promise<void>((resolve) => {
+          release = resolve;
+        }),
+    );
+    const invalidate = vi.spyOn(queryClient, "invalidateQueries");
+    show(glance({ agentConnected: true, needsYou: [decision] }));
+    await userEvent.click(screen.getByRole("button", { name: "No, Move focus block" }));
+    act(() => queryClient.setQueryData(["me"], { id: "user-b" }));
+    await act(async () => release());
+    expect(invalidate).not.toHaveBeenCalled();
+    expect(h.toast.dismiss).toHaveBeenCalledWith("toast-1");
+    expect(h.toast.success).not.toHaveBeenCalled();
+  });
+
   it("shows reasons and answers a decision yes/no through schedule proposals", async () => {
     h.api.answerScheduleProposal = vi.fn(async () => ({}));
     show(glance({ agentConnected: true, needsYou: [reasoned, decision] }));
@@ -902,6 +986,50 @@ describe("agent-only parts", () => {
 });
 
 describe("TodayPage", () => {
+  it("clears the old briefing immediately while another account loads", async () => {
+    queryClient = createAppQueryClient(
+      { queries: { retry: false, staleTime: Infinity } },
+      { origin: currentApiOrigin },
+    );
+    queryClient.setQueryData(["me"], { id: "user-a" });
+    h.api.getCurrentRitual = vi.fn(async () => ({ current: null }));
+    let release: (value: TodayGlance) => void = () => {};
+    h.api.getTodayGlance = vi
+      .fn()
+      .mockResolvedValueOnce(glance())
+      .mockImplementationOnce(
+        () =>
+          new Promise<TodayGlance>((resolve) => {
+            release = resolve;
+          }),
+      );
+    render(<TodayPage />, { wrapper: Wrapper });
+    expect(await screen.findByText("Task 1")).toBeVisible();
+    act(() => queryClient.setQueryData(["me"], { id: "user-b" }));
+    await waitFor(() => expect(h.api.getTodayGlance).toHaveBeenCalledTimes(2));
+    expect(screen.queryByText("Task 1")).toBeNull();
+    await act(async () => release(glance({ needsYou: [row(3)] })));
+    expect(await screen.findByText("Task 3")).toBeVisible();
+  });
+
+  it("updates day words on return across midnight even without a new payload", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      vi.setSystemTime(new Date("2026-12-07T23:59:00Z"));
+      h.api.getCurrentRitual = vi.fn(async () => ({ current: null }));
+      h.api.getTodayGlance = vi.fn(async () => glance({ needsYou: [] }));
+      render(<TodayPage />, { wrapper: Wrapper });
+      expect((await screen.findAllByText("Checked 2:10")).length).toBe(4);
+      vi.setSystemTime(new Date("2026-12-08T00:00:01Z"));
+      act(() => {
+        window.dispatchEvent(new Event("focus"));
+      });
+      expect(screen.getAllByText("Checked yesterday 2:10")).toHaveLength(4);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("loads the glance from the API", async () => {
     h.api.getCurrentRitual = vi.fn(async () => ({ current: null }));
     h.api.getTodayGlance = vi.fn(async () => glance({ handledCount: 1 }));

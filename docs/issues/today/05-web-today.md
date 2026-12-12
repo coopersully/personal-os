@@ -1,8 +1,27 @@
 # 05: Web Today rebuilt as the briefing
 
 - **Status:** in review (#520)
-- **Pull request:** #520, base #505
+- **Pull request:** [Web briefing](https://github.com/coopersully/personal-os/pull/520), base `main`
 - **Decisions:** 3, 4, 5, 9, 10
+
+## December 12 delivery checklist
+
+Sources: [Today contract](../../product/master-design.md#today-briefing-contract-decided-december-7-2026),
+[page decisions](../../design/pages/today.md), [ritual decisions](../../design/redesigns/rituals/spec.md),
+the iPhone briefing and the acceptance cases below. This Markdown record owns tracking.
+
+- [x] Reconcile main, shared glance, resting ritual, current account controls and browser landmarks.
+- [x] Guard task reads, writes, retries, Undo, connector discovery, invalidation and feedback across sessions.
+- [x] Match iPhone's single pending decision, pending lock, failure recovery and focus.
+- [ ] Exercise the three audit races, date changes, multiple actions and account replacement in Chromium and focused tests.
+- [ ] Review the complete diff, check formatting, lint, types, build and hosted results.
+- [ ] Publish on the existing PR and verify the head, base and outstanding checks.
+- [ ] Before merge, confirm browser and coverage gates. The previous head missed branch coverage
+  (93.98% vs 94%) and Knowledge login waited for the removed heading.
+
+Dependencies: the shared glance currently derives open checklist records and returns no travel
+estimate. Keep the versioned uncheck and leave-by paths covered with fixtures. The dedicated Tasks
+checklist and travel estimates belong to their source workspaces.
 
 ## Scope
 
@@ -36,7 +55,13 @@ timeline, all-day strip, weather popover and card dashboard are deleted.
   Finances), "Add X" only for a source that is not connected, and a stale source gets no
   reconnect advice.
 
-## Verification
+## December 12 checks in progress
+
+- The three original counterexamples now pass with the retained audit probes. The first
+  one-worker Vitest run passed 61 tests across five files, including those probes.
+- Publication, browser evidence, final regression tests and verification gates remain open.
+
+## Earlier verification
 
 - Review fixes (Dec 9): focused vitest for features/today, features/tasks and features/reminders
   pass 188 of 188 after merging #505 at 246c6d69; `tsc` for apps/web and e2e pass; biome is clean

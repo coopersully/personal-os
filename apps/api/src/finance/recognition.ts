@@ -89,6 +89,11 @@ export type FinanceActivityRecognition = {
   reimbursementReceivedCents: number;
 };
 
+/** Refunds reduce personal cost when the credit posts, even if the purchase was in an earlier period. */
+export function netPostedSpendCents(activity: FinanceActivityRecognition) {
+  return activity.postedSpendCents - activity.refundCreditsCents;
+}
+
 export type RecognitionInput = {
   accounts: RecognitionAccount[];
   allocations: AllocationProjection[];

@@ -9,6 +9,7 @@ import {
   financePeriodReviews,
   financeReimbursements,
   financeTransactionAllocations,
+  financeTransactionCoverage,
   financeTransactions,
   migrateDatabase,
   users,
@@ -21,6 +22,7 @@ import {
 } from "@personal-os/domain";
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import { eq } from "drizzle-orm";
+import { linkLedgerTransactions } from "./finance/ledger-relationships.js";
 import { createFinancePositionService } from "./finance/position-service.js";
 import { createFinancePeriodReviewService } from "./finance-period-review-service.js";
 import { createFinanceService } from "./finance-service.js";
@@ -86,7 +88,7 @@ describe.sequential("Finance period review service", () => {
     await container.stop();
   });
 
-  async function activity(userId: string) {
+  async function activity(userId: string, refundCents = 0) {
     const [account] = await database.db
       .insert(financeAccounts)
       .values({
@@ -114,7 +116,7 @@ describe.sequential("Finance period review service", () => {
       merchant: "Trip",
       direction: "expense" as const,
     };
-    const [expense, credit] = await database.db
+    const [expense, credit, priorPurchase] = await database.db
       .insert(financeTransactions)
       .values([
         { ...base, amount: 10000, transactionDate: "2026-08-15" },
@@ -142,6 +144,48 @@ describe.sequential("Finance period review service", () => {
       .values({ userId, allocationId: allocation.id, expectedAmount: 2000, rationale: "Trip" })
       .returning();
     if (!claim) throw new Error("Missing reimbursement");
+    if (refundCents) {
+      const [refund] = await database.db
+        .insert(financeTransactions)
+        .values({
+          ...base,
+          direction: "income",
+          amount: refundCents,
+          transactionDate: "2026-08-20",
+        })
+        .returning();
+      if (!refund || !priorPurchase) throw new Error("Missing refund pair");
+      await database.db.transaction((tx) =>
+        linkLedgerTransactions(
+          tx,
+          {
+            userId,
+            actorId: userId,
+            actorType: "user",
+            canMutate: true,
+            canSelfApprove: false,
+            bypassEnabled: false,
+            requestId: crypto.randomUUID(),
+          },
+          {
+            transactionIds: [priorPurchase.id, refund.id],
+            relationship: "refund",
+            rationale: "July return",
+          },
+          now,
+        ),
+      );
+      await database.db.insert(financeTransactionCoverage).values({
+        userId,
+        accountId: account.id,
+        fromDate: "2026-08-01",
+        throughDate: "2026-08-21",
+        timezone: "UTC",
+        currencyCode: "USD",
+        evidenceRef: "August statement",
+        recordedAt: now,
+      });
+    }
     const source = createFinancePositionService({ db: database.db, now: () => now });
     const position = await source.readPosition(userId, {
       ...template.scope,
@@ -378,7 +422,9 @@ describe.sequential("Finance period review service", () => {
       })
       .returning();
     if (!owner) throw new Error("Incomplete period owner was not created.");
-    const { positionCheckpoint, credit, claim, account } = await activity(owner.id);
+    // A posted refund of a July purchase reduces August personal spending,
+    // even below zero. It is neither income nor part of the proposed change.
+    const { positionCheckpoint, credit, claim, account } = await activity(owner.id, 14000);
     const rulebookVersion = `sha256:${"d".repeat(64)}`;
     const observed = {
       asOf: now.toISOString(),
@@ -714,8 +760,9 @@ describe.sequential("Finance period review service", () => {
       challenge: { checked: financeLedgerChallengeChecks, findings: 0, observations: 0 },
       period: { end: "2026-08-31", start: "2026-08-01" },
       position: { closing: null, opening: null },
-      spending: { gross: 100, personal: 100, budgetVariance: null, savings: null },
-      proposed: { gross: 100, personal: 80, personalDelta: -20, income: 0 },
+      income: 20,
+      spending: { gross: 100, personal: -40, budgetVariance: null, savings: 60 },
+      proposed: { gross: 100, personal: -60, personalDelta: -20, income: 0 },
       status: "completed_with_questions",
       closeReadiness: { ready: false },
       work: { approvals: 0, rulesAndActions: 0, questions: 1 },

@@ -675,3 +675,90 @@ describe("Finance hosted connection completion unit contracts", () => {
     expect(test.exchangePublicToken).not.toHaveBeenCalled();
   });
 });
+
+describe("direct bank receipt recovery after delivery is interrupted", () => {
+  const encryptedHandoffState = encryptJson(
+    { phase: "exchanged", accessToken: "retained", itemId: "item" },
+    key,
+  );
+  it("directs retries to the current durable state even after another worker finishes", async () => {
+    const test = harness({ encryptedHandoffState });
+    const recovery = () =>
+      test.service.directRecoveryError(
+        connectionId,
+        owner,
+        new AppError("conflict", "Retry saved authorization."),
+      );
+    await expect(recovery()).resolves.toMatchObject({
+      code: "conflict",
+      message: "Retry saved authorization.",
+      details: { recovery: "complete_connection" },
+    });
+    test.row.status = "connected";
+    await expect(recovery()).resolves.toMatchObject({ details: { recovery: "check_connection" } });
+    test.row.status = "pending";
+    test.row.encryptedHandoffState = null;
+    await expect(recovery()).resolves.toMatchObject({
+      details: { recovery: "restart_connection" },
+    });
+    test.row.status = "needs_reauth";
+    test.row.lastError = { code: "handoff_expired" };
+    await expect(recovery()).resolves.toMatchObject({
+      message: expect.stringMatching(/expired/),
+      details: { recovery: "restart_connection" },
+    });
+    expect(test.writes).toEqual([]);
+  });
+  it("holds an unexpired completion lease and lists legacy receipts with a bounded retry time", async () => {
+    const test = harness({
+      encryptedHandoffState,
+      externalHandoffUrl: null,
+      externalHandoffExpiresAt: null,
+      lastError: { code: "completion_in_progress" },
+    });
+    const query = {
+      from: () => query,
+      where: () => query,
+      orderBy: () => query,
+      limit: async () => [test.row],
+    };
+    test.select.mockReturnValueOnce(query);
+    await expect(test.service.listRecoverable(owner)).resolves.toMatchObject([
+      { id: connectionId, busy: true, expiresAt: "2026-10-19T12:00:00.000Z" },
+    ]);
+    await expect(test.service.complete(connectionId, context)).rejects.toThrow(
+      /already being saved/,
+    );
+    expect(test.preparePersistence).not.toHaveBeenCalled();
+    expect(test.writes).toEqual([]);
+  });
+  it("rejects missing encryption configuration and repeated durable receipt inserts", async () => {
+    const test = harness();
+    const item = { accessToken: "opaque", itemId: "item" };
+    const { encryptionKey: _, ...unconfigured } = test.options;
+    await expect(
+      createFinanceConnectionHandoffService(unconfigured).retainExchange(
+        connectionId,
+        item,
+        context,
+      ),
+    ).rejects.toThrow(/storage is unavailable/);
+    test.select.mockReturnValueOnce({
+      from: () => ({ where: () => ({ for: async () => [{ retainedAt: at }] }) }),
+    });
+    await test.service.retainExchange(connectionId, item, context);
+    expect(test.insert).not.toHaveBeenCalled();
+  });
+  it("does not mark a receipt connected when persistence outlives its claim", async () => {
+    const test = harness({ encryptedHandoffState, externalHandoffUrl: null });
+    let clock = at;
+    const service = createFinanceConnectionHandoffService({ ...test.options, now: () => clock });
+    test.persist.mockImplementationOnce(async () => {
+      clock = new Date(at.getTime() + 121000);
+      return [{ id: "account" }];
+    });
+    await expect(service.complete(connectionId, context)).rejects.toThrow(/expired while saving/);
+    expect(test.row.status).toBe("pending");
+    expect(test.row.accountIds).toEqual([]);
+  });
+});

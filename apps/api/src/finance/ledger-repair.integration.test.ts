@@ -7,6 +7,8 @@ import {
   financeCategories,
   financeEconomicEvents,
   financeMembershipHistory,
+  financeMerchantAliases,
+  financeMerchants,
   financeReimbursements,
   financeRelationshipHistory,
   financeReviewCases,
@@ -71,7 +73,17 @@ it("previews owner-scoped repairs, archives duplicate split value and recovers o
         })),
       )
       .returning();
-    for (const pending of [true, false]) {
+    // Preserve ambiguous split shapes in the ledger for manual repair.
+    const broken = [
+      "missing-parent-marker",
+      "wrong-event",
+      "wrong-revision",
+      "wrong-total",
+      "edited-part",
+    ];
+    for (const scenario of ["pending", "posted", ...broken]) {
+      const pending = scenario === "pending";
+      const actorType = scenario === "posted" ? ("agent" as const) : ("user" as const);
       await db.transaction(async (tx) => {
         const parent = crypto.randomUUID();
         const eventId = crypto.randomUUID();
@@ -79,7 +91,7 @@ it("previews owner-scoped repairs, archives duplicate split value and recovers o
           {
             userId,
             actorId: userId,
-            actorType: "user",
+            actorType,
             requestId: parent,
             canMutate: true,
             canSelfApprove: false,
@@ -91,7 +103,7 @@ it("previews owner-scoped repairs, archives duplicate split value and recovers o
           ...common,
           id: parent,
           pending,
-          category: "Split",
+          category: scenario === "missing-parent-marker" ? null : "Split",
           categoryRationale: "Replaced by linked split parts.",
           direction: "transfer",
         });
@@ -100,18 +112,29 @@ it("previews owner-scoped repairs, archives duplicate split value and recovers o
           .values(
             categories.map((item, index) => ({
               ...common,
-              amount: index ? 400 : 600,
+              amount: index ? 400 : scenario === "wrong-total" ? 601 : 600,
               category: item.name,
               categoryId: item.id,
-              categorySource: "user" as const,
+              categorySource: actorType,
               reconciliationStatus: "matched" as const,
             })),
           )
           .returning();
         const ids = children.map((item) => item.id);
-        await tx
-          .insert(financeEconomicEvents)
-          .values({ kind: "split", stableKey: "split:" + parent, id: eventId, userId });
+        if (scenario === "edited-part" && ids[0])
+          await tx.insert(financeTransactionRevisions).values({
+            userId,
+            transactionId: ids[0],
+            version: 2,
+            changes: { notes: "Independent edit" },
+            provenance: info,
+          });
+        await tx.insert(financeEconomicEvents).values({
+          kind: "split",
+          stableKey: scenario === "wrong-event" ? eventId : "split:" + parent,
+          id: eventId,
+          userId,
+        });
         await tx.insert(financeTransactionRelationships).values({
           userId,
           economicEventId: eventId,
@@ -124,7 +147,7 @@ it("previews owner-scoped repairs, archives duplicate split value and recovers o
           userId,
           transactionId: parent,
           version: 2,
-          changes: { splitPartIds: ids },
+          changes: { splitPartIds: scenario === "wrong-revision" ? [...ids].reverse() : ids },
           provenance: info,
         });
       });
@@ -185,8 +208,13 @@ it("previews owner-scoped repairs, archives duplicate split value and recovers o
       { code: "conflict" },
     );
     const preview = await repairFinanceLedger(db, userId);
-    expect(preview).toMatchObject({ inspected: 5, converted: 2, reviews: 3, recovered: 1 });
-    expect(await db.select().from(financeTransactions)).toHaveLength(11);
+    expect(preview).toMatchObject({
+      inspected: 5 + broken.length,
+      converted: 2,
+      reviews: 3 + broken.length,
+      recovered: 1,
+    });
+    expect(await db.select().from(financeTransactions)).toHaveLength(11 + 3 * broken.length);
     expect(await db.select().from(financeTransactionAllocations)).toHaveLength(0);
     await expect(
       repairFinanceLedger(db, userId, { revision: "a".repeat(64) }),
@@ -197,7 +225,7 @@ it("previews owner-scoped repairs, archives duplicate split value and recovers o
     await expect(repairFinanceLedger(db, userId, { revision: preview.revision })).resolves.toEqual(
       preview,
     );
-    expect(await db.select().from(financeTransactions)).toHaveLength(7);
+    expect(await db.select().from(financeTransactions)).toHaveLength(7 + 3 * broken.length);
     const [posting] = await db
       .select()
       .from(financeTransactions)
@@ -209,7 +237,7 @@ it("previews owner-scoped repairs, archives duplicate split value and recovers o
     expect(await db.select().from(financeTransactionAllocations)).toHaveLength(2);
     expect(
       await db.select().from(financeReviewCases).where(eq(financeReviewCases.status, "open")),
-    ).toHaveLength(3);
+    ).toHaveLength(3 + broken.length);
     expect(await repairFinanceLedger(db, userId)).toMatchObject({
       converted: 0,
       reviews: 0,
@@ -414,6 +442,68 @@ it("retires every version once and releases the survivor for relinking after ban
       { expectedAmount: 1000, receivedAmount: 0, revision: 1 },
     ]);
     expect(await db.select().from(financeTransactionCoverage)).toHaveLength(1);
+  } finally {
+    await client.close();
+    await pg.stop();
+  }
+}, 60000);
+
+it("pages through ambiguous historical aliases once and preserves every original merchant", async () => {
+  const pg = await new PostgreSqlContainer("postgres:17.5-alpine").start();
+  const client = createDatabaseClient(pg.getConnectionUri());
+  const db = client.db;
+  try {
+    await migrateDatabase(db, resolve(process.cwd(), "packages/database/migrations"));
+    const userId = crypto.randomUUID(),
+      accountId = crypto.randomUUID(),
+      merchantId = crypto.randomUUID();
+    await db.insert(users).values({
+      id: userId,
+      displayName: "History",
+      email: "legacy-alias@example.com",
+      passwordHash: "unused",
+    });
+    await db
+      .insert(financeAccounts)
+      .values({ id: accountId, userId, provider: "manual", institution: "Manual", name: "Cash" });
+    await db
+      .insert(financeMerchants)
+      .values({ id: merchantId, userId, displayName: "Café", normalizedName: "café" });
+    await db
+      .insert(financeMerchantAliases)
+      .values({ merchantId, userId, rawName: "Café", normalizedName: "", source: "provider" });
+    await db.insert(financeTransactions).values(
+      Array.from({ length: 26 }, (_, index) => ({
+        userId,
+        accountId,
+        merchantId,
+        merchant: "Café",
+        amount: 100 + index,
+        direction: "expense" as const,
+        transactionDate: "2026-11-12",
+        categorySource: "rule" as const,
+      })),
+    );
+    const preview = await repairFinanceLedger(db, userId);
+    expect(preview).toMatchObject({ inspected: 25, reviews: 25, next: expect.any(String) });
+    if (!preview.next) throw new Error("Missing repair cursor");
+    expect(await db.select().from(financeReviewCases)).toHaveLength(0);
+    await repairFinanceLedger(db, userId, { revision: preview.revision });
+    const tail = await repairFinanceLedger(db, userId, { after: preview.next });
+    expect(tail).toMatchObject({ inspected: 1, reviews: 1, next: null });
+    await repairFinanceLedger(db, userId, { after: preview.next, revision: tail.revision });
+    const reviews = await db.select().from(financeReviewCases);
+    expect(new Set(reviews.map((row) => row.transactionId)).size).toBe(26);
+    expect(
+      reviews.every(
+        (row) => row.reason === "ambiguous_merchant" && row.reasonCode === "merchant_identity",
+      ),
+    ).toBe(true);
+    expect(
+      (await db.select().from(financeTransactions)).every(
+        (row) => row.merchant === "Café" && row.merchantId === merchantId,
+      ),
+    ).toBe(true);
   } finally {
     await client.close();
     await pg.stop();

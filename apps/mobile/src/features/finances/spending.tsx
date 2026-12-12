@@ -496,6 +496,7 @@ export function FinanceSpendingScreen() {
     },
     !!previousRequest,
   );
+  const allGroups = query.data?.effectiveGrouping === "buckets" ? "All buckets" : "All categories";
   const revision = query.data?.referenceRevision;
   const open: OpenSpendingEvidence | undefined =
     request && revision
@@ -609,7 +610,7 @@ export function FinanceSpendingScreen() {
                   {evidence ? (
                     <>
                       <FinanceRow
-                        title={view === "List" ? "All categories" : `Back to ${view.toLowerCase()}`}
+                        title={view === "List" ? allGroups : `Back to ${view.toLowerCase()}`}
                         icon="views"
                         onPress={() => setEvidence(null)}
                       />

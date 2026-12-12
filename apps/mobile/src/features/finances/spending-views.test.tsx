@@ -1528,6 +1528,73 @@ it("marks the loaded page when it reaches the read mark, and tries again after a
   await waitFor(() => expect(h.api.markFinanceConversationRendered).toHaveBeenLastCalledWith("43"));
 });
 
+it("keeps the filtered total and bucket identity when expanding ranked spending", async () => {
+  settings({ financeSpendingIncludeUncategorized: false });
+  const groups = [
+    ["Refund", -850],
+    ["Zero", 0],
+    ["Zebra", 400],
+    ["Small", 200],
+    ["Alpha", 400],
+    ["Medium", 500],
+    ["Large", 600],
+    ["Largest", 700],
+  ] as const;
+  h.api.getFinanceSpending.mockResolvedValue(
+    dashboard("2026-11-15", "2026-11-21", [{ date: "2026-11-15", cents: 1950 }], {
+      effectiveGrouping: "buckets",
+      excludedUncategorizedCents: 1250,
+      groups: groups.map(([label, netCents], index) => ({
+        id: `bucket-${index}`,
+        label: `Bucket ${label}`,
+        kind: "bucket",
+        netCents,
+      })),
+    }),
+  );
+  h.api.listFinanceSpendingTransactions.mockResolvedValue({
+    items: [],
+    nextCursor: null,
+    netCents: 200,
+  });
+  mount(<FinanceSpendingScreen />);
+  await screen.findByText("Uncategorized spending left out: $12.50");
+  const labels = () => screen.getAllByText(/^Bucket /).map((row) => row.textContent);
+  const preview = [
+    "Bucket Largest",
+    "Bucket Large",
+    "Bucket Medium",
+    "Bucket Zebra",
+    "Bucket Alpha",
+  ];
+  expect(labels()).toEqual(preview);
+  // The preview adds up to $26.00. The server total includes the hidden refund and small bucket.
+  expect(screen.getByText("$19.50")).toBeVisible();
+  press("Show 3 more");
+  expect(labels()).toEqual([...preview, "Bucket Small", "Bucket Zero", "Bucket Refund"]);
+  expect(screen.getByText("$19.50")).toBeVisible();
+  press(/Bucket Small/);
+  await waitFor(() =>
+    expect(h.api.listFinanceSpendingTransactions).toHaveBeenCalledWith(
+      {
+        query: {
+          scope: scopeOf("2026-11-15", "2026-11-21"),
+          grouping: "auto",
+          includeUncategorized: false,
+        },
+        referenceRevision: REVISION,
+        groupId: "bucket-3",
+        from: "2026-11-15",
+        through: "2026-11-21",
+      },
+      undefined,
+    ),
+  );
+  expect(screen.getByText("$19.50")).toBeVisible();
+  press("All buckets");
+  expect(screen.getByText("Bucket Largest")).toBeVisible();
+});
+
 it("lists the largest categories first and keeps the rest one tap away", () => {
   const groups = Array.from({ length: 8 }, (_, index) => ({
     id: `group-${index}`,

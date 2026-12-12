@@ -13,12 +13,12 @@ Cooper selected Markdown for this work. Scope comes from the PR, the December 12
 - [x] Rank unsorted groups by existing net cents before preview. Keep six visible, preserve drill-down and period menu.
 - [x] Review the integrated diff and record focused checks.
 - [x] Run repository checks and request shared admission for type checks and builds.
-- [ ] Confirm hosted type checks, builds, coverage and browser acceptance. Local shared
-  verification exited 75 after 18 attempts. Type checks and builds never started locally.
-- [x] Prepare the fast-forward update to the existing [Spending filters PR](https://github.com/coopersully/personal-os/pull/536).
-- [ ] Resolve the Markdown tracking conflict before merge. The exact PR body failed
-  `.codex/scripts/check-pr-body.sh` (exit 1) because the Task row requires a Linear issue.
-  No shared policy changes are included.
+- [x] Publish the original fast-forward update and inspect [hosted CI on `b01ace59`](https://github.com/coopersully/personal-os/actions/runs/48999504857).
+  Type checking, builds, lint and all 12 browser shards passed on that revision.
+- [ ] Require passing source checks and coverage on the latest revision. Node quality was
+  skipped when shard 5 failed on the previous revision.
+- [ ] Resolve the Markdown-only Work map dependency through [PR #575 — Markdown tracking](https://github.com/coopersully/personal-os/pull/575).
+  The unchanged body fails `.codex/scripts/check-pr-body.sh` (exit 1).
 
 Use existing Finance calculations. Merchant grouping, saved views, desktop column tools
 and export column selection remain outside this change. Independent review and complete
@@ -42,3 +42,23 @@ verification are required before merge. Hosted status is available on the linked
 `pnpm check:repo` passed (exit 0). The original agent field parity failure now passes
 locally. Real device behavior, provider data and the full hosted suite are separate checks.
 Deploy the API with the clients because older servers may ignore new query fields.
+
+## December 12 follow-up
+
+[Node tests 5/6](https://github.com/coopersully/personal-os/actions/runs/48999504857/job/150728930687)
+reported 1,697 passing tests, 74 skipped and four failed suites. Agent Access, managed Mail
+and Texting timed out in PostgreSQL setup. Agent Access then tried to close an uninitialized
+client. Budget room ran all 27 tests before teardown timed out. All four files were unchanged
+and passed on [main at `409f1dad`](https://github.com/coopersully/personal-os/actions/runs/48904031394/job/150412212751).
+The evidence points to fixture lifecycle timing. It does not identify a specific runner cause.
+No Spending assertion failed. The shared hooks and neighboring features are unchanged.
+
+- [x] Reproduce the iPhone bucket detail returning to “All categories” and use the effective
+  grouping for that label. Verify stable ties, zero and negative groups, excluded spending,
+  hidden group identity and the original filter scope. The filtered total stays at $19.50
+  while the five visible groups sum to $26.00.
+- [x] The new regression failed before the label fix and passed afterward. Focused Vitest
+  (`--maxWorkers=1 --testTimeout=30000`) passed all eight selected cases in 101.98 seconds
+  (162 skipped). Six mobile Spending cases and the PostgreSQL transaction filter and
+  budget-room lifecycle checks passed. Biome passed both changed TSX files and
+  `git diff --check` passed. The other three unrelated setup failures were not rerun.

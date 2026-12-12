@@ -1,5 +1,11 @@
 import type { CalendarEvent } from "./calendar.js";
-import { addLocalDays, type LocalDate, localDateRange, localDateToIso } from "./time.js";
+import {
+  addLocalDays,
+  type LocalDate,
+  localDateAt,
+  localDateRange,
+  localDateToIso,
+} from "./time.js";
 
 /** Calendar clients read provider DATE values from the ISO prefix, independent of device zone. */
 export function normalizeProviderAllDayRange(start: string, end: string) {
@@ -13,6 +19,17 @@ export function normalizeProviderAllDayRange(start: string, end: string) {
   const endsAt = midnight(end);
   if (endsAt <= startsAt) throw new Error("All-day end date must follow its start.");
   return { startsAt, endsAt };
+}
+
+/**
+ * A provider DATE comes back as UTC midnight. Restores and mirrored blocks replay
+ * that representation. Editor values can instead be midnight in the selected zone.
+ */
+export function providerAllDayDate(value: string, timezone: string) {
+  const instant = new Date(value);
+  const iso = instant.toISOString();
+  if (iso.endsWith("T00:00:00.000Z")) return iso.slice(0, 10);
+  return localDateToIso(localDateAt(instant, timezone));
 }
 
 export function calendarDayFilter(day: LocalDate, planningTimezone: string) {

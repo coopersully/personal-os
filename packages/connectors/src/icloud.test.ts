@@ -1574,9 +1574,12 @@ describe("iCloud attachment retrieval", () => {
   });
 });
 
-it("preserves positive-offset all-day source dates on edits", async () => {
+it.each([
+  ["Asia/Tokyo", "2026-07-15T15:00:00Z", "2026-07-16T15:00:00Z"],
+  ["America/New_York", "2026-07-16T00:00:00Z", "2026-07-17T00:00:00Z"],
+])("preserves all-day source dates on edits in %s", async (timezone, startsAt, endsAt) => {
   const client = davClient({
-    fetchCalendars: vi.fn(async () => [{ url: calendarId, timezone: "Asia/Tokyo" }]),
+    fetchCalendars: vi.fn(async () => [{ url: calendarId, timezone }]),
     fetchCalendarObjects: vi.fn(async () => [
       { data: allDayIcs, url: `${calendarId}event-2.ics`, etag: "etag-1" },
     ]),
@@ -1588,10 +1591,10 @@ it("preserves positive-offset all-day source dates on edits", async () => {
     `${calendarId}event-2.ics`,
     "etag-1",
     {
-      startsAt: "2026-07-15T15:00:00Z",
-      endsAt: "2026-07-16T15:00:00Z",
+      startsAt,
+      endsAt,
       allDay: true,
-      timezone: "Asia/Tokyo",
+      timezone,
     },
   );
   expect(client.updateCalendarObject).toHaveBeenCalledWith(
@@ -1601,6 +1604,7 @@ it("preserves positive-offset all-day source dates on edits", async () => {
       }),
     }),
   );
+  expect(updated.endsAt.toISOString()).toBe("2026-07-17T00:00:00.000Z");
   expect(updated.startsAt.toISOString()).toBe("2026-07-16T00:00:00.000Z");
 });
 

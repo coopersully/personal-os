@@ -1,5 +1,9 @@
 import { randomUUID } from "node:crypto";
-import type { CreateEventInput, UpdateEventInput } from "@personal-os/domain";
+import {
+  type CreateEventInput,
+  providerAllDayDate,
+  type UpdateEventInput,
+} from "@personal-os/domain";
 import nodemailer from "nodemailer";
 import { z } from "zod";
 import { ConnectorError, connectorHttpError } from "./failures.js";
@@ -1540,12 +1544,12 @@ function toGoogleEvent(input: CreateEventInput | UpdateEventInput): Record<strin
   const allDay = input.allDay ?? false;
   if (input.startsAt !== undefined) {
     value.start = allDay
-      ? { date: dateInTimeZone(input.startsAt, input.timezone ?? "UTC") }
+      ? { date: providerAllDayDate(input.startsAt, input.timezone ?? "UTC") }
       : { dateTime: input.startsAt, timeZone: input.timezone };
   }
   if (input.endsAt !== undefined) {
     value.end = allDay
-      ? { date: dateInTimeZone(input.endsAt, input.timezone ?? "UTC") }
+      ? { date: providerAllDayDate(input.endsAt, input.timezone ?? "UTC") }
       : { dateTime: input.endsAt, timeZone: input.timezone };
   }
   return value;
@@ -1554,16 +1558,4 @@ function toGoogleEvent(input: CreateEventInput | UpdateEventInput): Record<strin
 function eventDescription(notes: string | null, conferenceUrl: string | null): string | null {
   if (!conferenceUrl || notes?.includes(conferenceUrl)) return notes;
   return [notes, conferenceUrl].filter(Boolean).join("\n\n");
-}
-
-function dateInTimeZone(value: string, timezone: string): string {
-  const parts = new Intl.DateTimeFormat("en-CA", {
-    day: "2-digit",
-    month: "2-digit",
-    timeZone: timezone,
-    year: "numeric",
-  }).formatToParts(new Date(value));
-  const part = (type: Intl.DateTimeFormatPartTypes) =>
-    parts.find((item) => item.type === type)?.value;
-  return `${part("year")}-${part("month")}-${part("day")}`;
 }

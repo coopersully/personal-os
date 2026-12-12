@@ -1,10 +1,9 @@
 import { randomUUID } from "node:crypto";
 import {
   type CreateEventInput,
-  localDateAt,
-  localDateToIso,
   type MailAddress,
   normalizeProviderAllDayRange,
+  providerAllDayDate,
   type UpdateEventInput,
 } from "@personal-os/domain";
 import ICAL from "ical.js";
@@ -1372,8 +1371,7 @@ function applyEvent(
 }
 
 function eventTime(value: string, allDay: boolean, timezone: string): ICAL.Time {
-  if (allDay)
-    return ICAL.Time.fromDateString(localDateToIso(localDateAt(new Date(value), timezone)));
+  if (allDay) return ICAL.Time.fromDateString(providerAllDayDate(value, timezone));
   return ICAL.Time.fromJSDate(new Date(value), true);
 }
 

@@ -3135,6 +3135,36 @@ export const financeMerchantAliases = pgTable(
   ],
 );
 
+/**
+ * One reported balance per account per successful sync. Snapshots let nohmi check that the
+ * transactions it holds explain the bank's own balance, and find the window when they do not.
+ */
+export const financeBalanceSnapshots = pgTable(
+  "finance_balance_snapshots",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    accountId: uuid("account_id")
+      .notNull()
+      .references(() => financeAccounts.id, { onDelete: "cascade" }),
+    observedAt: timestamp("observed_at", { withTimezone: true }).notNull(),
+    /** The UTC day the balance was observed, as YYYY-MM-DD; the last one each day closes it. */
+    observedOn: date("observed_on", { mode: "string" }).notNull(),
+    balanceCents: bigint("balance_cents", { mode: "number" }),
+    currencyCode: text("currency_code"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    uniqueIndex("finance_balance_snapshots_account_observed_idx").on(
+      table.accountId,
+      table.observedAt,
+    ),
+    index("finance_balance_snapshots_user_day_idx").on(table.userId, table.observedOn),
+  ],
+);
+
 export const financeTransactions = pgTable(
   "finance_transactions",
   {
@@ -6523,9 +6553,33 @@ export const financesWorkspaceSettings = pgTable(
 );
 
 /**
- * The last Finances glance verdict per person. A read that finds a different state records the
- * change here in the same transaction; a later widget refresh push keys off it.
+ * What a verdict predicted, kept so it can be scored once its period ends: the lowest spending
+ * balance the person would see before payday, against what the bank later reported.
  */
+export const financeVerdictPredictions = pgTable(
+  "finance_verdict_predictions",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    recordedOn: date("recorded_on", { mode: "string" }).notNull(),
+    untilDate: date("until_date", { mode: "string" }).notNull(),
+    state: text("state").$type<"okay" | "heads_up">().notNull(),
+    predictedCents: bigint("predicted_cents", { mode: "number" }).notNull(),
+    accountIds: jsonb("account_ids").$type<string[]>().notNull(),
+    actualLowestCents: bigint("actual_lowest_cents", { mode: "number" }),
+    outcome: text("outcome").$type<"hit" | "miss" | "unmeasured">(),
+    scoredAt: timestamp("scored_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    uniqueIndex("finance_verdict_predictions_user_day_idx").on(table.userId, table.recordedOn),
+    index("finance_verdict_predictions_unscored_idx").on(table.userId, table.scoredAt),
+  ],
+);
+
+/** Maintenance records the latest state change. Glance reads never advance it. */
 export const financeGlanceVerdicts = pgTable(
   "finance_glance_verdicts",
   {

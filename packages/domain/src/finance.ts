@@ -3,9 +3,13 @@ export * from "./finance/configuration.js";
 import { z } from "zod";
 import { financeAccountBalancesSchema } from "./finance/account-balances.js";
 import { financeAccountRoleSchema } from "./finance/account-role.js";
+import { financeAccountReconciliationSchema } from "./finance/balance-reconciliation.js";
+import { financeForecastScorecardSchema } from "./finance/forecast-scorecard.js";
 import { financeObligationPlanningEvidenceSchema } from "./finance/planning-evidence.js";
 
 export * from "./finance/account-role.js";
+export * from "./finance/balance-reconciliation.js";
+export * from "./finance/forecast-scorecard.js";
 export * from "./finance/glance.js";
 export * from "./finance/mail-accounts.js";
 export * from "./finance/setup-draft.js";
@@ -695,10 +699,10 @@ export const financeAlertSchema = z.object({
 export type FinanceAlert = z.infer<typeof financeAlertSchema>;
 export const financeForecastSchema = z.object({
   asOf: isoDateTimeSchema,
-  lowestProjectedBalance: z.number().finite(),
+  lowestProjectedBalance: z.number().finite().nullable(),
   lowestProjectedDate: z.iso.date().nullable(),
   projectedBalanceAtNextPayday: z.number().finite().nullable(),
-  safeToSpend: z.number().finite(),
+  safeToSpend: z.number().finite().nullable(),
   upcomingIncome: moneySchema,
   upcomingObligations: moneySchema,
   /** Guesses about which cash accounts are money to spend, as plain sentences. */
@@ -1115,6 +1119,10 @@ export type FinanceReviewCase = z.infer<typeof financeReviewCaseSchema>;
 
 export const financeLedgerHealthSchema = z.object({
   asOf: isoDateTimeSchema,
+  /** Per-account check that transactions explain the bank's balance; absent on older servers. */
+  reconciliation: z.array(financeAccountReconciliationSchema).optional(),
+  /** How often past verdicts were right, scored against the bank's balances; absent on older servers. */
+  forecast: financeForecastScorecardSchema.optional(),
   balanceOnlyAccounts: z.number().int().nonnegative(),
   candidateTransfers: z.number().int().nonnegative(),
   missingProvenance: z.number().int().nonnegative(),

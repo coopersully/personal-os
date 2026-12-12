@@ -822,6 +822,7 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
     now,
     periodReviews: financePeriodReviews,
     position: financePosition,
+    verdicts: createFinanceGlanceService({ db: dependencies.db, now, budgets: finances }),
     status: financeStatus,
   });
   const canonicalFinanceMaintenance = createFinanceMaintenanceIntentService({

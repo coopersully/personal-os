@@ -2,6 +2,7 @@ import { resolve } from "node:path";
 import {
   createDatabaseClient,
   financeAccounts,
+  financeBalanceSnapshots,
   financeBudgetPlans,
   financeBudgets,
   financeBudgetVersions,
@@ -14,6 +15,7 @@ import {
   financeProviderItems,
   financeRecurringObligations,
   financeTransactions,
+  financeVerdictPredictions,
   migrateDatabase,
   users,
 } from "@personal-os/database";
@@ -153,6 +155,16 @@ describe.sequential("Finances glance", () => {
   async function ready(rent = 120_000) {
     const person = await owner();
     const account = await checking(person.id);
+    await database.db.insert(financeBalanceSnapshots).values(
+      ["2026-12-06", "2026-12-07"].map((day) => ({
+        userId: person.id,
+        accountId: account.id,
+        observedAt: new Date(`${day}T15:30:00Z`),
+        observedOn: day,
+        currencyCode: "USD",
+        balanceCents: 250000,
+      })),
+    );
     await payday(person.id, account.id);
     const rentBill = await bill(person.id, account.id, "Rent", rent, "2026-12-08");
     return { person, account, rentBill };
@@ -261,6 +273,15 @@ describe.sequential("Finances glance", () => {
       },
     ]);
 
+    // Reading never writes; the verdict is recorded when its inputs change.
+    await service().getFinanceGlance(person.id);
+    expect(
+      await database.db
+        .select()
+        .from(financeGlanceVerdicts)
+        .where(eq(financeGlanceVerdicts.userId, person.id)),
+    ).toEqual([]);
+    await service().recordFinanceGlanceVerdict(person.id);
     const glance = await service().getFinanceGlance(person.id);
     expect(glance).toMatchObject({
       state: "okay",
@@ -360,7 +381,10 @@ describe.sequential("Finances glance", () => {
   /** Safe to spend on the Finances page, in cents. */
   const safeToSpendCents = async (userId: string) =>
     Math.round(
-      (await createFinanceService({ db: database.db, now }).getForecast(userId)).safeToSpend * 100,
+      required(
+        (await createFinanceService({ db: database.db, now }).getForecast(userId)).safeToSpend ??
+          undefined,
+      ) * 100,
     );
 
   it("counts a manual checking account and dates the verdict by its last edit, as Safe to spend does", async () => {
@@ -439,12 +463,13 @@ describe.sequential("Finances glance", () => {
 
   it("gives a heads up when bills leave the person short and records each verdict change once", async () => {
     const { person, rentBill } = await ready();
-    expect((await service().getFinanceGlance(person.id)).state).toBe("okay");
+    expect(await service().recordFinanceGlanceVerdict(person.id)).toBe("okay");
     await database.db
       .update(financeRecurringObligations)
       .set({ expectedAmount: 300_000 })
       .where(eq(financeRecurringObligations.id, rentBill.id));
     clock = new Date("2026-12-07T18:00:00Z");
+    await service().recordFinanceGlanceVerdict(person.id);
     const short = await service().getFinanceGlance(person.id);
     expect(short).toMatchObject({
       state: "heads_up",
@@ -457,6 +482,7 @@ describe.sequential("Finances glance", () => {
     });
     const changedAt = clock.toISOString();
     clock = new Date("2026-12-07T19:00:00Z");
+    await service().recordFinanceGlanceVerdict(person.id);
     expect((await service().getFinanceGlance(person.id)).lastVerdictChange).toEqual({
       from: "okay",
       to: "heads_up",
@@ -497,6 +523,37 @@ describe.sequential("Finances glance", () => {
     });
   });
 
+  it("rejects stale evidence and changes after the last observation", async () => {
+    const { person, account } = await ready();
+    clock = new Date("2026-12-09T16:00:00Z");
+    expect((await service().getFinanceGlance(person.id)).leftToSpend).toBeNull();
+    clock = firstRead;
+    await database.db
+      .update(financeAccounts)
+      .set({ balance: 500000 })
+      .where(eq(financeAccounts.id, account.id));
+    expect((await service().getFinanceGlance(person.id)).leftToSpend).toBeNull();
+  });
+  it("withholds both surfaces until two distinct sync days exist", async () => {
+    const person = await owner();
+    const account = await checking(person.id);
+    await payday(person.id, account.id);
+    await database.db.insert(financeBalanceSnapshots).values({
+      userId: person.id,
+      accountId: account.id,
+      observedOn: "2026-12-07",
+      observedAt: lastSynced,
+      balanceCents: 250000,
+      currencyCode: "USD",
+    });
+    expect(await service().getFinanceGlance(person.id)).toMatchObject({
+      state: "cant_tell",
+      leftToSpend: null,
+    });
+    expect(
+      await createFinanceService({ db: database.db, now }).getForecast(person.id),
+    ).toMatchObject({ safeToSpend: null, lowestProjectedBalance: null });
+  });
   it("can't tell without a regular payday", async () => {
     const person = await owner();
     const account = await checking(person.id);
@@ -563,8 +620,90 @@ describe.sequential("Finances glance", () => {
     });
   });
 
+  it("can't tell when the spending account's transactions don't explain its balance", async () => {
+    const { person, account } = await ready();
+    await database.db.insert(financeBalanceSnapshots).values([
+      {
+        userId: person.id,
+        accountId: account.id,
+        balanceCents: 300_000,
+        currencyCode: "USD",
+        observedAt: new Date("2026-12-01T12:00:00Z"),
+        observedOn: "2026-12-01",
+      },
+      {
+        userId: person.id,
+        accountId: account.id,
+        balanceCents: 250_000,
+        currencyCode: "USD",
+        observedAt: new Date("2026-12-05T12:00:00Z"),
+        observedOn: "2026-12-05",
+      },
+    ]);
+    expect(await service().getFinanceGlance(person.id)).toMatchObject({
+      state: "cant_tell",
+      reasonCode: "no_balance",
+      reason: `${account.name}’s transactions don’t match its balance yet`,
+      leftToSpend: null,
+    });
+  });
+
+  it("stores what the verdict predicts and scores it after payday", async () => {
+    const { person, account } = await ready();
+    await expect(service().recordFinanceGlanceVerdict(person.id)).resolves.toBe("okay");
+    await service().recordFinanceGlanceVerdict(person.id);
+    const [prediction] = await database.db
+      .select()
+      .from(financeVerdictPredictions)
+      .where(eq(financeVerdictPredictions.userId, person.id));
+    expect(prediction).toMatchObject({
+      state: "okay",
+      untilDate: "2026-12-11",
+      accountIds: [account.id],
+      scoredAt: null,
+    });
+    const recordedOn = prediction?.recordedOn ?? "";
+    const days = [
+      "2026-12-05",
+      "2026-12-06",
+      "2026-12-07",
+      "2026-12-08",
+      "2026-12-09",
+      "2026-12-10",
+      "2026-12-11",
+    ];
+    await database.db.insert(financeBalanceSnapshots).values(
+      days
+        .filter((day) => day >= recordedOn)
+        .map((day, index) => ({
+          userId: person.id,
+          accountId: account.id,
+          balanceCents: 250_000 - index * 10_000,
+          currencyCode: "USD",
+          observedAt: new Date(`${day}T23:00:00Z`),
+          observedOn: day,
+        })),
+    );
+    const before = clock;
+    clock = new Date("2026-12-12T12:00:00Z");
+    try {
+      await service().recordFinanceGlanceVerdict(person.id);
+    } finally {
+      clock = before;
+    }
+    const [scored] = await database.db
+      .select()
+      .from(financeVerdictPredictions)
+      .where(eq(financeVerdictPredictions.id, prediction?.id ?? ""));
+    expect(scored).toMatchObject({ outcome: "hit", scoredAt: expect.any(Date) });
+    await expect(
+      createFinanceService({ db: database.db, now }).getLedgerHealth(person.id),
+    ).resolves.toMatchObject({ forecast: { scored: 1, verdictHitRate: 1, unmeasured: 0 } });
+  });
+
   it("asks to set up Finances only before onboarding and any connected bank", async () => {
     const person = await owner();
+    await service().recordFinanceGlanceVerdict(person.id);
     expect(await service().getFinanceGlance(person.id)).toMatchObject({
       state: "not_set_up",
       headline: "Set up Finances",
@@ -583,6 +722,7 @@ describe.sequential("Finances glance", () => {
       displayPreferencesReviewed: true,
       updatedAt: firstRead,
     });
+    await service().recordFinanceGlanceVerdict(person.id);
     expect(await service().getFinanceGlance(person.id)).toMatchObject({
       state: "cant_tell",
       reasonCode: "no_payday",

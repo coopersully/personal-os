@@ -1,5 +1,12 @@
 # nohmi — Implementation Log
 
+## 2026-12-12 — Finance balance evidence (draft)
+
+[PR #533 — Finance accuracy](https://github.com/coopersully/personal-os/pull/533) records sync
+observations and maintenance predictions. Unverified bank balances withhold spending amounts.
+The glance read no longer changes history. See the [checklist](../issues/pr-533-finance-accuracy.md)
+for migration ordering, separate drafts and verification. No release is claimed.
+
 ## 2026-12-11 — Ritual Show and Decide steps (NOH-59)
 
 Steps 4 and 5 of the [rituals spec](../design/redesigns/rituals/spec.md) build order, first slice.

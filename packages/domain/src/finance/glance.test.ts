@@ -116,6 +116,19 @@ describe("Finances glance verdict", () => {
     });
   });
 
+  it("can't tell while a spending account does not reconcile", () => {
+    expect(verdictFor(estimate(31_060), { unreconciledAccounts: ["Checking"] })).toMatchObject({
+      state: "cant_tell",
+      reasonCode: "no_balance",
+      reason: "Checking’s transactions don’t match its balance yet",
+      leftToSpend: null,
+    });
+    expect(verdictFor(estimate(31_060), { unreconciledAccounts: ["A", "B"] }).reason).toBe(
+      "2 accounts’ transactions don’t match their balances yet",
+    );
+    expect(verdictFor(estimate(31_060), { unreconciledAccounts: [] }).state).toBe("okay");
+  });
+
   it("asks the person to set up Finances before anything else", () => {
     expect(
       verdictFor(estimate(31_060), { setUp: false, reconnectInstitutions: ["Chase"] }),

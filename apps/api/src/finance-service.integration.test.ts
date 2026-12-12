@@ -1107,8 +1107,13 @@ describe.sequential("finance service", () => {
     const forecast = await createFinanceService({ db: database.db, now: () => now }).getForecast(
       owner.id,
     );
-    expect(forecast.safeToSpend).toBe(8_425.34);
-    expect(forecast.lowestProjectedBalance).toBe(8_425.34);
+    const basis = await createFinanceService({
+      db: database.db,
+      now: () => now,
+    }).getSafeToSpendBasis(owner.id);
+    expect(basis.forecast.lowestBalance).toBe(842534);
+    expect(forecast.safeToSpend).toBeNull();
+    expect(forecast.lowestProjectedBalance).toBeNull();
     expect(forecast.spendingAssumptions).toEqual([
       "Mystery is left out of money to spend because its account type is unknown.",
     ]);
@@ -11525,7 +11530,9 @@ describe.sequential("finance service", () => {
     await expect(service.listMerchants(owner.id, 1)).resolves.toHaveLength(1);
     await expect(service.getForecast(owner.id)).resolves.toMatchObject({
       projectedBalanceAtNextPayday: null,
-      safeToSpend: expect.any(Number),
+      // The included manual wallet has no observed balance.
+      safeToSpend: null,
+      lowestProjectedBalance: null,
     });
     await expect(
       service.listOverview(owner.id, "2026-07", [cashAccount.id]),

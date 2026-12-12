@@ -10,6 +10,7 @@ import {
   type Database,
   type EncryptedCredentials,
   financeAccounts,
+  financeBalanceSnapshots,
   financeProviderItems,
   financeReviewCases,
   financeTransactionAllocations,
@@ -996,6 +997,20 @@ export function createFinanceProviderItemSyncService(options: Options) {
             updatedAt: now(),
           })
           .where(eq(financeAccounts.id, linkedAccount.id));
+        // Keep the bank's own balance as evidence the ledger can be checked against.
+        const observedAt = now();
+        await tx
+          .insert(financeBalanceSnapshots)
+          .values({
+            accountId: linkedAccount.id,
+            balanceCents:
+              snapshot.balanceCurrent === null ? null : Math.round(snapshot.balanceCurrent * 100),
+            currencyCode: normalizedCurrencyCode(snapshot.currencyCode),
+            observedAt,
+            observedOn: observedAt.toISOString().slice(0, 10),
+            userId: input.context.principal.userId,
+          })
+          .onConflictDoNothing();
         projected += 1;
         currentAccountIds.push(linkedAccount.id);
       }

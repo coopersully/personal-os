@@ -6,6 +6,7 @@ import {
   createDatabaseClient,
   type DatabaseClient,
   financeAccounts,
+  financeBalanceSnapshots,
   financeCategories,
   financeMerchants,
   financeProviderItems,
@@ -2526,6 +2527,15 @@ describe.sequential("Finance Provider Item synchronization", () => {
         .from(financeAccounts)
         .where(eq(financeAccounts.id, sibling.id)),
     ).resolves.toEqual([{ balance: 32_145, name: "Sibling refreshed official" }]);
+    await expect(
+      database.db
+        .select({
+          balanceCents: financeBalanceSnapshots.balanceCents,
+          currencyCode: financeBalanceSnapshots.currencyCode,
+        })
+        .from(financeBalanceSnapshots)
+        .where(eq(financeBalanceSnapshots.accountId, sibling.id)),
+    ).resolves.toEqual([{ balanceCents: 32_145, currencyCode: "USD" }]);
 
     await database.db
       .update(financeProviderItems)

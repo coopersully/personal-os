@@ -34,6 +34,7 @@ import {
   financeSetupBackfillState,
   financeTransactionAllocations,
   financeTransactions,
+  financeVerdictPredictions,
   goals,
   users,
   workspaceMaintenanceRuns,
@@ -97,6 +98,7 @@ import {
   type FinanceProviderSourceAdmissionResult,
   financeCheckInDayIndex,
   financeDomainProfileSchema,
+  financeForecastScorecard,
   financeMaintenanceCandidateItemDraftSchema,
   financeMaintenanceCandidateItemPageSchema,
   financeMaintenanceCandidateItemProjectionSchema,
@@ -121,6 +123,7 @@ import {
   gte,
   ilike,
   inArray,
+  isNotNull,
   isNull,
   like,
   lt,
@@ -143,6 +146,7 @@ import {
   assertCashflowAccountMayBeDeleted,
   createFinanceBalanceBasisService,
 } from "./finance/balance-basis-service.js";
+import { reconcileAccounts } from "./finance/balance-evidence.js";
 import { restoreFinanceBatchEffect } from "./finance/batch-effect-state.js";
 import {
   type FinanceBudgetApproval,
@@ -207,6 +211,7 @@ import {
   selectEffectiveRecord,
 } from "./finance-cashflow.js";
 import { parseFinanceCsv } from "./finance-csv.js";
+import { defaultFinanceHealthPolicy } from "./finance-health.js";
 import { evaluateMerchantEvidence } from "./finance-merchant-evidence.js";
 import { monthlyAmount, reliableMonthlyCapacity } from "./finance-planning.js";
 import { createFinanceProviderItemService } from "./finance-provider-item-service.js";
@@ -5580,10 +5585,41 @@ export function createFinanceService({
           providerSubtype: account.providerSubtype,
           connectionId: account.providerItemRecordId ?? account.providerItemId ?? null,
           includeInPlanning: account.includeInPlanning,
+          confirmedRole: account.confirmedRole,
         })),
       );
       const spending = new Set(split.spendingIds);
-      const spendingAccounts = accounts.filter((account) => spending.has(account.id));
+      const spendingAccounts = accounts.filter(
+        (account) =>
+          spending.has(account.id) &&
+          (account.provider === "manual" || account.status === "connected"),
+      );
+      const synced = spendingAccounts.filter((account) => account.provider !== "manual");
+      const checks = await reconcileAccounts(db, asOf, userId, synced);
+      const unreconciledAccounts = synced
+        .filter(
+          (account) =>
+            !checks.some(
+              (check) =>
+                check.accountId === account.id &&
+                check.state === "reconciled" &&
+                account.lastSyncedAt !== null &&
+                asOf.getTime() - account.lastSyncedAt.getTime() <=
+                  defaultFinanceHealthPolicy.staleAfterHours * 3600000 &&
+                account.lastSyncedAt <= asOf &&
+                check.through === account.lastSyncedAt?.toISOString().slice(0, 10),
+            ),
+        )
+        .map((account) => account.name);
+      const verified =
+        spendingAccounts.length > 0 &&
+        !unreconciledAccounts.length &&
+        spendingAccounts.every(
+          (account) =>
+            account.balance !== null &&
+            (account.provider === "manual" || account.syncState === "current"),
+        ) &&
+        new Set(spendingAccounts.map((account) => account.currencyCode)).size === 1;
       const cash = spendingAccounts.reduce((total, account) => total + (account.balance ?? 0), 0);
       const horizon =
         profile?.nextPayday ??
@@ -5615,6 +5651,8 @@ export function createFinanceService({
         split,
         accounts,
         spendingAccounts,
+        verified,
+        unreconciledAccounts,
         forecast,
         obligationsBeforeHorizon: obligationEvents.filter(
           (event) =>
@@ -5625,17 +5663,17 @@ export function createFinanceService({
       };
     },
     async getForecast(userId: string): Promise<FinanceForecast> {
-      const { asOf, split, forecast } = await this.getSafeToSpendBasis(userId);
+      const { asOf, split, forecast, verified } = await this.getSafeToSpendBasis(userId);
       return {
         asOf: asOf.toISOString(),
-        lowestProjectedBalance: forecast.lowestBalance / 100,
-        lowestProjectedDate: forecast.lowestDate,
+        lowestProjectedBalance: verified ? forecast.lowestBalance / 100 : null,
+        lowestProjectedDate: verified ? forecast.lowestDate : null,
         projectedBalanceAtNextPayday:
-          forecast.projectedBalance === null ? null : forecast.projectedBalance / 100,
+          !verified || forecast.projectedBalance === null ? null : forecast.projectedBalance / 100,
         // Posted expenses have already changed the synchronized cash balance;
         // expected reimbursements are not forecast income, so subtracting their
         // outstanding amount here would count the same outflow twice.
-        safeToSpend: Math.max(0, forecast.lowestBalance) / 100,
+        safeToSpend: verified ? Math.max(0, forecast.lowestBalance) / 100 : null,
         upcomingIncome: forecast.upcomingIncome / 100,
         upcomingObligations: forecast.upcomingObligations / 100,
         spendingAssumptions: split.assumptions.map(financeSpendingAssumptionText),
@@ -9933,6 +9971,25 @@ export function createFinanceService({
         ).length,
         candidateTransfers: transactions.filter((item) => item.reconciliationStatus === "candidate")
           .length,
+        reconciliation: await reconcileAccounts(
+          db,
+          now(),
+          userId,
+          accounts.filter((a) => a.provider !== "manual" && a.includeInPlanning),
+        ),
+        forecast: financeForecastScorecard(
+          (
+            await db
+              .select({ outcome: financeVerdictPredictions.outcome })
+              .from(financeVerdictPredictions)
+              .where(
+                and(
+                  eq(financeVerdictPredictions.userId, userId),
+                  isNotNull(financeVerdictPredictions.outcome),
+                ),
+              )
+          ).flatMap((row) => (row.outcome ? [row.outcome] : [])),
+        ),
         missingProvenance: transactions.filter(
           (item) => item.category !== null && item.categorySource === null,
         ).length,

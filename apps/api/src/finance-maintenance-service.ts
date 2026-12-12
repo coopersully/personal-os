@@ -259,6 +259,7 @@ type Options = {
       scope: FinancePositionReadScope,
     ) => Promise<FinancePositionEvidence>;
   };
+  verdicts?: { recordFinanceGlanceVerdict(userId: string): Promise<unknown> };
   status: FinanceStatusReader;
 };
 
@@ -531,6 +532,7 @@ export function createFinanceMaintenanceService({
   now,
   periodReviews,
   position,
+  verdicts,
   status,
 }: Options) {
   async function currentStatus(userId: string, scope: MaintenanceScope) {
@@ -871,6 +873,7 @@ export function createFinanceMaintenanceService({
           });
         }
         const result = await resultFor(run, observed);
+        await verdicts?.recordFinanceGlanceVerdict(run.userId);
         return maintenance.settle({
           claimId,
           result,

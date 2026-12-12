@@ -418,6 +418,19 @@ describe("Finance section states", () => {
     expect(screen.getByText("Nothing to review")).toBeVisible();
   });
 
+  it("withholds safe to spend when the balance cannot be verified", async () => {
+    api.getFinanceForecast.mockResolvedValueOnce({
+      safeToSpend: null,
+      lowestProjectedBalance: null,
+      lowestProjectedDate: null,
+      projectedBalanceAtNextPayday: null,
+      upcomingIncome: 125,
+      upcomingObligations: 75,
+    });
+    renderPage("/finances/cashflow");
+    await screen.findByText("$125.00");
+    expect(screen.getByText("Can’t tell yet")).toBeVisible();
+  });
   it("keeps specialized sections explicit with no ledger rows", async () => {
     const { unmount } = renderPage("/finances/cashflow");
     expect(await screen.findByText("Safe to spend")).toBeVisible();

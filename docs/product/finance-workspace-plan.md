@@ -356,13 +356,18 @@ Rules:
   flexible categories) when set, otherwise the largest flexible budgets. Essential and financial
   category groups and subscriptions are fixed lines and never appear. Without an approved budget
   for the month the list is empty.
-- Reading is not side-effect free: each read of `GET /v1/finances/glance` or the MCP tool
-  `get_finance_glance` stores the verdict in `finance_glance_verdicts`, and a different state
-  records the previous state and the change time in the same transaction. A later widget refresh push will key off that
-  change; no push is sent yet.
+- A synced spending account needs current evidence on at least two distinct UTC days.
+  Its latest observed balance and currency must agree with the account, the last sync must be
+  within 24 hours and the posted movements between observations must explain the change within
+  one cent. The window is 35 days. Manual balances remain the person's own input.
+- With insufficient evidence the forecast returns null for Safe to spend and projected balances.
+  Clients display an unknown amount. A verified zero is still zero.
+- The glance and MCP read leave the stored verdict alone. Finance maintenance records state
+  changes and the first measurable prediction per UTC day before completing. Score a finished
+  period only with an observed balance for every included account on every day.
 
-**Shipped.** See the 2026-12-07 implementation log entry. The Mac widget, the iPhone widget, Siri,
-a settings screen for the category choice and the refresh push are not built.
+**Delivery.** The December 7 log covers the original glance. The evidence gate and maintenance
+changes are under review in [Finance accuracy](../issues/pr-533-finance-accuracy.md).
 
 ## 5. Architecture and failure behavior
 

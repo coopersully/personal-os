@@ -47,7 +47,12 @@ import {
 } from "./finance/evidence-refresh-dispatch.js";
 import { guardFinanceExecutionTransaction } from "./finance/execution-owner-guard.js";
 import { refreshInstitutionBranding } from "./finance/institution-branding.js";
-import { providerHistoryGaps } from "./finance/provider-history-gaps.js";
+import {
+  missingAccountCode,
+  providerHistoryGaps,
+  rememberGaps,
+  rememberLegacyGaps,
+} from "./finance/provider-history-gaps.js";
 import {
   invalidateBankSettlements,
   retireBankTransactions,
@@ -124,7 +129,7 @@ const concurrency = 3;
 const invalidCursorCodes = new Set(["plaid_invalid_cursor", "plaid_transactions_cursor_invalid"]);
 const invalidCursorReplayCode = "plaid_invalid_cursor_replay_in_progress";
 const invalidCursorReplayFailedCode = "plaid_invalid_cursor_replay_failed";
-const missingAccountCode = "plaid_account_missing_from_item";
+
 const missingAccountMessage = "Plaid no longer reports this account for the connection.";
 const maxSyncPages = 500;
 
@@ -343,31 +348,6 @@ export function createFinanceProviderItemSyncService(options: Options) {
     return accounts;
   }
 
-  // Preserve the earliest safe checkpoint through repeated omissions and
-  // interrupted attempts. Null means no known safe checkpoint. An initial sync
-  // and an empty cursor are both known starts, never replay tokens.
-  async function rememberGaps(
-    tx: FinanceWriteExecutor,
-    itemId: string,
-    rows: Array<typeof financeAccounts.$inferSelect>,
-    previousCursor: string | null,
-  ) {
-    if (!rows.length) return;
-    await tx
-      .insert(financeAccountGaps)
-      .values(
-        rows.map((row) => ({
-          userId: row.userId,
-          accountId: row.id,
-          itemRecordId: itemId,
-          previousCursor,
-          lastObservedAt: row.lastSyncedAt,
-          missingAt: now(),
-        })),
-      )
-      .onConflictDoNothing();
-  }
-
   type ScheduledItem = {
     accountId: string;
     item: typeof financeProviderItems.$inferSelect;
@@ -544,12 +524,7 @@ export function createFinanceProviderItemSyncService(options: Options) {
         await requireWorkspaceExecution(tx, context.principal, "finances", now());
       // A failure fetching the snapshot replaces account errors. Capture
       // legacy omissions before the first network wait can erase that signal.
-      await rememberGaps(
-        tx,
-        itemId,
-        accounts.filter((row) => row.syncErrorCode === missingAccountCode),
-        null,
-      );
+      await rememberLegacyGaps(tx, itemId, accounts, now());
       return {
         accounts,
         claim: {
@@ -1084,6 +1059,7 @@ export function createFinanceProviderItemSyncService(options: Options) {
         item.id,
         linkedAccounts.filter((row) => missingAccountIds.includes(row.id)),
         item.syncCursor ?? "",
+        now(),
       );
       if (missingAccountIds.length > 0) {
         await tx

@@ -108,7 +108,7 @@ rows proves nothing about an inbox with three thousand.
 ### 7. Built for people and agents alike
 
 - Every decision a person can make in the UI, an authorized agent can make through MCP, on the
-  same record, with the same preview and undo.
+  same record, with the same preview, approval requirements and recovery options.
 - Good defaults for people who never open settings; granular control for people who do. Agents
   act as much or as little as the person allows.
 
@@ -121,9 +121,15 @@ Run this before calling a design done. Any "no" is a reason to keep going.
 3. Did it remove something from the person's day, not only add something to the screen?
 4. Is every ask of the person a yes or no with the answer pre-filled, or, where a multi-way
    choice is unavoidable, two to four options with one recommended and the reason recorded?
-5. Can every agent action be seen, corrected and undone in place?
+5. Can the person inspect each agent action, undo reversible changes in place and approve
+   irreversible effects before they happen?
 6. Does every word, element and color earn its place?
 7. Would someone who saw it say "of course," rather than "interesting"?
+
+## Further reading
+
+The [design research essays](research/README.md) go deeper on the sources behind these rules,
+starting with [inevitability and care](research/inevitability-and-care.md).
 
 ## Sources
 

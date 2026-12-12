@@ -15,6 +15,7 @@ import { itemKey } from "./logic";
 import { TaskEditorRecord } from "./task-editor";
 import { TaskListScreen } from "./task-list";
 import { State } from "./ui";
+import { TasksUpkeepStatus } from "./upkeep";
 import { detailScope } from "./web-route";
 
 export function BrowserTaskWorkspace() {
@@ -177,6 +178,11 @@ export function BrowserTaskWorkspace() {
       }
       scope={scope}
       initialFilters={filters}
+      status={
+        !archived && !project && !list && (!view || view === "today") ? (
+          <TasksUpkeepStatus />
+        ) : undefined
+      }
       browser={{
         details,
         defaultStatus: container && defaults.showCompletedTasks ? "open_and_completed" : undefined,

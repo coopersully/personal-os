@@ -27,6 +27,7 @@ vi.mock("../components/editor-header", () => ({
 vi.mock("../features/finances/conversation-unread", () => ({
   useAssistantBadge: () => undefined,
 }));
+vi.mock("../features/tasks/upkeep", () => ({ useTasksUpkeep: () => ({ installed: false }) }));
 vi.mock("../theme", () => ({ useTheme: () => ({ ink: "black", canvas: "white" }) }));
 vi.mock("expo-router", () => {
   const Stack = Object.assign(

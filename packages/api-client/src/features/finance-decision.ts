@@ -105,7 +105,7 @@ export async function recordFinanceChoice(
 
 export type FinanceDecisionReply = {
   id: string;
-  verb?: "move" | "schedule";
+  verb?: "move" | "schedule" | "keep";
   run: (side: Side) => Promise<DecisionOutcome>;
 };
 export async function answerFinanceDecisionReply(
@@ -124,18 +124,22 @@ export async function answerFinanceDecisionReply(
         ? "decline"
         : null;
   const match =
-    side ??
-    (captured.verb &&
-    [
-      captured.verb,
-      `${captured.verb} it`,
-      `yeah ${captured.verb} it`,
-      `yes ${captured.verb} it`,
-    ].includes(words)
+    captured.verb === "keep" && /^(leave it|keep (it )?as is)$/.test(words)
       ? "accept"
-      : captured.verb && ["keep", "keep it", "keep it as is"].includes(words)
+      : captured.verb === "keep" && words === "someday"
         ? "decline"
-        : null);
+        : (side ??
+          (captured.verb &&
+          [
+            captured.verb,
+            `${captured.verb} it`,
+            `yeah ${captured.verb} it`,
+            `yes ${captured.verb} it`,
+          ].includes(words)
+            ? "accept"
+            : captured.verb && ["keep", "keep it", "keep it as is"].includes(words)
+              ? "decline"
+              : null));
   if (!match) return "unmatched";
   if (!current || captured.id !== current.id) return "stale";
   return current.run(match);
@@ -159,6 +163,29 @@ export async function applyScheduleDecision(
   }
   try {
     const fresh = await api.getScheduleProposal(card.workspace, card.id);
+    return fresh.status === (side === "accept" ? "accepted" : "declined")
+      ? "applied"
+      : fresh.status === "pending"
+        ? "unconfirmed"
+        : "stale";
+  } catch {
+    return "unconfirmed";
+  }
+}
+
+/** Answers a Tasks yes/no suggestion and reads back the durable outcome after a lost response. */
+export async function applyTaskSuggestion(
+  api: Pick<PersonalOsApiClient, "answerTaskSuggestion" | "getTaskSuggestion">,
+  card: { id: string },
+  side: Side,
+): Promise<DecisionOutcome> {
+  try {
+    await api.answerTaskSuggestion(card.id, side);
+  } catch {
+    /* Read the durable outcome after a lost response. */
+  }
+  try {
+    const fresh = await api.getTaskSuggestion(card.id);
     return fresh.status === (side === "accept" ? "accepted" : "declined")
       ? "applied"
       : fresh.status === "pending"

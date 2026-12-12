@@ -71,6 +71,7 @@ const h = vi.hoisted(() => ({
   getAssistantSetupStatus: vi.fn(),
   getMailSetupContext: vi.fn(),
   listScheduleProposals: vi.fn(),
+  listTaskSuggestions: vi.fn(),
   answerScheduleProposal: vi.fn(),
   getScheduleProposal: vi.fn(),
 }));
@@ -108,6 +109,7 @@ beforeEach(() => {
     domains: [{ domain: "mail", profileStatus: "active" }],
   });
   h.getMailSetupContext.mockResolvedValue({ accounts: [] });
+  h.listTaskSuggestions.mockResolvedValue([]);
   h.listScheduleProposals.mockImplementation(async (workspace: string) =>
     workspace === "calendar" ? [calendar] : [task],
   );
@@ -363,4 +365,14 @@ it("locks the matching card across views while its write is pending", async () =
     await pending;
   });
   await waitFor(() => expect(accept).toBeEnabled());
+});
+
+it("shows stale Tasks cards with their actual move destination", async () => {
+  h.listTaskSuggestions.mockResolvedValue([
+    { id: "stale-card", kind: "stale", title: "Sort papers", reason: "Still open" },
+  ]);
+  mount(<DemoDecisions userId={user} timeZone="UTC" workspace="tasks" />);
+  expect(await screen.findByText(/Sort papers/)).toBeVisible();
+  expect(screen.getByRole("button", { name: "Someday" })).toBeEnabled();
+  expect(screen.getByRole("button", { name: "Keep" })).toBeEnabled();
 });

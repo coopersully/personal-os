@@ -78,9 +78,7 @@ export function TaskRow({
             ? "transparent"
             : marked
               ? `${workspaceColor(t, "tasks")}22`
-              : overdue
-                ? `${roles.statusOverdue}0D`
-                : t.surface,
+              : t.surface,
           borderBottomColor: t.line,
           borderBottomWidth: last ? 0 : 0.5,
         },
@@ -143,6 +141,11 @@ export function TaskRow({
           }}
         >
           {item.record.title}
+          {compact && overdue && (
+            <Text style={{ color: roles.labelSecondary, fontSize: 12, fontWeight: "600" }}>
+              {" · Late"}
+            </Text>
+          )}
         </Text>
         {!compact && metadata.length > 0 && (
           <Text numberOfLines={1} style={{ color: roles.labelSecondary, fontSize: 12 }}>
@@ -151,12 +154,12 @@ export function TaskRow({
                 key={part}
                 style={
                   part.startsWith("Due ") && overdue
-                    ? { color: roles.statusOverdue, fontWeight: "600" }
+                    ? { color: t.ink, fontWeight: "600" }
                     : undefined
                 }
               >
                 {index > 0 ? " · " : ""}
-                {part.startsWith("Due ") && overdue ? part.replace("Due ", "Overdue · ") : part}
+                {part.startsWith("Due ") && overdue ? part.replace("Due ", "Late · due ") : part}
               </Text>
             ))}
           </Text>

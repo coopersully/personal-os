@@ -18,6 +18,7 @@ export function decisionReply(text: string, card: ChatDecision) {
     .replace(/^please /, "")
     .replace(/ please$/, "")
     .replace(/ (?:it|this|that)$/, "");
+  if (card.primary === "Keep" && /^(leave it|keep (it )?as is)$/.test(words)) return "primary";
   if (choice === card.primary.toLowerCase() && !negative.test(words)) return "primary";
   if (choice === card.secondary.toLowerCase() && !positive.test(words)) return "secondary";
   if (card.binary && /^(yes|yeah|yep|sure|ok|okay|go ahead|do it)$/.test(words)) return "primary";

@@ -2,6 +2,7 @@ import type {
   MailRule,
   ManagedMailDecision,
   ScheduleProposal,
+  TaskSuggestion,
   WorkspaceDecisionRef,
 } from "@personal-os/domain";
 import type { FinanceDecision } from "./finance-decision.js";
@@ -12,6 +13,7 @@ import type { FinanceDecision } from "./finance-decision.js";
  */
 export type WorkspaceDecision = WorkspaceDecisionRef &
   (
+    | { workspace: "tasks"; suggestion: TaskSuggestion }
     | { workspace: "mail"; managed: ManagedMailDecision }
     | { workspace: "mail"; rule: MailRule }
     | { workspace: "finances"; review: FinanceDecision }
@@ -24,6 +26,7 @@ export type WorkspaceDecisionSources = {
   rules?: readonly MailRule[] | undefined;
   calendar?: readonly ScheduleProposal[] | undefined;
   tasks?: readonly ScheduleProposal[] | undefined;
+  suggestions?: readonly TaskSuggestion[] | undefined;
   deferred?: readonly WorkspaceDecisionRef[] | undefined;
 };
 
@@ -61,6 +64,12 @@ export function composeWorkspaceDecisions(sources: WorkspaceDecisionSources): Wo
       id: schedule.id,
       revision: "1",
       schedule,
+    })),
+    ...(sources.suggestions ?? []).map((suggestion) => ({
+      workspace: "tasks" as const,
+      id: suggestion.id,
+      revision: "1",
+      suggestion,
     })),
   ];
   return rows.filter((card) => !deferred.has(workspaceDecisionKey(card)));

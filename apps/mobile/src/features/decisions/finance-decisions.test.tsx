@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { ApiClientError } from "@personal-os/api-client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { createRef, type PropsWithChildren } from "react";
@@ -97,6 +98,10 @@ vi.mock("../../components/icons", () => ({ Icon: () => null }));
 vi.mock("../finances/ui", () => ({ ReadState: ({ children }: PropsWithChildren) => children }));
 const h = vi.hoisted(() => ({
   listScheduleProposals: vi.fn().mockResolvedValue([]),
+  listTaskSuggestions: vi.fn().mockResolvedValue([]),
+  answerTaskSuggestion: vi.fn(),
+  getTaskSuggestion: vi.fn(),
+  undoTaskSuggestion: vi.fn(),
   updateManagedMailDecision: vi.fn(),
   sendManagedMailDecision: vi.fn(),
   getManagedMailState: vi.fn().mockResolvedValue({ decisions: [] }),
@@ -110,6 +115,7 @@ const h = vi.hoisted(() => ({
   deferWorkspaceDecision: vi.fn(),
   answerScheduleProposal: vi.fn(),
   getScheduleProposal: vi.fn(),
+  undoScheduleProposal: vi.fn(),
   spring: vi.fn(),
   getFinanceCategories: vi.fn(),
   answerFinanceReview: vi.fn(),
@@ -327,10 +333,125 @@ it("swipes a task proposal and advances a calendar card, deferring it only after
   await waitFor(() =>
     expect(h.answerScheduleProposal).toHaveBeenCalledWith("tasks", "task", "accept"),
   );
-  await waitFor(() => expect(btn("Keep")).toBeEnabled());
+  await waitFor(() => expect(btn("Skip")).toBeEnabled());
   fireEvent.click(btn("Swipe left"));
-  await waitFor(() => expect(h.success).toHaveBeenCalledWith("Proposal declined", { id: "toast" }));
+  await waitFor(() =>
+    expect(h.success).toHaveBeenCalledWith("Skipped", expect.objectContaining({ id: "toast" })),
+  );
   expect(h.answerScheduleProposal).toHaveBeenLastCalledWith("tasks", "task", "decline");
+});
+
+it("offers a ten-second Undo on a Tasks answer and reports a refused undo in the same toast", async () => {
+  h.listScheduleProposals.mockResolvedValue([
+    {
+      id: "task",
+      workspace: "tasks",
+      sourceId: "00000000-0000-4000-8000-000000000185",
+      title: "Plan weekend",
+      timezone: "UTC",
+      scheduledAt: "2026-11-25T13:00:00Z",
+      previousAt: null,
+      reason: "Saturday morning is free",
+    },
+  ]);
+  mountWorkspace("tasks");
+  await screen.findByText("Plan weekend");
+  expect(screen.getByText("Saturday morning is free")).toBeVisible();
+  expect(screen.getByRole("link", { name: "Open task Plan weekend" })).toBeVisible();
+  h.getScheduleProposal.mockResolvedValue({ status: "accepted" });
+  fireEvent.click(btn("Schedule"));
+  await waitFor(() =>
+    expect(h.success).toHaveBeenCalledWith("Task scheduled", {
+      id: "toast",
+      duration: 10_000,
+      action: { label: "Undo", onClick: expect.any(Function) },
+    }),
+  );
+  const [, options] = h.success.mock.calls.at(-1) as [string, { action: { onClick(): void } }];
+  h.undoScheduleProposal.mockResolvedValueOnce({ status: "pending" });
+  options.action.onClick();
+  await waitFor(() => expect(h.success).toHaveBeenLastCalledWith("Undone", { id: "toast" }));
+  expect(h.undoScheduleProposal).toHaveBeenCalledWith("tasks", "task");
+  h.undoScheduleProposal.mockRejectedValueOnce(
+    new ApiClientError({ status: 409, code: "conflict", message: "This task changed." }),
+  );
+  options.action.onClick();
+  await waitFor(() =>
+    expect(h.error).toHaveBeenCalledWith(
+      "The task changed or the queue is full. Nothing was undone.",
+      {
+        id: "toast",
+      },
+    ),
+  );
+  expect(screen.queryByText("Undone")).toBeNull();
+});
+it("asks yes or no on a task found in Mail and on a stale task, each with a ten-second Undo", async () => {
+  h.listTaskSuggestions.mockResolvedValue([
+    {
+      kind: "create",
+      id: "found",
+      title: "Return the signed lease",
+      notes: null,
+      dueAt: null,
+      reason: "The landlord asked for it by Friday.",
+      source: { messageId: "m", threadId: "t", subject: "Lease renewal", sender: "Dana" },
+      createdTaskId: null,
+      status: "pending",
+    },
+    {
+      kind: "stale",
+      id: "stale",
+      taskId: "00000000-0000-4000-8000-000000000184",
+      title: "Learn the cello",
+      expectedSourceRevision: "3",
+      reason: "Untouched since September.",
+      previousListId: null,
+      previousProjectId: null,
+      status: "pending",
+    },
+  ]);
+  h.listScheduleProposals.mockResolvedValue([]);
+  render(
+    <QueryClientProvider
+      client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
+    >
+      <FinanceDecisions workspace="tasks" list />
+    </QueryClientProvider>,
+  );
+  await screen.findByText("Return the signed lease");
+  expect(screen.getByText("Add this task from Mail?")).toBeVisible();
+  expect(screen.getByText("From Dana · Lease renewal")).toBeVisible();
+  expect(screen.getByText("Still want to do this?")).toBeVisible();
+  expect(screen.getByRole("link", { name: "Open task Learn the cello" })).toBeVisible();
+  // Nothing is added until the person says yes.
+  expect(h.answerTaskSuggestion).not.toHaveBeenCalled();
+  h.getTaskSuggestion.mockResolvedValue({ status: "accepted" });
+  fireEvent.click(btn("Add task"));
+  await waitFor(() =>
+    expect(h.success).toHaveBeenCalledWith("Task added", {
+      id: "toast",
+      duration: 10_000,
+      action: { label: "Undo", onClick: expect.any(Function) },
+    }),
+  );
+  expect(h.answerTaskSuggestion).toHaveBeenLastCalledWith("found", "accept");
+  const [, options] = h.success.mock.calls.at(-1) as [string, { action: { onClick(): void } }];
+  h.undoTaskSuggestion.mockResolvedValueOnce({ status: "pending" });
+  options.action.onClick();
+  await waitFor(() => expect(h.success).toHaveBeenLastCalledWith("Undone", { id: "toast" }));
+  expect(h.undoTaskSuggestion).toHaveBeenCalledWith("found");
+  // A no to a stale task moves it to Someday, never Trash.
+  h.getTaskSuggestion.mockResolvedValue({ status: "declined" });
+  fireEvent.click(btn("Someday"));
+  await waitFor(() =>
+    expect(h.success).toHaveBeenLastCalledWith(
+      "Moved to Someday",
+      expect.objectContaining({ duration: 10_000 }),
+    ),
+  );
+  expect(h.answerTaskSuggestion).toHaveBeenLastCalledWith("stale", "decline");
+  expect(screen.queryByText(/Moved to Someday|Task added/)).toBeNull();
 });
 it("requires the reviewed Mail preview and an active profile before enabling a rule", async () => {
   const rule = {

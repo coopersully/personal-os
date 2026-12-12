@@ -1,5 +1,6 @@
 import type {
   AccessScope,
+  AutomationHostSchedule,
   ConfirmEmailVerificationInput,
   ConnectICloudInput,
   ConnectImapInput,
@@ -15,6 +16,8 @@ import type {
   PinterestPin,
   PinterestWallpaperSettings,
   RegisterInput,
+  RegisterTasksHostInput,
+  ReportTasksCheck,
   RequestPasswordResetInput,
   ResetPasswordInput,
   ScheduleProposal,
@@ -23,6 +26,8 @@ import type {
   SpecialistRequest,
   SpecialistWorkspace,
   StartGoogleAuthorizationInput,
+  TaskSuggestion,
+  TaskSuggestionInput,
   TodayDashboard,
   TodayPreference,
   TodayPublication,
@@ -555,6 +560,64 @@ export function createApiClient(options: ClientOptions) {
       return request(`/v1/decisions/schedule/${workspace}/${encodeURIComponent(id)}/answer`, {
         method: "POST",
         body: JSON.stringify({ choice }),
+      });
+    },
+    /** The ten-second Undo of a Tasks decision answer; see the API route for its guards. */
+    undoScheduleProposal(workspace: "tasks", id: string): Promise<ScheduleProposal> {
+      return request(`/v1/decisions/schedule/${workspace}/${encodeURIComponent(id)}/undo`, {
+        method: "POST",
+      });
+    },
+    listTaskSuggestions(): Promise<TaskSuggestion[]> {
+      return request("/v1/decisions/task-suggestions");
+    },
+    getTaskSuggestion(id: string): Promise<TaskSuggestion> {
+      return request(`/v1/decisions/task-suggestions/${encodeURIComponent(id)}`);
+    },
+    createTaskSuggestion(input: TaskSuggestionInput): Promise<TaskSuggestion> {
+      return request("/v1/decisions/task-suggestions", {
+        method: "POST",
+        body: JSON.stringify(input),
+      });
+    },
+    answerTaskSuggestion(id: string, choice: "accept" | "decline"): Promise<TaskSuggestion> {
+      return request(`/v1/decisions/task-suggestions/${encodeURIComponent(id)}/answer`, {
+        method: "POST",
+        body: JSON.stringify({ choice }),
+      });
+    },
+    /** The ten-second Undo of a Tasks suggestion answer; see the API route for its guards. */
+    undoTaskSuggestion(id: string): Promise<TaskSuggestion> {
+      return request(`/v1/decisions/task-suggestions/${encodeURIComponent(id)}/undo`, {
+        method: "POST",
+      });
+    },
+    getTasksHostSetup(): Promise<{
+      bootstrap: string;
+      schedules: AutomationHostSchedule[];
+      /** Mail's single interrupt level, which Tasks reuses. Absent for an agent without a grant. */
+      interrupt?: "daily" | "when_it_cant_wait" | "as_it_happens";
+    }> {
+      return request("/v1/task-upkeep/hosts");
+    },
+    registerTasksHost(
+      input: RegisterTasksHostInput,
+    ): Promise<{ schedule: AutomationHostSchedule; bootstrap: string }> {
+      return request("/v1/task-upkeep/hosts", { method: "POST", body: JSON.stringify(input) });
+    },
+    reportTasksCheck(input: ReportTasksCheck): Promise<{ schedule: AutomationHostSchedule }> {
+      return request("/v1/task-upkeep/hosts/check", {
+        method: "POST",
+        body: JSON.stringify(input),
+      });
+    },
+    cancelTasksHost(
+      scheduleId: string,
+      expectedVersion: number,
+    ): Promise<{ schedule: AutomationHostSchedule }> {
+      return request(`/v1/task-upkeep/hosts/${encodeURIComponent(scheduleId)}/cancel`, {
+        method: "POST",
+        body: JSON.stringify({ expectedVersion }),
       });
     },
     listDecisionDeferrals(): Promise<DecisionDeferrals> {

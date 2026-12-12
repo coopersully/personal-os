@@ -93,3 +93,13 @@ it("presents only actionable finance proposals with existing categories and veri
   writer.getFinanceReviewHistoryItem.mockRejectedValue(Error("Lost receipt"));
   expect(await applyFinanceDecision(writer, card, "decline")).toBe("unconfirmed");
 });
+
+it("keeps a stale task when the person says keep as is", async () => {
+  const card = { id: "stale", verb: "keep" as const, run: vi.fn().mockResolvedValue("applied") };
+  for (const text of ["keep", "keep as is", "keep it as is", "leave it"]) {
+    await answerFinanceDecisionReply(text, card, card);
+    expect(card.run).toHaveBeenLastCalledWith("accept");
+  }
+  await answerFinanceDecisionReply("Someday", card, card);
+  expect(card.run).toHaveBeenLastCalledWith("decline");
+});

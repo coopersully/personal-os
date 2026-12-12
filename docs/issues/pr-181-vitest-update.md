@@ -6,9 +6,10 @@
 - [x] Pin matching supported runner and provider versions. Verify frozen installation.
 - [x] Adapt export and merge without reducing thresholds or omitting source files.
 - [x] Exercise direct, sharded, malformed and incomplete coverage. Compare reports.
-- [ ] Review the complete diff, check lint, types, builds and integration behavior.
-- [ ] Publish a replacement draft targeting main, link it here and check CI.
-- [ ] Record remaining risks and complete required verification before merge.
+- [x] Review the complete diff and check formatting, integration types and the coverage lifecycle.
+- [ ] Confirm repository-wide lint, types and production builds on the shared runner or hosted CI.
+- [x] Publish [draft PR #567 — Upgrade Vitest and V8 coverage together](https://github.com/coopersully/personal-os/pull/567) against main and inspect the initial checks.
+- [ ] Compare the complete six-shard and direct reports and complete required verification before merge.
 
 Markdown tracks this assignment. A metadata gate requiring an external issue may block merge.
 
@@ -18,4 +19,6 @@ Markdown tracks this assignment. A metadata gate requiring an external issue may
 - Use schema 2 for Vite environments. Regenerate artifacts on upgrade. The provider handles transforms, and the merge still combines raw V8 data once per environment before conversion. Keep 95% statements, functions and lines and 94% branches.
 - The isolated navigation regression passed 206 tests directly and on one shard. The reports for destination.ts matched with 78 statements, 94 branches, 10 functions and 68 lines covered and zero drift.
 - The Node and jsdom export smoke test passed 213 tests. The coverage contract suite passed 6/6, including identical direct and two-shard reports and a failing gate for an untested file. CI scope passed 58/58. Biome passed on all four changed JS, TS and JSON files.
+- A clean `CI=true pnpm --filter . install --frozen-lockfile --ignore-scripts` followed by `node --test --test-concurrency=1 scripts/coverage-shards.test.mjs` passed 6/6. `pnpm exec tsc --noEmit -p integration/tsconfig.json` and `git diff --check` passed.
+- Shared admission for `pnpm lint && pnpm typecheck && pnpm build` returned 75 while another verifier held the slot. Those commands did not start. The initial GitHub coverage jobs were pending. Check the latest draft head before acceptance.
 - The provider uses Vitest internals. Full-suite equivalence, coverage floors, type checks, lint and production builds still need verification. See the [delivery contract](../engineering/delivery-verification.md).

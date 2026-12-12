@@ -122,8 +122,12 @@ Follow [production delivery](references/production-delivery.md) before releasing
 `TERMINAL` from the merge evaluator means do not merge again, not delivery completion. Keep the
 reviewed source candidate and merge receipt distinct.
 
-Checkpoint `reconcile`. Compare the verified commit with the linked task and record any remaining
-acceptance criteria. Do not mark a shared effort complete after one slice. No Linear access required.
+Checkpoint `reconcile`. Compare the verified commit with the linked task. Keep remaining
+criteria and owners in the shared Markdown checklist through the owning change. Record any
+post-merge gaps in the private checkpoint for the next checklist update. For an issue-only
+map use the reviewed PR, specification and retained acceptance evidence. If scope cannot be
+established, keep acceptance pending and record the missing evidence. Never repeat a merge
+or mark a shared effort complete after one slice. No Linear access required.
 Complete the checkpoint only after production acceptance and required reconciliation succeed, then
 release ownership and pause this PR's dedicated heartbeat. Never pause a shared network heartbeat.
 

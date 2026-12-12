@@ -28,7 +28,7 @@
 | Chat restarts after merge request times out | Read the pending checkpoint and GitHub; reconcile before retrying. |
 | A second executor claims the same PR or merge base | Reject its claim; only the current owner may transfer after stopping its execution. |
 | A transient retry fails without changed recovery evidence | Persist blocker and notify once; do not spin or weaken gates. |
-| GitHub merged successfully but Linear is unavailable | Preserve merged evidence; finish any pending production acceptance and reconcile the checklist without merging again. |
+| GitHub merged successfully but Linear is unavailable | Preserve the merge and reconcile the checklist. For an issue-only map use the PR, spec and retained acceptance evidence. Record unknown scope in the private checkpoint and keep acceptance pending. Never merge again. |
 | Metadata edit reruns hosted CI without changing source | Reuse valid local verification, wait for current applicable hosted runs. |
 | A factual explanation is needed during explicit ship-it | Post a bounded evidence-backed reply under inherited authority, without routine confirmation. |
 | Scheduler creation has an uncertain response | Discover the existing schedule before retrying; saving a checkpoint is not scheduling. |

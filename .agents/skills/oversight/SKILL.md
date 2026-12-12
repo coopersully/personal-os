@@ -65,7 +65,7 @@ Completion archival follows the separate standing grant in [portfolio](reference
    this is the outcome entry in the existing private network registry. For ordinary oversight without
    that registry, use the existing coordination checkpoint and record its locator before dispatch.
    The checklist retains scope, status, public links, owners and dependencies. Keep private
-   setup references and chat IDs in the registry.
+   setup references and chat IDs in the applicable private setup record.
    Update the authoritative setup record after each verified setup change, then reconcile the checklist's
    links and ownership before dispatch. On resume, follow that reference and reconcile with live
    tools; stale or unavailable records remain gaps rather than fallback authority for repeat writes.

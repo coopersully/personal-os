@@ -38,6 +38,21 @@ class WorkMapTest(unittest.TestCase):
             self.assertIsNone(work_map_error(HEADER + PROJECT + row + "\n" + LEGACY))
         self.assertIsNone(work_map_error((HEADER + PROJECT + LEGACY).replace("\n", "\r\n")))
 
+    def test_examples_do_not_supply_or_duplicate_tracking(self):
+        real = HEADER + TASK
+        for opening, closing in [("```md", "```"), ("  ~~~~", "~~~~~"), ("<!--", "-->")]:
+            example = f"{opening}\n{real}\n{closing}\n"
+            self.assertIsNotNone(work_map_error(example))
+            self.assertIsNone(work_map_error(example + real))
+        self.assertIsNotNone(work_map_error(HEADER + "```\n" + TASK + "\n```"))
+        self.assertIsNotNone(work_map_error("````\n```\n" + real))
+        self.assertIsNotNone(work_map_error(HEADER + "# Other section\n" + TASK))
+
+    def test_rejects_partial_template_fields(self):
+        for field in ["improve sync", "Sync", "verify retries"]:
+            body = (HEADER + PROJECT + TASK).replace(field, field + " <!-- placeholder -->")
+            self.assertIsNotNone(work_map_error(body))
+
     def test_rejects_wrong_or_missing_scope(self):
         for body in [
             None, "", TASK, HEADER, HEADER + PROJECT, HEADER + LEGACY,

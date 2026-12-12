@@ -22,33 +22,53 @@ def valid_task(label, target):
         return label == issue[1]
     return (
         bool(label.strip())
-        and not label.strip().startswith("<!--")
+        and "<!--" not in label
         and bool(MARKDOWN.fullmatch(target))
         and not {".", ".."}.intersection(target.split("/"))
     )
 
 
+def visible_lines(body):
+    """Ignore example blocks and standalone HTML comments in PR descriptions."""
+    fence = None
+    comment = False
+    for line in body.splitlines():
+        if fence:
+            if fence.fullmatch(line):
+                fence = None
+            continue
+        if comment or line.lstrip().startswith("<!--"):
+            comment = "-->" not in line
+            continue
+        opening = re.match(r"^ {0,3}(`{3,}|~{3,})", line)
+        if opening:
+            marker = opening[1]
+            fence = re.compile(r" {0,3}" + marker[0] + "{%d,}" % len(marker) + r"[ \t]*")
+            continue
+        yield line
+
+
 def work_map_error(body):
     if not isinstance(body, str):
         return "Missing PR description"
-    lines = body.splitlines()
+    lines = list(visible_lines(body))
     if lines.count("## Work map") != 1:
         return "Include exactly one ## Work map section"
 
     projects = tasks = 0
     markdown = False
     for line in lines[lines.index("## Work map") + 1:]:
-        if line.startswith("## "):
+        if re.match(r"^ {0,3}#{1,2}(?:[ \t]|$)", line):
             break
         if line.startswith("- Project:"):
             projects += 1
             project = PROJECT.fullmatch(line)
-            if not project or project[1].startswith("<!--"):
+            if not project or "<!--" in project[1]:
                 return "Identify the project as nohmi and describe the contribution"
         if line.startswith("- Task:"):
             tasks += 1
             task = TASK.fullmatch(line)
-            if not task or not valid_task(task[1], task[2]) or task[3].startswith("<!--"):
+            if not task or not valid_task(task[1], task[2]) or "<!--" in task[3]:
                 return "Link a repository Markdown blob or matching nohmi issue and describe the contribution"
             markdown |= MARKDOWN.fullmatch(task[2]) is not None
     if not tasks:

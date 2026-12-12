@@ -12,12 +12,17 @@ Cooper selected Markdown for this work. Scope comes from the PR, the December 12
 - [x] Validate phone amounts and selection limits, removable chips and filtered CSV pagination.
 - [x] Rank unsorted groups by existing net cents before preview. Keep six visible, preserve drill-down and period menu.
 - [x] Review the integrated diff and record focused checks.
-- [ ] Run repository, type and build checks through shared admission where required.
-- [ ] Publish to the existing PR and inspect hosted checks.
+- [x] Run repository checks and request shared admission for type checks and builds.
+- [ ] Confirm hosted type checks, builds, coverage and browser acceptance. Local shared
+  verification exited 75 after 18 attempts. Type checks and builds never started locally.
+- [x] Prepare the fast-forward update to the existing [Spending filters PR](https://github.com/coopersully/personal-os/pull/536).
+- [ ] Resolve the Markdown tracking conflict before merge. The exact PR body failed
+  `.codex/scripts/check-pr-body.sh` (exit 1) because the Task row requires a Linear issue.
+  No shared policy changes are included.
 
 Use existing Finance calculations. Merchant grouping, saved views, desktop column tools
 and export column selection remain outside this change. Independent review and complete
-verification are required before merge. Hosted metadata may require separate resolution.
+verification are required before merge. Hosted status is available on the linked PR.
 
 ## Decisions and evidence
 
@@ -33,3 +38,7 @@ verification are required before merge. Hosted metadata may require separate res
   malformed amounts, reversed ranges, deep-link reset and unsorted group disclosure.
 - Changed-file Biome passed on 18 TypeScript files. Import boundaries, icons, frontend theme
   and Git whitespace checks passed. Native device behavior and complete coverage remain unverified.
+
+`pnpm check:repo` passed (exit 0). The original agent field parity failure now passes
+locally. Real device behavior, provider data and the full hosted suite are separate checks.
+Deploy the API with the clients because older servers may ignore new query fields.

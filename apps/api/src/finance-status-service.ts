@@ -47,13 +47,13 @@ import { projectFinanceActionQuestion } from "./finance/action-question-projecti
 import { readFinanceAttentionSnapshot } from "./finance/attention-read.js";
 import { budgetPlanningDate, readBudgetPlanContext } from "./finance/budget-plan-projection.js";
 import { findUnverifiedLegacyFinanceEffects } from "./finance/legacy-maintenance-evidence.js";
+import { readPaydayBasis } from "./finance/payday-read.js";
 import {
   activeAllocationsByTransaction,
   excludedReimbursementCentsByAllocation,
   matchedReimbursementCentsByCredit,
   personalAllocationCents,
 } from "./finance-allocation-projections.js";
-import { forecastCashflow } from "./finance-cashflow.js";
 import { assessFinanceHealth } from "./finance-health.js";
 import {
   monthlyAmount,
@@ -943,22 +943,8 @@ export function createFinanceStatusService({ db, now }: Options) {
         const debt = metricCurrent("debt") ? planningAccountTotals.debt : null;
         const investments = metricCurrent("investment") ? planningAccountTotals.investments : null;
         const cashflowProjection =
-          evidenceCurrent && cash !== null
-            ? forecastCashflow({
-                asOf,
-                cash,
-                horizon: null,
-                income: incomeStreams.map((stream) => ({
-                  amount: stream.expectedAmount / 100,
-                  date: stream.nextExpectedDate,
-                  kind: "income" as const,
-                })),
-                obligations: recurringObligations.map((obligation) => ({
-                  amount: obligation.expectedAmount / 100,
-                  date: obligation.nextExpectedDate,
-                  kind: "obligation" as const,
-                })),
-              })
+          evidenceCurrent && cash !== null && incomeStreams.some((row) => row.setupPayReviewedAt)
+            ? (await readPaydayBasis(db, tx, userId, asOfDate)).forecast
             : null;
         const recurringMonthlyTotal = recurringObligations.reduce(
           (sum, obligation) =>
@@ -1071,7 +1057,9 @@ export function createFinanceStatusService({ db, now }: Options) {
             },
             cashFlow: {
               net: evidenceCurrent ? incomeObserved - grossSpending : null,
-              projectedLowestBalance: cashflowProjection?.lowestBalance ?? null,
+              projectedLowestBalance: cashflowProjection
+                ? cashflowProjection.lowestBalance / 100
+                : null,
               projectedLowestBalanceDate: cashflowProjection?.lowestDate ?? null,
               reserveRunwayMonths:
                 cash !== null && reserveMonthlyOutflow !== null && reserveMonthlyOutflow > 0

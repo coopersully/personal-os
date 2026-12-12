@@ -1,0 +1,423 @@
+import {
+  type Database,
+  financeAccounts,
+  financeBalanceInclusions,
+  financeCashBalanceBases,
+  financeIncomeStreams,
+  financeProviderItems,
+  financeRecurringObligations,
+  financeTransactionAllocations,
+  financeTransactions,
+  users,
+} from "@personal-os/database";
+import {
+  classifyFinanceSpendingAccounts,
+  type FinanceBudgetResource,
+  type FinanceLeftToSpend,
+  type FinanceSetupVerdict,
+  financeOwnedBalanceCents,
+  financeSetupOccurrencesBetween,
+  financeSpendingAccount,
+  localDateAt,
+  localDateToIso,
+  projectFinanceLeftToSpend,
+  selectedBudgetPayday,
+} from "@personal-os/domain";
+import { and, desc, eq, inArray, lte } from "drizzle-orm";
+import { AppError } from "../errors.js";
+import { forecastCashflow } from "../finance-cashflow.js";
+import { financeProviderDuplicateGroups } from "./account-duplicate-service.js";
+import { effectiveFinanceAccountSync } from "./account-source-current.js";
+import { selectApplicableBudgetVersion } from "./applicable-budget.js";
+import { createFinanceRecurringOccurrenceService } from "./recurring-occurrence-service.js";
+
+type Reader = Pick<Database, "select">;
+/** The owner's planning-timezone date at `at`. */
+export async function readFinancePlanningDate(tx: Reader, userId: string, at: Date) {
+  const [user] = await tx
+    .select({ timezone: users.planningTimezone })
+    .from(users)
+    .where(eq(users.id, userId))
+    .limit(1);
+  if (!user) throw new AppError("not_found", "Account not found.");
+  return localDateToIso(localDateAt(at, user.timezone));
+}
+
+/**
+ * The owner's pay, bills and synced accounts in the shape the shared left-to-spend projection
+ * reads. Setup uses connected accounts. A completed workspace also honors manual balances.
+ */
+export async function readFinanceLeftToSpendRows(
+  tx: Reader,
+  userId: string,
+  at: Date,
+  manual = false,
+) {
+  // A transaction holds one connection: read one after another, never concurrently.
+  const streams = await tx
+    .select()
+    .from(financeIncomeStreams)
+    .where(eq(financeIncomeStreams.userId, userId));
+  const obligations = await tx
+    .select()
+    .from(financeRecurringObligations)
+    .where(eq(financeRecurringObligations.userId, userId));
+  const accounts = await tx
+    .select()
+    .from(financeAccounts)
+    .where(eq(financeAccounts.userId, userId));
+  const items = await tx
+    .select()
+    .from(financeProviderItems)
+    .where(eq(financeProviderItems.userId, userId));
+  const itemMap = new Map(items.map((row) => [row.id, row]));
+  const synced = accounts.filter((account) => account.provider !== "manual");
+  const relevant = manual ? accounts : synced;
+  const duplicates = new Set(
+    financeProviderDuplicateGroups(relevant.filter((row) => row.includeInPlanning)).flat(),
+  );
+  const setupAccounts = relevant.map((account) => ({
+    provider: account.provider,
+    id: account.id,
+    kind: account.kind,
+    providerType: account.providerType ?? null,
+    providerSubtype: account.providerSubtype ?? null,
+    connectionId: account.providerItemRecordId ?? account.providerItemId ?? null,
+    confirmedRole: account.confirmedRole,
+    name: account.name,
+    connected:
+      account.status === "connected" ||
+      (account.provider === "manual" && account.status === "manual"),
+    syncCurrent:
+      effectiveFinanceAccountSync(
+        account,
+        account.providerItemRecordId ? itemMap.get(account.providerItemRecordId) : undefined,
+        at,
+      ).state === "current",
+    ownershipKnown:
+      !duplicates.has(account.id) &&
+      account.ownershipType !== "unknown" &&
+      account.ownershipShareBps !== null,
+    includeInPlanning: account.includeInPlanning,
+    balanceCents: financeOwnedBalanceCents(
+      account.balance,
+      account.ownershipType === "unknown" ? null : account.ownershipShareBps,
+    ),
+    currencyCode: account.currencyCode,
+  }));
+  const accountsById = new Map(accounts.map((row) => [row.id, row]));
+  const incomeStreams = streams.map((row) => ({
+    id: row.id,
+    revision: row.revision,
+    displayName: row.displayName,
+    cadence: row.cadence,
+    expectedAmountCents: row.expectedAmount,
+    nextExpectedDate: row.nextExpectedDate,
+    lastObservedDate: row.lastObservedDate,
+    reviewed: Boolean(row.setupPayReviewedAt),
+    jobId: row.payrollJobId,
+    transition: row.payrollTransition,
+    accountId: row.accountId,
+    currencyCode:
+      row.sourceCurrencyCode ??
+      (row.accountId ? (accountsById.get(row.accountId)?.currencyCode ?? null) : null),
+    accountLabel: row.accountId ? (accountsById.get(row.accountId)?.name ?? null) : null,
+    confidenceBasisPoints: row.confidence,
+    status: row.status,
+  }));
+  const obligationRows = obligations.map((row) => ({
+    accountId: row.accountId,
+    currencyCode:
+      row.sourceCurrencyCode ??
+      (row.accountId ? (accountsById.get(row.accountId)?.currencyCode ?? null) : null),
+    anchorDate: row.anchorTransactionId ? row.lastObservedDate : null,
+    id: row.id,
+    revision: row.revision,
+    displayName: row.displayName,
+    merchant: row.merchant,
+    merchantId: row.merchantId,
+    kind: row.kind,
+    cadence: row.cadence,
+    expectedAmountCents: row.expectedAmount,
+    amountToleranceCents: row.amountTolerance,
+    nextExpectedDate: row.nextExpectedDate,
+    status: row.status,
+  }));
+  return {
+    synced,
+    rawAccounts: relevant,
+    accounts: setupAccounts,
+    incomeStreams,
+    obligations: obligationRows,
+    obligationRecords: obligations,
+  };
+}
+
+type Facts = Awaited<ReturnType<typeof readFinanceLeftToSpendRows>>;
+type Reason = Extract<FinanceSetupVerdict, { state: "unknown" }>["reason"];
+
+export async function readPaydayBasis(db: Database, tx: Reader, userId: string, at: Date) {
+  const today = await readFinancePlanningDate(tx, userId, at);
+  const facts = await readFinanceLeftToSpendRows(tx, userId, at, true);
+  return qualifyPayday(db, tx, userId, at, today, facts, false);
+}
+
+/** All amounts are integer cents. Explicit versioned schedules supersede the
+ * reviewed next-date projection. A broken version must never fall back to it. */
+export async function qualifyPayday(
+  db: Database,
+  tx: Reader,
+  userId: string,
+  at: Date,
+  today: string,
+  facts: Facts,
+  preview: boolean,
+) {
+  const accounts = facts.rawAccounts;
+  const split = classifyFinanceSpendingAccounts(accounts.map(financeSpendingAccount));
+  const spendingAccounts = accounts.filter(
+    (account) =>
+      split.spendingIds.includes(account.id) && ["manual", "connected"].includes(account.status),
+  );
+  const base = { asOf: at, today, accounts, split, spendingAccounts, facts };
+  const left: FinanceLeftToSpend = projectFinanceLeftToSpend({
+    asOf: today,
+    ...facts,
+    obligations: facts.obligations.filter((row) => preview || row.status === "active"),
+  });
+  const unavailable = (reason: Reason) => ({
+    ...base,
+    horizon: null,
+    forecast: null,
+    left: { ...left, verdict: { state: "unknown", reason } as const },
+  });
+  if (left.verdict.state === "unknown") return unavailable(left.verdict.reason);
+  const pay = left.pay.filter(
+    (row) => row.reviewed && row.status === "active" && row.cadence !== "irregular",
+  );
+  const approved = await selectApplicableBudgetVersion(tx, userId, today.slice(0, 7));
+  const selected = approved && selectedBudgetPayday(approved.resources as FinanceBudgetResource[]);
+  const horizon = selected
+    ? pay.find((row) => row.id === selected)?.nextDate
+    : left.verdict.untilDate;
+  if (!horizon || horizon <= today || Date.parse(horizon) - Date.parse(today) > 365 * 86400000)
+    return unavailable("no_payday");
+  if (pay.some((row) => !row.nextDate || row.nextDate <= today))
+    return unavailable("unconfirmed_schedule");
+  const through = new Date(Date.parse(horizon) + 86400000).toISOString().slice(0, 10);
+  if (facts.incomeStreams.length > 1000 || facts.obligations.length > 1000)
+    return unavailable("unconfirmed_schedule");
+  const { listFinanceRecurringOccurrences } = createFinanceRecurringOccurrenceService({
+    db,
+    now: () => at,
+    scopedActuals: true,
+  });
+  const schedule = await listFinanceRecurringOccurrences(userId, { from: today, to: horizon }, tx);
+  const versionGaps = new Map(
+    schedule.unavailableSources.map((row) => [row.source.id, row.reason]),
+  );
+  const current = schedule.occurrences.filter((row) => row.inCurrentSchedule);
+  const billEvents: { key: string; name: string; date: string; amountCents: number }[] = [];
+  const income: { date: string; amount: number; kind: "income" }[] = [];
+  const matched = new Set<string>();
+  for (const row of [...left.bills, ...pay]) {
+    const isPay = "steady" in row;
+    const gap = versionGaps.get(row.id);
+    if (gap && gap !== "unconfirmed_schedule") return unavailable("unconfirmed_schedule");
+    if (!row.accountId || row.currencyCode !== "USD") return unavailable("missing_source");
+    if (gap === "unconfirmed_schedule") {
+      if (!row.nextDate || row.nextDate < today || row.cadence === "irregular")
+        return unavailable("unconfirmed_schedule");
+      if (isPay) {
+        if (row.nextDate <= horizon)
+          income.push({ date: row.nextDate, amount: row.amountCents, kind: "income" });
+      } else {
+        for (const date of financeSetupOccurrencesBetween(
+          row.nextDate,
+          row.cadence,
+          today,
+          through,
+        ))
+          billEvents.push({
+            key: `${row.id}:${date}`,
+            name: row.name,
+            date,
+            amountCents: row.amountCents,
+          });
+      }
+      continue;
+    }
+    const occurrences = current.filter((event) => event.source.id === row.id);
+    for (const event of occurrences) {
+      if (
+        event.matchState === "invalidated" ||
+        event.amountBasis !== "fixed" ||
+        event.remainingExpectedCents === null ||
+        event.currencyCode !== "USD" ||
+        event.accountId !== row.accountId
+      )
+        return unavailable("unconfirmed_schedule");
+      for (const id of event.matchIds) matched.add(id);
+      if (!event.remainingExpectedCents) continue;
+      if (isPay)
+        income.push({
+          date: event.localDate,
+          amount: event.remainingExpectedCents,
+          kind: "income",
+        });
+      else
+        billEvents.push({
+          key: event.key,
+          name: row.name,
+          date: event.localDate,
+          amountCents: event.remainingExpectedCents,
+        });
+    }
+    if (
+      isPay &&
+      row.nextDate === horizon &&
+      !occurrences.some((event) => event.localDate === horizon && event.remainingExpectedCents)
+    )
+      return unavailable("unconfirmed_schedule");
+  }
+  const ids = spendingAccounts.map((account) => account.id);
+  if (!ids.length) return unavailable("no_spending_account");
+  const pending = await tx
+    .select()
+    .from(financeTransactions)
+    .where(
+      and(
+        eq(financeTransactions.userId, userId),
+        inArray(financeTransactions.accountId, ids),
+        eq(financeTransactions.pending, true),
+        lte(financeTransactions.transactionDate, horizon),
+      ),
+    )
+    .limit(1001);
+  if (pending.length > 1000) return unavailable("incomplete_history");
+  let pendingCents = 0;
+  let reflectedCents = 0;
+  if (pending.length || matched.size) {
+    const events = schedule.matchEvents.filter((row) => matched.has(row.id));
+    const allocationIds = events.flatMap((row) => (row.allocationId ? [row.allocationId] : []));
+    const allocations = allocationIds.length
+      ? await tx
+          .select()
+          .from(financeTransactionAllocations)
+          .where(
+            and(
+              eq(financeTransactionAllocations.userId, userId),
+              inArray(financeTransactionAllocations.id, allocationIds),
+            ),
+          )
+      : [];
+    const actualIds = events.map(
+      (row) =>
+        row.incomeTransactionId ??
+        allocations.find((a) => a.id === row.allocationId)?.transactionId,
+    );
+    const needed = [
+      ...pending.map((row) => row.id),
+      ...actualIds.filter((id): id is string => !!id),
+    ];
+    if (needed.length !== pending.length + events.length) return unavailable("incomplete_history");
+    const bases = await tx
+      .select()
+      .from(financeCashBalanceBases)
+      .where(eq(financeCashBalanceBases.userId, userId))
+      .orderBy(desc(financeCashBalanceBases.basisRevision))
+      .limit(1001);
+    if (bases.length > 1000) return unavailable("incomplete_history");
+    const active = bases.filter(
+      (basis, i) => bases.findIndex((other) => other.accountId === basis.accountId) === i,
+    );
+    const reflections = active.length
+      ? await tx
+          .select()
+          .from(financeBalanceInclusions)
+          .where(
+            and(
+              eq(financeBalanceInclusions.userId, userId),
+              inArray(
+                financeBalanceInclusions.basisId,
+                active.map((b) => b.id),
+              ),
+              inArray(financeBalanceInclusions.transactionId, needed),
+            ),
+          )
+      : [];
+    const actuals = await tx
+      .select()
+      .from(financeTransactions)
+      .where(and(eq(financeTransactions.userId, userId), inArray(financeTransactions.id, needed)));
+    for (const id of new Set(needed)) {
+      const row = actuals.find((a) => a.id === id);
+      const account = accounts.find((a) => a.id === row?.accountId);
+      if (!row || !account || (row.currencyCode ?? account.currencyCode) !== "USD")
+        return unavailable("missing_source");
+      const basis = active.find(
+        (b) =>
+          b.accountId === account.id &&
+          b.currencyCode === "USD" &&
+          b.accountContextualRevision === account.contextualRevision &&
+          b.amountCents === account.balance &&
+          b.asOf <= at &&
+          b.validUntil >= at &&
+          b.recordedAt <= at,
+      );
+      const ref = reflections.find(
+        (r) =>
+          r.basisId === basis?.id &&
+          r.transactionId === row.id &&
+          r.transactionContextualRevision === row.contextualRevision &&
+          r.reimbursementRelationshipRevision === row.reimbursementRelationshipRevision &&
+          r.recordedAt <= at,
+      );
+      if (!ref) return unavailable("incomplete_history");
+      if (row.pending) {
+        if (row.direction !== "expense" || ref.reflection === "included") continue;
+        pendingCents += row.amount;
+      } else {
+        if (ref.reflection !== "included") return unavailable("incomplete_history");
+        if (row.direction === "expense")
+          reflectedCents += events.reduce(
+            (sum, e, i) => sum + (actualIds[i] === id ? e.amountCents : 0),
+            0,
+          );
+      }
+    }
+  }
+  billEvents.sort((a, b) => a.date.localeCompare(b.date) || a.name.localeCompare(b.name));
+  const obligations = billEvents.map((event) => ({
+    date: event.date,
+    amount: event.amountCents,
+    kind: "obligation" as const,
+  }));
+  const cash = left.verdict.balanceCents;
+  const forecast = forecastCashflow({
+    asOf: today,
+    cash: cash - pendingCents,
+    horizon,
+    income,
+    obligations,
+  });
+  const spending = spendingAccounts.map((row) => ({
+    id: row.id,
+    name: row.name,
+    shareBps: row.ownershipShareBps ?? 0,
+    amountCents: financeOwnedBalanceCents(row.balance, row.ownershipShareBps) ?? 0,
+    asOf: (row.lastSyncedAt ?? row.updatedAt).toISOString(),
+  }));
+  const verdict: FinanceSetupVerdict = {
+    ...left.verdict,
+    untilDate: horizon,
+    amountCents: cash - pendingCents - forecast.upcomingObligations,
+    billsBeforePaydayCents: forecast.upcomingObligations,
+    billsBeforePaydayCount: billEvents.length,
+    spendingAccounts: spending,
+    remainingBills: billEvents,
+    pendingCents,
+    reflectedCents,
+  };
+  return { ...base, horizon, forecast, left: { ...left, verdict } };
+}

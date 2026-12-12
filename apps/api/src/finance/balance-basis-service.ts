@@ -95,7 +95,7 @@ export function isIncludedNonRecurringCredit(input: {
 }
 
 export async function readCashflowActuals(
-  tx: Executor,
+  tx: Pick<Database, "select">,
   userId: string,
   query: FinanceRecurringOccurrencesQuery,
   scopedActuals = false,
@@ -112,7 +112,7 @@ export async function readCashflowActuals(
     .orderBy(financeAccounts.id)
     .limit(101);
   const scoped = scopedActuals
-    ? await readScopedFinanceLedger(tx as CashflowTransaction, userId, {
+    ? await readScopedFinanceLedger(tx, userId, {
         from: query.from,
         through: query.to,
         accountIds: accounts.map((row) => row.id),
@@ -695,6 +695,7 @@ export function createFinanceBalanceBasisService({
                   input.reflections.map((ref) => ({
                     userId: context.userId,
                     basisId: saved.id,
+                    recordedAt: saved.recordedAt,
                     transactionId: ref.transactionId,
                     transactionContextualRevision: BigInt(ref.transactionRevision),
                     reimbursementRelationshipRevision: BigInt(

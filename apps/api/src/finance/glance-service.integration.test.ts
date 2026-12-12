@@ -2,9 +2,11 @@ import { resolve } from "node:path";
 import {
   createDatabaseClient,
   financeAccounts,
+  financeBalanceInclusions,
   financeBudgetPlans,
   financeBudgets,
   financeBudgetVersions,
+  financeCashBalanceBases,
   financeCategories,
   financeGlanceVerdicts,
   financeGoals,
@@ -257,6 +259,38 @@ describe.sequential("Finances glance", () => {
         spend({ amount: 1_000, direction: "income", transactionDate: "2026-12-04" }),
         spend({ amount: 7_000, transactionDate: "2026-11-28" }),
       ]);
+    const [pending] = await database.db
+      .select()
+      .from(financeTransactions)
+      .where(eq(financeTransactions.accountId, account.id))
+      .then((rows) => rows.filter((r) => r.pending));
+    if (!pending) throw new Error("Missing pending transaction");
+    expect((await service().getFinanceGlance(person.id)).leftToSpend).toBeNull();
+    const [basis] = await database.db
+      .insert(financeCashBalanceBases)
+      .values({
+        userId: person.id,
+        actorUserId: person.id,
+        accountId: account.id,
+        basisRevision: 1,
+        accountContextualRevision: account.contextualRevision,
+        amountCents: 250000,
+        kind: "current",
+        currencyCode: "USD",
+        asOf: lastSynced,
+        recordedAt: lastSynced,
+        validUntil: new Date(firstRead.getTime() + 3600000),
+      })
+      .returning();
+    await database.db.insert(financeBalanceInclusions).values({
+      userId: person.id,
+      basisId: required(basis).id,
+      transactionId: pending.id,
+      transactionContextualRevision: pending.contextualRevision,
+      reimbursementRelationshipRevision: pending.reimbursementRelationshipRevision,
+      reflection: "included",
+      recordedAt: lastSynced,
+    });
     await database.db.insert(financeGoals).values([
       {
         userId: person.id,
@@ -299,7 +333,7 @@ describe.sequential("Finances glance", () => {
       },
       // The balance's own time, not the request's.
       computedAt: lastSynced.toISOString(),
-      lastVerdictChange: { from: null, to: "okay", changedAt: firstRead.toISOString() },
+      lastVerdictChange: { from: "cant_tell", to: "okay", changedAt: firstRead.toISOString() },
     });
     expect(glance.categories).toEqual([
       {
@@ -375,7 +409,8 @@ describe.sequential("Finances glance", () => {
   /** Safe to spend on the Finances page, in cents. */
   const safeToSpendCents = async (userId: string) =>
     Math.round(
-      (await createFinanceService({ db: database.db, now }).getForecast(userId)).safeToSpend * 100,
+      ((await createFinanceService({ db: database.db, now }).getForecast(userId)).safeToSpend ??
+        Number.NaN) * 100,
     );
 
   it("counts a manual checking account and dates the verdict by its last edit, as Safe to spend does", async () => {
@@ -418,9 +453,9 @@ describe.sequential("Finances glance", () => {
     expect(glance.leftToSpend?.amountCents).toBe(await safeToSpendCents(person.id));
   });
 
-  it("stops at a saved next payday and leaves out bills still under review, as Safe to spend does", async () => {
+  it("uses the reviewed stream over a conflicting saved date and leaves out bills under review", async () => {
     const { person, account } = await ready();
-    // Due after the saved payday: Safe to spend leaves it to the next pay period.
+    // The saved date is earlier than this bill, but the confirmed payday is later.
     await bill(person.id, account.id, "Car insurance", 50_000, "2026-12-10");
     const unsure = await bill(person.id, account.id, "Maybe a gym", 99_000, "2026-12-08");
     await database.db
@@ -435,12 +470,34 @@ describe.sequential("Finances glance", () => {
     const glance = await service().getFinanceGlance(person.id);
     expect(glance).toMatchObject({
       state: "okay",
-      reason: "$1,300 left until Wednesday",
-      leftToSpend: { amountCents: 130_000, untilDate: "2026-12-09" },
+      reason: "$800 left until Friday",
+      leftToSpend: { amountCents: 80000, untilDate: "2026-12-11" },
     });
     expect(glance.leftToSpend?.amountCents).toBe(await safeToSpendCents(person.id));
   });
 
+  it("counts three weekly charges including one on payday in the owner calendar", async () => {
+    const { person, rentBill } = await ready(10000);
+    clock = new Date("2026-12-08T01:00:00Z");
+    await database.db
+      .update(financeRecurringObligations)
+      .set({ cadence: "weekly", nextExpectedDate: "2026-12-07" })
+      .where(eq(financeRecurringObligations.id, rentBill.id));
+    await database.db
+      .update(financeIncomeStreams)
+      .set({ nextExpectedDate: "2026-12-21" })
+      .where(eq(financeIncomeStreams.userId, person.id));
+    const server = createFinanceService({ db: database.db, now });
+    await expect(server.getForecast(person.id)).resolves.toMatchObject({
+      safeToSpend: 2200,
+      upcomingObligations: 300,
+      lowestProjectedDate: "2026-12-21",
+      projectedBalanceAtNextPayday: 4200,
+    });
+    await expect(service().getFinanceGlance(person.id)).resolves.toMatchObject({
+      leftToSpend: { amountCents: 220000, untilDate: "2026-12-21" },
+    });
+  });
   it("can't tell, with no amount, while any spending account is still syncing", async () => {
     const { person } = await ready();
     await checking(person.id, { name: "Joint checking", syncState: "stale", balance: 40_000 });

@@ -33,10 +33,10 @@ import {
 import { readCashflowActuals } from "./balance-basis-service.js";
 import { executeFinanceIdempotently, type FinanceMutationContext } from "./context.js";
 import { requirePlanningConfirmation } from "./planning-evidence-service.js";
-import { type CashflowTransaction, cashflowResult } from "./recurring-schedule-service.js";
+import { cashflowResult } from "./recurring-schedule-service.js";
 import { scheduleTermsRevision } from "./schedule-revision.js";
 
-type Executor = Database | CashflowTransaction;
+type Executor = Pick<Database, "select">;
 export function matchEventValue(
   row: typeof financeOccurrenceMatchEvents.$inferSelect,
 ): FinanceOccurrenceMatchEvent {
@@ -364,7 +364,7 @@ export function createFinanceRecurringOccurrenceService({
     async listFinanceRecurringOccurrences(
       userId: string,
       raw: FinanceRecurringOccurrencesQuery,
-      executor?: CashflowTransaction,
+      executor?: Executor,
     ) {
       const query = financeRecurringOccurrencesQuerySchema.parse(raw);
       if (executor) return read(userId, query, executor);

@@ -1064,7 +1064,7 @@ describe.sequential("Finance status service", () => {
       value: 6_000,
     });
     expect(status.details.closeReadiness).toMatchObject({ ready: true, uncategorized: 0 });
-    expect(status.details.cashFlow).toMatchObject({ projectedLowestBalance: 5_000 });
+    expect(status.details.cashFlow).toMatchObject({ projectedLowestBalance: null });
     expect(status.details.cashFlow.reserveRunwayMonths).toBeCloseTo(2.78, 2);
     expect(status.details.missingFacts).toContain("goal_priority");
     expect(status.details.interview).toEqual([

@@ -1168,7 +1168,7 @@ describe.sequential("finance service", () => {
       code: "forbidden",
     });
   });
-  it("forecasts safe to spend from spending accounts, not savings or vaults", async () => {
+  it("withholds a forecast without verified sources while preserving account assumptions", async () => {
     const [owner] = await database.db
       .insert(users)
       .values({
@@ -1214,8 +1214,8 @@ describe.sequential("finance service", () => {
     const forecast = await createFinanceService({ db: database.db, now: () => now }).getForecast(
       owner.id,
     );
-    expect(forecast.safeToSpend).toBe(8_425.34);
-    expect(forecast.lowestProjectedBalance).toBe(8_425.34);
+    expect(forecast.safeToSpend).toBeNull();
+    expect(forecast.lowestProjectedBalance).toBeNull();
     expect(forecast.spendingAssumptions).toEqual([
       "Mystery is left out of money to spend because its account type is unknown.",
     ]);
@@ -6831,7 +6831,7 @@ describe.sequential("finance service", () => {
     expect(streams.map((row) => row.accountId).sort()).toEqual(accounts.sort());
     expect(streams.map((row) => row.expectedAmount).sort((a, b) => a - b)).toEqual([500, 2500]);
     expect(streams.every((row) => row.displayName === "Shared Payroll")).toBe(true);
-    await expect(service.getForecast(userId)).resolves.toMatchObject({ upcomingIncome: 0 });
+    await expect(service.getForecast(userId)).resolves.toMatchObject({ upcomingIncome: null });
   });
 
   it("builds an individual cash-flow profile, conservative paycheck stream, and high-confidence subscription", async () => {
@@ -6939,7 +6939,7 @@ describe.sequential("finance service", () => {
         expect.objectContaining({ displayName: "Netflix", kind: "subscription", status: "active" }),
       ]),
     );
-    await expect(service.getForecast(userId)).resolves.toMatchObject({ upcomingIncome: 0 });
+    await expect(service.getForecast(userId)).resolves.toMatchObject({ upcomingIncome: null });
     const paycheck = (await service.listIncomeStreams(userId)).find(
       (row) => row.displayName === "Acme Payroll",
     );
@@ -11967,7 +11967,7 @@ describe.sequential("finance service", () => {
     await expect(service.listMerchants(owner.id, 1)).resolves.toHaveLength(1);
     await expect(service.getForecast(owner.id)).resolves.toMatchObject({
       projectedBalanceAtNextPayday: null,
-      safeToSpend: expect.any(Number),
+      safeToSpend: null,
     });
     await expect(
       service.listOverview(owner.id, "2026-07", [cashAccount.id]),

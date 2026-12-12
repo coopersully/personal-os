@@ -96,7 +96,6 @@ import type {
   UpsertFinanceAttentionItemInput,
 } from "@personal-os/domain";
 import {
-  classifyFinanceSpendingAccounts,
   type FinanceProviderSourceAdmissionResult,
   financeCheckInDayIndex,
   financeDomainProfileSchema,
@@ -104,13 +103,11 @@ import {
   financeMaintenanceCandidateItemPageSchema,
   financeMaintenanceCandidateItemProjectionSchema,
   financeMaintenanceCandidateSchema,
-  financeOwnedBalanceCents,
   financePlanningEvidenceCurrencySchema,
   financeProviderSourceActionInputSchema,
   financeProviderSourceAdmissionResultSchema,
   financeReviewBatchDecisionSchema,
   financeReviewReasonSchema,
-  financeSpendingAccount,
   financeSpendingAssumptionText,
   financeTransferPairDecisionSchema,
   idSchema,
@@ -128,7 +125,6 @@ import {
   gte,
   ilike,
   inArray,
-  isNotNull,
   isNull,
   like,
   lt,
@@ -191,6 +187,7 @@ import { createFinanceLedgerService } from "./finance/ledger-service.js";
 import { supersedeFinanceMaintenanceLineage } from "./finance/maintenance-rebuild.js";
 import { normalizedMerchant, titleCaseMerchant } from "./finance/merchant-identity.js";
 import { createFinanceMerchantService } from "./finance/merchant-service.js";
+import { readPaydayBasis } from "./finance/payday-read.js";
 import {
   createFinancePlanningEvidenceService,
   requirePlanningConfirmation,
@@ -228,7 +225,6 @@ import {
 import { detectFinanceAnomalies } from "./finance-anomaly-service.js";
 import {
   cadenceFromDates,
-  forecastCashflow,
   obsoleteMissingAlertIds,
   payCadenceFromDates,
   selectEffectiveRecord,
@@ -5657,104 +5653,25 @@ export function createFinanceService({
       );
       return value;
     },
-    /**
-     * What Safe to spend rests on: the spending accounts, the horizon (the saved next payday,
-     * else the earliest expected pay), and the forecast's lowest balance through it. The
-     * Finances page and the Finances glance both read this, so they never disagree.
-     */
-    async getSafeToSpendBasis(userId: string) {
-      const asOf = now();
-      const [profile, accounts, streams, obligations] = await Promise.all([
-        this.getProfile(userId, asOf.toISOString().slice(0, 10)),
-        db.select().from(financeAccounts).where(eq(financeAccounts.userId, userId)),
-        db
-          .select()
-          .from(financeIncomeStreams)
-          .where(
-            and(
-              eq(financeIncomeStreams.userId, userId),
-              eq(financeIncomeStreams.status, "active"),
-              isNotNull(financeIncomeStreams.setupPayReviewedAt),
-            ),
-          ),
-        db
-          .select()
-          .from(financeRecurringObligations)
-          .where(
-            and(
-              eq(financeRecurringObligations.userId, userId),
-              eq(financeRecurringObligations.status, "active"),
-            ),
-          ),
-      ]);
-      // Safe to spend starts from spending accounts only: savings, vaults and accounts left out
-      // of planning are not money to spend before payday.
-      const split = classifyFinanceSpendingAccounts(accounts.map(financeSpendingAccount));
-      const spending = new Set(split.spendingIds);
-      const spendingAccounts = accounts.filter((account) => spending.has(account.id));
-      const cash = spendingAccounts.reduce(
-        (total, account) =>
-          total +
-          (financeOwnedBalanceCents(
-            account.balance,
-            account.ownershipType === "unknown" ? null : account.ownershipShareBps,
-          ) ?? 0),
-        0,
-      );
-      const today = asOf.toISOString().slice(0, 10);
-      const profilePayday = profile?.nextPayday;
-      const horizon =
-        (profilePayday && profilePayday > today ? profilePayday : null) ??
-        streams
-          .map((stream) => stream.nextExpectedDate)
-          .filter((date): date is string => date !== null && date > today)
-          .sort()[0] ??
-        null;
-      const obligationEvents = obligations.map((obligation) => ({
-        amount: obligation.expectedAmount,
-        date: obligation.nextExpectedDate,
-        kind: "obligation" as const,
-      }));
-      const forecast = forecastCashflow({
-        asOf: asOf.toISOString(),
-        cash,
-        horizon,
-        income: streams.map((stream) => ({
-          amount: stream.expectedAmount,
-          date: stream.nextExpectedDate,
-          kind: "income" as const,
-        })),
-        obligations: obligationEvents,
-      });
-      return {
-        asOf,
-        horizon,
-        split,
-        accounts,
-        spendingAccounts,
-        forecast,
-        obligationsBeforeHorizon: obligationEvents.filter(
-          (event) =>
-            event.date !== null &&
-            event.date >= today &&
-            (horizon === null || event.date <= horizon),
-        ).length,
-      };
+    async getSafeToSpendBasis(userId: string, executor?: FinanceReadExecutor, at = now()) {
+      const read = (tx: FinanceReadExecutor) => readPaydayBasis(db, tx, userId, at);
+      return executor
+        ? read(executor)
+        : db.transaction(read, { isolationLevel: "repeatable read", accessMode: "read only" });
     },
     async getForecast(userId: string): Promise<FinanceForecast> {
-      const { asOf, split, forecast } = await this.getSafeToSpendBasis(userId);
+      const { asOf, split, forecast, horizon, left } = await this.getSafeToSpendBasis(userId);
       return {
         asOf: asOf.toISOString(),
-        lowestProjectedBalance: forecast.lowestBalance / 100,
-        lowestProjectedDate: forecast.lowestDate,
+        untilDate: horizon,
+        ...(left.verdict.state === "unknown" ? { unavailableReason: left.verdict.reason } : {}),
+        lowestProjectedBalance: forecast ? forecast.lowestBalance / 100 : null,
+        lowestProjectedDate: forecast?.lowestDate ?? null,
         projectedBalanceAtNextPayday:
-          forecast.projectedBalance === null ? null : forecast.projectedBalance / 100,
-        // Posted expenses have already changed the synchronized cash balance;
-        // expected reimbursements are not forecast income, so subtracting their
-        // outstanding amount here would count the same outflow twice.
-        safeToSpend: Math.max(0, forecast.lowestBalance) / 100,
-        upcomingIncome: forecast.upcomingIncome / 100,
-        upcomingObligations: forecast.upcomingObligations / 100,
+          forecast?.projectedBalance == null ? null : forecast.projectedBalance / 100,
+        safeToSpend: forecast ? Math.max(0, forecast.lowestBalance) / 100 : null,
+        upcomingIncome: forecast ? forecast.upcomingIncome / 100 : null,
+        upcomingObligations: forecast ? forecast.upcomingObligations / 100 : null,
         spendingAssumptions: split.assumptions.map(financeSpendingAssumptionText),
       };
     },

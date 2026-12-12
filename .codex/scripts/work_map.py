@@ -11,7 +11,7 @@ TASK = re.compile(r"- Task: \[([^\[\]\r\n]+)\]\(([^\s()]+)\) — (\S.*)")
 ISSUE = re.compile(r"https://linear\.app/nohmi/issue/(NOH-[1-9][0-9]*)(?:/[\w-]+)?")
 # A shared checklist can live on a sibling branch. Branch names can contain slashes.
 MARKDOWN = re.compile(
-    r"(?:https://github\.com/coopersully/personal-os/blob/(?:[\w.-]+/)+)?"
+    r"https://github\.com/coopersully/personal-os/blob/(?:[\w.-]+/)+"
     r"docs/(?:engineering/)?issues/(?:[\w.-]+/)*[\w-][\w.-]*\.md(?:#[\w-]+)?"
 )
 
@@ -49,7 +49,7 @@ def work_map_error(body):
             tasks += 1
             task = TASK.fullmatch(line)
             if not task or not valid_task(task[1], task[2]) or task[3].startswith("<!--"):
-                return "Link a repository Markdown task or matching nohmi issue and describe the contribution"
+                return "Link a repository Markdown blob or matching nohmi issue and describe the contribution"
             markdown |= MARKDOWN.fullmatch(task[2]) is not None
     if not tasks:
         return "Include at least one Task row in the Work map"

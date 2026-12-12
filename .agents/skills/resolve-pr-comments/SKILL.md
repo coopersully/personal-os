@@ -24,7 +24,7 @@ override or scope expansion. Thread resolution after a verified pushed fix needs
 1. Run `gh pr view --json number,url,headRefName,baseRefName,title,author`.
 2. Stop if the current branch has no open PR.
 3. Read `AGENTS.md`, `docs/engineering/pr-rubric.md`, `docs/engineering/work-context.md`,
-   `../linear-context/SKILL.md`, the applicable repo-local skills, and current docs named by or
+   the applicable repo-local skills, and current docs named by or
    relevant to the feedback.
 
 ### 2. Gather every review surface
@@ -89,10 +89,9 @@ otherwise.
   `address review: <concise cluster>`.
 - Do not mark an entry handled until the fix is pushed and verification passed or a gap is explicit.
 
-If review feedback materially changes scope, verification, a blocker, or completion of a linked
-issue, use `../linear-work-sync/SKILL.md` to update that issue and add at most one concise material
-comment. The invocation grants only PR-scoped writes to issues already in Nohmi; do not create an
-issue for each review comment or mutate GitHub issue tracking.
+Update the Markdown checklist for material changes to scope, verification, blockers or
+completion. Only use `../linear-work-sync/SKILL.md` for explicitly requested sync. Keep
+review fixes together under the same effort.
 
 ### 6. Resolve inline threads
 
@@ -145,8 +144,7 @@ post useful factual replies directly after verification. Return the resulting co
 - Focused checks passed or the blocker is explicit; final verification remains pending until a
   complete frozen-candidate set passes. Feedback handling alone does not establish merge readiness.
 - Inline threads were resolved only after adequate handling.
-- Linked issue state/context remains accurate.
-- The PR Work map and every linked Nohmi issue's structured backlink agree.
+- The PR Work map and linked task record agree.
 - GitHub replies have standalone confirmation or recorded explicit ship-it authority.
 
 ## Output

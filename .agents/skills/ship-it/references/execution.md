@@ -65,9 +65,15 @@ Supply a sanitized payload containing:
   Missing, remote, incomplete, changed or oversized evidence blocks recovery. Original files and
   reviewed plans must remain untouched; never omit a path to evade unavailable historical proof.
 
+### VERSION 10 tracking policy
+
+Reload the Markdown tracking contract on resume. Recheck the live Work map, task and
+acceptance revision 5. Replace stale Linear gate evidence with the actual PR description
+in `metadata.body`. Retain the original checkpoint history. The retention format is unchanged.
+
 ### VERSION 9 opt-in lossless retention
 
-After independently accepted policy/distribution and explicit owner release, a VERSION 9 recovery
+After independently accepted policy/distribution and explicit owner release, a VERSION 9 or 10 recovery
 request may set `retentionEncodingVersion: 1` (an exact integer, never a boolean). This selects
 one fixed zlib-wrapped stream per retained file for the entire entry. All its rows use
 `encoding: zlib-base64`, `rawLength` (exact nonnegative integer), and `bytes` (canonical strict
@@ -90,7 +96,7 @@ budgets; declarations cannot reset them. Selected path/order/set, original raw b
 provenance remain exact, with no upgrade of unknown historical proof.
 
 Existing VERSION 7/8 history retains its recorded raw semantics and literal prefix unchanged;
-new fields coincidentally present in old requests do not reinterpret old raw rows. VERSION 9
+new fields coincidentally present in old requests do not reinterpret old raw rows. VERSION 9 and 10
 entries explicitly dispatch their recorded mode on replay. A legacy writer cannot emit compressed
 rows. Normal owner, fresh whole-checkpoint CAS, frozen plan, policy/review, pending/merge claim,
 provenance/continuity and history reconstruction checks remain mandatory before atomic replacement.
@@ -114,7 +120,7 @@ inside the exact retained plan but are not historical local freeze files: recove
 them to exist, generates their hashes or infers successful production acceptance from retention.
 The acceptance owner still authenticates every asserted provenance fact and the separately
 reviewed successor's exact claim-owner identity. Reload the current checked-in policy, helper and
-contracts (VERSION 9 for compressed retention, preserving historical VERSION 8 provenance semantics)
+contracts (VERSION 10 for Markdown tracking and compressed retention, preserving historical VERSION 8 provenance semantics)
 before using typed provenance. Earlier checkpoints and history keep their original
 versions and objects. A version reload alone grants no recovery authority or readiness.
 

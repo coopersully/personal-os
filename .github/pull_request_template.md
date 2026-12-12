@@ -5,7 +5,7 @@
 ## Work map
 
 - Project: nohmi — <!-- contribution -->
-- Task: [<!-- outcome -->](docs/issues/<!-- checklist -->.md) — <!-- contribution -->
+- Task: [<!-- outcome -->](https://github.com/coopersully/personal-os/blob/<!-- commit -->/docs/issues/<!-- checklist -->.md) — <!-- contribution -->
 - Reference: <!-- link one to three current source-of-truth docs -->
 
 ## Why this change

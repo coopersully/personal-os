@@ -1,3 +1,4 @@
+import hashlib
 import argparse
 import json
 import re
@@ -426,6 +427,9 @@ def evaluate(state):
     if error := work_map_error(metadata.get("body")):
         remediation_codes.append("work_map_invalid")
         remediation_reasons.append(error)
+    elif hashlib.sha256(metadata["body"].encode()).hexdigest() != pr.get("bodySha256"):
+        remediation_codes.append("metadata_drift")
+        remediation_reasons.append("Work map evidence does not match the observed PR description")
 
     if (
         type(feedback.get("unresolvedActionable")) is not int

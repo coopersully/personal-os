@@ -64,7 +64,7 @@ One or two sentences that stand alone: what changed and why it matters.
 ## Work map
 
 - Project: nohmi — how this PR advances the project.
-- Task: [Work tracking](docs/issues/markdown-work-tracking.md) — validate checklist links.
+- Task: [Work tracking](https://github.com/coopersully/personal-os/blob/main/docs/issues/markdown-work-tracking.md) — validate checklist links.
 - Reference: [Current doc](<path-or-url>) — the rule, contract, or behavior needed for review.
 - Related: prior PR, discussion, design, incident, or source artifact — only when it changes review.
 

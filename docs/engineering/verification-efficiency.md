@@ -219,7 +219,7 @@ changed-file formatting/import checks with the candidate's own configuration and
 tool. Record actual completion and final input hashes; a proposed command, later check or successful
 tool installation is not pre-publication proof. When a formatter writes, check the resulting final
 file before publication. Validate the exact proposed Work map with
-`.codex/scripts/check-pr-body.sh` and verify its live Nohmi project/direct issues before creating the PR.
+`.codex/scripts/check-pr-body.sh` and verify its task references and scope before creating the PR.
 Metadata-only corrections revalidate the changed body without a source retry.
 
 For fixture changes, bundle the existing owner/reviewer's review of mock defaults, storage/clock

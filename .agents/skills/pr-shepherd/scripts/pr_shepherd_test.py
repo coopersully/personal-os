@@ -63,7 +63,7 @@ class ShepherdTest(unittest.TestCase):
         self.assertEqual(result["nextAction"]["kind"], "LOCAL_REVIEW")
 
     def test_markdown_checklist_needs_no_linear_state(self):
-        body = "## Work map\n- Project: nohmi — test\n- Task: [Test](docs/issues/test.md) — verify"
+        body = "## Work map\n- Project: nohmi — test\n- Task: [Test](https://github.com/coopersully/personal-os/blob/main/docs/issues/markdown-work-tracking.md) — verify"
         self.assertEqual(plan(state(body=body), {"items": []})["nextAction"]["kind"], "LOCAL_REVIEW")
 
     def test_mismatched_issue_key_needs_metadata_repair(self):

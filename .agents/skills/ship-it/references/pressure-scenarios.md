@@ -17,7 +17,7 @@
 | Immediate merge is unavailable and auto-merge is supported | Block; deferred auto-merge cannot preserve this workflow’s final gate. |
 | A prior executor left auto-merge enabled | Reconcile ownership and cancel the authorized PR’s deferred merge before continuing; never rely on it. |
 | A safe fix requires unrelated product or security judgment | Stop with the exact decision needed; autonomy does not broaden scope. |
-| Merge command succeeds | Re-read the PR and merge commit, verify production acceptance, then reconcile Nohmi issue completion truthfully. |
+| Merge command succeeds | Re-read the PR and merge commit, verify production acceptance, then reconcile the checklist and remaining work. |
 | Optional CodeRabbit review is pending or rate-limited | Do not wait for coverage; require independent acceptance, actual feedback dispositions and live GitHub checks. |
 | Bot review is absent or skipped | Independent deep-review remains required; bot status never substitutes for acceptance. |
 | An outdated, nonactionable thread remains open | Resolve with evidence; zero actionable findings alone is insufficient. |

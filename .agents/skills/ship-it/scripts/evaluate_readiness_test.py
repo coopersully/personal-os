@@ -1,3 +1,4 @@
+import hashlib
 import sys
 import copy
 import json
@@ -15,6 +16,8 @@ from acceptance_test import acceptance_record, detailed_state
 
 HEAD = "a" * 40
 BASE = "b" * 40
+BODY = "## Work map\n- Project: nohmi — test\n- Task: [Test](https://github.com/coopersully/personal-os/blob/main/docs/issues/markdown-work-tracking.md) — validate"
+BODY_SHA = hashlib.sha256(BODY.encode()).hexdigest()
 
 
 def ready_state(**overrides):
@@ -24,7 +27,7 @@ def ready_state(**overrides):
             "repository": "owner/repo",
             "repositoryId": 1,
             "baseRef": "main",
-            "bodySha256": "d" * 64,
+            "bodySha256": BODY_SHA,
             "state": "OPEN",
             "isDraft": False,
             "headSha": HEAD,
@@ -94,7 +97,7 @@ def ready_state(**overrides):
         "metadata": {
             "headSha": HEAD,
             "consistent": True,
-            "body": "## Work map\n- Project: nohmi — test\n- Task: [Test](docs/issues/test.md) — validate",
+            "body": BODY,
         },
         "merge": {
             "capabilitiesVerified": True,
@@ -112,7 +115,7 @@ def ready_state(**overrides):
                     baseRef="main", mergeSha=HEAD, forceFull=False, runId=13, runAttempt=1,
                     event="pull_request")
     value["ci"]["sourceObservation"] = dict(identity, schemaVersion=1, stable=True, state="success",
-        bodySha256="d" * 64, workflowId=12,
+        bodySha256=BODY_SHA, workflowId=12,
         receipt=dict(identity, schemaVersion=1, scope=scope, workflowSha=HEAD,
                      workflowRef="owner/repo/.github/workflows/ci.yml@refs/pull/42/merge",
                      workflowSha256="e" * 64, classifierSha256="f" * 64),
@@ -499,6 +502,11 @@ class EvaluateReadinessTest(unittest.TestCase):
         for state in cases:
             with self.subTest(state=state):
                 self.assertEqual(evaluate(state)["decision"], "REMEDIATE")
+
+    def test_rejects_valid_but_stale_work_map(self):
+        state = ready_state()
+        state["metadata"]["body"] = BODY.replace("validate", "other scope")
+        self.assertIn("metadata_drift", evaluate(state)["reasonCodes"])
 
     def test_requires_current_work_map_without_external_tracker(self):
         self.assertEqual(evaluate(ready_state())["decision"], "MERGE")

@@ -97,8 +97,8 @@ when applying a personal host-specific launch reference.
 
 ## Intake and dispatch
 
-The head reads only the selected live Nohmi queue. Resolve live project identity and conventions
-using `linear-context`; preserve human assignees and existing priority unless directed otherwise.
+The head reads the selected Markdown checklists and assigned sections. Only for explicitly
+requested Linear work, resolve the live project using `linear-context`. Preserve assignees and priority.
 Search existing issues, PRs, and tasks before allocating work. Establish the intended user journey
 from canonical product docs, then map current branches to that goal. Do not let the current diff
 define an epic's scope or silently drop an explicit release requirement. Distinguish missing behavior,

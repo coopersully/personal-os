@@ -15,7 +15,7 @@ Report possible duplication without consolidating or deleting existing issues.
 - Sweep only issues in the unique live `Nohmi` Project with GitHub evidence from this repository.
   If that Project is missing or ambiguous, stop without writes.
 - Limit writes to a missing structured GitHub link or a status that clearly trails PR/branch
-  evidence. Report a missing or incorrect PR Work map as GitHub-side drift; do not edit GitHub.
+  evidence. Report incorrect issue links without editing GitHub.
 - Scheduled status writes are limited to `Todo` to `In Progress`. A transition to `Done` always
   requires issue-specific completion evidence and explicit confirmation in chat.
 - Do not create issues or taxonomy; do not change assignee, priority, project, cycle, or scope.
@@ -65,7 +65,7 @@ this skill.
 ```markdown
 | Issue | Evidence | Proposed action | Result |
 | --- | --- | --- | --- |
-| NOH-123 | PR #123 open | add structured PR link | pending confirmation |
+| NOH-123 — Sync | PR #123 — Sync retries is open | add structured PR link | pending confirmation |
 ```
 
 List ambiguous cases and the audit path. For dry runs, ask for `confirm` to apply exactly the shown

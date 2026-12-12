@@ -7,7 +7,9 @@ from work_map import work_map_error
 
 ROOT = Path(__file__).resolve().parents[2]
 HEADER = "## Work map\n"
-TASK = "- Task: [Sync](docs/issues/sync.md) — verify retries"
+BLOB = "https://github.com/coopersully/personal-os/blob/"
+LINK = BLOB + "main/docs/issues/markdown-work-tracking.md"
+TASK = f"- Task: [Sync]({LINK}) — verify retries"
 PROJECT = "- Project: nohmi — improve sync\n"
 LEGACY = "- Task: [NOH-42](https://linear.app/nohmi/issue/NOH-42/sync) — improve sync"
 
@@ -18,7 +20,7 @@ class WorkMapTest(unittest.TestCase):
         self.assertIsNotNone(work_map_error(body))
         filled = body.replace("<!-- contribution -->", "verify retries").replace(
             "<!-- outcome -->", "Sync"
-        ).replace("<!-- checklist -->", "sync")
+        ).replace("<!-- checklist -->", "markdown-work-tracking").replace("<!-- commit -->", "a" * 40)
         subprocess.run(
             ["bash", str(ROOT / ".codex/scripts/check-pr-body.sh")],
             env={**os.environ, "PR_BODY": filled}, check=True,
@@ -26,12 +28,12 @@ class WorkMapTest(unittest.TestCase):
 
     def test_shared_checklist_and_existing_issue_links(self):
         for path in [
-            "docs/issues/sync.md",
-            "docs/issues/today/01-sync.md#tests",
-            "docs/engineering/issues/sync.md",
-            "https://github.com/coopersully/personal-os/blob/cooper/sync/docs/issues/sync.md",
+            LINK,
+            BLOB + "main/docs/issues/today/README.md#tests",
+            BLOB + "main/docs/engineering/issues/2026-12-09-mail-widgets-siri.md",
+            "https://github.com/coopersully/personal-os/blob/cooper/sync/docs/issues/markdown-work-tracking.md",
         ]:
-            row = TASK.replace("docs/issues/sync.md", path)
+            row = TASK.replace(LINK, path)
             self.assertIsNone(work_map_error(HEADER + row))
             self.assertIsNone(work_map_error(HEADER + PROJECT + row + "\n" + LEGACY))
         self.assertIsNone(work_map_error((HEADER + PROJECT + LEGACY).replace("\n", "\r\n")))
@@ -50,14 +52,15 @@ class WorkMapTest(unittest.TestCase):
 
     def test_rejects_unrelated_or_unsafe_paths(self):
         for target in [
-            "https://github.com/other/personal-os/blob/main/docs/issues/sync.md",
-            "https://example.org/docs/issues/sync.md", "docs/issues/../README.md",
-            "docs/issues/a%2fb.md", "docs/issues/a.md.exe", "docs/issues/.md",
-            "docs/issues/unfilled.md?redirect=elsewhere", "/tmp/sync.md",
+            "https://github.com/other/personal-os/blob/main/docs/issues/markdown-work-tracking.md",
+            "https://example.org/docs/issues/markdown-work-tracking.md", BLOB + "main/docs/issues/../README.md",
+            BLOB + "main/docs/issues/a%2fb.md", BLOB + "main/docs/issues/a.md.exe",
+            BLOB + "main/docs/issues/.md", "docs/issues/markdown-work-tracking.md",
+            "docs/issues/unfilled.md?redirect=elsewhere", "/tmp/sync.md", "docs/issues/nonexistent-checklist.md",
             "https://linear.app/other/issue/NOH-42",
         ]:
             with self.subTest(target=target):
-                self.assertIsNotNone(work_map_error(HEADER + TASK.replace("docs/issues/sync.md", target)))
+                self.assertIsNotNone(work_map_error(HEADER + TASK.replace(LINK, target)))
 
 
 if __name__ == "__main__":

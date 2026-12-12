@@ -1,3 +1,4 @@
+import type { RitualDefinition } from "@personal-os/domain";
 import { useQueryClient } from "@tanstack/react-query";
 import { api } from "../../api.js";
 import { useConfirmAction } from "../../components/confirm-action.js";
@@ -5,10 +6,10 @@ import { Button } from "../../components/ui/button.js";
 import { useFeedbackMutation } from "../../lib/use-feedback-mutation.js";
 
 export function RitualDataAction({
-  kind,
+  ritual,
   disabled = false,
 }: {
-  kind?: "morning" | "night";
+  ritual?: Pick<RitualDefinition, "id" | "title"> | undefined;
   disabled?: boolean;
 }) {
   const cache = useQueryClient();
@@ -33,30 +34,30 @@ export function RitualDataAction({
       safeToRetry: true,
       success: "Ritual history deleted.",
     },
-    mutationFn: (kind: "morning" | "night") => api.deleteRitualData(kind),
+    mutationFn: (id: string) => api.deleteRitualData(id),
     onSuccess: async () => {
       await cache.invalidateQueries({ queryKey: ["rituals"] });
       await cache.invalidateQueries({ queryKey: ["ritual-history"] });
     },
   });
   const { confirm, confirmation } = useConfirmAction();
-  const deleteHistory = (kind: "morning" | "night") =>
+  const deleteHistory = (target: Pick<RitualDefinition, "id" | "title">) =>
     confirm({
-      title: `Delete ${kind === "night" ? "evening" : "morning"} ritual data?`,
+      title: `Delete ${target.title} data?`,
       description:
         "This permanently deletes the ritual, its answers, and its history. This cannot be undone.",
       actionLabel: "Delete permanently",
-      onConfirm: () => remove.mutate(kind),
+      onConfirm: () => remove.mutate(target.id),
     });
 
   return (
     <>
-      {kind ? (
+      {ritual ? (
         <Button
           variant="destructive"
           size="sm"
           disabled={disabled || remove.isPending}
-          onClick={() => deleteHistory(kind)}
+          onClick={() => deleteHistory(ritual)}
         >
           Delete Data
         </Button>

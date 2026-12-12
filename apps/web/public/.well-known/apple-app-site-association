@@ -13,6 +13,7 @@
           },
           { "/": "/calendar", "?": { "event": "?*" }, "comment": "A calendar event" },
           { "/": "/mail", "?": { "thread": "?*" }, "comment": "A mail conversation" },
+          { "/": "/join", "?": { "invite": "?*" }, "comment": "A shared project invite" },
           { "/": "/plaid/return", "comment": "Bank sign-in returning to the app" }
         ]
       }

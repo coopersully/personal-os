@@ -6,9 +6,11 @@ import {
   localDateToIso,
 } from "@personal-os/domain";
 import { type QueryClient, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { api } from "@/api";
+import { Field, FieldLabel } from "@/components/ui/field";
+import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { useFeedbackMutation } from "@/lib/use-feedback-mutation";
 import {
   type PreferenceSession,
@@ -16,30 +18,49 @@ import {
   usePreferenceSession,
 } from "../workspace-settings/account-save-session";
 
+type RequestFields = "idempotencyKey" | "expectedOwnerId";
 type Draft =
-  | { kind: "account"; input: Omit<CreateFinanceAccountInput, "idempotencyKey"> }
-  | { kind: "transaction"; input: Omit<CreateFinanceTransactionInput, "date" | "idempotencyKey"> };
+  | { kind: "account"; input: Omit<CreateFinanceAccountInput, RequestFields> }
+  | { kind: "transaction"; input: Omit<CreateFinanceTransactionInput, "date" | RequestFields> };
 
-type Approval = { key: string; digest: string; action: "retry" | "separate"; savedId?: string };
+type Attempt = { key: string; digest: string };
+type Approval = Attempt & {
+  action: "retry" | "separate" | "replace";
+  savedId?: string;
+  dates?: { original: string; today: string; selected: string };
+};
 type Outcome = { message: string; saved?: boolean; approval?: Approval; submitted?: boolean };
+type MountedAttempt = { current: Attempt | null };
 
 async function hash(value: string) {
   const bytes = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value));
   return Array.from(new Uint8Array(bytes), (byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 
+function serialize(draft: Draft) {
+  return JSON.stringify(draft.input, Object.keys(draft.input).sort());
+}
+
 // Only an opaque operation key and a digest survive a reload. Never persist form values.
-function readAttempt(raw: string | null) {
+function readAttempt(raw: string | null): Attempt | null {
   if (raw === null) return null;
   const attempt = JSON.parse(raw);
   if (
     typeof attempt?.key !== "string" ||
-    !/^\d{13}-[a-f0-9-]{36}$/.test(attempt.key) ||
+    !/^d?\d{13}-[a-f0-9-]{36}$/.test(attempt.key) ||
     typeof attempt.digest !== "string" ||
     !/^(?:[a-f0-9]{64}|ambiguous)$/.test(attempt.digest)
   )
     throw new Error("Invalid creation attempt");
-  return { key: attempt.key as string, digest: attempt.digest as string };
+  return { key: attempt.key, digest: attempt.digest };
+}
+
+// A transaction's implicit date is the owner's local calendar day, even if
+// they change planning timezones before retrying. Older keys carry an instant.
+function originalDay(key: string, timezone: string) {
+  return key.startsWith("d")
+    ? new Date(Number(key.slice(1, 14))).toISOString().slice(0, 10)
+    : localDateToIso(localDateAt(new Date(Number(key.slice(0, 13))), timezone));
 }
 
 export async function submitManualCreation(
@@ -47,9 +68,10 @@ export async function submitManualCreation(
   session: PreferenceSession,
   draft: Draft,
   approval?: Approval,
+  mounted: MountedAttempt = { current: null },
 ): Promise<Outcome> {
   const slot = `nohmi.finance.create.v1.${await hash(JSON.stringify([session.owner, draft.kind]))}`;
-  const submit = () => submitUnderLock(slot, client, session, draft, approval);
+  const submit = () => submitUnderLock(slot, client, session, draft, approval, mounted);
   // Storage alone has no atomic compare-and-set across tabs. Never queue a
   // second submit behind a successful one that will clear the attempt.
   if (navigator.locks)
@@ -66,97 +88,132 @@ async function submitUnderLock(
   client: QueryClient,
   session: PreferenceSession,
   draft: Draft,
-  approval?: Approval,
+  approval: Approval | undefined,
+  mounted: MountedAttempt,
 ): Promise<Outcome> {
   const current = () => sameSession(client, session);
   const changed = { message: "Your session changed. Reopen the form before saving." };
   if (!current()) return changed;
-  const { kind, input } = draft;
-  const hashDraft = (key: string) =>
-    hash(key + ":" + JSON.stringify(input, Object.keys(input).sort()));
+  const { kind } = draft;
+  const hashDraft = (key: string) => hash(`${key}:${serialize(draft)}`);
   const unavailable = {
     message:
       "Couldn’t check the previous save on this device. Check browser storage before trying again.",
   };
   let raw: string | null;
-  let prior: ReturnType<typeof readAttempt>;
+  let stored: Attempt | null;
   try {
     raw = localStorage.getItem(slot);
-    prior = readAttempt(raw);
+    stored = readAttempt(raw);
   } catch {
     return unavailable;
   }
-  // Another browser tab can change the authenticated owner before this tab's
-  // cached session is refreshed. Never send their request with an older key.
-  if (!current()) return changed;
+  // Another tab may already have recovered our save and cleared or replaced
+  // the shared marker. Always check the exact request this form last sent.
+  const prior = mounted.current ?? stored;
+  const otherAttempt = stored && prior && stored.key !== prior.key;
+  mounted.current = prior;
   const me = await api.getMe();
   if (!current() || me.id !== session.owner) return changed;
+  const recover = (idempotencyKey: string) =>
+    api.recoverFinanceCreation({ kind, idempotencyKey, expectedOwnerId: me.id });
   const checkAgain = {
     message: `Another ${kind} save is in progress. Check again before adding another.`,
   };
-  const freshKey = `${Date.now()}-${crypto.randomUUID()}`;
-  const digest = await hashDraft(prior?.key ?? freshKey);
-  if (!current()) return changed;
-  const completed = (key: string, id: string): Outcome => ({
-    message: `An earlier ${kind} was saved. Check it before adding these details separately.`,
-    approval: { key, digest, action: "separate", savedId: id },
-  });
+  const now = Date.now();
+  const today =
+    kind === "transaction" ? localDateToIso(localDateAt(new Date(now), me.planningTimezone)) : "";
+  let date = today;
   let reuse = false;
+  let ambiguous = false;
+  const inspect = (attempt: Attempt, id?: string): Outcome =>
+    id
+      ? {
+          message: `An earlier ${kind} was saved. Check it before adding these details separately.`,
+          approval: { ...attempt, action: "separate", savedId: id },
+        }
+      : {
+          message: `The earlier ${kind} was removed. Confirm before adding a new ${kind}.`,
+          approval: { ...attempt, action: "replace" },
+        };
   if (prior) {
-    const receipt = await api.recoverFinanceCreation({ kind, idempotencyKey: prior.key });
+    const key = prior.key;
+    const digest = await hashDraft(key);
+    if (!current()) return changed;
+    const receipt = await recover(key);
     if (!current()) return changed;
     if (localStorage.getItem(slot) !== raw) return checkAgain;
-    const confirmed = approval?.key === prior.key && approval.digest === digest;
+    const confirmed = approval?.key === key && approval.digest === digest;
+    // A second tab might have used this key with different fields. A receipt
+    // identifies the record but cannot prove which draft won that race.
+    const markerMatches = stored?.key === key && stored.digest === prior.digest;
+    if (!markerMatches) mounted.current = { key, digest: "ambiguous" };
+    const sameDraft = markerMatches && prior.digest === digest;
     if (receipt.state === "pending") return checkAgain;
     if (receipt.state === "completed") {
-      if (prior.digest === digest && !approval?.savedId) {
+      if (sameDraft && !approval?.savedId) {
         localStorage.removeItem(slot);
         return { saved: true, message: `Your previous ${kind} was saved.` };
       }
       if (!confirmed || approval.action !== "separate" || approval.savedId !== receipt.id)
-        return completed(prior.key, receipt.id);
+        return inspect({ key, digest }, receipt.id);
     }
+    if (receipt.state === "removed" && (!confirmed || approval.action !== "replace"))
+      return inspect({ key, digest });
+    if (otherAttempt) return { message: `Check the other ${kind} save before retrying this one.` };
     if (receipt.state === "unknown") {
-      if (prior.digest !== digest && (!confirmed || approval.action !== "retry"))
-        return {
-          message: `The earlier ${kind} is unconfirmed. Retry with your changes to finish just one save.`,
-          approval: { key: prior.key, digest, action: "retry" },
-        };
+      if (kind === "transaction") date = originalDay(key, me.planningTimezone);
+      if (!sameDraft || approval?.dates) {
+        const chooseDay = date !== today;
+        const selected = approval?.dates?.selected;
+        const validChoice = chooseDay
+          ? approval?.dates?.today === today && (selected === date || selected === today)
+          : !approval?.dates;
+        if (!confirmed || approval.action !== "retry" || !validChoice)
+          return {
+            message: `The earlier ${kind} is unconfirmed. Retry with your changes to finish just one save.`,
+            approval: {
+              key,
+              digest,
+              action: "retry",
+              ...(chooseDay ? { dates: { original: date, today, selected: "" } } : {}),
+            },
+          };
+        // Both the edited fields and the selected day may differ from the
+        // original. A later receipt cannot disambiguate which write won.
+        ambiguous = !sameDraft || (!!selected && selected !== date);
+        if (selected) date = selected;
+      }
       reuse = true;
     }
   } else if (approval) return checkAgain;
 
-  // The timestamp fixes the implicit transaction date across midnight and reloads.
-  const key = reuse && prior ? prior.key : freshKey;
-  // If two different drafts race under a single key, a receipt alone cannot tell
-  // which draft won. Require inspection after any further lost response.
-  const ambiguous = reuse && prior?.digest !== digest;
-  const pending = JSON.stringify({
-    key,
-    digest: ambiguous ? "ambiguous" : prior && key !== prior.key ? await hashDraft(key) : digest,
-  });
+  const key =
+    reuse && prior ? prior.key : `${today ? `d${Date.parse(today)}` : now}-${crypto.randomUUID()}`;
+  const digest = await hashDraft(key);
+  const attempt = { key, digest: ambiguous ? "ambiguous" : digest };
+  const pending = JSON.stringify(attempt);
   if (!current()) return changed;
   try {
     if (localStorage.getItem(slot) !== raw) return checkAgain;
     localStorage.setItem(slot, pending);
+    mounted.current = attempt;
   } catch {
     return unavailable;
   }
   const clear = () => {
     if (localStorage.getItem(slot) === pending) localStorage.removeItem(slot);
   };
+  const request = { expectedOwnerId: me.id, idempotencyKey: key };
   try {
     if (draft.kind === "account") {
-      const account = await api.createFinanceAccount({ ...draft.input, idempotencyKey: key });
+      const account = await api.createFinanceAccount({ ...draft.input, ...request });
       if (!account?.id) throw new Error("Missing account confirmation");
     } else {
-      const date = localDateToIso(
-        localDateAt(new Date(Number(key.slice(0, 13))), me.planningTimezone),
-      );
       const transaction = await api.createFinanceTransaction({
         ...draft.input,
         date,
-        idempotencyKey: key,
+        ...request,
       });
       if ("status" in transaction && transaction.status !== "applied") {
         if (!current()) return changed;
@@ -174,15 +231,30 @@ async function submitUnderLock(
     }
   } catch (error) {
     if (!current()) return changed;
+    // A rejected replay says nothing about whether the original reached the server.
+    if (
+      !reuse &&
+      error instanceof ApiClientError &&
+      error.status === 400 &&
+      error.code === "invalid_request"
+    ) {
+      clear();
+      mounted.current = null;
+    }
     if (error instanceof ApiClientError && error.status === 409) {
-      const receipt = await api.recoverFinanceCreation({ kind, idempotencyKey: key });
+      const receipt = await recover(key);
       if (!current()) return changed;
       if (receipt.state === "completed") {
+        mounted.current = { key, digest: "ambiguous" };
         if (localStorage.getItem(slot) === pending)
-          localStorage.setItem(slot, JSON.stringify({ key, digest: "ambiguous" }));
-        return completed(key, receipt.id);
+          localStorage.setItem(slot, JSON.stringify(mounted.current));
+        return inspect({ key, digest }, receipt.id);
       }
-      if (receipt.state === "failed") clear();
+      if (receipt.state === "removed") return inspect({ key, digest });
+      if (receipt.state === "failed") {
+        clear();
+        mounted.current = null;
+      }
     }
     throw error;
   }
@@ -196,6 +268,11 @@ export function useManualCreation(draft: Draft, onSaved: () => void, refresh: ()
   const session = usePreferenceSession(client);
   const { kind } = draft;
   const [approval, setApproval] = useState<Approval>();
+  const mounted = useRef<Attempt | null>(null);
+  const latest = useRef(draft);
+  useLayoutEffect(() => {
+    latest.current = draft;
+  }, [draft]);
   const mutationKey = ["finance-manual-create", session.owner, kind];
   const mutation = useFeedbackMutation({
     mutationKey,
@@ -205,37 +282,75 @@ export function useManualCreation(draft: Draft, onSaved: () => void, refresh: ()
       safeToRetry: false,
       pending: `Adding ${kind}…`,
     },
-    mutationFn: () => submitManualCreation(client, session, draft, approval),
-    resultFeedback: (result) => ({ resolved: !!result.saved, message: result.message }),
+    mutationFn: async (sent: Draft) => {
+      const outcome = await submitManualCreation(client, session, sent, approval, mounted);
+      const keepDraft = serialize(sent) !== serialize(latest.current);
+      return { ...outcome, keepDraft };
+    },
+    resultFeedback: (result) => ({
+      resolved: !!result.saved,
+      message:
+        result.keepDraft && (result.saved || result.submitted)
+          ? `${result.message} Your newer edits are still in the form.`
+          : result.message,
+    }),
+    onError: () => {
+      if (!mounted.current) setApproval(undefined);
+    },
     onSuccess: async (result) => {
       if (!sameSession(client, session)) return;
       setApproval(result.approval);
-      if (result.saved || result.submitted) onSaved();
+      if ((result.saved || result.submitted) && !result.keepDraft) {
+        mounted.current = null;
+        onSaved();
+      }
       if (result.saved || result.submitted || result.approval?.savedId) await refresh();
     },
   });
   const savedId = approval?.savedId;
+  const dates = approval?.dates;
   return {
     feedback: mutation.feedback,
     isPending: mutation.isPending,
     submit: () => {
-      if (!client.isMutating({ mutationKey })) mutation.mutate();
+      if (!client.isMutating({ mutationKey })) mutation.mutate(draft);
     },
     label:
       approval?.action === "retry"
         ? "Retry with changes"
-        : savedId
-          ? `Add separate ${kind}`
-          : `Add ${kind}`,
-    previous: savedId ? (
-      <Link
-        className="text-sm underline"
-        target="_blank"
-        rel="noopener noreferrer"
-        to={`/finances/${kind}s?${kind}Id=${encodeURIComponent(savedId)}`}
-      >
-        Check saved {kind}
-      </Link>
-    ) : null,
+        : approval?.action === "replace"
+          ? `Add new ${kind}`
+          : savedId
+            ? `Add separate ${kind}`
+            : `Add ${kind}`,
+    previous:
+      dates && approval ? (
+        <Field>
+          <FieldLabel htmlFor="finance-retry-date">Transaction date</FieldLabel>
+          <NativeSelect
+            id="finance-retry-date"
+            required
+            value={dates.selected}
+            onChange={(event) =>
+              setApproval({ ...approval, dates: { ...dates, selected: event.target.value } })
+            }
+          >
+            <NativeSelectOption value="">Choose a date</NativeSelectOption>
+            <NativeSelectOption value={dates.original}>
+              Original · {dates.original}
+            </NativeSelectOption>
+            <NativeSelectOption value={dates.today}>Today · {dates.today}</NativeSelectOption>
+          </NativeSelect>
+        </Field>
+      ) : savedId ? (
+        <Link
+          className="text-sm underline"
+          target="_blank"
+          rel="noopener noreferrer"
+          to={`/finances/${kind}s?${kind}Id=${encodeURIComponent(savedId)}`}
+        >
+          Check saved {kind}
+        </Link>
+      ) : null,
   };
 }

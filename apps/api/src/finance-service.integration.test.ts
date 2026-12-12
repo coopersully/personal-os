@@ -3918,27 +3918,54 @@ describe.sequential("finance service", () => {
       },
       context,
     );
-    const providerTransactionId = createHash("sha256")
-      .update("venmo:2026-12-01:Sender:-20:0")
-      .digest("hex");
-    await database.db.insert(financeTransactions).values({
-      userId,
-      accountId: wallet.id,
-      providerTransactionId,
-      transactionDate: "2026-12-01",
-      merchant: "Sender",
-      amount: 2000,
-      direction: "income",
-    });
-    const input = {
+    await database.db.insert(financeTransactions).values(
+      [20, 30].map((amount, index) => ({
+        userId,
+        accountId: wallet.id,
+        providerTransactionId: createHash("sha256")
+          .update(`venmo:2026-12-01:Sender:-${amount}:${index}`)
+          .digest("hex"),
+        transactionDate: "2026-12-01",
+        merchant: "Sender",
+        amount: amount * 100,
+        direction: "income" as const,
+      })),
+    );
+    const payment = (amount: number, id = "") =>
+      `2026-12-01T04:59Z,Sender,Recipient,Payment,${amount},${id}`;
+    const input = (...rows: string[]) => ({
       accountId: wallet.id,
       provider: "venmo" as const,
-      csv: "Datetime,From,To,Type,Amount (total)\n2026-12-01T04:59Z,Sender,Recipient,Payment,-20",
-    };
-    await expect(service.previewCsv(userId, input)).resolves.toMatchObject({
-      importable: 0,
-      ambiguous: 1,
+      csv: ["Datetime,From,To,Type,Amount (total),ID", ...rows].join("\n"),
     });
+    for (const rows of [
+      [payment(-20), payment(-30)],
+      [payment(-30), payment(-20)],
+      [payment(-30)],
+      [payment(-30, "newly-identified")],
+      [payment(-30, "thirty"), payment(-20, "twenty")],
+    ]) {
+      const statement = input(...rows);
+      const preview = await service.previewCsv(userId, statement);
+      expect(preview).toMatchObject({ importable: 0, ambiguous: rows.length });
+      await expect(
+        service.importCsv({ ...statement, previewRevision: preview.revision }, context),
+      ).resolves.toMatchObject({ imported: 0, ambiguous: rows.length });
+    }
+    // Only one ambiguous posting can be consumed by each historical entry.
+    await expect(
+      service.previewCsv(userId, input(payment(-30), payment(-30))),
+    ).resolves.toMatchObject({ importable: 1, ambiguous: 1 });
+    for (const distinct of [
+      payment(-31),
+      payment(30),
+      payment(-30).replace("Sender", "Another sender"),
+      payment(-30).replace("12-01", "12-02"),
+    ])
+      await expect(service.previewCsv(userId, input(distinct))).resolves.toMatchObject({
+        importable: 1,
+        ambiguous: 0,
+      });
   });
   it("reuses anonymous rows when another export supplies a UTC timestamp for the same posting", async () => {
     const { service, context, userId } = await manualFinanceFixture("incoming-utc");

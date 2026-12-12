@@ -110,6 +110,8 @@ import {
   idSchema,
   localDateAt,
   localDateToIso,
+  matchTransferLadder,
+  summarizeTransferLadder,
   toCents,
 } from "@personal-os/domain";
 import {
@@ -340,6 +342,10 @@ const defaultCategories = [
 
 const initialAgentThreshold = 0.985;
 const rentCategory = "RENT_AND_UTILITIES";
+const transferRationale = {
+  exact_pair: "Matched as movement between accounts, not new spending.",
+  one_to_many: "Matched as one movement split across accounts the same day.",
+} as const;
 const transferCategory = "Transfers";
 
 type DecisionSource = "agent" | "provider" | "rule" | "user";
@@ -2032,6 +2038,46 @@ export function createFinanceService({
       transaction: item,
     };
   }
+  const hasExplicitDecision = (item: typeof financeTransactions.$inferSelect) =>
+    item.categoryDecidedAt !== null &&
+    (item.categorySource === "user" || item.categorySource === "agent");
+  const movementDirection = (item: typeof financeTransactions.$inferSelect) =>
+    item.direction === "transfer" ? item.providerDirection : item.direction;
+  const isMovementCandidate = (item: typeof financeTransactions.$inferSelect) =>
+    item.reconciliationStatus !== "matched" &&
+    item.reconciliationStatus !== "confirmed" &&
+    (item.direction === "transfer" ||
+      isProviderTransfer(item.providerCategory) ||
+      isProviderTransfer(item.providerCategoryDetailed) ||
+      isCardPayment(item.merchant) ||
+      isSoFiVaultTransfer(item.merchant));
+  const eligibleMovement = (item: typeof financeTransactions.$inferSelect) =>
+    !item.pending &&
+    !isRentMerchant(item.merchant) &&
+    !hasExplicitDecision(item) &&
+    isMovementCandidate(item);
+  function transferMatches(
+    movementCandidates: (typeof financeTransactions.$inferSelect)[],
+    exactOnly = false,
+  ) {
+    return matchTransferLadder({
+      exactOnly,
+      legs: movementCandidates.flatMap((item) => {
+        const direction = movementDirection(item);
+        if (direction !== "expense" && direction !== "income") return [];
+        return [
+          {
+            accountId: item.accountId,
+            amountCents: Math.abs(item.amount),
+            currencyCode: item.currencyCode,
+            date: item.transactionDate,
+            direction: direction === "expense" ? ("out" as const) : ("in" as const),
+            id: item.id,
+          },
+        ];
+      }),
+    });
+  }
   async function reconcileBudgetTransfers(
     userId: string,
     scope: MaintenanceScope = { type: "all_outstanding" },
@@ -2060,9 +2106,6 @@ export function createFinanceService({
         if (!sourceAccount) throw new AppError("not_found", "The financial account was not found.");
         return financeTransactionSourceValue(sourceAccount, item);
       };
-      const hasExplicitDecision = (item: typeof financeTransactions.$inferSelect) =>
-        item.categoryDecidedAt !== null &&
-        (item.categorySource === "user" || item.categorySource === "agent");
       const targetReviewTransactionId =
         scope.type === "target" && scope.entityType === "finance_review_case"
           ? ((
@@ -2087,16 +2130,6 @@ export function createFinanceService({
         }
         return false;
       };
-      const movementDirection = (item: typeof financeTransactions.$inferSelect) =>
-        item.direction === "transfer" ? item.providerDirection : item.direction;
-      const isMovementCandidate = (item: typeof financeTransactions.$inferSelect) =>
-        item.reconciliationStatus !== "matched" &&
-        item.reconciliationStatus !== "confirmed" &&
-        (item.direction === "transfer" ||
-          isProviderTransfer(item.providerCategory) ||
-          isProviderTransfer(item.providerCategoryDetailed) ||
-          isCardPayment(item.merchant) ||
-          isSoFiVaultTransfer(item.merchant));
       // Provider syncs take the same account locks, so merchant/direction fields
       // are stable while this reconciliation runs. Discover possible rule or
       // pairing rows without locking the full ledger, then lock only that
@@ -2142,40 +2175,18 @@ export function createFinanceService({
                 item.direction !== "expense" ||
                 item.needsReview,
             );
-      const movementCandidates = transactions.filter(
-        (item) =>
-          !item.pending &&
-          (exactOnly || !isRentMerchant(item.merchant)) &&
-          !hasExplicitDecision(item) &&
-          isMovementCandidate(item),
-      );
+      const movementCandidates = transactions.filter(eligibleMovement);
       const pairedIds = new Set<string>();
-      const compatibleCounterparts = (item: typeof financeTransactions.$inferSelect) =>
-        movementCandidates.filter(
-          (candidate) =>
-            candidate.id !== item.id &&
-            candidate.accountId !== item.accountId &&
-            movementDirection(candidate) !== null &&
-            movementDirection(item) !== null &&
-            movementDirection(candidate) !== movementDirection(item) &&
-            candidate.amount === item.amount &&
-            item.currencyCode !== null &&
-            candidate.currencyCode === item.currencyCode &&
-            Math.abs(
-              Date.parse(`${candidate.transactionDate}T12:00:00Z`) -
-                Date.parse(`${item.transactionDate}T12:00:00Z`),
-            ) <=
-              3 * 24 * 60 * 60 * 1000,
-        );
-      for (const debit of movementCandidates) {
-        if (movementDirection(debit) !== "expense" || pairedIds.has(debit.id)) continue;
-        const matches = compatibleCounterparts(debit);
-        const credit = matches.length === 1 ? matches[0] : undefined;
-        if (!credit || compatibleCounterparts(credit).length !== 1 || pairedIds.has(credit.id)) {
-          continue;
-        }
-        pairedIds.add(debit.id);
-        pairedIds.add(credit.id);
+      const rowById = new Map(movementCandidates.map((item) => [item.id, item]));
+      // A target or date window cannot make a rival outside the write scope disappear.
+      const outside = candidateRows.filter((item) => !inScope(item) && eligibleMovement(item));
+      const ladder = transferMatches([...movementCandidates, ...outside], exactOnly).filter(
+        (match) => [...match.outIds, ...match.inIds].every((id) => rowById.has(id)),
+      );
+      for (const match of ladder) {
+        const ids = [...match.outIds, ...match.inIds];
+        const group = ids.flatMap((id) => rowById.get(id) ?? []);
+        for (const id of ids) pairedIds.add(id);
         const transferGroupId = randomUUID();
         await tx
           .update(financeTransactions)
@@ -2183,7 +2194,7 @@ export function createFinanceService({
             category: transferCategory,
             categoryConfidence: 10_000,
             categoryId: transfers.id,
-            categoryRationale: "Matched as movement between accounts, not new spending.",
+            categoryRationale: transferRationale[match.rung],
             categorySource: "rule",
             direction: "transfer",
             needsReview: false,
@@ -2191,12 +2202,7 @@ export function createFinanceService({
             transferGroupId,
             updatedAt: now(),
           })
-          .where(
-            and(
-              eq(financeTransactions.userId, userId),
-              inArray(financeTransactions.id, [debit.id, credit.id]),
-            ),
-          );
+          .where(and(eq(financeTransactions.userId, userId), inArray(financeTransactions.id, ids)));
         const auditContext =
           context ??
           ({
@@ -2208,7 +2214,7 @@ export function createFinanceService({
             requestId: `finance-reconciliation:${userId}`,
           } as const);
         await tx.insert(auditEvents).values(
-          [debit, credit].map((item) =>
+          group.map((item) =>
             auditValues({
               action: "finance.transfer_reconciled",
               after: {
@@ -2216,6 +2222,7 @@ export function createFinanceService({
                 ...(context ? maintenanceAuditAttribution(context, sourceFor(item)) : {}),
                 reconciliationStatus: "matched",
                 transferGroupId,
+                transferRung: match.rung,
               },
               before: {
                 direction: item.direction,
@@ -2229,6 +2236,7 @@ export function createFinanceService({
           ),
         );
       }
+
       if (pairedIds.size > 0) {
         await tx
           .update(financeReviewCases)
@@ -2325,7 +2333,7 @@ export function createFinanceService({
           }
         }
       }
-      return { paired: pairedIds.size / 2, transfers: pairedIds.size };
+      return { paired: ladder.length, transfers: pairedIds.size };
     });
   }
   async function repairHeuristicTransfers(
@@ -9928,6 +9936,12 @@ export function createFinanceService({
       }
       return {
         asOf: now().toISOString(),
+        transferLadder: summarizeTransferLadder(
+          transactions
+            .filter((item) => item.reconciliationStatus === "candidate")
+            .map((item) => item.id),
+          transferMatches(transactions.filter(eligibleMovement)),
+        ),
         balanceOnlyAccounts: accounts.filter(
           (account) => !transactions.some((item) => item.accountId === account.id),
         ).length,

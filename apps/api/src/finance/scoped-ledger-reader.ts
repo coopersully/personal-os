@@ -154,8 +154,16 @@ export async function readScopedFinanceLedger(
       row.providerCategoryDetailed === "LOAN_PAYMENTS_CREDIT_CARD_PAYMENT",
   );
   if (payments.length) {
-    const bound = (date: string, days: number) =>
-      new Date(Date.parse(date) + days * 86400000).toISOString().slice(0, 10);
+    // Full-history balance reads already use the four-digit year limits.
+    // Expanded ISO years (e.g. +010000) sort before ordinary posting days.
+    const bound = (date: string, days: number) => {
+      const shifted = Date.parse(date) + days * 86400000;
+      return new Date(
+        Math.max(Date.parse("0001-01-01"), Math.min(shifted, Date.parse("9999-12-31"))),
+      )
+        .toISOString()
+        .slice(0, 10);
+    };
     const possible = await tx
       .select()
       .from(financeTransactions)

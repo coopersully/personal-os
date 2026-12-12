@@ -624,12 +624,11 @@ describe.sequential("Canonical budget status category room", () => {
     });
     expect((await readRoom(f)).categories[0]?.observedCents).toBe(500);
     const actuals = await database.db.transaction((tx) =>
-      readCashflowActuals(
-        tx,
-        f.owner.id,
-        { from: "2026-11-01", to: "2026-11-02", accountIds: [f.account.id] },
-        true,
-      ),
+      readCashflowActuals(tx, f.owner.id, {
+        from: "2026-11-01",
+        to: "2026-11-02",
+        accountIds: [f.account.id],
+      }),
     );
     expect(actuals.truncated).toBe(true);
     expect(actuals.eligibility(expense, "expense").eligible).toBe(false);
@@ -690,16 +689,11 @@ describe.sequential("Canonical budget status category room", () => {
       },
     });
     const actuals = await database.db.transaction((tx) =>
-      readCashflowActuals(
-        tx,
-        f.owner.id,
-        {
-          from: "2026-11-01",
-          to: "2026-11-02",
-          accountIds: [f.account.id],
-        },
-        true,
-      ),
+      readCashflowActuals(tx, f.owner.id, {
+        from: "2026-11-01",
+        to: "2026-11-02",
+        accountIds: [f.account.id],
+      }),
     );
     expect(actuals.truncated).toBe(false);
     expect(actuals.eligibility(credit, "income").reasons).toContain(
@@ -834,16 +828,11 @@ describe.sequential("Canonical budget status category room", () => {
       })),
     );
     const actuals = await database.db.transaction((tx) =>
-      readCashflowActuals(
-        tx,
-        f.owner.id,
-        {
-          from: "0001-01-01",
-          to: "9999-12-31",
-          accountIds: [f.account.id],
-        },
-        true,
-      ),
+      readCashflowActuals(tx, f.owner.id, {
+        from: "0001-01-01",
+        to: "9999-12-31",
+        accountIds: [f.account.id],
+      }),
     );
     expect(actuals.truncated).toBe(true);
     expect(actuals.transactions).toEqual([]);

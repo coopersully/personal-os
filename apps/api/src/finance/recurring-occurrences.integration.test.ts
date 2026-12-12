@@ -26,9 +26,7 @@ import {
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import { eq } from "drizzle-orm";
 import { createFinanceService } from "../finance-service.js";
-import { createFinanceBalanceBasisService } from "./balance-basis-service.js";
 import { type FinanceMutationContext, loadFinanceAuthorization } from "./context.js";
-import { createFinanceRecurringOccurrenceService } from "./recurring-occurrence-service.js";
 import { createFinanceSetupDraftService } from "./setup-draft-service.js";
 
 describe.sequential("recurring schedule actual matching and explicit balance basis", () => {
@@ -44,7 +42,8 @@ describe.sequential("recurring schedule actual matching and explicit balance bas
     await database?.close();
     await container?.stop();
   });
-  async function fixture() {
+  async function fixture(cardPayment = false) {
+    const billAmount = cardPayment ? 2050 : 10000;
     const [user] = await database.db
       .insert(users)
       .values({
@@ -99,7 +98,7 @@ describe.sequential("recurring schedule actual matching and explicit balance bas
         displayName: "Synthetic weekly bill",
         cadence: "weekly",
         kind: "bill",
-        expectedAmount: 10000,
+        expectedAmount: billAmount,
         amountTolerance: 0,
         confidence: 10000,
         source: "user",
@@ -116,11 +115,12 @@ describe.sequential("recurring schedule actual matching and explicit balance bas
         userId: user.id,
         accountId: account.id,
         merchant: "Synthetic bill",
-        amount: 10000,
+        amount: billAmount,
         currencyCode: "USD",
         direction: "expense",
         transactionDate: "2026-03-01",
-        category: "Rent",
+        category: cardPayment ? "LOAN_PAYMENTS" : "Rent",
+        providerCategoryDetailed: cardPayment ? "LOAN_PAYMENTS_CREDIT_CARD_PAYMENT" : null,
         categorySource: "user",
         categoryConfidence: 10000,
       })
@@ -132,7 +132,7 @@ describe.sequential("recurring schedule actual matching and explicit balance bas
         userId: user.id,
         transactionId: actual.id,
         categoryId: category.id,
-        amount: 10000,
+        amount: billAmount,
         allocationOrder: 0,
         treatment: "personal",
       })
@@ -158,7 +158,7 @@ describe.sequential("recurring schedule actual matching and explicit balance bas
       effectiveFrom: "2026-02-01",
       semimonthlyDays: null,
       amountBasis: "fixed" as const,
-      amountCents: 10000,
+      amountCents: billAmount,
       currencyCode: "USD",
       supersedesId: null,
       idempotencyKey: randomUUID(),
@@ -191,7 +191,7 @@ describe.sequential("recurring schedule actual matching and explicit balance bas
         actual.reimbursementRelationshipRevision.toString(),
       allocationId: allocation.id,
       expectedAllocationRevision: allocation.revision,
-      amountCents: 10000,
+      amountCents: billAmount,
       currencyCode: "USD",
       rationale: "Explicit synthetic bill actual",
       idempotencyKey: randomUUID(),
@@ -210,6 +210,91 @@ describe.sequential("recurring schedule actual matching and explicit balance bas
       match,
     };
   }
+  it.each([
+    "2026-03-01",
+    "2026-03-06",
+  ])("prevents a checking debit settling another bill when an observed card receives it on %s", async (receiptDate) => {
+    const f = await fixture(true);
+    const userId = f.user.id;
+    const query = { from: "2026-03-01", to: "2026-03-01", accountIds: [f.account.id] };
+    const [card] = await database.db
+      .insert(financeAccounts)
+      .values({
+        userId,
+        name: "Card",
+        institution: "Local fixture",
+        provider: "plaid",
+        kind: "debt",
+        providerType: "credit",
+        status: "connected",
+        currencyCode: "USD",
+        includeInPlanning: true,
+        ownershipType: "individual",
+        ownershipShareBps: 10000,
+      })
+      .returning();
+    if (!card) throw new Error("Missing card");
+    const selected = () => f.service.listFinanceCashflowSources(userId, query);
+    expect((await selected()).transactions[0]?.allocations[0]?.expenseEligibility.eligible).toBe(
+      true,
+    );
+    const priorMatch = receiptDate !== query.from;
+    if (priorMatch) await f.service.manageFinanceOccurrenceMatch(f.match, f.context);
+    const [receipt] = await database.db
+      .insert(financeTransactions)
+      .values({
+        userId,
+        accountId: card.id,
+        transactionDate: receiptDate,
+        merchant: "Payment received",
+        amount: f.actual.amount,
+        currencyCode: "USD",
+        direction: "income",
+        category: "LOAN_PAYMENTS",
+      })
+      .returning();
+    const reasons = expect.arrayContaining(["transfer_or_card_payment"]);
+    const full = await f.service.listFinanceCashflowSources(userId, {
+      from: query.from,
+      to: receiptDate,
+    });
+    expect(full.transactions.map((row) => row.id)).toContain(receipt?.id);
+    expect(
+      full.transactions.find((row) => row.id === f.actual.id)?.allocations[0]?.expenseEligibility,
+    ).toMatchObject({ eligible: false, reasons });
+    await expect(
+      f.service.manageFinanceOccurrenceMatch(
+        { ...f.match, idempotencyKey: randomUUID() },
+        f.context,
+      ),
+    ).rejects.toMatchObject({ code: "conflict", details: { reasons } });
+    for (const view of [
+      await selected(),
+      await f.service.listFinanceBalanceBasisSources(userId, { accountIds: query.accountIds }),
+    ]) {
+      expect(view.coverage.truncated).toBe(false);
+      expect(view.accounts.map((row) => row.id)).toEqual(query.accountIds);
+      expect(view.transactions).toMatchObject([
+        { id: f.actual.id, allocations: [{ expenseEligibility: { eligible: false, reasons } }] },
+      ]);
+    }
+    if (priorMatch) {
+      const day = await f.service.listFinanceCashflowSources(userId, {
+        from: query.from,
+        to: query.to,
+      });
+      expect(day.transactions.map((row) => row.id)).toEqual([f.actual.id]);
+      expect(day.transactions[0]?.allocations[0]?.expenseEligibility).toMatchObject({
+        eligible: false,
+        reasons,
+      });
+    }
+    const schedule = await f.service.listFinanceRecurringOccurrences(userId, query);
+    expect(
+      schedule.occurrences.find((row) => row.scheduleVersionId === f.cost.data.id),
+    ).toMatchObject({ matchState: priorMatch ? "invalidated" : "expected", matchedAmountCents: 0 });
+    expect(schedule.matchEvents).toHaveLength(priorMatch ? 1 : 0);
+  });
   it("advances a confirmed bill across two paid dates and closes the prior missing alert only once", async () => {
     const f = await fixture();
     const userId = f.user.id;
@@ -434,7 +519,10 @@ describe.sequential("recurring schedule actual matching and explicit balance bas
       f.context,
     );
   }
-  async function closePreviousPayday(f: Awaited<ReturnType<typeof fixture>>) {
+  async function closePreviousPayday(
+    f: Awaited<ReturnType<typeof fixture>>,
+    transactionDate = "2026-02-28",
+  ) {
     const [salary] = await database.db
       .insert(financeTransactions)
       .values({
@@ -444,7 +532,7 @@ describe.sequential("recurring schedule actual matching and explicit balance bas
         amount: 300000,
         currencyCode: "USD",
         direction: "income",
-        transactionDate: "2026-02-28",
+        transactionDate,
         category: "Income",
         categorySource: "user",
         categoryConfidence: 10000,
@@ -477,6 +565,35 @@ describe.sequential("recurring schedule actual matching and explicit balance bas
       f.context,
     );
   }
+
+  it("rechecks a date-only bill and timestamped paycheck across the owner’s midnight", async () => {
+    const f = await fixture();
+    await database.db
+      .update(users)
+      .set({ planningTimezone: "America/New_York" })
+      .where(eq(users.id, f.user.id));
+    await closePreviousPayday(f, "2026-03-01T04:59:00Z");
+    await f.service.manageFinanceOccurrenceMatch(f.match, f.context);
+    const result = await f.service.listFinanceRecurringOccurrences(f.user.id, {
+      from: "2026-02-28",
+      to: "2026-03-01",
+      accountIds: [f.account.id],
+    });
+    expect(result.occurrences).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          localDate: "2026-02-28",
+          matchState: "matched",
+          matchedAmountCents: 300000,
+        }),
+        expect.objectContaining({
+          localDate: "2026-03-01",
+          matchState: "matched",
+          matchedAmountCents: 10000,
+        }),
+      ]),
+    );
+  });
 
   it.each([
     "retained",
@@ -536,8 +653,8 @@ describe.sequential("recurring schedule actual matching and explicit balance bas
         sourceId: null,
       },
     };
-    // Both versions predate the match; the current duplicate representative is
-    // the selected planning account in both the legacy and scoped readers.
+    // Both versions predate the match. A superseding relationship can drop
+    // the selected transaction without changing its historical fingerprint.
     await database.db.insert(financeTransactionRelationships).values([
       {
         ...relationship,
@@ -560,35 +677,22 @@ describe.sequential("recurring schedule actual matching and explicit balance bas
       where: eq(financeOccurrenceMatchEvents.id, matched.data.id),
     });
     if (!stored) throw new Error("Missing immutable occurrence match");
-    const occurrences = createFinanceRecurringOccurrenceService({
-      db: database.db,
-      now,
-      scopedActuals: true,
-    });
-    const scoped = createFinanceBalanceBasisService({
-      db: database.db,
-      now,
-      readOccurrences: occurrences.listFinanceRecurringOccurrences,
-      scopedActuals: true,
-    });
     const query = {
       from: "2026-03-01",
       to: "2026-04-30",
       accountIds: [f.account.id],
       selectedIncomeStreamId: f.income.id,
     };
-    const legacy = await f.service.getFinanceCashflowProjection(f.user.id, query);
-    expect(legacy.projection).toMatchObject({
+    const current = await f.service.getFinanceCashflowProjection(f.user.id, query);
+    expect(current.projection).toMatchObject({
       status: "estimated",
       endingBalanceMinorUnits: 360000,
     });
-    const current = await scoped.getFinanceCashflowProjection(f.user.id, query);
     expect(
       current.schedule.occurrences.find(
         (row) => row.scheduleVersionId === f.cost.data.id && row.localDate === "2026-03-01",
       ),
     ).toMatchObject({ matchState: "matched", matchedAmountCents: 10000 });
-    expect(current.projection).toEqual(legacy.projection);
     expect(
       await database.db.query.financeOccurrenceMatchEvents.findFirst({
         where: eq(financeOccurrenceMatchEvents.id, matched.data.id),
@@ -602,7 +706,7 @@ describe.sequential("recurring schedule actual matching and explicit balance bas
       rationale: "The actual is now a split parent",
       createdAt: now(),
     });
-    const changed = await scoped.getFinanceCashflowProjection(f.user.id, query);
+    const changed = await f.service.getFinanceCashflowProjection(f.user.id, query);
     expect(
       changed.schedule.occurrences.find(
         (row) => row.scheduleVersionId === f.cost.data.id && row.localDate === "2026-03-01",

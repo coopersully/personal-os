@@ -405,7 +405,7 @@ function actualsFixture() {
     revision: 1,
   };
   const rows: Record<string, unknown[]> = {
-    users: [{ timezone: "America/New_York" }],
+    users: [{ timezone: "America/New_York", planningTimezone: "America/New_York" }],
     finance_accounts: [account],
     finance_active_transactions: [movement],
     finance_transaction_allocations: [],
@@ -426,6 +426,7 @@ function actualsFixture() {
         },
         where: () => chain,
         orderBy: () => chain,
+        groupBy: () => chain,
         limit: async () => rows[table],
       };
       return chain;
@@ -519,8 +520,10 @@ it.each([
   [
     "reimbursed credit",
     (f: ReturnType<typeof actualsFixture>) => {
+      f.rows.finance_transaction_allocations = [f.allocation];
+      f.rows.finance_reimbursements = [{ id: "case", allocationId: f.allocation.id }];
       f.rows.finance_reimbursement_matches = [
-        { creditTransactionId: id, reimbursementId: "case", amount: 100 },
+        { id: "received", creditTransactionId: id, reimbursementId: "case", amount: 100 },
       ];
     },
     "reimbursement_or_refund_credit",
@@ -566,8 +569,9 @@ it("withholds linked movements whose relationship evidence has no valid economic
   const data = await f.read();
   expect(data.eligibility(f.movement as never, "income")).toMatchObject({
     eligible: false,
-    reasons: expect.arrayContaining(["unclassified", "reimbursement_or_refund_credit"]),
+    reasons: expect.arrayContaining(["unclassified"]),
   });
+  expect(data.truncated).toBe(true);
 });
 it.each([
   "finance_recurring_schedule_versions",

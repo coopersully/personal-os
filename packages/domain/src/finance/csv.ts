@@ -21,6 +21,10 @@ export type ImportedFinanceRecord = {
   timestamp?: {
     instant: string;
     sourceDate: string;
+  };
+  /** Only used to compare historical imports. Preserve even for day-only rows. */
+  legacy: {
+    sourceDate: string;
     legacyExternalId: string;
     legacyMerchant: string;
     legacyDirection: "expense" | "income";
@@ -226,7 +230,7 @@ export function previewFinanceCsv(
       );
       date = `${parts.year}-${parts.month}-${parts.day}`;
     }
-    if (!date)
+    if (!date || !posting)
       return {
         problem: dateText
           ? "Line " + line + " has a date that cannot be read: " + dateText
@@ -283,21 +287,15 @@ export function previewFinanceCsv(
       get("name", "from", "to", "merchant", "description") || "Imported transaction";
     const facts: Omit<ImportedFinanceRecord, "externalId" | "identified"> = {
       date,
-      ...(posting?.instant
-        ? {
-            timestamp: {
-              instant: posting.instant.toISOString(),
-              sourceDate: posting.sourceDate,
-              legacyMerchant,
-              legacyDirection: legacyPostingDirection(
-                provider,
-                raw,
-                type || get("status").toLowerCase(),
-              ),
-              legacyExternalId: `${posting.sourceDate}:${legacyMerchant}:${raw}:${index}`,
-            },
-          }
+      ...(posting.instant
+        ? { timestamp: { instant: posting.instant.toISOString(), sourceDate: posting.sourceDate } }
         : {}),
+      legacy: {
+        sourceDate: posting.sourceDate,
+        legacyMerchant,
+        legacyDirection: legacyPostingDirection(provider, raw, type || get("status").toLowerCase()),
+        legacyExternalId: `${posting.sourceDate}:${legacyMerchant}:${raw}:${index}`,
+      },
       amount: Math.abs(raw),
       direction,
       merchant,
@@ -320,7 +318,10 @@ export function previewFinanceCsv(
           previous.timestamp.instant !== facts.timestamp.instant)
       )
         return { problem: "Line " + line + " reuses a transaction ID with different details." };
-      if (facts.timestamp) previous.timestamp ??= facts.timestamp;
+      if (facts.timestamp && !previous.timestamp) {
+        previous.timestamp = facts.timestamp;
+        previous.legacy = facts.legacy;
+      }
       duplicates++;
       continue;
     }

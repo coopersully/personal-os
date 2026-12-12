@@ -3943,6 +3943,8 @@ describe.sequential("finance service", () => {
       [payment(-30), payment(-20)],
       [payment(-30)],
       [payment(-30, "newly-identified")],
+      [payment(-30).replace("T04:59Z", "")],
+      [payment(-30, "thirty").replace("T04:59Z", ""), payment(-20).replace("T04:59Z", "")],
       [payment(-30, "thirty"), payment(-20, "twenty")],
     ]) {
       const statement = input(...rows);
@@ -3959,6 +3961,7 @@ describe.sequential("finance service", () => {
     for (const distinct of [
       payment(-31),
       payment(30),
+      payment(30).replace("T04:59Z", ""),
       payment(-30).replace("Sender", "Another sender"),
       payment(-30).replace("12-01", "12-02"),
     ])

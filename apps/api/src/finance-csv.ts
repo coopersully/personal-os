@@ -74,7 +74,7 @@ export async function prepareFinanceImport(
         key,
         dayId,
         providerTransactionId,
-        legacyId: stamp ? digest(`${input.provider}:${stamp.legacyExternalId}`) : undefined,
+        legacyId: digest(`${input.provider}:${row.legacy.legacyExternalId}`),
       };
     })
     .toSorted(
@@ -194,7 +194,7 @@ export async function prepareFinanceImport(
       if (mode === "day" && stamp && instants.has(id)) continue;
       // On the printed day, compare old records using the original parser's
       // sign convention. A modern credit can look like a historical debit.
-      if (stamp?.sourceDate === row.date && historical(id)) continue;
+      if (row.legacy.sourceDate === row.date && historical(id) && !anonymousIds.has(id)) continue;
       group.delete(id);
       ambiguous++;
       return true;
@@ -205,8 +205,7 @@ export async function prepareFinanceImport(
     .filter((c) => !overlap(c, "instant"))
     .filter((c) => !overlap(c, "day"))
     .filter(({ legacyId }) => {
-      if (!legacyId || !historical(legacyId) || !groupsById.get(legacyId)?.delete(legacyId))
-        return true;
+      if (!historical(legacyId) || !groupsById.get(legacyId)?.delete(legacyId)) return true;
       ambiguous++;
       return false;
     });
@@ -228,8 +227,7 @@ export async function prepareFinanceImport(
   }
   const records = unresolved
     .filter(({ row }) => {
-      const stamp = row.timestamp;
-      if (!stamp) return true;
+      const stamp = row.legacy;
       const key = legacyKey(
         stamp.sourceDate,
         stamp.legacyMerchant,

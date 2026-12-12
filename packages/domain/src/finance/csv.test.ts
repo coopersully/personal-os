@@ -19,7 +19,26 @@ describe("CSV posting dates", () => {
     "2026-12-01 05:59:00 +01:00",
     "2026-11-30T23:59:00-05:00",
   ])("assigns %s the same anonymous identity and bounds", (value) => {
-    expect(preview(value, "America/New_York")).toMatchObject(preview("2026-11-30"));
+    const calendar = preview("2026-11-30");
+    if ("problem" in calendar) throw new Error(calendar.problem);
+    const actual = preview(value, "America/New_York");
+    // Compare owner-local posting facts separately from imported evidence.
+    expect(actual).toMatchObject({
+      ...calendar,
+      rows: calendar.rows.map(({ legacy: _legacy, ...row }) => row),
+    });
+    const printed =
+      value.startsWith("2026-12-01") || value.startsWith("12/1/26") ? "2026-12-01" : "2026-11-30";
+    expect(actual).toMatchObject({
+      rows: [
+        {
+          legacy: {
+            sourceDate: printed,
+            legacyExternalId: `${printed}:Imported transaction:-20:0`,
+          },
+        },
+      ],
+    });
   });
   it.each([
     ["2026-12-01T05:00Z", "America/New_York", "2026-12-01"],

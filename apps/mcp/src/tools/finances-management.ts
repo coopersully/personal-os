@@ -78,7 +78,7 @@ export function registerFinanceManagementTools(server: McpServer, api: PersonalO
     {
       title: "Get finance budget pace",
       description:
-        "Read budget pace for week, month, or year with actual spending and period boundaries. Requires finances:read.",
+        "Read budget pace for week, month, or year with actual spending and period boundaries. A week starts on the owner's check-in day (financeCheckInDay in finance settings). Requires finances:read.",
       inputSchema: { period: financeBudgetPacePeriodSchema },
     },
     async ({ period }) => apiResult(() => api.getFinanceBudgetPace(period)),

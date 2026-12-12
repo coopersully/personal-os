@@ -126,6 +126,12 @@ struct NativeSnapshot: Codable {
   var events: [CalendarItem]
   var financeSummary: String?
   var stale: Bool
+  /// The calendar today answer for the Calendar now widget; nil when it could not be read.
+  var calendarToday: CalendarNow? = nil
+  /// Whether the workspace filter that produced this copy includes Finances. The host sets it
+  /// only through `filtered(workspaces:)`, so an App Group snapshot without it (written by an
+  /// earlier build, or never filtered) keeps Finance widgets closed rather than guessing.
+  var financesVisible: Bool? = nil
   var identity: String { "\(serverUrl)|\(accountId)" }
   var calendar: Calendar {
     var c = Calendar(identifier: .gregorian)
@@ -155,8 +161,12 @@ struct NativeSnapshot: Codable {
     var copy = self
     if !workspaces.contains("tasks") { copy.tasks = [] }
     if !workspaces.contains("reminders") { copy.reminders = [] }
-    if !workspaces.contains("calendar") { copy.events = [] }
+    if !workspaces.contains("calendar") {
+      copy.events = []
+      copy.calendarToday = nil
+    }
     if !workspaces.contains("finances") { copy.financeSummary = nil }
+    copy.financesVisible = workspaces.contains("finances")
     // Ambient storage is bounded, even if the API accidentally returns its entire history.
     let today = calendar.startOfDay(for: now)
     let tomorrow = calendar.date(byAdding: .day, value: 1, to: today)!
@@ -193,6 +203,119 @@ struct NativeSnapshot: Codable {
     copy.financeSummary = copy.financeSummary.map { String($0.prefix(240)) }
     return copy
   }
+}
+/// The API's calendar today answer as the desktop app stored it (redacted, so a private event
+/// is titled "Busy"). Next, free time and day checks come from the API; `at(_:)` only picks
+/// what is current at a timeline entry's date, so the widget stays right between refreshes.
+/// The iPhone widget extension mirrors this model and `at(_:)` in
+/// `apps/mobile/targets/widgets/_shared/CalendarToday.swift`; change both together.
+struct CalendarNow: Codable, Equatable {
+  struct Event: Codable, Equatable, Identifiable {
+    var id: String
+    var title: String
+    var startsAt: String
+    var endsAt: String
+    var joinUrl: String? = nil
+    /// The API's mark for an event that can be the next commitment (busy, own calendar, not
+    /// cancelled); absent in answers saved before it existed.
+    var countsAsNext: Bool? = nil
+    var canBeNext: Bool { countsAsNext ?? true }
+    var start: Date? { parseDate(startsAt) }
+    var end: Date? { parseDate(endsAt) }
+  }
+  struct Span: Codable, Equatable {
+    var startsAt: String
+    var endsAt: String
+    var minutes: Int
+    var start: Date? { parseDate(startsAt) }
+    var end: Date? { parseDate(endsAt) }
+  }
+  struct Meal: Codable, Equatable {
+    var meal: String
+    var endsAt: String
+    var hasRoom: Bool
+  }
+  enum Row: Equatable, Identifiable {
+    case event(Event)
+    /// A free block; `minutes` is what is left of it at the entry date.
+    case free(until: Date, minutes: Int)
+    var id: String {
+      switch self {
+      case .event(let e): return "event:\(e.id)"
+      case .free(let until, _): return "free:\(until.timeIntervalSince1970)"
+      }
+    }
+  }
+  enum Flag: Equatable {
+    case noMealRoom(String)
+    case noBreak(minutes: Int, until: Date)
+  }
+  struct Moment: Equatable {
+    var now: [Event]
+    var next: Event?
+    var rows: [Row]
+    var flag: Flag?
+    var nothingLeft: Bool { now.isEmpty && next == nil }
+    /// The running event the headline names: the person's own, never someone else's.
+    var current: Event? { now.last { $0.canBeNext } }
+  }
+  var generatedAt: String
+  var timeZone: String
+  var date: String
+  var next: Event?
+  var happeningNow: [Event]
+  var later: [Event]
+  var freeBlocks: [Span]
+  var meals: [Meal]
+  var overload: Span?
+  var nothingLeft: Bool
+
+  /// Event starts and ends, free block edges and check deadlines still ahead of `now`.
+  func boundaries(after now: Date) -> [Date] {
+    let events = happeningNow + (next.map { [$0] } ?? []) + later
+    let dates =
+      events.flatMap { [$0.start, $0.end] } + freeBlocks.flatMap { [$0.start, $0.end] }
+      + meals.map { parseDate($0.endsAt) } + [overload?.end]
+    return Array(Set(dates.compactMap { $0 }.filter { $0 > now })).sorted()
+  }
+
+  func at(_ date: Date) -> Moment {
+    var seen = Set<String>()
+    let events = (happeningNow + (next.map { [$0] } ?? []) + later).filter {
+      seen.insert($0.id).inserted
+    }.sorted { ($0.start ?? .distantFuture) < ($1.start ?? .distantFuture) }
+    let now = events.filter {
+      guard let start = $0.start, let end = $0.end else { return false }
+      return start <= date && end > date
+    }
+    let upcoming = events.filter { ($0.start ?? .distantPast) > date }
+    // Someone else's, free or cancelled events are listed but never become next.
+    let first = upcoming.first { $0.canBeNext }
+    // Rows follow the next event; with nothing next they are the free time left today.
+    let after = first?.start ?? .distantPast
+    var rows: [(Date, Row)] = upcoming.filter { $0.id != first?.id }.compactMap { e in
+      e.start.map { ($0, .event(e)) }
+    }
+    for block in freeBlocks {
+      guard let start = block.start, let end = block.end, end > date, start >= after else { continue }
+      let minutes = start > date ? block.minutes : Int(end.timeIntervalSince(date) / 60)
+      if minutes > 0 { rows.append((start, .free(until: end, minutes: minutes))) }
+    }
+    let meal = meals.first { !$0.hasRoom && (parseDate($0.endsAt) ?? .distantPast) > date }
+    var flag: Flag? = meal.map { .noMealRoom($0.meal) }
+    if flag == nil, let overload, let end = overload.end, end > date {
+      flag = .noBreak(minutes: overload.minutes, until: end)
+    }
+    return Moment(
+      now: now, next: first, rows: rows.sorted { $0.0 < $1.0 }.map(\.1), flag: flag)
+  }
+}
+/// "45 min", "2 h", "1 h 30 min".
+func durationText(minutes: Int) -> String {
+  let h = minutes / 60
+  let m = minutes % 60
+  if h == 0 { return "\(m) min" }
+  return m == 0 ? "\(h) h" : "\(h) h \(m) min"
 }
 func parseDate(_ raw: String?) -> Date? {
   guard let raw else { return nil }
@@ -236,6 +359,11 @@ func canonicalNotificationID(_ identifier: String) -> String {
   return nativePrefix + parts.dropFirst().joined(separator: ".")
 }
 
+/// A join link the Calendar widget may open: https only, as the API, iPhone and menu bar require.
+func secureJoinURL(_ raw: String?) -> URL? {
+  guard let url = validMeetingURL(raw), url.scheme?.lowercased() == "https" else { return nil }
+  return url
+}
 func validMeetingURL(_ raw: String?) -> URL? {
   guard let raw, let u = URL(string: raw),
     ["https", "http"].contains(u.scheme?.lowercased() ?? ""), u.host != nil, u.user == nil,

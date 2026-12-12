@@ -2,7 +2,6 @@ import { router } from "expo-router";
 import { useState } from "react";
 import { Action, Actions, Group } from "../../components/forms/form-rows";
 import { SettingsAccentProvider } from "../../components/settings-accent";
-import { clock, relative, zoneName } from "../../components/when";
 import { TextRow } from "./account-editor";
 import {
   type AutomationAction,
@@ -12,13 +11,6 @@ import {
 } from "./automation-registration";
 import { useFinance, useFinanceRead } from "./data";
 import { confirmChoice } from "./goal-confirm";
-import {
-  activeHosts,
-  HostFireToken,
-  HostInstructions,
-  HostWaitingWork,
-  takesFireToken,
-} from "./host-controls";
 import { Card, Copy, FinanceRow, FinanceScreen, ReadState, Section } from "./ui";
 
 const stateLabels: Record<HostStatus["schedule"]["state"], string> = {
@@ -29,29 +21,33 @@ const stateLabels: Record<HostStatus["schedule"]["state"], string> = {
   revoked: "Revoked",
 };
 
-/** "in 3h" or "5 min ago"; a time the host never reported says so. */
-function when(value: string | null) {
-  return value ? relative(value) : "Not reported";
+/** A time the host or its declared cadence gave, in the schedule's own zone when it has one. */
+function when(value: string | null, timeZone?: string) {
+  if (!value) return "Not reported";
+  return new Date(value).toLocaleString("en-US", {
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+    ...(timeZone ? { timeZone, timeZoneName: "short" } : {}),
+  });
 }
-function times(values: string[]) {
-  const spoken = values.map(clock);
-  return spoken.length <= 2
-    ? spoken.join(" and ")
-    : `${spoken.slice(0, -1).join(", ")} and ${spoken.at(-1)}`;
-}
-function every(minutes: number) {
-  if (minutes % 1440 === 0) return minutes === 1440 ? "Every day" : `Every ${minutes / 1440} days`;
-  if (minutes % 60 === 0) return minutes === 60 ? "Every hour" : `Every ${minutes / 60} hours`;
-  return `Every ${minutes} minutes`;
+function scheduleZone(trigger: HostStatus["schedule"]["trigger"]) {
+  return trigger.type === "recurring"
+    ? trigger.recurrence.timeZone
+    : trigger.type === "scheduled"
+      ? trigger.timeZone
+      : undefined;
 }
 function cadence({ hostSurface, trigger }: HostStatus["schedule"]) {
   const host = hostSurface === "codex_desktop" ? "Codex desktop" : "Claude routine";
   return `${host} · ${
     trigger.type === "recurring"
-      ? every(trigger.recurrence.everyMinutes)
+      ? `Every ${trigger.recurrence.everyMinutes} minutes · ${trigger.recurrence.timeZone}`
       : trigger.type === "scheduled"
-        ? `${trigger.localTimes.length === 2 ? "Twice a day" : "Daily"} at ${times(trigger.localTimes)} ${zoneName(trigger.timeZone)}`
-        : "Runs when its trigger fires"
+        ? `Daily at ${trigger.localTimes.join(" and ")} · ${trigger.timeZone}`
+        : "Event-based · next run unknown"
   }`;
 }
 /** What the person can do about the state the server reports; the host itself is theirs to fix. */
@@ -84,9 +80,9 @@ function Automation({
   /** The name being typed; `null` while the name is not being edited. */
   const [name, setName] = useState<string | null>(null);
   const [binding, setBinding] = useState(false);
-  const [tokenOpen, setTokenOpen] = useState(false);
   const live = schedule.state === "active" || schedule.state === "paused";
   const waiting = schedule.state === "setup_pending";
+  const timeZone = scheduleZone(schedule.trigger);
   const reason = cause(status);
   const label = name?.trim() ?? "";
 
@@ -121,16 +117,21 @@ function Automation({
       <Card rows>
         <FinanceRow title="State" value={stateLabels[schedule.state]} icon="info" />
         <FinanceRow
-          title="Next"
-          value={
-            health.state === "overdue" && health.nextExpectedAt
-              ? `Due ${relative(health.nextExpectedAt)}`
-              : when(health.nextExpectedAt)
+          // A start worked out from a declared daily cadence is a projection, not a host report.
+          title={
+            schedule.trigger.type === "scheduled" ? "Projected next start" : "Next expected start"
           }
-          valueTone={health.state === "overdue" ? "attention" : undefined}
+          value={when(health.nextExpectedAt, timeZone)}
           icon="calendar"
         />
-        <FinanceRow title="Last run" value={when(health.lastObservedAt)} icon="history" />
+        <FinanceRow
+          title="Last observed"
+          value={when(health.lastObservedAt, timeZone)}
+          icon="history"
+        />
+        {health.state === "overdue" && (
+          <FinanceRow title="Check-in" value="Overdue" valueTone="attention" icon="attention" />
+        )}
       </Card>
       <Copy secondary>{cadence(schedule)}</Copy>
       {reason && <Copy secondary>{reason}</Copy>}
@@ -167,46 +168,6 @@ function Automation({
           </Actions>
         </>
       )}
-      <HostInstructions status={status} pending={pending} perform={perform} />
-      {(live || waiting) && (
-        <Card rows>
-          {name === null && (
-            <FinanceRow
-              title="Rename"
-              icon="edit"
-              accessibilityHint={`Changes the name of ${schedule.label}`}
-              disabled={pending}
-              onPress={() => setName(schedule.label)}
-            />
-          )}
-          {waiting && !binding && (
-            <FinanceRow
-              title="Connect the host job"
-              subtitle="Enter the automation ID the host shows"
-              icon="settings"
-              disabled={pending}
-              onPress={() => setBinding(true)}
-            />
-          )}
-          {takesFireToken(schedule) && !tokenOpen && (
-            <FinanceRow
-              title="Trigger token"
-              subtitle="Lets nohmi start this routine for answers and texts"
-              icon="settings"
-              disabled={pending}
-              onPress={() => setTokenOpen(true)}
-            />
-          )}
-        </Card>
-      )}
-      {tokenOpen && (
-        <HostFireToken
-          schedule={schedule}
-          pending={pending}
-          perform={perform}
-          onClose={() => setTokenOpen(false)}
-        />
-      )}
       {binding && waiting && (
         <AutomationBinding
           status={status}
@@ -216,21 +177,31 @@ function Automation({
         />
       )}
       {(live || waiting) && (
-        <Card rows>
-          <FinanceRow
-            title={live ? "Remove registration" : "Cancel setup"}
-            subtitle={
-              live
-                ? "nohmi stops accepting runs from this host. Stop the job in the host too."
-                : "nohmi stops waiting for this host job"
-            }
-            icon={live ? "trash" : "cancel"}
-            destructive
-            accessibilityHint={`${live ? "Removes the registration" : "Cancels the setup"} of ${schedule.label}`}
+        <Actions inset={false}>
+          {name === null && (
+            <Action
+              label="Rename"
+              accessibilityLabel={`Rename ${schedule.label}`}
+              disabled={pending}
+              onPress={() => setName(schedule.label)}
+            />
+          )}
+          {waiting && !binding && (
+            <Action
+              label="Enter host automation ID"
+              accessibilityLabel={`Enter host automation ID for ${schedule.label}`}
+              disabled={pending}
+              onPress={() => setBinding(true)}
+            />
+          )}
+          <Action
+            label={live ? "Remove registration" : "Cancel setup"}
+            accessibilityLabel={`${live ? "Remove registration" : "Cancel setup"} of ${schedule.label}`}
+            destructive={live}
             disabled={pending}
             onPress={stop}
           />
-        </Card>
+        </Actions>
       )}
     </Section>
   );
@@ -252,6 +223,7 @@ export function FinanceAutomationsScreen() {
           Your host runs on its own schedule. nohmi records what to expect; create, change or stop
           the job in the host itself.
         </Copy>
+        <Copy secondary>Fire tokens, host prompts and run recovery are managed on the web.</Copy>
         <Card rows>
           <FinanceRow
             title="Register automation"
@@ -272,11 +244,6 @@ export function FinanceAutomationsScreen() {
               perform={perform}
             />
           ))}
-          <HostWaitingWork
-            hosts={activeHosts(schedules.data)}
-            pending={pending}
-            perform={perform}
-          />
         </ReadState>
       </SettingsAccentProvider>
     </FinanceScreen>

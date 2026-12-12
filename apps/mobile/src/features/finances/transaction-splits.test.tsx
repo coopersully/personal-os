@@ -291,7 +291,7 @@ afterEach(cleanup);
 it("starts an unsplit transaction with its whole amount and an empty second part", async () => {
   await openSplits();
   expect(h.screen).toHaveBeenLastCalledWith(
-    expect.objectContaining({ title: "Split transaction" }),
+    expect.objectContaining({ title: "split transaction" }),
   );
   expect(amount(1)).toBe("60.00");
   expect(amount(2)).toBe("");

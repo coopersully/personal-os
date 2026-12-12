@@ -82,8 +82,6 @@ export function SearchableChoice({
             <View style={{ paddingHorizontal: spacing.page }}>
               <SearchField
                 accessibilityLabel={`Search ${label.toLowerCase()}`}
-                // Opening a choice starts a search, so typing narrows the list at once.
-                autoFocus
                 placeholder="Home"
                 value={search}
                 onChangeText={setSearch}

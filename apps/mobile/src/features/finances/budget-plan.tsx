@@ -1,6 +1,5 @@
 import { router, useLocalSearchParams } from "expo-router";
 import { BudgetBucketEditor, BudgetBuckets } from "./budget-buckets";
-import { BudgetDetails } from "./budget-details";
 import { BudgetPlanEditor } from "./budget-plan-editor";
 import { BudgetScope } from "./budget-qualification";
 import { budgetMonth } from "./budget-write";
@@ -17,13 +16,13 @@ export function BudgetPlanDestinations() {
   const plan = query.data?.data;
   const month = timezone ? spendingMonth(timezone) : plan?.effectiveFrom;
   return (
-    <Section title="Change the plan">
+    <Section title="Manage plan">
       <ReadState query={query}>
         <Card rows>
           {plan?.status === "proposed" && (
             <FinanceRow
               title="Review proposal"
-              subtitle="Waiting for your approval"
+              subtitle={`Version ${plan.version} · not approved`}
               icon="check"
               onPress={() =>
                 router.push({
@@ -35,33 +34,25 @@ export function BudgetPlanDestinations() {
           )}
           <FinanceRow
             title={plan ? "Revise plan" : "Create plan"}
-            centered
+            subtitle="Saved as a proposal for your approval"
             icon="edit"
             onPress={() => router.push({ pathname: route, params: { view: "edit" } })}
           />
           {month && (
             <>
               <FinanceRow
-                title="Group categories"
-                centered
+                title="Budget buckets"
+                subtitle="Group categories for planning"
                 icon="categoryLayers"
                 onPress={() => router.push({ pathname: route, params: { view: "buckets", month } })}
               />
               <FinanceRow
-                title="Accounts this month counts"
-                centered
+                title="Confirm budget scope"
+                subtitle="Accounts and currency this month is measured against"
                 icon="calendar"
                 onPress={() => router.push({ pathname: route, params: { view: "scope", month } })}
               />
             </>
-          )}
-          {plan && (
-            <FinanceRow
-              title="Plan details"
-              centered
-              icon="info"
-              onPress={() => router.push({ pathname: route, params: { view: "details" } })}
-            />
           )}
         </Card>
       </ReadState>
@@ -75,7 +66,6 @@ export function FinanceBudgetPlanScreen() {
   const { owner, timezone } = useFinance();
   const month = budgetMonth(params.month) ?? (timezone ? spendingMonth(timezone) : undefined);
   if (params.view === "edit") return <BudgetPlanEditor key={owner} />;
-  if (params.view === "details") return <BudgetDetails key={owner} />;
   if (params.view === "buckets" && month) return <BudgetBuckets month={month} />;
   if (params.view === "bucket" && month)
     return (

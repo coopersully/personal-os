@@ -25,10 +25,9 @@ import { useReducedMotion } from "react-native-reanimated";
 import { useTheme, workspaceColor } from "../theme";
 import { workspaceMenuAssets } from "./workspace-menu-assets";
 import type { WorkspacePickerProps } from "./workspace-picker";
-import { WORKSPACE_ROW } from "./workspace-row";
 
 /** SwiftUI renders real system glass; the header owns accessible touch/drag routing. */
-export function WorkspacePicker({ selected, options, statuses = {} }: WorkspacePickerProps) {
+export function WorkspacePicker({ selected, options }: WorkspacePickerProps) {
   const theme = useTheme();
   const reduceMotion = useReducedMotion();
   const [assets] = useAssets(
@@ -41,12 +40,12 @@ export function WorkspacePicker({ selected, options, statuses = {} }: WorkspaceP
   );
   const selectedIndex = options.findIndex((option) => option.id === selected);
   return (
-    <Host style={{ width: 256, height: options.length * WORKSPACE_ROW + 12 }} ignoreSafeArea="all">
+    <Host style={{ width: 256, height: options.length * 52 + 12 }} ignoreSafeArea="all">
       <ZStack alignment="topLeading" modifiers={[accessibilityHidden(true)]}>
         <Rectangle
           modifiers={[
             foregroundStyle("clear"),
-            frame({ width: 256, height: options.length * WORKSPACE_ROW + 12 }),
+            frame({ width: 256, height: options.length * 52 + 12 }),
             glassEffect({
               glass: { variant: "regular" },
               shape: "roundedRectangle",
@@ -58,23 +57,19 @@ export function WorkspacePicker({ selected, options, statuses = {} }: WorkspaceP
           <ZStack
             alignment="topLeading"
             modifiers={[
-              frame({
-                width: 256,
-                height: options.length * WORKSPACE_ROW + 12,
-                alignment: "topLeading",
-              }),
+              frame({ width: 256, height: options.length * 52 + 12, alignment: "topLeading" }),
             ]}
           >
             {selectedIndex >= 0 && (
               <Rectangle
                 modifiers={[
                   foregroundStyle("clear"),
-                  frame({ width: 244, height: WORKSPACE_ROW - 4 }),
+                  frame({ width: 244, height: 48 }),
                   glassEffect({
                     glass: { variant: "regular", interactive: true },
                     shape: "capsule",
                   }),
-                  offset({ x: 6, y: 8 + selectedIndex * WORKSPACE_ROW }),
+                  offset({ x: 6, y: 8 + selectedIndex * 52 }),
                   ...(!reduceMotion
                     ? [animation(Animation.snappy({ duration: 0.14 }), selectedIndex)]
                     : []),
@@ -88,7 +83,7 @@ export function WorkspacePicker({ selected, options, statuses = {} }: WorkspaceP
             <HStack
               key={option.id}
               spacing={6}
-              modifiers={[frame({ width: 244, height: WORKSPACE_ROW, alignment: "leading" })]}
+              modifiers={[frame({ width: 244, height: 52, alignment: "leading" })]}
             >
               <Image
                 uiImage={
@@ -97,26 +92,19 @@ export function WorkspacePicker({ selected, options, statuses = {} }: WorkspaceP
                 modifiers={[
                   resizable(),
                   frame({ width: 23, height: 23 }),
-                  frame({ width: 38, height: WORKSPACE_ROW }),
+                  frame({ width: 38, height: 52 }),
                 ]}
               />
-              <VStack alignment="leading" spacing={1}>
-                <Text
-                  modifiers={[
-                    font({ size: 17, weight: "medium" }),
-                    foregroundStyle(
-                      selected === option.id ? workspaceColor(theme, option.id) : theme.ink,
-                    ),
-                  ]}
-                >
-                  {option.label}
-                </Text>
-                {statuses[option.id] ? (
-                  <Text modifiers={[font({ size: 12 }), foregroundStyle(theme.secondary)]}>
-                    {statuses[option.id]}
-                  </Text>
-                ) : null}
-              </VStack>
+              <Text
+                modifiers={[
+                  font({ size: 17, weight: "medium" }),
+                  foregroundStyle(
+                    selected === option.id ? workspaceColor(theme, option.id) : theme.ink,
+                  ),
+                ]}
+              >
+                {option.label}
+              </Text>
             </HStack>
           ))}
         </VStack>

@@ -4,11 +4,12 @@ import { useQueryClient } from "@tanstack/react-query";
 import { randomUUID } from "expo-crypto";
 import { router, Stack, useLocalSearchParams } from "expo-router";
 import { useEffect, useRef, useState } from "react";
-import { View } from "react-native";
 import { toast } from "sonner-native";
 import { editorActionsOptions } from "../../components/editor-header";
+import { Action, Actions } from "../../components/forms/form-rows";
 import type { RowAction } from "../../components/row-action-button";
-import { spacing, useTheme } from "../../theme";
+import { SettingsAccentProvider } from "../../components/settings-accent";
+import { useTheme } from "../../theme";
 import { useFinance, useFinanceRead } from "./data";
 import { confirmChoice } from "./goal-confirm";
 import {
@@ -20,9 +21,8 @@ import {
   goalTarget,
 } from "./goal-progress";
 import { confirmedRejection, localToday } from "./mutations";
-import { Heading } from "./pieces";
 import { formatMoney } from "./presentation";
-import { Card, Copy, FinanceRow, FinanceScreen, Metric, ReadState } from "./ui";
+import { Card, Copy, FinanceRow, FinanceScreen, Metric, ReadState, Section } from "./ui";
 
 function useGoals() {
   const { owner, timezone } = useFinance();
@@ -35,13 +35,16 @@ export function FinanceGoals() {
   const { query, owner, today } = useGoals();
   const goals = query.data?.data.filter((goal) => goal.status !== "removed") ?? [];
   return (
-    <View style={{ gap: spacing.sm }}>
-      <Heading
-        title="Goals"
-        action="Add"
-        actionLabel="Add goal"
-        onPress={() => router.push("/finance-goal-edit")}
-      />
+    <Section title="Goals">
+      <SettingsAccentProvider workspace="finances">
+        <Actions inset={false}>
+          <Action
+            label="Add"
+            accessibilityLabel="Add goal"
+            onPress={() => router.push("/finance-goal-edit")}
+          />
+        </Actions>
+      </SettingsAccentProvider>
       <ReadState query={query}>
         {goals.length ? (
           <Card rows>
@@ -67,7 +70,7 @@ export function FinanceGoals() {
           </Card>
         )}
       </ReadState>
-    </View>
+    </Section>
   );
 }
 
@@ -225,7 +228,7 @@ export function FinanceGoalScreen() {
   const progress = goal ? confirmedProgress(goal, owner, today) : null;
   return (
     <>
-      <Stack.Screen options={{ title: "Goal" }} />
+      <Stack.Screen options={{ title: "goal" }} />
       <ReadState query={query}>
         {goal ? (
           <FinanceScreen title={goal.name}>

@@ -138,7 +138,7 @@ export function FinanceRecurringItemScreen() {
   const cost = item && isObligation(item) ? costStatement(item) : null;
   return (
     <>
-      <Stack.Screen options={{ title: kind === "income" ? "Income" : "Recurring item" }} />
+      <Stack.Screen options={{ title: kind === "income" ? "income" : "recurring item" }} />
       <ReadState query={query}>
         {item ? (
           <FinanceScreen title={item.displayName}>

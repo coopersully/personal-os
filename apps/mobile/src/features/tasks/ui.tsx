@@ -1,8 +1,7 @@
 import type { PropsWithChildren } from "react";
-import { Alert, Platform, Text, View } from "react-native";
+import { ActivityIndicator, Alert, Platform, Text, View } from "react-native";
 import { Action } from "../../components/forms/form-rows";
 import { Icon, type IconName } from "../../components/icons";
-import { Skeleton } from "../../components/load-in";
 import { spacing, useTheme } from "../../theme";
 
 // Form and settings rows are shared chrome; Tasks composes them rather than owning copies.
@@ -68,10 +67,11 @@ export function State({
   empty?: string;
 }) {
   const t = useTheme();
-  if (loading) return <Skeleton />;
   return (
     <View style={{ padding: spacing.xl, alignItems: "center", gap: spacing.sm }}>
-      {retry ? (
+      {loading ? (
+        <ActivityIndicator accessibilityLabel="Loading tasks" color={t.ink} />
+      ) : retry ? (
         <Action label="Retry loading" onPress={retry} />
       ) : (
         <Text style={{ color: t.secondary, textAlign: "center", fontSize: 16 }}>

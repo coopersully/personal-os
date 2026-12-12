@@ -40,23 +40,6 @@ export function transactionsCsv(rows: readonly Row[]): string {
   return `${byteOrderMark}${lines.map((line) => line.map(cell).join(",")).join("\r\n")}\r\n`;
 }
 
-/**
- * Any list of records as CSV, with the same quoting, formula guard and encoding as transactions.
- * Columns are every key any record has, in first-seen order; nested values are written as JSON.
- */
-export function recordsCsv(records: readonly object[]): string {
-  const columns = [...new Set(records.flatMap((record) => Object.keys(record)))];
-  const text = (value: unknown) =>
-    value == null ? "" : typeof value === "object" ? JSON.stringify(value) : String(value);
-  const lines = [
-    columns,
-    ...records.map((record) =>
-      columns.map((column) => text((record as Record<string, unknown>)[column])),
-    ),
-  ];
-  return `${byteOrderMark}${lines.map((line) => line.map(cell).join(",")).join("\r\n")}\r\n`;
-}
-
 /** Tells a spreadsheet the file is UTF-8. Written as a code point so it is visible in source. */
 const byteOrderMark = String.fromCharCode(0xfeff);
 

@@ -8,8 +8,3 @@ export function readinessPayload(revision = archivedRevision) {
     ...(/^[a-f0-9]{40}$/.test(revision) ? { revision } : {}),
   };
 }
-
-/** The deployed commit when this build carries provenance, otherwise null. */
-export function releaseSha(revision = archivedRevision): string | null {
-  return /^[a-f0-9]{40}$/.test(revision) ? revision : null;
-}

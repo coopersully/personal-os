@@ -5,10 +5,9 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-libra
 import type { PropsWithChildren, ReactNode } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { previewCsv } from "./csv-import";
-import { FinanceDataExport } from "./data-export";
 import { pickCsv, shareCsv } from "./finance-files";
 import { Transactions } from "./spending";
-import { collectTransactions, exportLimit, recordsCsv, transactionsCsv } from "./transaction-csv";
+import { collectTransactions, exportLimit, transactionsCsv } from "./transaction-csv";
 import { ExportTransactions } from "./transaction-export";
 import { FinanceTransactionImport } from "./transaction-import";
 
@@ -54,7 +53,6 @@ const h = vi.hoisted(() => ({
     listFinanceSpendingTransactions: vi.fn(),
     getFinanceCategories: vi.fn(),
     importFinanceTransactions: vi.fn(),
-    exportFinanceData: vi.fn(),
   },
 }));
 vi.mock("react-native", () => {
@@ -541,7 +539,7 @@ it("offers import only for an account that can take one", async () => {
   expect(
     await screen.findByText("Only a PayPal, Venmo or Zelle account can take a CSV import."),
   ).toBeTruthy();
-  expect(h.screen).toHaveBeenCalledWith({ title: "Import" });
+  expect(h.screen).toHaveBeenCalledWith({ title: "import" });
   view.unmount();
   h.params = { accountId: "gone" };
   mount(<FinanceTransactionImport />);
@@ -924,76 +922,4 @@ it("sends one import for a double tap", async () => {
   await act(async () => release(completed({ imported: 3, skipped: 0 })));
   await waitFor(() => expect(h.success).toHaveBeenCalledTimes(1));
   expect(h.api.importFinanceTransactions).toHaveBeenCalledTimes(1);
-});
-
-// Settings › Your data: every part of the record, one CSV at a time
-
-const exported = (overrides: Record<string, unknown> = {}) => ({
-  asOf: "2026-12-08T12:00:00Z",
-  accounts: [{ id: "a1", name: "=HYPERLINK(evil)", balance: -12.5, details: { kind: "checking" } }],
-  budgets: [],
-  categories: [{ id: "c1", name: "Groceries" }],
-  alerts: [],
-  incomeStreams: [{ id: "i1", displayName: "Payroll" }],
-  profile: null,
-  recurringObligations: [{ id: "r1", displayName: "Rent" }],
-  transactions: [row()],
-  ...overrides,
-});
-
-it("writes any records as guarded CSV with nested values as JSON", () => {
-  const csv = recordsCsv([
-    { a: "=SUM(A1)", b: -4.5 },
-    { b: 2, c: { x: 1 } },
-  ]);
-  expect(csv).toBe(`\ufeff"a","b","c"\r\n"'=SUM(A1)","-4.5",""\r\n"","2","{""x"":1}"\r\n`);
-});
-
-it("exports each part of the Finance record through the share sheet", async () => {
-  h.api.exportFinanceData.mockResolvedValue(exported());
-  mount(<FinanceDataExport />);
-  press(/^Export accounts/);
-  expect(h.loading).toHaveBeenCalledWith("Preparing accounts…");
-  await waitFor(() =>
-    expect(h.success).toHaveBeenCalledWith("Exported 1 account", { id: "feedback" }),
-  );
-  const [accounts] = h.files.written;
-  expect(accounts?.uri).toMatch(/nohmi-accounts-\d{4}-\d{2}-\d{2}\.csv$/);
-  expect(accounts?.content).toContain(`"'=HYPERLINK(evil)"`);
-  press(/^Export bills and income/);
-  await waitFor(() =>
-    expect(h.success).toHaveBeenCalledWith("Exported 2 items", { id: "feedback" }),
-  );
-  press(/^Export transactions/);
-  await waitFor(() =>
-    expect(h.success).toHaveBeenCalledWith("Exported 1 transaction", { id: "feedback" }),
-  );
-  expect(h.files.written.at(-1)?.content).toContain('"Date","Merchant","Amount"');
-  expect(h.files.existing.size).toBe(0);
-  expectNoInlineResult();
-});
-
-it("says when a part is empty, cancelled or fails, and never claims an export", async () => {
-  h.api.exportFinanceData.mockResolvedValue(exported());
-  mount(<FinanceDataExport />);
-  press(/^Export budget plan/);
-  await waitFor(() =>
-    expect(h.info).toHaveBeenCalledWith("No budgets to export yet.", { id: "feedback" }),
-  );
-  h.share.mockResolvedValueOnce({ action: "dismissedAction" });
-  press(/^Export categories/);
-  await waitFor(() =>
-    expect(h.info).toHaveBeenCalledWith("Export cancelled. Nothing was saved.", {
-      id: "feedback",
-    }),
-  );
-  h.api.exportFinanceData.mockRejectedValueOnce(new Error("offline"));
-  press(/^Export accounts/);
-  await waitFor(() =>
-    expect(h.error).toHaveBeenCalledWith("Couldn’t export accounts. Nothing was saved.", {
-      id: "feedback",
-    }),
-  );
-  expect(h.success).not.toHaveBeenCalled();
-  expectNoInlineResult();
 });

@@ -1107,8 +1107,13 @@ describe.sequential("finance service", () => {
     const forecast = await createFinanceService({ db: database.db, now: () => now }).getForecast(
       owner.id,
     );
-    expect(forecast.safeToSpend).toBe(8_425.34);
-    expect(forecast.lowestProjectedBalance).toBe(8_425.34);
+    const basis = await createFinanceService({
+      db: database.db,
+      now: () => now,
+    }).getSafeToSpendBasis(owner.id);
+    expect(basis.forecast.lowestBalance).toBe(842534);
+    expect(forecast.safeToSpend).toBeNull();
+    expect(forecast.lowestProjectedBalance).toBeNull();
     expect(forecast.spendingAssumptions).toEqual([
       "Mystery is left out of money to spend because its account type is unknown.",
     ]);
@@ -5742,86 +5747,6 @@ describe.sequential("finance service", () => {
         expect.objectContaining({ amount: 220, categoryId: dining.id, treatment: "reimbursable" }),
       ]),
     });
-  });
-
-  it("previews and then matches a payday fan-out across own accounts", async () => {
-    const [owner] = await database.db
-      .insert(users)
-      .values({
-        displayName: "Finance Ladder",
-        email: "finance-ladder@example.com",
-        passwordHash: "unused",
-        planningTimezone: "UTC",
-      })
-      .returning();
-    if (!owner) throw new Error("Ladder user was not created.");
-    const service = createFinanceService({ db: database.db, now: () => now });
-    const context = { principal: financePrincipal(owner.id), requestId: "transfer-ladder" };
-    const account = (name: string) =>
-      service.createAccount(
-        { balance: 0, institution: "Bank", kind: "cash", name, provider: "manual" },
-        context,
-      );
-    const pay = await account("Paycheck");
-    const bills = await account("Bills");
-    const fun = await account("Fun");
-    const move = (accountId: string, amount: number, direction: "expense" | "income") =>
-      service.createTransaction(
-        {
-          accountId,
-          amount,
-          category: "TRANSFER_OUT",
-          categoryConfidence: null,
-          date: "2026-07-15",
-          direction,
-          merchant: "Online transfer",
-          notes: null,
-        },
-        context,
-      );
-    const legs = [
-      await move(pay.id, 1_000, "expense"),
-      await move(bills.id, 600, "income"),
-      await move(fun.id, 400, "income"),
-    ];
-    await database.db
-      .update(financeTransactions)
-      .set({
-        categoryDecidedAt: null,
-        categorySource: "provider",
-        currencyCode: "USD",
-        providerCategory: "TRANSFER_OUT",
-        reconciliationStatus: "candidate",
-      })
-      .where(
-        inArray(
-          financeTransactions.id,
-          legs.map((item) => item.id),
-        ),
-      );
-    await expect(service.getLedgerHealth(owner.id)).resolves.toMatchObject({
-      transferLadder: { candidates: 3, resolvable: { one_to_many: 3 }, remaining: 0 },
-    });
-    await expect(service.reconcileTransfers(owner.id)).resolves.toEqual({
-      paired: 1,
-      transfers: 3,
-    });
-    const rows = await database.db
-      .select({
-        group: financeTransactions.transferGroupId,
-        rationale: financeTransactions.categoryRationale,
-        status: financeTransactions.reconciliationStatus,
-      })
-      .from(financeTransactions)
-      .where(
-        inArray(
-          financeTransactions.id,
-          legs.map((item) => item.id),
-        ),
-      );
-    expect(new Set(rows.map((row) => row.group)).size).toBe(1);
-    expect(rows.every((row) => row.status === "matched")).toBe(true);
-    expect(rows[0]?.rationale).toMatch(/split across accounts/);
   });
 
   it("questions unpaired vault moves, matches card payments, and preserves rent spending", async () => {
@@ -11605,7 +11530,9 @@ describe.sequential("finance service", () => {
     await expect(service.listMerchants(owner.id, 1)).resolves.toHaveLength(1);
     await expect(service.getForecast(owner.id)).resolves.toMatchObject({
       projectedBalanceAtNextPayday: null,
-      safeToSpend: expect.any(Number),
+      // The included manual wallet has no observed balance.
+      safeToSpend: null,
+      lowestProjectedBalance: null,
     });
     await expect(
       service.listOverview(owner.id, "2026-07", [cashAccount.id]),

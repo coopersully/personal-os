@@ -6,14 +6,13 @@ import { router, Stack, useLocalSearchParams } from "expo-router";
 import { useEffect, useRef, useState } from "react";
 import { Alert } from "react-native";
 import { toast } from "sonner-native";
-import { relative } from "../../components/when";
 import { useFinance, useFinanceRead } from "./data";
 import { InstitutionLogo } from "./institution-logo";
 import { confirmedRejection } from "./mutations";
 import { financeLabel } from "./presentation";
 import { Card, Copy, FinanceRow, FinanceScreen, ReadState, Section } from "./ui";
 
-const observed = (value: string | null) => (value ? relative(value) : "never");
+const observed = (value: string | null) => (value ? new Date(value).toLocaleDateString() : "never");
 
 function Identity({ account, count }: { account: FinanceAccount; count: number }) {
   return (
@@ -259,7 +258,7 @@ export function FinanceAccountDuplicate() {
     query.data?.accounts.filter((item) => item.id !== id && related.has(item.id)) ?? [];
   return (
     <FinanceScreen title="Review duplicate">
-      <Stack.Screen options={{ title: "Duplicate account" }} />
+      <Stack.Screen options={{ title: "duplicate account" }} />
       <ReadState query={query}>
         {!account ? (
           <Copy secondary>This account is unavailable.</Copy>

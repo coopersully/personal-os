@@ -796,7 +796,7 @@ describe.sequential("private native Finance delivery", () => {
         rationale: null,
         updatedAt: clock,
         evidence: {
-          prompt: "Which category fits this charge?",
+          prompt: "What did this transaction represent?",
           maintenanceRunId: run.id,
           candidateId: candidate.id,
           candidateRevision: candidate.revision,

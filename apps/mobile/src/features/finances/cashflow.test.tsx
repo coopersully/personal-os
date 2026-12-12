@@ -57,14 +57,6 @@ const h = vi.hoisted(() => ({
     confirmFinanceRecurringSchedule: vi.fn(),
     manageFinanceOccurrenceMatch: vi.fn(),
     compareFinanceScenarios: vi.fn(),
-    getFinanceForecast: vi.fn(),
-    listFinanceIncomeStreams: vi.fn(),
-    updateFinanceIncomeStream: vi.fn(),
-    refreshFinanceInsights: vi.fn(),
-    getFinanceCashflowProjection: vi.fn(),
-    listFinanceBalanceBasisSources: vi.fn(),
-    listFinanceBalanceBases: vi.fn(),
-    confirmFinanceBalanceBasis: vi.fn(),
   },
 }));
 vi.mock("react-native", () => {
@@ -398,17 +390,6 @@ beforeEach(() => {
     coverage: { truncated: false, transactionLimit: 1000 },
   });
   h.api.getFinanceCategories.mockResolvedValue([{ id: "cat-1", name: "Groceries" }]);
-  h.api.getFinanceForecast.mockResolvedValue(forecast);
-  h.api.listFinanceIncomeStreams.mockResolvedValue([stream("needs_review"), paycheck]);
-  h.api.getFinanceCashflowProjection.mockResolvedValue({
-    schedule: {},
-    projection: {
-      status: "unavailable",
-      reasons: [{ code: "balance_basis_unavailable", evidenceId: null }],
-    },
-  });
-  h.api.listFinanceBalanceBasisSources.mockResolvedValue(balanceSources());
-  h.api.listFinanceBalanceBases.mockResolvedValue([]);
 });
 afterEach(cleanup);
 
@@ -663,7 +644,9 @@ it("keeps the outlook a schedule, opens an expected item and offers every view",
     ],
   });
   mount(<FinanceCashflow />);
-  expect(await screen.findByText("Next 30 days")).toBeTruthy();
+  expect(
+    await screen.findByText(/This is an upcoming schedule, not a projected\s+account balance\./),
+  ).toBeTruthy();
   press(/^Rent/);
   const upcoming = { from: today, to: shiftDate(today, 30) };
   expect(h.api.listFinanceRecurringOccurrences).toHaveBeenCalledWith(upcoming);
@@ -688,7 +671,7 @@ it("keeps the outlook a schedule, opens an expected item and offers every view",
 
 it("lists income streams with their status and opens one", async () => {
   open("income");
-  expect(h.screen).toHaveBeenCalledWith({ title: "Income" });
+  expect(h.screen).toHaveBeenCalledWith({ title: "income" });
   press(await screen.findByRole("button", { name: /Acme payroll/ }).then(() => /Acme payroll/));
   const row = button(/Acme payroll/);
   expect(row.textContent).toContain("Needs confirmation · Every two weeks · Next ");
@@ -762,7 +745,7 @@ it("shows an empty recent list and an unknown view as unavailable", async () => 
   view.unmount();
   open("nope");
   expect(screen.getByText("This page is unavailable.")).toBeTruthy();
-  expect(h.screen).toHaveBeenLastCalledWith({ title: "Cash flow" });
+  expect(h.screen).toHaveBeenLastCalledWith({ title: "cash flow" });
 });
 
 // ── Recurring item ───────────────────────────────────────────────────────────
@@ -771,7 +754,7 @@ it("shows an income stream's status and only the actions income can take", async
   h.api.listFinanceRecurringSchedules.mockResolvedValue([]);
   open("item", { kind: "income", id: "inc-1" });
   expect(await screen.findByText("Schedule not confirmed")).toBeTruthy();
-  expect(h.screen).toHaveBeenCalledWith({ title: "Income" });
+  expect(h.screen).toHaveBeenCalledWith({ title: "income" });
   expect(screen.getByText("Needs confirmation")).toBeTruthy();
   expect(screen.getByText("$2,500.00")).toBeTruthy();
   expect(screen.getByText("Account activity")).toBeTruthy();
@@ -831,7 +814,7 @@ it("shows a bill's confirmed schedule and cost statement", async () => {
   h.api.listFinanceRecurringItems.mockResolvedValue(items([], [stated]));
   open("item", { kind: "obligation", id: "ob-1" });
   expect(await screen.findByText("Schedule confirmed")).toBeTruthy();
-  expect(h.screen).toHaveBeenCalledWith({ title: "Recurring item" });
+  expect(h.screen).toHaveBeenCalledWith({ title: "recurring item" });
   expect(screen.getByText(/Monthly from Jan 1, 2026 · Fixed, \$1,800\.00/)).toBeTruthy();
   expect(screen.getByText("Fixed cost")).toBeTruthy();
   expect(screen.getByText("Recorded by your agent as of Oct 1, 2026.")).toBeTruthy();
@@ -1233,7 +1216,7 @@ it("offers no cost form for savings, a paused item or an inexact amount", async 
 it("shows what was expected and matched, and opens the match and reverse forms", async () => {
   open("occurrence", routeRange);
   expect(await screen.findByText("Expected payment")).toBeTruthy();
-  expect(h.screen).toHaveBeenCalledWith({ title: "Expected item" });
+  expect(h.screen).toHaveBeenCalledWith({ title: "expected item" });
   expect(h.api.listFinanceRecurringOccurrences).toHaveBeenCalledWith(range);
   expect(screen.getByText("$1,800.00")).toBeTruthy();
   expect(screen.getByText("$1,300.00")).toBeTruthy();
@@ -1509,7 +1492,7 @@ it("compares scenarios, shows the server's result and marks it stale after an ed
     fingerprint: "f",
   });
   open("scenarios");
-  expect(h.screen).toHaveBeenCalledWith({ title: "Scenarios" });
+  expect(h.screen).toHaveBeenCalledWith({ title: "scenarios" });
   expect(screen.getByText(/Current assumptions: enter starting cash/)).toBeTruthy();
   expect(save("Compare")).toHaveProperty("disabled", true);
   fillScenario("Baseline", "5000");
@@ -1714,7 +1697,7 @@ it("shows an outlook with income, no rows and no timezone without failing", asyn
     unavailableSources: [],
   });
   const empty = mount(<FinanceCashflow />);
-  expect(await screen.findByText("Nothing expected in the next 30 days.")).toBeTruthy();
+  expect(await screen.findByText("No scheduled income or bills in the next 30 days.")).toBeTruthy();
   empty.unmount();
   h.timezone = undefined;
   mount(<FinanceCashflow />);
@@ -1782,7 +1765,7 @@ it("opens the match form on a fresh read, never on a cached copy being re-read",
     }),
   );
   expect(await screen.findByRole("button", { name: /Landlord LLC/ })).toBeTruthy();
-  expect(h.screen).toHaveBeenCalledWith({ title: "Match" });
+  expect(h.screen).toHaveBeenCalledWith({ title: "match" });
   client.clear();
 });
 
@@ -1958,239 +1941,4 @@ it("does not reuse an unanswered change's key once the item has changed", async 
   expect(calls[1].idempotencyKey).toBe(calls[0].idempotencyKey);
   expect(calls[3].idempotencyKey).not.toBe(calls[0].idempotencyKey);
   expect(calls[3]).not.toHaveProperty("revision");
-});
-
-// The forecast and the paychecks nohmi found, at the top and foot of Cash flow
-
-const forecast = {
-  asOf: "2026-12-08T12:00:00Z",
-  lowestProjectedBalance: -120.5,
-  lowestProjectedDate: "2026-12-20",
-  projectedBalanceAtNextPayday: 410,
-  safeToSpend: 640.25,
-  upcomingIncome: 4125,
-  upcomingObligations: 2900,
-  spendingAssumptions: ["Joint checking is money to spend."],
-};
-function stream(status: "active" | "needs_review" | "paused", id = "is-1") {
-  return {
-    id,
-    accountId: null,
-    cadence: "biweekly",
-    confidence: 0.62,
-    displayName: "Side gig",
-    expectedAmount: 300,
-    lastObservedDate: "2026-11-28",
-    nextExpectedDate: "2026-12-12",
-    payer: "Side gig",
-    source: "inferred",
-    status,
-  };
-}
-const paycheck = { ...stream("active", "is-2"), displayName: "Harbor Arts payroll", confidence: 1 };
-
-it("shows what is safe to spend, the lowest expected balance and what it assumes", async () => {
-  mount(<FinanceCashflow />);
-  expect(await screen.findByText("$640.25")).toBeTruthy();
-  expect(screen.getByText("$4,125.00 coming in · $2,900.00 going out")).toBeTruthy();
-  expect(screen.getByText("Lowest expected balance")).toBeTruthy();
-  expect(screen.getByText("-$120.50")).toBeTruthy();
-  expect(screen.getByText("Assumes Joint checking is money to spend.")).toBeTruthy();
-});
-
-it("confirms a found paycheck with no Undo, since it cannot go back to unconfirmed", async () => {
-  h.api.updateFinanceIncomeStream.mockResolvedValue(stream("active"));
-  mount(<FinanceCashflow />);
-  fireEvent.click(await screen.findByRole("button", { name: "Confirm Side gig" }));
-  await waitFor(() =>
-    expect(h.success).toHaveBeenCalledWith("Paycheck confirmed", { id: "feedback" }),
-  );
-  expect(h.api.updateFinanceIncomeStream).toHaveBeenCalledWith("is-1", { status: "active" });
-});
-
-it("pauses a paycheck and undoes it once from the same toast", async () => {
-  h.api.updateFinanceIncomeStream.mockResolvedValue(stream("paused", "is-2"));
-  mount(<FinanceCashflow />);
-  fireEvent.click(await screen.findByRole("button", { name: "Pause Harbor Arts payroll" }));
-  await waitFor(() => expect(h.success).toHaveBeenCalled());
-  const [title, options] = h.success.mock.calls[0] as [
-    string,
-    { duration: number; action: { onClick: () => void } },
-  ];
-  expect(title).toBe("Paycheck paused");
-  expect(options.duration).toBe(10_000);
-  h.api.updateFinanceIncomeStream.mockResolvedValue(stream("active", "is-2"));
-  options.action.onClick();
-  options.action.onClick();
-  await waitFor(() => expect(h.success).toHaveBeenCalledWith("Undone", { id: "feedback" }));
-  expect(h.api.updateFinanceIncomeStream).toHaveBeenCalledTimes(2);
-  expect(h.api.updateFinanceIncomeStream).toHaveBeenLastCalledWith("is-2", { status: "active" });
-});
-
-it("says a paycheck change waits for approval instead of calling it done", async () => {
-  h.api.updateFinanceIncomeStream.mockResolvedValue({ status: "pending_review", review: {} });
-  mount(<FinanceCashflow />);
-  fireEvent.click(await screen.findByRole("button", { name: "Confirm Side gig" }));
-  await waitFor(() =>
-    expect(h.info).toHaveBeenCalledWith(
-      "Not changed yet. nohmi needs your approval first; it waits in Needs you.",
-      { id: "feedback" },
-    ),
-  );
-  expect(h.success).not.toHaveBeenCalled();
-});
-
-it("refreshes patterns through one toast and reports a refusal", async () => {
-  h.api.refreshFinanceInsights.mockResolvedValueOnce({ refreshed: true });
-  mount(<FinanceCashflow />);
-  fireEvent.click(
-    await screen.findByRole("button", { name: "Look for income and bill patterns again" }),
-  );
-  await waitFor(() =>
-    expect(h.success).toHaveBeenCalledWith("Patterns refreshed", { id: "feedback" }),
-  );
-  h.api.refreshFinanceInsights.mockRejectedValueOnce(
-    new ApiClientError({ code: "rate_limited", message: "Try again later.", status: 429 }),
-  );
-  fireEvent.click(
-    await screen.findByRole("button", { name: "Look for income and bill patterns again" }),
-  );
-  await waitFor(() =>
-    expect(h.error).toHaveBeenCalledWith("Couldn’t refresh patterns. Try again later.", {
-      id: "feedback",
-    }),
-  );
-});
-
-// Until payday: the outlook from a confirmed starting balance
-
-function balanceSources(complete = true) {
-  return {
-    accounts: [
-      {
-        id: account.id,
-        name: "Joint checking",
-        currencyCode: "USD",
-        kind: "cash",
-        includeInPlanning: true,
-        ownershipType: "joint",
-        ownershipShare: null,
-        accountRevision: "7",
-      },
-    ],
-    transactions: [
-      {
-        id: "11111111-1111-4111-8111-111111111111",
-        accountId: account.id,
-        merchant: "Corner market",
-        date: "2026-12-07",
-        amountCents: 4210,
-        currencyCode: "USD",
-        direction: "expense",
-        pending: true,
-        transactionRevision: "3",
-        reimbursementRelationshipRevision: "0",
-        incomeEligibility: { eligible: false, reasons: [] },
-        allocations: [],
-      },
-    ],
-    coverage: { complete, truncated: false, transactionLimit: 1000 },
-  };
-}
-
-it("says which fact the payday outlook is missing and where to supply it", async () => {
-  h.api.listFinanceAccounts.mockResolvedValue({
-    accounts: [{ ...account, kind: "cash", includeInPlanning: true, name: "Joint checking" }],
-  });
-  mount(<FinanceCashflow />);
-  expect(
-    await screen.findByText("Confirm a starting balance for your spending accounts."),
-  ).toBeTruthy();
-  fireEvent.click(await screen.findByRole("button", { name: /Joint checking/ }));
-  expect(h.push).toHaveBeenCalledWith({
-    pathname: "/finance-cashflow",
-    params: { view: "balance", account: account.id },
-  });
-});
-
-it("shows the balance on payday and the lowest point once it can be worked out", async () => {
-  h.api.getFinanceCashflowProjection.mockResolvedValue({
-    schedule: {},
-    projection: {
-      status: "estimated",
-      currencyCode: "USD",
-      endLocalDate: "2026-12-15",
-      endingBalanceMinorUnits: 152_000,
-      lowestEndOfDayBalance: {
-        amountMinorUnits: 31_000,
-        localDate: "2026-12-11",
-        basis: "end_of_day",
-      },
-      protectedFloor: { status: "unknown" },
-    },
-  });
-  mount(<FinanceCashflow />);
-  expect(await screen.findByText("$1,520.00")).toBeTruthy();
-  expect(screen.getByText("Lowest point")).toBeTruthy();
-  expect(screen.getByText("$310.00")).toBeTruthy();
-});
-
-it("confirms a starting balance only once every listed movement is answered", async () => {
-  h.api.confirmFinanceBalanceBasis.mockResolvedValue({ id: "basis" });
-  open("balance", { account: account.id });
-  const balance = await screen.findByRole("textbox", { name: "Balance" });
-  fireEvent.change(balance, { target: { value: "1250.40" } });
-  const confirmButton = () => screen.getByRole("button", { name: "Confirm balance" });
-  expect(confirmButton()).toBeDisabled();
-  fireEvent.click(screen.getByRole("button", { name: /Corner market/ }));
-  expect(confirmButton()).not.toBeDisabled();
-  fireEvent.click(confirmButton());
-  await waitFor(() =>
-    expect(h.success).toHaveBeenCalledWith("Balance confirmed", { id: "feedback" }),
-  );
-  expect(h.api.confirmFinanceBalanceBasis).toHaveBeenCalledWith(
-    expect.objectContaining({
-      accountId: account.id,
-      expectedAccountRevision: "7",
-      expectedBasisRevision: 0,
-      kind: "current",
-      amountCents: 125_040,
-      protectedFloorCents: null,
-      reflections: [expect.objectContaining({ transactionRevision: "3", reflection: "included" })],
-    }),
-  );
-});
-
-it("keeps the same key when a lost confirmation is retried, and refuses incomplete history", async () => {
-  h.api.confirmFinanceBalanceBasis.mockRejectedValueOnce(new Error("offline"));
-  h.api.confirmFinanceBalanceBasis.mockResolvedValueOnce({ id: "basis" });
-  h.api.listFinanceBalanceBasisSources.mockResolvedValue({
-    ...balanceSources(),
-    transactions: [],
-  });
-  open("balance", { account: account.id });
-  fireEvent.change(await screen.findByRole("textbox", { name: "Balance" }), {
-    target: { value: "10" },
-  });
-  fireEvent.click(screen.getByRole("button", { name: "Confirm balance" }));
-  await waitFor(() =>
-    expect(h.error).toHaveBeenCalledWith(
-      "Couldn’t confirm the balance was recorded. Try again; it won’t be recorded twice.",
-      { id: "feedback" },
-    ),
-  );
-  fireEvent.click(screen.getByRole("button", { name: "Confirm balance" }));
-  await waitFor(() => expect(h.success).toHaveBeenCalled());
-  const [first, second] = h.api.confirmFinanceBalanceBasis.mock.calls.map(
-    ([input]) => (input as { idempotencyKey: string }).idempotencyKey,
-  );
-  expect(first).toBe(second);
-  cleanup();
-  h.api.listFinanceBalanceBasisSources.mockResolvedValue(balanceSources(false));
-  open("balance", { account: account.id });
-  expect(
-    await screen.findByText(
-      "This account’s history isn’t fully loaded, so the balance can’t be confirmed yet.",
-    ),
-  ).toBeTruthy();
 });

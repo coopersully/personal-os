@@ -3,7 +3,6 @@ import { router } from "expo-router";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner-native";
 import { Action, Actions } from "../../components/forms/form-rows";
-import { useServerCapability } from "../capabilities/capabilities";
 import { useCurrentSession } from "./budget-write";
 import { useFinance, useFinanceRead } from "./data";
 import { confirmedRejection, rejectionReason } from "./mutations";
@@ -27,11 +26,8 @@ const openedThisSession = new Set<string>();
 export function FinishFinanceSetup() {
   const { owner } = useFinance();
   const onboarding = useFinanceOnboarding();
-  // Setup never opens on its own into a server that cannot run it.
-  const canRunSetup = useServerCapability("finance.setup_draft") === true;
   const data = onboarding.data;
   const ready =
-    canRunSetup &&
     !!owner &&
     !!data &&
     data.completedAt === null &&
@@ -103,7 +99,7 @@ function SetupBudget() {
           <Card rows>
             <FinanceRow
               title="Open budget"
-              subtitle="Changing your profile never changes an approved budget."
+              subtitle="Changes to your profile do not approve or activate a revised budget."
               icon="wallet"
               onPress={() => router.navigate("/finances/plan")}
             />

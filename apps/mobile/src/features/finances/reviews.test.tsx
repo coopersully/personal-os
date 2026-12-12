@@ -8,7 +8,6 @@ import { FinanceAssistantScreen } from "./assistant";
 import { FinanceConversationReference } from "./conversation-reference";
 import { FinanceTransactionScreen } from "./details";
 import { FinanceReviewsScreen } from "./reviews";
-import { FinanceSettingsScreen } from "./settings";
 
 vi.mock("expo-crypto", () => ({ randomUUID: () => crypto.randomUUID() }));
 vi.mock("react", async () => {
@@ -44,8 +43,6 @@ const h = vi.hoisted(() => ({
     updateFinanceTransaction: vi.fn(),
     getFinanceStatus: vi.fn(),
     listFinanceActionReviews: vi.fn(),
-    listFinanceReviewBatches: vi.fn(),
-    getFinancePlaybook: vi.fn(),
     approveFinanceActionReview: vi.fn(),
     dismissFinanceActionReview: vi.fn(),
     getFinancePeriodReview: vi.fn(),
@@ -62,14 +59,11 @@ const h = vi.hoisted(() => ({
     answerFinanceContextualQuestion: vi.fn(),
   },
 }));
-vi.mock("react-native", async () => {
-  const { Animated, PanResponder } = await import("../../../test/native");
+vi.mock("react-native", () => {
   const Box = ({ children, testID }: PropsWithChildren<{ testID?: string }>) => (
     <div data-testid={testID}>{children}</div>
   );
   return {
-    Animated,
-    PanResponder,
     StyleSheet: { create: (value: unknown) => value },
     AppState: { currentState: "active", addEventListener: () => ({ remove: vi.fn() }) },
     Keyboard: { addListener: () => ({ remove: vi.fn() }) },
@@ -511,16 +505,14 @@ afterEach(() => {
   cleanup();
 });
 
-// Finances settings: where reviews are reached
+// Assistant: where reviews are reached
 
-it("links the review destinations from Finances settings", async () => {
-  mount(<FinanceSettingsScreen />);
-  fireEvent.click(await screen.findByText("Monthly review"));
+it("links the review destinations from the assistant", async () => {
+  mount(<FinanceAssistantScreen />);
+  fireEvent.click(await screen.findByText("Period review"));
   pushed({ view: "period", id: "pr-1" });
   for (const [title, view] of [
-    ["Priorities", "playbook"],
-    ["Open reviews", "backlog"],
-    ["Grouped reviews", "batches"],
+    ["Review backlog", "backlog"],
     ["Review history", "history"],
     ["Ledger checks", "checks"],
     ["Reimbursements", "reimbursements"],
@@ -532,34 +524,26 @@ it("links the review destinations from Finances settings", async () => {
 
 it("offers no period review before one is recorded", async () => {
   h.api.getFinanceStatus.mockResolvedValue(status(null));
-  mount(<FinanceSettingsScreen />);
-  fireEvent.click(await screen.findByText("None recorded yet"));
+  mount(<FinanceAssistantScreen />);
+  fireEvent.click(await screen.findByText("No period review recorded yet."));
   expect(h.push).not.toHaveBeenCalled();
 });
 
-// Action reviews, opened from Needs you above the chat in Ask
-
-/** Opens the prepared change the way a Needs you preview does. */
-function openApproval() {
-  h.params = { decision: "approval:ar-1" };
-  return mount(<FinanceAssistantScreen />);
-}
+// Action reviews
 
 it("approves an action review once and reports it through one toast", async () => {
   h.api.approveFinanceActionReview.mockResolvedValue({ status: "applied", result: {} });
-  openApproval();
+  mount(<FinanceAssistantScreen />);
   expect(await screen.findByText("Move Corner market to Groceries")).toBeTruthy();
   h.api.listFinanceActionReviews.mockResolvedValue([]);
-  press("Approve: Categorization");
-  press("Approve: Categorization");
+  press("Approve Categorization");
+  press("Approve Categorization");
   await waitFor(() =>
     expect(h.success).toHaveBeenCalledWith("Approved and applied", { id: "feedback" }),
   );
   expect(h.api.approveFinanceActionReview).toHaveBeenCalledTimes(1);
   expect(h.api.approveFinanceActionReview).toHaveBeenCalledWith("ar-1");
-  await waitFor(() =>
-    expect(screen.queryByRole("button", { name: "Approve: Categorization" })).toBeNull(),
-  );
+  expect(await screen.findByText("No changes waiting for your approval.")).toBeTruthy();
   expectNoInlineResult();
 });
 
@@ -568,9 +552,9 @@ it.each([
   ["needs_input", "Not applied. nohmi needs an answer from you before this change can go ahead."],
 ])("does not report an approval that came back %s as applied", async (state, message) => {
   h.api.approveFinanceActionReview.mockResolvedValue({ status: state });
-  openApproval();
+  mount(<FinanceAssistantScreen />);
   await screen.findByText("Move Corner market to Groceries");
-  press("Approve: Categorization");
+  press("Approve Categorization");
   await waitFor(() => expect(h.info).toHaveBeenCalledWith(message, { id: "feedback" }));
   expect(h.success).not.toHaveBeenCalled();
   expectNoInlineResult();
@@ -578,9 +562,9 @@ it.each([
 
 it("says nothing was applied when the review was already resolved", async () => {
   h.api.approveFinanceActionReview.mockRejectedValue(rejection(409));
-  openApproval();
+  mount(<FinanceAssistantScreen />);
   await screen.findByText("Move Corner market to Groceries");
-  press("Approve: Categorization");
+  press("Approve Categorization");
   await waitFor(() =>
     expect(h.error).toHaveBeenCalledWith(
       "Nothing was applied. This review changed or is no longer waiting for approval.",
@@ -595,20 +579,20 @@ it("says nothing was applied when the review was already resolved", async () => 
 it("holds an unconfirmed approval until the latest state is read", async () => {
   h.api.approveFinanceActionReview.mockRejectedValue(new Error("offline"));
   let release: (value: unknown) => void = () => undefined;
-  openApproval();
+  mount(<FinanceAssistantScreen />);
   await screen.findByText("Move Corner market to Groceries");
   h.api.listFinanceActionReviews.mockReturnValue(new Promise((resolve) => (release = resolve)));
-  press("Approve: Categorization");
+  press("Approve Categorization");
   await waitFor(() =>
     expect(h.error).toHaveBeenCalledWith(
       "Couldn’t confirm the approval. Checking the latest state before you try again.",
       { id: "feedback" },
     ),
   );
-  expect(button("Approve: Categorization").disabled).toBe(true);
-  expect(button("Dismiss: Categorization").disabled).toBe(true);
+  expect(button("Approve Categorization").disabled).toBe(true);
+  expect(button("Dismiss Categorization").disabled).toBe(true);
   await act(async () => release([actionReview]));
-  await waitFor(() => expect(button("Approve: Categorization").disabled).toBe(false));
+  await waitFor(() => expect(button("Approve Categorization").disabled).toBe(false));
   expect(h.success).not.toHaveBeenCalled();
 });
 
@@ -617,44 +601,39 @@ it("reports an approval of an already applied review as applied", async () => {
   h.api.listFinanceActionReviews.mockResolvedValueOnce([actionReview]);
   h.api.listFinanceActionReviews.mockResolvedValue([{ ...actionReview, status: "applied" }]);
   h.api.approveFinanceActionReview.mockResolvedValue({ status: "applied", result: {} });
-  openApproval();
+  mount(<FinanceAssistantScreen />);
   await screen.findByText("Move Corner market to Groceries");
   expect(h.api.listFinanceActionReviews).toHaveBeenCalledWith(200);
-  press("Approve: Categorization");
+  press("Approve Categorization");
   await waitFor(() =>
     expect(h.success).toHaveBeenCalledWith("Approved and applied", { id: "feedback" }),
   );
-  await waitFor(() =>
-    expect(screen.queryByRole("button", { name: "Approve: Categorization" })).toBeNull(),
-  );
+  expect(await screen.findByText("No changes waiting for your approval.")).toBeTruthy();
 });
 
 it("frees an unconfirmed review once a later read still lists it as pending", async () => {
   h.api.approveFinanceActionReview.mockRejectedValue(new Error("offline"));
-  openApproval();
+  mount(<FinanceAssistantScreen />);
   await screen.findByText("Move Corner market to Groceries");
   // The check that follows the unknown outcome fails too.
   h.api.listFinanceActionReviews.mockRejectedValueOnce(new Error("offline"));
-  press("Approve: Categorization");
+  press("Approve Categorization");
   await waitFor(() =>
     expect(h.error).toHaveBeenCalledWith("Couldn’t load finance data", expect.anything()),
   );
-  expect(button("Approve: Categorization").disabled).toBe(true);
+  expect(button("Approve Categorization").disabled).toBe(true);
   h.api.listFinanceActionReviews.mockResolvedValue([actionReview]);
-  // The last failed read is the approvals check; the chat's own read has its own notice.
-  const retry = h.error.mock.calls.findLast(
-    ([message]) => message === "Couldn’t load finance data",
-  );
+  const retry = h.error.mock.calls.find(([message]) => message === "Couldn’t load finance data");
   await act(async () => retry?.[1].action.onClick());
-  await waitFor(() => expect(button("Approve: Categorization").disabled).toBe(false));
-  expect(button("Dismiss: Categorization").disabled).toBe(false);
+  await waitFor(() => expect(button("Approve Categorization").disabled).toBe(false));
+  expect(button("Dismiss Categorization").disabled).toBe(false);
 });
 
 it("dismisses an action review", async () => {
   h.api.dismissFinanceActionReview.mockResolvedValue({ ...actionReview, status: "dismissed" });
-  openApproval();
+  mount(<FinanceAssistantScreen />);
   await screen.findByText("Move Corner market to Groceries");
-  press("Dismiss: Categorization");
+  press("Dismiss Categorization");
   await waitFor(() =>
     expect(h.success).toHaveBeenCalledWith("Review dismissed", { id: "feedback" }),
   );
@@ -664,9 +643,9 @@ it("dismisses an action review", async () => {
 
 it("does not call an already applied review dismissed", async () => {
   h.api.dismissFinanceActionReview.mockResolvedValue({ ...actionReview, status: "applied" });
-  openApproval();
+  mount(<FinanceAssistantScreen />);
   await screen.findByText("Move Corner market to Groceries");
-  press("Dismiss: Categorization");
+  press("Dismiss Categorization");
   await waitFor(() =>
     expect(h.info).toHaveBeenCalledWith("Nothing was dismissed. This review was already applied.", {
       id: "feedback",
@@ -677,9 +656,9 @@ it("does not call an already applied review dismissed", async () => {
 
 it("reports a dismissal the server rejected and one it could not confirm", async () => {
   h.api.dismissFinanceActionReview.mockRejectedValueOnce(rejection(404));
-  openApproval();
+  mount(<FinanceAssistantScreen />);
   await screen.findByText("Move Corner market to Groceries");
-  press("Dismiss: Categorization");
+  press("Dismiss Categorization");
   await waitFor(() =>
     expect(h.error).toHaveBeenCalledWith(
       "Nothing was dismissed. This review is no longer available.",
@@ -687,8 +666,8 @@ it("reports a dismissal the server rejected and one it could not confirm", async
     ),
   );
   h.api.dismissFinanceActionReview.mockRejectedValueOnce(new Error("offline"));
-  await waitFor(() => expect(button("Dismiss: Categorization").disabled).toBe(false));
-  press("Dismiss: Categorization");
+  await waitFor(() => expect(button("Dismiss Categorization").disabled).toBe(false));
+  press("Dismiss Categorization");
   await waitFor(() =>
     expect(h.error).toHaveBeenCalledWith(
       "Couldn’t confirm the dismissal. Checking the latest state before you try again.",
@@ -700,10 +679,9 @@ it("reports a dismissal the server rejected and one it could not confirm", async
 
 it("shows only reviews still waiting for approval", async () => {
   h.api.listFinanceActionReviews.mockResolvedValue([{ ...actionReview, status: "dismissed" }]);
-  openApproval();
-  await waitFor(() => expect(h.api.listFinanceActionReviews).toHaveBeenCalled());
-  expect(screen.queryByText("Move Corner market to Groceries")).toBeNull();
-  expect(screen.queryByRole("button", { name: "Approve: Categorization" })).toBeNull();
+  mount(<FinanceAssistantScreen />);
+  expect(await screen.findByText("No changes waiting for your approval.")).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Approve Categorization" })).toBeNull();
 });
 
 // Period review
@@ -875,7 +853,7 @@ it("shows the ledger checks and runs them again on request", async () => {
   expect(await screen.findByText("Unconfirmed transfers")).toBeTruthy();
   expect(screen.getByText("Possible duplicates")).toBeTruthy();
   h.api.getFinanceLedgerHealth.mockResolvedValue({ ...health, candidateTransfers: 0 });
-  press(/^Check again/);
+  press("Run checks again");
   await waitFor(() =>
     expect(h.success).toHaveBeenCalledWith("Ledger checks updated", { id: "feedback" }),
   );
@@ -890,7 +868,7 @@ it("does not call the checks updated when they could not be run", async () => {
   open("checks");
   await screen.findByText("Unconfirmed transfers");
   h.api.getFinanceLedgerHealth.mockRejectedValue(new Error("offline"));
-  press(/^Check again/);
+  press("Run checks again");
   await waitFor(() =>
     expect(h.error).toHaveBeenCalledWith(
       "Couldn’t run the ledger checks. The figures shown may be out of date.",
@@ -1512,9 +1490,9 @@ it("approves a split under review as it stands", async () => {
 it("still unmounts cleanly while an approval is in flight", async () => {
   let release: (value: unknown) => void = () => undefined;
   h.api.approveFinanceActionReview.mockReturnValue(new Promise((resolve) => (release = resolve)));
-  const view = openApproval();
+  const view = mount(<FinanceAssistantScreen />);
   await screen.findByText("Move Corner market to Groceries");
-  press("Approve: Categorization");
+  press("Approve Categorization");
   view.unmount();
   await act(async () => release({ status: "applied", result: {} }));
   expect(h.dismiss).toHaveBeenCalledWith("feedback");
@@ -1559,21 +1537,26 @@ it("names a maintained update and summarises a long list of changes", async () =
     },
   ]);
   h.api.approveFinanceActionReview.mockRejectedValue(rejection(400));
-  openApproval();
+  mount(<FinanceAssistantScreen />);
   expect(await screen.findByText("Maintained finances")).toBeTruthy();
-  // Approve applies all seven, so the open card lists every one before deciding.
-  for (const index of [1, 2, 3, 4, 5, 6, 7])
-    expect(screen.getByText(`Change ${index}`)).toBeTruthy();
+  expect(screen.getByText("Change 5")).toBeTruthy();
+  expect(screen.queryByText("Change 6")).toBeNull();
+  // Approve applies all seven, so the rest can be opened before deciding.
+  press("Show 2 more changes in Maintained finances");
+  expect(screen.getByText("Change 6")).toBeTruthy();
+  expect(screen.getByText("Change 7")).toBeTruthy();
+  press("Show fewer changes in Maintained finances");
+  expect(screen.queryByText("Change 6")).toBeNull();
   expect(screen.queryByText(/^Assumes/)).toBeNull();
-  press("Approve: Maintained finances");
+  press("Approve Maintained finances");
   await waitFor(() =>
     expect(h.error).toHaveBeenCalledWith("Couldn’t approve this change. Nothing was applied.", {
       id: "feedback",
     }),
   );
   h.api.dismissFinanceActionReview.mockRejectedValue(rejection(400));
-  await waitFor(() => expect(button("Dismiss: Maintained finances").disabled).toBe(false));
-  press("Dismiss: Maintained finances");
+  await waitFor(() => expect(button("Dismiss Maintained finances").disabled).toBe(false));
+  press("Dismiss Maintained finances");
   await waitFor(() =>
     expect(h.error).toHaveBeenCalledWith("Couldn’t dismiss this review. Nothing was changed.", {
       id: "feedback",
@@ -1837,9 +1820,9 @@ it("holds an unconfirmed review decision until the transaction is read again", a
 
 it("says access ended when an action review approval is refused for permission", async () => {
   h.api.approveFinanceActionReview.mockRejectedValue(rejection(403));
-  openApproval();
+  mount(<FinanceAssistantScreen />);
   await screen.findByText("Move Corner market to Groceries");
-  press("Approve: Categorization");
+  press("Approve Categorization");
   await waitFor(() =>
     expect(h.error).toHaveBeenCalledWith(
       "You no longer have permission to change finances. Nothing was changed.",
@@ -1848,58 +1831,5 @@ it("says access ended when an action review approval is refused for permission",
   );
   expect(h.success).not.toHaveBeenCalled();
   // The card is not held: the refusal is definitive and the list is read again.
-  expect(button("Approve: Categorization").disabled).toBe(false);
-});
-
-// Grouped reviews and priorities, reached from Finances settings
-
-it("lists grouped reviews and opens one where it is processed", async () => {
-  h.api.listFinanceReviewBatches.mockResolvedValue([
-    {
-      id: "66666666-6666-4666-8666-666666666666",
-      decisions: [{}, {}, {}],
-      status: "in_progress",
-      pendingCount: 2,
-      createdAt: "2026-12-07T12:00:00.000Z",
-    },
-  ]);
-  h.params = { view: "batches" };
-  mount(<FinanceReviewsScreen />);
-  fireEvent.click(await screen.findByText("3 decisions"));
-  expect(h.push).toHaveBeenCalledWith({
-    pathname: "/finance-chat-reference",
-    params: { id: "66666666-6666-4666-8666-666666666666", kind: "review_batch" },
-  });
-  expect(screen.getByText("2 waiting")).toBeTruthy();
-});
-
-it("shows the playbook in order with how the record stands on each check", async () => {
-  h.api.getFinancePlaybook.mockResolvedValue({
-    playbook: {
-      version: "1.1.0",
-      steps: [
-        { id: "b", rank: 2, title: "Build a reserve", why: "Covers surprises.", actions: ["x"] },
-        { id: "a", rank: 1, title: "Spend less than you earn", why: "The base.", actions: ["x"] },
-      ],
-      rubric: [{ id: "reserve_months", title: "Emergency reserve" }],
-    },
-    assessment: {
-      readiness: "incomplete",
-      nextActions: ["Confirm your take-home pay."],
-      rubric: [{ id: "reserve_months", status: "watch", detail: "1.4 months of spending saved." }],
-      uncertainty: [],
-      blockers: [],
-    },
-  });
-  h.params = { view: "playbook" };
-  mount(<FinanceReviewsScreen />);
-  expect(await screen.findByText("Playbook 1.1.0 · Incomplete")).toBeTruthy();
-  const titles = screen.getAllByText(/^(Spend less than you earn|Build a reserve)$/);
-  expect(titles.map((node) => node.textContent)).toEqual([
-    "Spend less than you earn",
-    "Build a reserve",
-  ]);
-  expect(screen.getByText("Emergency reserve")).toBeTruthy();
-  expect(screen.getByText("1.4 months of spending saved.")).toBeTruthy();
-  expect(screen.getByText("Confirm your take-home pay.")).toBeTruthy();
+  expect(button("Approve Categorization").disabled).toBe(false);
 });

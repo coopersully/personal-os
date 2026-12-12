@@ -8,7 +8,6 @@ import { router } from "expo-router";
 import { type Ref, useEffect, useImperativeHandle, useRef, useState } from "react";
 import { Animated, PanResponder, Pressable, Text, View } from "react-native";
 import { toast } from "sonner-native";
-import { DecisionGlint } from "../../components/decision-glint";
 import { Action, Field } from "../../components/forms/form-rows";
 import { SegmentedControl } from "../../components/forms/segmented-control";
 import { Icon } from "../../components/icons";
@@ -232,6 +231,8 @@ export function MailReplyCard({
         gap: 12,
         borderRadius: 18,
         backgroundColor: theme.surface,
+        borderWidth: 1,
+        borderColor: theme.line,
         transform: [
           { translateX: drag },
           {
@@ -503,7 +504,6 @@ export function MailReplyCard({
           <Icon name="chevron" size={15} color={theme.canvas} />
         </Pressable>
       </View>
-      <DecisionGlint color={accent} radius={18} />
     </Animated.View>
   );
 }

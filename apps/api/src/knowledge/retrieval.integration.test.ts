@@ -251,18 +251,6 @@ describe("purpose-bound memory retrieval", () => {
     ).toEqual([entry.id]);
   });
 
-  it("ranks a workspace's own records, by scope or tag, above unscoped memory", async () => {
-    const f = await fixture();
-    const scoped = await f.save(fact("bank routine scoped", { scope: { workspace: "finances" } }));
-    const tagged = await f.save(fact("bank routine tagged", { tags: ["finance"] }));
-    // Saved last, so freshness alone would put it first.
-    const unscoped = await f.save(fact("bank routine note"));
-    const page = await f.search.search(f.owner, { workspace: "finances", text: "bank routine" });
-    const order = page.items.map(({ id }) => id);
-    expect(order.indexOf(unscoped.id)).toBeGreaterThan(order.indexOf(scoped.id));
-    expect(order.indexOf(unscoped.id)).toBeGreaterThan(order.indexOf(tagged.id));
-  });
-
   it("old_context_cannot_resurrect_forgotten_value", async () => {
     const f = await fixture();
     const forgotten = await f.save(fact("secret-river-fixture"));

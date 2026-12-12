@@ -368,7 +368,7 @@ it("shows a goal's confirmed progress, target, deadline, priority and status", a
   expect(screen.getByText(goalDate("2027-06-30"))).toBeTruthy();
   expect(screen.getByText("High")).toBeTruthy();
   expect(screen.getByText("Active")).toBeTruthy();
-  expect(h.screen).toHaveBeenCalledWith({ title: "Goal" });
+  expect(h.screen).toHaveBeenCalledWith({ title: "goal" });
   // Ordinary actions first, the destructive one last.
   const labels = within(screen.getByRole("dialog"))
     .getAllByRole("button")

@@ -2,9 +2,8 @@ import type { CalendarEvent, LocalDate, TaskWorkspaceItem } from "@personal-os/d
 import { addLocalDays, localDateToIso, sameLocalDate } from "@personal-os/domain";
 import { router } from "expo-router";
 import { useContext, useMemo, useState } from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { ActivityIndicator, Pressable, StyleSheet, Text, View } from "react-native";
 import { Icon } from "../../components/icons";
-import { Skeleton } from "../../components/load-in";
 import { RecordRow } from "../../components/record-row";
 import { Screen } from "../../components/screen";
 import { radius, spacing, touchTarget, useTheme, workspaceColor } from "../../theme";
@@ -292,7 +291,11 @@ export function CalendarScreen({
           ) : next ? (
             <TodayView calendars={calendarsById} />
           ) : events.isPending ? (
-            <Skeleton label="Loading calendar" rows={4} />
+            <ActivityIndicator
+              color={t.secondary}
+              accessibilityLabel="Loading calendar"
+              style={{ padding: 24 }}
+            />
           ) : !events.data ? (
             <RecordRow
               title="Retry loading"
@@ -369,7 +372,15 @@ type ViewProps = {
 
 /** Kept events cannot prove a day is empty; say it is loading instead. */
 function Empty({ loading, children }: { loading: boolean; children: string }) {
-  if (loading) return <Skeleton label="Loading calendar" rows={3} />;
+  const t = useTheme();
+  if (loading)
+    return (
+      <ActivityIndicator
+        color={t.secondary}
+        accessibilityLabel="Loading calendar"
+        style={{ padding: 24 }}
+      />
+    );
   return (
     <Card>
       <Copy>{children}</Copy>

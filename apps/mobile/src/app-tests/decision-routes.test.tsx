@@ -3,6 +3,9 @@ import { cleanup, render, screen } from "@testing-library/react";
 import type { PropsWithChildren } from "react";
 import { afterEach, expect, it, vi } from "vitest";
 import Specialist from "../app/(workspaces)/finances/chat";
+import LegacyManage from "../app/(workspaces)/finances/manage";
+import LegacyMoney from "../app/(workspaces)/finances/money";
+import LegacyPlanning from "../app/(workspaces)/finances/planning";
 import Chat from "../app/agent-chat";
 import Calendar from "../app/calendar/decisions";
 import Finance from "../app/finances/decisions";
@@ -75,6 +78,15 @@ it("keeps both manager bookmarks distinct from the Finance specialist and shows 
   view.rerender(<Today />);
   expect(screen.getByRole("region", { name: "Local sky" })).toHaveTextContent("Daily brief");
 });
+it.each([
+  [LegacyManage, "/finances/assistant"],
+  [LegacyMoney, "/finances/spending"],
+  [LegacyPlanning, "/finances/plan"],
+] as const)("preserves the destination for legacy finance links", (Route, path) => {
+  render(<Route />);
+  expect(screen.getByRole("link", { name: "Continue" })).toHaveAttribute("href", path);
+});
+
 it("returns an unconfigured Mail decision link to the inbox", () => {
   upkeep.schedules = [];
   try {

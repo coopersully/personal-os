@@ -46,59 +46,6 @@ export function cadenceFromDates(dates: readonly string[]) {
   } as const;
 }
 
-/** Amounts are steady when each is within a quarter (or $5) of their median. */
-export function steadyAmounts(amounts: readonly number[]): boolean {
-  if (amounts.length === 0) return false;
-  const sorted = amounts.map(Math.abs).toSorted((a, b) => a - b);
-  const median = sorted[Math.floor(sorted.length / 2)] ?? 0;
-  const tolerance = Math.max(500, Math.round(median * 0.25));
-  return sorted.every((amount) => Math.abs(amount - median) <= tolerance);
-}
-
-type PayerDeposit = { accountId: string; amount: number; transactionDate: string };
-
-/**
- * Follows a payer through a rename. When one payer's deposits stop and another's start into the
- * same account within about one pay cycle, at a similar amount, the newer name continues the
- * older stream: its deposits are filed under the older payer, so pay is not reported missing.
- * Returns a map from each renamed payer to the payer it continues.
- */
-export function continuedPayers<T extends PayerDeposit>(
-  groups: ReadonlyMap<string, readonly T[]>,
-): Map<string, string> {
-  const spans = [...groups.entries()]
-    .filter(([, rows]) => rows.length > 0)
-    .map(([payer, rows]) => {
-      const sorted = rows.toSorted((a, b) => a.transactionDate.localeCompare(b.transactionDate));
-      const cadence = cadenceFromDates(sorted.map((row) => row.transactionDate));
-      return {
-        payer,
-        first: sorted[0] as T,
-        last: sorted.at(-1) as T,
-        cadence,
-        amounts: sorted.map((row) => row.amount),
-      };
-    });
-  const continued = new Map<string, string>();
-  for (const older of spans) {
-    if (!older.cadence?.regular) continue;
-    const window = older.cadence.average * 1.5;
-    const candidates = spans.filter((newer) => {
-      if (newer.payer === older.payer || continued.has(newer.payer)) return false;
-      if (newer.first.accountId !== older.last.accountId) return false;
-      const gap =
-        (Date.parse(`${newer.first.transactionDate}T12:00:00Z`) -
-          Date.parse(`${older.last.transactionDate}T12:00:00Z`)) /
-        86_400_000;
-      return gap > 0 && gap <= window && steadyAmounts([...older.amounts, ...newer.amounts]);
-    });
-    // Two possible successors is not continuity; leave it for the person.
-    if (candidates.length === 1)
-      continued.set((candidates[0] as (typeof spans)[number]).payer, older.payer);
-  }
-  return continued;
-}
-
 type ForecastEvent = {
   amount: number;
   date: string | null;

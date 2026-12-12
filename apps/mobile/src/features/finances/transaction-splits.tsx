@@ -192,7 +192,7 @@ export function TransactionSplitForm({ record }: { record: FinanceTransaction })
       <View style={{ flex: 1 }}>
         <Stack.Screen
           options={{
-            title: "Split transaction",
+            title: "split transaction",
             ...editorDismissOptions({ label: "Close", onPress: () => router.back() }),
           }}
         />
@@ -207,7 +207,7 @@ export function TransactionSplitForm({ record }: { record: FinanceTransaction })
     <View style={{ flex: 1 }}>
       <Stack.Screen
         options={{
-          title: "Split transaction",
+          title: "split transaction",
           gestureEnabled: false,
           ...editorDismissOptions({
             label: edited && !submitted ? "Cancel" : "Close",

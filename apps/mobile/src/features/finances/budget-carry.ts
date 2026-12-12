@@ -1,4 +1,3 @@
-import { useServerCapability } from "../capabilities/capabilities";
 import { useFinanceRead } from "./data";
 
 /** Line classes whose carry lands on a category's spending room. */
@@ -19,12 +18,10 @@ type Read = {
  * of the category they budget. Other months have no carry to show.
  */
 export function useBudgetCarry(month: string | undefined) {
-  // A server without rollover carries nothing over; that is a settled answer, not a failure.
-  const hasRollover = useServerCapability("finance.rollover");
   const rollover = useFinanceRead(
     ["budget-rollover"],
     (api) => api.getFinanceBudgetRollover(),
-    !!month && hasRollover === true,
+    !!month,
   );
   const current = !!month && rollover.data?.currentMonth === month;
   const lines = current

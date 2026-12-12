@@ -4,7 +4,6 @@ import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
 import { router, Stack } from "expo-router";
 import { useRef, useState } from "react";
 import { toast } from "sonner-native";
-import { day } from "../../components/when";
 import { useFinance, useFinanceRead } from "./data";
 import { financeLabel, formatLocalDate, formatMoney } from "./presentation";
 import { Card, Copy, FinanceRow, FinanceScreen, ReadState, Section } from "./ui";
@@ -52,7 +51,7 @@ export function ReviewBacklog() {
   const counts = assessment.data?.counts;
   return (
     <FinanceScreen title="Review backlog">
-      <Stack.Screen options={{ title: "Review backlog" }} />
+      <Stack.Screen options={{ title: "review backlog" }} />
       <ReadState query={assessment}>
         {counts ? (
           <>
@@ -197,7 +196,7 @@ export function ReviewHistory() {
   const rows = query.data?.pages.flatMap((page) => page.items) ?? [];
   return (
     <FinanceScreen title="Review history">
-      <Stack.Screen options={{ title: "Review history" }} />
+      <Stack.Screen options={{ title: "review history" }} />
       <ReadState query={{ ...firstPage(query), feedbackKey: JSON.stringify(queryKey) }}>
         <Card rows>
           {rows.length ? (
@@ -259,7 +258,7 @@ export function ReviewHistoryItem({ id }: { id: string }) {
   const transactionId = item?.transactionId;
   return (
     <FinanceScreen title="Review evidence">
-      <Stack.Screen options={{ title: "Review evidence" }} />
+      <Stack.Screen options={{ title: "review evidence" }} />
       <ReadState query={query}>
         {item ? (
           <>
@@ -277,14 +276,14 @@ export function ReviewHistoryItem({ id }: { id: string }) {
               <FinanceRow
                 centered
                 title="First seen"
-                value={day(item.firstSeenAt)}
+                value={new Date(item.firstSeenAt).toLocaleDateString()}
                 icon="calendar"
               />
               {item.resolvedAt ? (
                 <FinanceRow
                   centered
                   title="Resolved"
-                  value={day(item.resolvedAt)}
+                  value={new Date(item.resolvedAt).toLocaleDateString()}
                   icon="calendar"
                 />
               ) : null}

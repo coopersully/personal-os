@@ -1,8 +1,7 @@
 import type { MailSenderScreenCandidate } from "@personal-os/domain";
 import { Pressable, Text, View } from "react-native";
-import { DecisionGlint } from "../../components/decision-glint";
 import type { RowAction } from "../../components/row-action-button";
-import { radius, spacing, useTheme, workspaceColor } from "../../theme";
+import { radius, spacing, useTheme } from "../../theme";
 import { SwipeConversation } from "./swipe-conversation";
 
 /**
@@ -93,7 +92,6 @@ export function NewSenderCard({
           )}
           {button("Yes", "Shows their mail in your inbox.", () => answer("allowed"), true)}
         </View>
-        <DecisionGlint color={workspaceColor(t, "mail")} radius={radius.menu} />
       </View>
     </SwipeConversation>
   );

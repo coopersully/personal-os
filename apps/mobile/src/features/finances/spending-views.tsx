@@ -5,7 +5,6 @@ import { SettingsAccentProvider } from "../../components/settings-accent";
 import { radius, spacing, useTheme, workspaceColor } from "../../theme";
 import { DateField } from "../tasks/date-field";
 import { categoryIcon } from "./category-presentation";
-import { EmptyRegion, TransactionGlyph } from "./pieces";
 import { formatLocalDate, formatMoney } from "./presentation";
 import {
   binLabel,
@@ -90,18 +89,13 @@ export function SpendingList({
             <FinanceRow
               key={item.id}
               title={item.label}
-              centered
-              leading={
-                <TransactionGlyph
-                  icon={categoryIcon(item.label, item.visual?.icon, item.kind ?? "category")}
-                />
-              }
+              icon={categoryIcon(item.label, item.visual?.icon, item.kind ?? "category")}
               value={money(item.netCents)}
               onPress={onOpen ? () => onOpen(item.label, from, through, item.id) : undefined}
             />
           ))
         ) : (
-          <EmptyRegion>No spending in this period.</EmptyRegion>
+          <Copy secondary>No spending in this period.</Copy>
         )}
       </Card>
       {dashboard.excludedUncategorizedCents !== 0 && (

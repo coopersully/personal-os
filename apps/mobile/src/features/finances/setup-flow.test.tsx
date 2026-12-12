@@ -19,11 +19,6 @@ import { budgetRuleRows, groupOf, versionLines } from "./setup-budget";
 import { budgetLines, FinanceSetupFlow, goalMonthlyCents, planNumbers } from "./setup-flow";
 import { mailScanPollMs } from "./setup-mail-accounts";
 
-// Every gated feature is served unless a test takes one away.
-const missingCapabilities = new Set<string>();
-vi.mock("../capabilities/capabilities", () => ({
-  useServerCapability: (key: string) => !missingCapabilities.has(key),
-}));
 vi.mock("expo-crypto", () => ({ randomUUID: () => crypto.randomUUID() }));
 vi.mock("react", async () => {
   const { createRequire } = await import("node:module");
@@ -332,7 +327,6 @@ function expectNoInlineResult() {
 }
 
 beforeEach(() => {
-  missingCapabilities.clear();
   h.notifications = null;
   // Everything About you, goals and keep in mind ask is already known, so those steps are skipped.
   h.api.getFinancialProfile.mockResolvedValue(result(knownProfile));
@@ -2085,23 +2079,6 @@ it("suggests next month late in a month, lets the person pick, and starts the bu
     ),
   );
   expectNoInlineResult();
-});
-
-it("says when the server is too old for setup, and loads it on Try again once it updates", async () => {
-  missingCapabilities.add("finance.setup_draft");
-  mount();
-  await screen.findByText(
-    "Setup needs a newer nohmi server than this one. Your bank data is safe; try again after it updates.",
-  );
-  expect(h.api.getFinanceSetupDraft).not.toHaveBeenCalled();
-  missingCapabilities.clear();
-  press("Try again");
-  await screen.findByText("Draft");
-  cleanup();
-
-  h.api.getFinanceSetupDraft.mockRejectedValueOnce(new Error("offline"));
-  mount();
-  await screen.findByText("Setup couldn’t be loaded. Your bank data is safe; try again.");
 });
 
 it("words a short, syncing draft with two pays, irregular pay and every kind of move", async () => {

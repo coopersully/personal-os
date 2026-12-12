@@ -138,22 +138,15 @@
     {
       "idx": 19,
       "version": "7",
-      "when": 1796968302560,
-      "tag": "0184_finance_account_supersession",
+      "when": 1797062400019,
+      "tag": "0187_finance_balance_snapshots",
       "breakpoints": true
     },
     {
       "idx": 20,
       "version": "7",
-      "when": 1796968302561,
-      "tag": "0185_finance_balance_snapshots",
-      "breakpoints": true
-    },
-    {
-      "idx": 21,
-      "version": "7",
-      "when": 1796968302562,
-      "tag": "0186_finance_verdict_predictions",
+      "when": 1797062400020,
+      "tag": "0188_finance_verdict_predictions",
       "breakpoints": true
     }
   ]

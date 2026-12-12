@@ -174,7 +174,7 @@ export function FinanceTransactionImport() {
     opened.current = { account, provider: account.provider };
   return (
     <ReadState query={until(query, settled)}>
-      <Stack.Screen options={{ title: "Import" }} />
+      <Stack.Screen options={{ title: "import" }} />
       {opened.current ? (
         <ImportForm {...opened.current} />
       ) : (

@@ -3,8 +3,8 @@ import { z } from "zod";
 /**
  * Scores a stored verdict once its period has ended. The verdict said the lowest spending
  * balance before payday would be `predictedCents`; the bank's daily balances say what it was.
- * "okay" is a hit when the balance never went below zero; "heads up" is a hit when it did, or
- * came within the predicted shortfall. Without a balance for every day it is unmeasured.
+ * "okay" is a hit when the balance never went below zero. "heads up" is a hit when it did.
+ * Without a balance for every account every day the outcome is unmeasured.
  */
 export function scoreFinanceVerdict(input: {
   state: "okay" | "heads_up";
@@ -13,6 +13,7 @@ export function scoreFinanceVerdict(input: {
   accountIds: readonly string[];
   snapshots: readonly { accountId: string; observedOn: string; balanceCents: number | null }[];
 }): { outcome: "hit" | "miss" | "unmeasured"; actualLowestCents: number | null } {
+  if (!input.accountIds.length) return { outcome: "unmeasured", actualLowestCents: null };
   const days: string[] = [];
   for (
     let day = Date.parse(`${input.recordedOn}T00:00:00Z`);
@@ -23,10 +24,11 @@ export function scoreFinanceVerdict(input: {
   const latest = new Map<string, number | null>();
   let lowest: number | null = null;
   const ordered = input.snapshots
-    .filter((row) => input.accountIds.includes(row.accountId))
+    .filter((row) => row.observedOn >= input.recordedOn && input.accountIds.includes(row.accountId))
     .toSorted((a, b) => a.observedOn.localeCompare(b.observedOn));
   let cursor = 0;
   for (const day of days) {
+    latest.clear();
     while (cursor < ordered.length && (ordered[cursor]?.observedOn ?? "") <= day) {
       const row = ordered[cursor];
       if (row) latest.set(row.accountId, row.balanceCents);

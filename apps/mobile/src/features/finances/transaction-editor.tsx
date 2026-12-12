@@ -134,7 +134,7 @@ function TransactionForm({
     <View style={{ flex: 1 }}>
       <Stack.Screen
         options={{
-          title: "Edit transaction",
+          title: "edit transaction",
           gestureEnabled: false,
           ...editorDismissOptions({
             label: edited && !submitted ? "Cancel" : "Close",

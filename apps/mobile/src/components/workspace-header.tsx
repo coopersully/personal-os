@@ -20,13 +20,9 @@ import { useTaskSearch } from "../features/tasks/data";
 import { useStablePan } from "../navigation/use-stable-pan";
 import { regionMotion, useWorkspaceMotion, workspaceOrder } from "../navigation/workspace-motion";
 import { useTheme, workspaceColor, workspaces } from "../theme";
-import { TourCard, TourRing, tourSteps, tourUsed, useAppTour } from "./app-tour";
 import { GlassSurface } from "./glass-surface";
-import { Icon, type IconName } from "./icons";
-import { NohmiAvatar } from "./nohmi-mark";
+import { Icon } from "./icons";
 import { WorkspacePicker } from "./workspace-picker";
-import { WORKSPACE_ROW } from "./workspace-row";
-import { useWorkspaceStatuses } from "./workspace-status";
 
 const menuWorkspaces = workspaceOrder.flatMap((id) =>
   workspaces.filter((workspace) => workspace.id === id),
@@ -78,17 +74,6 @@ export function WorkspaceHeader({ chromeDark }: { chromeDark?: boolean } = {}) {
   const [hovered, setHovered] = useState<string | null>(null);
   const [query, setQuery] = useState("");
   const taskSearch = useTaskSearch();
-  const statuses = useWorkspaceStatuses(open);
-  const tourStep = useAppTour();
-  const tour = !isSettings && !open && !accountOpen ? tourStep : null;
-  const touring = tour === null ? null : tourSteps[tour]?.target;
-  // Using the control a step points at, any way at all, moves the tour on.
-  useEffect(() => {
-    if (open) tourUsed("switcher");
-  }, [open]);
-  useEffect(() => {
-    if (accountOpen) tourUsed("account");
-  }, [accountOpen]);
   const menu = useRef<ComponentRef<typeof View>>(null);
   const geometry = useRef({ x: 0, y: 0, width: 0, rows: [] as { y: number; height: number }[] });
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -219,7 +204,6 @@ export function WorkspaceHeader({ chromeDark }: { chromeDark?: boolean } = {}) {
       <View style={styles.bar}>
         {/* Keep glass outside the menu ancestry so iOS cannot lift the whole search bar. */}
         <GlassSurface pointerEvents="none" colorScheme="auto" style={StyleSheet.absoluteFill} />
-        {touring === "search" && <TourRing shape="bar" color={color(current)} />}
         <Animated.View
           style={[styles.barContents, motion && regionMotion(motion.workspaceProgress, 10)]}
         >
@@ -240,7 +224,6 @@ export function WorkspaceHeader({ chromeDark }: { chromeDark?: boolean } = {}) {
               }}
               style={styles.workspaceButton}
             >
-              {touring === "switcher" && <TourRing color={color(current)} />}
               <Icon
                 name={isSettings ? "settings" : current.icon}
                 size={23}
@@ -292,12 +275,12 @@ export function WorkspaceHeader({ chromeDark }: { chromeDark?: boolean } = {}) {
             }}
             style={styles.accountButton}
           >
-            {touring === "account" && <TourRing color={color(current)} />}
-            <NohmiAvatar size={32} />
+            <View style={[styles.avatar, { backgroundColor: t.canvas }]}>
+              <Icon name="profile" color={t.secondary} size={17} />
+            </View>
           </Pressable>
         </Animated.View>
       </View>
-      {tour !== null && <TourCard index={tour} accent={color(current)} />}
       {open && (
         <View
           {...menuPan.panHandlers}
@@ -314,7 +297,6 @@ export function WorkspaceHeader({ chromeDark }: { chromeDark?: boolean } = {}) {
               <WorkspacePicker
                 selected={hovered ?? (isSettings ? null : current.id)}
                 options={menuWorkspaces}
-                statuses={statuses}
               />
             </View>
           )}
@@ -331,7 +313,6 @@ export function WorkspaceHeader({ chromeDark }: { chromeDark?: boolean } = {}) {
                   key={workspace.id}
                   accessibilityRole="button"
                   accessibilityLabel={`Open ${workspace.label}`}
-                  accessibilityHint={statuses[workspace.id]}
                   accessibilityState={{ selected: !isSettings && current.id === workspace.id }}
                   onLayout={(event) => {
                     geometry.current.rows[index] = {
@@ -344,8 +325,7 @@ export function WorkspaceHeader({ chromeDark }: { chromeDark?: boolean } = {}) {
                   onHoverOut={() => setHovered(null)}
                   style={({ pressed }) => [
                     styles.option,
-                    { minHeight: WORKSPACE_ROW },
-                    Platform.OS === "ios" && { height: WORKSPACE_ROW },
+                    Platform.OS === "ios" && { height: 52 },
                     Platform.OS !== "ios" &&
                       (pressed ||
                         hovered === workspace.id ||
@@ -370,14 +350,7 @@ export function WorkspaceHeader({ chromeDark }: { chromeDark?: boolean } = {}) {
                           size={21}
                         />
                       </View>
-                      <View style={{ flex: 1, gap: 1 }}>
-                        <Text style={[styles.label, { color: t.ink }]}>{workspace.label}</Text>
-                        {!!statuses[workspace.id] && (
-                          <Text numberOfLines={1} style={{ color: t.secondary, fontSize: 12 }}>
-                            {statuses[workspace.id]}
-                          </Text>
-                        )}
-                      </View>
+                      <Text style={[styles.label, { color: t.ink }]}>{workspace.label}</Text>
                       {workspace.id === current.id && (
                         <Icon name="check" size={17} color={t.secondary} />
                       )}
@@ -392,55 +365,64 @@ export function WorkspaceHeader({ chromeDark }: { chromeDark?: boolean } = {}) {
       {accountOpen && (
         <View style={[styles.menu, { left: undefined, right: 0, width: 276 }]}>
           <GlassSurface glassEffectStyle="regular" style={styles.material}>
-            <View style={styles.identity}>
-              <NohmiAvatar size={38} />
-              <View style={{ flex: 1, minWidth: 0 }}>
-                <Text numberOfLines={1} style={[styles.label, { color: t.ink }]}>
-                  {auth.user?.displayName}
-                </Text>
-                <Text numberOfLines={1} style={{ color: t.secondary, fontSize: 12, marginTop: 2 }}>
-                  {auth.user?.email}
-                </Text>
-              </View>
+            <View
+              style={{
+                padding: 14,
+                borderBottomWidth: StyleSheet.hairlineWidth,
+                borderBottomColor: t.line,
+                marginBottom: 4,
+              }}
+            >
+              <Text style={[styles.label, { color: t.ink }]}>{auth.user?.displayName}</Text>
+              <Text style={{ color: t.secondary, fontSize: 12, marginTop: 4 }}>
+                {auth.user?.email}
+              </Text>
             </View>
-            <View style={[styles.divider, { backgroundColor: t.line }]} />
-            {/* Settings and the two scopes beneath it read as one group above a divider. */}
-            <View style={[styles.group, { borderColor: t.line }]}>
-              <AccountItem
-                label="settings"
-                icon="settings"
+            {(
+              [
+                { label: "agent chat", icon: "star", path: "/agent-chat" },
+                { label: "settings", icon: "settings", path: "/settings" },
+                {
+                  label: "workspace settings",
+                  icon: "grid",
+                  path: workspaceSettingsPath(current.id),
+                },
+                { label: "agent settings", icon: "target", path: "/settings/agents" },
+              ] as const
+            ).map((item) => (
+              <Pressable
+                key={item.label}
+                accessibilityRole="button"
+                accessibilityLabel={item.label}
                 onPress={() => {
                   close();
-                  router.navigate("/settings");
+                  router.navigate(item.path);
                 }}
-              />
-              <AccountItem
-                nested="middle"
-                label={`${current.label} settings`}
-                icon={current.icon}
-                color={color(current)}
-                onPress={() => {
-                  close();
-                  router.navigate(workspaceSettingsPath(current.id));
-                }}
-              />
-              <AccountItem
-                nested="last"
-                label="agent settings"
-                icon="agent"
-                onPress={() => {
-                  close();
-                  router.navigate("/settings/agents");
-                }}
-              />
+                style={({ pressed }) => [styles.option, pressed && { backgroundColor: t.surface }]}
+              >
+                <Icon name={item.icon} color={t.secondary} size={21} />
+                <Text style={[styles.label, { color: t.ink }]}>{item.label}</Text>
+              </Pressable>
+            ))}
+            <View
+              style={{
+                borderTopWidth: StyleSheet.hairlineWidth,
+                borderTopColor: t.line,
+                marginTop: 4,
+              }}
+            >
+              <Pressable
+                disabled={signingOut}
+                onPress={() => void logout()}
+                accessibilityRole="button"
+                accessibilityLabel="log out"
+                accessibilityState={{ disabled: signingOut }}
+                style={styles.option}
+              >
+                <Icon name="disconnected" color={t.secondary} size={21} />
+                <Text style={[styles.label, { color: t.secondary }]}>log out</Text>
+              </Pressable>
             </View>
-            <AccountItem
-              label="log out"
-              icon="logOut"
-              muted
-              disabled={signingOut}
-              onPress={() => void logout()}
-            />
           </GlassSurface>
         </View>
       )}
@@ -455,58 +437,6 @@ export function WorkspaceHeader({ chromeDark }: { chromeDark?: boolean } = {}) {
         />
       )}
     </View>
-  );
-}
-/**
- * One account menu row. Nested rows sit indented and a little smaller under the row above,
- * and a curved branch line runs from that row's icon to each of them.
- */
-function AccountItem({
-  label,
-  icon,
-  onPress,
-  nested,
-  muted = false,
-  disabled = false,
-  color,
-}: {
-  label: string;
-  icon: IconName;
-  onPress: () => void;
-  nested?: "middle" | "last";
-  muted?: boolean;
-  disabled?: boolean;
-  color?: string;
-}) {
-  const t = useTheme();
-  return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={label}
-      accessibilityState={{ disabled }}
-      disabled={disabled}
-      onPress={onPress}
-      style={({ pressed }) => [
-        styles.option,
-        nested && styles.nested,
-        pressed && { backgroundColor: t.surface },
-      ]}
-    >
-      {nested && (
-        <>
-          <View pointerEvents="none" style={[styles.branch, { borderColor: t.line }]} />
-          {nested === "middle" && (
-            <View pointerEvents="none" style={[styles.trunk, { borderColor: t.line }]} />
-          )}
-        </>
-      )}
-      <Icon name={icon} color={color ?? t.secondary} size={nested ? 18 : 21} />
-      <Text
-        style={[styles.label, nested && { fontSize: 15 }, { color: muted ? t.secondary : t.ink }]}
-      >
-        {label}
-      </Text>
-    </Pressable>
   );
 }
 const styles = StyleSheet.create({
@@ -542,6 +472,13 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     marginRight: 3,
   },
+  avatar: {
+    width: 30,
+    height: 30,
+    borderRadius: 15,
+    alignItems: "center",
+    justifyContent: "center",
+  },
   dismiss: { position: "absolute", top: -100, left: -40, right: -40, height: 1800 },
   menu: {
     position: "absolute",
@@ -564,25 +501,4 @@ const styles = StyleSheet.create({
   },
   mark: { width: 34, height: 34, borderRadius: 11, alignItems: "center", justifyContent: "center" },
   label: { fontSize: 17, fontWeight: "500", flex: 1 },
-  nested: { minHeight: 42, paddingLeft: 40, paddingVertical: 6 },
-  // The branch starts under the parent row's icon center (x 20) and curves into the nested
-  // row's middle; a middle row continues the trunk down to the next branch.
-  branch: {
-    position: "absolute",
-    left: 20,
-    top: -12,
-    width: 14,
-    height: 33,
-    borderLeftWidth: 1.5,
-    borderBottomWidth: 1.5,
-    borderBottomLeftRadius: 10,
-  },
-  trunk: { position: "absolute", left: 20, top: -12, bottom: -1, borderLeftWidth: 1.5 },
-  group: {
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    marginBottom: 4,
-    paddingBottom: 4,
-  },
-  divider: { height: StyleSheet.hairlineWidth, marginHorizontal: 10, marginBottom: 4 },
-  identity: { flexDirection: "row", alignItems: "center", gap: 12, padding: 12, paddingBottom: 10 },
 });

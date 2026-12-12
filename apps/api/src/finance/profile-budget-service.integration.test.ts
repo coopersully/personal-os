@@ -1260,7 +1260,7 @@ describe.sequential("Finance profile and budget lifecycle", () => {
       ),
     ).resolves.toMatchObject({ data: { status: "active", profileVersionId: null } });
   });
-  it("keeps budgets for the person under bypass and confirms goal progress with truthful agent provenance", async () => {
+  it("activates budgets and confirms goal progress under bypass with truthful agent provenance", async () => {
     const [owner] = await database.db
       .insert(users)
       .values({
@@ -1318,15 +1318,18 @@ describe.sequential("Finance profile and budget lifecycle", () => {
     await expect(
       service.approveFinanceBudget({ ...input, approvalSource: "user_instruction" }, authority),
     ).rejects.toMatchObject({ code: "forbidden" });
-    // Review bypass never lets an agent approve a budget: it stays a proposal for the person.
-    await expect(service.approveFinanceBudget(input, authority)).rejects.toMatchObject({
-      code: "forbidden",
+    await expect(service.approveFinanceBudget(input, authority)).resolves.toMatchObject({
+      data: { status: "active" },
     });
+    const audit = await database.db.query.auditEvents.findFirst({
+      where: eq(auditEvents.action, "finance.budget.agent_self_approved"),
+    });
+    expect(audit).toMatchObject({ actorType: "agent", actorId: token.id });
     expect(
       await database.db.query.financeBudgetVersions.findFirst({
         where: eq(financeBudgetVersions.id, proposal.data.id),
       }),
-    ).toMatchObject({ approvedByActorType: null });
+    ).toMatchObject({ approvedByActorType: "agent", approvedByActorId: token.id });
     const goal = await service.manageFinanceGoal(
       {
         operation: "create",

@@ -44,8 +44,6 @@ export function EntityPicker({
         <SheetHeader title={title} onClose={onClose} inset={false} />
         <SearchField
           accessibilityLabel={`Search ${title.toLowerCase()}`}
-          // Opening a choice starts a search, so typing narrows the list at once.
-          autoFocus
           value={search}
           onChangeText={setSearch}
           placeholder={`Search ${title.toLowerCase()}`}

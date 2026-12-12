@@ -25,8 +25,8 @@ export function AppToaster({ editor = false }: { editor?: boolean }) {
       theme={t.dark ? "light" : "dark"}
       position="top-center"
       offset={insets.top + spacing.md}
-      // One toast at a time: a newer outcome replaces the last instead of piling up.
-      visibleToasts={1}
+      enableStacking
+      visibleToasts={3}
       gap={spacing.sm}
       duration={5000}
       closeButton
@@ -43,36 +43,16 @@ export function AppToaster({ editor = false }: { editor?: boolean }) {
           borderRadius: radius.panel,
           borderWidth: 1,
           borderColor: t.dark ? "#dad8d3" : "#626268",
-          paddingVertical: spacing.sm,
-          paddingLeft: spacing.md,
-          paddingRight: spacing.sm,
+          padding: spacing.lg,
           shadowColor: "#000000",
           shadowOpacity: 0.2,
           shadowRadius: 12,
           shadowOffset: { width: 0, height: 4 },
         },
-        // A short title and its action share one line; a description takes the full width below.
-        toastContentStyle: { gap: spacing.md, alignItems: "center" },
-        textContainerStyle: {
-          flexDirection: "row",
-          flexWrap: "wrap",
-          alignItems: "center",
-          alignContent: "center",
-          columnGap: spacing.md,
-          rowGap: 2,
-          minHeight: 36,
-        },
-        titleStyle: {
-          color: foreground,
-          fontSize: 15,
-          fontWeight: "600",
-          flexGrow: 1,
-          flexShrink: 1,
-        },
-        descriptionStyle: { color: foreground, fontSize: 14, width: "100%", opacity: 0.8 },
-        buttonsStyle: { marginTop: 0, flexDirection: "row", gap: spacing.sm },
+        titleStyle: { color: foreground, fontSize: 15, fontWeight: "600" },
+        descriptionStyle: { color: foreground, fontSize: 14 },
         actionButtonStyle: {
-          minHeight: 36,
+          minHeight: 44,
           minWidth: 64,
           alignItems: "center",
           justifyContent: "center",

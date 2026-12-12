@@ -16,12 +16,15 @@ import {
   shiftDate,
 } from "./cashflow-rules";
 import { useFinance, useUpcoming } from "./data";
-import { FinanceForecast, FinanceIncomePatterns } from "./forecast";
 import { localToday } from "./mutations";
 import { FinanceOccurrenceMatch, FinanceOccurrenceScreen } from "./occurrence";
-import { BalanceBasisScreen, PaydayOutlook } from "./payday";
-import { dayWords, EmptyRegion, TransactionGlyph } from "./pieces";
-import { expectedAmount, formatLocalDate, formatMoney, upcomingScope } from "./presentation";
+import {
+  expectedAmount,
+  financeLabel,
+  formatLocalDate,
+  formatMoney,
+  upcomingScope,
+} from "./presentation";
 import { FinanceRecurringCost } from "./recurring-cost-editor";
 import { FinanceRecurringItemScreen } from "./recurring-item";
 import { FinanceRecurringScheduleEditor } from "./recurring-schedule-editor";
@@ -41,7 +44,6 @@ export function FinanceCashflow() {
   const { timezone } = useFinance();
   const query = useUpcoming();
   const range = timezone ? upcomingScope(timezone) : null;
-  const today = timezone ? localToday(timezone) : new Date().toISOString().slice(0, 10);
   const categories = useUpcomingCategories(
     !!query.data?.occurrences.some((item) => item.source?.kind === "obligation"),
   );
@@ -55,39 +57,29 @@ export function FinanceCashflow() {
       .sort((a, b) => a.localDate.localeCompare(b.localDate)) ?? [];
   return (
     <>
-      <FinanceForecast />
-      <PaydayOutlook />
       <ReadState query={query}>
         {categories.isError && <ReadState query={categories}>{null}</ReadState>}
-        <Section title="Next 30 days">
+        <Copy secondary>
+          Expected income and bills · next 30 days. This is an upcoming schedule, not a projected
+          account balance.
+        </Copy>
+        <Card>
           {occurrences.length ? (
-            <Card rows>
-              {occurrences.map((item) => (
-                <FinanceRow
-                  key={item.key}
-                  title={item.displayName}
-                  subtitle={
-                    item.matchState === "partially_matched"
-                      ? `${dayWords(item.localDate, today)} · Partly paid`
-                      : dayWords(item.localDate, today)
-                  }
-                  value={expectedAmount(item)}
-                  valueTone={
-                    item.remainingExpectedCents == null
-                      ? "attention"
-                      : item.source.kind === "income"
-                        ? "positive"
-                        : "negative"
-                  }
-                  leading={<TransactionGlyph icon={upcomingCategory(item, categories.data).icon} />}
-                  onPress={range ? () => openOccurrence(item, range) : undefined}
-                />
-              ))}
-            </Card>
+            occurrences.map((item) => (
+              <FinanceRow
+                key={item.key}
+                title={item.displayName}
+                subtitle={`${formatLocalDate(item.localDate)} · ${upcomingCategory(item, categories.data).label} · ${financeLabel(item.matchState)}`}
+                value={expectedAmount(item)}
+                valueTone={item.remainingExpectedCents == null ? "attention" : undefined}
+                icon={upcomingCategory(item, categories.data).icon}
+                onPress={range ? () => openOccurrence(item, range) : undefined}
+              />
+            ))
           ) : (
-            <EmptyRegion>Nothing expected in the next 30 days.</EmptyRegion>
+            <Copy secondary>No scheduled income or bills in the next 30 days.</Copy>
           )}
-        </Section>
+        </Card>
         {!!query.data?.unavailableSources.length && (
           <Copy secondary>
             {query.data.unavailableSources.length} sources need schedule confirmation before they
@@ -118,7 +110,6 @@ export function FinanceCashflow() {
           <FinanceRow centered title="Scenarios" icon="views" onPress={() => page("scenarios")} />
         </Card>
       </Section>
-      <FinanceIncomePatterns />
     </>
   );
 }
@@ -252,9 +243,9 @@ function RecentPage() {
 }
 
 const titles: Record<string, string> = {
-  income: "Income",
-  bills: "Bills & subscriptions",
-  recent: "Recent expected items",
+  income: "income",
+  bills: "bills & subscriptions",
+  recent: "recent expected items",
 };
 /** One route for every Cash flow page; `view` names the page. */
 export function FinanceCashflowRoute() {
@@ -272,12 +263,10 @@ export function FinanceCashflowRoute() {
       return <FinanceOccurrenceMatch />;
     case "scenarios":
       return <FinanceScenarios />;
-    case "balance":
-      return <BalanceBasisScreen />;
     default:
       return (
         <>
-          <Stack.Screen options={{ title: titles[view ?? ""] ?? "Cash flow" }} />
+          <Stack.Screen options={{ title: titles[view ?? ""] ?? "cash flow" }} />
           {view === "income" ? (
             <IncomePage />
           ) : view === "bills" ? (

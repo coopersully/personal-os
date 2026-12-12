@@ -14,7 +14,6 @@ import { editorDismissOptions } from "../../components/editor-header";
 import { Action, Actions, PaddedSurfaceRows } from "../../components/forms/form-rows";
 import { FormSave, useFormKeyboardOffset } from "../../components/forms/form-save";
 import { SettingsAccentProvider } from "../../components/settings-accent";
-import { day } from "../../components/when";
 import { useTheme } from "../../theme";
 import { TextRow } from "./account-editor";
 import { useFinance, useFinanceRead } from "./data";
@@ -43,7 +42,7 @@ export function Reimbursements() {
   const items = query.data?.reimbursements ?? [];
   return (
     <FinanceScreen title="Reimbursements">
-      <Stack.Screen options={{ title: "Reimbursements" }} />
+      <Stack.Screen options={{ title: "reimbursements" }} />
       <Copy secondary>Recorded receipts and what you still expect to recover.</Copy>
       <ReadState query={query}>
         <Card rows>
@@ -75,7 +74,7 @@ export function ReimbursementDetail({ id }: { id: string }) {
   const expense = item?.sourceExpense;
   return (
     <FinanceScreen title="Reimbursement">
-      <Stack.Screen options={{ title: "Reimbursement" }} />
+      <Stack.Screen options={{ title: "reimbursement" }} />
       <SettingsAccentProvider workspace="finances">
         <ReadState query={query}>
           {item ? (
@@ -142,7 +141,7 @@ export function ReimbursementDetail({ id }: { id: string }) {
                       <FinanceRow
                         centered
                         title={money(match.amount)}
-                        subtitle={`${match.rationale} · ${day(match.createdAt)}`}
+                        subtitle={`${match.rationale} · ${new Date(match.createdAt).toLocaleDateString()}`}
                         icon="receipt"
                       />
                       {/* A cancelled claim cannot be corrected, so no correction is offered. */}
@@ -176,7 +175,7 @@ export function ReimbursementDetail({ id }: { id: string }) {
                             : "Expectation corrected"
                         }
                         subtitle={entry.rationale}
-                        value={day(entry.recordedAt)}
+                        value={new Date(entry.recordedAt).toLocaleDateString()}
                         icon="history"
                       />
                     ))}
@@ -207,7 +206,7 @@ export function ReimbursementCorrection({ id, matchId }: { id: string; matchId?:
     return <CorrectionForm record={opened.current.record} match={opened.current.match} />;
   return (
     <FinanceScreen title="Correction">
-      <Stack.Screen options={{ title: "Correction" }} />
+      <Stack.Screen options={{ title: "correction" }} />
       <ReadState query={query}>
         <Copy secondary>This correction is unavailable.</Copy>
       </ReadState>

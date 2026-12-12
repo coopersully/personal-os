@@ -32,7 +32,7 @@ export type BalanceSnapshotInput = { observedOn: string; balanceCents: number | 
 /** A posted movement's effect on the account's reported balance, signed in that balance's sense. */
 export type BalanceMovementInput = { date: string; effectCents: number; pending: boolean };
 
-export const balanceReconciliationToleranceCents = 100;
+export const balanceReconciliationToleranceCents = 1;
 
 export function reconcileAccountBalance(input: {
   accountId: string;

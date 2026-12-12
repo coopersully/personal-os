@@ -47,26 +47,6 @@ A skeleton becomes content in the same owning region; this means stable approxim
 geometry and a brief reveal, not stretching text or delaying content to simulate a
 literal shape morph. Cached content and available siblings stay usable.
 
-## iPhone page load-in
-
-The Expo app shares this contract through `apps/mobile/src/components/load-in.tsx`; a page
-does not hand-roll its own entrance.
-
-- `Screen` reveals each direct child of a scrolling page once, on mount: an eight-point
-  rise and fade over 240 ms, 40 ms apart. The stagger stops at the seventh section, so the
-  whole page settles within half a second and nothing waits on its tail. Cooper chose this
-  short stagger for the iPhone app on December 8, 2026; it is the native exception to
-  "no serial animation staging" above, and it never delays data or interaction.
-- A region that waits on its own read renders `Skeleton` in the shape of what it stands in
-  for (`list`, `cards`, `chips` or `text`), with one labelled progressbar and a slow shared
-  shimmer. Use `Loaded` for that swap, or `ReadState` and `State`, which already use it.
-  Mail keeps its own spatial `MailLoading` geometry.
-- Content that arrives after a skeleton reveals once in the skeleton's place. Cached
-  content renders at once, and a refresh never replays the entrance.
-- Reduce Motion drops the rise, the stagger and the shimmer and shows content at once.
-- Inline action spinners (sending, searching, saving) are action feedback, not page
-  loading, and stay as they are.
-
 ## Evidence and verification
 
 Check cold load, cached refresh, empty, failed read/retry, and access loss. Inspect

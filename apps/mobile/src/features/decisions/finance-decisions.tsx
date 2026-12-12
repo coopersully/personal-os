@@ -1,3 +1,4 @@
+import { ApiClientError } from "@personal-os/api-client";
 import {
   applyFinanceDecision,
   applyMailDecision,
@@ -14,12 +15,10 @@ import { Animated, PanResponder, Pressable, ScrollView, Text, View } from "react
 import { toast } from "sonner-native";
 import { CardHeaderActions } from "../../components/card-header-actions";
 import { CardActionsDropdown } from "../../components/dashboard-ui";
-import { DecisionGlint } from "../../components/decision-glint";
 import { Icon } from "../../components/icons";
 import { useTheme, workspaceColor } from "../../theme";
-import { useServerCapability } from "../capabilities/capabilities";
 import { useFinance } from "../finances/data";
-import { dayWords, localToday, TransactionRecord } from "../finances/pieces";
+import { formatMoney } from "../finances/presentation";
 import { ReadState } from "../finances/ui";
 import { managedMailKey } from "../mail/data";
 import { MailLoading } from "../mail/loading";
@@ -103,8 +102,16 @@ function DecisionQueue({
     queryFn: () => readFinanceDecisions(api),
   });
   const { mail, managed, deferrals } = useMailQueue({ api, owner }, show("mail"));
-  // A server without managed Mail decisions says so; a failed read is never taken as an old server.
-  const unavailable = useServerCapability("mail.managed_decisions") === false;
+  const [legacyHost, setLegacyHost] = useState(false);
+  const missingRoute =
+    managed.error instanceof ApiClientError &&
+    managed.error.status === 404 &&
+    managed.error.code === "not_found" &&
+    managed.error.message === "The requested endpoint does not exist.";
+  useEffect(() => {
+    if (managed.isSuccess || managed.isError) setLegacyHost(missingRoute);
+  }, [managed.isSuccess, managed.isError, missingRoute]);
+  const unavailable = missingRoute || (managed.isPending && legacyHost);
   useEffect(() => {
     if (managed.isError && !unavailable)
       toast.error("Couldn’t load Mail decisions.", {
@@ -411,7 +418,7 @@ function DecisionCard({
   replyRef: Ref<FinanceDecisionReply> | undefined;
   refresh: () => Promise<void>;
 }) {
-  const { api, owner, timezone } = useFinance(),
+  const { api, owner } = useFinance(),
     t = useTheme(),
     color = workspaceColor(t, card.workspace);
   const rule = card.workspace === "mail" ? card.rule : undefined;
@@ -539,6 +546,8 @@ function DecisionCard({
             paddingTop: 8,
             paddingBottom: 12,
             gap: 8,
+            borderWidth: joined ? 0 : 1,
+            borderColor: color,
             borderRadius: 14,
             backgroundColor: drag.interpolate({
               inputRange: [-90, 0, 90],
@@ -582,21 +591,13 @@ function DecisionCard({
           </View>
           {card.workspace === "finances" ? (
             <>
-              <TransactionRecord
-                icon="categoryCircleHelp"
-                title={card.review.transaction.merchant}
-                detail={`${card.review.transaction.accountName} · ${dayWords(card.review.transaction.date, localToday(timezone))}`}
-                amount={{
-                  value: card.review.transaction.amount,
-                  currency: card.review.transaction.currencyCode,
-                  direction:
-                    card.review.transaction.direction === "income"
-                      ? "in"
-                      : card.review.transaction.direction === "expense"
-                        ? "out"
-                        : "neutral",
-                }}
-              />
+              <Text style={{ color: t.ink }}>
+                {card.review.transaction.merchant} ·{" "}
+                {formatMoney(card.review.transaction.amount, card.review.transaction.currencyCode)}
+              </Text>
+              <Text style={{ color: t.secondary }}>
+                {card.review.transaction.accountName} · {card.review.transaction.date}
+              </Text>
               {card.review.note && (
                 <Text style={{ color: t.secondary }}>Your note · {card.review.note}</Text>
               )}
@@ -701,7 +702,6 @@ function DecisionCard({
               </Text>
             </Animated.View>
           ))}
-          {!joined && <DecisionGlint color={color} radius={14} />}
         </Animated.View>
       </View>
     </View>

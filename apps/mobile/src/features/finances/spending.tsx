@@ -20,7 +20,6 @@ import { SettingsAccentProvider } from "../../components/settings-accent";
 import { radius, spacing, useTheme, workspaceColor } from "../../theme";
 import { categoryIcon, categoryLabel } from "./category-presentation";
 import { useFinance, useFinanceRead } from "./data";
-import { dayWords, EmptyRegion, localToday, TransactionGlyph } from "./pieces";
 import { financeLabel, formatLocalDate, formatMoney, recordAmount } from "./presentation";
 import { SpendingChart } from "./spending-chart";
 import { spendingBasisLine, useSpendingPreferences } from "./spending-data";
@@ -65,7 +64,7 @@ export function Transactions({
   accountId?: string;
   reference?: FinanceSpendingReferenceFilter;
 }) {
-  const { api, owner, timezone } = useFinance();
+  const { api, owner } = useFinance();
   const client = useQueryClient();
   const t = useTheme();
   const [search, setSearch] = useState("");
@@ -348,7 +347,7 @@ export function Transactions({
             </>
           )}
           {rows.length === 0 ? (
-            <EmptyRegion>No transactions here.</EmptyRegion>
+            <Copy secondary>No transactions in this view.</Copy>
           ) : (
             rows.map((item) => {
               const chosen = !!selection && selection.includes(item.id);
@@ -356,22 +355,11 @@ export function Transactions({
                 <FinanceRow
                   key={item.id}
                   title={item.merchant}
-                  leading={
-                    <TransactionGlyph
-                      icon={chosen ? "check" : categoryIcon(item.category ?? "Uncategorized")}
-                    />
-                  }
-                  valueTone={
-                    item.direction === "expense"
-                      ? "negative"
-                      : item.direction === "income"
-                        ? "positive"
-                        : undefined
-                  }
+                  icon={chosen ? "check" : categoryIcon(item.category ?? "Uncategorized")}
                   subtitle={[
                     // State is written out, so it is not carried by the glyph or colour alone.
                     selection ? (chosen ? "Selected" : "Not selected") : null,
-                    dayWords(item.date, localToday(timezone)),
+                    formatLocalDate(item.date),
                     categoryLabel(item.category),
                     item.pending ? "Pending" : null,
                     item.needsReview ? "Needs review" : null,

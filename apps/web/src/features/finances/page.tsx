@@ -2534,7 +2534,12 @@ function CashflowPanel({
     <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_22rem]">
       <div className="space-y-5">
         <section className="grid gap-3 sm:grid-cols-3">
-          <FinanceMetric label="Safe to spend" value={formatMoney(forecast?.safeToSpend ?? 0)} />
+          <FinanceMetric
+            label="Safe to spend"
+            value={
+              forecast?.safeToSpend == null ? "Can’t tell yet" : formatMoney(forecast.safeToSpend)
+            }
+          />
           <FinanceMetric
             label="Expected income"
             value={formatMoney(forecast?.upcomingIncome ?? 0)}

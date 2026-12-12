@@ -7,11 +7,6 @@ import type { PropsWithChildren, ReactNode } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { FinanceSetupScreen, FinishFinanceSetup, resetFinanceSetupAutoOpen } from "./setup";
 
-// Every gated feature is served unless a test takes one away.
-const missingCapabilities = new Set<string>();
-vi.mock("../capabilities/capabilities", () => ({
-  useServerCapability: (key: string) => !missingCapabilities.has(key),
-}));
 vi.mock("expo-crypto", () => ({ randomUUID: () => crypto.randomUUID() }));
 vi.mock("react", async () => {
   const { createRequire } = await import("node:module");
@@ -257,7 +252,7 @@ const finished: FinanceOnboardingSnapshot = { ...saved, completedAt: "2026-11-18
 async function loaded() {
   h.api.getFinanceOnboarding.mockResolvedValue(finished);
   mount();
-  await screen.findByRole("button", { name: /Check records|Check maintenance/ });
+  await screen.findByRole("button", { name: /Start initial maintenance|Check maintenance/ });
 }
 /** Action results are Sonner-only: no rendered copy may repeat a toast message. */
 function expectNoInlineResult() {
@@ -267,7 +262,6 @@ function expectNoInlineResult() {
 }
 
 beforeEach(() => {
-  missingCapabilities.clear();
   h.owner = "owner-a";
   h.api.getFinanceOnboarding.mockResolvedValue(snapshot);
   h.api.getFinanceBudget.mockResolvedValue(result(null));
@@ -349,7 +343,7 @@ it("starts maintenance and shows its stage, headline and next action", async () 
       "Processing 12 transactions.",
     ),
   );
-  press(/^Check records (now|again)/);
+  press("Start initial maintenance");
   expect(h.loading).toHaveBeenCalledWith("Checking maintenance…");
   await waitFor(() =>
     expect(h.success).toHaveBeenCalledWith("Maintenance status updated", expect.any(Object)),
@@ -366,7 +360,7 @@ it("starts maintenance and shows its stage, headline and next action", async () 
   h.api.maintainFinances.mockResolvedValue(
     result(maintenance("completed_with_questions"), "user_input_required", "Two questions remain."),
   );
-  press(/^Check maintenance progress/);
+  press("Check maintenance progress");
   await waitFor(() => expect(h.api.maintainFinances).toHaveBeenCalledTimes(2));
   expect(h.api.maintainFinances).toHaveBeenLastCalledWith({ operation: "resume", runId: RUN });
   await screen.findByText("Maintenance complete with questions");
@@ -387,7 +381,7 @@ it("resumes the latest unfinished run the server reports", async () => {
   h.api.maintainFinances.mockResolvedValue(
     result(maintenance("completed"), "completed", "All done."),
   );
-  press(/^Check maintenance progress/);
+  press("Check maintenance progress");
   await waitFor(() =>
     expect(h.api.maintainFinances).toHaveBeenCalledExactlyOnceWith({
       operation: "resume",
@@ -396,7 +390,7 @@ it("resumes the latest unfinished run the server reports", async () => {
   );
   // A finished run is not resumed; the next press starts a new one.
   await screen.findByText("Maintenance complete");
-  expect(screen.getByRole("button", { name: /^Check records (now|again)/ })).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Start initial maintenance" })).toBeTruthy();
 });
 
 it("reports maintenance that failed, was refused or was not confirmed", async () => {
@@ -404,7 +398,7 @@ it("reports maintenance that failed, was refused or was not confirmed", async ()
   h.api.maintainFinances.mockResolvedValueOnce(
     result(maintenance(null), "failed", "No connected agent can run maintenance."),
   );
-  press(/^Check records (now|again)/);
+  press("Start initial maintenance");
   await waitFor(() =>
     expect(h.error).toHaveBeenCalledWith(
       "No connected agent can run maintenance.",
@@ -412,7 +406,7 @@ it("reports maintenance that failed, was refused or was not confirmed", async ()
     ),
   );
   h.api.maintainFinances.mockRejectedValueOnce(rejection(403, "Maintenance is not authorized."));
-  press(/^Check records (now|again)/);
+  press("Start initial maintenance");
   await waitFor(() =>
     expect(h.error).toHaveBeenCalledWith(
       "Maintenance didn’t run. Maintenance is not authorized.",
@@ -420,7 +414,7 @@ it("reports maintenance that failed, was refused or was not confirmed", async ()
     ),
   );
   h.api.maintainFinances.mockRejectedValueOnce(new TypeError("Network request failed"));
-  press(/^Check records (now|again)/);
+  press("Start initial maintenance");
   await waitFor(() =>
     expect(h.error).toHaveBeenCalledWith(
       "Couldn’t confirm maintenance ran. Check the latest run before starting again.",
@@ -440,7 +434,7 @@ it("re-reads the run after an unconfirmed start and resumes the one that landed"
   h.api.maintainFinances.mockRejectedValueOnce(new TypeError("Network request failed"));
   const reread = Promise.withResolvers<unknown>();
   h.api.getFinanceMaintenanceHistory.mockReturnValue(reread.promise);
-  press(/^Check records (now|again)/);
+  press("Start initial maintenance");
   await waitFor(() =>
     expect(h.error).toHaveBeenCalledWith(
       "Couldn’t confirm maintenance ran. Check the latest run before starting again.",
@@ -448,11 +442,11 @@ it("re-reads the run after an unconfirmed start and resumes the one that landed"
     ),
   );
   // Nothing can be started while the run that may exist has not been read.
-  expect(button(/^Check records (now|again)/).disabled).toBe(true);
-  press(/^Check records (now|again)/);
+  expect(button("Start initial maintenance").disabled).toBe(true);
+  press("Start initial maintenance");
   await act(async () => reread.resolve({ items: [maintenance("running")], nextCursor: null }));
   await screen.findByText("Processing transaction evidence");
-  expect(button(/^Check maintenance progress/).disabled).toBe(false);
+  expect(button("Check maintenance progress").disabled).toBe(false);
   expect(h.api.maintainFinances).toHaveBeenCalledTimes(1);
   expectNoInlineResult();
 });
@@ -461,9 +455,9 @@ it("keeps Start closed while the run cannot be read after an unconfirmed start",
   await loaded();
   h.api.maintainFinances.mockRejectedValueOnce(rejection(503));
   h.api.getFinanceMaintenanceHistory.mockRejectedValue(rejection(500));
-  press(/^Check records (now|again)/);
+  press("Start initial maintenance");
   const check = await screen.findByRole("button", { name: /Check the latest run/ });
-  expect(button(/^Check records (now|again)/).disabled).toBe(true);
+  expect(button("Start initial maintenance").disabled).toBe(true);
   // A check that fails changes nothing.
   h.loading.mockClear();
   fireEvent.click(check);
@@ -474,13 +468,13 @@ it("keeps Start closed while the run cannot be read after an unconfirmed start",
       expect.any(Object),
     ),
   );
-  expect(button(/^Check records (now|again)/).disabled).toBe(true);
+  expect(button("Start initial maintenance").disabled).toBe(true);
   h.api.getFinanceMaintenanceHistory.mockResolvedValue({ items: [], nextCursor: null });
   press(/Check the latest run/);
   await waitFor(() =>
     expect(h.success).toHaveBeenCalledWith("Latest run checked", expect.any(Object)),
   );
-  expect(button(/^Check records (now|again)/).disabled).toBe(false);
+  expect(button("Start initial maintenance").disabled).toBe(false);
   expect(screen.queryByRole("button", { name: /Check the latest run/ })).toBeNull();
   expect(h.api.maintainFinances).toHaveBeenCalledTimes(1);
   expectNoInlineResult();
@@ -507,7 +501,7 @@ it("shows whichever of the last response and the run read is newer", async () =>
     items: [stamped("queued", "2026-11-18T14:00:00.000Z")],
     nextCursor: null,
   });
-  press(/^Check records (now|again)/);
+  press("Start initial maintenance");
   await waitFor(() => expect(h.success).toHaveBeenCalled());
   await waitFor(() =>
     expect(h.api.getFinanceMaintenanceHistory.mock.calls.length).toBeGreaterThan(1),
@@ -525,7 +519,7 @@ it("shows whichever of the last response and the run read is newer", async () =>
   });
   await screen.findByText("Maintenance complete");
   expect(screen.queryByText("Processing 12 transactions.")).toBeNull();
-  expect(button(/^Check records (now|again)/).disabled).toBe(false);
+  expect(button("Start initial maintenance").disabled).toBe(false);
 });
 
 // Overview

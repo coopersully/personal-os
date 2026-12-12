@@ -307,7 +307,7 @@ export function FinanceScenarios() {
   }
   return (
     <View style={{ flex: 1 }}>
-      <Stack.Screen options={{ title: "Scenarios" }} />
+      <Stack.Screen options={{ title: "scenarios" }} />
       <FinanceScreen title="Scenarios">
         <Copy secondary>
           Compare fixed monthly assumptions before changing your plan. Enter every required amount,

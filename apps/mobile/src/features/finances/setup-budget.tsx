@@ -15,14 +15,14 @@ import { spacing, useTheme } from "../../theme";
 import { useFinanceRead } from "./data";
 import { formatMoney } from "./presentation";
 import {
+  financeSetupAccent,
+  financeSetupPrimary,
   Hint,
   Lead,
   Line,
   Page,
   type PageProps,
   Stack,
-  setupTint,
-  setupWash,
   TextButton,
 } from "./setup-pieces";
 
@@ -533,8 +533,8 @@ export function ClaudeBudgetStep({
       <Text
         style={{
           alignSelf: "flex-start",
-          color: setupTint(t),
-          backgroundColor: setupWash(t),
+          color: financeSetupPrimary,
+          backgroundColor: `${financeSetupAccent}66`,
           borderRadius: 999,
           paddingHorizontal: 10,
           paddingVertical: 3,
@@ -600,7 +600,11 @@ export function TrackStep({
   const goals = lines.filter((line) => line.group === "saving");
   const row = (key: string, title: string, detail: string, ok: boolean) => (
     <View key={key} style={{ flexDirection: "row", gap: spacing.md, alignItems: "center" }}>
-      <Icon name={ok ? "check" : "attention"} size={20} color={ok ? setupTint(t) : t.secondary} />
+      <Icon
+        name={ok ? "check" : "attention"}
+        size={20}
+        color={ok ? financeSetupPrimary : t.secondary}
+      />
       <View style={{ flex: 1 }}>
         <Text style={{ color: t.ink, fontSize: 16, fontWeight: "600" }}>{title}</Text>
         <Text style={{ color: t.secondary, fontSize: 14, lineHeight: 19 }}>{detail}</Text>
@@ -645,7 +649,7 @@ export function DoesStep({ common, next }: { common: Common; next: () => void })
   const t = useTheme();
   const item = (icon: "check" | "categoryCircleHelp" | "cancel", text: string) => (
     <View key={text} style={{ flexDirection: "row", gap: spacing.md, alignItems: "flex-start" }}>
-      <Icon name={icon} size={20} color={setupTint(t)} />
+      <Icon name={icon} size={20} color={financeSetupPrimary} />
       <Text style={{ flex: 1, color: t.ink, fontSize: 16, lineHeight: 22 }}>{text}</Text>
     </View>
   );

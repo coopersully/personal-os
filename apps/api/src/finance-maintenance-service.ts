@@ -16,7 +16,6 @@ import {
   type MaintenanceScope,
 } from "@personal-os/domain";
 import { AppError } from "./errors.js";
-import type { FinanceBlockedRunRepairs } from "./finance/blocked-run-repair.js";
 import type { FinanceExecutionFence } from "./finance/execution-binding.js";
 import type { FinanceDerivedCompletionClaim } from "./finance/execution-claim-fence.js";
 import { financeCandidateActionFingerprint } from "./finance-action-identity.js";
@@ -260,11 +259,8 @@ type Options = {
       scope: FinancePositionReadScope,
     ) => Promise<FinancePositionEvidence>;
   };
-  status: FinanceStatusReader;
-  /** Writes the one Today repair item for a blocked run and clears it once a run settles. */
-  repairs?: Pick<FinanceBlockedRunRepairs, "recordBlockedRun" | "resolve">;
-  /** Records a verdict change after a run settles, since its inputs may have changed. */
   verdicts?: { recordFinanceGlanceVerdict(userId: string): Promise<unknown> };
+  status: FinanceStatusReader;
 };
 
 export type FinanceMaintenanceDispatchBatchResult = {
@@ -536,7 +532,6 @@ export function createFinanceMaintenanceService({
   now,
   periodReviews,
   position,
-  repairs,
   verdicts,
   status,
 }: Options) {
@@ -612,23 +607,6 @@ export function createFinanceMaintenanceService({
     const claim = await maintenance.claim(runId, "finances");
     if (!claim) return null;
     const { claimId, run } = claim;
-    // A blocked run always leaves one person-readable repair on Today; a settled run clears it.
-    const settle: typeof maintenance.settle = async (input) => {
-      const settled = await maintenance.settle(input);
-      try {
-        if (input.status === "blocked")
-          await repairs?.recordBlockedRun(
-            run.userId,
-            input.runId,
-            (await currentStatus(run.userId, run.scope)).freshness.blockers,
-          );
-        else await repairs?.resolve(run.userId);
-        await verdicts?.recordFinanceGlanceVerdict(run.userId);
-      } catch {
-        // The run's own record is authoritative; a missed Today item is retried next run.
-      }
-      return settled;
-    };
     const executionFence =
       (await actions?.getMaintenanceExecutionFence?.(run.userId, runId)) ?? null;
     let controlOnly = false;
@@ -703,7 +681,7 @@ export function createFinanceMaintenanceService({
       );
       const replayBlock = positionReplayBlock(records);
       if (replayBlock) {
-        return settle({
+        return maintenance.settle({
           claimId,
           result: replayBlock,
           runId,
@@ -773,7 +751,7 @@ export function createFinanceMaintenanceService({
         const observed = await assertCurrentRulebook(run);
         currentStep = "verify";
         if (observed.freshness.blockers.length || observed.state === "blocked")
-          return settle({
+          return maintenance.settle({
             claimId,
             result: await resultFor(run, observed),
             runId,
@@ -799,7 +777,7 @@ export function createFinanceMaintenanceService({
           );
           const currentPosition = checkpointForPosition(currentPositionEvidence);
           if (positionFactsUnavailable(currentPosition)) {
-            return settle({
+            return maintenance.settle({
               claimId,
               result: {
                 code: "finance_position_evidence_unavailable",
@@ -810,7 +788,7 @@ export function createFinanceMaintenanceService({
             });
           }
           if (!samePositionIdentity(positionCheckpoint, currentPosition)) {
-            return settle({
+            return maintenance.settle({
               claimId,
               result: {
                 code: "finance_position_evidence_changed",
@@ -825,14 +803,14 @@ export function createFinanceMaintenanceService({
             currentPositionEvidence,
           );
           if (currentBudget.state === "unavailable")
-            return settle({
+            return maintenance.settle({
               claimId,
               result: { code: "finance_budget_evaluation_unavailable", budget: currentBudget },
               runId,
               status: "blocked",
             });
           if (JSON.stringify(currentBudget) !== JSON.stringify(budgetCheckpoint))
-            return settle({
+            return maintenance.settle({
               claimId,
               result: { code: "finance_budget_evaluation_changed", budget: currentBudget },
               runId,
@@ -870,7 +848,7 @@ export function createFinanceMaintenanceService({
             currentBudget.state === "unavailable" ||
             JSON.stringify(currentBudget) !== JSON.stringify(budgetCheckpoint)
           )
-            return settle({
+            return maintenance.settle({
               claimId,
               result: {
                 code: "finance_canonical_evidence_changed",
@@ -895,7 +873,8 @@ export function createFinanceMaintenanceService({
           });
         }
         const result = await resultFor(run, observed);
-        return settle({
+        await verdicts?.recordFinanceGlanceVerdict(run.userId);
+        return maintenance.settle({
           claimId,
           result,
           runId,
@@ -942,7 +921,7 @@ export function createFinanceMaintenanceService({
           );
           const observed = await currentStatus(run.userId, run.scope);
           if (observed.freshness.blockers.length || observed.state === "blocked") {
-            return settle({
+            return maintenance.settle({
               claimId,
               result: await resultFor(run, observed),
               runId,
@@ -1102,7 +1081,7 @@ export function createFinanceMaintenanceService({
               runId,
               step,
             });
-            return settle({
+            return maintenance.settle({
               claimId,
               result: { code: "finance_position_scope_unsupported", position: unavailable },
               runId,
@@ -1120,7 +1099,7 @@ export function createFinanceMaintenanceService({
             step,
           });
           if (positionFactsUnavailable(positionCheckpoint)) {
-            return settle({
+            return maintenance.settle({
               claimId,
               result: {
                 code: "finance_position_evidence_unavailable",
@@ -1131,7 +1110,7 @@ export function createFinanceMaintenanceService({
             });
           }
           if (budgetCheckpoint.state === "unavailable") {
-            return settle({
+            return maintenance.settle({
               claimId,
               result: {
                 budget: budgetCheckpoint,
@@ -1260,7 +1239,7 @@ export function createFinanceMaintenanceService({
       return maintenance.getOwnedRun(run.userId, runId);
     } catch (error) {
       if (error instanceof FinanceRulebookChangedError) {
-        return settle({
+        return maintenance.settle({
           claimId,
           result: { code: "finance_rulebook_changed", message: error.message },
           runId,

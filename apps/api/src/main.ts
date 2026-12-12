@@ -139,28 +139,11 @@ async function dispatchFinanceSync(): Promise<void> {
       `[personal-os] Finance Provider Item backfill: ${backfill.created} Items created, ${backfill.linked} accounts linked, ${backfill.blocked} blocked, ${backfill.replayDue} due for replay, complete=${backfill.complete}.\n`,
     );
   }
-  const supersession = await app.supersedeFinanceDuplicateAccounts().catch(() => {
-    process.stderr.write("[personal-os] Finance duplicate account supersession failed\n");
-    return null;
-  });
-  if (supersession?.superseded)
-    process.stdout.write(
-      `[personal-os] Finance retired ${supersession.superseded} stale duplicate account copies.\n`,
-    );
   await app.syncDueFinances();
 }
 
 async function dispatchFinanceMaintenance(): Promise<void> {
   await app.dispatchDueFinanceMaintenance();
-  // Small or long-unanswered categorisation questions become labelled assumptions.
-  const budget = await app.applyFinanceQuestionBudgets().catch(() => {
-    process.stderr.write("[personal-os] Finance question budget failed\n");
-    return null;
-  });
-  if (budget?.assumed)
-    process.stdout.write(
-      `[personal-os] Finance assumed ${budget.assumed} small or expired answers.\n`,
-    );
 }
 
 async function dispatchMailIngestOutbox(): Promise<void> {

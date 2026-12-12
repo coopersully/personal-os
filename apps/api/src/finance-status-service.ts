@@ -2,7 +2,6 @@ import { createHash } from "node:crypto";
 import {
   type Database,
   domainProfileApprovals,
-  domainProfiles,
   executionPolicySettings,
   financeAccounts,
   financeAgentActionReviews,
@@ -28,16 +27,13 @@ import {
   type FinanceAccount,
   type FinanceStatus,
   financeDomainProfileSchema,
-  financeGuidanceReview,
   financeGuidedPreferencesSchema,
-  financeLoopHealth,
   financeQuestionSchema,
   financeStatusSchema,
-  type MaintenanceRunStatus,
   type MaintenanceScope,
   projectFinanceInstitutionBranding,
 } from "@personal-os/domain";
-import { and, asc, desc, eq, gte, inArray, or } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, or } from "drizzle-orm";
 import type { createAssistantService } from "./assistant-service.js";
 import { AppError } from "./errors.js";
 import { summarizeFinanceAccounts } from "./finance/account-semantics.js";
@@ -161,11 +157,6 @@ export function effectiveSynchronization(
   return value;
 }
 
-/** A run that finished its work, with or without questions left for the person. */
-const settledRunStatuses = ["completed", "completed_with_questions"] as const;
-/** A run that stopped without finishing; the loop is stalled if these pile up. */
-const unsettledRunStatuses = ["blocked", "failed_recoverable", "failed_terminal"] as const;
-
 function serializeAccount(
   row: typeof financeAccounts.$inferSelect,
   source?: SynchronizationSource,
@@ -194,7 +185,6 @@ function serializeAccount(
     providerSubtype: row.providerSubtype,
     providerType: row.providerType,
     status: row.status,
-    supersededByAccountId: row.supersededByAccountId,
     synchronization: legacyPlaid
       ? migrationBlockedSynchronization
       : (sourceSynchronization ?? synchronization(synchronizationSource)),
@@ -509,51 +499,6 @@ export function createFinanceStatusService({ db, now }: Options) {
           )
           .orderBy(desc(workspaceMaintenanceRuns.createdAt))
           .limit(1);
-        const runOutcome = (statuses: readonly MaintenanceRunStatus[], newest: boolean) =>
-          tx
-            .select({
-              createdAt: workspaceMaintenanceRuns.createdAt,
-              updatedAt: workspaceMaintenanceRuns.updatedAt,
-            })
-            .from(workspaceMaintenanceRuns)
-            .where(
-              and(
-                eq(workspaceMaintenanceRuns.userId, userId),
-                eq(workspaceMaintenanceRuns.domain, "finances"),
-                inArray(workspaceMaintenanceRuns.status, [...statuses]),
-              ),
-            )
-            .orderBy(
-              newest
-                ? desc(workspaceMaintenanceRuns.updatedAt)
-                : asc(workspaceMaintenanceRuns.createdAt),
-            )
-            .limit(1);
-        const [lastSettledRun] = await runOutcome(settledRunStatuses, true);
-        const unsettledSince = lastSettledRun?.updatedAt ?? new Date(0);
-        const [firstUnsettledRun] = (await runOutcome(unsettledRunStatuses, false)).filter(
-          (run) => run.createdAt > unsettledSince,
-        );
-        const [guidanceProfile] = await tx
-          .select({ updatedAt: domainProfiles.updatedAt, version: domainProfiles.version })
-          .from(domainProfiles)
-          .where(
-            and(
-              eq(domainProfiles.userId, userId),
-              eq(domainProfiles.domain, "finances"),
-              eq(domainProfiles.status, "active"),
-            ),
-          )
-          .limit(1);
-        const guidance = guidanceProfile
-          ? financeGuidanceReview({ ...guidanceProfile, now: asOfDate })
-          : undefined;
-        const loop = financeLoopHealth({
-          lastSettledAt: lastSettledRun?.updatedAt ?? null,
-          firstUnsettledAt: firstUnsettledRun?.createdAt ?? null,
-          lastInvokedAt: maintenanceRuns[0]?.updatedAt ?? null,
-          now: asOfDate,
-        });
         const goalsById = new Map(goals.map((goal) => [goal.id, goal]));
         const prioritizedGoals = (latestBudgetPlan?.goalIds ?? []).flatMap((goalId, index) => {
           const goal = goalsById.get(goalId);
@@ -728,15 +673,6 @@ export function createFinanceStatusService({ db, now }: Options) {
         const planningDebtAccounts = serializedAccounts.filter(
           (account) => account.includeInPlanning && account.kind === "debt",
         );
-        // Only accounts that count toward the plan can hold work back. A stale copy, or an account
-        // the person left out of planning, degrades coverage but never blocks the healthy rest.
-        const countsTowardPlan = new Set(
-          accounts
-            .filter(
-              (account) => account.includeInPlanning && account.supersededByAccountId === null,
-            )
-            .map((account) => account.id),
-        );
         const sourceSynchronizations = [
           ...providerItems.map((item) => ({
             accountIds: accountIdsByItem.get(item.id) ?? [],
@@ -760,9 +696,7 @@ export function createFinanceStatusService({ db, now }: Options) {
               accountIds: [account.id],
               synchronization: migrationBlockedSynchronization,
             })),
-        ].filter((source) =>
-          source.accountIds.some((accountId) => countsTowardPlan.has(accountId)),
-        );
+        ];
         const evidenceCutoff =
           sourceSynchronizations
             .filter((source) => source.synchronization.state === "current")
@@ -1285,8 +1219,6 @@ export function createFinanceStatusService({ db, now }: Options) {
               ).length,
               unmatchedCredits,
             },
-            loop,
-            ...(guidance ? { guidance } : {}),
             reviewMode: { reviewBypassEnabled: automationSettings?.reviewBypassEnabled ?? false },
             review: {
               byReason,

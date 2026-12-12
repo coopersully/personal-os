@@ -3,13 +3,7 @@ import { Pressable, Text, View } from "react-native";
 import { useTheme } from "../theme";
 import { Icon } from "./icons";
 
-/** A trailing value longer than this moves under the title instead of being cut off. */
-const TRAILING_VALUE_LIMIT = 14;
-
-/**
- * Short trailing values belong to the heading line, never the description's width track. A
- * longer value moves to its own line under the title so it is always shown in full.
- */
+/** Trailing values belong to the heading line, never the description's width track. */
 export function RecordRow({
   title,
   subtitle,
@@ -22,8 +16,6 @@ export function RecordRow({
   accessibilityHint,
   onPress,
   interactive = true,
-  destructive = false,
-  disabled = false,
 }: {
   title: string;
   subtitle?: string;
@@ -32,25 +24,12 @@ export function RecordRow({
   leading: ReactNode;
   centered?: boolean;
   compact?: boolean;
-  valueTone?: "attention" | "incorrect" | "positive" | "negative" | undefined;
+  valueTone?: "attention" | "incorrect";
   accessibilityHint?: string;
   onPress?: () => void;
   interactive?: boolean;
-  /** A row whose action removes something: its title takes the destructive color. */
-  destructive?: boolean;
-  /** The row stays visible but cannot be pressed, for example while a write is in flight. */
-  disabled?: boolean;
 }) {
   const t = useTheme();
-  const stacked = !!value && value.length > TRAILING_VALUE_LIMIT;
-  const valueColor =
-    valueTone === "attention"
-      ? t.warning
-      : valueTone === "incorrect" || valueTone === "negative"
-        ? t.destructive
-        : valueTone === "positive"
-          ? t.success
-          : t.ink;
   const body = (
     <View
       style={{
@@ -68,7 +47,7 @@ export function RecordRow({
             style={{
               flex: 1,
               minWidth: 0,
-              color: destructive ? t.destructive : t.ink,
+              color: t.ink,
               fontSize: 16,
               lineHeight: 21,
               fontWeight: "500",
@@ -76,7 +55,7 @@ export function RecordRow({
           >
             {title}
           </Text>
-          {((!!value && !stacked) || !!onPress) && (
+          {(!!value || !!onPress) && (
             <View
               style={{
                 flexDirection: "row",
@@ -86,14 +65,19 @@ export function RecordRow({
                 flexShrink: 0,
               }}
             >
-              {!!value && !stacked && (
+              {!!value && (
                 <Text
                   numberOfLines={1}
                   style={{
-                    color: valueColor,
+                    color:
+                      valueTone === "attention"
+                        ? t.warning
+                        : valueTone === "incorrect"
+                          ? t.destructive
+                          : t.ink,
                     fontSize: 15,
                     fontWeight: "600",
-                    maxWidth: 148,
+                    maxWidth: 112,
                     textAlign: "right",
                     fontVariant: ["tabular-nums"],
                   }}
@@ -105,19 +89,6 @@ export function RecordRow({
             </View>
           )}
         </View>
-        {stacked && (
-          <Text
-            style={{
-              color: valueColor,
-              fontSize: 15,
-              lineHeight: 21,
-              fontWeight: "600",
-              fontVariant: ["tabular-nums"],
-            }}
-          >
-            {value}
-          </Text>
-        )}
         {!!subtitle && (
           <Text
             numberOfLines={subtitleLines}
@@ -133,10 +104,8 @@ export function RecordRow({
     <Pressable
       accessibilityRole="button"
       accessibilityHint={accessibilityHint}
-      accessibilityState={{ disabled }}
-      disabled={disabled}
       onPress={onPress}
-      style={{ width: "100%", opacity: disabled ? 0.4 : 1 }}
+      style={{ width: "100%" }}
     >
       {body}
     </Pressable>

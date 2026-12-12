@@ -41,6 +41,50 @@ describe.sequential("schema baseline migration", () => {
     return createDatabaseClient(url.toString());
   }
 
+  it("upgrades the pre-Finance ledger without replacing existing receipts or balances", async () => {
+    const client = await newDatabase("finance_upgrade");
+    const folder = await mkdtemp(join(tmpdir(), "finance-upgrade-"));
+    try {
+      await cp(current, folder, { recursive: true });
+      const path = join(folder, "meta/_journal.json");
+      const journal = JSON.parse(await readFile(path, "utf8"));
+      const index = journal.entries.findIndex((e: { tag: string }) =>
+        e.tag.endsWith("_finance_balance_snapshots"),
+      );
+      expect(index).toBeGreaterThan(0);
+      journal.entries = journal.entries.slice(0, index);
+      await writeFile(path, JSON.stringify(journal));
+      await migrateDatabase(client.db, folder);
+      const before = (await client.pool.query(ledger)).rows;
+      const owner = randomUUID();
+      await client.pool.query(
+        "INSERT INTO users (id,display_name,email,password_hash) VALUES ($1,'Owner','upgrade@example.com','unused')",
+        [owner],
+      );
+      await client.pool.query(
+        "INSERT INTO finance_accounts (user_id,name,institution,provider,balance_cents) VALUES ($1,'Checking','Bank','manual',12345)",
+        [owner],
+      );
+      await migrateDatabase(client.db, current);
+      await migrateDatabase(client.db, current);
+      const after = (await client.pool.query(ledger)).rows;
+      expect(after.slice(0, before.length)).toEqual(before);
+      expect(after).toHaveLength(await activeMigrationCount());
+      expect(
+        (
+          await client.pool.query(
+            "select balance_cents as balance from finance_accounts where user_id=$1",
+            [owner],
+          )
+        ).rows,
+      ).toEqual([{ balance: 12345 }]);
+      for (const table of ["finance_balance_snapshots", "finance_verdict_predictions"])
+        expect((await client.pool.query(`select * from ${table}`)).rows).toEqual([]);
+    } finally {
+      await client.close();
+      await rm(folder, { recursive: true, force: true });
+    }
+  }, 120000);
   it("initializes the application schema exactly once on concurrent starts", async () => {
     const client = await newDatabase("baseline_fresh");
     try {
@@ -56,8 +100,8 @@ describe.sequential("schema baseline migration", () => {
         // The baseline's 203 tables, 0171–0175's five, mail_ingest_outbox (0176),
         // finance_mail_account_finds (0180), finance_mail_scan_runs (0182),
         // finance_glance_verdicts (0183), and friendships, project_invites and
-        // project_members (0185).
-      ).toEqual([{ count: 215 }]);
+        // project_members (0185), balance snapshots and verdict predictions.
+      ).toEqual([{ count: 217 }]);
       await migrateDatabase(client.db, current);
       expect((await client.pool.query(ledger)).rows).toEqual(firstLedger);
     } finally {

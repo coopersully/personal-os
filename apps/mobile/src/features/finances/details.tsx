@@ -1,7 +1,6 @@
 import { router, Stack, useLocalSearchParams } from "expo-router";
 import { View } from "react-native";
 import { editorActionsOptions } from "../../components/editor-header";
-import { relative } from "../../components/when";
 import { useTheme } from "../../theme";
 import { AccountActions } from "./account-actions";
 import { accountKindLabel, accountStructure } from "./account-kind";
@@ -93,7 +92,11 @@ export function FinanceAccountScreen() {
                         ? "attention"
                         : undefined
                     }
-                    value={account.lastSyncedAt ? relative(account.lastSyncedAt) : "Not synced"}
+                    value={
+                      account.lastSyncedAt
+                        ? new Date(account.lastSyncedAt).toLocaleString()
+                        : "Not synced"
+                    }
                     icon="clock"
                   />
                 </>
@@ -144,10 +147,6 @@ export function FinanceTransactionDetail({ id }: { id: string }) {
     ["categories"],
     (api) => api.getFinanceCategories(),
     splits.length > 0,
-  );
-  // Chat stays off until the Finance assistant is connected, so there is nothing to ask yet.
-  const chat = useFinanceRead(["conversation-readiness"], (api) =>
-    api.getFinanceConversationReadiness(),
   );
   const review = reviews.data?.find(
     (entry) => entry.transaction.id === id && entry.status !== "resolved",
@@ -203,18 +202,17 @@ export function FinanceTransactionDetail({ id }: { id: string }) {
               )}
             </Card>
             <Card rows>
-              {chat.data?.canSend !== false && (
-                <FinanceRow
-                  title="Ask about this"
-                  icon="comment"
-                  onPress={() =>
-                    router.navigate({
-                      pathname: "/finances/assistant",
-                      params: { transactionId: id },
-                    })
-                  }
-                />
-              )}
+              <FinanceRow
+                title="Message nohmi"
+                subtitle="Discuss this transaction"
+                icon="mail"
+                onPress={() =>
+                  router.navigate({
+                    pathname: "/finances/assistant",
+                    params: { view: "Conversation", transactionId: id },
+                  })
+                }
+              />
               <TransactionNotes key={item.id} item={item} />
             </Card>
             {splits.length > 0 && (

@@ -3,11 +3,8 @@ import { useTheme } from "../theme";
 import { GlassSurface } from "./glass-surface";
 import { Icon, type IconName } from "./icons";
 
-/**
- * The only glass control heights: a bar control, a floating form action, and the round dock
- * button that matches the one UIKit draws at the end of a native tab bar.
- */
-export const glassButtonSize = { bar: 44, floating: 56, dock: 62 } as const;
+/** The only two glass control heights: a bar control and a floating action. */
+export const glassButtonSize = { bar: 44, floating: 56 } as const;
 
 /**
  * The one Liquid Glass button. Geometry and label color are fixed here so a screen cannot
@@ -66,7 +63,7 @@ export function GlassButton({
         {icon ? (
           <Icon
             name={icon}
-            size={size === "bar" ? 22 : 27}
+            size={size === "floating" ? 27 : 22}
             color={disabled ? t.ink : (tint ?? t.ink)}
           />
         ) : (

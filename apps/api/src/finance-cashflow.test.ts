@@ -1,11 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
   cadenceFromDates,
-  continuedPayers,
   forecastCashflow,
   obsoleteMissingAlertIds,
   selectEffectiveRecord,
-  steadyAmounts,
 } from "./finance-cashflow.js";
 
 describe("finance cash-flow rules", () => {
@@ -160,66 +158,5 @@ describe("finance cash-flow rules", () => {
         today: "2026-07-19",
       }),
     ).toEqual(["missing-income", "missing-bill", "inactive-income", "other"]);
-  });
-});
-
-describe("steadyAmounts", () => {
-  it("accepts amounts near their median and rejects scattered ones", () => {
-    expect(steadyAmounts([1_500, 1_500, 1_620])).toBe(true);
-    expect(steadyAmounts([-9_000, -9_400, -8_900])).toBe(true);
-    expect(steadyAmounts([1_200, 4_800, 2_600])).toBe(false);
-    expect(steadyAmounts([])).toBe(false);
-  });
-});
-
-describe("continuedPayers", () => {
-  const pay = (accountId: string, transactionDate: string, amount = 200_000) => ({
-    accountId,
-    amount,
-    transactionDate,
-  });
-  it("files a renamed payer's deposits under the stream it continues", () => {
-    const groups = new Map([
-      ["acme payroll", [pay("a", "2026-10-03"), pay("a", "2026-10-17"), pay("a", "2026-10-31")]],
-      ["acme inc", [pay("a", "2026-11-14", 201_000), pay("a", "2026-11-28")]],
-      ["side gig", [pay("a", "2026-11-14", 9_000)]],
-    ]);
-    expect([...continuedPayers(groups)]).toEqual([["acme inc", "acme payroll"]]);
-  });
-  it("does not guess between two successors, other accounts or late starts", () => {
-    const older = [pay("a", "2026-10-03"), pay("a", "2026-10-17"), pay("a", "2026-10-31")];
-    expect(
-      continuedPayers(
-        new Map([
-          ["old", older],
-          ["one", [pay("a", "2026-11-14")]],
-          ["two", [pay("a", "2026-11-13")]],
-        ]),
-      ).size,
-    ).toBe(0);
-    expect(
-      continuedPayers(
-        new Map([
-          ["old", older],
-          ["elsewhere", [pay("b", "2026-11-14")]],
-        ]),
-      ).size,
-    ).toBe(0);
-    expect(
-      continuedPayers(
-        new Map([
-          ["old", older],
-          ["later", [pay("a", "2027-01-30")]],
-        ]),
-      ).size,
-    ).toBe(0);
-    expect(
-      continuedPayers(
-        new Map([
-          ["old", older],
-          ["empty", []],
-        ]),
-      ).size,
-    ).toBe(0);
   });
 });

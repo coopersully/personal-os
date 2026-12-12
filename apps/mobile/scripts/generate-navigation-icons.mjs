@@ -53,7 +53,6 @@ const names = [
   "Archive",
   "User",
   "LinkOff",
-  "LogOut",
   "ListTodo",
   "Pin",
   "History",

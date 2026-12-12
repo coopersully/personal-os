@@ -12,10 +12,8 @@ export * from "./finance/balance-reconciliation.js";
 export * from "./finance/forecast-scorecard.js";
 export * from "./finance/glance.js";
 export * from "./finance/mail-accounts.js";
-export * from "./finance/question-budget.js";
 export * from "./finance/setup-draft.js";
 export * from "./finance/setup-planning.js";
-export * from "./finance/transfer-ladder.js";
 
 import {
   attentionItemImportanceSchema,
@@ -368,8 +366,6 @@ export const financeAccountSchema = z
     confirmedRole: financeAccountRoleSchema.nullable().optional(),
     /** The account a vault lives inside. */
     parentAccountId: idSchema.nullable().optional(),
-    /** The connected account that replaced this stale copy of the same bank account. */
-    supersededByAccountId: idSchema.nullable().optional(),
     /** A card's one purpose, as a category. */
     purposeCategoryId: idSchema.nullable().optional(),
     notes: z.string().min(1).max(2000).nullable().optional(),
@@ -703,10 +699,10 @@ export const financeAlertSchema = z.object({
 export type FinanceAlert = z.infer<typeof financeAlertSchema>;
 export const financeForecastSchema = z.object({
   asOf: isoDateTimeSchema,
-  lowestProjectedBalance: z.number().finite(),
+  lowestProjectedBalance: z.number().finite().nullable(),
   lowestProjectedDate: z.iso.date().nullable(),
   projectedBalanceAtNextPayday: z.number().finite().nullable(),
-  safeToSpend: z.number().finite(),
+  safeToSpend: z.number().finite().nullable(),
   upcomingIncome: moneySchema,
   upcomingObligations: moneySchema,
   /** Guesses about which cash accounts are money to spend, as plain sentences. */
@@ -1134,14 +1130,6 @@ export const financeLedgerHealthSchema = z.object({
   reconciliation: z.array(financeAccountReconciliationSchema).optional(),
   /** How often past verdicts were right, scored against the bank's balances; absent on older servers. */
   forecast: financeForecastScorecardSchema.optional(),
-  /** What the transfer ladder would resolve in the open backlog now, per rung; nothing applied. */
-  transferLadder: z
-    .object({
-      candidates: z.number().int().nonnegative(),
-      resolvable: z.record(z.string(), z.number().int().nonnegative()),
-      remaining: z.number().int().nonnegative(),
-    })
-    .optional(),
 });
 export type FinanceLedgerHealth = z.infer<typeof financeLedgerHealthSchema>;
 
@@ -1555,9 +1543,7 @@ export * from "./finance/cashflow-sources.js";
 export * from "./finance/conversation.js";
 export * from "./finance/conversation-message-context.js";
 export * from "./finance/conversation-unread.js";
-export * from "./finance/loop-health.js";
 export * from "./finance/maintenance-execution.js";
-export * from "./finance/maintenance-repair.js";
 export * from "./finance/occurrence-match.js";
 export * from "./finance/onboarding-readiness.js";
 export * from "./finance/payday-projection.js";

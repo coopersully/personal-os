@@ -22,8 +22,6 @@ import {
   registerInputSchema,
   requestPasswordResetInputSchema,
   resetPasswordInputSchema,
-  serverCapabilitiesSchema,
-  serverCapabilityKeys,
   startGoogleAuthorizationInputSchema,
   textingAgentScopes,
   updateAccountSetupInputSchema,
@@ -60,7 +58,6 @@ import { createExecutionPolicyService } from "./execution-policy-service.js";
 import { createFinanceActivityService } from "./finance/activity-service.js";
 import { createFinanceAttentionService } from "./finance/attention-service.js";
 import { createFinanceBudgetBaselineQualificationService } from "./finance/baseline-qualification-service.js";
-import { createFinanceBlockedRunRepairs } from "./finance/blocked-run-repair.js";
 import { createFinanceBudgetPolicyService } from "./finance/budget-policy-service.js";
 import { loadFinanceAuthorization } from "./finance/context.js";
 import { createFinanceContextualQuestionService } from "./finance/contextual-question-service.js";
@@ -81,7 +78,6 @@ import { createFinanceOnboardingEvidenceLoader } from "./finance/onboarding-evid
 import { createFinanceOnboardingRepository } from "./finance/onboarding-repository.js";
 import { createFinanceOpeningPositionService } from "./finance/opening-position-service.js";
 import { createFinancePositionService } from "./finance/position-service.js";
-import { createFinanceQuestionBudget } from "./finance/question-budget-service.js";
 import { createFinanceReviewBacklogService } from "./finance/review-backlog-service.js";
 import { createFinanceReviewBatchService } from "./finance/review-batch-service.js";
 import { createFinanceSetupDraftService } from "./finance/setup-draft-service.js";
@@ -132,7 +128,7 @@ import { createOpenApiDocument } from "./openapi.js";
 import { createPinterestService } from "./pinterest-service.js";
 import { qaFixtureClockEnabled } from "./qa-fixture-clock.js";
 import { createFixedWindowRateLimiter } from "./rate-limit.js";
-import { readinessPayload, releaseSha } from "./release-revision.js";
+import { readinessPayload } from "./release-revision.js";
 import { createReminderService } from "./reminder-service.js";
 import { readBoundedRequestBody } from "./request-body.js";
 import { createRitualService } from "./ritual-service.js";
@@ -212,8 +208,6 @@ export type PersonalOsApp = Hono<AppEnv> & {
     linked: number;
     replayDue: number;
   }>;
-  supersedeFinanceDuplicateAccounts: () => Promise<{ owners: number; superseded: number }>;
-  applyFinanceQuestionBudgets: () => Promise<{ owners: number; assumed: number }>;
   backfillFinanceCashflowInsights: () => Promise<{ processed: number }>;
   backfillFinanceLedgerIntegrity: () => Promise<{
     confirmedMovements: number;
@@ -828,9 +822,8 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
     now,
     periodReviews: financePeriodReviews,
     position: financePosition,
-    repairs: createFinanceBlockedRunRepairs(dependencies.db, now),
-    status: financeStatus,
     verdicts: createFinanceGlanceService({ db: dependencies.db, now, budgets: finances }),
+    status: financeStatus,
   });
   const canonicalFinanceMaintenance = createFinanceMaintenanceIntentService({
     db: dependencies.db,
@@ -1059,7 +1052,7 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
   );
   app.onError(errorResponse);
   app.notFound((_context) => {
-    throw new AppError("route_not_found", "The requested endpoint does not exist.");
+    throw new AppError("not_found", "The requested endpoint does not exist.");
   });
 
   const rateLimitAuth: MiddlewareHandler<AppEnv> = async (context, next) => {
@@ -1086,16 +1079,6 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
   app.get("/v1/desktop-release", async (context) => context.json(await desktopRelease()));
 
   app.get("/health/live", (context) => context.json({ status: "ok" }));
-  // Clients render by what the server says it has, never by guessing from a 404.
-  app.get("/v1/capabilities", (context) => {
-    context.header("Cache-Control", "no-store");
-    return context.json(
-      serverCapabilitiesSchema.parse({
-        release: { sha: releaseSha() },
-        features: [...serverCapabilityKeys],
-      }),
-    );
-  });
   app.get("/health/ready", async (context) => {
     await dependencies.db.execute(sql`select 1`);
     context.header("Cache-Control", "no-store");
@@ -2028,12 +2011,6 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
     },
     async backfillFinanceProviderItems() {
       return financeProviderItems.backfillLegacyItems();
-    },
-    async applyFinanceQuestionBudgets() {
-      return createFinanceQuestionBudget(dependencies.db, now).apply();
-    },
-    async supersedeFinanceDuplicateAccounts() {
-      return financeProviderItems.supersedeDuplicateAccounts();
     },
     async backfillFinanceCashflowInsights() {
       return finances.backfillCashflowInsights();

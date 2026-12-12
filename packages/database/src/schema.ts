@@ -2868,14 +2868,6 @@ export const financeAccounts = pgTable(
     ),
     notes: text("notes"),
     includeInPlanning: boolean("include_in_planning").notNull().default(true),
-    /**
-     * The connected row that replaced this stale copy of the same bank account. A superseded row
-     * stays for its history but never counts in planning, freshness or maintenance blockers.
-     */
-    supersededByAccountId: uuid("superseded_by_account_id").references(
-      (): AnyPgColumn => financeAccounts.id,
-      { onDelete: "set null" },
-    ),
     ownershipType: text("ownership_type")
       .$type<"individual" | "joint" | "unknown">()
       .notNull()

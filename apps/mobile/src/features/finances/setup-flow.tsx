@@ -17,7 +17,6 @@ import { ActivityIndicator, AppState, Pressable, Text, TextInput, View } from "r
 import { toast } from "sonner-native";
 import { Icon } from "../../components/icons";
 import { spacing, useTheme } from "../../theme";
-import { useServerCapability } from "../capabilities/capabilities";
 import { useFinancePush } from "../notifications/finance-push-provider";
 import { accountStructure, accountsInOrder } from "./account-kind";
 import { amountCents, useCurrentSession } from "./budget-write";
@@ -45,17 +44,15 @@ import {
   Chips,
   Choice,
   card,
+  financeSetupAccent,
+  financeSetupPrimary,
   Hint,
   Lead,
   Line,
-  onSetupTint,
   Page,
   type PageProps,
   Question,
   Stack,
-  setupPlace,
-  setupTint,
-  setupWash,
   TextButton,
   YesNo,
 } from "./setup-pieces";
@@ -123,12 +120,7 @@ export function FinanceSetupFlow() {
   const client = useQueryClient();
   const current = useCurrentSession();
   const push = useFinancePush();
-  const hasDraft = useServerCapability("finance.setup_draft");
-  const draftQuery = useFinanceRead(
-    ["setup-draft"],
-    (api) => api.getFinanceSetupDraft(),
-    hasDraft === true,
-  );
+  const draftQuery = useFinanceRead(["setup-draft"], (api) => api.getFinanceSetupDraft());
   const onboarding = useFinanceRead(["onboarding"], (api) => api.getFinanceOnboarding());
   const accounts = useFinanceRead(["accounts"], (api) => api.listFinanceAccounts());
   const budget = useFinanceRead(["budget"], (api) => api.getFinanceBudget());
@@ -216,8 +208,7 @@ export function FinanceSetupFlow() {
   if (finished) return <FinanceSetupFinished summary={finished} />;
   // Waits for the Mail check too, so its page doesn't appear ahead of one already shown.
   if (!draft || !onboarding.data || !accounts.data || !asks || mail.isPending) {
-    const outdated = hasDraft === false;
-    const failed = outdated || draftQuery.isError || onboarding.isError || accounts.isError;
+    const failed = draftQuery.isError || onboarding.isError || accounts.isError;
     return (
       <Page
         step={0}
@@ -227,8 +218,6 @@ export function FinanceSetupFlow() {
         secondary={leave}
         secondaryLabel="Finish later"
         next={() => {
-          // The server may have updated since; ask it again what it can do.
-          void client.invalidateQueries({ queryKey: ["capabilities"] });
           void draftQuery.refetch();
           void onboarding.refetch();
           void accounts.refetch();
@@ -237,11 +226,7 @@ export function FinanceSetupFlow() {
         disabled={!failed}
       >
         {failed ? (
-          <Lead>
-            {outdated
-              ? "Setup needs a newer nohmi server than this one. Your bank data is safe; try again after it updates."
-              : "Setup couldn’t be loaded. Your bank data is safe; try again."}
-          </Lead>
+          <Lead>Setup couldn’t be loaded. Your bank data is safe; try again.</Lead>
         ) : (
           <ActivityIndicator accessibilityLabel="Loading what nohmi found" />
         )}
@@ -438,8 +423,6 @@ export function FinanceSetupFlow() {
     secondary: leave,
     secondaryLabel: "Finish later",
     disabled: pending,
-    later: leave,
-    place: setupPlace(steps, active),
   };
 
   if (active === "connect") return <ConnectAccountsStep common={common} />;
@@ -946,8 +929,8 @@ function Verdict({ draft }: { draft: FinanceSetupDraft }) {
           testID="setup-draft-badge"
           style={{
             alignSelf: "flex-start",
-            color: setupTint(t),
-            backgroundColor: setupWash(t),
+            color: financeSetupPrimary,
+            backgroundColor: `${financeSetupAccent}66`,
             borderRadius: 999,
             paddingHorizontal: 10,
             paddingVertical: 3,
@@ -978,7 +961,7 @@ function Verdict({ draft }: { draft: FinanceSetupDraft }) {
         <Text style={{ color: t.ink, fontSize: 17, fontWeight: "600" }}>What nohmi found</Text>
         {found.map((line) => (
           <View key={line} style={{ flexDirection: "row", gap: spacing.sm, alignItems: "center" }}>
-            <Icon name="check" size={18} color={setupTint(t)} />
+            <Icon name="check" size={18} color={financeSetupPrimary} />
             <Text style={{ flex: 1, color: t.ink, fontSize: 16, lineHeight: 22 }}>{line}</Text>
           </View>
         ))}
@@ -1125,13 +1108,13 @@ function BillRow({
             height: 28,
             borderRadius: 8,
             borderWidth: 2,
-            borderColor: decision.keep ? setupTint(t) : t.line,
-            backgroundColor: decision.keep ? setupTint(t) : "transparent",
+            borderColor: decision.keep ? financeSetupPrimary : t.line,
+            backgroundColor: decision.keep ? financeSetupPrimary : "transparent",
             alignItems: "center",
             justifyContent: "center",
           }}
         >
-          {decision.keep && <Icon name="check" size={16} color={onSetupTint(t)} />}
+          {decision.keep && <Icon name="check" size={16} color="#ffffff" />}
         </Pressable>
         <Pressable
           accessibilityRole="button"

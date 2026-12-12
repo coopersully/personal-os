@@ -78,7 +78,7 @@ export function FinanceOccurrenceScreen() {
   const route = { key: params.key ?? "", from: params.from ?? "", to: params.to ?? "" };
   return (
     <>
-      <Stack.Screen options={{ title: "Expected item" }} />
+      <Stack.Screen options={{ title: "expected item" }} />
       <ReadState query={query}>
         {occurrence ? (
           <FinanceScreen title={occurrence.displayName}>
@@ -482,7 +482,7 @@ export function FinanceOccurrenceMatch() {
   const form = opened.current;
   return (
     <ReadState query={until(query, settled)}>
-      <Stack.Screen options={{ title: "Match" }} />
+      <Stack.Screen options={{ title: "match" }} />
       {form ? (
         "match" in form ? (
           <MatchForm {...form.match} />

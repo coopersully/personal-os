@@ -155,6 +155,16 @@ describe.sequential("Finances glance", () => {
   async function ready(rent = 120_000) {
     const person = await owner();
     const account = await checking(person.id);
+    await database.db.insert(financeBalanceSnapshots).values(
+      ["2026-12-06", "2026-12-07"].map((day) => ({
+        userId: person.id,
+        accountId: account.id,
+        observedAt: new Date(`${day}T15:30:00Z`),
+        observedOn: day,
+        currencyCode: "USD",
+        balanceCents: 250000,
+      })),
+    );
     await payday(person.id, account.id);
     const rentBill = await bill(person.id, account.id, "Rent", rent, "2026-12-08");
     return { person, account, rentBill };
@@ -371,7 +381,10 @@ describe.sequential("Finances glance", () => {
   /** Safe to spend on the Finances page, in cents. */
   const safeToSpendCents = async (userId: string) =>
     Math.round(
-      (await createFinanceService({ db: database.db, now }).getForecast(userId)).safeToSpend * 100,
+      required(
+        (await createFinanceService({ db: database.db, now }).getForecast(userId)).safeToSpend ??
+          undefined,
+      ) * 100,
     );
 
   it("counts a manual checking account and dates the verdict by its last edit, as Safe to spend does", async () => {
@@ -510,6 +523,37 @@ describe.sequential("Finances glance", () => {
     });
   });
 
+  it("rejects stale evidence and changes after the last observation", async () => {
+    const { person, account } = await ready();
+    clock = new Date("2026-12-09T16:00:00Z");
+    expect((await service().getFinanceGlance(person.id)).leftToSpend).toBeNull();
+    clock = firstRead;
+    await database.db
+      .update(financeAccounts)
+      .set({ balance: 500000 })
+      .where(eq(financeAccounts.id, account.id));
+    expect((await service().getFinanceGlance(person.id)).leftToSpend).toBeNull();
+  });
+  it("withholds both surfaces until two distinct sync days exist", async () => {
+    const person = await owner();
+    const account = await checking(person.id);
+    await payday(person.id, account.id);
+    await database.db.insert(financeBalanceSnapshots).values({
+      userId: person.id,
+      accountId: account.id,
+      observedOn: "2026-12-07",
+      observedAt: lastSynced,
+      balanceCents: 250000,
+      currencyCode: "USD",
+    });
+    expect(await service().getFinanceGlance(person.id)).toMatchObject({
+      state: "cant_tell",
+      leftToSpend: null,
+    });
+    expect(
+      await createFinanceService({ db: database.db, now }).getForecast(person.id),
+    ).toMatchObject({ safeToSpend: null, lowestProjectedBalance: null });
+  });
   it("can't tell without a regular payday", async () => {
     const person = await owner();
     const account = await checking(person.id);

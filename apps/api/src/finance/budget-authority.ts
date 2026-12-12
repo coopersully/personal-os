@@ -18,20 +18,17 @@ export function isActiveBudgetAction(actionKind: string, input: Record<string, u
   );
 }
 
-/**
- * A budget is the person's plan, so only the person approves one: review bypass is standing
- * consent for bookkeeping, never for activating or changing a budget, in any channel. The
- * `bypassEnabled` argument is accepted for callers' compatibility and deliberately ignored.
- */
 export function requireBudgetApproval(
   principal: Pick<Principal, "actorType" | "actorId" | "userId" | "scopes">,
-  _bypassEnabled = false,
+  bypassEnabled = false,
 ) {
   const human = principal.actorType === "user" && principal.actorId === principal.userId;
-  if (!principal.scopes.has("finances:write") || !human)
+  const agent =
+    principal.actorType === "agent" && bypassEnabled && principal.scopes.has("finances:execute");
+  if (!principal.scopes.has("finances:write") || (!human && !agent))
     throw new AppError(
       "forbidden",
-      "Only the owner can approve a budget. Submit the exact change for their approval.",
+      "Budget approval requires the owner or an execution agent with review bypass enabled.",
     );
 }
 

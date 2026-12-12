@@ -825,7 +825,7 @@ describe.sequential("durable notifications", () => {
           maintenanceRunId: run.id,
           candidateId: candidate.id,
           candidateRevision: candidate.revision,
-          prompt: "Which category fits this charge?",
+          prompt: "What did this transaction represent?",
         },
       })
       .where(eq(financeReviewCases.id, created.question.reviewCaseId));

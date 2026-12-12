@@ -15,11 +15,9 @@ const agent: Principal = {
 };
 
 describe("Finance standing approval", () => {
-  it("never lets an agent approve a budget, even with review bypass", () => {
-    expect(() => requireBudgetApproval(agent, true)).toThrow("Only the owner can approve a budget");
-    expect(() => requireBudgetApproval(agent, false)).toThrow(
-      "Only the owner can approve a budget",
-    );
+  it("allows execution agents to approve budgets only with enabled bypass", () => {
+    expect(() => requireBudgetApproval(agent, true)).not.toThrow();
+    expect(() => requireBudgetApproval(agent, false)).toThrow("review bypass");
     for (const scopes of [[], ["finances:write"], ["finances:execute"]] as const)
       expect(() => requireBudgetApproval({ ...agent, scopes: new Set(scopes) }, true)).toThrow();
   });

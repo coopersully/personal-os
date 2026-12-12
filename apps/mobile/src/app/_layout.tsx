@@ -1,11 +1,9 @@
 import { Stack } from "expo-router";
-import { useCallback, useEffect, useState } from "react";
-import { Pressable, Text, View } from "react-native";
+import { ActivityIndicator, Pressable, Text, View } from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { toast } from "sonner-native";
 import { AppToaster } from "../components/app-toaster";
 import { stackChromeOptions } from "../components/editor-header";
-import { LaunchMark, LaunchMarkStill } from "../components/launch-mark";
 import { AuthProvider, useAuth } from "../features/auth/context";
 import { PreviewProvider } from "../features/briefing/context";
 import { LinkOpener } from "../features/links/opener";
@@ -28,43 +26,36 @@ export default function RootLayout() {
 function AuthenticatedLayout() {
   const t = useTheme();
   const { state, session } = useAuth();
-  const checking = state.status === "checking";
-  const settled = !checking && state.status !== "unavailable";
-  // The launch mark plays once per session check: it returns if the session is checked again.
-  const [markDone, setMarkDone] = useState(false);
-  useEffect(() => {
-    if (checking) setMarkDone(false);
-  }, [checking]);
-  const finishMark = useCallback(() => setMarkDone(true), []);
-  return (
-    <View style={{ flex: 1, backgroundColor: t.canvas }}>
-      {settled ? (
-        <AppRoutes />
-      ) : (
-        !checking && (
-          <View style={{ flex: 1, alignItems: "center", justifyContent: "center", gap: 20 }}>
-            <LaunchMarkStill />
-            <Pressable
-              accessibilityRole="button"
-              onPress={() =>
-                void session
-                  .restore()
-                  .catch(() => toast.error("Couldn’t check your session. Please try again."))
-              }
-              style={{ padding: 20 }}
-            >
-              <Text style={{ color: t.ink }}>Retry connection</Text>
-            </Pressable>
-          </View>
-        )
-      )}
-      {(checking || (settled && !markDone)) && <LaunchMark ready={settled} onDone={finishMark} />}
-    </View>
-  );
-}
-function AppRoutes() {
-  const t = useTheme();
-  const { state } = useAuth();
+  if (state.status === "checking" || state.status === "unavailable") {
+    return (
+      <View
+        style={{
+          flex: 1,
+          alignItems: "center",
+          justifyContent: "center",
+          gap: 20,
+          backgroundColor: t.canvas,
+        }}
+      >
+        <Text style={{ color: t.ink, fontSize: 26, fontWeight: "600" }}>nohmi</Text>
+        {state.status === "checking" ? (
+          <ActivityIndicator accessibilityLabel="Checking your session" color={t.ink} />
+        ) : (
+          <Pressable
+            accessibilityRole="button"
+            onPress={() =>
+              void session
+                .restore()
+                .catch(() => toast.error("Couldn’t check your session. Please try again."))
+            }
+            style={{ padding: 20 }}
+          >
+            <Text style={{ color: t.ink }}>Retry connection</Text>
+          </Pressable>
+        )}
+      </View>
+    );
+  }
   return (
     <MobileDataProvider key={state.user?.id ?? "signed-out"}>
       <PreviewProvider>
@@ -95,31 +86,29 @@ function AppRoutes() {
             <Stack.Screen name="calendar-event-edit" options={{ title: "event" }} />
             <Stack.Screen name="calendar-event-blocks" options={{ title: "block time" }} />
             <Stack.Screen name="memory" options={{ title: "Memory" }} />
-            <Stack.Screen name="finance-budget-category" options={{ title: "Category budget" }} />
+            <Stack.Screen name="finance-budget-category" options={{ title: "category budget" }} />
             <Stack.Screen
               name="finance-budget-edit"
-              options={{ title: "Edit budget", presentation: "modal" }}
+              options={{ title: "edit budget", presentation: "modal" }}
             />
             <Stack.Screen name="finance-notification" options={{ title: "Finance update" }} />
             <Stack.Screen name="finance-chat-reference" options={{ title: "Finance reference" }} />
-            <Stack.Screen name="finance-account" options={{ title: "Account" }} />
-            <Stack.Screen name="finance-account-edit" options={{ title: "Edit account" }} />
+            <Stack.Screen name="finance-account" options={{ title: "account" }} />
+            <Stack.Screen name="finance-account-edit" options={{ title: "edit account" }} />
             <Stack.Screen
               name="finance-account-duplicate"
-              options={{ title: "Duplicate account" }}
+              options={{ title: "duplicate account" }}
             />
             <Stack.Screen
               name="finance-transaction-edit"
-              options={{ title: "Edit transaction", presentation: "modal" }}
+              options={{ title: "edit transaction", presentation: "modal" }}
             />
-            <Stack.Screen name="finance-transaction" options={{ title: "Transaction" }} />
-            <Stack.Screen name="finance-setup" options={{ title: "Finance setup" }} />
-            <Stack.Screen name="finance-automations" options={{ title: "Automations" }} />
-            <Stack.Screen name="finance-settings" options={{ title: "Finances settings" }} />
-            <Stack.Screen name="finance-activity" options={{ title: "Activity" }} />
+            <Stack.Screen name="finance-transaction" options={{ title: "transaction" }} />
+            <Stack.Screen name="finance-setup" options={{ title: "finance setup" }} />
+            <Stack.Screen name="finance-automations" options={{ title: "automations" }} />
             <Stack.Screen
               name="finance-automation-new"
-              options={{ title: "Register automation" }}
+              options={{ title: "register automation" }}
             />
             <Stack.Screen name="task-preferences" options={{ title: "task preferences" }} />
             <Stack.Screen name="task-browser" options={{ title: "tasks" }} />

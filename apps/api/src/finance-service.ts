@@ -114,9 +114,7 @@ import {
   idSchema,
   localDateAt,
   localDateToIso,
-  matchTransferLadder,
   reconcileAccountBalance,
-  summarizeTransferLadder,
   toCents,
 } from "@personal-os/domain";
 import {
@@ -210,13 +208,12 @@ import {
 import { detectFinanceAnomalies } from "./finance-anomaly-service.js";
 import {
   cadenceFromDates,
-  continuedPayers,
   forecastCashflow,
   obsoleteMissingAlertIds,
   selectEffectiveRecord,
-  steadyAmounts,
 } from "./finance-cashflow.js";
 import { parseFinanceCsv } from "./finance-csv.js";
+import { defaultFinanceHealthPolicy } from "./finance-health.js";
 import { evaluateMerchantEvidence } from "./finance-merchant-evidence.js";
 import { monthlyAmount, reliableMonthlyCapacity } from "./finance-planning.js";
 import { createFinanceProviderItemService } from "./finance-provider-item-service.js";
@@ -350,13 +347,6 @@ const defaultCategories = [
 
 const initialAgentThreshold = 0.985;
 const rentCategory = "RENT_AND_UTILITIES";
-const transferRationale = {
-  counterparty_identity:
-    "Matched as movement between accounts: the description names the other account.",
-  exact_pair: "Matched as movement between accounts, not new spending.",
-  known_route: "Matched as movement between accounts on a route already confirmed.",
-  one_to_many: "Matched as one movement split across accounts the same day.",
-} as const;
 const transferCategory = "Transfers";
 
 type DecisionSource = "agent" | "provider" | "rule" | "user";
@@ -2055,7 +2045,9 @@ export function createFinanceService({
    */
   async function reconcileAccounts(
     userId: string,
-    accounts: ReadonlyArray<Pick<typeof financeAccounts.$inferSelect, "id" | "kind">>,
+    accounts: ReadonlyArray<
+      Pick<typeof financeAccounts.$inferSelect, "id" | "kind" | "balance" | "currencyCode">
+    >,
   ) {
     if (accounts.length === 0) return [];
     const ids = accounts.map((account) => account.id);
@@ -2066,6 +2058,7 @@ export function createFinanceService({
           accountId: financeBalanceSnapshots.accountId,
           balanceCents: financeBalanceSnapshots.balanceCents,
           observedOn: financeBalanceSnapshots.observedOn,
+          currencyCode: financeBalanceSnapshots.currencyCode,
         })
         .from(financeBalanceSnapshots)
         .where(
@@ -2094,10 +2087,19 @@ export function createFinanceService({
           ),
         ),
     ]);
-    return accounts.map((account) =>
-      reconcileAccountBalance({
+    return accounts.map((account) => {
+      const evidence = snapshots.filter((snapshot) => snapshot.accountId === account.id);
+      if (
+        evidence.length &&
+        (!account.currencyCode ||
+          evidence.some((row) => row.currencyCode !== account.currencyCode) ||
+          evidence.at(-1)?.balanceCents !== account.balance)
+      ) {
+        return { state: "unverifiable", reason: "balance_unknown", accountId: account.id } as const;
+      }
+      return reconcileAccountBalance({
         accountId: account.id,
-        snapshots: snapshots.filter((snapshot) => snapshot.accountId === account.id),
+        snapshots: evidence,
         movements: movements
           .filter((item) => item.accountId === account.id)
           .map((item) => ({
@@ -2109,8 +2111,8 @@ export function createFinanceService({
             }),
             pending: item.pending,
           })),
-      }),
-    );
+      });
+    });
   }
 
   async function reconcileBudgetTransfers(
@@ -2231,58 +2233,32 @@ export function createFinanceService({
           isMovementCandidate(item),
       );
       const pairedIds = new Set<string>();
-      const ownAccounts = await tx
-        .select({
-          id: financeAccounts.id,
-          mask: financeAccounts.providerAccountMask,
-          name: financeAccounts.name,
-        })
-        .from(financeAccounts)
-        .where(eq(financeAccounts.userId, userId));
-      // Routes already proven by an earlier match or a person's confirmation.
-      const routeGroups = new Map<string, Array<typeof financeTransactions.$inferSelect>>();
-      for (const item of candidateRows) {
-        if (
-          item.transferGroupId === null ||
-          (item.reconciliationStatus !== "matched" && item.reconciliationStatus !== "confirmed")
-        )
-          continue;
-        routeGroups.set(item.transferGroupId, [
-          ...(routeGroups.get(item.transferGroupId) ?? []),
-          item,
-        ]);
-      }
-      const knownRoutes = [...routeGroups.values()].flatMap((rows) => {
-        const from = rows.filter((item) => movementDirection(item) === "expense");
-        const to = rows.filter((item) => movementDirection(item) === "income");
-        return from.flatMap((out) =>
-          to.map((into) => ({ fromAccountId: out.accountId, toAccountId: into.accountId })),
+      const compatibleCounterparts = (item: typeof financeTransactions.$inferSelect) =>
+        movementCandidates.filter(
+          (candidate) =>
+            candidate.id !== item.id &&
+            candidate.accountId !== item.accountId &&
+            movementDirection(candidate) !== null &&
+            movementDirection(item) !== null &&
+            movementDirection(candidate) !== movementDirection(item) &&
+            candidate.amount === item.amount &&
+            item.currencyCode !== null &&
+            candidate.currencyCode === item.currencyCode &&
+            Math.abs(
+              Date.parse(`${candidate.transactionDate}T12:00:00Z`) -
+                Date.parse(`${item.transactionDate}T12:00:00Z`),
+            ) <=
+              3 * 24 * 60 * 60 * 1000,
         );
-      });
-      const rowById = new Map(movementCandidates.map((item) => [item.id, item]));
-      const ladder = matchTransferLadder({
-        accounts: ownAccounts,
-        knownRoutes,
-        legs: movementCandidates.flatMap((item) => {
-          const direction = movementDirection(item);
-          if (direction !== "expense" && direction !== "income") return [];
-          return [
-            {
-              accountId: item.accountId,
-              amountCents: Math.abs(item.amount),
-              currencyCode: item.currencyCode,
-              date: item.transactionDate,
-              description: item.merchant,
-              direction: direction === "expense" ? ("out" as const) : ("in" as const),
-              id: item.id,
-            },
-          ];
-        }),
-      });
-      for (const match of ladder) {
-        const ids = [...match.outIds, ...match.inIds];
-        const group = ids.flatMap((id) => rowById.get(id) ?? []);
-        for (const id of ids) pairedIds.add(id);
+      for (const debit of movementCandidates) {
+        if (movementDirection(debit) !== "expense" || pairedIds.has(debit.id)) continue;
+        const matches = compatibleCounterparts(debit);
+        const credit = matches.length === 1 ? matches[0] : undefined;
+        if (!credit || compatibleCounterparts(credit).length !== 1 || pairedIds.has(credit.id)) {
+          continue;
+        }
+        pairedIds.add(debit.id);
+        pairedIds.add(credit.id);
         const transferGroupId = randomUUID();
         await tx
           .update(financeTransactions)
@@ -2290,7 +2266,7 @@ export function createFinanceService({
             category: transferCategory,
             categoryConfidence: 10_000,
             categoryId: transfers.id,
-            categoryRationale: transferRationale[match.rung],
+            categoryRationale: "Matched as movement between accounts, not new spending.",
             categorySource: "rule",
             direction: "transfer",
             needsReview: false,
@@ -2298,7 +2274,12 @@ export function createFinanceService({
             transferGroupId,
             updatedAt: now(),
           })
-          .where(and(eq(financeTransactions.userId, userId), inArray(financeTransactions.id, ids)));
+          .where(
+            and(
+              eq(financeTransactions.userId, userId),
+              inArray(financeTransactions.id, [debit.id, credit.id]),
+            ),
+          );
         const auditContext =
           context ??
           ({
@@ -2310,7 +2291,7 @@ export function createFinanceService({
             requestId: `finance-reconciliation:${userId}`,
           } as const);
         await tx.insert(auditEvents).values(
-          group.map((item) =>
+          [debit, credit].map((item) =>
             auditValues({
               action: "finance.transfer_reconciled",
               after: {
@@ -2318,7 +2299,6 @@ export function createFinanceService({
                 ...(context ? maintenanceAuditAttribution(context, sourceFor(item)) : {}),
                 reconciliationStatus: "matched",
                 transferGroupId,
-                transferRung: match.rung,
               },
               before: {
                 direction: item.direction,
@@ -2332,7 +2312,6 @@ export function createFinanceService({
           ),
         );
       }
-
       if (pairedIds.size > 0) {
         await tx
           .update(financeReviewCases)
@@ -2429,7 +2408,7 @@ export function createFinanceService({
           }
         }
       }
-      return { paired: ladder.length, transfers: pairedIds.size };
+      return { paired: pairedIds.size / 2, transfers: pairedIds.size };
     });
   }
   async function repairHeuristicTransfers(
@@ -4054,16 +4033,6 @@ export function createFinanceService({
         expensesByMerchant.set(key, [...(expensesByMerchant.get(key) ?? []), item]);
       }
     }
-    // A payer that renamed itself continues its earlier stream rather than starting over.
-    for (const [renamed, payer] of continuedPayers(incomeByPayer)) {
-      incomeByPayer.set(
-        payer,
-        [...(incomeByPayer.get(payer) ?? []), ...(incomeByPayer.get(renamed) ?? [])].toSorted(
-          (a, b) => a.transactionDate.localeCompare(b.transactionDate),
-        ),
-      );
-      incomeByPayer.delete(renamed);
-    }
     for (const [payer, rows] of incomeByPayer) {
       const cadence = cadenceFromDates(rows.map((row) => row.transactionDate));
       if (!cadence || !["weekly", "biweekly", "monthly"].includes(cadence.cadence)) continue;
@@ -4194,17 +4163,10 @@ export function createFinanceService({
             a.createdAt.getTime() - b.createdAt.getTime() ||
             a.id.localeCompare(b.id),
         );
-      // A bill needs evidence: regular spacing, and amounts that stay close unless it is a
-      // known subscription. Three similar-looking dates alone no longer make a bill.
-      const evidenced =
-        lastRow !== undefined &&
-        cadence.regular &&
-        (isSubscription(lastRow) || steadyAmounts(rows.map((row) => row.amount)));
       const everyday =
-        !evidenced ||
-        (lastRow !== undefined &&
-          !isSubscription(lastRow) &&
-          rows.filter(isEverydaySpending).length * 2 >= rows.length);
+        lastRow !== undefined &&
+        !isSubscription(lastRow) &&
+        rows.filter(isEverydaySpending).length * 2 >= rows.length;
       // An inferred bill still waiting for review is withdrawn when it's everyday spending, or when
       // it repeats a bill the person already has; what the person confirmed always stays.
       const confirmed = matches.some((row) => row.source === "user");
@@ -5700,13 +5662,42 @@ export function createFinanceService({
           provider: account.provider,
           providerSubtype: account.providerSubtype,
           connectionId: account.providerItemRecordId ?? account.providerItemId ?? null,
-          // The person's answer to "What is it?" decides, ahead of any inference.
+          includeInPlanning: account.includeInPlanning,
           confirmedRole: account.confirmedRole,
-          includeInPlanning: account.includeInPlanning && account.supersededByAccountId === null,
         })),
       );
       const spending = new Set(split.spendingIds);
-      const spendingAccounts = accounts.filter((account) => spending.has(account.id));
+      const spendingAccounts = accounts.filter(
+        (account) =>
+          spending.has(account.id) &&
+          (account.provider === "manual" || account.status === "connected"),
+      );
+      const synced = spendingAccounts.filter((account) => account.provider !== "manual");
+      const checks = await reconcileAccounts(userId, synced);
+      const unreconciledAccounts = synced
+        .filter(
+          (account) =>
+            !checks.some(
+              (check) =>
+                check.accountId === account.id &&
+                check.state === "reconciled" &&
+                account.lastSyncedAt !== null &&
+                asOf.getTime() - account.lastSyncedAt.getTime() <=
+                  defaultFinanceHealthPolicy.staleAfterHours * 3600000 &&
+                account.lastSyncedAt <= asOf &&
+                check.through === account.lastSyncedAt?.toISOString().slice(0, 10),
+            ),
+        )
+        .map((account) => account.name);
+      const verified =
+        spendingAccounts.length > 0 &&
+        !unreconciledAccounts.length &&
+        spendingAccounts.every(
+          (account) =>
+            account.balance !== null &&
+            (account.provider === "manual" || account.syncState === "current"),
+        ) &&
+        new Set(spendingAccounts.map((account) => account.currencyCode)).size === 1;
       const cash = spendingAccounts.reduce((total, account) => total + (account.balance ?? 0), 0);
       const horizon =
         profile?.nextPayday ??
@@ -5738,6 +5729,8 @@ export function createFinanceService({
         split,
         accounts,
         spendingAccounts,
+        verified,
+        unreconciledAccounts,
         forecast,
         obligationsBeforeHorizon: obligationEvents.filter(
           (event) =>
@@ -5748,17 +5741,17 @@ export function createFinanceService({
       };
     },
     async getForecast(userId: string): Promise<FinanceForecast> {
-      const { asOf, split, forecast } = await this.getSafeToSpendBasis(userId);
+      const { asOf, split, forecast, verified } = await this.getSafeToSpendBasis(userId);
       return {
         asOf: asOf.toISOString(),
-        lowestProjectedBalance: forecast.lowestBalance / 100,
-        lowestProjectedDate: forecast.lowestDate,
+        lowestProjectedBalance: verified ? forecast.lowestBalance / 100 : null,
+        lowestProjectedDate: verified ? forecast.lowestDate : null,
         projectedBalanceAtNextPayday:
-          forecast.projectedBalance === null ? null : forecast.projectedBalance / 100,
+          !verified || forecast.projectedBalance === null ? null : forecast.projectedBalance / 100,
         // Posted expenses have already changed the synchronized cash balance;
         // expected reimbursements are not forecast income, so subtracting their
         // outstanding amount here would count the same outflow twice.
-        safeToSpend: Math.max(0, forecast.lowestBalance) / 100,
+        safeToSpend: verified ? Math.max(0, forecast.lowestBalance) / 100 : null,
         upcomingIncome: forecast.upcomingIncome / 100,
         upcomingObligations: forecast.upcomingObligations / 100,
         spendingAssumptions: split.assumptions.map(financeSpendingAssumptionText),
@@ -10021,17 +10014,6 @@ export function createFinanceService({
         statedAnnualIncome,
       };
     },
-    /** Reconciliation of the given accounts, for the verdict gate. */
-    async reconcileAccounts(userId: string, accountIds: readonly string[]) {
-      if (accountIds.length === 0) return [];
-      const rows = await db
-        .select({ id: financeAccounts.id, kind: financeAccounts.kind })
-        .from(financeAccounts)
-        .where(
-          and(eq(financeAccounts.userId, userId), inArray(financeAccounts.id, [...accountIds])),
-        );
-      return reconcileAccounts(userId, rows);
-    },
     async getLedgerHealth(userId: string): Promise<FinanceLedgerHealth> {
       const [accounts, transactions, reviews] = await Promise.all([
         db.select().from(financeAccounts).where(eq(financeAccounts.userId, userId)),
@@ -10060,67 +10042,25 @@ export function createFinanceService({
         ].join(":");
         duplicateKeys.set(key, (duplicateKeys.get(key) ?? 0) + 1);
       }
-      const reconciliation = await reconcileAccounts(
-        userId,
-        accounts.filter(
-          (account) =>
-            account.provider !== "manual" &&
-            account.includeInPlanning &&
-            account.supersededByAccountId === null,
-        ),
-      );
-      const open = transactions.filter(
-        (item) =>
-          !item.pending &&
-          item.reconciliationStatus !== "matched" &&
-          item.reconciliationStatus !== "confirmed" &&
-          (item.reconciliationStatus === "candidate" || item.direction === "transfer"),
-      );
-      const ladderDirection = (item: (typeof transactions)[number]) =>
-        item.direction === "transfer" ? item.providerDirection : item.direction;
-      const transferLadder = summarizeTransferLadder(
-        open.filter((item) => item.reconciliationStatus === "candidate").map((item) => item.id),
-        matchTransferLadder({
-          accounts: accounts.map((account) => ({
-            id: account.id,
-            mask: account.providerAccountMask,
-            name: account.name,
-          })),
-          legs: open.flatMap((item) => {
-            const direction = ladderDirection(item);
-            if (direction !== "expense" && direction !== "income") return [];
-            return [
-              {
-                accountId: item.accountId,
-                amountCents: Math.abs(item.amount),
-                currencyCode: item.currencyCode,
-                date: item.transactionDate,
-                description: item.merchant,
-                direction: direction === "expense" ? ("out" as const) : ("in" as const),
-                id: item.id,
-              },
-            ];
-          }),
-        }),
-      );
-      const forecast = financeForecastScorecard(
-        (
-          await db
-            .select({ outcome: financeVerdictPredictions.outcome })
-            .from(financeVerdictPredictions)
-            .where(
-              and(
-                eq(financeVerdictPredictions.userId, userId),
-                isNotNull(financeVerdictPredictions.outcome),
-              ),
-            )
-        ).flatMap((row) => (row.outcome ? [row.outcome] : [])),
-      );
       return {
         asOf: now().toISOString(),
-        forecast,
-        reconciliation,
-        transferLadder,
+        reconciliation: await reconcileAccounts(
+          userId,
+          accounts.filter((a) => a.provider !== "manual" && a.includeInPlanning),
+        ),
+        forecast: financeForecastScorecard(
+          (
+            await db
+              .select({ outcome: financeVerdictPredictions.outcome })
+              .from(financeVerdictPredictions)
+              .where(
+                and(
+                  eq(financeVerdictPredictions.userId, userId),
+                  isNotNull(financeVerdictPredictions.outcome),
+                ),
+              )
+          ).flatMap((row) => (row.outcome ? [row.outcome] : [])),
+        ),
         balanceOnlyAccounts: accounts.filter(
           (account) => !transactions.some((item) => item.accountId === account.id),
         ).length,

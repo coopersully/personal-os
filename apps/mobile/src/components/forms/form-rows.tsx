@@ -174,7 +174,6 @@ export function SearchField(props: TextInputProps & { accessibilityLabel: string
       placeholderTextColor={t.secondary}
       returnKeyType="search"
       autoCorrect={false}
-      autoCapitalize="none"
       {...props}
       style={[
         {

@@ -43,18 +43,6 @@ vi.mock("../features/tasks/data", async () => {
     },
   };
 });
-vi.mock("../components/launch-mark", async () => {
-  const { useEffect } = await import("react");
-  return {
-    LaunchMark: ({ ready, onDone }: { ready: boolean; onDone: () => void }) => {
-      useEffect(() => {
-        if (ready) onDone();
-      }, [ready, onDone]);
-      return ready ? <span data-testid="mark-exit" /> : <span role="progressbar" />;
-    },
-    LaunchMarkStill: () => <span data-testid="mark-still" />,
-  };
-});
 vi.mock("../features/links/opener", () => ({ LinkOpener: () => <div data-testid="links" /> }));
 vi.mock("sonner-native", () => ({ toast: { error: h.error } }));
 vi.mock("expo-router", () => ({
@@ -78,8 +66,6 @@ it("blocks protected routes while checking or offline and reports failed retries
   h.status = "unavailable";
   h.restore.mockRejectedValueOnce(new Error("offline"));
   rerender(<RootLayout />);
-  expect(screen.queryByRole("progressbar")).not.toBeInTheDocument();
-  expect(screen.getByTestId("mark-still")).toBeVisible();
   fireEvent.click(screen.getByRole("button", { name: "Retry connection" }));
   await waitFor(() =>
     expect(h.error).toHaveBeenCalledWith("Couldn’t check your session. Please try again."),
@@ -113,20 +99,4 @@ it("admits only the correct routes and remounts account data when the owner chan
   rerender(<RootLayout />);
   expect(h.mounts).toContain("clear:two");
   expect(screen.queryByText("task-editor")).not.toBeInTheDocument();
-});
-it("plays the launch mark out once the session settles and again on the next check", () => {
-  h.status = "checking";
-  h.user = undefined;
-  const { rerender } = render(<RootLayout />);
-  expect(screen.getByRole("progressbar")).toBeVisible();
-  h.status = "signedIn";
-  h.user = { id: "one" };
-  rerender(<RootLayout />);
-  // The routes render under the mark, and the mark leaves once its exit finishes.
-  expect(screen.getByText("(workspaces)")).toBeVisible();
-  expect(screen.queryByTestId("mark-exit")).not.toBeInTheDocument();
-  expect(screen.queryByRole("progressbar")).not.toBeInTheDocument();
-  h.status = "checking";
-  rerender(<RootLayout />);
-  expect(screen.getByRole("progressbar")).toBeVisible();
 });

@@ -7,7 +7,6 @@ import { View } from "react-native";
 import { toast } from "sonner-native";
 import { Action, Actions } from "../../components/forms/form-rows";
 import { SettingsAccentProvider } from "../../components/settings-accent";
-import { relative } from "../../components/when";
 import { useFinance, useFinanceRead } from "./data";
 import { appliedRecord, confirmedRejection } from "./mutations";
 import { Card, Copy, FinanceRow, FinanceScreen, ReadState, Section } from "./ui";
@@ -90,7 +89,7 @@ export function LedgerChecks() {
   const flag = (value: number) => (value > 0 ? ("attention" as const) : undefined);
   return (
     <FinanceScreen title="Ledger checks">
-      <Stack.Screen options={{ title: "Ledger checks" }} />
+      <Stack.Screen options={{ title: "ledger checks" }} />
       <SettingsAccentProvider workspace="finances">
         <ReadState query={health}>
           {checks ? (
@@ -145,20 +144,16 @@ export function LedgerChecks() {
                     router.push({ pathname: "/finance-reviews", params: { view: "backlog" } })
                   }
                 />
-                <FinanceRow
-                  centered
-                  title="Check again"
-                  subtitle={`Last checked ${relative(checks.asOf)}`}
-                  icon="refresh"
-                  disabled={locked}
-                  onPress={() => void run()}
-                />
               </Card>
+              <Copy secondary>{`Checked ${new Date(checks.asOf).toLocaleString()}.`}</Copy>
             </>
           ) : (
             <Copy secondary>Ledger checks are unavailable.</Copy>
           )}
         </ReadState>
+        <Actions inset={false}>
+          <Action label="Run checks again" disabled={locked} onPress={() => void run()} />
+        </Actions>
         <Section title="Alerts">
           <ReadState query={alerts}>
             <View style={{ gap: 12 }}>

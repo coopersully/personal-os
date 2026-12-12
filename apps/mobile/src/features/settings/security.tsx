@@ -9,7 +9,6 @@ import { SectionNote } from "../../components/forms/section-content";
 import { useDirtyDismiss } from "../../components/forms/use-dirty-dismiss";
 import { Icon } from "../../components/icons";
 import { SettingDetail, SettingLabel } from "../../components/settings-row-content";
-import { day } from "../../components/when";
 import { spacing, useTheme } from "../../theme";
 import { useAuth } from "../auth/context";
 import { Action, confirm, Field, FormBody, Section, State, styles } from "../tasks/ui";
@@ -374,7 +373,7 @@ function Security({
                         ? "Redeemed"
                         : new Date(invite.expiresAt) < new Date()
                           ? "Expired"
-                          : `Expires ${day(invite.expiresAt)}`}
+                          : `Expires ${new Date(invite.expiresAt).toLocaleDateString()}`}
                     </Text>
                   </View>
                 ))}

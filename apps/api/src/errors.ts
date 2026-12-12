@@ -10,7 +10,6 @@ export type ErrorCode =
   | "invalid_request"
   | "not_found"
   | "rate_limited"
-  | "route_not_found"
   | "service_unavailable"
   | "unauthorized"
   | "unprocessable";
@@ -23,8 +22,6 @@ const statuses = {
   invalid_request: 400,
   not_found: 404,
   rate_limited: 429,
-  // A path this server does not serve at all; distinct from a record that does not exist.
-  route_not_found: 404,
   service_unavailable: 503,
   unauthorized: 401,
   unprocessable: 422,

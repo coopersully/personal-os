@@ -1,6 +1,6 @@
 {
-  "id": "d5eac00e-a410-4511-bd04-af541a758fb4",
-  "prevId": "dee61ce8-b060-436b-9aa5-c51e7d20d00d",
+  "id": "232a898a-a77c-45f9-b67e-02572c427252",
+  "prevId": "bcbad8f8-326f-4a07-868b-6056db6d68fa",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -3934,12 +3934,6 @@
           "notNull": true,
           "default": true
         },
-        "superseded_by_account_id": {
-          "name": "superseded_by_account_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
         "ownership_type": {
           "name": "ownership_type",
           "type": "text",
@@ -4292,19 +4286,6 @@
           "tableTo": "finance_categories",
           "columnsFrom": [
             "purpose_category_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "set null",
-          "onUpdate": "no action"
-        },
-        "finance_accounts_superseded_by_account_id_finance_accounts_id_fk": {
-          "name": "finance_accounts_superseded_by_account_id_finance_accounts_id_fk",
-          "tableFrom": "finance_accounts",
-          "tableTo": "finance_accounts",
-          "columnsFrom": [
-            "superseded_by_account_id"
           ],
           "columnsTo": [
             "id"
@@ -20691,6 +20672,144 @@
           "value": "\"finance_transactions\".\"currency_code\" IS NULL OR \"finance_transactions\".\"currency_code\" ~ '^[A-Z]{3}$'"
         }
       },
+      "isRLSEnabled": false
+    },
+    "public.finance_verdict_predictions": {
+      "name": "finance_verdict_predictions",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "user_id": {
+          "name": "user_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "recorded_on": {
+          "name": "recorded_on",
+          "type": "date",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "until_date": {
+          "name": "until_date",
+          "type": "date",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "state": {
+          "name": "state",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "predicted_cents": {
+          "name": "predicted_cents",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "account_ids": {
+          "name": "account_ids",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "actual_lowest_cents": {
+          "name": "actual_lowest_cents",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "outcome": {
+          "name": "outcome",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "scored_at": {
+          "name": "scored_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "finance_verdict_predictions_user_day_idx": {
+          "name": "finance_verdict_predictions_user_day_idx",
+          "columns": [
+            {
+              "expression": "user_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "recorded_on",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "finance_verdict_predictions_unscored_idx": {
+          "name": "finance_verdict_predictions_unscored_idx",
+          "columns": [
+            {
+              "expression": "user_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "scored_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "finance_verdict_predictions_user_id_users_id_fk": {
+          "name": "finance_verdict_predictions_user_id_users_id_fk",
+          "tableFrom": "finance_verdict_predictions",
+          "tableTo": "users",
+          "columnsFrom": [
+            "user_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
       "isRLSEnabled": false
     },
     "public.finances_workspace_settings": {

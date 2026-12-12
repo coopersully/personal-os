@@ -145,7 +145,7 @@ export function AddBillStep({
           onClick: () => {
             if (used) return;
             used = true;
-            void undo(result, id);
+            void undo(result);
           },
         },
       });
@@ -164,9 +164,8 @@ export function AddBillStep({
     }
   }
 
-  async function undo(result: AddFinanceSetupBillResult, toastId: string | number) {
-    // The undo continues in the toast that offered it, so one action stays one toast.
-    const id = toast.loading("Undoing…", { id: toastId, action: undefined });
+  async function undo(result: AddFinanceSetupBillResult) {
+    const id = toast.loading("Undoing…");
     try {
       const outcome = await api.updateFinanceRecurringObligation(result.bill.id, {
         status: "cancelled",

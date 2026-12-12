@@ -450,7 +450,7 @@ it("badges only the named tab and says what the count means", () => {
     />,
   );
   expect(screen.getAllByTestId("native-tab-badge")).toHaveLength(1);
-  const tab = screen.getByRole("tab", { name: "ask, 3 unread messages" });
+  const tab = screen.getByRole("tab", { name: "assistant, 3 unread messages" });
   expect(within(tab).getByTestId("native-tab-badge")).toHaveTextContent("3");
   expect(screen.getByRole("tab", { name: "spending" })).toBeVisible();
 });
@@ -493,21 +493,14 @@ it("selects filled icons when available and keeps unsupported glyphs as outlines
   expect(screen.getByRole("img")).toHaveAttribute("src", expect.stringContaining("Trash.png"));
   expect(screen.getByRole("img")).toHaveAttribute("data-tint", "red");
 });
-it("hosts one compact high-contrast toast only on the active screen layer", () => {
+it("hosts stacked high-contrast feedback only on the active screen layer", () => {
   const { rerender } = render(<AppToaster />);
   expect(h.toaster).toMatchObject({
-    visibleToasts: 1,
+    enableStacking: true,
+    visibleToasts: 3,
     fullWindowOverlay: true,
     closeButton: true,
     theme: "dark",
-  });
-  expect(h.toaster).not.toHaveProperty("enableStacking");
-  // A short title and its Undo share one line; a description wraps to its own.
-  expect(h.toaster).toMatchObject({
-    toastOptions: {
-      textContainerStyle: { flexDirection: "row", flexWrap: "wrap" },
-      descriptionStyle: { width: "100%" },
-    },
   });
   h.path = "/task-editor";
   rerender(<AppToaster />);

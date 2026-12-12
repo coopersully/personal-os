@@ -8,25 +8,22 @@ import {
   useId,
   useRef,
 } from "react";
-import { Platform, Pressable, Text, View } from "react-native";
+import { ActivityIndicator, Platform, Pressable, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { toast } from "sonner-native";
 import { FormSave } from "../../components/forms/form-save";
 import { Icon, type IconName } from "../../components/icons";
-import { Reveal, Skeleton } from "../../components/load-in";
-import { readFailure } from "../../components/read-failure";
 import { RecordRow } from "../../components/record-row";
 import { Screen } from "../../components/screen";
-import { WorkspaceFloatingButton } from "../../components/workspace-add-button";
 import { radius, spacing, useTheme, workspaceColor } from "../../theme";
 import { useFinanceRefresh } from "./data";
 
 const refreshKeys: Record<string, readonly string[]> = {
-  Overview: ["glance", "left-to-spend", "spending", "upcoming", "action-reviews"],
+  Overview: ["spending", "upcoming", "accounts", "recent-activity"],
   Spending: ["spending", "transactions", "spending-preferences"],
   Accounts: ["accounts"],
   Plan: ["budget-status", "budget", "upcoming", "accounts", "goals"],
-  Ask: [
+  Assistant: [
     "conversation-readiness",
     "reviews",
     "action-reviews",
@@ -42,12 +39,9 @@ export function FinanceScreen({
   children,
   scroll = true,
   tabBar = false,
-  bare = false,
 }: PropsWithChildren<{
   title: string;
   scroll?: boolean;
-  /** The page draws its own title row; `title` still names what the page refreshes. */
-  bare?: boolean;
   /** Set on the five Finances tab pages; detail and editor routes open above the tabs. */
   tabBar?: boolean;
 }>) {
@@ -58,14 +52,9 @@ export function FinanceScreen({
       <View
         style={{ gap: spacing.lg, paddingTop: 8, ...(!scroll ? { flex: 1, minHeight: 0 } : {}) }}
       >
-        {!bare && (
-          <Text
-            accessibilityRole="header"
-            style={{ color: t.ink, fontSize: 28, fontWeight: "700" }}
-          >
-            {title}
-          </Text>
-        )}
+        <Text accessibilityRole="header" style={{ color: t.ink, fontSize: 28, fontWeight: "700" }}>
+          {title}
+        </Text>
         {children}
       </View>
     </Screen>
@@ -120,18 +109,14 @@ export function FinanceRow({
   valueTone,
   accessibilityHint,
   onPress,
-  destructive = false,
-  disabled = false,
 }: {
   title: string;
   subtitle?: string;
   value?: string;
   icon?: IconName;
-  destructive?: boolean;
-  disabled?: boolean;
   leading?: ReactNode;
   centered?: boolean;
-  valueTone?: "attention" | "incorrect" | "positive" | "negative" | undefined;
+  valueTone?: "attention" | "incorrect";
   accessibilityHint?: string;
   onPress?: () => void;
 }) {
@@ -145,13 +130,7 @@ export function FinanceRow({
       valueTone={valueTone}
       accessibilityHint={accessibilityHint}
       onPress={onPress}
-      destructive={destructive}
-      disabled={disabled}
-      leading={
-        leading ?? (
-          <Icon name={icon} color={destructive ? t.destructive : workspaceColor(t, "finances")} />
-        )
-      }
+      leading={leading ?? <Icon name={icon} color={workspaceColor(t, "finances")} />}
     />
   );
 }
@@ -266,13 +245,6 @@ function retryRead(key: string) {
   void readHosts.get(key)?.values().next().value?.();
 }
 
-/** The reason and next step for a failed read, as one toast description. */
-function explain(error: unknown) {
-  const { reason, detail } = readFailure(error);
-  const sentence = reason.replace(/[.!?]$/u, "");
-  return detail ? `${sentence}. ${detail}` : `${sentence}.`;
-}
-
 export function ReadState({
   query,
   children,
@@ -284,9 +256,9 @@ export function ReadState({
     isError: boolean;
     error?: unknown;
     data: unknown;
-    refetch: () => Promise<{ isError: boolean; error?: unknown }>;
+    refetch: () => Promise<{ isError: boolean }>;
     isFetchNextPageError?: boolean;
-    fetchNextPage?: () => Promise<{ isError: boolean; error?: unknown }>;
+    fetchNextPage?: () => Promise<{ isError: boolean }>;
   };
   children: ReactNode;
 }) {
@@ -296,8 +268,6 @@ export function ReadState({
   const latest = useRef(query);
   latest.current = query;
   const busy = useRef(false);
-  // Content that arrives after a skeleton reveals in its place; cached content shows at once.
-  const arrived = useRef(query.isPending);
   const retry = useCallback(async () => {
     if (busy.current) return;
     busy.current = true;
@@ -308,13 +278,12 @@ export function ReadState({
         ? current.fetchNextPage()
         : current.refetch());
       if (!readHosts.has(toastId)) return;
-      if (result.isError) throw result.error ?? new Error("Read failed");
+      if (result.isError) throw new Error("Read failed");
       toast.success("Finance data refreshed", { id: toastId });
-    } catch (error) {
+    } catch {
       if (readHosts.has(toastId))
         toast.error("Couldn’t refresh finance data", {
           id: toastId,
-          description: explain(error),
           action: { label: "Retry", onClick: () => retryRead(toastId) },
         });
     } finally {
@@ -339,7 +308,6 @@ export function ReadState({
       readNotices.set(toastId, query.error);
       toast.error("Couldn’t load finance data", {
         id: toastId,
-        description: explain(query.error),
         action: { label: "Retry", onClick: () => retryRead(toastId) },
       });
     } else if (!query.isError && readNotices.has(toastId) && !busy.current) {
@@ -356,51 +324,42 @@ export function ReadState({
         onPress={() => router.navigate("/settings")}
       />
     );
-  if (query.isPending) return <Skeleton label="Loading finance data" />;
+  if (query.isPending)
+    return (
+      <ActivityIndicator
+        color={t.secondary}
+        accessibilityLabel="Loading finance data"
+        style={{ padding: 24 }}
+      />
+    );
   const unavailable =
     query.error instanceof ApiClientError && [401, 403, 404].includes(query.error.status);
   if (query.isError && (!query.data || unavailable))
-    return (
-      <View
-        style={{
-          borderWidth: 2,
-          borderStyle: "dotted",
-          borderColor: t.line,
-          borderRadius: radius.panel,
-          paddingHorizontal: spacing.lg,
-        }}
-      >
-        <FinanceRow
-          title="Retry loading"
-          subtitle={explain(query.error)}
-          icon="disconnected"
-          centered
-          onPress={() => void retry()}
-        />
-      </View>
-    );
-  return arrived.current ? <Reveal>{children}</Reveal> : <>{children}</>;
+    return <FinanceRow title="Retry loading" icon="disconnected" onPress={() => void retry()} />;
+  return <>{children}</>;
 }
 
-/** The capture button of a Finance tab, stacked directly above the tab bar's chat button. */
-export function FinanceFloatingAdd({
-  label,
-  onPress,
-  disabled = false,
-}: {
-  label: string;
-  onPress: () => void;
-  disabled?: boolean;
-}) {
-  const t = useTheme();
+/** The capture button of a Finance tab, lifted clear of the native tab bar. */
+export function FinanceFloatingAdd({ label, onPress }: { label: string; onPress: () => void }) {
+  const insets = useSafeAreaInsets();
   return (
-    <WorkspaceFloatingButton
-      label={label}
-      icon="add"
-      tint={workspaceColor(t, "finances")}
-      aboveTabBar
-      disabled={disabled}
-      onPress={onPress}
-    />
+    <View
+      pointerEvents="box-none"
+      style={{
+        position: "absolute",
+        left: 0,
+        right: 0,
+        bottom: Platform.OS === "ios" ? 96 - Math.max(insets.bottom, 16) : 0,
+      }}
+    >
+      <FormSave
+        workspace="finances"
+        keyboardOffset={0}
+        label={label}
+        icon="add"
+        disabled={false}
+        onPress={onPress}
+      />
+    </View>
   );
 }

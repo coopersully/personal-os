@@ -23,13 +23,13 @@ import { confirmedRejection, rejectionReason } from "./mutations";
 import {
   Chip,
   Chips,
+  financeSetupAccent,
+  financeSetupPrimary,
   Hint,
   Lead,
   Page,
   type PageProps,
   Question,
-  setupTint,
-  setupWash,
 } from "./setup-pieces";
 
 type Common = Omit<PageProps, "title" | "next" | "nextLabel" | "children">;
@@ -78,7 +78,7 @@ export function HistoryProgress({ months, syncing }: { months: number; syncing: 
         style={{
           height: 6,
           borderRadius: 3,
-          backgroundColor: setupWash(t),
+          backgroundColor: `${financeSetupAccent}66`,
           overflow: "hidden",
         }}
       >
@@ -87,7 +87,7 @@ export function HistoryProgress({ months, syncing }: { months: number; syncing: 
             width: `${(shown / financeSetupHistoryMonths) * 100}%`,
             height: 6,
             borderRadius: 3,
-            backgroundColor: setupTint(t),
+            backgroundColor: financeSetupPrimary,
           }}
         />
       </View>
@@ -251,8 +251,7 @@ function withUndo(
       onClick: () => {
         if (used) return;
         used = true;
-        // The undo continues in the toast that offered it, so one action stays one toast.
-        const undoId = toast.loading("Undoing…", { id, action: undefined });
+        const undoId = toast.loading("Undoing…");
         void undo()
           .then(() => toast.success(undone, { id: undoId }))
           .catch((error: unknown) =>

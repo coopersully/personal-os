@@ -81,6 +81,16 @@ describe("reconcileAccountBalance", () => {
     ).toBe("reconciled");
   });
 
+  it("tolerates one cent but refuses a larger gap", () => {
+    for (const gap of [1, 2, 99, 101])
+      expect(
+        reconcileAccountBalance({
+          accountId: "a",
+          snapshots: [snap("2026-12-01", 0), snap("2026-12-02", gap)],
+          movements: [],
+        }).state,
+      ).toBe(gap === 1 ? "reconciled" : "broken");
+  });
   it("finds an injected gap window in synthetic ledgers", () => {
     for (let seed = 1; seed <= 50; seed += 1) {
       const random = rng(seed);

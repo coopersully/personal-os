@@ -10,11 +10,6 @@ import {
   WorkspaceDecisions,
 } from "./finance-decisions";
 
-// Every gated feature is served unless a test takes one away.
-const missingCapabilities = new Set<string>();
-vi.mock("../capabilities/capabilities", () => ({
-  useServerCapability: (key: string) => !missingCapabilities.has(key),
-}));
 vi.mock("./inbox-review", () => ({ InboxReview: () => <div>Inbox review</div> }));
 vi.mock("react", async () => {
   const { createRequire } = await import("node:module");
@@ -225,7 +220,7 @@ const financeRow = {
   resolution: { type: "clarify", clarification: "Shared purchase" },
 };
 const btn = (name: string | RegExp) => screen.getByRole("button", { name });
-it("keeps the category list open on a stale save, then saves the verified category", async () => {
+it("keeps the editor open on a stale note, then saves the verified note and an alternative category", async () => {
   h.getFinanceInbox.mockResolvedValue({ data: [financeRow] });
   h.getFinanceCategories.mockResolvedValue([
     { id: categoryId, name: "Groceries" },
@@ -234,18 +229,19 @@ it("keeps the category list open on a stale save, then saves the verified catego
   h.getFinanceReviewHistoryItem
     .mockResolvedValueOnce({ status: "open", revision: "3", resolution: null })
     .mockResolvedValueOnce({
+      status: "open",
+      resolution: { type: "clarify", clarification: "For Sam", answer: "For Sam" },
+    })
+    .mockResolvedValueOnce({
       status: "resolved",
       resolution: { type: "confirm_classification", categoryId: "other", answer: "Use Gifts" },
     });
   mountWorkspace("finances");
   await screen.findByText("Your note · Shared purchase");
-  // Notes go to the agent in chat; the card offers no separate way to add one.
-  expect(screen.queryByRole("button", { name: "Add info" })).toBeNull();
-  fireEvent.click(btn("Choose another category"));
-  fireEvent.click(btn("Close"));
-  expect(screen.queryByRole("dialog")).toBeNull();
-  fireEvent.click(btn("Choose another category"));
-  fireEvent.click(await screen.findByRole("button", { name: "Gifts" }));
+  fireEvent.click(btn("Add info"));
+  expect(btn("Save note")).toBeDisabled();
+  fireEvent.change(screen.getByLabelText("Transaction note"), { target: { value: " For Sam " } });
+  fireEvent.click(btn("Save note"));
   await waitFor(() =>
     expect(h.error).toHaveBeenCalledWith("The decision changed. Check the current card.", {
       id: "toast",
@@ -253,9 +249,15 @@ it("keeps the category list open on a stale save, then saves the verified catego
   );
   expect(screen.queryByText("The decision changed. Check the current card.")).toBeNull();
   expect(screen.getByRole("dialog")).toBeVisible();
+  fireEvent.click(btn("Save note"));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(h.success).toHaveBeenCalledWith("Note saved", { id: "toast" });
+  fireEvent.click(btn("Choose category"));
+  fireEvent.click(btn("Close"));
+  expect(screen.queryByRole("dialog")).toBeNull();
+  fireEvent.click(btn("Choose category"));
   fireEvent.click(await screen.findByRole("button", { name: "Gifts" }));
   await waitFor(() => expect(h.success).toHaveBeenCalledWith("Category saved", { id: "toast" }));
-  expect(screen.queryByRole("dialog")).toBeNull();
   expect(h.answerFinanceReview).toHaveBeenLastCalledWith(
     "pending",
     expect.objectContaining({
@@ -263,26 +265,6 @@ it("keeps the category list open on a stale save, then saves the verified catego
       resolution: { type: "confirm_classification", categoryId: "other" },
     }),
   );
-});
-it("opens the category list on a focused search that narrows it as you type", async () => {
-  h.getFinanceInbox.mockResolvedValue({ data: [financeRow] });
-  h.getFinanceCategories.mockResolvedValue([
-    { id: categoryId, name: "Groceries" },
-    { id: "other", name: "Gifts" },
-  ]);
-  mountWorkspace("finances");
-  fireEvent.click(await screen.findByRole("button", { name: "Choose another category" }));
-  const search = screen.getByRole("textbox", { name: "Search categories" });
-  expect(search).toHaveAttribute("data-autofocus", "true");
-  await screen.findByRole("button", { name: "Gifts" });
-  fireEvent.change(search, { target: { value: "gif" } });
-  expect(screen.getByRole("button", { name: "Gifts" })).toBeVisible();
-  expect(screen.queryByRole("button", { name: "Groceries" })).toBeNull();
-  fireEvent.change(search, { target: { value: "zzz" } });
-  expect(screen.getByText("No matching categories.")).toBeVisible();
-  fireEvent.click(btn("Close"));
-  fireEvent.click(btn("Choose another category"));
-  expect(screen.getByRole("textbox", { name: "Search categories" })).toHaveValue("");
 });
 it("swipes a task proposal and advances a calendar card, deferring it only after the server confirms", async () => {
   const proposal = {
@@ -486,8 +468,14 @@ it("prepares a complete reply in the card and sends the exact saved revision", a
 });
 
 it("offers inbox review when the server has no managed endpoint and no pending rule", async () => {
-  missingCapabilities.add("mail.managed_decisions");
-  h.getManagedMailState.mockRejectedValueOnce(new Error("never read"));
+  const { ApiClientError } = await import("@personal-os/api-client");
+  h.getManagedMailState.mockRejectedValueOnce(
+    new ApiClientError({
+      code: "not_found",
+      status: 404,
+      message: "The requested endpoint does not exist.",
+    }),
+  );
   h.listMailRules.mockResolvedValue([]);
   h.listDecisionDeferrals.mockResolvedValue({ date: "2026-12-04", deferred: [] });
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -498,7 +486,6 @@ it("offers inbox review when the server has no managed endpoint and no pending r
   );
   expect(await screen.findByText("Inbox review")).toBeTruthy();
   expect(h.error).not.toHaveBeenCalled();
-  missingCapabilities.clear();
 });
 
 it.each([

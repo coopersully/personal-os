@@ -195,6 +195,8 @@ export function projectFinanceGlanceVerdict(
     );
   if (input.leftToSpend.source === "syncing")
     return cantTell("syncing", "nohmi is still syncing your accounts");
+  const verdict = input.leftToSpend.verdict;
+  if (verdict.state === "unknown") return cantTell(verdict.reason, unknownReasons[verdict.reason]);
   // A number is shown only when the spending accounts' transactions explain their balances.
   if (input.unreconciledAccounts?.length)
     return cantTell(
@@ -203,8 +205,6 @@ export function projectFinanceGlanceVerdict(
         ? `${input.unreconciledAccounts[0]}’s transactions don’t match its balance yet`
         : `${input.unreconciledAccounts.length} accounts’ transactions don’t match their balances yet`,
     );
-  const verdict = input.leftToSpend.verdict;
-  if (verdict.state === "unknown") return cantTell(verdict.reason, unknownReasons[verdict.reason]);
   const when = financeGlanceDayWords(verdict.untilDate, input.asOf);
   const leftToSpend = { amountCents: verdict.amountCents, untilDate: verdict.untilDate };
   if (verdict.amountCents >= 0)

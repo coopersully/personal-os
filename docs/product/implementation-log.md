@@ -1,5 +1,12 @@
 # nohmi — Implementation Log
 
+## 2026-12-12 — Finance balance evidence (draft)
+
+[PR #533 — Finance accuracy](https://github.com/coopersully/personal-os/pull/533) records sync
+observations and maintenance predictions. Unverified bank balances withhold spending amounts.
+The glance read no longer changes history. See the [checklist](../issues/pr-533-finance-accuracy.md)
+for migration ordering, separate drafts and verification. No release is claimed.
+
 ## 2026-12-11 — Ritual Show and Decide steps (NOH-59)
 
 Steps 4 and 5 of the [rituals spec](../design/redesigns/rituals/spec.md) build order, first slice.
@@ -248,19 +255,6 @@ the MCP tool is `get_mail_glance`.
 - Verified with an MCP-through-PostgreSQL integration test (ordering, agent reason, draft ready,
   account filter, owner isolation, parity with `get_mail_rule_summary`) and domain unit tests. No
   widget or Siri action reads it yet; tracking issue to file (Nohmi Linear write access missing).
-
-## 2026-12-09 — Finances rethink pass (not merged)
-
-- Works through section 6 of the [Finances audit](plans/finance-rethink-audit.md#6-sequenced-plan);
-  its status table says which steps are done and what each still lacks.
-- Migrations 0184 to 0186 add account supersession, per-sync balance snapshots and stored verdict
-  predictions. `GET /v1/capabilities` lets the app gate on features instead of 404s.
-- The verdict says "Can't tell" when a spending account's transactions don't match its balance,
-  and reading the glance no longer writes. Unresolved transfers count as neither income nor
-  spending. A transfer ladder previews and matches own-account moves, including payday fan-outs.
-- Questions are capped at three merchant groups; small or two-week-old ones become labelled
-  assumptions. Only the person approves a budget, whatever the bypass setting.
-- Verified with domain unit tests and PostgreSQL integration tests. Nothing has run in production.
 
 ## 2026-12-07 — Finances glance answers "Am I okay?"
 

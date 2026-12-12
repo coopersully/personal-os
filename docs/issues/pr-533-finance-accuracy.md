@@ -4,14 +4,41 @@
 
 December 12 assignment. Markdown is the task record. Preserve the original draft history and split independent changes against main. Each checkbox requires tests and review before release.
 
-- [ ] 1. Leave account identity, relinking and history with [PR #464 — Bank account copies](https://github.com/coopersully/personal-os/pull/464). [PR #455 — Plaid synchronization](https://github.com/coopersully/personal-os/pull/455) owns refresh scheduling and webhooks.
+- [x] 1. Leave account identity, relinking and history with [PR #464 — Bank account copies](https://github.com/coopersully/personal-os/pull/464). [PR #455 — Plaid synchronization](https://github.com/coopersully/personal-os/pull/455) owns refresh scheduling and webhooks.
 - [ ] 2–3. Coordinate account blockers, durable upkeep repair and stalled indicators with the current Today contract.
 - [ ] 4–5. Separate client capability gates, retry behavior and deployed compatibility checks from financial calculations.
 - [ ] 6, 9, 14. Require sufficient balance evidence within one cent, preserve manual inputs, withhold uncertain amounts, score observed periods only and test clean and upgrade migrations. Track forecast replay separately.
-- [ ] 7–8. Exclude unresolved transfers, match only unambiguous evidence, keep preview and execution consistent and test conflicting legs.
-- [ ] 10. Enforce the three-merchant bound on visible questions and counts, preserve the backlog and test promotion. Track assumptions, expiry and answer handling separately.
+- [x] 7–8. Exclude unresolved transfers, match only unambiguous evidence, keep preview and execution consistent and test conflicting legs.
+- [x] 10. Enforce the three-merchant bound on visible questions and counts, preserve the backlog and test promotion. Track assumptions, expiry and answer handling separately.
 - [ ] 11–12. Preserve mobile redesign history for separate review of unified decisions, setup and navigation.
 - [ ] 13. Review recurring evidence, payer continuity and correction behavior separately.
 - [ ] 15. Weekly calibration requires independent outcome data.
-- [ ] 16. Verify human budget approval under bypass. Stored closes and first proposals remain separate.
+- [x] 16. Verify human budget approval under bypass. Stored closes and first proposals remain separate.
 - [ ] 17–18. Separate scoped knowledge work, reconcile documentation and publish verification and dependencies.
+
+## Review increments
+
+- [PR #564 — Owner approval for active budgets](https://github.com/coopersully/personal-os/pull/564) queues agent proposals under bypass. Isolated action, profile, baseline and authority tests passed 64 with 46 filtered. Biome passed on six TypeScript files.
+- [PR #568 — Transfer evidence](https://github.com/coopersully/personal-os/pull/568) rejects competing pairs, splits and rivals outside the write scope. The same matcher powers preview. Exact maintenance never applies splits. Recognition, domain and PostgreSQL tests passed 35 with 88 filtered at 60 seconds per test after two initial five-second timeouts. Biome passed on eight files.
+- [PR #571 — Finance question limits](https://github.com/coopersully/personal-os/pull/571) reserves slots for pending actions, groups the remaining prompts by merchant and preserves backlog counts and direct access. PostgreSQL tests passed 23 with 116 filtered after making the bypass fixture independent. Biome passed on six files.
+- [PR #533 — Balance evidence](https://github.com/coopersully/personal-os/pull/533) covers the ledger, glance and daily scorecard. The synced balance projection stores an observation within its existing transaction. No change to Plaid scheduling, provider calls, webhook ownership or account identity.
+
+## Integration order and risks
+
+All drafts target main. Review owner approval and question reads independently. Integrate balance
+evidence before transfer preview and reconcile shared Finance service and ledger schema edits.
+Recheck the bank work against the current account projection. Main at `409f1dad` ends at 0186.
+Append 0187 and 0188 only if still available. The December 9 SQL is preserved byte for byte for
+these two changes. Journal timestamps and snapshot parents differ from the original draft.
+Check for any environment that applied the earlier draft or a competing 0187 before merge.
+A divergent ledger requires integration-owner reconciliation and a fresh upgrade rehearsal.
+Never rewrite deployed receipts. No other branch's migration is changed.
+
+- [ ] Verify old client handling of nullable forecasts before rollout. Manual accounts have no bank
+  observation history. Scores require complete daily coverage, so missing days stay unmeasured.
+- [ ] Keep ambiguous transfer hints pending until independently proven. Historical resolution,
+  reversible batching and the target match rate are unverified.
+- [ ] Keep case answers independent. No silent assumptions or job that repeatedly visits only the
+  first owners. Clarification history and approvals are distinct from new merchant questions.
+- [ ] Recheck CI and metadata, independent review, full verification and protection before merge.
+  Markdown replaces tracker writes for this assignment. A tracker-only check may still block merge.

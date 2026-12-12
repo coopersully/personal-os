@@ -26,13 +26,13 @@ import {
   Chip,
   Chips,
   card,
+  financeSetupAccent,
+  financeSetupPrimary,
   Hint,
   Lead,
   Page,
   type PageProps,
   Question,
-  setupTint,
-  setupWash,
 } from "./setup-pieces";
 
 /** The Finances chapter of the nohmi guide on the web. */
@@ -110,10 +110,10 @@ function TrustLine({
         gap: spacing.md,
         padding: spacing.md,
         borderRadius: 16,
-        backgroundColor: setupWash(t),
+        backgroundColor: `${financeSetupAccent}55`,
       }}
     >
-      <Icon name={icon} size={20} color={setupTint(t)} />
+      <Icon name={icon} size={20} color={financeSetupPrimary} />
       <Text style={{ flex: 1, color: t.ink, fontSize: 15, lineHeight: 21 }}>
         <Text style={{ fontWeight: "700" }}>{title} </Text>
         {detail}
@@ -182,7 +182,7 @@ export function AccountsFoundStep({
           onPress={() => void link.start()}
           style={{ minHeight: 44, justifyContent: "center", alignSelf: "flex-start" }}
         >
-          <Text style={{ color: setupTint(t), fontSize: 15, fontWeight: "600" }}>
+          <Text style={{ color: financeSetupPrimary, fontSize: 15, fontWeight: "600" }}>
             Missing one? Add another bank
           </Text>
         </Pressable>
@@ -411,9 +411,6 @@ export function AccountStep({
       nextLabel={position === total ? "Done" : "Next account"}
       disabled={common.disabled || saving || needsParent}
     >
-      <Text style={{ color: t.secondary, fontSize: 13, fontWeight: "600" }}>
-        {`Account ${position} of ${total}`}
-      </Text>
       <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.md }}>
         <InstitutionLogo account={account} />
         <View style={{ flex: 1 }}>
@@ -503,7 +500,7 @@ export function AccountStep({
           }
           value={answer.yours}
           onValueChange={(yours) => set({ yours })}
-          trackColor={{ true: setupTint(t) }}
+          trackColor={{ true: financeSetupPrimary }}
         />
       </View>
       {answer.yours && account.ownershipType !== "joint" && (
@@ -512,7 +509,7 @@ export function AccountStep({
           onPress={() => router.push({ pathname: "/finance-account", params: { id: account.id } })}
           style={{ minHeight: 44, justifyContent: "center", alignSelf: "flex-start" }}
         >
-          <Text style={{ color: setupTint(t), fontSize: 15, fontWeight: "600" }}>
+          <Text style={{ color: financeSetupPrimary, fontSize: 15, fontWeight: "600" }}>
             Shared with someone?
           </Text>
         </Pressable>

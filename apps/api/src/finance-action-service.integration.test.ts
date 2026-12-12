@@ -35,7 +35,6 @@ import {
 } from "@personal-os/domain";
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import { and, desc, eq, inArray } from "drizzle-orm";
-import { isActiveBudgetAction } from "./finance/budget-authority.js";
 import { financeCandidateEffectKey } from "./finance/candidate-effect-receipt.js";
 import { financeCandidateActionFingerprint } from "./finance-action-identity.js";
 import type { SupportedActionKind } from "./finance-action-service.js";
@@ -1210,33 +1209,40 @@ describe.sequential("finance action service", () => {
     );
   });
 
-  it("queues budget maintenance for the person under bypass and commits it on their approval", async () => {
+  it("commits complete budget maintenance under bypass with honest agent approval provenance", async () => {
     const fixture = await createSettlementFixture({
       bypass: true,
       label: "Bypassed budget maintenance",
     });
     const principal = await executionAgent(fixture.ownerId);
-    const queued = await fixture.actions.settleFinanceMaintenanceCandidate(
-      fixture.candidate.id,
-      fixture.candidate.revision,
-      { principal, requestId: "bypass-budget-maintenance" },
-    );
-    if (queued.status !== "pending_review")
-      throw new Error("A budget change must wait for the person even under bypass.");
     await expect(
-      database.db.select().from(financeBudgets).where(eq(financeBudgets.userId, fixture.ownerId)),
-    ).resolves.toEqual([]);
-    await expect(
-      fixture.actions.approve(queued.review.id, {
-        principal: user(fixture.ownerId),
-        requestId: "bypass-budget-owner-approval",
-      }),
-    ).resolves.toMatchObject({ status: "applied" });
+      fixture.actions.settleFinanceMaintenanceCandidate(
+        fixture.candidate.id,
+        fixture.candidate.revision,
+        { principal, requestId: "bypass-budget-maintenance" },
+      ),
+    ).resolves.toMatchObject({ status: "committed" });
     const budgets = await database.db
       .select()
       .from(financeBudgets)
       .where(eq(financeBudgets.userId, fixture.ownerId));
     expect(budgets.length).toBeGreaterThan(0);
+    const audits = await database.db.query.auditEvents.findMany({
+      where: eq(auditEvents.userId, fixture.ownerId),
+    });
+    expect(audits).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          action: "finance.budget_plan_set",
+          actorType: "agent",
+          after: expect.objectContaining({
+            approvalSource: "agent_self_approval",
+            approvedByActorId: principal.actorId,
+            approvedByActorType: "agent",
+          }),
+        }),
+      ]),
+    );
   });
 
   it("blocks unresolved candidate questions without changing canonical Finance records", async () => {
@@ -2594,7 +2600,7 @@ describe.sequential("finance action service", () => {
     ).resolves.toEqual([{ limit: 150 }]);
   });
 
-  it("lets only the person approve a budget, even under bypass, and rejects stale or foreign reviews", async () => {
+  it("lets bypass execution agents approve legacy plans and rejects stale or foreign reviews", async () => {
     await database.db
       .insert(executionPolicySettings)
       .values({ reviewBypassEnabled: false, userId })
@@ -2623,7 +2629,7 @@ describe.sequential("finance action service", () => {
         principal: executingAgent,
         requestId: "exact-budget-agent",
       }),
-    ).rejects.toMatchObject({ code: "forbidden" });
+    ).resolves.toMatchObject({ status: "applied" });
     await expect(
       actions.approve(queued.review.id, {
         principal: user(crypto.randomUUID()),
@@ -2634,6 +2640,12 @@ describe.sequential("finance action service", () => {
       actions.approve(queued.review.id, {
         principal: user(userId),
         requestId: "exact-budget-human",
+      }),
+    ).resolves.toMatchObject({ status: "applied" });
+    await expect(
+      actions.approve(queued.review.id, {
+        principal: executingAgent,
+        requestId: "exact-budget-agent-replay",
       }),
     ).resolves.toMatchObject({ status: "applied" });
     await database.db
@@ -2850,10 +2862,7 @@ describe.sequential("finance action service", () => {
     await updateBypass(true);
     for (const item of await seedActionCases(database, userId, `Applied ${crypto.randomUUID()}`)) {
       const outcome = await service.performDirect(item.actionKind, item.input, context);
-      // Bypass covers bookkeeping; a budget change always waits for the person.
-      expect(outcome.status).toBe(
-        isActiveBudgetAction(item.actionKind, item.input) ? "pending_review" : "applied",
-      );
+      expect(outcome.status).toBe("applied");
     }
 
     await updateBypass(false);
@@ -5401,7 +5410,7 @@ describe.sequential("finance action service", () => {
           requestId: `question-descriptor-answer-${foreignCase.actionKind}`,
         }),
       ).resolves.toMatchObject({
-        status: isActiveBudgetAction(foreignCase.actionKind, input) ? "pending_review" : "applied",
+        status: "applied",
       });
     }
 
@@ -5469,7 +5478,7 @@ describe.sequential("finance action service", () => {
           requestId: `question-descriptor-extra-answer-${item.fields[0]}`,
         }),
       ).resolves.toMatchObject({
-        status: isActiveBudgetAction(item.actionKind, item.input) ? "pending_review" : "applied",
+        status: "applied",
       });
     }
 
@@ -5493,8 +5502,7 @@ describe.sequential("finance action service", () => {
         JSON.stringify({ acknowledgeOverAllocation: true }),
         { principal: agent(userId), requestId: "question-descriptor-capacity-answer" },
       ),
-      // The answered budget change still waits for the person, even under bypass.
-    ).resolves.toMatchObject({ status: "pending_review" });
+    ).resolves.toMatchObject({ status: "applied" });
   });
 
   it("reuses a pending question only for the same requesting agent", async () => {

@@ -5,8 +5,8 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import type { PropsWithChildren, ReactNode } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import FinanceLayout from "../../app/(workspaces)/finances/_layout";
+import { FinanceAssistantScreen } from "./assistant";
 import { Conversation } from "./conversation";
-import { FinanceActivityScreen } from "./settings";
 import { FinanceSpendingScreen } from "./spending";
 import {
   binLabel,
@@ -63,8 +63,7 @@ const h = vi.hoisted(() => ({
     markFinanceConversationRendered: vi.fn(),
   },
 }));
-vi.mock("react-native", async () => {
-  const { Animated, PanResponder } = await import("../../../test/native");
+vi.mock("react-native", () => {
   const Box = ({
     children,
     testID,
@@ -75,8 +74,6 @@ vi.mock("react-native", async () => {
     </div>
   );
   return {
-    Animated,
-    PanResponder,
     StyleSheet: { create: (value: unknown) => value, hairlineWidth: 1 },
     AppState: { currentState: "active", addEventListener: () => ({ remove: vi.fn() }) },
     Keyboard: { addListener: () => ({ remove: vi.fn() }) },
@@ -652,11 +649,11 @@ it("does not read spending before the saved preferences are known, or after they
   h.api.getFinanceSpending.mockClear();
   h.api.getWorkspaceSettings.mockRejectedValue(new Error("offline"));
   mount(<FinanceSpendingScreen />);
-  await screen.findByRole("button", { name: /^Retry loading/ });
+  await screen.findByRole("button", { name: "Retry loading" });
   expect(h.api.getFinanceSpending).not.toHaveBeenCalled();
   expect(h.error).toHaveBeenCalledWith("Couldn’t load finance data", expect.anything());
   settings({ financeSpendingBasis: "full_outflow" });
-  press(/^Retry loading/);
+  press("Retry loading");
   await screen.findByText(/^Full outflow · /);
   expect(lastScope().basis).toBe("full_outflow");
 });
@@ -667,18 +664,18 @@ it("keeps the preference read in view in Transactions while a custom range is un
   h.api.getFinanceCategories.mockResolvedValue([]);
   h.api.getWorkspaceSettings.mockRejectedValue(new Error("offline"));
   mount(<FinanceSpendingScreen />);
-  await screen.findByRole("button", { name: /^Retry loading/ });
+  await screen.findByRole("button", { name: "Retry loading" });
   fireEvent.change(screen.getByLabelText(/^Through/), { target: { value: "" } });
   expect(screen.getByText("Choose a start and an end date.")).toBeVisible();
   // Without the saved preferences there is no range to list, only the read to retry.
-  expect(screen.getByRole("button", { name: /^Retry loading/ })).toBeVisible();
+  expect(screen.getByRole("button", { name: "Retry loading" })).toBeVisible();
   expect(screen.queryByText(/until these dates are corrected/)).toBeNull();
   expect(h.api.listFinanceTransactions).not.toHaveBeenCalled();
   settings();
-  press(/^Retry loading/);
+  press("Retry loading");
   // Once they load, the last usable range is listed while the fields are corrected.
   await screen.findByText("Showing Nov 18 until these dates are corrected.");
-  await screen.findByText("No transactions here.");
+  await screen.findByText("No transactions in this view.");
   expect(h.api.listFinanceTransactions).toHaveBeenLastCalledWith(
     expect.objectContaining({ from: "2026-11-18", to: "2026-11-18" }),
   );
@@ -734,7 +731,7 @@ it("keeps listing the last usable custom range while the fields hold an unusable
   h.api.listFinanceTransactions.mockResolvedValue({ items: [], nextCursor: null });
   h.api.getFinanceCategories.mockResolvedValue([]);
   mount(<FinanceSpendingScreen />);
-  await screen.findByText("No transactions here.");
+  await screen.findByText("No transactions in this view.");
   fireEvent.change(screen.getByLabelText(/^From/), { target: { value: "2026-11-02" } });
   await waitFor(() =>
     expect(h.api.listFinanceTransactions).toHaveBeenLastCalledWith(
@@ -752,7 +749,7 @@ it("keeps listing the last usable custom range while the fields hold an unusable
     expect(
       screen.getByText("Showing Nov 2 – Nov 18 until these dates are corrected."),
     ).toBeVisible();
-    expect(screen.getByText("No transactions here.")).toBeVisible();
+    expect(screen.getByText("No transactions in this view.")).toBeVisible();
     expect(screen.getByRole("button", { name: "Select transactions" })).toBeVisible();
   }
   expect(h.api.listFinanceTransactions).toHaveBeenCalledTimes(reads);
@@ -926,12 +923,12 @@ it("keeps the trend visible when the comparison period cannot be read, and retri
   mount(<FinanceSpendingScreen />);
   await screen.findByRole("button", { name: /Groceries/ });
   press("Trends");
-  await screen.findByRole("button", { name: /^Retry loading/ });
+  await screen.findByRole("button", { name: "Retry loading" });
   expect(screen.getByText("Daily spending")).toBeVisible();
   expect(screen.queryByText(/this period/)).toBeNull();
   expect(h.error).toHaveBeenCalledWith("Couldn’t load finance data", expect.anything());
   fail = false;
-  press(/^Retry loading/);
+  press("Retry loading");
   await screen.findByText("No change");
 });
 
@@ -1162,9 +1159,9 @@ const entry = (extra: Record<string, unknown> = {}) => ({
   ...extra,
 });
 async function openActivity(record: Record<string, unknown>) {
-  h.params = {};
+  h.params = { view: "Activity" };
   h.api.listFinanceActivity.mockResolvedValue({ entries: [record], nextCursor: null });
-  const view = mount(<FinanceActivityScreen />);
+  const view = mount(<FinanceAssistantScreen />);
   await open(/Categorized transaction|Sent a reminder/);
   return view;
 }
@@ -1249,7 +1246,7 @@ it("routes each known record kind and refuses a reference whose source disagrees
   });
   expect(screen.queryByRole("button", { name: /^Transaction/ })).toBeNull();
   press("Finance conversation");
-  expect(h.navigate).toHaveBeenLastCalledWith("/finances/assistant");
+  expect(h.setParams).toHaveBeenLastCalledWith({ view: "Conversation" });
 });
 
 it("describes a notification delivery without inventing changes for it", async () => {
@@ -1413,6 +1410,14 @@ it("shows no badge when nothing is unread or the count is unknown, and raises no
   await waitFor(() => expect(h.api.getFinanceConversationUnread).toHaveBeenCalledTimes(3));
   expect(tabBadges()).toBeUndefined();
   expect(h.error).not.toHaveBeenCalled();
+});
+
+it("says how many messages are unread on the conversation row", async () => {
+  h.api.getFinanceConversationUnread.mockResolvedValue(unread("2"));
+  mount(<FinanceAssistantScreen />);
+  await screen.findByText("2 unread messages");
+  press(/Your Finance conversation/);
+  expect(h.setParams).toHaveBeenLastCalledWith({ view: "Conversation" });
 });
 
 const message = (sequence: string, authorKind = "agent") => ({

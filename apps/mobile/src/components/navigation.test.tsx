@@ -32,8 +32,6 @@ vi.mock("@tanstack/react-query", async () => {
   return createRequire(`${process.cwd()}/apps/web/package.json`)("@tanstack/react-query");
 });
 const h = vi.hoisted(() => ({
-  tour: null as number | null,
-  used: vi.fn(),
   path: "/",
   params: {} as { accountSearch?: string; mailSearch?: string },
   accessibilityTap: undefined as undefined | (() => void),
@@ -92,19 +90,6 @@ vi.mock("./workspace-picker", () => ({
     <span data-testid="native-picker" data-selected={selected} />
   ),
 }));
-vi.mock("./workspace-status", () => ({
-  useWorkspaceStatuses: () => ({ tasks: "2 due today · 1 done", mail: "Inbox read" }),
-}));
-vi.mock("./app-tour", () => ({
-  useAppTour: () => h.tour,
-  tourUsed: h.used,
-  tourSteps: [{ target: "switcher" }, { target: "search" }, { target: "account" }],
-  TourRing: ({ shape }: { shape?: string }) => (
-    <span data-testid={`tour-ring-${shape ?? "circle"}`} />
-  ),
-  TourCard: ({ index }: { index: number }) => <p>Tour step {index + 1}</p>,
-}));
-vi.mock("./nohmi-mark", () => ({ NohmiAvatar: () => <span data-testid="nohmi-avatar" /> }));
 vi.mock("expo-glass-effect", () => ({
   isLiquidGlassAvailable: () => true,
   GlassView: ({ children }: PropsWithChildren) => <div data-testid="glass">{children}</div>,
@@ -198,7 +183,6 @@ vi.mock("react-native", async () => {
 });
 beforeEach(() => {
   vi.clearAllMocks();
-  h.tour = null;
   h.path = "/";
   h.params = {};
   h.platform.OS = "web";
@@ -260,15 +244,13 @@ it("keeps search mounted while selecting a workspace and shows account/settings 
   const search = screen.getByLabelText("Search today");
   fireEvent.click(screen.getByRole("button", { name: "Switch workspace, today" }));
   expect(screen.getByLabelText("Search today")).toBe(search);
-  // Each workspace carries its one-line status.
-  expect(screen.getByText("2 due today · 1 done")).toBeVisible();
   fireEvent.click(screen.getByRole("button", { name: "Open tasks" }));
   expect(h.replace).toHaveBeenCalledWith("/tasks");
   expect(screen.queryByRole("button", { name: "Open mail" })).not.toBeInTheDocument();
   for (const [label, path] of [
+    ["agent chat", "/agent-chat"],
     ["settings", "/settings"],
-    // The workspace row names the workspace you are in.
-    ["today settings", "/settings"],
+    ["workspace settings", "/settings"],
     ["agent settings", "/settings/agents"],
   ]) {
     fireEvent.click(screen.getByRole("button", { name: "Account menu" }));
@@ -279,9 +261,8 @@ it("keeps search mounted while selecting a workspace and shows account/settings 
   }
   // Short menu controls use lowercase labels, matching the brand casing rule.
   fireEvent.click(screen.getByRole("button", { name: "Account menu" }));
-  expect(screen.getByText("today settings")).toBeVisible();
-  // Agent chat lives on Today's corner chat button, not in the account menu.
-  expect(screen.queryByText(/agent chat/i)).not.toBeInTheDocument();
+  expect(screen.queryByText("Agent chat")).not.toBeInTheDocument();
+  expect(screen.getByText("agent chat")).toBeVisible();
 });
 it("keeps Tasks search in its live list without a results overlay", async () => {
   h.path = "/tasks";
@@ -641,11 +622,6 @@ it("offers workspace-specific tabs and contextual capture while leaving previews
   rerender(<Shell />);
   // Calendar is browse-only until event creation ships; an idle add button would overlay the day.
   expect(screen.queryByRole("button", { name: /Add|Compose/ })).not.toBeInTheDocument();
-  // Today's corner button opens agent chat.
-  h.path = "/";
-  rerender(<Shell />);
-  fireEvent.click(screen.getByRole("button", { name: "Agent chat" }));
-  expect(h.navigate).toHaveBeenLastCalledWith("/agent-chat");
 });
 it("routes dock dragging to a page and ignores a release outside its bounds", async () => {
   h.path = "/tasks";
@@ -818,32 +794,4 @@ it("leaves Settings transitions to the native stack and resets workspace motion 
     </WorkspaceMotion>,
   );
   expect(h.animations).toHaveLength(count + 1);
-});
-
-it("rings the control each tour step points at, moves on when it is used, and skips settings", async () => {
-  h.tour = 0;
-  const view = render(<Shell />);
-  await act(async () => {});
-  expect(screen.getByText("Tour step 1")).toBeVisible();
-  expect(screen.getByTestId("tour-ring-circle")).toBeInTheDocument();
-  fireEvent.click(screen.getByRole("button", { name: "Switch workspace, today" }));
-  expect(h.used).toHaveBeenCalledWith("switcher");
-  // The open menu replaces the card rather than stacking on it.
-  expect(screen.queryByText("Tour step 1")).not.toBeInTheDocument();
-  view.unmount();
-  h.tour = 1;
-  const search = render(<Shell />);
-  await act(async () => {});
-  expect(screen.getByTestId("tour-ring-bar")).toBeInTheDocument();
-  search.unmount();
-  h.tour = 2;
-  render(<Shell />);
-  await act(async () => {});
-  fireEvent.click(screen.getByRole("button", { name: "Account menu" }));
-  expect(h.used).toHaveBeenCalledWith("account");
-  cleanup();
-  h.path = "/settings";
-  render(<Shell />);
-  await act(async () => {});
-  expect(screen.queryByText(/Tour step/)).not.toBeInTheDocument();
 });

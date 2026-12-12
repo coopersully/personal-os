@@ -10,7 +10,7 @@ Sources are [workspace agents §5](../specs/workspace-agents.md), [the stack](..
 - [x] Rank live Today rows with reasons and one decision stack. Preserve fallback, preferences and access boundaries.
 - [x] Exercise isolated fixtures, failure cases, formatting, types, builds and review.
 - [x] Recheck parent migrations, fresh and upgrade evidence and integrated diff before publication.
-- [ ] Verify draft URL, base, head, checks and remaining gates.
+- [x] Verify draft URL, base, head, checks and remaining gates.
 
 Onboarding, main chat takeover, channel migrations and upstream service ownership remain with their respective slices.
 
@@ -28,14 +28,17 @@ Use the existing daily JSON composition for ranking. Glance resolves live worksp
 - [x] Recheck the final candidate after the parent merge and channel-excerpt changes.
 - [ ] AC-03 through AC-07 remain open for independent review, full verification, integration ordering, protected merge and production acceptance. Verify real hourly invocations, missing-host recovery and reason display on supported clients after authorized release.
 
-
 ## Focused evidence
 
 - `pnpm exec tsx scripts/workspace-agent-dictionary.ts` regenerated the tool reference. MCP discovery and OpenAPI tests passed.
 - `pnpm exec vitest run --maxWorkers=1 integration/workspace-agent/{coordinator.integration,operation-cases,mail.integration}.test.ts apps/api/src/{finance-channel-copy.integration,today-glance-service,today-glance-wiring,today-glance.integration,routes/today-dashboard.integration,openapi}.test.ts packages/domain/src/{automation-host-continuation,workspace-agents,today-glance,ritual-sources}.test.ts` passed 135 of 137 tests. Both failures were five-second Mail timeouts. This run passed the three Coordinator tests against a fresh PostgreSQL 17 database, the Finance migration upgrade and rollback tests, Today grants, ordering, stale revisions and isolation.
 - `pnpm exec vitest run --maxWorkers=1 integration/workspace-agent/mail.integration.test.ts` passed all six without changing timeouts. The two affected cases took 2307 ms and 2083 ms. The original timeout cause remains unproven.
-- `pnpm exec vitest run --maxWorkers=1 packages/domain/src/ritual-sources.test.ts apps/web/src/features/tracking/ritual-source-step.test.tsx` passed all ten. The rendered Decide step shows the owner, question and reason once and links to the source. This is a DOM fixture, not a deployed browser check.
+- `pnpm exec vitest run --maxWorkers=1 packages/domain/src/ritual-sources.test.ts apps/web/src/features/tracking/ritual-source-step.test.tsx` passed all ten. The rendered Decide step shows the owner, question and reason once and links to the source. Deployed browser behavior remains unverified.
 - `pnpm --filter @personal-os/<package> typecheck` passed individually for domain, api-client, api and mcp during iteration. `GOMAXPROCS=2 pnpm --filter @personal-os/<package> build` passed for api and mcp. The last ritual presentation edit followed these builds.
 - `pnpm lint:imports` passed. `git diff --check d331ce7e` passed. The parent database tree is unchanged.
 - `PR_BODY=… bash .codex/scripts/check-pr-body.sh` rejects the Markdown task URL because it requires a direct NOH issue. Keep the draft blocked from merge. Tracking remains Markdown only by assignment.
 - `pnpm exec biome check` over all 30 changed TypeScript and TSX files passed with ten informational suggestions. `pnpm exec tsc --noEmit -p integration/tsconfig.json` passed after the final code edits.
+
+## Draft publication
+
+[PR #531 — Coordinator](https://github.com/coopersully/personal-os/pull/531) remains open as a draft. Verified implementation commit `d72a576d` against Finance chat `d331ce7e`. The 33 paths from `gh pr diff 531 --name-only` matched the local comparison. No review findings were posted. GitGuardian passed on that commit. Classification and required CI were queued at readback. Check [current results](https://github.com/coopersully/personal-os/pull/531/checks) before review. No merge or deployment is authorized here.

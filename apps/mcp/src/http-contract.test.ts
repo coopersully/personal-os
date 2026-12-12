@@ -42,6 +42,32 @@ describe("public MCP protected-resource metadata", () => {
     // Discovery asks the API for live grants on each request.
     api = createServer((request, response) => {
       if (
+        request.url === "/v1/knowledge/usage" &&
+        request.method === "POST" &&
+        request.headers.authorization === "Bearer knowledge-test"
+      ) {
+        response
+          .writeHead(200, { "content-type": "application/json" })
+          .end(JSON.stringify({ outcomeId: "02347f37-f79b-44ef-86ff-632b0b3fc452", recorded: 1 }));
+        return;
+      }
+      if (
+        request.url === "/v1/knowledge/dream" &&
+        request.method === "POST" &&
+        request.headers.authorization === "Bearer knowledge-test"
+      ) {
+        response.writeHead(200, { "content-type": "application/json" }).end(
+          JSON.stringify({
+            schemaVersion: 1,
+            epoch: 7,
+            items: [],
+            state: "available",
+            nextCursor: null,
+          }),
+        );
+        return;
+      }
+      if (
         request.url !== "/v1/assistant/context" ||
         request.headers.authorization !== "Bearer knowledge-test"
       ) {
@@ -181,15 +207,20 @@ await import("./apps/mcp/src/http.ts");`,
     [
       "/mcp",
       [
+        "dream_memories",
         "get_context_for_intent",
         "get_knowledge",
         "merge_knowledge_tags",
+        "record_memory_use",
         "save_knowledge",
         "search_user_knowledge",
         "update_knowledge",
       ],
     ],
-    ["/mcp/readonly", ["get_context_for_intent", "get_knowledge", "search_user_knowledge"]],
+    [
+      "/mcp/readonly",
+      ["dream_memories", "get_context_for_intent", "get_knowledge", "search_user_knowledge"],
+    ],
   ])("discovers the permitted knowledge tools at %s", async (path, expected) => {
     const client = new Client({ name: "knowledge-discovery", version: "1" });
     const transport = new StreamableHTTPClientTransport(new URL(path, origin), {
@@ -201,10 +232,33 @@ await import("./apps/mcp/src/http.ts");`,
         (tool) => tool._meta?.["nohmi/domain"] === "knowledge",
       );
       expect(tools.map((tool) => tool.name).sort()).toEqual(expected);
+      const review = await client.callTool({ name: "dream_memories", arguments: {} });
+      expect(review.structuredContent).toMatchObject({
+        result: { items: [], epoch: 7, state: "available" },
+        _nohmi: { domain: "knowledge", readOnly: true },
+      });
+
+      if (path === "/mcp") {
+        const usage = await client.callTool({
+          name: "record_memory_use",
+          arguments: {
+            outcomeId: "02347f37-f79b-44ef-86ff-632b0b3fc452",
+            purpose: "planning",
+            usedMemories: [{ recordId: "e0065e3a-bd21-4b27-acdc-968edbcb39aa", revision: 1 }],
+          },
+        });
+        expect(usage.structuredContent).toMatchObject({
+          result: { recorded: 1 },
+          _nohmi: { domain: "knowledge", readOnly: false },
+        });
+      }
       for (const tool of tools) {
-        const write = ["merge_knowledge_tags", "save_knowledge", "update_knowledge"].includes(
-          tool.name,
-        );
+        const write = [
+          "merge_knowledge_tags",
+          "record_memory_use",
+          "save_knowledge",
+          "update_knowledge",
+        ].includes(tool.name);
         expect(tool.annotations?.readOnlyHint).toBe(!write);
         expect(tool.outputSchema?.properties).toHaveProperty("_nohmi");
       }

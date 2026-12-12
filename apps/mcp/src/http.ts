@@ -181,7 +181,7 @@ async function serveMcp(
   }
 
   try {
-    const context = await apiClient(token, resource).getPersonalOsContext();
+    const context = await apiClient(token, resource).getPersonalOsContext({ omitMemory: true });
     const timeZone = request.header("x-personal-os-timezone") ?? context.time.timezone ?? "UTC";
     const auth: AuthInfo = {
       clientId: "personal-os-mcp-client",

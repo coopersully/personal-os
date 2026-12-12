@@ -3,14 +3,34 @@ import type { PersonalOsApiClient } from "@personal-os/api-client";
 import {
   knowledgeAgentLifecycleInputSchema,
   knowledgeAgentQuerySchema,
+  knowledgeDreamInputSchema,
   knowledgeMutationInputSchema,
   knowledgeReadInputSchema,
   knowledgeTagMergeInputSchema,
+  recordMemoryUseSchema,
 } from "@personal-os/domain";
 import { apiResult } from "../tool-result.js";
 
 /** Stateless adapters: API owns classification, disclosure and authority. */
 export function registerKnowledgeTools(server: McpServer, api: PersonalOsApiClient): void {
+  server.registerTool(
+    "record_memory_use",
+    {
+      inputSchema: recordMemoryUseSchema,
+      description:
+        "Report memories that influenced one answer or action, using the exact revisions consulted and one stable outcome UUID. Omit memories merely surfaced or inspected by Dream. Use an outcome’s usedMemories field when available.",
+    },
+    async (input) => apiResult(() => api.recordMemoryUse(input)),
+  );
+  server.registerTool(
+    "dream_memories",
+    {
+      description:
+        "Review a ranked page of memories for consolidation. Each excerpt includes its review reason, origin, revision, and core status. Finish paging before editing; reads expose current evidence through get_knowledge. Use update_knowledge to rephrase, change core priority, supersede, or archive. Save a synthesis as an inference with its source revisions. Owner-held conflicts require the person's decision. Start fresh after changes.",
+      inputSchema: knowledgeDreamInputSchema,
+    },
+    async (input) => apiResult(() => api.dreamMemories(input)),
+  );
   server.registerTool(
     "save_knowledge",
     {

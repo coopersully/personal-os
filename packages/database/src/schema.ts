@@ -7923,6 +7923,49 @@ export const knowledgeRevisions = pgTable(
     }).onDelete("cascade"),
   ],
 );
+export const knowledgeUsageEvents = pgTable(
+  "knowledge_usage_events",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id").notNull(),
+    recordId: uuid("record_id").notNull(),
+    revision: integer("revision").notNull(),
+    actorId: uuid("actor_id").notNull(),
+    kind: text("kind").$type<"surfaced" | "applied" | "corrected">().notNull(),
+    surface: text("surface").notNull(),
+    purpose: text("purpose").$type<import("@personal-os/domain").KnowledgePurpose>(),
+    outcomeKey: text("outcome_key"),
+    requestHash: text("request_hash"),
+    stale: boolean("stale").notNull().default(false),
+    requiredScopes: jsonb("required_scopes").$type<AccessScope[]>().notNull(),
+    sensitive: boolean("sensitive").notNull(),
+    occurredAt: timestamp("occurred_at", { withTimezone: true }).notNull(),
+  },
+  (table) => [
+    foreignKey({
+      name: "knowledge_usage_revision_fk",
+      columns: [table.userId, table.recordId, table.revision],
+      foreignColumns: [
+        knowledgeRevisions.userId,
+        knowledgeRevisions.recordId,
+        knowledgeRevisions.revision,
+      ],
+    }).onDelete("cascade"),
+    index("knowledge_usage_owner_record_time_idx").on(
+      table.userId,
+      table.recordId,
+      table.occurredAt,
+    ),
+    uniqueIndex("knowledge_usage_outcome_record_idx").on(
+      table.userId,
+      table.actorId,
+      table.surface,
+      table.outcomeKey,
+      table.recordId,
+    ),
+  ],
+);
+
 export const knowledgeSources = pgTable(
   "knowledge_sources",
   {

@@ -18,6 +18,7 @@ export const knowledgeCoreHint =
 export const knowledgeCoreRecordSchema = z
   .object({
     id: idSchema,
+    revision: z.int().positive().optional(),
     text: z.string(),
     tags: z.array(z.string()),
     origin: knowledgeOriginSchema,
@@ -25,7 +26,9 @@ export const knowledgeCoreRecordSchema = z
     updatedAt: isoDateTimeSchema,
   })
   .strict();
-export const knowledgeCoreLabelSchema = z.object({ id: idSchema, label: z.string() }).strict();
+export const knowledgeCoreLabelSchema = z
+  .object({ id: idSchema, revision: z.int().positive().optional(), label: z.string() })
+  .strict();
 /**
  * The compact memory loaded at the start of every session: core records, the tag index and
  * counts the caller may see. Agents fetch anything else with search or by ID.

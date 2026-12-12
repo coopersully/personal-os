@@ -56,12 +56,60 @@ describe.sequential("schema baseline migration", () => {
         // The baseline's 203 tables, 0171–0175's five, mail_ingest_outbox (0176),
         // finance_mail_account_finds (0180), finance_mail_scan_runs (0182),
         // finance_glance_verdicts (0183), and friendships, project_invites and
-        // project_members (0185).
-      ).toEqual([{ count: 215 }]);
+        // project_members (0185), plus knowledge_usage_events (0187).
+      ).toEqual([{ count: 216 }]);
       await migrateDatabase(client.db, current);
       expect((await client.pool.query(ledger)).rows).toEqual(firstLedger);
     } finally {
       await client.close();
+    }
+  });
+
+  it("adds Dream after the existing ledger without changing evidence or inventing usage", async () => {
+    const client = await newDatabase("before_dream");
+    const folder = await mkdtemp(join(tmpdir(), "before-dream-"));
+    try {
+      await cp(current, folder, { recursive: true });
+      const path = join(folder, "meta/_journal.json");
+      const journal = JSON.parse(await readFile(path, "utf8")) as { entries: { tag: string }[] };
+      const index = journal.entries.findIndex((entry) =>
+        entry.tag.endsWith("_knowledge_usage_events"),
+      );
+      expect(index).toBeGreaterThan(0);
+      journal.entries = journal.entries.slice(0, index);
+      await writeFile(path, JSON.stringify(journal));
+      await migrateDatabase(client.db, folder);
+      const before = (await client.pool.query(ledger)).rows;
+      const owner = randomUUID(),
+        record = randomUUID();
+      await client.pool.query(
+        "INSERT INTO users(id,email,display_name,password_hash) VALUES($1,'dream@example.test','Owner','fixture')",
+        [owner],
+      );
+      await client.pool.query("INSERT INTO knowledge_records(user_id,id) VALUES($1,$2)", [
+        owner,
+        record,
+      ]);
+      const evidence = await client.pool.query(
+        "INSERT INTO knowledge_revisions(user_id,record_id,revision,snapshot) VALUES($1,$2,1,$3) RETURNING *",
+        [owner, record, { value: "preserved" }],
+      );
+      await migrateDatabase(client.db, current);
+      await migrateDatabase(client.db, current);
+      expect((await client.pool.query(ledger)).rows.slice(0, index)).toEqual(before);
+      expect((await client.pool.query("SELECT * FROM knowledge_revisions")).rows).toEqual(
+        evidence.rows,
+      );
+      expect((await client.pool.query("SELECT * FROM knowledge_usage_events")).rows).toEqual([]);
+      await expect(
+        client.pool.query(
+          "INSERT INTO knowledge_usage_events(user_id,record_id,revision,actor_id,kind,surface,required_scopes,sensitive,occurred_at) VALUES($1,$2,1,$1,'surfaced','read','[]',false,now())",
+          [randomUUID(), record],
+        ),
+      ).rejects.toMatchObject({ code: "23503", constraint: "knowledge_usage_revision_fk" });
+    } finally {
+      await client.close();
+      await rm(folder, { recursive: true, force: true });
     }
   });
 

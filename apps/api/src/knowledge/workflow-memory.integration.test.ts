@@ -4,6 +4,7 @@ import {
   accessTokens,
   createDatabaseClient,
   type DatabaseClient,
+  knowledgeUsageEvents,
   migrateDatabase,
   sessions,
   users,
@@ -14,11 +15,13 @@ import {
   type KnowledgeMutationInput,
   type KnowledgeRecord,
   knowledgeContextPackSchema,
+  knowledgeDreamPageSchema,
   knowledgeMemoryUnavailableHint,
   knowledgeReceiptSchema,
   knowledgeWorkflowMemoryMaxBytes,
 } from "@personal-os/domain";
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
+import { eq } from "drizzle-orm";
 import { type Context, Hono } from "hono";
 import { vi } from "vitest";
 import { createApp } from "../app.js";
@@ -31,6 +34,12 @@ import { registerFinanceRoutes } from "../routes/finances.js";
 import { registerMailStewardshipRoutes } from "../routes/mail-stewardship.js";
 import { hashToken } from "../security.js";
 import type { AppEnv, Principal } from "../types.js";
+import {
+  createKnowledgeAccess,
+  createKnowledgeDisclosureCache,
+  ownedUsageRevisions,
+  projectKnowledgeRevision,
+} from "./access.js";
 import { createKnowledgeContextService } from "./context-service.js";
 import { createKnowledgeLifecycleService } from "./lifecycle-service.js";
 import { createKnowledgeRecordService } from "./record-service.js";
@@ -106,11 +115,15 @@ async function setUp() {
   return {
     owner,
     context: createKnowledgeContextService(config()),
-    async agent(scopes: AccessScope[]): Promise<Principal & { token: string }> {
+    async agent(
+      scopes: AccessScope[],
+      authorizationConnectionId = randomUUID(),
+    ): Promise<Principal & { token: string }> {
       const actorId = randomUUID();
       const token = randomUUID();
       await database.db.insert(accessTokens).values({
         id: actorId,
+        authorizationConnectionId,
         userId,
         name: "Maintenance host",
         tokenHash: hashToken(token),
@@ -227,6 +240,225 @@ describe("workspace workflow memory", () => {
   afterAll(async () => {
     await database?.close();
     await container?.stop();
+  });
+
+  it("dreams over authorized ordinary memory, prioritizes ended validity and invalidates stale continuations", async () => {
+    const f = await setUp();
+    const ordinary = await f.save(fact("Occasional detail"));
+    const due = await f.save(
+      fact("Review this first", { validity: { validFrom: null, validUntil: now().toISOString() } }),
+    );
+    const sensitive = await f.save(fact("Private", { sensitivity: "sensitive" }));
+    await f.save(citing(sensitive, "Derived private observation"));
+    await f.save(fact("Other workspace", { scope: { workspace: "finances" } }));
+    await f.hidden("mail");
+    const host = await f.agent(["knowledge:read", "mail:read"]);
+    const api = app();
+    const fetchPage = (cursor?: string) =>
+      api.request("https://api.example.com/v1/knowledge/dream", {
+        method: "POST",
+        headers: { authorization: `Bearer ${host.token}`, "content-type": "application/json" },
+        body: JSON.stringify({ limit: 1, cursor }),
+      });
+    const first = await fetchPage();
+    expect(first.status).toBe(200);
+    const page = knowledgeDreamPageSchema.parse(await first.json());
+    expect(page.items).toMatchObject([{ id: due.id, reason: "validity_ended", ownerHeld: true }]);
+    if (!page.nextCursor) throw new Error("Expected a second page");
+    const next = knowledgeDreamPageSchema.parse(await (await fetchPage(page.nextCursor)).json());
+    expect(next.items).toMatchObject([{ id: ordinary.id, reason: "routine_review" }]);
+    expect(next.nextCursor).toBeNull();
+    await f.save(fact("New memory"));
+    expect((await fetchPage(page.nextCursor)).status).toBe(409);
+  });
+
+  it("surfaces conflicting agent memories and clears the conflict after verified supersession", async () => {
+    const f = await setUp();
+    const host = await f.agent(["knowledge:read", "knowledge:write"]);
+    const records = createKnowledgeRecordService(config());
+    const lifecycle = createKnowledgeLifecycleService(config());
+    const first = knowledgeReceiptSchema.parse(
+      await records.create(host, fact("Tuesday", {}, "Meeting day")),
+    ).record;
+    const second = knowledgeReceiptSchema.parse(
+      await records.create(host, fact("Wednesday", {}, "Meeting day")),
+    ).record;
+    await f.save(fact("Keep for session startup", { core: true }));
+    const page = await f.context.dream(host, {});
+    expect(page.items.map((item) => item.reason)).toEqual(["conflict", "conflict", "session_core"]);
+    expect(
+      page.items
+        .slice(0, 2)
+        .map((item) => item.id)
+        .sort(),
+    ).toEqual([first.id, second.id].sort());
+    const receipt = await lifecycle.mutate(host, {
+      action: "supersede",
+      recordId: first.id,
+      expectedRevision: first.revision,
+      replacementId: second.id,
+      mutationKey: randomUUID(),
+    });
+    expect(receipt).toMatchObject({ record: { status: "superseded", supersededBy: second.id } });
+    const updated = await f.context.dream(host, {});
+    expect(updated.items.map((item) => item.reason)).not.toContain("conflict");
+    expect(updated.items.map((item) => item.id)).not.toContain(first.id);
+  });
+
+  it("separates surfaced, applied and corrected revisions and ranks each review group by recent use", async () => {
+    const f = await setUp();
+    const host = await f.agent(["knowledge:read", "knowledge:write"]);
+    const readOnly = await f.agent(["knowledge:read"]);
+    const a = await f.save(fact("Morning"));
+    const b = await f.save(fact("Afternoon"));
+    const [untouched, used] = a.id.localeCompare(b.id) < 0 ? ([a, b] as const) : ([b, a] as const);
+    const ref = { recordId: used.id, revision: used.revision };
+    const report = { outcomeId: randomUUID(), purpose: "planning" as const, usedMemories: [ref] };
+    const api = app();
+    const call = (path: string, body: unknown, token = host.token) =>
+      api.request(`https://api.example.com/v1/knowledge/${path}`, {
+        method: "POST",
+        headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+        body: JSON.stringify(body),
+      });
+    expect((await call("search", {})).status).toBe(200);
+    expect((await call("usage", report, readOnly.token)).status).toBe(403);
+    const retries = await Promise.all([call("usage", report), call("usage", report)]);
+    expect(retries.map((r) => r.status)).toEqual([200, 200]);
+    expect((await call("usage", { ...report, purpose: "review" })).status).toBe(409);
+    const review = async () =>
+      knowledgeDreamPageSchema.parse(await (await call("dream", {})).json()).items;
+    expect(await review()).toMatchObject([
+      {
+        id: used.id,
+        revision: 1,
+        usage: { surfaced30d: 1, applied30d: 1, appliedLifetime: 1, purposes30d: ["planning"] },
+      },
+      { id: untouched.id, usage: { surfaced30d: 1, applied30d: 0 } },
+    ]);
+    await createKnowledgeLifecycleService(config()).mutate(f.owner, {
+      action: "revise",
+      recordId: used.id,
+      expectedRevision: 1,
+      mutationKey: randomUUID(),
+      content: fact("New wording").content,
+    });
+    expect((await call("usage", { ...report, outcomeId: randomUUID() })).status).toBe(200);
+    expect((await review())[0]).toMatchObject({
+      id: used.id,
+      revision: 2,
+      usage: { applied30d: 2, staleApplied30d: 1, corrected30d: 1, surfaced30d: 1 },
+    });
+    await database.db
+      .update(knowledgeUsageEvents)
+      .set({ occurredAt: new Date(now().getTime() - 31 * 86400000) })
+      .where(eq(knowledgeUsageEvents.recordId, used.id));
+    const older = (await review()).find((item) => item.id === used.id);
+    expect(older?.usage).toMatchObject({
+      appliedLifetime: 2,
+      applied30d: 0,
+      corrected30d: 0,
+      staleApplied30d: 0,
+      purposes30d: [],
+    });
+    const foreign = await (await setUp()).agent(["knowledge:read", "knowledge:write"]);
+    expect((await call("usage", report, foreign.token)).status).toBe(404);
+  });
+
+  it("deduplicates a rotated connection without losing actor evidence or trusting stale grants", async () => {
+    const f = await setUp();
+    const connection = randomUUID();
+    const scopes: AccessScope[] = ["knowledge:read", "knowledge:write"];
+    const original = await f.agent(scopes, connection);
+    const next = await f.agent(scopes, connection);
+    const unrelated = await f.agent(scopes);
+    const a = await f.save(fact("First"));
+    const b = await f.save(fact("Second"));
+    const usedMemories = [a, b].map(({ id, revision }) => ({ recordId: id, revision }));
+    const report = { outcomeId: randomUUID(), purpose: "planning" as const, usedMemories };
+    await f.context.recordUse(original, report);
+    await database.db
+      .update(accessTokens)
+      .set({ revokedAt: now() })
+      .where(eq(accessTokens.id, original.actorId));
+    await expect(f.context.recordUse(original, report)).rejects.toMatchObject({
+      code: "forbidden",
+    });
+    await f.context.recordUse(next, { ...report, usedMemories: [...usedMemories].reverse() });
+    await expect(f.context.recordUse(next, { ...report, purpose: "review" })).rejects.toMatchObject(
+      { code: "conflict" },
+    );
+    await expect(
+      f.context.recordUse(next, { ...report, usedMemories: usedMemories.slice(1) }),
+    ).rejects.toMatchObject({ code: "conflict" });
+    const events = await database.db.query.knowledgeUsageEvents.findMany({
+      where: eq(knowledgeUsageEvents.userId, f.owner.userId),
+    });
+    expect(events.map((row) => row.actorId)).toEqual([original.actorId, original.actorId]);
+    await f.context.recordUse(unrelated, report);
+    expect(
+      (await f.context.dream(next, {})).items.map((item) => item.usage.appliedLifetime),
+    ).toEqual([2, 2]);
+    await database.db
+      .update(accessTokens)
+      .set({ scopes: ["knowledge:read"] })
+      .where(eq(accessTokens.id, next.actorId));
+    await expect(f.context.recordUse(next, report)).rejects.toMatchObject({ code: "forbidden" });
+  });
+
+  it("keeps disclosure specific to each revision in a shared Dream pass", async () => {
+    const f = await setUp();
+    const host = await f.agent(["knowledge:read"]);
+    const saved = await f.save(fact("Preference"));
+    const lifecycle = createKnowledgeLifecycleService(config());
+    for (const [revision, sensitivity] of [
+      [1, "sensitive"],
+      [2, "standard"],
+    ] as const) {
+      await lifecycle.mutate(f.owner, {
+        action: "set_sensitivity",
+        sensitivity,
+        recordId: saved.id,
+        expectedRevision: revision,
+        mutationKey: randomUUID(),
+      });
+    }
+    await database.db.transaction(async (tx) => {
+      const access = createKnowledgeAccess(now);
+      await access.admit(tx, host, ["knowledge:read"], "read");
+      const checked = createKnowledgeDisclosureCache();
+      const rows = await ownedUsageRevisions(
+        tx,
+        host.userId,
+        [1, 2].map((revision) => ({ id: saved.id, revision })),
+      );
+      expect(rows).toHaveLength(2);
+      for (const row of rows) {
+        const result = await access.retrievalDisclosure(
+          tx,
+          host,
+          projectKnowledgeRevision(row),
+          checked,
+        );
+        expect(result).toMatchObject({
+          state: "available",
+          projection: { effectiveSensitivity: row.revision === 1 ? "standard" : "sensitive" },
+        });
+      }
+    });
+  });
+
+  it("limits workflow usage signals to readers with the workspace grant", async () => {
+    const f = await setUp();
+    await f.save(fact("Shared"));
+    const host = await f.agent(["knowledge:read", "mail:read"]);
+    const limited = await f.agent(["knowledge:read"]);
+    await f.context.workflowSection(host, { workspace: "mail", purpose: "communication" });
+    await f.context.context(host, { workspace: "mail", purpose: "communication" });
+    expect((await f.context.dream(limited, {})).items).toMatchObject([
+      { usage: { surfaced30d: 0 } },
+    ]);
+    expect((await f.context.dream(host, {})).items).toMatchObject([{ usage: { surfaced30d: 2 } }]);
   });
 
   it("finance_start_includes_workspace_memory", async () => {

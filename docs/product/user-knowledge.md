@@ -139,6 +139,54 @@ everything else. Sensitive memories are returned by search and reads, labeled `s
 load into the core or a workspace workflow's memory section. A memory the person blocks is
 invisible to agents everywhere.
 
+### Dream review
+
+An agent starts a deliberate consolidation pass with `dream_memories`. The API returns bounded
+pages with excerpts, record IDs, revisions, and the reason for review. Review conflicts first,
+then ended validity, due reviews, tentative material, session-core entries and ordinary memories.
+This order expresses review urgency. Age alone is insufficient evidence to retire a memory.
+Sensitive memories and material derived from them stay out of the sweep.
+
+Finish paging before editing. Read the full record and sources before choosing a change. Keep a
+useful, well-phrased memory as it is. Rephrase or change its core flag with `update_knowledge`,
+supersede an outdated claim, or archive redundant material. Preserve qualifiers, origin and
+the person's wording in the evidence. For example, two observations about afternoon meetings may
+support a scheduling preference; save that synthesis as inferred and cite both source revisions.
+Search for an existing synthesis first. Leave a conflict over an owner-held value for the person.
+Verify the mutation receipt or proposal and begin a fresh review after edits invalidate a cursor.
+
+Dream uses reported applications in the last 30 days to order memories within each review group.
+Ties favor recently reported uses of stale revisions, then corrections, then stable ID. Each
+candidate includes recent surfaced, applied and corrected counts, recent stale applications,
+lifetime applications, last application time and recent purposes. Low usage alone never changes
+a memory's content or core status.
+
+Returning a record to an agent in search, a direct read, session core, intent context or a Mail
+or Finance maintenance section records a surfaced event for that revision. Dream pages and
+internal MCP credential checks do not record exposures. Counts describe API responses and
+agent reports; an omitted application report means unknown. Reporting usage leaves revisions,
+confirmation dates and the knowledge epoch alone. An owner content edit or conflict decision
+records a correction against the revision being changed.
+
+Finance chat cards accept optional `usedMemories` references and commit them with the card.
+For other outcomes, call `record_memory_use` with the consulted revisions, purpose, and one
+stable outcome UUID. The same authorization connection can retry an outcome across token
+refresh without increasing counts. Separate connections have independent outcome IDs. Every
+attempt must still have access to all referenced revisions. Attaching references to Finance cards
+also requires `knowledge:read` and `knowledge:write`. Reusing the outcome UUID with different references
+or purpose is a conflict. A stale application means a newer revision already existed when the
+report arrived. Reports are account-scoped and Dream checks historical disclosure before showing
+usage across revisions. Purging the underlying revisions also purges their receipts.
+
+Three research examples informed this workflow:
+
+- Park et al. show an agent synthesizing observations into higher-level reflections. This informs
+  the explicit synthesis step. [Generative Agents](https://arxiv.org/abs/2304.03442)
+- Zhong et al. model retention using time and significance. nohmi uses explicit validity and
+  review dates to flag material for reconsideration. [MemoryBank](https://arxiv.org/abs/2305.10250)
+- Hindsight separates retaining, recalling and reflecting, and tracks the basis of a reflection.
+  nohmi preserves source revisions when an agent derives a new memory. [Hindsight is 20/20](https://arxiv.org/abs/2512.12818)
+
 ### Trash and purge
 
 Forgetting is a soft delete. Trash moves a memory and every memory derived from it out of every

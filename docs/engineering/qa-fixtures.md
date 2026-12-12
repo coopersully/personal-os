@@ -30,6 +30,7 @@ It leaves worktree data alone. No provider credentials or remote services are re
 | `pnpm qa:finance --strict` | Require every named role, run startup repairs, repeat cash-flow discovery and rerun import maintenance. Check pay decisions, dates, amounts, statement matches, period totals and each recovery reason. |
 | `pnpm qa:finance --strict --calendar` | Repeat in one database on Dec 12, 2026, Jan 1, 2027 at 00:01 in New York, the Mar 14, 2027 DST transition and Feb 29, 2028. |
 | `pnpm qa:finance --quick --strict` | First run the focused fixture, domain, mobile setup, recurring payment, payday and Glance tests with a single Vitest worker. Add `--calendar` to follow them with all four dates. |
+| `pnpm test:e2e:finance` | Sign in as all 20 users on Expo web at desktop and phone widths. Check ownership, setup, payroll decisions, balances, recovery and reviews. Install Chromium once with `pnpm exec playwright install chromium`. The suite starts its own local API, Expo server and disposable database. |
 
 The calendar run reloads each date from scratch. The fixture clock integration test
 also advances an existing demo across DST and the year boundary, preserving edits,

@@ -42,6 +42,7 @@
     "test:coverage:shard": "NOHMI_COVERAGE_MODE=shard vitest run --coverage",
     "test:coverage:merge": "node scripts/merge-coverage-shards.mjs",
     "test:e2e": "playwright test",
+    "test:e2e:finance": "PERSONAL_OS_E2E_RENDERER=expo playwright test --config=e2e/finance-catalog.config.ts",
     "test:expo-pwa": "node e2e/check-expo-pwa.mjs",
     "test:landing-pwa": "node e2e/check-landing-pwa.mjs",
     "test:pwa-upgrade": "node e2e/check-pwa-upgrade.mjs",

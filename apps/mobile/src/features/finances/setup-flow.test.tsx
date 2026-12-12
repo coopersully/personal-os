@@ -498,12 +498,42 @@ it("opens on a marked draft verdict with what nohmi found", async () => {
   await screen.findByText("About $1,300.00 left until Dec 11");
   expect(screen.getByText("Draft")).toBeTruthy();
   expect(button("Review pay")).toBeTruthy();
-  expect(screen.getByText("1 bill before payday, $1,200.00")).toBeTruthy();
+  expect(screen.getByText("1 bill through payday, $1,200.00")).toBeTruthy();
   expect(
     screen.getByText("1 move between accounts, card payments or refunds left out of spending"),
   ).toBeTruthy();
   expect(button("Review bills")).toBeTruthy();
   expect(button("Skip bill review")).toBeTruthy();
+});
+
+it("reveals the dated balance, pending payments and partially settled bills on demand", async () => {
+  h.api.getFinanceSetupDraft.mockResolvedValue({
+    ...draft,
+    verdict: {
+      ...draft.verdict,
+      pendingCents: 10000,
+      reflectedCents: 5000,
+      spendingAccounts: [
+        {
+          id: id(53),
+          name: "Checking",
+          amountCents: 250000,
+          shareBps: 5000,
+          asOf: "2026-12-06T12:00:00Z",
+        },
+      ],
+      remainingBills: [{ key: "rent", name: "Rent", amountCents: 110000, date: "2026-12-11" }],
+    },
+  });
+  mount();
+  await screen.findByText("About $1,300.00 left until Dec 11");
+  press("How was this calculated?");
+  expect(screen.getByText(/Checking · 50%/)).toBeTruthy();
+  expect(screen.getByText("Dec 11 · Rent · $1,100.00")).toBeTruthy();
+  expect(screen.getByText("Pending payments reserved · $100.00")).toBeTruthy();
+  expect(screen.getByText(/Already paid and included/)).toBeTruthy();
+  press("Hide calculation");
+  expect(screen.queryByText(/Already paid and included/)).toBeNull();
 });
 
 it("shows which accounts it guessed about and lets the person change them", async () => {
@@ -520,7 +550,7 @@ it("shows which accounts it guessed about and lets the person change them", asyn
   mount();
   await screen.findByText("About $1,300.00 left until Dec 11");
   expect(
-    screen.getByText("Your spending balance, $2,500.00, less bills due before payday."),
+    screen.getByText("Your spending balance, $2,500.00, less payments through payday."),
   ).toBeTruthy();
   expect(
     screen.getByText(
@@ -2373,21 +2403,19 @@ it("words a short, syncing draft with two pays, irregular pay and every kind of 
   h.api.confirmFinanceSetupDraft.mockResolvedValue({ draft: short, profileVersion: 1 });
   mount();
   await screen.findByText("Draft");
-  expect(screen.getByText("2 bills before payday, $1,200.00")).toBeTruthy();
+  expect(screen.getByText("2 bills through payday, $1,200.00")).toBeTruthy();
   expect(
     screen.getByText("4 moves between accounts, card payments or refunds left out of spending"),
   ).toBeTruthy();
   expect(
-    screen.getByText("Bills before payday are $200.00 more than your checking balance."),
+    screen.getByText("Payments through payday are $200.00 more than your checking balance."),
   ).toBeTruthy();
   expect(screen.getByText("Your bank is still syncing, so this may change.")).toBeTruthy();
   expect(
     screen.getByText("Your pay looks irregular, so the plan can’t be filled in from it yet."),
   ).toBeTruthy();
   expect(
-    screen.getByText(
-      "Card balances aren’t subtracted; their payments show up as bills when nohmi finds them.",
-    ),
+    screen.getByText("Card payments count as bills. Card balances stay separate."),
   ).toBeTruthy();
   press("Review pay");
   await screen.findByText("Which deposits are regular pay now?");

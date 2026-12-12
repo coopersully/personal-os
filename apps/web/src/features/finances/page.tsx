@@ -2622,22 +2622,36 @@ function CashflowPanel({
     <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_22rem]">
       <div className="space-y-5">
         <section className="grid gap-3 sm:grid-cols-3">
-          <FinanceMetric label="Safe to spend" value={formatMoney(forecast?.safeToSpend ?? 0)} />
+          <FinanceMetric
+            label={
+              forecast?.untilDate ? `Safe to spend through ${forecast.untilDate}` : "Safe to spend"
+            }
+            value={
+              forecast?.safeToSpend == null ? "Unavailable" : formatMoney(forecast.safeToSpend)
+            }
+          />
           <FinanceMetric
             label="Expected income"
-            value={formatMoney(forecast?.upcomingIncome ?? 0)}
+            value={
+              forecast?.upcomingIncome == null
+                ? "Unavailable"
+                : formatMoney(forecast.upcomingIncome)
+            }
           />
           <FinanceMetric
             label="Upcoming obligations"
-            value={formatMoney(forecast?.upcomingObligations ?? 0)}
+            value={
+              forecast?.upcomingObligations == null
+                ? "Unavailable"
+                : formatMoney(forecast.upcomingObligations)
+            }
           />
         </section>
         <ShadcnCard>
           <ShadcnCardHeader>
             <ShadcnCardTitle>Expected income</ShadcnCardTitle>
             <ShadcnCardDescription>
-              Only consistent deposits are activated automatically. Confirm candidates before
-              relying on them.
+              Confirm your current pay and upcoming dates to see a forecast.
             </ShadcnCardDescription>
             <ShadcnCardAction>
               <ShadcnButton onClick={onRefresh} size="sm" variant="outline">

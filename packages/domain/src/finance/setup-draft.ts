@@ -129,6 +129,29 @@ export const financeSetupVerdictSchema = z.discriminatedUnion("state", [
     balanceCents: centsSchema,
     billsBeforePaydayCents: centsSchema,
     billsBeforePaydayCount: z.number().int().nonnegative(),
+    pendingCents: centsSchema.optional(),
+    reflectedCents: centsSchema.optional(),
+    spendingAccounts: z
+      .array(
+        z.object({
+          id: idSchema,
+          name: z.string(),
+          shareBps: z.number().int(),
+          amountCents: centsSchema,
+          asOf: z.iso.datetime(),
+        }),
+      )
+      .optional(),
+    remainingBills: z
+      .array(
+        z.object({
+          key: z.string(),
+          name: z.string(),
+          date: isoDateSchema,
+          amountCents: centsSchema,
+        }),
+      )
+      .optional(),
     /** Connected credit cards whose balances this estimate does not subtract. */
     cardBalancesExcluded: z.boolean(),
     assumptions: z.array(financeSetupAccountAssumptionSchema).max(1000),
@@ -276,7 +299,7 @@ export function nextPayCalendarDate(
   const anchors = days ?? [Number(date.slice(8))];
   if (anchors.length !== (cadence === "monthly" ? 1 : 2)) return null;
   for (const offset of [0, 1]) {
-    const start = addMonths(date.slice(0, 8) + "01", offset);
+    const start = addMonths(`${date.slice(0, 8)}01`, offset);
     const last = Number(fromDay(toDay(addMonths(start, 1)) - 1).slice(8));
     const dates = anchors.map(
       (day) => start.slice(0, 8) + String(Math.min(day, last)).padStart(2, "0"),
@@ -469,6 +492,7 @@ export interface FinanceSetupDraftInput {
     /** What the person said the account is; it overrides the provider subtype. */
     confirmedRole?: FinanceAccountRole | null;
     name?: string;
+    provider?: string;
     connected: boolean;
     syncCurrent: boolean;
     ownershipKnown?: boolean;
@@ -522,7 +546,9 @@ function classifySetupDeposits(accounts: readonly FinanceSetupAccount[]) {
           (account.providerType === "depository" || account.providerType === null)),
   );
   const split = classifyFinanceSpendingAccounts(
-    deposits.map((account) => financeSpendingAccount({ ...account, provider: "synced" })),
+    deposits.map((account) =>
+      financeSpendingAccount({ ...account, provider: account.provider ?? "synced" }),
+    ),
   );
   return { deposits, split };
 }
@@ -810,7 +836,12 @@ export function projectFinanceLeftToSpend(input: FinanceLeftToSpendInput): Finan
     let billsBeforePaydayCents = 0;
     let billsBeforePaydayCount = 0;
     for (const bill of bills) {
-      const dates = financeSetupOccurrencesBetween(bill.nextDate, bill.cadence, input.asOf, payday);
+      const dates = financeSetupOccurrencesBetween(
+        bill.nextDate,
+        bill.cadence,
+        input.asOf,
+        fromDay(toDay(payday) + 1),
+      );
       billsBeforePaydayCents += dates.length * bill.amountCents;
       billsBeforePaydayCount += dates.length;
     }
@@ -836,7 +867,12 @@ export function financeSetupBlocker(
   input: FinanceLeftToSpendInput & { expenses?: FinanceSetupDraftInput["expenses"] },
 ): FinanceSetupDraft["unavailableReason"] {
   const included = input.accounts.filter((row) => row.includeInPlanning);
-  if (!included.length) return undefined;
+  if (!included.length)
+    return input.incomeStreams.some(
+      (row) => row.reviewed && row.status === "active" && row.accountId !== undefined,
+    )
+      ? "missing_source"
+      : undefined;
   const accounts = new Map(included.map((row) => [row.id, row]));
   const currencies = new Set(included.map((row) => row.currencyCode));
   if (currencies.size > 1) return "mixed_currency";

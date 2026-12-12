@@ -1025,6 +1025,8 @@ function PlanStep({
 function Verdict({ draft }: { draft: FinanceSetupDraft }) {
   const t = useTheme();
   const verdict = draft.verdict;
+  const [showCalculation, setShowCalculation] = useState(false);
+  const [billCount, setBillCount] = useState(12);
   const currency = draft.currencyCode;
   const reasons: Record<string, string> = {
     no_payday: "Confirm your current pay and an upcoming payday to see what’s left.",
@@ -1042,7 +1044,7 @@ function Verdict({ draft }: { draft: FinanceSetupDraft }) {
   const counted = assumptions.filter((row) => row.assumption === "counted_as_spending");
   const found = [
     verdict.state === "estimate"
-      ? `${verdict.billsBeforePaydayCount} ${verdict.billsBeforePaydayCount === 1 ? "bill" : "bills"} before payday, ${money(verdict.billsBeforePaydayCents, currency)}`
+      ? `${verdict.billsBeforePaydayCount} ${verdict.billsBeforePaydayCount === 1 ? "bill" : "bills"} through payday, ${money(verdict.billsBeforePaydayCents, currency)}`
       : `${draft.bills.length} ${draft.bills.length === 1 ? "bill" : "bills"} found`,
     notSpendingLine(draft.notSpending),
   ].filter((line): line is string => line !== null);
@@ -1070,14 +1072,16 @@ function Verdict({ draft }: { draft: FinanceSetupDraft }) {
           style={{ color: t.ink, fontSize: 30, fontWeight: "700", letterSpacing: -0.6 }}
         >
           {verdict.state === "estimate"
-            ? `About ${money(Math.max(verdict.amountCents, 0), currency)} left until ${formatLocalDate(verdict.untilDate)}`
+            ? verdict.amountCents < 0
+              ? `${money(-verdict.amountCents, currency)} short by ${formatLocalDate(verdict.untilDate)}`
+              : `About ${money(verdict.amountCents, currency)} left until ${formatLocalDate(verdict.untilDate)}`
             : "Can’t tell yet"}
         </Text>
         <Text style={{ color: t.secondary, fontSize: 16, lineHeight: 22 }}>
           {verdict.state === "estimate"
             ? verdict.amountCents < 0
-              ? `Bills before payday are ${money(-verdict.amountCents, currency)} more than your checking balance.`
-              : `${counted.length ? "Your spending balance" : "Your checking balance"}, ${money(verdict.balanceCents, currency)}, less bills due before payday.`
+              ? `Payments through payday are ${money(-verdict.amountCents, currency)} more than your checking balance.`
+              : `${counted.length ? "Your spending balance" : "Your checking balance"}, ${money(verdict.balanceCents, currency)}, less payments through payday.`
             : reasons[verdict.reason]}
         </Text>
       </View>
@@ -1090,10 +1094,49 @@ function Verdict({ draft }: { draft: FinanceSetupDraft }) {
           </View>
         ))}
       </View>
+      {verdict.state === "estimate" && verdict.spendingAccounts && (
+        <View style={{ gap: spacing.sm }}>
+          <TextButton
+            label={showCalculation ? "Hide calculation" : "How was this calculated?"}
+            onPress={() => setShowCalculation(!showCalculation)}
+          />
+          {showCalculation && (
+            <>
+              <Hint>Payments due on payday count before the deposit arrives.</Hint>
+              {verdict.spendingAccounts.map((row) => (
+                <Hint key={row.id}>
+                  {row.name} · {row.shareBps / 100}% · {money(row.amountCents, currency)} ·{" "}
+                  {new Date(row.asOf).toLocaleString()}
+                </Hint>
+              ))}
+              {(verdict.pendingCents ?? 0) > 0 && (
+                <Hint>
+                  Pending payments reserved · {money(verdict.pendingCents ?? 0, currency)}
+                </Hint>
+              )}
+              {(verdict.reflectedCents ?? 0) > 0 && (
+                <Hint>
+                  Already paid and included in your balance ·{" "}
+                  {money(verdict.reflectedCents ?? 0, currency)}
+                </Hint>
+              )}
+              {verdict.remainingBills?.slice(0, billCount).map((row) => (
+                <Hint key={row.key}>
+                  {formatLocalDate(row.date)} · {row.name} · {money(row.amountCents, currency)}
+                </Hint>
+              ))}
+              {(verdict.remainingBills?.length ?? 0) > billCount && (
+                <TextButton
+                  label="Show more payments"
+                  onPress={() => setBillCount((n) => n + 12)}
+                />
+              )}
+            </>
+          )}
+        </View>
+      )}
       {verdict.state === "estimate" && verdict.cardBalancesExcluded && (
-        <Hint>
-          Card balances aren’t subtracted; their payments show up as bills when nohmi finds them.
-        </Hint>
+        <Hint>Card payments count as bills. Card balances stay separate.</Hint>
       )}
       {assumptions.map((row) => (
         <View

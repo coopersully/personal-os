@@ -6,7 +6,6 @@ import {
   financeCategories,
   financeIncomeStreams,
   financeProfileVersions,
-  financeProviderItems,
   financeRecurringObligations,
   financeTransactionRelationships,
   financeTransactions,
@@ -20,7 +19,6 @@ import {
   type FinanceProvenance,
   type FinanceSetupDraft,
   type FinanceSetupNotSpending,
-  financeOwnedBalanceCents,
   financeProvenanceSchema,
   financeSetupBillTolerance,
   financeSetupChargeIsBill,
@@ -28,15 +26,20 @@ import {
   financeSetupNextDateAfter,
   financeSetupPlanningSchema,
   financeSetupReserveCents,
-  localDateAt,
-  localDateToIso,
   matchesFinanceBillDate,
   projectFinanceSetupDraft,
 } from "@personal-os/domain";
 import { and, desc, eq, gte, inArray, isNotNull, lte, or, sql } from "drizzle-orm";
 import { auditValues } from "../audit.js";
 import { AppError } from "../errors.js";
-import { effectiveFinanceAccountSync } from "./account-source-current.js";
+import {
+  qualifyPayday,
+  readFinanceLeftToSpendRows,
+  readFinancePlanningDate,
+} from "./payday-read.js";
+
+export { readFinanceLeftToSpendRows, readFinancePlanningDate } from "./payday-read.js";
+
 import {
   isCreditCardPaymentMovement,
   observesCardPurchases,
@@ -80,112 +83,6 @@ const addedBillWindowDays = 366;
 
 const isoDaysBefore = (date: string, days: number) =>
   new Date(Date.parse(`${date}T00:00:00Z`) - days * 86_400_000).toISOString().slice(0, 10);
-
-/** The owner's planning-timezone date at `at`. */
-export async function readFinancePlanningDate(tx: Reader, userId: string, at: Date) {
-  const [user] = await tx
-    .select({ timezone: users.planningTimezone })
-    .from(users)
-    .where(eq(users.id, userId))
-    .limit(1);
-  if (!user) throw new AppError("not_found", "Account not found.");
-  return localDateToIso(localDateAt(at, user.timezone));
-}
-
-/**
- * The owner's pay, bills and synced accounts in the shape the shared left-to-spend projection
- * reads. Manual accounts never contribute. Guided setup uses it for its verdict; the Finances
- * glance uses it only for bills and reconnect checks, and takes its amount from Safe to spend.
- */
-export async function readFinanceLeftToSpendRows(tx: Reader, userId: string, at: Date) {
-  // A transaction holds one connection: read one after another, never concurrently.
-  const streams = await tx
-    .select()
-    .from(financeIncomeStreams)
-    .where(eq(financeIncomeStreams.userId, userId));
-  const obligations = await tx
-    .select()
-    .from(financeRecurringObligations)
-    .where(eq(financeRecurringObligations.userId, userId));
-  const accounts = await tx
-    .select()
-    .from(financeAccounts)
-    .where(eq(financeAccounts.userId, userId));
-  const items = await tx
-    .select()
-    .from(financeProviderItems)
-    .where(eq(financeProviderItems.userId, userId));
-  const itemMap = new Map(items.map((row) => [row.id, row]));
-  const synced = accounts.filter((account) => account.provider !== "manual");
-  const setupAccounts = synced.map((account) => ({
-    id: account.id,
-    kind: account.kind,
-    providerType: account.providerType ?? null,
-    providerSubtype: account.providerSubtype ?? null,
-    connectionId: account.providerItemRecordId ?? account.providerItemId ?? null,
-    confirmedRole: account.confirmedRole,
-    name: account.name,
-    connected: account.status === "connected",
-    syncCurrent:
-      effectiveFinanceAccountSync(
-        account,
-        account.providerItemRecordId ? itemMap.get(account.providerItemRecordId) : undefined,
-        at,
-      ).state === "current",
-    ownershipKnown: account.ownershipType !== "unknown" && account.ownershipShareBps !== null,
-    includeInPlanning: account.includeInPlanning,
-    balanceCents: financeOwnedBalanceCents(
-      account.balance,
-      account.ownershipType === "unknown" ? null : account.ownershipShareBps,
-    ),
-    currencyCode: account.currencyCode,
-  }));
-  const accountsById = new Map(accounts.map((row) => [row.id, row]));
-  const incomeStreams = streams.map((row) => ({
-    id: row.id,
-    revision: row.revision,
-    displayName: row.displayName,
-    cadence: row.cadence,
-    expectedAmountCents: row.expectedAmount,
-    nextExpectedDate: row.nextExpectedDate,
-    lastObservedDate: row.lastObservedDate,
-    reviewed: Boolean(row.setupPayReviewedAt),
-    jobId: row.payrollJobId,
-    transition: row.payrollTransition,
-    accountId: row.accountId,
-    currencyCode:
-      row.sourceCurrencyCode ??
-      (row.accountId ? (accountsById.get(row.accountId)?.currencyCode ?? null) : null),
-    accountLabel: row.accountId ? (accountsById.get(row.accountId)?.name ?? null) : null,
-    confidenceBasisPoints: row.confidence,
-    status: row.status,
-  }));
-  const obligationRows = obligations.map((row) => ({
-    accountId: row.accountId,
-    currencyCode:
-      row.sourceCurrencyCode ??
-      (row.accountId ? (accountsById.get(row.accountId)?.currencyCode ?? null) : null),
-    anchorDate: row.anchorTransactionId ? row.lastObservedDate : null,
-    id: row.id,
-    revision: row.revision,
-    displayName: row.displayName,
-    merchant: row.merchant,
-    merchantId: row.merchantId,
-    kind: row.kind,
-    cadence: row.cadence,
-    expectedAmountCents: row.expectedAmount,
-    amountToleranceCents: row.amountTolerance,
-    nextExpectedDate: row.nextExpectedDate,
-    status: row.status,
-  }));
-  return {
-    synced,
-    accounts: setupAccounts,
-    incomeStreams,
-    obligations: obligationRows,
-    obligationRecords: obligations,
-  };
-}
 
 /**
  * Guided setup over synced facts: reads what nohmi found and applies the person's yes/no
@@ -308,6 +205,7 @@ export function createFinanceSetupDraftService({ db, now }: { db: Database; now:
             and(
               eq(financeTransactions.userId, userId),
               inArray(financeTransactions.accountId, connectedIds),
+              lte(financeTransactions.transactionDate, asOf),
               gte(financeTransactions.transactionDate, isoDaysBefore(asOf, spendingWindowDays)),
             ),
           )
@@ -408,6 +306,8 @@ export function createFinanceSetupDraftService({ db, now }: { db: Database; now:
       notSpending,
       earliestTransactionDate: earliest?.date ?? null,
     });
+    const projection = await qualifyPayday(db, tx, userId, now(), asOf, facts, true);
+    draft.verdict = projection.left.verdict;
     draft.reviewRevision = createHash("sha256")
       .update(
         JSON.stringify([
@@ -416,6 +316,7 @@ export function createFinanceSetupDraftService({ db, now }: { db: Database; now:
           [...setupAccounts].sort((a, b) => a.id.localeCompare(b.id)),
           [...facts.incomeStreams].sort((a, b) => a.id.localeCompare(b.id)),
           [...facts.obligations].sort((a, b) => a.id.localeCompare(b.id)),
+          draft.verdict,
           draft.plan,
           draft.unavailableReason,
         ]),

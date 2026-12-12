@@ -780,12 +780,14 @@ export const financeAlertSchema = z.object({
 export type FinanceAlert = z.infer<typeof financeAlertSchema>;
 export const financeForecastSchema = z.object({
   asOf: isoDateTimeSchema,
-  lowestProjectedBalance: z.number().finite(),
+  lowestProjectedBalance: z.number().finite().nullable(),
+  untilDate: z.iso.date().nullable().optional(),
+  unavailableReason: z.string().optional(),
   lowestProjectedDate: z.iso.date().nullable(),
   projectedBalanceAtNextPayday: z.number().finite().nullable(),
-  safeToSpend: z.number().finite(),
-  upcomingIncome: moneySchema,
-  upcomingObligations: moneySchema,
+  safeToSpend: z.number().finite().nullable(),
+  upcomingIncome: moneySchema.nullable(),
+  upcomingObligations: moneySchema.nullable(),
   /** Guesses about which cash accounts are money to spend, as plain sentences. */
   spendingAssumptions: z.array(z.string().max(500)).max(50).optional(),
 });

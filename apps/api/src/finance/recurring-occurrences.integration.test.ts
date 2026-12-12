@@ -59,6 +59,9 @@ describe.sequential("recurring schedule actual matching and explicit balance bas
       .values({
         userId: user.id,
         name: "Synthetic cash",
+        balance: 100000,
+        status: "manual",
+        syncState: "current",
         institution: "Local fixture",
         provider: "manual",
         kind: "cash",
@@ -75,6 +78,8 @@ describe.sequential("recurring schedule actual matching and explicit balance bas
         userId: user.id,
         accountId: account.id,
         payer: "synthetic salary",
+        setupPayReviewedAt: now(),
+        nextExpectedDate: "2026-03-31",
         displayName: "Synthetic salary",
         cadence: "monthly",
         expectedAmount: 300000,
@@ -216,6 +221,7 @@ describe.sequential("recurring schedule actual matching and explicit balance bas
     const confirm = (revision: number, amountCents = 300000) =>
       setup.confirmFinanceSetupDraft(
         {
+          payReview: {},
           pay: [{ id: f.income.id, revision, keep: true, amountCents }],
           bills: [{ id: f.obligation.id, revision, keep: true }],
           idempotencyKey: randomUUID(),
@@ -1229,6 +1235,52 @@ describe.sequential("recurring schedule actual matching and explicit balance bas
     });
     expect(view.occurrences.find((row) => row.localDate === "2026-03-02")).toMatchObject({
       inCurrentSchedule: true,
+    });
+  });
+  it.each([
+    5000, 10000,
+  ])("uses only the remaining weekly charge after %i reflected cents", async (amountCents) => {
+    const f = await fixture();
+    await f.service.manageFinanceOccurrenceMatch({ ...f.match, amountCents }, f.context);
+    await expect(f.service.getForecast(f.user.id)).resolves.toMatchObject({
+      safeToSpend: null,
+      unavailableReason: "incomplete_history",
+    });
+    await f.service.confirmFinanceBalanceBasis(
+      {
+        accountId: f.account.id,
+        kind: "current",
+        amountCents: 100000,
+        currencyCode: "USD",
+        asOf: now().toISOString(),
+        validUntil: "2026-04-01T00:00:00Z",
+        protectedFloorCents: 0,
+        expectedAccountRevision: f.account.contextualRevision.toString(),
+        expectedBasisRevision: 0,
+        reflections: [
+          {
+            transactionId: f.actual.id,
+            transactionRevision: f.actual.contextualRevision.toString(),
+            reimbursementRelationshipRevision:
+              f.actual.reimbursementRelationshipRevision.toString(),
+            reflection: "included",
+          },
+        ],
+        idempotencyKey: randomUUID(),
+      },
+      f.context,
+    );
+    await expect(f.service.getForecast(f.user.id)).resolves.toMatchObject({
+      safeToSpend: 500 + amountCents / 100,
+      upcomingObligations: 500 - amountCents / 100,
+    });
+    await database.db
+      .update(financeTransactions)
+      .set({ amount: 13000 })
+      .where(eq(financeTransactions.id, f.actual.id));
+    await expect(f.service.getForecast(f.user.id)).resolves.toMatchObject({
+      safeToSpend: null,
+      unavailableReason: "unconfirmed_schedule",
     });
   });
   it("returns current source revisions, accepts an explicit balance reflection and never double-counts matched cash", async () => {

@@ -2,6 +2,7 @@ import {
   type FinanceTransaction,
   financeSpendingQuerySchema,
   financeSpendingReferenceFilterSchema,
+  financeStatementActionSchema,
 } from "@personal-os/domain";
 import type { Hono } from "hono";
 import { z } from "zod";
@@ -10,7 +11,7 @@ import type { FinanceTransaction as Executor } from "../finance/context.js";
 import type { createFinanceSpendingService } from "../finance/spending-service.js";
 import { selectFinanceSpendingReferences } from "../finance/spending-service.js";
 import type { AppEnv } from "../types.js";
-import { parseBody, requireFeatureAccess, requireScope } from "./support.js";
+import { parseBody, requireFeatureAccess, requireHuman, requireScope } from "./support.js";
 
 /** Finance read route; service owner comes exclusively from the authenticated principal. */
 export function registerFinanceSpendingRoute(input: {
@@ -20,6 +21,24 @@ export function registerFinanceSpendingRoute(input: {
     | ((userId: string, ids: string[], tx: Executor) => Promise<FinanceTransaction[]>)
     | undefined;
 }) {
+  input.app.post(
+    "/v1/finances/spending/statements",
+    requireFeatureAccess("finances"),
+    requireHuman,
+    requireScope("finances:read"),
+    requireScope("finances:write"),
+    async (context) => {
+      if (!input.spending) throw new AppError("service_unavailable", "Statements are unavailable.");
+      context.header("Cache-Control", "no-store");
+      return context.json(
+        await input.spending.manageStatement(
+          context.get("principal").userId,
+          await parseBody(context, financeStatementActionSchema),
+          context.get("requestId"),
+        ),
+      );
+    },
+  );
   input.app.get(
     "/v1/finances/spending",
     requireFeatureAccess("finances"),

@@ -137,6 +137,11 @@ export const workspaceApiExceptions = {
     reason:
       "Only the authenticated human may confirm or reverse an occurrence match against exact source revisions; agent read context cannot mutate match evidence.",
   },
+  manageFinanceStatementCoverage: {
+    kind: "owner_consent",
+    reason:
+      "Only the authenticated person can compare, attest or revoke statement coverage for their account.",
+  },
   confirmFinanceBalanceBasis: {
     kind: "owner_consent",
     reason:

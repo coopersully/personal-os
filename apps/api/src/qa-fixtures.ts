@@ -2473,10 +2473,11 @@ export async function loadQaFixtures(
       await transaction.insert(financeMerchants).values(data.financeMerchants);
     if (data.financeMerchantAliases.length)
       await transaction.insert(financeMerchantAliases).values(data.financeMerchantAliases);
-    if (data.financeTransactionCoverage.length)
-      await transaction.insert(financeTransactionCoverage).values(data.financeTransactionCoverage);
     if (data.financeTransactions.length)
       await transaction.insert(financeTransactions).values(data.financeTransactions);
+    // Confirm coverage only after loading every generated posting.
+    if (data.financeTransactionCoverage.length)
+      await transaction.insert(financeTransactionCoverage).values(data.financeTransactionCoverage);
     if (data.financeClassificationDecisions.length)
       await transaction
         .insert(financeClassificationDecisions)

@@ -28,6 +28,7 @@ import { projectFinanceSpendingMonthlyBudget } from "./spending-budget.js";
 import { projectFinanceSpending, type SpendingEvidenceInput } from "./spending-contributions.js";
 import { loadFinanceSpendingEvidence } from "./spending-evidence.js";
 import { spendingDependencies } from "./spending-qualification-scope.js";
+import { createStatementCoverageService } from "./statement-coverage.js";
 
 type Metadata = {
   accounts: Array<{ id: string; label: string }>;
@@ -267,6 +268,7 @@ export function createFinanceSpendingService(input: {
     | undefined;
 }) {
   return {
+    manageStatement: createStatementCoverageService(input),
     withSnapshot<T>(read: (tx: FinanceTransaction) => Promise<T>) {
       return input.db.transaction(read, {
         isolationLevel: "repeatable read",

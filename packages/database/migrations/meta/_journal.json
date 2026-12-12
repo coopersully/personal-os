@@ -190,6 +190,13 @@
       "when": 1797055341133,
       "tag": "0194_finance_relationship_history",
       "breakpoints": true
+    },
+    {
+      "idx": 27,
+      "version": "7",
+      "when": 1797055492735,
+      "tag": "0195_finance_statement_coverage",
+      "breakpoints": true
     }
   ]
 }

@@ -7295,9 +7295,12 @@ describe.sequential("finance action service", () => {
 
   it("matches a partial combined credit and dismisses an unrelated credit without a match", async () => {
     await database.db
-      .update(executionPolicySettings)
-      .set({ reviewBypassEnabled: true, updatedAt: now })
-      .where(eq(executionPolicySettings.userId, userId));
+      .insert(executionPolicySettings)
+      .values({ reviewBypassEnabled: true, userId })
+      .onConflictDoUpdate({
+        set: { reviewBypassEnabled: true, updatedAt: now },
+        target: executionPolicySettings.userId,
+      });
     const [account] = await database.db
       .insert(financeAccounts)
       .values({
@@ -7394,6 +7397,61 @@ describe.sequential("finance action service", () => {
       db: database.db,
       finances: createFinanceService({ db: database.db, now: () => now }),
       now: () => now,
+    });
+    // Invalid decisions cannot consume the question or reserve the credit.
+    const decide = (answer: Record<string, unknown>, candidate: Record<string, unknown>) =>
+      service.prepare(
+        "reimbursement",
+        {
+          operation: "answer_question",
+          sourceRefs: question.sourceRefs,
+          candidate: { ...candidate, transactionId: credit.id },
+          answer,
+        },
+        userId,
+      );
+    const cases = { reimbursementIds: [first.id, second.id] };
+    const personal = { kind: "entirely_personal", rationale: "Dinner" };
+    expect(await decide({ kind: "not_sure" }, cases)).toMatchObject({
+      status: "needs_input",
+      question: { why: expect.stringContaining("incoming credit") },
+    });
+    expect(await decide(personal, cases)).toMatchObject({
+      status: "needs_input",
+      question: { why: expect.stringContaining("credit reimbursement") },
+    });
+    expect(
+      await decide({ kind: "not_reimbursement" }, { allocationIds: [first.allocationId] }),
+    ).toMatchObject({
+      status: "needs_input",
+      question: { why: expect.stringContaining("expense reimbursement") },
+    });
+    const reconcile = (overrides: Record<string, unknown>) =>
+      service.prepare(
+        "reimbursement",
+        {
+          operation: "match_credit",
+          creditTransactionId: credit.id,
+          expectedRevision: first.revision,
+          reimbursementId: first.id,
+          rationale: "Shared cost",
+          evidence: first.evidence,
+          amount: 50,
+          ...overrides,
+        },
+        userId,
+      );
+    for (const [change, why] of [
+      [{ creditTransactionId: crypto.randomUUID() }, "owned posted"],
+      [{ expectedRevision: first.revision + 1 }, "refresh its revision"],
+      [{ amount: 61 }, "remaining amount"],
+    ] as const)
+      expect(await reconcile(change)).toMatchObject({
+        status: "needs_input",
+        question: { why: expect.stringContaining(why) },
+      });
+    expect(await reconcile({})).toMatchObject({
+      safeChanges: [{ summary: expect.stringContaining("Match an observed credit") }],
     });
     await expect(
       service.answerQuestion(
@@ -8834,6 +8892,76 @@ describe.sequential("finance action service", () => {
         ),
       ).resolves.toMatchObject({ status: "applied" });
     }
+  });
+
+  it("binds the pay account into a budget approval, and requires valid revisions for corrected dates", async () => {
+    const db = database.db;
+    const actions = createFinanceActionService({
+      db,
+      finances: createFinanceService({ db, now: () => now }),
+      now: () => now,
+    });
+    const label = `Approval basis ${crypto.randomUUID()}`;
+    const cases = await seedActionCases(database, userId, label);
+    const input = (kind: SupportedActionKind) =>
+      cases.find((x) => x.actionKind === kind)?.input ?? {};
+    const payAccountId = String(input("profile").payAccountId);
+    const plan = { ...input("budget_plan"), payAccountId, acknowledgeOverAllocation: true };
+    const budget = () => actions.prepare("budget_plan", plan, userId);
+    const prepared = await budget();
+    if ("status" in prepared) throw new Error(prepared.question.why);
+    expect(prepared.sourceRefs).toContainEqual(expect.objectContaining({ remoteId: payAccountId }));
+    await db
+      .update(financeAccounts)
+      .set({ updatedAt: new Date("2027-01-01T00:00:00Z") })
+      .where(eq(financeAccounts.id, payAccountId));
+    expect(await budget()).not.toMatchObject({ expectedRevision: prepared.expectedRevision });
+    await expect(
+      actions.prepare("budget_plan", { ...plan, payAccountId: crypto.randomUUID() }, userId),
+    ).resolves.toMatchObject({
+      status: "needs_input",
+      question: { why: expect.stringContaining("pay account") },
+    });
+    await expect(
+      actions.prepare(
+        "budget_plan",
+        {
+          operation: "update",
+          idempotencyKey: crypto.randomUUID(),
+          expectedVersion: 1,
+          bucketId: crypto.randomUUID(),
+          name: "Housing",
+        },
+        userId,
+      ),
+    ).resolves.toMatchObject({
+      status: "needs_input",
+      question: { why: expect.stringContaining("bucket was not found") },
+    });
+    const id = input("transaction").id;
+    const transaction = (changes: Record<string, unknown>) =>
+      actions.prepare("transaction", { id, ...changes }, userId);
+    for (const change of [{ date: "2026-08-10" }, { category: 1234 }, { category: null }])
+      expect(await transaction(change)).toMatchObject({ status: "needs_input" });
+    const expectedTransactionUpdatedAt =
+      input("transaction_breakdown").expectedTransactionUpdatedAt;
+    expect(await transaction({ date: "2026-08-10", expectedTransactionUpdatedAt })).toMatchObject({
+      safeChanges: [{ summary: expect.stringContaining("2026-08-10") }],
+    });
+    expect(
+      await transaction({
+        category: label,
+        learnMerchant: true,
+        rulePreviewRevision: "0".repeat(64),
+        expectedTransactionUpdatedAt,
+      }),
+    ).toMatchObject({
+      status: "needs_input",
+      question: { why: expect.stringContaining("Preview") },
+    });
+    expect(
+      await actions.prepare("merchant", { sourceMerchantId: crypto.randomUUID() }, userId),
+    ).toMatchObject({ status: "needs_input" });
   });
 
   it("keeps review and question boundary failures explicit for every caller", async () => {

@@ -5,7 +5,6 @@ import {
   financeBudgetBucketCategories,
   financeBudgetBuckets,
   financeBudgetTaxonomies,
-  financeBudgetVersions,
   financeCashBalanceBases,
   financeCategories,
   financeIncomeStreams,
@@ -20,6 +19,7 @@ import type { FinanceBudgetPlanContext, FinanceBudgetVersion } from "@personal-o
 import { financeSpendingAccount, selectedBudgetPayday } from "@personal-os/domain";
 import { and, eq } from "drizzle-orm";
 import { AppError } from "../errors.js";
+import { selectApplicableBudgetVersion } from "./applicable-budget.js";
 import {
   createFinanceBalanceBasisService,
   financeCashflowReadLimit,
@@ -49,15 +49,14 @@ export async function readFinanceBudgetRoom(input: {
   budget: FinanceBudgetVersion;
 }) {
   const { db, tx, userId, asOf, context, budget } = input;
-  const stored = await tx.query.financeBudgetVersions.findFirst({
-    where: and(eq(financeBudgetVersions.userId, userId), eq(financeBudgetVersions.id, budget.id)),
-  });
-  if (!stored) throw new AppError("not_found", "The room budget was not found.");
+  const stored = await selectApplicableBudgetVersion(tx, userId, context.month);
+  if (!stored || stored.id !== budget.id)
+    throw new AppError("not_found", "The room budget was not found.");
   if (
     stored.planId !== budget.planId ||
     stored.version !== budget.version ||
     stored.effectiveFrom !== context.month ||
-    stored.status !== "active" ||
+    stored.status !== budget.status ||
     stored.approvedAt?.toISOString() !== budget.approvedAt
   )
     throw new AppError("conflict", "The current approved budget changed; reload it.");

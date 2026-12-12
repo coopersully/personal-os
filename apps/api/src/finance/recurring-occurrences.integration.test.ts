@@ -6,6 +6,7 @@ import {
   type DatabaseClient,
   executionPolicySettings,
   financeAccounts,
+  financeAlerts,
   financeBalanceInclusions,
   financeCashBalanceBases,
   financeCategories,
@@ -209,6 +210,172 @@ describe.sequential("recurring schedule actual matching and explicit balance bas
       match,
     };
   }
+  it("advances a confirmed bill across two paid dates and closes the prior missing alert only once", async () => {
+    const f = await fixture();
+    const userId = f.user.id;
+    const charge = {
+      accountId: f.account.id,
+      userId,
+      amount: 6500,
+      direction: "expense" as const,
+      currencyCode: "USD",
+      merchant: "Utility Direct",
+    };
+    const [anchor] = await database.db
+      .insert(financeTransactions)
+      .values({ ...charge, transactionDate: "2025-12-31" })
+      .returning();
+    if (!anchor) throw new Error("Missing original bill charge.");
+    const [bill] = await database.db
+      .insert(financeRecurringObligations)
+      .values({
+        userId,
+        accountId: f.account.id,
+        anchorTransactionId: anchor.id,
+        merchant: "utility direct",
+        displayName: "Utility Direct",
+        kind: "bill",
+        cadence: "monthly",
+        expectedAmount: 6500,
+        amountTolerance: 300,
+        sourceCurrencyCode: "USD",
+        lastObservedDate: "2025-12-31",
+        nextExpectedDate: "2026-01-31",
+        confidence: 10000,
+        source: "user",
+        status: "active",
+      })
+      .returning();
+    if (!bill) throw new Error("Missing confirmed bill.");
+    const read = () =>
+      database.db.query.financeRecurringObligations.findFirst({
+        where: eq(financeRecurringObligations.id, bill.id),
+      });
+    const alerts = () =>
+      database.db
+        .select()
+        .from(financeAlerts)
+        .where(eq(financeAlerts.recurringObligationId, bill.id));
+    // Presence in February cannot clear a missed January.
+    await database.db
+      .insert(financeTransactions)
+      .values({ ...charge, transactionDate: "2026-02-28" });
+    await f.service.refreshCashflowInsights(userId);
+    expect(await read()).toMatchObject({ revision: 1, nextExpectedDate: "2026-01-31" });
+    expect(await alerts()).toContainEqual(
+      expect.objectContaining({ type: "recurring_missing", status: "open" }),
+    );
+    // One delayed posting should not change the confirmed month-end anchor.
+    await database.db
+      .insert(financeTransactions)
+      .values({ ...charge, transactionDate: "2026-02-01" });
+    await f.service.refreshCashflowInsights(userId);
+    await f.service.refreshCashflowInsights(userId);
+    expect(await read()).toMatchObject({
+      revision: 2,
+      nextExpectedDate: "2026-03-31",
+      lastObservedDate: "2026-02-28",
+      scheduleCarry: { from: 1, through: 2 },
+      source: "user",
+      expectedAmount: 6500,
+      anchorTransactionId: anchor.id,
+    });
+    expect((await alerts()).filter((row) => row.type === "recurring_missing")).toEqual([
+      expect.objectContaining({ status: "resolved" }),
+    ]);
+  });
+  it("does not infer settlement from partial, foreign, pending, ambiguous or off-account charges", async () => {
+    const f = await fixture();
+    const userId = f.user.id;
+    const [other] = await database.db
+      .insert(financeAccounts)
+      .values({
+        userId,
+        institution: "Local fixture",
+        provider: "manual",
+        name: "Other",
+        currencyCode: "USD",
+        status: "manual",
+      })
+      .returning();
+    if (!other) throw new Error("Missing second account.");
+    const charge = {
+      accountId: f.account.id,
+      userId,
+      amount: 6500,
+      direction: "expense" as const,
+      currencyCode: "USD",
+      transactionDate: "2026-02-28",
+    };
+    const rows = await database.db
+      .insert(financeRecurringObligations)
+      .values(
+        ["partial", "foreign", "pending", "duplicate", "other", "competing", "competing"].map(
+          (merchant) => ({
+            accountId: f.account.id,
+            userId,
+            merchant,
+            displayName: merchant,
+            kind: "bill" as const,
+            cadence: "monthly" as const,
+            expectedAmount: 6500,
+            amountTolerance: 300,
+            nextExpectedDate: "2026-02-28",
+            confidence: 10000,
+            source: "user" as const,
+            status: "active" as const,
+            anchorTransactionId: randomUUID(),
+            sourceCurrencyCode: "USD",
+          }),
+        ),
+      )
+      .returning();
+    await database.db.insert(financeTransactions).values([
+      { ...charge, merchant: "partial", amount: 6400 },
+      { ...charge, merchant: "foreign", currencyCode: "EUR" },
+      { ...charge, merchant: "pending", pending: true },
+      { ...charge, merchant: "duplicate" },
+      { ...charge, merchant: "duplicate" },
+      { ...charge, merchant: "other", accountId: other.id },
+      { ...charge, merchant: "competing" },
+    ]);
+    await f.service.refreshCashflowInsights(userId);
+    const updated = await database.db
+      .select()
+      .from(financeRecurringObligations)
+      .where(eq(financeRecurringObligations.userId, userId));
+    expect(updated).toEqual(expect.arrayContaining(rows));
+  });
+  it("uses full current schedule matches instead of the gross posting for a confirmed bill", async () => {
+    for (const amountCents of [4000, 10000]) {
+      const f = await fixture();
+      await database.db
+        .update(financeRecurringObligations)
+        .set({ nextExpectedDate: "2026-03-01", merchant: f.actual.merchant })
+        .where(eq(financeRecurringObligations.id, f.obligation.id));
+      await f.service.manageFinanceOccurrenceMatch({ ...f.match, amountCents }, f.context);
+      await f.service.refreshCashflowInsights(f.user.id);
+      const result = await database.db.query.financeRecurringObligations.findFirst({
+        where: eq(financeRecurringObligations.id, f.obligation.id),
+      });
+      expect(result).toMatchObject(
+        amountCents === 10000
+          ? { revision: 3, nextExpectedDate: "2026-03-08", scheduleCarry: { from: 2, through: 3 } }
+          : { revision: 2, nextExpectedDate: "2026-03-01" },
+      );
+      const schedule = await f.service.listFinanceRecurringOccurrences(f.user.id, {
+        from: "2026-03-01",
+        to: "2026-03-08",
+      });
+      expect(schedule.occurrences).toContainEqual(
+        expect.objectContaining({
+          localDate: "2026-03-01",
+          matchedAmountCents: amountCents,
+          inCurrentSchedule: true,
+        }),
+      );
+    }
+  });
   it("preserves unchanged pay and bill schedules across repeated confirmations, rejects stale edits and invalidates a real amount change", async () => {
     const f = await fixture();
     const scope = { from: "2026-03-01", to: "2026-04-06" };

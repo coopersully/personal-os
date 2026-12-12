@@ -22,7 +22,7 @@ import { categoryIcon, categoryLabel } from "./category-presentation";
 import { useFinance, useFinanceRead } from "./data";
 import { financeLabel, formatLocalDate, formatMoney, recordAmount } from "./presentation";
 import { SpendingChart } from "./spending-chart";
-import { spendingBasisLine, useSpendingPreferences } from "./spending-data";
+import { readSpendingOrigin, spendingBasisLine, useSpendingPreferences } from "./spending-data";
 import {
   customRangeProblem,
   type SpendingPeriod,
@@ -408,7 +408,12 @@ const isPeriod = (value: unknown): value is SpendingPeriod =>
   periods.includes(value as SpendingPeriod);
 
 export function FinanceSpendingScreen() {
-  const { timezone } = useFinance();
+  const { origin } = useLocalSearchParams<{ origin?: string }>();
+  return <SpendingVisit key={origin ?? "saved"} origin={readSpendingOrigin(origin)} />;
+}
+function SpendingVisit({ origin }: { origin: FinanceSpendingQuery | null }) {
+  const { timezone: ownerTimezone } = useFinance();
+  const timezone = origin?.scope.timezone ?? ownerTimezone;
   const [mode, setMode] = useState<"Summary" | "Transactions">("Summary");
   // Null follows the saved default view and period; a choice here lasts for this visit only.
   const [chosenView, setView] = useState<SpendingView | null>(null);
@@ -432,7 +437,17 @@ export function FinanceSpendingScreen() {
     if (routeMode === "Summary" || routeMode === "Transactions") setMode(routeMode);
   }, [routePeriod, routeMode]);
   const preferences = useSpendingPreferences();
-  const saved = preferences.data;
+  const saved =
+    preferences.data && origin
+      ? {
+          ...preferences.data,
+          ...origin.scope,
+          includeUncategorized: origin.includeUncategorized,
+          grouping: origin.grouping,
+          period: "month" as const,
+          view: "list" as const,
+        }
+      : preferences.data;
   const period = chosen ?? saved?.period ?? "week";
   const view = chosenView ?? (saved ? viewLabels[saved.view] : "List");
   const today = timezone ? spendingToday(timezone) : null;
@@ -441,7 +456,9 @@ export function FinanceSpendingScreen() {
     period === "custom" && dates ? customRangeProblem(dates.from, dates.through) : null;
   const range =
     today && saved && !problem
-      ? spendingRange(period, today, saved.weekStartsOn, dates ?? undefined)
+      ? origin && period === "month"
+        ? { from: origin.scope.from, through: origin.scope.through }
+        : spendingRange(period, today, saved.weekStartsOn, dates ?? undefined)
       : null;
   // Transactions keeps its list on the last usable range; only the fields show the correction.
   // Without the saved preferences nothing is listed, so their loading or retry stays in view.
@@ -452,8 +469,8 @@ export function FinanceSpendingScreen() {
       ? {
           ...range,
           timezone,
-          accountIds: null,
-          categoryIds: null,
+          accountIds: saved.accountIds,
+          categoryIds: origin?.scope.categoryIds ?? null,
           basis: saved.basis,
           includePending: saved.includePending,
           subtractRefunds: saved.subtractRefunds,
@@ -468,7 +485,7 @@ export function FinanceSpendingScreen() {
     scope && saved
       ? {
           scope: comparison?.current ?? scope,
-          grouping: "auto",
+          grouping: saved.grouping,
           includeUncategorized: saved.includeUncategorized,
         }
       : null;
@@ -521,6 +538,12 @@ export function FinanceSpendingScreen() {
       : null;
   return (
     <FinanceScreen title="Spending" tabBar>
+      {origin && (
+        <FinanceRow
+          title="Use saved Spending settings"
+          onPress={() => router.setParams({ origin: undefined, period: undefined })}
+        />
+      )}
       <Segments
         value={mode}
         options={["Summary", "Transactions"]}

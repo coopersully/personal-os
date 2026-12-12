@@ -12,7 +12,7 @@ import {
 } from "../finance-allocation-projections.js";
 import { type RecognitionInput, resolveFinanceSpendingEvidence } from "./recognition.js";
 import { type SpendingCoverageInterval, spendingDateCoverage } from "./spending-coverage.js";
-import { financeSpendingLocalDate } from "./spending-local-date.js";
+import { financeSpendingLocalDate, localPostingDates } from "./spending-local-date.js";
 import { spendingQualificationsForScope } from "./spending-qualification-scope.js";
 
 export type SpendingEvidenceInput = Omit<
@@ -81,15 +81,13 @@ export function projectFinanceSpending(
     z.union([z.iso.date(), z.iso.datetime({ offset: true })]).parse(transaction.transactionDate);
   const accounts = input.accounts.filter((account) => account.userId === input.userId);
   const accountById = new Map(accounts.map((account) => [account.id, account]));
-  const transactions = input.transactions
-    .filter(
+  const transactions = localPostingDates(
+    input.transactions.filter(
       (transaction) =>
         transaction.userId === input.userId && accountById.has(transaction.accountId),
-    )
-    .map((transaction) => ({
-      ...transaction,
-      transactionDate: financeSpendingLocalDate(transaction.transactionDate, scope.timezone),
-    }));
+    ),
+    scope.timezone,
+  );
   const transactionIds = new Set(transactions.map((transaction) => transaction.id));
   const allocations = input.allocations.filter((allocation) =>
     transactionIds.has(allocation.transactionId),

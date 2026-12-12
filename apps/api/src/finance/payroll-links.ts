@@ -6,7 +6,7 @@ import { AppError } from "../errors.js";
  * on correction so no job inherits a stale identity from an earlier answer. */
 export function resolvePayrollLinks(
   streams: (typeof financeIncomeStreams.$inferSelect)[],
-  input: ConfirmFinanceSetupDraftInput,
+  input: Pick<ConfirmFinanceSetupDraftInput, "pay" | "payReview">,
   asOf: string,
 ) {
   const change = input.payReview?.transition;
@@ -83,10 +83,13 @@ export function resolvePayrollLinks(
       if (leg.accountId) accounts.add(leg.accountId);
     }
   }
-  if (change && (change.kind === "payroll_switch" || change.kind === "job_change")) {
-    for (const id of splitPayComponents(rows, change.previousId))
+  // The end of an earlier paycheck stays effective on later edits and resumes,
+  // including when the new source is paused. Unlink to correct that decision.
+  for (const { transition } of rows) {
+    if (transition?.kind !== "payroll_switch" && transition?.kind !== "job_change") continue;
+    for (const id of splitPayComponents(rows, transition.previousId))
       if (byId.get(id)?.active)
-        return invalid("Deselect every part of the former paycheck before confirming the change.");
+        return invalid("Unlink the pay change in setup before resuming a former paycheck.");
   }
   return new Map(
     rows.map((row) => [

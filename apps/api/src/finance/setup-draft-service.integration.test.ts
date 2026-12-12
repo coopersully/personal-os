@@ -23,6 +23,7 @@ import {
 } from "@personal-os/domain";
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import { and, eq } from "drizzle-orm";
+import { createFinanceService } from "../finance-service.js";
 import { loadFinanceAuthorization } from "./context.js";
 import { createProfileBudgetService } from "./profile-budget-service.js";
 import { createFinanceSetupDraftService } from "./setup-draft-service.js";
@@ -247,6 +248,56 @@ describe.sequential("Finance setup draft", () => {
     expect(reviewed.reviewRevision).not.toBe(partial.reviewRevision);
   });
 
+  it.each([
+    ["04:59", false],
+    ["05:01", true],
+  ] as const)("recognizes the card receipt in local calendar days at %s UTC", async (clock, matched) => {
+    const f = await fixture();
+    const db = database.db;
+    await db
+      .update(financeAccounts)
+      .set({ kind: "debt", providerType: "credit", providerSubtype: "credit card" })
+      .where(eq(financeAccounts.id, f.vault.id));
+    const payment = {
+      userId: f.owner.id,
+      amount: 2050,
+      currencyCode: "USD",
+      category: "LOAN_PAYMENTS",
+      providerCategoryDetailed: "LOAN_PAYMENTS_CREDIT_CARD_PAYMENT",
+    };
+    await db.insert(financeTransactions).values([
+      {
+        ...payment,
+        merchant: "Funding",
+        accountId: f.checking.id,
+        direction: "expense",
+        transactionDate: `2026-11-24T${clock}:00Z`,
+      },
+      {
+        ...payment,
+        merchant: "Receipt",
+        accountId: f.vault.id,
+        direction: "income",
+        transactionDate: "2026-11-29T05:01:00Z",
+      },
+    ]);
+    await db.insert(financeTransactionCoverage).values(
+      [f.checking, f.vault].map((account) => ({
+        userId: f.owner.id,
+        accountId: account.id,
+        fromDate: "2026-09-01",
+        throughDate: "2026-11-30",
+        timezone: "America/New_York",
+        currencyCode: "USD",
+        recordedAt: now,
+        evidenceRef: "Reviewed after card posting",
+      })),
+    );
+    const draft = await f.service.getFinanceSetupDraft(f.owner.id);
+    expect(draft.notSpending.items.some((row) => row.name === "Funding")).toBe(matched);
+    expect(draft.plan.flexibleMonthlyCents).toBe(matched ? 30000 : 30683);
+  });
+
   it("reads synced facts and withholds payday until explicit pay review", async () => {
     const f = await fixture();
     const draft = await f.service.getFinanceSetupDraft(f.owner.id);
@@ -327,6 +378,30 @@ describe.sequential("Finance setup draft", () => {
         f.context,
       ),
     ).rejects.toMatchObject({ code: "conflict" });
+    if (!original) throw new Error("Missing previous payroll");
+    const cashflow = createFinanceService({ db, now: () => now });
+    const manage = (operation: "pause" | "resume", expectedRevision: number) =>
+      cashflow.manageFinanceRecurringItem(
+        {
+          operation,
+          itemType: "income",
+          itemId: previous.id,
+          expectedRevision,
+          idempotencyKey: crypto.randomUUID(),
+        },
+        f.context,
+      );
+    if (both) {
+      await manage("pause", original.revision);
+      await manage("resume", original.revision + 1);
+    } else {
+      await expect(manage("resume", original.revision)).rejects.toMatchObject({
+        code: "invalid_request",
+      });
+    }
+    const refreshed = await f.service.getFinanceSetupDraft(f.owner.id);
+    expect(refreshed.verdict).toEqual(draft.verdict);
+    expect(refreshed.plan.incomeMonthlyCents).toEqual(draft.plan.incomeMonthlyCents);
   });
 
   it("retires every split component and recomputes later job identity after unlinking a processor", async () => {

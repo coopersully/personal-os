@@ -14,6 +14,7 @@ import {
   financeTransactionAllocations,
   financeTransactionRelationships,
   financeTransactions,
+  users,
 } from "@personal-os/database";
 import {
   type ConfirmFinanceBalanceBasisInput,
@@ -44,9 +45,11 @@ import { auditValues } from "../audit.js";
 import { AppError } from "../errors.js";
 import { executeFinanceIdempotently, type FinanceMutationContext } from "./context.js";
 import { requirePlanningConfirmation } from "./planning-evidence-service.js";
+import { financePostingDay } from "./posting-day.js";
 import { resolveFinanceSpendingEvidence } from "./recognition.js";
 import { type CashflowTransaction, cashflowResult } from "./recurring-schedule-service.js";
 import { financeScopedLedgerReadLimit, readScopedFinanceLedger } from "./scoped-ledger-reader.js";
+import { financeSpendingLocalDate, localPostingDates } from "./spending-local-date.js";
 
 type Executor = Database | CashflowTransaction;
 /** Private source-read ceiling shared by composed Finance projections. */
@@ -110,15 +113,25 @@ export async function readCashflowActuals(
     )
     .orderBy(financeAccounts.id)
     .limit(101);
+  const [owner] = await tx
+    .select({ timezone: users.planningTimezone })
+    .from(users)
+    .where(eq(users.id, userId))
+    .limit(1);
+  if (!owner) throw new AppError("not_found", "The user was not found.");
+  // Occurrence matching may pass bounds derived from a timestamped posting.
+  const from = financeSpendingLocalDate(query.from, owner.timezone);
+  const through = financeSpendingLocalDate(query.to, owner.timezone);
+  const postingDay = financePostingDay(owner.timezone);
   const scoped = scopedActuals
     ? await readScopedFinanceLedger(tx, userId, {
-        from: query.from,
-        through: query.to,
+        from,
+        through,
         accountIds: accounts.map((row) => row.id),
       })
     : null;
   const ledger = scoped?.state === "complete" ? scoped.ledger : null;
-  const transactions = scopedActuals
+  const rawTransactions = scopedActuals
     ? (ledger?.transactions ?? [])
     : await tx
         .select()
@@ -126,8 +139,8 @@ export async function readCashflowActuals(
         .where(
           and(
             eq(financeTransactions.userId, userId),
-            gte(financeTransactions.transactionDate, query.from),
-            lte(financeTransactions.transactionDate, query.to),
+            gte(postingDay, from),
+            lte(postingDay, through),
             ...(query.accountIds !== undefined
               ? [inArray(financeTransactions.accountId, query.accountIds)]
               : []),
@@ -135,6 +148,7 @@ export async function readCashflowActuals(
         )
         .orderBy(financeTransactions.id)
         .limit(LIMIT + 1);
+  const transactions = localPostingDates(rawTransactions, owner.timezone);
   const ids = transactions.slice(0, LIMIT).map((row) => row.id);
   const allocations = scopedActuals
     ? (ledger?.allocations ?? [])
@@ -262,7 +276,8 @@ export async function readCashflowActuals(
       transaction.transferGroupId ||
       transaction.reconciliationStatus === "matched" ||
       transaction.reconciliationStatus === "confirmed" ||
-      resolved.evidence.transferTransactionIds.has(transaction.id)
+      resolved.evidence.transferTransactionIds.has(transaction.id) ||
+      resolved.evidence.cardPayments.has(transaction.id)
     )
       reasons.push("transfer_or_card_payment");
     const linked = relationships.filter((row) => row.transactionIds.includes(transaction.id));

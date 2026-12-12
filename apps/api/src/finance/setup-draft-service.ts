@@ -49,6 +49,7 @@ import { resolveFinanceSpendingEvidence } from "./recognition.js";
 import { carrySchedule } from "./schedule-revision.js";
 import { financeSpendingLocalDate, projectFinanceSpending } from "./spending-contributions.js";
 import { loadFinanceSpendingEvidence } from "./spending-evidence.js";
+import { localPostingDates } from "./spending-local-date.js";
 
 type Reader = Pick<Database, "select">;
 
@@ -214,7 +215,11 @@ export function createFinanceSetupDraftService({ db, now }: { db: Database; now:
       return load();
     });
     const snapshot = projectFinanceSpending(ledger, scope);
-    const { evidence: recognized } = resolveFinanceSpendingEvidence(ledger);
+    const postings = localPostingDates(ledger.transactions, owner.timezone);
+    const { evidence: recognized } = resolveFinanceSpendingEvidence({
+      ...ledger,
+      transactions: postings,
+    });
     const byId = new Map(ledger.transactions.map((row) => [row.id, row]));
     const missingMonths = new Set(
       snapshot.bins.filter((bin) => bin.coverage !== "complete").map((bin) => bin.date.slice(0, 7)),
@@ -223,12 +228,8 @@ export function createFinanceSetupDraftService({ db, now }: { db: Database; now:
       (month) => !missingMonths.has(month) && month < asOf.slice(0, 7),
     );
     const selected = new Set(connectedIds);
-    const rows = ledger.transactions
+    const rows = postings
       .filter((row) => selected.has(row.accountId))
-      .map((row) => ({
-        ...row,
-        transactionDate: financeSpendingLocalDate(row.transactionDate, owner.timezone),
-      }))
       .filter((row) => row.transactionDate >= monthStart(3) && row.transactionDate <= asOf);
     const cardPayments = recognized.cardPayments;
     const refundIds = recognized.refundTransactionIds;

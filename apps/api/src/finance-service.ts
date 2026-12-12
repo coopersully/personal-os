@@ -2905,6 +2905,23 @@ export function createFinanceService({
       .onConflictDoNothing();
   }
 
+  type LearnedRule = Pick<
+    typeof financeCategoryRules.$inferInsert,
+    "category" | "merchantNormalized" | "userId"
+  >;
+  type RuleBatch = {
+    snapshot: Awaited<ReturnType<typeof loadRulePreviews>>;
+    pending: LearnedRule[];
+  };
+  async function learnCategoryRule(tx: FinanceWriteExecutor, rule: LearnedRule) {
+    await tx
+      .insert(financeCategoryRules)
+      .values(rule)
+      .onConflictDoUpdate({
+        set: { category: rule.category, updatedAt: nextRuleVersion, rationale: null, evidence: {} },
+        target: [financeCategoryRules.userId, financeCategoryRules.merchantNormalized],
+      });
+  }
   async function applyCategorization(
     decision: ApplyFinanceCategorizationsInput["decisions"][number],
     context: MutationContext,
@@ -2916,7 +2933,7 @@ export function createFinanceService({
       reconciliationStatus?: "confirmed" | "not_applicable";
       requiredReviewId?: string;
       reviewedExecution?: boolean;
-      ruleSnapshot?: Awaited<ReturnType<typeof loadRulePreviews>>;
+      ruleBatch?: RuleBatch;
     } = {},
     executor?: FinanceActionWriteExecutor,
   ) {
@@ -3303,7 +3320,7 @@ export function createFinanceService({
           current.userId,
           { operation: "create", merchant: current.merchant, category: category.name },
           decision.rulePreviewRevision,
-          options.ruleSnapshot,
+          options.ruleBatch?.snapshot,
         );
       if (!current.pending) {
         await assertSimpleClassification(tx, current, now);
@@ -3402,22 +3419,13 @@ export function createFinanceService({
           ),
         );
       if (!current.pending && decision.learnMerchant === "always") {
-        await tx
-          .insert(financeCategoryRules)
-          .values({
-            category: category.name,
-            merchantNormalized: normalizedMerchant(before.merchant),
-            userId: context.principal.userId,
-          })
-          .onConflictDoUpdate({
-            set: {
-              category: category.name,
-              updatedAt: nextRuleVersion,
-              rationale: null,
-              evidence: {},
-            },
-            target: [financeCategoryRules.userId, financeCategoryRules.merchantNormalized],
-          });
+        const rule = {
+          category: category.name,
+          merchantNormalized: normalizedMerchant(before.merchant),
+          userId: context.principal.userId,
+        };
+        if (options.ruleBatch) options.ruleBatch.pending.push(rule);
+        else await learnCategoryRule(tx, rule);
       }
       const after = await enrichTransaction(updated, tx);
       await tx.insert(auditEvents).values(
@@ -7904,10 +7912,13 @@ export function createFinanceService({
         // One approval can include two purchases at the same merchant. Resolve
         // the rule against the locked pre-write history, never the first edit
         // made by this very batch. Each target still checks its own token.
-        let ruleSnapshot: Awaited<ReturnType<typeof loadRulePreviews>> | undefined;
+        let ruleBatch: RuleBatch | undefined;
         if (input.decisions.some((row) => row.learnMerchant === "always")) {
           await lockReimbursementTopology(executor, context.principal.userId);
-          ruleSnapshot = await loadRulePreviews(executor, context.principal.userId);
+          ruleBatch = {
+            snapshot: await loadRulePreviews(executor, context.principal.userId),
+            pending: [],
+          };
         }
         const results: FinanceCategorizationApplyResult[] = [];
         for (const decision of input.decisions) {
@@ -7916,7 +7927,7 @@ export function createFinanceService({
             context,
             context.principal.actorType === "user" ? "user" : "agent",
             "confirmed",
-            { ruleSnapshot },
+            ruleBatch ? { ruleBatch } : {},
             executor,
           );
           results.push({
@@ -7926,6 +7937,9 @@ export function createFinanceService({
             transactionId: decision.transactionId,
           });
         }
+        // A new rule would otherwise change a later purchase’s proposal
+        // from transaction evidence to a merchant rule mid-approval.
+        for (const rule of ruleBatch?.pending ?? []) await learnCategoryRule(executor, rule);
         return results;
       }
       return mapWithConcurrency(input.decisions, 4, async (decision) => {
@@ -10765,22 +10779,11 @@ export function createFinanceService({
               );
           }
           if (!current.pending && input.category !== null && input.learnMerchant === true) {
-            await tx
-              .insert(financeCategoryRules)
-              .values({
-                category: input.category,
-                merchantNormalized: normalizedMerchant(current.merchant),
-                userId: context.principal.userId,
-              })
-              .onConflictDoUpdate({
-                set: {
-                  category: input.category,
-                  updatedAt: nextRuleVersion,
-                  rationale: null,
-                  evidence: {},
-                },
-                target: [financeCategoryRules.userId, financeCategoryRules.merchantNormalized],
-              });
+            await learnCategoryRule(tx, {
+              category: input.category,
+              merchantNormalized: normalizedMerchant(current.merchant),
+              userId: context.principal.userId,
+            });
           }
         }
         if (dateChange) await refreshCashflowIntelligence(context.principal.userId, tx);

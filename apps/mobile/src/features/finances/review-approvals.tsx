@@ -3,9 +3,11 @@ import {
   approveCompleteFinanceReview,
   encodeFinanceAnswer,
   type FinanceAnswerDraft,
+  financeAnswerFields,
   financeAnswerLabel,
   financeAnswerOptions,
   financeEvidenceLabels,
+  financeReimbursementDescription,
   isAccountAnswer,
   loadCompleteFinanceReview,
   needsFinanceManifest,
@@ -145,6 +147,8 @@ function ActionQuestion({ question }: { question: FinanceQuestion }) {
   const t = useTheme();
   const queryClient = useQueryClient();
   const [draft, setDraft] = useState<FinanceAnswerDraft>({});
+  const fields = financeAnswerFields(question, draft);
+  const description = financeReimbursementDescription(question);
   const [pending, setPending] = useState(false);
   const busy = useRef(false);
   const live = useRef(true);
@@ -194,17 +198,18 @@ function ActionQuestion({ question }: { question: FinanceQuestion }) {
     <Card>
       <Copy>{question.prompt}</Copy>
       <Copy secondary>{question.why}</Copy>
+      {description && <Copy>{description}</Copy>}
       {needsAccounts && <ReadState query={accounts}>{null}</ReadState>}
-      {!question.revision || !question.expectedAnswer.length ? (
+      {!question.revision || !fields.length ? (
         <Copy secondary>Review the source records with your Finance agent before continuing.</Copy>
       ) : (
         <SettingsAccentProvider workspace="finances">
-          {question.expectedAnswer.map((field) => {
+          {fields.map((field) => {
             const options = financeAnswerOptions(question, field, accounts.data?.accounts);
             const raw = draft[field.name];
             const set = (value: string | null) =>
               setDraft((current) => ({ ...current, [field.name]: value }));
-            const label = financeAnswerLabel(field);
+            const label = financeAnswerLabel(field, question);
             const structured = field.type === "object" || field.type === "object_array";
             return (
               <View key={field.name} style={{ gap: 8 }}>

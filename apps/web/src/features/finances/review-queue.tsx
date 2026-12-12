@@ -3,9 +3,11 @@ import {
   type CompleteFinanceReview,
   encodeFinanceAnswer,
   type FinanceAnswerDraft,
+  financeAnswerFields,
   financeAnswerLabel,
   financeAnswerOptions,
   financeEvidenceLabels,
+  financeReimbursementDescription,
   isAccountAnswer,
   loadCompleteFinanceReview,
   needsFinanceManifest,
@@ -189,6 +191,8 @@ function QuestionCard({
   refresh: (resolved: boolean) => Promise<void>;
 }) {
   const [draft, setDraft] = useState<FinanceAnswerDraft>({});
+  const fields = financeAnswerFields(question, draft);
+  const description = financeReimbursementDescription(question);
   const accounts = useQuery({
     queryKey: ["finance-accounts"],
     queryFn: () => api.listFinanceAccounts(),
@@ -222,20 +226,21 @@ function QuestionCard({
         </div>
         <CardTitle>{question.prompt}</CardTitle>
         <CardDescription>{question.why}</CardDescription>
+        {description && <CardDescription>{description}</CardDescription>}
       </CardHeader>
       <CardContent className="grid gap-3">
         <QueryFeedback query={accounts} title="Couldn’t load your accounts." />
         <MutationFeedback feedback={answer.feedback} />
-        {!question.revision || !question.expectedAnswer?.length ? (
+        {!question.revision || !fields.length ? (
           <p>Review the source records with your Finance agent before continuing.</p>
         ) : (
           <fieldset disabled={answer.isPending} className="grid gap-3">
-            {question.expectedAnswer.map((field) => {
+            {fields.map((field) => {
               const options = financeAnswerOptions(question, field, accounts.data?.accounts);
               const raw = draft[field.name];
               const set = (next: string | null) =>
                 setDraft((current) => ({ ...current, [field.name]: next }));
-              const label = financeAnswerLabel(field);
+              const label = financeAnswerLabel(field, question);
               const props = {
                 "aria-label": label,
                 value: raw ?? "",

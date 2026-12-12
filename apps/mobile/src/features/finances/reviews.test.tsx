@@ -1897,3 +1897,48 @@ it("retains an exact typed Finance answer on needs_input without reporting succe
   expect(h.success).not.toHaveBeenCalled();
   expectNoInlineResult();
 });
+
+it("answers a reimbursement expense without exposing structured payloads", async () => {
+  const id = "11111111-1111-4111-8111-111111111111";
+  h.params = { view: "For you", review: `finance-question:${id}` };
+  const question = {
+    id,
+    actionKind: "reimbursement",
+    revision: "f".repeat(64),
+    choices: [],
+    why: "Confirm the expense.",
+    prompt: "Who paid?",
+    expectedAnswer: [{ name: "answer", type: "object", required: true }],
+    reimbursement: {
+      kind: "expense",
+      availableCents: 2500,
+      currencyCode: "USD",
+      description: "Lunch",
+      claims: [],
+    },
+  };
+  h.api.listFinanceQuestions.mockResolvedValue([question]);
+  h.api.answerFinanceQuestion.mockResolvedValue({ status: "pending_review" });
+  mount(<FinanceAssistantScreen />);
+  await screen.findByText("Someone owes me");
+  press("Someone owes me");
+  const amount = screen.getByLabelText("Amount owed (USD)");
+  fireEvent.change(amount, { target: { value: "10.50" } });
+  expect(button("Answer").disabled).toBe(true);
+  fireEvent.change(screen.getByLabelText("Reason"), { target: { value: "Lunch split" } });
+  press("Answer");
+  await waitFor(() => expect(h.success).toHaveBeenCalled());
+  const [key, answer, revision] = h.api.answerFinanceQuestion.mock.calls[0];
+  expect(key).toBe(id);
+  expect(revision).toBe(question.revision);
+  expect(JSON.parse(answer)).toEqual({
+    answer: {
+      kind: "reimbursable",
+      amount: 10.5,
+      dueDate: null,
+      payer: null,
+      rationale: "Lunch split",
+    },
+  });
+  expectNoInlineResult();
+});

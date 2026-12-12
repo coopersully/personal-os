@@ -10,8 +10,17 @@ export type FinanceAnswerDraft = Record<string, string | null>;
 
 export const isAccountAnswer = (field: Field) =>
   field.name === "payAccountId" || field.name === "accountId";
-export const financeAnswerLabel = (field: Field) =>
-  field.name === "payAccountId"
+export function financeAnswerLabel(field: Field, question?: FinanceQuestion) {
+  const context = question?.reimbursement;
+  if (context) {
+    const row = context.claims.find((item) => item.id === field.name);
+    if (row)
+      return `Amount for ${row.description} · ${money(row.remainingCents, context.currencyCode)} outstanding`;
+    if (field.name === "decision") return "Reimbursement";
+    if (field.name === "amount") return `Amount owed (${context.currencyCode})`;
+    if (field.name === "rationale") return "Reason";
+  }
+  return field.name === "payAccountId"
     ? "Pay account"
     : field.name === "accountId"
       ? "Account"
@@ -19,12 +28,15 @@ export const financeAnswerLabel = (field: Field) =>
           .replace(/([A-Z])/gu, " $1")
           .replace(/^./u, (letter) => letter.toUpperCase())
           .replace(/ Id$/u, " ID");
+}
 
 export function financeAnswerOptions(
   question: FinanceQuestion,
   field: Field,
   accounts: FinanceAccount[] = [],
 ) {
+  if (question.reimbursement && field.name === "decision")
+    return field.choices?.map((value) => ({ value, label: decisionLabels[value] ?? value }));
   if (isAccountAnswer(field))
     return accounts
       .map((account) => ({
@@ -76,6 +88,7 @@ export function encodeFinanceAnswer(
 ) {
   if (!question.revision || question.resolution || !question.expectedAnswer.length)
     return undefined;
+  if (reimbursementDecision(question)) return encodeReimbursement(question, draft);
   const fields = new Map<string, unknown>();
   for (const field of question.expectedAnswer) {
     const raw = draft[field.name];
@@ -98,4 +111,95 @@ export function encodeFinanceAnswer(
   }
   const answer = JSON.stringify(Object.fromEntries(fields));
   return fields.size && answer.length <= 4000 ? answer : undefined;
+}
+
+const reimbursementDecision = (question: FinanceQuestion) =>
+  question.actionKind === "reimbursement" &&
+  question.expectedAnswer?.some((field) => field.name === "answer" && field.type === "object");
+const decisionLabels: Record<string, string> = {
+  entirely_personal: "Entirely personal",
+  reimbursable: "Someone owes me",
+  not_reimbursement: "Not a reimbursement",
+  match: "Match to expenses",
+};
+/** Only show controls for the chosen branch. The opaque candidate never becomes
+ * editable text. A missing compatible read must not fall back to raw JSON. */
+export function financeAnswerFields(question: FinanceQuestion, draft: FinanceAnswerDraft): Field[] {
+  if (!reimbursementDecision(question)) return question.expectedAnswer ?? [];
+  const context = question.reimbursement;
+  if (!context) return [];
+  const field = (name: string, type: Field["type"] = "string", required = true): Field => ({
+    name,
+    type,
+    required,
+    nullable: false,
+  });
+  const choices =
+    context.kind === "expense"
+      ? ["entirely_personal", "reimbursable"]
+      : context.claims.length
+        ? ["not_reimbursement", "match"]
+        : ["not_reimbursement"];
+  const fields: Field[] = [{ ...field("decision"), choices }];
+  if (context.kind === "expense") {
+    if (draft.decision === "reimbursable")
+      fields.push(field("amount", "number"), field("payer", "string", false), {
+        ...field("dueDate", "string", false),
+        example: "YYYY-MM-DD",
+      });
+    if (draft.decision === "entirely_personal" || draft.decision === "reimbursable")
+      fields.push(field("rationale"));
+  } else if (draft.decision === "match") {
+    for (const row of context.claims) fields.push(field(row.id, "number", false));
+  }
+  return fields;
+}
+function amountCents(value: string | null | undefined) {
+  const text = value?.trim();
+  if (!text || !/^\d+(?:\.\d{1,2})?$/u.test(text)) return undefined;
+  const amount = Math.round(Number(text) * 100);
+  return Number.isSafeInteger(amount) && amount > 0 ? amount : undefined;
+}
+const money = (amount: number, currency: string) => `${currency} ${(amount / 100).toFixed(2)}`;
+export function financeReimbursementDescription(question: FinanceQuestion) {
+  const context = question.reimbursement;
+  return context
+    ? `${context.description} · ${money(context.availableCents, context.currencyCode)}${context.kind === "credit" ? " left to match" : ""}`
+    : null;
+}
+function encodeReimbursement(question: FinanceQuestion, draft: FinanceAnswerDraft) {
+  const context = question.reimbursement;
+  if (!context) return undefined;
+  const kind = draft.decision;
+  let answer: unknown;
+  if (context.kind === "expense") {
+    const rationale = draft.rationale?.trim();
+    if (kind === "entirely_personal") answer = { kind, rationale };
+    else if (kind === "reimbursable") {
+      const cents = amountCents(draft.amount);
+      if (!cents || cents > context.availableCents) return undefined;
+      answer = {
+        kind,
+        rationale,
+        amount: cents / 100,
+        payer: draft.payer?.trim() || null,
+        dueDate: draft.dueDate?.trim() || null,
+      };
+    }
+  } else if (kind === "not_reimbursement") answer = { kind };
+  else if (kind === "match") {
+    const matches = [];
+    let remaining = context.availableCents;
+    for (const row of context.claims) {
+      const raw = draft[row.id];
+      if (!raw?.trim()) continue;
+      const cents = amountCents(raw);
+      if (!cents || cents > row.remainingCents || cents > remaining) return undefined;
+      remaining -= cents;
+      matches.push({ reimbursementId: row.id, amount: cents / 100 });
+    }
+    answer = { kind, matches };
+  }
+  const parsed = financeReimbursementQuestionAnswerSchema.safeParse(answer);
+  return parsed.success ? JSON.stringify({ answer: parsed.data }) : undefined;
 }

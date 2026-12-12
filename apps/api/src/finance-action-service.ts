@@ -4245,7 +4245,13 @@ export function createFinanceActionService({
             "Agents can answer only their own referenced Finance questions.",
           );
         }
-        const revision = financeQuestionRevision(review);
+        // Match the exact case choices and balances the person saw, under the
+        // reimbursement topology lock. A completed retry uses its saved revision.
+        const projected =
+          review.status === "pending" && payload.original.actionKind === "reimbursement"
+            ? await projectFinanceActionQuestion(tx, review)
+            : undefined;
+        const revision = projected?.revision ?? financeQuestionRevision(review);
         if (
           context.expectedQuestionRevision &&
           context.expectedQuestionRevision !==
@@ -4270,7 +4276,7 @@ export function createFinanceActionService({
         const actionContext = requestingAgentContext(context, review.requestingAgentId);
         const expected = payload.question.expectedAnswer;
         const retryQuestion = {
-          ...payload.question,
+          ...(projected ?? payload.question),
           expectedAnswer: expected,
           id: review.id,
           revision,

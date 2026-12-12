@@ -6,8 +6,8 @@ import {
 } from "@personal-os/database";
 import { applyFinanceCategorizationsInputSchema, financeQuestionSchema } from "@personal-os/domain";
 import { and, eq, inArray } from "drizzle-orm";
-
 import { financeActionFingerprint } from "../finance-action-identity.js";
+import { reimbursementAnswerContext } from "./reimbursement-question.js";
 
 /** Include the full stored contract and inputs. A linked question can change in place. */
 export function financeQuestionRevision(row: typeof financeAgentActionReviews.$inferSelect) {
@@ -27,6 +27,7 @@ export async function projectFinanceActionQuestion(
 ) {
   const payload = row.privatePayload as {
     question?: unknown;
+    candidate?: unknown;
     original?: { actionKind?: unknown; input?: unknown };
   };
   const question = financeQuestionSchema.parse({
@@ -34,6 +35,24 @@ export async function projectFinanceActionQuestion(
     id: row.id,
     revision: financeQuestionRevision(row),
   });
+  if (
+    question.actionKind === "reimbursement" &&
+    payload.original?.actionKind === "reimbursement" &&
+    question.expectedAnswer.some((field) => field.name === "answer" && field.type === "object")
+  ) {
+    const reimbursement =
+      row.status === "pending"
+        ? await reimbursementAnswerContext(db, row.userId, payload.candidate)
+        : undefined;
+    return financeQuestionSchema.parse({
+      ...question,
+      reimbursement,
+      revision: financeActionFingerprint("reimbursement_question", {
+        revision: question.revision,
+        reimbursement: reimbursement ?? null,
+      }),
+    });
+  }
   if (
     question.actionKind !== "categorization" ||
     question.sourceRefs.length > 0 ||

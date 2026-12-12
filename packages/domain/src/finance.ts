@@ -177,6 +177,24 @@ export const financeQuestionSchema = z
       .regex(/^[0-9a-f]{64}$/)
       .optional(),
     resolution: z.enum(["answered", "applied", "dismissed", "superseded"]).optional(),
+    reimbursement: z
+      .strictObject({
+        kind: z.enum(["expense", "credit"]),
+        description: z.string().min(1).max(500),
+        availableCents: z.int().positive(),
+        currencyCode: z.string().regex(/^[A-Z]{3}$/),
+        claims: z
+          .array(
+            z.strictObject({
+              id: idSchema,
+              description: z.string().min(1).max(500),
+              remainingCents: z.int().positive(),
+              revision: z.int().positive(),
+            }),
+          )
+          .max(100),
+      })
+      .optional(),
     actionKind: financeActionKindSchema,
     choices: z
       .array(

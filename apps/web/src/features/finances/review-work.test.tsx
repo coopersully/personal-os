@@ -297,3 +297,42 @@ it("passes a selected account ID and retains the answer until a confirmed resolu
   expect(onChanged).not.toHaveBeenCalled();
   expect(screen.queryByText(/This question needs more information/)).toBeNull();
 });
+
+it("offers named claim balances and submits only selected reimbursement matches", async () => {
+  const question = {
+    id,
+    actionKind: "reimbursement",
+    choices: [],
+    prompt: "Match payment?",
+    why: "Identify this credit.",
+    sourceRefs: [],
+    revision: "f".repeat(64),
+    expectedAnswer: [{ name: "answer", type: "object", required: true }],
+    reimbursement: {
+      kind: "credit",
+      description: "Transfer",
+      currencyCode: "USD",
+      availableCents: 1200,
+      claims: [{ description: "Lunch with Alex", id: secondId, revision: 2, remainingCents: 1500 }],
+    },
+  };
+  listFinanceQuestions.mockResolvedValue([question]);
+  renderWithQueryClient(<FinanceAgentReviewQueue questionId={id} onChanged={vi.fn()} />);
+  const browser = userEvent.setup();
+  const select = await screen.findByLabelText("Reimbursement");
+  expect(screen.queryByPlaceholderText("JSON object")).toBeNull();
+  await browser.selectOptions(select, "match");
+  const amount = screen.getByLabelText("Amount for Lunch with Alex · USD 15.00 outstanding");
+  await browser.type(amount, "12.01");
+  expect(screen.getByRole("button", { name: "Answer" })).toBeDisabled();
+  await browser.clear(amount);
+  await browser.type(amount, "12");
+  await browser.click(screen.getByRole("button", { name: "Answer" }));
+  expect(answerFinanceQuestion).toHaveBeenCalledWith(
+    id,
+    JSON.stringify({
+      answer: { kind: "match", matches: [{ amount: 12, reimbursementId: secondId }] },
+    }),
+    question.revision,
+  );
+});

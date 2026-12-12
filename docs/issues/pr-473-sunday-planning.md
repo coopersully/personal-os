@@ -9,7 +9,8 @@ Sources include [Tasks charter §9b](../product/tasks-workspace-charter.md#9b-to
 - [x] Preserve parent checklist, reconcile current base and migration history, check fresh install and upgrade.
 - [x] Reclaim expired or changed proposals. Serialize capacity, budget, availability, acceptance and Undo. Retire prior reservations on manual time changes and restore replaced holds on Undo.
 - [x] Expose schedule-only decisions in the editable Tasks Sunday ritual with shared skip, notification and activity behavior. Preserve agent-free planning, free-time guidance, actions and Undo.
-- [ ] Test stale, competing, skipped, rescheduled, hidden, manual and mixed-queue cases and review the complete delta.
+- [x] Exercise stale, competing, skipped, rescheduled, manual and mixed-queue cases and review the integrated changes.
+- [ ] Verify visibility toggles and Live Activity on real clients.
 - [x] Record focused tests, format, lint, types, builds, integration and UI evidence, exclusions and remaining risks.
 - [x] Recheck parent, publish the draft, verify head, base and checks.
 - [ ] Reconcile migration numbering against the eventual integration base before merge.
@@ -26,11 +27,11 @@ The original stack head was `65b45b2b` over `51134604`. Merge `829ccac9` brought
 
 ## Integrated candidate
 
-- `git diff --exit-code ffe7fdde HEAD -- packages/database` passed. The [parent evidence](pr-470-daily-checklist.md#candidate-verification) covers concurrent fresh setup and an upgrade from 0186 that preserves ledger rows, a user and a task suggestion. No competing 0187 from another branch belongs here.
+- `git diff --exit-code ffe7fdde HEAD -- packages/database` passed. The [parent evidence](pr-470-daily-checklist.md#verification) covers concurrent fresh setup and an upgrade from 0186 that preserves ledger rows, a user and a task suggestion. No competing 0187 from another branch belongs here.
 - `vitest run --maxWorkers=1` repeated the above suites with Tasks upkeep and API glance wiring after the parent merge. All 217 tests in 15 files passed. The browser test emitted a React warning on simulated Undo, subsequently wrapped in act. The existing web settings test emits a jsdom search-element warning.
 - `vitest run --maxWorkers=1 integration/workspace-agent/operation-cases.test.ts -t "keeps every documented schema"` passed the dictionary check, 14 unrelated tests skipped.
 - TypeScript compiler API syntactic and semantic diagnostics on all 35 changed TypeScript files found zero errors. This excludes unchanged consumers. Biome checked 35 files with no errors. Import boundaries and Git whitespace checks passed.
-- [ ] Verify PostgreSQL decision races, hidden calendars and hold lifecycle on this candidate. Complete full package typechecks, lint, builds, device and browser acceptance, independent review and frozen-candidate verification. Shared runner admission returned 75 before those heavy checks could start. Do not treat queued checks as passing.
+- Initial shared admission returned 75. The follow-up below supersedes the scheduling and typecheck gaps.
 
 ## Publication
 
@@ -38,4 +39,15 @@ The [published Sunday planning draft](https://github.com/coopersully/personal-os
 
 - Browser Undo cleanup rerun passed 3/3 with no React warning. Final changed-file Biome pass reported 17 warnings, 5 informational diagnostics and no errors. The checklist parent supplies the migration upgrade test.
 - The local PR body check rejected the Markdown task link because it requires a concrete tracker issue. Preserve the Markdown exception and the existing check. This remains a merge blocker.
-- Run `vitest run --maxWorkers=1 apps/api/src/tasks-upkeep.integration.test.ts apps/api/src/workspace-decisions.integration.test.ts packages/database/src/baseline-migrations.integration.test.ts` through shared admission, then package typechecks and builds for API, mobile and web, repository lint and complete verification. Exit 75 means no test result. A scheduled slot can still change if a separate calendar writer or provider sync commits after the local availability check.
+
+## December 12 stack follow-up
+
+- [x] On the published Sunday head `bc678111`, shared verification passed 10 PostgreSQL tests across three files and the API, mobile and web package typechecks.
+- [x] Integrate [PR #470 — Daily checklist](https://github.com/coopersully/personal-os/pull/470) at `25864b4d`, including [PR #466 — Task onboarding](https://github.com/coopersully/personal-os/pull/466) at `fe908f23`. The checklist owner’s final commit after `9723d65e` changed only its Markdown record. The integration tested at `e5e36a39` has identical source.
+- [x] The parent’s single owner lock protects scheduling and other suggestions. Both count only current, unexpired schedules. Mail’s one, three or six card setting applies across them, below the seven-slot planning ceiling. Keep ownership, ID collision, host reporting and retry rules. The Sunday view excludes other suggestions at the shared composer.
+- [x] `git diff --exit-code 25864b4d HEAD -- packages/database` and the equivalent onboarding comparison for migrations and schema passed. No Sunday migration or ledger change. Keep onboarding, checklist, then Sunday in that order.
+- [x] Shared admission passed these focused checks on the integrated source with one Vitest worker. No tests were skipped in those runs.
+  - `vitest run --maxWorkers=1 apps/api/src/tasks-upkeep.integration.test.ts apps/api/src/workspace-decisions.integration.test.ts packages/database/src/baseline-migrations.integration.test.ts` passed 10/10. This includes fresh and upgrade paths, provider-free local holds, Undo, expired capacity recovery, competing schedule proposals and competing suggestion types.
+  - `vitest run --maxWorkers=1 apps/mobile/src/features/decisions/finance-decisions.test.tsx apps/mobile/src/app-tests/plan-route.test.tsx apps/mobile/src/features/tasks/manual-plan.test.tsx apps/web/src/features/tracking/weekly-plan.test.tsx apps/mobile/src/features/briefing/ritual-card.test.tsx packages/domain/src/ritual.test.ts` passed 101/101.
+  - `pnpm --dir apps/api typecheck`, `pnpm --dir apps/mobile typecheck` and `pnpm --dir apps/web typecheck` each exited 0. Biome reported no errors, 17 warnings and 7 informational diagnostics across 37 changed TypeScript files.
+- [ ] Resolve the Markdown Work map gate without weakening policy. Obtain hosted and independent review, complete repository lint, builds, browser and device acceptance and frozen-candidate verification. A provider sync or unrelated calendar write after confirmation can still change availability.

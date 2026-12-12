@@ -8,13 +8,13 @@ Cooper requested Markdown tracking for the December 12 reconciliation.
 - [x] Separate Calendar into [PR #569 — Keep all-day events on their calendar dates](https://github.com/coopersully/personal-os/pull/569). Follow its [Calendar checklist](https://github.com/coopersully/personal-os/blob/cooper/calendar-source-dates/docs/issues/pr-243-calendar-dates.md). Preserve Google and iCloud source dates, local 23:59 ends, DST and recurrence. The split tracks PostgreSQL checks for legacy repair, narrow reads and identity.
 - [x] Refine the existing PR for desktop preferences. Show the selected pet only when enabled and protect unsaved work before restart. Keep optional reads out of blocking recovery. Check keyboard navigation and feedback.
 - [x] Run focused tests and contract checks, review both diffs and cross-link the changes.
-- [ ] Confirm publication and check the resulting gates.
+- [x] Confirm the existing open [PR #243 — Desktop rail shortcuts](https://github.com/coopersully/personal-os/pull/243) targets main. Its eight changed paths matched the local diff. Hosted CI and analysis were queued at publication. The Calendar split is a separate draft.
 - [ ] Before merge obtain independent review and complete candidate verification. No production or native update installation is authorized.
 
 ## Verification and residual risk
 
 - [x] The initial focused Vitest run passed 129 tests across settings, recovery, updater and rail. After isolating the native lookup by server and account, all 12 rail tests passed, including retry, wrong owner and a late read after a save. The initial run emitted existing React act and flushSync warnings.
-- [x] Isolated Chromium keyboard checks at 1100 and 1440 pixels passed for confirmation, cancellation, focus return and pet routing. Native IPC was simulated. This does not establish the installed app's layout or restart behavior.
+- [x] Isolated Chromium keyboard checks at 1100 and 1440 pixels passed for confirmation, cancellation, focus return and pet routing. A pointer check in the partial-style harness was inconclusive because the tooltip intercepted the click. Check pointer activation in the full browser journey. Native IPC was simulated. This does not establish the installed app's layout or restart behavior.
 - [x] TypeScript diagnostics for all five changed TS/TSX files passed with the test setup loaded. Biome passed with 23 existing warnings and two informational findings. Import, icon, frontend theme and token checks passed.
 - [ ] Run the full renderer and E2E type checks, web build and Playwright rail journeys when the shared runner admits the candidate. Earlier admission attempts exited 75. Verify narrow layouts and packaged macOS and Windows separately.
 - [ ] The repository body validator rejects Markdown task links. Resolve metadata acceptance before merge without weakening the gate.

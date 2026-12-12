@@ -9,7 +9,9 @@ import {
 import { createGooglePubSubAuth, type GooglePubSubAuthError } from "./google-pubsub-auth.js";
 
 // Only the protected header is read before key lookup fails.
-const keyLookupToken = "eyJhbGciOiJSUzI1NiIsImtpZCI6InRlc3QifQ.e30.c2lnbmF0dXJl";
+const keyLookupToken = [JSON.stringify({ alg: "RS256", kid: "test" }), "{}", "signature"]
+  .map((part) => Buffer.from(part).toString("base64url"))
+  .join(".");
 const now = new Date("2026-08-06T12:00:00.000Z");
 const audience = "https://api.example.com/v1/connectors/google/gmail/notifications";
 const serviceAccount = "personal-os-pubsub@example-project.iam.gserviceaccount.com";

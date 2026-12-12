@@ -73,14 +73,15 @@ in `metadata.body`. Retain the original checkpoint history. The retention format
 
 ### VERSION 9 opt-in lossless retention
 
-After independently accepted policy/distribution and explicit owner release, a VERSION 9 or 10 recovery
+After independently accepted policy/distribution and explicit owner release, a VERSION 10 recovery
 request may set `retentionEncodingVersion: 1` (an exact integer, never a boolean). This selects
 one fixed zlib-wrapped stream per retained file for the entire entry. All its rows use
 `encoding: zlib-base64`, `rawLength` (exact nonnegative integer), and `bytes` (canonical strict
 base64 of that stream), alongside the unchanged original `path`, raw-file `sha256` and provenance.
 No gzip, raw-deflate, dictionaries, alternate algorithm, mixed encoding or automatic fallback is
 supported. A request without this field keeps the legacy raw mode, including its 256 KiB limit.
-Unknown encoding versions or compressed-mode writer policies other than 9 reject.
+New recovery requests require the current writer policy. Replay accepts compressed entries
+from VERSION 9 and 10. Unknown encodings and unsupported versions fail validation.
 
 The new mode has distinct aggregate budgets per entry: at most **1,048,576 original decoded
 bytes**, **262,144 binary compressed bytes** before base64, and **32 selected files**. Base64 text

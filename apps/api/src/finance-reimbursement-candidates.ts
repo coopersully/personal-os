@@ -6,6 +6,7 @@ export type ReimbursementCreditCandidate = {
 
 /** One conservative selector for list, status, and maintenance. */
 export function selectPlausibleReimbursementCredits(input: {
+  compatible?: (allocationId: string, creditId: string) => boolean;
   credits: Array<{
     amount: number;
     category: string | null;
@@ -16,6 +17,7 @@ export function selectPlausibleReimbursementCredits(input: {
   }>;
   matches: Array<{ amount: number; creditTransactionId: string }>;
   reimbursements: Array<{
+    allocationId?: string;
     createdAt: Date;
     dueDate: string | null;
     expectedAmount: number;
@@ -50,6 +52,11 @@ export function selectPlausibleReimbursementCredits(input: {
     )
       return [];
     const plausible = open.some((item) => {
+      if (
+        input.compatible &&
+        (!item.allocationId || !input.compatible(item.allocationId, credit.id))
+      )
+        return false;
       const anchor = item.dueDate ?? item.createdAt.toISOString().slice(0, 10);
       const distance = Math.abs(
         new Date(`${credit.date}T00:00:00Z`).getTime() - new Date(`${anchor}T00:00:00Z`).getTime(),

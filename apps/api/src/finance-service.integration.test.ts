@@ -2532,7 +2532,7 @@ describe.sequential("finance service", () => {
       readOnlyProposals.items.find((item) => item.transaction.id === readOnlyCandidate.id),
     ).toMatchObject({
       transaction: {
-        merchant: "Sq Read Only",
+        merchant: "Sq Read Only 8821",
         rawMerchant: "SQ *READ ONLY 8821",
       },
     });
@@ -4347,8 +4347,8 @@ describe.sequential("finance service", () => {
       .select()
       .from(financeCategories)
       .where(eq(financeCategories.userId, partialUserId));
-    expect(categories).toHaveLength(21);
-    expect(new Set(categories.map((category) => category.slug)).size).toBe(21);
+    expect(categories).toHaveLength(20);
+    expect(new Set(categories.map((category) => category.slug)).size).toBe(20);
   });
 
   it("records merchant merge intent without exposing the supplied rationale", async () => {
@@ -4573,7 +4573,37 @@ describe.sequential("finance service", () => {
       expectedTransactionUpdatedAt: transaction.updatedAt,
       rationale: "Receipt itemization.",
     };
-    const breakdown = await service.setTransactionBreakdown(transaction.id, input, context);
+    const breakdown = await service.setTransactionBreakdown(
+      transaction.id,
+      { ...input, expectedEditRevision: transaction.editRevision },
+      context,
+    );
+    expect(
+      (await service.listTransactions(owner.id, { limit: 1, review: "all", categoryId: health.id }))
+        .items,
+    ).toMatchObject([{ id: transaction.id, amount: 62.14, matchingCategoryAmount: 20 }]);
+    expect(breakdown.editRevision).toBeDefined();
+    expect(breakdown.editRevision).not.toBe(transaction.editRevision);
+    for (const fields of [{ notes: "Stale note" }, { category: health.name }]) {
+      await expect(
+        service.updateTransaction(
+          transaction.id,
+          { ...fields, expectedTransactionUpdatedAt: transaction.updatedAt },
+          context,
+        ),
+      ).rejects.toMatchObject({ code: "conflict" });
+      await expect(
+        service.updateTransaction(
+          transaction.id,
+          {
+            ...fields,
+            expectedTransactionUpdatedAt: breakdown.updatedAt,
+            expectedEditRevision: transaction.editRevision,
+          },
+          context,
+        ),
+      ).rejects.toMatchObject({ code: "conflict" });
+    }
     expect(breakdown.allocations).toEqual(
       expect.arrayContaining([
         expect.objectContaining({ amount: 20, categoryId: health.id, treatment: "personal" }),
@@ -5376,6 +5406,39 @@ describe.sequential("finance service", () => {
     await expect(service.deleteAccount(creditAccount.id, context)).rejects.toThrow(
       "reimbursement cases or matched credits",
     );
+    await database.db
+      .update(financeReimbursements)
+      .set({ status: "cancelled", cancelledAt: now })
+      .where(eq(financeReimbursements.id, reimbursement.id));
+    await expect(
+      service.updateTransaction(expense.id, { category: first.name }, context),
+    ).rejects.toThrow("Cancel or adjust");
+    await database.db
+      .delete(financeReimbursementMatches)
+      .where(eq(financeReimbursementMatches.reimbursementId, reimbursement.id));
+    await service.setTransactionBreakdown(
+      expense.id,
+      {
+        allocations: [
+          { amount: 100, categoryId: first.id, rationale: "Reentered after cancellation" },
+        ],
+        expectedTransactionUpdatedAt: brokenDown.updatedAt,
+        rationale: "Cancelled and corrected",
+      },
+      context,
+    );
+    expect(
+      await database.db
+        .select()
+        .from(financeTransactionAllocations)
+        .where(eq(financeTransactionAllocations.id, allocation.id)),
+    ).toMatchObject([{ state: "invalidated" }]);
+    expect(
+      await database.db
+        .select()
+        .from(financeReimbursements)
+        .where(eq(financeReimbursements.id, reimbursement.id)),
+    ).toMatchObject([{ status: "cancelled", allocationId: allocation.id }]);
     const unrelated = await service.createAccount(
       { balance: 0, institution: "Local", name: "Disposable", provider: "manual" },
       context,
@@ -5850,7 +5913,7 @@ describe.sequential("finance service", () => {
     });
     const categorizedRent = transactions.items.find((item) => item.id === rent.id);
     expect(categorizedRent).toMatchObject({
-      category: "RENT_AND_UTILITIES",
+      category: null,
       direction: "expense",
     });
     reconciliationNow = new Date(now.getTime() + 60_000);
@@ -10989,9 +11052,11 @@ describe.sequential("finance service", () => {
       })
       .from(auditEvents)
       .where(eq(auditEvents.requestId, agentContext.requestId));
+    expect(attributedAudits.some((audit) => audit.action === "finance.rent_rule_applied")).toBe(
+      false,
+    );
     expect(attributedAudits.map((audit) => audit.action)).toEqual(
       expect.arrayContaining([
-        "finance.rent_rule_applied",
         "finance.review_queued",
         "finance.transfer_candidate_queued",
         "finance.transfer_reconciled",
@@ -11012,18 +11077,14 @@ describe.sequential("finance service", () => {
     await expect(
       service.summarizeMaintenanceEffectsForRun(maintenanceUser.id, agentContext.maintenance.runId),
     ).resolves.toEqual({
-      categorizations: 1,
+      categorizations: 0,
       duplicateActions: 0,
       heuristicTransfersRepaired: 0,
       questionStepCreations: 0,
       questions: attributedQuestionCount,
       transfers: 2,
     });
-    for (const action of [
-      "finance.rent_rule_applied",
-      "finance.review_queued",
-      "finance.transfer_candidate_queued",
-    ]) {
+    for (const action of ["finance.review_queued", "finance.transfer_candidate_queued"]) {
       const original = attributedAudits.find((audit) => audit.action === action);
       if (!original) throw new Error(`Missing ${action} audit fixture.`);
       const [fullAudit] = await database.db
@@ -11049,8 +11110,8 @@ describe.sequential("finance service", () => {
     await expect(
       service.summarizeMaintenanceEffectsForRun(maintenanceUser.id, agentContext.maintenance.runId),
     ).resolves.toEqual({
-      categorizations: 1,
-      duplicateActions: 3,
+      categorizations: 0,
+      duplicateActions: 2,
       heuristicTransfersRepaired: 0,
       questionStepCreations: 0,
       questions: attributedQuestionCount,
@@ -11077,6 +11138,7 @@ describe.sequential("finance service", () => {
         provider: "manual",
         status: "manual",
         userId: anomalyUser.id,
+        currencyCode: "USD",
       })
       .returning();
     if (!account) throw new Error("Anomaly account was not created.");
@@ -11247,7 +11309,13 @@ describe.sequential("finance service", () => {
     const [category] = await service.listCategories(owner.id);
     if (!category) throw new Error("Replay category was not created.");
     const account = await service.createAccount(
-      { balance: 500, institution: "Local", name: "Replay", provider: "manual" },
+      {
+        balance: 500,
+        institution: "Local",
+        name: "Replay",
+        provider: "manual",
+        currencyCode: "USD",
+      },
       context,
     );
     const expense = await service.createTransaction(
@@ -11792,7 +11860,11 @@ describe.sequential("finance service", () => {
       userId: owner.id,
     };
     const account = await service.createAccount(
-      { balance: null, institution: "PayPal", name: "Canonical wallet", provider: "paypal" },
+      { balance: null, institution: "Cash", name: "Canonical wallet", provider: "manual" },
+      legacyContext,
+    );
+    const importedAccount = await service.createAccount(
+      { balance: null, institution: "PayPal", name: "Import wallet", provider: "paypal" },
       legacyContext,
     );
     const first = await service.createTransaction(
@@ -11855,8 +11927,23 @@ describe.sequential("finance service", () => {
         context,
       ),
     ).resolves.toMatchObject({ outcome: "completed" });
+    await expect(
+      service.createTransaction(
+        {
+          accountId: importedAccount.id,
+          amount: 10,
+          category: null,
+          categoryConfidence: null,
+          date: "2026-07-19",
+          direction: "expense",
+          merchant: "Synced",
+          notes: null,
+        },
+        legacyContext,
+      ),
+    ).rejects.toMatchObject({ code: "invalid_request" });
     const importInput = {
-      accountId: account.id,
+      accountId: importedAccount.id,
       csv: "Date,Name,Amount,Transaction ID\n07/18/2026,Canonical import,4.25,canonical-1",
       idempotencyKey: crypto.randomUUID(),
       provider: "paypal" as const,

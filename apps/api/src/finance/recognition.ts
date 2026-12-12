@@ -5,6 +5,7 @@ import {
   personalAllocationCents,
   type ReimbursementAllocationProjection,
 } from "../finance-allocation-projections.js";
+import { observesCardPurchases, settledCardPaymentIds } from "./card-payment.js";
 
 type RecognitionAccount = {
   currencyCode: string | null;
@@ -131,13 +132,23 @@ function transferContribution(
   let cashOut = 0;
   let investmentIn = 0;
   let directionKnown = true;
+  let rawIn = 0;
+  let rawOut = 0;
+  const from = new Set<string>();
+  const to = new Set<string>();
   let incoming = 0;
   let outgoing = 0;
-  let supported = transactionIds.length >= 2;
+  let supported =
+    transactionIds.length >= 2 && new Set(transactionIds).size === transactionIds.length;
   for (const id of transactionIds) {
     const transaction = transactionById.get(id);
     const account = transaction ? accountById.get(transaction.accountId) : undefined;
-    if (!transaction || !account?.includeInPlanning || !recognizedCurrency(transaction, account)) {
+    if (
+      !transaction ||
+      transaction.pending ||
+      !account?.includeInPlanning ||
+      !recognizedCurrency(transaction, account)
+    ) {
       supported = false;
       continue;
     }
@@ -148,9 +159,13 @@ function transferContribution(
     }
     const amount = ownedCents(transaction.amount, account);
     if (transactionDirection === "expense") {
+      rawOut += transaction.amount;
+      from.add(transaction.accountId);
       outgoing += amount;
       if (account.kind === "cash") cashOut += amount;
     } else {
+      rawIn += transaction.amount;
+      to.add(transaction.accountId);
       incoming += amount;
       if (
         account.kind === "investment" &&
@@ -163,7 +178,13 @@ function transferContribution(
   }
   return {
     amount: Math.min(cashOut, investmentIn),
-    complete: supported && directionKnown && incoming > 0 && outgoing > 0,
+    complete:
+      supported &&
+      directionKnown &&
+      incoming > 0 &&
+      outgoing > 0 &&
+      rawIn === rawOut &&
+      ![...from].some((id) => to.has(id)),
     directionKnown,
   };
 }
@@ -326,7 +347,10 @@ function recognize(input: RecognitionInput): {
       input.period,
     );
     if (!contribution.directionKnown) transferDirectionUnknown.add(sourceId);
-    if (!contribution.complete) {
+    if (
+      !contribution.complete ||
+      transactionIds.some((id) => transferTransactionIds.has(id) || matchedByCredit.has(id))
+    ) {
       transferEvidenceIncomplete.add(sourceId);
       return;
     }
@@ -384,6 +408,24 @@ function recognize(input: RecognitionInput): {
     reconciledTransferGroups.set(transaction.transferGroupId, ids);
   }
   for (const [groupId, ids] of reconciledTransferGroups) recognizeTransfer(groupId, ids);
+
+  const explicitLegs = new Set(relationships.flatMap((item) => item.transactionIds));
+  const cardPayments = settledCardPaymentIds(
+    transactions
+      .filter(
+        (row) =>
+          accountById.get(row.accountId)?.includeInPlanning &&
+          !explicitLegs.has(row.id) &&
+          !matchedByCredit.has(row.id) &&
+          !transferTransactionIds.has(row.id),
+      )
+      .map((row) => ({
+        ...row,
+        currencyCode: row.currencyCode ?? accountById.get(row.accountId)?.currencyCode ?? null,
+      })),
+    new Set(input.accounts.filter(observesCardPurchases).map((account) => account.id)),
+  );
+  for (const id of cardPayments) excludedTransactionIds.add(id);
 
   const relationshipReimbursementByCredit = new Map<string, number>();
   const relationshipReimbursementByExpense = new Map<string, number>();

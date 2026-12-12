@@ -736,6 +736,12 @@ export type UpdateFinanceRecurringObligationInput = z.infer<
 >;
 
 export const financeTransactionSchema = z.object({
+  manualEntry: z.boolean().optional(),
+  matchingCategoryAmount: moneySchema.optional(),
+  editRevision: z
+    .string()
+    .regex(/^[0-9a-f]{64}$/u)
+    .optional(),
   amount: moneyInputSchema,
   category: categorySchema.nullable(),
   categoryConfidence: z.number().min(0).max(1).nullable(),
@@ -1046,6 +1052,7 @@ const financeAllocationInputSchema = z
 export const setFinanceTransactionBreakdownInputSchema = z
   .object({
     allocations: z.array(financeAllocationInputSchema).min(1).max(100),
+    expectedEditRevision: financeTransactionSchema.shape.editRevision,
     expectedTransactionUpdatedAt: isoDateTimeSchema,
     futureRule: z
       .object({
@@ -1235,6 +1242,7 @@ export type FinanceTransactionQuery = z.infer<typeof financeTransactionQuerySche
 const financeCategorizationDecisionSchema = z.object({
   categoryId: idSchema,
   confidence: z.number().min(0).max(1),
+  expectedEditRevision: financeTransactionSchema.shape.editRevision,
   expectedTransactionUpdatedAt: isoDateTimeSchema,
   learnMerchant: z.enum(["always", "never", "suggest"]).default("suggest"),
   rationale: z.string().trim().min(1).max(1_000),
@@ -1319,6 +1327,7 @@ export const financeReviewDecisionInputSchema = z
     action: z.enum(["approve", "confirm_transfer", "defer", "recategorize"]),
     categoryId: idSchema.optional(),
     confidence: z.number().min(0).max(1).optional(),
+    expectedEditRevision: financeTransactionSchema.shape.editRevision,
     expectedTransactionUpdatedAt: isoDateTimeSchema.optional(),
     learnMerchant: z.enum(["always", "never", "suggest"]).default("suggest"),
     nonTransferDirection: z.enum(["expense", "income"]).optional(),
@@ -1448,6 +1457,7 @@ export const updateFinanceTransactionInputSchema = z
     category: categorySchema.nullable().optional(),
     confidence: z.number().min(0).max(1).optional(),
     date: z.iso.date().optional(),
+    expectedEditRevision: financeTransactionSchema.shape.editRevision,
     expectedTransactionUpdatedAt: isoDateTimeSchema.optional(),
     learnMerchant: z.boolean().optional(),
     notes: z.string().trim().max(4_000).nullable().optional(),

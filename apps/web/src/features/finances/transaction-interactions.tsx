@@ -77,6 +77,7 @@ export function TransactionContextEditor({
     mutationFn: async () => {
       const result = await api.updateFinanceTransaction(transaction.id, {
         notes: notes.trim() || null,
+        expectedEditRevision: transaction.editRevision,
         expectedTransactionUpdatedAt: transaction.updatedAt,
       });
       if ("status" in result && result.status !== "applied")
@@ -167,6 +168,7 @@ export function TransactionDateEditor({
     mutationFn: async () => {
       const result = await api.updateFinanceTransaction(transaction.id, {
         date,
+        expectedEditRevision: transaction.editRevision,
         expectedTransactionUpdatedAt: transaction.updatedAt,
       });
       if ("status" in result && result.status !== "applied")

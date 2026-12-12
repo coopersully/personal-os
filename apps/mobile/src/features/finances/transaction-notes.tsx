@@ -16,6 +16,7 @@ export function TransactionNotes({ item }: { item: FinanceTransaction }) {
   const t = useTheme();
   const [draft, setDraft] = useState<{
     notes: string;
+    editRevision: string | undefined;
     revision: string;
     baseNotes: string | null;
   } | null>(null);
@@ -33,7 +34,10 @@ export function TransactionNotes({ item }: { item: FinanceTransaction }) {
   // Keep the typed draft, and never silently rebase over somebody else's note edit.
   useEffect(() => {
     setDraft((current) =>
-      current && current.baseNotes === item.notes && current.revision !== item.updatedAt
+      current &&
+      !current.editRevision &&
+      current.baseNotes === item.notes &&
+      current.revision !== item.updatedAt
         ? { ...current, revision: item.updatedAt }
         : current,
     );
@@ -46,6 +50,7 @@ export function TransactionNotes({ item }: { item: FinanceTransaction }) {
     try {
       const result = await api.updateFinanceTransaction(item.id, {
         notes: draft.notes.trim() || null,
+        expectedEditRevision: draft.editRevision,
         expectedTransactionUpdatedAt: draft.revision,
       });
       if (active.current !== owner) {
@@ -90,6 +95,7 @@ export function TransactionNotes({ item }: { item: FinanceTransaction }) {
             : () =>
                 setDraft({
                   notes: item.notes ?? "",
+                  editRevision: item.editRevision,
                   revision: item.updatedAt,
                   baseNotes: item.notes,
                 })

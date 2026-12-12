@@ -862,6 +862,10 @@ describe.sequential("Finance status service", () => {
   it("only scans reimbursement credits from the oldest open expense", async () => {
     const userId = await makeUser("Bounded reimbursement credits");
     const source = await account(userId, "current");
+    await database.db
+      .update(financeAccounts)
+      .set({ currencyCode: "USD" })
+      .where(eq(financeAccounts.id, source.id));
     const [category] = await database.db
       .insert(financeCategories)
       .values({ group: "Spending", name: "Meals", slug: `meals-${userId}`, userId })

@@ -152,6 +152,7 @@ async function loadDecision(item: AgentAccessWorkItem): Promise<Decision> {
             accept: () =>
               api.resolveFinanceReview(id, {
                 action: transfer ? "confirm_transfer" : "approve",
+                expectedEditRevision: tx.editRevision,
                 expectedTransactionUpdatedAt: tx.updatedAt,
                 learnMerchant: "never",
                 rationale: null,

@@ -13,7 +13,13 @@ import type {
   FinanceTransactionQuery,
   FinanceWealthSummary,
 } from "@personal-os/domain";
-import { addMonths, formatDateOnly, formatMonth } from "@personal-os/domain";
+import {
+  addMonths,
+  formatDateOnly,
+  formatMonth,
+  localDateAt,
+  localDateToIso,
+} from "@personal-os/domain";
 import { type QueryKey, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Fragment, type ReactNode, useCallback, useEffect, useMemo, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
@@ -449,13 +455,13 @@ export function FinancesPage() {
   });
   const addTransaction = useFeedbackMutation({
     feedback: { action: "add this transaction", safeToRetry: false, form: true },
-    mutationFn: () =>
+    mutationFn: async () =>
       api.createFinanceTransaction({
         accountId,
         amount: Number(amount),
         category: category.trim() || null,
         categoryConfidence: null,
-        date: new Date().toISOString().slice(0, 10),
+        date: localDateToIso(localDateAt(new Date(), (await api.getMe()).planningTimezone)),
         direction: "expense",
         merchant: merchant.trim(),
         notes: null,
@@ -555,8 +561,12 @@ export function FinancesPage() {
   });
   const categorize = useFeedbackMutation({
     feedback: { action: "save this category", form: true, safeToRetry: true },
-    mutationFn: ({ id, value }: { id: string; value: string }) =>
-      api.updateFinanceTransaction(id, { category: value }),
+    mutationFn: ({ transaction, value }: { transaction: FinanceTransaction; value: string }) =>
+      api.updateFinanceTransaction(transaction.id, {
+        category: value,
+        expectedEditRevision: transaction.editRevision,
+        expectedTransactionUpdatedAt: transaction.updatedAt,
+      }),
     onSuccess: refresh,
   });
   const resolveReview = useFeedbackMutation({
@@ -564,6 +574,7 @@ export function FinancesPage() {
     mutationFn: ({
       action,
       categoryId,
+      expectedEditRevision,
       expectedTransactionUpdatedAt,
       id,
       learnMerchant,
@@ -572,6 +583,7 @@ export function FinancesPage() {
     }: {
       action: "approve" | "confirm_transfer" | "defer" | "recategorize";
       categoryId?: string;
+      expectedEditRevision?: string | undefined;
       expectedTransactionUpdatedAt?: string;
       id: string;
       learnMerchant?: "always" | "never" | "suggest";
@@ -581,6 +593,7 @@ export function FinancesPage() {
       api.resolveFinanceReview(id, {
         action,
         categoryId,
+        expectedEditRevision,
         expectedTransactionUpdatedAt,
         learnMerchant: learnMerchant ?? "suggest",
         ...(nonTransferDirection ? { nonTransferDirection } : {}),
@@ -1143,6 +1156,7 @@ export function FinancesPage() {
                   onApprove={(review) =>
                     resolveReview.mutate({
                       action: "approve",
+                      expectedEditRevision: review.transaction.editRevision,
                       expectedTransactionUpdatedAt: review.transaction.updatedAt,
                       id: review.id,
                     })
@@ -1165,6 +1179,7 @@ export function FinancesPage() {
                   onConfirmTransfer={(review) =>
                     resolveReview.mutate({
                       action: "confirm_transfer",
+                      expectedEditRevision: review.transaction.editRevision,
                       expectedTransactionUpdatedAt: review.transaction.updatedAt,
                       id: review.id,
                     })
@@ -1456,11 +1471,13 @@ export function FinancesPage() {
                           value={accountId}
                         >
                           <NativeSelectOption value="">Select account</NativeSelectOption>
-                          {finance.accounts.map((item) => (
-                            <NativeSelectOption key={item.id} value={item.id}>
-                              {item.name}
-                            </NativeSelectOption>
-                          ))}
+                          {finance.accounts
+                            .filter((item) => item.provider === "manual")
+                            .map((item) => (
+                              <NativeSelectOption key={item.id} value={item.id}>
+                                {item.name}
+                              </NativeSelectOption>
+                            ))}
                         </ShadcnNativeSelect>
                       </ShadcnField>
                       <ShadcnField>
@@ -1648,6 +1665,7 @@ export function FinancesPage() {
                     {
                       action: "recategorize",
                       categoryId,
+                      expectedEditRevision: categorizing.transaction.editRevision,
                       expectedTransactionUpdatedAt: categorizing.expectedTransactionUpdatedAt,
                       id: categorizing.reviewId,
                       learnMerchant: learnMerchant ? "always" : "suggest",
@@ -1665,7 +1683,7 @@ export function FinancesPage() {
                   );
                 } else
                   categorize.mutate(
-                    { id: categorizing.id, value: categorizing.category.trim() },
+                    { transaction: categorizing.transaction, value: categorizing.category.trim() },
                     {
                       onSuccess: () => {
                         setCategorizing(null);
@@ -3074,7 +3092,16 @@ function FinanceTransactionsTable({
                       title={transaction.merchant}
                       amount={transaction.amount}
                       direction={transaction.direction}
-                      description={formatTransactionDate(transaction.date)}
+                      description={
+                        transaction.matchingCategoryAmount === undefined
+                          ? formatTransactionDate(transaction.date)
+                          : formatTransactionDate(transaction.date) +
+                            " · Category share " +
+                            formatTransactionAmount(
+                              transaction.matchingCategoryAmount,
+                              transaction.direction,
+                            )
+                      }
                       category={financeTransactionCategoryLabel(
                         transaction,
                         categories,
@@ -3164,6 +3191,7 @@ function FinanceTransactionsTable({
                   key={selectedTransaction.id}
                   transaction={selectedTransaction}
                   manual={
+                    selectedTransaction.manualEntry === true ||
                     accounts.find((account) => account.id === selectedTransaction.accountId)
                       ?.provider === "manual"
                   }

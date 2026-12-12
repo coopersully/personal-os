@@ -89,6 +89,7 @@ import {
 import type { createFinanceReviewBacklogService } from "../finance/review-backlog-service.js";
 import type { createFinanceReviewBatchService } from "../finance/review-batch-service.js";
 import type { createFinanceSpendingService } from "../finance/spending-service.js";
+import { requireEditRevision } from "../finance/transaction-edit.js";
 import type { createFinanceActionService, SupportedActionKind } from "../finance-action-service.js";
 import type { FinanceChallengeService } from "../finance-challenge-service.js";
 import type { FinanceMaintenanceService } from "../finance-maintenance-service.js";
@@ -1014,6 +1015,7 @@ export function registerFinanceRoutes({
   app.get("/v1/finances/categorizations/propose", proposeCategorizations);
   app.post("/v1/finances/categorizations/apply", async (context) => {
     const input = await parseBody(context, applyFinanceCategorizationsInputSchema);
+    for (const decision of input.decisions) requireEditRevision(decision);
     return act(context, "categorization", input, async () =>
       context.json({
         results: await finances.applyCategorizations(input, financeMutationContext(context)),
@@ -1023,14 +1025,17 @@ export function registerFinanceRoutes({
   app.post(
     "/v1/finances/review/:id",
     requireWorkspaceExecutionRoute(db, "finances"),
-    async (context) =>
-      context.json({
+    async (context) => {
+      const body = await parseBody(context, financeReviewDecisionInputSchema);
+      if (body.action !== "defer") requireEditRevision(body);
+      return context.json({
         result: await finances.resolveReview(
           routeId(context),
-          await parseBody(context, financeReviewDecisionInputSchema),
+          body,
           financeMutationContext(context),
         ),
-      }),
+      });
+    },
   );
   app.get("/v1/finances/action-reviews", async (context) =>
     context.json({
@@ -1154,6 +1159,7 @@ export function registerFinanceRoutes({
   );
   app.patch("/v1/finances/transactions/:id", async (context) => {
     const body = await parseBody(context, updateFinanceTransactionInputSchema);
+    requireEditRevision(body);
     const input = { id: routeId(context), ...body };
     return act(context, "transaction", input, async () =>
       context.json({
@@ -1165,22 +1171,25 @@ export function registerFinanceRoutes({
       }),
     );
   });
-  app.patch("/v1/finances/transactions/:id/canonical", async (context) =>
-    context.json(
+  app.patch("/v1/finances/transactions/:id/canonical", async (context) => {
+    const body = await parseBody(
+      context,
+      updateFinanceTransactionInputSchema.and(
+        z.object({ idempotencyKey: z.string().trim().min(1).max(200) }),
+      ),
+    );
+    requireEditRevision(body);
+    return context.json(
       await finances.updateFinanceTransaction(
         routeId(context),
-        await parseBody(
-          context,
-          updateFinanceTransactionInputSchema.and(
-            z.object({ idempotencyKey: z.string().trim().min(1).max(200) }),
-          ),
-        ),
+        body,
         await financeContext(context),
       ),
-    ),
-  );
+    );
+  });
   app.put("/v1/finances/transactions/:id/breakdown", async (context) => {
     const body = await parseBody(context, setFinanceTransactionBreakdownInputSchema);
+    requireEditRevision(body);
     const input = { id: routeId(context), ...body };
     return act(context, "transaction_breakdown", input, async () =>
       context.json({

@@ -45,6 +45,7 @@ export function TransactionBreakdownDialog({
   const [rows, setRows] = useState<Row[]>([]);
   const [futureRule, setFutureRule] = useState(false);
   const [openedUpdatedAt, setOpenedUpdatedAt] = useState<string | null>(null);
+  const editRevision = useRef<string | undefined>(undefined);
   const initializedTransaction = useRef<string | null>(null);
   useEffect(() => {
     if (!transaction || !open) {
@@ -85,6 +86,7 @@ export function TransactionBreakdownDialog({
           ],
     );
     setOpenedUpdatedAt(transaction.updatedAt);
+    editRevision.current = transaction.editRevision;
     initializedTransaction.current = transaction.id;
     setFutureRule(false);
   }, [categories, open, transaction]);
@@ -121,6 +123,7 @@ export function TransactionBreakdownDialog({
           rationale: row.rationale,
           treatment: row.treatment,
         })),
+        expectedEditRevision: editRevision.current,
         expectedTransactionUpdatedAt: openedUpdatedAt,
         futureRule:
           futureRule && activeRows.length === 1

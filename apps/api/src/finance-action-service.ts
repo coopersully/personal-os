@@ -86,6 +86,10 @@ import {
 import { evaluateMerchantEvidence } from "./finance-merchant-evidence.js";
 import { reliableMonthlyCapacity } from "./finance-planning.js";
 import {
+  reimbursementTimezone,
+  requireReceiptEligibility,
+} from "./finance-reimbursement-eligibility.js";
+import {
   lockReimbursementCases,
   lockReimbursementMatches,
   lockReimbursementTopology,
@@ -2577,6 +2581,7 @@ export function createFinanceActionService({
         )
         .limit(1);
       if (!current) throw new AppError("conflict", "The reimbursement case no longer exists.");
+      await requireReceiptEligibility(executor, userId, current.allocationId, creditTransactionId);
       const amount = toCents(requested.amount);
       const receivedAmount = current.receivedAmount + amount;
       const [match] = await executor
@@ -2596,6 +2601,7 @@ export function createFinanceActionService({
           receivedAmount,
           revision: current.revision + 1,
           status: deriveReimbursementStatus({
+            timezone: await reimbursementTimezone(executor, userId),
             cancelledAt: current.cancelledAt,
             dueDate: current.dueDate,
             expectedCents: current.expectedAmount,

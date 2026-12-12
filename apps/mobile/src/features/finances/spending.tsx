@@ -361,6 +361,10 @@ export function Transactions({
                     selection ? (chosen ? "Selected" : "Not selected") : null,
                     formatLocalDate(item.date),
                     categoryLabel(item.category),
+                    item.matchingCategoryAmount === undefined
+                      ? null
+                      : "Category share " +
+                        recordAmount(item.matchingCategoryAmount, item.currencyCode),
                     item.pending ? "Pending" : null,
                     item.needsReview ? "Needs review" : null,
                   ]

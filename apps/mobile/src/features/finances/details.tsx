@@ -156,7 +156,10 @@ export function FinanceTransactionDetail({ id }: { id: string }) {
     <FinanceScreen title={item?.merchant ?? "Transaction"}>
       {/* Without a loaded record the bar offers nothing rather than an empty control. */}
       {item ? (
-        <TransactionActions item={item} manualAccount={account?.provider === "manual"} />
+        <TransactionActions
+          item={item}
+          manualAccount={item.manualEntry === true || account?.provider === "manual"}
+        />
       ) : (
         <Stack.Screen options={editorActionsOptions("Transaction actions", [], t)} />
       )}
@@ -175,9 +178,13 @@ export function FinanceTransactionDetail({ id }: { id: string }) {
                 title="Date"
                 value={formatLocalDate(item.date)}
                 icon="calendar"
-                accessibilityHint={account?.provider === "manual" ? "Change the date" : undefined}
+                accessibilityHint={
+                  item.manualEntry === true || account?.provider === "manual"
+                    ? "Change the date"
+                    : undefined
+                }
                 onPress={
-                  account?.provider === "manual"
+                  item.manualEntry === true || account?.provider === "manual"
                     ? () =>
                         router.push({
                           pathname: "/finance-transaction-edit",

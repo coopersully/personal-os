@@ -281,6 +281,66 @@ describe("recognized Spending contributions", () => {
     expect(projectFinanceSpending(evidence, scope).netCents).toBe(400);
   });
 
+  it.each([
+    0, 400, 600,
+  ])("excludes %i matched receipt cents once across periods, even on allocated credits", (receivedAmount) => {
+    const evidence = input({
+      transactions: [
+        tx("expense", { transactionDate: "2026-02-20" }),
+        tx("credit", { direction: "income", providerDirection: "income", amount: 600 }),
+      ],
+      allocations: [
+        {
+          id: "share",
+          transactionId: "expense",
+          amount: 1000,
+          state: "active",
+          treatment: "reimbursable",
+          categoryId: "dining",
+        },
+        {
+          id: "a",
+          transactionId: "credit",
+          amount: 300,
+          state: "active",
+          treatment: "personal",
+          categoryId: "dining",
+        },
+        {
+          id: "b",
+          transactionId: "credit",
+          amount: 300,
+          state: "active",
+          treatment: "personal",
+          categoryId: "groceries",
+        },
+      ],
+      reimbursements: [
+        {
+          id: "claim",
+          allocationId: "share",
+          expectedAmount: 600,
+          receivedAmount,
+          status: receivedAmount === 600 ? "received" : "expected",
+        },
+      ],
+      matches: receivedAmount
+        ? [{ reimbursementId: "claim", creditTransactionId: "credit", amount: receivedAmount }]
+        : [],
+      relationships: [link("refund", ["expense", "credit"])],
+    });
+    const february = projectFinanceSpending(evidence, {
+      ...scope,
+      from: "2026-02-01",
+      through: "2026-02-28",
+    });
+    const march = projectFinanceSpending(evidence, scope);
+    expect(march.netCents).toBe(receivedAmount - 600);
+    expect(projectFinanceSpending(evidence, { ...scope, from: "2026-02-01" }).netCents).toBe(
+      february.netCents + march.netCents,
+    );
+  });
+
   it("separates positive category area from negative net and negative-net days", () => {
     const result = projectFinanceSpending(
       input({

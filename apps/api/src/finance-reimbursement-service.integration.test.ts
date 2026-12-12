@@ -71,6 +71,7 @@ describe.sequential("reimbursement lifecycle", () => {
         kind: "cash",
         name: "Checking",
         provider: "manual",
+        currencyCode: "USD",
         providerAccountId: crypto.randomUUID(),
         status: "manual",
         userId: user.id,
@@ -125,6 +126,61 @@ describe.sequential("reimbursement lifecycle", () => {
     };
     return { account, allocation, credit, expense, principal };
   }
+
+  it("keeps foreign and unknown credits out of both suggestions and settlement", async () => {
+    const { account, allocation, credit, principal } = await fixture();
+    const context = { principal, requestId: crypto.randomUUID() };
+    await database.db
+      .update(users)
+      .set({ planningTimezone: "America/Los_Angeles" })
+      .where(eq(users.id, principal.userId));
+    const service = createFinanceReimbursementService({
+      db: database.db,
+      now: () => new Date("2026-08-18T04:00:00Z"),
+    });
+    const claim = await service.reconcile(
+      {
+        allocationId: allocation.id,
+        dueDate: "2026-08-17",
+        evidence: evidence(),
+        expectedAmount: 220,
+        operation: "create",
+        payer: "Casey",
+        rationale: "Casey owes dinner",
+      },
+      context,
+    );
+    expect(claim.status).toBe("expected");
+    for (const currencyCode of ["EUR", null]) {
+      await database.db
+        .update(financeTransactions)
+        .set({ currencyCode, merchant: "Venmo Casey" })
+        .where(eq(financeTransactions.id, credit.id));
+      if (!currencyCode)
+        await database.db
+          .update(financeAccounts)
+          .set({ currencyCode: null })
+          .where(eq(financeAccounts.id, account.id));
+      await expect(
+        service.reconcile(
+          {
+            amount: 20,
+            creditTransactionId: credit.id,
+            evidence: evidence(),
+            expectedRevision: claim.revision,
+            operation: "match_credit",
+            rationale: "Casey repayment",
+            reimbursementId: claim.id,
+          },
+          context,
+        ),
+      ).rejects.toMatchObject({ code: "invalid_request" });
+      expect(await service.list(principal.userId)).toMatchObject({
+        unmatchedCredits: [],
+        reimbursements: [{ receivedAmount: 0, status: "expected", revision: claim.revision }],
+      });
+    }
+  });
 
   it("records multi-payer, combined-credit, and idempotent lifecycle transitions", async () => {
     const { allocation, credit, principal } = await fixture();

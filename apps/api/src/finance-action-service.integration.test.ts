@@ -6275,6 +6275,7 @@ describe.sequential("finance action service", () => {
       .values({
         institution: "Reimbursement recovery bank",
         name: "Reimbursement recovery checking",
+        currencyCode: "USD",
         provider: "manual",
         status: "manual",
         userId,
@@ -6726,6 +6727,7 @@ describe.sequential("finance action service", () => {
       .values({
         institution: "Credit question bank",
         name: "Credit question checking",
+        currencyCode: "USD",
         provider: "manual",
         status: "manual",
         userId,
@@ -6893,6 +6895,7 @@ describe.sequential("finance action service", () => {
       .values({
         institution: "Credit race bank",
         name: `Credit race ${crypto.randomUUID()}`,
+        currencyCode: "USD",
         provider: "manual",
         status: "manual",
         userId,
@@ -7459,6 +7462,7 @@ describe.sequential("finance action service", () => {
       .values({
         institution: "Topology",
         name: `crossed-${crypto.randomUUID()}`,
+        currencyCode: "USD",
         provider: "manual",
         status: "manual",
         userId,
@@ -8060,6 +8064,7 @@ describe.sequential("finance action service", () => {
         .insert(financeAccounts)
         .values({
           institution: `${provider} evidence`,
+          currencyCode: "USD",
           name: `${provider} account`,
           provider,
           status: "connected",

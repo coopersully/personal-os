@@ -455,6 +455,7 @@ function LegacyFinanceActions({
         action,
         ...(action === "recategorize" ? { categoryId: category } : {}),
         ...(action === "recategorize" && direction ? { nonTransferDirection: direction } : {}),
+        expectedEditRevision: review.transaction.editRevision,
         expectedTransactionUpdatedAt: review.transaction.updatedAt,
         learnMerchant: "never",
         rationale: null,

@@ -997,15 +997,21 @@ export function registerFinanceRoutes({
       ),
     ),
   );
-  app.post("/v1/finances/inbox/:id/answer", async (context) =>
-    context.json(
+  app.post("/v1/finances/inbox/:id/answer", async (context) => {
+    const input = await parseBody(context, answerFinanceReviewInputSchema);
+    if (!input.expectedRevision || !input.expectedTransactionRevision)
+      throw new AppError(
+        "conflict",
+        "Reload this Finance decision and its transaction before answering.",
+      );
+    return context.json(
       await finances.answerFinanceReview(
         context.req.param("id"),
-        await parseBody(context, answerFinanceReviewInputSchema),
+        input,
         await financeContext(context),
       ),
-    ),
-  );
+    );
+  });
   // Proposal generation never mutates the ledger, so it remains available on both verbs.
   const proposeCategorizations = async (context: Context<AppEnv>) => {
     const page = await finances.proposeCategorizations(

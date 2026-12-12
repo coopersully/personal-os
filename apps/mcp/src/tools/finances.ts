@@ -946,7 +946,7 @@ export function registerFinanceTools(server: McpServer, api: PersonalOsApiClient
     {
       annotations: { idempotentHint: true, openWorldHint: false },
       description:
-        "Record the user's answer against its exact case. A classify or link resolution applies the change and resolves the row atomically. A clarify resolution saves a durable note for the next maintenance pass and keeps the case open. Inspect context for the transaction date, account, direction, and posting status before asking a question; provide supporting context rather than an unexplained amount.",
+        "Record the user's answer against its exact case. Copy revision and context.revision from get_finance_inbox into expectedRevision and expectedTransactionRevision. A classify or link resolution applies the change and resolves the row atomically. A clarify resolution saves a durable note for the next maintenance pass and keeps the case open. Inspect context for the transaction date, account, direction, and posting status before asking a question; provide supporting context rather than an unexplained amount.",
       inputSchema: answerFinanceReviewToolInputSchema,
       title: "Answer Finance review",
     },

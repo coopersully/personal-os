@@ -636,8 +636,23 @@ describe.sequential("transaction-backed Finance Inbox", () => {
       service.answerFinanceReview(
         reviewId,
         {
+          answer: "Old answer",
+          expectedRevision: saved.revision,
+          expectedTransactionRevision: saved.context.revision,
+          idempotencyKey: "stale-review",
+          resolution: { categoryId: category.id, meaning: "Lunch", type: "classify_transaction" },
+        },
+        context,
+      ),
+    ).rejects.toMatchObject({ code: "conflict" });
+    await expect(
+      service.answerFinanceReview(
+        reviewId,
+        {
           answer: "It was lunch.",
           idempotencyKey: "classify-1",
+          expectedRevision: refreshed?.revision,
+          expectedTransactionRevision: refreshed?.context?.revision,
           resolution: {
             categoryId: category.id,
             meaning: "Lunch",
@@ -742,7 +757,7 @@ describe.sequential("transaction-backed Finance Inbox", () => {
       await vi.waitFor(
         async () => {
           const blocked = await database.pool.query(
-            "SELECT count(*)::int AS count FROM pg_stat_activity WHERE datname=current_database() AND cardinality(pg_blocking_pids(pid))>0 AND (query LIKE '%update \"finance_review_cases\"%' OR (query ILIKE '%users%' AND query ILIKE '%no key update%'))",
+            "SELECT count(*)::int AS count FROM pg_stat_activity WHERE datname=current_database() AND cardinality(pg_blocking_pids(pid))>0 AND (query LIKE '%update \"finance_review_cases\"%' OR (query ILIKE '%finance_review_cases%' AND query ILIKE '%for update%') OR (query ILIKE '%users%' AND query ILIKE '%no key update%'))",
           );
           expect(blocked.rows[0]?.count).toBe(2);
         },

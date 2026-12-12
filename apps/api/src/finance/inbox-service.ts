@@ -27,6 +27,7 @@ import {
 } from "@personal-os/domain";
 import { and, asc, desc, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
 import { AppError } from "../errors.js";
+import { lockReimbursementTopology } from "../finance-reimbursement-locks.js";
 import { decimalToCents } from "./amounts.js";
 import { executeFinanceIdempotently, type FinanceMutationContext } from "./context.js";
 import {
@@ -570,6 +571,7 @@ export function createInboxService({ db, now }: Options) {
         },
         async (tx) => {
           const change = await (async () => {
+            await lockReimbursementTopology(tx, context.userId);
             const [review] = await tx
               .select()
               .from(financeReviewCases)
@@ -618,6 +620,18 @@ export function createInboxService({ db, now }: Options) {
                   "This transaction changed. Read the updated decision.",
                 );
             }
+            const [locked] = await tx
+              .select({ revision: financeReviewCases.contextualRevision })
+              .from(financeReviewCases)
+              .where(
+                and(
+                  eq(financeReviewCases.id, review.id),
+                  eq(financeReviewCases.userId, context.userId),
+                ),
+              )
+              .for("update");
+            if (!locked || locked.revision !== review.contextualRevision)
+              throw new AppError("conflict", "This proposal changed. Read the updated decision.");
             const unchangedResolution = and(
               input.expectedRevision
                 ? eq(financeReviewCases.contextualRevision, review.contextualRevision)

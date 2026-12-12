@@ -33,7 +33,12 @@ import { ReviewActions } from "./review-actions";
 import { SwipeDecisionCard } from "./swipe-decision-card";
 
 type Transaction = ComponentProps<typeof TransactionSummary>["transaction"];
+type Revision = {
+  expectedRevision: string | undefined;
+  expectedTransactionRevision: string | undefined;
+};
 type Decision = {
+  revision?: Revision;
   title: string;
   transactions: Transaction[];
   proposal: string[];
@@ -63,16 +68,17 @@ async function answerCase(
   resolution: FinanceReviewResolution,
   answer: string,
   key: string,
+  revision?: Revision,
 ) {
   return requireFinanceResult(
-    await api.answerFinanceReview(id, { resolution, answer, idempotencyKey: key }),
+    await api.answerFinanceReview(id, { ...revision, resolution, answer, idempotencyKey: key }),
   );
 }
 
 async function loadDecision(item: AgentAccessWorkItem): Promise<Decision> {
   const id = item.id.split(":")[1]!;
-  const decline = (key: string) =>
-    answerCase(id, { type: "dismiss", rationale: "Declined in review." }, "Decline", key);
+  const decline = (revision: Revision) => (key: string) =>
+    answerCase(id, { type: "dismiss", rationale: "Declined in review." }, "Decline", key, revision);
   if (item.id.startsWith("finance-contextual:")) {
     const result = await api.getFinanceContextualQuestion(id);
     if (result.state !== "available" || result.question.status !== "open")
@@ -127,6 +133,10 @@ async function loadDecision(item: AgentAccessWorkItem): Promise<Decision> {
       (r) => r.id === id && r.status !== "resolved",
     );
     if (!review) throw Error("This transaction review is no longer open.");
+    const revision = {
+      expectedRevision: review.revision,
+      expectedTransactionRevision: review.transactionRevision,
+    };
     const tx = review.transaction;
     const transfer = review.reason === "possible_transfer";
     const category = tx.categoryId ? tx.category : review.suggestedCategory?.name;
@@ -146,7 +156,8 @@ async function loadDecision(item: AgentAccessWorkItem): Promise<Decision> {
           : [],
       reason: review.rationale,
       editor: "category",
-      decline,
+      revision,
+      decline: decline(revision),
       ...(ready
         ? {
             accept: () =>
@@ -167,11 +178,16 @@ async function loadDecision(item: AgentAccessWorkItem): Promise<Decision> {
   const parsed = financeReviewResolutionSchema.safeParse(review.proposedResolution);
   const resolution = parsed.data;
   const txs = review.context ? [review.context] : await transactions([review.transactionId]);
+  const revision = {
+    expectedRevision: review.revision,
+    expectedTransactionRevision: review.context?.revision,
+  };
   const base: Decision = {
     title: review.prompt ?? "What should nohmi know?",
     transactions: txs,
     proposal: [],
-    decline,
+    revision,
+    decline: decline(revision),
     editor: "answer",
   };
   if (!resolution) return base;
@@ -197,7 +213,7 @@ async function loadDecision(item: AgentAccessWorkItem): Promise<Decision> {
       ...base,
       title: "Update your finance preferences?",
       proposal: changes,
-      accept: (key) => answerCase(id, resolution, "Accept proposed preferences", key),
+      accept: (key) => answerCase(id, resolution, "Accept proposed preferences", key, revision),
     };
   } else if (resolution.type === "clarify") {
     proposal = resolution.clarification;
@@ -211,7 +227,7 @@ async function loadDecision(item: AgentAccessWorkItem): Promise<Decision> {
   return {
     ...base,
     proposal: [proposal],
-    accept: (key) => answerCase(id, resolution, proposal, key),
+    accept: (key) => answerCase(id, resolution, proposal, key, revision),
   };
 }
 
@@ -269,6 +285,7 @@ export function FinanceDecisionCard({ item, userId, onChanged, ...card }: Props)
         { type: "clarify", clarification: text },
         text,
         command.current.key,
+        decision?.revision,
       );
     },
     onSuccess: refresh,

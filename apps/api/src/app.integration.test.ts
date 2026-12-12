@@ -4638,13 +4638,18 @@ describe.sequential("Personal OS API", () => {
       })
       .returning();
     if (!owner) throw new Error("Mail look owner was not created.");
-    const token = await createAuthService({
+    const mailAuth = createAuthService({
       db: database.db,
       now: () => new Date("2026-07-13T12:00:00.000Z"),
       sessionTtlDays: 30,
-    }).createAccessToken(owner.id, {
-      name: "Mail look",
+    });
+    const financeOnly = await mailAuth.createAccessToken(owner.id, {
+      name: "Finance only",
       scopes: ["finances:read", "finances:write"],
+    });
+    const token = await mailAuth.createAccessToken(owner.id, {
+      name: "Mail look",
+      scopes: ["finances:read", "finances:write", "mail:read"],
     });
     await database.db.insert(calendarAccounts).values({
       calendarEnabled: false,
@@ -4660,6 +4665,12 @@ describe.sequential("Personal OS API", () => {
       userId: owner.id,
     });
     const headers = { authorization: `Bearer ${token.token}` };
+    const denied = await app.request("/v1/finances/setup/mail-accounts/scan", {
+      method: "POST",
+      headers: { authorization: `Bearer ${financeOnly.token}`, "content-type": "application/json" },
+      body: "{}",
+    });
+    expect(denied.status).toBe(403);
     const started = await app.request("/v1/finances/setup/mail-accounts/scan", {
       method: "POST",
       headers: { ...headers, "content-type": "application/json" },
@@ -5808,7 +5819,13 @@ describe.sequential("Personal OS API", () => {
     });
 
     const financeAccountResponse = await request("/v1/finances/accounts", {
-      body: { balance: 125, institution: "Cash", name: "Wallet", provider: "manual" },
+      body: {
+        balance: 125,
+        currencyCode: "USD",
+        institution: "Cash",
+        name: "Wallet",
+        provider: "manual",
+      },
     });
     expect(financeAccountResponse.status).toBe(201);
     const financeAccount = (await payload(financeAccountResponse)).account;
@@ -5871,13 +5888,17 @@ describe.sequential("Personal OS API", () => {
     expect(
       (
         await request(`/v1/finances/transactions/${financeTransaction.id}`, {
-          body: { category: "Groceries" },
+          body: { category: "Groceries", ...(await reviewedRevision(financeTransaction.id)) },
           method: "PATCH",
         })
       ).status,
     ).toBe(200);
     const canonicalTransactionUpdate = {
-      body: { category: "Groceries", idempotencyKey: "route-transaction-update" },
+      body: {
+        category: "Groceries",
+        idempotencyKey: "route-transaction-update",
+        ...(await reviewedRevision(financeTransaction.id)),
+      },
       method: "PATCH" as const,
     };
     const firstCanonicalTransactionUpdate = await payload(
@@ -5992,6 +6013,7 @@ describe.sequential("Personal OS API", () => {
             {
               categoryId: shopping.id,
               confidence: 0.9,
+              expectedEditRevision: proposal.transaction.editRevision,
               expectedTransactionUpdatedAt: proposal.transaction.updatedAt,
               learnMerchant: "suggest",
               rationale: "A plausible first-pass match.",
@@ -6089,7 +6111,8 @@ describe.sequential("Personal OS API", () => {
     expect((await payload(await request("/v1/finances/income-streams"))).incomeStreams).toEqual([]);
     expect((await payload(await request("/v1/finances/recurring"))).recurring).toEqual([]);
     expect((await payload(await request("/v1/finances/forecast"))).forecast).toMatchObject({
-      upcomingIncome: 0,
+      upcomingIncome: null,
+      unavailableReason: expect.any(String),
     });
     expect((await payload(await request("/v1/finances/alerts"))).alerts).toEqual([]);
     expect((await payload(await request("/v1/finances/health"))).health).toMatchObject({
@@ -6145,7 +6168,13 @@ describe.sequential("Personal OS API", () => {
       (await request(`/v1/finances/accounts/${financeAccount.id}/sync`, { method: "POST" })).status,
     ).toBe(400);
     const paypalAccountResponse = await request("/v1/finances/accounts", {
-      body: { balance: null, institution: "PayPal", name: "PayPal history", provider: "paypal" },
+      body: {
+        balance: null,
+        currencyCode: "USD",
+        institution: "PayPal",
+        name: "PayPal history",
+        provider: "paypal",
+      },
     });
     expect(paypalAccountResponse.status).toBe(201);
     const paypalAccount = (await payload(paypalAccountResponse)).account;
@@ -6201,6 +6230,7 @@ describe.sequential("Personal OS API", () => {
               {
                 categoryId: shopping.id,
                 confidence: 0.99,
+                ...(await reviewedRevision(financeTransaction.id)),
                 meaning: "Grocery purchase",
                 rationale: "Known grocery merchant.",
                 transactionId: financeTransaction.id,
@@ -6229,7 +6259,35 @@ describe.sequential("Personal OS API", () => {
         )
       ).transaction;
     const transferOne = await createLedgerTransaction("Transfer one", 20);
-    const transferTwo = await createLedgerTransaction("Transfer two", 20);
+    const secondWallet = (
+      await payload(
+        await request("/v1/finances/accounts", {
+          body: {
+            balance: 20,
+            currencyCode: "USD",
+            institution: "Cash",
+            name: "Second wallet",
+            provider: "manual",
+          },
+        }),
+      )
+    ).account;
+    const transferTwo = (
+      await payload(
+        await request("/v1/finances/transactions", {
+          body: {
+            accountId: secondWallet.id,
+            amount: 20,
+            category: null,
+            categoryConfidence: null,
+            date: "2026-07-13",
+            direction: "income",
+            merchant: "Transfer two",
+            notes: null,
+          },
+        }),
+      )
+    ).transaction;
     expect(
       (
         await request("/v1/finances/transactions/link", {
@@ -6248,6 +6306,7 @@ describe.sequential("Personal OS API", () => {
         await request("/v1/finances/transactions/split", {
           body: {
             expectedVersion: 1,
+            ...(await reviewedRevision(mixedTransaction.id)),
             idempotencyKey: "route-split",
             parts: [
               { amount: 10, categoryId: shopping.id, meaning: "Household", notes: null },
@@ -6291,65 +6350,32 @@ describe.sequential("Personal OS API", () => {
         })
       ).status,
     ).toBe(400);
-    const rule = await payload(
-      await request("/v1/finances/rules", {
-        body: {
-          category: "Groceries",
-          idempotencyKey: "route-rule-create",
-          merchant: "Corner market",
-          operation: "create",
-        },
-      }),
-    );
+    const reviewedRule = async (input: Record<string, string>) => {
+      const preview = await payload(await request("/v1/finances/rules/preview", { body: input }));
+      return { ...input, rulePreviewRevision: preview.revision };
+    };
+    const createRule = await reviewedRule({
+      category: "Groceries",
+      idempotencyKey: "route-rule-create",
+      merchant: "Corner market",
+      operation: "create",
+    });
+    const rule = await payload(await request("/v1/finances/rules", { body: createRule }));
     expect(rule.data.id).toEqual(expect.any(String));
-    expect(
-      await payload(
-        await request("/v1/finances/rules", {
-          body: {
-            category: "Groceries",
-            idempotencyKey: "route-rule-create",
-            merchant: "Corner market",
-            operation: "create",
-          },
-        }),
-      ),
-    ).toEqual(rule);
-    expect(
-      (
-        await request("/v1/finances/rules", {
-          body: {
-            category: "Shopping",
-            idempotencyKey: "route-rule-update",
-            merchant: "Corner market updated",
-            operation: "update",
-            ruleId: rule.data.id,
-          },
-        })
-      ).status,
-    ).toBe(200);
-    expect(
-      (
-        await request("/v1/finances/rules", {
-          body: {
-            category: "Groceries",
-            idempotencyKey: "route-rule-update-category",
-            operation: "update",
-            ruleId: rule.data.id,
-          },
-        })
-      ).status,
-    ).toBe(200);
-    expect(
-      (
-        await request("/v1/finances/rules", {
-          body: {
-            idempotencyKey: "route-rule-remove",
-            operation: "remove",
-            ruleId: rule.data.id,
-          },
-        })
-      ).status,
-    ).toBe(200);
+    expect(await payload(await request("/v1/finances/rules", { body: createRule }))).toEqual(rule);
+    for (const input of [
+      {
+        category: "Shopping",
+        idempotencyKey: "route-rule-update",
+        merchant: "Corner market updated",
+        operation: "update",
+      },
+      { category: "Groceries", idempotencyKey: "route-rule-update-category", operation: "update" },
+      { idempotencyKey: "route-rule-remove", operation: "remove" },
+    ]) {
+      const body = await reviewedRule({ ...input, ruleId: rule.data.id });
+      expect((await request("/v1/finances/rules", { body })).status).toBe(200);
+    }
     expect((await request("/v1/finances/recurring-items")).status).toBe(200);
     expect(
       (
@@ -6922,7 +6948,7 @@ describe.sequential("Personal OS API", () => {
       await payload(
         await request("/v1/finances/transactions", {
           body: {
-            accountId: paypalAccount.id,
+            accountId: secondWallet.id,
             amount: 5,
             category: null,
             categoryConfidence: null,
@@ -6938,7 +6964,11 @@ describe.sequential("Personal OS API", () => {
       (
         await request(`/v1/finances/transactions/${agentBypassCandidate.id}`, {
           auth: "agent",
-          body: { category: "Shopping", learnMerchant: false },
+          body: {
+            category: "Shopping",
+            learnMerchant: false,
+            ...(await reviewedRevision(agentBypassCandidate.id)),
+          },
           method: "PATCH",
         })
       ).status,
@@ -6947,13 +6977,19 @@ describe.sequential("Personal OS API", () => {
       `/v1/finances/transactions/${agentBypassCandidate.id}`,
       {
         auth: "agent",
-        body: { notes: "Keep the receipt for review." },
+        body: {
+          notes: "Keep the receipt for review.",
+          ...(await reviewedRevision(agentBypassCandidate.id)),
+        },
         method: "PATCH",
       },
     );
     expect(agentNoteResponse.status).toBe(202);
     const userNoteResponse = await request(`/v1/finances/transactions/${agentBypassCandidate.id}`, {
-      body: { notes: "Keep the receipt for review." },
+      body: {
+        notes: "Keep the receipt for review.",
+        ...(await reviewedRevision(agentBypassCandidate.id)),
+      },
       method: "PATCH",
     });
     expect(userNoteResponse.status).toBe(200);
@@ -6969,7 +7005,10 @@ describe.sequential("Personal OS API", () => {
     const writeOnlyNoteResponse = await app.request(
       `/v1/finances/transactions/${agentBypassCandidate.id}`,
       {
-        body: JSON.stringify({ notes: "Write-only note without a transaction read." }),
+        body: JSON.stringify({
+          notes: "Write-only note without a transaction read.",
+          ...(await reviewedRevision(agentBypassCandidate.id)),
+        }),
         headers: {
           authorization: `Bearer ${writeOnlyToken.token.token}`,
           "content-type": "application/json",
@@ -7023,6 +7062,7 @@ describe.sequential("Personal OS API", () => {
               {
                 categoryId: bypassProposal.suggestedCategory?.id ?? crypto.randomUUID(),
                 confidence: bypassProposal.confidence,
+                expectedEditRevision: bypassProposal.transaction.editRevision,
                 expectedTransactionUpdatedAt: bypassProposal.transaction.updatedAt,
                 learnMerchant: "never",
                 rationale: "Attempt to bypass the signed-in Finance review boundary.",
@@ -9037,7 +9077,7 @@ describe.sequential("Personal OS API", () => {
           appConfig.encryptionKey ?? Buffer.alloc(32, 1).toString("base64"),
         ),
         syncState: "current",
-        lastSyncedAt: new Date(),
+        lastSyncedAt: new Date("2026-07-13T12:00:00.000Z"),
       })
       .returning();
     if (!item) throw new Error("Missing fixture");
@@ -9049,13 +9089,14 @@ describe.sequential("Personal OS API", () => {
           provider: "plaid" as const,
           providerAccountId: `fixture-${index}-${crypto.randomUUID()}`,
           providerItemRecordId: item.id,
+          providerItemId: item.providerItemId,
           name: "Fixture card",
           institution: "Fixture bank",
           status: "connected" as const,
           syncState: "current" as const,
           balance: 100,
           currencyCode: "USD",
-          lastSyncedAt: new Date(),
+          lastSyncedAt: new Date("2026-07-13T12:00:00.000Z"),
         })),
       )
       .returning();

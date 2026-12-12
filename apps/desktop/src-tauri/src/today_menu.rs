@@ -4,7 +4,7 @@
 //! `lifecycle.rs` only renders the result into the tray.
 
 use crate::lifecycle::safe_route;
-use serde_json::Value;
+use serde_json::{json, Value};
 
 pub const TRAY_ID: &str = "nohmi";
 const LINK_PREFIX: &str = "today-open:";
@@ -27,7 +27,7 @@ pub struct ForeignRow {
 pub enum MenuEntry {
     Text(String),
     /// Opens an app route through the `today-open:` id.
-    Link(String, String),
+    Link(String, Value),
     Foreign(ForeignRow),
     Separator,
 }
@@ -40,16 +40,47 @@ fn clip(text: &str, limit: usize) -> String {
     line.chars().take(limit - 1).chain(['…']).collect()
 }
 
+/// The widget and tray use the same owner checks. A record link may outlive the
+/// account that supplied it, including while a cold start is waiting for /me.
+pub fn scoped_open(path: &str, server: &str, account: &str) -> Option<Value> {
+    if server.is_empty() || account.is_empty() || !safe_route(path) {
+        return None;
+    }
+    Some(json!({"action":"open","path":path,"serverUrl":server,"accountId":account}))
+}
+
+pub fn is_scoped_open(value: &Value) -> bool {
+    value["action"] == "open"
+        && (value.get("serverUrl").is_some() || value.get("accountId").is_some())
+}
+
+/// Recheck when the renderer takes the pending action, then discard the owner metadata.
+pub fn current_open(value: &Value, server: &str, account: Option<&str>) -> Option<Value> {
+    let path = value["path"].as_str()?;
+    if value["serverUrl"] != server || value["accountId"] != account? || !safe_route(path) {
+        return None;
+    }
+    Some(json!({"action":"open","path":path}))
+}
+
+fn owner_link(model: &Value, path: &Value) -> Option<Value> {
+    scoped_open(
+        path.as_str()?,
+        model["serverUrl"].as_str()?,
+        model["accountId"].as_str()?,
+    )
+}
+
 /// Validates one section of the companion's model: links must be safe app routes and text is one
 /// bounded line.
-fn section(items: &Value) -> Vec<MenuEntry> {
+fn section(model: &Value, items: &Value) -> Vec<MenuEntry> {
     let mut entries = Vec::new();
     for item in items.as_array().into_iter().flatten().take(32) {
         let text = clip(item["text"].as_str().unwrap_or(""), 96);
         entries.push(match item["kind"].as_str() {
             Some("separator") => MenuEntry::Separator,
-            Some("link") => match item["path"].as_str().filter(|path| safe_route(path)) {
-                Some(path) if !text.is_empty() => MenuEntry::Link(text, path.to_string()),
+            Some("link") => match owner_link(model, &item["path"]) {
+                Some(action) if !text.is_empty() => MenuEntry::Link(text, action),
                 _ if !text.is_empty() => MenuEntry::Text(text),
                 _ => continue,
             },
@@ -92,22 +123,25 @@ pub fn compose_menu(model: &Value, calendar_rows: &[ForeignRow]) -> Vec<MenuEntr
             enabled: row.enabled,
         })
         .collect();
-    let mut entries = section(&model["top"]);
+    let mut entries = section(model, &model["top"]);
     entries.push(MenuEntry::Separator);
     if calendar.is_empty() {
-        entries.extend(section(&Value::Array(
-            model
-                .get("nextEvent")
-                .filter(|v| !v.is_null())
-                .cloned()
-                .into_iter()
-                .collect(),
-        )));
+        entries.extend(section(
+            model,
+            &Value::Array(
+                model
+                    .get("nextEvent")
+                    .filter(|v| !v.is_null())
+                    .cloned()
+                    .into_iter()
+                    .collect(),
+            ),
+        ));
     } else {
         entries.extend(calendar.into_iter().map(MenuEntry::Foreign));
         entries.push(MenuEntry::Separator);
     }
-    entries.extend(section(&model["bottom"]));
+    entries.extend(section(model, &model["bottom"]));
     tidy(entries)
 }
 
@@ -173,22 +207,20 @@ pub fn compose_tray(today: &Value, calendar: &crate::menu_bar::Model) -> (String
     (compose_title(today, fragment), entries)
 }
 
-/// The id for a Today link row; the index keeps ids unique when two rows open the same route.
-pub fn link_id(index: usize, path: &str) -> String {
-    format!("{LINK_PREFIX}{index}:{path}")
-}
-
-/// The app route a Today link id opens, or None for ids Today does not own or unsafe routes.
-pub fn route_for_id(id: &str) -> Option<&str> {
-    let (_, path) = id.strip_prefix(LINK_PREFIX)?.split_once(':')?;
-    safe_route(path).then_some(path)
+/// Owner and route travel with the menu item, even across an in-flight replacement.
+/// Reconstruct only a validated open action, never dispatch arbitrary item data.
+pub fn action_for_id(id: &str) -> Option<Value> {
+    let (index, encoded) = id.strip_prefix(LINK_PREFIX)?.split_once(':')?;
+    index.parse::<usize>().ok()?;
+    let value: Value = serde_json::from_str(encoded).ok()?;
+    owner_link(&value, &value["path"])
 }
 
 /// The menu item id an entry renders with, or None for a separator.
 pub fn entry_id(index: usize, entry: &MenuEntry) -> Option<String> {
     match entry {
         MenuEntry::Text(_) => Some(format!("today-text:{index}")),
-        MenuEntry::Link(_, path) => Some(link_id(index, path)),
+        MenuEntry::Link(_, action) => Some(format!("{LINK_PREFIX}{index}:{action}")),
         MenuEntry::Foreign(row) => Some(row.id.clone()),
         MenuEntry::Separator => None,
     }
@@ -253,7 +285,7 @@ mod tests {
     use serde_json::json;
 
     fn model(title: &str) -> Value {
-        json!({"title":title,"tooltip":"nohmi · 2 things need you",
+        json!({"serverUrl":"https://one.test","accountId":"a","title":title,"tooltip":"nohmi · 2 things need you",
             "top":[{"kind":"text","text":"2 things need you"},
                    {"kind":"link","text":"Pay rent · Overdue","path":"/tasks?task=t1"},
                    {"kind":"link","text":"Escape","path":"//evil.test"}],
@@ -269,7 +301,10 @@ mod tests {
         MenuEntry::Text(value.into())
     }
     fn link(value: &str, path: &str) -> MenuEntry {
-        MenuEntry::Link(value.into(), path.into())
+        MenuEntry::Link(
+            value.into(),
+            scoped_open(path, "https://one.test", "a").unwrap(),
+        )
     }
 
     #[test]
@@ -401,13 +436,39 @@ mod tests {
     }
 
     #[test]
-    fn link_ids_open_only_safe_routes() {
-        let id = link_id(2, "/mail?thread=m1");
-        assert_eq!(route_for_id(&id), Some("/mail?thread=m1"));
-        assert_eq!(route_for_id(&link_id(0, "/reviews")), Some("/reviews"));
-        assert_eq!(route_for_id("today-open:2://evil.test"), None);
-        assert_eq!(route_for_id("today-text:1"), None);
-        assert_eq!(route_for_id("calendar:e1"), None);
-        assert_eq!(route_for_id("open"), None);
+    fn open_actions_are_bound_to_the_rendered_account_and_origin() {
+        let path = "/mail?thread=m%2B1&filter=two+words";
+        let id = entry_id(2, &link("Mail", path)).unwrap();
+        let value = action_for_id(&id).unwrap();
+        assert!(is_scoped_open(&value));
+        assert_eq!(
+            current_open(&value, "https://one.test", Some("a")),
+            Some(json!({"action":"open","path":path}))
+        );
+        assert_eq!(current_open(&value, "https://two.test", Some("a")), None);
+        assert_eq!(current_open(&value, "https://one.test", Some("b")), None);
+        assert_eq!(current_open(&value, "https://one.test", None), None);
+        assert!(scoped_open("/reviews", "https://one.test", "a").is_some());
+        assert_eq!(scoped_open("//evil.test", "https://one.test", "a"), None);
+        assert_eq!(scoped_open("/tasks", "", "a"), None);
+        assert_eq!(scoped_open("/tasks", "https://one.test", ""), None);
+        for invalid in [
+            "today-open:2://evil.test",
+            "today-text:1",
+            "calendar:e1",
+            "open",
+        ] {
+            assert_eq!(action_for_id(invalid), None);
+        }
+        let mut other = model("2");
+        other["accountId"] = json!("b");
+        assert!(!same_structure(
+            &compose_menu(&model("2"), &[]),
+            &compose_menu(&other, &[])
+        ));
+        other["serverUrl"] = Value::Null;
+        assert!(!compose_menu(&other, &[])
+            .iter()
+            .any(|e| matches!(e, MenuEntry::Link(..))));
     }
 }

@@ -174,6 +174,41 @@ extension TodayGlance {
   }
 }
 
+extension NativeSnapshot {
+  /// A widget entry can outlive its account. Scope record navigation to the owner
+  /// that supplied the row. The host decodes query pairs as form data.
+  func briefingURL(_ path: String) -> URL {
+    var link = URLComponents()
+    link.scheme = "nohmi"
+    link.host = "open"
+    link.queryItems = [
+      URLQueryItem(name: "path", value: path),
+      URLQueryItem(name: "serverUrl", value: serverUrl),
+      URLQueryItem(name: "accountId", value: accountId),
+    ]
+    link.percentEncodedQuery = link.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%2B")
+    return link.url!
+  }
+
+  /// Apply only to the matching snapshot under the widget store lock. The server owns
+  /// the next verdict, so a local completion must never manufacture an all-clear.
+  mutating func applyBriefingCompletion(id: String, kind: String) {
+    guard var updated = glance else { return }
+    let before = updated.needsYou.count
+    updated.needsYou.removeAll { $0.kind == kind && $0.recordId == id }
+    let removed = before - updated.needsYou.count
+    if removed > 0 {
+      updated.verdict.count = max(0, updated.verdict.count - removed)
+      todayGlanceStale = true
+    }
+    for index in updated.checklist.indices {
+      let item = updated.checklist[index]
+      if item.kind == kind && item.recordId == id { updated.checklist[index].done = true }
+    }
+    todayGlance = LenientTodayGlance(updated)
+  }
+}
+
 /// Embeds an optional glance in the host snapshot. A malformed or unsupported glance decodes to an
 /// empty value instead of failing the whole snapshot, which also feeds notifications and the pet.
 struct LenientTodayGlance: Codable, Equatable {

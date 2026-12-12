@@ -19,12 +19,23 @@ This Markdown checklist tracks implementation and outstanding acceptance.
 - [x] Reject cached data after server, account or session transitions and unsuccessful publication.
 - [x] Expire the widget and tray at the payload deadline during refresh stalls. Preserve wake and activation refresh.
 - [x] Exercise failure paths and tray coexistence, review the integrated diff and run focused tests, formatting and lint.
+- [x] Invalidate an older widget file on failed replacement under the snapshot lock and request timeline reload.
+- [x] Remove confirmed task and reminder rows from the matching briefing once, preserve newer snapshots and leave the next all-clear to the server.
+- [x] Bind briefing record links to the originating server and account. Reject stale clicks and recheck queued navigation on delivery.
+- [ ] Integrate with [PR #499 — Mac checklist](https://github.com/coopersully/personal-os/pull/499). Inside the same snapshot lock, call `applyBriefingCompletion` only when its completed-version fingerprint accepts the item, including on replay. Keep one fingerprint store. Test that a reopened version stays visible. The standalone generation check protects a newer snapshot during completion but cannot prevent a later host replay.
 - [ ] Verify full native integration, type checks and builds through hosted CI.
 - [x] Prepare the existing open PR for a fast-forward update to main’s current contracts.
 - [ ] Confirm hosted source checks and resolve any remaining review findings.
 - [ ] Verify signed widget gallery, existing widget upgrades, menu changes while open, record links, Join and sign-out on a Mac.
 
-## Verification and residual risks
+## December 12 follow-up
+
+- Before the fix, two temporary-file tests failed with eight assertions. A rejected oversized replacement exposed an older workspace selection, and confirmed completions left briefing rows behind.
+- Xcode XCTest passed 26 tests (18 Today, 8 Calendar) using the real Swift models and widget file store. WidgetKit sources and the native bridge passed separate Swift type checks. No signing or device run.
+- Offline Cargo passed 28 tests with one worker and one test thread, including nested query encoding, invalid routes, owner changes and menu coexistence. This isolated run excludes Tauri dispatch and real cold starts. Cargo formatting, strict Swift lint on TodayGlance, its tests and PersonalOsWidgets, and Git whitespace checks passed.
+- Hosted checks on `44a302c3` passed Mac and Windows desktop builds, unsigned Intel Mac and Node quality checks. The Work map failed validation. [PR #575 — Markdown tracking](https://github.com/coopersully/personal-os/pull/575) owns that gate. New source changes still need hosted verification.
+
+## Earlier verification and residual risks
 
 - The audit reproduced a private title and location in widget data, cross-server reuse for equal account IDs and an all-clear lasting until minute 29. The same inputs now omit the raw event, reject the wrong origin and schedule minute 15.
 - Swift model run with Xcode XCTest against Models.swift and TodayGlance.swift passed 14 TodayGlanceTests and 8 CalendarNowTests, zero failures. This used the two test classes directly, without loading AppKit or Tauri.

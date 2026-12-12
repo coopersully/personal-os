@@ -91,7 +91,10 @@ final class NativeCompanion {
       glance: glance, hostStale: snapshot?.glanceStale ?? true, now: now)
     // Updates reach the host as separate tasks; the sequence lets it drop one that lands late.
     todayMenuSequence += 1
-    Self.emit(["action": "today_menu", "sequence": todayMenuSequence, "menu": model.json])
+    var menu = model.json
+    menu["serverUrl"] = snapshot?.serverUrl
+    menu["accountId"] = snapshot?.accountId
+    Self.emit(["action": "today_menu", "sequence": todayMenuSequence, "menu": menu])
   }
   static func emit(_ action: [String: Any]) {
     guard let data = try? JSONSerialization.data(withJSONObject: action),

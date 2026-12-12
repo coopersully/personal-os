@@ -75,19 +75,30 @@ pub async fn forward(app: &tauri::AppHandle, value: Value) {
     *app.state::<DesktopState>().pending_action.lock().await = Some(value);
     let _ = app.emit("desktop-action", ());
 }
-pub fn deep_link(app: &tauri::AppHandle, url: url::Url) {
+fn deep_link_action(url: &url::Url) -> Option<Value> {
     if url.scheme() != "nohmi" || !url.username().is_empty() || url.password().is_some() {
-        return;
+        return None;
     }
     let params: std::collections::HashMap<_, _> = url.query_pairs().into_owned().collect();
-    let value = match url.host_str() {
-        Some("open") => {
-            json!({"action":"open","path":params.get("path").map(String::as_str).unwrap_or("/today")})
+    match url.host_str()? {
+        "open" => {
+            let path = params.get("path").map(String::as_str).unwrap_or("/today");
+            match (params.get("serverUrl"), params.get("accountId")) {
+                (Some(server), Some(account)) => today_menu::scoped_open(path, server, account),
+                (None, None) if safe_route(path) => Some(json!({"action":"open","path":path})),
+                _ => None,
+            }
         }
-        Some("join") => {
-            json!({"action":"join","url":params.get("url"),"serverUrl":params.get("serverUrl"),"accountId":params.get("accountId")})
-        }
-        _ => return,
+        "join" => Some(
+            json!({"action":"join","url":params.get("url"),"serverUrl":params.get("serverUrl"),"accountId":params.get("accountId")}),
+        ),
+        _ => None,
+    }
+}
+
+pub fn deep_link(app: &tauri::AppHandle, url: url::Url) {
+    let Some(value) = deep_link_action(&url) else {
+        return;
     };
     crate::updates::external_intent(app, value["action"].as_str().unwrap_or(""));
     let app = app.clone();
@@ -99,14 +110,15 @@ pub async fn action(app: tauri::AppHandle, value: Value) {
     let action = value["action"].as_str().unwrap_or("");
     crate::updates::external_intent(&app, action);
     crate::updates::wait_for_startup(&app).await;
-    if matches!(action, "complete" | "join") {
+    let scoped_open = today_menu::is_scoped_open(&value);
+    if scoped_open || matches!(action, "complete" | "join") {
         let state = app.state::<DesktopState>();
         let settings = state.settings.lock().await;
         if value["serverUrl"].as_str() != Some(settings.server_url.as_str()) {
             return;
         }
         let account = state.account_id.lock().await;
-        if action == "join" && account.is_none() {
+        if (action == "join" || scoped_open) && account.is_none() {
             *state.deferred_action.lock().await = Some((std::time::Instant::now(), value.clone()));
             state.refresh.notify_one();
             show(&app);
@@ -148,7 +160,12 @@ pub async fn action(app: tauri::AppHandle, value: Value) {
         "open" => {
             if let Some(path) = value["path"].as_str().filter(|p| safe_route(p)) {
                 show(&app);
-                forward(&app, json!({"action":"open","path":path})).await;
+                let pending = if scoped_open {
+                    value
+                } else {
+                    json!({"action":"open","path":path})
+                };
+                forward(&app, pending).await;
             }
         }
         "capture" => {
@@ -232,7 +249,7 @@ pub async fn resume_deferred(app: &tauri::AppHandle) {
 use crate::today_menu::{self, MenuEntry, TRAY_ID};
 fn menu_starts_interaction(id: &str) -> bool {
     matches!(id, "open" | "settings" | "ritual" | "quick")
-        || today_menu::route_for_id(id).is_some()
+        || today_menu::action_for_id(id).is_some()
         || crate::menu_bar::menu_id_is_calendar(id)
         || crate::menu_bar::menu_id_is_ritual(id)
 }
@@ -399,12 +416,10 @@ pub fn setup(app: &tauri::AppHandle) -> Result<(), Box<dyn std::error::Error>> {
                 crate::updates::external_intent(app, "open");
             }
             let app = app.clone();
-            if let Some(path) = today_menu::route_for_id(event.id.as_ref()) {
-                let path = path.to_string();
+            if let Some(value) = today_menu::action_for_id(event.id.as_ref()) {
                 crate::updates::schedule(&app);
-                show(&app);
                 tauri::async_runtime::spawn(async move {
-                    forward(&app, json!({"action":"open","path":path})).await;
+                    action(app, value).await;
                 });
                 return;
             }
@@ -563,8 +578,34 @@ mod tests {
     }
     #[test]
     fn today_link_ids_start_an_interaction() {
-        assert!(menu_starts_interaction(&today_menu::link_id(0, "/today")));
+        let item = MenuEntry::Link(
+            "Today".into(),
+            today_menu::scoped_open("/today", "https://one.test", "a").unwrap(),
+        );
+        assert!(menu_starts_interaction(
+            &today_menu::entry_id(0, &item).unwrap()
+        ));
         assert!(!menu_starts_interaction("today-text:0"));
+    }
+    #[test]
+    fn briefing_links_preserve_owner_and_nested_query_without_changing_general_navigation() {
+        let parse = |raw| deep_link_action(&url::Url::parse(raw).unwrap());
+        let value = parse("nohmi://open?path=/mail?thread%3Dm%252B1%26filter%3Dtwo%2Bwords&serverUrl=https://one.test&accountId=a%2Bb").unwrap();
+        assert_eq!(
+            value,
+            json!({"action":"open","path":"/mail?thread=m%2B1&filter=two+words","serverUrl":"https://one.test","accountId":"a+b"})
+        );
+        assert_eq!(
+            parse("nohmi://open?path=/today"),
+            Some(json!({"action":"open","path":"/today"}))
+        );
+        for invalid in [
+            "nohmi://open?path=/tasks&accountId=a",
+            "nohmi://open?path=/tasks&serverUrl=https://one.test",
+            "nohmi://open?path=//other.test&serverUrl=https://one.test&accountId=a",
+        ] {
+            assert!(parse(invalid).is_none());
+        }
     }
     #[test]
     fn route_validation() {

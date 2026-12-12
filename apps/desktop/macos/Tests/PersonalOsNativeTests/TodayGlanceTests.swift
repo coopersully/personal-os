@@ -43,6 +43,103 @@ final class TodayGlanceTests: XCTestCase {
 
   func glance(_ data: Data) throws -> TodayGlance { try XCTUnwrap(TodayGlance.decode(data)) }
 
+  private func widgetStore() throws -> WidgetSnapshotFileStore {
+    let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    addTeardownBlock { try FileManager.default.removeItem(at: directory) }
+    return WidgetSnapshotFileStore(container: directory)
+  }
+
+  private func widgetSample() throws -> NativeSnapshot {
+    let g = try glance(payload(count: 3))
+    return NativeSnapshot(
+      schemaVersion: 1, serverUrl: "https://api.example.com", accountId: "a",
+      generatedAt: g.generatedAt, timeZone: g.timeZone, tasks: [], reminders: [], events: [],
+      financeSummary: nil, stale: false, todayGlance: LenientTodayGlance(g)
+    ).widgetSnapshot(workspaces: ["tasks", "reminders", "mail", "finances"])
+  }
+
+  func testBriefingRecordLinksKeepTheOriginAccountAndNestedQuery() throws {
+    var snapshot = try widgetSample()
+    snapshot.accountId = "a+b"
+    for path in [
+      "/tasks?task=t1", "/tasks?reminder=r1", "/mail?thread=m%2B1&filter=two+words",
+      "/calendar?event=e1", "/finances", "/reviews",
+    ] {
+      let url = snapshot.briefingURL(path)
+      XCTAssertEqual(url.scheme, "nohmi")
+      XCTAssertEqual(url.host, "open")
+      XCTAssertFalse(url.absoluteString.contains("+"))
+      let parts = try XCTUnwrap(URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems)
+      XCTAssertEqual(
+        parts,
+        [
+          URLQueryItem(name: "path", value: path),
+          URLQueryItem(name: "serverUrl", value: snapshot.serverUrl),
+          URLQueryItem(name: "accountId", value: snapshot.accountId),
+        ])
+    }
+  }
+
+  func testFailedReplacementCannotLeavePreviousPrivateWidgetData() throws {
+    let store = try widgetStore()
+    let previous = try widgetSample()
+    try store.write(previous)
+    XCTAssertNotNil(store.read()?.glance?.money)
+    var replacement = previous.widgetSnapshot(workspaces: ["tasks"])
+    replacement.tasks = [
+      WorkItem(
+        id: "big", title: String(repeating: "a", count: 256 * 1024), dueAt: nil,
+        status: "open", completedAt: nil)
+    ]
+    XCTAssertThrowsError(try store.write(replacement))
+    XCTAssertNil(store.read()?.glance?.money)
+    XCTAssertNil(store.read()?.glance?.needsYou.first { $0.workspace == "mail" })
+    try store.write(previous.widgetSnapshot(workspaces: ["tasks"]))
+    XCTAssertEqual(store.read()?.glance?.needsYou.map(\.id), ["task:t1"])
+  }
+
+  func testConfirmedCompletionUpdatesOnlyTheMatchingWidgetBriefing() throws {
+    let store = try widgetStore()
+    let sample = try widgetSample()
+    try store.write(sample)
+    var other = sample
+    other.accountId = "another"
+    try store.removeCompleted(id: "t1", kind: "task", from: other)
+    try store.removeCompleted(id: "t1", kind: "reminder", from: sample)
+    XCTAssertEqual(store.read()?.glance, sample.glance)
+    try store.removeCompleted(id: "t1", kind: "task", from: sample)
+    try store.removeCompleted(id: "t1", kind: "task", from: sample)
+    let latest = try XCTUnwrap(store.read())
+    XCTAssertEqual(latest.glance?.needsYou.map(\.id), ["reminder:r1", "mail:m1"])
+    XCTAssertEqual(latest.glance?.verdict.count, 2)
+    XCTAssertTrue(latest.glanceStale)
+    XCTAssertFalse(latest.stale)
+    try store.removeCompleted(id: "r1", kind: "reminder", from: sample)
+    XCTAssertEqual(store.read()?.glance?.needsYou.map(\.id), ["mail:m1"])
+    try store.removeCompleted(id: "c1", kind: "task", from: sample)
+    XCTAssertEqual(store.read()?.glance?.checklist.first?.done, true)
+    XCTAssertEqual(store.read()?.glance?.verdict.count, 1)
+  }
+
+  func testLateCompletionCannotRemoveAReopenedBriefingRow() throws {
+    let store = try widgetStore()
+    let original = try widgetSample()
+    var reopened = original
+    reopened.generatedAt = "2026-12-07T15:01:00Z"
+    try store.write(reopened)
+    try store.removeCompleted(id: "t1", kind: "task", from: original)
+    XCTAssertEqual(store.read()?.glance, reopened.glance)
+    XCTAssertEqual(store.read()?.glanceStale, false)
+    // A newly published glance can accompany the same daily brief.
+    reopened.generatedAt = original.generatedAt
+    reopened.todayGlance?.value?.generatedAt = "2026-12-07T15:01:00Z"
+    try store.write(reopened)
+    try store.removeCompleted(id: "t1", kind: "task", from: original)
+    XCTAssertEqual(store.read()?.glance, reopened.glance)
+    XCTAssertEqual(store.read()?.glanceStale, false)
+  }
+
   func testDecodesVersionOneWithUnknownFieldsAndNullLeaveBy() throws {
     let g = try glance(payload(extra: "\"newTopLevel\":[1,2],"))
     XCTAssertEqual(

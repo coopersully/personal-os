@@ -167,7 +167,7 @@ struct CompleteWorkIntent: AppIntent {
     guard let completed = result[kind] as? [String: Any], completed["id"] as? String == itemID,
       completed["completedAt"] is String || completed["status"] as? String == "completed"
     else { throw NativeError.message("nohmi did not confirm completion") }
-    try SharedSnapshotStore.removeCompleted(id: itemID, kind: kind, identity: s.identity)
+    try SharedSnapshotStore.removeCompleted(id: itemID, kind: kind, from: s)
     return .result()
   }
 }
@@ -261,7 +261,9 @@ struct GlanceView: View {
         let rows = glance.needsYou.filter { shows($0) }
         let event = upcoming(glance)
         let limit = family == .systemLarge ? 5 : (event == nil ? 3 : 2)
-        ForEach(Array(rows.prefix(limit))) { GlanceRow(item: $0, large: family == .systemLarge) }
+        ForEach(Array(rows.prefix(limit))) { row in
+          GlanceRow(item: row, destination: s.briefingURL(row.path), large: family == .systemLarge)
+        }
         let hidden = verdict.count - min(rows.count, limit)
         if !verdict.kind.isSetupState, hidden > 0 {
           Link("\(hidden) more in nohmi", destination: widgetRoute("/today")).font(.caption)
@@ -271,7 +273,7 @@ struct GlanceView: View {
           Link("Open nohmi", destination: widgetRoute("/today")).font(.callout)
         }
         if let event {
-          Link(destination: widgetRoute(event.path)) {
+          Link(destination: s.briefingURL(event.path)) {
             HStack(spacing: 6) {
               RoundedRectangle(cornerRadius: 2).fill(DesignTokens.Role.workspaceCalendar)
                 .frame(width: 3, height: 26)
@@ -284,7 +286,7 @@ struct GlanceView: View {
           }
         }
         if family == .systemLarge, entry.configuration.finances, let money = glance.money {
-          Link(money.text, destination: widgetRoute(money.path)).font(.caption).lineLimit(1)
+          Link(money.text, destination: s.briefingURL(money.path)).font(.caption).lineLimit(1)
         }
         Spacer(minLength: 0)
         Link(destination: widgetRoute("/today")) {
@@ -324,9 +326,10 @@ struct GlanceView: View {
 }
 struct GlanceRow: View {
   let item: TodayGlanceItem
+  let destination: URL
   let large: Bool
   var body: some View {
-    Link(destination: widgetRoute(item.path)) {
+    Link(destination: destination) {
       HStack(alignment: .firstTextBaseline, spacing: 6) {
         Circle().fill(color).frame(width: 6, height: 6)
         if large {

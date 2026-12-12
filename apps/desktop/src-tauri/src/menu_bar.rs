@@ -371,7 +371,7 @@ mod tests {
     #[test]
     fn one_tray_preserves_the_ritual_join_and_today_fallback() {
         use crate::today_menu::{compose_tray, entry_id, entry_text};
-        let briefing = json!({"title":"2","top":[{"kind":"text","text":"Verdict"}],
+        let briefing = json!({"serverUrl":"https://one.test","accountId":"a","title":"2","top":[{"kind":"text","text":"Verdict"}],
             "nextEvent":{"kind":"link","text":"Fallback","path":"/calendar"}});
         let calendar = model(&today(), at("15:00"), false);
         let (title, entries) = compose_tray(&briefing, &with_ritual(calendar, Some("Morning")));

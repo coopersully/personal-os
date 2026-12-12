@@ -1,4 +1,4 @@
-import type { FinanceBudgetResource } from "./budget.js";
+import type { FinanceBudgetResource, FinanceGoal, SetupGoalReview } from "./budget.js";
 import { type FinanceSetupDraft, financeSetupMonthlyCents } from "./setup-draft.js";
 
 /** One resource per current deposit component. Identical job names never
@@ -60,4 +60,39 @@ export function setupBudgetResources(
   return selectedBudgetPayday(resources) && total === draft.plan.incomeMonthlyCents
     ? resources
     : null;
+}
+
+/** The setup currency is USD. The planning month can be later than the evidence cutoff. */
+export function setupGoalProgress(
+  goal: FinanceGoal,
+  asOf: string,
+): NonNullable<FinanceGoal["progress"]> {
+  const progress = goal.progress;
+  if (!progress) return { state: "unknown", reason: "missing_evidence" };
+  if (progress.state === "unknown") return progress;
+  if (progress.version !== goal.version) return { state: "unknown", reason: "source_changed" };
+  if (progress.currencyCode !== "USD") return { state: "unknown", reason: "currency_mismatch" };
+  if (progress.asOf > asOf) return { state: "unknown", reason: "future_as_of" };
+  return progress;
+}
+
+export function setupGoalReview(
+  goals: readonly FinanceGoal[] | null,
+  asOf: string,
+): SetupGoalReview {
+  if (!goals) return { mode: "without_goals" };
+  const active = goals
+    .filter((goal) => goal.status === "active")
+    .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  const rows = active.map((goal) => ({
+    id: goal.id,
+    version: goal.version,
+    progress: setupGoalProgress(goal, asOf),
+  }));
+  return {
+    mode: active.some((goal, index) => goal.deadline && rows[index]?.progress.state === "unknown")
+      ? "without_unverified"
+      : "reviewed",
+    goals: rows,
+  };
 }

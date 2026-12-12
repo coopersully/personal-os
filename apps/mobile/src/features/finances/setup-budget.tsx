@@ -6,6 +6,7 @@ import type {
   FinanceSetupDraft,
   FinancesWorkspacePreferences,
 } from "@personal-os/domain";
+import { setupGoalProgress } from "@personal-os/domain";
 import { router } from "expo-router";
 import { type ReactNode, useEffect } from "react";
 import { Linking, Text, View } from "react-native";
@@ -89,12 +90,44 @@ const priorityRank = { high: 0, medium: 1, low: 2 } as const;
  * What a goal needs each month to reach its target by its date, or null when it has no date or
  * nothing left to save. A goal due this month or earlier needs everything left now.
  */
-export function goalMonthlyCents(goal: FinanceGoal, asOf: string) {
+export function goalMonthlyCents(goal: FinanceGoal, asOf: string, start = asOf) {
   if (goal.status !== "active" || !goal.deadline) return null;
-  const remaining = Math.round((goal.targetAmount - goal.currentAmount) * 100);
+  const progress = setupGoalProgress(goal, asOf);
+  if (progress.state !== "applicable") return null;
+  const remaining = Math.round(goal.targetAmount * 100) - progress.amountCents;
   if (remaining <= 0) return null;
-  const months = Math.max(monthIndex(goal.deadline) - monthIndex(asOf), 1);
+  const months = Math.max(monthIndex(goal.deadline) - monthIndex(start), 1);
   return Math.ceil(remaining / months);
+}
+
+/** Explain every exclusion in the preview and persist the same reasons on the budget. */
+export function goalExclusions(
+  goals: readonly FinanceGoal[] | null,
+  asOf: string,
+  lines: readonly BudgetLine[],
+) {
+  if (goals === null) return ["Goals couldn’t load. This plan sets nothing aside for goals."];
+  const funded = new Set(lines.map((line) => line.goalId));
+  return goals.flatMap((goal) => {
+    if (goal.status !== "active" || funded.has(goal.id)) return [];
+    if (!goal.deadline)
+      return [`${goal.name} has no target date, so it has no monthly contribution.`];
+    const progress = setupGoalProgress(goal, asOf);
+    if (progress.state === "unknown") {
+      const why =
+        progress.reason === "currency_mismatch"
+          ? "progress is in another currency"
+          : progress.reason === "future_as_of"
+            ? "the progress date is in the future"
+            : "current progress isn’t confirmed";
+      return [`No contribution for ${goal.name} because ${why}.`];
+    }
+    return [
+      progress.amountCents >= Math.round(goal.targetAmount * 100)
+        ? `${goal.name} has reached its target.`
+        : `No money remains for ${goal.name} after higher-priority spending and goals.`,
+    ];
+  });
 }
 
 /** Keep-in-mind answers from setup that change the budget, each by a rule its reason states. */
@@ -206,7 +239,7 @@ export function budgetLines(
   let left = numbers.buffer + trimmed;
   const funded = goals
     .flatMap((goal) => {
-      const need = goalMonthlyCents(goal, start ? `${start}-01` : draft.asOf);
+      const need = goalMonthlyCents(goal, draft.asOf, start ? `${start}-01` : draft.asOf);
       return need === null ? [] : [{ goal, need }];
     })
     .sort(
@@ -585,6 +618,7 @@ export function TrackStep({
   buffer,
   month,
   approve,
+  goalNotes = [],
   skip,
 }: {
   common: Common;
@@ -592,6 +626,7 @@ export function TrackStep({
   buffer: number;
   month: string;
   approve: () => void;
+  goalNotes?: readonly string[];
   skip: () => void;
 }) {
   const t = useTheme();
@@ -627,6 +662,9 @@ export function TrackStep({
       nextLabel="Approve budget"
     >
       <Lead>What nohmi can track for you</Lead>
+      {goalNotes.map((note) => (
+        <Hint key={note}>{note}</Hint>
+      ))}
       <Stack>
         {sorted.length > 0 &&
           row("sorted", names(sorted), "Tracked from the charges nohmi sorts into them", true)}

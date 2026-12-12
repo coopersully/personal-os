@@ -1,6 +1,7 @@
 import { router, useLocalSearchParams } from "expo-router";
 import { useState } from "react";
 import { View } from "react-native";
+import { byDisplayName } from "../../lib/display-order";
 import { accountKindLabel, accountStructure } from "./account-kind";
 import { ConnectBank } from "./bank-link";
 import { csvFed } from "./csv-import";
@@ -28,7 +29,10 @@ function AccountList() {
     ) ?? [];
   const structure = accountStructure(query.data?.accounts ?? []);
   const kind = { Cash: "cash", Investments: "investment", Debt: "debt", Other: "other" }[tab];
-  const visible = accounts.filter((account) => account.kind === kind);
+  const visible = byDisplayName(
+    accounts.filter((account) => account.kind === kind),
+    (account) => account.name,
+  );
   const options: ("Cash" | "Investments" | "Debt" | "Other")[] = ["Cash", "Investments", "Debt"];
   if (query.data?.accounts.some((account) => account.kind === "other") || tab === "Other")
     options.push("Other");

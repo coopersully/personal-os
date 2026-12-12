@@ -1,0 +1,424 @@
+import {
+  type FinancePayrollChange,
+  type FinancePayrollTransition,
+  type FinanceProfile,
+  type FinanceSetupDraft,
+  type FinanceSetupPay,
+  type ManualFinanceSetupPay,
+  updateFinanceProfileInputSchema,
+} from "@personal-os/domain";
+import { useState } from "react";
+import { View } from "react-native";
+import { toast } from "sonner-native";
+import { spacing } from "../../theme";
+import { Field } from "../tasks/ui";
+import { amountCents, useCurrentSession } from "./budget-write";
+import { useFinance } from "./data";
+import { formatLocalDate } from "./presentation";
+import {
+  Choice,
+  Hint,
+  Lead,
+  Page,
+  type PageProps,
+  Question,
+  Stack,
+  TextButton,
+} from "./setup-pieces";
+
+export type PayDecision = { keep: boolean; amountCents?: number; nextDate?: string };
+
+const changes: readonly { kind: FinancePayrollChange; label: string }[] = [
+  { kind: "payroll_switch", label: "Same job, new payroll provider" },
+  { kind: "job_change", label: "New job, old job ended" },
+  { kind: "concurrent", label: "Both jobs are current" },
+  { kind: "split_deposit", label: "Same paycheck, split deposits" },
+];
+
+const annual = (value: number, currency: string) =>
+  new Intl.NumberFormat(undefined, {
+    style: "currency",
+    currency,
+    maximumFractionDigits: 0,
+    minimumFractionDigits: 0,
+  }).format(Math.round(value / 5000) * 5000);
+
+export function reviewedTakeHome(draft: FinanceSetupDraft) {
+  const current = draft.pay.filter((row) => row.reviewed && row.status === "active");
+  return current.length && current.every((row) => row.steady)
+    ? draft.plan.incomeMonthlyCents
+    : null;
+}
+
+export function SetupPaySummary({
+  gross,
+  monthlyCents,
+  currency,
+}: {
+  gross: number | null;
+  monthlyCents: number | null;
+  currency: string | null;
+}) {
+  return (
+    <Stack>
+      <Question title="Gross salary · before tax">
+        <Lead>
+          {gross === null
+            ? "Not entered"
+            : !currency
+              ? "Currency unavailable"
+              : `${annual(gross, currency)} a year`}
+        </Lead>
+        {gross !== null && currency && (
+          <Hint>From your payroll profile · rounded to the nearest 5,000</Hint>
+        )}
+      </Question>
+      <Question title="Estimated take-home · after tax">
+        <Lead>
+          {monthlyCents === null || !currency
+            ? "Still estimating"
+            : `About ${annual((monthlyCents * 12) / 100, currency)} a year`}
+        </Lead>
+        <Hint>
+          Based on the recurring pay you confirm, including linked deposits and amounts you enter.
+        </Hint>
+      </Question>
+    </Stack>
+  );
+}
+
+function SalaryEditor({
+  profile,
+  asOf,
+  saved,
+}: {
+  profile: FinanceProfile | null;
+  asOf: string;
+  saved: (value: FinanceProfile) => void;
+}) {
+  const { api } = useFinance();
+  const current = useCurrentSession();
+  const [editing, setEditing] = useState(false);
+  const [text, setText] = useState("");
+  const [pending, setPending] = useState(false);
+  const cents = amountCents(text);
+  if (!editing)
+    return (
+      <TextButton
+        label={profile?.grossAnnualIncome != null ? "Edit gross salary" : "Enter gross salary"}
+        onPress={() => {
+          setText(profile?.grossAnnualIncome?.toString() ?? "");
+          setEditing(true);
+        }}
+      />
+    );
+
+  async function save() {
+    if (pending || cents === null || cents <= 0 || cents > 2_147_483_647) return;
+    setPending(true);
+    const id = toast.loading("Saving gross salary…");
+    try {
+      const result = await api.updateFinanceProfile(
+        updateFinanceProfileInputSchema.parse({
+          ...profile,
+          expectedUpdatedAt: profile?.updatedAt ?? null,
+          effectiveDate: profile?.effectiveDate ?? asOf,
+          grossAnnualIncome: cents / 100,
+        }),
+      );
+      if (!current()) {
+        toast.dismiss(id);
+        return;
+      }
+      if ("status" in result) {
+        if (result.status !== "applied" || !result.result) {
+          toast.error("Couldn’t confirm the salary was saved.", { id });
+          return;
+        }
+        saved(result.result);
+      } else saved(result);
+      setEditing(false);
+      toast.success("Gross salary saved", { id });
+    } catch {
+      if (current()) toast.error("Couldn’t save gross salary. Reload or try again.", { id });
+      else toast.dismiss(id);
+    } finally {
+      if (current()) setPending(false);
+    }
+  }
+
+  return (
+    <Stack>
+      <Field
+        label="Annual gross salary before tax"
+        keyboardType="decimal-pad"
+        value={text}
+        onChangeText={setText}
+        editable={!pending}
+      />
+      <View style={{ flexDirection: "row", gap: spacing.sm }}>
+        <Choice
+          label="Cancel"
+          role="button"
+          selected={false}
+          disabled={pending}
+          onPress={() => setEditing(false)}
+        />
+        <Choice
+          label="Save salary"
+          role="button"
+          selected={false}
+          disabled={pending || cents === null || cents <= 0 || cents > 2_147_483_647}
+          onPress={() => void save()}
+        />
+      </View>
+    </Stack>
+  );
+}
+
+function evidence(row: FinanceSetupPay) {
+  return [row.accountLabel, row.lastDate ? `Last deposit ${formatLocalDate(row.lastDate)}` : null]
+    .filter(Boolean)
+    .join(" · ");
+}
+
+export function SetupPayReview({
+  page,
+  draft,
+  payroll,
+  onSalarySaved,
+  decisions,
+  onDecision,
+  confirm,
+  renderPay,
+}: {
+  page: Omit<PageProps, "children" | "title" | "next" | "nextLabel">;
+  draft: FinanceSetupDraft;
+  payroll: FinanceProfile | null;
+  onSalarySaved: (value: FinanceProfile) => void;
+  decisions: Record<string, PayDecision>;
+  onDecision: (id: string, decision: PayDecision) => void;
+  confirm: (input: {
+    transition?: FinancePayrollTransition;
+    manual?: ManualFinanceSetupPay;
+  }) => void;
+  renderPay: (row: FinanceSetupPay) => React.ReactNode;
+}) {
+  const [addingPay, setAddingPay] = useState(false);
+  const [name, setName] = useState("");
+  const [amount, setAmount] = useState("");
+  const [cadence, setCadence] = useState<ManualFinanceSetupPay["cadence"]>("biweekly");
+  const [nextDate, setNextDate] = useState("");
+  const cents = amountCents(amount);
+  const validDate =
+    /^\d{4}-\d{2}-\d{2}$/.test(nextDate) &&
+    Number.isFinite(Date.parse(nextDate)) &&
+    new Date(nextDate).toISOString().slice(0, 10) === nextDate;
+  const manual =
+    addingPay &&
+    name.trim() &&
+    cents &&
+    cents > 0 &&
+    cents <= 2_147_483_647 &&
+    validDate &&
+    nextDate > draft.asOf
+      ? { name: name.trim(), amountCents: cents, cadence, nextDate }
+      : undefined;
+  const [showPast, setShowPast] = useState(false);
+  const [showOther, setShowOther] = useState(false);
+  const [editingChange, setEditingChange] = useState(false);
+  const [previousId, setPreviousId] = useState<string | null>(null);
+  const [currentId, setCurrentId] = useState<string | null>(null);
+  const [kind, setKind] = useState<FinancePayrollChange | null>(null);
+  const rows = [...draft.pay, ...(draft.pastPay ?? [])];
+  const transition = kind && previousId && currentId ? { previousId, currentId, kind } : undefined;
+  const hasSelected =
+    Boolean(manual) ||
+    draft.pay.some((row) => decisions[row.id]?.keep ?? row.reviewed) ||
+    (draft.pastPay ?? []).some((row) => decisions[row.id]?.keep);
+  const openRows = draft.pay.filter(
+    (row) => row.id !== transition?.previousId && row.id !== transition?.currentId,
+  );
+  const main = openRows.filter(
+    (row) =>
+      row.reviewed ||
+      decisions[row.id]?.keep ||
+      (row.steady && row.nextDate !== null && row.nextDate > draft.asOf),
+  );
+  const other = openRows.filter((row) => !main.includes(row));
+  return (
+    <Page
+      {...page}
+      title="Your pay"
+      nextLabel={
+        editingChange ? "Confirm pay change" : hasSelected ? "Confirm selected pay" : "Continue"
+      }
+      disabled={page.disabled || (editingChange && !transition) || (addingPay && !manual)}
+      next={() => confirm({ transition, manual })}
+    >
+      <SetupPaySummary
+        gross={payroll?.grossAnnualIncome ?? null}
+        monthlyCents={reviewedTakeHome(draft)}
+        currency={draft.currencyCode}
+      />
+      <SalaryEditor profile={payroll} asOf={draft.asOf} saved={onSalarySaved} />
+      {rows.length > 1 && !editingChange && (
+        <TextButton
+          label="Did your pay change?"
+          onPress={() => {
+            const earlier = rows.filter(
+              (row) => row.lastDate && (!row.nextDate || row.nextDate <= draft.asOf),
+            );
+            const newer = rows.filter(
+              (row) => row.lastDate && row.nextDate && row.nextDate > draft.asOf,
+            );
+            if (
+              earlier.length === 1 &&
+              newer.length === 1 &&
+              earlier[0].lastDate &&
+              newer[0].lastDate &&
+              earlier[0].lastDate < newer[0].lastDate
+            ) {
+              setPreviousId(earlier[0].id);
+              setCurrentId(newer[0].id);
+            }
+            setEditingChange(true);
+          }}
+        />
+      )}
+      {editingChange && (
+        <Stack>
+          <Lead>What changed with your pay?</Lead>
+          <Question title="Earlier deposit">
+            {rows
+              .filter((row) => row.id !== currentId)
+              .map((row) => (
+                <Choice
+                  key={row.id}
+                  label={[row.name, evidence(row)].filter(Boolean).join(" · ")}
+                  selected={previousId === row.id}
+                  onPress={() => setPreviousId(row.id)}
+                />
+              ))}
+          </Question>
+          <Question title="Newer deposit">
+            {rows
+              .filter((row) => row.id !== previousId)
+              .map((row) => (
+                <Choice
+                  key={row.id}
+                  label={[row.name, evidence(row)].filter(Boolean).join(" · ")}
+                  selected={currentId === row.id}
+                  onPress={() => setCurrentId(row.id)}
+                />
+              ))}
+          </Question>
+          {changes.map((change) => (
+            <Choice
+              key={change.kind}
+              label={change.label}
+              selected={kind === change.kind}
+              onPress={() => setKind(change.kind)}
+            />
+          ))}
+          <TextButton
+            label="Cancel change"
+            onPress={() => {
+              setEditingChange(false);
+              setPreviousId(null);
+              setCurrentId(null);
+              setKind(null);
+            }}
+          />
+        </Stack>
+      )}
+      <Question title="Which deposits are regular pay now?">
+        <Hint>
+          Only confirmed pay counts toward the estimate. Past pay and other deposits stay in your
+          history.
+        </Hint>
+        {main.map(renderPay)}
+        {!!other.length && (
+          <TextButton
+            label={showOther ? "Hide other deposits" : `Other deposits (${other.length})`}
+            onPress={() => setShowOther(!showOther)}
+          />
+        )}
+        {showOther && other.map(renderPay)}
+        {!draft.pay.length && <Hint>No recurring deposits are ready to review.</Hint>}
+      </Question>
+      {addingPay ? (
+        <Stack>
+          <Question
+            title="Current pay to add"
+            detail="Use your regular take-home amount per paycheck. Leave any duplicate bank entries unselected."
+          >
+            <Field
+              label="Job or pay source"
+              placeholder="Employer or source"
+              value={name}
+              onChangeText={setName}
+              maxLength={160}
+            />
+            <Field
+              label="Take-home per paycheck"
+              placeholder="0.00"
+              value={amount}
+              onChangeText={setAmount}
+              keyboardType="decimal-pad"
+            />
+            <Question title="How often?">
+              {(
+                [
+                  ["weekly", "Every week"],
+                  ["biweekly", "Every 2 weeks"],
+                  ["semimonthly", "Twice a month"],
+                  ["monthly", "Every month"],
+                ] as const
+              ).map(([value, label]) => (
+                <Choice
+                  key={value}
+                  label={label}
+                  selected={cadence === value}
+                  onPress={() => setCadence(value)}
+                />
+              ))}
+            </Question>
+            <Field
+              label="Next payday (YYYY-MM-DD)"
+              value={nextDate}
+              onChangeText={setNextDate}
+              placeholder="YYYY-MM-DD"
+            />
+            {nextDate && (!validDate || nextDate <= draft.asOf) && (
+              <Hint>Use an upcoming date in YYYY-MM-DD format.</Hint>
+            )}
+            <TextButton label="Cancel new pay" onPress={() => setAddingPay(false)} />
+          </Question>
+        </Stack>
+      ) : (
+        <TextButton label="Add current pay manually" onPress={() => setAddingPay(true)} />
+      )}
+      {!!draft.pastPay?.length && (
+        <TextButton
+          label={showPast ? "Hide excluded deposits" : "View excluded deposits"}
+          onPress={() => setShowPast(!showPast)}
+        />
+      )}
+      {showPast &&
+        (draft.pastPay ?? [])
+          .filter((row) => row.id !== transition?.previousId && row.id !== transition?.currentId)
+          .map((row) => (
+            <Stack key={row.id}>
+              {renderPay(row)}
+              {row.reviewed && decisions[row.id]?.keep && (
+                <TextButton
+                  label="Keep excluded"
+                  onPress={() => onDecision(row.id, { keep: false })}
+                />
+              )}
+            </Stack>
+          ))}
+    </Page>
+  );
+}

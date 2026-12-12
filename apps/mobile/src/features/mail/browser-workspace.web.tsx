@@ -9,6 +9,7 @@ import { toast } from "sonner-native";
 import { GlassButton } from "../../components/glass-button";
 import type { IconName } from "../../components/icons";
 import { useSettingsAccent } from "../../components/settings-accent";
+import { byDisplayName } from "../../lib/display-order";
 import { spacing, useTheme } from "../../theme";
 import {
   browserMailScope,
@@ -190,7 +191,7 @@ function Workspace({ destination }: { destination: MailDestination }) {
               checked: every,
               toggle: () => chooseAccounts([]),
             },
-            ...allAccounts.map((account) => {
+            ...byDisplayName(allAccounts, (account) => account.label).map((account) => {
               const checked = every || accountIds.includes(account.accountId);
               const current = every ? allAccounts.map((a) => a.accountId) : [...accountIds];
               return {

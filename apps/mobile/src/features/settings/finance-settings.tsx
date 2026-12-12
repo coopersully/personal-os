@@ -1,4 +1,5 @@
 import {
+  type FinanceAccount,
   type FinanceProfile,
   type FinanceProfileVersion,
   type FinanceProvenance,
@@ -23,10 +24,15 @@ import { FormSave } from "../../components/forms/form-save";
 import { PlanningPicker } from "../../components/forms/planning-picker";
 import { SectionNote } from "../../components/forms/section-content";
 import { useDirtyDismiss } from "../../components/forms/use-dirty-dismiss";
+import { byDisplayName } from "../../lib/display-order";
 import { useAuth } from "../auth/context";
 import { Action, Choice, confirm, Field, FormBody, Section, State, ToggleRow } from "../tasks/ui";
 import { useSettingsAction, useSettingsResource } from "./data";
 import { useWorkspacePreferenceQueue } from "./preferences-hook";
+
+function financeAccountLabel(account: Pick<FinanceAccount, "institution" | "name">) {
+  return `${account.institution} · ${account.name}`;
+}
 
 const human = (value: string) => value.replaceAll("_", " ");
 const statement: FinanceProvenance = {
@@ -78,7 +84,7 @@ type Draft = Pick<
   | "preferences"
   | "planning"
 >;
-function draftFor(profile: FinanceProfileVersion | null): Draft {
+export function draftFor(profile: FinanceProfileVersion | null): Draft {
   return {
     jurisdiction: profile?.jurisdiction ?? null,
     householdSize: profile?.householdSize ?? null,
@@ -109,7 +115,7 @@ export function financialProfileInput(
     changes: financialProfileChangesSchema.parse(changes),
   });
 }
-function NullableNumber({
+export function NullableNumber({
   label,
   value,
   onChange,
@@ -175,10 +181,12 @@ export function FinanceConfigurationSettings() {
         <FinanceAccountSets
           key="account-selections"
           initial={config.preferences.value}
-          accounts={config.accounts.value.accounts.map((account) => ({
-            id: account.id,
-            label: `${account.institution} · ${account.name}`,
-          }))}
+          accounts={byDisplayName(config.accounts.value.accounts, financeAccountLabel).map(
+            (account) => ({
+              id: account.id,
+              label: financeAccountLabel(account),
+            }),
+          )}
         />
       ) : (
         <Action
@@ -554,11 +562,13 @@ type PlanningKind =
   | "obligations"
   | "contributions"
   | "priorities";
-function FinancialCollections({
+export function FinancialCollections({
   draft,
   update,
   disabled,
+  only,
 }: {
+  only?: "debts" | "obligations";
   draft: Draft;
   update: <K extends keyof Draft>(key: K, value: Draft[K]) => void;
   disabled: boolean;
@@ -576,9 +586,9 @@ function FinancialCollections({
   const planning = draft.planning ?? financeSetupPlanningSchema.parse({});
   const accountOptions = [
     { value: "", label: "Not linked" },
-    ...(accounts.data?.accounts ?? []).map((account) => ({
+    ...byDisplayName(accounts.data?.accounts, financeAccountLabel).map((account) => ({
       value: account.id,
-      label: `${account.institution} · ${account.name}`,
+      label: financeAccountLabel(account),
     })),
   ];
   const choiceOptions = (value: string, options: { value: string; label: string }[]) =>
@@ -601,160 +611,164 @@ function FinancialCollections({
   ) => update("planning", { ...planning, [kind]: items } as FinanceSetupPlanning);
   return (
     <>
-      <Section title="Debts">
-        {draft.debts.map((debt, index) => (
-          <Section key={debtKeys.current[index]} title={debt.name || `Debt ${index + 1}`}>
-            <Field
-              label="Debt name"
-              value={debt.name}
-              editable={!disabled}
-              onChangeText={(name) => setDebt(index, { name })}
-            />
-            <NullableNumber
-              label="Balance"
-              value={debt.balance}
-              currency
-              disabled={disabled}
-              onChange={(value) => setDebt(index, { balance: value ?? Number.NaN })}
-            />
-            <NullableNumber
-              label="Monthly minimum"
-              value={debt.minimumMonthlyPayment}
-              currency
-              disabled={disabled}
-              onChange={(value) => setDebt(index, { minimumMonthlyPayment: value ?? Number.NaN })}
-            />
-            <NullableNumber
-              label="Interest rate (%)"
-              value={debt.interestRate}
-              disabled={disabled}
-              onChange={(interestRate) => setDebt(index, { interestRate })}
-            />
-            <Choice
-              label="Debt account"
-              value={debt.accountId ?? ""}
-              options={choiceOptions(debt.accountId ?? "", accountOptions)}
-              disabled={disabled || !accounts.data}
-              onChange={(value) => setDebt(index, { accountId: value || null })}
-            />
-            <Action
-              label={`Remove debt ${index + 1}`}
-              disabled={disabled}
-              destructive
-              onPress={() =>
-                confirm(
-                  `Remove ${debt.name || "debt"}?`,
-                  "Remove this stated debt from the draft financial profile. The account and transactions will not be deleted.",
-                  () => {
-                    debtKeys.current.splice(index, 1);
-                    update(
-                      "debts",
-                      draft.debts.filter((_, i) => i !== index),
-                    );
-                  },
-                  true,
-                )
-              }
-            />
-          </Section>
-        ))}
-        <Action
-          label="Add debt"
-          disabled={disabled}
-          onPress={() =>
-            update("debts", [
-              ...draft.debts,
-              {
-                name: "",
-                accountId: null,
-                balance: 0,
-                interestRate: null,
-                minimumMonthlyPayment: 0,
-              },
-            ])
-          }
-        />
-      </Section>
-      <Section title="Insurance">
-        {draft.insurance.map((entry, index) => (
-          <Section key={insuranceKeys.current[index]} title={entry.name || `Policy ${index + 1}`}>
-            <Field
-              label="Policy name"
-              value={entry.name}
-              editable={!disabled}
-              onChangeText={(name) => setInsurance(index, { name })}
-            />
-            <Choice
-              label="Kind"
-              value={entry.kind}
-              options={["health", "life", "disability", "property", "liability", "other"].map(
-                (value) => ({ value, label: human(value) }),
-              )}
-              disabled={disabled}
-              onChange={(value) => setInsurance(index, { kind: value as typeof entry.kind })}
-            />
-            <Choice
-              label="Status"
-              value={entry.status}
-              options={["active", "lapsed", "cancelled", "unknown"].map((value) => ({
-                value,
-                label: human(value),
-              }))}
-              disabled={disabled}
-              onChange={(value) => setInsurance(index, { status: value as typeof entry.status })}
-            />
-            <NullableNumber
-              label="Annual premium"
-              value={entry.annualPremium}
-              currency
-              disabled={disabled}
-              onChange={(annualPremium) => setInsurance(index, { annualPremium })}
-            />
-            <NullableNumber
-              label="Coverage amount"
-              value={entry.coverageAmount}
-              currency
-              disabled={disabled}
-              onChange={(coverageAmount) => setInsurance(index, { coverageAmount })}
-            />
-            <Action
-              label={`Remove insurance ${index + 1}`}
-              disabled={disabled}
-              destructive
-              onPress={() =>
-                confirm(
-                  `Remove ${entry.name || "insurance"}?`,
-                  "This removes the stated policy from your financial profile when you save. It does not cancel the policy.",
-                  () => {
-                    insuranceKeys.current.splice(index, 1);
-                    update(
-                      "insurance",
-                      draft.insurance.filter((_, i) => i !== index),
-                    );
-                  },
-                  true,
-                )
-              }
-            />
-          </Section>
-        ))}
-        <Action
-          label="Add insurance"
-          disabled={disabled}
-          onPress={() =>
-            update("insurance", [
-              ...draft.insurance,
-              {
-                name: "",
-                kind: "other",
-                status: "unknown",
-                annualPremium: null,
-                coverageAmount: null,
-              },
-            ])
-          }
-        />
-      </Section>
+      {only !== "obligations" && (
+        <Section {...(!only && { title: "Debts" })}>
+          {draft.debts.map((debt, index) => (
+            <Section key={debtKeys.current[index]} title={debt.name || `Debt ${index + 1}`}>
+              <Field
+                label="Debt name"
+                value={debt.name}
+                editable={!disabled}
+                onChangeText={(name) => setDebt(index, { name })}
+              />
+              <NullableNumber
+                label="Balance"
+                value={debt.balance}
+                currency
+                disabled={disabled}
+                onChange={(value) => setDebt(index, { balance: value ?? Number.NaN })}
+              />
+              <NullableNumber
+                label="Monthly minimum"
+                value={debt.minimumMonthlyPayment}
+                currency
+                disabled={disabled}
+                onChange={(value) => setDebt(index, { minimumMonthlyPayment: value ?? Number.NaN })}
+              />
+              <NullableNumber
+                label="Interest rate (%)"
+                value={debt.interestRate}
+                disabled={disabled}
+                onChange={(interestRate) => setDebt(index, { interestRate })}
+              />
+              <Choice
+                label="Debt account"
+                value={debt.accountId ?? ""}
+                options={choiceOptions(debt.accountId ?? "", accountOptions)}
+                disabled={disabled || !accounts.data}
+                onChange={(value) => setDebt(index, { accountId: value || null })}
+              />
+              <Action
+                label={`Remove debt ${index + 1}`}
+                disabled={disabled}
+                destructive
+                onPress={() =>
+                  confirm(
+                    `Remove ${debt.name || "debt"}?`,
+                    "Remove this stated debt from the draft financial profile. The account and transactions will not be deleted.",
+                    () => {
+                      debtKeys.current.splice(index, 1);
+                      update(
+                        "debts",
+                        draft.debts.filter((_, i) => i !== index),
+                      );
+                    },
+                    true,
+                  )
+                }
+              />
+            </Section>
+          ))}
+          <Action
+            label="Add debt"
+            disabled={disabled}
+            onPress={() =>
+              update("debts", [
+                ...draft.debts,
+                {
+                  name: "",
+                  accountId: null,
+                  balance: 0,
+                  interestRate: null,
+                  minimumMonthlyPayment: 0,
+                },
+              ])
+            }
+          />
+        </Section>
+      )}
+      {!only && (
+        <Section title="Insurance">
+          {draft.insurance.map((entry, index) => (
+            <Section key={insuranceKeys.current[index]} title={entry.name || `Policy ${index + 1}`}>
+              <Field
+                label="Policy name"
+                value={entry.name}
+                editable={!disabled}
+                onChangeText={(name) => setInsurance(index, { name })}
+              />
+              <Choice
+                label="Kind"
+                value={entry.kind}
+                options={["health", "life", "disability", "property", "liability", "other"].map(
+                  (value) => ({ value, label: human(value) }),
+                )}
+                disabled={disabled}
+                onChange={(value) => setInsurance(index, { kind: value as typeof entry.kind })}
+              />
+              <Choice
+                label="Status"
+                value={entry.status}
+                options={["active", "lapsed", "cancelled", "unknown"].map((value) => ({
+                  value,
+                  label: human(value),
+                }))}
+                disabled={disabled}
+                onChange={(value) => setInsurance(index, { status: value as typeof entry.status })}
+              />
+              <NullableNumber
+                label="Annual premium"
+                value={entry.annualPremium}
+                currency
+                disabled={disabled}
+                onChange={(annualPremium) => setInsurance(index, { annualPremium })}
+              />
+              <NullableNumber
+                label="Coverage amount"
+                value={entry.coverageAmount}
+                currency
+                disabled={disabled}
+                onChange={(coverageAmount) => setInsurance(index, { coverageAmount })}
+              />
+              <Action
+                label={`Remove insurance ${index + 1}`}
+                disabled={disabled}
+                destructive
+                onPress={() =>
+                  confirm(
+                    `Remove ${entry.name || "insurance"}?`,
+                    "This removes the stated policy from your financial profile when you save. It does not cancel the policy.",
+                    () => {
+                      insuranceKeys.current.splice(index, 1);
+                      update(
+                        "insurance",
+                        draft.insurance.filter((_, i) => i !== index),
+                      );
+                    },
+                    true,
+                  )
+                }
+              />
+            </Section>
+          ))}
+          <Action
+            label="Add insurance"
+            disabled={disabled}
+            onPress={() =>
+              update("insurance", [
+                ...draft.insurance,
+                {
+                  name: "",
+                  kind: "other",
+                  status: "unknown",
+                  annualPremium: null,
+                  coverageAmount: null,
+                },
+              ])
+            }
+          />
+        </Section>
+      )}
       {(
         [
           ["obligations", "Bills and minimum payments"],
@@ -763,147 +777,156 @@ function FinancialCollections({
           ["contributions", "Goal contributions"],
           ["priorities", "Spending priorities"],
         ] as [PlanningKind, string][]
-      ).map(([kind, title]) => {
-        const dated = kind === "uncertainIncome" || kind === "exceptionalResources";
-        const items = planning[kind];
-        return (
-          <Section key={kind} title={title}>
-            {items === null && <State empty="Not provided yet." />}
-            {items?.map((item, index) => {
-              const patch = (change: Record<string, unknown>) =>
-                setItems(
-                  kind,
-                  items.map((current, i) =>
-                    i === index ? { ...current, ...change, provenance: statement } : current,
-                  ),
-                );
-              const related =
-                "goalId" in item
-                  ? item.goalId
-                  : "debtAccountId" in item
-                    ? (item.debtAccountId ?? "")
-                    : "";
-              const options =
-                kind === "contributions"
-                  ? [
-                      { value: "", label: "Choose a goal" },
-                      ...(goals.data ?? []).map((goal) => ({ value: goal.id, label: goal.name })),
-                    ]
-                  : accountOptions;
-              return (
-                <Section key={item.id} title={item.name || `Item ${index + 1}`}>
-                  <Field
-                    label="Name"
-                    value={item.name}
-                    editable={!disabled}
-                    onChangeText={(name) => patch({ name })}
-                  />
-                  <NullableNumber
-                    label={dated ? "Expected amount" : "Monthly amount"}
-                    value={item.amountCents === null ? null : item.amountCents / 100}
-                    currency
-                    disabled={disabled}
-                    onChange={(value) =>
-                      patch({ amountCents: value === null ? null : Math.round(value * 100) })
-                    }
-                  />
-                  {"expectedDate" in item ? (
-                    <PlanningPicker
-                      mode="date"
-                      optional
-                      timeZone={state.user?.planningTimezone ?? "UTC"}
-                      label="Expected date"
-                      value={item.expectedDate ?? ""}
-                      onChange={(expectedDate) => {
-                        if (!disabled) patch({ expectedDate: expectedDate || null });
-                      }}
+      )
+        .filter(([kind]) => !only || only === kind)
+        .map(([kind, title]) => {
+          const dated = kind === "uncertainIncome" || kind === "exceptionalResources";
+          const items = planning[kind];
+          return (
+            <Section key={kind} {...(!only && { title })}>
+              {!only && items === null && <State empty="Not provided yet." />}
+              {items?.map((item, index) => {
+                const patch = (change: Record<string, unknown>) =>
+                  setItems(
+                    kind,
+                    items.map((current, i) =>
+                      i === index ? { ...current, ...change, provenance: statement } : current,
+                    ),
+                  );
+                const related =
+                  "goalId" in item
+                    ? item.goalId
+                    : "debtAccountId" in item
+                      ? (item.debtAccountId ?? "")
+                      : "";
+                const options =
+                  kind === "contributions"
+                    ? [
+                        { value: "", label: "Choose a goal" },
+                        ...(goals.data ?? []).map((goal) => ({ value: goal.id, label: goal.name })),
+                      ]
+                    : accountOptions;
+                return (
+                  <Section
+                    key={item.id}
+                    title={item.name || `${only === "obligations" ? "Bill" : "Item"} ${index + 1}`}
+                  >
+                    <Field
+                      label="Name"
+                      value={item.name}
+                      editable={!disabled}
+                      onChangeText={(name) => patch({ name })}
                     />
-                  ) : (
                     <NullableNumber
-                      label="Due day of month"
-                      value={item.dueDay}
+                      label={dated ? "Expected amount" : "Monthly amount"}
+                      value={item.amountCents === null ? null : item.amountCents / 100}
+                      currency
                       disabled={disabled}
-                      onChange={(dueDay) => patch({ dueDay })}
-                    />
-                  )}
-                  {(kind === "contributions" || kind === "obligations") && (
-                    <Choice
-                      label={kind === "contributions" ? "Goal" : "Debt account"}
-                      value={related}
-                      options={choiceOptions(related, options)}
-                      disabled={
-                        disabled || (kind === "contributions" ? !goals.data : !accounts.data)
-                      }
                       onChange={(value) =>
-                        patch(
-                          kind === "contributions"
-                            ? { goalId: value }
-                            : { debtAccountId: value || null },
+                        patch({ amountCents: value === null ? null : Math.round(value * 100) })
+                      }
+                    />
+                    {"expectedDate" in item ? (
+                      <PlanningPicker
+                        mode="date"
+                        optional
+                        timeZone={state.user?.planningTimezone ?? "UTC"}
+                        label="Expected date"
+                        value={item.expectedDate ?? ""}
+                        onChange={(expectedDate) => {
+                          if (!disabled) patch({ expectedDate: expectedDate || null });
+                        }}
+                      />
+                    ) : (
+                      <NullableNumber
+                        label="Due day of month"
+                        value={item.dueDay}
+                        disabled={disabled}
+                        onChange={(dueDay) => patch({ dueDay })}
+                      />
+                    )}
+                    {(kind === "contributions" || kind === "obligations") && (
+                      <Choice
+                        label={kind === "contributions" ? "Goal" : "Debt account"}
+                        value={related}
+                        options={choiceOptions(related, options)}
+                        disabled={
+                          disabled || (kind === "contributions" ? !goals.data : !accounts.data)
+                        }
+                        onChange={(value) =>
+                          patch(
+                            kind === "contributions"
+                              ? { goalId: value }
+                              : { debtAccountId: value || null },
+                          )
+                        }
+                      />
+                    )}
+                    {"protected" in item && (
+                      <ToggleRow
+                        label="Protect this priority"
+                        value={item.protected}
+                        disabled={disabled}
+                        onChange={(value) => patch({ protected: value })}
+                      />
+                    )}
+                    <Action
+                      label={
+                        only === "obligations"
+                          ? `Remove bill ${index + 1}`
+                          : `Remove ${title.toLowerCase()} item ${index + 1}`
+                      }
+                      disabled={disabled}
+                      destructive
+                      onPress={() =>
+                        confirm(
+                          `Remove ${item.name || "item"}?`,
+                          "Remove this stated item from your draft. Save the financial profile to commit the change.",
+                          () =>
+                            setItems(
+                              kind,
+                              items.filter((_, i) => i !== index),
+                            ),
+                          true,
                         )
                       }
                     />
-                  )}
-                  {"protected" in item && (
-                    <ToggleRow
-                      label="Protect this priority"
-                      value={item.protected}
-                      disabled={disabled}
-                      onChange={(value) => patch({ protected: value })}
-                    />
-                  )}
-                  <Action
-                    label={`Remove ${title.toLowerCase()} item ${index + 1}`}
-                    disabled={disabled}
-                    destructive
-                    onPress={() =>
-                      confirm(
-                        `Remove ${item.name || "item"}?`,
-                        "Remove this stated item from your draft. Save the financial profile to commit the change.",
-                        () =>
-                          setItems(
-                            kind,
-                            items.filter((_, i) => i !== index),
-                          ),
-                        true,
-                      )
-                    }
-                  />
-                </Section>
-              );
-            })}
-            <Action
-              label={`Add ${title.toLowerCase()}`}
-              disabled={disabled}
-              onPress={() => {
-                const entry = {
-                  id: randomUUID(),
-                  name: "",
-                  amountCents: null,
-                  provenance: statement,
-                  ...(dated ? { expectedDate: null } : { dueDay: null }),
-                  ...(kind === "obligations" ? { debtAccountId: null } : {}),
-                  ...(kind === "contributions" ? { goalId: "" } : {}),
-                  ...(kind === "priorities" ? { categoryId: null, protected: false } : {}),
-                };
-                setItems(kind, [...(items ?? []), entry] as NonNullable<
-                  FinanceSetupPlanning[PlanningKind]
-                >);
-              }}
-            />
-            {items === null && (
+                  </Section>
+                );
+              })}
               <Action
-                label={`Confirm no ${title.toLowerCase()}`}
+                label={only === "obligations" ? "Add bill" : `Add ${title.toLowerCase()}`}
                 disabled={disabled}
-                onPress={() => setItems(kind, [])}
+                onPress={() => {
+                  const entry = {
+                    id: randomUUID(),
+                    name: "",
+                    amountCents: null,
+                    provenance: statement,
+                    ...(dated ? { expectedDate: null } : { dueDay: null }),
+                    ...(kind === "obligations" ? { debtAccountId: null } : {}),
+                    ...(kind === "contributions" ? { goalId: "" } : {}),
+                    ...(kind === "priorities" ? { categoryId: null, protected: false } : {}),
+                  };
+                  setItems(kind, [...(items ?? []), entry] as NonNullable<
+                    FinanceSetupPlanning[PlanningKind]
+                  >);
+                }}
               />
-            )}
-          </Section>
-        );
-      })}
+              {!only && items === null && (
+                <Action
+                  label={`Confirm no ${title.toLowerCase()}`}
+                  disabled={disabled}
+                  onPress={() => setItems(kind, [])}
+                />
+              )}
+            </Section>
+          );
+        })}
       {accounts.isError && (
         <Action label="Retry loading related accounts" onPress={() => void accounts.refetch()} />
       )}
-      {goals.isError && (
+      {!only && goals.isError && (
         <Action label="Retry loading financial goals" onPress={() => void goals.refetch()} />
       )}
     </>
@@ -924,10 +947,12 @@ function PayrollLoader() {
       initial={configuration.data.income.value}
       accounts={
         configuration.data.accounts.state === "loaded"
-          ? configuration.data.accounts.value.accounts.map((account) => ({
-              value: account.id,
-              label: `${account.institution} · ${account.name}`,
-            }))
+          ? byDisplayName(configuration.data.accounts.value.accounts, financeAccountLabel).map(
+              (account) => ({
+                value: account.id,
+                label: financeAccountLabel(account),
+              }),
+            )
           : null
       }
     />

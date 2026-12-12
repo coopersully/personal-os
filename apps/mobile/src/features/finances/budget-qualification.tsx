@@ -10,6 +10,7 @@ import { EnumChoice } from "../../components/forms/enum-choice";
 import { Action, Actions, ToggleRow } from "../../components/forms/form-rows";
 import { PaddedSurfaceRows } from "../../components/forms/section-content";
 import { SettingsAccentProvider } from "../../components/settings-accent";
+import { byDisplayName } from "../../lib/display-order";
 import { monthName, useCurrentSession, writeFailure } from "./budget-write";
 import { useFinance, useFinanceRead } from "./data";
 import { financeLabel, formatMoney } from "./presentation";
@@ -58,7 +59,7 @@ function ScopeDetails({
       </Card>
       <Section title="Accounts">
         <Card rows>
-          {scope.accountIds.map((id) => (
+          {byDisplayName(scope.accountIds, accountName).map((id) => (
             <FinanceRow key={id} title={accountName(id)} icon="finances" />
           ))}
         </Card>
@@ -283,22 +284,24 @@ export function BudgetScope({ month }: { month: string }) {
                   </Card>
                   <Section title="Budget accounts">
                     <Card rows>
-                      {accounts.data?.accounts.map((account) => (
-                        <ToggleRow
-                          key={account.id}
-                          label={account.name}
-                          detail={account.currencyCode ?? "Currency unspecified"}
-                          value={accountIds.includes(account.id)}
-                          disabled={pending}
-                          onChange={(value) =>
-                            setAccountIds((list) =>
-                              value
-                                ? [...list.filter((id) => id !== account.id), account.id]
-                                : list.filter((id) => id !== account.id),
-                            )
-                          }
-                        />
-                      ))}
+                      {byDisplayName(accounts.data?.accounts, (account) => account.name).map(
+                        (account) => (
+                          <ToggleRow
+                            key={account.id}
+                            label={account.name}
+                            detail={account.currencyCode ?? "Currency unspecified"}
+                            value={accountIds.includes(account.id)}
+                            disabled={pending}
+                            onChange={(value) =>
+                              setAccountIds((list) =>
+                                value
+                                  ? [...list.filter((id) => id !== account.id), account.id]
+                                  : list.filter((id) => id !== account.id),
+                              )
+                            }
+                          />
+                        ),
+                      )}
                     </Card>
                   </Section>
                   <Actions inset={false}>

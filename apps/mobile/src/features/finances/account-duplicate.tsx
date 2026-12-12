@@ -6,6 +6,7 @@ import { router, Stack, useLocalSearchParams } from "expo-router";
 import { useEffect, useRef, useState } from "react";
 import { Alert } from "react-native";
 import { toast } from "sonner-native";
+import { byDisplayName } from "../../lib/display-order";
 import { useFinance, useFinanceRead } from "./data";
 import { InstitutionLogo } from "./institution-logo";
 import { confirmedRejection } from "./mutations";
@@ -254,8 +255,9 @@ export function FinanceAccountDuplicate() {
       ?.filter((group) => group.accountIds.includes(id))
       .flatMap((group) => group.accountIds),
   );
-  const candidates =
-    query.data?.accounts.filter((item) => item.id !== id && related.has(item.id)) ?? [];
+  const candidates = byDisplayName(query.data?.accounts, (item) => item.name).filter(
+    (item) => item.id !== id && related.has(item.id),
+  );
   return (
     <FinanceScreen title="Review duplicate">
       <Stack.Screen options={{ title: "duplicate account" }} />

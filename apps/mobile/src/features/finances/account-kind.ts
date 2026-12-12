@@ -4,6 +4,7 @@ import {
   financeAccountRoleLabels,
   suggestFinanceAccountStructure,
 } from "@personal-os/domain";
+import { byDisplayName } from "../../lib/display-order";
 
 /** Each account's role and parent: what the person confirmed, else nohmi's guess. */
 export function accountStructure(accounts: readonly FinanceAccount[]) {
@@ -34,7 +35,7 @@ export function accountKindLabel(
   return structure?.role ? financeAccountRoleLabels[structure.role] : kindFallback[account.kind];
 }
 
-/** Accounts in reading order: each account, then the vaults inside it. */
+/** Accounts A–Z, with the vaults inside each account ordered A–Z as a group. */
 export function accountsInOrder(
   accounts: readonly FinanceAccount[],
   structure: Map<string, FinanceAccountStructure>,
@@ -45,10 +46,11 @@ export function accountsInOrder(
     return parent && ids.has(parent) ? parent : null;
   };
   const out: { account: FinanceAccount; parent: FinanceAccount | null }[] = [];
-  for (const account of accounts) {
+  const sorted = byDisplayName(accounts, (account) => account.name);
+  for (const account of sorted) {
     if (parentOf(account)) continue;
     out.push({ account, parent: null });
-    for (const child of accounts)
+    for (const child of sorted)
       if (parentOf(child) === account.id) out.push({ account: child, parent: account });
   }
   return out;

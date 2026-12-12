@@ -9,6 +9,7 @@ import type {
 import { useEffect, useRef, useState } from "react";
 import { ActivityIndicator, Text, View } from "react-native";
 import { toast } from "sonner-native";
+import { byDisplayName } from "../../lib/display-order";
 import { spacing, useTheme } from "../../theme";
 import { useBankLink } from "./bank-link";
 import { useCurrentSession } from "./budget-write";
@@ -302,7 +303,7 @@ export function MailAccountsStep({ common, next }: { common: Common; next: () =>
               ? "Your Mail has 1 account that isn’t linked."
               : `Your Mail has ${finds.length} accounts that aren’t linked.`}
           </Lead>
-          {finds.map((find) => (
+          {byDisplayName(finds, mailFindName).map((find) => (
             <View key={find.id} style={[card(t), { gap: spacing.md }]}>
               <View accessible accessibilityLabel={`${mailFindName(find)}, ${detail(find)}`}>
                 <Text style={{ color: t.ink, fontSize: 17, fontWeight: "600" }}>

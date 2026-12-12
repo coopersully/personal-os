@@ -3746,8 +3746,11 @@ describe("Personal OS web app", () => {
     ["/finances/plan", "Plan", "page"],
     ["/finances/assistant", "Assistant", "page"],
     ["/finances/chat", "Chat", "panes"],
-  ])("names the Expo Finance page at %s in the shared header", async (pathname, title, mode) => {
-    setup(pathname, {
+    ["/finances/assistant?view=Conversation", "Assistant", "panes"],
+    ["/finances/assistant?view=Activity", "Assistant", "page"],
+  ])("names the Expo Finance page at %s in the shared header", async (url, title, mode) => {
+    const pathname = new URL(url, "http://localhost").pathname;
+    setup(url, {
       pathname,
       owns: (path) => path === pathname,
       render: (active) => active && <div>Finance body</div>,

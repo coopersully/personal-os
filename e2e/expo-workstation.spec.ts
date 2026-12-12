@@ -68,11 +68,13 @@ test("Expo Finances keeps a single page title and usable controls at phone and d
         .evaluate((node) => node.scrollWidth - node.clientWidth),
     )
     .toBeLessThanOrEqual(1);
-  await page.goto("/finances/chat");
-  await expect(workspace.getByPlaceholder(/How much did I spend/)).toBeInViewport({
-    ratio: 1,
-    timeout: 30_000,
-  });
+  for (const path of ["/finances/chat", "/finances/assistant?view=Conversation"]) {
+    await page.goto(path);
+    await expect(workspace.getByPlaceholder(/How much did I spend/)).toBeInViewport({
+      ratio: 1,
+      timeout: 30_000,
+    });
+  }
 });
 
 test("Expo workstation keeps a chat draft and a deferred decision across independent sessions", async ({

@@ -41,16 +41,19 @@ export function FinanceScreen({
   children,
   scroll = true,
   tabBar = false,
+  browserPage = tabBar,
 }: PropsWithChildren<{
   title: string;
   scroll?: boolean;
   /** Set on the five Finances tab pages; detail and editor routes open above the tabs. */
   tabBar?: boolean;
+  /** Includes the browser chat route, which has no native tab of its own. */
+  browserPage?: boolean;
 }>) {
   useFinanceRefresh(refreshKeys[title] ?? noKeys);
   const t = useTheme();
   const frame = useContext(FinanceBrowserFrame);
-  const showHeading = !tabBar || !frame?.shellTitle;
+  const showHeading = !browserPage || !frame?.shellTitle;
   const heading = (
     <Text
       accessibilityRole="header"
@@ -64,7 +67,7 @@ export function FinanceScreen({
       chrome
       scroll={scroll}
       tabBar={tabBar}
-      contentMaxWidth={frame?.shellTitle && tabBar ? 944 : undefined}
+      contentMaxWidth={frame?.shellTitle && browserPage ? 944 : undefined}
     >
       <View
         style={{ gap: spacing.lg, paddingTop: 8, ...(!scroll ? { flex: 1, minHeight: 0 } : {}) }}

@@ -9,6 +9,7 @@ import { Navigator, Slot } from "expo-router";
 import { useContext } from "react";
 import { View } from "react-native";
 import { FinanceBrowserFrame } from "../../../features/finances/browser-frame";
+import { expandedFinanceRoute } from "../../../features/finances/web-route";
 import { WebWorkspaceActive } from "../../../navigation/web-workspace-slot";
 import { useTheme } from "../../../theme";
 
@@ -21,20 +22,10 @@ function FinanceContent() {
   const location = useRendererLocation();
   const theme = useTheme();
   const shellTitle = useRendererPageHeader();
-  // The expanded desktop views retain bulk tools and detailed layout preferences.
-  const detailed = [
-    "/finances",
-    "/finances/accounts",
-    "/finances/spending",
-    "/finances/plan",
-    // A linked transaction opens the full ledger at that transaction.
-    "/finances/transactions",
-  ].includes(location.pathname.replace(/\/+$/, ""));
-  const params = new URLSearchParams(location.search);
-  params.set("layout", "expanded");
+  const detailed = expandedFinanceRoute(location.pathname, location.search);
   const action = detailed ? (
     <RendererLink
-      to={`${location.pathname}?${params}`}
+      to={detailed}
       style={{
         minHeight: 44,
         display: "flex",

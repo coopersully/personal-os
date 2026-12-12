@@ -1,7 +1,26 @@
 import { expect, it } from "vitest";
-import { expoFinanceAlias, isExpoFinanceRoute } from "./web-route";
+import { expandedFinanceRoute, expoFinanceAlias, isExpoFinanceRoute } from "./web-route";
 
 const id = "10000000-0000-4000-8000-000000000001";
+
+it.each([
+  ["/finances/plan", "?view=Cash+flow", "/finances/cashflow?layout=expanded"],
+  ["/finances/plan/", "?view=Wealth", "/finances/wealth?layout=expanded"],
+  ["/finances/plan", "?view=Budget", "/finances/plan?layout=expanded"],
+  [
+    "/finances/transactions",
+    `?transactionId=${id}`,
+    `/finances/transactions?transactionId=${id}&layout=expanded`,
+  ],
+  [
+    "/finances/accounts",
+    "?accountSearch=Chase",
+    "/finances/accounts?accountSearch=Chase&layout=expanded",
+  ],
+  ["/finances/assistant", "?view=Activity", null],
+])("opens the matching detailed view for %s%s", (path, search, target) => {
+  expect(expandedFinanceRoute(path, search)).toBe(target);
+});
 
 it("reopens only valid scopes from a spending drilldown", () => {
   const origin = JSON.stringify({

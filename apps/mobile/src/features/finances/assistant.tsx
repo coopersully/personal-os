@@ -154,7 +154,7 @@ export function FinanceAssistantScreen() {
     router.setParams({ view: "Conversation" });
   };
   useEffect(() => {
-    if (view === "Activity" || view === "Conversation" || view === "For you") setMode(view);
+    setMode(view === "Activity" || view === "Conversation" ? view : "For you");
   }, [view]);
   return (
     <FinanceScreen title="Assistant" scroll={mode !== "Conversation"} tabBar>

@@ -1361,6 +1361,11 @@ function AuthenticatedApp({ user }: { user: User }) {
       : activeWorkspaceSection(sectionOwner, location.pathname, location.search));
   const isCalendarWorkspace = activeWorkspace?.id === "calendar";
   const expoWorkspace = useContext(ExpoWorkspaceContext);
+  const isFinanceConversation =
+    (shellPathname === "/finances/chat" ||
+      (shellPathname === "/finances/assistant" &&
+        new URLSearchParams(location.search).get("view") === "Conversation")) &&
+    expoWorkspace?.owns(shellPathname, location.search);
   const isMessageView = shellPathname.endsWith("/messages") || shellPathname === "/agent-chat";
   const isSpatialCalendar = shellPathname === "/calendar";
   const navigationOwner = navigationOwnerForLocation(location.pathname);
@@ -1604,10 +1609,7 @@ function AuthenticatedApp({ user }: { user: User }) {
           contentMode={
             !navigationSection &&
             !isMessageView &&
-            (isCalendarWorkspace ||
-              isMailInbox ||
-              (shellPathname === "/finances/chat" &&
-                expoWorkspace?.owns(shellPathname, location.search)))
+            (isCalendarWorkspace || isMailInbox || isFinanceConversation)
               ? "panes"
               : "page"
           }

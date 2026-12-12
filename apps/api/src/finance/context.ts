@@ -392,7 +392,9 @@ export async function executeFinanceIdempotently<T extends Record<string, unknow
           if (existing?.status === "completed" || existing?.status === "failed") return;
           const failure = {
             completedAt: new Date(),
-            error: { message: error instanceof Error ? error.message : "Unknown Finance error" },
+            // Driver messages can contain the complete statement and private bind values.
+            // The receipt only needs a terminal outcome. Surface the original exception to the caller.
+            error: { message: "Finance operation failed." },
             leaseExpiresAt: null,
             status: "failed" as const,
             updatedAt: new Date(),

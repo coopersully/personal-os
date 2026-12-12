@@ -3,6 +3,7 @@ export * from "./finance/configuration.js";
 import { z } from "zod";
 import { financeAccountBalancesSchema } from "./finance/account-balances.js";
 import { financeAccountRoleSchema } from "./finance/account-role.js";
+import { maxFinanceStoredAmount } from "./finance/common.js";
 import { financeObligationPlanningEvidenceSchema } from "./finance/planning-evidence.js";
 
 export * from "./finance/account-role.js";
@@ -1614,6 +1615,8 @@ export const createFinanceAccountInputSchema = z.object({
   balance: z
     .number()
     .finite()
+    .min(-maxFinanceStoredAmount - 0.01)
+    .max(maxFinanceStoredAmount)
     .nullable()
     .default(null)
     .superRefine((value, context) => {
@@ -1638,7 +1641,7 @@ export type CreateFinanceAccountInput = z.infer<typeof createFinanceAccountInput
 export const createFinanceTransactionInputSchema = z.object({
   idempotencyKey: financeCreationKey.optional(),
   accountId: idSchema,
-  amount: moneySchema,
+  amount: moneyInputSchema.max(maxFinanceStoredAmount),
   category: categorySchema.nullable().default(null),
   categoryConfidence: z.number().min(0).max(1).nullable().default(null),
   date: z.iso.date(),

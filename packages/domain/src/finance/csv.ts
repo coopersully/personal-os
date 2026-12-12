@@ -1,3 +1,5 @@
+import { maxFinanceStoredAmount } from "./common.js";
+
 /** The server accepts at most this many characters of CSV in one import. */
 export const financeCsvLimit = 1_000_000;
 
@@ -104,7 +106,7 @@ function signedAmount(value: string) {
   const normalized = value.replace(/^\((.*)\)$/, "-$1").replace(/^([+-]?)\$\s*/, "$1");
   if (!/^[+-]?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d{1,2})?$/.test(normalized)) return null;
   const amount = Number(normalized.replaceAll(",", ""));
-  return amount !== 0 && Math.abs(amount) <= 21_474_836.47 ? amount : null;
+  return amount !== 0 && Math.abs(amount) <= maxFinanceStoredAmount ? amount : null;
 }
 
 export function financeCsvIdentity(

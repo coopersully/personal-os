@@ -53,3 +53,19 @@ missing forecast days and the mounted web unknown-amount state. The first upgrad
 the wrong SQL column name and the wallet test expected a number for missing cash. Both were
 corrected before rerun. Biome checked 20 changed TypeScript files. Drizzle generation against
 a copy of the final snapshots reported no schema changes. No production access or release.
+
+## Publication checks
+
+All four GitHub drafts target main and link this checklist. Published split heads are
+`e2b59817` (approval), `0aa7f7df` (transfers) and `1acf0379` (questions). The balance source
+was checked at `af717124`. Each split merged cleanly into the balance tree in a local
+`git merge-tree` simulation. All 19 main journal entries matched exactly and both added SQL
+files matched the original draft bytes. No review comments required a change at publication.
+
+The TypeScript compiler checked the combined changed sources in memory with zero diagnostics
+across 33 server, database and domain files and two web files. Import boundaries, the icon
+contract and diff whitespace passed. Focused esbuild bundles passed for the glance service
+(31 local modules) and web Finance page (120 local modules), with package imports external.
+The shared verification runner returned 75 on repeated admission attempts. Full package
+typechecks and builds are still pending along with hosted checks. These results do not
+establish release readiness.

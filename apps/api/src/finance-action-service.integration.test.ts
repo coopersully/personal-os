@@ -5033,6 +5033,8 @@ describe.sequential("finance action service", () => {
     await database.db.insert(financeBudgets).values([
       { category: "Replacement groceries", limit: 4_000, month: "2026-11", userId },
       { category: "Legacy removed category", limit: 2_500, month: "2026-11", userId },
+      { category: "Third", limit: 2_000, month: "2026-11", userId },
+      { category: "Fourth", limit: 1_000, month: "2026-11", userId },
     ]);
     const outcome = await createFinanceActionService({
       db: database.db,
@@ -5055,13 +5057,16 @@ describe.sequential("finance action service", () => {
       { principal: agent(userId), requestId: "budget-plan-replacement-summary" },
     );
     if (outcome.status !== "pending_review") throw new Error("Expected a pending review.");
-    const summary = outcome.review.changes[0]?.summary ?? "";
-    expect(summary).toContain("Replace true");
-    expect(summary).toContain("Replacement groceries $40.00 → replaced");
-    expect(summary).toContain("Legacy removed category $25.00 → removed");
-    expect(summary).toContain("Set 2026-11 Replacement groceries allocation to $123.45");
-    expect(summary.length).toBeLessThanOrEqual(500);
-
+    expect(outcome.review.changes.map((row) => row.summary)).toEqual([
+      "Change 2026-11 Replacement groceries from $40.00 to $123.45.",
+      "Set 2026-11 Replacement transit allocation to $67.89 (2 allocations).",
+      expect.stringMatching(/^Remove 2026-11 /),
+      expect.stringMatching(/^Remove 2026-11 /),
+      expect.stringMatching(/^Remove 2026-11 /),
+    ]);
+    expect(outcome.review.changes).toContainEqual(
+      expect.objectContaining({ summary: "Remove 2026-11 Fourth allocation of $10.00." }),
+    );
     const retained = await createFinanceActionService({
       db: database.db,
       finances: { setBudgetPlan: vi.fn() } as never,
@@ -5080,9 +5085,10 @@ describe.sequential("finance action service", () => {
       { principal: agent(userId), requestId: "budget-plan-retained-summary" },
     );
     if (retained.status !== "pending_review") throw new Error("Expected a pending review.");
-    expect(retained.review.changes[0]?.summary).toContain("Replace false");
-    expect(retained.review.changes[0]?.summary).toContain(
-      "Legacy removed category $25.00 → retained",
+    expect(retained.review.changes).toContainEqual(
+      expect.objectContaining({
+        summary: "Keep 2026-11 Legacy removed category allocation of $25.00.",
+      }),
     );
   });
 
@@ -5117,6 +5123,9 @@ describe.sequential("finance action service", () => {
       finances: { setBudgetPlan } as never,
       now: () => now,
     });
+    await database.db
+      .insert(financeBudgets)
+      .values({ category: "Older", limit: 100, month: "2026-12", userId });
     const queued = await service.performDirect(
       "budget_plan",
       {
@@ -5133,11 +5142,27 @@ describe.sequential("finance action service", () => {
     if (queued.status !== "pending_review") throw new Error("Expected a pending Finance review.");
     const revision = queued.review.expectedRevision;
     if (!revision) throw new Error("Expected a bounded revision.");
+    const principal = user(userId);
+    const first = await service.readReviewManifest(queued.review.id, principal);
+    expect(first.changes).toHaveLength(100);
+    expect(first.approvalProof).toBeNull();
+    if (!first.nextCursor) throw new Error("Expected additional sources");
+    await expect(
+      service.approve(queued.review.id, { principal, requestId: "missing-proof" }),
+    ).rejects.toMatchObject({ code: "conflict" });
+    expect(setBudgetPlan).not.toHaveBeenCalled();
+    const end = await service.readReviewManifest(queued.review.id, principal, first.nextCursor);
+    if (!end.approvalProof) throw new Error("Missing complete proof");
+    expect(end.changes).toHaveLength(1);
+    expect([...first.changes, ...end.changes]).toContainEqual(
+      expect.objectContaining({ summary: "Remove 2026-12 Older allocation of $1.00." }),
+    );
     expect(revision).toHaveLength(64);
     expect(revision.length).toBeLessThanOrEqual(128);
     await expect(
       service.approve(queued.review.id, {
         principal: user(userId),
+        manifestProof: end.approvalProof,
         requestId: "maximum-budget-plan-approve",
       }),
     ).resolves.toMatchObject({ result: { id: "maximum-plan" }, status: "applied" });

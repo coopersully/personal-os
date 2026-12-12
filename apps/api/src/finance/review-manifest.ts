@@ -45,12 +45,13 @@ export function reviewManifest(
   principal: Principal,
   key: string,
   now: Date,
+  direct = false,
 ) {
   const digest = reviewManifestDigest(items);
   const { manifestDigest, itemFingerprints } = review.privatePayload;
   if (
     review.userId !== principal.userId ||
-    review.actionKind !== "maintenance_turn" ||
+    (review.actionKind === "maintenance_turn") === direct ||
     review.status !== "pending" ||
     !items.length ||
     (manifestDigest !== undefined && manifestDigest !== digest) ||
@@ -62,10 +63,10 @@ export function reviewManifest(
   )
     throw stale();
   const changes = items.flatMap((item) =>
-    financeActionReviewSchema.shape.changes.parse(item.safeChanges),
+    financeActionReviewSchema.shape.changes.element.array().min(1).parse(item.safeChanges),
   );
   const refs = items.flatMap((item) =>
-    financeActionReviewSchema.shape.sourceRefs.parse(item.sourceRefs),
+    financeActionReviewSchema.shape.sourceRefs.element.array().parse(item.sourceRefs),
   );
   if (
     stableFinanceActionInput(review.safeChanges) !==
@@ -132,4 +133,28 @@ export function reviewManifest(
         throw stale();
     },
   };
+}
+
+/** Direct reviews retain the entire proposal in one locked row. Only the list
+ * projection is bounded. Bind long proposals to the same page proof as a turn. */
+export function directReviewManifest(review: Review, principal: Principal, key: string, now: Date) {
+  const item = {
+    ordinal: 0,
+    fingerprint: review.fingerprint,
+    safeChanges: review.safeChanges,
+    sourceRefs: review.sourceRefs,
+  };
+  return reviewManifest(
+    {
+      ...review,
+      safeChanges: item.safeChanges.slice(0, pageSize),
+      sourceRefs: item.sourceRefs.slice(0, pageSize),
+      privatePayload: { itemFingerprints: [review.fingerprint] },
+    },
+    [item],
+    principal,
+    key,
+    now,
+    true,
+  );
 }

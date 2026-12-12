@@ -70,6 +70,7 @@ import {
   projectFinanceActionQuestion,
 } from "./finance/action-question-projection.js";
 import { isActiveBudgetAction } from "./finance/budget-authority.js";
+import { monthlyBudgetImpact } from "./finance/budget-impact.js";
 import { commitFinanceCandidateEffects } from "./finance/candidate-effect-receipt.js";
 import { lockFinanceEffectOwner } from "./finance/conversation-causality.js";
 import {
@@ -83,7 +84,11 @@ import {
 } from "./finance/execution-owner-guard.js";
 import { createFinanceMaintenanceControlRecovery } from "./finance/maintenance-control-recovery.js";
 import { normalizedMerchant as normalizedMerchantRuleKey } from "./finance/merchant-identity.js";
-import { reviewManifest, reviewManifestDigest } from "./finance/review-manifest.js";
+import {
+  directReviewManifest,
+  reviewManifest,
+  reviewManifestDigest,
+} from "./finance/review-manifest.js";
 import {
   financeActionFingerprint,
   financeCandidateActionFingerprint,
@@ -433,7 +438,7 @@ function reviewFromRow(row: typeof financeAgentActionReviews.$inferSelect): Fina
   return financeActionReviewSchema.parse({
     actionKind: row.actionKind,
     assumptions: payload.assumptions ?? [],
-    changes: row.safeChanges,
+    changes: row.safeChanges.slice(0, 100),
     expectedRevision: row.expectedRevision,
     fingerprint: row.fingerprint,
     id: row.id,
@@ -441,7 +446,7 @@ function reviewFromRow(row: typeof financeAgentActionReviews.$inferSelect): Fina
     requestedAt: row.createdAt.toISOString(),
     requestingAgentId: row.requestingAgentId,
     runId: row.maintenanceRunId,
-    sourceRefs: row.sourceRefs,
+    sourceRefs: row.sourceRefs.slice(0, 100),
     status: row.status,
   });
 }
@@ -541,9 +546,7 @@ export function createFinanceActionService({
         actionKind,
         actionKind === "budget_plan" ? { ...input, userId } : input,
       ),
-      // Public review projections are capped by the domain contract; the
-      // complete private input remains available for transactional revalidation.
-      sourceRefs: sourceRefs.slice(0, 100),
+      sourceRefs,
     });
 
     switch (actionKind) {
@@ -780,7 +783,13 @@ export function createFinanceActionService({
               cadence: item.cadence,
             })),
           });
-          const total = allocations.reduce((sum, allocation) => sum + allocation.limit, 0);
+          const { changes, total } = monthlyBudgetImpact(
+            String(plan.month),
+            plan.replace === true,
+            allocations,
+            categories,
+            currentBudgets,
+          );
           if (capacity !== null && total > capacity && !plan.acknowledgeOverAllocation)
             return missing(
               "Budget allocations exceed reliable monthly income. Acknowledge the intentional over-allocation to continue.",
@@ -803,20 +812,6 @@ export function createFinanceActionService({
             payAccount: payAccount ? [payAccount.id, payAccount.updatedAt.toISOString()] : null,
             obligations: obligations.map((item) => [item.id, item.updatedAt.toISOString()]),
           });
-          const incomingCategoryNames = new Set(categories.map((category) => category.name));
-          const existingDetails = currentBudgets.map((budget) => {
-            const disposition =
-              plan.replace === true
-                ? incomingCategoryNames.has(budget.category)
-                  ? "replaced"
-                  : "removed"
-                : "retained";
-            return `${budget.category} $${(budget.limit / 100).toFixed(2)} → ${disposition}`;
-          });
-          const boundedExistingDetails = existingDetails.slice(0, 3).join("; ").slice(0, 220);
-          const existingSummary = currentBudgets.length
-            ? ` Existing ${currentBudgets.length} allocation${currentBudgets.length === 1 ? "" : "s"}: ${boundedExistingDetails}${currentBudgets.length > 3 ? "; additional allocations omitted" : ""}.`
-            : " No existing allocations.";
           return prepared(
             {
               ...plan,
@@ -825,11 +820,7 @@ export function createFinanceActionService({
                 : {}),
             },
             revision,
-            allocations.map((item, index) => ({
-              entityId: item.categoryId,
-              entityType: "finance_budget",
-              summary: `${index === 0 ? `Replace ${String(plan.replace)}.${existingSummary} ` : ""}Set ${String(plan.month)} ${categories.find((category) => category.id === item.categoryId)?.name ?? "selected category"} allocation to $${item.limit.toFixed(2)} (${allocations.length} allocations).`,
-            })),
+            changes,
             [
               ...categories.map((item) => localSource(item.id, item.updatedAt.toISOString())),
               ...ownedGoals.map((item) => localSource(item.id, item.updatedAt.toISOString())),
@@ -2858,7 +2849,15 @@ export function createFinanceActionService({
       )
       .orderBy(desc(financeAgentActionReviews.updatedAt));
     const existing = pending.find((row) => row.fingerprint === prepared.fingerprint);
-    if (existing) return reviewFromRow(existing);
+    if (
+      existing &&
+      existing.expectedRevision === prepared.expectedRevision &&
+      stableFinanceActionInput(existing.safeChanges) ===
+        stableFinanceActionInput(prepared.safeChanges) &&
+      stableFinanceActionInput(existing.sourceRefs) ===
+        stableFinanceActionInput(prepared.sourceRefs)
+    )
+      return reviewFromRow(existing);
     const keys = new Set(prepared.semanticTargetKeys);
     const stale = pending.filter(
       (row) =>
@@ -3840,6 +3839,8 @@ export function createFinanceActionService({
             eq(financeAgentActionReviews.id, id),
           ),
         );
+      if (review && review.actionKind !== "maintenance_turn")
+        return directReviewManifest(review, principal, reviewSigningKey, now()).page(cursor);
       const candidateId = review?.privatePayload.candidateId;
       if (!review || review.actionKind !== "maintenance_turn" || typeof candidateId !== "string")
         throw new AppError("not_found", "Finance maintenance review not found.");
@@ -4015,6 +4016,24 @@ export function createFinanceActionService({
             .where(eq(financeAgentActionReviews.id, review.id));
           return current;
         }
+        if (
+          stableFinanceActionInput(current.safeChanges) !==
+            stableFinanceActionInput(review.safeChanges) ||
+          stableFinanceActionInput(current.sourceRefs) !==
+            stableFinanceActionInput(review.sourceRefs)
+        ) {
+          await tx
+            .update(financeAgentActionReviews)
+            .set({ status: "superseded", updatedAt: now() })
+            .where(eq(financeAgentActionReviews.id, review.id));
+          return {
+            candidateSuperseded: true as const,
+            message: "This preview has changed. Request a fresh review before approving.",
+          };
+        }
+        directReviewManifest(review, context.principal, reviewSigningKey, now()).requireComplete(
+          context.manifestProof,
+        );
         const result = await applyPrepared(
           current,
           actionContext,

@@ -154,6 +154,7 @@ import {
   requireActiveBudgetAuthority,
 } from "./finance/budget-authority.js";
 import { createFinanceBudgetBucketService } from "./finance/budget-bucket-service.js";
+import { monthlyBudgetImpact } from "./finance/budget-impact.js";
 import { readFinanceRolloverSettings } from "./finance/budget-rollover-service.js";
 import { isCreditCardPaymentMovement, settledCardPaymentIds } from "./finance/card-payment.js";
 import { cardPurposeReviewReason } from "./finance/card-purpose-review.js";
@@ -8928,7 +8929,13 @@ export function createFinanceService({
             cadence: item.cadence,
           })),
         });
-        const total = input.allocations.reduce((sum, allocation) => sum + allocation.limit, 0);
+        const { total } = monthlyBudgetImpact(
+          input.month,
+          input.replace,
+          input.allocations,
+          categoryRows,
+          currentBudgets,
+        );
         if (capacity !== null && total > capacity && !input.acknowledgeOverAllocation) {
           throw new AppError(
             "invalid_request",

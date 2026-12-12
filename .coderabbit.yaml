@@ -31,7 +31,6 @@ reviews:
   tools:
     github-checks:
       enabled: true
-      timeout_ms: 900000
     actionlint:
       enabled: true
     biome:

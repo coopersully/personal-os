@@ -28,8 +28,7 @@ design governance documents as code guidelines.
 
 Custom public-safety and external-boundary checks begin in warning mode. The repository's
 deterministic checks remain authoritative until those prompts have demonstrated low false-positive
-rates. The GitHub Checks timeout is 15 minutes because the complete CI workflow can exceed the
-default 90-second integration timeout.
+rates. The provider controls how long it waits for GitHub checks. Inspect the final GitHub results separately.
 
 ### Deterministic security evidence
 
@@ -67,8 +66,7 @@ external boundary and its remaining failure modes auditable.
   Checks, and code-scanning ingestion; repository maintainers own workflow policy.
 - **Authority and transport:** Event-scoped `GITHUB_TOKEN` permissions authorize HTTPS GitHub API
   and SARIF uploads. No long-lived repository secret is introduced.
-- **Time and capacity:** Individual jobs use GitHub-hosted runner limits; CodeRabbit check polling is
-  bounded to 15 minutes. Queuing, rate limits, or service incidents can delay evidence.
+- **Time and capacity:** The new GitHub jobs have 10 or 15 minute timeouts. Queuing, rate limits, or service incidents can delay evidence.
 - **Commit point and delivery semantics:** A completed check run or accepted SARIF upload is the
   durable observation. Event delivery is at-least-once, so workflows and uploads must be safe to
   rerun for the same commit.
@@ -86,8 +84,7 @@ external boundary and its remaining failure modes auditable.
   versioned `.coderabbit.yaml` policy and GitHub App installation.
 - **Authority and transport:** The installed GitHub App reads public PR content and publishes review
   and Check results over provider-managed HTTPS. Repository secrets are not supplied.
-- **Time and capacity:** GitHub Check polling is bounded to 15 minutes; provider queues and rate
-  limits can delay or omit a review.
+- **Time and capacity:** Provider queues, polling limits and rate limits can delay or omit a review.
 - **Commit point and delivery semantics:** A GitHub review or completed Check is the durable result.
   Delivery may be retried or superseded by incremental reviews, so the PR head SHA remains the
   correlation key.

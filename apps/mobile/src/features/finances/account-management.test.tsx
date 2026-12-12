@@ -557,6 +557,29 @@ it("offers only the actions that apply to a manual account", async () => {
   expect(screen.queryByRole("button", { name: "Review duplicate" })).toBeNull();
 });
 
+it("shows the history gap and opens Spending for statement checks", async () => {
+  h.params = { id: linked.id };
+  const message = "Some transactions may be missing from August.";
+  h.api.listFinanceAccounts.mockResolvedValue(
+    accounts([
+      {
+        ...linked,
+        synchronization: {
+          ...synchronization,
+          failureCode: "plaid_account_history_gap",
+          state: "blocked",
+          message,
+        },
+      },
+    ]),
+  );
+  mount(<FinanceAccountScreen />);
+  expect(await screen.findByText(message)).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Check statements" }));
+  expect(h.push).toHaveBeenCalledWith("/finances/spending");
+  expect(screen.getByRole("button", { name: "Sync account" })).toBeTruthy();
+});
+
 it("syncs a connected account with one toast and refreshes its freshness", async () => {
   h.params = { id: linked.id };
   const provider = Promise.withResolvers<number>();

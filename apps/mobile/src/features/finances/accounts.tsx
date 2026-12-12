@@ -63,13 +63,15 @@ function AccountList() {
                   account.accountMask ? `••${account.accountMask}` : null,
                   csvFed(account)
                     ? "CSV imports"
-                    : account.status === "needs_reauth"
-                      ? "Reconnect needed"
-                      : account.status === "manual"
-                        ? "Manual"
-                        : account.lastSyncedAt
-                          ? `Updated ${new Date(account.lastSyncedAt).toLocaleDateString()}`
-                          : "Not synced",
+                    : account.synchronization?.failureCode === "plaid_account_history_gap"
+                      ? "History needs checking"
+                      : account.status === "needs_reauth"
+                        ? "Reconnect needed"
+                        : account.status === "manual"
+                          ? "Manual"
+                          : account.lastSyncedAt
+                            ? `Updated ${new Date(account.lastSyncedAt).toLocaleDateString()}`
+                            : "Not synced",
                   !account.includeInPlanning ? "Excluded from planning" : null,
                 ]
                   .filter(Boolean)

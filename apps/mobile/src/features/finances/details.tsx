@@ -82,6 +82,18 @@ export function FinanceAccountScreen() {
                     icon="attention"
                   />
                   <ReconnectBank account={account} />
+                  {account.synchronization?.failureCode === "plaid_account_history_gap" && (
+                    <>
+                      <Copy>{account.synchronization.message}</Copy>
+                      {account.currencyCode === "USD" && (
+                        <FinanceRow
+                          title="Check statements"
+                          icon="receipt"
+                          onPress={() => router.push("/finances/spending")}
+                        />
+                      )}
+                    </>
+                  )}
                   <FinanceRow
                     centered
                     title="Updated"

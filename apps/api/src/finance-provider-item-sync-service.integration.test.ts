@@ -15,6 +15,7 @@ import {
   financeReimbursements,
   financeReviewCases,
   financeTransactionAllocations,
+  financeTransactionCoverage,
   financeTransactions,
   migrateDatabase,
   users,
@@ -471,6 +472,96 @@ describe.sequential("Finance Provider Item synchronization", () => {
     ).toMatchObject([{ syncCursor: "cursor-4" }]);
   });
 
+  it("requires statement evidence for legacy omissions even after an empty successful sync", async () => {
+    const { accounts, userId } = await fixture({ cursor: "already-advanced" });
+    const [present, legacy] = accounts;
+    if (!present?.providerAccountId || !legacy?.providerAccountId)
+      throw new Error("Missing siblings");
+    const snapshot = [
+      remoteAccount(present.providerAccountId),
+      remoteAccount(legacy.providerAccountId),
+    ];
+    const lastSyncedAt = new Date("2026-08-12T12:00:00Z");
+    await database.db
+      .update(financeAccounts)
+      .set({
+        syncState: "blocked",
+        status: "needs_reauth",
+        syncError: "Missing account",
+        syncErrorCategory: "not_found",
+        syncFailureCount: 1,
+        syncRecovery: "operator",
+        syncErrorCode: "plaid_account_missing_from_item",
+        lastSyncedAt,
+      })
+      .where(eq(financeAccounts.id, legacy.id));
+    const cursors: Array<string | null> = [];
+    const provider = service(
+      plaid({
+        getAccounts: async () => snapshot,
+        syncTransactions: async ({ cursor }) => {
+          cursors.push(cursor);
+          return emptyPage("cursor-" + cursors.length);
+        },
+      }),
+    );
+    const sync = () =>
+      provider.syncAccount(present.id, {
+        principal: principal(userId),
+        requestId: crypto.randomUUID(),
+      });
+    const finances = createFinanceService({ db: database.db, now: () => now });
+    const read = async () =>
+      (await finances.listOverview(userId)).accounts.find((row) => row.id === legacy.id);
+    await sync();
+    const blocked = {
+      status: "connected",
+      synchronization: {
+        state: "blocked",
+        failureCode: "plaid_account_history_gap",
+        message: expect.stringContaining("2026-08-12 through 2026-08-16"),
+      },
+    };
+    expect(await read()).toMatchObject(blocked);
+    expect(
+      (await finances.listOverview(userId)).accounts.find((row) => row.id === present.id),
+    ).toMatchObject({ synchronization: { state: "current" } });
+    const gap = () =>
+      database.db.query.financeAccountGaps.findFirst({
+        where: eq(financeAccountGaps.accountId, legacy.id),
+      });
+    expect(await gap()).toMatchObject({
+      previousCursor: null,
+      restoredAt: null,
+      lastObservedAt: lastSyncedAt,
+    });
+    const cover = (fromDate: string, throughDate: string) =>
+      database.db.insert(financeTransactionCoverage).values({
+        accountId: legacy.id,
+        userId,
+        currencyCode: "USD",
+        recordedAt: now,
+        evidenceRef: "checked statement",
+        timezone: "UTC",
+        fromDate,
+        throughDate,
+      });
+    await cover("2026-08-12", "2026-08-13");
+    await cover("2026-08-15", "2026-08-16");
+    await sync();
+    expect(await read()).toMatchObject(blocked);
+    await cover("2026-08-14", "2026-08-14");
+    await sync();
+    expect(await read()).toMatchObject({ synchronization: { state: "current" } });
+    expect(await gap()).toMatchObject({ restoredAt: now });
+    await database.db
+      .delete(financeTransactionCoverage)
+      .where(eq(financeTransactionCoverage.accountId, legacy.id));
+    expect(await read()).toMatchObject(blocked);
+    await sync();
+    expect(await read()).toMatchObject(blocked);
+    expect(cursors).toEqual(["already-advanced", "cursor-1", "cursor-2", "cursor-3"]);
+  });
   it("blocks a linked account omitted from the complete Item snapshot without refreshing its balance", async () => {
     const { accounts, item, userId } = await fixture({ accountCount: 2 });
     const present = accounts[0];

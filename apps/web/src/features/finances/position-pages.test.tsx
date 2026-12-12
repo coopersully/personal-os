@@ -1262,6 +1262,29 @@ it("keeps account evidence visible when its refresh fails and allows source-spec
   );
 });
 
+it("routes an account with missing history to statement checks and keeps sync available", async () => {
+  const message = "Some transactions may be missing from August.";
+  api.listFinanceAccounts.mockResolvedValue({
+    ...(await api.listFinanceAccounts()),
+    accounts: [
+      {
+        ...account,
+        synchronization: {
+          ...account.synchronization,
+          state: "blocked",
+          failureCode: "plaid_account_history_gap",
+          message,
+        },
+      },
+    ],
+  });
+  mount(<FinanceAccountsPage />);
+  expect(await screen.findByText(message)).toBeVisible();
+  expect(
+    screen.getByRole("link", { name: `Check statements for ${account.name}` }),
+  ).toHaveAttribute("href", "/finances/spending");
+  expect(screen.getByRole("button", { name: `Sync ${account.name}` })).toBeEnabled();
+});
 it("syncs blocked accounts without a duplicate heading or unused coverage read", async () => {
   const response = await api.listFinanceAccounts();
   api.listFinanceAccounts.mockResolvedValue({

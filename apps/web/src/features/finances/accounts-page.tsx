@@ -175,15 +175,32 @@ export function FinanceAccountsPage() {
                           onConnected={() => refreshFinancePosition(client)}
                         />
                       ) : (
-                        <Button
-                          size={iconOnly ? "icon-sm" : "sm"}
-                          variant={iconOnly ? "ghost" : "outline"}
-                          aria-label={iconOnly ? `Sync ${account.name}` : undefined}
-                          disabled={sync.isPending}
-                          onClick={() => sync.mutate(account.id)}
-                        >
-                          {iconOnly ? <RefreshIcon aria-hidden="true" /> : "Sync account"}
-                        </Button>
+                        <>
+                          {account.synchronization.failureCode === "plaid_account_history_gap" &&
+                          account.currencyCode === "USD" ? (
+                            <Button
+                              asChild
+                              size={iconOnly ? "icon-sm" : "sm"}
+                              variant={iconOnly ? "ghost" : "outline"}
+                            >
+                              <Link
+                                to="/finances/spending"
+                                aria-label={`Check statements for ${account.name}`}
+                              >
+                                {iconOnly ? <HistoryIcon aria-hidden="true" /> : "Check statements"}
+                              </Link>
+                            </Button>
+                          ) : null}
+                          <Button
+                            size={iconOnly ? "icon-sm" : "sm"}
+                            variant={iconOnly ? "ghost" : "outline"}
+                            aria-label={iconOnly ? `Sync ${account.name}` : undefined}
+                            disabled={sync.isPending}
+                            onClick={() => sync.mutate(account.id)}
+                          >
+                            {iconOnly ? <RefreshIcon aria-hidden="true" /> : "Sync account"}
+                          </Button>
+                        </>
                       )
                     ) : null
                   }

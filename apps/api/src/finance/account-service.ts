@@ -36,6 +36,8 @@ import {
   requireFinanceExecution,
 } from "./context.js";
 
+import { providerHistoryGaps } from "./provider-history-gaps.js";
+
 type AccountChange = {
   expectedUpdatedAt?: string | undefined;
   balance?: number | null | undefined;
@@ -89,11 +91,12 @@ type AccountWithProviderItem = {
   item: typeof financeProviderItems.$inferSelect | null;
 };
 
-function serializeAccountPairs(
+async function serializeAccountPairs(
+  executor: Pick<Database, "select">,
   pairs: AccountWithProviderItem[],
   at: Date,
   includeArtwork = false,
-): FinanceAccount[] {
+): Promise<FinanceAccount[]> {
   if (
     pairs.some(
       ({ account: row, item }) =>
@@ -106,9 +109,22 @@ function serializeAccountPairs(
   ) {
     throw new AppError("conflict", "The Plaid connection topology is inconsistent.");
   }
-  return pairs.map(({ account: row, item }) =>
-    serializeFinanceAccount(row, item ?? undefined, at, includeArtwork),
+  const blocked = await providerHistoryGaps(
+    executor,
+    pairs.flatMap(({ account }) =>
+      account.providerItemRecordId && account.syncState === "current" ? [account.id] : [],
+    ),
+    at,
   );
+  return pairs.map(({ account: row, item }) => {
+    const gap = blocked.get(row.id);
+    return serializeFinanceAccount(
+      gap ? { ...row, ...gap } : row,
+      item ?? undefined,
+      at,
+      includeArtwork,
+    );
+  });
 }
 
 export async function serializeFinanceAccountRows(
@@ -133,6 +149,7 @@ export async function serializeFinanceAccountRows(
     );
   const pairById = new Map(pairs.map((pair) => [pair.account.id, pair]));
   return serializeAccountPairs(
+    executor,
     rows.flatMap((row) => {
       const pair = pairById.get(row.id);
       return pair ? [pair] : [];
@@ -516,7 +533,7 @@ export function createFinanceAccountService(input: { db: Database; now: () => Da
           eq(financeAccounts.providerItemRecordId, financeProviderItems.id),
         )
         .where(eq(financeAccounts.userId, userId));
-      const siblings = serializeAccountPairs(pairs, now(), includeArtwork);
+      const siblings = await serializeAccountPairs(db, pairs, now(), includeArtwork);
       const matching = siblings.filter((item) => accountMatchesQuery(item, query));
       const { accountSemantics, totals } = summarizeFinanceAccounts(
         matching,

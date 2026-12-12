@@ -50,6 +50,7 @@ import {
 } from "./finance/evidence-refresh-dispatch.js";
 import { guardFinanceExecutionTransaction } from "./finance/execution-owner-guard.js";
 import { refreshInstitutionBranding } from "./finance/institution-branding.js";
+import { providerHistoryGaps } from "./finance/provider-history-gaps.js";
 import { retireBankTransactions } from "./finance/provider-removal.js";
 import { lockReimbursementTopology } from "./finance-reimbursement-locks.js";
 import { decryptJson } from "./security.js";
@@ -1024,7 +1025,10 @@ export function createFinanceProviderItemSyncService(options: Options) {
               userId: row.userId,
               accountId: row.id,
               itemRecordId: item.id,
-              previousCursor: row.syncErrorCode === missingAccountCode ? null : item.syncCursor,
+              // Null means no known safe checkpoint. An initial sync (no cursor)
+              // and an empty cursor are both known starts, never replay tokens.
+              previousCursor:
+                row.syncErrorCode === missingAccountCode ? null : (item.syncCursor ?? ""),
               lastObservedAt: row.lastSyncedAt,
               missingAt: now(),
             })),
@@ -1096,14 +1100,32 @@ export function createFinanceProviderItemSyncService(options: Options) {
           updatedAt: completedAt,
         })
         .where(eq(financeProviderItems.id, input.itemId));
-      if (input.currentAccountIds.length > 0) {
+      const blocked = await providerHistoryGaps(tx, input.currentAccountIds, completedAt);
+      for (const [id, failure] of blocked) {
+        await tx
+          .update(financeAccounts)
+          .set({
+            ...failure,
+            status: "connected",
+            updatedAt: completedAt,
+          })
+          .where(
+            and(
+              eq(financeAccounts.id, id),
+              eq(financeAccounts.userId, input.context.principal.userId),
+              eq(financeAccounts.providerItemRecordId, input.itemId),
+            ),
+          );
+      }
+      const currentAccountIds = input.currentAccountIds.filter((id) => !blocked.has(id));
+      if (currentAccountIds.length > 0) {
         await tx
           .update(financeAccountGaps)
           .set({ restoredAt: completedAt })
           .where(
             and(
               eq(financeAccountGaps.userId, input.context.principal.userId),
-              inArray(financeAccountGaps.accountId, input.currentAccountIds),
+              inArray(financeAccountGaps.accountId, currentAccountIds),
               isNull(financeAccountGaps.restoredAt),
             ),
           );
@@ -1123,7 +1145,7 @@ export function createFinanceProviderItemSyncService(options: Options) {
             status: "connected",
             updatedAt: completedAt,
           })
-          .where(inArray(financeAccounts.id, input.currentAccountIds));
+          .where(inArray(financeAccounts.id, currentAccountIds));
       }
       await tx
         .update(financeAccounts)

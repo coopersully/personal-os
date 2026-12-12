@@ -41,6 +41,24 @@ const cursorSchema = z.object({
 });
 type Cursor = z.infer<typeof cursorSchema>;
 
+const scheduled = sql<Date | null>`CASE WHEN ${reminders.kind} = 'task' THEN ${reminders.scheduledAt} END`;
+const lifecycle = sql<string>`CASE WHEN ${reminders.kind} = 'task' THEN ${reminders.taskLifecycle} WHEN ${reminders.completedAt} IS NULL THEN 'open' ELSE 'completed' END`;
+const unavailable = sql<boolean>`(${reminders.kind} = 'task' AND (
+          ${taskLists.id} IS NULL OR ${taskLists.availability} <> 'active' OR ${taskLists.deletedAt} IS NOT NULL
+          OR (${reminders.taskProjectId} IS NOT NULL AND (
+            ${taskProjects.id} IS NULL OR ${taskProjects.availability} <> 'active'
+            OR ${taskProjects.lifecycle} <> 'open' OR ${taskProjects.deletedAt} IS NOT NULL))))`;
+
+function personalScope(userId: string) {
+  return sql`((${reminders.userId} = ${userId} AND (${reminders.assigneeUserId} IS NULL
+                  OR ${reminders.assigneeUserId} = ${userId}))
+                OR (${reminders.kind} = 'task' AND ${reminders.assigneeUserId} = ${userId}
+                  AND ${reminders.userId} <> ${userId}
+                  AND ${reminders.taskProjectId} IN ${memberProjectIds(userId)}))`;
+}
+const belongsToday = (end: string) =>
+  sql`(${reminders.dueAt} < ${end}::timestamptz OR ${scheduled} < ${end}::timestamptz)`;
+
 /** SQL owns membership, total, grouping and keyset order across both physical row kinds. */
 export function createTaskWorkspaceService({
   db,
@@ -73,6 +91,61 @@ export function createTaskWorkspaceService({
   }
 
   return {
+    /** One snapshot for both halves of Today, including active assignments from other owners. */
+    async dailyChecklist(userId: string, day: { from: string; to: string }, includeDone: boolean) {
+      const rows = await db
+        .select({
+          id: reminders.id,
+          title: reminders.title,
+          kind: reminders.kind,
+          dueAt: reminders.dueAt,
+          scheduledAt: reminders.scheduledAt,
+          completedAt: reminders.completedAt,
+        })
+        .from(reminders)
+        .leftJoin(
+          taskLists,
+          and(eq(taskLists.id, reminders.taskListId), eq(taskLists.userId, reminders.userId)),
+        )
+        .leftJoin(
+          taskProjects,
+          and(
+            eq(taskProjects.id, reminders.taskProjectId),
+            eq(taskProjects.userId, reminders.userId),
+          ),
+        )
+        .where(
+          and(
+            personalScope(userId),
+            isNull(reminders.deletedAt),
+            sql`NOT ${unavailable}`,
+            or(
+              and(eq(lifecycle, "open"), belongsToday(day.to)),
+              includeDone
+                ? and(
+                    eq(lifecycle, "completed"),
+                    gte(reminders.completedAt, new Date(day.from)),
+                    lt(reminders.completedAt, new Date(day.to)),
+                  )
+                : undefined,
+            ),
+          ),
+        )
+        .orderBy(desc(reminders.completedAt), asc(reminders.id))
+        .limit(2001);
+      // Keep the same fail-closed ceiling as the previous paged glance reader.
+      if (rows.length > 2000)
+        throw new AppError("internal_error", "Too many daily commitments to verify.");
+      return rows.map((row) => ({
+        id: row.id,
+        kind: row.kind,
+        title: row.title,
+        scheduledAt: row.kind === "task" ? (row.scheduledAt?.toISOString() ?? null) : null,
+        dueAt: row.dueAt?.toISOString() ?? null,
+        done: row.completedAt !== null,
+      }));
+    },
+
     async list(userId: string, input: TaskWorkspaceQuery): Promise<TaskWorkspacePage> {
       const query = taskWorkspaceQuerySchema.parse(input);
       const cursor = query.cursor ? decodeCursor(query.cursor) : null;
@@ -99,13 +172,6 @@ export function createTaskWorkspaceService({
               "The task workspace pagination cursor does not match this query.",
             );
           const day = localDayRange(new Date(asOf), user.timezone);
-          const scheduled = sql<Date | null>`CASE WHEN ${reminders.kind} = 'task' THEN ${reminders.scheduledAt} END`;
-          const lifecycle = sql<string>`CASE WHEN ${reminders.kind} = 'task' THEN ${reminders.taskLifecycle} WHEN ${reminders.completedAt} IS NULL THEN 'open' ELSE 'completed' END`;
-          const unavailable = sql<boolean>`(${reminders.kind} = 'task' AND (
-          ${taskLists.id} IS NULL OR ${taskLists.availability} <> 'active' OR ${taskLists.deletedAt} IS NOT NULL
-          OR (${reminders.taskProjectId} IS NOT NULL AND (
-            ${taskProjects.id} IS NULL OR ${taskProjects.availability} <> 'active'
-            OR ${taskProjects.lifecycle} <> 'open' OR ${taskProjects.deletedAt} IS NOT NULL))))`;
           // A shared Project reads from its owner's account. Without a List or Project filter,
           // active views show your own records not handed to someone else, plus shared Tasks
           // handed to you.
@@ -117,13 +183,7 @@ export function createTaskWorkspaceService({
             !query.projectId &&
             (query.view === "all" || query.view === "today" || query.view === "upcoming");
           const conditions: SQL[] = [
-            personal
-              ? sql`((${reminders.userId} = ${userId} AND (${reminders.assigneeUserId} IS NULL
-                  OR ${reminders.assigneeUserId} = ${userId}))
-                OR (${reminders.kind} = 'task' AND ${reminders.assigneeUserId} = ${userId}
-                  AND ${reminders.userId} <> ${userId}
-                  AND ${reminders.taskProjectId} IN ${memberProjectIds(userId)}))`
-              : eq(reminders.userId, sharedOwner ?? userId),
+            personal ? personalScope(userId) : eq(reminders.userId, sharedOwner ?? userId),
             query.view === "trash" ? isNotNull(reminders.deletedAt) : isNull(reminders.deletedAt),
           ];
           if (query.kind !== "all") conditions.push(eq(reminders.kind, query.kind));
@@ -142,16 +202,14 @@ export function createTaskWorkspaceService({
             conditions.push(sql`NOT ${unavailable}`);
           if (status === "archived") conditions.push(unavailable);
           else if (status === "open_and_completed")
-            conditions.push(or(eq(lifecycle, "open"), eq(lifecycle, "completed"))!);
+            conditions.push(sql`${lifecycle} IN ('open', 'completed')`);
           else if (status !== "all") conditions.push(eq(lifecycle, status));
 
           let relevantAt: SQL<Date | null> = sql`LEAST(${reminders.dueAt}, ${scheduled})`;
           if (query.view === "today") {
             // Unfinished work reserved for an earlier day rolls onto today quietly: it is
             // listed as today's, not as a pile from the past.
-            conditions.push(
-              sql`(${reminders.dueAt} < ${day.to}::timestamptz OR ${scheduled} < ${day.to}::timestamptz)`,
-            );
+            conditions.push(belongsToday(day.to));
             relevantAt = sql`CASE WHEN ${reminders.dueAt} < ${day.from}::timestamptz THEN ${reminders.dueAt}
             WHEN ${scheduled} < ${day.to}::timestamptz THEN GREATEST(${scheduled}, ${day.from}::timestamptz) ELSE ${reminders.dueAt} END`;
           } else if (query.view === "upcoming") {

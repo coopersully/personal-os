@@ -224,13 +224,17 @@ function DecisionQueue({
     tasks: show("tasks") ? tasks.data : undefined,
     deferred: deferrals.data?.deferred,
   });
-  if (!scheduleOnly && show("tasks")) {
-    const deferred = new Set((deferrals.data?.deferred ?? []).map((card) => refId(card)));
-    for (const suggestion of suggestions.data ?? []) {
-      const card = { workspace: "tasks" as const, id: suggestion.id, revision: "1", suggestion };
-      if (!deferred.has(refId(card))) rows.push(card);
-    }
-  }
+  const deferred = new Set((deferrals.data?.deferred ?? []).map(refId));
+  rows.push(
+    ...(!scheduleOnly && show("tasks") ? (suggestions.data ?? []) : [])
+      .map((suggestion) => ({
+        workspace: "tasks" as const,
+        id: suggestion.id,
+        revision: "1",
+        suggestion,
+      }))
+      .filter((card) => !deferred.has(refId(card))),
+  );
   const index = Math.max(
     0,
     rows.findIndex((row) => row.id === selected),

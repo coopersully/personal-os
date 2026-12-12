@@ -88,6 +88,7 @@ export const todayGlanceChecklistItemSchema = z.object({
   kind: z.enum(["task", "reminder"]),
   title: z.string(),
   done: z.boolean(),
+  late: z.boolean().optional(),
   path: z.string().startsWith("/"),
 });
 export type TodayGlanceChecklistItem = z.infer<typeof todayGlanceChecklistItemSchema>;
@@ -157,8 +158,10 @@ export const todayGlanceSchema = z.object({
   version: z.literal(TODAY_GLANCE_VERSION),
   verdict: todayGlanceVerdictSchema,
   needsYou: z.array(todayGlanceItemSchema).max(TODAY_GLANCE_NEEDS_YOU_LIMIT),
-  /** Tasks daily-checklist seam: up to three items, checkable in place (writes to Tasks). */
+  /** Tasks daily checklist: up to three items, checkable in place (writes to Tasks). */
   checklist: z.array(todayGlanceChecklistItemSchema).max(TODAY_GLANCE_CHECKLIST_LIMIT),
+  /** Included only when requested by the expanded Today screen. */
+  doneToday: z.array(todayGlanceChecklistItemSchema).optional(),
   nextEvent: todayGlanceNextEventSchema.nullable(),
   money: todayGlanceMoneySchema.nullable(),
   /** Work handled for the person since local midnight: rule-filed mail, agent actions. */

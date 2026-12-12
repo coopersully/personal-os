@@ -131,7 +131,6 @@ function server() {
   let task = { id: taskId, title: "Water plants", lifecycle: "open", revision: 3 };
   let reminder = { id: reminderId, completedAt: null as string | null, updatedAt: "v1" };
   h.api = {
-    listTaskWorkspace: vi.fn(async () => ({ items: [] })),
     getTodayGlance: vi.fn(async () => current),
     getTask: vi.fn(async () => ({ ...task })),
     completeTask: vi.fn(async (_id: string, input: { expectedRevision: number }) => {
@@ -747,4 +746,22 @@ it("reports a stale or unconfirmed decision and ignores rows that are not schedu
   h.api.answerScheduleProposal.mockClear();
   await act(() => hook.decide({ ...decision, workspace: "mail" }, "accept"));
   expect(h.api.answerScheduleProposal).not.toHaveBeenCalled();
+});
+
+it("refreshes done rows with the glance and rejects yesterday’s cached clear state", async () => {
+  const done = checklistItem("task", true);
+  const { client } = mount();
+  await waitFor(() => expect(hook.staleGlance).toBe(true));
+  expect(h.api.getTodayGlance).toHaveBeenCalledWith({ includeDone: true });
+  h.api.getTodayGlance.mockResolvedValue(
+    glance({ generatedAt: new Date().toISOString(), doneToday: [done] }),
+  );
+  await act(async () => hook.pull());
+  await waitFor(() => expect(hook.doneToday).toEqual([done]));
+  h.api.getTodayGlance.mockRejectedValue(new Error("offline"));
+  await act(async () => {
+    await expect(hook.pull()).rejects.toThrow("offline");
+  });
+  await waitFor(() => expect(hook.staleGlance).toBe(true));
+  expect(client.getQueryCache().findAll({ queryKey: ["tasks", "done-today"] })).toHaveLength(0);
 });

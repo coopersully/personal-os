@@ -1,8 +1,7 @@
 import { applyScheduleDecision } from "@personal-os/api-client/decisions";
 import {
   dayWords,
-  localDateAt,
-  localDateTimeToUtc,
+  localDayRange,
   type Reminder,
   type Task,
   type TodayGlance,
@@ -107,29 +106,19 @@ export function useTodayData() {
   }, [owner]);
   const glance = useQuery({
     queryKey: glanceKey(owner),
-    queryFn: () => api.getTodayGlance(),
+    queryFn: () => api.getTodayGlance({ includeDone: true }),
     enabled: !!owner,
     staleTime: 30_000,
     refetchInterval: 60_000,
     meta: { scopedReadFeedback: true },
   });
-  const zone = state.user?.planningTimezone;
-  const start = zone
-    ? localDateTimeToUtc(localDateAt(new Date(), zone), 0, zone).getTime()
-    : undefined;
-  const doneToday = useQuery({
-    queryKey: ["today", owner, "tasks", "done", start],
-    enabled: !!owner && start !== undefined,
-    queryFn: async () => {
-      const page = await api.listTaskWorkspace({ view: "history", status: "completed", limit: 50 });
-      return page.items.filter(
-        (item) =>
-          start !== undefined &&
-          !!item.record.completedAt &&
-          Date.parse(item.record.completedAt) >= start,
-      );
-    },
-  });
+  const day = glance.data && localDayRange(new Date(), glance.data.timeZone);
+  const currentDay =
+    !!day &&
+    !!glance.data &&
+    Date.parse(glance.data.generatedAt) >= Date.parse(day.from) &&
+    Date.parse(glance.data.generatedAt) < Date.parse(day.to) &&
+    glance.data.timeZone === state.user?.planningTimezone;
   const latest = useRef(glance);
   latest.current = glance;
   const reread = () => client.invalidateQueries({ queryKey: glanceKey(owner) });
@@ -395,7 +384,8 @@ export function useTodayData() {
 
   return {
     owner,
-    doneToday: doneToday.data,
+    doneToday: currentDay ? glance.data?.doneToday : undefined,
+    staleGlance: glance.isError || !currentDay,
     glance: glance.data as TodayGlance | undefined,
     loading: glance.isPending && !!owner,
     loadFailed: glance.isError && !glance.data,

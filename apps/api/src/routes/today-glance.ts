@@ -20,6 +20,7 @@ export function registerTodayGlance(app: Hono<AppEnv>, { getTimeZone, glance }: 
         principal,
         await getTimeZone(principal.userId),
         c.get("requestId"),
+        c.req.query("includeDone") === "true",
       ),
     });
   });

@@ -5,10 +5,9 @@ import { AppError } from "./errors.js";
 import type { createFinanceGlanceService } from "./finance/glance-service.js";
 import type { createFinanceService } from "./finance-service.js";
 import type { createMailService } from "./mail-service.js";
-import type { createReminderService } from "./reminder-service.js";
 import { listPendingScheduleProposals } from "./routes/schedule-proposals.js";
-import type { createTaskService } from "./task-service.js";
-import { collectPages, createTodayGlanceService } from "./today-glance-service.js";
+import type { createTaskWorkspaceService } from "./task-workspace-service.js";
+import { createTodayGlanceService } from "./today-glance-service.js";
 import type { RequestLog } from "./types.js";
 
 export type TodayGlanceWiringDependencies = {
@@ -20,8 +19,7 @@ export type TodayGlanceWiringDependencies = {
   financeGlance: Pick<ReturnType<typeof createFinanceGlanceService>, "getFinanceGlance">;
   finances: Pick<ReturnType<typeof createFinanceService>, "listFinanceAccounts">;
   mail: Pick<ReturnType<typeof createMailService>, "glance" | "listSetupContext">;
-  reminders: Pick<ReturnType<typeof createReminderService>, "list">;
-  tasks: Pick<ReturnType<typeof createTaskService>, "list">;
+  taskWorkspace: Pick<ReturnType<typeof createTaskWorkspaceService>, "dailyChecklist">;
   /** Replaced in tests; defaults to the pending proposal queue in PostgreSQL. */
   listScheduleDecisions?: Parameters<typeof createTodayGlanceService>[0]["listScheduleDecisions"];
 };
@@ -31,7 +29,7 @@ export type TodayGlanceWiringDependencies = {
  * here: every read goes through the owning workspace, and the glance service decides coverage.
  */
 export function createTodayGlanceWiring(dependencies: TodayGlanceWiringDependencies) {
-  const { agentAccounts, calendar, db, finances, log, mail, reminders, tasks } = dependencies;
+  const { agentAccounts, calendar, db, finances, log, mail, taskWorkspace } = dependencies;
   return createTodayGlanceService({
     agentConnected: async (principal) =>
       principal.actorType === "agent" ||
@@ -47,41 +45,11 @@ export function createTodayGlanceWiring(dependencies: TodayGlanceWiringDependenc
         health: account.health.state,
         lastSyncedAt: account.lastSyncedAt,
       })),
-    listReminders: async (userId, dueBefore) =>
-      (
-        await collectPages((cursor) =>
-          reminders.list(userId, {
-            completed: false,
-            dueBefore,
-            limit: 100,
-            ...(cursor ? { cursor } : {}),
-          }),
-        )
-      ).map((reminder) => ({
-        dueAt: reminder.dueAt,
-        id: reminder.id,
-        kind: "reminder" as const,
-        scheduledAt: null,
-        title: reminder.title,
-      })),
+    listTasks: taskWorkspace.dailyChecklist,
     listScheduleDecisions:
       dependencies.listScheduleDecisions ??
       ((userId, workspace) =>
         listPendingScheduleProposals(db, userId, workspace, dependencies.now())),
-    listTasks: async (userId) =>
-      (
-        await collectPages((cursor) =>
-          tasks.list(userId, { limit: 100, view: "today", ...(cursor ? { cursor } : {}) }),
-        )
-      )
-        .filter((task) => task.lifecycle === "open" && task.deletedAt === null)
-        .map((task) => ({
-          dueAt: task.dueAt,
-          id: task.id,
-          kind: "task" as const,
-          scheduledAt: task.scheduledAt,
-          title: task.title,
-        })),
     mailGlance: (userId) => mail.glance(userId),
     now: dependencies.now,
     // The response is still 200: the log records the source's outcome, not an HTTP status.

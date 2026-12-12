@@ -1,25 +1,27 @@
-import type { TaskWorkspaceItem, TodayGlanceChecklistItem } from "@personal-os/domain";
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import type { TodayGlanceChecklistItem } from "@personal-os/domain";
+import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { AccessibilityInfo, Animated, Platform, Pressable, Text, View } from "react-native";
-import { Collapsible } from "../../components/dashboard-ui";
+
 import { Icon } from "../../components/icons";
-import { spacing, useTheme } from "../../theme";
+import { useTheme } from "../../theme";
+
 import { checkFeedback } from "./completion-feedback";
 
-const key = (item: TodayGlanceChecklistItem) => item.id;
 /** How long a checked item takes to leave the open list. */
 export const CHECK_LEAVE_MS = 240;
 
 function useReduceMotion() {
-  const [reduce, setReduce] = useState(false);
+  const reduce = useRef(true);
   useEffect(() => {
     let active = true;
     void AccessibilityInfo.isReduceMotionEnabled?.()
       .then((value) => {
-        if (active) setReduce(value);
+        if (active) reduce.current = value;
       })
       .catch(() => {});
-    const listener = AccessibilityInfo.addEventListener?.("reduceMotionChanged", setReduce);
+    const listener = AccessibilityInfo.addEventListener?.("reduceMotionChanged", (value) => {
+      reduce.current = value;
+    });
     return () => {
       active = false;
       listener?.remove();
@@ -72,93 +74,61 @@ function LeavingRow({
   );
 }
 
-/** A completed item; it opens the Tasks record it belongs to. */
-function DoneRow({ item, onOpen }: { item: TaskWorkspaceItem; onOpen: () => void }) {
-  const t = useTheme();
+/** Both sections use the same write feedback. Only the server can confirm removal. */
+export function CompletionRow({
+  complete,
+  children,
+}: {
+  complete: () => Promise<unknown> | unknown;
+  children: (check: () => void) => ReactNode;
+}) {
+  const reduceMotion = useReduceMotion();
+  const [leaving, setLeaving] = useState(false);
+  const [instant, setInstant] = useState(false);
+  const [gone, setGone] = useState(false);
+  const onGone = useCallback(() => setGone(true), []);
+  const running = useRef(false);
+  async function check() {
+    if (running.current) return;
+    running.current = true;
+    setInstant(reduceMotion.current);
+    setLeaving(true);
+    try {
+      try {
+        checkFeedback();
+      } catch {
+        /* A missing native capability must never block a check. */
+      }
+      await complete();
+    } finally {
+      running.current = false;
+      setLeaving(false);
+      setGone(false);
+    }
+  }
+  if (gone) return null;
   return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={`Open ${item.kind}: ${item.record.title}`}
-      onPress={onOpen}
-      style={{ flexDirection: "row", alignItems: "center", gap: spacing.sm, minHeight: 36 }}
-    >
-      <Icon name="save" size={14} color={t.secondary} />
-      <Text
-        numberOfLines={1}
-        style={{ flex: 1, color: t.secondary, fontSize: 14, textDecorationLine: "line-through" }}
-      >
-        {item.record.title}
-      </Text>
-    </Pressable>
+    <LeavingRow leaving={leaving} reduceMotion={instant} onGone={onGone}>
+      {children(() => void check())}
+    </LeavingRow>
   );
 }
 
-/**
- * Today's checklist: the open Tasks and Reminders due today. Checking one confirms with a haptic,
- * a small sound and a short animation, and the item leaves the list. What was checked off stays
- * one tap away in a collapsed "done today" list. Every row is the Tasks record itself.
- */
 export function DailyChecklist({
   open,
   done,
+  cleared,
   renderRow,
   complete,
-  onOpenDone,
 }: {
   open: readonly TodayGlanceChecklistItem[];
-  done: readonly TaskWorkspaceItem[];
-  /** Draws an open row; its checkbox calls `check`. */
+  done: readonly TodayGlanceChecklistItem[];
+  cleared: boolean;
   renderRow: (item: TodayGlanceChecklistItem, check: () => void) => ReactNode;
   complete: (item: TodayGlanceChecklistItem) => Promise<unknown> | unknown;
-  onOpenDone: (item: TaskWorkspaceItem) => void;
 }) {
   const t = useTheme();
-  const reduceMotion = useReduceMotion();
-  const [leaving, setLeaving] = useState<ReadonlySet<string>>(new Set());
-  const [gone, setGone] = useState<ReadonlySet<string>>(new Set());
   const [showDone, setShowDone] = useState(false);
-  const without = (set: ReadonlySet<string>, id: string) =>
-    new Set([...set].filter((entry) => entry !== id));
-  const goneCallbacks = useRef(new Map<string, () => void>());
-  const onGone = (id: string) => {
-    let callback = goneCallbacks.current.get(id);
-    if (!callback) {
-      callback = () => setGone((current) => new Set(current).add(id));
-      goneCallbacks.current.set(id, callback);
-    }
-    return callback;
-  };
-
-  function check(item: TodayGlanceChecklistItem) {
-    if (item.done) {
-      void complete(item);
-      return;
-    }
-    const id = key(item);
-    if (leaving.has(id)) return;
-    checkFeedback();
-    setLeaving((current) => new Set(current).add(id));
-    // Once the write settles, the list itself says whether the item left. A failed check
-    // (reported by its Sonner toast) puts the row back.
-    void Promise.resolve(complete(item))
-      .catch(() => {})
-      .finally(() => {
-        setLeaving((current) => without(current, id));
-        setGone((current) => without(current, id));
-      });
-  }
-
-  const visible = open.filter((item) => !gone.has(key(item)));
-  const row = (item: TodayGlanceChecklistItem) => (
-    <LeavingRow
-      key={key(item)}
-      leaving={leaving.has(key(item))}
-      reduceMotion={reduceMotion}
-      onGone={onGone(key(item))}
-    >
-      {renderRow(item, () => check(item))}
-    </LeavingRow>
-  );
   const doneList = done.length ? (
     <View>
       <Pressable
@@ -176,21 +146,19 @@ export function DailyChecklist({
           <Icon name="chevron" size={14} color={t.secondary} />
         </View>
       </Pressable>
-      <Collapsible expanded={showDone}>
-        <View>
-          {done.map((item) => (
-            <DoneRow key={item.kind + item.record.id} item={item} onOpen={() => onOpenDone(item)} />
-          ))}
-        </View>
-      </Collapsible>
+      {showDone &&
+        done.map((item) => <View key={item.id}>{renderRow(item, () => void complete(item))}</View>)}
     </View>
   ) : null;
   return (
     <>
-      {visible.map(row)}
-      {!visible.length && done.length > 0 && (
-        <Text style={{ color: t.secondary }}>Nothing left for today.</Text>
-      )}
+      {open.length
+        ? open.map((item) => (
+            <CompletionRow key={item.id} complete={() => complete(item)}>
+              {(check) => renderRow(item, check)}
+            </CompletionRow>
+          ))
+        : cleared && <Text style={{ color: t.secondary }}>Nothing left for today.</Text>}
       {doneList}
     </>
   );

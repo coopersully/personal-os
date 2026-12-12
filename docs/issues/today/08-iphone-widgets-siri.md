@@ -19,7 +19,7 @@ and the [shared payload](02-glance-payload.md).
   briefing and expose briefing, count and check-in actions. Document manual alarm and CarPlay setup.
 - [x] Run focused native, API, routing, mounted settings, formatting and type checks.
 - [x] Extract the seven phrase templates, three actions and widget intents in an isolated native build.
-- [ ] Confirm the updated draft head and inspect hosted checks.
+- [x] Confirm the updated draft head and inspect hosted checks.
 - [ ] Verify a provisioned app and extension on iPhone. Place all four families, switch accounts
   and sign out while offline, exercise title opt-in, complete and answer while unlocked, check
   Start check-in and time the spoken briefing. Confirm the same cases when locked.
@@ -55,3 +55,11 @@ under its original credentials. The server enforces record ownership. No checkli
   JS and TypeScript files after removing an extra blank line.
 - `node_modules/.bin/tsc --noEmit -p apps/mobile`, `git diff --cached --check origin/main` and
   `.codex/scripts/check-pr-body.sh` passed. The Work map retains the existing historical reference.
+
+## Publication
+
+The existing draft was fast-forwarded to implementation commit `e6d1ae42` against main
+`409f1dad`. GitHub’s 35 changed paths matched the local diff. The updated Work map links this
+record. GitGuardian passed on that implementation commit and Actions were queued at inspection.
+No review comments required changes. Full Expo build and device acceptance remain open. The
+shared heavy verification slot was occupied at handoff. Check the latest draft checks before review.

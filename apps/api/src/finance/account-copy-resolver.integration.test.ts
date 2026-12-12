@@ -309,23 +309,6 @@ describe.sequential("Finance account copy resolver", () => {
     ).toBeNull();
   });
 
-  it("defers oversized groups without moving a partial ledger", async () => {
-    const live = await link("large");
-    await markSynced(live);
-    await charge(live, "2026-10-01", 999);
-    const old = await stale({});
-    await database.pool.query(
-      `INSERT INTO finance_transactions
-      (user_id,account_id,amount_cents,direction,merchant,transaction_date)
-      SELECT $1,$2,100,'expense','Fixture','2026-09-01' FROM generate_series(1,50000)`,
-      [userId, old],
-    );
-    expect(await service().resolveStaleAccountCopies()).toMatchObject({ merged: 0, skipped: 1 });
-    expect(
-      await database.db.$count(financeTransactions, eq(financeTransactions.accountId, old)),
-    ).toBe(50000);
-  }, 60000);
-
   it("retains conflicting ownership, a vault parent and personal notes", async () => {
     const live = await link("facts");
     await markSynced(live);
@@ -516,4 +499,21 @@ describe.sequential("Finance account copy resolver", () => {
     }
     expect(await service().resolveStaleAccountCopies()).toMatchObject({ merged: 1 });
   });
+
+  it("defers oversized groups without moving a partial ledger", async () => {
+    const live = await link("large");
+    await markSynced(live);
+    await charge(live, "2026-10-01", 999);
+    const old = await stale({});
+    await database.pool.query(
+      `INSERT INTO finance_transactions
+      (user_id,account_id,amount_cents,direction,merchant,transaction_date)
+      SELECT $1,$2,100,'expense','Fixture','2026-09-01' FROM generate_series(1,50000)`,
+      [userId, old],
+    );
+    expect(await service().resolveStaleAccountCopies()).toMatchObject({ merged: 0, skipped: 1 });
+    expect(
+      await database.db.$count(financeTransactions, eq(financeTransactions.accountId, old)),
+    ).toBe(50000);
+  }, 60000);
 });

@@ -98,14 +98,17 @@ function SalaryEditor({
   profile,
   asOf,
   saved,
+  editing,
+  setEditing,
 }: {
+  editing: boolean;
+  setEditing: (value: boolean) => void;
   profile: FinanceProfile | null;
   asOf: string;
   saved: (value: FinanceProfile) => void;
 }) {
   const { api } = useFinance();
   const current = useCurrentSession();
-  const [editing, setEditing] = useState(false);
   const [text, setText] = useState("");
   const [pending, setPending] = useState(false);
   const cents = amountCents(text);
@@ -163,6 +166,7 @@ function SalaryEditor({
         onChangeText={setText}
         editable={!pending}
       />
+      <Hint>Save or cancel your salary edit to continue.</Hint>
       <View style={{ flexDirection: "row", gap: spacing.sm }}>
         <Choice
           label="Cancel"
@@ -212,6 +216,7 @@ export function SetupPayReview({
   }) => void;
   renderPay: (row: FinanceSetupPay) => React.ReactNode;
 }) {
+  const [editingSalary, setEditingSalary] = useState(false);
   const [addingPay, setAddingPay] = useState(false);
   const [payLimit, setPayLimit] = useState(50);
   const [accountId, setAccountId] = useState<string>();
@@ -324,7 +329,11 @@ export function SetupPayReview({
               : "Continue"
       }
       disabled={
-        page.disabled || invalidCalendar || (editingChange && !transition) || (addingPay && !manual)
+        page.disabled ||
+        editingSalary ||
+        invalidCalendar ||
+        (editingChange && !transition) ||
+        (addingPay && !manual)
       }
       next={() =>
         main.length > payLimit
@@ -337,7 +346,13 @@ export function SetupPayReview({
         monthlyCents={reviewedTakeHome(draft)}
         currency={draft.currencyCode}
       />
-      <SalaryEditor profile={payroll} asOf={draft.asOf} saved={onSalarySaved} />
+      <SalaryEditor
+        editing={editingSalary}
+        setEditing={setEditingSalary}
+        profile={payroll}
+        asOf={draft.asOf}
+        saved={onSalarySaved}
+      />
       {!editingChange &&
         rows
           .filter((row) => row.transition)

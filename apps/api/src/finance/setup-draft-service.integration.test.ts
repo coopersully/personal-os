@@ -4,6 +4,7 @@ import {
   createDatabaseClient,
   financeAccounts,
   financeCategories,
+  financeGoals,
   financeIncomeStreams,
   financeProfileVersions,
   financeProviderItems,
@@ -14,8 +15,10 @@ import {
 } from "@personal-os/database";
 import {
   confirmFinanceSetupDraftInputSchema,
+  type SetupGoalReview,
   selectedBudgetPayday,
   setupBudgetResources,
+  setupGoalReview,
 } from "@personal-os/domain";
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import { and, eq } from "drizzle-orm";
@@ -749,6 +752,97 @@ describe.sequential("Finance setup draft", () => {
       .from(financeRecurringObligations)
       .where(eq(financeRecurringObligations.userId, f.owner.id));
     expect(bills).toHaveLength(2);
+  });
+
+  it("binds setup goal progress to the reviewed version and rechecks before approval", async () => {
+    const f = await fixture();
+    const db = database.db;
+    const budget = createProfileBudgetService({ db, now: () => now });
+    const first = await f.service.getFinanceSetupDraft(f.owner.id);
+    const { draft } = await f.service.confirmFinanceSetupDraft(
+      {
+        reviewRevision: first.reviewRevision,
+        idempotencyKey: crypto.randomUUID(),
+        pay: [{ id: f.stream.id, revision: 1, keep: true }],
+        payReview: {},
+        bills: [],
+      },
+      f.context,
+    );
+    const resources = required(setupBudgetResources(draft) ?? undefined);
+    const [goal] = await db
+      .insert(financeGoals)
+      .values({ userId: f.owner.id, name: "Trip", targetAmount: 50000, deadline: "2027-06-01" })
+      .returning();
+    const goalId = required(goal).id;
+    const read = async () => (await budget.listFinanceGoals(f.owner.id)).data;
+    const create = (setupGoals: SetupGoalReview, fund = true) =>
+      budget.createFinanceBudget(
+        {
+          idempotencyKey: crypto.randomUUID(),
+          effectiveFrom: "2026-12",
+          assumptions: [],
+          rationale: "Current pay",
+          name: "Budget",
+          resources: resources.map((row) => ({ ...row, setupGoals })),
+          allocations: [
+            ...(fund ? [{ key: "Trip", kind: "goal" as const, goalId, amount: 50 }] : []),
+            { key: "Buffer", kind: "buffer" as const, amount: fund ? 4283.33 : 4333.33 },
+          ],
+        },
+        f.context,
+      );
+    const before = await read();
+    expect(before[0]?.progress).toEqual({ state: "unknown", reason: "missing_evidence" });
+    const unverified = setupGoalReview(before, draft.asOf);
+    expect(unverified.mode).toBe("without_unverified");
+    await expect(create(unverified)).rejects.toMatchObject({ code: "conflict" });
+    await expect(create({ mode: "without_goals" })).rejects.toMatchObject({ code: "conflict" });
+    expect(
+      (await create({ mode: "without_goals" }, false)).data.resources[0]?.setupGoals?.mode,
+    ).toBe("without_goals");
+    const confirm = (expectedVersion: number, currencyCode: string) =>
+      budget.manageFinanceGoal(
+        {
+          operation: "confirm_progress",
+          idempotencyKey: crypto.randomUUID(),
+          goalId,
+          expectedVersion,
+          progressAmountCents: 0,
+          currencyCode,
+          asOf: draft.asOf,
+        },
+        f.context,
+      );
+    await confirm(1, "USD");
+    const current = await read();
+    expect(current[0]?.progress).toMatchObject({
+      state: "applicable",
+      amountCents: 0,
+      currencyCode: "USD",
+    });
+    const verified = setupGoalReview(current, draft.asOf);
+    expect(verified.mode).toBe("reviewed");
+    const { data } = await create(verified);
+    await confirm(2, "EUR");
+    await expect(create(verified)).rejects.toMatchObject({ code: "conflict" });
+    const changed = setupGoalReview(await read(), draft.asOf);
+    expect(changed).toMatchObject({
+      mode: "without_unverified",
+      goals: [{ progress: { state: "unknown", reason: "currency_mismatch" } }],
+    });
+    await expect(
+      budget.approveFinanceBudget(
+        {
+          budgetVersionId: data.id,
+          expectedVersion: data.version,
+          expectedProfileVersionId: data.profileVersionId ?? null,
+          approvalSource: "user_instruction",
+          idempotencyKey: crypto.randomUUID(),
+        },
+        f.context,
+      ),
+    ).rejects.toThrow("Goal progress changed");
   });
 
   it("keeps the exact source for payday room and rechecks pay before budget approval", async () => {

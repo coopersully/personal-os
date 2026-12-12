@@ -9,6 +9,7 @@ import {
   type FinanceSetupPay,
   financeSetupBudgetStart,
   setupBudgetResources,
+  setupGoalReview,
   setupPaySources,
   splitPayComponents,
 } from "@personal-os/domain";
@@ -37,6 +38,7 @@ import {
   ClaudeBudgetStep,
   ContinueWithClaude,
   DoesStep,
+  goalExclusions,
   planNumbers,
   TrackStep,
   versionLines,
@@ -196,6 +198,8 @@ export function FinanceSetupFlow({ payOnly = false }: { payOnly?: boolean } = {}
   const [flexible, setFlexible] = useState<number | null | undefined>(undefined);
   /** The month the budget starts; unset means setup's suggestion. */
   const [selectedPayday, choosePayday] = useState<string | null>(null);
+  const [confirmedOmission, setConfirmedOmission] = useState<string | null>(null);
+  const [reviewedGoals, setReviewedGoals] = useState<string | null>(null);
   const [startChoice, setStartChoice] = useState<string | null>(null);
   const [confirmed, setConfirmed] = useState<FinanceSetupDraft | null>(null);
   const [approved, setApproved] = useState(false);
@@ -660,11 +664,30 @@ export function FinanceSetupFlow({ payOnly = false }: { payOnly?: boolean } = {}
 
   const start = financeSetupBudgetStart(draft.asOf);
   const month = startChoice ?? start.suggested;
-  const goalList = goals.data?.outcome === "completed" ? goals.data.data : [];
+  // A failed refetch may retain an older list. Never fund from that cached response.
+  const goalRead =
+    goals.isSuccess && goals.data?.outcome === "completed" && goals.data.data.length <= 500
+      ? goals.data.data
+      : null;
+  const goalList = goalRead ?? [];
+  const goalReview = setupGoalReview(goalRead, draft.asOf);
+  const goalKey = JSON.stringify(goalReview);
+  const needsOmission = goalReview.mode !== "reviewed";
+  const goalsReady = !goals.isFetching && (!needsOmission || confirmedOmission === goalKey);
+  const retryGoals = () =>
+    void run(async () => {
+      const id = toast.loading("Checking goals…");
+      const fresh = await goals.refetch();
+      if (!current()) return void toast.dismiss(id);
+      if (fresh.isSuccess && fresh.data?.outcome === "completed" && fresh.data.data.length <= 500)
+        toast.success("Goals refreshed.", { id });
+      else toast.error("Couldn’t load goals.", { id });
+    });
   const options = { start: month, notes: known.profile?.preferences.notes ?? [] };
   const flexibleCents = flexible === undefined ? draft.plan.flexibleMonthlyCents : flexible;
   const numbers = planNumbers(draft, flexibleCents);
   const drafted = numbers ? budgetLines(draft, numbers, goalList, options) : null;
+  const goalNotes = goalExclusions(goalRead, draft.asOf, drafted?.lines ?? []);
   const saved = budget.data?.data ?? null;
   // Only an agent's proposal for this setup month resumes here; an older or later month's
   // proposal is not the budget this setup is about. (Budget versions don't say which agent
@@ -687,7 +710,8 @@ export function FinanceSetupFlow({ payOnly = false }: { payOnly?: boolean } = {}
 
   const chosen = claude === "continue" && fromClaude ? versionLines(fromClaude) : drafted;
   // Without lines to track (the plan changed underneath), show the plan instead.
-  if (active === "plan" || (active === "track" && !chosen)) {
+  const changedGoals = claude !== "continue" && reviewedGoals !== goalKey;
+  if (active === "plan" || (active === "track" && (!chosen || changedGoals))) {
     if (fromClaude)
       return (
         <ClaudeBudgetStep
@@ -703,6 +727,21 @@ export function FinanceSetupFlow({ payOnly = false }: { payOnly?: boolean } = {}
       );
     return (
       <PlanStep
+        goalsReady={goalsReady}
+        goalNotes={goalNotes}
+        omission={
+          needsOmission
+            ? {
+                label:
+                  goalReview.mode === "without_goals"
+                    ? "Continue without funding goals"
+                    : "Leave unverified goals unfunded",
+                selected: confirmedOmission === goalKey,
+                confirm: () => setConfirmedOmission(confirmedOmission === goalKey ? null : goalKey),
+                retry: retryGoals,
+              }
+            : null
+        }
         selectedPayday={selectedPayday}
         choosePayday={choosePayday}
         common={common}
@@ -720,6 +759,7 @@ export function FinanceSetupFlow({ payOnly = false }: { payOnly?: boolean } = {}
         }
         next={() => {
           setClaude(null);
+          setReviewedGoals(goalKey);
           setStep("track");
         }}
         skip={() => void skipBudget()}
@@ -730,7 +770,8 @@ export function FinanceSetupFlow({ payOnly = false }: { payOnly?: boolean } = {}
   if (active === "track" && chosen) {
     return (
       <TrackStep
-        common={common}
+        common={{ ...common, disabled: common.disabled || (claude !== "continue" && !goalsReady) }}
+        goalNotes={claude === "continue" ? [] : goalNotes}
         lines={chosen.lines}
         buffer={chosen.buffer}
         month={claude === "continue" && fromClaude ? fromClaude.effectiveFrom : month}
@@ -787,6 +828,8 @@ export function FinanceSetupFlow({ payOnly = false }: { payOnly?: boolean } = {}
       toast.error("Review the current pay sources before approving.");
       return false;
     }
+    if (!goalsReady || reviewedGoals !== goalKey || !resources[0]) return false;
+    resources[0] = { ...resources[0], setupGoals: goalReview };
     const input = {
       effectiveFrom: month,
       status: "proposed" as const,
@@ -794,6 +837,12 @@ export function FinanceSetupFlow({ payOnly = false }: { payOnly?: boolean } = {}
       rationale: "Set up from your confirmed pay, bills, average spending and goals.",
       assumptions: [
         "Pay is the steady pay you confirmed during setup.",
+        ...goalNotes.slice(0, 97),
+        ...(goalNotes.length > 97
+          ? [
+              `${goalNotes.length - 97} other goals were left unfunded. See Goals for their current progress.`,
+            ]
+          : []),
         source.plan.basisMonths
           ? `Flexible spending starts from your average over ${source.plan.basisMonths} ${source.plan.basisMonths === 1 ? "month" : "months"}.`
           : "Flexible spending is the amount you set during setup.",
@@ -854,6 +903,11 @@ export function FinanceSetupFlow({ payOnly = false }: { payOnly?: boolean } = {}
       toast.dismiss(id);
       return false;
     }
+    if (error instanceof ApiClientError && error.status === 409) {
+      setStep("plan");
+      setConfirmedOmission(null);
+      void goals.refetch();
+    }
     toast.error(
       confirmedRejection(error)
         ? `Budget not approved.${rejectionReason(error)}`
@@ -865,6 +919,9 @@ export function FinanceSetupFlow({ payOnly = false }: { payOnly?: boolean } = {}
 }
 
 function PlanStep({
+  goalNotes,
+  goalsReady,
+  omission,
   selectedPayday,
   choosePayday,
   common,
@@ -880,6 +937,9 @@ function PlanStep({
   skip,
 }: {
   common: Omit<PageProps, "title" | "next" | "nextLabel" | "children">;
+  goalNotes: string[];
+  goalsReady: boolean;
+  omission: { label: string; selected: boolean; confirm: () => void; retry: () => void } | null;
   selectedPayday: string | null;
   choosePayday: (id: string) => void;
   draft: FinanceSetupDraft;
@@ -939,7 +999,9 @@ function PlanStep({
       secondaryLabel="Skip for now"
       next={next}
       nextLabel="Looks good"
-      disabled={common.disabled || !lines || !setupBudgetResources(draft, selectedPayday)}
+      disabled={
+        common.disabled || !goalsReady || !lines || !setupBudgetResources(draft, selectedPayday)
+      }
     >
       <Lead>{`Your budget for ${monthLabel}`}</Lead>
       {sources.length > 1 && (
@@ -1016,6 +1078,30 @@ function PlanStep({
               ? "Can’t tell yet: there isn’t a full month of spending to average. Skip for now; you can make one later."
               : `Your bills and flexible spending are ${money(shortfall, currency)} more than your pay. Lower flexible spending, or skip for now.`}
         </Hint>
+      )}
+      {lines && goalNotes.length > 0 && (
+        <Stack>
+          {goalNotes.map((note) => (
+            <Hint key={note}>{note}</Hint>
+          ))}
+          {omission && (
+            <>
+              <Choice
+                role="button"
+                label="Check goals again"
+                selected={false}
+                onPress={omission.retry}
+                disabled={common.disabled}
+              />
+              <Choice
+                label={omission.label}
+                selected={omission.selected}
+                onPress={omission.confirm}
+                disabled={common.disabled}
+              />
+            </>
+          )}
+        </Stack>
       )}
       <ContinueWithClaude month={month} />
     </Page>

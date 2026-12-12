@@ -4,9 +4,42 @@ import { financeMutationMetaSchema, financePositiveMoneySchema } from "./common.
 import {
   financeConfirmGoalPlanningEvidenceInputSchema,
   financeGoalPlanningEvidenceSchema,
+  financePlanningEvidenceUnknownReasonSchema,
 } from "./planning-evidence.js";
 
 export const financeMonthSchema = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/);
+
+const goalProgressSchema = z.discriminatedUnion("state", [
+  z.object({
+    state: z.literal("applicable"),
+    evidenceId: idSchema,
+    amountCents: z.number().int().nonnegative(),
+    currencyCode: z.string().regex(/^[A-Z]{3}$/),
+    asOf: z.iso.date(),
+    version: z.number().int().positive(),
+  }),
+  z.object({ state: z.literal("unknown"), reason: financePlanningEvidenceUnknownReasonSchema }),
+]);
+
+/** Saved on the first setup resource. An unavailable read is an explicit choice to allocate nothing. */
+export const setupGoalReviewSchema = z.discriminatedUnion("mode", [
+  z.object({ mode: z.literal("without_goals") }).strict(),
+  z
+    .object({
+      mode: z.enum(["reviewed", "without_unverified"]),
+      goals: z
+        .array(
+          z.object({
+            id: idSchema,
+            version: z.number().int().positive(),
+            progress: goalProgressSchema,
+          }),
+        )
+        .max(500),
+    })
+    .strict(),
+]);
+export type SetupGoalReview = z.infer<typeof setupGoalReviewSchema>;
 
 export const financeBudgetResourceSchema = z.object({
   amount: financePositiveMoneySchema,
@@ -20,6 +53,7 @@ export const financeBudgetResourceSchema = z.object({
   kind: z.enum(["income", "reserve_draw", "borrowing", "other"]),
   sourceId: idSchema.optional(),
   payday: z.boolean().optional(),
+  setupGoals: setupGoalReviewSchema.optional(),
   setupRevision: z
     .string()
     .regex(/^[a-f0-9]{64}$/)
@@ -146,6 +180,7 @@ export const approveFinanceBudgetInputSchema = financeMutationMetaSchema.and(
 export type ApproveFinanceBudgetInput = z.infer<typeof approveFinanceBudgetInputSchema>;
 
 export const financeGoalSchema = z.object({
+  progress: goalProgressSchema.optional(),
   planningEvidence: financeGoalPlanningEvidenceSchema.nullable().optional(),
   createdAt: isoDateTimeSchema,
   currentAmount: financePositiveMoneySchema,

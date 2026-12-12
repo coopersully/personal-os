@@ -309,6 +309,14 @@ const knownPayroll: FinanceProfile = {
   role: null,
   updatedAt: "2026-12-01T00:00:00.000Z",
 };
+const progress = (amountCents = 0) => ({
+  state: "applicable" as const,
+  evidenceId: id(79),
+  currencyCode: "USD",
+  asOf: "2026-11-01",
+  version: 1,
+  amountCents,
+});
 const knownGoal = {
   id: id(72),
   name: "Emergency fund",
@@ -729,6 +737,16 @@ it("walks pay, bills and transfers, then approves a balanced plan and finishes",
           description: "Harbor payroll",
           payday: true,
           setupRevision: "a".repeat(64),
+          setupGoals: {
+            mode: "reviewed",
+            goals: [
+              {
+                id: knownGoal.id,
+                version: 1,
+                progress: { state: "unknown", reason: "missing_evidence" },
+              },
+            ],
+          },
         },
       ],
       allocations: [
@@ -1128,6 +1146,7 @@ it("splits bills and flexible spending across categories to the cent, then funds
       status: "active",
       priority: "medium",
       currentAmount: 0,
+      progress: progress(Math.round((extra.currentAmount ?? 0) * 100)),
       targetAmount: 3000,
       deadline: "2027-09-01",
       version: 1,
@@ -1175,6 +1194,8 @@ it("asks for everything left when a goal is due this month", () => {
     deadline: "2026-12-31",
     targetAmount: 500,
     currentAmount: 100.5,
+    version: 1,
+    progress: progress(10050),
   } as FinanceGoal;
   expect(goalMonthlyCents(due, "2026-12-06")).toBe(39_950);
   expect(goalMonthlyCents({ ...due, status: "paused" }, "2026-12-06")).toBeNull();
@@ -2296,6 +2317,7 @@ it("paces goals from the month the budget starts", () => {
     status: "active",
     priority: "medium",
     currentAmount: 0,
+    progress: progress(),
     targetAmount: 3000,
     deadline: "2027-09-01",
     version: 1,
@@ -2543,6 +2565,7 @@ it("budgets nothing flexible, numbers repeated names, and orders same-priority g
       status: "active",
       priority: "medium",
       currentAmount: 0,
+      progress: progress(),
       targetAmount: 1200,
       deadline,
       version: 1,
@@ -2598,4 +2621,65 @@ it("lists a retirement account whose balance isn't in yet", async () => {
   await screen.findByText("Work 401k");
   expect(screen.getByText("Retirement account")).toBeTruthy();
   expect(screen.getByText("Balance not in yet")).toBeTruthy();
+});
+
+it("requires a deliberate choice to omit goals when a read fails", async () => {
+  h.api.listFinanceGoals.mockRejectedValue(new Error("Offline"));
+  mount();
+  await skipToBudget();
+  expect(button("Looks good").disabled).toBe(true);
+  fireEvent.click(screen.getByRole("radio", { name: "Continue without funding goals" }));
+  press("Looks good");
+  await screen.findByText("What nohmi can track for you");
+  expect(
+    screen.getByText("Goals couldn’t load. This plan sets nothing aside for goals."),
+  ).toBeTruthy();
+  press("Approve budget");
+  await waitFor(() =>
+    expect(h.api.createFinanceBudget).toHaveBeenCalledWith(
+      expect.objectContaining({
+        resources: [expect.objectContaining({ setupGoals: { mode: "without_goals" } })],
+        assumptions: expect.arrayContaining([
+          "Goals couldn’t load. This plan sets nothing aside for goals.",
+        ]),
+      }),
+    ),
+  );
+});
+
+it("shows why a goal is unverified and can reload before approving", async () => {
+  const goal = {
+    ...knownGoal,
+    targetAmount: 500,
+    currentAmount: 0,
+    deadline: "2027-06-01",
+    priority: "medium",
+  };
+  h.api.listFinanceGoals.mockResolvedValue(
+    result([{ ...goal, progress: { ...progress(), currencyCode: "EUR" } }]),
+  );
+  mount();
+  await skipToBudget();
+  expect(button("Looks good").disabled).toBe(true);
+  expect(
+    screen.getByText(/No contribution for Emergency fund because progress is in another currency/),
+  ).toBeTruthy();
+  h.api.listFinanceGoals.mockResolvedValue(result([{ ...goal, progress: progress() }]));
+  press("Check goals again");
+  await waitFor(() => expect(button("Looks good").disabled).toBe(false));
+  expect(screen.queryByText(/No contribution for Emergency fund/)).toBeNull();
+  expect(h.success).toHaveBeenCalledWith("Goals refreshed.", expect.any(Object));
+});
+
+it("never funds a missing, future, stale or mismatched goal statement as confirmed zero", () => {
+  const goal = { ...knownGoal, targetAmount: 500, currentAmount: 0, deadline: "2027-06-01" };
+  for (const statement of [
+    undefined,
+    { ...progress(), asOf: "2026-12-07" },
+    { ...progress(), version: 2 },
+    { ...progress(), currencyCode: "EUR" },
+  ]) {
+    expect(goalMonthlyCents({ ...goal, progress: statement }, "2026-12-06")).toBeNull();
+  }
+  expect(goalMonthlyCents({ ...goal, progress: progress() }, "2026-12-06")).toBe(8334);
 });

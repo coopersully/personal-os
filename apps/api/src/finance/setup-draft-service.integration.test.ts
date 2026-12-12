@@ -456,6 +456,7 @@ describe.sequential("Finance setup draft", () => {
         .values({
           userId: f.owner.id,
           accountId: f.checking.id,
+          currencyCode: "USD",
           merchant: "City Power",
           amount: 9_500,
           direction: "expense",
@@ -540,6 +541,54 @@ describe.sequential("Finance setup draft", () => {
     ]);
   });
 
+  it("keeps the selected charge and separates series by account, cadence and amount", async () => {
+    const f = await fixture();
+    const charge = async (
+      accountId: string,
+      amount: number,
+      transactionDate: string,
+      currencyCode = "USD",
+    ) =>
+      required(
+        (
+          await database.db
+            .insert(financeTransactions)
+            .values({
+              accountId,
+              userId: f.owner.id,
+              amount,
+              transactionDate,
+              currencyCode,
+              direction: "expense",
+              merchant: "Studio",
+            })
+            .returning()
+        )[0],
+      );
+    const small = await charge(f.checking.id, 1200, "2026-11-01");
+    const renewal = await charge(f.checking.id, 10000, "2026-11-19");
+    const sibling = await charge(f.vault.id, 1300, "2026-12-01");
+    const foreign = await charge(f.checking.id, 1250, "2026-12-01", "EUR");
+    const add = (transactionId: string, cadence: "monthly" | "yearly" = "monthly") =>
+      f.service.addFinanceSetupBill(
+        { transactionId, cadence, idempotencyKey: crypto.randomUUID() },
+        f.context,
+      );
+    await expect(add(foreign.id)).rejects.toMatchObject({ code: "unprocessable" });
+    await expect(add(small.id)).resolves.toMatchObject({
+      linkedCharges: 0,
+      bill: { amountCents: 1200, nextDate: "2027-01-01" },
+    });
+    await expect(add(renewal.id, "yearly")).resolves.toMatchObject({
+      linkedCharges: 0,
+      bill: { amountCents: 10000 },
+    });
+    await expect(add(sibling.id)).resolves.toMatchObject({
+      linkedCharges: 0,
+      bill: { amountCents: 1300 },
+    });
+    await expect(add(small.id, "yearly")).rejects.toMatchObject({ code: "conflict" });
+  });
   it("adds only settled spending from the owner's linked accounts", async () => {
     const f = await fixture();
     const other = await fixture();
@@ -550,6 +599,7 @@ describe.sequential("Finance setup draft", () => {
         .values({
           userId: f.owner.id,
           accountId: f.checking.id,
+          currencyCode: "USD",
           merchant: "Water Co",
           amount: 3_000,
           direction: "expense",
@@ -572,6 +622,7 @@ describe.sequential("Finance setup draft", () => {
       providerCategoryDetailed: "LOAN_PAYMENTS_CREDIT_CARD_PAYMENT",
     });
     await expect(add(cardPayment.id)).rejects.toMatchObject({ code: "unprocessable" });
+    await insert({ transactionDate: "2026-11-02" });
     const pending = await insert({ pending: true });
     await expect(add(pending.id)).rejects.toMatchObject({ code: "unprocessable" });
     const theirs = await insert({ userId: other.owner.id, accountId: other.checking.id });

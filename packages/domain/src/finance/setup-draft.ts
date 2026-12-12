@@ -328,6 +328,9 @@ export interface FinanceSetupDraftInput {
     status: "active" | "needs_review" | "paused";
   }[];
   obligations: readonly {
+    accountId?: string | null;
+    currencyCode?: string | null;
+    anchorDate?: string | null;
     id: string;
     revision: number;
     displayName: string;
@@ -366,6 +369,8 @@ export interface FinanceSetupDraftInput {
   }[];
   /** Posted expense rows from synced accounts over the spending window. */
   expenses: readonly {
+    accountId?: string | null;
+    currencyCode?: string | null;
     id: string;
     date: string;
     amountCents: number;
@@ -453,13 +458,33 @@ export function financeSetupBillTolerance(bill: {
  */
 export function financeSetupChargeIsBill(
   bill: {
+    accountId?: string | null;
+    currencyCode?: string | null;
+    cadence?: string;
+    anchorDate?: string | null;
     merchant: string;
     merchantId: string | null;
     expectedAmountCents: number;
     amountToleranceCents?: number;
   },
-  charge: { merchant: string; merchantId: string | null; amountCents: number },
+  charge: {
+    merchant: string;
+    merchantId: string | null;
+    amountCents: number;
+    accountId?: string | null;
+    currencyCode?: string | null;
+    date?: string;
+  },
 ): boolean {
+  if (bill.accountId && bill.accountId !== charge.accountId) return false;
+  if (bill.currencyCode && bill.currencyCode !== charge.currencyCode) return false;
+  if (
+    bill.anchorDate &&
+    bill.cadence &&
+    charge.date &&
+    !matchesFinanceBillDate(bill.anchorDate, bill.cadence, charge.date)
+  )
+    return false;
   const sameMerchant =
     (bill.merchantId !== null && charge.merchantId === bill.merchantId) ||
     merchantKey(charge.merchant) === merchantKey(bill.merchant);
@@ -469,13 +494,36 @@ export function financeSetupChargeIsBill(
   );
 }
 
-const merchantKey = (merchant: string) =>
-  merchant
+export function financeBillMerchantKey(merchant: string) {
+  return merchant
+    .normalize("NFKC")
     .toLowerCase()
     .replace(/[*#]\d+\b/g, " ")
-    .replace(/\b\d{4,}\b/g, " ")
-    .replace(/[^a-z0-9]+/g, " ")
+    .replace(/[^\p{L}\p{M}\p{N}]+/gu, " ")
     .trim();
+}
+const merchantKey = financeBillMerchantKey;
+
+/** Short posting delays should not move the recurrence anchor. A second
+ * charge within the same slot needs a separate decision. */
+export function matchesFinanceBillDate(anchor: string, cadence: string, date: string) {
+  if (date === anchor) return true;
+  const diff = toDay(date) - toDay(anchor);
+  const days = stepDays[cadence];
+  const months =
+    (Number(date.slice(0, 4)) - Number(anchor.slice(0, 4))) * 12 +
+    Number(date.slice(5, 7)) -
+    Number(anchor.slice(5, 7));
+  const interval =
+    cadence === "monthly" ? 1 : cadence === "quarterly" ? 3 : cadence === "yearly" ? 12 : null;
+  if (!days && !interval) return false;
+  const index = days ? Math.round(diff / days) : Math.round(months / (interval as number));
+  return [index - 1, index, index + 1].some((i) => {
+    if (!i) return false;
+    const expected = nextOccurrence(anchor, cadence, i);
+    return expected !== null && Math.abs(toDay(expected) - toDay(date)) <= (days === 7 ? 2 : 3);
+  });
+}
 const toDay = (value: string) => Date.parse(`${value}T00:00:00Z`) / 86_400_000;
 const fromDay = (value: number) => new Date(value * 86_400_000).toISOString().slice(0, 10);
 function addMonths(value: string, months: number) {
@@ -675,17 +723,14 @@ export function projectFinanceSetupDraft(input: FinanceSetupDraftInput): Finance
   );
   // A charge is a bill payment only when it is near the bill's amount. A merchant also used for
   // everyday spending (Amazon, Venmo) keeps its other charges in flexible spending.
-  const billAmounts = new Map<string, { expected: number; tolerance: number }[]>();
+  const billAmounts = new Map<string, typeof keptObligations>();
   for (const row of keptObligations) {
-    const amount = {
-      expected: row.expectedAmountCents,
-      tolerance: financeSetupBillTolerance(row),
-    };
     for (const key of [
       row.merchantId ? `id:${row.merchantId}` : null,
       `name:${merchantKey(row.merchant)}`,
-    ])
-      if (key) billAmounts.set(key, [...(billAmounts.get(key) ?? []), amount]);
+    ]) {
+      if (key) billAmounts.set(key, [...(billAmounts.get(key) ?? []), row]);
+    }
   }
   const currentMonth = monthStart(input.asOf);
   const earliest = input.expenses.map((row) => row.date).sort()[0];
@@ -700,7 +745,7 @@ export function projectFinanceSetupDraft(input: FinanceSetupDraftInput): Finance
     [
       ...(row.merchantId ? (billAmounts.get(`id:${row.merchantId}`) ?? []) : []),
       ...(billAmounts.get(`name:${merchantKey(row.merchant)}`) ?? []),
-    ].some((bill) => Math.abs(row.amountCents - bill.expected) <= bill.tolerance);
+    ].some((bill) => financeSetupChargeIsBill(bill, row));
   const setAsideRows = keptObligations.filter(
     (row) => row.cadence === "quarterly" || row.cadence === "yearly",
   );

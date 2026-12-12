@@ -9,3 +9,15 @@ export function financeSpendingLocalDate(value: string, timezone: string): strin
   const part = (type: string) => parts.find((item) => item.type === type)?.value;
   return `${part("year")}-${part("month")}-${part("day")}`;
 }
+
+/** Resolve both sides of each relationship in the same owner's calendar
+ * before comparing a settlement window, computing totals or explaining it. */
+export function localPostingDates<T extends { transactionDate: string }>(
+  rows: readonly T[],
+  timezone: string,
+): T[] {
+  return rows.map((row) => ({
+    ...row,
+    transactionDate: financeSpendingLocalDate(row.transactionDate, timezone),
+  }));
+}

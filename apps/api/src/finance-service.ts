@@ -156,7 +156,7 @@ import {
 import { createFinanceBudgetBucketService } from "./finance/budget-bucket-service.js";
 import { monthlyBudgetImpact } from "./finance/budget-impact.js";
 import { readFinanceRolloverSettings } from "./finance/budget-rollover-service.js";
-import { isCreditCardPaymentMovement, settledCardPaymentIds } from "./finance/card-payment.js";
+import { isCreditCardPaymentMovement } from "./finance/card-payment.js";
 import { cardPurposeReviewReason } from "./finance/card-purpose-review.js";
 import {
   categoryBudget as budget,
@@ -197,6 +197,7 @@ import { supersedeFinanceMaintenanceLineage } from "./finance/maintenance-rebuil
 import { normalizedMerchant, titleCaseMerchant } from "./finance/merchant-identity.js";
 import { createFinanceMerchantService } from "./finance/merchant-service.js";
 import { readPaydayBasis } from "./finance/payday-read.js";
+import { resolvePayrollLinks } from "./finance/payroll-links.js";
 import {
   claimDirectLink,
   endUncertainExchange,
@@ -5400,23 +5401,32 @@ export function createFinanceService({
       input: UpdateFinanceIncomeStreamInput,
       context: MutationContext,
       executor: FinanceWriteExecutor = db,
-    ) {
-      const [before] = await executor
+    ): Promise<FinanceIncomeStream> {
+      if (executor === db)
+        return db.transaction((tx) => this.updateIncomeStream(id, input, context, tx));
+      const userId = context.principal.userId;
+      // Same row order as setup. Two simultaneous resumes must see one
+      // another even when they update different sources for the same job.
+      const streams = await executor
         .select()
         .from(financeIncomeStreams)
-        .where(
-          and(
-            eq(financeIncomeStreams.id, id),
-            eq(financeIncomeStreams.userId, context.principal.userId),
-          ),
-        )
-        .limit(1);
+        .where(eq(financeIncomeStreams.userId, userId))
+        .orderBy(financeIncomeStreams.id)
+        .for("update");
+      const before = streams.find((row) => row.id === id);
       if (!before) throw new AppError("not_found", "The income stream was not found.");
       if (before.revision !== input.expectedRevision)
         throw new AppError(
           "conflict",
           "The recurring source changed. Refresh and review it again.",
         );
+      if (input.status === "active" && streams.some((row) => row.payrollTransition)) {
+        resolvePayrollLinks(
+          streams,
+          { pay: [{ id, revision: before.revision, keep: true }] },
+          await planningDate(userId, executor),
+        );
+      }
       const [row] = await executor
         .update(financeIncomeStreams)
         .set({

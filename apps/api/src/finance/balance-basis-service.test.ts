@@ -405,6 +405,7 @@ function actualsFixture() {
     revision: 1,
   };
   const rows: Record<string, unknown[]> = {
+    users: [{ timezone: "America/New_York" }],
     finance_accounts: [account],
     finance_active_transactions: [movement],
     finance_transaction_allocations: [],
@@ -444,6 +445,12 @@ function actualsFixture() {
       }),
   };
 }
+it("returns a timestamped movement on the owner’s last local day", async () => {
+  const f = actualsFixture();
+  f.movement.transactionDate = "2026-11-01T03:59:59Z";
+  const data = await f.read();
+  expect(data.transactions[0]?.transactionDate).toBe("2026-10-31");
+});
 it.each([
   [
     "missing cash account",

@@ -1,6 +1,8 @@
+import { useReminderImport } from "../../../features/tasks/reminder-import";
 import { TaskListScreen } from "../../../features/tasks/task-list";
 import { TasksUpkeepStatus } from "../../../features/tasks/upkeep";
 export default function Page() {
+  useReminderImport();
   return (
     <TaskListScreen
       title="to-do"

@@ -2,13 +2,14 @@ import type { McpServer } from "@modelcontextprotocol/server";
 import type { PersonalOsApiClient } from "@personal-os/api-client";
 import {
   registerTasksHostSchema,
+  reportTasksCheckSchema,
   type TaskSuggestionInput,
   taskWorkspaceQuerySchema,
 } from "@personal-os/domain";
 import { z } from "zod";
 import { apiResult } from "../tool-result.js";
 
-/** Read-only adapter. The API owns planning time, filtering, sorting and authorization. */
+/** Tasks adapter. The API owns planning time, filtering, sorting and authorization. */
 export function registerTaskWorkspaceTools(server: McpServer, api: PersonalOsApiClient) {
   server.registerTool(
     "list_task_workspace",
@@ -50,6 +51,16 @@ export function registerTaskWorkspaceTools(server: McpServer, api: PersonalOsApi
       inputSchema: registerTasksHostSchema,
     },
     async (input) => apiResult(() => api.registerTasksHost(input)),
+  );
+  server.registerTool(
+    "report_tasks_check",
+    {
+      title: "Report a completed Tasks check",
+      description:
+        "Report a successful check on the original active Tasks connection. Use its schedule ID and version, current completion time and, for Codex, actual next invocation. Retry with identical values.",
+      inputSchema: reportTasksCheckSchema,
+    },
+    async (input) => apiResult(() => api.reportTasksCheck(input)),
   );
   server.registerTool(
     "propose_task_suggestion",

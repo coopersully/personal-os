@@ -2,10 +2,9 @@ import {
   type Database,
   mailMessages,
   mailThreads,
-  managedMailProfiles,
-  reminders,
   taskSuggestions as suggestions,
   taskLists,
+  workspaceScheduleProposals,
 } from "@personal-os/database";
 import {
   createTaskInputSchema,
@@ -16,7 +15,6 @@ import {
   STALE_TASK_QUIET_DAYS,
   type TaskSuggestion,
   taskSuggestionInputSchema,
-  taskSuggestionLimit,
 } from "@personal-os/domain";
 import { and, desc, eq, isNull, sql } from "drizzle-orm";
 import type { Hono } from "hono";
@@ -24,8 +22,15 @@ import { z } from "zod";
 import { AppError } from "../errors.js";
 import type { createTaskListService } from "../task-list-service.js";
 import type { createTaskService } from "../task-service.js";
+import { projectIsShared } from "../task-sharing-access.js";
 import type { AppEnv, Principal } from "../types.js";
 import { parseBody, requireHuman, requireScope } from "./support.js";
+import {
+  currentSuggestion as current,
+  lockTaskQueue,
+  requireOwnedOpenTask,
+  requireTaskSlot,
+} from "./task-queue.js";
 
 type Tx = Parameters<Parameters<Database["transaction"]>[0]>[0];
 type Dependencies = {
@@ -51,11 +56,6 @@ export function registerTaskSuggestions(
 ) {
   const scope = (userId: string, id: string) =>
     and(eq(suggestions.userId, userId), eq(suggestions.id, id));
-  // A stale card is current only while its task is open and unchanged since it was proposed.
-  const current = sql<boolean>`(${suggestions.kind} = 'create' OR EXISTS (
-    SELECT 1 FROM ${reminders} r WHERE r.id=${suggestions.taskId} AND r.user_id=${suggestions.userId}
-    AND r.kind='task' AND r.deleted_at IS NULL AND r.task_lifecycle='open'
-    AND r.task_revision::text = ${suggestions.suggestion}->>'expectedSourceRevision'))`;
   const presented = (row: typeof suggestions.$inferSelect, fresh = true): TaskSuggestion => ({
     ...row.suggestion,
     status: row.status === "pending" && !fresh ? "stale" : row.status,
@@ -67,13 +67,6 @@ export function registerTaskSuggestions(
       .where(scope(userId, id));
     if (!record) throw new AppError("not_found", "Decision unavailable.");
     return presented(record.row, record.current);
-  }
-  async function interruptLevel(userId: string) {
-    const [row] = await db
-      .select({ profile: managedMailProfiles.profile })
-      .from(managedMailProfiles)
-      .where(eq(managedMailProfiles.userId, userId));
-    return row?.profile.interrupt ?? "when_it_cant_wait";
   }
   async function prepare(p: Principal, input: z.infer<typeof taskSuggestionInputSchema>) {
     if (input.kind === "create") {
@@ -118,20 +111,13 @@ export function registerTaskSuggestions(
       task.deletedAt
     )
       throw new AppError("conflict", "This task changed.");
-    const since = new Date(now().getTime() - STALE_TASK_QUIET_DAYS * 86_400_000);
-    const [asked] = await db
-      .select({ id: suggestions.id })
-      .from(suggestions)
-      .where(
-        and(
-          eq(suggestions.userId, p.userId),
-          eq(suggestions.taskId, input.taskId),
-          eq(suggestions.kind, "stale"),
-          sql`(${suggestions.status} = 'pending' OR ${suggestions.answeredAt} > ${since.toISOString()}::timestamptz)`,
-        ),
-      )
-      .limit(1);
-    if (asked) throw new AppError("conflict", "This task was asked about recently.");
+    if (
+      task.projectId &&
+      task.createdByUserId &&
+      task.createdByUserId !== p.userId &&
+      (await projectIsShared(db, task.projectId))
+    )
+      throw new AppError("conflict", "This shared task cannot move to Someday.");
     const suggestion: TaskSuggestion = {
       kind: "stale",
       id: input.id,
@@ -184,35 +170,58 @@ export function registerTaskSuggestions(
     // A Mail card echoes the message's sender and subject, so it needs Mail read access too.
     if (input.kind === "create" && !p.scopes.has("mail:read"))
       throw new AppError("forbidden", "Proposing a task from Mail requires Mail read access.");
+    const sameRequest = (record: typeof suggestions.$inferSelect) => {
+      const saved = presented(record);
+      if (
+        !Object.entries(input).every(([key, value]) =>
+          key === "sourceMessageId"
+            ? saved.kind === "create" && saved.source.messageId === value
+            : saved[key as keyof TaskSuggestion] === value,
+        )
+      )
+        throw new AppError("conflict", "That suggestion ID was already used.");
+    };
     const existing = await db.query.taskSuggestions.findFirst({ where: scope(p.userId, input.id) });
     if (existing) {
-      const saved = presented(existing);
-      const same =
-        saved.kind === input.kind &&
-        (saved.kind === "create"
-          ? input.kind === "create" &&
-            saved.source.messageId === input.sourceMessageId &&
-            saved.title === input.title
-          : input.kind === "stale" && saved.taskId === input.taskId);
-      if (!same) throw new AppError("conflict", "That suggestion ID was already used.");
+      sameRequest(existing);
       return c.json(await latest(p.userId, input.id));
     }
     const prepared = await prepare(p, input);
-    const level = await interruptLevel(p.userId);
     await db.transaction(async (tx) => {
-      // Serialize one person's proposals so the interrupt budget cannot be overrun.
-      await tx.execute(
-        sql`SELECT pg_advisory_xact_lock(hashtextextended(${`task-suggestions:${p.userId}`}, 0))`,
-      );
-      const [waiting] = await tx
-        .select({ count: sql<number>`count(*)::int` })
-        .from(suggestions)
-        .where(and(eq(suggestions.userId, p.userId), eq(suggestions.status, "pending"), current));
-      if ((waiting?.count ?? 0) >= taskSuggestionLimit[level])
-        throw new AppError(
-          "conflict",
-          `nohmi may interrupt ${level === "daily" ? "rarely" : level === "when_it_cant_wait" ? "sometimes" : "often"}, and ${taskSuggestionLimit[level]} Tasks ${taskSuggestionLimit[level] === 1 ? "card is" : "cards are"} already waiting.`,
-        );
+      await lockTaskQueue(tx, p.userId);
+      const retry = await tx.query.taskSuggestions.findFirst({ where: scope(p.userId, input.id) });
+      if (retry) {
+        sameRequest(retry);
+        return;
+      }
+      if (
+        await tx.query.workspaceScheduleProposals.findFirst({
+          where: and(
+            eq(workspaceScheduleProposals.userId, p.userId),
+            eq(workspaceScheduleProposals.workspace, "tasks"),
+            eq(workspaceScheduleProposals.id, input.id),
+          ),
+        })
+      )
+        throw new AppError("conflict", "That decision ID was already used.");
+      if (input.kind === "stale") {
+        await requireOwnedOpenTask(tx, p.userId, input.taskId, input.expectedSourceRevision);
+        const since = new Date(now().getTime() - STALE_TASK_QUIET_DAYS * 86_400_000);
+        const [asked] = await tx
+          .select({ id: suggestions.id })
+          .from(suggestions)
+          .where(
+            and(
+              eq(suggestions.userId, p.userId),
+              eq(suggestions.taskId, input.taskId),
+              eq(suggestions.kind, "stale"),
+              sql`((${suggestions.status} = 'pending' AND ${current}) OR ${suggestions.answeredAt} > ${since.toISOString()}::timestamptz)`,
+            ),
+          )
+          .limit(1);
+        if (asked) throw new AppError("conflict", "This task was asked about recently.");
+      }
+      await requireTaskSlot(tx, p.userId);
       const inserted = await tx
         .insert(suggestions)
         .values({
@@ -319,6 +328,8 @@ export function registerTaskSuggestions(
     if (row.status === "pending") return c.json(row);
     if (row.status === "stale") throw new AppError("conflict", "This decision changed.");
     const reopen = async (tx: Tx, patch: Record<string, unknown> = {}, revision?: number) => {
+      await lockTaskQueue(tx, principal.userId);
+      await requireTaskSlot(tx, principal.userId);
       const result = await tx
         .update(suggestions)
         .set({

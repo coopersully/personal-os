@@ -17,6 +17,7 @@ import type {
   PinterestWallpaperSettings,
   RegisterInput,
   RegisterTasksHostInput,
+  ReportTasksCheck,
   RequestPasswordResetInput,
   ResetPasswordInput,
   ScheduleProposal,
@@ -603,6 +604,12 @@ export function createApiClient(options: ClientOptions) {
       input: RegisterTasksHostInput,
     ): Promise<{ schedule: AutomationHostSchedule; bootstrap: string }> {
       return request("/v1/task-upkeep/hosts", { method: "POST", body: JSON.stringify(input) });
+    },
+    reportTasksCheck(input: ReportTasksCheck): Promise<{ schedule: AutomationHostSchedule }> {
+      return request("/v1/task-upkeep/hosts/check", {
+        method: "POST",
+        body: JSON.stringify(input),
+      });
     },
     cancelTasksHost(
       scheduleId: string,

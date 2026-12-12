@@ -29,3 +29,9 @@ it("requires a named choice for a decision with more than two options", () => {
   expect(decisionReply("Move", choice)).toBe("primary");
   expect(choice.run).not.toHaveBeenCalled();
 });
+
+it("never interprets keep it as is as moving a task to Someday", () => {
+  const stale = { ...schedule, primary: "Keep", secondary: "Someday" };
+  expect(decisionReply("keep it as is", stale)).toBe("primary");
+  expect(decisionReply("Someday", stale)).toBe("secondary");
+});

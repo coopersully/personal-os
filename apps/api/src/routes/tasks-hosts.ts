@@ -1,4 +1,4 @@
-import { idSchema, registerTasksHostSchema } from "@personal-os/domain";
+import { idSchema, registerTasksHostSchema, reportTasksCheckSchema } from "@personal-os/domain";
 import type { Hono } from "hono";
 import { z } from "zod";
 import type { createTasksHostService } from "../tasks-host-service.js";
@@ -10,6 +10,19 @@ export function registerTasksHostRoutes(
   app: Hono<AppEnv>,
   hosts: ReturnType<typeof createTasksHostService>,
 ) {
+  app.post(
+    "/v1/task-upkeep/hosts/check",
+    requireScope("tasks:read"),
+    requireScope("today:publish"),
+    async (c) =>
+      c.json(
+        await hosts.report(
+          c.get("principal"),
+          await parseBody(c, reportTasksCheckSchema),
+          c.get("requestId"),
+        ),
+      ),
+  );
   app.get("/v1/task-upkeep/hosts", requireScope("tasks:read"), async (c) => {
     c.header("Cache-Control", "no-store");
     return c.json(await hosts.setup(c.get("principal")));

@@ -377,9 +377,12 @@ it("offers a ten-second Undo on a Tasks answer and reports a refused undo in the
   );
   options.action.onClick();
   await waitFor(() =>
-    expect(h.error).toHaveBeenCalledWith("The task changed since, so nothing was undone.", {
-      id: "toast",
-    }),
+    expect(h.error).toHaveBeenCalledWith(
+      "The task changed or the queue is full. Nothing was undone.",
+      {
+        id: "toast",
+      },
+    ),
   );
   expect(screen.queryByText("Undone")).toBeNull();
 });

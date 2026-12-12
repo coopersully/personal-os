@@ -32,31 +32,27 @@ export const taskSuggestionInputSchema = z.discriminatedUnion("kind", [
 ]);
 export type TaskSuggestionInput = z.input<typeof taskSuggestionInputSchema>;
 
-export type TaskSuggestionStatus = "pending" | "accepted" | "declined" | "stale";
-export type TaskSuggestion =
-  | {
-      kind: "create";
-      id: string;
-      title: string;
-      notes: string | null;
-      dueAt: string | null;
-      reason: string;
-      source: { messageId: string; threadId: string; subject: string; sender: string };
-      createdTaskId: string | null;
-      status: TaskSuggestionStatus;
-    }
-  | {
-      kind: "stale";
-      id: string;
-      taskId: string;
-      title: string;
-      expectedSourceRevision: string;
-      reason: string;
-      /** Where the task lived before a no moved it to Someday, so Undo can put it back. */
-      previousListId: string | null;
-      previousProjectId: string | null;
-      status: TaskSuggestionStatus;
-    };
+export const taskSuggestionStatusSchema = z.enum(["pending", "accepted", "declined", "stale"]);
+export type TaskSuggestionStatus = z.infer<typeof taskSuggestionStatusSchema>;
+export const taskSuggestionSchema = z.discriminatedUnion("kind", [
+  taskSuggestionInputSchema.options[0].omit({ sourceMessageId: true }).extend({
+    source: z.object({
+      messageId: idSchema,
+      threadId: idSchema,
+      subject: z.string(),
+      sender: z.string(),
+    }),
+    createdTaskId: idSchema.nullable(),
+    status: taskSuggestionStatusSchema,
+  }),
+  taskSuggestionInputSchema.options[1].extend({
+    title: z.string(),
+    previousListId: idSchema.nullable(),
+    previousProjectId: idSchema.nullable(),
+    status: taskSuggestionStatusSchema,
+  }),
+]);
+export type TaskSuggestion = z.infer<typeof taskSuggestionSchema>;
 
 /**
  * Tasks has no interrupt setting of its own: it reuses Mail's single "how often may nohmi

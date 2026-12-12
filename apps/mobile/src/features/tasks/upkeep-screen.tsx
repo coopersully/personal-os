@@ -64,7 +64,10 @@ const expectations = [
     "hand",
     "Your agent suggests a time, a task from Mail or a stale task. Nothing changes until you answer.",
   ],
-  ["check", "Each suggestion is a card. Swipe right to accept or left to skip, then undo."],
+  [
+    "check",
+    "Swipe right or left to answer. A no on a stale task moves it to Someday. You have ten seconds to undo.",
+  ],
 ] as const;
 
 /**
@@ -100,7 +103,7 @@ export function TasksUpkeepScreen() {
     const id = toast.loading("Disconnecting Tasks agent…");
     try {
       await api.cancelTasksHost(schedule.id, schedule.version);
-      await upkeep.refetch();
+      await upkeep.refetch({ throwOnError: true });
       toast.success("Tasks agent disconnected", { id });
     } catch {
       toast.error("Couldn’t disconnect this agent. Refresh and try again.", { id });
@@ -222,7 +225,7 @@ export function TasksUpkeepScreen() {
               {upkeep.data?.interrupt && (
                 <Section title="Interruptions">
                   <SectionNote>
-                    {`Tasks uses Mail’s “How often should I interrupt you?” setting: ${alertLabels[upkeep.data.interrupt]}. Up to ${taskSuggestionLimit[upkeep.data.interrupt]} Tasks ${taskSuggestionLimit[upkeep.data.interrupt] === 1 ? "card waits" : "cards wait"} at once.`}
+                    {`Tasks follows Mail’s alert setting. ${alertLabels[upkeep.data.interrupt]}. You can have ${taskSuggestionLimit[upkeep.data.interrupt]} ${taskSuggestionLimit[upkeep.data.interrupt] === 1 ? "card" : "cards"} waiting at once.`}
                   </SectionNote>
                   <Action label="Change in Mail" onPress={() => router.push("/mail/managed")} />
                 </Section>

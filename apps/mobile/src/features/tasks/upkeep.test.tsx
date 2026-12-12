@@ -158,7 +158,7 @@ it("reuses Mail's interrupt setting instead of asking again", async () => {
   view(<TasksUpkeepScreen />);
   expect(
     await screen.findByText(
-      "Tasks uses Mail’s “How often should I interrupt you?” setting: Once a day. Up to 1 Tasks card waits at once.",
+      "Tasks follows Mail’s alert setting. Once a day. You can have 1 card waiting at once.",
     ),
   ).toBeVisible();
   fireEvent.click(screen.getByRole("button", { name: "Change in Mail" }));

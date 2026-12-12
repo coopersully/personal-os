@@ -119,6 +119,15 @@ export type RegisterManagedMailHostInput = z.input<typeof registerManagedMailHos
 /** A Tasks upkeep agent registers its host the same way a Mail host does. */
 export const registerTasksHostSchema = registerManagedMailHostSchema;
 export type RegisterTasksHostInput = RegisterManagedMailHostInput;
+export const reportTasksCheckSchema = z
+  .object({
+    scheduleId: idSchema,
+    expectedVersion: z.int().positive(),
+    observedAt: isoDateTimeSchema,
+    nextExpectedAt: isoDateTimeSchema.optional(),
+  })
+  .strict();
+export type ReportTasksCheck = z.infer<typeof reportTasksCheckSchema>;
 export const loadManagedMailHostSchema = z
   .object({
     scheduleId: idSchema,

@@ -72,6 +72,7 @@ vi.mock("react-native", () => ({
 }));
 vi.mock("./profile", () => ({ ProfileSettingsScreen: () => <p>Profile content</p> }));
 vi.mock("./security", () => ({ SecuritySettingsScreen: () => <p>Security content</p> }));
+vi.mock("../sharing/friends", () => ({ FriendsSettingsScreen: () => <p>Friends content</p> }));
 vi.mock("./activity", () => ({ ActivitySettingsScreen: () => <p>Activity content</p> }));
 vi.mock("./about", () => ({ AboutSettingsScreen: () => <p>About content</p> }));
 vi.mock("../goals/settings", () => ({ GoalsSettingsScreen: () => <p>Goals content</p> }));

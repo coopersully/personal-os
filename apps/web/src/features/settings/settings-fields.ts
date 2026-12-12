@@ -180,7 +180,7 @@ export const settingsFields: SettingsField[] = [
     ["Finances workspace", "setup-finances"],
     ["Guided setup experience", "View setup experience", "onboarding welcome tour"],
   ]),
-  ...["morning", "night"].flatMap((kind) => {
+  ...["morning", "evening"].flatMap((kind) => {
     const title = kind === "morning" ? "Morning" : "Evening";
     return [
       ...fields("rituals", [

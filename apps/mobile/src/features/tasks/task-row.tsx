@@ -1,11 +1,12 @@
 import { taskRowColors } from "@personal-os/design-tokens/native";
-import type { TaskWorkspaceItem } from "@personal-os/domain";
+import type { Person, TaskWorkspaceItem } from "@personal-os/domain";
 import { type ComponentRef, type Ref, useEffect, useState } from "react";
 import { Pressable, Text, View } from "react-native";
 import { CompletionPop, completionHaptic } from "../../components/completion";
 import { Icon } from "../../components/icons";
 import { spacing, useTheme, workspaceColor } from "../../theme";
 import { useAuth } from "../auth/context";
+import { Avatar } from "../sharing/avatars";
 import { isPastDue } from "./due-date";
 import { isOpen } from "./logic";
 import {
@@ -21,6 +22,7 @@ export function TaskRow({
   details,
   list,
   project,
+  assignee,
   compact = false,
   marked,
   selecting,
@@ -38,6 +40,8 @@ export function TaskRow({
   /** Names of the owning List and Project, left out where the screen already names them. */
   list?: string;
   project?: string;
+  /** Who a shared task is assigned to; the row adds their avatar and nothing else. */
+  assignee?: Person | undefined;
   compact?: boolean;
   marked: boolean;
   selecting: boolean;
@@ -134,7 +138,7 @@ export function TaskRow({
       <Pressable
         ref={openRef}
         accessibilityRole="button"
-        accessibilityLabel={`Open ${item.kind}: ${item.record.title}`}
+        accessibilityLabel={`Open ${item.kind}: ${item.record.title}${assignee ? `, assigned to ${assignee.displayName}` : ""}`}
         accessibilityValue={summary ? { text: summary } : undefined}
         onPress={() => (selecting ? onSelect() : onOpen())}
         onLongPress={onSelect}
@@ -212,6 +216,11 @@ export function TaskRow({
           </View>
         )}
       </Pressable>
+      {assignee && !compact && (
+        <View style={{ paddingTop: spacing.xs }}>
+          <Avatar person={assignee} size={24} />
+        </View>
+      )}
     </View>
   );
 }

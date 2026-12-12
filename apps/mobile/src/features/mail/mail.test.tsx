@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { ApiClientError } from "@personal-os/api-client";
 import type {
+  MailDraft,
   MailMessage,
   MailSetupAccount,
   MailThread,
@@ -14,6 +15,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import InboxRoute from "../../app/(workspaces)/mail/index";
 import MailboxesRoute from "../../app/(workspaces)/mail/mailboxes";
 import { InboxReview } from "../decisions/inbox-review";
+import { forgetUnconfirmedSends } from "./drafts";
 import { InboxControls } from "./inbox-controls";
 import { InboxStatus } from "./inbox-status";
 import { MailListFilters } from "./list-controls";
@@ -33,13 +35,17 @@ vi.mock("@tanstack/react-query", async () => {
 });
 const h = vi.hoisted(() => ({
   owner: "owner" as string | undefined,
+  /** The device's record of unsettled sends cannot be read. */
+  marksFail: false,
   zone: "UTC",
   epoch: 0,
   params: {} as {
     mailSearch?: string;
     view?: string;
     mailThread?: string;
+    mailDraft?: string;
     notification?: string;
+    reply?: string;
     summary?: string;
   },
   setParams: vi.fn(),
@@ -118,7 +124,10 @@ vi.mock("react-native-safe-area-context", () => ({
 }));
 vi.mock("sonner-native", () => ({ toast: h.toast }));
 vi.mock("expo-secure-store", () => ({
-  getItemAsync: async () => null,
+  getItemAsync: async () => {
+    if (h.marksFail) throw new Error("Keychain unavailable");
+    return null;
+  },
   setItemAsync: async () => {},
   deleteItemAsync: async () => {},
 }));
@@ -3133,7 +3142,12 @@ it.each([
     ),
   );
   await waitFor(() =>
-    expect(h.setParams).toHaveBeenCalledWith({ notification: "", mailThread: "" }),
+    expect(h.setParams).toHaveBeenCalledWith({
+      notification: "",
+      mailThread: "",
+      mailDraft: "",
+      reply: "",
+    }),
   );
   expect(h.getThread).toHaveBeenCalledExactlyOnceWith(id);
   if (outcome === "available") {
@@ -3145,6 +3159,296 @@ it.each([
         id: "mail-open-owner",
       });
     else expect(h.toast.error).not.toHaveBeenCalled();
+  }
+});
+
+it.each([
+  { link: "a nudge", params: { reply: "1" }, body: "", subject: "Re: From widget" },
+  {
+    link: "Siri's saved draft",
+    params: { mailDraft: "draft-9" },
+    body: "Happy to sign Friday.",
+    subject: "Re: Lease",
+  },
+  { link: "a draft that was already sent", params: { mailDraft: "gone" }, body: null, subject: "" },
+])("opens $link from a widget or Siri link on its conversation", async ({
+  params,
+  body,
+  subject,
+}) => {
+  const id = "10000000-0000-4000-8000-000000000001";
+  h.params = { notification: "widget", mailThread: id, ...params };
+  // A reply needs the person's own address on the conversation's account.
+  h.accounts.mockResolvedValue({
+    accounts: [
+      ...accounts,
+      {
+        accountId: "10000000-0000-4000-8000-000000000002",
+        label: "Home",
+        email: "me@example.test",
+        mailboxes: [],
+      } as unknown as MailSetupAccount,
+    ],
+  });
+  h.getThread.mockResolvedValueOnce(
+    summary(id, {
+      accountId: "10000000-0000-4000-8000-000000000002",
+      subject: "From widget",
+      mailboxIds: [],
+    }),
+  );
+  h.drafts.mockResolvedValue([
+    {
+      accountId: "personal",
+      body: "Happy to sign Friday.",
+      cc: [],
+      createdAt: "2026-12-07T10:00:00.000Z",
+      id: "draft-9",
+      reconciliationState: "none",
+      sendClaimedAt: null,
+      sendStatus: "draft",
+      sentAt: null,
+      subject: "Re: Lease",
+      threadId: id,
+      to: [{ address: "sender@example.test", name: null }],
+      updatedAt: "2026-12-07T10:00:00.000Z",
+    },
+  ]);
+  render(
+    wrap(
+      <InboxControls.Provider
+        value={{ accountIds: undefined, title: "Inbox", heading: "All conversations" }}
+      >
+        <InboxRoute />
+      </InboxControls.Provider>,
+    ),
+  );
+  expect(await screen.findByRole("heading", { name: "From widget" })).toBeVisible();
+  const message = () =>
+    screen.queryByRole("textbox", { name: "Message" }) as HTMLTextAreaElement | null;
+  if (body === null) {
+    // Only the conversation opens; nothing is composed on the person's behalf.
+    await waitFor(() => expect(h.setParams).toHaveBeenCalled());
+    expect(message()).toBeNull();
+    return;
+  }
+  await waitFor(() => expect(message()).toBeTruthy());
+  expect(message()?.value).toBe(body);
+  expect((screen.getByRole("textbox", { name: "Subject" }) as HTMLInputElement).value).toBe(
+    subject,
+  );
+});
+
+const linkedThread = "10000000-0000-4000-8000-000000000001";
+const savedDraft = (overrides: Partial<MailDraft> = {}): MailDraft => ({
+  accountId: "personal",
+  body: "Happy to sign Friday.",
+  cc: [],
+  createdAt: "2026-12-07T10:00:00.000Z",
+  id: "draft-9",
+  reconciliationState: "none",
+  sendClaimedAt: null,
+  sendStatus: "draft",
+  sentAt: null,
+  subject: "Re: Lease",
+  threadId: linkedThread,
+  to: [{ address: "sender@example.test", name: null }],
+  updatedAt: "2026-12-07T10:00:00.000Z",
+  ...overrides,
+});
+/** Opens a widget or Siri link to a saved draft. No account here has the person's own address. */
+const openDraftLink = async () => {
+  h.params = { notification: "widget", mailThread: linkedThread, mailDraft: "draft-9" };
+  h.getThread.mockResolvedValueOnce(
+    summary(linkedThread, {
+      accountId: "10000000-0000-4000-8000-000000000002",
+      subject: "From widget",
+      mailboxIds: [],
+    }),
+  );
+  render(
+    wrap(
+      <InboxControls.Provider
+        value={{ accountIds: undefined, title: "Inbox", heading: "All conversations" }}
+      >
+        <InboxRoute />
+      </InboxControls.Provider>,
+    ),
+  );
+  expect(await screen.findByRole("heading", { name: "From widget" })).toBeVisible();
+};
+const draftMessage = () =>
+  screen.queryByRole("textbox", { name: "Message" }) as HTMLTextAreaElement | null;
+const errorsWith = (title: string) =>
+  h.toast.error.mock.calls.filter(([message]) => message === title);
+const retryOf = (title: string) => {
+  const options = errorsWith(title).at(-1)?.[1] as { action?: { onClick: () => void } } | undefined;
+  if (!options?.action) throw new Error(`No retry on “${title}”`);
+  return options.action.onClick;
+};
+
+it("opens a saved draft from a link only once unsettled sends are restored, with a retry", async () => {
+  forgetUnconfirmedSends();
+  h.marksFail = true;
+  h.drafts.mockResolvedValue([savedDraft()]);
+  try {
+    await openDraftLink();
+    await waitFor(() => expect(errorsWith("Couldn’t load mail.")).toHaveLength(1));
+    expect(errorsWith("Couldn’t load mail.")[0]?.[1]).toMatchObject({ id: "mail-read-retry" });
+    // Nothing is composed, and the failure is reported only through Sonner.
+    expect(draftMessage()).toBeNull();
+    expect(screen.queryByText(/Couldn’t/)).toBeNull();
+
+    h.marksFail = false;
+    await act(async () => retryOf("Couldn’t load mail.")());
+    // The saved draft opens as itself, without the person's own address on this account.
+    await waitFor(() => expect(draftMessage()?.value).toBe("Happy to sign Friday."));
+    expect(h.toast.success).toHaveBeenCalledWith("Mail loaded", { id: "mail-read-retry" });
+  } finally {
+    h.marksFail = false;
+  }
+});
+
+it("opens only the conversation when the linked draft was already sent", async () => {
+  // The person's own address is known, so only the sent check keeps the draft from opening.
+  h.accounts.mockResolvedValue({
+    accounts: [
+      ...accounts,
+      {
+        accountId: "10000000-0000-4000-8000-000000000002",
+        label: "Home",
+        email: "me@example.test",
+        mailboxes: [],
+      } as unknown as MailSetupAccount,
+    ],
+  });
+  h.drafts.mockResolvedValue([
+    savedDraft({ sendStatus: "sent", sentAt: "2026-12-07T11:00:00.000Z" }),
+  ]);
+  await openDraftLink();
+  await waitFor(() => expect(h.setParams).toHaveBeenCalled());
+  // Give a wrongly accepted draft time to open once unsettled sends are restored.
+  await act(() => new Promise((resolve) => setTimeout(resolve, 100)));
+  expect(draftMessage()).toBeNull();
+  // Not even as a read-only record: the composer never opens on a sent draft.
+  expect(screen.queryByText("Happy to sign Friday.")).toBeNull();
+  expect(screen.queryByDisplayValue("Re: Lease")).toBeNull();
+  expect(h.toast.error).not.toHaveBeenCalled();
+});
+
+it("reports a failed draft lookup with one Sonner error and opens the draft on retry", async () => {
+  let fail = true;
+  h.drafts.mockImplementation(async () => {
+    if (fail) throw new Error("offline");
+    return [savedDraft()];
+  });
+  await openDraftLink();
+  await waitFor(() => expect(errorsWith("Couldn’t open the draft.")).toHaveLength(1));
+  expect(errorsWith("Couldn’t open the draft.")[0]?.[1]).toMatchObject({ id: "mail-draft-link" });
+  // A failed lookup is not "no draft": nothing is composed in its place, and no inline copy shows.
+  expect(draftMessage()).toBeNull();
+  expect(screen.queryByText(/Couldn’t/)).toBeNull();
+
+  fail = false;
+  await act(async () => retryOf("Couldn’t open the draft.")());
+  await waitFor(() => expect(draftMessage()?.value).toBe("Happy to sign Friday."));
+  expect(h.toast.loading).toHaveBeenCalledWith("Opening the draft…", { id: "mail-draft-link" });
+  expect(h.toast.success).toHaveBeenCalledWith("Draft opened", { id: "mail-draft-link" });
+});
+
+/** The linked conversation's account, with the person's own address so Reply is offered. */
+const withOwnAddress = () =>
+  h.accounts.mockResolvedValue({
+    accounts: [
+      ...accounts,
+      {
+        accountId: "10000000-0000-4000-8000-000000000002",
+        label: "Home",
+        email: "me@example.test",
+        mailboxes: [],
+      } as unknown as MailSetupAccount,
+    ],
+  });
+/** A draft link whose first lookup failed, with the lookup's next answers under the test's control. */
+const failedDraftLink = async () => {
+  let fail = true;
+  h.drafts.mockImplementation(async () => {
+    if (fail) throw new Error("offline");
+    return [savedDraft()];
+  });
+  await openDraftLink();
+  await waitFor(() => expect(errorsWith("Couldn’t open the draft.")).toHaveLength(1));
+  return () => {
+    fail = false;
+  };
+};
+
+it("asks the reply being written before a draft Retry replaces it, and keeps it when declined", async () => {
+  withOwnAddress();
+  const recover = await failedDraftLink();
+  fireEvent.click(await screen.findByRole("button", { name: "Conversation actions" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Reply" }));
+  const typed = await waitFor(() => {
+    const field = draftMessage();
+    if (!field) throw new Error("No composer yet");
+    return field;
+  });
+  fireEvent.change(typed, { target: { value: "My own words" } });
+  recover();
+  const ask = vi.spyOn(globalThis, "confirm").mockReturnValue(false);
+  try {
+    await act(async () => retryOf("Couldn’t open the draft.")());
+    await waitFor(() =>
+      expect(h.toast.info).toHaveBeenCalledWith("Kept the reply you’re writing.", {
+        id: "mail-draft-link",
+      }),
+    );
+    expect(ask).toHaveBeenCalledTimes(1);
+    expect(draftMessage()?.value).toBe("My own words");
+    expect(h.toast.success).not.toHaveBeenCalledWith("Draft opened", expect.anything());
+
+    ask.mockReturnValue(true);
+    await act(async () => retryOf("Couldn’t open the draft.")());
+    // Confirmed: the saved draft mounts as its own composer, not inside the reply's state.
+    await waitFor(() => expect(draftMessage()?.value).toBe("Happy to sign Friday."));
+    expect(h.toast.success).toHaveBeenCalledWith("Draft opened", { id: "mail-draft-link" });
+  } finally {
+    ask.mockRestore();
+  }
+});
+
+it("drops a draft Retry once its conversation has closed", async () => {
+  const recover = await failedDraftLink();
+  fireEvent.click(await screen.findByRole("button", { name: "Close" }));
+  await waitFor(() => expect(screen.queryByRole("heading", { name: "From widget" })).toBeNull());
+  recover();
+  await act(async () => retryOf("Couldn’t open the draft.")());
+  expect(h.toast.dismiss).toHaveBeenCalledWith("mail-draft-link");
+  expect(h.toast.success).not.toHaveBeenCalledWith("Draft opened", expect.anything());
+  expect(draftMessage()).toBeNull();
+});
+
+it("reports a draft Retry as opened only once its composer starts", async () => {
+  // Unsettled sends cannot be restored on this device.
+  forgetUnconfirmedSends();
+  h.marksFail = true;
+  try {
+    const recover = await failedDraftLink();
+    recover();
+    await act(async () => retryOf("Couldn’t open the draft.")());
+    // Unsettled sends could not be restored, so the same toast returns to the error with Retry.
+    await waitFor(() => expect(errorsWith("Couldn’t open the draft.")).toHaveLength(2));
+    expect(h.toast.success).not.toHaveBeenCalledWith("Draft opened", expect.anything());
+    expect(errorsWith("Couldn’t load mail.")).toHaveLength(0);
+    expect(draftMessage()).toBeNull();
+    expect(screen.queryByText(/Couldn’t/)).toBeNull();
+
+    h.marksFail = false;
+    await act(async () => retryOf("Couldn’t open the draft.")());
+    await waitFor(() => expect(draftMessage()?.value).toBe("Happy to sign Friday."));
+    expect(h.toast.success).toHaveBeenCalledWith("Draft opened", { id: "mail-draft-link" });
+  } finally {
+    h.marksFail = false;
   }
 });
 

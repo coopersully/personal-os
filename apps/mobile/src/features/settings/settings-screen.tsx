@@ -3,6 +3,7 @@ import type { ComponentType } from "react";
 import { GoalsSettingsScreen } from "../goals/settings";
 import { MemoryScreen } from "../knowledge/screen";
 import { RitualsSettingsScreen } from "../rituals/settings";
+import { FriendsSettingsScreen } from "../sharing/friends";
 import { ActivitySettingsScreen } from "./activity";
 import { AgentsSettingsScreen } from "./agents";
 import { ConnectionsSettingsScreen } from "./connections";
@@ -23,6 +24,7 @@ export const settingsScreens: Partial<Record<SettingsDestinationId, ComponentTyp
   tasks: TaskSettingsScreen,
   profile: ProfileSettingsScreen,
   security: SecuritySettingsScreen,
+  friends: FriendsSettingsScreen,
   activity: ActivitySettingsScreen,
   goals: GoalsSettingsScreen,
   memory: MemoryScreen,

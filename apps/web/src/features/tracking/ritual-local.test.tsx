@@ -33,13 +33,13 @@ it("shows unavailable instead of a false disabled status and retries a failed re
     ),
   );
   expect(screen.queryByRole("alert")).not.toBeInTheDocument();
-  expect(screen.getByText("Automatic rituals on this Mac: unavailable")).toBeInTheDocument();
+  expect(screen.getByText("Due rituals on the desktop: unavailable")).toBeInTheDocument();
   expect(screen.queryByText(/Private diagnostic detail/)).not.toBeInTheDocument();
   const retry = vi.mocked(toast.error).mock.calls.at(-1)?.[1]?.action;
   if (!retry || typeof retry !== "object" || !("onClick" in retry))
     throw new Error("Missing read retry");
   retry.onClick({} as never);
-  expect(await screen.findByText("Automatic rituals on this Mac: on")).toBeInTheDocument();
+  expect(await screen.findByText("Due rituals on the desktop: on")).toBeInTheDocument();
   expect(screen.queryByRole("alert")).not.toBeInTheDocument();
 });
 it.each([
@@ -70,10 +70,10 @@ it.each([
 it("does not present stale enabled state as current when refresh fails", async () => {
   invoke.mockResolvedValue({ enabled: true, queue: [], localHistory: [], deliveryHealth: null });
   const client = mount();
-  await screen.findByText("Automatic rituals on this Mac: on");
+  await screen.findByText("Due rituals on the desktop: on");
   invoke.mockRejectedValue(new Error("Unavailable"));
   await client.invalidateQueries({ queryKey: ["ritual-local"] });
-  expect(await screen.findByText("Automatic rituals on this Mac: unavailable")).toBeInTheDocument();
+  expect(await screen.findByText("Due rituals on the desktop: unavailable")).toBeInTheDocument();
 });
 
 it("keeps the signed-out recovery surface empty when no private changes remain", async () => {
@@ -103,7 +103,7 @@ it("offers signed-out recovery without rendering private answers or delivery sta
   );
   expect(await screen.findByRole("button", { name: "Export pending changes" })).toBeInTheDocument();
   expect(screen.queryByText(/Private journal text/)).not.toBeInTheDocument();
-  expect(screen.queryByText(/Automatic rituals on this Mac/)).not.toBeInTheDocument();
+  expect(screen.queryByText(/Due rituals on the desktop/)).not.toBeInTheDocument();
   expect(screen.queryByText("Inspect pending changes")).not.toBeInTheDocument();
   fireEvent.click(screen.getByRole("button", { name: "Discard pending changes" }));
   expect(invoke).not.toHaveBeenCalledWith("ritual_local", { discard: true });

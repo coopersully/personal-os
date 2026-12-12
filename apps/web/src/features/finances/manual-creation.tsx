@@ -48,12 +48,32 @@ export async function submitManualCreation(
   draft: Draft,
   approval?: Approval,
 ): Promise<Outcome> {
+  const slot = `nohmi.finance.create.v1.${await hash(JSON.stringify([session.owner, draft.kind]))}`;
+  const submit = () => submitUnderLock(slot, client, session, draft, approval);
+  // Storage alone has no atomic compare-and-set across tabs. Never queue a
+  // second submit behind a successful one that will clear the attempt.
+  if (navigator.locks)
+    return navigator.locks.request(slot, { ifAvailable: true }, (lock) =>
+      lock
+        ? submit()
+        : Promise.resolve({ message: "Another save is in progress. Check again shortly." }),
+    );
+  return submit();
+}
+
+async function submitUnderLock(
+  slot: string,
+  client: QueryClient,
+  session: PreferenceSession,
+  draft: Draft,
+  approval?: Approval,
+): Promise<Outcome> {
   const current = () => sameSession(client, session);
   const changed = { message: "Your session changed. Reopen the form before saving." };
   if (!current()) return changed;
   const { kind, input } = draft;
-  const slot = `nohmi.finance.create.v1.${await hash(JSON.stringify([session.owner, kind]))}`;
-  const digest = await hash(JSON.stringify(input, Object.keys(input).sort()));
+  const hashDraft = (key: string) =>
+    hash(key + ":" + JSON.stringify(input, Object.keys(input).sort()));
   const unavailable = {
     message:
       "Couldn’t check the previous save on this device. Check browser storage before trying again.",
@@ -74,6 +94,9 @@ export async function submitManualCreation(
   const checkAgain = {
     message: `Another ${kind} save is in progress. Check again before adding another.`,
   };
+  const freshKey = `${Date.now()}-${crypto.randomUUID()}`;
+  const digest = await hashDraft(prior?.key ?? freshKey);
+  if (!current()) return changed;
   const completed = (key: string, id: string): Outcome => ({
     message: `An earlier ${kind} was saved. Check it before adding these details separately.`,
     approval: { key, digest, action: "separate", savedId: id },
@@ -104,11 +127,15 @@ export async function submitManualCreation(
   } else if (approval) return checkAgain;
 
   // The timestamp fixes the implicit transaction date across midnight and reloads.
-  const key = reuse && prior ? prior.key : `${Date.now()}-${crypto.randomUUID()}`;
+  const key = reuse && prior ? prior.key : freshKey;
   // If two different drafts race under a single key, a receipt alone cannot tell
   // which draft won. Require inspection after any further lost response.
   const ambiguous = reuse && prior?.digest !== digest;
-  const pending = JSON.stringify({ key, digest: ambiguous ? "ambiguous" : digest });
+  const pending = JSON.stringify({
+    key,
+    digest: ambiguous ? "ambiguous" : prior && key !== prior.key ? await hashDraft(key) : digest,
+  });
+  if (!current()) return changed;
   try {
     if (localStorage.getItem(slot) !== raw) return checkAgain;
     localStorage.setItem(slot, pending);

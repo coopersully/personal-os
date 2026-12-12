@@ -82,6 +82,8 @@ export async function requireFinanceExecution(
 }
 
 type IdempotentOperation = {
+  /** Manual creation clients reconcile a changed retry by checking the winning receipt. */
+  conflictOnPayloadChange?: true;
   executionOwnerPlan?: FinanceTokenLockPlan;
   idempotencyKey: string;
   lockIdentities?: string[];
@@ -161,7 +163,7 @@ function assertMatchingMutation(
 ): void {
   if (record.operation !== operation.operation || record.requestHash !== hash) {
     throw new AppError(
-      "invalid_request",
+      operation.conflictOnPayloadChange ? "conflict" : "invalid_request",
       "That idempotency key was already used for different Finance work.",
     );
   }

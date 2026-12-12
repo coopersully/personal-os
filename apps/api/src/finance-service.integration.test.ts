@@ -7817,7 +7817,7 @@ describe.sequential("finance service", () => {
       service.createAccount(input, { ...context, principal: financeAgentPrincipal(userId) }),
     ).rejects.toMatchObject({ code: "forbidden" });
     await expect(service.createAccount({ ...input, balance: 2900 }, context)).rejects.toMatchObject(
-      { code: "invalid_request" },
+      { code: "conflict" },
     );
     await db
       .update(financeAccounts)

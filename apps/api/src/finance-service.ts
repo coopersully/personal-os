@@ -2396,6 +2396,7 @@ export function createFinanceService({
       {
         idempotencyKey: intent.idempotencyKey,
         operation: `finance.${intent.kind}.create`,
+        conflictOnPayloadChange: true,
         requireUserAdmission: true,
         ...(intent.kind === "transaction" ? { lockLedgerTopology: true as const } : {}),
         payload,

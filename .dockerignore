@@ -19,6 +19,8 @@
 .superpowers
 .context
 
+# Local audio-authoring environments are not runtime inputs.
+.tools
 # Native development/build artifacts are not inputs to the web/API runtime.
 apps/mobile/ios
 apps/mobile/build

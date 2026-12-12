@@ -51,7 +51,11 @@ export function registerTaskRoutes({ app, mutationContext, tasks }: TaskRouteOpt
   });
   app.get("/v1/tasks/:id", async (context) =>
     context.json({
-      task: await tasks.get(context.req.param("id"), context.get("principal").userId),
+      task: await tasks.get(
+        context.req.param("id"),
+        context.get("principal").userId,
+        context.req.query("purpose") === "due-alert",
+      ),
     }),
   );
   app.patch("/v1/tasks/:id", async (context) =>

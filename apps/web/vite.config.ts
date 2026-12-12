@@ -112,6 +112,7 @@ export default defineConfig(({ mode }) => {
           navigateFallbackDenylist: [
             /^\/previews\//,
             /^\/(about|manifesto|docs|privacy|terms|data-use|sms|support)(?:\/|$)/,
+            /^\/active-cards-playground\.html(?:\?|$)/,
           ],
           runtimeCaching: [
             {
@@ -122,6 +123,16 @@ export default defineConfig(({ mode }) => {
         },
       }),
       agentSkillSitePlugin(),
+      {
+        name: "publish-active-card-settings-preview",
+        async generateBundle() {
+          this.emitFile({
+            type: "asset",
+            fileName: "active-cards-playground.html",
+            source: await readFile(resolve("active-cards-playground.html"), "utf8"),
+          });
+        },
+      },
       {
         name: "public-documentation-directory-indexes",
         enforce: "post",

@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 const repository = fileURLToPath(new URL("../../../", import.meta.url));
 const archiveCommit = "f567b7b378a5c3d3d2080fd06ab3b379e5ac54d8";
 const archivePath = "packages/database/migrations";
-let extracted: string | undefined;
+const extracted = new Map<string, string>();
 
 /**
  * The active migrations after the baseline. A database brought up through the archive must apply
@@ -18,10 +18,19 @@ export function currentMigrations(): string {
 }
 
 export function historicalMigrations(...segments: string[]): string {
-  if (extracted) return join(extracted, archivePath, ...segments);
+  return extract(archiveCommit, ...segments);
+}
+
+export function activeCardPreviewMigrations(): string {
+  return extract("b8a060eb530081b320ece1d8a70778a13b7dec86");
+}
+
+function extract(commit: string, ...segments: string[]): string {
+  const existing = extracted.get(commit);
+  if (existing) return join(existing, archivePath, ...segments);
   const directory = mkdtempSync(join(tmpdir(), "personal-os-archived-migrations-"));
   try {
-    const archive = execFileSync("git", ["archive", archiveCommit, archivePath], {
+    const archive = execFileSync("git", ["archive", commit, archivePath], {
       cwd: repository,
       maxBuffer: 16 * 1024 * 1024,
     });
@@ -32,7 +41,7 @@ export function historicalMigrations(...segments: string[]): string {
       cause: error,
     });
   }
-  extracted = directory;
+  extracted.set(commit, directory);
   process.once("exit", () => rmSync(directory, { force: true, recursive: true }));
   return join(directory, archivePath, ...segments);
 }

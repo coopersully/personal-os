@@ -490,6 +490,20 @@ describe.sequential("Personal OS API", () => {
     ).toBe(403);
   });
 
+  it("allows owner-bound active reminder preferences in browser preflights", async () => {
+    const response = await app.request("/v1/active-reminders/preferences", {
+      method: "OPTIONS",
+      headers: {
+        Origin: "https://app.example.com",
+        "Access-Control-Request-Method": "PATCH",
+        "Access-Control-Request-Headers": "content-type,x-nohmi-account",
+      },
+    });
+    expect(response.headers.get("access-control-allow-headers")?.toLowerCase()).toContain(
+      "x-nohmi-account",
+    );
+  });
+
   describe("task lists", () => {
     let listAgentToken = "";
     let listReadToken = "";
@@ -5523,6 +5537,7 @@ describe.sequential("Personal OS API", () => {
 
   it("daily brief uses canonical lifecycle, deletion, and timing", async () => {
     const baseTask: Task = {
+      activeReminder: false,
       cancelledAt: null,
       completedAt: null,
       createdAt: "2026-07-13T08:00:00.000Z",

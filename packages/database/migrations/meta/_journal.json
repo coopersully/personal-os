@@ -134,6 +134,20 @@
       "when": 1796968302559,
       "tag": "0186_ritual_generalization",
       "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1797033600019,
+      "tag": "0187_active_reminders",
+      "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "7",
+      "when": 1797033600020,
+      "tag": "0188_active_reminder_creation_defaults",
+      "breakpoints": true
     }
   ]
 }

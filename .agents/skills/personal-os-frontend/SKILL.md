@@ -177,6 +177,14 @@ widgets. Automated checks do not replace keyboard, focus, zoom, reduced-motion,
 responsive, realistic-state, and assistive-technology inspection appropriate
 to the change.
 
+## Desktop surfaces and sound
+
+For UI outside the app/web app (including active cards, desktop pets, and rituals),
+apply the shared Earshot sound-pack contract in `docs/design/feedback.md`.
+Use the pinned reproducible tooling in `tools/audio`, semantic cached local cues,
+shared sound settings, and matching reduced-motion-aware transitions. Do not
+introduce a feature-specific sound pack or runtime synthesis.
+
 Settings routing, row geometry, and Settings-wide visual audits are in [references/settings.md](references/settings.md); the detailed interaction standards are in [references/interaction-standards.md](references/interaction-standards.md).
 
 ## Examples, compact settings, and action grouping

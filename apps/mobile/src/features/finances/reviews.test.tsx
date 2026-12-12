@@ -45,6 +45,7 @@ const h = vi.hoisted(() => ({
     listFinanceActionReviews: vi.fn(),
     listFinanceQuestions: vi.fn(),
     answerFinanceQuestion: vi.fn(),
+    getFinanceReviewManifest: vi.fn(),
     approveFinanceActionReview: vi.fn(),
     dismissFinanceActionReview: vi.fn(),
     getFinancePeriodReview: vi.fn(),
@@ -533,6 +534,62 @@ it("offers no period review before one is recorded", async () => {
 });
 
 // Action reviews
+
+it("reloads both pages of an expired approval without resubmitting the old proof", async () => {
+  const id = crypto.randomUUID();
+  const changes = Array.from({ length: 101 }, (_, i) => ({
+    entityType: "budget",
+    summary: `Change ${i + 1}`,
+  }));
+  const summary = { ...actionReview, id, changes: changes.slice(0, 100) };
+  const page = {
+    reviewId: id,
+    fingerprint: summary.fingerprint,
+    changeCount: changes.length,
+    sourceCount: 0,
+    sourceRefs: [],
+  };
+  const first = { ...page, changes: summary.changes, nextCursor: "old", approvalProof: null };
+  const last = { ...page, changes: changes.slice(100), nextCursor: null };
+  let release!: () => void;
+  const fresh = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  h.api.listFinanceActionReviews.mockResolvedValue([summary]);
+  h.api.getFinanceReviewManifest
+    .mockResolvedValueOnce(first)
+    .mockResolvedValueOnce({ ...last, approvalProof: "expired" })
+    .mockResolvedValueOnce({ ...first, nextCursor: "new" })
+    .mockImplementationOnce(async () => {
+      await fresh;
+      return { ...last, approvalProof: "fresh" };
+    });
+  h.api.approveFinanceActionReview
+    .mockRejectedValueOnce(rejection(409))
+    .mockResolvedValueOnce({ status: "applied" });
+  mount(<FinanceAssistantScreen />);
+  const name = "Approve Categorization";
+  await screen.findByText("101 proposed changes");
+  press(name);
+  await waitFor(() => expect(h.api.getFinanceReviewManifest).toHaveBeenCalledWith(id, "new"));
+  expect(h.api.listFinanceActionReviews).toHaveBeenCalledTimes(2);
+  expect(h.api.approveFinanceActionReview).toHaveBeenCalledWith(id, "expired");
+  expect(button(name).disabled).toBe(true);
+  press(name);
+  release();
+  await waitFor(() => expect(button(name).disabled).toBe(false));
+  expect(h.api.approveFinanceActionReview).toHaveBeenCalledTimes(1);
+  expect(h.success).not.toHaveBeenCalled();
+  expect(h.error).toHaveBeenCalledOnce();
+  h.api.listFinanceActionReviews.mockResolvedValue([]);
+  press(name);
+  await waitFor(() =>
+    expect(h.success).toHaveBeenCalledWith("Approved and applied", { id: "feedback" }),
+  );
+  expect(h.api.approveFinanceActionReview).toHaveBeenCalledTimes(2);
+  expect(h.api.approveFinanceActionReview).toHaveBeenLastCalledWith(id, "fresh");
+  expectNoInlineResult();
+});
 
 it("approves an action review once and reports it through one toast", async () => {
   h.api.approveFinanceActionReview.mockResolvedValue({ status: "applied", result: {} });

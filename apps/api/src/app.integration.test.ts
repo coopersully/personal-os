@@ -244,6 +244,58 @@ describe.sequential("Personal OS API", () => {
     return response.status === 204 ? null : response.json();
   }
 
+  it("lets only the interactive owner recover a manual creation without exposing the payload", async () => {
+    const owner = await payload(
+      await request("/v1/auth/register", {
+        auth: "none",
+        headers: { "x-forwarded-for": "203.0.113.37" },
+        body: {
+          displayName: "Manual entry",
+          email: "finance-manual-recovery@example.test",
+          password: "LocalTestOnly123!",
+          planningTimezone: "UTC",
+        },
+      }),
+    );
+    const headers = { authorization: `Session ${owner.sessionToken}` };
+    const intent = { kind: "account", idempotencyKey: crypto.randomUUID() };
+    const body = {
+      idempotencyKey: intent.idempotencyKey,
+      name: "Checking",
+      institution: "Example Bank",
+      provider: "manual",
+      balance: 2400,
+    };
+    const create = async () =>
+      (await payload(await request("/v1/finances/accounts", { auth: "none", headers, body })))
+        .account;
+    const first = await create();
+    const receipt = await request("/v1/finances/creations/recover", {
+      auth: "none",
+      headers,
+      body: intent,
+    });
+    expect(receipt.headers.get("cache-control")).toContain("no-store");
+    expect(await payload(receipt)).toEqual({ state: "completed", id: first.id });
+    expect((await create()).id).toBe(first.id);
+    const grant = await payload(
+      await request("/v1/access-tokens", {
+        auth: "none",
+        headers,
+        body: { name: "Receipt agent", scopes: ["finances:read", "finances:write"] },
+      }),
+    );
+    expect(
+      (
+        await request("/v1/finances/creations/recover", {
+          auth: "none",
+          headers: { authorization: `Bearer ${grant.token.token}` },
+          body: intent,
+        })
+      ).status,
+    ).toBe(403);
+  });
+
   it("requires the displayed recurring revision before changing setup decisions from Cash Flow", async () => {
     const owner = await payload(
       await request("/v1/auth/register", {

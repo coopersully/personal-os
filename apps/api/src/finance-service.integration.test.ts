@@ -7701,6 +7701,116 @@ describe.sequential("finance service", () => {
     expect(second).toEqual(first);
   });
 
+  it("recovers concurrent manual creates by owner and attempt without replaying a corrected draft", async () => {
+    const db = database.db;
+    const owner = async () => {
+      const userId = crypto.randomUUID();
+      await db.insert(users).values({
+        id: userId,
+        displayName: "Creation test",
+        email: `${userId}@example.com`,
+        passwordHash: "unused",
+        planningTimezone: "America/New_York",
+      });
+      return { principal: financePrincipal(userId), requestId: crypto.randomUUID() };
+    };
+    const context = await owner();
+    const { userId } = context.principal;
+    const auth = await loadFinanceAuthorization({ db, ...context });
+    const service = createFinanceService({ db, now: () => now });
+    const idempotencyKey = crypto.randomUUID();
+    const intent = { kind: "account" as const, idempotencyKey };
+    const input = {
+      idempotencyKey,
+      balance: 2400,
+      institution: "Test Bank",
+      kind: "cash" as const,
+      name: "Checking",
+      provider: "manual" as const,
+      currencyCode: "USD",
+    };
+    const create = () => service.createAccount(input, context);
+    expect(await service.recoverFinanceCreation(intent, auth)).toEqual({ state: "unknown" });
+    const [first, second] = await Promise.all([create(), create()]);
+    expect(second.id).toBe(first.id);
+    expect(await service.recoverFinanceCreation(intent, auth)).toEqual({
+      state: "completed",
+      id: first.id,
+    });
+    expect(await service.recoverFinanceCreation({ ...intent, kind: "transaction" }, auth)).toEqual({
+      state: "unknown",
+    });
+    expect(
+      await service.recoverFinanceCreation(
+        intent,
+        await loadFinanceAuthorization({ db, ...(await owner()) }),
+      ),
+    ).toEqual({ state: "unknown" });
+    await expect(
+      service.recoverFinanceCreation(intent, { ...auth, actorType: "agent" }),
+    ).rejects.toMatchObject({ code: "forbidden" });
+    await expect(
+      service.createAccount(input, { ...context, principal: financeAgentPrincipal(userId) }),
+    ).rejects.toMatchObject({ code: "forbidden" });
+    await expect(service.createAccount({ ...input, balance: 2900 }, context)).rejects.toMatchObject(
+      { code: "invalid_request" },
+    );
+    await db
+      .update(financeAccounts)
+      .set({ balance: 275000 })
+      .where(eq(financeAccounts.id, first.id));
+    expect(await create()).toMatchObject({ id: first.id, balance: 2750 });
+    const transaction = {
+      accountId: first.id,
+      amount: 21.25,
+      category: null,
+      categoryConfidence: null,
+      date: "2026-07-14",
+      direction: "expense" as const,
+      merchant: "Grocer",
+      notes: null,
+      idempotencyKey: crypto.randomUUID(),
+    };
+    const post = () => service.createTransaction(transaction, context);
+    const [saved, replay] = await Promise.all([post(), post()]);
+    expect(replay.id).toBe(saved.id);
+    const check = (key: string) =>
+      service.recoverFinanceCreation({ kind: "transaction", idempotencyKey: key }, auth);
+    expect(await check(transaction.idempotencyKey)).toEqual({ state: "completed", id: saved.id });
+    const invalid = {
+      ...transaction,
+      accountId: crypto.randomUUID(),
+      idempotencyKey: crypto.randomUUID(),
+    };
+    await expect(service.createTransaction(invalid, context)).rejects.toMatchObject({
+      code: "not_found",
+    });
+    expect(await check(invalid.idempotencyKey)).toEqual({ state: "failed" });
+    const records = await db
+      .select()
+      .from(financeMutationRecords)
+      .where(eq(financeMutationRecords.userId, userId));
+    expect(records.filter((row) => row.status === "completed").map((row) => row.response)).toEqual(
+      expect.arrayContaining([{ id: first.id }, { id: saved.id }]),
+    );
+    expect(
+      await db.select().from(financeAccounts).where(eq(financeAccounts.userId, userId)),
+    ).toHaveLength(1);
+    expect(
+      await db.select().from(financeTransactions).where(eq(financeTransactions.userId, userId)),
+    ).toHaveLength(1);
+    const writes = await db
+      .select()
+      .from(auditEvents)
+      .where(
+        and(
+          eq(auditEvents.userId, userId),
+          inArray(auditEvents.action, ["finance.account_created", "finance.transaction_created"]),
+        ),
+      );
+    expect(writes).toHaveLength(2);
+  });
+
   it("keeps the same payroll descriptor on different accounts available as separate review evidence", async () => {
     const userId = crypto.randomUUID();
     await database.db.insert(users).values({

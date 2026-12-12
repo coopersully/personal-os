@@ -1170,6 +1170,8 @@ function apiFetch() {
       return json({ result: { applied: true, threshold: 0.985, transaction: financeTransaction } });
     if (url.pathname === "/v1/finances/transactions" && method === "GET")
       return json({ items: [financeTransaction], nextCursor: null });
+    if (url.pathname === "/v1/finances/creations/recover" && method === "POST")
+      return json({ state: "completed", id });
     if (url.pathname === "/v1/finances/accounts" && method === "POST")
       return json({ account: financeAccount }, 201);
     if (url.pathname === "/v1/finances/budgets" && method === "POST")
@@ -2619,6 +2621,9 @@ describe("Personal OS API client", () => {
         provider: "manual",
       }),
     ).resolves.toEqual(financeAccount);
+    await expect(
+      api.recoverFinanceCreation({ kind: "account", idempotencyKey: "attempt-1" }),
+    ).resolves.toEqual({ state: "completed", id });
     await expect(api.setupFinances({ operation: "start" })).resolves.toMatchObject({
       data: { sessionId: id },
     });

@@ -56,6 +56,8 @@ import type {
   FinanceCategorizationProposal,
   FinanceCategorizationProposalPage,
   FinanceCategory,
+  FinanceCreationIntent,
+  FinanceCreationReceipt,
   FinanceCsvImportInput,
   FinanceExport,
   FinanceForecast,
@@ -170,9 +172,11 @@ import {
   executeFinanceAdmittedMutation,
   executeFinanceIdempotently,
   type FinanceMutationContext,
+  financeMutationLock,
   loadFinanceAuthorization,
   readFinanceAdmittedReceipt,
   requireFinanceExecution,
+  requireFinanceMutation,
   type FinanceTransaction as SourceAdmissionTransaction,
 } from "./finance/context.js";
 import {
@@ -925,9 +929,7 @@ export function createFinanceService({
     context: SourceContext,
     authorization: FinanceMutationContext,
   ) {
-    await tx.execute(
-      sql`select pg_advisory_xact_lock(hashtextextended(${`finance-mutation:${context.principal.userId}:${input.idempotencyKey}`}, 0))`,
-    );
+    await tx.execute(financeMutationLock(context.principal.userId, input.idempotencyKey));
     const existing = await tx.query.financeMutationRecords.findFirst({
       where: and(
         eq(financeMutationRecords.userId, context.principal.userId),
@@ -2368,6 +2370,39 @@ export function createFinanceService({
     }
     return plaid;
   }
+  // Only direct interactive creates use these receipts. Prepared actions already
+  // carry their own approval, transaction and terminal receipt.
+  async function createOnce<T extends { id: string }>(
+    intent: FinanceCreationIntent,
+    payload: CreateFinanceAccountInput | CreateFinanceTransactionInput,
+    context: MutationContext,
+    write: (tx: SourceAdmissionTransaction) => Promise<T>,
+    reload: (id: string) => Promise<T>,
+  ): Promise<T> {
+    const authorization = await loadFinanceAuthorization({ db, ...context });
+    if (authorization.actorType !== "user" || authorization.actorId !== authorization.userId)
+      throw new AppError("forbidden", "Only the account owner can use this creation key.");
+    // Store only an identifier. Subsequent reads must not resurrect old balances,
+    // removed accounts or deleted transactions from a cached response.
+    let created: T | undefined;
+    const receipt = await executeFinanceIdempotently(
+      db,
+      authorization,
+      {
+        idempotencyKey: intent.idempotencyKey,
+        operation: `finance.${intent.kind}.create`,
+        requireUserAdmission: true,
+        ...(intent.kind === "transaction" ? { lockLedgerTopology: true as const } : {}),
+        payload,
+      },
+      async (tx) => {
+        created = await write(tx);
+        return { id: created.id };
+      },
+    );
+    return created ?? reload(receipt.id);
+  }
+
   async function ownedAccount(userId: string, id: string, executor: FinanceReadExecutor = db) {
     const [row] = await executor
       .select()
@@ -8905,8 +8940,34 @@ export function createFinanceService({
         throw new Error("Finance learning completion accounting is inconsistent.");
       return { processed: completed };
     },
+    async recoverFinanceCreation(
+      intent: FinanceCreationIntent,
+      context: FinanceMutationContext,
+    ): Promise<FinanceCreationReceipt> {
+      requireFinanceMutation(context);
+      if (context.actorType !== "user" || context.actorId !== context.userId)
+        throw new AppError("forbidden", "Only the account owner can check an earlier creation.");
+      return db.transaction(async (tx) => {
+        // Wait for a writer that already acquired the key. A missing record is
+        // still ambiguous, so a retry must use this key even after a reload.
+        await tx.execute(financeMutationLock(context.userId, intent.idempotencyKey));
+        const row = await tx.query.financeMutationRecords.findFirst({
+          where: and(
+            eq(financeMutationRecords.userId, context.userId),
+            eq(financeMutationRecords.actorId, context.actorId),
+            eq(financeMutationRecords.actorType, "user"),
+            eq(financeMutationRecords.operation, `finance.${intent.kind}.create`),
+            eq(financeMutationRecords.idempotencyKey, intent.idempotencyKey),
+          ),
+        });
+        if (!row) return { state: "unknown" } as const;
+        if (row.status === "failed") return { state: "failed" } as const;
+        if (row.status !== "completed") return { state: "pending" } as const;
+        return { state: "completed", id: idSchema.parse(row.response?.id) } as const;
+      });
+    },
     async createAccount(input: CreateFinanceAccountInput, context: MutationContext) {
-      const row = await db.transaction(async (tx) => {
+      const write = async (tx: SourceAdmissionTransaction) => {
         await ensureCategories(context.principal.userId, tx);
         await requireWorkspaceExecution(tx, context.principal, "finances", now());
         const created = requireDatabaseRecord(
@@ -8941,9 +9002,17 @@ export function createFinanceService({
             ...context,
           }),
         );
-        return created;
-      });
-      return account(row);
+        return account(created);
+      };
+      if (input.idempotencyKey)
+        return createOnce(
+          { kind: "account", idempotencyKey: input.idempotencyKey },
+          input,
+          context,
+          write,
+          async (id) => account(await ownedAccount(context.principal.userId, id)),
+        );
+      return db.transaction(write);
     },
     async createBudget(
       input: CreateFinanceBudgetInput,
@@ -9376,6 +9445,14 @@ export function createFinanceService({
         await refreshCashflowIntelligence(context.principal.userId, tx);
         return enrichTransaction(created, tx);
       };
+      if (!executor && input.idempotencyKey)
+        return createOnce(
+          { kind: "transaction", idempotencyKey: input.idempotencyKey },
+          input,
+          context,
+          write,
+          async (id) => enrichTransaction(await ownedTransaction(context.principal.userId, id)),
+        );
       return executor ? write(executor) : db.transaction(write);
     },
     async previewCsv(userId: string, input: FinanceCsvImportInput) {

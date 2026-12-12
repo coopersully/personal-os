@@ -150,6 +150,10 @@ function admittedRequestHash(
     .digest("hex")}`;
 }
 
+export function financeMutationLock(userId: string, idempotencyKey: string) {
+  return sql`select pg_advisory_xact_lock(hashtextextended(${`finance-mutation:${userId}:${idempotencyKey}`}, 0))`;
+}
+
 function assertMatchingMutation(
   record: typeof financeMutationRecords.$inferSelect,
   operation: IdempotentOperation,
@@ -174,12 +178,11 @@ export async function readFinanceAdmittedReceipt(
     throw new AppError("not_found", "Account not found.");
   }
   const hash = admittedRequestHash(context, operation);
-  const lockIdentity = `finance-mutation:${context.userId}:${operation.idempotencyKey}`;
   const whereKey = and(
     eq(financeMutationRecords.userId, context.userId),
     eq(financeMutationRecords.idempotencyKey, operation.idempotencyKey),
   );
-  await executor.execute(sql`select pg_advisory_xact_lock(hashtextextended(${lockIdentity}, 0))`);
+  await executor.execute(financeMutationLock(context.userId, operation.idempotencyKey));
   const existing = await executor.query.financeMutationRecords.findFirst({ where: whereKey });
   if (existing) {
     if (
@@ -266,7 +269,6 @@ export async function executeFinanceIdempotently<T extends Record<string, unknow
 ): Promise<T> {
   requireFinanceMutation(context);
   const hash = requestHash(operation);
-  const lockIdentity = `finance-mutation:${context.userId}:${operation.idempotencyKey}`;
   const leaseDurationMs = 5 * 60 * 1_000;
   const whereKey = and(
     eq(financeMutationRecords.userId, context.userId),
@@ -285,7 +287,7 @@ export async function executeFinanceIdempotently<T extends Record<string, unknow
     // cannot form a reversed-order advisory-lock cycle.
     for (const identity of [...new Set(operation.lockIdentities ?? [])].sort())
       await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${identity}, 0))`);
-    await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${lockIdentity}, 0))`);
+    await tx.execute(financeMutationLock(context.userId, operation.idempotencyKey));
     const existing = await tx.query.financeMutationRecords.findFirst({ where: whereKey });
     const claimedAt = new Date();
     const leaseExpiresAt = new Date(claimedAt.getTime() + leaseDurationMs);
@@ -385,7 +387,7 @@ export async function executeFinanceIdempotently<T extends Record<string, unknow
           // user-owned failure receipt cannot survive, so preserve the original operation error.
           if (operation.requireUserAdmission && !(await admitFinanceUser(tx, context.userId)))
             return;
-          await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${lockIdentity}, 0))`);
+          await tx.execute(financeMutationLock(context.userId, operation.idempotencyKey));
           const existing = await tx.query.financeMutationRecords.findFirst({ where: whereKey });
           if (existing?.status === "completed" || existing?.status === "failed") return;
           const failure = {

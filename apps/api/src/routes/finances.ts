@@ -29,6 +29,7 @@ import {
   financeBudgetRolloverQuerySchema,
   financeBudgetStatusQuerySchema,
   financeCashflowProjectionQuerySchema,
+  financeCreationIntentSchema,
   financeCsvImportInputSchema,
   financeMaintenanceHistoryQuerySchema,
   financeMaintenanceInputSchema,
@@ -1224,6 +1225,15 @@ export function registerFinanceRoutes({
       reimbursements: await finances.listReimbursements(context.get("principal").userId),
     }),
   );
+  app.post("/v1/finances/creations/recover", async (context) => {
+    context.header("Cache-Control", "no-store");
+    return context.json(
+      await finances.recoverFinanceCreation(
+        await parseBody(context, financeCreationIntentSchema),
+        await financeContext(context),
+      ),
+    );
+  });
   app.post("/v1/finances/setup/budget/recover", async (context) => {
     context.header("Cache-Control", "no-store");
     return context.json(

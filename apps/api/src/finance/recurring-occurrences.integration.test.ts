@@ -15,6 +15,7 @@ import {
   financeOccurrenceMatchEvents,
   financeRecurringObligations,
   financeRecurringOccurrences,
+  financeRecurringScheduleVersions,
   financeReimbursementMatches,
   financeReimbursements,
   financeTransactionAllocations,
@@ -493,7 +494,10 @@ describe.sequential("recurring schedule actual matching and explicit balance bas
     });
     expect(changed.occurrences.every((row) => row.source.id === f.obligation.id)).toBe(true);
   });
-  async function statement(f: Awaited<ReturnType<typeof fixture>>) {
+  async function statement(
+    f: Awaited<ReturnType<typeof fixture>>,
+    validUntil = "2026-05-01T00:00:00Z",
+  ) {
     const sources = await f.service.listFinanceBalanceBasisSources(f.user.id, {
       accountIds: [f.account.id],
     });
@@ -505,7 +509,7 @@ describe.sequential("recurring schedule actual matching and explicit balance bas
         amountCents: 100000,
         currencyCode: "USD",
         asOf: now().toISOString(),
-        validUntil: "2026-05-01T00:00:00Z",
+        validUntil,
         protectedFloorCents: 0,
         expectedAccountRevision: f.account.contextualRevision.toString(),
         expectedBasisRevision: 0,
@@ -1626,6 +1630,138 @@ describe.sequential("recurring schedule actual matching and explicit balance bas
       upcomingIncome: 3000,
     });
   });
+  it("checks earlier bill versions across years, including settlements and later reversals", async () => {
+    const f = await fixture(false, "2027-03-31");
+    const db = database.db;
+    const horizon = "2027-03-31";
+    const later = createFinanceService({ db, now: () => new Date("2027-03-15T12:00:00Z") });
+    const read = () => later.getForecast(f.user.id);
+    // One old weekly occurrence was due before a replacement annual schedule.
+    await f.service.confirmFinanceRecurringSchedule(
+      {
+        ...f.costInput,
+        expectedSourceRevision: 2,
+        supersedesId: f.cost.data.id,
+        effectiveFrom: "2026-03-02",
+        anchorLocalDate: horizon,
+        cadence: "yearly",
+        idempotencyKey: randomUUID(),
+      },
+      f.context,
+    );
+    await db
+      .update(financeIncomeStreams)
+      .set({ nextExpectedDate: horizon })
+      .where(eq(financeIncomeStreams.id, f.income.id));
+    await expect(
+      later.listFinanceRecurringOccurrences(f.user.id, {
+        from: "2026-03-01",
+        to: horizon,
+      }),
+    ).rejects.toThrow("366 calendar dates");
+    const unpaid = {
+      untilDate: horizon,
+      safeToSpend: 800,
+      upcomingObligations: 200,
+      upcomingIncome: 3000,
+    };
+    await expect(read()).resolves.toMatchObject(unpaid);
+    const match = await f.service.manageFinanceOccurrenceMatch(f.match, f.context);
+    await expect(read()).resolves.toMatchObject({
+      safeToSpend: null,
+      unavailableReason: "balance_review",
+    });
+    await statement(f, "2027-04-01T00:00:00Z");
+    await expect(read()).resolves.toMatchObject({
+      ...unpaid,
+      safeToSpend: 900,
+      upcomingObligations: 100,
+    });
+    await later.manageFinanceOccurrenceMatch(
+      {
+        operation: "reverse",
+        matchId: match.data.id,
+        rationale: "Undo the historical match",
+        idempotencyKey: randomUUID(),
+      },
+      f.context,
+    );
+    await expect(read()).resolves.toMatchObject(unpaid);
+    await db
+      .update(financeIncomeStreams)
+      .set({ nextExpectedDate: "2040-03-31" })
+      .where(eq(financeIncomeStreams.id, f.income.id));
+    const excessive = createFinanceService({ db, now: () => new Date("2040-03-15T12:00:00Z") });
+    await expect(excessive.getForecast(f.user.id)).resolves.toMatchObject({
+      safeToSpend: null,
+      unavailableReason: "unconfirmed_schedule",
+    });
+  });
+
+  it("applies the occurrence row bound to the whole history even when each date range fits", async () => {
+    const f = await fixture();
+    const db = database.db;
+    await db
+      .update(financeIncomeStreams)
+      .set({ nextExpectedDate: "2027-03-31" })
+      .where(eq(financeIncomeStreams.id, f.income.id));
+    const extra = await db
+      .insert(financeRecurringObligations)
+      .values(
+        Array.from({ length: 88 }, (_, index) => ({
+          userId: f.user.id,
+          accountId: f.account.id,
+          merchant: `Vendor ${index}`,
+          displayName: `Vendor ${index}`,
+          cadence: "weekly" as const,
+          kind: "bill" as const,
+          expectedAmount: 10,
+          amountTolerance: 0,
+          confidence: 10000,
+          source: "user" as const,
+          status: "active" as const,
+        })),
+      )
+      .returning();
+    await db.insert(financeRecurringScheduleVersions).values(
+      extra.map((row) => ({
+        userId: f.user.id,
+        actorUserId: f.user.id,
+        accountId: f.account.id,
+        obligationId: row.id,
+        sourceRevision: row.revision,
+        recordedAt: now(),
+        anchorLocalDate: "2026-03-01",
+        effectiveFrom: "2026-03-01",
+        cadence: "weekly",
+        timezone: "UTC",
+        amountBasis: "fixed",
+        amountCents: row.expectedAmount,
+        currencyCode: "USD",
+      })),
+    );
+    // 89 bills x 53 weeks in page one, then another four weeks in the second page.
+    const later = createFinanceService({ db, now: () => new Date("2027-03-15T12:00:00Z") });
+    const first = await later.listFinanceRecurringOccurrences(f.user.id, {
+      from: "2026-03-01",
+      to: "2027-03-01",
+    });
+    expect(first.occurrences.filter((event) => event.source.kind === "obligation")).toHaveLength(
+      89 * 53,
+    );
+    const second = await later.listFinanceRecurringOccurrences(f.user.id, {
+      from: "2027-03-02",
+      to: "2027-03-31",
+    });
+    expect(second.occurrences.filter((event) => event.source.kind === "obligation")).toHaveLength(
+      89 * 4,
+    );
+    await expect(later.getForecast(f.user.id)).resolves.toMatchObject({
+      safeToSpend: null,
+      unavailableReason: "unconfirmed_schedule",
+    });
+  });
+
   it("withholds the estimate rather than clipping unresolved history to the range limit", async () => {
     const f = await fixture(false, "2025-01-01");
     await expect(f.service.getForecast(f.user.id)).resolves.toMatchObject({

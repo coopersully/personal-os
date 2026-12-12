@@ -15,6 +15,7 @@ import {
   classifyFinanceSpendingAccounts,
   type FinanceBudgetResource,
   type FinanceLeftToSpend,
+  type FinanceRecurringOccurrencesView,
   type FinanceSetupVerdict,
   financeOwnedBalanceCents,
   financeSetupOccurrencesBetween,
@@ -236,13 +237,79 @@ async function billReadStarts(
     )
     .limit(1001);
   if (versions.length > 1000) return null;
+  const coverage = new Map<string, string>();
   for (const version of versions) {
     if (!version.id) continue;
+    const first = version.anchor > version.effectiveFrom ? version.anchor : version.effectiveFrom;
+    const prior = coverage.get(version.id);
+    if (!prior || first < prior) coverage.set(version.id, first);
     const recorded = localDateToIso(localDateAt(version.recordedAt, version.timezone));
     const start = [version.effectiveFrom, version.anchor, recorded].sort()[2] as string;
     if (start < (starts.get(version.id) ?? today)) starts.set(version.id, start);
   }
+  // An overdue cursor before the first schedulable date is unresolved evidence.
+  // Starting at the later version would silently drop that debt.
+  for (const [id, start] of starts) {
+    const first = coverage.get(id);
+    if (first && start < first) return null;
+  }
   return starts;
+}
+
+/**
+ * Read disjoint date ranges inside the caller's snapshot. A paid occurrence can
+ * be reversed later, so no earlier page may be skipped or treated as settled.
+ * Bound both the number of reads and the total history the projection can use.
+ */
+async function readPaydaySchedule(
+  db: Database,
+  tx: Reader,
+  userId: string,
+  at: Date,
+  starts: Map<string, string>,
+  today: string,
+  horizon: string,
+) {
+  const day = 86_400_000;
+  const windowDays = 366;
+  const maxWindows = 10;
+  const first = Date.parse([today, ...starts.values()].sort()[0] as string);
+  const end = Date.parse(horizon);
+  if (!Number.isFinite(end - first) || end - first >= maxWindows * windowDays * day) return null;
+  const { listFinanceRecurringOccurrences } = createFinanceRecurringOccurrenceService({
+    db,
+    now: () => at,
+  });
+  const occurrences: FinanceRecurringOccurrencesView["occurrences"] = [];
+  const matchEvents: FinanceRecurringOccurrencesView["matchEvents"] = [];
+  const versionGaps = new Map<
+    string,
+    FinanceRecurringOccurrencesView["unavailableSources"][number]["reason"]
+  >();
+  for (let start = first; start <= end; start += windowDays * day) {
+    const from = new Date(start).toISOString().slice(0, 10);
+    const to = new Date(Math.min(end, start + (windowDays - 1) * day)).toISOString().slice(0, 10);
+    const page = await listFinanceRecurringOccurrences(userId, { from, to }, tx).catch(
+      (error: unknown) => {
+        if (error instanceof AppError && error.code === "conflict") return null;
+        throw error;
+      },
+    );
+    if (
+      !page ||
+      occurrences.length + page.occurrences.length > 5000 ||
+      matchEvents.length + page.matchEvents.length > 10000
+    )
+      return null;
+    occurrences.push(...page.occurrences);
+    matchEvents.push(...page.matchEvents);
+    for (const { source, reason } of page.unavailableSources) {
+      // An old bill must not drag historical income schedules into today's forecast.
+      const relevantFrom = source.kind === "income" ? today : (starts.get(source.id) ?? today);
+      if (to >= relevantFrom) versionGaps.set(`${source.kind}:${source.id}`, reason);
+    }
+  }
+  return { occurrences, matchEvents, versionGaps };
 }
 
 /** All amounts are integer cents. Explicit versioned schedules supersede the
@@ -298,10 +365,6 @@ export async function qualifyPayday(
   const through = new Date(Date.parse(horizon) + 86400000).toISOString().slice(0, 10);
   if (facts.incomeStreams.length > 1000 || facts.obligations.length > 1000)
     return unavailable("unconfirmed_schedule");
-  const { listFinanceRecurringOccurrences } = createFinanceRecurringOccurrenceService({
-    db,
-    now: () => at,
-  });
   // A confirmed bill only advances after settlement. Walk back to its
   // outstanding due date without pulling other bills or old paychecks back
   // into this forecast. Fail closed if the full range cannot be inspected.
@@ -311,19 +374,9 @@ export async function qualifyPayday(
     : [...left.bills, ...candidates.map((row) => ({ id: row.id, nextDate: row.nextExpectedDate }))];
   const starts = await billReadStarts(tx, userId, readBills, today);
   if (!starts) return unavailable("unconfirmed_schedule");
-  const from = [today, ...starts.values()].sort()[0] as string;
-  if (Date.parse(horizon) - Date.parse(from) > 365 * 86400000)
-    return unavailable("unconfirmed_schedule");
-  const schedule = await listFinanceRecurringOccurrences(userId, { from, to: horizon }, tx).catch(
-    (error: unknown) => {
-      if (error instanceof AppError && error.code === "conflict") return null;
-      throw error;
-    },
-  );
+  const schedule = await readPaydaySchedule(db, tx, userId, at, starts, today, horizon);
   if (!schedule) return unavailable("unconfirmed_schedule");
-  const versionGaps = new Map(
-    schedule.unavailableSources.map((row) => [`${row.source.kind}:${row.source.id}`, row.reason]),
-  );
+  const { versionGaps } = schedule;
   const current = schedule.occurrences.filter((row) => row.inCurrentSchedule);
   const billReviewRequired = candidates.some((bill) => {
     if (versionGaps.has(`obligation:${bill.id}`))

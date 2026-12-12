@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import {
   auditEvents,
   type Database,
@@ -5,6 +6,7 @@ import {
   financeCategories,
   financeIncomeStreams,
   financeProfileVersions,
+  financeProviderItems,
   financeRecurringObligations,
   financeTransactionRelationships,
   financeTransactions,
@@ -18,6 +20,7 @@ import {
   type FinanceProvenance,
   type FinanceSetupDraft,
   type FinanceSetupNotSpending,
+  financeOwnedBalanceCents,
   financeProvenanceSchema,
   financeSetupBillTolerance,
   financeSetupChargeIsBill,
@@ -33,6 +36,7 @@ import {
 import { and, desc, eq, gte, inArray, isNotNull, lte, or, sql } from "drizzle-orm";
 import { auditValues } from "../audit.js";
 import { AppError } from "../errors.js";
+import { effectiveFinanceAccountSync } from "./account-source-current.js";
 import {
   isCreditCardPaymentMovement,
   observesCardPurchases,
@@ -74,7 +78,7 @@ export async function readFinancePlanningDate(tx: Reader, userId: string, at: Da
  * reads. Manual accounts never contribute. Guided setup uses it for its verdict; the Finances
  * glance uses it only for bills and reconnect checks, and takes its amount from Safe to spend.
  */
-export async function readFinanceLeftToSpendRows(tx: Reader, userId: string) {
+export async function readFinanceLeftToSpendRows(tx: Reader, userId: string, at: Date) {
   // A transaction holds one connection: read one after another, never concurrently.
   const streams = await tx
     .select()
@@ -88,6 +92,11 @@ export async function readFinanceLeftToSpendRows(tx: Reader, userId: string) {
     .select()
     .from(financeAccounts)
     .where(eq(financeAccounts.userId, userId));
+  const items = await tx
+    .select()
+    .from(financeProviderItems)
+    .where(eq(financeProviderItems.userId, userId));
+  const itemMap = new Map(items.map((row) => [row.id, row]));
   const synced = accounts.filter((account) => account.provider !== "manual");
   const setupAccounts = synced.map((account) => ({
     id: account.id,
@@ -98,9 +107,18 @@ export async function readFinanceLeftToSpendRows(tx: Reader, userId: string) {
     confirmedRole: account.confirmedRole,
     name: account.name,
     connected: account.status === "connected",
-    syncCurrent: account.syncState === "current",
+    syncCurrent:
+      effectiveFinanceAccountSync(
+        account,
+        account.providerItemRecordId ? itemMap.get(account.providerItemRecordId) : undefined,
+        at,
+      ).state === "current",
+    ownershipKnown: account.ownershipType !== "unknown" && account.ownershipShareBps !== null,
     includeInPlanning: account.includeInPlanning,
-    balanceCents: account.balance,
+    balanceCents: financeOwnedBalanceCents(
+      account.balance,
+      account.ownershipType === "unknown" ? null : account.ownershipShareBps,
+    ),
     currencyCode: account.currencyCode,
   }));
   const accountsById = new Map(accounts.map((row) => [row.id, row]));
@@ -115,13 +133,17 @@ export async function readFinanceLeftToSpendRows(tx: Reader, userId: string) {
     reviewed: Boolean(row.setupPayReviewedAt),
     jobId: row.payrollJobId,
     transition: row.payrollTransition,
+    accountId: row.accountId,
+    currencyCode: row.accountId ? (accountsById.get(row.accountId)?.currencyCode ?? null) : null,
     accountLabel: row.accountId ? (accountsById.get(row.accountId)?.name ?? null) : null,
     confidenceBasisPoints: row.confidence,
     status: row.status,
   }));
   const obligationRows = obligations.map((row) => ({
     accountId: row.accountId,
-    currencyCode: row.sourceCurrencyCode,
+    currencyCode:
+      row.sourceCurrencyCode ??
+      (row.accountId ? (accountsById.get(row.accountId)?.currencyCode ?? null) : null),
     anchorDate: row.anchorTransactionId ? row.lastObservedDate : null,
     id: row.id,
     revision: row.revision,
@@ -231,7 +253,7 @@ export function createFinanceSetupDraftService({ db, now }: { db: Database; now:
     userId: string,
   ): Promise<{ draft: FinanceSetupDraft; reserveCents: number | null }> {
     const asOf = await today(tx, userId);
-    const facts = await readFinanceLeftToSpendRows(tx, userId);
+    const facts = await readFinanceLeftToSpendRows(tx, userId, now());
     const synced = facts.synced;
     const historyCategories = await setAsideHistoryCategories(
       tx,
@@ -365,6 +387,19 @@ export function createFinanceSetupDraftService({ db, now }: { db: Database; now:
       notSpending,
       earliestTransactionDate: earliest?.date ?? null,
     });
+    draft.reviewRevision = createHash("sha256")
+      .update(
+        JSON.stringify([
+          userId,
+          asOf,
+          [...setupAccounts].sort((a, b) => a.id.localeCompare(b.id)),
+          [...facts.incomeStreams].sort((a, b) => a.id.localeCompare(b.id)),
+          [...facts.obligations].sort((a, b) => a.id.localeCompare(b.id)),
+          draft.plan,
+          draft.unavailableReason,
+        ]),
+      )
+      .digest("hex");
     return { draft, reserveCents: financeSetupReserveCents(setupAccounts) };
   }
 
@@ -625,13 +660,57 @@ export function createFinanceSetupDraftService({ db, now }: { db: Database; now:
         {
           idempotencyKey: input.idempotencyKey,
           operation: "confirm_finance_setup_draft",
-          lockIdentities: [`finance-profile:${context.userId}`],
+          lockIdentities: [
+            `finance-profile:${context.userId}`,
+            `finance-recurring:${context.userId}`,
+          ],
           payload: input,
         },
         async (tx) => {
           const stamp = now();
           const userId = context.userId;
           const asOf = await today(tx, userId);
+          // Lock the owner before taking the complete review snapshot. The FK
+          // protects against new child records during confirmation.
+          if (input.reviewRevision) {
+            await tx.select({ id: users.id }).from(users).where(eq(users.id, userId)).for("update");
+            await tx
+              .select({ id: financeAccounts.id })
+              .from(financeAccounts)
+              .where(eq(financeAccounts.userId, userId))
+              .orderBy(financeAccounts.id)
+              .for("share");
+            await tx
+              .select({ id: financeIncomeStreams.id })
+              .from(financeIncomeStreams)
+              .where(eq(financeIncomeStreams.userId, userId))
+              .orderBy(financeIncomeStreams.id)
+              .for("update");
+            await tx
+              .select({ id: financeRecurringObligations.id })
+              .from(financeRecurringObligations)
+              .where(eq(financeRecurringObligations.userId, userId))
+              .orderBy(financeRecurringObligations.id)
+              .for("update");
+          }
+          const observed =
+            input.reviewRevision || input.payReview?.manual ? await readDraft(tx, userId) : null;
+          if (input.reviewRevision && observed) {
+            const payIds = new Set(input.pay.map((row) => row.id));
+            const billIds = new Set(input.bills.map((row) => row.id));
+            if (
+              input.reviewRevision !== observed.reviewRevision ||
+              (input.payReview && observed.pay.some((row) => !payIds.has(row.id))) ||
+              (!input.payReview &&
+                (observed.bills.length !== billIds.size ||
+                  observed.bills.some((row) => !billIds.has(row.id)))) ||
+              (input.payReview && input.bills.length)
+            )
+              throw new AppError(
+                "conflict",
+                "Setup changed. Reload the full review before confirming.",
+              );
+          }
           const streams = input.pay.length
             ? await tx
                 .select()
@@ -675,12 +754,36 @@ export function createFinanceSetupDraftService({ db, now }: { db: Database; now:
                   "Something changed since this was shown. Reload setup and check again.",
                 );
             }
-          const transition = input.payReview?.transition;
+          const change = input.payReview?.transition;
+          const transition = change
+            ? { ...change, effectiveDate: change.effectiveDate ?? asOf }
+            : undefined;
+          if (transition && transition.effectiveDate > asOf)
+            throw new AppError("invalid_request", "Choose the date this change took effect.");
           const previous = streams.find((stream) => stream.id === transition?.previousId);
           const current = streams.find((stream) => stream.id === transition?.currentId);
           const sameJob =
             transition?.kind === "payroll_switch" || transition?.kind === "split_deposit";
           const sharedJobId = previous?.payrollJobId ?? previous?.id;
+          if (change && (!previous || !current || current.id === previous.id))
+            throw new AppError("invalid_request", "Select both deposits for this pay change.");
+          if (change?.kind === "split_deposit" && previous && current) {
+            const dateOf = (row: typeof current) =>
+              input.pay.find((decision) => decision.id === row.id)?.nextDate ??
+              row.nextExpectedDate;
+            if (
+              !previous.accountId ||
+              !current.accountId ||
+              previous.accountId === current.accountId ||
+              previous.cadence !== current.cadence ||
+              dateOf(previous) !== dateOf(current) ||
+              !dateOf(current)
+            )
+              throw new AppError(
+                "invalid_request",
+                "Split pay needs separate accounts with the same payday and frequency.",
+              );
+          }
           for (const decision of input.pay) {
             const before = streams.find((row) => row.id === decision.id);
             if (!before) continue;
@@ -688,6 +791,16 @@ export function createFinanceSetupDraftService({ db, now }: { db: Database; now:
               throw new AppError(
                 "conflict",
                 "Review these pay sources in the current version of setup.",
+              );
+            if (
+              input.reviewRevision &&
+              decision.keep &&
+              before.cadence !== "irregular" &&
+              (decision.nextDate ?? before.nextExpectedDate ?? "") <= asOf
+            )
+              throw new AppError(
+                "invalid_request",
+                "Confirm an upcoming date for each current deposit.",
               );
             if (input.payReview && decision.nextDate && decision.nextDate <= asOf)
               throw new AppError("invalid_request", "Choose an upcoming payday.");
@@ -755,11 +868,21 @@ export function createFinanceSetupDraftService({ db, now }: { db: Database; now:
           if (manual) {
             if (manual.nextDate <= asOf)
               throw new AppError("invalid_request", "Choose an upcoming payday.");
+            const options = observed?.fundingAccounts ?? [];
+            const funding =
+              options.find((row) => row.id === manual.accountId) ??
+              (!manual.accountId && options.length === 1 ? options[0] : undefined);
+            if (!funding)
+              throw new AppError(
+                "invalid_request",
+                "Choose the current checking account this pay goes into.",
+              );
             const id = crypto.randomUUID();
             await tx.insert(financeIncomeStreams).values({
               id,
               userId,
               payer: `manual:${id}`,
+              accountId: funding.id,
               displayName: manual.name,
               cadence: manual.cadence,
               expectedAmount: manual.amountCents,
@@ -828,6 +951,17 @@ export function createFinanceSetupDraftService({ db, now }: { db: Database; now:
           }
 
           const { draft, reserveCents } = await readSetup(tx, userId);
+          if (
+            input.reviewRevision &&
+            draft.unavailableReason &&
+            (input.pay.some((row) => row.keep) ||
+              input.payReview?.manual ||
+              input.bills.some((row) => row.keep))
+          )
+            throw new AppError(
+              "conflict",
+              "Review the account balances and currencies before confirming.",
+            );
           const keptPay = draft.pay.filter((row) => row.reviewed && row.status === "active");
           const keptBills = draft.bills.filter((row) =>
             input.bills.some((decision) => decision.id === row.id && decision.keep),
@@ -846,7 +980,9 @@ export function createFinanceSetupDraftService({ db, now }: { db: Database; now:
             requestId: context.requestId,
             sourceId: null,
           };
-          const steady = keptPay.filter((row) => row.steady);
+          const steady = keptPay.filter(
+            (row) => row.steady && row.nextDate && row.nextDate > asOf && !draft.unavailableReason,
+          );
           const monthlyIncome = steady.length
             ? steady.reduce(
                 (sum, row) => sum + (financeSetupMonthlyCents(row.amountCents, row.cadence) ?? 0),
@@ -889,14 +1025,19 @@ export function createFinanceSetupDraftService({ db, now }: { db: Database; now:
                   : { amountCents: monthlyIncome, nextDate: payday, provenance }
                 : (priorPlanning?.recurringIncome ?? null),
               obligations: input.bills.length
-                ? keptBills.map((row) => ({
-                    id: row.id,
-                    name: row.name,
-                    amountCents: financeSetupMonthlyCents(row.amountCents, row.cadence),
-                    dueDay: row.nextDate ? Number(row.nextDate.slice(8, 10)) : null,
-                    provenance,
-                    debtAccountId: null,
-                  }))
+                ? [
+                    ...(priorPlanning?.obligations ?? []).filter(
+                      (prior) => !input.bills.some((row) => row.id === prior.id),
+                    ),
+                    ...keptBills.map((row) => ({
+                      id: row.id,
+                      name: row.name,
+                      amountCents: financeSetupMonthlyCents(row.amountCents, row.cadence),
+                      dueDay: row.nextDate ? Number(row.nextDate.slice(8, 10)) : null,
+                      provenance,
+                      debtAccountId: null,
+                    })),
+                  ]
                 : (priorPlanning?.obligations ?? []),
             }),
           } as const;

@@ -40,6 +40,7 @@ const payrollTransitionSchema = z
     previousId: idSchema,
     currentId: idSchema,
     kind: financePayrollChangeSchema,
+    effectiveDate: isoDateSchema.optional(),
   })
   .strict();
 export type FinancePayrollTransition = z.infer<typeof payrollTransitionSchema>;
@@ -57,6 +58,8 @@ export const financeSetupPaySchema = z.object({
   reviewed: z.boolean().optional(),
   lastDate: isoDateSchema.nullable().optional(),
   accountLabel: z.string().nullable().optional(),
+  accountId: idSchema.nullable().optional(),
+  currencyCode: z.string().nullable().optional(),
   jobId: idSchema.nullable().optional(),
   transition: payrollTransitionSchema.nullable().optional(),
 });
@@ -67,6 +70,8 @@ export const financeSetupBillSchema = z.object({
   revision: z.number().int().positive(),
   name: z.string(),
   kind: z.enum(["bill", "savings", "subscription"]),
+  accountId: idSchema.nullable().optional(),
+  currencyCode: z.string().nullable().optional(),
   amountCents: centsSchema,
   cadence: financeSetupBillCadenceSchema,
   nextDate: isoDateSchema.nullable(),
@@ -106,12 +111,22 @@ export const financeSetupVerdictSchema = z.discriminatedUnion("state", [
     billsBeforePaydayCount: z.number().int().nonnegative(),
     /** Connected credit cards whose balances this estimate does not subtract. */
     cardBalancesExcluded: z.boolean(),
-    assumptions: z.array(financeSetupAccountAssumptionSchema).max(50),
+    assumptions: z.array(financeSetupAccountAssumptionSchema).max(1000),
   }),
   z.object({
     state: z.literal("unknown"),
     /** `no_spending_account`: no cash account nohmi can tell is spent from. */
-    reason: z.enum(["no_payday", "no_balance", "no_spending_account", "mixed_currency"]),
+    reason: z.enum([
+      "no_payday",
+      "no_balance",
+      "no_spending_account",
+      "mixed_currency",
+      "unsupported_currency",
+      "stale_source",
+      "missing_source",
+      "unconfirmed_schedule",
+      "incomplete_history",
+    ]),
   }),
 ]);
 export type FinanceSetupVerdict = z.infer<typeof financeSetupVerdictSchema>;
@@ -123,6 +138,23 @@ export const financeSetupDraftSchema = z.object({
   asOf: isoDateSchema,
   currencyCode: z.string().nullable(),
   source: z.enum(["none", "syncing", "ready"]),
+  reviewRevision: z
+    .string()
+    .regex(/^[a-f0-9]{64}$/)
+    .optional(),
+  fundingAccounts: z
+    .array(z.object({ id: idSchema, name: z.string(), currencyCode: z.string() }))
+    .optional(),
+  unavailableReason: z
+    .enum([
+      "mixed_currency",
+      "unsupported_currency",
+      "stale_source",
+      "missing_source",
+      "incomplete_history",
+      "unconfirmed_schedule",
+    ])
+    .optional(),
   /**
    * How much of the last year nohmi has read: whole months between the earliest synced
    * transaction and today, at most 12. Zero before any transaction arrives.
@@ -142,7 +174,7 @@ export const financeSetupDraftSchema = z.object({
     period: z.literal("monthly"),
     /** Sum of steady pay converted to a month; null when no steady pay was found. */
     incomeMonthlyCents: centsSchema.nullable(),
-    billsMonthlyCents: centsSchema,
+    billsMonthlyCents: centsSchema.nullable(),
     /** Average monthly spending outside bills over `basisMonths` full months. */
     flexibleMonthlyCents: centsSchema.nullable(),
     basisMonths: z.number().int().nonnegative(),
@@ -160,7 +192,7 @@ export const financeSetupDraftSchema = z.object({
           flexibleMonthlyCents: centsSchema,
         }),
       )
-      .max(200),
+      .max(1000),
     /**
      * Bills that come every 3 months or once a year, so the budget sets a share aside each
      * month instead of being surprised when one lands. Included in `billsMonthlyCents`; their
@@ -179,7 +211,7 @@ export const financeSetupDraftSchema = z.object({
           categoryId: idSchema.nullable(),
         }),
       )
-      .max(200),
+      .max(1000),
   }),
 });
 export type FinanceSetupDraft = z.infer<typeof financeSetupDraftSchema>;
@@ -216,6 +248,7 @@ const decisionSchema = z
 
 const manualSetupPaySchema = z
   .object({
+    accountId: idSchema.optional(),
     name: z.string().trim().min(1).max(160),
     amountCents: z.number().int().positive().max(2_147_483_647),
     cadence: financeSetupPayCadenceSchema.exclude(["irregular"]),
@@ -228,7 +261,11 @@ export type ManualFinanceSetupPay = z.infer<typeof manualSetupPaySchema>;
 export const confirmFinanceSetupDraftInputSchema = z
   .object({
     idempotencyKey: z.string().min(8).max(200),
-    pay: z.array(decisionSchema).max(50),
+    reviewRevision: z
+      .string()
+      .regex(/^[a-f0-9]{64}$/)
+      .optional(),
+    pay: z.array(decisionSchema).max(1000),
     payReview: z
       .object({
         transition: payrollTransitionSchema.optional(),
@@ -236,7 +273,7 @@ export const confirmFinanceSetupDraftInputSchema = z
       })
       .strict()
       .optional(),
-    bills: z.array(decisionSchema).max(200),
+    bills: z.array(decisionSchema).max(1000),
   })
   .strict()
   .superRefine((value, context) => {
@@ -313,6 +350,8 @@ export type AddFinanceSetupBillResult = z.infer<typeof addFinanceSetupBillResult
 export interface FinanceSetupDraftInput {
   asOf: string;
   incomeStreams: readonly {
+    accountId?: string | null;
+    currencyCode?: string | null;
     id: string;
     revision: number;
     displayName: string;
@@ -363,6 +402,7 @@ export interface FinanceSetupDraftInput {
     name?: string;
     connected: boolean;
     syncCurrent: boolean;
+    ownershipKnown?: boolean;
     includeInPlanning: boolean;
     balanceCents: number | null;
     currencyCode: string | null;
@@ -427,7 +467,17 @@ export function financeSetupReserveCents(accounts: readonly FinanceSetupAccount[
   const { deposits, split } = classifySetupDeposits(accounts);
   const reserveIds = new Set(split.reserveIds);
   const reserves = deposits.filter((account) => reserveIds.has(account.id));
-  if (!reserves.length || reserves.some((account) => account.balanceCents === null)) return null;
+  if (
+    !reserves.length ||
+    reserves.some(
+      (account) =>
+        account.balanceCents === null ||
+        account.currencyCode !== "USD" ||
+        !account.syncCurrent ||
+        account.ownershipKnown === false,
+    )
+  )
+    return null;
   if (new Set(reserves.map((account) => account.currencyCode)).size !== 1) return null;
   return reserves.reduce((sum, account) => sum + (account.balanceCents ?? 0), 0);
 }
@@ -608,7 +658,7 @@ export function projectFinanceLeftToSpend(input: FinanceLeftToSpendInput): Finan
   const synced = input.accounts.filter((account) => account.connected && account.includeInPlanning);
   const source = !synced.length
     ? "none"
-    : synced.some((account) => account.syncCurrent)
+    : synced.every((account) => account.syncCurrent)
       ? "ready"
       : "syncing";
   const payRows: FinanceSetupPay[] = input.incomeStreams
@@ -624,6 +674,8 @@ export function projectFinanceLeftToSpend(input: FinanceLeftToSpendInput): Finan
       reviewed: row.reviewed,
       lastDate: row.lastObservedDate,
       accountLabel: row.accountLabel,
+      accountId: row.accountId,
+      currencyCode: row.currencyCode,
       jobId: row.jobId,
       transition: row.transition,
     }))
@@ -637,6 +689,8 @@ export function projectFinanceLeftToSpend(input: FinanceLeftToSpendInput): Finan
       revision: row.revision,
       name: row.displayName,
       kind: row.kind,
+      accountId: row.accountId,
+      currencyCode: row.currencyCode,
       amountCents: row.expectedAmountCents,
       cadence: row.cadence,
       nextDate: row.nextExpectedDate,
@@ -657,10 +711,9 @@ export function projectFinanceLeftToSpend(input: FinanceLeftToSpendInput): Finan
       row.name ?? (row.assumption === "counted_as_spending" ? "Cash management" : "Cash account"),
     assumption: row.assumption,
   }));
-  const currencies = new Set(
-    [...cash, ...synced].map((account) => account.currencyCode).filter(Boolean),
-  );
+  const currencies = new Set(synced.map((account) => account.currencyCode));
   const currencyCode = currencies.size === 1 ? ([...currencies][0] ?? null) : null;
+  const unavailableReason = financeSetupBlocker(input);
   const payday = pay
     .filter(
       (row) =>
@@ -673,7 +726,7 @@ export function projectFinanceLeftToSpend(input: FinanceLeftToSpendInput): Finan
     .map((row) => row.nextDate as string)
     .sort()[0];
   let verdict: FinanceSetupVerdict;
-  if (currencies.size > 1) verdict = { state: "unknown", reason: "mixed_currency" };
+  if (unavailableReason) verdict = { state: "unknown", reason: unavailableReason };
   else if (!payday) verdict = { state: "unknown", reason: "no_payday" };
   else if (!cash.length)
     verdict = {
@@ -707,15 +760,62 @@ export function projectFinanceLeftToSpend(input: FinanceLeftToSpendInput): Finan
   return { source, currencyCode, pay, pastPay, bills, verdict };
 }
 
+/** A source can be shown for correction while its amounts remain ineligible.
+ * Never let a filtered balance silently certify other units or missing accounts. */
+export function financeSetupBlocker(
+  input: FinanceLeftToSpendInput & { expenses?: FinanceSetupDraftInput["expenses"] },
+): FinanceSetupDraft["unavailableReason"] {
+  const included = input.accounts.filter((row) => row.includeInPlanning);
+  if (!included.length) return undefined;
+  const accounts = new Map(included.map((row) => [row.id, row]));
+  const currencies = new Set(included.map((row) => row.currencyCode));
+  if (currencies.size > 1) return "mixed_currency";
+  if (!currencies.has("USD")) return "unsupported_currency";
+  if (included.some((row) => row.connected && !row.syncCurrent)) return "stale_source";
+  if (included.some((row) => row.ownershipKnown === false)) return "missing_source";
+  const contributions = [
+    ...input.incomeStreams.filter((row) => row.reviewed && row.status === "active"),
+    ...input.obligations.filter((row) => row.status === "active" || row.status === "needs_review"),
+    ...(input.expenses ?? []).filter((row) => !row.notSpending),
+  ];
+  for (const row of contributions) {
+    if (row.accountId === undefined && row.currencyCode === undefined) continue;
+    const account = row.accountId ? accounts.get(row.accountId) : null;
+    if (!account?.connected) return "missing_source";
+    if (row.currencyCode !== "USD")
+      return row.currencyCode ? "mixed_currency" : "unsupported_currency";
+  }
+  return undefined;
+}
+
 /** Projects the setup draft from synced facts. Pure; the caller supplies every row. */
 export function projectFinanceSetupDraft(input: FinanceSetupDraftInput): FinanceSetupDraft {
   const { source, currencyCode, pay, pastPay, bills, verdict } = projectFinanceLeftToSpend(input);
+  const unavailableReason = financeSetupBlocker(input);
+  const { split } = classifySetupDeposits(input.accounts);
+  const fundingAccounts = input.accounts
+    .filter(
+      (row) =>
+        split.spendingIds.includes(row.id) &&
+        row.syncCurrent &&
+        row.ownershipKnown !== false &&
+        row.currencyCode === "USD",
+    )
+    .map((row) => ({ id: row.id, name: row.name ?? "Checking", currencyCode: "USD" }))
+    .sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
   const keptObligations = input.obligations.filter(
     (row) => row.status === "active" || row.status === "needs_review",
   );
 
   const steadyMonthly = pay
-    .filter((row) => row.reviewed && row.status === "active" && row.steady)
+    .filter(
+      (row) =>
+        row.reviewed &&
+        row.status === "active" &&
+        row.steady &&
+        row.nextDate &&
+        row.nextDate > input.asOf,
+    )
     .map((row) => financeSetupMonthlyCents(row.amountCents, row.cadence) ?? 0);
   const billsMonthlyCents = bills.reduce(
     (sum, row) => sum + (financeSetupMonthlyCents(row.amountCents, row.cadence) ?? 0),
@@ -819,6 +919,8 @@ export function projectFinanceSetupDraft(input: FinanceSetupDraftInput): Finance
     notSpending.filter((row) => row.kind === kind).length;
   return {
     asOf: input.asOf,
+    fundingAccounts,
+    unavailableReason,
     currencyCode,
     source,
     history: {
@@ -839,18 +941,28 @@ export function projectFinanceSetupDraft(input: FinanceSetupDraftInput): Finance
       cardPaymentCount: count("card_payment"),
       refundCount: count("refund"),
     },
-    plan: {
-      period: "monthly",
-      incomeMonthlyCents: steadyMonthly.length
-        ? steadyMonthly.reduce((sum, value) => sum + value, 0)
-        : null,
-      billsMonthlyCents,
-      flexibleMonthlyCents: fullMonths.length
-        ? Math.round(flexibleTotal / fullMonths.length)
-        : null,
-      basisMonths: fullMonths.length,
-      categories,
-      setAsides,
-    },
+    plan: unavailableReason
+      ? {
+          period: "monthly",
+          incomeMonthlyCents: null,
+          billsMonthlyCents: null,
+          flexibleMonthlyCents: null,
+          basisMonths: 0,
+          categories: [],
+          setAsides: [],
+        }
+      : {
+          period: "monthly",
+          incomeMonthlyCents: steadyMonthly.length
+            ? steadyMonthly.reduce((sum, value) => sum + value, 0)
+            : null,
+          billsMonthlyCents,
+          flexibleMonthlyCents: fullMonths.length
+            ? Math.round(flexibleTotal / fullMonths.length)
+            : null,
+          basisMonths: fullMonths.length,
+          categories,
+          setAsides,
+        },
   };
 }

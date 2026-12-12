@@ -205,6 +205,11 @@ export function SetupPayReview({
   renderPay: (row: FinanceSetupPay) => React.ReactNode;
 }) {
   const [addingPay, setAddingPay] = useState(false);
+  const [payLimit, setPayLimit] = useState(50);
+  const [accountId, setAccountId] = useState<string>();
+  const funding = draft.fundingAccounts ?? [];
+  const selectedAccount =
+    funding.find((row) => row.id === accountId) ?? (funding.length === 1 ? funding[0] : undefined);
   const [name, setName] = useState("");
   const [amount, setAmount] = useState("");
   const [cadence, setCadence] = useState<ManualFinanceSetupPay["cadence"]>("biweekly");
@@ -221,8 +226,15 @@ export function SetupPayReview({
     cents > 0 &&
     cents <= 2_147_483_647 &&
     validDate &&
-    nextDate > draft.asOf
-      ? { name: name.trim(), amountCents: cents, cadence, nextDate }
+    nextDate > draft.asOf &&
+    (!draft.fundingAccounts || selectedAccount)
+      ? {
+          ...(selectedAccount ? { accountId: selectedAccount.id } : {}),
+          name: name.trim(),
+          amountCents: cents,
+          cadence,
+          nextDate,
+        }
       : undefined;
   const [showPast, setShowPast] = useState(false);
   const [showOther, setShowOther] = useState(false);
@@ -251,10 +263,18 @@ export function SetupPayReview({
       {...page}
       title="Your pay"
       nextLabel={
-        editingChange ? "Confirm pay change" : hasSelected ? "Confirm selected pay" : "Continue"
+        main.length > payLimit
+          ? "Review more pay sources"
+          : editingChange
+            ? "Confirm pay change"
+            : hasSelected
+              ? "Confirm selected pay"
+              : "Continue"
       }
       disabled={page.disabled || (editingChange && !transition) || (addingPay && !manual)}
-      next={() => confirm({ transition, manual })}
+      next={() =>
+        main.length > payLimit ? setPayLimit((n) => n + 50) : confirm({ transition, manual })
+      }
     >
       <SetupPaySummary
         gross={payroll?.grossAnnualIncome ?? null}
@@ -321,6 +341,12 @@ export function SetupPayReview({
               onPress={() => setKind(change.kind)}
             />
           ))}
+          {kind === "split_deposit" && (
+            <Hint>
+              Use separate accounts with the same pay frequency and upcoming payday. Correct each
+              deposit before linking it.
+            </Hint>
+          )}
           <TextButton
             label="Cancel change"
             onPress={() => {
@@ -337,14 +363,17 @@ export function SetupPayReview({
           Only confirmed pay counts toward the estimate. Past pay and other deposits stay in your
           history.
         </Hint>
-        {main.map(renderPay)}
+        {main.slice(0, payLimit).map(renderPay)}
         {!!other.length && (
           <TextButton
             label={showOther ? "Hide other deposits" : `Other deposits (${other.length})`}
             onPress={() => setShowOther(!showOther)}
           />
         )}
-        {showOther && other.map(renderPay)}
+        {showOther && other.slice(0, payLimit).map(renderPay)}
+        {showOther && other.length > payLimit && (
+          <TextButton label="Show more deposits" onPress={() => setPayLimit((n) => n + 50)} />
+        )}
         {!draft.pay.length && <Hint>No recurring deposits are ready to review.</Hint>}
       </Question>
       {addingPay ? (
@@ -367,6 +396,22 @@ export function SetupPayReview({
               onChangeText={setAmount}
               keyboardType="decimal-pad"
             />
+            {draft.fundingAccounts && (
+              <Question title="Which account gets this pay?">
+                {funding.length ? (
+                  funding.map((row) => (
+                    <Choice
+                      key={row.id}
+                      label={row.name}
+                      selected={selectedAccount?.id === row.id}
+                      onPress={() => setAccountId(row.id)}
+                    />
+                  ))
+                ) : (
+                  <Hint>Connect a current checking account to include this pay.</Hint>
+                )}
+              </Question>
+            )}
             <Question title="How often?">
               {(
                 [

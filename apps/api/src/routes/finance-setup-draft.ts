@@ -46,7 +46,13 @@ export function registerFinanceSetupDraftRoutes({
   app.post(`${root}/confirm`, requireScope("finances:write"), async (context) =>
     context.json(
       await setup.confirmFinanceSetupDraft(
-        await parseBody(context, confirmFinanceSetupDraftInputSchema),
+        await parseBody(
+          context,
+          confirmFinanceSetupDraftInputSchema.refine(
+            (value) => !!value.reviewRevision && (value.pay.length === 0 || !!value.payReview),
+            { message: "Reload setup to confirm the current review." },
+          ),
+        ),
         await authorize(context),
       ),
     ),

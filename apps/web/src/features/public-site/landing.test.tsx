@@ -73,3 +73,24 @@ it("links the manifesto, data use and sign-up from the page", () => {
   for (const link of screen.getAllByRole("link", { name: "use invite code" }))
     expect(link).toHaveAttribute("href", "/signup");
 });
+
+it("opens a mail thread, preserves its draft and opens transaction details in the device", async () => {
+  const user = userEvent.setup();
+  render(<ProductLanding />);
+  await user.click(screen.getByRole("tab", { name: "mail" }));
+  const mail = within(screen.getByRole("tabpanel", { name: "mail" }));
+  await user.click(mail.getByRole("button", { name: "Maya: Cinema booking" }));
+  await user.click(mail.getByRole("button", { name: "Draft reply" }));
+  await user.type(mail.getByRole("textbox", { name: "Reply draft" }), "See you Friday.");
+  await user.click(mail.getByRole("button", { name: "Save draft" }));
+  await user.click(mail.getByRole("button", { name: "Back to inbox" }));
+  await user.click(mail.getByRole("button", { name: "Maya: Cinema booking" }));
+  expect(mail.getByText("See you Friday.")).toBeVisible();
+
+  await user.click(screen.getByRole("tab", { name: "finances" }));
+  const finances = within(screen.getByRole("tabpanel", { name: "finances" }));
+  await user.click(finances.getByRole("button", { name: "View Film grant" }));
+  expect(finances.getByText("Transaction details")).toBeVisible();
+  await user.click(finances.getByRole("button", { name: "Back to transactions" }));
+  expect(finances.getByRole("list", { name: "Production transactions" })).toBeVisible();
+});

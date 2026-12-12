@@ -5,22 +5,23 @@
 <title>nohmi component preview</title>
 <link rel="stylesheet" href="components.css">
 <link rel="stylesheet" href="../brand-assets/shadcn-themes.css">
+<link rel="stylesheet" href="legacy-stone.css">
 <style>
 :root { --input-surface:var(--card); --input-surface-hover:var(--accent); --input-placeholder:var(--muted-foreground); --surface:var(--card); --ink:var(--foreground); --paper:var(--background); --line:var(--border); --content-secondary:var(--muted-foreground); --overlay:rgb(0 0 0 / .3); --overlay-mobile:var(--overlay) }
 body { background:var(--background);color:var(--foreground);font:14px/1.5 var(--app-font-sans);min-height:100dvh;display:grid;place-items:center;padding:16px;margin:0 }
+/* Preserve the preview inset when a Radix overlay locks its document. */
+body[data-scroll-locked] { padding:16px !important; margin:0 !important }
 #root { width:min(100%,22rem);min-width:0 }
 /* The app's legacy domain CSS reads --muted as secondary text. Shadcn's
    utilities read --ui-muted for surfaces and --muted-foreground for text. */
-html[data-workspace] body { --muted:var(--muted-foreground) }
+html[data-workspace] body { align-items:start; --muted:var(--muted-foreground) }
 html[data-workspace] #root { width:100% }
 body { width:100%;min-width:0 }
-html[data-brand-tasks] body { padding:0 }
-html[data-brand-tasks] #root { width:100%;max-width:none }
+
 </style>
 <div id="root"></div>
 <script>
 document.documentElement.toggleAttribute("data-workspace", location.hash.startsWith("#workspace-"));
-document.documentElement.toggleAttribute("data-brand-tasks", location.hash === "#workspace-tasks-preview" && !new URLSearchParams(location.search).has("surface"));
 function applyTheme(theme) {
   if (!["light","mid","dark"].includes(theme)) return;
   document.documentElement.dataset.nohmiTheme = theme;
@@ -30,7 +31,7 @@ applyTheme(new URLSearchParams(location.search).get("theme"));
 window.addEventListener("message", event => {
   if (event.source === parent) applyTheme(event.data?.nohmiPreviewTheme);
 });
-if (location.hash.startsWith("#workspace-")) {
+if (parent !== window) {
   const root = document.getElementById("root");
   let lastHeight;
   const reportHeight = () => {

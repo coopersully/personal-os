@@ -1,9 +1,43 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "../../components/ui/tabs.js";
 import { MessageBubble } from "../texting/message-bubble.js";
 import { DeviceScreen } from "./device-screen.js";
 import { PremiereCalendar, PremiereFinances, PremiereMail } from "./premiere-records.js";
 import { PremiereTasks } from "./premiere-tasks.js";
+
+const workspaceNames = ["mail", "tasks", "calendar", "finances"] as const;
+
+function WorkspaceHeadline() {
+  const [index, setIndex] = useState(0);
+  const [width, setWidth] = useState<number>();
+  const word = useRef<HTMLSpanElement>(null);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: each word mounts a new observed element.
+  useEffect(() => {
+    const node = word.current;
+    if (!node || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(([entry]) => setWidth(entry?.contentRect.width));
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [index]);
+  return (
+    <h2 id="workspaces-heading" className="site-stage__title">
+      <span className="sr-only">Your workspaces in one place.</span>
+      <span className="site-stage__subject" aria-hidden="true">
+        Your{" "}
+        <span className="site-stage__words" style={{ width }}>
+          <span
+            key={index}
+            ref={word}
+            onAnimationEnd={() => setIndex((i) => (i + 1) % workspaceNames.length)}
+          >
+            {workspaceNames[index]}
+          </span>
+        </span>
+        <span>in one place.</span>
+      </span>
+    </h2>
+  );
+}
 
 const liveWorkspaces = {
   tasks: PremiereTasks,
@@ -85,7 +119,7 @@ export function ProductPreviews() {
     >
       <div className="site-heading">
         <p className="site-label">the workspaces</p>
-        <h2 id="workspaces-heading">Four workspaces. One place.</h2>
+        <WorkspaceHeadline />
       </div>
       {interactive ? (
         <Tabs defaultValue="tasks" className="w-full items-center gap-8">
@@ -96,16 +130,18 @@ export function ProductPreviews() {
               </TabsTrigger>
             ))}
           </TabsList>
-          {previews.map((preview) => (
-            <TabsContent
-              forceMount
-              className="w-full data-[state=inactive]:hidden"
-              key={preview.workspace}
-              value={preview.workspace}
-            >
-              <WorkspacePreview preview={preview} live />
-            </TabsContent>
-          ))}
+          <div className="site-preview-panels">
+            {previews.map((preview) => (
+              <TabsContent
+                forceMount
+                className="w-full data-[state=inactive]:hidden"
+                key={preview.workspace}
+                value={preview.workspace}
+              >
+                <WorkspacePreview preview={preview} live />
+              </TabsContent>
+            ))}
+          </div>
         </Tabs>
       ) : (
         <>

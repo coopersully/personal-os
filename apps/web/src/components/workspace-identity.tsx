@@ -52,7 +52,7 @@ export function WorkspaceIcon({
   workspace,
 }: {
   className?: string;
-  size?: "sm" | "md" | "lg";
+  size?: "sm" | "md" | "lg" | "title";
   workspace: WorkspaceId;
 }) {
   const Icon = workspaceIdentities[workspace].icon;

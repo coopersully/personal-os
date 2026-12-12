@@ -34,7 +34,7 @@ export function DateDisplay({
       aria-label={`${text}; show ${relative ? labels.absolute : labels.relative}`}
       title={relative ? labels.absolute : labels.relative}
       className={cn(
-        "inline-flex max-w-full rounded-sm text-left text-inherit underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-foreground/50",
+        "inline-flex max-w-full rounded-sm text-left text-inherit hover:bg-accent hover:text-accent-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-foreground/50",
         className,
       )}
       onClick={(event) => {

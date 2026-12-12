@@ -37,3 +37,22 @@
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+.workspace-story {
+  min-width: 0;
+  display: grid;
+  gap: 1rem;
+}
+.workspace-story-page {
+  height: 32rem;
+  position: relative;
+  isolation: isolate;
+  overflow: auto;
+  min-width: 0;
+  transform: translateZ(0);
+}
+.workspace-story-page .calendar-page,
+.workspace-story-page .mail-page {
+  height: 100%;
+  min-height: 0;
+}

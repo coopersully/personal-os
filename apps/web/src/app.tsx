@@ -692,7 +692,7 @@ function AppContent({ me }: { me: UseQueryResult<User> }) {
     );
   }
   if (location.pathname === "/" && !isTauri()) {
-    return me.data ? <Navigate replace to="/today" /> : <ProductLanding />;
+    return me.data ? <Navigate replace to="/today" /> : <ProductLanding playIntro={signedOut} />;
   }
   if (signedOut) {
     if (isAuthenticationPath(location.pathname)) return <AuthScreen />;
@@ -3246,7 +3246,7 @@ function CalendarContextFeedback({ children }: { children: ReactNode }) {
   return region ? createPortal(children, region) : null;
 }
 
-function CalendarPage({
+export function CalendarPage({
   setEditor,
   todaySnap,
   user,

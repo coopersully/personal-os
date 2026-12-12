@@ -18,14 +18,8 @@ for (const entry of entries) {
   const i = html.indexOf(start),
     end = html.indexOf("</dl>", html.indexOf('<dl class="criteria">', i));
   if (i < 0 || end < 0) throw Error("Missing component " + entry.id);
-  const block = html.slice(i, end + 5);
-  const variant =
-    entry.variants?.length > 1
-      ? ' data-variants="' + entry.variants.map(escapeHtml).join(" ") + '"'
-      : "";
   const summary =
     start +
-    variant +
     "><summary><strong>" +
     escapeHtml(entry.name) +
     "</strong><span>" +
@@ -33,7 +27,7 @@ for (const entry of entries) {
     "</span></summary>";
   const rules = [
     ["How to use it", entry.how],
-    ["Use when", entry.useWhen],
+    ...(entry.examples ? [["Use when", entry.useWhen]] : []),
     ["When to choose another component", entry.chooseInstead],
   ];
   const dl =
@@ -42,26 +36,44 @@ for (const entry of entries) {
       .map(([name, value]) => "<dt>" + name + "</dt><dd>" + escapeHtml(value) + "</dd>")
       .join("") +
     "</dl>";
+  const examples = entry.examples ?? [{ label: "", useWhen: entry.useWhen }];
+  const rows = examples.map((example, index) => {
+    const label = example.label ? "<strong>" + escapeHtml(example.label) + "</strong>" : "";
+    return (
+      '<div class="example-row"><div class="example-caption">' +
+      label +
+      "<p>" +
+      escapeHtml(example.useWhen) +
+      '</p></div><div data-live-preview data-example="' +
+      index +
+      '" data-story="' +
+      escapeHtml(example.story ?? "") +
+      '"></div></div>'
+    );
+  });
   const next =
     summary +
-    block.slice(block.indexOf("</summary>") + 10, block.indexOf('<dl class="criteria">')) +
+    '<div class="component-body"><div class="example-list">' +
+    rows.join("") +
+    "</div>" +
     dl;
   html = html.slice(0, i) + next + html.slice(end + 5);
   if (entry.storyFile) {
     const a = html.indexOf('<details class="anatomy">', i),
       boundary = html.indexOf("</summary>", a) + 10;
+    const afterSummary = html.slice(boundary).replace(/^<p class="story-source">.*?<\/p>/, "");
+    const anatomy = afterSummary.slice(0, afterSummary.indexOf("</details>"));
+    const path = "../../" + escapeHtml(entry.sources[0].path);
+    const primary = anatomy.includes('href="' + path + '"')
+      ? ""
+      : '<a href="' + path + '">' + escapeHtml(entry.sources[0].label) + "</a> · ";
     const links =
-      '<p class="story-source"><a href="../../' +
-      escapeHtml(entry.sources[0].path) +
-      '">' +
-      escapeHtml(entry.sources[0].label) +
-      '</a> · <a href="../../' +
+      '<p class="story-source">' +
+      primary +
+      '<a href="../../' +
       escapeHtml(entry.storyFile) +
       '">Preview story</a></p>';
-    html =
-      html.slice(0, boundary) +
-      links +
-      html.slice(boundary).replace(/^<p class="story-source">.*?<\/p>/, "");
+    html = html.slice(0, boundary) + links + afterSummary;
   }
 }
 if ((html.match(/<details class="component" id=/g) || []).length !== ids.size)

@@ -76,7 +76,8 @@ export function PublicSiteLayout({
       <header ref={header} className="public-header">
         <div className={publicContainer}>
           <div className="public-nav">
-            <a href="/" aria-label="nohmi home">
+            <a className="public-home" href="/" aria-label="nohmi home">
+              <img src="/icon.svg" width="28" height="28" alt="" />
               <PersonalOsBrandMark />
             </a>
             <NavigationMenu aria-label="product navigation" viewport={false}>

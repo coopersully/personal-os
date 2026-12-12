@@ -589,10 +589,12 @@ test("workspace settings edit Tasks display and Mail layout preferences", async 
       expect(
         await page.locator(".mail-thread-row.is-active").evaluate((el) => {
           const probe = document.createElement("div");
-          probe.style.backgroundColor = "var(--card)";
+          probe.style.backgroundColor = "var(--selection)";
           el.append(probe);
+          const style = getComputedStyle(el);
           const matches =
-            getComputedStyle(el).backgroundColor === getComputedStyle(probe).backgroundColor;
+            style.backgroundColor === getComputedStyle(probe).backgroundColor &&
+            style.borderInlineStartWidth === "3px";
           probe.remove();
           return matches;
         }),

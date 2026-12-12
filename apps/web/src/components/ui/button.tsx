@@ -6,20 +6,20 @@ import { CardActionContext } from "./card-context"
 import { cn } from "@/lib/utils"
 
 const buttonVariants = cva(
-  "group/button inline-flex shrink-0 items-center justify-center rounded-full border border-transparent bg-clip-padding text-sm font-medium whitespace-nowrap transition-all outline-none select-none focus-visible:border-foreground/50 active:not-aria-[haspopup]:translate-y-px disabled:pointer-events-none disabled:opacity-50 aria-invalid:border-destructive dark:aria-invalid:border-destructive/50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
+  "group/button inline-flex shrink-0 items-center justify-center rounded-full border border-transparent bg-clip-padding text-sm font-medium whitespace-nowrap transition-all outline-none select-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring active:not-aria-[haspopup]:translate-y-px disabled:pointer-events-none disabled:opacity-50 aria-invalid:border-destructive dark:aria-invalid:border-destructive/50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
   {
     variants: {
       variant: {
         default: "bg-primary text-primary-foreground hover:bg-primary/80",
         outline:
-          "bg-secondary text-secondary-foreground hover:bg-[var(--control-hover-background)] hover:text-foreground aria-expanded:bg-[var(--control-hover-background)] aria-expanded:text-foreground",
+          "bg-secondary text-secondary-foreground hover:bg-[var(--control-hover-background)] hover:text-accent-foreground aria-expanded:bg-[var(--control-hover-background)] aria-expanded:text-accent-foreground",
         secondary:
-          "bg-secondary text-secondary-foreground hover:bg-[var(--control-hover-background)] aria-expanded:bg-[var(--control-hover-background)] aria-expanded:text-secondary-foreground",
+          "bg-secondary text-secondary-foreground hover:bg-[var(--control-hover-background)] hover:text-accent-foreground aria-expanded:bg-[var(--control-hover-background)] aria-expanded:text-accent-foreground",
         ghost:
-          "hover:bg-[var(--control-hover-background)] hover:text-foreground aria-expanded:bg-[var(--control-hover-background)] aria-expanded:text-foreground",
+          "hover:bg-[var(--control-hover-background)] hover:text-accent-foreground aria-expanded:bg-[var(--control-hover-background)] aria-expanded:text-accent-foreground",
         destructive:
           "bg-destructive/10 text-destructive hover:bg-destructive/20 focus-visible:border-destructive/40 dark:bg-destructive/20 dark:hover:bg-destructive/30",
-        link: "text-primary underline-offset-4 hover:underline",
+        link: "text-primary hover:bg-accent hover:text-accent-foreground",
       },
       size: {
         default:
@@ -63,7 +63,9 @@ function Button({
       data-slot="button"
       data-variant={resolvedVariant}
       data-size={size}
-      className={cn(buttonVariants({ variant: resolvedVariant, size, className }))}
+      className={cn(buttonVariants({ variant: resolvedVariant, size }),
+        (resolvedVariant === "outline" || resolvedVariant === "secondary") && "aria-pressed:bg-selection aria-pressed:text-selection-foreground aria-pressed:border-current/35",
+        className)}
       {...props}
     />
   )

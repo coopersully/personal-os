@@ -43,6 +43,7 @@ export async function renderPublicDocuments(stylesheets: string[]): Promise<Map<
   const darkTokens = theme.match(/^\.dark \{([\s\S]*?)^\}/m)?.[1];
   if (!darkTokens) throw new Error("Missing shared dark theme tokens.");
   const guideScript = await readFile(new URL("content/public/guide.js", root), "utf8");
+  const manifestoScript = await readFile(new URL("content/public/manifesto.js", root), "utf8");
   const pages = new Map<string, string>();
   for (const { slug } of publicDocuments) {
     let content = await readFile(new URL(`content/public/${slug}.html`, root), "utf8");
@@ -94,9 +95,11 @@ export async function renderPublicDocuments(stylesheets: string[]): Promise<Map<
         </head>
         <body>
           <PublicDocument {...{ slug, title, intro, eyebrow, content }} />
-          {slug === "docs" && (
-            // biome-ignore lint/security/noDangerouslySetInnerHtml: build-time repository-owned script.
-            <script dangerouslySetInnerHTML={{ __html: guideScript }} />
+          {(slug === "docs" || slug === "manifesto") && (
+            <script
+              // biome-ignore lint/security/noDangerouslySetInnerHtml: build-time repository-owned script.
+              dangerouslySetInnerHTML={{ __html: slug === "docs" ? guideScript : manifestoScript }}
+            />
           )}
         </body>
       </html>,

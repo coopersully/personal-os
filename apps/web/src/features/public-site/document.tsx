@@ -3,6 +3,8 @@ import { guideChapters } from "./guide-pages.js";
 import { GuideChapters, GuideContent, GuideNavigation } from "./guide-visuals.js";
 import { PublicSiteLayout, publicContainer, publicDocuments } from "./layout.js";
 
+import { ManifestoContent } from "./manifesto-figures.js";
+
 export function PublicDocument({
   slug,
   title,
@@ -56,7 +58,13 @@ export function PublicDocument({
               </nav>
             )}
             <div className="min-w-0">
-              {guide ? <GuideChapters chapters={chapters} /> : <GuideContent content={content} />}
+              {manifesto ? (
+                <ManifestoContent content={content} />
+              ) : guide ? (
+                <GuideChapters chapters={chapters} />
+              ) : (
+                <GuideContent content={content} />
+              )}
             </div>
           </div>
         </main>

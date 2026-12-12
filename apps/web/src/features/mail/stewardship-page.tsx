@@ -263,7 +263,7 @@ export function MailStewardshipPage({
       <HealthPanel status={value} />
       <MutationFeedback feedback={answer.feedback} />
       <QueryFeedback query={review} title="Couldn’t load the mail review." />
-      <ReviewPanel review={review.data ?? null} pending={review.isLoading} />
+      <MailStewardshipReview review={review.data ?? null} pending={review.isLoading} />
       <AuthorityPanel status={value} />
     </div>
   );
@@ -307,7 +307,13 @@ function HealthPanel({ status }: { status: MailStatus }) {
   );
 }
 
-function ReviewPanel({ pending, review }: { pending: boolean; review: MailReview | null }) {
+export function MailStewardshipReview({
+  pending,
+  review,
+}: {
+  pending: boolean;
+  review: MailReview | null;
+}) {
   return (
     <section aria-labelledby="mail-review-heading" className="flex flex-col gap-3">
       <div>

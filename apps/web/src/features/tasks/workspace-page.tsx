@@ -1,7 +1,7 @@
 import { taskDetailQueryOptions } from "@personal-os/client-features/tasks";
 import type { Reminder, Task, TaskWorkspaceItem } from "@personal-os/domain";
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 import { Link, Navigate, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
 import { ListChecksIcon } from "@/components/icons";
@@ -487,9 +487,9 @@ function WorkspaceContent({ onEdit, onEditReminder, timeZone }: WorkspacePagePro
                 ) : null}
               </fieldset>
             ) : null}
-            <ItemGroup className="gap-1">
+            <ItemGroup>
               {items.map((item, index) => (
-                <div key={itemKey(item)}>
+                <Fragment key={itemKey(item)}>
                   {params.get("group") &&
                   params.get("group") !== "none" &&
                   (index === 0 || items[index - 1]?.groupKey !== item.groupKey) ? (
@@ -526,7 +526,7 @@ function WorkspaceContent({ onEdit, onEditReminder, timeZone }: WorkspacePagePro
                     onSelect={() => select(item)}
                     onAction={(action) => act([item], action)}
                   />
-                </div>
+                </Fragment>
               ))}
             </ItemGroup>
             {itemsQuery.isFetchNextPageError ? <InlineError error={itemsQuery.error} /> : null}

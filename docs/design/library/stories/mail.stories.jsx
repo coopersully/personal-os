@@ -12,6 +12,7 @@ import {
   UnifiedMailDestinations,
 } from "@/features/mail/mail";
 import { MailProfilePreferenceFields } from "@/features/mail/profile-preference-fields";
+import { MailStewardshipReview } from "@/features/mail/stewardship-page";
 import f from "./mail-fixtures.json";
 export default { title: "Workspaces/Mail" };
 function Threads({ unread = false }) {
@@ -109,6 +110,24 @@ export const Attachments = {
         data: btoa("Paper, pens, chalk"),
         size: 18,
       })}
+    />
+  ),
+};
+
+export const Stewardship = {
+  render: () => (
+    <MailStewardshipReview
+      pending={false}
+      review={{
+        state: "maintained_with_questions",
+        evidenceCutoff: "2026-10-22T14:00:00Z",
+        nextMaintenanceAt: "2026-10-23T14:00:00Z",
+        playbookVersion: "1.0.0",
+        rulebookVersion: "1",
+        sourceFreshness: "current",
+        openQuestionCount: 1,
+        scope: { type: "all_outstanding" },
+      }}
     />
   ),
 };

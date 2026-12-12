@@ -7,12 +7,12 @@ import type * as React from "react";
 import { cn } from "@/lib/utils";
 
 const toggleVariants = cva(
-  "group/toggle inline-flex items-center justify-center gap-1 rounded-lg border border-transparent text-sm font-medium whitespace-nowrap transition-all outline-none hover:bg-muted hover:text-foreground focus-visible:border-foreground/50 focus-visible:bg-selection focus-visible:text-selection-foreground disabled:pointer-events-none disabled:opacity-50 aria-invalid:border-destructive aria-pressed:bg-selection aria-pressed:text-selection-foreground data-[state=on]:bg-selection data-[state=on]:text-selection-foreground [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
+  "group/toggle inline-flex items-center justify-center gap-1 rounded-lg border border-transparent text-sm font-medium whitespace-nowrap transition-all outline-none hover:bg-accent hover:text-accent-foreground focus-visible:border-foreground/50 focus-visible:bg-selection focus-visible:text-selection-foreground disabled:pointer-events-none disabled:opacity-50 aria-invalid:border-destructive aria-pressed:border-ring aria-pressed:bg-selection aria-pressed:text-selection-foreground data-[state=on]:border-ring data-[state=on]:bg-selection data-[state=on]:text-selection-foreground [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
   {
     variants: {
       variant: {
         default: "bg-transparent",
-        outline: "bg-secondary text-secondary-foreground hover:bg-muted",
+        outline: "bg-secondary text-secondary-foreground",
       },
       size: {
         default:

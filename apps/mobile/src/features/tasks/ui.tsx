@@ -35,13 +35,13 @@ export function Heading({
       }}
     >
       {icon && (
-        <View style={{ paddingTop: 3 }}>
+        <View style={{ height: 34, justifyContent: "center" }}>
           <Icon name={icon} size={28} color={t.ink} />
         </View>
       )}
       <Text
         accessibilityRole="header"
-        style={{ color: t.ink, fontSize: 28, fontWeight: "700", flexShrink: 1 }}
+        style={{ color: t.ink, fontSize: 28, lineHeight: 34, fontWeight: "700", flexShrink: 1 }}
       >
         {children}
       </Text>

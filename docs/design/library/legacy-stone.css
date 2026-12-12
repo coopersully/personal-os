@@ -1,0 +1,24 @@
+/* For historical comparisons in the offline design kit only. */
+[data-nohmi-theme="mid"] {
+  color-scheme: dark;
+  --background: #3f3f3f;
+  --foreground: #f2f2f3;
+  --card: #464646;
+  --popover: #4f4f50;
+  --sidebar: #464646;
+  --primary: #eeeeef;
+  --primary-foreground: #393939;
+  --muted: #4a4a4b;
+  --muted-foreground: #ceced1;
+  --accent: #545456;
+  --border: #5c5c5e;
+  --input: #919196;
+  --ring: #b6bdff;
+  --destructive: #ffa8b1;
+  --destructive-foreground: #392126;
+  --chart-1: #bdc6ff;
+  --chart-2: #f0bb98;
+  --chart-3: #a9d6bc;
+  --chart-4: #dfb6dc;
+  --chart-5: #e3d399;
+}

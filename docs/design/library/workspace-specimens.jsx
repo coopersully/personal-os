@@ -1,4 +1,5 @@
 import React from "react";
+import { useSearchParams } from "react-router-dom";
 import {
   ReminderItem,
   ReminderItemCompletion,
@@ -6,39 +7,24 @@ import {
   ReminderItemDue,
   ReminderItemTitle,
 } from "@/components/reminder-item";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
-import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
-import { Field, FieldGroup, FieldLabel } from "@/components/ui/field";
-import { Input } from "@/components/ui/input";
 import { ItemGroup } from "@/components/ui/item";
-import { Label } from "@/components/ui/label";
-import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
-import { Textarea } from "@/components/ui/textarea";
+import { TaskContainersPage } from "@/features/tasks/containers-page";
 import { ProjectConflictDialog } from "@/features/tasks/project-conflict-dialog";
+import { TaskDialog } from "@/features/tasks/task-dialog";
+import { TaskListDialog } from "@/features/tasks/task-list-dialog";
+import { TaskNavigation } from "@/features/tasks/task-navigation";
+import {
+  WorkspaceDisplay,
+  WorkspaceFilterChips,
+  WorkspaceFilters,
+  WorkspaceSort,
+} from "@/features/tasks/workspace-controls";
+import { Reopen } from "./stories/host";
+import { readTasks, taskLists, taskUser } from "./stories/task-fixtures";
+import { TaskListPreview } from "./task-list";
 
-function PatternCard({ title, children }) {
-  return (
-    <Card size="sm">
-      {title && (
-        <CardHeader>
-          <CardTitle>{title}</CardTitle>
-        </CardHeader>
-      )}
-      <CardContent className="flex flex-col items-start gap-2">{children}</CardContent>
-    </Card>
-  );
-}
-function DataRow({ label, value }) {
-  return (
-    <dl className="flex w-full flex-wrap items-baseline justify-between gap-x-4 gap-y-1 text-sm">
-      <dt>{label}</dt>
-      <dd className="text-muted-foreground">{value}</dd>
-    </dl>
-  );
-}
 function ConflictExample() {
   const [open, setOpen] = React.useState(false);
   return (
@@ -60,42 +46,18 @@ function ConflictExample() {
     </>
   );
 }
-function ExampleField({ label, value, multiline = false, type = "text" }) {
-  const id = React.useId();
+function FilterExample() {
+  const [params] = useSearchParams();
+  const scope = { params, timeZone: "UTC", lists: taskLists, projects: [] };
   return (
-    <Field>
-      <FieldLabel htmlFor={id}>{label}</FieldLabel>
-      {multiline ? (
-        <Textarea id={id} defaultValue={value} />
-      ) : (
-        <Input id={id} type={type} defaultValue={value} />
-      )}
-    </Field>
-  );
-}
-function ExampleChoice({ label, options }) {
-  const id = React.useId();
-  return (
-    <Field>
-      <FieldLabel htmlFor={id}>{label}</FieldLabel>
-      <NativeSelect id={id}>
-        {options.map((option) => (
-          <NativeSelectOption key={option}>{option}</NativeSelectOption>
-        ))}
-      </NativeSelect>
-    </Field>
-  );
-}
-function Evidence({ label, children }) {
-  return (
-    <Collapsible className="w-full">
-      <CollapsibleTrigger asChild>
-        <Button size="sm" variant="secondary">
-          {label}
-        </Button>
-      </CollapsibleTrigger>
-      <CollapsibleContent className="pt-2">{children}</CollapsibleContent>
-    </Collapsible>
+    <div className="grid gap-2">
+      <div className="flex items-center gap-2">
+        <WorkspaceFilters {...scope} />
+        <WorkspaceSort params={params} />
+        <WorkspaceDisplay params={params} />
+      </div>
+      <WorkspaceFilterChips {...scope} />
+    </div>
   );
 }
 
@@ -113,47 +75,25 @@ export const workspaceSpecimens = {
       </ReminderItem>
     </ItemGroup>
   ),
-  "workspace-tasks-editor": () => (
-    <FieldGroup>
-      <ExampleField label="Task name" value="return library books" />
-      <ExampleChoice label="List" options={["Personal", "Studio"]} />
-      <ExampleField label="Due date" type="date" value="2026-12-05" />
-    </FieldGroup>
+  "workspace-tasks-editor": ({ value: editing }) => (
+    <Reopen label={editing ? "Edit task" : "New task"}>
+      {(close) => (
+        <TaskDialog task={editing ? readTasks()[0] : undefined} user={taskUser} close={close} />
+      )}
+    </Reopen>
   ),
-  "workspace-tasks-container": () => (
-    <PatternCard title="studio weekend">
-      <DataRow label="project" value="printmaking" />
-      <DataRow label="list" value="supplies" />
-      <DataRow label="open tasks" value="4" />
-    </PatternCard>
-  ),
-  "workspace-tasks-filters": () => (
-    <FieldGroup>
-      <ExampleChoice label="Sort by" options={["Relevant date", "Priority", "Title A–Z"]} />
-      <ExampleChoice label="Group by" options={["Date", "List", "Project", "None"]} />
-    </FieldGroup>
-  ),
+  "workspace-tasks-container": () => <TaskContainersPage kind="lists" />,
+  "workspace-tasks-filters": FilterExample,
   "workspace-tasks-conflict": ConflictExample,
   "workspace-tasks-navigation": () => (
-    <PatternCard title="Lists">
-      <Evidence label="Studio supplies">
-        <p>Printmaking</p>
-      </Evidence>
-      <Evidence label="Personal">
-        <p>Weekend plans</p>
-      </Evidence>
-    </PatternCard>
+    <TaskNavigation lists={taskLists} projects={[]} onNavigate={() => {}} />
   ),
-  "workspace-tasks-list-editor": () => (
-    <FieldGroup>
-      <ExampleField label="Name" value="Studio supplies" />
-      <ExampleField label="Description" multiline value="Materials for the next session." />
-    </FieldGroup>
+  "workspace-tasks-list-editor": ({ value: editing }) => (
+    <Reopen label={editing ? "Edit list" : "New list"}>
+      {(close) => (
+        <TaskListDialog list={editing ? taskLists[1] : undefined} lists={taskLists} close={close} />
+      )}
+    </Reopen>
   ),
-  "workspace-today-commitment": () => (
-    <PatternCard title="return library books">
-      <Badge variant="secondary">personal tasks</Badge>
-      <DataRow label="due" value="today" />
-    </PatternCard>
-  ),
+  "workspace-today-commitment": () => <TaskListPreview single today />,
 };

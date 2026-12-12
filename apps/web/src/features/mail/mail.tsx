@@ -75,6 +75,7 @@ import { useMailLayoutPreferences } from "./layout-preferences";
 import { AddMessageToList } from "./managed-lists";
 import { managedMailViews } from "./managed-navigation";
 import { ManagedMailPage } from "./managed-page";
+import { initials, ThreadRow } from "./thread-row";
 
 export const mailListScopes = ["all", "unread", "starred", "snoozed", "sent", "drafts"] as const;
 export type MailListScope = (typeof mailListScopes)[number];
@@ -124,19 +125,10 @@ export function mailReplyRecipient(
   );
 }
 
+export { ThreadRow } from "./thread-row";
 export const relative = formatRelativeTime;
 export const mailListDensities = ["compact", "comfortable", "expanded"] as const;
 export type MailListDensity = (typeof mailListDensities)[number];
-
-function initials(name: string) {
-  return name
-    .split(/\s+/)
-    .filter(Boolean)
-    .slice(0, 2)
-    .map((part) => part[0])
-    .join("")
-    .toUpperCase();
-}
 
 export function MailTopbarSearch({
   onSearch,
@@ -951,48 +943,6 @@ export function UnifiedMailDestinations({
   );
 }
 /* v8 ignore stop */
-export function ThreadRow({
-  active,
-  density,
-  select,
-  thread,
-}: {
-  active: boolean;
-  density: MailListDensity;
-  select: () => void;
-  thread: MailThread;
-}) {
-  return (
-    <button
-      aria-label={`${thread.from.name || thread.from.address || "Unknown sender"}: ${thread.subject}`}
-      aria-current={active ? "true" : undefined}
-      className={`mail-thread-row${active ? " is-active" : ""}${thread.unread ? " is-unread" : ""}`}
-      data-density={density}
-      onClick={select}
-      type="button"
-    >
-      <span className="mail-thread-row__sender">
-        <Avatar className="mail-thread-row__avatar" size="sm">
-          <AvatarFallback>
-            {initials(thread.from.name || thread.from.address || "?")}
-          </AvatarFallback>
-        </Avatar>
-        <span>{thread.from.name || thread.from.address || "Unknown sender"}</span>
-      </span>
-      <time>{relative(thread.receivedAt)}</time>
-      <span className="mail-thread-row__summary">
-        <strong>{thread.subject}</strong>
-        <span className="mail-thread-row__snippet">{thread.snippet || "No preview available"}</span>
-      </span>
-      <span className="mail-thread-row__meta">
-        {thread.starred ? (
-          <StarIcon aria-label="Starred" className="size-[13px]" weight="Filled" />
-        ) : null}
-        {thread.messageCount > 1 ? `${thread.messageCount} messages` : null}
-      </span>
-    </button>
-  );
-}
 export function Reader({
   ownAddresses = [],
   allowManagedLists = false,

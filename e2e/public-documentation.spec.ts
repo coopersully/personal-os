@@ -188,9 +188,23 @@ test("login restores a protected destination and does not replace the product ro
   await page.getByLabel("Password", { exact: true }).fill("#%YxqD2Kz%8S#3");
   await page.getByRole("button", { name: "Log in", exact: true }).click();
   await expect(page).toHaveURL(/\/settings\?page=security$/);
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await page.addInitScript(() => {
+    new MutationObserver((records) => {
+      if (
+        records.some((record) =>
+          [...record.addedNodes].some(
+            (node) => node instanceof Element && node.matches(".landing-curtain"),
+          ),
+        )
+      )
+        document.documentElement.dataset.sawLandingCurtain = "true";
+    }).observe(document, { childList: true, subtree: true });
+  });
   for (const destination of ["/", "/login", "/signup"]) {
     await page.goto(destination);
     await expect(page).toHaveURL(/\/today$/);
+    await expect(page.locator("html")).not.toHaveAttribute("data-saw-landing-curtain", "true");
   }
   await page.goto("/privacy/");
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Privacy policy");
@@ -279,7 +293,19 @@ test("public button highlights retain readable labels in dark system appearance"
 test("the phone runs the mobile task editor with disposable records", async ({ page }) => {
   await page.goto("/");
   const phone = page.frameLocator('iframe[title="Premiere night task workspace"]');
-  await page.getByTitle("Premiere night task workspace").scrollIntoViewIfNeeded();
+  const frame = page.getByTitle("Premiere night task workspace");
+  await frame.scrollIntoViewIfNeeded();
+  await expect
+    .poll(() =>
+      frame.evaluate((node) => {
+        const tile = node.closest("#workspaces");
+        if (!tile) return false;
+        const screen = node.getBoundingClientRect();
+        const bounds = tile.getBoundingClientRect();
+        return screen.height > 0 && screen.top >= bounds.top && screen.bottom <= bounds.bottom + 1;
+      }),
+    )
+    .toBe(true);
   await phone.getByRole("button", { name: "Open task: Send the guest list" }).click();
   await phone.getByRole("textbox", { name: "Title", exact: true }).fill("Confirm the guest list");
   await phone.getByRole("button", { name: "Save changes" }).click();

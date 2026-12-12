@@ -110,6 +110,15 @@ EB Garamond, upright, plain italic and large variants are retired; don't use the
 Give the tile at least a quarter tile of clear space. Give a mark-only link the accessible name of
 its destination, and give a decorative mark empty alternative text.
 
+## Showing a standard
+
+Place optional reference beside its subject. Pair the actual asset or token with a precise
+label or value and keep comparisons visible together. Apply the [contextual reference
+review](system.md#contextual-references) in the [design kit](design-kit.html). Stone is
+a legacy comparison only. Use the [full-bleed master](../../apps/web/public/icon-maskable.svg)
+for platform masking and preserve its inset. For action feedback, follow the
+[feedback contract](feedback.md).
+
 ## Color
 
 **In the product,** follow [foundations](foundations.md#material-and-color): monochrome ink for
@@ -194,6 +203,4 @@ native calm.
 | A walnut portrait per agent account | One workspace identity per workspace; figures are page art only |
 | Plus Jakarta Sans named in foundations | Geist on the web, system face on native |
 
-Follow-ups: draw the new n tile master and regenerate icons; remove Stone from
-`brand-assets/shadcn-themes.css` and the kit page; update the walnut sections of
-[brand-kit.html](brand-kit.html) to page-only use.
+Follow-up: draw the new n tile master and regenerate icons.

@@ -32,7 +32,7 @@ export function StoryHost({ children, workspace }) {
         { all: 3, unread: 1, starred: 0, snoozed: 0, sent: 0, drafts: 1 },
       ],
     ];
-    for (const key of ["mail", "calendar", "finances"])
+    for (const key of ["mail", "calendar", "finances", "tasks"])
       records.push([
         ["workspace-settings", key],
         { workspace: key, preferences: getDefaultWorkspacePreferences(key), revision: 1 },

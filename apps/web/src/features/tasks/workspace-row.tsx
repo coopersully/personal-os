@@ -105,9 +105,7 @@ export function WorkspaceRow({
       </Completion>
       <TaskItemPrimaryAction aria-label={`Open ${record.title}`} onClick={onOpen}>
         <TaskItemContent className="gap-0.5">
-          <TaskItemTitle className="pr-1 group-hover/commitment-item:no-underline group-focus-within/commitment-item:no-underline">
-            {record.title}
-          </TaskItemTitle>
+          <TaskItemTitle className="pr-1">{record.title}</TaskItemTitle>
           {record.priority === "high" ? <span className="sr-only">High priority</span> : null}
           {item.kind === "reminder" ? <span className="sr-only">Reminder</span> : null}
           {record.dueAt || (item.kind === "task" && item.record.scheduledAt) || context || meta ? (

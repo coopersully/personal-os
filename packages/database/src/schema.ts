@@ -3216,11 +3216,19 @@ export const financeTransactions = pgTable(
   {
     ...financeTransactionColumns(),
     // Removed provider evidence remains a stable parent for immutable match events.
-    providerRemoval: jsonb("provider_removal").$type<{
-      removedAt: string;
-      providerTransactionId: string;
-      receipts: unknown[];
-    }>(),
+    providerRemoval: jsonb("provider_removal").$type<
+      | {
+          removedAt: string;
+          providerTransactionId: string;
+          receipts: unknown[];
+        }
+      | {
+          kind: "superseded_split_part";
+          removedAt: string;
+          parentId: string;
+          relationshipId: string;
+        }
+    >(),
   },
   (table) => [
     uniqueIndex("finance_transactions_contextual_parent_unique").on(

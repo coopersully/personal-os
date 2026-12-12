@@ -1,11 +1,13 @@
 #!/usr/bin/env node
 import { execFile as execFileCallback, spawn } from "node:child_process";
+import { createHash } from "node:crypto";
 import { access, readFile, rm } from "node:fs/promises";
 import net from "node:net";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 
+import { planBaselineMigrations } from "../../packages/database/src/baseline-ledger.mjs";
 import {
   deriveRuntimeIdentity,
   projectsFromDockerInspect,
@@ -194,6 +196,79 @@ function composeArgs(context) {
   ];
 }
 
+// Check before Compose waits for the API's health check. A stopped worktree or
+// retained volume may have history even when no API container currently exists.
+async function checkFixtureHistory(context, exec) {
+  const compose = composeArgs(context);
+  await exec("docker", [...compose, "up", "-d", "--no-recreate", "--wait", "postgres"]);
+  const query = async (sql) => {
+    const { stdout } = await exec("docker", [
+      ...compose,
+      "exec",
+      "-T",
+      "-e",
+      "PGOPTIONS=-c default_transaction_read_only=on -c statement_timeout=5000",
+      "postgres",
+      "psql",
+      "-X",
+      "-w",
+      "-h",
+      "/var/run/postgresql",
+      "-U",
+      "personal_os",
+      "-d",
+      "personal_os",
+      "-v",
+      "ON_ERROR_STOP=1",
+      "-qAtc",
+      sql,
+    ]);
+    return stdout.trim();
+  };
+  const tracked = await query("SELECT to_regclass('drizzle.__drizzle_migrations') IS NOT NULL");
+  if (tracked === "f") return;
+  if (tracked !== "t") throw new Error("Could not read the local migration ledger.");
+  const rows = JSON.parse(
+    await query(
+      "SELECT coalesce(json_agg(m ORDER BY id), '[]') FROM (SELECT id, hash, created_at::text FROM drizzle.__drizzle_migrations) m",
+    ),
+  );
+  if (!Array.isArray(rows)) throw new Error("Could not read the local migration ledger.");
+  if (!rows.length) return;
+
+  // Fixture loading works in a detached checkout before installing host dependencies.
+  const folder = path.join(context.root, "packages/database/migrations");
+  const archive = JSON.parse(await readFile(path.join(folder, "previous-ledger.json"), "utf8"));
+  const journal = JSON.parse(await readFile(path.join(folder, "meta/_journal.json"), "utf8"));
+  const migrations = await Promise.all(
+    journal.entries.map(async ({ tag, when }) => {
+      if (!/^[0-9a-z_]+$/.test(tag)) throw new Error("Invalid migration tag.");
+      const source = await readFile(path.join(folder, `${tag}.sql`), "utf8");
+      return { tag, createdAt: when, hash: createHash("sha256").update(source).digest("hex") };
+    }),
+  );
+  try {
+    planBaselineMigrations(rows, archive, migrations);
+  } catch (error) {
+    if (!(error instanceof Error) || !/migration history/i.test(error.message)) throw error;
+    const conflict = migrations.find((file) =>
+      rows.some((row) => row.created_at === String(file.createdAt) && row.hash !== file.hash),
+    );
+    throw new Error(
+      [
+        `Local migration history mismatch in ${context.composeProject}${conflict ? ` at ${conflict.tag}` : ""}.`,
+        "Fixture loading stopped before starting the app. Keep this worktree and its database volume intact.",
+        "To test committed HEAD in a fresh worktree, choose an unused path and run",
+        "  git worktree add --detach ../finance-qa-local HEAD",
+        "  cd ../finance-qa-local",
+        "  pnpm fixtures:load",
+        "See docs/local-development.md for recovery.",
+      ].join("\n"),
+      { cause: error },
+    );
+  }
+}
+
 function rootArgument(args) {
   const index = args.indexOf("--root");
   return index >= 0 && args[index + 1] ? args[index + 1] : process.cwd();
@@ -272,6 +347,7 @@ export async function runManager(args, overrides = {}) {
       storedPort,
     });
     await deps.writeRuntimeOverlay(context.root, { ...context, port });
+    await checkFixtureHistory(context, deps.exec);
     await deps.exec("docker", [...composeArgs(context), "up", "-d", "--build", "--wait"]);
     await deps.exec("docker", [
       ...composeArgs(context),

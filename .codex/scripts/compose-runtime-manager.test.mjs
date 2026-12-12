@@ -1,5 +1,8 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
 import test from "node:test";
+import { fileURLToPath } from "node:url";
 
 import { runManager } from "./compose-runtime-manager.mjs";
 
@@ -127,26 +130,114 @@ test("start prunes confirmed orphan projects before launching", async () => {
   assert.deepEqual(reconciliations, [{ prune: true }]);
 });
 
-test("fixtures run inside the isolated application container", async () => {
+const migrations = new URL("../../packages/database/migrations/", import.meta.url);
+const journal = JSON.parse(readFileSync(new URL("meta/_journal.json", migrations), "utf8"));
+const applied = journal.entries.map(({ tag, when }) => ({
+  created_at: String(when),
+  hash: createHash("sha256")
+    .update(readFileSync(new URL(`${tag}.sql`, migrations)))
+    .digest("hex"),
+}));
+
+// Only simulate Docker. The expected history is the actual journal for this checkout.
+function fixtureRun({ ledger = null, readError, exists = true } = {}) {
   const commands = [];
-  const code = await runManager(["fixtures", "--root", context.root], {
+  const result = runManager(["fixtures", "--root", context.root], {
     allocatePort: async () => 49152,
     canBind: async () => true,
     exec: async (file, args) => {
-      commands.push({ args, file });
+      assert.equal(file, "docker");
+      assert.equal(args[args.indexOf("-p") + 1], context.composeProject);
+      commands.push(args);
+      if (args.includes("psql")) {
+        if (readError) throw readError;
+        return {
+          stdout: args.at(-1).includes("to_regclass")
+            ? ledger
+              ? "t"
+              : "f"
+            : JSON.stringify(ledger),
+        };
+      }
       return { stdout: "" };
     },
-    getContext: async () => context,
+    getContext: async () => ({
+      ...context,
+      root: fileURLToPath(new URL("../../", import.meta.url)),
+    }),
     getStoredPort: async () => 49152,
-    projectExists: async () => true,
+    projectExists: async () => exists,
+    stdout: () => {},
     writeRuntimeOverlay: async () => {},
   });
+  return { commands, result };
+}
 
-  assert.equal(code, 0);
-  assert.ok(commands.some(({ args }) => args.includes("up") && args.includes("--wait")));
-  assert.ok(
-    commands.some(({ args }) => args.includes("api") && args.includes("scripts/qa-fixtures.ts")),
-  );
+test("fixtures run inside the isolated application container with fresh, pending and current histories", async () => {
+  for (const ledger of [null, [], applied.slice(0, -1), applied]) {
+    const { commands, result } = fixtureRun({ ledger, exists: !!ledger });
+    assert.equal(await result, 0);
+    assert.ok(
+      commands.some(
+        (args) => args.includes("up") && args.includes("--build") && args.includes("--wait"),
+      ),
+    );
+    assert.ok(
+      commands.at(-1).includes("api") && commands.at(-1).includes("scripts/qa-fixtures.ts"),
+    );
+  }
+});
+
+test("divergent fixture histories stop before building, waiting for the API or loading named users", async () => {
+  const i = journal.entries.findIndex((entry) => entry.tag === "0189_finance_source_recovery");
+  assert.ok(i > 0);
+  const ledger = applied.slice(0, i + 1);
+  // Previous branch checksum at 3ef6a7bf, reproduced without using a worktree database.
+  ledger[i] = {
+    ...ledger[i],
+    hash: "a2d2c9b3d1fd030b8bfa3ef400f24fbd656249c387a6a7ba22bbd6ff6216cdcf",
+  };
+  for (const exists of [false, true]) {
+    const { commands, result } = fixtureRun({ ledger, exists });
+    await assert.rejects(result, (error) => {
+      assert.match(error.message, /migration history/i);
+      assert.match(error.message, /0189_finance_source_recovery/);
+      assert.match(error.message, /git worktree add --detach/);
+      assert.match(error.message, /pnpm fixtures:load/);
+      assert.match(error.message, /volume/i);
+      assert.doesNotMatch(error.message, /purge|--volumes|[a-f0-9]{64}/);
+      return true;
+    });
+    assert.equal(commands[0].at(-1), "postgres");
+    assert.ok(commands[0].includes("--no-recreate"));
+    assert.equal(commands.length, 3);
+    for (const args of commands.slice(1)) {
+      assert.ok(args.includes("exec") && args.includes("postgres") && args.includes("psql"));
+      assert.match(args.join(" "), /default_transaction_read_only=on/);
+      assert.match(args.at(-1), /^SELECT /);
+      assert.doesNotMatch(
+        args.join(" "),
+        /--build|--volumes|scripts\/qa-fixtures|DELETE|DROP|INSERT|UPDATE/i,
+      );
+    }
+  }
+});
+
+test("incomplete archived fixture history fails without naming an unrelated active migration", async () => {
+  const { commands, result } = fixtureRun({ ledger: [{ created_at: "0", hash: "unrecognized" }] });
+  await assert.rejects(result, (error) => {
+    assert.match(error.message, /migration history mismatch/i);
+    assert.doesNotMatch(error.message, /0189_finance_source_recovery/);
+    return true;
+  });
+  assert.ok(commands.every((args) => !args.includes("api")));
+});
+
+test("fixtures preserve the underlying database error when the migration ledger cannot be read", async () => {
+  const readError = new Error("database connection failed");
+  const { commands, result } = fixtureRun({ readError });
+  await assert.rejects(result, (error) => error === readError);
+  assert.ok(commands.every((args) => !args.includes("api")));
 });
 
 test("runtime cutover refuses legacy containers or a retained database volume", async () => {

@@ -1,6 +1,6 @@
 # Public site and private beta signup
 
-[PR #522 — Public site](https://github.com/coopersully/personal-os/pull/522) and its signup split use this Markdown record for the December 12 assignment. Sources include the PR work map, [public contract](../engineering/public-documentation.md), [brand direction](../design/brand-kit.md), [rituals decision](../design/redesigns/rituals/spec.md), [migration policy](../engineering/database-migrations.md) and the local audit against main at `409f1dad`.
+[PR #522 — Refine the public site and offline design kits](https://github.com/coopersully/personal-os/pull/522) and its signup split use this Markdown record for the December 12 assignment. Sources include the PR work map, [public contract](../engineering/public-documentation.md), [brand direction](../design/brand-kit.md), [rituals decision](../design/redesigns/rituals/spec.md), [migration policy](../engineering/database-migrations.md) and the local audit against main at `409f1dad`.
 
 ## Acceptance checklist
 
@@ -9,9 +9,9 @@
 - [x] Preserve main and published waitlist ledger receipts. Exercise fresh installation, upgrades, restarts, legacy records and rejected drift on isolated PostgreSQL. Recheck slot 0187 against main immediately before integration.
 - [x] Verify confirmation, existing contacts, expiry, duplicate profile retries, undelivered mail, throttling and email-bound invitation redemption with fake transports. Require a unique verified phone at redemption only.
 - [x] Keep form values on failure and deliver truthful feedback through Sonner. Check the signup link in both shells.
-- [ ] Preserve public previews, static links, CSS frames, illustrated manifesto and working mobile layout. Reconcile stage, streak and identity copy with current decisions.
-- [ ] Check offline workspace examples, selection and usage guidance. Keep retired themes and agent portraits out of product guidance. Coordinate product foundations with [PR #504 — Apply the brand kit](https://github.com/coopersully/personal-os/pull/504).
-- [ ] Review final diffs and record focused checks, format, lint, types, builds, browser evidence, publication URLs and remaining CI failures.
+- [x] Preserve public previews, static links, CSS frames, illustrated manifesto and working mobile layout. Reconcile stage, streak and identity copy with current decisions.
+- [x] Check offline workspace examples, selection and usage guidance. Keep retired themes and agent portraits out of product guidance. Coordinate product foundations with [PR #504 — Apply the brand kit](https://github.com/coopersully/personal-os/pull/504).
+- [x] Review final diffs and record focused checks, format, lint, types, builds, browser evidence, publication URLs and remaining CI failures.
 - [ ] Before merge obtain wording and visual approval, independent review, complete candidate verification and required metadata checks. No production changes or live provider sends.
 
 ## Signup evidence
@@ -31,3 +31,17 @@
 - `pnpm exec vitest run --maxWorkers=1 --minWorkers=1 --testTimeout=30000 apps/web/src/features/public-site apps/web/src/components/brand-marks.test.tsx` passed 63 tests in nine files. This includes a 200 HTML fallback during confirmation and form preservation on 429 and 503.
 - The essay is unchanged apart from figure placeholders. About and the guide retain the same alpha stage. The landing page avoids claims about missing streaks or universal compatibility. Device frames and the existing guide routes remain shared with main.
 - Removed unused campaign modules and duplicate photos after checking imports. Stone is a historical design comparison only. The public brand sheet uses Paper and Graphite, and agent figures are editorial illustrations.
+
+- The embedded phone originally clipped the Save action even though its isolated task page worked. The tile now grows to contain the whole device, and the browser test checks its bounds. Local Chromium loaded the built home, manifesto and guide at 390 and 1280 pixels with JavaScript on and off. All 12 combinations passed without page errors or horizontal overflow. With JavaScript enabled, both sizes passed editing, completing and adding tasks and drafting a Mail reply. Requests were intercepted locally, with signed-out API responses.
+- `pnpm exec vitest run --maxWorkers=1 --minWorkers=1 apps/web/src/components/{action-button,commitment-item,data-table,date-display,feedback-form}.test.tsx` passed 47 tests across five files. Changed non-generated source files passed `pnpm exec biome check` with 29 warnings and 53 suggestions across 57 files. Public naming, icon, frontend theme, theme token and import boundary checks passed.
+- The catalog covers 107 entries and references all 46 production UI files inventoried. Running the generator through a linked web root initially left the task editor trying to reach the blocked network. Resolving the root before matching API imports fixed this. `node docs/design/library/build.mjs` reproduced the committed HTML, CSS and JavaScript byte for byte in an isolated copy. `node docs/design/library/verify-workspaces.mjs` passed from disk, including local links, task creation and completion, workspace examples, theme selectors, overflow, inspector presentation and keyboard focus return.
+- Shared runner checks passed for `pnpm --dir apps/web build`, `pnpm --dir apps/web typecheck` and `pnpm --dir apps/mobile typecheck`.
+- A single-worker Chromium run of `e2e/public-documentation.spec.ts` against the intercepted web build selected `readable and navigable|one continuous page|guide search finds|product landing page links|public button highlights|phone runs the mobile`. Desktop and mobile passed 27 cases. The pointer-only hover check skipped mobile. No backend, guide redirects or native device was exercised by this run.
+- The build-output naming scan initially lacked the mobile export. After shared admission, `pnpm --dir apps/api build`, `pnpm --dir apps/mcp build`, `pnpm --dir apps/mobile build --max-workers 1` and `node scripts/check-public-brand-contract.mjs --build-output` all passed. The Expo web export passed the same 12 local Chromium combinations, including the interactive task and Mail paths.
+
+## Publication and remaining dependencies
+
+- Both PRs target main at `409f1dad`. The public branch stays open for review and the signup split stays draft. Git reported no conflicts combining their trees locally. The public diff contains 102 files and signup contains 49, including four generated snapshots. Until the public form lands, visitors cannot initiate and confirm requests through this site.
+- [ ] Recheck the actual deployed ledger and current main, especially competing 0187 assignments, immediately before signup integration. If the base moves, regenerate only unapplied entries against that base and repeat fresh, partial and completed upgrade tests. Preserve previously applied receipts.
+- [ ] Recheck shared styles and static rendering after any intervening foundation or guide changes. Repeat the signed-in Mail selection test against a running fixture. The assertion now expects the selection token and the 3 px indicator. A native export alone cannot verify a device.
+- [ ] Complete full candidate verification and review the [public checks](https://github.com/coopersully/personal-os/pull/522/checks) and [signup checks](https://github.com/coopersully/personal-os/pull/570/checks). Hosted checks were pending at publication. Markdown replaces issue tracking for this assignment. A tracker-only metadata gate can still block merge. No provider delivery, deployment or production migration was attempted.

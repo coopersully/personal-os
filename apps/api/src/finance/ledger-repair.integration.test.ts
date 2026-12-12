@@ -129,13 +129,16 @@ it("previews owner-scoped repairs, archives duplicate split value and recovers o
         });
       });
     }
+    const historical = new Date("2025-01-02T00:00:00Z");
+    const newer = new Date("2025-02-01T00:00:00Z");
+    let validId = "";
     for (const valid of [true, false]) {
       const main = crypto.randomUUID(),
         credit = crypto.randomUUID(),
         event = crypto.randomUUID();
       const info = { actorId: userId, actorType: "user" as const, requestId: event };
       await db.insert(financeTransactions).values([
-        { ...common, id: main },
+        { ...common, id: main, updatedAt: newer },
         { ...common, id: credit, direction: "income" },
       ]);
       await db
@@ -149,12 +152,13 @@ it("previews owner-scoped repairs, archives duplicate split value and recovers o
         provenance: info,
         rationale: "Refund",
       });
+      if (valid) validId = main;
       await db.insert(financeReviewCases).values({
         userId,
         economicEventId: event,
         transactionId: main,
         status: "resolved",
-        resolvedAt: new Date(),
+        resolvedAt: historical,
         resolvedByActorId: userId,
         resolvedByActorType: "user",
         resolutionProvenance: info,
@@ -171,6 +175,15 @@ it("previews owner-scoped repairs, archives duplicate split value and recovers o
       categorySource: "rule",
       categoryRationale: "User rule: example is rent.",
     });
+    const old = await repairFinanceLedger(db, userId);
+    const correctedAt = new Date("2025-01-03T00:00:00Z");
+    await db
+      .update(financeReviewCases)
+      .set({ resolvedAt: correctedAt })
+      .where(eq(financeReviewCases.transactionId, validId));
+    await expect(repairFinanceLedger(db, userId, { revision: old.revision })).rejects.toMatchObject(
+      { code: "conflict" },
+    );
     const preview = await repairFinanceLedger(db, userId);
     expect(preview).toMatchObject({ inspected: 5, converted: 2, reviews: 3, recovered: 1 });
     expect(await db.select().from(financeTransactions)).toHaveLength(11);
@@ -185,6 +198,14 @@ it("previews owner-scoped repairs, archives duplicate split value and recovers o
       preview,
     );
     expect(await db.select().from(financeTransactions)).toHaveLength(7);
+    const [posting] = await db
+      .select()
+      .from(financeTransactions)
+      .where(eq(financeTransactions.id, validId));
+    expect(posting?.updatedAt.getTime()).toBeGreaterThan(newer.getTime());
+    expect((await activeLinks(db, userId, [validId]))[0]?.provenance.observedAt).toBe(
+      correctedAt.toISOString(),
+    );
     expect(await db.select().from(financeTransactionAllocations)).toHaveLength(2);
     expect(
       await db.select().from(financeReviewCases).where(eq(financeReviewCases.status, "open")),

@@ -77,7 +77,7 @@ These are branch changes and the tests that exercise them. The audit preserves t
 | 15 | Simulated payments stop at payoff. Period statements and proposed overlays retain distinct labels and share a cutoff. A refund reduces personal cost once. | `finance-scenario-service.test`, `finance-period-review-service.integration.test`, `period-review-page.test` |
 | 16 | Push and deep links retain the kind and identity of the decision. Questions have typed answers, terminal history and current claim evidence. Incomplete Activity stays qualified. | `native-push-service.integration.test`, `agent-access-work-items.integration.test`, `question-fields.test`, `reviews.test` |
 | 17 | Registration compares normalized requests. Reassignment requires the prior binding. Retry state follows the conversation attachment. Host instructions describe the actual approval authority. | `finance-registration-intent.test`, `conversation-service.integration.test`, `conversation-page.test`, `host-settings.test` |
-| 18 | Mail reports partial scans and evidence changes. Receipt searches require the correct read permissions and currency-aware amounts. | `mail-accounts-service.integration.test`, `finance-receipt-evidence-reader.test`, `operation-cases.test` |
+| 18 | Mail reports partial scans and evidence changes. Receipt searches require the correct read permissions and currency-aware amounts. | `mail-accounts-service.integration.test`, `finance-receipt-evidence-reader.integration.test`, `operation-cases.test` |
 
 ### Counterexamples from integrated review
 

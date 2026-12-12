@@ -1558,12 +1558,14 @@ describe("Finance section states", () => {
     fireEvent.change(screen.getByLabelText("Account name"), { target: { value: "Wallet" } });
     fireEvent.change(screen.getByLabelText("Source"), { target: { value: "venmo" } });
     fireEvent.change(screen.getByLabelText("Account type"), { target: { value: "other" } });
+    fireEvent.change(screen.getByLabelText("Currency code"), { target: { value: "usd" } });
     fireEvent.change(screen.getByLabelText("Current balance"), { target: { value: "25" } });
     fireEvent.click(screen.getByRole("button", { name: "Add account" }));
     await waitFor(() => {
       expect(api.syncFinanceAccount).toHaveBeenCalledWith("checking");
       expect(api.createFinanceAccount).toHaveBeenCalledWith({
         balance: 25,
+        currencyCode: "USD",
         institution: "Cash Box",
         kind: "other",
         name: "Wallet",

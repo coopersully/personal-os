@@ -12135,9 +12135,15 @@ describe.sequential("finance service", () => {
     ] as const)("rejects a changed admission audit %s without another provider read", async (field) => {
       const f = await admissionFixture();
       await f.run();
-      const [audit] = (await f.ledgerSnapshot()).audits;
-      if (!audit) throw new Error("Missing admission audit.");
       const receipts = await f.receipts();
+      const audit = (await f.ledgerSnapshot()).audits.find(
+        (event) =>
+          event.action === "finance.source_facts_admitted" && event.entityId === receipts[0]?.id,
+      );
+      if (!audit) throw new Error("Missing admission audit.");
+      expect(audit.entityType).toBe("finance_source_admission");
+      expect(audit.before?.entries).toHaveLength(1);
+      expect(audit.after?.entries).toHaveLength(1);
       await database.db
         .update(auditEvents)
         .set(

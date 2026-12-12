@@ -1754,10 +1754,21 @@ function configureFinanceWorkspace() {
       ledger: { trustworthy: true, reconciledThrough: "2026-07-12" },
     }),
   );
+  // Complete enough for the Spending page too, which stays mounted while navigation settles.
   mocks.getFinanceSpending.mockResolvedValue({
-    snapshot: { netCents: 4250, coverage: "complete" },
+    snapshot: {
+      netCents: 4250,
+      coverage: "complete",
+      scope: { from: "2026-07-01", through: "2026-07-31" },
+      bins: [],
+      contributions: [],
+      qualifications: [],
+    },
+    accounts: [],
+    groups: [],
+    excludedUncategorizedCents: 0,
     currency: { unsupported: [] },
-    source: { freshness: "current" },
+    source: { freshness: "current", reasons: [] },
   });
   const proposedBudget = completeFinancePlan();
   mocks.getFinanceBudget.mockResolvedValue({
@@ -6138,6 +6149,14 @@ describe("Personal OS web app", () => {
     expect(screen.queryByRole("button", { name: "Start or resume setup" })).not.toBeInTheDocument();
     view.unmount();
   });
+
+  it("renders the empty Finance Spending selection after loading", async () => {
+    configureFinanceWorkspace();
+    setup("/finances/spending");
+    expect(
+      await screen.findByText("No spending in this selection", {}, { timeout: 10_000 }),
+    ).toBeVisible();
+  }, 15_000);
 
   it("shows each Finance page name at the start of the top navigation", async () => {
     configureFinanceWorkspace();

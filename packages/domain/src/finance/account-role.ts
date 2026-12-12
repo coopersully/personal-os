@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { byDisplayName } from "../display-order.js";
 import type { FinanceAccount, FinanceAccountKind } from "../finance.js";
 
 /**
@@ -299,13 +300,20 @@ export function financeAccountRoleEdit(
         value: other.id,
       });
     }
-    const order = new Intl.Collator(undefined, { sensitivity: "base", numeric: true });
-    parents.sort((a, b) => order.compare(a.label, b.label) || a.value.localeCompare(b.value));
     selectedParent = parents.find((option) => option.value === parent)?.value ?? null;
     if (!selectedParent)
       problem = parents.length
         ? "Choose the cash account that holds this vault."
         : "Add another cash account before assigning a vault.";
   }
-  return { changes, parents, problem: rules.problem ?? problem, selectedParent };
+  return {
+    changes,
+    parents: byDisplayName(
+      parents,
+      (parent) => parent.label,
+      (parent) => parent.value,
+    ),
+    problem: rules.problem ?? problem,
+    selectedParent,
+  };
 }

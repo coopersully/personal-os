@@ -1,4 +1,5 @@
 import {
+  byDisplayName,
   type FinanceSpendingDrillDown,
   type FinanceSpendingGroup,
   type FinancesWorkspacePreferences,
@@ -647,27 +648,29 @@ export function FinanceSpendingPage() {
                             </Button>
                           </div>
                           <FieldGroup>
-                            {result.accounts.map((account) => (
-                              <Field key={account.id}>
-                                <FieldLabel htmlFor={`spending-account-${account.id}`}>
-                                  {account.label}
-                                </FieldLabel>
-                                <Checkbox
-                                  id={`spending-account-${account.id}`}
-                                  disabled={disabled}
-                                  checked={accountIds === null || accountIds.includes(account.id)}
-                                  onCheckedChange={(checked) => {
-                                    const ids =
-                                      accountIds ?? result.accounts.map((item) => item.id);
-                                    const next =
-                                      checked === true
-                                        ? [...ids, account.id]
-                                        : ids.filter((id) => id !== account.id);
-                                    update("accounts", next.join(","), "spendAccountIds", next);
-                                  }}
-                                />
-                              </Field>
-                            ))}
+                            {byDisplayName(result.accounts, (account) => account.label).map(
+                              (account) => (
+                                <Field key={account.id}>
+                                  <FieldLabel htmlFor={`spending-account-${account.id}`}>
+                                    {account.label}
+                                  </FieldLabel>
+                                  <Checkbox
+                                    id={`spending-account-${account.id}`}
+                                    disabled={disabled}
+                                    checked={accountIds === null || accountIds.includes(account.id)}
+                                    onCheckedChange={(checked) => {
+                                      const ids =
+                                        accountIds ?? result.accounts.map((item) => item.id);
+                                      const next =
+                                        checked === true
+                                          ? [...ids, account.id]
+                                          : ids.filter((id) => id !== account.id);
+                                      update("accounts", next.join(","), "spendAccountIds", next);
+                                    }}
+                                  />
+                                </Field>
+                              ),
+                            )}
                           </FieldGroup>
                         </fieldset>
                       ) : null}

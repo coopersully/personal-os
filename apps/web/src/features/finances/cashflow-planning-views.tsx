@@ -1,4 +1,5 @@
 import {
+  byDisplayName,
   type FinanceAccount,
   type FinanceRecurringOccurrence,
   financePlanningEvidenceCurrencySchema,
@@ -238,7 +239,7 @@ export function CashflowPlanningControls({
                             >
                               Select no accounts
                             </DropdownMenuItem>
-                            {accounts.map((account) => (
+                            {byDisplayName(accounts, (account) => account.name).map((account) => (
                               <DropdownMenuCheckboxItem
                                 key={account.id}
                                 checked={

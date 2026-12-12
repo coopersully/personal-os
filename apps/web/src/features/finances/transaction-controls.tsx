@@ -4,6 +4,7 @@ import type {
   FinancesWorkspacePreferences,
   FinanceTransaction,
 } from "@personal-os/domain";
+import { byDisplayName } from "@personal-os/domain";
 import { useQuery } from "@tanstack/react-query";
 import { type ReactNode, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
@@ -270,7 +271,7 @@ export function FinanceTransactionControls({
                       defaultValue={params.get("accountId") ?? ""}
                     >
                       <NativeSelectOption value="">All accounts</NativeSelectOption>
-                      {accounts.map((account) => (
+                      {byDisplayName(accounts, (account) => account.name).map((account) => (
                         <NativeSelectOption key={account.id} value={account.id}>
                           {account.name}
                         </NativeSelectOption>

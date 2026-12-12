@@ -112,6 +112,21 @@ function mount(sourceRevision = "source-one") {
   const view = render(node(sourceRevision));
   return { ...view, cache, node };
 }
+it("orders the budget account selector A–Z and preserves the original IDs", async () => {
+  vi.mocked(api.listFinanceAccounts).mockResolvedValue({
+    accounts: [
+      { id: accountId, name: "Everyday account", currencyCode: "USD" },
+      { id: versionId, name: "Brokerage", currencyCode: "USD" },
+    ],
+  } as Awaited<ReturnType<typeof api.listFinanceAccounts>>);
+  mount();
+  fireEvent.click(screen.getByText("Confirm this month's budget scope"));
+  const rows = await screen.findAllByRole("checkbox", { name: /Brokerage|Everyday account/ });
+  expect(rows.map((row) => row.id)).toEqual([
+    `budget-qualification-account-${versionId}`,
+    `budget-qualification-account-${accountId}`,
+  ]);
+});
 async function chooseScope() {
   fireEvent.click(screen.getByText("Confirm this month's budget scope"));
   const version = await screen.findByRole("button", { name: /Version 2/ });

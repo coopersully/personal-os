@@ -1,3 +1,4 @@
+import { byDisplayName } from "@personal-os/domain";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
@@ -89,7 +90,10 @@ function SessionRecovery({
     ...connectionProblems(accounts.data ?? []),
     ...financeConnectionProblems(finance.data?.accounts ?? []),
   ];
-  const due = problems.filter((problem) => (snoozes[problemKey(problem)] ?? 0) <= now);
+  const due = byDisplayName(
+    problems.filter((problem) => (snoozes[problemKey(problem)] ?? 0) <= now),
+    (problem) => problem.label,
+  );
   useEffect(() => {
     const tick = () => setNow(Date.now());
     const expiry = Math.min(...Object.values(snoozes).filter((until) => until > now));

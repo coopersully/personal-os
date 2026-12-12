@@ -32,7 +32,7 @@ import { useSettingsAction, useSettingsResource } from "./data";
 import { useWorkspacePreferenceQueue } from "./preferences-hook";
 
 function financeAccountLabel(account: Pick<FinanceAccount, "institution" | "name">) {
-  return `${account.institution} · ${account.name}`;
+  return `${account.name} · ${account.institution}`;
 }
 
 const human = (value: string) => value.replaceAll("_", " ");
@@ -210,6 +210,8 @@ function FinanceAccountSets({
   const cache = useQueryClient();
   const [preferences, setPreferences] = useState(initial.preferences);
   const queue = useWorkspacePreferenceQueue(initial);
+  const accountLabel = (id: string) =>
+    accounts.find((account) => account.id === id)?.label ?? "Unavailable account";
   const [blocked, setBlocked] = useState(queue.blocked);
   const save = (
     key: "spendAccountIds" | "cashAccountIds" | "investmentAccountIds",
@@ -278,7 +280,7 @@ function FinanceAccountSets({
               ))}
             {unavailable.length > 0 && (
               <Action
-                label={`Remove unavailable selections · ${unavailable.map((id) => accounts.find((account) => account.id === id)?.label ?? "Unavailable account").join(", ")}`}
+                label={`Remove unavailable selections · ${byDisplayName(unavailable, accountLabel).map(accountLabel).join(", ")}`}
                 disabled={action.pending || queue.pending || blocked || queue.blocked}
                 onPress={() =>
                   confirm(

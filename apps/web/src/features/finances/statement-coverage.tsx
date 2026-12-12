@@ -1,4 +1,5 @@
 import {
+  byDisplayName,
   type FinanceStatementAction,
   type FinanceStatementResult,
   isFinanceExportProvider,
@@ -65,15 +66,11 @@ export function StatementCoverage({ owner, timezone }: { owner: string; timezone
             </>
           ) : (
             <div className="flex flex-wrap gap-2">
-              {accounts.data?.accounts
-                .toSorted((a, b) =>
-                  a.name.localeCompare(b.name, undefined, { sensitivity: "base" }),
-                )
-                .map((row) => (
-                  <Button variant="outline" key={row.id} onClick={() => select(row.id)}>
-                    {[row.name, row.institution, row.accountMask].filter(Boolean).join(" · ")}
-                  </Button>
-                ))}
+              {byDisplayName(accounts.data?.accounts, (account) => account.name).map((row) => (
+                <Button variant="outline" key={row.id} onClick={() => select(row.id)}>
+                  {[row.name, row.institution, row.accountMask].filter(Boolean).join(" · ")}
+                </Button>
+              ))}
             </div>
           )}
         </>

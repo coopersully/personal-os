@@ -1,4 +1,5 @@
 import {
+  byDisplayName,
   type FinanceAccount,
   type FinanceAccountDuplicatePreview,
   financeAccountReference,
@@ -164,7 +165,7 @@ export function AccountDuplicateDialog({
               }}
             >
               <NativeSelectOption value="">Choose an account</NativeSelectOption>
-              {eligible.map((candidate) => (
+              {byDisplayName(eligible, (candidate) => candidate.name).map((candidate) => (
                 <NativeSelectOption key={candidate.id} value={candidate.id}>
                   Record {recordReference(candidate.id)} · {candidate.name} ·{" "}
                   {candidate.accountMask

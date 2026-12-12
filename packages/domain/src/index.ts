@@ -10,6 +10,7 @@ export * from "./common.js";
 export * from "./connection.js";
 export * from "./desktop.js";
 export * from "./desktop-release.js";
+export * from "./display-order.js";
 export * from "./execution-policy.js";
 export * from "./feature-contracts.js";
 export * from "./finance/account-balances.js";

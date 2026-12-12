@@ -1,4 +1,5 @@
 import {
+  byDisplayName,
   type FinanceAccount,
   type FinanceTransaction,
   financeAccountEligibleForPreference,
@@ -49,9 +50,11 @@ export function AccountScopeDialog({
   viewOnly?: boolean;
 }) {
   if (!scope) return null;
-  const eligible = accounts.filter((account) =>
+  const eligible = byDisplayName(accounts, (account) => account.name).filter((account) =>
     financeAccountEligibleForPreference(account.kind, financeAccountPreferenceKeys[scope]),
   );
+  const accountName = (id: string) =>
+    accounts.find((account) => account.id === id)?.name ?? "Unavailable account";
   const invalid = (savedIds ?? []).filter((id) => !eligible.some((account) => account.id === id));
   const title = viewOnly
     ? `${scope === "spend" ? "Spending" : scope === "cash" ? "Cash" : "Investment"} account view selections`
@@ -77,13 +80,8 @@ export function AccountScopeDialog({
           {invalid.length > 0 && (
             <p className="text-sm">
               No longer eligible for this view:{" "}
-              {invalid
-                .map(
-                  (id) =>
-                    accounts.find((account) => account.id === id)?.name ?? "Unavailable account",
-                )
-                .join(", ")}
-              . Saving your selection will remove these choices.
+              {byDisplayName(invalid, accountName).map(accountName).join(", ")}. Saving your
+              selection will remove these choices.
             </p>
           )}
           <ShadcnButton

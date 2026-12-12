@@ -1,4 +1,5 @@
 import type { FinanceAccount } from "@personal-os/domain";
+import { byDisplayName } from "@personal-os/domain";
 import { type ReactNode, useId } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { ActionButton as Button } from "@/components/action-button";
@@ -78,20 +79,21 @@ export function FinanceAccountsView({
       },
       { replace: true },
     );
+  const ordered = byDisplayName(accounts, (account) => account.name);
   const duplicateNames = (account: FinanceAccount) => {
     const ids = new Set(
       duplicateGroups
         .filter((group) => group.accountIds.includes(account.id))
         .flatMap((group) => group.accountIds),
     );
-    return accounts
+    return ordered
       .filter((other) => other.id !== account.id && ids.has(other.id))
       .map((other) => other.name);
   };
   const attention = (account: FinanceAccount) =>
     financeAccountNeedsAttention(account, duplicateNames(account).length > 0);
   const search = value("accountSearch").trim().toLocaleLowerCase();
-  const matches = accounts.filter((account) => {
+  const matches = ordered.filter((account) => {
     const haystack = [
       account.name,
       account.institution,
@@ -121,29 +123,26 @@ export function FinanceAccountsView({
     );
   });
   const sort = value("accountSort");
-  matches.sort((a, b) => {
-    if (sort === "institution")
-      return a.institution.localeCompare(b.institution) || a.name.localeCompare(b.name);
-    if (sort === "type")
-      return (
-        financeAccountTypeLabel(a).localeCompare(financeAccountTypeLabel(b)) ||
-        a.name.localeCompare(b.name)
-      );
-    if (sort === "balance") {
-      if (a.balance === null || b.balance === null)
-        return a.balance === b.balance ? a.name.localeCompare(b.name) : a.balance === null ? 1 : -1;
-      return (
-        (a.currencyCode ?? "").localeCompare(b.currencyCode ?? "") ||
-        b.balance - a.balance ||
-        a.name.localeCompare(b.name)
-      );
-    }
-    return a.name.localeCompare(b.name);
-  });
+  // Stable primary sorting keeps alphabetical order within each explicit sort group.
+  if (sort)
+    matches.sort((a, b) => {
+      if (sort === "institution") return a.institution.localeCompare(b.institution);
+      if (sort === "type")
+        return financeAccountTypeLabel(a).localeCompare(financeAccountTypeLabel(b));
+      if (sort === "balance") {
+        if (a.balance === null || b.balance === null)
+          return a.balance === b.balance ? 0 : a.balance === null ? 1 : -1;
+        return (a.currencyCode ?? "").localeCompare(b.currencyCode ?? "") || b.balance - a.balance;
+      }
+      return 0;
+    });
   const cards = matches.filter((account) =>
     ["credit_card", "debit_card"].includes(financeAccountType(account)),
   );
-  const institutions = [...new Set(accounts.map((account) => account.institution))].sort();
+  const institutions = byDisplayName(
+    [...new Set(accounts.map((account) => account.institution))],
+    (name) => name,
+  );
   const filters = [
     {
       id: "accountType",

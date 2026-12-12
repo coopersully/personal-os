@@ -1,5 +1,6 @@
 import { ApiClientError } from "@personal-os/api-client";
 import {
+  byDisplayName,
   cashflowScheduleRange,
   type FinanceRecurringOccurrence,
   type FinanceRecurringSchedule,
@@ -488,7 +489,7 @@ function OwnerCashflowPlanning({ user }: { user: Awaited<ReturnType<typeof api.g
               bank check.
             </p>
             <div className="flex flex-wrap gap-2">
-              {snapshot?.accounts
+              {byDisplayName(snapshot?.accounts, (account) => account.name)
                 .filter((account) => account.kind === "cash")
                 .map((account) => (
                   <Button

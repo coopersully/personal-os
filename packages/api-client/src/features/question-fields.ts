@@ -1,4 +1,5 @@
 import {
+  byDisplayName,
   type FinanceAccount,
   type FinanceQuestion,
   financeReimbursementQuestionAnswerSchema,
@@ -37,19 +38,23 @@ export function financeAnswerOptions(
 ) {
   if (question.reimbursement && field.name === "decision")
     return field.choices?.map((value) => ({ value, label: decisionLabels[value] ?? value }));
-  if (isAccountAnswer(field))
-    return accounts
-      .map((account) => ({
-        value: account.id,
-        label: [
-          account.name,
-          account.institution,
-          account.accountMask ? `••${account.accountMask}` : null,
-        ]
-          .filter(Boolean)
-          .join(" · "),
-      }))
-      .sort((a, b) => a.label.localeCompare(b.label, undefined, { sensitivity: "base" }));
+  if (isAccountAnswer(field)) {
+    const options = accounts.map((account) => ({
+      value: account.id,
+      label: [
+        account.name,
+        account.institution,
+        account.accountMask ? `••${account.accountMask}` : null,
+      ]
+        .filter(Boolean)
+        .join(" · "),
+    }));
+    return byDisplayName(
+      options,
+      (option) => option.label,
+      (option) => option.value,
+    );
+  }
   if (field.type === "boolean")
     return [
       { label: "Yes", value: "true" },

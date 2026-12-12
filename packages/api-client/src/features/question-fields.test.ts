@@ -1,4 +1,4 @@
-import type { FinanceQuestion } from "@personal-os/domain";
+import type { FinanceAccount, FinanceQuestion } from "@personal-os/domain";
 import { describe, expect, it } from "vitest";
 import { encodeFinanceAnswer, financeAnswerOptions } from "./question-fields.js";
 
@@ -17,6 +17,27 @@ const ask = (type: FinanceQuestion["expectedAnswer"][number]["type"]): FinanceQu
   expectedAnswer: [{ name: "value", type, nullable: false, required: true }],
 });
 describe("Finance answer encoding", () => {
+  it("orders account answer options by natural name with a stable ID tie-break", () => {
+    const accounts = [
+      { id: "z", name: "Savings 11", institution: "Bank" },
+      { id: "b", name: "savings 2", institution: "Bank" },
+      { id: "a", name: "Savings 2", institution: "Bank" },
+      { id: "c", name: "Savings 2", institution: "Alpine" },
+    ] as FinanceAccount[];
+    const field = {
+      name: "payAccountId",
+      type: "string",
+      nullable: false,
+      required: true,
+    } as const;
+    expect(financeAnswerOptions(question, field, accounts)?.map((row) => row.value)).toEqual([
+      "c",
+      "a",
+      "b",
+      "z",
+    ]);
+    expect(accounts[0]?.id).toBe("z");
+  });
   it.each([
     ["boolean", "false", false],
     ["number", "0", 0],

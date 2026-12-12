@@ -18,6 +18,7 @@ import type {
 } from "@personal-os/domain";
 import {
   addMonths,
+  byDisplayName,
   financeBudgetStatusNotes,
   formatDateOnly,
   formatMonth,
@@ -755,6 +756,7 @@ function FinancePageContent() {
     );
   if (!overview.data) return <FinancePageSkeleton />;
   const finance = overview.data;
+  const accountChoices = byDisplayName(finance.accounts, (account) => account.name);
   const limits = budgetStatus.data?.length
     ? budgetStatus.data.map((status) => status.budget)
     : finance.budgets;
@@ -806,7 +808,7 @@ function FinancePageContent() {
                 value={importAccountId}
               >
                 <NativeSelectOption value="">Select account</NativeSelectOption>
-                {finance.accounts
+                {accountChoices
                   .filter((item) => item.provider === importProvider)
                   .map((item) => (
                     <NativeSelectOption key={item.id} value={item.id}>
@@ -1487,7 +1489,7 @@ function FinancePageContent() {
                 <p className="text-sm text-muted-foreground">No accounts added.</p>
               ) : (
                 <ShadcnItemGroup>
-                  {finance.accounts.map((item) => (
+                  {accountChoices.map((item) => (
                     <ShadcnItem id={`account-${item.id}`} key={item.id} variant="outline">
                       <ShadcnItemContent>
                         <ShadcnItemTitle>{item.name}</ShadcnItemTitle>
@@ -1649,7 +1651,7 @@ function FinancePageContent() {
                             value={accountId}
                           >
                             <NativeSelectOption value="">Select account</NativeSelectOption>
-                            {finance.accounts
+                            {accountChoices
                               .filter((item) => item.provider === "manual")
                               .map((item) => (
                                 <NativeSelectOption key={item.id} value={item.id}>

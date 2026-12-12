@@ -27,9 +27,10 @@ import {
   financeSetupReserveCents,
   localDateAt,
   localDateToIso,
+  matchesFinanceBillDate,
   projectFinanceSetupDraft,
 } from "@personal-os/domain";
-import { and, desc, eq, gte, inArray, isNotNull, lte, ne, or, sql } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, isNotNull, lte, or, sql } from "drizzle-orm";
 import { auditValues } from "../audit.js";
 import { AppError } from "../errors.js";
 import {
@@ -119,6 +120,9 @@ export async function readFinanceLeftToSpendRows(tx: Reader, userId: string) {
     status: row.status,
   }));
   const obligationRows = obligations.map((row) => ({
+    accountId: row.accountId,
+    currencyCode: row.sourceCurrencyCode,
+    anchorDate: row.anchorTransactionId ? row.lastObservedDate : null,
     id: row.id,
     revision: row.revision,
     displayName: row.displayName,
@@ -181,6 +185,9 @@ export function createFinanceSetupDraftService({ db, now }: { db: Database; now:
     const charges = await tx
       .select({
         amount: financeTransactions.amount,
+        date: financeTransactions.transactionDate,
+        accountId: financeTransactions.accountId,
+        currencyCode: financeTransactions.currencyCode,
         categoryId: financeTransactions.categoryId,
         merchant: financeTransactions.merchant,
         merchantId: financeTransactions.merchantId,
@@ -202,11 +209,15 @@ export function createFinanceSetupDraftService({ db, now }: { db: Database; now:
         financeSetupChargeIsBill(
           {
             merchant: bill.merchant,
+            accountId: bill.accountId,
+            currencyCode: bill.sourceCurrencyCode,
+            cadence: bill.cadence,
+            anchorDate: bill.anchorTransactionId ? bill.lastObservedDate : null,
             merchantId: bill.merchantId,
             expectedAmountCents: bill.expectedAmount,
             amountToleranceCents: bill.amountTolerance,
           },
-          { merchant: charge.merchant, merchantId: charge.merchantId, amountCents: charge.amount },
+          { ...charge, amountCents: charge.amount },
         ),
       );
       if (latest?.categoryId) found.set(bill.id, latest.categoryId);
@@ -237,6 +248,7 @@ export function createFinanceSetupDraftService({ db, now }: { db: Database; now:
             id: financeTransactions.id,
             accountId: financeTransactions.accountId,
             amount: financeTransactions.amount,
+            currencyCode: financeTransactions.currencyCode,
             category: financeTransactions.category,
             categoryId: financeTransactions.categoryId,
             categorySource: financeTransactions.categorySource,
@@ -334,6 +346,8 @@ export function createFinanceSetupDraftService({ db, now }: { db: Database; now:
         .map((row) => ({
           id: row.id,
           date: row.transactionDate,
+          accountId: row.accountId,
+          currencyCode: row.currencyCode,
           amountCents: row.amount,
           merchant: row.merchant,
           merchantId: row.merchantId,
@@ -389,6 +403,12 @@ export function createFinanceSetupDraftService({ db, now }: { db: Database; now:
               merchantId: financeTransactions.merchantId,
               pending: financeTransactions.pending,
               provider: financeAccounts.provider,
+              accountCurrency: financeAccounts.currencyCode,
+              amount: financeTransactions.amount,
+              currencyCode: financeTransactions.currencyCode,
+              date: financeTransactions.transactionDate,
+              included: financeAccounts.includeInPlanning,
+              accountStatus: financeAccounts.status,
               providerCategoryDetailed: financeTransactions.providerCategoryDetailed,
             })
             .from(financeTransactions)
@@ -397,11 +417,26 @@ export function createFinanceSetupDraftService({ db, now }: { db: Database; now:
               and(
                 eq(financeTransactions.userId, userId),
                 eq(financeTransactions.id, input.transactionId),
+                eq(financeAccounts.userId, userId),
               ),
             )
-            .limit(1);
+            .limit(1)
+            .for("update");
           if (!charge || charge.provider === "manual")
             throw new AppError("not_found", "That charge was not found in your linked accounts.");
+          if (
+            charge.pending ||
+            charge.date > asOf ||
+            !charge.included ||
+            charge.accountStatus !== "connected" ||
+            charge.amount <= 0 ||
+            !charge.currencyCode ||
+            charge.currencyCode !== charge.accountCurrency
+          )
+            throw new AppError(
+              "unprocessable",
+              "Choose a settled charge in the currency of a connected planning account.",
+            );
           if (charge.direction !== "expense")
             throw new AppError("unprocessable", "Only spending can be added as a bill.");
           if (isCreditCardPaymentMovement(charge, !charge.pending))
@@ -414,13 +449,30 @@ export function createFinanceSetupDraftService({ db, now }: { db: Database; now:
             await tx
               .select()
               .from(financeRecurringObligations)
-              .where(eq(financeRecurringObligations.userId, userId))
+              .where(
+                and(
+                  eq(financeRecurringObligations.userId, userId),
+                  eq(financeRecurringObligations.accountId, charge.accountId),
+                ),
+              )
               .for("update")
-          ).filter(
-            (row) =>
-              normalizedMerchant(row.merchant) === key ||
-              (charge.merchantId !== null && row.merchantId === charge.merchantId),
-          );
+          )
+            .filter(
+              (row) =>
+                row.anchorTransactionId === charge.id ||
+                (row.cadence === input.cadence &&
+                  (!row.sourceCurrencyCode || row.sourceCurrencyCode === charge.currencyCode) &&
+                  ((charge.merchantId !== null && row.merchantId === charge.merchantId) ||
+                    normalizedMerchant(row.merchant) === key) &&
+                  Math.abs(row.expectedAmount - charge.amount) <= row.amountTolerance &&
+                  (!row.lastObservedDate ||
+                    matchesFinanceBillDate(row.lastObservedDate, row.cadence, charge.date))),
+            )
+            .sort(
+              (a, b) =>
+                Number(b.anchorTransactionId === charge.id) -
+                Number(a.anchorTransactionId === charge.id),
+            );
           const live = existing.find((row) => row.status !== "cancelled");
           if (live)
             throw new AppError(
@@ -429,54 +481,53 @@ export function createFinanceSetupDraftService({ db, now }: { db: Database; now:
                 ? `${live.displayName} is already a bill, paused in Finances settings.`
                 : `${live.displayName} is already a bill.`,
             );
-          // Every settled charge from linked accounts over the year, matched by merchant identity
-          // or by the merchant name with store and reference numbers taken out.
+          const tolerance = Math.min(
+            Math.max(300, Math.round(charge.amount * 0.08)),
+            Math.floor(charge.amount * 0.2),
+          );
           const matches = (
             await tx
               .select({
                 id: financeTransactions.id,
-                amount: financeTransactions.amount,
                 date: financeTransactions.transactionDate,
                 merchant: financeTransactions.merchant,
                 merchantId: financeTransactions.merchantId,
               })
               .from(financeTransactions)
-              .innerJoin(financeAccounts, eq(financeAccounts.id, financeTransactions.accountId))
               .where(
                 and(
                   eq(financeTransactions.userId, userId),
-                  ne(financeAccounts.provider, "manual"),
+                  eq(financeTransactions.accountId, charge.accountId),
+                  eq(financeTransactions.currencyCode, charge.currencyCode),
                   eq(financeTransactions.direction, "expense"),
                   eq(financeTransactions.pending, false),
+                  gte(financeTransactions.amount, charge.amount - tolerance),
+                  lte(financeTransactions.amount, charge.amount + tolerance),
                   gte(
                     financeTransactions.transactionDate,
                     isoDaysBefore(asOf, addedBillWindowDays),
                   ),
+                  lte(financeTransactions.transactionDate, asOf),
                 ),
               )
-              .orderBy(desc(financeTransactions.transactionDate), desc(financeTransactions.id))
-              .limit(10_000)
           ).filter(
             (row) =>
-              (charge.merchantId !== null && row.merchantId === charge.merchantId) ||
-              normalizedMerchant(row.merchant) === key,
+              ((charge.merchantId !== null && row.merchantId === charge.merchantId) ||
+                normalizedMerchant(row.merchant) === key) &&
+              matchesFinanceBillDate(charge.date, input.cadence, row.date),
           );
-          const latest = matches[0];
-          if (!latest)
-            throw new AppError(
-              "unprocessable",
-              "That charge hasn't settled yet. Add it once it's no longer pending.",
-            );
           const values = {
             accountId: charge.accountId,
-            amountTolerance: Math.max(300, Math.round(latest.amount * 0.08)),
+            amountTolerance: tolerance,
+            anchorTransactionId: charge.id,
+            sourceCurrencyCode: charge.currencyCode,
             cadence: input.cadence,
             confidence: 10_000,
-            expectedAmount: latest.amount,
+            expectedAmount: charge.amount,
             kind: "bill" as const,
-            lastObservedDate: latest.date,
+            lastObservedDate: charge.date,
             merchantId: charge.merchantId,
-            nextExpectedDate: financeSetupNextDateAfter(latest.date, input.cadence, asOf),
+            nextExpectedDate: financeSetupNextDateAfter(charge.date, input.cadence, asOf),
             source: "user" as const,
             status: "active" as const,
           };

@@ -394,8 +394,9 @@ describe.sequential("Finance account disconnection", () => {
       now: () => new Date(now().getTime() + 86400001),
     });
     expect(
-      (await service.list(f.context.userId, {})).accounts.find((row) => row.id === f.keep.id)
-        ?.synchronization.state,
+      (await service.list(f.context.userId, { includeExcluded: true })).accounts.find(
+        (row) => row.id === f.keep.id,
+      )?.synchronization.state,
     ).toBe("stale");
     await expect(
       service.resolveDuplicate(

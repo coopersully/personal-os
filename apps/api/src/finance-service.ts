@@ -3949,6 +3949,8 @@ export function createFinanceService({
       .orderBy(asc(financeTransactions.transactionDate));
     const today = now().toISOString().slice(0, 10);
     const incomeByPayer = new Map<string, Array<typeof financeTransactions.$inferSelect>>();
+    const billKey = (merchant: string, accountId: string | null) =>
+      JSON.stringify([normalizedMerchant(merchant), accountId]);
     const expensesByMerchant = new Map<string, Array<typeof financeTransactions.$inferSelect>>();
     for (const item of transactions) {
       if (
@@ -3969,7 +3971,7 @@ export function createFinanceService({
         incomeByPayer.set(key, [...(incomeByPayer.get(key) ?? []), item]);
       }
       if (item.direction === "expense") {
-        const key = normalizedMerchant(item.merchant);
+        const key = billKey(item.merchant, item.accountId);
         expensesByMerchant.set(key, [...(expensesByMerchant.get(key) ?? []), item]);
       }
     }
@@ -4180,15 +4182,27 @@ export function createFinanceService({
       .select()
       .from(financeRecurringObligations)
       .where(eq(financeRecurringObligations.userId, userId));
-    for (const [merchant, rows] of expensesByMerchant) {
+    const latestForBill = (bill: typeof financeRecurringObligations.$inferSelect) =>
+      expensesByMerchant
+        .get(billKey(bill.merchant, bill.accountId))
+        ?.findLast(
+          (row) =>
+            !bill.anchorTransactionId ||
+            (row.currencyCode === bill.sourceCurrencyCode &&
+              Math.abs(row.amount - bill.expectedAmount) <= bill.amountTolerance),
+        );
+    for (const rows of expensesByMerchant.values()) {
+      const merchant = normalizedMerchant(rows.at(-1)?.merchant ?? "");
+      if (!merchant) continue;
       const cadence = cadenceFromDates(rows.map((row) => row.transactionDate));
       if (!cadence || cadence.cadence === "irregular") continue;
       const lastRow = rows.at(-1);
       const matches = knownObligations
         .filter(
           (row) =>
-            normalizedMerchant(row.merchant) === merchant ||
-            Boolean(lastRow?.merchantId && row.merchantId === lastRow.merchantId),
+            row.accountId === lastRow?.accountId &&
+            (normalizedMerchant(row.merchant) === merchant ||
+              Boolean(lastRow?.merchantId && row.merchantId === lastRow.merchantId)),
         )
         // A stable order: what the person confirmed first, then open bills before withdrawn
         // ones, then the oldest. Otherwise row order could pick a withdrawn bill on one refresh
@@ -4420,7 +4434,7 @@ export function createFinanceService({
           const sourceTransaction = stream
             ? latestForStream(stream)
             : obligation
-              ? expensesByMerchant.get(normalizedMerchant(obligation.merchant))?.at(-1)
+              ? latestForBill(obligation)
               : undefined;
           const source = sourceTransaction
             ? await financeTransactionSource(userId, sourceTransaction, executor)
@@ -4505,12 +4519,10 @@ export function createFinanceService({
           },
           executor,
           context,
-          expensesByMerchant.get(normalizedMerchant(obligation.merchant))?.at(-1)
+          latestForBill(obligation)
             ? await financeTransactionSource(
                 userId,
-                expensesByMerchant
-                  .get(normalizedMerchant(obligation.merchant))
-                  ?.at(-1) as typeof financeTransactions.$inferSelect,
+                latestForBill(obligation) as typeof financeTransactions.$inferSelect,
                 executor,
               )
             : financeRecurringObligationSourceValue(obligation),

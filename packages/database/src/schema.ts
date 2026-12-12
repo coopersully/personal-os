@@ -4366,6 +4366,10 @@ export const financeIncomeStreams = pgTable(
 export const financeRecurringObligations = pgTable(
   "finance_recurring_obligations",
   {
+    // Retain the selected identity even after a provider withdrawal. Never
+    // cascade away a confirmed schedule or reassign it to an unrelated debit.
+    anchorTransactionId: uuid("anchor_transaction_id"),
+    sourceCurrencyCode: text("source_currency_code"),
     id: uuid("id").primaryKey().defaultRandom(),
     userId: uuid("user_id")
       .notNull()
@@ -4396,7 +4400,10 @@ export const financeRecurringObligations = pgTable(
     check("finance_recurring_revision_check", sql`${table.revision} > 0`),
     uniqueIndex("finance_recurring_owner_id_idx").on(table.userId, table.id),
     index("finance_recurring_user_status_idx").on(table.userId, table.status),
-    uniqueIndex("finance_recurring_user_merchant_idx").on(table.userId, table.merchant),
+    uniqueIndex("finance_recurring_anchor_idx").on(table.userId, table.anchorTransactionId),
+    uniqueIndex("finance_recurring_inferred_series_idx")
+      .on(table.userId, table.accountId, table.merchant)
+      .where(sql`${table.anchorTransactionId} is null`),
   ],
 );
 

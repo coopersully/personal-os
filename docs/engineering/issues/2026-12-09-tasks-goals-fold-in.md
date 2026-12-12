@@ -16,10 +16,19 @@ change. Cooper requested Markdown tracking on December 12. Keep the PR in draft 
 - [x] Check shipped claims against the [implementation log](../../product/implementation-log.md)
       and [MCP catalog](../../../apps/mcp/src/tool-catalog.ts).
 - [x] Verify links, scope, formatting and the Work map. Keep this checklist on the existing draft.
-- [ ] Obtain Grant’s review and resolve the metadata gate before merge.
+- [x] Check the [habit definition](../../implementation/specs/2026-08-12-tasks-tracking-ontology-classification-design.md#habit)
+      against the proposed behavior. A missing walk entry leaves the outcome unknown. No streak is assumed.
+- [ ] Obtain Grant’s review. On December 12 at `4006a5df`, GitHub showed no review requests,
+      submitted reviews or review threads.
+- [ ] Resolve the Work map dependency tracked by
+      [PR #575 — Markdown tracking](https://github.com/coopersully/personal-os/pull/575) before merge.
 
 ## Regression checks and results
 
+- At `4006a5df`, classification, repository contracts and source verification passed. Both
+  [source](https://github.com/coopersully/personal-os/actions/runs/48998889628/job/150717940643)
+  and [metadata](https://github.com/coopersully/personal-os/actions/runs/48998899353/job/150710612011)
+  CI required jobs failed Work map validation.
 - The original draft grouped Sunday planning with Today. The revised master design and charter
   both pass the ownership check. Replacing “Tasks owns” with “Today owns” fails it. Today owns
   morning and evening, Tasks owns the Sunday plan and Finances owns payday. A due card appears

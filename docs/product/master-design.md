@@ -436,15 +436,19 @@ appears as one line of context on a task. The tab keeps the name Tasks until goa
 This decision supersedes the separate Tracking workspace in the
 [August ledger design](../implementation/specs/2026-08-12-tasks-and-tracking-ledger-design.md).
 The [ontology](../implementation/specs/2026-08-12-tasks-tracking-ontology-classification-design.md)
-still distinguishes finite commitments from repeated observations. Within Tasks, a habit is a
-Tracker configuration. Food, sleep, exercise, ratings and other observations share typed entries
-in a personal ledger outside the scope of wellness or diagnosis. Goals are evaluative targets
-that can link to Tasks or Trackers without containing them. An optional `why` records immediate motivation.
+still distinguishes finite commitments from repeated observations. In the proposed model, a
+person could configure a Tracker as a habit with a target and an optional cue. The model
+assumes no default streak. A missing entry would leave the outcome unknown. For example, if someone
+doesn’t log a walk, nohmi cannot conclude that they skipped it.
+
+Food, sleep, exercise, ratings and other observations would share typed entries in a personal
+ledger outside the scope of wellness or diagnosis. Goals are evaluative targets that can link
+to Tasks or Trackers without containing them. An optional `why` records immediate motivation.
 
 [User Knowledge](user-knowledge.md) keeps remembered facts, priorities, relationships, circumstances,
 preferences, constraints and inferred patterns, including context about goals and motives
-used across workspaces. For example, remembering that
-someone prefers walking in the morning does not create a daily walking habit in Tasks.
+used across workspaces. Remembering that someone prefers morning walks does not create a daily
+walking habit in Tasks.
 
 Rituals follow the December 8 rules below. Due cards appear in Today and in the owning workspace.
 Today owns morning and evening, Tasks owns the Sunday plan and Finances owns the payday stack.

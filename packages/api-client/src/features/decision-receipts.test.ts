@@ -3,6 +3,7 @@ import {
   answerFinanceDecisionReply,
   applyFinanceDecision,
   applyScheduleDecision,
+  applyTaskSuggestion,
   readFinanceDecisions,
 } from "./finance-decision.js";
 
@@ -102,4 +103,26 @@ it("keeps a stale task when the person says keep as is", async () => {
   }
   await answerFinanceDecisionReply("Someday", card, card);
   expect(card.run).toHaveBeenLastCalledWith("decline");
+});
+
+it("uses only a matching Tasks receipt as proof after losing an answer", async () => {
+  const api = {
+    answerTaskSuggestion: vi.fn().mockRejectedValue(Error("Lost response")),
+    getTaskSuggestion: vi.fn(),
+  };
+  const card = { id: "suggestion" };
+  for (const [side, status, expected] of [
+    ["accept", "accepted", "applied"],
+    ["decline", "declined", "applied"],
+    ["accept", "declined", "stale"],
+    ["decline", "pending", "unconfirmed"],
+    ["accept", "stale", "stale"],
+  ] as const) {
+    api.getTaskSuggestion.mockResolvedValueOnce({ status });
+    expect(await applyTaskSuggestion(api, card, side)).toBe(expected);
+    expect(api.answerTaskSuggestion).toHaveBeenLastCalledWith(card.id, side);
+    expect(api.getTaskSuggestion).toHaveBeenLastCalledWith(card.id);
+  }
+  api.getTaskSuggestion.mockRejectedValueOnce(Error("offline"));
+  expect(await applyTaskSuggestion(api, card, "accept")).toBe("unconfirmed");
 });

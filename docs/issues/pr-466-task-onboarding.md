@@ -53,6 +53,41 @@ theme and branding checks passed. Biome still reports non-blocking style diagnos
 autolinking found ReminderImport. The podspec parsed, Swift formatting and parsing passed, and
 the EventKit reader type-checked against the iOS simulator SDK.
 
+## December 12 follow-up on Node quality
+
+- [x] Trace the [Node quality failure](https://github.com/coopersully/personal-os/actions/runs/49000341297/job/150780802519)
+  to the tested head `fe908f23e` and base `409f1dad`. All six Node test shards and the Node build
+  passed. The aggregate missed the branch floor by 42 at that denominator (79,172/84,270 or 93.95%).
+  [Main passed](https://github.com/coopersully/personal-os/actions/runs/48904031394/job/150414774220)
+  at 78,858/83,873 or 94.02%. Changed files added 81 uncovered branches, while the rest added two.
+  The failure was in coverage aggregation. No assertion failure or runner outage explains it.
+- [x] Check the canonical Tasks chat destination and native alias while waiting, registered and
+  revoked. Preserve unscoped Messages. Use the confirmed cancellation receipt immediately and
+  hide stale setup controls if the next read fails. Preserve other registrations.
+- [x] Exercise Codex check receipts, pending and contradictory answers, queue races, shared decision
+  IDs, deferral, archived Someday, Undo, consent and account changes. Typed replies use the
+  supported yes/no vocabulary. The Skip button is tested separately.
+- [x] Verify the unchanged migration on PostgreSQL with existing owners, same-owner duplicates,
+  cross-owner reuse and invalid sources. Keep the checklist projection and migration order above.
+- [ ] Require a fresh hosted aggregate for the updated head. Keep the separate metadata dependency
+  with [PR #575 — Markdown tracking](https://github.com/coopersully/personal-os/pull/575).
+
+Focused verification used one worker. `vitest run --maxWorkers=1 --testTimeout=30000` passed
+179 tests across Tasks upkeep, workspace decisions, dispatch, receipts, mobile and web decisions,
+Reminders, mobile setup, decision routes and message aliases. The 35 setup and route tests included
+in that count passed with V8 coverage of the eight mobile setup and route files (102/105 branches,
+336/336 lines, 26/26 functions). Earlier diagnostic coverage runs on broader partial file sets
+exited 1 despite 67 and 88 passing tests. Their branch results were 87.36% and 92.09%.
+A comparison by source location found 49 previously missed hosted branches exercised in unchanged
+source files in the second run. Branch maps vary between runs. These figures cannot establish
+repository coverage. No full suite, heavy build or verification policy change in this pass.
+
+`tsc --noEmit` passed for mobile, web, API, API client and database. Changed-file Biome passed
+with five existing non-null assertion warnings. `pnpm lint:imports`, icon, frontend theme, theme
+token and public brand checks passed. `drizzle-kit check` passed in the database package.
+The baseline migration filter `appends Tasks suggestions|initializes the application schema`
+passed both selected cases. Four unrelated cases were filtered out.
+
 ## Remaining acceptance and risks
 
 - [ ] Verify a real host invocation. Only a successful check on the original live grant should

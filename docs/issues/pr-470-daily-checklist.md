@@ -32,8 +32,15 @@ The child uses the parent's queue lock, retry and ID checks, ownership and revis
 quiet period and shared capacity limit. The shared decision composer handles suggestions and
 deferrals once. The upkeep test follows the parent's alert labels. There are no migration,
 schema or journal differences from the parent. Snapshot 0019 was semantically identical and the
-parent's file order is retained. The parent's migration test also verifies that an existing user
-and a newly inserted suggestion survive repeat migration.
+parent's file order is retained. The combined migration test verifies that a stale
+suggestion retains its owner and kind after replay.
+
+- [x] Integrate onboarding `6a3cdb64`. Two owners can reuse the same card and message IDs.
+  A duplicate message for one owner and a missing source still fail their respective constraints.
+  The replay assertion selects the stale row by ID and checks the full ledger remains unchanged.
+  On isolated PostgreSQL, `CI=true pnpm exec vitest run --maxWorkers=1 packages/database/src/baseline-migrations.integration.test.ts -t 'appends Tasks suggestions|initializes the application schema'`
+  passed both upgrade and concurrent fresh startup. Four unrelated cases were filtered out.
+  Biome passed for the test file and the staged diff passed whitespace checks.
 
 ## Verification
 

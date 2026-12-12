@@ -1,6 +1,9 @@
-import type { Database } from "@personal-os/database";
+import { type Database, todayDashboardDays } from "@personal-os/database";
+import { localDateAt, localDateToIso } from "@personal-os/domain";
+import { and, eq } from "drizzle-orm";
 import type { createAgentAccountService } from "./agent-account-service.js";
 import type { createCalendarService } from "./calendar-service.js";
+import { activeCoordinator } from "./coordinator-grant.js";
 import { AppError } from "./errors.js";
 import type { createFinanceGlanceService } from "./finance/glance-service.js";
 import type { createFinanceService } from "./finance-service.js";
@@ -33,6 +36,18 @@ export type TodayGlanceWiringDependencies = {
 export function createTodayGlanceWiring(dependencies: TodayGlanceWiringDependencies) {
   const { agentAccounts, calendar, db, finances, log, mail, reminders, tasks } = dependencies;
   return createTodayGlanceService({
+    coordinator: async (principal, at, zone) => {
+      const date = localDateToIso(localDateAt(at, zone));
+      const [day] = await db
+        .select({ composition: todayDashboardDays.composition })
+        .from(todayDashboardDays)
+        .where(
+          and(eq(todayDashboardDays.userId, principal.userId), eq(todayDashboardDays.date, date)),
+        );
+      const ranking = day?.composition.ranking;
+      if (!(await activeCoordinator(db, principal, at, ranking?.scheduleId))) return null;
+      return { rows: ranking?.rows ?? [] };
+    },
     agentConnected: async (principal) =>
       principal.actorType === "agent" ||
       (await agentAccounts.list(principal)).connections.some((connection) => connection.active),

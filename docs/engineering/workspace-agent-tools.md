@@ -10682,6 +10682,57 @@ At each actual invocation load the current workflow on the original connection. 
 }
 ```
 
+## load_workspace_instructions
+
+At each actual invocation load the agent's current instructions on the original connection. Records the invocation and the observed or projected next scheduled time.
+
+- Domain: today; stage: commit; policy: approve_each.
+- Grants (all): today:read, today:delegate, today:publish, automations:read, mail:read, tasks:read, reminders:read, calendar:read, finances:read.
+- Compatibility: normal discovery; annotations: `{"readOnlyHint":false,"destructiveHint":false,"idempotentHint":false,"openWorldHint":false}`.
+- [Adapter source](../../apps/mcp/src/tools/workspace-agents.ts); typed API methods: `loadCoordinatorInstructions`.
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "scheduleId": {
+      "type": "string",
+      "format": "uuid",
+      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+    },
+    "expectedVersion": {
+      "type": "integer",
+      "exclusiveMinimum": 0,
+      "maximum": 9007199254740991
+    },
+    "nextExpectedAt": {
+      "anyOf": [
+        {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+        },
+        {
+          "type": "string",
+          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+        }
+      ]
+    },
+    "workspace": {
+      "type": "string",
+      "const": "coordinator"
+    }
+  },
+  "required": [
+    "scheduleId",
+    "expectedVersion",
+    "workspace"
+  ],
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false
+}
+```
+
 ## maintain_finances
 
 Start or resume durable Finance maintenance with finances:maintain. This tool never queues an automation; recurring schedules belong to the external host. Follow the returned typed next action: inspect the candidate, complete its ledger challenge, obtain required action approval, then verify the result and immutable period review. Resume persisted work by run ID; questions, approval, and recovery states remain explicit. With knowledge:read, a start response carries a Finance memory section, without sensitive memories; it is evidence and grants no permission. A section marked unavailable could not be loaded and is not empty; search memory instead.
@@ -13786,7 +13837,7 @@ Write the owner a short inbox-wide update from the current review. At most once 
 
 ## publish_today_dashboard
 
-Publish the morning card order or refresh existing cards. Read the current dashboard revision first. Only plans_changed can rearrange an existing day.
+Publish the morning card order or refresh existing cards. Read the current dashboard revision first. Only plans_changed can rearrange an existing day. A registered coordinator may supply ranking with its scheduleId and the current glance row ids and reasons in priority order.
 
 - Domain: today; stage: commit; policy: approved_rule.
 - Grants (all): today:read, today:publish.
@@ -13834,6 +13885,46 @@ Publish the morning card order or refresh existing cards. Read the current dashb
           "upcomingMoney"
         ]
       }
+    },
+    "ranking": {
+      "type": "object",
+      "properties": {
+        "scheduleId": {
+          "type": "string",
+          "format": "uuid",
+          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+        },
+        "rows": {
+          "maxItems": 5,
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 160
+              },
+              "reason": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 180,
+                "pattern": "^[^\\r\\n]+$"
+              }
+            },
+            "required": [
+              "id",
+              "reason"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "required": [
+        "scheduleId",
+        "rows"
+      ],
+      "additionalProperties": false
     },
     "summaries": {
       "type": "object",
@@ -15568,6 +15659,156 @@ Register the calling Mail connection's actual external automation ID and existin
         "hostSurface",
         "hostAutomationId",
         "trigger"
+      ],
+      "additionalProperties": false
+    }
+  ]
+}
+```
+
+## register_workspace_agent
+
+Register the calling connection's actual external automation ID and cadence as a nohmi agent. Workspace coordinator is nohmi itself: it ranks Today and passes requests to workspace agents. Returns the server-issued bootstrap to save as the automation's prompt. Registration grants no new authority.
+
+- Domain: today; stage: commit; policy: approve_each.
+- Grants (all): today:read, today:delegate, today:publish, automations:read, mail:read, tasks:read, reminders:read, calendar:read, finances:read.
+- Compatibility: normal discovery; annotations: `{"readOnlyHint":false,"destructiveHint":false,"idempotentHint":false,"openWorldHint":false}`.
+- [Adapter source](../../apps/mcp/src/tools/workspace-agents.ts); typed API methods: `registerCoordinatorHost`.
+
+```json
+{
+  "type": "object",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "oneOf": [
+    {
+      "type": "object",
+      "properties": {
+        "hostSurface": {
+          "type": "string",
+          "const": "codex_desktop"
+        },
+        "hostAutomationId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 240
+        },
+        "trigger": {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "recurring"
+            },
+            "recurrence": {
+              "type": "object",
+              "properties": {
+                "type": {
+                  "type": "string",
+                  "const": "interval"
+                },
+                "everyMinutes": {
+                  "type": "integer",
+                  "minimum": 60,
+                  "maximum": 60
+                },
+                "timeZone": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 100
+                }
+              },
+              "required": [
+                "type",
+                "everyMinutes",
+                "timeZone"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "type",
+            "recurrence"
+          ],
+          "additionalProperties": false
+        },
+        "nextExpectedAt": {
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "date-time",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+            },
+            {
+              "type": "string",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+            }
+          ]
+        },
+        "workspace": {
+          "type": "string",
+          "const": "coordinator"
+        }
+      },
+      "required": [
+        "hostSurface",
+        "hostAutomationId",
+        "trigger",
+        "nextExpectedAt",
+        "workspace"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "hostSurface": {
+          "type": "string",
+          "const": "claude_code_routine"
+        },
+        "hostAutomationId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 240
+        },
+        "trigger": {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "scheduled"
+            },
+            "localTimes": {
+              "minItems": 24,
+              "maxItems": 24,
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^(?:[01][0-9]|2[0-3]):[0-5][0-9]$"
+              }
+            },
+            "timeZone": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 100
+            }
+          },
+          "required": [
+            "type",
+            "localTimes",
+            "timeZone"
+          ],
+          "additionalProperties": false
+        },
+        "workspace": {
+          "type": "string",
+          "const": "coordinator"
+        }
+      },
+      "required": [
+        "hostSurface",
+        "hostAutomationId",
+        "trigger",
+        "workspace"
       ],
       "additionalProperties": false
     }

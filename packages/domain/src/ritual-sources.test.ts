@@ -178,6 +178,16 @@ describe("ritual sources", () => {
     ).toBe("1 thing needs you");
   });
 
+  it("shows the live reason for a ranked row while preserving its destination", () => {
+    const ranked = {
+      ...today,
+      needsYou: today.needsYou.map((item) => ({ ...item, reason: "Reply before noon" })),
+    };
+    expect(ritualSourceView("today.needs_you", { today: ranked })?.items).toEqual([
+      { id: "n1", title: "Reply to Dana", detail: "Reply before noon", path: "/mail/1" },
+    ]);
+  });
+
   it("lists what needs you and Finance questions to decide", () => {
     expect(ritualSourceView("today.needs_you", { today })?.items).toEqual([
       { id: "n1", title: "Reply to Dana", detail: "Waiting 2 days", path: "/mail/1" },

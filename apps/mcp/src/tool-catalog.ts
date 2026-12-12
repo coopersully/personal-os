@@ -1,6 +1,7 @@
 import {
   type AccessScope,
   accessScopeSchema,
+  coordinatorHostScopes,
   type FinancePresentationKind,
 } from "@personal-os/domain";
 
@@ -498,6 +499,8 @@ export const personalOsToolCatalog = {
   register_managed_mail_host: write("mail", ["mail:read", "mail:write"]),
   process_mail_chat: write("mail", ["mail:read", "mail:write"]),
   load_mail_host_instructions: write("mail", ["mail:read", "mail:write"]),
+  register_workspace_agent: write("today", [...coordinatorHostScopes]),
+  load_workspace_instructions: write("today", [...coordinatorHostScopes]),
   publish_mail_inbox_status: write("mail", ["mail:read", "mail:write"], {
     policy: "approved_rule",
     idempotent: true,

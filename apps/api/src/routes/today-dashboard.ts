@@ -26,6 +26,7 @@ import {
 } from "@personal-os/domain";
 import { and, eq } from "drizzle-orm";
 import type { Hono } from "hono";
+import { activeCoordinator } from "../coordinator-grant.js";
 import { AppError } from "../errors.js";
 import type { DashboardNotifier } from "../today-dashboard-notices.js";
 import type { AppEnv, Principal } from "../types.js";
@@ -45,7 +46,8 @@ const summaryScopes: AccessScope[] = [
 function visibleBoard(board: TodayDashboard, principal: Principal): TodayDashboard {
   if (principal.actorType === "user" || summaryScopes.every((scope) => principal.scopes.has(scope)))
     return board;
-  return { ...board, composition: { ...board.composition, summaries: {} } };
+  const { cards, reason } = board.composition;
+  return { ...board, composition: { cards, reason, summaries: {} } };
 }
 
 export function registerTodayDashboard(
@@ -138,7 +140,15 @@ export function registerTodayDashboard(
           throw new AppError("conflict", "The morning dashboard is already published.");
         if (change.reason !== "morning" && !day)
           throw new AppError("conflict", "Publish the daily layout first.");
+        if (
+          change.ranking &&
+          (principal.actorType !== "agent" ||
+            !(await activeCoordinator(tx, principal, now(), change.ranking.scheduleId)))
+        )
+          throw new AppError("forbidden", "Use the registered coordinator connection.");
         composition = {
+          ...(composition.ranking ? { ranking: composition.ranking } : {}),
+          ...(change.ranking ? { ranking: change.ranking } : {}),
           reason: change.reason,
           cards: change.reason === "content_update" ? composition.cards : change.cards,
           summaries:

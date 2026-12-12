@@ -3,6 +3,7 @@ import type {
   Calendar,
   CalendarEvent,
   ConnectionHealthState,
+  CoordinatorRanking,
   FinanceAccount,
   FinanceGlance,
   MailGlance,
@@ -93,7 +94,12 @@ export type TodayGlanceServiceOptions = {
   listFinanceAccounts: (userId: string) => Promise<FinanceAccount[]>;
   /** Finance's own "Am I okay?" answer; the money line is its left-to-spend sentence. */
   financeGlance: (userId: string) => Promise<FinanceGlance>;
-  /** Whether the person has an active agent connection. */
+  /** The registered coordinator can reorder live rows without changing workspace data. */
+  coordinator?: (
+    principal: Principal,
+    at: Date,
+    zone: string,
+  ) => Promise<{ rows: CoordinatorRanking["rows"] } | null>;
   agentConnected: (principal: Principal) => Promise<boolean>;
   /** Pending yes/no schedule proposals for one workspace. */
   listScheduleDecisions: (
@@ -259,7 +265,27 @@ export function createTodayGlanceService(options: TodayGlanceServiceOptions) {
       }
     }
 
-    const needsYou = orderTodayGlanceItems(items).slice(0, TODAY_GLANCE_NEEDS_YOU_LIMIT);
+    const ordered = orderTodayGlanceItems(items);
+    const fixed = ordered.slice(0, TODAY_GLANCE_NEEDS_YOU_LIMIT);
+    const { coordinator } = options;
+    const coordination =
+      agentConnected && coordinator
+        ? await read("agent", () => coordinator(principal, current, timeZone))
+        : null;
+    const ranking = coordination?.ok ? coordination.value : null;
+    // Never revive a missing row or suppress a newly urgent one. A changed set needs a new ranking.
+    const byId = new Map(fixed.map((item) => [item.id, item]));
+    const ranked = ranking?.rows.flatMap(({ id, reason }) => {
+      const item = byId.get(id);
+      return item ? [{ ...item, reason }] : [];
+    });
+    const needsYou =
+      ranked && ranked.length === fixed.length && ranking?.rows.length === fixed.length
+        ? ranked
+        : fixed;
+    const decisions = ranking
+      ? [...needsYou, ...ordered.slice(fixed.length)].filter((item) => item.action === "yes_no")
+      : undefined;
     // A record already in "needs you" is not repeated in the checklist.
     const shown = new Set(needsYou.map((item) => item.id));
     const checklist: TodayGlanceChecklistItem[] =
@@ -271,6 +297,7 @@ export function createTodayGlanceService(options: TodayGlanceServiceOptions) {
         : [];
     return todayGlanceSchema.parse({
       agentConnected,
+      ...(decisions ? { decisions } : {}),
       checklist,
       generatedAt,
       handledCount,

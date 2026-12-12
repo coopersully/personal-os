@@ -7,6 +7,8 @@ import {
   approveFinanceReviewBatchInputSchema,
   automationHostScheduleSchema,
   confirmFinanceOpeningStatementInputSchema,
+  coordinatorChannelsSchema,
+  coordinatorHostScopes,
   createManagedMailListSchema,
   executeFinanceReviewBatchInputSchema,
   financeAttentionSnapshotSchema,
@@ -46,6 +48,7 @@ import {
   previewFinanceReviewBatchUndoInputSchema,
   publishMailStatusSchema,
   registerManagedMailHostSchema,
+  registerWorkspaceAgentHostSchema,
   resetFinanceNotificationPreferencesSchema,
   ritualActionInputSchema,
   ritualDefinitionInputSchema,
@@ -170,6 +173,16 @@ export function createOpenApiDocument(apiBaseUrl: string) {
         ),
         ManagedMailHost: z.toJSONSchema(
           z.object({ bootstrap: z.string(), schedule: automationHostScheduleSchema }),
+          { io: "input" },
+        ),
+        RegisterCoordinatorHost: z.toJSONSchema(registerWorkspaceAgentHostSchema, { io: "input" }),
+        CoordinatorInstructions: z.toJSONSchema(
+          z.object({
+            instructions: z.string(),
+            version: z.int(),
+            schedule: automationHostScheduleSchema,
+            channels: coordinatorChannelsSchema,
+          }),
           { io: "input" },
         ),
         ManagedMailInstructions: z.toJSONSchema(
@@ -1506,6 +1519,44 @@ export function createOpenApiDocument(apiBaseUrl: string) {
           "Record this invocation and load fresh host instructions",
           "ManagedMailInstructions",
           ["mail:read", "mail:write"],
+          "LoadManagedMailHost",
+          200,
+          false,
+        ),
+      },
+      "/v1/today/coordinator/hosts": {
+        get: workspaceOperation(
+          "Read the coordinator's external schedules and install instructions",
+          "ManagedMailSetup",
+          ["today:read"],
+          undefined,
+          200,
+          false,
+        ),
+        post: workspaceOperation(
+          "Register the calling external coordinator host",
+          "ManagedMailHost",
+          [...coordinatorHostScopes],
+          "RegisterCoordinatorHost",
+          200,
+          false,
+        ),
+      },
+      "/v1/today/coordinator/hosts/{id}/cancel": {
+        post: workspaceOperation(
+          "Owner disconnects the coordinator host",
+          "CancelledManagedMailHost",
+          ["today:publish"],
+          "CancelManagedMailHost",
+          200,
+          true,
+        ),
+      },
+      "/v1/today/coordinator/hosts/instructions": {
+        post: workspaceOperation(
+          "Record this invocation and load fresh coordinator instructions",
+          "CoordinatorInstructions",
+          [...coordinatorHostScopes],
           "LoadManagedMailHost",
           200,
           false,

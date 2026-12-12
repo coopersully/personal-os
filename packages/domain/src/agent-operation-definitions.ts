@@ -1,5 +1,6 @@
 import type { AgentCapability, AgentWorkspace } from "./agent-permissions.js";
 import type { AccessScope } from "./auth.js";
+import { coordinatorHostScopes } from "./workspace-agents.js";
 
 export type AgentOperationDefinition = {
   legacyHumanOnly?: boolean;
@@ -2381,6 +2382,26 @@ export const agentOperationDefinitions = {
     scopeMatch: "all",
     capabilities: ["routines"],
     workspace: "mail",
+    supportingRead: false,
+    risk: "ordinary",
+  },
+  register_workspace_agent: {
+    connectionReadScopes: coordinatorHostScopes,
+    readOnly: false,
+    legacyScopes: coordinatorHostScopes,
+    scopeMatch: "all",
+    capabilities: ["routines"],
+    workspace: null,
+    supportingRead: false,
+    risk: "ordinary",
+  },
+  load_workspace_instructions: {
+    connectionReadScopes: coordinatorHostScopes,
+    readOnly: false,
+    legacyScopes: coordinatorHostScopes,
+    scopeMatch: "all",
+    capabilities: ["routines"],
+    workspace: null,
     supportingRead: false,
     risk: "ordinary",
   },

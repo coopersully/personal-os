@@ -103,17 +103,23 @@ export function ritualSourceView(
   }
   const glance = data.today;
   if (!glance) return null;
-  if (source === "today.needs_you")
+  if (source === "today.needs_you") {
+    const decisions = glance.decisions ?? [];
+    const pending = new Set(decisions.map((row) => row.id));
+    const rows = [...decisions, ...glance.needsYou.filter((row) => !pending.has(row.id))];
     return {
-      items: glance.needsYou.map((item) => ({
+      items: rows.map((item) => ({
         id: item.id,
         title: item.title,
-        detail: item.context,
+        detail: pending.has(item.id)
+          ? [item.workspace, item.context, item.reason].filter(Boolean).join(" · ")
+          : (item.reason ?? item.context),
         path: item.path,
       })),
       empty: "Nothing needs you",
       path: "/today",
     };
+  }
   const items: RitualSourceItem[] = [
     { id: "verdict", title: todayVerdict(glance), detail: null, path: "/today" },
   ];

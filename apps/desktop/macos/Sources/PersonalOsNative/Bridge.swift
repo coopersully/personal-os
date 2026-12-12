@@ -44,6 +44,7 @@ final class NativeCompanion {
     .paramDescriptor(forKeyword: keyAEPropData)?.enumCodeValue == keyAELaunchedAsLogInItem
   private var wakeObservers: [NSObjectProtocol] = []
   private var lastFocusRefresh = Date.distantPast
+  private var menuDeadline: Timer?
   private var todayMenuSequence: UInt64 = 0
   init() {
     NativePreference.migrate(in: .standard)
@@ -53,7 +54,8 @@ final class NativeCompanion {
     for name in [NSWorkspace.didWakeNotification, NSWorkspace.sessionDidBecomeActiveNotification] {
       wakeObservers.append(
         NSWorkspace.shared.notificationCenter.addObserver(forName: name, object: nil, queue: .main)
-        { _ in
+        { [weak self] _ in
+          self?.publishTodayMenu()
           Self.emit(["action": "refresh"])
         })
     }
@@ -72,9 +74,21 @@ final class NativeCompanion {
     // The same gate as the widget snapshot's `financesVisible`, so the two never disagree.
     let financesVisible =
       settings.map { NativeSnapshot.financesVisible(in: $0.ambientWorkspaces) } ?? false
-    let glance = snapshot?.glance.map { financesVisible ? $0 : $0.hidingFinances() }
+    menuDeadline?.invalidate()
+    menuDeadline = nil
+    let now = Date()
+    var glance = snapshot?.briefing(at: now)
+    if !financesVisible { glance = glance?.hidingFinances() }
+    if settings?.ambientWorkspaces.contains("calendar") != true { glance?.nextEvent = nil }
+    if let deadline = glance?.nextUpdate(after: now) {
+      let timer = Timer(fire: deadline, interval: 0, repeats: false) { [weak self] _ in
+        self?.publishTodayMenu()
+      }
+      RunLoop.main.add(timer, forMode: .common)
+      menuDeadline = timer
+    }
     let model = TodayMenuModel.make(
-      glance: glance, hostStale: snapshot?.glanceStale ?? true, now: Date())
+      glance: glance, hostStale: snapshot?.glanceStale ?? true, now: now)
     // Updates reach the host as separate tasks; the sequence lets it drop one that lands late.
     todayMenuSequence += 1
     Self.emit(["action": "today_menu", "sequence": todayMenuSequence, "menu": model.json])

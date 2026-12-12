@@ -89,6 +89,14 @@ struct TodayGlance: Codable, Equatable {
     return try? JSONDecoder().decode(TodayGlance.self, from: data)
   }
 
+  /// Both surfaces use the same absolute deadline, even when loading an older snapshot.
+  var expiresAt: Date? { parseDate(generatedAt)?.addingTimeInterval(Self.freshFor) }
+
+  func nextUpdate(after now: Date) -> Date? {
+    let expiry = verdict.kind.isSetupState || verdict.kind == .stale ? nil : expiresAt
+    return [expiry, parseDate(nextEvent?.startsAt)].compactMap { $0 }.filter { $0 > now }.min()
+  }
+
   /// The verdict this surface may show at `now`. A glance the host could not refresh, or one older
   /// than fifteen minutes, is stale as of when it was generated: missing data never reads as clear.
   func effectiveVerdict(now: Date, hostStale: Bool) -> TodayGlanceVerdict {
@@ -98,8 +106,7 @@ struct TodayGlance: Codable, Equatable {
         kind: .stale, count: verdict.count, lastCheckedAt: verdict.lastCheckedAt ?? generatedAt,
         uncheckedWorkspace: verdict.uncheckedWorkspace)
     }
-    let generated = parseDate(generatedAt)
-    guard hostStale || generated.map({ now.timeIntervalSince($0) > Self.freshFor }) ?? true else {
+    guard hostStale || expiresAt.map({ now >= $0 }) ?? true else {
       return verdict
     }
     return TodayGlanceVerdict(kind: .stale, count: verdict.count, lastCheckedAt: generatedAt)
@@ -127,7 +134,7 @@ struct TodayGlance: Codable, Equatable {
     var copy = self
     func clip(_ value: String) -> String { String(value.prefix(240)) }
     copy.needsYou = needsYou.filter {
-      workspaces.contains(Self.privacyWorkspace(kind: $0.kind, workspace: $0.workspace))
+      $0.kind != "event" && workspaces.contains(Self.privacyWorkspace(kind: $0.kind, workspace: $0.workspace))
     }.prefix(5).map {
       var item = $0
       item.title = clip(item.title)
@@ -142,13 +149,8 @@ struct TodayGlance: Codable, Equatable {
       item.title = clip(item.title)
       return item
     }
-    if !workspaces.contains("calendar") { copy.nextEvent = nil }
-    copy.nextEvent = copy.nextEvent.map {
-      var event = $0
-      event.title = clip(event.title)
-      event.location = event.location.map(clip)
-      return event
-    }
+    // Widget entries reconstruct the next commitment from Calendar's redacted answer.
+    copy.nextEvent = nil
     copy.money = workspaces.contains("finances") ? money.map { TodayGlanceMoney(text: clip($0.text), path: $0.path) } : nil
     return copy
   }

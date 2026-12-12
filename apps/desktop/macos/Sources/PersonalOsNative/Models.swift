@@ -135,6 +135,45 @@ struct NativeSnapshot: Codable {
   /// behind; the rest of this snapshot is fresh, so `stale` stays false for tasks and reminders.
   var todayGlanceStale: Bool? = nil
   var glance: TodayGlance? { todayGlance?.value }
+  /// Never trust the general glance's event, including in files from earlier hosts.
+  /// Calendar already picked and redacted eligible occurrences. Its ID is eventID|start.
+  func briefing(at now: Date) -> TodayGlance? {
+    guard var result = glance else { return nil }
+    result.needsYou.removeAll { $0.kind == "event" }
+    result.nextEvent = nil
+    if let event = calendarToday?.at(now).next, let end = event.end, end > now,
+      let separator = event.id.lastIndex(of: "|"),
+      separator != event.id.startIndex
+    {
+      let id = String(event.id[..<separator])
+      var route = URLComponents()
+      route.path = "/calendar"
+      route.queryItems = [URLQueryItem(name: "event", value: id)]
+      result.nextEvent = TodayGlanceNextEvent(
+        recordId: id, title: event.title, startsAt: event.startsAt, endsAt: event.endsAt,
+        location: nil, leaveBy: nil, path: route.string ?? "/calendar")
+    }
+    return result
+  }
+
+  /// Reserve space for the verdict deadline even on a day with many Calendar boundaries.
+  func widgetDates(from now: Date) -> [Date] {
+    var dates = [now, now.addingTimeInterval(TodayGlance.freshFor)]
+    if let midnight = calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: now)) {
+      dates.append(midnight)
+    }
+    if let expiry = glance?.expiresAt, expiry > now { dates.append(expiry) }
+    if let calendarToday { dates += calendarToday.boundaries(after: now).prefix(20) }
+    return Array(Set(dates)).sorted()
+  }
+
+  func widgetSnapshot(workspaces: [String]) -> NativeSnapshot {
+    var copy = filtered(workspaces: workspaces)
+    // Notifications still need the full daily brief. WidgetKit only uses Calendar now.
+    copy.events = []
+    return copy
+  }
+
   /// Whether the glance must read as stale: the whole snapshot is, or the glance was reused.
   var glanceStale: Bool { stale || todayGlanceStale == true }
   /// The calendar today answer for the Calendar now widget; nil when it could not be read.

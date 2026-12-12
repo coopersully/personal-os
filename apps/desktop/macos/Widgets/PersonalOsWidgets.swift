@@ -33,19 +33,9 @@ struct TodayProvider: AppIntentTimelineProvider {
   > {
     let now = Date()
     let s = SharedSnapshotStore.read()
-    var dates = [now, now.addingTimeInterval(900)]
-    if let s {
-      if let midnight = s.calendar.date(
-        byAdding: .day, value: 1, to: s.calendar.startOfDay(for: now))
-      {
-        dates.append(midnight)
-      }
-      dates += s.events.flatMap {
-        [parseDate($0.startsAt), parseDate($0.endsAt)].compactMap { $0 }
-      }.filter { $0 > now && $0 < now.addingTimeInterval(86400) }
-    }
+    let dates = s?.widgetDates(from: now) ?? [now]
     return Timeline(
-      entries: Array(Set(dates)).sorted().prefix(24).map {
+      entries: dates.map {
         TodayEntry(date: $0, snapshot: s, configuration: configuration)
       }, policy: .after(now.addingTimeInterval(900)))
   }
@@ -264,7 +254,7 @@ struct GlanceView: View {
   @Environment(\.widgetFamily) private var family
   var body: some View {
     VStack(alignment: .leading, spacing: family == .systemLarge ? 8 : 5) {
-      if let s = entry.snapshot, let glance = s.glance {
+      if let s = entry.snapshot, let glance = s.briefing(at: entry.date) {
         let verdict = glance.effectiveVerdict(now: entry.date, hostStale: s.glanceStale)
         Text(TodayGlanceText.verdictLine(verdict, timeZone: glance.timeZone, now: entry.date))
           .font(.headline).lineLimit(1).foregroundStyle(DesignTokens.Role.workspaceToday)

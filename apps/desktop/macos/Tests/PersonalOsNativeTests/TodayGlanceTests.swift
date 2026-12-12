@@ -175,7 +175,7 @@ final class TodayGlanceTests: XCTestCase {
     XCTAssertEqual(defaults.needsYou.map(\.id), ["task:t1", "reminder:r1"])
     XCTAssertEqual(defaults.verdict.count, 2)
     XCTAssertNil(defaults.money)
-    XCTAssertNotNil(defaults.nextEvent)
+    XCTAssertNil(defaults.nextEvent)
     let tasksOnly = g.filtered(workspaces: ["tasks", "finances", "mail"])
     XCTAssertEqual(tasksOnly.needsYou.map(\.id), ["task:t1", "mail:m1"])
     XCTAssertNil(tasksOnly.nextEvent)
@@ -188,6 +188,74 @@ final class TodayGlanceTests: XCTestCase {
       financeSummary: nil, stale: false)
     snapshot.todayGlance = LenientTodayGlance(g)
     XCTAssertEqual(snapshot.filtered(workspaces: ["calendar"], now: now).glance?.needsYou, [])
+  }
+
+  func testAmbientEventsComeOnlyFromTheRedactedCalendar() throws {
+    var g = try glance(payload())
+    g.nextEvent?.title = "Private visit"
+    g.nextEvent?.location = "Clinic"
+    var privateRow = g.needsYou[0]
+    privateRow.kind = "event"
+    privateRow.workspace = "calendar"
+    privateRow.title = "Private visit"
+    g.needsYou.append(privateRow)
+    var snapshot = NativeSnapshot(
+      schemaVersion: 1, serverUrl: "https://api.example.com", accountId: "a",
+      generatedAt: g.generatedAt, timeZone: g.timeZone, tasks: [], reminders: [],
+      events: [
+        CalendarItem(
+          id: "e1", title: "Private visit", startsAt: "2026-12-07T16:00:00Z",
+          endsAt: "2026-12-07T16:30:00Z", allDay: false, conferenceUrl: "https://example.test/secret",
+          calendarId: "c", status: "confirmed")
+      ], financeSummary: nil, stale: false, todayGlance: LenientTodayGlance(g))
+    XCTAssertNil(snapshot.briefing(at: now)?.nextEvent)
+    let event = CalendarNow.Event(
+      id: "e1|2026-12-07T16:00:00Z", title: "Busy", startsAt: "2026-12-07T16:00:00Z",
+      endsAt: "2026-12-07T16:30:00Z", countsAsNext: true)
+    snapshot.calendarToday = CalendarNow(
+      generatedAt: g.generatedAt, timeZone: g.timeZone, date: "2026-12-07", next: event,
+      happeningNow: [], later: [], freeBlocks: [], meals: [], overload: nil, nothingLeft: false)
+    let widget = snapshot.widgetSnapshot(workspaces: ["tasks", "calendar"])
+    XCTAssertEqual(widget.glance?.checklist, g.checklist)
+    XCTAssertEqual(snapshot.events.first?.title, "Private visit")
+    XCTAssertTrue(widget.events.isEmpty)
+    let stored = String(decoding: try JSONEncoder().encode(widget), as: UTF8.self)
+    let menu = TodayMenuModel.make(glance: snapshot.briefing(at: now), hostStale: false, now: now)
+    let rendered = String(decoding: try JSONEncoder().encode(menu), as: UTF8.self)
+    for secret in ["Private visit", "Clinic", "example.test/secret"] {
+      XCTAssertFalse(stored.contains(secret))
+      XCTAssertFalse(rendered.contains(secret))
+    }
+    XCTAssertEqual(widget.briefing(at: now)?.nextEvent?.title, "Busy")
+    XCTAssertEqual(menu.nextEvent?.path, "/calendar?event=e1")
+    XCTAssertNil(widget.briefing(at: now.addingTimeInterval(3600))?.nextEvent)
+    XCTAssertNil(snapshot.widgetSnapshot(workspaces: ["tasks"]).briefing(at: now)?.nextEvent)
+    snapshot.calendarToday?.next?.countsAsNext = false
+    XCTAssertNil(snapshot.briefing(at: now)?.nextEvent)
+    snapshot.calendarToday?.next = nil
+    XCTAssertNil(snapshot.briefing(at: now)?.nextEvent)
+  }
+
+  func testOlderClearSnapshotExpiresAtItsOwnDeadlineWithoutAnotherFetch() throws {
+    var g = try glance(payload(kind: "clear", count: 0, generatedAt: "2026-12-07T14:46:00Z"))
+    g.nextEvent = nil
+    let deadline = now.addingTimeInterval(60)
+    let snapshot = NativeSnapshot(
+      schemaVersion: 1, serverUrl: "https://api.example.com", accountId: "a",
+      generatedAt: g.generatedAt, timeZone: g.timeZone, tasks: [], reminders: [], events: [],
+      financeSummary: nil, stale: false, todayGlance: LenientTodayGlance(g))
+    XCTAssertEqual(snapshot.widgetDates(from: now).prefix(2), [now, deadline])
+    XCTAssertEqual(g.expiresAt, deadline)
+    XCTAssertEqual(g.nextUpdate(after: now), deadline)
+    XCTAssertEqual(g.effectiveVerdict(now: deadline.addingTimeInterval(-1), hostStale: false).kind, .clear)
+    XCTAssertEqual(g.effectiveVerdict(now: deadline, hostStale: false).kind, .stale)
+    let menu = TodayMenuModel.make(glance: g, hostStale: false, now: deadline)
+    XCTAssertEqual(menu.title, "–")
+    XCTAssertEqual(menu.top.first, .text("Last checked 9:46"))
+    XCTAssertNil(g.nextUpdate(after: deadline))
+    g.verdict.kind = .noAccess
+    XCTAssertNil(g.nextUpdate(after: now))
+    XCTAssertEqual(g.effectiveVerdict(now: deadline, hostStale: false).kind, .noAccess)
   }
 
   func testMenuTitleAndCountStates() throws {

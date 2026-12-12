@@ -55,5 +55,9 @@ const output = (Array.isArray(result) ? result[0] : result).output;
 await writeFile(resolve(here, "specimens.js"), output.find((item) => item.type === "chunk").code);
 await writeFile(
   resolve(here, "components.css"),
-  output.find((item) => item.fileName.endsWith(".css")).source,
+  // The viewer is opened from disk and has no web server at its root.
+  output
+    .find((item) => item.fileName.endsWith(".css"))
+    .source.toString()
+    .replaceAll("url(/wordmark.svg)", "url(../../../apps/web/public/wordmark.svg)"),
 );

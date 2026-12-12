@@ -486,7 +486,6 @@
   padding: var(--site-pad);
   overflow: clip;
   scroll-margin-top: 5.5rem;
-  padding-block-end: 0;
 }
 .site-heading {
   justify-items: center;
@@ -519,8 +518,8 @@
   display: grid;
   place-items: center;
   --preview-height: clamp(19rem, 34vw, 27rem);
-  block-size: var(--preview-height);
-  grid-template-rows: minmax(0, 1fr);
+  /* A live phone needs its entire viewport, including the bottom save action. */
+  min-block-size: var(--preview-height);
 }
 .site-preview__screen .device-screen--tablet {
   max-width: calc(var(--preview-height) * 1.16);

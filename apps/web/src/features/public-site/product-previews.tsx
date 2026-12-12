@@ -134,7 +134,7 @@ export function ProductPreviews() {
             {previews.map((preview) => (
               <TabsContent
                 forceMount
-                className="w-full data-[state=inactive]:invisible"
+                className="w-full data-[state=inactive]:hidden"
                 key={preview.workspace}
                 value={preview.workspace}
               >

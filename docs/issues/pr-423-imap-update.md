@@ -1,6 +1,6 @@
 # IMAP update
 
-[PR #423 — IMAP update](https://github.com/coopersully/personal-os/pull/423) requests imapflow 2.12.2. The [original build](https://github.com/coopersully/personal-os/actions/runs/48431992819/job/148761644885) failed on attachment and date types. This Markdown record tracks the replacement.
+[PR #423 — IMAP update](https://github.com/coopersully/personal-os/pull/423) requests imapflow 2.12.2. The [original build](https://github.com/coopersully/personal-os/actions/runs/48431992819/job/148761644885) failed on attachment and date types. The replacement is [PR #566 — Upgrade imapflow and handle malformed mail dates](https://github.com/coopersully/personal-os/pull/566).
 
 ## Acceptance checklist
 
@@ -9,7 +9,7 @@
 - [x] Compile against 2.12.2 without relaxing strict optional properties.
 - [x] Reproduce malformed dates and verify valid dates for messages and threads, including overflow and missing dates.
 - [x] Test mocked iCloud and generic IMAP, lint, format, type check and build.
-- [ ] Review the diff, publish a replacement draft and verify its base, head and checks.
+- [x] Review and publish a draft from `cooper/pr-audit-423` to `main`. Confirmed the five-file diff and initial head `1f8fa860`. Hosted checks started and remain unverified.
 - [ ] Before merge, obtain complete verification and resolve outstanding checks.
 
 ## Decisions and evidence

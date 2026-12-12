@@ -342,6 +342,31 @@ export function createFinanceProviderItemSyncService(options: Options) {
     return accounts;
   }
 
+  // Preserve the earliest safe checkpoint through repeated omissions and
+  // interrupted attempts. Null means no known safe checkpoint. An initial sync
+  // and an empty cursor are both known starts, never replay tokens.
+  async function rememberGaps(
+    tx: FinanceWriteExecutor,
+    itemId: string,
+    rows: Array<typeof financeAccounts.$inferSelect>,
+    previousCursor: string | null,
+  ) {
+    if (!rows.length) return;
+    await tx
+      .insert(financeAccountGaps)
+      .values(
+        rows.map((row) => ({
+          userId: row.userId,
+          accountId: row.id,
+          itemRecordId: itemId,
+          previousCursor,
+          lastObservedAt: row.lastSyncedAt,
+          missingAt: now(),
+        })),
+      )
+      .onConflictDoNothing();
+  }
+
   type ScheduledItem = {
     accountId: string;
     item: typeof financeProviderItems.$inferSelect;
@@ -516,6 +541,14 @@ export function createFinanceProviderItemSyncService(options: Options) {
       // execution. Maintenance retains its separate lease and approved-rule authority.
       if (requireExecution)
         await requireWorkspaceExecution(tx, context.principal, "finances", now());
+      // A failure fetching the snapshot replaces account errors. Capture
+      // legacy omissions before the first network wait can erase that signal.
+      await rememberGaps(
+        tx,
+        itemId,
+        accounts.filter((row) => row.syncErrorCode === missingAccountCode),
+        null,
+      );
       return {
         accounts,
         claim: {
@@ -1012,28 +1045,12 @@ export function createFinanceProviderItemSyncService(options: Options) {
         projected += 1;
         currentAccountIds.push(linkedAccount.id);
       }
-      // Keep the earliest safe point across repeated omissions and partial runs.
-      // A legacy omission may already have advanced the cursor past missing data.
-      const gaps = linkedAccounts.filter(
-        (row) => missingAccountIds.includes(row.id) || row.syncErrorCode === missingAccountCode,
+      await rememberGaps(
+        tx,
+        item.id,
+        linkedAccounts.filter((row) => missingAccountIds.includes(row.id)),
+        item.syncCursor ?? "",
       );
-      if (gaps.length)
-        await tx
-          .insert(financeAccountGaps)
-          .values(
-            gaps.map((row) => ({
-              userId: row.userId,
-              accountId: row.id,
-              itemRecordId: item.id,
-              // Null means no known safe checkpoint. An initial sync (no cursor)
-              // and an empty cursor are both known starts, never replay tokens.
-              previousCursor:
-                row.syncErrorCode === missingAccountCode ? null : (item.syncCursor ?? ""),
-              lastObservedAt: row.lastSyncedAt,
-              missingAt: now(),
-            })),
-          )
-          .onConflictDoNothing();
       if (missingAccountIds.length > 0) {
         await tx
           .update(financeAccounts)

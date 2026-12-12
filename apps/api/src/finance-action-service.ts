@@ -1266,7 +1266,7 @@ export function createFinanceActionService({
               {
                 entityId: null,
                 entityType: "finance_transaction",
-                summary: `Create ${String(create.direction)} transaction for $${Number(create.amount).toFixed(2)} at ${String(create.merchant)}.`,
+                summary: `Create ${String(create.direction)} transaction for ${account.currencyCode ?? "unspecified currency"} ${Number(create.amount).toFixed(2)} at ${String(create.merchant)} on ${String(create.date)}${create.category ? ` in ${create.category}` : ""}${create.notes ? " with a private note" : ""}.`,
               },
             ],
             [localSource(account.id, account.updatedAt.toISOString())],
@@ -1324,6 +1324,30 @@ export function createFinanceActionService({
           return missing("The transaction account is unavailable.", [
             expectedAnswer("id", "string"),
           ]);
+        const changes: FinanceSafeChange[] = [];
+        const describe = (summary: string) =>
+          changes.push({
+            entityId: item.id,
+            entityType: "finance_transaction",
+            summary,
+          });
+        if (input.category !== undefined) {
+          describe(
+            input.category === null
+              ? `Clear the category for ${item.merchant}.`
+              : `Set ${item.merchant} category to ${String(input.category)}.`,
+          );
+          if (input.learnMerchant && input.category)
+            changes.push({
+              entityId: item.merchantId,
+              entityType: "finance_category_rule",
+              summary: `Apply ${String(input.category)} to future transactions at ${item.merchant}.`,
+            });
+        }
+        if (input.date !== undefined)
+          describe(`Change the date of ${item.merchant} to ${String(input.date)}.`);
+        if (input.notes !== undefined)
+          describe(`${input.notes ? "Set" : "Clear"} the private note for ${item.merchant}.`);
         if (actorType === "agent" && input.category !== undefined) {
           const categoryName = typeof input.category === "string" ? input.category : null;
           const confidence = typeof input.confidence === "number" ? input.confidence : null;
@@ -1391,33 +1415,13 @@ export function createFinanceActionService({
           return prepared(
             { ...input, id, suggestionBasis },
             item.updatedAt.toISOString(),
-            [
-              {
-                entityId: item.id,
-                entityType: "finance_transaction",
-                summary: `Set ${item.merchant} category to ${String(input.category)}.`,
-              },
-            ],
+            changes,
             [transactionSource(item, account)],
           );
         }
-        return prepared(
-          { ...input, id },
-          item.updatedAt.toISOString(),
-          [
-            {
-              entityId: item.id,
-              entityType: "finance_transaction",
-              summary:
-                input.category !== undefined
-                  ? `Set ${item.merchant} category to ${String(input.category)}.`
-                  : input.date !== undefined
-                    ? `Change the date of ${item.merchant} to ${String(input.date)}.`
-                    : `Update note for ${item.merchant}.`,
-            },
-          ],
-          [transactionSource(item, account)],
-        );
+        return prepared({ ...input, id }, item.updatedAt.toISOString(), changes, [
+          transactionSource(item, account),
+        ]);
       }
       case "transaction_breakdown": {
         const { id: rawId, ...body } = rawInput;
@@ -1508,6 +1512,11 @@ export function createFinanceActionService({
           ]);
         }
         const categoryById = new Map(categories.map((category) => [category.id, category]));
+        const splits = input.data.allocations.map((allocation, index) => ({
+          entityId: item.id,
+          entityType: "finance_transaction",
+          summary: `${item.merchant} · allocation ${index + 1} of ${input.data.allocations.length} · ${item.currencyCode ?? account.currencyCode ?? "currency unknown"} ${allocation.amount.toFixed(2)} · ${categoryById.get(allocation.categoryId)?.name} · ${allocation.treatment}.`,
+        }));
         const futureRule = input.data.futureRule;
         if (futureRule) {
           const proposedCategoryIds = new Set(
@@ -1602,11 +1611,7 @@ export function createFinanceActionService({
               transaction: item.updatedAt.toISOString(),
             }),
             [
-              {
-                entityId: item.id,
-                entityType: "finance_transaction",
-                summary: `Set ${item.merchant} transaction breakdown with ${input.data.allocations.length} allocations.`,
-              },
+              ...splits,
               {
                 entityId: existingRule?.id ?? null,
                 entityType: "finance_category_rule",
@@ -1626,18 +1631,9 @@ export function createFinanceActionService({
             semanticTargetKeys: [...base.semanticTargetKeys, `merchant-rule:${merchantRuleKey}`],
           };
         }
-        return prepared(
-          { ...input.data, id: id.data },
-          item.updatedAt.toISOString(),
-          [
-            {
-              entityId: item.id,
-              entityType: "finance_transaction",
-              summary: `Set ${item.merchant} transaction breakdown with ${input.data.allocations.length} allocations.`,
-            },
-          ],
-          [transactionSource(item, account)],
-        );
+        return prepared({ ...input.data, id: id.data }, item.updatedAt.toISOString(), splits, [
+          transactionSource(item, account),
+        ]);
       }
       case "reimbursement": {
         if (lockTargets) await lockReimbursementTopology(executor, userId);

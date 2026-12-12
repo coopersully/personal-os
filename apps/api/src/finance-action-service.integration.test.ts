@@ -3065,6 +3065,8 @@ describe.sequential("finance action service", () => {
 
     await updateBypass(false);
     const queued = await service.performDirect("transaction_breakdown", breakdown.input, context);
+    if (queued.status === "pending_review")
+      expect(queued.review.changes[0]?.summary).toMatch(/12\.34 · .+ · personal/);
     if (queued.status !== "pending_review") throw new Error("Expected a pending breakdown review.");
     expect(queued.review.sourceRefs).toContainEqual(
       expect.objectContaining({ provider: "local", sourceType: "finance_transaction" }),
@@ -6098,11 +6100,24 @@ describe.sequential("finance action service", () => {
       .update(executionPolicySettings)
       .set({ reviewBypassEnabled: false, updatedAt: now })
       .where(eq(executionPolicySettings.userId, userId));
-    const queued = await service.performDirect("transaction", proposal(approvalTransaction), {
-      principal: agent(userId),
-      requestId: "merchant-rule-queue",
-    });
+    await database.db
+      .update(financeTransactions)
+      .set({ notes: "Private existing text", updatedAt: approvalTransaction.updatedAt })
+      .where(eq(financeTransactions.id, approvalTransaction.id));
+    const queued = await service.performDirect(
+      "transaction",
+      { ...proposal(approvalTransaction), notes: null },
+      {
+        principal: agent(userId),
+        requestId: "merchant-rule-queue",
+      },
+    );
     if (queued.status !== "pending_review") throw new Error("Expected a pending Finance review.");
+    expect(queued.review.changes.map((change) => change.summary)).toEqual([
+      expect.stringContaining(category.name),
+      expect.stringContaining("Clear the private note"),
+    ]);
+    expect(JSON.stringify(queued.review)).not.toContain("Private existing text");
     await expect(
       service.approve(queued.review.id, {
         principal: user(userId),
@@ -6115,6 +6130,13 @@ describe.sequential("finance action service", () => {
         .from(financeTransactions)
         .where(eq(financeTransactions.id, approvalTransaction.id)),
     ).resolves.toEqual([{ categorySource: "rule" }]);
+    expect(
+      (
+        await database.db.query.financeTransactions.findFirst({
+          where: eq(financeTransactions.id, approvalTransaction.id),
+        })
+      )?.notes,
+    ).toBeNull();
     await expect(
       database.db
         .select({ actorId: auditEvents.actorId, actorType: auditEvents.actorType })

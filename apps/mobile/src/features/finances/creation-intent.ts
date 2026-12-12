@@ -1,0 +1,243 @@
+import { ApiClientError } from "@personal-os/api-client";
+import type { CreateFinanceAccountInput, CreateFinanceTransactionInput } from "@personal-os/domain";
+import { useQueryClient } from "@tanstack/react-query";
+import { CryptoDigestAlgorithm, digestStringAsync, randomUUID } from "expo-crypto";
+import { router } from "expo-router";
+import { useRef, useState } from "react";
+import { toast } from "sonner-native";
+import { useAuth } from "../auth/context";
+import { useCurrentSession } from "./budget-write";
+import { useFinance } from "./data";
+import { appliedTransaction, confirmedRejection } from "./mutations";
+
+type Creation =
+  | { kind: "account"; input: CreateFinanceAccountInput }
+  | { kind: "transaction"; input: CreateFinanceTransactionInput };
+type Marker = { key: string; digest: string; ambiguous?: boolean };
+export type CreationChoice = {
+  key: string;
+  state: "completed" | "unknown";
+  toastId: string | number;
+};
+const busy = new Set<string>();
+const digest = (value: string) => digestStringAsync(CryptoDigestAlgorithm.SHA256, value);
+
+function parseMarker(raw: string): Marker {
+  const saved: Marker = JSON.parse(raw);
+  if (
+    typeof saved?.key !== "string" ||
+    !/^[a-f\d-]{36}$/i.test(saved.key) ||
+    typeof saved.digest !== "string" ||
+    !/^[a-f\d]{64}$/i.test(saved.digest) ||
+    (saved.ambiguous !== undefined && saved.ambiguous !== true)
+  )
+    throw new Error("Unreadable creation attempt.");
+  return saved;
+}
+
+function requireSavedId(record: { id: string } | null) {
+  if (typeof record?.id !== "string" || !record.id.trim()) throw new Error("Missing record ID.");
+}
+
+/** Keep one unfinished intent per owner and record type. Keys and salted
+ * digests survive restarts, while the draft itself stays in the editor. */
+export function useFinanceCreation() {
+  const { api, owner } = useFinance();
+  const { session } = useAuth();
+  const epoch = session.epoch();
+  const live = useCurrentSession();
+  const current = () => live() && epoch === session.epoch();
+  const cache = useQueryClient();
+  const uncertain = useRef(false);
+  const settled = useRef(false);
+  const [submitted, setSubmitted] = useState(false);
+  const [previous, setPrevious] = useState<string | null>(null);
+  const canStart = (choice?: CreationChoice) => {
+    if (current() && owner && !settled.current) return true;
+    if (choice) toast.dismiss(choice.toastId);
+    return false;
+  };
+  async function save(
+    request: Creation,
+    id: string | number,
+    retry: (choice: CreationChoice) => void,
+    choice?: CreationChoice,
+  ) {
+    const { kind } = request;
+    if (!owner || !current()) return void toast.dismiss(id);
+    const scope = JSON.stringify([owner, kind]);
+    const blocked = () => {
+      if (current()) toast.info("Another save is in progress. Check again shortly.", { id });
+      else toast.dismiss(id);
+    };
+    if (busy.has(scope)) return blocked();
+    busy.add(scope);
+    async function perform(slot: string) {
+      const refresh = () => cache.invalidateQueries({ queryKey: ["finances", owner] });
+      const storage = await import("./setup-budget-storage");
+      const raw = await storage.read(slot);
+      const marker = raw === null ? null : parseMarker(raw);
+      if (!current()) return void toast.dismiss(id);
+      if (choice && choice.key !== marker?.key) return void toast.dismiss(id);
+      const retryIfCurrent = (key: string, state: CreationChoice["state"]) => {
+        if (current()) retry({ key, state, toastId: id });
+        else toast.dismiss(id);
+      };
+      const hash = (key: string) => digest(JSON.stringify([key, request.input]));
+      const recover = (key: string) => api.recoverFinanceCreation({ kind, idempotencyKey: key });
+      const finish = async (key: string) => {
+        try {
+          const stored = await storage.read(slot);
+          if (stored && parseMarker(stored).key === key) await storage.remove(slot);
+        } catch {
+          // The server result is authoritative. A retained marker is safe to check again.
+        }
+      };
+      let next: Marker | null = null;
+      if (marker) {
+        uncertain.current = true;
+        const same = !marker.ambiguous && marker.digest === (await hash(marker.key));
+        if (!current()) return void toast.dismiss(id);
+        const receipt = await recover(marker.key);
+        if (!current()) return void toast.dismiss(id);
+        if (receipt.state === "pending")
+          return void toast.info(
+            `The earlier ${kind} request is still pending. Check again shortly.`,
+            { id },
+          );
+        if (receipt.state === "completed") {
+          requireSavedId(receipt);
+          setPrevious(receipt.id);
+          uncertain.current = !!marker.ambiguous;
+          await refresh();
+          if (!current()) return void toast.dismiss(id);
+          if (same) {
+            settled.current = true;
+            await finish(marker.key);
+            if (!current()) return void toast.dismiss(id);
+            toast.info(`The earlier ${kind} request completed. Nothing was added again.`, { id });
+            router.back();
+            return;
+          }
+          if (choice?.state !== "completed") {
+            toast.info(
+              `The earlier ${kind} request completed. Review it before adding a separate ${kind}. Your draft is still here.`,
+              {
+                id,
+                action: {
+                  label: "Add separately",
+                  onClick: () => retryIfCurrent(marker.key, "completed"),
+                },
+              },
+            );
+            return;
+          }
+        } else if (receipt.state === "unknown") {
+          if (!same && choice?.state !== "unknown") {
+            toast.info(`The earlier ${kind} request is unconfirmed. Your draft has changed.`, {
+              id,
+              action: {
+                label: "Try this version",
+                onClick: () => retryIfCurrent(marker.key, "unknown"),
+              },
+            });
+            return;
+          }
+          // When two versions race on one key, the receipt proves only that
+          // one of them committed. Never attribute it to the last version.
+          next = same ? marker : { ...marker, ambiguous: true };
+        } else if (receipt.state !== "failed") throw new Error("Unknown receipt status.");
+      }
+      if (!next) {
+        const key = randomUUID();
+        next = { key, digest: await hash(key) };
+      }
+      if (!current()) return void toast.dismiss(id);
+      const saved = JSON.stringify(next);
+      if ((await storage.read(slot)) !== raw) throw new Error("Creation attempt changed.");
+      await storage.write(slot, saved);
+      if ((await storage.read(slot)) !== saved) throw new Error("Creation attempt changed.");
+      if (!current()) return void toast.dismiss(id);
+      uncertain.current = true;
+      setPrevious(null);
+      const idempotencyKey = next.key;
+      try {
+        if (request.kind === "account")
+          requireSavedId(await api.createFinanceAccount({ ...request.input, idempotencyKey }));
+        else {
+          const result = await api.createFinanceTransaction({ ...request.input, idempotencyKey });
+          if (!current()) return void toast.dismiss(id);
+          if (
+            "status" in result &&
+            (result.status === "pending_review" || result.status === "needs_input")
+          ) {
+            settled.current = true;
+            setSubmitted(true);
+            toast.info(
+              result.status === "needs_input"
+                ? "More input is needed. The transaction has not been added."
+                : "Submitted for review. The transaction has not been added.",
+              { id },
+            );
+            return;
+          }
+          requireSavedId(appliedTransaction(result));
+        }
+      } catch (error) {
+        if (!current()) return void toast.dismiss(id);
+        if (error instanceof ApiClientError && error.status === 409 && marker?.key === next.key) {
+          const receipt = await recover(next.key);
+          if (!current()) return void toast.dismiss(id);
+          if (receipt.state === "completed") {
+            requireSavedId(receipt);
+            setPrevious(receipt.id);
+            void refresh();
+            toast.info(
+              `The earlier ${kind} request completed. Check the saved version before continuing.`,
+              { id },
+            );
+            return;
+          }
+        } else if (confirmedRejection(error) && marker?.key !== next.key) {
+          await finish(next.key);
+          if (!current()) return void toast.dismiss(id);
+          uncertain.current = false;
+          toast.error(`Couldn’t add this ${kind}. Your draft is still here.`, { id });
+          return;
+        }
+        toast.error(
+          `Couldn’t confirm the ${kind} was added. Your draft is still here. Saving again checks the earlier request first.`,
+          { id },
+        );
+        return;
+      }
+      if (!current()) return void toast.dismiss(id);
+      settled.current = true;
+      uncertain.current = false;
+      await refresh();
+      if (!current()) return void toast.dismiss(id);
+      await finish(next.key);
+      if (!current()) return void toast.dismiss(id);
+      toast.success(kind === "account" ? "Account added" : "Transaction added", { id });
+      router.back();
+    }
+    try {
+      const slot = `finance-create-v1.${await digest(scope)}`;
+      // Native has one runtime. On web, serialize the whole read/write/receipt
+      // sequence across tabs sharing local storage, where Web Locks is available.
+      const locks = globalThis.navigator?.locks;
+      if (locks)
+        await locks.request(slot, { ifAvailable: true }, (lock) =>
+          lock ? perform(slot) : blocked(),
+        );
+      else await perform(slot);
+    } catch {
+      if (current())
+        toast.error(`Couldn’t check whether the ${kind} was added. Try again shortly.`, { id });
+      else toast.dismiss(id);
+    } finally {
+      busy.delete(scope);
+    }
+  }
+  return { save, canStart, uncertain, submitted, previous };
+}

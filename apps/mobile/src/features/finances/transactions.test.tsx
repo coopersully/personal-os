@@ -8,7 +8,13 @@ import { FinanceAccountScreen, FinanceTransactionScreen } from "./details";
 import { FinanceSpendingScreen, Transactions } from "./spending";
 import { FinanceTransactionEditor } from "./transaction-editor";
 
-vi.mock("expo-crypto", () => ({ randomUUID: () => crypto.randomUUID() }));
+vi.mock("expo-crypto", () => ({
+  randomUUID: () => crypto.randomUUID(),
+  CryptoDigestAlgorithm: { SHA256: "sha256" },
+  digestStringAsync: async (_algorithm: string, text: string) =>
+    (await import("node:crypto")).createHash("sha256").update(text).digest("hex"),
+}));
+vi.mock("./setup-budget-storage", () => import("./setup-budget-storage.web"));
 vi.mock("react", async () => {
   const { createRequire } = await import("node:module");
   return createRequire(`${process.cwd()}/package.json`)("react");
@@ -34,6 +40,7 @@ const h = vi.hoisted(() => ({
   loading: vi.fn(() => "feedback"),
   api: {
     listFinanceAccounts: vi.fn(),
+    recoverFinanceCreation: vi.fn(),
     listFinanceTransactions: vi.fn(),
     getFinanceTransaction: vi.fn(),
     getFinanceCategories: vi.fn(),
@@ -285,9 +292,11 @@ async function fillNewTransaction() {
 }
 
 beforeEach(() => {
+  localStorage.clear();
   vi.clearAllMocks();
   for (const mock of Object.values(h.api)) mock.mockReset();
   h.owner = "owner-a";
+  h.api.recoverFinanceCreation.mockResolvedValue({ state: "unknown" });
   h.timezone = "America/New_York";
   h.params = {};
   h.api.listFinanceAccounts.mockResolvedValue(accounts([account, linked]));
@@ -377,6 +386,7 @@ it("adds a manual transaction once its required fields are valid", async () => {
   );
   // The only manual account is the account; the connected one is never a choice.
   expect(h.api.createFinanceTransaction).toHaveBeenCalledWith({
+    idempotencyKey: expect.any(String),
     accountId: account.id,
     amount: 8.4,
     category: null,
@@ -454,23 +464,19 @@ it("checks the account before retrying an unconfirmed add and never writes twice
   );
   expect(h.back).not.toHaveBeenCalled();
   expect(screen.getByLabelText("Merchant")).toHaveProperty("value", "  Corner bakery ");
-  // The earlier attempt did reach the ledger.
-  h.api.listFinanceTransactions.mockResolvedValue({
-    items: [
-      { ...transaction, id: "t-new", merchant: "corner bakery", amount: 8.4, date: "2026-11-03" },
-    ],
-    nextCursor: null,
-  });
+  h.api.recoverFinanceCreation.mockResolvedValue({ state: "completed", id: "t-new" });
   fireEvent.click(save());
   await waitFor(() =>
     expect(h.info).toHaveBeenCalledWith(
-      expect.stringContaining("already recorded on that account and date"),
+      "The earlier transaction request completed. Nothing was added again.",
       { id: "feedback" },
     ),
   );
-  expect(h.api.listFinanceTransactions).toHaveBeenLastCalledWith(
-    expect.objectContaining({ accountId: account.id, from: "2026-11-03", to: "2026-11-03" }),
-  );
+  expect(h.api.recoverFinanceCreation).toHaveBeenCalledWith({
+    kind: "transaction",
+    idempotencyKey: h.api.createFinanceTransaction.mock.calls[0][0].idempotencyKey,
+  });
+  expect(h.api.listFinanceTransactions).not.toHaveBeenCalled();
   expect(h.api.createFinanceTransaction).toHaveBeenCalledOnce();
   expect(h.back).toHaveBeenCalledOnce();
   expectNoInlineResult();
@@ -481,7 +487,7 @@ it("writes again after an unconfirmed add that left no record, and stops if it c
   await fillNewTransaction();
   fireEvent.click(save());
   await waitFor(() => expect(h.error).toHaveBeenCalledOnce());
-  h.api.listFinanceTransactions.mockRejectedValueOnce(new Error("offline"));
+  h.api.recoverFinanceCreation.mockRejectedValueOnce(new Error("offline"));
   fireEvent.click(save());
   await waitFor(() =>
     expect(h.error).toHaveBeenLastCalledWith(
@@ -497,6 +503,9 @@ it("writes again after an unconfirmed add that left no record, and stops if it c
     expect(h.success).toHaveBeenCalledWith("Transaction added", expect.anything()),
   );
   expect(h.api.createFinanceTransaction).toHaveBeenCalledTimes(2);
+  expect(h.api.createFinanceTransaction.mock.calls[1]).toEqual(
+    h.api.createFinanceTransaction.mock.calls[0],
+  );
 });
 
 it("retries a definitively rejected add without a lookup", async () => {
@@ -1379,26 +1388,26 @@ it("abandons a new category name without writing", async () => {
   expect(h.api.createFinanceCategory).not.toHaveBeenCalled();
 });
 
-it("reads every page of that day before deciding an earlier add left no record", async () => {
-  h.api.createFinanceTransaction.mockRejectedValueOnce(new Error("timeout"));
+it("never confuses an identical purchase with an unconfirmed transaction", async () => {
+  h.api.createFinanceTransaction
+    .mockRejectedValueOnce(new Error("timeout"))
+    .mockResolvedValueOnce(transaction);
+  h.api.listFinanceTransactions.mockResolvedValue({
+    items: [{ ...transaction, merchant: "Corner bakery", amount: 8.4, date: "2026-11-03" }],
+    nextCursor: null,
+  });
   await fillNewTransaction();
-  type("Date (ISO date/time)", "2026-11-03");
+  type(dateLabel, "2026-11-03");
   fireEvent.click(save());
   await waitFor(() => expect(h.error).toHaveBeenCalledOnce());
-  h.api.listFinanceTransactions.mockReset();
-  h.api.listFinanceTransactions
-    .mockResolvedValueOnce({ items: [transaction], nextCursor: "page-2" })
-    .mockResolvedValueOnce({
-      items: [{ ...transaction, merchant: "Corner bakery", amount: 8.4, date: "2026-11-03" }],
-      nextCursor: null,
-    })
-    .mockResolvedValue({ items: [], nextCursor: null });
+  h.api.recoverFinanceCreation.mockResolvedValue({ state: "failed" });
   fireEvent.click(save());
-  await waitFor(() => expect(h.info).toHaveBeenCalled());
-  expect(h.api.listFinanceTransactions.mock.calls[1][0]).toMatchObject({ cursor: "page-2" });
-  expect(h.api.createFinanceTransaction).toHaveBeenCalledOnce();
+  await waitFor(() => expect(h.success).toHaveBeenCalledOnce());
+  expect(h.api.listFinanceTransactions).not.toHaveBeenCalled();
+  expect(h.api.createFinanceTransaction.mock.calls[1][0].idempotencyKey).not.toBe(
+    h.api.createFinanceTransaction.mock.calls[0][0].idempotencyKey,
+  );
 });
-
 it("stops selecting at the server's limit of 100 and says so", async () => {
   const many = Array.from({ length: 101 }, (_, index) => ({
     ...transaction,
@@ -1462,7 +1471,7 @@ it("keeps an edit made after an unconfirmed add that was recorded, and offers to
   type("Date (ISO date/time)", "2026-11-03");
   fireEvent.click(save());
   await waitFor(() => expect(h.error).toHaveBeenCalledOnce());
-  // The first attempt reached the ledger; the person then corrects the amount.
+  h.api.recoverFinanceCreation.mockResolvedValue({ state: "completed", id: "t-new" });
   h.api.listFinanceTransactions.mockResolvedValue({
     items: [
       { ...transaction, id: "t-new", merchant: "Corner bakery", amount: 8.4, date: "2026-11-03" },
@@ -1476,14 +1485,14 @@ it("keeps an edit made after an unconfirmed add that was recorded, and offers to
     string,
     { id: string; action: { label: string; onClick: () => void } },
   ];
-  expect(message).toContain("already added “Corner bakery”");
-  expect(message).toContain("has not been added");
-  expect(options.action.label).toBe("Add anyway");
+  expect(message).toContain("The earlier transaction request completed");
+  expect(message).toContain("Your draft is still here");
+  expect(options.action.label).toBe("Add separately");
   // The form stays open with the corrected draft, and nothing was written a second time.
   expect(h.back).not.toHaveBeenCalled();
   expect(screen.getByLabelText("Amount")).toHaveProperty("value", "9.40");
   expect(h.api.createFinanceTransaction).toHaveBeenCalledOnce();
-  // Add anyway writes the draft as it is when pressed, not as it was when the toast appeared.
+  // Add separately writes the draft as it is when pressed, not as it was when the toast appeared.
   h.api.createFinanceTransaction.mockResolvedValue(transaction);
   type("Amount", "9.45");
   await act(async () => options.action.onClick());
@@ -1693,6 +1702,7 @@ async function recordedThenEdited(change: () => void) {
     ],
     nextCursor: null,
   });
+  h.api.recoverFinanceCreation.mockResolvedValue({ state: "completed", id: "t-new" });
   change();
   fireEvent.click(save());
   type Offer = { id: string; action: { label: string; onClick: () => void } };
@@ -1703,19 +1713,19 @@ async function recordedThenEdited(change: () => void) {
       | undefined;
   await waitFor(() => expect(offer()).toBeTruthy());
   const [message, options] = offer() as [string, Offer];
-  expect(message).toContain("This changed draft has not been added.");
-  expect(options.action.label).toBe("Add anyway");
+  expect(message).toContain("Your draft is still here.");
+  expect(options.action.label).toBe("Add separately");
   return options.action;
 }
 
-it("adds once when Add anyway is pressed twice", async () => {
+it("adds once when Add separately is pressed twice", async () => {
   const action = await recordedThenEdited(() => type("Amount", "9.40"));
   h.api.createFinanceTransaction.mockResolvedValue(transaction);
   await act(async () => action.onClick());
   await waitFor(() =>
     expect(h.success).toHaveBeenCalledWith("Transaction added", expect.anything()),
   );
-  // The progress took the action's own toast and removed Add anyway from it; a second press
+  // The progress took the action's own toast and removed Add separately from it; a second press
   // writes nothing.
   // Strict: a missing key would leave the merged toast's action in place.
   expect(h.loading.mock.lastCall).toStrictEqual([
@@ -1733,18 +1743,19 @@ it("adds once when Add anyway is pressed twice", async () => {
   for (const [id] of h.dismiss.mock.calls) expect(id).toBe("feedback");
 });
 
-it("adds once when Add anyway is pressed again before the first add settles", async () => {
+it("adds once when Add separately is pressed again before the first add settles", async () => {
   const action = await recordedThenEdited(() => type("Amount", "9.40"));
   const request = deferred<unknown>();
   h.api.createFinanceTransaction.mockReturnValue(request.promise);
   await act(async () => action.onClick());
   await act(async () => action.onClick());
+  await waitFor(() => expect(h.api.createFinanceTransaction).toHaveBeenCalledTimes(2));
   await settle(request, transaction);
   await waitFor(() => expect(h.success).toHaveBeenCalledOnce());
   expect(h.api.createFinanceTransaction).toHaveBeenCalledTimes(2); // the timeout and the one add
 });
 
-it("adds nothing when Add anyway is pressed before a submitted outcome has rendered", async () => {
+it("adds nothing when Add separately is pressed before a submitted outcome has rendered", async () => {
   const action = await recordedThenEdited(() => type("Amount", "9.40"));
   h.api.createFinanceTransaction.mockResolvedValue({ status: "needs_input" });
   await act(async () => {
@@ -1753,10 +1764,10 @@ it("adds nothing when Add anyway is pressed before a submitted outcome has rende
     await new Promise((resolve) => setTimeout(resolve, 0));
     action.onClick();
   });
-  expect(h.api.createFinanceTransaction).toHaveBeenCalledTimes(2); // the timeout and the one add
+  await waitFor(() => expect(h.api.createFinanceTransaction).toHaveBeenCalledTimes(2));
 });
 
-it("adds nothing when Add anyway is pressed after the form was left", async () => {
+it("adds nothing when Add separately is pressed after the form was left", async () => {
   const action = await recordedThenEdited(() => type("Amount", "9.40"));
   cleanup();
   h.api.createFinanceTransaction.mockResolvedValue(transaction);
@@ -1809,4 +1820,299 @@ it("offers Add only where a list is given somewhere to add to", async () => {
   expect(onAdd).toHaveBeenCalledOnce();
   press("Select transactions");
   expect(screen.queryByRole("button", { name: "Add transaction" })).toBeNull();
+});
+
+it("requires an owner timezone for a new transaction and allows leaving an untouched form", async () => {
+  h.timezone = undefined;
+  mount(<FinanceTransactionEditor />);
+  await screen.findByText("Set your account timezone in Settings to choose the date.");
+  expect(save()).toBeDisabled();
+  press("Close");
+  expect(h.back).toHaveBeenCalledOnce();
+  expect(h.alert).not.toHaveBeenCalled();
+  expect(h.api.createFinanceTransaction).not.toHaveBeenCalled();
+});
+
+it("retains only a date correction when the newer transaction acquired a split", async () => {
+  h.params = { id: transaction.id };
+  mount(<FinanceTransactionEditor />);
+  await screen.findByLabelText(dateLabel);
+  type(dateLabel, "2026-11-03");
+  const changed = {
+    ...transaction,
+    currencyCode: null,
+    notes: "Edited elsewhere",
+    editRevision: "c".repeat(64),
+    category: null,
+    allocations: [
+      { id: "a", categoryId: "c-travel", amount: 4, state: "active", allocationOrder: 0 },
+      { id: "b", categoryId: "c-groceries", amount: 8.5, state: "active", allocationOrder: 1 },
+    ],
+  };
+  h.api.getFinanceTransaction.mockResolvedValue({ data: changed });
+  h.api.updateFinanceTransaction
+    .mockRejectedValueOnce(rejection(409))
+    .mockResolvedValueOnce({ ...changed, date: "2026-11-03" });
+  press("Save changes");
+  await screen.findByText(/Split in 2 parts. The saved split will stay in place./);
+  expect(screen.getByText(/Currency unknown/)).toBeTruthy();
+  press("Keep my edits on this version");
+  expect(screen.getByLabelText("Notes")).toHaveValue("Edited elsewhere");
+  expect(screen.getByLabelText(dateLabel)).toHaveValue("2026-11-03");
+  press("Save changes");
+  await waitFor(() =>
+    expect(h.success).toHaveBeenCalledWith("Transaction updated", { id: "feedback" }),
+  );
+  expect(h.api.updateFinanceTransaction).toHaveBeenLastCalledWith(transaction.id, {
+    date: "2026-11-03",
+    expectedEditRevision: changed.editRevision,
+    expectedTransactionUpdatedAt: changed.updatedAt,
+  });
+  expectNoInlineResult();
+});
+
+it("keeps a category correction and adopts a cleared note after reviewing the newer version", async () => {
+  h.params = { id: transaction.id };
+  h.api.getFinanceTransaction.mockResolvedValueOnce({
+    data: { ...transaction, notes: "Earlier note" },
+  });
+  mount(<FinanceTransactionEditor />);
+  fireEvent.click(await screen.findByRole("button", { name: /^Category/ }));
+  choose("Travel");
+  const changed = {
+    ...transaction,
+    category: null,
+    categoryId: null,
+    editRevision: "d".repeat(64),
+  };
+  h.api.getFinanceTransaction.mockResolvedValue({ data: changed });
+  h.api.updateFinanceTransaction
+    .mockRejectedValueOnce(rejection(409))
+    .mockResolvedValueOnce({ ...changed, category: "Travel" });
+  press("Save changes");
+  await screen.findByText("Latest saved transaction");
+  expect(screen.getByText("Uncategorized")).toBeTruthy();
+  press("Keep my edits on this version");
+  expect(screen.getByLabelText("Notes")).toHaveValue("");
+  press("Save changes");
+  await waitFor(() =>
+    expect(h.success).toHaveBeenCalledWith("Transaction updated", { id: "feedback" }),
+  );
+  expect(h.api.updateFinanceTransaction).toHaveBeenLastCalledWith(transaction.id, {
+    category: "Travel",
+    expectedEditRevision: changed.editRevision,
+    expectedTransactionUpdatedAt: changed.updatedAt,
+  });
+  expectNoInlineResult();
+});
+
+it.each([
+  "lookup",
+  "lookup failure",
+  "refresh",
+  "edit refusal",
+  "edit refresh",
+] as const)("drops late transaction feedback after closing during %s", async (stage) => {
+  const edit = stage.startsWith("edit");
+  if (edit) h.params = { id: transaction.id };
+  const ui = mount(<FinanceTransactionEditor />);
+  if (edit) {
+    await screen.findByLabelText("Notes");
+    type("Notes", "New note");
+    h.api.updateFinanceTransaction.mockResolvedValue(transaction);
+  } else {
+    await screen.findByLabelText("Merchant");
+    type("Merchant", "Corner bakery");
+    type("Amount", "8.40");
+    type(dateLabel, "2026-11-03");
+    h.api.createFinanceTransaction.mockRejectedValue(new Error("timeout"));
+    fireEvent.click(save());
+    await waitFor(() => expect(h.error).toHaveBeenCalledOnce());
+    h.error.mockClear();
+    if (stage === "refresh")
+      h.api.recoverFinanceCreation.mockResolvedValue({ state: "completed", id: "found" });
+    if (stage === "refresh")
+      h.api.listFinanceTransactions.mockResolvedValueOnce({
+        items: [
+          {
+            ...transaction,
+            id: "found",
+            merchant: "Corner bakery",
+            date: "2026-11-03",
+            amount: 8.4,
+          },
+        ],
+        nextCursor: null,
+      });
+  }
+  let release!: () => void;
+  const pending = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const method =
+    stage === "edit refusal"
+      ? h.api.updateFinanceTransaction
+      : stage.endsWith("refresh")
+        ? h.api.listFinanceAccounts
+        : h.api.recoverFinanceCreation;
+  method.mockClear().mockImplementationOnce(async () => {
+    await pending;
+    if (stage === "edit refusal" || stage === "lookup failure") throw rejection(409);
+    return stage === "lookup" ? { items: [], nextCursor: null } : accounts([account]);
+  });
+  press(edit ? "Save changes" : "Add transaction");
+  await waitFor(() => expect(method).toHaveBeenCalledOnce());
+  ui.unmount();
+  await act(async () => {
+    release();
+  });
+  await waitFor(() => expect(h.dismiss).toHaveBeenCalledWith("feedback"));
+  expect(h.api.createFinanceTransaction).toHaveBeenCalledTimes(edit ? 0 : 1);
+  expect(h.success).not.toHaveBeenCalled();
+  expect(h.info).not.toHaveBeenCalled();
+  expect(h.error).not.toHaveBeenCalled();
+  expect(h.back).not.toHaveBeenCalled();
+});
+
+it("recovers the original transaction after browser restart without storing its fields", async () => {
+  h.api.createFinanceTransaction.mockRejectedValueOnce(new Error("lost response"));
+  await fillNewTransaction();
+  type(dateLabel, "2026-11-04");
+  type("Notes", "Breakfast for the team");
+  fireEvent.click(save());
+  await waitFor(() => expect(h.error).toHaveBeenCalledOnce());
+  const key = h.api.createFinanceTransaction.mock.calls[0][0].idempotencyKey;
+  const [[slot, raw]] = Object.entries(localStorage);
+  expect(slot).toMatch(/^finance-create-v1\.[a-f0-9]{64}$/);
+  expect(JSON.parse(raw)).toEqual({ key, digest: expect.stringMatching(/^[a-f0-9]{64}$/) });
+  cleanup();
+  await fillNewTransaction();
+  type(dateLabel, "2026-11-04");
+  type("Notes", "Breakfast for the team");
+  h.api.recoverFinanceCreation.mockResolvedValue({ state: "completed", id: "t-original" });
+  fireEvent.click(save());
+  await waitFor(() =>
+    expect(h.info).toHaveBeenCalledWith(
+      "The earlier transaction request completed. Nothing was added again.",
+      { id: "feedback" },
+    ),
+  );
+  expect(h.api.recoverFinanceCreation).toHaveBeenCalledExactlyOnceWith({
+    kind: "transaction",
+    idempotencyKey: key,
+  });
+  expect(h.api.createFinanceTransaction).toHaveBeenCalledOnce();
+  expect(localStorage.length).toBe(0);
+  expect(h.back).toHaveBeenCalledOnce();
+  expectNoInlineResult();
+});
+
+it("blocks creation when the browser cannot persist the original request key", async () => {
+  const write = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+    throw new Error("Storage unavailable");
+  });
+  try {
+    await fillNewTransaction();
+    fireEvent.click(save());
+    await waitFor(() =>
+      expect(h.error).toHaveBeenCalledWith(expect.stringContaining("Couldn’t check whether"), {
+        id: "feedback",
+      }),
+    );
+    expect(h.api.createFinanceTransaction).not.toHaveBeenCalled();
+    expect(screen.getByLabelText("Merchant")).toHaveValue("  Corner bakery ");
+    expectNoInlineResult();
+  } finally {
+    write.mockRestore();
+  }
+});
+
+it("opens the exact recovered transaction without writing its changed draft", async () => {
+  await recordedThenEdited(() => type("Notes", "Keep my edit"));
+  press("Review earlier transaction");
+  expect(h.push).toHaveBeenCalledWith({
+    pathname: "/finance-transaction",
+    params: { id: "t-new" },
+  });
+  expect(screen.getByLabelText("Notes")).toHaveValue("Keep my edit");
+  expect(h.api.createFinanceTransaction).toHaveBeenCalledOnce();
+  expect(h.back).not.toHaveBeenCalled();
+  expectNoInlineResult();
+});
+
+it("keeps a browser draft while another tab owns its creation lock", async () => {
+  let available = false;
+  const request = vi.fn(
+    async (_slot: string, _options: unknown, callback: (lock: object | null) => Promise<void>) =>
+      callback(available ? {} : null),
+  );
+  Object.defineProperty(navigator, "locks", { configurable: true, value: { request } });
+  try {
+    await fillNewTransaction();
+    h.api.createFinanceTransaction.mockResolvedValue(transaction);
+    fireEvent.click(save());
+    await waitFor(() =>
+      expect(h.info).toHaveBeenCalledWith("Another save is in progress. Check again shortly.", {
+        id: "feedback",
+      }),
+    );
+    expect(h.api.createFinanceTransaction).not.toHaveBeenCalled();
+    expect(localStorage.length).toBe(0);
+    expect(screen.getByLabelText("Merchant")).toHaveValue("  Corner bakery ");
+    available = true;
+    fireEvent.click(save());
+    await waitFor(() => expect(h.success).toHaveBeenCalledOnce());
+    expect(request).toHaveBeenCalledTimes(2);
+    expect(request).toHaveBeenLastCalledWith(
+      expect.stringMatching(/^finance-create-v1\.[a-f0-9]{64}$/),
+      { ifAvailable: true },
+      expect.any(Function),
+    );
+    expect(h.api.createFinanceTransaction).toHaveBeenCalledOnce();
+    expectNoInlineResult();
+  } finally {
+    Reflect.deleteProperty(navigator, "locks");
+  }
+});
+
+it("does not send an edited transaction when its browser receipt changes during a lookup", async () => {
+  h.api.createFinanceTransaction.mockRejectedValueOnce(new Error("lost response"));
+  await fillNewTransaction();
+  fireEvent.click(save());
+  await waitFor(() => expect(h.error).toHaveBeenCalledOnce());
+  const [[slot, raw]] = Object.entries(localStorage);
+  const replacement = JSON.stringify({ ...JSON.parse(raw), key: crypto.randomUUID() });
+  h.api.recoverFinanceCreation.mockImplementationOnce(async () => {
+    localStorage.setItem(slot, replacement);
+    return { state: "failed" };
+  });
+  type("Amount", "13.55");
+  fireEvent.click(save());
+  await waitFor(() =>
+    expect(h.error).toHaveBeenCalledWith(expect.stringContaining("Couldn’t check whether"), {
+      id: "feedback",
+    }),
+  );
+  expect(localStorage.getItem(slot)).toBe(replacement);
+  expect(h.api.createFinanceTransaction).toHaveBeenCalledOnce();
+  expect(screen.getByLabelText("Amount")).toHaveValue("13.55");
+  expect(h.back).not.toHaveBeenCalled();
+  expectNoInlineResult();
+});
+
+it("requires a transaction ID even when the response says applied", async () => {
+  h.api.createFinanceTransaction.mockResolvedValueOnce({ status: "applied", result: {} });
+  await fillNewTransaction();
+  fireEvent.click(save());
+  await waitFor(() =>
+    expect(h.error).toHaveBeenCalledWith(
+      expect.stringContaining("Couldn’t confirm the transaction"),
+      { id: "feedback" },
+    ),
+  );
+  expect(h.back).not.toHaveBeenCalled();
+  expect(h.success).not.toHaveBeenCalled();
+  expect(localStorage.length).toBe(1);
+  expect(screen.getByLabelText("Merchant")).toHaveValue("  Corner bakery ");
+  expectNoInlineResult();
 });

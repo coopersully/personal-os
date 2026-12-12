@@ -81,9 +81,15 @@ export function projectFinanceSpending(
     z.union([z.iso.date(), z.iso.datetime({ offset: true })]).parse(transaction.transactionDate);
   const accounts = input.accounts.filter((account) => account.userId === input.userId);
   const accountById = new Map(accounts.map((account) => [account.id, account]));
-  const transactions = input.transactions.filter(
-    (transaction) => transaction.userId === input.userId && accountById.has(transaction.accountId),
-  );
+  const transactions = input.transactions
+    .filter(
+      (transaction) =>
+        transaction.userId === input.userId && accountById.has(transaction.accountId),
+    )
+    .map((transaction) => ({
+      ...transaction,
+      transactionDate: financeSpendingLocalDate(transaction.transactionDate, scope.timezone),
+    }));
   const transactionIds = new Set(transactions.map((transaction) => transaction.id));
   const allocations = input.allocations.filter((allocation) =>
     transactionIds.has(allocation.transactionId),
@@ -160,7 +166,7 @@ export function projectFinanceSpending(
           evidence.replacedPendingIds.has(transaction.providerTransactionId)))
     )
       continue;
-    const date = financeSpendingLocalDate(transaction.transactionDate, scope.timezone);
+    const date = transaction.transactionDate;
     if (date < scope.from || date > scope.through) continue;
     const direction = transaction.providerDirection ?? transaction.direction;
     const refund =

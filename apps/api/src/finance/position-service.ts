@@ -27,6 +27,7 @@ import { buildFinancePosition, type PositionAccount, positionRevision } from "./
 import type { RecognitionInput } from "./recognition.js";
 import { requireScopedLedgerScope, type ScopedFinanceLedger } from "./scoped-ledger-reader.js";
 import { spendingPeriodVerification } from "./spending-coverage.js";
+import { financeSpendingLocalDate } from "./spending-local-date.js";
 
 /** Read-only producer. Authenticated composition supplies userId, never a request payload. */
 export function createFinancePositionService(input: { db: Database; now: () => Date }) {
@@ -295,7 +296,10 @@ export function createFinancePositionService(input: { db: Database; now: () => D
               providerDirection,
               providerTransactionId,
               reconciliationStatus,
-              transactionDate,
+              transactionDate: financeSpendingLocalDate(transactionDate, owner.timezone),
+              // Preserve the exact imported timestamp in the evidence hash,
+              // even when a changed posting stays on the same local day.
+              ...(transactionDate.length > 10 ? { postedAt: transactionDate } : {}),
               transferGroupId,
               userId,
             }),

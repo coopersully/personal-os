@@ -31,7 +31,11 @@ import {
 } from "./finance/execution-claim-fence.js";
 import { guardFinanceExecutionTransaction } from "./finance/execution-owner-guard.js";
 import { createFinancePositionService } from "./finance/position-service.js";
-import { netPostedSpendCents, type RecognitionInput } from "./finance/recognition.js";
+import {
+  inRecognitionPeriod,
+  netPostedSpendCents,
+  type RecognitionInput,
+} from "./finance/recognition.js";
 import type { createFinanceService } from "./finance-service.js";
 
 type StatusReader = {
@@ -249,8 +253,9 @@ export function createFinancePeriodReviewService({ db, finances, status }: Optio
               "conflict",
               "The Finance position changed before publication. Verify this period again.",
             );
-          const transactions = captured.input.transactions.filter(
-            (row) => row.transactionDate >= period.start && row.transactionDate <= through,
+          const verifiedInput = captured.input;
+          const transactions = verifiedInput.transactions.filter((row) =>
+            inRecognitionPeriod(row, verifiedInput.period),
           );
           const transactionIds = new Set(transactions.map((row) => row.id));
           const allocations = captured.input.allocations.filter((row) =>

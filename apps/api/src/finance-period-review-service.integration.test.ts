@@ -121,7 +121,14 @@ describe.sequential("Finance period review service", () => {
       .insert(financeTransactions)
       .values([
         { ...base, amount: 10000, transactionDate: "2026-08-15" },
-        { ...base, amount: 2000, transactionDate: "2026-08-17", direction: "income" },
+        // UTC August 22 is still August 21 for this owner. Both the posted
+        // and proposed report must see the same credit through August 21.
+        {
+          ...base,
+          amount: 2000,
+          transactionDate: refundCents ? "2026-08-22T03:59:00Z" : "2026-08-17",
+          direction: "income",
+        },
         { ...base, amount: 90000, transactionDate: "2026-07-30" },
         { ...base, amount: 50000, transactionDate: "2026-08-28" },
         { ...base, amount: 40000, transactionDate: "2026-08-18", pending: true },
@@ -189,7 +196,7 @@ describe.sequential("Finance period review service", () => {
         accountId: account.id,
         fromDate: "2026-08-01",
         throughDate: "2026-08-21",
-        timezone: "UTC",
+        timezone: "America/New_York",
         currencyCode: "USD",
         evidenceRef: "August statement",
         recordedAt: now,
@@ -427,7 +434,7 @@ describe.sequential("Finance period review service", () => {
         displayName: "Incomplete period owner",
         email: `incomplete-period-${crypto.randomUUID()}@example.com`,
         passwordHash: "unused",
-        planningTimezone: "UTC",
+        planningTimezone: "America/New_York",
       })
       .returning();
     if (!owner) throw new Error("Incomplete period owner was not created.");

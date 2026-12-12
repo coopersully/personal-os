@@ -386,7 +386,7 @@ describe.sequential("Finance opening statements", () => {
         merchant: "Synthetic transfer",
         amount: 2500,
         direction: "transfer",
-        transactionDate: "2026-11-20",
+        transactionDate: "2026-11-30T09:00:00Z",
         currencyCode: "USD",
         providerDirection: "expense",
       })

@@ -33,7 +33,7 @@ import {
   isFinanceExportProvider,
   type MaintenanceScope,
 } from "@personal-os/domain";
-import { and, desc, eq, gte, inArray, lte, or } from "drizzle-orm";
+import { and, desc, eq, getTableColumns, gte, inArray, lte, or } from "drizzle-orm";
 import type { createAssistantService } from "./assistant-service.js";
 import { AppError } from "./errors.js";
 import {
@@ -41,6 +41,7 @@ import {
   isFinanceAccountSourceIdentified,
   serializeFinanceAccount,
 } from "./finance/account-source-current.js";
+import { financePostingDay } from "./finance/posting-day.js";
 import { spendingPeriodVerification } from "./finance/spending-coverage.js";
 
 export { effectiveSynchronization, synchronization } from "./finance/account-source-current.js";
@@ -274,8 +275,9 @@ export function createFinanceStatusService({ db, now }: Options) {
             : []),
           ...(targetReview ? [targetReview.transactionId] : []),
         ];
+        const postingDay = financePostingDay(planContext.timezone);
         const transactions = await tx
-          .select()
+          .select({ ...getTableColumns(financeTransactions), transactionDate: postingDay })
           .from(financeTransactions)
           .where(
             and(
@@ -283,7 +285,7 @@ export function createFinanceStatusService({ db, now }: Options) {
               scope.type === "all_outstanding"
                 ? undefined
                 : or(
-                    gte(financeTransactions.transactionDate, lowerBound),
+                    gte(postingDay, lowerBound),
                     inArray(financeTransactions.id, explicitlyRequiredTransactionIds),
                     scope.type === "target" && scope.entityType === "finance_account"
                       ? eq(financeTransactions.accountId, scope.id)
@@ -291,7 +293,7 @@ export function createFinanceStatusService({ db, now }: Options) {
                   ),
             ),
           )
-          .orderBy(financeTransactions.transactionDate, financeTransactions.id);
+          .orderBy(postingDay, financeTransactions.id);
         const allocationRows = transactions.length
           ? await tx
               .select()
@@ -353,7 +355,7 @@ export function createFinanceStatusService({ db, now }: Options) {
         const openTransactionIds = openAllocations.map((row) => row.transactionId);
         const openExpenseDates = openTransactionIds.length
           ? await tx
-              .select({ date: financeTransactions.transactionDate })
+              .select({ date: postingDay })
               .from(financeTransactions)
               .where(
                 and(
@@ -368,7 +370,7 @@ export function createFinanceStatusService({ db, now }: Options) {
               .select({
                 amount: financeTransactions.amount,
                 category: financeTransactions.category,
-                date: financeTransactions.transactionDate,
+                date: postingDay,
                 id: financeTransactions.id,
                 merchant: financeTransactions.merchant,
                 pending: financeTransactions.pending,
@@ -378,10 +380,10 @@ export function createFinanceStatusService({ db, now }: Options) {
                 and(
                   eq(financeTransactions.userId, userId),
                   eq(financeTransactions.direction, "income"),
-                  gte(financeTransactions.transactionDate, oldestOpenReimbursementAnchor),
+                  gte(postingDay, oldestOpenReimbursementAnchor),
                 ),
               )
-              .orderBy(desc(financeTransactions.transactionDate), desc(financeTransactions.id))
+              .orderBy(desc(postingDay), desc(financeTransactions.id))
               .limit(500)
           : [];
         const timezone = await reimbursementTimezone(tx, userId);

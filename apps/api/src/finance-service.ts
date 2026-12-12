@@ -201,6 +201,7 @@ import {
   createFinancePlanningEvidenceService,
   requirePlanningConfirmation,
 } from "./finance/planning-evidence-service.js";
+import { financePostingDay } from "./finance/posting-day.js";
 import { createProfileBudgetService } from "./finance/profile-budget-service.js";
 import { appendFinanceProfile } from "./finance/profile-writer.js";
 import { retireSettlementLinks } from "./finance/provider-removal.js";
@@ -1035,10 +1036,12 @@ export function createFinanceService({
     executor: FinanceReadExecutor = db,
     reviewActivity?: RecognitionInput,
   ) {
+    const timezone = await planningTimezone(userId, executor);
     const conditions = [eq(financeTransactions.userId, userId)];
     if (scope.type === "window") {
-      conditions.push(gte(financeTransactions.transactionDate, scope.start));
-      conditions.push(lte(financeTransactions.transactionDate, scope.end));
+      const day = financePostingDay(timezone);
+      conditions.push(gte(day, scope.start));
+      conditions.push(lte(day, scope.end));
     } else if (scope.type === "target") {
       if (scope.entityType === "finance_transaction")
         conditions.push(eq(financeTransactions.id, scope.id));
@@ -1046,11 +1049,15 @@ export function createFinanceService({
         conditions.push(eq(financeTransactions.accountId, scope.id));
       else conditions.push(sql`false`);
     }
-    const transactions = await executor
+    const sourceTransactions = await executor
       .select()
       .from(financeTransactions)
       .where(and(...conditions))
       .orderBy(financeTransactions.id);
+    const transactions = sourceTransactions.map((row) => ({
+      ...row,
+      transactionDate: financeSpendingLocalDate(row.transactionDate, timezone),
+    }));
     const transactionIds = transactions.map((item) => item.id);
     const allocations = transactionIds.length
       ? await executor
@@ -1104,7 +1111,7 @@ export function createFinanceService({
                 ? transaction.transactionDate
                 : latest,
             null,
-          ) ?? now().toISOString().slice(0, 10));
+          ) ?? financeSpendingLocalDate(now().toISOString(), timezone));
     const months =
       scope.type === "window"
         ? Array.from(
@@ -1519,7 +1526,7 @@ export function createFinanceService({
         ? null
         : (profileExpectedNetIncome ?? plannedIncome) - recurringCommittedOutflow;
     const revisionContributors = [
-      ...transactions.map((item) => ({
+      ...sourceTransactions.map((item) => ({
         actionKind: item.id,
         disposition: item.updatedAt.toISOString(),
         expectedRevision: item.categoryId,
@@ -2046,9 +2053,11 @@ export function createFinanceService({
                 .limit(1)
             )[0]?.transactionId ?? null)
           : null;
+      const timezone = scope.type === "window" ? await planningTimezone(userId, tx) : undefined;
       const inScope = (item: typeof financeTransactions.$inferSelect) => {
-        if (scope.type === "window") {
-          return item.transactionDate >= scope.start && item.transactionDate <= scope.end;
+        if (scope.type === "window" && timezone) {
+          const day = financeSpendingLocalDate(item.transactionDate, timezone);
+          return day >= scope.start && day <= scope.end;
         }
         if (scope.type !== "target") return true;
         if (scope.entityType === "finance_transaction") return item.id === scope.id;
@@ -2226,12 +2235,11 @@ export function createFinanceService({
       if (plaidAccountIds.length === 0) {
         return { complete: true, inspected: 0, nextCursor: null, repaired: 0 };
       }
+      const postingDay =
+        scope.type === "window" ? financePostingDay(await planningTimezone(userId, tx)) : undefined;
       const scopeCondition =
-        scope.type === "window"
-          ? and(
-              gte(financeTransactions.transactionDate, scope.start),
-              lte(financeTransactions.transactionDate, scope.end),
-            )
+        scope.type === "window" && postingDay
+          ? and(gte(postingDay, scope.start), lte(postingDay, scope.end))
           : scope.type === "target" && scope.entityType === "finance_account"
             ? eq(financeTransactions.accountId, scope.id)
             : scope.type === "target" && scope.entityType === "finance_transaction"
@@ -3484,14 +3492,17 @@ export function createFinanceService({
     }
   }
 
-  async function planningDate(userId: string, executor: FinanceReadExecutor = db) {
+  async function planningTimezone(userId: string, executor: FinanceReadExecutor = db) {
     const [user] = await executor
       .select({ planningTimezone: users.planningTimezone })
       .from(users)
       .where(eq(users.id, userId))
       .limit(1);
     if (!user) throw new AppError("not_found", "The user was not found.");
-    return localDateToIso(localDateAt(now(), user.planningTimezone));
+    return user.planningTimezone;
+  }
+  async function planningDate(userId: string, executor: FinanceReadExecutor = db) {
+    return localDateToIso(localDateAt(now(), await planningTimezone(userId, executor)));
   }
 
   const profileValue = (row: typeof financeProfiles.$inferSelect): FinanceProfile => ({
@@ -7977,9 +7988,11 @@ export function createFinanceService({
         scope.type === "target" && scope.entityType === "finance_review_case"
           ? (reviewsBefore.find((review) => review.id === scope.id)?.transactionId ?? null)
           : null;
+      const timezone = scope.type === "window" ? await planningTimezone(userId) : undefined;
       const inScope = (row: typeof financeTransactions.$inferSelect) => {
-        if (scope.type === "window") {
-          return row.transactionDate >= scope.start && row.transactionDate <= scope.end;
+        if (scope.type === "window" && timezone) {
+          const day = financeSpendingLocalDate(row.transactionDate, timezone);
+          return day >= scope.start && day <= scope.end;
         }
         if (scope.type !== "target") return true;
         if (scope.entityType === "finance_transaction") return row.id === scope.id;

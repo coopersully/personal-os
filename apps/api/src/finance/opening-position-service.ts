@@ -24,6 +24,8 @@ import {
   isFinanceAccountSourceIdentified,
 } from "./account-source-current.js";
 import type { FinanceTransaction } from "./context.js";
+import { financePostingDay } from "./posting-day.js";
+import { financeSpendingLocalDate } from "./spending-local-date.js";
 
 type Context = { principal: Principal; requestId: string };
 const present = (row: typeof financeOpeningStatements.$inferSelect) => ({
@@ -168,14 +170,15 @@ export function createFinanceOpeningPositionService({
           .from(financeProviderItems)
           .where(eq(financeProviderItems.userId, userId));
         const oldestMonth = statements.at(-1)?.month ?? month;
+        const postingDay = financePostingDay(owner.planningTimezone);
         const movements = await tx
           .select()
           .from(financeTransactions)
           .where(
             and(
               eq(financeTransactions.userId, userId),
-              gte(financeTransactions.transactionDate, `${oldestMonth}-01`),
-              lt(financeTransactions.transactionDate, `${month}-01`),
+              gte(postingDay, `${oldestMonth}-01`),
+              lt(postingDay, `${month}-01`),
             ),
           )
           .limit(100001);
@@ -254,7 +257,7 @@ export function createFinanceOpeningPositionService({
                       : null);
                   return {
                     id: row.id,
-                    date: row.transactionDate,
+                    date: financeSpendingLocalDate(row.transactionDate, owner.planningTimezone),
                     pending: row.pending,
                     evidenceComplete:
                       (row.currencyCode ??

@@ -5902,27 +5902,10 @@ export function createFinanceService({
           );
         return serializeAccounts(rows);
       } catch (error) {
-        throw new AppError(
-          error instanceof AppError ? error.code : "service_unavailable",
-          error instanceof AppError
-            ? error.message
-            : "Bank authorization was retained securely. Retry completion to save its accounts.",
-          {
-            ...(error instanceof AppError &&
-            typeof error.details === "object" &&
-            error.details !== null
-              ? error.details
-              : {}),
-            connectionId,
-            recovery:
-              error instanceof AppError &&
-              typeof error.details === "object" &&
-              error.details !== null &&
-              "reason" in error.details &&
-              error.details.reason === "duplicate_bank_accounts"
-                ? "review_existing_accounts"
-                : "complete_connection",
-          },
+        throw await accountHandoff.directRecoveryError(
+          connectionId,
+          context.principal.userId,
+          error,
         );
       }
     },

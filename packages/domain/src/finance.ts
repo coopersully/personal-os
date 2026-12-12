@@ -1599,18 +1599,20 @@ const financeCreationKey = z.string().trim().min(8).max(200);
 export const financeCreationIntentSchema = z
   .object({
     kind: z.enum(["account", "transaction"]),
+    expectedOwnerId: idSchema,
     idempotencyKey: financeCreationKey,
   })
   .strict();
 export type FinanceCreationIntent = z.infer<typeof financeCreationIntentSchema>;
 export const financeCreationReceiptSchema = z.union([
   z.object({ state: z.literal("completed"), id: idSchema }).strict(),
-  z.object({ state: z.enum(["unknown", "pending", "failed"]) }).strict(),
+  z.object({ state: z.enum(["unknown", "pending", "failed", "removed"]) }).strict(),
 ]);
 export type FinanceCreationReceipt = z.infer<typeof financeCreationReceiptSchema>;
 
 export const createFinanceAccountInputSchema = z.object({
   idempotencyKey: financeCreationKey.optional(),
+  expectedOwnerId: idSchema.optional(),
   currencyCode: financeAccountSchema.shape.currencyCode.optional(),
   balance: z
     .number()
@@ -1640,6 +1642,7 @@ export type CreateFinanceAccountInput = z.infer<typeof createFinanceAccountInput
 
 export const createFinanceTransactionInputSchema = z.object({
   idempotencyKey: financeCreationKey.optional(),
+  expectedOwnerId: idSchema.optional(),
   accountId: idSchema,
   amount: moneyInputSchema.max(maxFinanceStoredAmount),
   category: categorySchema.nullable().default(null),

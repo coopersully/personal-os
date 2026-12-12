@@ -2622,7 +2622,11 @@ describe("Personal OS API client", () => {
       }),
     ).resolves.toEqual(financeAccount);
     await expect(
-      api.recoverFinanceCreation({ kind: "account", idempotencyKey: "attempt-1" }),
+      api.recoverFinanceCreation({
+        kind: "account",
+        expectedOwnerId: id,
+        idempotencyKey: "attempt-1",
+      }),
     ).resolves.toEqual({ state: "completed", id });
     await expect(api.setupFinances({ operation: "start" })).resolves.toMatchObject({
       data: { sessionId: id },

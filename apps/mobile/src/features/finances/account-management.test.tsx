@@ -726,6 +726,26 @@ it("opens duplicate review from the account actions", async () => {
   });
 });
 
+it("distinguishes identical records even with matching local reference suffixes", async () => {
+  const old = { ...linked, id: "old-12345678" };
+  const keep = { ...linked, id: "new-12345678" };
+  h.params = { id: old.id };
+  h.api.listFinanceAccounts.mockResolvedValue(accounts([old, keep], [[old.id, keep.id]]));
+  h.api.getFinanceAccountDuplicatePreview.mockResolvedValue(
+    completed({ ...preview, redundantAccount: old, keptAccount: keep }),
+  );
+  mount(<FinanceAccountDuplicate />);
+  await screen.findByRole("button", { name: /Record new-12345678/ });
+  fireEvent.click(
+    await screen.findByRole("button", { name: /Stop tracking duplicate.*Record old-12345678/ }),
+  );
+  expect(h.alert).toHaveBeenCalledWith(
+    expect.stringContaining("record old-12345678"),
+    expect.stringContaining("record new-12345678"),
+    expect.any(Array),
+  );
+});
+
 it("resolves a duplicate after comparing both accounts and confirming", async () => {
   h.params = { id: linked.id };
   h.api.listFinanceAccounts.mockResolvedValue(accounts([linked, twin], [[linked.id, twin.id]]));
@@ -739,7 +759,7 @@ it("resolves a duplicate after comparing both accounts and confirming", async ()
   expect(screen.getAllByText(/Up to date/).length).toBe(2);
   expect(screen.getByText(/matching provider details/)).toBeTruthy();
   expect(h.alert).toHaveBeenCalledWith(
-    `Stop tracking ${linked.name}?`,
+    `Stop tracking ${linked.name} (record ${linked.id})?`,
     expect.stringContaining("2 transactions found only in"),
     expect.any(Array),
   );
@@ -831,7 +851,7 @@ it("keeps the changed-accounts message for a conflict and words singular counts 
   mount(<FinanceAccountDuplicate />);
   fireEvent.click(await screen.findByRole("button", { name: /Stop tracking duplicate/ }));
   expect(h.alert).toHaveBeenCalledWith(
-    `Stop tracking ${linked.name}?`,
+    `Stop tracking ${linked.name} (record ${linked.id})?`,
     expect.stringContaining(`1 transaction found only in ${linked.name} leaves planning.`),
     expect.any(Array),
   );

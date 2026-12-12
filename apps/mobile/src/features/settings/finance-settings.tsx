@@ -5,6 +5,7 @@ import {
   type FinanceProvenance,
   type FinanceSetupPlanning,
   type FinanceToolResult,
+  financeAccountEligibleForPreference,
   financeSetupPlanningSchema,
   financialProfileChangesSchema,
   localDateAt,
@@ -184,6 +185,7 @@ export function FinanceConfigurationSettings() {
           accounts={byDisplayName(config.accounts.value.accounts, financeAccountLabel).map(
             (account) => ({
               id: account.id,
+              kind: account.kind,
               label: financeAccountLabel(account),
             }),
           )}
@@ -202,7 +204,7 @@ function FinanceAccountSets({
   accounts,
 }: {
   initial: WorkspaceSettings<"finances">;
-  accounts: { id: string; label: string }[];
+  accounts: { id: string; label: string; kind: FinanceAccount["kind"] }[];
 }) {
   const action = useSettingsAction();
   const cache = useQueryClient();
@@ -226,62 +228,70 @@ function FinanceAccountSets({
   };
   return (
     <Section title="Accounts included in shared views">
-      {(["spendAccountIds", "cashAccountIds", "investmentAccountIds"] as const).map((key) => (
-        <Section
-          key={key}
-          title={
-            key === "spendAccountIds"
-              ? "Spending"
-              : key === "cashAccountIds"
-                ? "Cash"
-                : "Investments"
-          }
-        >
-          <ToggleRow
-            label="Follow all eligible accounts"
-            value={preferences[key] === null}
-            disabled={action.pending || queue.pending || blocked || queue.blocked}
-            onChange={(enabled) => save(key, enabled ? null : [])}
-          />
-          {preferences[key] !== null &&
-            accounts.map((account) => (
-              <ToggleRow
-                key={account.id}
-                label={account.label}
-                value={preferences[key]?.includes(account.id) ?? false}
-                disabled={action.pending || queue.pending || blocked || queue.blocked}
-                onChange={(enabled) =>
-                  save(
-                    key,
-                    enabled
-                      ? [...(preferences[key] ?? []), account.id]
-                      : (preferences[key] ?? []).filter((id) => id !== account.id),
-                  )
-                }
-              />
-            ))}
-          {(preferences[key] ?? [])
-            .filter((id) => !accounts.some((account) => account.id === id))
-            .map((id) => (
+      {(["spendAccountIds", "cashAccountIds", "investmentAccountIds"] as const).map((key) => {
+        const eligible = accounts.filter((account) =>
+          financeAccountEligibleForPreference(account.kind, key),
+        );
+        const selected = (preferences[key] ?? []).filter((id) =>
+          eligible.some((account) => account.id === id),
+        );
+        const unavailable = (preferences[key] ?? []).filter((id) => !selected.includes(id));
+        return (
+          <Section
+            key={key}
+            title={
+              key === "spendAccountIds"
+                ? "Spending"
+                : key === "cashAccountIds"
+                  ? "Cash"
+                  : "Investments"
+            }
+          >
+            <ToggleRow
+              label="Follow all eligible accounts"
+              value={preferences[key] === null}
+              disabled={action.pending || queue.pending || blocked || queue.blocked}
+              onChange={(enabled) => save(key, enabled ? null : [])}
+            />
+            {preferences[key] !== null &&
+              eligible.map((account) => (
+                <ToggleRow
+                  key={account.id}
+                  label={account.label}
+                  value={preferences[key]?.includes(account.id) ?? false}
+                  disabled={
+                    action.pending ||
+                    queue.pending ||
+                    blocked ||
+                    queue.blocked ||
+                    unavailable.length > 0
+                  }
+                  onChange={(enabled) =>
+                    save(
+                      key,
+                      enabled
+                        ? [...(preferences[key] ?? []), account.id]
+                        : (preferences[key] ?? []).filter((id) => id !== account.id),
+                    )
+                  }
+                />
+              ))}
+            {unavailable.length > 0 && (
               <Action
-                key={id}
-                label="Remove unavailable selected account"
+                label={`Remove unavailable selections: ${unavailable.map((id) => accounts.find((account) => account.id === id)?.label ?? "Unavailable account").join(", ")}`}
                 disabled={action.pending || queue.pending || blocked || queue.blocked}
                 onPress={() =>
                   confirm(
-                    "Remove unavailable account?",
-                    "This account is saved in your selection but is no longer available. Remove it from this view?",
-                    () =>
-                      save(
-                        key,
-                        (preferences[key] ?? []).filter((value) => value !== id),
-                      ),
+                    "Remove unavailable selections?",
+                    "These accounts were removed or changed type. Your other selections will stay the same.",
+                    () => save(key, selected),
                   )
                 }
               />
-            ))}
-        </Section>
-      ))}
+            )}
+          </Section>
+        );
+      })}
       {(blocked || queue.blocked) && (
         <Action
           label="Reload and review account selections"

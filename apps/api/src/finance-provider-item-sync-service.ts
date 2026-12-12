@@ -997,7 +997,7 @@ export function createFinanceProviderItemSyncService(options: Options) {
             currencyCode: normalizedCurrencyCode(snapshot.currencyCode),
             kind: sql`CASE WHEN ${financeAccounts.kindSource} = 'user' THEN ${financeAccounts.kind} ELSE ${financeAccountKindFromProviderType(snapshot.type)} END`,
             kindSource: sql`CASE WHEN ${financeAccounts.kindSource} = 'user' THEN 'user' ELSE 'provider' END`,
-            name: snapshot.officialName ?? snapshot.name,
+            name: sql`coalesce(${financeAccounts.userAlias}, ${snapshot.officialName ?? snapshot.name})`,
             providerItemId: item.providerItemId,
             providerInstitutionId: snapshot.institutionId ?? null,
             providerAccountMask: snapshot.mask ?? null,

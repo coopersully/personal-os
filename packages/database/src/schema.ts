@@ -2847,6 +2847,7 @@ export const financeAccounts = pgTable(
     provider: text("provider").$type<FinanceProvider>().notNull(),
     institution: text("institution").notNull(),
     name: text("name").notNull(),
+    userAlias: text("user_alias"),
     kind: text("kind").$type<"cash" | "investment" | "debt" | "other">().notNull().default("cash"),
     kindSource: text("kind_source")
       .$type<"provider" | "user" | "default">()

@@ -41,6 +41,7 @@ import {
 
 export { effectiveSynchronization, synchronization } from "./finance/account-source-current.js";
 
+import { financeProviderDuplicateGroups } from "./finance/account-duplicate-service.js";
 import { summarizeFinanceAccounts } from "./finance/account-semantics.js";
 import { projectFinanceActionQuestion } from "./finance/action-question-projection.js";
 import { readFinanceAttentionSnapshot } from "./finance/attention-read.js";
@@ -463,10 +464,9 @@ export function createFinanceStatusService({ db, now }: Options) {
           throw new AppError("not_found", "The Finance target was not found.");
         }
         // Backlog coverage is independent of the current accounting month.
+        const through = budgetPlanningDate(asOfDate, planContext.timezone);
         const currentTransactions = transactions.filter(
-          (row) =>
-            row.transactionDate >= currentMonthStart &&
-            row.transactionDate < `${nextMonth(currentMonth)}-01`,
+          (row) => row.transactionDate >= currentMonthStart && row.transactionDate <= through,
         );
         const scopedTransactions = transactions.filter((row) =>
           transactionIsInScope(row, scope, currentMonth, targetReview?.transactionId ?? null),
@@ -585,7 +585,10 @@ export function createFinanceStatusService({ db, now }: Options) {
             includeArtwork,
           ),
         );
-        const planningAccountTotals = summarizeFinanceAccounts(serializedAccounts).totals;
+        const { totals: planningAccountTotals, accountSemantics } = summarizeFinanceAccounts(
+          serializedAccounts,
+          financeProviderDuplicateGroups(accounts),
+        );
         const planningDebtAccounts = serializedAccounts.filter(
           (account) => account.includeInPlanning && account.kind === "debt",
         );
@@ -1035,6 +1038,7 @@ export function createFinanceStatusService({ db, now }: Options) {
               blocked: blockedCount,
               current: currentCount,
               items: serializedAccounts,
+              semantics: accountSemantics,
               providerItems: providerItems.map((item) => ({
                 accountIds: (accountIdsByItem.get(item.id) ?? []).toSorted(),
                 id: item.id,

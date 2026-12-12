@@ -1762,6 +1762,11 @@ export function FinancesPage() {
         }}
         onOpenChange={(open) => !open && setScopeDialog(null)}
         scope={scopeDialog}
+        savedIds={
+          scopeDialog
+            ? accountPreferences.data?.preferences[financeAccountPreferenceKeys[scopeDialog]]
+            : undefined
+        }
         selectedIds={scopeDialog ? selectedAccounts(scopeDialog) : []}
         transactions={finance.transactions}
       />

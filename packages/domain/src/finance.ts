@@ -27,6 +27,26 @@ export const transactionDirectionSchema = z.enum(["income", "expense", "transfer
 export type TransactionDirection = z.infer<typeof transactionDirectionSchema>;
 export const financeAccountKindSchema = z.enum(["cash", "investment", "debt", "other"]);
 export type FinanceAccountKind = z.infer<typeof financeAccountKindSchema>;
+export const financePreferenceAccountKinds = {
+  spendAccountIds: null,
+  cashAccountIds: "cash",
+  investmentAccountIds: "investment",
+} as const satisfies Record<string, FinanceAccountKind | null>;
+
+export function financeAccountEligibleForPreference(
+  kind: FinanceAccountKind,
+  key: keyof typeof financePreferenceAccountKinds,
+): boolean {
+  const required = financePreferenceAccountKinds[key];
+  return required === null || kind === required;
+}
+
+/** Only a local record identifier. Never expose bank account numbers or remote keys. */
+export function financeAccountReference(id: string, accounts: readonly { id: string }[]) {
+  const suffix = id.slice(-8);
+  return accounts.some((other) => other.id !== id && other.id.endsWith(suffix)) ? id : suffix;
+}
+
 export const financeProviderAccountTypeSchema = z.enum([
   "depository",
   "investment",
@@ -599,14 +619,22 @@ const financeScenarioPlanSchema = z
     assumptions: z.array(z.string().trim().min(1).max(500)).max(25).default([]),
     budgetAllocations: z.array(financeBudgetPlanAllocationSchema).max(100).default([]),
     label: z.string().trim().min(1).max(160),
-    monthlyDebtPayment: moneySchema.default(0),
-    monthlyHousingCost: moneySchema.default(0),
-    monthlyIncome: moneySchema,
-    monthlyReserveContribution: moneySchema.default(0),
-    debtBalance: moneySchema.optional(),
-    goalTarget: moneySchema.optional(),
-    goalCurrent: moneySchema.optional(),
-    startingCash: z.number().finite().min(-100_000_000).max(100_000_000),
+    monthlyDebtPayment: moneyInputSchema.default(0),
+    monthlyHousingCost: moneyInputSchema.default(0),
+    monthlyIncome: moneyInputSchema,
+    monthlyReserveContribution: moneyInputSchema.default(0),
+    debtBalance: moneyInputSchema.optional(),
+    goalTarget: moneyInputSchema.optional(),
+    goalCurrent: moneyInputSchema.optional(),
+    startingCash: z
+      .number()
+      .finite()
+      .min(-100_000_000)
+      .max(100_000_000)
+      .refine(
+        (amount) => Math.abs(amount - Math.round(amount * 100) / 100) <= 1e-9,
+        "Starting cash must be expressed in exact cents.",
+      ),
   })
   .superRefine((value, context) => {
     if (!noDuplicateIds(value.budgetAllocations.map((allocation) => allocation.categoryId))) {
@@ -633,6 +661,7 @@ export const financeScenarioProjectionSchema = z.object({
   monthlyCashFlow: z.number().finite(),
   projectedLowestBalance: z.number().finite(),
   reserveRunwayMonths: z.number().finite().nonnegative().nullable(),
+  runwayMonthlyOutflow: z.number().finite().nonnegative().optional(),
 });
 export type FinanceScenarioProjection = z.infer<typeof financeScenarioProjectionSchema>;
 

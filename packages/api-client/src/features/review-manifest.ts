@@ -5,7 +5,6 @@ export type CompleteFinanceReview = FinanceActionReview & { manifestProof?: stri
 export function needsFinanceManifest(review: FinanceActionReview) {
   return (
     review.status === "pending" &&
-    review.actionKind === "maintenance_turn" &&
     (review.changes.length === 100 || review.sourceRefs.length === 100)
   );
 }

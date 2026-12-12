@@ -383,8 +383,8 @@ const financeCandidateDraftBaseSchema = z.object({
   evidence: financeCandidateEvidenceSchema,
   expectedRevision: z.string().trim().min(1).max(128).nullable().default(null),
   fingerprint: z.string().regex(/^sha256:[a-f0-9]{64}$/u),
-  safeChanges: z.array(financeCandidateSafeChangeSchema).max(100).default([]),
-  sourceRefs: z.array(materialSourceReferenceSchema).max(100).default([]),
+  safeChanges: z.array(financeCandidateSafeChangeSchema).max(2000).default([]),
+  sourceRefs: z.array(materialSourceReferenceSchema).max(2000).default([]),
 });
 
 const financeCandidatePreparedDraftSchema = financeCandidateDraftBaseSchema.extend({
@@ -474,8 +474,8 @@ export const financeMaintenanceCandidateItemSchema = z
     id: idSchema,
     ordinal: z.int().nonnegative(),
     privatePayload: z.record(z.string(), z.unknown()),
-    safeChanges: z.array(financeCandidateSafeChangeSchema).max(100).default([]),
-    sourceRefs: z.array(materialSourceReferenceSchema).max(100).default([]),
+    safeChanges: z.array(financeCandidateSafeChangeSchema).max(2000).default([]),
+    sourceRefs: z.array(materialSourceReferenceSchema).max(2000).default([]),
     updatedAt: isoDateTimeSchema,
   })
   .strict();

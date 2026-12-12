@@ -17,3 +17,12 @@ The [source lifecycle](../engineering/finance-source-lifecycle.md#revision-bound
 and the two review threads define the remaining defects. Use synthetic provider responses and an
 isolated migrated database. Keep historical evidence read-only, preserve admission authority and
 missing-only writes, and leave economic decisions, provider transport, production and UI unchanged.
+
+## Baseline
+
+At `0cb1f13c` the one-worker historical provider evidence composition suite had 16 passes,
+four failures and 75 unselected tests. All three altered audits replayed successfully.
+The writer holding the revision lock saw no row with `FOR UPDATE SKIP LOCKED`. This reproduces
+the lock inversion without deliberately aborting a writer. See the
+[audit review](https://github.com/coopersully/personal-os/pull/366#discussion_r4609107809)
+and [split review](https://github.com/coopersully/personal-os/pull/366#discussion_r4609107814).

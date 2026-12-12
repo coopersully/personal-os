@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
+import { isDeepStrictEqual } from "node:util";
 import type { PlaidConnector, PlaidTransactionSnapshot } from "@personal-os/connectors";
 import {
   attentionItems,
@@ -900,6 +901,21 @@ export function createFinanceService({
         ),
       )
       .digest("hex")}`;
+  function sourceAuditSnapshots(response: FinanceProviderSourceAdmissionResult) {
+    return {
+      before: {
+        entries: response.entries.map(({ transactionId, before }) => ({
+          transactionId,
+          ...before,
+        })),
+      },
+      after: {
+        sourceHash: response.sourceHash,
+        responseHash: sourceDigest(response),
+        entries: response.entries.map(({ transactionId, after }) => ({ transactionId, ...after })),
+      },
+    };
+  }
   const sourceOperation = (input: SourceInput, sourceHash: string, principal: Principal) => ({
     idempotencyKey: input.idempotencyKey,
     operation: "finance.transaction.admit_source_facts",
@@ -988,12 +1004,14 @@ export function createFinanceService({
         ),
       );
     const audit = audits.length === 1 ? audits[0] : undefined;
+    const expected = sourceAuditSnapshots(parsed.data);
     if (
       !audit ||
       audit.actorId !== context.principal.actorId ||
       audit.actorType !== context.principal.actorType ||
-      audit.after?.sourceHash !== parsed.data.sourceHash ||
-      audit.after?.responseHash !== sourceDigest(parsed.data)
+      audit.entityType !== "finance_source_admission" ||
+      !isDeepStrictEqual(audit.before, expected.before) ||
+      !isDeepStrictEqual(audit.after, expected.after)
     )
       throw new AppError("conflict", "The source admission audit does not match its receipt.");
     return parsed.data;
@@ -4531,20 +4549,7 @@ export function createFinanceService({
                 entityType: "finance_source_admission",
                 entityId: receipt.id,
                 action: "finance.source_facts_admitted",
-                before: {
-                  entries: response.entries.map((entry) => ({
-                    transactionId: entry.transactionId,
-                    ...entry.before,
-                  })),
-                },
-                after: {
-                  sourceHash,
-                  responseHash: sourceDigest(response),
-                  entries: response.entries.map((entry) => ({
-                    transactionId: entry.transactionId,
-                    ...entry.after,
-                  })),
-                },
+                ...sourceAuditSnapshots(response),
               });
               await sourceAuthority(tx, context);
               return response;

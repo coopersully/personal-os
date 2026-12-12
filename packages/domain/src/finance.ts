@@ -1119,6 +1119,10 @@ export type FinanceReviewCase = z.infer<typeof financeReviewCaseSchema>;
 
 export const financeLedgerHealthSchema = z.object({
   asOf: isoDateTimeSchema,
+  /** Per-account check that transactions explain the bank's balance; absent on older servers. */
+  reconciliation: z.array(financeAccountReconciliationSchema).optional(),
+  /** How often past verdicts were right, scored against the bank's balances; absent on older servers. */
+  forecast: financeForecastScorecardSchema.optional(),
   balanceOnlyAccounts: z.number().int().nonnegative(),
   candidateTransfers: z.number().int().nonnegative(),
   missingProvenance: z.number().int().nonnegative(),
@@ -1126,10 +1130,6 @@ export const financeLedgerHealthSchema = z.object({
   possibleDuplicates: z.number().int().nonnegative(),
   staleAccounts: z.number().int().nonnegative(),
   unresolvedReviews: z.number().int().nonnegative(),
-  /** Per-account check that transactions explain the bank's balance; absent on older servers. */
-  reconciliation: z.array(financeAccountReconciliationSchema).optional(),
-  /** How often past verdicts were right, scored against the bank's balances; absent on older servers. */
-  forecast: financeForecastScorecardSchema.optional(),
 });
 export type FinanceLedgerHealth = z.infer<typeof financeLedgerHealthSchema>;
 

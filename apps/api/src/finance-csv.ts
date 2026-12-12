@@ -5,7 +5,7 @@ import {
   financeCsvIdentity,
   previewFinanceCsv,
 } from "@personal-os/domain";
-import { and, eq, gte, lte } from "drizzle-orm";
+import { and, eq, gte, lte, or, sql } from "drizzle-orm";
 import { AppError } from "./errors.js";
 import { financePostingDay } from "./finance/posting-day.js";
 import { localPostingDates } from "./finance/spending-local-date.js";
@@ -46,8 +46,45 @@ export async function prepareFinanceImport(
     );
   const parsed = previewFinanceCsv(input.provider, input.csv, destination.currencyCode, timezone);
   if ("problem" in parsed) throw new AppError("invalid_request", parsed.problem);
-  // A bank timestamp and a CSV calendar date can be the same posting.
-  // Normalize both the query bounds and the subsequent identity comparison.
+  // A date-only import names a calendar day. A timestamped import names an
+  // instant, even when the owner later changes their planning timezone.
+  const digest = (value: string) => createHash("sha256").update(value).digest("hex");
+  const occurrences = new Map<string, number>();
+  let from = parsed.from;
+  let to = parsed.to;
+  const candidates = parsed.rows
+    .map((row) => {
+      const key = financeCsvIdentity(row);
+      const hash = digest(`${input.provider}:${row.externalId}`);
+      const dayId = row.identified ? hash : `anonymous:${hash}`;
+      let providerTransactionId = dayId;
+      const stamp = row.timestamp;
+      if (stamp) {
+        if (stamp.sourceDate < from) from = stamp.sourceDate;
+        if (stamp.sourceDate > to) to = stamp.sourceDate;
+        if (!row.identified) {
+          const instantKey = financeCsvIdentity({ ...row, date: stamp.instant });
+          const ordinal = (occurrences.get(instantKey) ?? 0) + 1;
+          occurrences.set(instantKey, ordinal);
+          providerTransactionId = `anonymous:${digest(`${input.provider}:timestamp:${instantKey}:${ordinal}`)}`;
+        }
+      }
+      return {
+        row,
+        key,
+        dayId,
+        providerTransactionId,
+        legacyId: stamp ? digest(`${input.provider}:${stamp.legacyExternalId}`) : undefined,
+      };
+    })
+    .toSorted(
+      (a, b) =>
+        Number(b.row.identified) - Number(a.row.identified) ||
+        a.providerTransactionId.localeCompare(b.providerTransactionId),
+    );
+  const stableIds = candidates.filter((c) => c.row.identified).map((c) => c.providerTransactionId);
+  // Look up stable IDs outside the statement window too. A changed posting date
+  // must conflict at preview, rather than surprising the owner on insert.
   const day = financePostingDay(timezone);
   const stored = parsed.rows.length
     ? await tx
@@ -57,17 +94,24 @@ export async function prepareFinanceImport(
           and(
             eq(financeTransactions.userId, userId),
             eq(financeTransactions.accountId, destination.id),
-            gte(day, parsed.from),
-            lte(day, parsed.to),
+            or(
+              and(gte(day, from), lte(day, to)),
+              stableIds.length
+                ? sql`${financeTransactions.providerTransactionId} = ANY(${sql.param(stableIds)}::text[])`
+                : undefined,
+            ),
           ),
         )
     : [];
+  const instants = new Map(
+    stored
+      .filter((item) => item.transactionDate.includes("T"))
+      .map((item) => [item.providerTransactionId, Date.parse(item.transactionDate)]),
+  );
   const existing = localPostingDates(stored, timezone);
   const byId = new Map(existing.map((item) => [item.providerTransactionId, item]));
-  // Anonymous imports have no evidence of a distinct provider ID. Retain their
-  // multiplicity separately so changing which export has IDs is symmetric.
   const existingGroups = new Map<string, Set<string>>();
-  const digest = (value: string) => createHash("sha256").update(value).digest("hex");
+  const groupsById = new Map<string, Set<string>>();
   for (const item of existing) {
     if (!item.providerTransactionId) continue;
     const key = financeCsvIdentity({
@@ -81,6 +125,7 @@ export async function prepareFinanceImport(
     const ids = existingGroups.get(key) ?? new Set<string>();
     ids.add(item.providerTransactionId);
     existingGroups.set(key, ids);
+    groupsById.set(item.providerTransactionId, ids);
   }
   const anonymousIds = new Set<string>();
   for (const [key, group] of existingGroups) {
@@ -92,66 +137,88 @@ export async function prepareFinanceImport(
     }
   }
   const repairs: Array<{ id: string; revision: bigint; direction: "expense" | "income" }> = [];
-  const known = new Set<string>();
   let duplicates = parsed.duplicates;
   let ambiguous = 0;
-  const candidates = parsed.rows.map((row) => {
-    const providerTransactionId = row.identified
-      ? digest(`${input.provider}:${row.externalId}`)
-      : `anonymous:${digest(`${input.provider}:${row.externalId}`)}`;
-    const key = financeCsvIdentity(row);
-    return { row, providerTransactionId, key, prior: byId.get(providerTransactionId) };
-  });
-  // Remove exact matches first. Then consume blank-to-ID overlaps before
-  // letting new anonymous rows consume any remaining IDs. File order is irrelevant.
-  const records = candidates
-    .toSorted(
-      (a, b) =>
-        Number(!!b.prior) - Number(!!a.prior) ||
-        Number(b.row.identified) - Number(a.row.identified) ||
-        a.providerTransactionId.localeCompare(b.providerTransactionId),
+  type Candidate = (typeof candidates)[number];
+  // The original importer discarded offsets, used unprefixed hashes and
+  // omitted the currency. Never borrow a neighboring modern posting.
+  function historical(id: string) {
+    return !instants.has(id) && !id.startsWith("anonymous:") && byId.get(id)?.currencyCode === null;
+  }
+  function exact({ row }: Candidate, id: string) {
+    const prior = byId.get(id);
+    if (!prior || !groupsById.get(id)?.delete(id)) return false;
+    const alternateDay = prior.transactionDate !== row.date;
+    if (
+      prior.amount !== Math.round(row.amount * 100) ||
+      prior.merchant !== row.merchant ||
+      prior.direction !== row.direction ||
+      (row.providerDirection &&
+        prior.providerDirection &&
+        prior.providerDirection !== row.providerDirection) ||
+      (alternateDay && !(historical(id) && row.timestamp?.sourceDate === prior.transactionDate)) ||
+      (row.timestamp &&
+        instants.has(id) &&
+        Date.parse(row.timestamp.instant) !== instants.get(id)) ||
+      (prior.currencyCode ?? destination.currencyCode) !== row.currencyCode
     )
-    .flatMap(({ row, providerTransactionId, key, prior }) => {
-      const group = existingGroups.get(key);
-      if (prior) {
-        if (
-          prior.amount !== Math.round(row.amount * 100) ||
-          prior.merchant !== row.merchant ||
-          prior.direction !== row.direction ||
-          (row.providerDirection &&
-            prior.providerDirection &&
-            prior.providerDirection !== row.providerDirection) ||
-          prior.transactionDate !== row.date ||
-          (prior.currencyCode ?? destination.currencyCode) !== row.currencyCode
-        )
-          throw new AppError(
-            "conflict",
-            "A transaction ID is already recorded with different details. Review the original entry.",
-          );
-        if (row.providerDirection && !prior.providerDirection && row.identified) {
-          repairs.push({
-            id: prior.id,
-            revision: prior.contextualRevision,
-            direction: row.providerDirection,
-          });
-        } else if (row.providerDirection && !prior.providerDirection) ambiguous++;
-        else duplicates++;
-        group?.delete(providerTransactionId);
-        return [];
+      throw new AppError(
+        "conflict",
+        "A transaction ID is already recorded with different details. Review the original entry.",
+      );
+    if (alternateDay) ambiguous++;
+    else if (row.providerDirection && !prior.providerDirection && row.identified) {
+      repairs.push({
+        id: prior.id,
+        revision: prior.contextualRevision,
+        direction: row.providerDirection,
+      });
+    } else if (row.providerDirection && !prior.providerDirection) ambiguous++;
+    else duplicates++;
+    return true;
+  }
+  // Allocate exact identities before weaker evidence. Match each stored row at
+  // most once, even when a file includes both sides of a calendar boundary.
+  const unmatched = candidates.filter((c) => !exact(c, c.providerTransactionId));
+  const remaining = unmatched.filter(
+    (c) => c.dayId === c.providerTransactionId || !exact(c, c.dayId),
+  );
+  function overlap({ row, key, legacyId }: Candidate, mode: "instant" | "day" | "legacy") {
+    const stamp = row.timestamp;
+    if (mode === "instant" && !stamp) return false;
+    if (mode === "legacy") {
+      if (!stamp) return false;
+      // A legacy ID can still prove a plausible overlap if the old parser
+      // interpreted the same signed amount as a different direction.
+      if (legacyId && historical(legacyId) && groupsById.get(legacyId)?.delete(legacyId)) {
+        ambiguous++;
+        return true;
       }
-      if (group?.size) {
-        const overlap = row.identified
-          ? [...group].find((id) => anonymousIds.has(id))
-          : group.values().next().value;
-        if (overlap) {
-          group.delete(overlap);
-          ambiguous++;
-          return [];
-        }
-      }
-      known.add(providerTransactionId);
-      return [{ ...row, providerTransactionId }];
-    });
+      if (stamp.sourceDate === row.date) return false;
+      key = financeCsvIdentity({ ...row, date: stamp.sourceDate });
+    }
+    const group = existingGroups.get(key);
+    if (!group) return false;
+    for (const id of group) {
+      if (row.identified && !anonymousIds.has(id) && id !== legacyId) continue;
+      if (mode === "legacy" && !historical(id)) continue;
+      if (mode === "instant" && stamp && instants.get(id) !== Date.parse(stamp.instant)) continue;
+      if (mode === "day" && stamp && instants.has(id)) continue;
+      group.delete(id);
+      ambiguous++;
+      return true;
+    }
+    return false;
+  }
+  const records = remaining
+    .filter((c) => !overlap(c, "instant"))
+    .filter((c) => !overlap(c, "day"))
+    .filter((c) => !overlap(c, "legacy"))
+    .map(({ row, providerTransactionId }) => ({
+      ...row,
+      date: row.timestamp?.instant ?? row.date,
+      providerTransactionId,
+    }));
   const summary = {
     importable: records.length,
     ...(repairs.length ? { directionRepairs: repairs.length } : {}),
@@ -169,7 +236,7 @@ export async function prepareFinanceImport(
         input.provider,
         input.csv,
         summary,
-        [...known].sort(),
+        records.map((record) => record.providerTransactionId).sort(),
         existing.map((item) => [item.id, item.contextualRevision.toString()]).sort(),
       ]),
     )

@@ -3677,6 +3677,208 @@ describe.sequential("finance service", () => {
     ).resolves.toEqual([{ updatedAt: synced.updatedAt }]);
   });
 
+  it.each([
+    ["", "", "anonymous"],
+    ["old-ref", "old-ref", "identified"],
+    ["", "new-ref", "newly identified"],
+    ["old-ref", "", "ID removed"],
+  ] as const)("holds a legacy date-only import across a month boundary (%s → %s, %s)", async (oldId, newId, _case) => {
+    const { service, context, userId } = await manualFinanceFixture("legacy-zone");
+    await database.db
+      .update(users)
+      .set({ planningTimezone: "America/New_York" })
+      .where(eq(users.id, userId));
+    const wallet = await service.createAccount(
+      {
+        balance: null,
+        currencyCode: "USD",
+        name: "Imported payments",
+        institution: "Zelle",
+        provider: "zelle",
+      },
+      context,
+    );
+    // The pre-migration importer stored the literal day, no transaction currency,
+    // and the source ID or a digest built from the signed amount and file index.
+    const providerTransactionId = createHash("sha256")
+      .update(`zelle:${oldId || "2026-12-01:Cloud:20:0"}`)
+      .digest("hex");
+    await database.db.insert(financeTransactions).values({
+      userId,
+      accountId: wallet.id,
+      providerTransactionId,
+      transactionDate: "2026-12-01",
+      merchant: "Cloud",
+      amount: 2000,
+      direction: "expense",
+    });
+    const input = {
+      provider: "zelle" as const,
+      accountId: wallet.id,
+      csv: `Date,Name,Amount,Transaction ID\n2026-12-01T04:59:00Z,Cloud,20,${newId}`,
+    };
+    const preview = await service.previewCsv(userId, input);
+    expect(preview).toMatchObject({ importable: 0, duplicates: 0, ambiguous: 1 });
+    await expect(
+      service.importCsv({ ...input, previewRevision: preview.revision }, context),
+    ).resolves.toMatchObject({ imported: 0, ambiguous: 1 });
+    if (oldId && newId) {
+      // A matching ID cannot excuse different amounts or unrelated dates.
+      for (const csv of [input.csv.replace(",20,", ",21,"), input.csv.replace("12-01", "12-10")])
+        await expect(service.previewCsv(userId, { ...input, csv })).rejects.toMatchObject({
+          code: "conflict",
+        });
+      await expect(
+        service.previewCsv(userId, { ...input, csv: input.csv.replace(oldId, "different") }),
+      ).resolves.toMatchObject({ importable: 1, ambiguous: 0 });
+    }
+    expect(
+      await database.db
+        .select()
+        .from(financeTransactions)
+        .where(eq(financeTransactions.accountId, wallet.id)),
+    ).toMatchObject([{ transactionDate: "2026-12-01", providerTransactionId }]);
+  });
+
+  it.each([
+    ["", "", true],
+    ["stable", "stable", true],
+    ["", "stable", false],
+    ["stable", "", false],
+  ] as const)("retains precise CSV instants and one posting across owner-zone changes (%s → %s)", async (first, second, identified) => {
+    const { service, context, userId } = await manualFinanceFixture("changed-zone");
+    const zone = (planningTimezone: string) =>
+      database.db.update(users).set({ planningTimezone }).where(eq(users.id, userId));
+    await zone("America/New_York");
+    const wallet = await service.createAccount(
+      {
+        balance: null,
+        currencyCode: "USD",
+        name: "Imported payments",
+        institution: "Zelle",
+        provider: "zelle",
+      },
+      context,
+    );
+    const input = (id: string, when = "2026-12-01T04:59:00.123Z") => ({
+      provider: "zelle" as const,
+      accountId: wallet.id,
+      csv: `Date,Name,Amount,Transaction ID\n${when},Cloud,20,${id}`,
+    });
+    await service.importCsv(input(first), context);
+    const stale = await service.previewCsv(userId, input(second));
+    await zone("Europe/London");
+    await expect(
+      service.importCsv({ ...input(second), previewRevision: stale.revision }, context),
+    ).rejects.toMatchObject({ code: "conflict" });
+    const equivalent = input(second, "2026-11-30T23:59:00.123-05:00");
+    const summary = await service.previewCsv(userId, equivalent);
+    expect(summary).toMatchObject({
+      importable: 0,
+      duplicates: identified ? 1 : 0,
+      ambiguous: identified ? 0 : 1,
+    });
+    await expect(
+      service.importCsv({ ...equivalent, previewRevision: summary.revision }, context),
+    ).resolves.toMatchObject({ imported: 0 });
+    const ledger = () =>
+      database.db
+        .select()
+        .from(financeTransactions)
+        .where(eq(financeTransactions.accountId, wallet.id));
+    expect(await ledger()).toMatchObject([{ transactionDate: "2026-12-01T04:59:00.123Z" }]);
+    if (first && second)
+      await expect(
+        service.previewCsv(userId, input(second, "2026-12-01T05:01Z")),
+      ).rejects.toMatchObject({ code: "conflict" });
+    // A separate instant that originally landed the following day remains distinct.
+    await expect(service.importCsv(input("", "2026-12-01T05:01Z"), context)).resolves.toMatchObject(
+      { imported: 1 },
+    );
+    await zone("America/New_York");
+    await expect(service.previewCsv(userId, input(first))).resolves.toMatchObject({
+      duplicates: 1,
+      importable: 0,
+    });
+    expect(await ledger()).toHaveLength(2);
+  });
+
+  it("matches exact calendar rows before considering legacy alternate days, regardless of file order", async () => {
+    const { service, context, userId } = await manualFinanceFixture("separate-dates");
+    await database.db
+      .update(users)
+      .set({ planningTimezone: "America/New_York" })
+      .where(eq(users.id, userId));
+    const wallet = await service.createAccount(
+      {
+        balance: null,
+        currencyCode: "USD",
+        name: "Imported payments",
+        institution: "Zelle",
+        provider: "zelle",
+      },
+      context,
+    );
+    const input = (...dates: string[]) => ({
+      accountId: wallet.id,
+      provider: "zelle" as const,
+      csv: ["Date,Name,Amount", ...dates.map((date) => `${date},Cloud,20`)].join("\n"),
+    });
+    const instant = "2026-12-01T04:59:00Z",
+      plain = "2026-12-01";
+    await service.importCsv(input(plain), context);
+    await expect(service.previewCsv(userId, input(instant))).resolves.toMatchObject({
+      importable: 1,
+      ambiguous: 0,
+    });
+    for (const dates of [
+      [instant, plain],
+      [plain, instant],
+    ])
+      await expect(service.previewCsv(userId, input(...dates))).resolves.toMatchObject({
+        importable: 1,
+        duplicates: 1,
+        ambiguous: 0,
+      });
+  });
+  it("holds a legacy Venmo posting even when the old parser used the sender and opposite direction", async () => {
+    const { service, context, userId } = await manualFinanceFixture("legacy-signed");
+    await database.db
+      .update(users)
+      .set({ planningTimezone: "America/New_York" })
+      .where(eq(users.id, userId));
+    const wallet = await service.createAccount(
+      {
+        balance: null,
+        currencyCode: "USD",
+        name: "Outgoing payments",
+        institution: "Venmo",
+        provider: "venmo",
+      },
+      context,
+    );
+    const providerTransactionId = createHash("sha256")
+      .update("venmo:2026-12-01:Sender:-20:0")
+      .digest("hex");
+    await database.db.insert(financeTransactions).values({
+      userId,
+      accountId: wallet.id,
+      providerTransactionId,
+      transactionDate: "2026-12-01",
+      merchant: "Sender",
+      amount: 2000,
+      direction: "income",
+    });
+    const input = {
+      accountId: wallet.id,
+      provider: "venmo" as const,
+      csv: "Datetime,From,To,Type,Amount (total)\n2026-12-01T04:59Z,Sender,Recipient,Payment,-20",
+    };
+    await expect(service.previewCsv(userId, input)).resolves.toMatchObject({
+      importable: 0,
+      ambiguous: 1,
+    });
+  });
   it("reuses anonymous rows when another export supplies a UTC timestamp for the same posting", async () => {
     const { service, context, userId } = await manualFinanceFixture("incoming-utc");
     await database.db
@@ -3719,7 +3921,7 @@ describe.sequential("finance service", () => {
       )
         .map((row) => row.transactionDate)
         .sort(),
-    ).toEqual(["2026-11-30", "2026-12-01"]);
+    ).toEqual(["2026-11-30", "2026-12-01T05:00:00.000Z"]);
   });
   it("matches timestamped imports by the owner's posting day across a UTC month boundary", async () => {
     const { service, context, userId } = await manualFinanceFixture("import-calendar");

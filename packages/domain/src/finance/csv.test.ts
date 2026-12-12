@@ -19,7 +19,7 @@ describe("CSV posting dates", () => {
     "2026-12-01 05:59:00 +01:00",
     "2026-11-30T23:59:00-05:00",
   ])("assigns %s the same anonymous identity and bounds", (value) => {
-    expect(preview(value, "America/New_York")).toEqual(preview("2026-11-30"));
+    expect(preview(value, "America/New_York")).toMatchObject(preview("2026-11-30"));
   });
   it.each([
     ["2026-12-01T05:00Z", "America/New_York", "2026-12-01"],
@@ -28,6 +28,34 @@ describe("CSV posting dates", () => {
     ["2026-01-01T03:00Z", "America/New_York", "2025-12-31"],
   ])("uses the applicable owner offset for %s in %s", (stamp, zone, day) => {
     expect(preview(stamp, zone)).toMatchObject({ from: day, to: day, rows: [{ date: day }] });
+  });
+  it("retains the precise instant when an ID also appears with only a date", () => {
+    const statement = (...dates: string[]) =>
+      previewFinanceCsv(
+        "zelle",
+        ["Date,Name,Amount,Transaction ID", ...dates.map((date) => `${date},Cloud,20,ref`)].join(
+          "\n",
+        ),
+        "USD",
+        "America/New_York",
+      );
+    const date = "2026-11-30",
+      stamp = "2026-12-01T04:59:59.125Z";
+    for (const rows of [
+      [date, stamp],
+      [stamp, date],
+      [stamp, "2026-11-30T23:59:59.125-0500"],
+    ]) {
+      expect(statement(...rows)).toMatchObject({
+        from: date,
+        to: date,
+        duplicates: 1,
+        rows: [{ date, timestamp: { sourceDate: "2026-12-01", instant: stamp } }],
+      });
+    }
+    expect(statement(stamp, date, stamp.replace(".125", ".126"))).toMatchObject({
+      problem: expect.stringMatching(/transaction ID/),
+    });
   });
   it("rejects impossible source days and offsets and never falls back to the device timezone", () => {
     expect(preview("2026-12-01T04:59Z", "Unknown/Zone")).toMatchObject({

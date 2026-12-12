@@ -14,6 +14,9 @@ export type ImportedFinanceRecord = {
   amount: number;
   currencyCode: string | null;
   date: string;
+  /** Local date drives the preview. Preserve the instant for future owner
+   * calendars and the printed date for historical export comparisons. */
+  timestamp?: { instant: string; sourceDate: string; legacyExternalId: string };
   direction: "expense" | "income" | "transfer";
   providerDirection?: "expense" | "income";
   externalId: string;
@@ -69,9 +72,9 @@ function parseRows(csv: string): string[][] | null {
 
 // A bare date or a local clock reading already names a posting day. Only
 // an explicit UTC designator or numeric offset identifies an instant.
-function parseDate(text: string): string | Date | null {
+function parseDate(text: string) {
   const clock = text.match(
-    /[T ]([01]?\d|2[0-3]):([0-5]\d)(?::([0-5]\d)(?:\.\d+)?)?(?: [AP]M| ?(Z|[+-](?:[01]\d|2[0-3]):?[0-5]\d))?$/iu,
+    /[T ]([01]?\d|2[0-3]):([0-5]\d)(?::([0-5]\d)(?:\.(\d+))?)?(?: [AP]M| ?(Z|[+-](?:[01]\d|2[0-3]):?[0-5]\d))?$/iu,
   );
   const date = text.slice(0, clock?.index);
   const iso = date.match(/^(\d{4})-(\d{2})-(\d{2})$/);
@@ -87,8 +90,9 @@ function parseDate(text: string): string | Date | null {
     parsed.getUTCDate() !== day
   )
     return null;
-  const offset = clock?.[4];
-  if (!offset) return parsed.toISOString().slice(0, 10);
+  const sourceDate = parsed.toISOString().slice(0, 10);
+  const offset = clock?.[5];
+  if (!offset) return { sourceDate };
   // Work from validated numeric fields so mobile and server runtimes never
   // parse a provider-specific timestamp in their own device timezone.
   const minutes =
@@ -96,8 +100,14 @@ function parseDate(text: string): string | Date | null {
       ? 0
       : (offset.startsWith("-") ? -1 : 1) *
         (Number(offset.slice(1, 3)) * 60 + Number(offset.slice(-2)));
-  parsed.setUTCHours(Number(clock[1]), Number(clock[2]) - minutes, Number(clock[3] ?? 0));
-  return parsed;
+  const milliseconds = Number((clock[4] ?? "").slice(0, 3).padEnd(3, "0"));
+  parsed.setUTCHours(
+    Number(clock[1]),
+    Number(clock[2]) - minutes,
+    Number(clock[3] ?? 0),
+    milliseconds,
+  );
+  return { sourceDate, instant: parsed };
 }
 
 function signedAmount(value: string) {
@@ -147,7 +157,7 @@ export function previewFinanceCsv(
   if (new Set(headers.filter(Boolean)).size !== headers.filter(Boolean).length)
     return { problem: "Two columns have the same heading. Choose an unambiguous export." };
   const rows: ImportedFinanceRecord[] = [];
-  const ids = new Map<string, string>();
+  const ids = new Map<string, ImportedFinanceRecord>();
   const occurrences = new Map<string, number>();
   let duplicates = 0;
   let unsupported = 0;
@@ -177,8 +187,9 @@ export function previewFinanceCsv(
           : "Line " + line + " has no amount. The file needs an Amount column.",
       };
     const dateText = get("date", "datetime", "dateandtime", "initiateddate");
-    let date = parseDate(dateText);
-    if (date instanceof Date) {
+    const posting = parseDate(dateText);
+    let date = posting?.sourceDate;
+    if (posting?.instant) {
       if (!timezone)
         return { problem: "Set your account timezone before importing timestamped transactions." };
       // Reuse one formatter across the whole export, including large statements.
@@ -195,7 +206,7 @@ export function previewFinanceCsv(
         };
       }
       const parts = Object.fromEntries(
-        calendar.formatToParts(date).map((part) => [part.type, part.value]),
+        calendar.formatToParts(posting.instant).map((part) => [part.type, part.value]),
       );
       date = `${parts.year}-${parts.month}-${parts.day}`;
     }
@@ -250,8 +261,21 @@ export function previewFinanceCsv(
     );
     if (merchant.length > 240 || (notes?.length ?? 0) > 4000 || stable.length > 512)
       return { problem: "Line " + line + " exceeds the supported field length." };
+    // Before the signed-direction parser, the first name or sender won even
+    // for outgoing payments. Reproduce that digest input only for comparison.
+    const legacyMerchant =
+      get("name", "from", "to", "merchant", "description") || "Imported transaction";
     const facts: Omit<ImportedFinanceRecord, "externalId" | "identified"> = {
       date,
+      ...(posting?.instant
+        ? {
+            timestamp: {
+              instant: posting.instant.toISOString(),
+              sourceDate: posting.sourceDate,
+              legacyExternalId: `${posting.sourceDate}:${legacyMerchant}:${raw}:${index}`,
+            },
+          }
+        : {}),
       amount: Math.abs(raw),
       direction,
       merchant,
@@ -264,23 +288,29 @@ export function previewFinanceCsv(
     // Keep anonymous identity compatible with pre-sign exports. Two opposite
     // signs on the same bank ID are conflicting evidence, never duplicates.
     const identity = financeCsvIdentity(facts);
-    const signedIdentity = identity + (facts.providerDirection ?? "");
-    if (stable) {
-      if (ids.has(stable)) {
-        if (ids.get(stable) !== signedIdentity)
-          return { problem: "Line " + line + " reuses a transaction ID with different details." };
-        duplicates++;
-        continue;
-      }
-      ids.set(stable, signedIdentity);
+    const previous = stable ? ids.get(stable) : undefined;
+    if (previous) {
+      if (
+        financeCsvIdentity(previous) !== identity ||
+        previous.providerDirection !== facts.providerDirection ||
+        (previous.timestamp &&
+          facts.timestamp &&
+          previous.timestamp.instant !== facts.timestamp.instant)
+      )
+        return { problem: "Line " + line + " reuses a transaction ID with different details." };
+      if (facts.timestamp) previous.timestamp ??= facts.timestamp;
+      duplicates++;
+      continue;
     }
     const ordinal = (occurrences.get(identity) ?? 0) + 1;
     occurrences.set(identity, ordinal);
-    rows.push({
+    const row = {
       ...facts,
       identified: !!stable,
       externalId: stable || "fallback:" + identity + ":" + ordinal,
-    });
+    };
+    if (stable) ids.set(stable, row);
+    rows.push(row);
   }
   const dates = rows.map((row) => row.date).sort();
   return {

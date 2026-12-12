@@ -199,7 +199,12 @@ import {
 } from "./finance/ledger-relationships.js";
 import { createFinanceLedgerService } from "./finance/ledger-service.js";
 import { supersedeFinanceMaintenanceLineage } from "./finance/maintenance-rebuild.js";
-import { normalizedMerchant, titleCaseMerchant } from "./finance/merchant-identity.js";
+import {
+  normalizedMerchant,
+  payrollDescriptor,
+  payrollSourceLabel,
+  titleCaseMerchant,
+} from "./finance/merchant-identity.js";
 import { createFinanceMerchantService } from "./finance/merchant-service.js";
 import { readPaydayBasis } from "./finance/payday-read.js";
 import { resolvePayrollLinks } from "./finance/payroll-links.js";
@@ -3621,11 +3626,7 @@ export function createFinanceService({
     id: row.id,
     lastObservedDate: row.lastObservedDate,
     nextExpectedDate: row.nextExpectedDate,
-    payer: row.payer.startsWith("manual:")
-      ? row.displayName
-      : row.accountId && row.payer.endsWith(`:${row.accountId}`)
-        ? row.payer.slice(0, -row.accountId.length - 1)
-        : row.payer,
+    payer: payrollSourceLabel(row),
     source: row.source,
     status: row.status,
   });
@@ -3797,18 +3798,11 @@ export function createFinanceService({
       .select()
       .from(financeIncomeStreams)
       .where(eq(financeIncomeStreams.userId, userId));
-    const sourceKey = (row: PaySource) => {
-      if (!row.accountId) return row.payer;
-      // Imported payers can retain the bank's original casing and spacing. Normalize
-      // the label like a deposit, never the account id or a manual source identifier.
-      const suffix = `:${row.accountId}`;
-      const label = row.payer.startsWith("manual:")
-        ? row.displayName
-        : row.payer.endsWith(suffix)
-          ? row.payer.slice(0, -suffix.length)
-          : row.payer;
-      return normalizedMerchant(label) + suffix;
-    };
+    const storedPayers = new Set(knownPay.map((row) => row.payer));
+    const payrollKey = (label: string, accountId: string) =>
+      `${payrollDescriptor(label)}:${accountId}`;
+    const sourceKey = (row: PaySource) =>
+      row.accountId ? payrollKey(payrollSourceLabel(row), row.accountId) : row.payer;
     const bySource = new Map<string, PaySource[]>();
     for (const stream of knownPay) {
       const key = sourceKey(stream);
@@ -3871,12 +3865,12 @@ export function createFinanceService({
       ) {
         // Split deposits and identical processor labels on different accounts must each
         // reach review. A bank description alone cannot identify the person's job.
-        const key = `${normalizedMerchant(item.merchant)}:${item.accountId}`;
+        const key = payrollKey(item.merchant, item.accountId);
         const deposits = incomeByPayer.get(key) ?? [];
         deposits.push(item);
         incomeByPayer.set(key, deposits);
       } else if (item.direction === "income" || item.providerDirection === "income") {
-        const key = `${normalizedMerchant(item.merchant)}:${item.accountId}`;
+        const key = payrollKey(item.merchant, item.accountId);
         const dates = disqualified.get(key) ?? new Set<string>();
         dates.add(item.transactionDate);
         disqualified.set(key, dates);
@@ -3886,8 +3880,7 @@ export function createFinanceService({
         expensesByMerchant.set(key, [...(expensesByMerchant.get(key) ?? []), item]);
       }
     }
-    // The bill matcher removes processor suffixes such as #123. Manual
-    // payroll requires the exact normalized label, including those digits.
+    // A manual source additionally requires the exact original punctuation.
     const exactName = (name: string) =>
       name.normalize("NFKC").toLowerCase().trim().replace(/\s+/gu, " ");
     const depositsForStream = (row: PaySource) => {
@@ -3919,6 +3912,22 @@ export function createFinanceService({
     for (const [payer, deposits] of incomeByPayer) {
       if (disputed.has(payer)) continue;
       const matches = bySource.get(payer) ?? [];
+      if (!matches.length) {
+        // A previous inferred key may still occupy this storage slot. When both
+        // stored labels lost the reference, never infer a second active stream.
+        // The same number may arrive with and without the old # or * prefix.
+        if (
+          storedPayers.has(payer) ||
+          deposits.some((deposit) => {
+            const legacy = `${normalizedMerchant(deposit.merchant)}:${deposit.accountId}`;
+            return (
+              legacy !== payer &&
+              bySource.get(legacy)?.some((source) => !source.payer.startsWith("manual:"))
+            );
+          })
+        )
+          continue;
+      }
       const existing = matches.filter((row) => row.status !== "paused");
       // Two user-confirmed jobs with the same descriptor are not proof that
       // either one received this deposit. Never advance both, pick the newest

@@ -8581,6 +8581,122 @@ describe.sequential("finance service", () => {
     expect(await service.recoverFinanceCreation(intent, auth)).toEqual({ state: "removed" });
   });
 
+  async function payrollDeposits(
+    userId: string,
+    accountId: string,
+    merchant: string,
+    amount: number,
+  ) {
+    await database.db.insert(financeTransactions).values(
+      ["2026-06-05", "2026-06-19", "2026-07-03", "2026-07-17"].map((transactionDate) => ({
+        userId,
+        accountId,
+        merchant,
+        transactionDate,
+        amount,
+        currencyCode: "USD",
+        direction: "income" as const,
+      })),
+    );
+  }
+
+  it("keeps recurring payroll processor references separate on the same account", async () => {
+    const { account, userId, service } = await manualFinanceFixture("pay-identifiers");
+    await payrollDeposits(userId, account.id, "Acme Payroll #123", 125000);
+    await payrollDeposits(userId, account.id, "Acme Payroll *456", 250000);
+    for (let i = 0; i < 2; i++) {
+      await service.refreshCashflowForUser(userId, { type: "all_outstanding" });
+      const streams = await service.listIncomeStreams(userId);
+      expect(streams).toHaveLength(2);
+      expect(streams.map((row) => row.expectedAmount).sort((a, b) => a - b)).toEqual([1250, 2500]);
+    }
+  });
+
+  it("reuses an active legacy payroll key without reassigning its receipts to the next processor", async () => {
+    const { account, userId, service } = await manualFinanceFixture("active-legacy");
+    await payrollDeposits(userId, account.id, "Acme Payroll #123", 125000);
+    await service.refreshCashflowForUser(userId, { type: "all_outstanding" });
+    const [original] = await service.listIncomeStreams(userId);
+    if (!original) throw new Error("Missing inferred payroll");
+    await database.db
+      .update(financeIncomeStreams)
+      .set({ payer: `acme payroll:${account.id}` })
+      .where(eq(financeIncomeStreams.id, original.id));
+    await payrollDeposits(userId, account.id, "Acme Payroll #456", 250000);
+    for (let i = 0; i < 2; i++) {
+      await service.refreshCashflowForUser(userId, { type: "all_outstanding" });
+      const streams = await service.listIncomeStreams(userId);
+      expect(streams).toHaveLength(2);
+      expect(streams.find((row) => row.id === original.id)).toMatchObject({
+        expectedAmount: 1250,
+        displayName: "Acme Payroll #123",
+        status: "active",
+        revision: original.revision,
+      });
+      expect(streams.find((row) => row.id !== original.id)).toMatchObject({
+        expectedAmount: 2500,
+        displayName: "Acme Payroll #456",
+      });
+    }
+  });
+
+  it.each([
+    "raw",
+    "legacy",
+    "manual",
+    "unidentified",
+  ] as const)("respects paused %s payroll without treating distinct numbered deposits as the old provider", async (mode) => {
+    const { account, userId, service } = await manualFinanceFixture("pay-legacy");
+    const id = crypto.randomUUID();
+    const payer =
+      mode === "raw"
+        ? ` ACME PAYROLL #123:${account.id.toUpperCase()}  `
+        : mode === "manual"
+          ? `manual:${id}`
+          : `acme payroll:${account.id}`;
+    await database.db.insert(financeIncomeStreams).values({
+      userId,
+      id,
+      accountId: account.id,
+      displayName: mode === "unidentified" ? "Acme Payroll" : "Acme Payroll #123",
+      payer,
+      cadence: "biweekly",
+      confidence: 10000,
+      expectedAmount: 125000,
+      amountTolerance: 0,
+      source: "user",
+      status: "paused",
+      sourceCurrencyCode: "USD",
+    });
+    await payrollDeposits(userId, account.id, "Acme   Payroll #123", 125000);
+    if (mode === "unidentified") {
+      // One deposit can arrive without the punctuation later used for the same reference.
+      // Inspect the full group, even when the first label does not need legacy normalization.
+      await database.db.insert(financeTransactions).values({
+        userId,
+        accountId: account.id,
+        transactionDate: "2026-05-22",
+        merchant: "Acme Payroll 123",
+        amount: 125000,
+        currencyCode: "USD",
+        direction: "income",
+      });
+    }
+    if (mode !== "unidentified")
+      await payrollDeposits(userId, account.id, "Acme Payroll #456", 250000);
+    // A legacy key that lost its digits still owns the unsuffixed storage slot.
+    if (mode === "legacy") await payrollDeposits(userId, account.id, "Acme Payroll", 125000);
+    for (let i = 0; i < 2; i++) {
+      await service.refreshCashflowForUser(userId, { type: "all_outstanding" });
+      const streams = await service.listIncomeStreams(userId);
+      expect(streams.find((row) => row.id === id)).toMatchObject({ status: "paused", revision: 1 });
+      const others = streams.filter((row) => row.id !== id);
+      if (mode === "unidentified") expect(others).toEqual([]);
+      else
+        expect(others).toMatchObject([{ displayName: "Acme Payroll #456", expectedAmount: 2500 }]);
+    }
+  });
+
   it("keeps the same payroll descriptor on different accounts available as separate review evidence", async () => {
     const userId = crypto.randomUUID();
     await database.db.insert(users).values({

@@ -137,19 +137,26 @@ function signedAmount(value: string) {
   return amount !== 0 && Math.abs(amount) <= maxFinanceStoredAmount ? amount : null;
 }
 
+/** Imported notes can be edited by the owner. Only statement facts identify
+ * an anonymous posting or bridge exports where the bank adds or drops IDs.
+ * Include the sign before assigning ordinals, separately from the current
+ * transfer classification. The version keeps old note-based hashes distinct. */
 export function financeCsvIdentity(
   item: Pick<
     ImportedFinanceRecord,
-    "amount" | "date" | "direction" | "merchant" | "currencyCode" | "notes"
-  >,
+    "amount" | "date" | "direction" | "merchant" | "currencyCode"
+  > & {
+    providerDirection?: ImportedFinanceRecord["providerDirection"] | null;
+  },
 ) {
   return JSON.stringify([
+    "posting-v2",
     item.date,
     item.direction,
     Math.round(item.amount * 100),
     item.currencyCode,
     item.merchant,
-    item.notes,
+    item.direction === "transfer" ? (item.providerDirection ?? null) : null,
   ]);
 }
 
@@ -305,14 +312,11 @@ export function previewFinanceCsv(
         ? { providerDirection: raw > 0 ? "income" : "expense" }
         : {}),
     };
-    // Keep anonymous identity compatible with pre-sign exports. Two opposite
-    // signs on the same bank ID are conflicting evidence, never duplicates.
     const identity = financeCsvIdentity(facts);
     const previous = stable ? ids.get(stable) : undefined;
     if (previous) {
       if (
         financeCsvIdentity(previous) !== identity ||
-        previous.providerDirection !== facts.providerDirection ||
         (previous.timestamp &&
           facts.timestamp &&
           previous.timestamp.instant !== facts.timestamp.instant)
@@ -326,7 +330,7 @@ export function previewFinanceCsv(
       continue;
     }
     const ordinal = (occurrences.get(identity) ?? 0) + 1;
-    occurrences.set(identity, ordinal);
+    if (!stable) occurrences.set(identity, ordinal);
     const row = {
       ...facts,
       identified: !!stable,

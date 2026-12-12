@@ -128,7 +128,7 @@ export async function prepareFinanceImport(
       date: item.transactionDate,
       amount: item.amount / 100,
       merchant: item.merchant,
-      notes: item.notes,
+      providerDirection: item.providerDirection,
       direction: item.direction,
       currencyCode: item.currencyCode ?? destination.currencyCode,
     });
@@ -137,14 +137,51 @@ export async function prepareFinanceImport(
     existingGroups.set(key, ids);
     groupsById.set(item.providerTransactionId, ids);
   }
-  const anonymousIds = new Set<string>();
-  for (const [key, group] of existingGroups) {
-    for (const id of group) if (id.startsWith("anonymous:")) anonymousIds.add(id);
-    // Older clients hashed anonymous ordinals without retaining the namespace.
-    for (let n = 1; n <= group.size; n++) {
-      const legacy = digest(`${input.provider}:anonymous:fallback:${key}:${n}`);
-      if (group.has(legacy)) anonymousIds.add(legacy);
-    }
+  // Distinguish early signed imports from the original sign-reversing
+  // parser when neither ID nor currency is labelled. A recreated legacy
+  // digest proves the signed parser was used. Either copy may keep the
+  // original note. Never use a changed annotation to prove a new purchase.
+  const signedDigests = new Set<string>();
+  if (
+    existing.some(
+      (item) =>
+        !item.currencyCode &&
+        item.providerTransactionId &&
+        /^[a-f0-9]{64}$/.test(item.providerTransactionId),
+    )
+  ) {
+    const counts = new Map<string, number>();
+    const remember = (facts: unknown[]) => {
+      const key = JSON.stringify(facts);
+      const ordinal = (counts.get(key) ?? 0) + 1;
+      counts.set(key, ordinal);
+      const id = digest(`${input.provider}:anonymous:fallback:${key}:${ordinal}`);
+      if (byId.has(id)) signedDigests.add(id);
+    };
+    for (const item of existing)
+      remember([
+        item.transactionDate,
+        item.direction,
+        item.amount,
+        item.currencyCode,
+        item.merchant,
+        item.notes,
+      ]);
+    for (const row of parsed.rows)
+      remember([
+        row.date,
+        row.direction,
+        Math.round(row.amount * 100),
+        row.currencyCode,
+        row.merchant,
+        row.notes,
+      ]);
+  }
+  // Before the ID namespace, anonymous ordinals included editable notes.
+  // A bare digest cannot prove a distinct provider ID from the posting alone.
+  // Keep such matches uncertain unless the original import audit proves more.
+  function anonymousOrUnlabelled(id: string) {
+    return id.startsWith("anonymous:") || /^[a-f0-9]{64}$/.test(id);
   }
   const repairs: Array<{ id: string; revision: bigint; direction: "expense" | "income" }> = [];
   let duplicates = parsed.duplicates;
@@ -153,7 +190,14 @@ export async function prepareFinanceImport(
   // The original importer discarded offsets, used unprefixed hashes and
   // omitted the currency. Never borrow a neighboring modern posting.
   function historical(id: string) {
-    return !instants.has(id) && /^[a-f0-9]{64}$/.test(id) && byId.get(id)?.currencyCode === null;
+    const prior = byId.get(id);
+    return (
+      !instants.has(id) &&
+      !signedDigests.has(id) &&
+      /^[a-f0-9]{64}$/.test(id) &&
+      prior?.currencyCode === null &&
+      prior.direction !== "transfer"
+    );
   }
   function exact({ row }: Candidate, id: string) {
     const prior = byId.get(id);
@@ -176,7 +220,7 @@ export async function prepareFinanceImport(
         "conflict",
         "A transaction ID is already recorded with different details. Review the original entry.",
       );
-    if (alternateDay) ambiguous++;
+    if (alternateDay || (!row.identified && prior.notes !== row.notes)) ambiguous++;
     else if (row.providerDirection && !prior.providerDirection && row.identified) {
       repairs.push({
         id: prior.id,
@@ -193,18 +237,20 @@ export async function prepareFinanceImport(
   const remaining = unmatched.filter(
     (c) => c.dayId === c.providerTransactionId || !exact(c, c.dayId),
   );
-  function overlap({ row, key, legacyId }: Candidate, mode: "instant" | "day") {
+  function overlap({ row, key }: Candidate, mode: "instant" | "day", unsigned = false) {
     const stamp = row.timestamp;
-    if (mode === "instant" && !stamp) return false;
-    const group = existingGroups.get(key);
+    if ((mode === "instant" && !stamp) || (unsigned && !row.providerDirection)) return false;
+    const group = existingGroups.get(
+      unsigned ? financeCsvIdentity({ ...row, providerDirection: null }) : key,
+    );
     if (!group) return false;
     for (const id of group) {
-      if (row.identified && !anonymousIds.has(id) && id !== legacyId) continue;
+      if (row.identified && !anonymousOrUnlabelled(id)) continue;
       if (mode === "instant" && stamp && instants.get(id) !== Date.parse(stamp.instant)) continue;
       if (mode === "day" && stamp && instants.has(id)) continue;
       // On the printed day, compare old records using the original parser's
       // sign convention. A modern credit can look like a historical debit.
-      if (row.legacy.sourceDate === row.date && historical(id) && !anonymousIds.has(id)) continue;
+      if (row.legacy.sourceDate === row.date && historical(id)) continue;
       group.delete(id);
       ambiguous++;
       return true;
@@ -214,6 +260,9 @@ export async function prepareFinanceImport(
   const unresolved = remaining
     .filter((c) => !overlap(c, "instant"))
     .filter((c) => !overlap(c, "day"))
+    // Match old unsigned transfers only after consuming all evidenced signs.
+    .filter((c) => !overlap(c, "instant", true))
+    .filter((c) => !overlap(c, "day", true))
     .filter(({ legacyId }) => {
       if (!historical(legacyId) || !groupsById.get(legacyId)?.delete(legacyId)) return true;
       ambiguous++;
@@ -281,8 +330,7 @@ export async function prepareFinanceImport(
     if (!id || !historical(id) || !groupsById.get(id)?.has(id)) continue;
     const key = legacyKey(prior.transactionDate, prior.merchant, prior.direction, prior.amount);
     const group = historicalGroups.get(key) ?? { anonymous: 0, unknown: new Set<string>() };
-    if (anonymousIds.has(id)) group.anonymous++;
-    else group.unknown.add(id);
+    group.unknown.add(id);
     historicalGroups.set(key, group);
   }
   const records = unresolved

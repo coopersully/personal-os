@@ -4130,6 +4130,153 @@ describe.sequential("finance service", () => {
       service.importCsv({ ...input, previewRevision: summary.revision }, context),
     ).rejects.toMatchObject({ code: "conflict" });
   });
+  it.each([
+    ["", "new-id"],
+    ["old-id", ""],
+    ["", ""],
+  ])("holds a CSV overlap after a note changes (%s to %s)", async (initial, incoming) => {
+    const { service, context, userId } = await manualFinanceFixture("csv-edit");
+    const wallet = await service.createAccount(
+      {
+        balance: null,
+        currencyCode: "USD",
+        name: "Wallet",
+        institution: "Venmo",
+        provider: "venmo",
+      },
+      context,
+    );
+    const input = (...rows: string[]) => ({
+      accountId: wallet.id,
+      provider: "venmo" as const,
+      csv: [
+        "Date,Type,Amount (total),Name,Note,ID",
+        ...rows.map((row) => "2026-07-01,Payment,-20,Shop," + row),
+      ].join("\n"),
+    });
+    await service.importCsv(input("Lunch," + initial), context);
+    await database.db
+      .update(financeTransactions)
+      .set({ notes: "Work lunch" })
+      .where(eq(financeTransactions.accountId, wallet.id));
+    for (const note of ["Lunch", "Edited", ""]) {
+      const next = input(note + "," + incoming);
+      const preview = await service.previewCsv(userId, next);
+      expect(preview).toMatchObject({ importable: 0, ambiguous: 1 });
+      await expect(
+        service.importCsv({ ...next, previewRevision: preview.revision }, context),
+      ).resolves.toMatchObject({ imported: 0, ambiguous: 1 });
+    }
+    const repeated = input("Lunch," + incoming, "Second meal," + (incoming ? "second-id" : ""));
+    await expect(service.previewCsv(userId, repeated)).resolves.toMatchObject({
+      importable: 1,
+      ambiguous: 1,
+    });
+    const saved = await database.db
+      .select()
+      .from(financeTransactions)
+      .where(eq(financeTransactions.accountId, wallet.id));
+    expect(saved).toMatchObject([{ notes: "Work lunch" }]);
+  });
+  it("holds an unlabelled signed digest even when the user edited its note and the account has no currency", async () => {
+    const { service, userId, context } = await manualFinanceFixture("csv-legacy-note");
+    const wallet = await service.createAccount(
+      {
+        name: "Old wallet",
+        balance: null,
+        currencyCode: null,
+        institution: "Venmo",
+        provider: "venmo",
+      },
+      context,
+    );
+    const key = JSON.stringify(["2026-07-01", "expense", 2000, null, "Shop", "Lunch"]);
+    await database.db.insert(financeTransactions).values({
+      accountId: wallet.id,
+      userId,
+      transactionDate: "2026-07-01",
+      merchant: "Shop",
+      notes: "Edited",
+      amount: 2000,
+      direction: "expense",
+      currencyCode: null,
+      providerTransactionId: createHash("sha256")
+        .update(`venmo:anonymous:fallback:${key}:1`)
+        .digest("hex"),
+    });
+    const input = {
+      accountId: wallet.id,
+      provider: "venmo" as const,
+      csv: "Date,Type,Amount (total),Name,Note,ID\n2026-07-01,Payment,-20,Shop,Lunch,new-ref",
+    };
+    await expect(service.previewCsv(userId, input)).resolves.toMatchObject({
+      importable: 0,
+      ambiguous: 1,
+    });
+  });
+  it.each([
+    "2026-07-01",
+    "2026-07-01T16:00Z",
+  ])("reconciles opposite signed anonymous transfers by source direction on %s", async (date) => {
+    const { service, context, userId } = await manualFinanceFixture("transfer-sign");
+    const wallet = await service.createAccount(
+      {
+        balance: null,
+        currencyCode: "USD",
+        name: "Wallet",
+        institution: "Venmo",
+        provider: "venmo",
+      },
+      context,
+    );
+    const input = (...amounts: string[]) => ({
+      accountId: wallet.id,
+      provider: "venmo" as const,
+      csv: [
+        "Date,Type,Amount (total),Name",
+        ...amounts.map((amount) => date + ",Standard Transfer," + amount + ",Bank"),
+      ].join("\n"),
+    });
+    await service.importCsv(input("-20"), context);
+    await expect(service.previewCsv(userId, input("20"))).resolves.toMatchObject({
+      importable: 1,
+      duplicates: 0,
+      ambiguous: 0,
+    });
+    await service.importCsv(input("20"), context);
+    for (const amounts of [["20", "-20"], ["-20", "20"], ["20"], ["-20"]]) {
+      const next = input(...amounts);
+      const preview = await service.previewCsv(userId, next);
+      expect(preview).toMatchObject({ importable: 0, duplicates: amounts.length, ambiguous: 0 });
+      await expect(
+        service.importCsv({ ...next, previewRevision: preview.revision }, context),
+      ).resolves.toMatchObject({ imported: 0, skipped: amounts.length });
+    }
+    const prior = await database.db
+      .select()
+      .from(financeTransactions)
+      .where(eq(financeTransactions.accountId, wallet.id));
+    expect(prior).toHaveLength(2);
+    // Prior clients generated one unsigned ordinal sequence for both signs.
+    for (const [i, entry] of prior.entries()) {
+      const oldIdentity = JSON.stringify([date, "transfer", 2000, "USD", "Bank", null]);
+      const hash = createHash("sha256")
+        .update("venmo:anonymous:fallback:" + oldIdentity + ":" + (i + 1))
+        .digest("hex");
+      await database.db
+        .update(financeTransactions)
+        .set({ providerTransactionId: "anonymous:" + hash })
+        .where(eq(financeTransactions.id, entry.id));
+    }
+    await expect(service.previewCsv(userId, input("20", "-20"))).resolves.toMatchObject({
+      importable: 0,
+      ambiguous: 2,
+    });
+    await expect(service.previewCsv(userId, input("20", "20"))).resolves.toMatchObject({
+      importable: 1,
+      ambiguous: 1,
+    });
+  });
   it("holds anonymous transfer repairs, including legacy digests, apart from unrelated manual entries", async () => {
     const { service, context, userId } = await manualFinanceFixture("legacy-transfer");
     const wallet = await service.createAccount(

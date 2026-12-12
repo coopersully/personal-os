@@ -87,3 +87,34 @@ describe("CSV posting dates", () => {
       expect(preview(date, "UTC")).toHaveProperty("problem");
   });
 });
+
+describe("CSV source identity", () => {
+  const parse = (...rows: string[]) => {
+    const result = previewFinanceCsv(
+      "venmo",
+      ["Date,Type,Amount (total),Name,Note,ID", ...rows.map((row) => "2026-11-30," + row)].join(
+        "\n",
+      ),
+      "USD",
+    );
+    if ("problem" in result) throw new Error(result.problem);
+    return result.rows;
+  };
+  it("assigns anonymous ordinals by debit or credit independently of row order and stable IDs", () => {
+    const debit = "Standard Transfer,-20,Bank,,";
+    const credit = "Standard Transfer,20,Bank,,";
+    const [a, b] = parse(debit, credit);
+    expect(a?.externalId).not.toBe(b?.externalId);
+    expect(parse(credit, debit).map((row) => row.externalId)).toEqual([
+      b?.externalId,
+      a?.externalId,
+    ]);
+    expect(parse(credit)[0]?.externalId).toBe(b?.externalId);
+    expect(parse(debit + "known", debit)[1]?.externalId).toBe(a?.externalId);
+  });
+  it("keeps the same identity across note edits while preserving repeated purchases", () => {
+    const [first, second] = parse("Payment,-20,Shop,Lunch,", "Payment,-20,Shop,Work lunch,");
+    expect(first?.externalId).not.toBe(second?.externalId);
+    expect(parse("Payment,-20,Shop,Edited,")[0]?.externalId).toBe(first?.externalId);
+  });
+});

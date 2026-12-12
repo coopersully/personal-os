@@ -434,6 +434,7 @@ export function createOpenApiDocument(apiBaseUrl: string) {
         TaskCreateInput: {
           additionalProperties: false,
           properties: {
+            activeReminder: { type: "boolean" },
             dueAt: { format: "date-time", type: ["string", "null"] },
             estimateMinutes: { maximum: 1440, minimum: 5, type: ["integer", "null"] },
             idempotencyKey: { format: "uuid", type: "string" },
@@ -481,6 +482,7 @@ export function createOpenApiDocument(apiBaseUrl: string) {
           additionalProperties: false,
           minProperties: 1,
           properties: {
+            activeReminder: { type: "boolean" },
             dueAt: { format: "date-time", type: ["string", "null"] },
             estimateMinutes: { maximum: 1440, minimum: 5, type: ["integer", "null"] },
             expectedRevision: { minimum: 1, type: "integer" },
@@ -1167,7 +1169,7 @@ export function createOpenApiDocument(apiBaseUrl: string) {
         get: {
           security: [{ cookieAuth: [] }, { sessionAuth: [] }],
           description:
-            "Human-session-only paginated inventory of opted-in incomplete tasks/reminders, including all overdue ages and the next 24 hours. Cursors are owner-bound and expire after five minutes.",
+            "Human-session-only paginated inventory of opted-in incomplete tasks/reminders, including all overdue ages and the next 24 hours. Shared tasks alert only their current assignee. Unassigned shared tasks are excluded. Cursors are owner-bound and expire after five minutes.",
           parameters: [
             { name: "cursor", in: "query", schema: { type: "string" } },
             {
@@ -2003,7 +2005,18 @@ export function createOpenApiDocument(apiBaseUrl: string) {
           requestBody: jsonRequest("TaskRevisionInput", false),
           "x-successor-operation": "POST /v1/tasks/{id}/trash",
         },
-        get: { ...taskRead("Task"), parameters: [taskIdParameter] },
+        get: {
+          ...taskRead("Task"),
+          parameters: [
+            taskIdParameter,
+            queryParameter("purpose", {
+              type: "string",
+              enum: ["due-alert"],
+              description:
+                "Restrict a fallback read to the current alert recipient. Other readers receive 404.",
+            }),
+          ],
+        },
         patch: {
           ...taskWrite("Task updated", "TaskUpdateInput"),
           parameters: [taskIdParameter],

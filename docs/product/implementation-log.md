@@ -731,9 +731,11 @@ Corrections to the iPhone work in the entry below, on the same branch.
   remain outside this first mobile workspace pass. Container icon/color metadata is editable but
   the mobile directory currently uses semantic list/project icons.
 
-## Local Active cards reconciliation
+## Active cards reconciliation on the feature branch
 
-The current baseline uses 0187 and 0188 for card storage and defaults. Earlier branch histories below are historical evidence only. Divergent preview ledgers require separate reconciliation.
+The current baseline uses 0187 and 0188 for card storage and defaults. Earlier branch histories below are historical evidence only. The [preview procedure](../issues/pr-345-active-cards.md) completes the archived ledger before adoption.
+The daily brief, desktop card inventory and fallback source reads filter shared Tasks by assignment.
+These changes are pending release.
 
 ## 2026-11-05 — Active cards migration catchup (branch implementation)
 

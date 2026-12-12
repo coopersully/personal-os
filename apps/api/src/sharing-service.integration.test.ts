@@ -1,5 +1,6 @@
 import { resolve } from "node:path";
 import {
+  activeReminderPreferences,
   createDatabaseClient,
   type DatabaseClient,
   friendships,
@@ -184,7 +185,23 @@ describe.sequential("friends and shared Projects", () => {
   });
 
   it("lets members add, complete and reopen Tasks that stay in the owner's account", async () => {
-    const added = await createTask("sam", { projectId, title: "Pack the kitchen" });
+    await database.db.insert(activeReminderPreferences).values({
+      userId: ids.sam,
+      defaultActiveReminder: false,
+      defaultTaskActiveReminder: true,
+      revision: 1,
+    });
+    const added = await createTask("sam", {
+      projectId,
+      title: "Pack the kitchen",
+      dueAt: dueToday,
+    });
+    expect(added.activeReminder).toBe(true);
+    for (const who of ["avery", "sam"] as const) {
+      expect(await cards(who)).not.toContain(added.id);
+      expect(await alerts(who)).not.toContain(added.id);
+    }
+    await tasks.update(added.id, { dueAt: null }, as("sam"));
     const [row] = await database.db.select().from(reminders).where(eq(reminders.id, added.id));
     expect(row).toMatchObject({ createdByUserId: ids.sam, userId: ids.avery, taskListId: listId });
     await expect(

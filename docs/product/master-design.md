@@ -714,6 +714,10 @@ their values during migration. Account defaults are editable on browser/mobile; 
 save only through the authenticated desktop bridge on that Mac. Tasks and Notifications link here
 instead of duplicating editable preferences.
 
+For [shared Projects](../specs/friends-and-shared-projects.md), due alerts and cards follow
+the current assignee. Unassigned shared Tasks alert nobody. Changing assignment changes
+who receives alerts without changing the item flag or members’ editing rights.
+
 All due active items appear independently without pagination or a visible-card cap. Cards start
 at minimum size; completing one reclaims its area while siblings retain placement. Dock-aware
 perimeter/neighbor slots exclude occupied anchors and preview full card footprints. Touching cards

@@ -4752,6 +4752,14 @@ export function createFinanceService({
     previewFinanceAccountDuplicate: canonicalAccounts.previewDuplicate,
     resolveFinanceAccountDuplicate: canonicalAccounts.resolveDuplicate,
     getFinanceTransaction: canonicalLedger.getTransaction,
+    async getSpendingTransactions(userId: string, ids: string[], tx: FinanceReadExecutor) {
+      if (!ids.length) return [];
+      const rows = await tx
+        .select()
+        .from(financeTransactions)
+        .where(and(eq(financeTransactions.userId, userId), inArray(financeTransactions.id, ids)));
+      return enrichTransactions(rows, tx);
+    },
     removeFinanceTransaction: canonicalLedger.removeTransaction,
     splitFinanceTransaction: canonicalLedger.splitTransaction,
     classifyFinanceTransactions: canonicalLedger.classifyTransactions,

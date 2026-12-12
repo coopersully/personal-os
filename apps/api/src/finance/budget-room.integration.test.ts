@@ -1037,6 +1037,28 @@ describe.sequential("Canonical budget status category room", () => {
       financeRolloverLeftover: "goal",
       financeRolloverLeftoverGoalId: crypto.randomUUID(),
     });
+    const unsupported = await service.getFinanceBudgetRollover(f.owner.id, "2026-10");
+    expect(unsupported).toMatchObject({
+      carriedIntoCurrent: { lines: [] },
+      provisionalCarry: { lines: [{ cents: 3500 }] },
+      evidence: { provisionalMonths: ["2026-10"] },
+      close: { verification: "provisional" },
+    });
+    expect((await readRoom(f)).categories[0]).toMatchObject({
+      carriedInCents: 0,
+      observedRemainingCents: 9000,
+      estimatedUsableCents: null,
+    });
+    await database.db.insert(financeTransactionCoverage).values({
+      userId: f.owner.id,
+      accountId: f.account.id,
+      fromDate: "2026-10-01",
+      throughDate: "2026-10-31",
+      timezone: "America/New_York",
+      currencyCode: "USD",
+      evidenceRef: "verified-october",
+      recordedAt: now,
+    });
     const carried = await service.getFinanceBudgetRollover(f.owner.id, "2026-10");
     expect(carried.close?.close).toMatchObject({
       carryOutCents: 3500,
@@ -1054,6 +1076,17 @@ describe.sequential("Canonical budget status category room", () => {
       observedCents: 1000,
       observedRemainingCents: 12500,
     });
+    await database.db
+      .update(financeBudgetAllocations)
+      .set({ allocationKey: "Groceries" })
+      .where(eq(financeBudgetAllocations.budgetVersionId, f.budget.id));
+    const changed = await transaction(f, { amount: 500, transactionDate: "2026-10-16" });
+    const corrected = await service.getFinanceBudgetRollover(f.owner.id);
+    expect(corrected.carriedIntoCurrent.lines).toMatchObject([{ key: "Groceries", cents: 3000 }]);
+    await database.db.delete(financeTransactions).where(eq(financeTransactions.id, changed.id));
+    expect(
+      (await service.getFinanceBudgetRollover(f.owner.id)).carriedIntoCurrent.lines,
+    ).toMatchObject([{ key: "Groceries", cents: 3500 }]);
     await expect(service.getFinanceBudgetRollover(f.owner.id, "2026-11")).rejects.toMatchObject({
       code: "invalid_request",
     });
@@ -1091,6 +1124,36 @@ describe.sequential("Canonical budget status category room", () => {
           .returning()
       )[0],
     );
+    const billId = crypto.randomUUID();
+    await database.db.insert(financeRecurringObligations).values({
+      id: billId,
+      userId: f.owner.id,
+      accountId: f.account.id,
+      merchant: "GEICO",
+      displayName: "Renamed premium",
+      kind: "bill",
+      cadence: "yearly",
+      expectedAmount: 3000,
+      amountTolerance: 100,
+      nextExpectedDate: "2027-10-20",
+      confidence: 9000,
+      source: "inferred",
+      status: "active",
+    });
+    await database.db.insert(financeRecurringObligations).values({
+      userId: f.owner.id,
+      accountId: f.account.id,
+      merchant: "OTHER",
+      displayName: "Renamed premium",
+      kind: "bill",
+      cadence: "yearly",
+      expectedAmount: 3000,
+      amountTolerance: 100,
+      nextExpectedDate: "2027-10-20",
+      confidence: 9000,
+      source: "inferred",
+      status: "active",
+    });
     await database.db.insert(financeBudgetAllocations).values([
       {
         userId: f.owner.id,
@@ -1108,23 +1171,10 @@ describe.sequential("Canonical budget status category room", () => {
         kind: "spending",
         lineGroup: "fixed",
         setAside: true,
+        obligationId: billId,
         amount: 4000,
       },
     ]);
-    await database.db.insert(financeRecurringObligations).values({
-      userId: f.owner.id,
-      accountId: f.account.id,
-      merchant: "GEICO",
-      displayName: "Car insurance",
-      kind: "bill",
-      cadence: "yearly",
-      expectedAmount: 3000,
-      amountTolerance: 100,
-      nextExpectedDate: "2027-10-20",
-      confidence: 9000,
-      source: "inferred",
-      status: "active",
-    });
     // The premium was filed under food, the set-aside's only budgeted neighbour.
     await transaction(f, { amount: 3000, merchant: "GEICO", transactionDate: "2026-10-20" });
     await transaction(f, { amount: 2500, transactionDate: "2026-10-15" });
@@ -1137,5 +1187,13 @@ describe.sequential("Canonical budget status category room", () => {
     });
     expect(lines.find((line) => line.key === "food")).toMatchObject({ spentCents: 2500 });
     expect(read.close?.close?.unbudgetedSpentCents).toBe(0);
+    await database.db
+      .delete(financeRecurringObligations)
+      .where(eq(financeRecurringObligations.id, billId));
+    const lost = await service.getFinanceBudgetRollover(f.owner.id);
+    expect(
+      lost.close?.close?.lines.find((line) => line.lineClass === "set_aside")?.spentCents,
+    ).toBe(0);
+    expect(lost.close?.verification).toBe("provisional");
   });
 });

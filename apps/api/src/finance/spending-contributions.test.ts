@@ -409,6 +409,41 @@ describe("recognized Spending contributions", () => {
     expect(projectFinanceSpending(evidence, { ...scope, accountIds: [] }).netCents).toBe(0);
   });
 
+  it("qualifies elapsed days separately and never lets old foreign evidence taint the month", () => {
+    const covered = input({
+      coverageIntervals: [
+        {
+          id: "statement",
+          userId: "owner",
+          accountId: account.id,
+          currencyCode: "USD",
+          fromDate: "2026-03-07",
+          throughDate: "2026-03-09",
+          timezone: scope.timezone,
+          recordedAt: new Date("2026-03-09T10:00:00Z"),
+          evidenceRef: "statement",
+        },
+      ],
+      transactions: [tx("outside", { currencyCode: "EUR", transactionDate: "2020-01-01" })],
+    });
+    const horizon = { ...scope, through: "2026-03-10" };
+    const quiet = projectFinanceSpending(covered, horizon);
+    expect(quiet.coverage).toBe("complete");
+    expect(quiet.bins.map((row) => row.coverage)).toEqual([
+      "complete",
+      "complete",
+      "complete",
+      "unknown",
+    ]);
+    covered.transactions.push(tx("foreign", { currencyCode: "EUR" }));
+    expect(projectFinanceSpending(covered, horizon).bins.map((row) => row.coverage)).toEqual([
+      "complete",
+      "partial",
+      "complete",
+      "unknown",
+    ]);
+  });
+
   it("uses local calendar days across DST without shifting date-only records", () => {
     const result = projectFinanceSpending(
       input({

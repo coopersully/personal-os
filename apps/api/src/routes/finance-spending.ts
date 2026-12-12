@@ -6,6 +6,7 @@ import {
 import type { Hono } from "hono";
 import { z } from "zod";
 import { AppError } from "../errors.js";
+import type { FinanceTransaction as Executor } from "../finance/context.js";
 import type { createFinanceSpendingService } from "../finance/spending-service.js";
 import { selectFinanceSpendingReferences } from "../finance/spending-service.js";
 import type { AppEnv } from "../types.js";
@@ -15,8 +16,8 @@ import { parseBody, requireFeatureAccess, requireScope } from "./support.js";
 export function registerFinanceSpendingRoute(input: {
   app: Hono<AppEnv>;
   spending?: ReturnType<typeof createFinanceSpendingService> | undefined;
-  readTransaction?:
-    | ((userId: string, id: string) => Promise<{ data: FinanceTransaction }>)
+  readTransactions?:
+    | ((userId: string, ids: string[], tx: Executor) => Promise<FinanceTransaction[]>)
     | undefined;
 }) {
   input.app.get(
@@ -77,22 +78,27 @@ export function registerFinanceSpendingRoute(input: {
           })
           .strict(),
       );
-      if (!input.spending || !input.readTransaction)
+      const { spending, readTransactions } = input;
+      if (!spending || !readTransactions)
         throw new AppError("service_unavailable", "Spending transaction detail is unavailable.");
-      const readTransaction = input.readTransaction;
-      const owner = context.get("principal").userId;
-      const dashboard = await input.spending.readSpending(owner, body.filter.query);
-      const selection = selectFinanceSpendingReferences(
-        dashboard,
-        body.filter,
-        body.cursor,
-        body.limit,
-      );
-      const items = await Promise.all(
-        selection.transactionIds.map(async (id) => {
-          const row = (await readTransaction(owner, id)).data;
-          const source = dashboard.transactions.find((item) => item.id === id);
+      return spending.withSnapshot(async (tx) => {
+        const owner = context.get("principal").userId;
+        const dashboard = await spending.readSpending(owner, body.filter.query, tx);
+        const selection = selectFinanceSpendingReferences(
+          dashboard,
+          body.filter,
+          body.cursor,
+          body.limit,
+        );
+        const records = new Map(
+          (await readTransactions(owner, selection.transactionIds, tx)).map((row) => [row.id, row]),
+        );
+        const sources = new Map(dashboard.transactions.map((row) => [row.id, row]));
+        const items = selection.transactionIds.map((id) => {
+          const row = records.get(id);
+          const source = sources.get(id);
           if (
+            !row ||
             !source?.updatedAt ||
             row.updatedAt !== source.updatedAt ||
             row.accountId !== source.accountId
@@ -102,11 +108,11 @@ export function registerFinanceSpendingRoute(input: {
               "A transaction changed while loading. Return to Spending and reopen this selection.",
             );
           return row;
-        }),
-      );
-      const { transactionIds: _ids, ...result } = selection;
-      context.header("Cache-Control", "no-store");
-      return context.json({ ...result, items });
+        });
+        const { transactionIds: _ids, ...result } = selection;
+        context.header("Cache-Control", "no-store");
+        return context.json({ ...result, items });
+      });
     },
   );
 }

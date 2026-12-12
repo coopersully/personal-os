@@ -272,6 +272,7 @@ export function registerFinanceRoutes({
       (context.req.method === "POST" &&
         [
           "/v1/finances/spending/transactions",
+          "/v1/finances/rules/preview",
           "/v1/finances/categorizations/propose",
           "/v1/finances/scenarios/compare",
           "/v1/finances/budget-policies/preview",
@@ -304,7 +305,7 @@ export function registerFinanceRoutes({
   registerFinanceSpendingRoute({
     app,
     spending: financeSpending,
-    readTransaction: finances.getFinanceTransaction,
+    readTransactions: finances.getSpendingTransactions,
   });
   app.get("/v1/finances/position", async (context) => {
     const accountIds = context.req.query("accountIds");

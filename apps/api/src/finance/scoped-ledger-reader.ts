@@ -154,6 +154,41 @@ export async function readScopedFinanceLedger(
     if (ledger.transactions.length > limit) return unavailable("ledger_bound_exceeded");
     if (page.length < financeScopedLedgerReadLimit) break;
   }
+  // A funding debit needs the other card's receipt even when the chart
+  // excludes that account. Include competing funding debits spanning either
+  // side of the five-day receipt window before resolving unique matches.
+  const payments = ledger.transactions.filter(
+    (row) =>
+      !row.pending &&
+      row.direction !== "income" &&
+      row.providerCategoryDetailed === "LOAN_PAYMENTS_CREDIT_CARD_PAYMENT",
+  );
+  if (payments.length) {
+    const bound = (date: string, days: number) =>
+      new Date(Date.parse(date) + days * 86400000).toISOString().slice(0, 10);
+    const possible = await tx
+      .select()
+      .from(financeTransactions)
+      .where(
+        and(
+          eq(financeTransactions.userId, userId),
+          eq(financeTransactions.pending, false),
+          inArray(financeTransactions.amount, [...new Set(payments.map((item) => item.amount))]),
+          gte(postingDay, bound(scope.from, -10)),
+          lte(postingDay, bound(scope.through, 10)),
+          or(
+            eq(financeTransactions.providerCategoryDetailed, "LOAN_PAYMENTS_CREDIT_CARD_PAYMENT"),
+            inArray(financeTransactions.category, ["LOAN_PAYMENTS", "Transfers"]),
+          ),
+        ),
+      )
+      .limit(limit + 1);
+    if (possible.length > limit) return unavailable("ledger_bound_exceeded");
+    ledger.transactions = [
+      ...new Map([...ledger.transactions, ...possible].map((item) => [item.id, item])).values(),
+    ];
+    if (ledger.transactions.length > limit) return unavailable("ledger_bound_exceeded");
+  }
   const requiredTransactions = new Set(ids(ledger.transactions));
   const requiredAllocations = new Set<string>();
   const requiredReimbursements = new Set<string>();

@@ -167,17 +167,20 @@ export async function readFinanceBudgetRoom(input: {
   // A failed rollover read leaves the carry out and says so; it never fails the room. The
   // savepoint keeps a failed query from aborting the rest of this read.
   try {
-    sources.carriedInByCategory = carriedInByCategory(
-      await tx.transaction((savepoint) =>
-        readFinanceBudgetRollover({
-          db,
-          tx: savepoint,
-          userId,
-          asOf,
-          accountIds: scope.accountIds,
-        }),
-      ),
+    const rollover = await tx.transaction((savepoint) =>
+      readFinanceBudgetRollover({
+        db,
+        tx: savepoint,
+        userId,
+        asOf,
+        accountIds: scope.accountIds,
+      }),
     );
+    sources.carriedInByCategory = carriedInByCategory(rollover);
+    if (rollover.provisionalCarry?.lines.length) {
+      sources.provisionalByCategory = carriedInByCategory(rollover, true);
+      sources.carryUnavailable = true;
+    }
   } catch {
     sources.carryUnavailable = true;
   }

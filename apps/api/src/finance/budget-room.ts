@@ -31,6 +31,7 @@ export type BudgetRoomSources = {
   carriedInByCategory?: ReadonlyMap<string, number>;
   /** True when the rollover couldn't be read, so carried money is left out of what's left. */
   carryUnavailable?: boolean;
+  provisionalByCategory?: ReadonlyMap<string, number>;
 };
 export type BudgetCategoryRoom = {
   categoryId: string | null;
@@ -38,6 +39,7 @@ export type BudgetCategoryRoom = {
   budgetCents: number;
   /** Carried over from earlier months; what's left is budget + carried in − spent. */
   carriedInCents: number;
+  provisionalCarryCents?: number;
   observedCents: number | null;
   observedRemainingCents: number | null;
   estimatedUsableCents: number | null;
@@ -153,6 +155,7 @@ export function projectFinanceBudgetRoom(input: BudgetRoomSources): BudgetRoom {
   if (!observedScopeMatches) reasons.add("spending_scope_unavailable");
   if (!spending?.referenceRevision) reasons.add("spending_revision_unavailable");
   if (spending?.source.freshness !== "current") reasons.add("source_not_current");
+  if (input.carryUnavailable) reasons.add("carry_unverified");
   if (snapshot?.coverage !== "complete") reasons.add("transaction_history_incomplete");
   if (snapshot?.qualifications.length) reasons.add("recognition_unresolved");
   if (spending?.currency.unsupported.length) reasons.add("unsupported_currency");
@@ -219,6 +222,9 @@ export function projectFinanceBudgetRoom(input: BudgetRoomSources): BudgetRoom {
         spending?.categories.find((category) => category.id === id)?.label ?? "Budgeted category",
       budgetCents: 0,
       carriedInCents: id ? (input.carriedInByCategory?.get(id) ?? 0) : 0,
+      ...(id && input.provisionalByCategory?.has(id)
+        ? { provisionalCarryCents: input.provisionalByCategory.get(id) ?? 0 }
+        : {}),
       observedCents: null,
       observedRemainingCents: null,
       estimatedUsableCents: null,
@@ -268,7 +274,9 @@ export function projectFinanceBudgetRoom(input: BudgetRoomSources): BudgetRoom {
       cashflow,
       readUnavailableReasons: input.readUnavailableReasons,
       // Absent carry keeps earlier revisions stable.
-      ...(input.carryUnavailable ? { carryUnavailable: true } : {}),
+      ...(input.carryUnavailable
+        ? { carryUnavailable: true, provisional: [...(input.provisionalByCategory ?? [])].sort() }
+        : {}),
       ...(input.carriedInByCategory?.size
         ? {
             carriedIn: [...input.carriedInByCategory].sort(([a], [b]) => a.localeCompare(b)),
@@ -311,6 +319,7 @@ export function budgetRoomCommunication(room: BudgetRoom) {
   const labels: Record<string, string> = {
     ledger_bound_exceeded: "financial evidence exceeds the supported read bound",
     budget_scope_unqualified: "the budget account scope needs qualification",
+    carry_unverified: "earlier carry is unverified and excluded",
     transaction_history_incomplete: "transaction history is incomplete",
     obligation_completeness_unknown: "confirmed obligation coverage is incomplete",
     protection_unknown: "the protected cash floor is not confirmed",
@@ -325,7 +334,7 @@ export function budgetRoomCommunication(room: BudgetRoom) {
       row.observedRemainingCents === null
         ? []
         : [
-            `${row.label}: ${format(row.observedRemainingCents)} remaining from observed spending against this month's budget${row.carriedInCents ? `, including ${format(row.carriedInCents)} carried over` : ""}.${row.estimatedUsableCents === null ? " This is not usable cash." : ` Estimated usable room before payday: ${format(row.estimatedUsableCents)}.`}`,
+            `${row.label}: ${format(row.observedRemainingCents)} remaining from observed spending against this month's budget${row.carriedInCents ? `, including ${format(row.carriedInCents)} carried over` : ""}.${row.provisionalCarryCents ? ` Provisional carry of ${format(row.provisionalCarryCents)} is excluded.` : ""}${row.estimatedUsableCents === null ? " This is not usable cash." : ` Estimated usable room before payday: ${format(row.estimatedUsableCents)}.`}`,
           ],
     ),
     disclosures:

@@ -12,6 +12,8 @@ import {
 } from "../finance-allocation-projections.js";
 import { type RecognitionInput, resolveFinanceSpendingEvidence } from "./recognition.js";
 import { type SpendingCoverageInterval, spendingDateCoverage } from "./spending-coverage.js";
+import { financeSpendingLocalDate } from "./spending-local-date.js";
+import { spendingQualificationsForScope } from "./spending-qualification-scope.js";
 
 export type SpendingEvidenceInput = Omit<
   RecognitionInput,
@@ -26,17 +28,7 @@ export type SpendingEvidenceInput = Omit<
   coverageIntervals?: SpendingCoverageInterval[];
 };
 
-export function financeSpendingLocalDate(value: string, timezone: string): string {
-  if (/^\d{4}-\d{2}-\d{2}$/.test(value)) return value;
-  const parts = new Intl.DateTimeFormat("en", {
-    timeZone: timezone,
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).formatToParts(new Date(value));
-  const part = (type: string) => parts.find((item) => item.type === type)?.value;
-  return `${part("year")}-${part("month")}-${part("day")}`;
-}
+export { financeSpendingLocalDate } from "./spending-local-date.js";
 
 /** Largest-remainder allocation, with canonical source order breaking ties. */
 function apportion(amounts: number[], shareBps: number, capacities?: number[]): number[] {
@@ -119,7 +111,7 @@ export function projectFinanceSpending(
       item.transactionIds.every((id) => !foreignTransactionIds.has(id)),
     ),
   });
-  const qualifications: FinanceSpendingSnapshot["qualifications"] = [...recognitionQualifications];
+  const unfiltered: FinanceSpendingSnapshot["qualifications"] = [...recognitionQualifications];
   const missingShares = accounts
     .filter(
       (item) =>
@@ -130,7 +122,10 @@ export function projectFinanceSpending(
     .map((item) => item.id)
     .toSorted();
   if (missingShares.length)
-    qualifications.push({ code: "ownership_share_unknown", sourceIds: missingShares });
+    unfiltered.push({ code: "ownership_share_unknown", sourceIds: missingShares });
+  const qualifications = unfiltered.length
+    ? spendingQualificationsForScope(input, scope, unfiltered)
+    : [];
   const coverage =
     input.coverage === "complete" && qualifications.length > 0 ? "partial" : input.coverage;
   const active = activeAllocationsByTransaction(allocations);
@@ -265,17 +260,27 @@ export function projectFinanceSpending(
     }
   }
   const today = financeSpendingLocalDate(input.asOf, scope.timezone);
+  const byDate = new Map<string, FinanceSpendingContribution[]>();
+  for (const item of contributions) {
+    const entries = byDate.get(item.date) ?? [];
+    entries.push(item);
+    byDate.set(item.date, entries);
+  }
   const bins: FinanceSpendingSnapshot["bins"] = [];
   for (let date = scope.from; date <= scope.through; ) {
-    const items = contributions.filter((item) => item.date === date);
+    const items = byDate.get(date) ?? [];
     const netCents = items.reduce((sum, item) => sum + item.netCents, 0);
     const certified =
       input.coverageIntervals === undefined
-        ? coverage
+        ? input.coverage
         : spendingDateCoverage({
             userId: input.userId,
             accounts: accounts
-              .filter((row) => scope.accountIds === null || scope.accountIds.includes(row.id))
+              .filter(
+                (row) =>
+                  row.includeInPlanning &&
+                  (scope.accountIds === null || scope.accountIds.includes(row.id)),
+              )
               .map((row) => ({ id: row.id, currencyCode: row.currencyCode })),
             date,
             timezone: scope.timezone,
@@ -293,7 +298,13 @@ export function projectFinanceSpending(
       coverage:
         date > today
           ? "unknown"
-          : certified === "complete" && qualifications.length
+          : certified === "complete" &&
+              qualifications.length &&
+              spendingQualificationsForScope(
+                input,
+                { ...scope, from: date, through: date },
+                qualifications,
+              ).length
             ? "partial"
             : certified,
       provisional: date === today || items.some((item) => item.pending),
@@ -309,6 +320,7 @@ export function projectFinanceSpending(
     next.setUTCDate(next.getUTCDate() + 1);
     date = next.toISOString().slice(0, 10);
   }
+  const elapsed = bins.filter((bin) => !bin.future);
   const categoryTotals = new Map<string | null, number>();
   for (const item of contributions)
     categoryTotals.set(item.categoryId, (categoryTotals.get(item.categoryId) ?? 0) + item.netCents);
@@ -320,9 +332,9 @@ export function projectFinanceSpending(
     coverage:
       input.coverageIntervals === undefined
         ? coverage
-        : bins.every((row) => row.coverage === "complete")
+        : elapsed.length && elapsed.every((row) => row.coverage === "complete")
           ? "complete"
-          : bins.some((row) => row.coverage !== "unknown")
+          : elapsed.some((row) => row.coverage !== "unknown")
             ? "partial"
             : "unknown",
     contributions,

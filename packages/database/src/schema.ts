@@ -3975,6 +3975,9 @@ export const financeBudgets = pgTable(
     userId: uuid("user_id")
       .notNull()
       .references(() => users.id, { onDelete: "cascade" }),
+    categoryId: uuid("category_id").references(() => financeCategories.id, {
+      onDelete: "set null",
+    }),
     bucketId: uuid("bucket_id").references(() => financeBudgetBuckets.id, {
       onDelete: "set null",
     }),
@@ -4155,6 +4158,11 @@ export const financeBudgetAllocations = pgTable(
     budgetVersionId: uuid("budget_version_id")
       .notNull()
       .references(() => financeBudgetVersions.id, { onDelete: "cascade" }),
+    /** Set by the server from the durable bill, goal or category and its role. */
+    lineIdentity: text("line_identity"),
+    obligationId: uuid("obligation_id").references(() => financeRecurringObligations.id, {
+      onDelete: "set null",
+    }),
     allocationKey: text("allocation_key").notNull(),
     kind: text("kind").$type<"buffer" | "debt" | "goal" | "savings" | "spending">().notNull(),
     amount: integer("amount_cents").notNull(),

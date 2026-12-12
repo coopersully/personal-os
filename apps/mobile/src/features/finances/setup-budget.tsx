@@ -40,6 +40,7 @@ export type BudgetLine = {
   goalId?: string;
   /** A monthly set-aside for a yearly or quarterly bill. */
   setAside?: boolean;
+  obligationId?: string;
 };
 
 /** Monthly cents for the plan, or null when pay is unknown or does not cover it. */
@@ -191,6 +192,7 @@ export function budgetLines(
       name: `${row.name} set-aside`,
       group: "fixed",
       setAside: true,
+      obligationId: row.billId,
       cents: row.monthlyCents,
       reason: [
         `${formatMoney(row.amountCents / 100, currency)} ${row.cadence === "yearly" ? "a year" : "every 3 months"}${row.nextDate ? `, next due ${monthName(row.nextDate)}` : ""}. Set aside each month so it’s ready.`,
@@ -304,6 +306,7 @@ export function budgetAllocations(
             description: line.reason,
             group: line.group,
             ...(line.setAside ? { setAside: true } : {}),
+            ...(line.obligationId ? { obligationId: line.obligationId } : {}),
           },
     ),
     ...(buffer > 0
@@ -351,6 +354,9 @@ export function versionLines(version: FinanceBudgetVersion) {
           ? { categoryId: allocation.categoryId }
           : {}),
         ...(allocation.kind === "spending" && allocation.setAside ? { setAside: true } : {}),
+        ...(allocation.kind === "spending" && allocation.obligationId
+          ? { obligationId: allocation.obligationId }
+          : {}),
         ...((allocation.kind === "goal" || allocation.kind === "savings") && allocation.goalId
           ? { goalId: allocation.goalId }
           : {}),

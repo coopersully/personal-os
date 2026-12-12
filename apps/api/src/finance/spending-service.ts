@@ -6,14 +6,7 @@ import {
   financeBudgetBuckets,
   financeBudgetTaxonomies,
   financeCategories,
-  financeEconomicEvents,
   financeProviderItems,
-  financeReimbursementMatches,
-  financeReimbursements,
-  financeTransactionAllocations,
-  financeTransactionCoverage,
-  financeTransactionRelationships,
-  financeTransactions,
 } from "@personal-os/database";
 import {
   type FinanceBudgetBaselineQualificationRead,
@@ -23,7 +16,6 @@ import {
   type FinanceSpendingQuery,
   type FinanceSpendingReferenceFilter,
   financeGroupIcon,
-  financeProvenanceSchema,
   financeSpendingDashboardSchema,
   financeSpendingQuerySchema,
   financeSpendingReferenceFilterSchema,
@@ -34,6 +26,8 @@ import type { FinanceTransaction } from "./context.js";
 import { requireScopedLedgerScope, type ScopedFinanceLedger } from "./scoped-ledger-reader.js";
 import { projectFinanceSpendingMonthlyBudget } from "./spending-budget.js";
 import { projectFinanceSpending, type SpendingEvidenceInput } from "./spending-contributions.js";
+import { loadFinanceSpendingEvidence } from "./spending-evidence.js";
+import { spendingDependencies } from "./spending-qualification-scope.js";
 
 type Metadata = {
   accounts: Array<{ id: string; label: string }>;
@@ -49,6 +43,7 @@ export function buildFinanceSpendingDashboard(
   requested: FinanceSpendingQuery,
   metadata: Metadata,
   qualification?: FinanceBudgetBaselineQualificationRead,
+  budgetEvidence: SpendingEvidenceInput = evidence,
 ): FinanceSpendingDashboard {
   const query = financeSpendingQuerySchema.parse(requested);
   const accounts = new Set(metadata.accounts.map((row) => row.id));
@@ -168,22 +163,19 @@ export function buildFinanceSpendingDashboard(
           return result.filter((row) => row.categories.length > 0);
         })();
   const ids = new Set(snapshot.contributions.map((row) => row.transactionId));
+  const { relevant } = spendingDependencies(evidence, query.scope);
   const accountCurrency = new Map(evidence.accounts.map((row) => [row.id, row.currencyCode]));
   const unsupported = new Map<string | null, string[]>();
   // Unsupported evidence remains disclosed with source identity; it is never summed as USD.
   for (const row of evidence.transactions) {
-    if (
-      !accounts.has(row.accountId) ||
-      row.userId !== evidence.userId ||
-      (query.scope.accountIds !== null && !query.scope.accountIds.includes(row.accountId))
-    )
+    if (!accounts.has(row.accountId) || row.userId !== evidence.userId || !relevant.has(row.id))
       continue;
     const currency = row.currencyCode ?? accountCurrency.get(row.accountId) ?? null;
     if (currency !== "USD")
       unsupported.set(currency, [...(unsupported.get(currency) ?? []), row.id]);
   }
   const monthlyBudget = projectFinanceSpendingMonthlyBudget(
-    evidence,
+    budgetEvidence,
     query,
     groups,
     qualification ?? {
@@ -216,8 +208,23 @@ export function buildFinanceSpendingDashboard(
         JSON.stringify({
           scope: snapshot.scope,
           sources: metadata.transactions
+            .filter((row) => relevant.has(row.id))
             .map((row) => ({ id: row.id, updatedAt: row.updatedAt }))
             .sort((a, b) => a.id.localeCompare(b.id)),
+          relationships: evidence.relationships
+            .filter((row) => relevant.has(row.id))
+            .sort((a, b) => a.id.localeCompare(b.id))
+            .map((row) => [row.id, row.relationship, row.transactionIds]),
+          ownership: evidence.accounts
+            .filter((row) => relevant.has(row.id))
+            .sort((a, b) => a.id.localeCompare(b.id))
+            .map((row) => [
+              row.id,
+              row.includeInPlanning,
+              row.ownershipType,
+              row.ownershipShareBps,
+              row.currencyCode,
+            ]),
           contributions: [...snapshot.contributions].sort((a, b) => a.id.localeCompare(b.id)),
           groups: groups
             .map((row) => ({ id: row.id, categoryIds: [...row.categoryIds].sort() }))
@@ -252,10 +259,20 @@ export function createFinanceSpendingService(input: {
   db: Database;
   now: () => Date;
   readBudgetQualification?:
-    | ((userId: string, month: string) => Promise<FinanceBudgetBaselineQualificationRead>)
+    | ((
+        userId: string,
+        month: string,
+        executor?: FinanceTransaction,
+      ) => Promise<FinanceBudgetBaselineQualificationRead>)
     | undefined;
 }) {
   return {
+    withSnapshot<T>(read: (tx: FinanceTransaction) => Promise<T>) {
+      return input.db.transaction(read, {
+        isolationLevel: "repeatable read",
+        accessMode: "read only",
+      });
+    },
     async readSpending(
       userId: string,
       requested: FinanceSpendingQuery,
@@ -276,18 +293,18 @@ export function createFinanceSpendingService(input: {
           accountIds: query.scope.accountIds,
         });
       }
-      const qualification =
-        qualifiedBaseline ??
-        (input.readBudgetQualification &&
-        query.scope.from.slice(0, 7) === query.scope.through.slice(0, 7)
-          ? await input.readBudgetQualification(userId, query.scope.from.slice(0, 7))
-          : undefined);
       const read = <T>(
         fn: (tx: FinanceTransaction) => Promise<T>,
         options: Parameters<Database["transaction"]>[1],
       ) => (executor ? fn(executor) : input.db.transaction(fn, options));
       return read(
         async (tx) => {
+          const qualification =
+            qualifiedBaseline ??
+            (input.readBudgetQualification &&
+            query.scope.from.slice(0, 7) === query.scope.through.slice(0, 7)
+              ? await input.readBudgetQualification(userId, query.scope.from.slice(0, 7), tx)
+              : undefined);
           const accounts = await tx
             .select()
             .from(financeAccounts)
@@ -296,46 +313,26 @@ export function createFinanceSpendingService(input: {
             .select()
             .from(financeProviderItems)
             .where(eq(financeProviderItems.userId, userId));
-          const coverageIntervals = await tx
-            .select()
-            .from(financeTransactionCoverage)
-            .where(eq(financeTransactionCoverage.userId, userId));
-          const rawTransactions =
-            ledger?.transactions ??
-            (await tx
-              .select()
-              .from(financeTransactions)
-              .where(eq(financeTransactions.userId, userId)));
-          const allocations =
-            ledger?.allocations ??
-            (await tx
-              .select()
-              .from(financeTransactionAllocations)
-              .where(eq(financeTransactionAllocations.userId, userId)));
-          const reimbursements =
-            ledger?.reimbursements ??
-            (await tx
-              .select()
-              .from(financeReimbursements)
-              .where(eq(financeReimbursements.userId, userId)));
-          const matches =
-            ledger?.matches ??
-            (await tx
-              .select()
-              .from(financeReimbursementMatches)
-              .where(eq(financeReimbursementMatches.userId, userId)));
-          const relationships =
-            ledger?.relationships ??
-            (await tx
-              .select()
-              .from(financeTransactionRelationships)
-              .where(eq(financeTransactionRelationships.userId, userId)));
-          const events =
-            ledger?.events ??
-            (await tx
-              .select()
-              .from(financeEconomicEvents)
-              .where(eq(financeEconomicEvents.userId, userId)));
+          const asOf = input.now().toISOString();
+          const evidence = await loadFinanceSpendingEvidence(tx, userId, asOf, query.scope, {
+            accounts,
+            ledger,
+          });
+          const transactions = evidence.transactions;
+          const baseline =
+            qualification?.state === "qualified" ? qualification.qualification : null;
+          const budgetEvidence =
+            baseline &&
+            !ledger &&
+            baseline.accountIds.every((id) => accounts.some((row) => row.id === id))
+              ? await loadFinanceSpendingEvidence(
+                  tx,
+                  userId,
+                  asOf,
+                  { ...query.scope, ...baseline.period, accountIds: baseline.accountIds },
+                  { accounts },
+                )
+              : evidence;
           const categories = await tx
             .select()
             .from(financeCategories)
@@ -352,22 +349,11 @@ export function createFinanceSpendingService(input: {
             .select()
             .from(financeBudgetBucketCategories)
             .where(eq(financeBudgetBucketCategories.userId, userId));
-          // Posted removals are physically deleted by sync. Removed pending rows retain a self
-          // pending reference as the canonical storage marker, and must not remain spending.
-          const transactions = rawTransactions.filter(
-            (row) =>
-              !(
-                row.pending &&
-                row.providerTransactionId &&
-                row.pendingTransactionId === row.providerTransactionId
-              ),
-          );
-          const eventById = new Map(events.map((row) => [row.id, row]));
           const itemById = new Map(items.map((row) => [row.id, row]));
           const selected = accounts.filter(
             (row) => query.scope.accountIds === null || query.scope.accountIds.includes(row.id),
           );
-          const asOf = input.now().toISOString();
+
           const selectedSources = selected
             .filter((row) => row.provider === "plaid")
             .map((row) => {
@@ -398,40 +384,7 @@ export function createFinanceSpendingService(input: {
           );
           const activeTaxonomy = taxonomies.find((row) => row.isActive);
           const dashboard = buildFinanceSpendingDashboard(
-            {
-              userId,
-              asOf,
-              accounts,
-              transactions,
-              allocations,
-              reimbursements,
-              matches,
-              // Sync freshness cannot prove history; explicit statement intervals can.
-              coverageIntervals,
-              coverage: unavailable || stale ? "partial" : "unknown",
-              relationships: relationships.flatMap((row) => {
-                const event = eventById.get(row.economicEventId);
-                const provenance = financeProvenanceSchema.safeParse(row.provenance);
-                if (
-                  !event ||
-                  !provenance.success ||
-                  !["agent", "system", "user"].includes(provenance.data.actorType)
-                )
-                  return [];
-                return [
-                  {
-                    ...row,
-                    eventId: event.id,
-                    eventUserId: event.userId,
-                    createdAt: row.createdAt.toISOString(),
-                    provenanceValidated: true,
-                    provenance: {
-                      actorType: provenance.data.actorType as "agent" | "system" | "user",
-                    },
-                  },
-                ];
-              }),
-            },
+            evidence,
             query,
             {
               accounts: accounts.map((row) => ({ id: row.id, label: row.name })),
@@ -479,6 +432,7 @@ export function createFinanceSpendingService(input: {
               },
             },
             qualification,
+            budgetEvidence,
           );
           if (ledger)
             dashboard.referenceRevision = createHash("sha256")

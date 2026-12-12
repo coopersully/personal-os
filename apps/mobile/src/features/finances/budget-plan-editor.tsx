@@ -36,6 +36,7 @@ interface ResourceDraft {
   sourceId: string;
 }
 interface AllocationDraft {
+  original?: FinanceBudgetAllocation | undefined;
   rowId: number;
   key: string;
   kind: AllocationKind;
@@ -83,6 +84,7 @@ const resourceDraft = (value?: FinanceBudgetResource): ResourceDraft => ({
   sourceId: value?.sourceId ?? "",
 });
 const allocationDraft = (value?: FinanceBudgetAllocation): AllocationDraft => ({
+  original: value,
   rowId: nextRow(),
   key: value?.key ?? "",
   kind: value?.kind ?? "spending",
@@ -107,7 +109,9 @@ function resourceInput(row: ResourceDraft): FinanceBudgetResource {
 }
 /** Only the links that belong to the row's kind are sent; a kind change never carries one over. */
 function allocationInput(row: AllocationDraft): FinanceBudgetAllocation {
+  const original = row.original?.kind === row.kind ? row.original : undefined;
   const base = {
+    ...(original?.group ? { group: original.group } : {}),
     key: row.key.trim(),
     amount: Number(row.amount),
     ...optional("description", row.description),
@@ -116,6 +120,12 @@ function allocationInput(row: AllocationDraft): FinanceBudgetAllocation {
     return {
       ...base,
       kind: "spending",
+      ...(original?.kind === "spending" && original.setAside
+        ? {
+            setAside: true,
+            ...(original.obligationId ? { obligationId: original.obligationId } : {}),
+          }
+        : {}),
       ...optional("categoryId", row.categoryId),
       ...optional("legacyCategory", row.legacyCategory),
     };

@@ -41,9 +41,10 @@ export async function readFinanceMonthlyWork(db: Database, userId: string, at: D
         settings.flexible === "carry_over" ||
         settings.goals === "carry_over" ||
         settings.setAsides === "carry_over";
-      const carried = read
-        ? money(read.carriedIntoCurrent.lines.reduce((sum, line) => sum + line.cents, 0))
-        : null;
+      const carried =
+        read && !read.provisionalCarry
+          ? money(read.carriedIntoCurrent.lines.reduce((sum, line) => sum + line.cents, 0))
+          : null;
       const rollover = read
         ? (({ months, ...rest }) => ({ ...rest, lastClosed: months.at(-1) ?? null }))(read)
         : null;

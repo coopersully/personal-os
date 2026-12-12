@@ -71,6 +71,85 @@ const link = (
 });
 
 describe("recognized Spending contributions", () => {
+  it.each([
+    "split",
+    "personal split",
+    "reimbursable",
+    "cleared",
+    "confirmed",
+  ] as const)("uses the owner's %s decision when a same-amount card receipt arrives", (decision) => {
+    const single = decision !== "split" && decision !== "personal split";
+    const shared = decision === "split" || decision === "reimbursable";
+    const providerCategoryDetailed = "LOAN_PAYMENTS_CREDIT_CARD_PAYMENT";
+    const evidence = input({
+      accounts: [
+        account,
+        { ...account, id: "card", kind: "debt", providerType: "credit", status: "connected" },
+      ],
+      transactions: [
+        tx("funding", {
+          category: !single || decision === "cleared" ? null : "LOAN_PAYMENTS",
+          categoryId: null,
+          categorySource: "user",
+          providerCategoryDetailed,
+        }),
+        tx("receipt", {
+          accountId: "card",
+          direction: "income",
+          providerDirection: "income",
+          category: "Transfers",
+          providerCategoryDetailed,
+        }),
+      ],
+      allocations:
+        decision === "cleared"
+          ? []
+          : [
+              ...(single
+                ? []
+                : [
+                    {
+                      id: "travel",
+                      amount: 600,
+                      categoryId: "travel",
+                      state: "active" as const,
+                      transactionId: "funding",
+                      treatment: "personal" as const,
+                    },
+                  ]),
+              {
+                id: "share",
+                amount: single ? 1000 : 400,
+                categoryId: "share",
+                state: "active",
+                transactionId: "funding",
+                treatment: shared ? "reimbursable" : "personal",
+              },
+            ],
+      reimbursements: shared
+        ? [
+            {
+              id: "claim",
+              allocationId: "share",
+              expectedAmount: 400,
+              receivedAmount: 0,
+              status: "expected",
+            },
+          ]
+        : [],
+    });
+    const spending = projectFinanceSpending(evidence, scope);
+    const gross = shared || !single ? 1000 : 0;
+    expect(spending.netCents).toBe(shared ? 600 : gross);
+    expect(projectFinanceSpending(evidence, { ...scope, basis: "full_outflow" }).netCents).toBe(
+      gross,
+    );
+    expect(recognizeFinanceActivity(evidence)).toMatchObject({
+      postedSpendCents: gross,
+      observedIncomeCents: 0,
+    });
+  });
+
   it("leaves out a card payment only when an observed card received it", () => {
     const cardPayment = "LOAN_PAYMENTS_CREDIT_CARD_PAYMENT";
     const card: SpendingEvidenceInput["accounts"][number] = {

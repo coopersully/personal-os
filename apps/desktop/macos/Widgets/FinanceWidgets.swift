@@ -36,6 +36,8 @@ struct FinanceEntry: TimelineEntry {
   let date: Date
   let display: State
   var result: FinanceWidgetResult? = nil
+  // Only gallery previews render a ready entry without an authenticated snapshot.
+  var timeZone: TimeZone { result?.timeZone ?? .current }
   var state: State {
     if let result, !result.isVisible(in: SharedSnapshotStore.read()) { return .financesOff }
     return display
@@ -169,7 +171,7 @@ struct FinanceWidgetContent: View {
     }
     Spacer(minLength: 0)
     if outOfDate && glance.state != .notSetUp {
-      Text(FinanceGlanceText.asOf(glance, now: entry.date))
+      Text(FinanceGlanceText.asOf(glance, now: entry.date, timeZone: entry.timeZone))
         .font(.caption2).foregroundStyle(.secondary).lineLimit(1)
     }
   }
@@ -179,7 +181,7 @@ struct FinanceWidgetContent: View {
       Text(glance.state.headline)
         .font(.title2.weight(.bold)).foregroundStyle(DesignTokens.Role.foreground)
         .lineLimit(2).minimumScaleFactor(0.8)
-      if let line = FinanceGlanceText.line(glance, now: entry.date) {
+      if let line = FinanceGlanceText.line(glance, now: entry.date, timeZone: entry.timeZone) {
         // The reason can name an amount or a bill: redact it on a locked or shared screen.
         Text(line).font(.callout).foregroundStyle(.secondary).lineLimit(3).privacySensitive()
       }
@@ -197,7 +199,7 @@ struct FinanceWidgetContent: View {
       .foregroundStyle(DesignTokens.Role.foreground)
       .lineLimit(1).minimumScaleFactor(0.6)
       .privacySensitive()
-      if let until = FinanceGlanceText.untilPhrase(left, now: entry.date) {
+      if let until = FinanceGlanceText.untilPhrase(left, now: entry.date, timeZone: entry.timeZone) {
         Text(left.amountCents < 0 ? until : "left \(until)")
           .font(.callout).foregroundStyle(.secondary).lineLimit(2)
       }
@@ -210,9 +212,9 @@ struct FinanceWidgetContent: View {
         Text(glance.state.headline)
           .font(.title3.weight(.bold)).foregroundStyle(DesignTokens.Role.foreground).lineLimit(1)
         if let line = glance.state == .okay
-          ? FinanceGlanceText.leftToSpendLine(glance, now: entry.date)
-            ?? FinanceGlanceText.line(glance, now: entry.date)
-          : FinanceGlanceText.line(glance, now: entry.date)
+          ? FinanceGlanceText.leftToSpendLine(glance, now: entry.date, timeZone: entry.timeZone)
+            ?? FinanceGlanceText.line(glance, now: entry.date, timeZone: entry.timeZone)
+          : FinanceGlanceText.line(glance, now: entry.date, timeZone: entry.timeZone)
         {
           Text(line).font(.callout).foregroundStyle(.secondary).lineLimit(1)
             .minimumScaleFactor(0.85).privacySensitive()

@@ -190,6 +190,54 @@ final class FinanceGlanceTests: XCTestCase {
     XCTAssertNil(decoded.financesVisible)
   }
 
+  func testFinanceDatesFollowOwnerAcrossCacheReloadAndZoneChanges() async throws {
+    let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let store = WidgetSnapshotFileStore(container: directory)
+    var owner = NativeSnapshot(
+      schemaVersion: 1, serverUrl: "https://api.example.com", accountId: "a",
+      generatedAt: "2026-12-08T01:00:00Z", timeZone: "America/New_York", tasks: [], reminders: [],
+      events: [], financeSummary: nil, stale: false).filtered(workspaces: ["finances"])
+    let instant = try XCTUnwrap(parseDate(owner.generatedAt))
+    let json = body.replacingOccurrences(of: "2026-12-11", with: "2026-12-08")
+    let glance = try FinanceGlance.decode(Data(json.utf8))
+    try store.write(owner)
+    let first = try await store.loadFinance(now: instant) { _ in glance }
+    let cache = WidgetSnapshotFileStore(container: directory)
+    let offline = try await cache.loadFinance(now: instant.addingTimeInterval(301)) { _ in
+      throw URLError(.notConnectedToInternet)
+    }
+    XCTAssertTrue(offline.fromCache)
+    for entry in [first, offline] {
+      XCTAssertEqual(entry.timeZone.identifier, "America/New_York")
+      XCTAssertEqual(
+        FinanceGlanceText.leftToSpendLine(
+          entry.glance, now: instant, timeZone: entry.timeZone, locale: us), "$310 left until tomorrow")
+      for (now, payday) in [
+        ("2027-03-15T03:59:00Z", "2027-03-15"), ("2027-11-08T04:59:00Z", "2027-11-08"),
+      ] {
+        XCTAssertEqual(
+          FinanceGlanceText.until(
+            payday, now: try XCTUnwrap(parseDate(now)), timeZone: entry.timeZone, locale: us),
+          "tomorrow")
+      }
+    }
+    owner.timeZone = "Asia/Tokyo"
+    try store.write(owner)
+    XCTAssertFalse(first.isVisible(in: store.read()))
+    let moved = try await store.loadFinance(now: instant) { _ in glance }
+    XCTAssertEqual(
+      FinanceGlanceText.leftToSpendLine(
+        moved.glance, now: instant, timeZone: moved.timeZone, locale: us), "$310 left today")
+    owner.timeZone = "unknown"
+    try store.write(owner)
+    do {
+      _ = try await store.loadFinance(now: instant) { _ in glance }
+      XCTFail("A missing owner calendar must not expose a device-relative payday")
+    } catch FinanceWidgetFailure.unavailable {}
+  }
+
   func testRevocationDuringFinanceRefreshAlsoInvalidatesScheduledEntries() async throws {
     let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)

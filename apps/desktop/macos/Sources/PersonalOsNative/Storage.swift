@@ -228,7 +228,9 @@ struct WidgetSnapshotFileStore {
       var next = snapshot
       next.financeGeneration = nil
       if next.financesVisible == true {
-        if let previous, previous.identity == next.identity, previous.financesVisible == true {
+        if let previous, previous.identity == next.identity, previous.financesVisible == true,
+          previous.timeZone == next.timeZone
+        {
           next.financeGeneration = previous.financeGeneration
         }
         if next.financeGeneration == nil { next.financeGeneration = UUID() }
@@ -247,6 +249,9 @@ struct WidgetSnapshotFileStore {
     let cache = FinanceGlanceCache(container: container)
     guard let snapshot = read() else { throw FinanceWidgetFailure.signedOut }
     guard let key = snapshot.financeIdentity else { throw FinanceWidgetFailure.financesOff }
+    guard let timeZone = TimeZone(identifier: snapshot.timeZone) else {
+      throw FinanceWidgetFailure.unavailable
+    }
     let cached = cache.read(identity: key)
     var fetched: FinanceGlance?
     var failure: Error?
@@ -260,10 +265,11 @@ struct WidgetSnapshotFileStore {
       guard latest.financeIdentity == key else { throw FinanceWidgetFailure.financesOff }
       if let fetched {
         try? cache.write(fetched, identity: key, fetchedAt: now)
-        return FinanceWidgetResult(glance: fetched, identity: key, fromCache: false)
+        return FinanceWidgetResult(glance: fetched, identity: key, timeZone: timeZone, fromCache: false)
       }
       if let cached {
-        return FinanceWidgetResult(glance: cached.glance, identity: key, fromCache: failure != nil)
+        return FinanceWidgetResult(
+          glance: cached.glance, identity: key, timeZone: timeZone, fromCache: failure != nil)
       }
       throw failure ?? FinanceWidgetFailure.unavailable
     }

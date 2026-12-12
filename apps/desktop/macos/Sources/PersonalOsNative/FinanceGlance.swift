@@ -309,6 +309,7 @@ enum FinanceWidgetFailure: Error { case signedOut, financesOff, needsKeychain, u
 struct FinanceWidgetResult {
   let glance: FinanceGlance
   let identity: String
+  let timeZone: TimeZone
   let fromCache: Bool
 
   func isVisible(in snapshot: NativeSnapshot?) -> Bool { snapshot?.financeIdentity == identity }

@@ -7241,20 +7241,25 @@ export const financeMaintenanceExecutionReceipts = pgTable(
 );
 
 /** Explicit complete transaction intervals, supplied by a statement/import writer. */
+export const financeCoverageColumns = () => ({
+  id: uuid("id").primaryKey().defaultRandom(),
+  userId: uuid("user_id")
+    .notNull()
+    .references(() => users.id, { onDelete: "cascade" }),
+  accountId: uuid("account_id").notNull(),
+  fromDate: date("from_date").notNull(),
+  throughDate: date("through_date").notNull(),
+  timezone: text("timezone").notNull(),
+  currencyCode: text("currency_code").notNull(),
+  evidenceRef: text("evidence_ref").notNull(),
+  recordedAt: timestamp("recorded_at", { withTimezone: true }).notNull(),
+});
 export const financeTransactionCoverage = pgTable(
   "finance_transaction_coverage",
   {
-    id: uuid("id").primaryKey().defaultRandom(),
-    userId: uuid("user_id")
-      .notNull()
-      .references(() => users.id, { onDelete: "cascade" }),
-    accountId: uuid("account_id").notNull(),
-    fromDate: date("from_date").notNull(),
-    throughDate: date("through_date").notNull(),
-    timezone: text("timezone").notNull(),
-    currencyCode: text("currency_code").notNull(),
-    evidenceRef: text("evidence_ref").notNull(),
-    recordedAt: timestamp("recorded_at", { withTimezone: true }).notNull(),
+    ...financeCoverageColumns(),
+    invalidatedAt: timestamp("invalidated_at", { withTimezone: true }),
+    invalidationReason: text("invalidation_reason"),
   },
   (table) => [
     foreignKey({
@@ -7273,6 +7278,13 @@ export const financeTransactionCoverage = pgTable(
       sql`length(trim(${table.evidenceRef})) > 0 AND length(trim(${table.timezone})) > 0`,
     ),
   ],
+);
+export const financeActiveTransactionCoverage = pgView("finance_active_transaction_coverage").as(
+  (qb) =>
+    qb
+      .select()
+      .from(financeTransactionCoverage)
+      .where(sql`${financeTransactionCoverage.invalidatedAt} is null`),
 );
 
 /** Shared display identity; connection grouping never grants execution authority. */

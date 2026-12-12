@@ -4,6 +4,7 @@ export * from "./schema.js";
 // projection using the same column definitions, excluding private archival data.
 import { pgTable } from "drizzle-orm/pg-core";
 import {
+  financeCoverageColumns,
   financeMembershipColumns,
   financeRelationshipColumns,
   financeTransactionColumns,
@@ -28,3 +29,10 @@ export {
   financeEventTransactions as financeMembershipHistory,
   financeTransactionRelationships as financeRelationshipHistory,
 } from "./schema.js";
+
+// Only the disposition writer needs invalidated statement evidence.
+export const financeTransactionCoverage = pgTable(
+  "finance_active_transaction_coverage",
+  financeCoverageColumns(),
+);
+export { financeTransactionCoverage as financeCoverageHistory } from "./schema.js";

@@ -119,6 +119,8 @@ import type {
   FinanceSpendingQuery,
   FinanceSpendingReferenceFilter,
   FinanceSpendingReferencePage,
+  FinanceStatementAction,
+  FinanceStatementResult,
   FinanceStatus,
   FinanceToolResult,
   FinanceTransaction,
@@ -411,6 +413,14 @@ export function createFinanceApi(request: FinanceRequest) {
           body: JSON.stringify({ filter, ...(cursor ? { cursor } : {}), limit }),
         }),
       );
+    },
+    async manageFinanceStatementCoverage(
+      input: FinanceStatementAction,
+    ): Promise<FinanceStatementResult> {
+      return request("/v1/finances/spending/statements", {
+        method: "POST",
+        body: JSON.stringify(input),
+      });
     },
     async getFinanceSpending(query: FinanceSpendingQuery): Promise<FinanceSpendingDashboard> {
       const search = new URLSearchParams({

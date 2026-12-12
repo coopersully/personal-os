@@ -889,3 +889,51 @@ it("keeps the draft and waits for a successful read if the conflict refresh fail
   expect(h.api.setFinanceTransactionBreakdown).toHaveBeenCalledOnce();
   expectNoInlineResult();
 });
+
+it("locks a conflicted split if the transaction is now pending and a category disappeared", async () => {
+  await openSplits(split);
+  type("Part 1 amount", "30");
+  type("Part 2 amount", "30");
+  const latest = {
+    ...split,
+    pending: true,
+    editRevision: "d".repeat(64),
+    allocations: [allocation("x", "category-gone", 60, 0)],
+  };
+  h.api.getFinanceTransaction.mockResolvedValue({ data: latest });
+  h.api.setFinanceTransactionBreakdown.mockRejectedValueOnce(rejection(409));
+  press("Save splits");
+  await screen.findByText("Pending transactions can’t be split.");
+  expect(screen.getByText("Category unavailable · $60.00 · Mine")).toBeTruthy();
+  expect(save()).toBeDisabled();
+  expect(screen.getByRole("button", { name: "Keep my edits on this version" })).toBeDisabled();
+  expect(h.api.setFinanceTransactionBreakdown).toHaveBeenCalledOnce();
+  expect(h.error).toHaveBeenCalledOnce();
+  expectNoInlineResult();
+});
+
+it.each([
+  true,
+  false,
+])("drops feedback while refreshing a split after the editor closes (conflict %s)", async (conflict) => {
+  const ui = await openSplits(split);
+  type("Part 1 amount", "30");
+  type("Part 2 amount", "30");
+  let release!: (result: unknown) => void;
+  h.api.getFinanceTransaction.mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        release = resolve;
+      }),
+  );
+  if (conflict) h.api.setFinanceTransactionBreakdown.mockRejectedValueOnce(rejection(409));
+  else h.api.setFinanceTransactionBreakdown.mockResolvedValueOnce(split);
+  press("Save splits");
+  await waitFor(() => expect(release).toBeDefined());
+  ui.unmount();
+  await act(async () => release({ data: split }));
+  await waitFor(() => expect(h.dismiss).toHaveBeenCalledWith("feedback"));
+  expect(h.error).not.toHaveBeenCalled();
+  expect(h.success).not.toHaveBeenCalled();
+  expect(h.back).not.toHaveBeenCalled();
+});

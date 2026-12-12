@@ -1089,6 +1089,8 @@ describe.sequential("finance service", () => {
       providerType: "depository" as const,
       providerSubtype,
       providerItemId: "item-sofi",
+      ownershipType: "individual" as const,
+      ownershipShareBps: 10000,
       providerAccountId: `vault-test-${name}`,
       balance,
       currencyCode: "USD",
@@ -2325,7 +2327,7 @@ describe.sequential("finance service", () => {
         { balance: 125, kind: "other" as const, name: "Other asset" },
       ].map((item) =>
         service.createAccount(
-          { ...item, institution: "Wealth fixture", provider: "manual" },
+          { ...item, currencyCode: "USD", institution: "Wealth fixture", provider: "manual" },
           context,
         ),
       ),
@@ -11418,11 +11420,25 @@ describe.sequential("finance service", () => {
     const context = { principal: financePrincipal(owner.id), requestId: "finance-summary" };
     const accounts = await Promise.all([
       service.createAccount(
-        { balance: 1000, institution: "Bank", kind: "cash", name: "Cash", provider: "manual" },
+        {
+          balance: 1000,
+          institution: "Bank",
+          kind: "cash",
+          name: "Cash",
+          currencyCode: "USD",
+          provider: "manual",
+        },
         context,
       ),
       service.createAccount(
-        { balance: -250, institution: "Bank", kind: "debt", name: "Card", provider: "manual" },
+        {
+          balance: -250,
+          institution: "Bank",
+          kind: "debt",
+          name: "Card",
+          currencyCode: "USD",
+          provider: "manual",
+        },
         context,
       ),
       service.createAccount(
@@ -11431,27 +11447,42 @@ describe.sequential("finance service", () => {
           institution: "Broker",
           kind: "investment",
           name: "Fund",
+          currencyCode: "USD",
           provider: "manual",
         },
         context,
       ),
       service.createAccount(
-        { balance: 75, institution: "Home", kind: "other", name: "Asset", provider: "manual" },
+        {
+          balance: 75,
+          institution: "Home",
+          kind: "other",
+          name: "Asset",
+          currencyCode: "USD",
+          provider: "manual",
+        },
         context,
       ),
       service.createAccount(
-        { balance: null, institution: "Wallet", kind: "cash", name: "Unknown", provider: "manual" },
+        {
+          balance: null,
+          institution: "Wallet",
+          kind: "cash",
+          name: "Unknown",
+          currencyCode: "USD",
+          provider: "manual",
+        },
         context,
       ),
     ]);
     const [cashAccount] = accounts;
     if (!cashAccount) throw new Error("Cash account fixture was not created.");
     await expect(service.getWealthSummary(owner.id)).resolves.toMatchObject({
-      cash: 1000,
-      debt: 250,
+      cash: null,
+      debt: -250,
       incomeBasis: "none",
       investments: 500,
-      netWorth: 1325,
+      netWorth: null,
       otherAssets: 75,
     });
     const investmentAccount = accounts[2];
@@ -11473,7 +11504,7 @@ describe.sequential("finance service", () => {
         unresolvedOwnershipAccountIds: [],
       },
       investments: 250,
-      netWorth: 1000,
+      netWorth: null,
       otherAssets: 0,
     });
     await expect(service.listMerchants(owner.id, 1)).resolves.toEqual([]);
@@ -11720,7 +11751,7 @@ describe.sequential("finance service", () => {
       accountSemantics: {
         trustworthy: false,
       },
-      cash: 100,
+      cash: null,
     });
   });
 

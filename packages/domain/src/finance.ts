@@ -454,11 +454,11 @@ export const financeAccountSemanticsSchema = z.object({
 export type FinanceAccountSemantics = z.infer<typeof financeAccountSemanticsSchema>;
 
 export const financeAccountTotalsSchema = z.object({
-  cash: z.number().finite(),
-  debt: z.number().finite(),
-  investments: z.number().finite(),
-  netWorth: z.number().finite(),
-  otherAssets: z.number().finite(),
+  cash: z.number().finite().nullable(),
+  debt: z.number().finite().nullable(),
+  investments: z.number().finite().nullable(),
+  netWorth: z.number().finite().nullable(),
+  otherAssets: z.number().finite().nullable(),
 });
 export type FinanceAccountTotals = z.infer<typeof financeAccountTotalsSchema>;
 
@@ -474,15 +474,15 @@ export const financeWealthSummarySchema = z.object({
   accountSemantics: financeAccountSemanticsSchema,
   /** Planning baseline: the effective stated income when available, otherwise observed trailing income. */
   annualIncome: moneySchema,
-  cash: z.number().finite(),
-  debt: moneySchema,
+  cash: z.number().finite().nullable(),
+  debt: z.number().finite().nullable(),
   incomeBasis: z.enum(["none", "observed", "stated"]),
-  investments: z.number().finite(),
+  investments: z.number().finite().nullable(),
   monthlyIncome: moneySchema,
   monthlyPlanRemaining: z.number().finite().nullable(),
-  netWorth: z.number().finite(),
+  netWorth: z.number().finite().nullable(),
   observedAnnualIncome: moneySchema,
-  otherAssets: z.number().finite(),
+  otherAssets: z.number().finite().nullable(),
   plannedThisMonth: moneySchema,
   statedAnnualIncome: moneySchema.nullable(),
 });

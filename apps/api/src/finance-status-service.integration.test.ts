@@ -98,6 +98,7 @@ describe.sequential("Finance status service", () => {
     const [created] = await database.db
       .insert(financeAccounts)
       .values({
+        currencyCode: "USD",
         balance: state === "blocked" ? null : 5_000_00,
         institution: "Test Bank",
         kind: "cash",
@@ -805,7 +806,7 @@ describe.sequential("Finance status service", () => {
       .where(eq(financeAccounts.id, cashAccount.id));
     await database.db
       .update(financeAccounts)
-      .set({ kind: "debt", ownershipShareBps: 5000, ownershipType: "joint" })
+      .set({ name: "Card", kind: "debt", ownershipShareBps: 5000, ownershipType: "joint" })
       .where(eq(financeAccounts.id, debtAccount.id));
     await database.db
       .update(financeAccounts)
@@ -818,7 +819,7 @@ describe.sequential("Finance status service", () => {
       .where(eq(financeAccounts.id, excludedInvestment.id));
     await database.db
       .update(financeAccounts)
-      .set({ kind: "other", ownershipShareBps: 10000, ownershipType: "individual" })
+      .set({ name: "Asset", kind: "other", ownershipShareBps: 10000, ownershipType: "individual" })
       .where(eq(financeAccounts.id, otherAccount.id));
 
     const status = await service().getFinanceStatus(userId, { type: "all_outstanding" });
@@ -1002,6 +1003,10 @@ describe.sequential("Finance status service", () => {
   it("returns planning evidence before asking for a first budget", async () => {
     const userId = await makeUser("Planning evidence Finance");
     const source = await account(userId, "current");
+    await database.db
+      .update(financeAccounts)
+      .set({ ownershipShareBps: 10000, ownershipType: "individual" })
+      .where(eq(financeAccounts.id, source.id));
     await database.db
       .insert(executionPolicySettings)
       .values({ reviewBypassEnabled: false, userId });

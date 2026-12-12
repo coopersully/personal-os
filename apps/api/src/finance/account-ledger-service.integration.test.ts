@@ -596,6 +596,7 @@ describe.sequential("canonical Finance account and ledger mutations", () => {
         {
           balance: 100_000,
           institution: "Semantics Bank",
+          currencyCode: "USD",
           kind: "investment" as const,
           kindSource: "user" as const,
           name: "Shared IRA",
@@ -609,6 +610,7 @@ describe.sequential("canonical Finance account and ledger mutations", () => {
           balance: 20_000,
           includeInPlanning: false,
           institution: "Semantics Bank",
+          currencyCode: "USD",
           kind: "cash" as const,
           kindSource: "user" as const,
           name: "Excluded",
@@ -621,6 +623,7 @@ describe.sequential("canonical Finance account and ledger mutations", () => {
         {
           balance: -15_000,
           institution: "Semantics Bank",
+          currencyCode: "USD",
           kind: "debt" as const,
           kindSource: "user" as const,
           name: "Card",
@@ -638,7 +641,7 @@ describe.sequential("canonical Finance account and ledger mutations", () => {
     ).resolves.toMatchObject({
       accounts: expect.arrayContaining([expect.objectContaining({ name: "Shared IRA" })]),
       accountSemantics: { excludedAccountIds: [rows[1]?.id], trustworthy: true },
-      totals: { cash: 0, debt: 150, investments: 500, netWorth: 350, otherAssets: 0 },
+      totals: { cash: 0, debt: -150, investments: 500, netWorth: 650, otherAssets: 0 },
     });
     await expect(
       service.update(

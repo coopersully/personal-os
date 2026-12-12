@@ -28,7 +28,7 @@ export type FinanceSpendingAccountInput = {
   connectionId?: string | null;
   includeInPlanning?: boolean;
   /** What the person said the account is; overrides the provider subtype and kind. */
-  confirmedRole?: FinanceAccountRole | null;
+  confirmedRole?: FinanceAccountRole | null | undefined;
 };
 
 export type FinanceSpendingAccountAssumption = {
@@ -51,6 +51,31 @@ const reserveSubtypes = new Set(["savings", "money market", "cd", "hsa"]);
 /** Provider subtypes arrive as "cash management"; tolerate "CASH_MANAGEMENT" too. */
 export function normalizeFinanceProviderSubtype(value: string | null | undefined) {
   return value?.trim().toLowerCase().replaceAll("_", " ") || null;
+}
+
+/** Keep the role and the connection on every projection, including filtered lists. */
+export function financeSpendingAccount(
+  account: FinanceSpendingAccountInput & {
+    providerConnectionId?: string | null | undefined;
+    providerItemRecordId?: string | null;
+    providerItemId?: string | null;
+  },
+): FinanceSpendingAccountInput {
+  return {
+    id: account.id,
+    name: account.name ?? null,
+    kind: account.kind,
+    provider: account.provider,
+    providerSubtype: account.providerSubtype ?? null,
+    includeInPlanning: account.includeInPlanning ?? true,
+    confirmedRole: account.confirmedRole ?? null,
+    connectionId:
+      account.connectionId ??
+      account.providerConnectionId ??
+      account.providerItemRecordId ??
+      account.providerItemId ??
+      null,
+  };
 }
 
 export function classifyFinanceSpendingAccounts(

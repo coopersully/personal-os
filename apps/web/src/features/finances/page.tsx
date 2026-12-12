@@ -1828,7 +1828,7 @@ function FinanceCurrentPosition({
   spentThisMonth,
   wealth,
 }: {
-  cash: number;
+  cash: number | null;
   onConfigureCash: () => void;
   onConfigureSpend: () => void;
   reviewCount: number;
@@ -1876,11 +1876,11 @@ function FinanceCurrentPosition({
                   onClick={metric.onClick}
                   variant="ghost"
                 >
-                  {formatMoney(metric.value)}
+                  {metric.value === null ? "Unavailable" : formatMoney(metric.value)}
                 </ShadcnButton>
               ) : (
                 <strong className="text-2xl font-semibold tabular-nums">
-                  {formatMoney(metric.value)}
+                  {metric.value === null ? "Unavailable" : formatMoney(metric.value)}
                 </strong>
               )}
             </div>
@@ -1943,7 +1943,7 @@ function FinanceBudgetContext({ wealth }: { wealth: FinanceWealthSummary }) {
       <p className="mt-1 text-muted-foreground">
         {incomeKnown
           ? `${formatMoney(wealth.monthlyIncome)} ${wealth.incomeBasis === "stated" ? "stated" : "observed"} monthly income · ${formatMoney(wealth.plannedThisMonth)} already allocated · ${formatMoney(wealth.monthlyPlanRemaining ?? 0)} left to assign.`
-          : `Net worth is ${formatMoney(wealth.netWorth)} (${formatMoney(wealth.investments)} invested). No non-transfer income has been detected yet, so budget limits will not be inferred from transfers.`}
+          : "No non-transfer income has been detected yet, so budget limits will not be inferred from transfers."}
       </p>
     </div>
   );

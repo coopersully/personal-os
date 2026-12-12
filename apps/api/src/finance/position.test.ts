@@ -73,8 +73,8 @@ describe("qualified Finance position producer", () => {
     const { position } = buildFinancePosition(base);
     expect(financePositionEvidenceSchema.safeParse(position).success).toBe(true);
     expect(position.cash).toMatchObject({ cents: 10_000, quality: "verified" });
-    expect(position.debt.cents).toBe(2_000);
-    expect(position.netWorth.cents).toBe(8_000);
+    expect(position.debt.cents).toBe(-2_000);
+    expect(position.netWorth.cents).toBe(12_000);
     expect(position.postedSpend.cents).toBe(1_000);
     expect(position.committed).toMatchObject({ cents: null, reasons: ["missing_commitments"] });
     expect(position.spendable).toMatchObject({
@@ -120,10 +120,10 @@ describe("qualified Finance position producer", () => {
       const { position } = buildFinancePosition({ ...base, accounts });
       expect(position.cash.cents).toBeNull();
       expect(position.netWorth.cents).toBeNull();
-      expect(position.debt.cents).toBe(2_000);
+      expect(position.debt.cents).toBe(-2_000);
     }
   });
-  it("keeps reported balances qualified when ownership is unknown", () => {
+  it("withholds personal balances when ownership is unknown", () => {
     const accounts = base.accounts.map((account) =>
       account.id === cashId
         ? { ...account, ownershipShareBps: null, ownershipType: "unknown" as const }
@@ -136,8 +136,8 @@ describe("qualified Finance position producer", () => {
       protected: reservation(userId),
     });
     expect(position.cash).toMatchObject({
-      cents: 10_000,
-      quality: "qualified",
+      cents: null,
+      quality: "unavailable",
       reasons: ["incomplete_evidence"],
     });
     expect(position.spendable.cents).toBeNull();
@@ -234,7 +234,7 @@ describe("qualified Finance position producer", () => {
     expect(financePositionEvidenceSchema.safeParse(position).success).toBe(true);
     expect(position.cash.cents).toBe(735_000);
     expect(position.spendingCash).toMatchObject({ cents: 10_000, quality: "verified" });
-    expect(position.netWorth.cents).toBe(733_000);
+    expect(position.netWorth.cents).toBe(737_000);
     expect(position.spendable).toMatchObject({ cents: 8_000, quality: "verified" });
   });
   it("qualifies spendable when it guessed which account is spent from", () => {

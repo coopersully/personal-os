@@ -19,6 +19,11 @@ export const financeBudgetResourceSchema = z.object({
     .refine((value) => value.length <= 120, "Use at most 120 characters."),
   kind: z.enum(["income", "reserve_draw", "borrowing", "other"]),
   sourceId: idSchema.optional(),
+  payday: z.boolean().optional(),
+  setupRevision: z
+    .string()
+    .regex(/^[a-f0-9]{64}$/)
+    .optional(),
 });
 export type FinanceBudgetResource = z.infer<typeof financeBudgetResourceSchema>;
 

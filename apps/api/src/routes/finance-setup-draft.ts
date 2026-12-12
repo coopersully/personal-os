@@ -16,7 +16,7 @@ export function registerFinanceSetupDraftRoutes({
   authorize,
 }: {
   app: Hono<AppEnv>;
-  setup: ReturnType<typeof createFinanceSetupDraftService>;
+  setup: Omit<ReturnType<typeof createFinanceSetupDraftService>, "readReviewedDraft">;
   authorize: (context: Context<AppEnv>) => Promise<FinanceMutationContext>;
 }) {
   const root = "/v1/finances/setup/draft";

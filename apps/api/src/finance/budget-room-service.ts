@@ -17,7 +17,7 @@ import {
   financeTransactionCoverage,
 } from "@personal-os/database";
 import type { FinanceBudgetPlanContext, FinanceBudgetVersion } from "@personal-os/domain";
-import { financeSpendingAccount } from "@personal-os/domain";
+import { financeSpendingAccount, selectedBudgetPayday } from "@personal-os/domain";
 import { and, eq } from "drizzle-orm";
 import { AppError } from "../errors.js";
 import {
@@ -188,11 +188,7 @@ export async function readFinanceBudgetRoom(input: {
     scoped.ledger,
   );
   // Only the exact income identity explicitly attached to the approved resources is eligible.
-  // Missing or multiple identities remain unknown; do not guess from a recent bank deposit.
-  const income = budget.resources.filter((resource) => resource.kind === "income");
-  const identities = new Set(income.map((resource) => resource.sourceId));
-  const selectedIncomeStreamId =
-    income.length && identities.size === 1 ? (income[0]?.sourceId ?? null) : null;
+  const selectedIncomeStreamId = selectedBudgetPayday(budget.resources);
   const occurrences = createFinanceRecurringOccurrenceService({ db, now, scopedActuals: true });
   sources.cashflow = await createFinanceBalanceBasisService({
     db,

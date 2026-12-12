@@ -42,16 +42,34 @@ import {
   observesCardPurchases,
   settledCardPaymentIds,
 } from "./card-payment.js";
-import {
-  executeFinanceIdempotently,
-  type FinanceMutationContext,
-  type FinanceTransaction,
-} from "./context.js";
+import { executeFinanceIdempotently, type FinanceMutationContext } from "./context.js";
 import { normalizedMerchant, titleCaseMerchant } from "./merchant-identity.js";
 import { appendFinanceProfile } from "./profile-writer.js";
 import { carrySchedule } from "./schedule-revision.js";
 
-type Reader = Database | FinanceTransaction;
+type Reader = Pick<Database, "select">;
+
+export async function lockSetupSources(tx: Reader, userId: string) {
+  await tx.select({ id: users.id }).from(users).where(eq(users.id, userId)).for("update");
+  await tx
+    .select({ id: financeAccounts.id })
+    .from(financeAccounts)
+    .where(eq(financeAccounts.userId, userId))
+    .orderBy(financeAccounts.id)
+    .for("share");
+  await tx
+    .select({ id: financeIncomeStreams.id })
+    .from(financeIncomeStreams)
+    .where(eq(financeIncomeStreams.userId, userId))
+    .orderBy(financeIncomeStreams.id)
+    .for("update");
+  await tx
+    .select({ id: financeRecurringObligations.id })
+    .from(financeRecurringObligations)
+    .where(eq(financeRecurringObligations.userId, userId))
+    .orderBy(financeRecurringObligations.id)
+    .for("update");
+}
 const spendingWindowDays = 130;
 /** How far back a quarterly or yearly bill's category is looked for. */
 const setAsideHistoryDays = 730;
@@ -404,6 +422,7 @@ export function createFinanceSetupDraftService({ db, now }: { db: Database; now:
   }
 
   return {
+    readReviewedDraft: readDraft,
     getFinanceSetupDraft(userId: string) {
       return db.transaction((tx) => readDraft(tx, userId), {
         isolationLevel: "repeatable read",
@@ -670,29 +689,7 @@ export function createFinanceSetupDraftService({ db, now }: { db: Database; now:
           const stamp = now();
           const userId = context.userId;
           const asOf = await today(tx, userId);
-          // Lock the owner before taking the complete review snapshot. The FK
-          // protects against new child records during confirmation.
-          if (input.reviewRevision) {
-            await tx.select({ id: users.id }).from(users).where(eq(users.id, userId)).for("update");
-            await tx
-              .select({ id: financeAccounts.id })
-              .from(financeAccounts)
-              .where(eq(financeAccounts.userId, userId))
-              .orderBy(financeAccounts.id)
-              .for("share");
-            await tx
-              .select({ id: financeIncomeStreams.id })
-              .from(financeIncomeStreams)
-              .where(eq(financeIncomeStreams.userId, userId))
-              .orderBy(financeIncomeStreams.id)
-              .for("update");
-            await tx
-              .select({ id: financeRecurringObligations.id })
-              .from(financeRecurringObligations)
-              .where(eq(financeRecurringObligations.userId, userId))
-              .orderBy(financeRecurringObligations.id)
-              .for("update");
-          }
+          if (input.reviewRevision) await lockSetupSources(tx, userId);
           const observed =
             input.reviewRevision || input.payReview?.manual ? await readDraft(tx, userId) : null;
           if (input.reviewRevision && observed) {

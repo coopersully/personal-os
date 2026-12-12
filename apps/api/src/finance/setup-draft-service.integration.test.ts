@@ -12,10 +12,15 @@ import {
   migrateDatabase,
   users,
 } from "@personal-os/database";
-import { confirmFinanceSetupDraftInputSchema } from "@personal-os/domain";
+import {
+  confirmFinanceSetupDraftInputSchema,
+  selectedBudgetPayday,
+  setupBudgetResources,
+} from "@personal-os/domain";
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import { and, eq } from "drizzle-orm";
 import { loadFinanceAuthorization } from "./context.js";
+import { createProfileBudgetService } from "./profile-budget-service.js";
 import { createFinanceSetupDraftService } from "./setup-draft-service.js";
 
 const now = new Date("2026-12-06T16:00:00Z");
@@ -660,6 +665,55 @@ describe.sequential("Finance setup draft", () => {
     expect(bills).toHaveLength(2);
   });
 
+  it("keeps the exact source for payday room and rechecks pay before budget approval", async () => {
+    const f = await fixture();
+    const db = database.db;
+    const first = await f.service.getFinanceSetupDraft(f.owner.id);
+    const { draft } = await f.service.confirmFinanceSetupDraft(
+      {
+        reviewRevision: first.reviewRevision,
+        idempotencyKey: crypto.randomUUID(),
+        pay: [{ id: f.stream.id, revision: 1, keep: true }],
+        payReview: {},
+        bills: [],
+      },
+      f.context,
+    );
+    const resources = setupBudgetResources(draft);
+    if (!resources) throw Error("Expected pay resources");
+    expect(selectedBudgetPayday(resources)).toBe(f.stream.id);
+    const budget = createProfileBudgetService({ db, now: () => now });
+    const input = {
+      name: "Monthly plan",
+      effectiveFrom: "2026-12",
+      assumptions: [],
+      rationale: "Current pay",
+      resources,
+      allocations: [{ key: "Buffer", kind: "buffer" as const, amount: 4333.33 }],
+      idempotencyKey: crypto.randomUUID(),
+    };
+    const { data } = await budget.createFinanceBudget(input, f.context);
+    expect(data.resources).toEqual(resources);
+    await db
+      .update(financeIncomeStreams)
+      .set({ revision: 3, expectedAmount: 190000 })
+      .where(eq(financeIncomeStreams.id, f.stream.id));
+    await expect(
+      budget.approveFinanceBudget(
+        {
+          budgetVersionId: data.id,
+          expectedVersion: data.version,
+          expectedProfileVersionId: data.profileVersionId ?? null,
+          approvalSource: "user_instruction",
+          idempotencyKey: crypto.randomUUID(),
+        },
+        f.context,
+      ),
+    ).rejects.toMatchObject({ code: "conflict" });
+    await expect(
+      budget.createFinanceBudget({ ...input, idempotencyKey: crypto.randomUUID() }, f.context),
+    ).rejects.toMatchObject({ code: "conflict" });
+  });
   it("binds all 51 deposits and 201 bills to one displayed revision and rejects a partial or stale review", async () => {
     const f = await fixture();
     const db = database.db;

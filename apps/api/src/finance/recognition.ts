@@ -416,12 +416,23 @@ function recognize(input: RecognitionInput): {
   for (const [groupId, ids] of reconciledTransferGroups) recognizeTransfer(groupId, ids);
 
   const explicitLegs = new Set(relationships.flatMap((item) => item.transactionIds));
+  // A split intentionally leaves the parent category blank. The explicit
+  // breakdown or reimbursable share must win over a bank's payment label,
+  // even when a card receives the same amount later.
+  const hasPurchaseBreakdown = (id: string) => {
+    const allocations = activeAllocations.get(id);
+    return (
+      !!allocations &&
+      (allocations.length > 1 || allocations.some((item) => item.treatment === "reimbursable"))
+    );
+  };
   const cardPayments = settledCardPaymentIds(
     transactions
       .filter(
         (row) =>
           accountById.get(row.accountId)?.includeInPlanning &&
           !explicitLegs.has(row.id) &&
+          !hasPurchaseBreakdown(row.id) &&
           !matchedByCredit.has(row.id) &&
           !transferTransactionIds.has(row.id),
       )

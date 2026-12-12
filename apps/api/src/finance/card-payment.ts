@@ -104,6 +104,7 @@ export function settledCardPaymentIds(
     )
       continue;
     settled.add(payment.id);
+    settled.add(receipt.id);
   }
   return settled;
 }

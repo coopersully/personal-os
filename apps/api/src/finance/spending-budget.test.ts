@@ -113,6 +113,54 @@ function qualified(value: FinanceBudgetBaselineQualificationRead) {
   return value.qualification;
 }
 describe("Whole-month budget usage independent from bubble selection", () => {
+  it("retains certified usage after an unmatched cancellation and a replacement split", () => {
+    const rows: SpendingEvidenceInput = {
+      ...evidence,
+      coverage: "complete",
+      allocations: [
+        {
+          id: id(41),
+          transactionId: id(10),
+          state: "invalidated",
+          categoryId: id(3),
+          amount: 100,
+          treatment: "reimbursable",
+        },
+        {
+          id: id(42),
+          transactionId: id(10),
+          state: "active",
+          categoryId: id(3),
+          amount: 100,
+          treatment: "personal",
+        },
+      ],
+      reimbursements: [
+        {
+          id: id(43),
+          allocationId: id(41),
+          status: "cancelled",
+          expectedAmount: 100,
+          receivedAmount: 0,
+        },
+      ],
+    };
+    const dashboard = buildFinanceSpendingDashboard(rows, query, metadata, baseline);
+    expect(dashboard.snapshot).toMatchObject({ coverage: "complete", netCents: 100 });
+    expect(dashboard.monthlyBudget).toMatchObject({
+      state: "qualified",
+      coverage: "complete",
+      groups: [{ usedCents: 1600 }],
+    });
+    rows.transactions = [
+      ...rows.transactions,
+      { ...transaction(44, 10, "2026-03-09"), direction: "income", providerDirection: "income" },
+    ];
+    rows.matches = [{ creditTransactionId: id(44), reimbursementId: id(43), amount: 10 }];
+    expect(buildFinanceSpendingDashboard(rows, query, metadata, baseline).snapshot.coverage).toBe(
+      "partial",
+    );
+  });
   it("uses exact explicit all-budget-account month and immutable target while bubble shows one day/account", () => {
     const dashboard = buildFinanceSpendingDashboard(evidence, query, metadata, baseline);
     expect(dashboard.snapshot.netCents).toBe(100);

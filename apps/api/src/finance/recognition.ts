@@ -303,6 +303,8 @@ function recognize(input: RecognitionInput): {
         : [];
     }),
   );
+  const allocationById = new Map(input.allocations.map((row) => [row.id, row]));
+  const matchedClaims = new Set(input.matches.map((match) => match.reimbursementId));
   const validReimbursementIds = new Set(
     input.reimbursements
       .filter((reimbursement) => activeAllocationAccount.has(reimbursement.allocationId))
@@ -563,7 +565,18 @@ function recognize(input: RecognitionInput): {
   for (const reimbursement of input.reimbursements) {
     const account = activeAllocationAccount.get(reimbursement.allocationId);
     if (!account) {
-      const allocation = input.allocations.find((item) => item.id === reimbursement.allocationId);
+      const allocation = allocationById.get(reimbursement.allocationId);
+      // A zero-receipt cancellation is history when a new split replaced it.
+      // Any surviving match, missing parent or missing replacement still needs review.
+      if (
+        allocation?.state === "invalidated" &&
+        reimbursement.status === "cancelled" &&
+        reimbursement.receivedAmount === 0 &&
+        !matchedClaims.has(reimbursement.id) &&
+        transactionById.has(allocation.transactionId) &&
+        activeAllocations.get(allocation.transactionId)?.length
+      )
+        continue;
       const transaction = allocation ? transactionById.get(allocation.transactionId) : undefined;
       if (!transaction || inPeriod(transaction)) unresolvedReimbursementIds.add(reimbursement.id);
       continue;

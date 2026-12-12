@@ -14,9 +14,22 @@ import { ReadState } from "./ui";
 
 /** Keep the delivery key on uncertain retries; only a server receipt clears the draft. */
 export function ConversationComposer() {
+  const { transactionId } = useLocalSearchParams<{ transactionId?: string }>();
+  const { owner } = useFinance();
+  const { session } = useAuth();
+  // Navigation is never consent to retarget an unsent or uncertain message.
+  // A remount also isolates a late success callback from the next attachment.
+  return (
+    <MessageDraft
+      key={JSON.stringify([owner, session.epoch(), transactionId])}
+      transactionId={transactionId}
+    />
+  );
+}
+
+function MessageDraft({ transactionId }: { transactionId: string | undefined }) {
   const { api, owner } = useFinance();
   const client = useQueryClient();
-  const { transactionId } = useLocalSearchParams<{ transactionId?: string }>();
   const attachment = useFinanceRead(
     ["transaction", transactionId],
     (api) => {
@@ -28,7 +41,7 @@ export function ConversationComposer() {
   const attached = attachment.data?.data;
   const attachmentBlocked =
     !!transactionId && (!attached || attachment.isError || attached.id !== transactionId);
-  const removeAttachment = () => router.setParams({ transactionId: undefined });
+
   const readiness = useFinanceRead(["conversation-readiness"], (api) =>
     api.getFinanceConversationReadiness(),
   );
@@ -36,7 +49,8 @@ export function ConversationComposer() {
   const { session } = useAuth();
   const epoch = session.epoch();
   // The authenticated QueryClient is cleared on sign-out. Do not put a message in storage.
-  const draftKey = ["finance-message-draft", owner, epoch];
+  const scope = ["finance-message-draft", owner, epoch];
+  const draftKey = [...scope, transactionId ?? null];
   type Draft = { text: string; keys: Record<string, string> };
   const local = useQuery<Draft>({
     queryKey: draftKey,
@@ -57,6 +71,28 @@ export function ConversationComposer() {
   const identity = JSON.stringify([text.trim(), transactionId]);
   const retryKey = client.getQueryData<Draft>(draftKey)?.keys[identity];
   const [pending, setPending] = useState(false);
+  // Removing the chip is an explicit change of intent. Only carry the text
+  // across here, never the delivery key or a draft from another context.
+  const detach = () => {
+    if (text) {
+      const generalKey = [...scope, null];
+      const general = client.getQueryData<Draft>(generalKey);
+      if (general?.text && general.text !== text) {
+        toast.error("Finish your other draft before removing this attachment.");
+        return;
+      }
+      client.setQueryData<Draft>(generalKey, { text, keys: general?.keys ?? {} });
+      if (!retryKey) setText("");
+    }
+    router.setParams({ transactionId: undefined });
+  };
+  const previous = client
+    .getQueriesData<Draft>({ queryKey: scope })
+    .find(
+      ([key, draft]) =>
+        key.length === draftKey.length && key.at(-1) !== (transactionId ?? null) && draft?.text,
+    );
+  const previousId = previous?.[0].at(-1);
   const settle = (key: string) => {
     if (session.epoch() !== epoch) return;
     client.setQueryData<Draft>(draftKey, (old) => {
@@ -133,7 +169,7 @@ export function ConversationComposer() {
         return;
       }
       setValue("");
-      if (current.transactionId) removeAttachment();
+      if (current.transactionId) router.setParams({ transactionId: undefined });
       toast.success("Message sent", { id });
     } catch {
       if (active.current === owner)
@@ -164,6 +200,20 @@ export function ConversationComposer() {
             <Icon name="chevron" color={t.secondary} size={16} />
           </Pressable>
         )}
+        {previous && !text && (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Resume previous draft"
+            onPress={() =>
+              router.setParams({
+                transactionId: typeof previousId === "string" ? previousId : undefined,
+              })
+            }
+            style={{ minHeight: 44, justifyContent: "center" }}
+          >
+            <Text style={{ color: t.ink, fontSize: 16 }}>Resume previous draft</Text>
+          </Pressable>
+        )}
         {!!transactionId && (
           <View
             style={{
@@ -191,7 +241,7 @@ export function ConversationComposer() {
               accessibilityRole="button"
               accessibilityLabel="Remove transaction attachment"
               disabled={pending}
-              onPress={removeAttachment}
+              onPress={detach}
               style={{ width: 44, height: 44, alignItems: "center", justifyContent: "center" }}
             >
               <Icon name="cancel" color={t.secondary} size={18} />

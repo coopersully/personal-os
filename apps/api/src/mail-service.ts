@@ -1366,7 +1366,9 @@ export function createMailService({
       )
         return [];
       const amount = (input.amountCents / 100).toFixed(2).replace(".", "[.]");
-      const exact = `(^|[^[:alnum:]_.,])(${input.currencyCode}[[:space:]]*${amount}|${amount}[[:space:]]*${input.currencyCode})([^[:alnum:]_.,]|$)`;
+      // Sentence punctuation can touch a price. A comma or decimal point
+      // between digits belongs to the number and must not split off a match.
+      const exact = `(?<![[:alnum:]_])(?<![0-9][.,])(${input.currencyCode}[[:space:]]*${amount}|${amount}[[:space:]]*${input.currencyCode})(?![[:alnum:]_]|[.,][0-9])`;
 
       const rows = await db
         .select({

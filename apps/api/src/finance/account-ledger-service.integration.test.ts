@@ -17,6 +17,7 @@ import { eq, inArray } from "drizzle-orm";
 import type { Principal } from "../types.js";
 import { createFinanceAccountService } from "./account-service.js";
 import { loadFinanceAuthorization } from "./context.js";
+import { classifyOwnedTransaction, prepareBreakdown } from "./ledger-allocations.js";
 import { createFinanceLedgerService } from "./ledger-service.js";
 import { reviewedLegs } from "./link-evidence.test-support.js";
 
@@ -744,6 +745,101 @@ describe.sequential("canonical Finance account and ledger mutations", () => {
         .from(financeTransactions)
         .where(eq(financeTransactions.merchant, "Pending split")),
     ).toMatchObject([{ pending: true, currencyCode: "EUR", direction: "expense" }]);
+    const [dining, groceries] = categories;
+    if (!dining || !groceries) throw new Error("Missing classification categories");
+    const choice = {
+      categoryId: categories[0].id,
+      confidence: 0.93,
+      meaning: "Pending meal",
+      rationale: "Known merchant",
+      transactionId: pending.id,
+    };
+    await expect(
+      service.classifyTransactions([choice, choice], "duplicate-classification", context),
+    ).rejects.toThrow(/once/);
+    await expect(
+      service.classifyTransactions(
+        [{ ...choice, transactionId: crypto.randomUUID() }],
+        "missing-classification",
+        context,
+      ),
+    ).rejects.toMatchObject({ code: "not_found" });
+    await expect(
+      service.classifyTransactions([choice], "provisional-classification", context),
+    ).resolves.toMatchObject({
+      data: [{ pending: true, category: "Dining" }],
+    });
+    expect(
+      await database.db
+        .select()
+        .from(financeTransactionAllocations)
+        .where(eq(financeTransactionAllocations.transactionId, pending.id)),
+    ).toEqual([]);
+    for (const [other, error] of [
+      [pending, /same known currency/],
+      [mixed, /Duplicate amounts/],
+    ] as const) {
+      const ids = [other.id, mistake.id];
+      await expect(
+        service.linkTransactions(
+          {
+            transactionIds: ids,
+            relationship: "duplicate",
+            expectedEdits: await reviewedLegs(database.db, userId, ids),
+            idempotencyKey: "bad-duplicate-" + other.id,
+            rationale: "Two charges",
+          },
+          context,
+        ),
+      ).rejects.toThrow(error);
+    }
+    await expect(
+      service.splitTransaction(
+        {
+          transactionId: mistake.id,
+          expectedVersion: 1,
+          idempotencyKey: "unknown-allocation-category",
+          parts: [
+            { amount: 2, categoryId: crypto.randomUUID(), meaning: "First", notes: null },
+            { amount: 3, categoryId: categories[1].id, meaning: "Second", notes: null },
+          ],
+        },
+        context,
+      ),
+    ).rejects.toThrow(/must belong/);
+    await expect(
+      database.db.transaction((tx) =>
+        prepareBreakdown(
+          tx,
+          mistake,
+          {
+            rationale: "Partial amount",
+            allocations: [
+              {
+                amount: 4,
+                categoryId: groceries.id,
+                rationale: "Missing dollar",
+                treatment: "personal",
+              },
+            ],
+          },
+          "user",
+          now,
+        ),
+      ),
+    ).rejects.toThrow(/sum exactly/);
+    await expect(
+      database.db.transaction((tx) =>
+        classifyOwnedTransaction(
+          tx,
+          mistake,
+          { ...dining, userId: crypto.randomUUID() },
+          context,
+          choice,
+          now,
+        ),
+      ),
+    ).rejects.toMatchObject({ code: "not_found" });
     const removal = async (id: string) => {
       const detail = (await service.getTransaction(userId, id)).data;
       if (!detail.editRevision) throw new Error("Missing edit revision.");

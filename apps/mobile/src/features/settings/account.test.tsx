@@ -5,7 +5,6 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { usePageRefresh } from "../../components/page-refresh";
 import { AboutSettingsScreen } from "./about";
 import { ActivitySettingsScreen } from "./activity";
-import { AppearanceSettingsScreen } from "./appearance";
 import { ProfileSettingsScreen } from "./profile";
 import { SecuritySettingsScreen } from "./security";
 
@@ -228,11 +227,6 @@ it("retains an invalid schedule and sends its failure through Sonner", () => {
   expect(h.save).not.toHaveBeenCalled();
   expect(screen.queryByText("Day end must be after day start.")).toBeNull();
   expect((screen.getByLabelText("Day starts") as HTMLInputElement).value).toBe("1100");
-});
-it("persists shared appearance choices", () => {
-  render(<AppearanceSettingsScreen />);
-  fireEvent.change(screen.getByLabelText("Theme"), { target: { value: "dark" } });
-  expect(h.save).toHaveBeenCalledWith({ theme: "dark" });
 });
 it("shows an honest bounded audit history without exposing before/after content", () => {
   h.data = [

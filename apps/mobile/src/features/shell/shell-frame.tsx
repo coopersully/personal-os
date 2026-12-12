@@ -56,7 +56,7 @@ function RailLink({
       onPress={() => shellNavigate(href)}
       style={({ pressed }) => [
         styles.railLink,
-        (active || pressed) && { backgroundColor: t.dark ? "#ffffff12" : "#0000000a" },
+        (active || pressed) && { backgroundColor: t.pressed },
       ]}
     >
       <Icon name={icon} size={22} filled={active} color={active ? tint : t.secondary} />
@@ -128,7 +128,7 @@ function SidebarPage({
       onPress={() => shellNavigate(pageHref(owner, page.name))}
       style={({ pressed }) => [
         styles.page,
-        (selected || pressed) && { backgroundColor: t.dark ? "#ffffff12" : "#0000000a" },
+        (selected || pressed) && { backgroundColor: t.pressed },
       ]}
     >
       <Icon name={page.icon} size={19} filled={selected} color={selected ? tint : t.secondary} />

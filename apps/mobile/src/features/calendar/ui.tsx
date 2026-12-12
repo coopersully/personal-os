@@ -1,11 +1,13 @@
 import type { Calendar, CalendarEvent, LocalDate } from "@personal-os/domain";
 import { router } from "expo-router";
 import { createContext, type PropsWithChildren, useContext } from "react";
-import { Platform, Pressable, Text, View } from "react-native";
+import { Platform, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { Copy as SharedCopy } from "../../components/copy";
 import { FormSave } from "../../components/forms/form-save";
 import { RecordRow } from "../../components/record-row";
-import { radius, spacing, touchTarget, useTheme, workspaceColor } from "../../theme";
+import { Segments as SharedSegments } from "../../components/segments";
+import { radius, spacing, useTheme } from "../../theme";
 import { eventTimeLabel, fallbackEventColor } from "./logic";
 
 export type CalendarsById = ReadonlyMap<string, Calendar>;
@@ -64,18 +66,10 @@ export function Card({ children, rows = false }: PropsWithChildren<{ rows?: bool
 }
 
 export function Copy({ children }: PropsWithChildren) {
-  const t = useTheme();
-  return <Text style={{ color: t.secondary, fontSize: 15, lineHeight: 21 }}>{children}</Text>;
+  return <SharedCopy secondary>{children}</SharedCopy>;
 }
 
-export function SectionTitle({ children }: PropsWithChildren) {
-  const t = useTheme();
-  return (
-    <Text accessibilityRole="header" style={{ color: t.ink, fontSize: 17, fontWeight: "600" }}>
-      {children}
-    </Text>
-  );
-}
+export { SectionTitle } from "../../components/copy";
 
 export function EventRow({
   event,
@@ -99,55 +93,12 @@ export function EventRow({
   );
 }
 
-export function Segments<T extends string>({
-  value,
-  options,
-  onChange,
-}: {
+export function Segments<T extends string>(props: {
   value: T;
   options: readonly T[];
   onChange: (value: T) => void;
 }) {
-  const t = useTheme();
-  return (
-    <View
-      style={{
-        flex: 1,
-        flexDirection: "row",
-        backgroundColor: t.surface,
-        borderRadius: radius.panel,
-        padding: 4,
-        gap: 4,
-      }}
-    >
-      {options.map((option) => (
-        <Pressable
-          key={option}
-          accessibilityRole="button"
-          accessibilityState={{ selected: option === value }}
-          onPress={() => onChange(option)}
-          style={{
-            flex: 1,
-            minHeight: touchTarget,
-            justifyContent: "center",
-            alignItems: "center",
-            borderRadius: radius.menu,
-            backgroundColor: value === option ? t.canvas : "transparent",
-          }}
-        >
-          <Text
-            style={{
-              color: value === option ? workspaceColor(t, "calendar") : t.secondary,
-              fontSize: 15,
-              fontWeight: "600",
-            }}
-          >
-            {option}
-          </Text>
-        </Pressable>
-      ))}
-    </View>
-  );
+  return <SharedSegments stretch {...props} />;
 }
 
 /** Calendar's capture button: the shared floating plus, lifted clear of the native tab bar. */

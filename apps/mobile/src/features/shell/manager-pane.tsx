@@ -80,7 +80,7 @@ export function ManagerPaneToggle({ docked }: { docked: boolean }) {
       onPress={() => (docked ? pane.toggle() : shellNavigate("/messages"))}
       style={({ pressed }) => [
         styles.toggle,
-        (expanded || pressed) && { backgroundColor: t.dark ? "#ffffff12" : "#0000000a" },
+        (expanded || pressed) && { backgroundColor: t.pressed },
       ]}
     >
       <Icon name="comment" size={21} filled={expanded} color={expanded ? t.ink : t.secondary} />

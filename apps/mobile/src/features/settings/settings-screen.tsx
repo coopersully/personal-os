@@ -6,7 +6,6 @@ import { RitualsSettingsScreen } from "../rituals/settings";
 import { FriendsSettingsScreen } from "../sharing/friends";
 import { ActivitySettingsScreen } from "./activity";
 import { AgentsSettingsScreen } from "./agents";
-import { AppearanceSettingsScreen } from "./appearance";
 import { ConnectionsSettingsScreen } from "./connections";
 import { findSettingsDestination, type SettingsDestinationId } from "./navigation";
 import { NotificationsSettingsScreen } from "./notifications";
@@ -27,7 +26,6 @@ export const settingsScreens: Partial<Record<SettingsDestinationId, ComponentTyp
   security: SecuritySettingsScreen,
   friends: FriendsSettingsScreen,
   activity: ActivitySettingsScreen,
-  appearance: AppearanceSettingsScreen,
   goals: GoalsSettingsScreen,
   memory: MemoryScreen,
   rituals: RitualsSettingsScreen,

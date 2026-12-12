@@ -91,12 +91,6 @@
   --calendar-event-accent: #767672;
   --calendar-event-foreground: #343433;
   --calendar-event-muted: #5d5d59;
-  --preview-light-canvas: #faf9f7;
-  --preview-light-surface: #efeeeb;
-  --preview-light-ink: #202024;
-  --preview-dark-canvas: #18181b;
-  --preview-dark-surface: #27272b;
-  --preview-dark-ink: #fafafa;
   --weather-sky-morning-start: var(--surface-strong);
   --weather-sky-morning-end: var(--surface-strong);
   --weather-sky-day-start: var(--surface-strong);
@@ -4340,11 +4334,6 @@ p {
     transform: translateX(0);
   }
 }
-.appearance-picker {
-  display: grid;
-  gap: 8px;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-}
 .choice-card-group {
   display: grid;
   gap: 8px;
@@ -4470,54 +4459,6 @@ p {
 .checkbox-card__title svg {
   height: 1rem;
   width: 1rem;
-}
-.appearance-preview {
-  border: 1px solid transparent;
-  border-radius: var(--radius-lg);
-  display: flex;
-  height: 100%;
-  overflow: hidden;
-  width: 5rem;
-}
-.appearance-preview__pane {
-  display: flex;
-  flex: 1;
-  gap: 0.1875rem;
-  min-width: 0;
-  padding: 0.25rem;
-}
-.appearance-preview__pane--light {
-  background: var(--preview-light-canvas);
-}
-.appearance-preview__pane--dark {
-  background: var(--preview-dark-canvas);
-}
-.appearance-preview__rail {
-  border-radius: 999px;
-  flex: 0 0 0.25rem;
-}
-.appearance-preview__pane--light .appearance-preview__rail {
-  background: var(--preview-light-ink);
-}
-.appearance-preview__pane--dark .appearance-preview__rail {
-  background: var(--preview-dark-ink);
-}
-.appearance-preview__content {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  gap: 0.1875rem;
-  min-width: 0;
-}
-.appearance-preview__content > span {
-  border-radius: 999px;
-  flex: 1;
-}
-.appearance-preview__pane--light .appearance-preview__content > span {
-  background: var(--preview-light-surface);
-}
-.appearance-preview__pane--dark .appearance-preview__content > span {
-  background: var(--preview-dark-surface);
 }
 .settings-choice-group + .settings-choice-group {
   border-top: 0;
@@ -5459,9 +5400,6 @@ p {
     border-left: 0;
     border-top: 0;
     padding-left: 0;
-  }
-  .appearance-picker {
-    grid-template-columns: 1fr;
   }
   .workspace-skeleton__metrics {
     grid-template-columns: 1fr;
@@ -6432,7 +6370,6 @@ p {
 .weather-popover__stats div,
 .choice-card,
 .choice-card[data-state="checked"],
-.appearance-preview,
 .settings-disclosure,
 .event-sheet__blocking {
   border-color: transparent;
@@ -7047,7 +6984,7 @@ html.ritual-window, html.ritual-window body, html.ritual-window #root {
 }
 .settings-page__heading[data-settings-section="calendar"] { --settings-heading-accent: var(--workspace-calendar-accent); }
 .settings-page__heading:is([data-settings-section="tasks"], [data-settings-section="rituals"], [data-settings-section="goals"], [data-settings-section="motives"]) { --settings-heading-accent: var(--workspace-tasks-accent); }
-.settings-page__heading:is([data-settings-section="mail"], [data-settings-section="appearance"]) { --settings-heading-accent: var(--workspace-mail-accent); }
+.settings-page__heading[data-settings-section="mail"] { --settings-heading-accent: var(--workspace-mail-accent); }
 .settings-page__heading[data-settings-section="finances"] { --settings-heading-accent: var(--workspace-finances-accent); }
 .settings-page__icon {
   align-items: center;
@@ -7372,15 +7309,6 @@ html.ritual-window, html.ritual-window body, html.ritual-window #root {
   .wallpaper-choice-row[data-settings-row] > .segmented-control { grid-column: 1; grid-row: 2; }
   .wallpaper-choice-row[data-settings-row] > input[type="color"] { grid-column: 1; grid-row: 3; }
 }
-.appearance-picker .choice-card__content {
-  grid-template-columns: auto minmax(0, 1fr);
-}
-.appearance-picker .choice-card__preview {
-  grid-column: 1 / -1;
-  width: 100%;
-}
-.appearance-picker .appearance-preview { width: 100%; }
-
 .wallpaper-editor__settings [data-slot="field-group"] { padding-inline: 0; gap: 0; }
 
 html.pet-window,

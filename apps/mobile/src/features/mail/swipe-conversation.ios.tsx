@@ -2,9 +2,11 @@ import { useRef, useState } from "react";
 import { Animated, Text, View } from "react-native";
 import { Icon } from "../../components/icons";
 import { useStablePan } from "../../navigation/use-stable-pan";
+import { useTheme } from "../../theme";
 import type { SwipeConversationProps } from "./swipe-conversation";
 
 export function SwipeConversation({ actions, selecting, children, swipe }: SwipeConversationProps) {
+  const t = useTheme();
   const offset = useRef(new Animated.Value(0)).current;
   const [direction, setDirection] = useState(0);
   const actionFor = (dx: number) =>
@@ -59,13 +61,19 @@ export function SwipeConversation({ actions, selecting, children, swipe }: Swipe
             overflow: "hidden",
             alignItems: "center",
             justifyContent: "center",
-            backgroundColor: action.destructive || action.id === "archive" ? "#ba2944" : "#235ec5",
+            // Red means delete; archive and the rest are safe, reversible actions.
+            backgroundColor: action.destructive ? t.destructive : t.primary,
           }}
         >
-          <Icon name={action.icon} color="#ffffff" size={22} />
+          <Icon name={action.icon} color={action.destructive ? t.white : t.onPrimary} size={22} />
           <Text
             numberOfLines={1}
-            style={{ color: "#ffffff", fontSize: 12, fontWeight: "600", textAlign: "center" }}
+            style={{
+              color: action.destructive ? t.white : t.onPrimary,
+              fontSize: 12,
+              fontWeight: "600",
+              textAlign: "center",
+            }}
           >
             {action.label}
           </Text>

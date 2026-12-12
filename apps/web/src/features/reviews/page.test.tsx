@@ -384,7 +384,7 @@ describe("Reviews", () => {
       unavailableDomains: [],
     });
     renderPage();
-    expect(await screen.findByText("You’re caught up")).toBeInTheDocument();
+    expect(await screen.findByText("Nothing needs you")).toBeInTheDocument();
   });
 
   it("shows the rule conditions and proposed action before opening a review", async () => {

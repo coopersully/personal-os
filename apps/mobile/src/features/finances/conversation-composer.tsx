@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import { ActivityIndicator, Pressable, Text, TextInput, View } from "react-native";
 import { toast } from "sonner-native";
 import { Icon } from "../../components/icons";
-import { radius, spacing, useTheme, workspaceColor } from "../../theme";
+import { radius, spacing, useTheme } from "../../theme";
 import { categoryIcon } from "./category-presentation";
 import { useFinance, useFinanceRead } from "./data";
 import { financeLabel, recordAmount } from "./presentation";
@@ -204,9 +204,9 @@ export function ConversationComposer() {
             }}
           >
             {pending ? (
-              <ActivityIndicator color={workspaceColor(t, "finances")} />
+              <ActivityIndicator color={t.ink} />
             ) : (
-              <Icon name="send" filled size={32} color={workspaceColor(t, "finances")} />
+              <Icon name="send" filled size={32} color={t.ink} />
             )}
           </Pressable>
         </View>

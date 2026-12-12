@@ -91,6 +91,7 @@ vi.mock("../../theme", () => ({
   radius: { control: 8 },
   spacing: { md: 12, sm: 8 },
   useTheme: () => ({}),
+  withAlpha: (color: string) => color,
   workspaceColor: () => "green",
 }));
 vi.mock("../../components/icons", () => ({ Icon: () => null }));

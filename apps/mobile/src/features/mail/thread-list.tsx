@@ -740,7 +740,7 @@ export function MailThreadList({
                         : unconnected
                           ? "Your inbox starts here"
                           : scope.kind === "inbox"
-                            ? "You’re all caught up"
+                            ? "Nothing needs you"
                             : snoozed
                               ? "Nothing is snoozed"
                               : `No messages in ${title}`}

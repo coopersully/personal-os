@@ -282,8 +282,10 @@ most 64 KiB, then verifies the `Plaid-Verification` JWT: the algorithm is pinned
 any key lookup, the issue time must be within five minutes, the SHA-256 of the exact body must
 match, and the signature must verify with the key Plaid serves from
 `/webhook_verification_key/get` (shared 15-second transport, 16 KiB response). A rotated key
-verifies only what it signed before `expired_at`. Keys are cached in memory for a day; uncached
-lookups are limited to ten a minute because the request chooses the key id. Unverifiable deliveries
+verifies only what it signed before `expired_at`. Keys are cached in memory for a day. Concurrent
+deliveries for the same key share one lookup, including during an outage. A failed lookup leaves
+no cached failure. Each delivery still requires its own signature and body checks. The limit of ten
+uncached lookups per minute applies across key IDs. Unverifiable deliveries
 get 401 and change nothing. A key lookup that fails, or a database write that fails, gets 503 so
 Plaid redelivers. A verified delivery whose `environment` differs from `PLAID_ENV`, whose type is
 not a transaction sync code, or whose Item is unknown gets 200 and changes nothing.

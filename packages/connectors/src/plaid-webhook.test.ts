@@ -158,6 +158,41 @@ describe("Plaid webhook verification", () => {
     expect(fetchKey).toHaveBeenCalledTimes(10);
   });
 
+  it("shares a failed key lookup and verifies each redelivery independently after recovery", async () => {
+    const { key, privateKey } = signingKey();
+    const { fetchKey, verifier: subject } = verifier([key]);
+    const deliveries = Array.from({ length: 10 }, (_, index) => {
+      const payload = body.replace("item-1", `item-${index}`);
+      return { body: Buffer.from(payload), signature: token(privateKey, payload) };
+    });
+    fetchKey.mockRejectedValue(new Error("offline"));
+    const outage = await Promise.all(deliveries.map(subject.verify));
+    for (const result of outage)
+      expect(result).toEqual({ ok: false, reason: "key_unavailable", retryable: true });
+
+    fetchKey.mockResolvedValue(key);
+    const forged = { body: Buffer.from(body), signature: token(signingKey().privateKey, body) };
+    const [invalid, ...recovered] = await Promise.all([forged, ...deliveries].map(subject.verify));
+    expect(invalid).toMatchObject({ ok: false, reason: "invalid_signature" });
+    expect(recovered).toEqual(deliveries.map(() => ({ ok: true })));
+    expect(fetchKey).toHaveBeenCalledTimes(2);
+  });
+
+  it("keeps concurrent lookups separate during signing key rotation", async () => {
+    const keys = [signingKey("old"), signingKey("new")];
+    const { fetchKey, verifier: subject } = verifier(keys.map(({ key }) => key));
+    const results = await Promise.all(
+      keys.map(({ key, privateKey }) =>
+        subject.verify({
+          body: Buffer.from(body),
+          signature: token(privateKey, body, { kid: key.kid }),
+        }),
+      ),
+    );
+    expect(results).toEqual([{ ok: true }, { ok: true }]);
+    expect(fetchKey).toHaveBeenCalledTimes(2);
+  });
+
   it("refreshes a cached key after a day", async () => {
     const { key, privateKey } = signingKey();
     let clock = now;

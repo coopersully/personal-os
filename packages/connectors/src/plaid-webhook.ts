@@ -63,6 +63,7 @@ export function createPlaidWebhookVerifier(options: {
   now: () => Date;
 }) {
   const cache = new Map<string, { fetchedAt: number; key: PlaidWebhookVerificationKey }>();
+  const pending = new Map<string, Promise<PlaidWebhookVerificationKey>>();
   let lookups: number[] = [];
 
   async function key(keyId: string): Promise<PlaidWebhookVerificationKey> {
@@ -70,18 +71,27 @@ export function createPlaidWebhookVerifier(options: {
     const cached = cache.get(keyId);
     if (cached && nowMs - cached.fetchedAt < keyCacheMs && cached.key.expiredAt === null)
       return cached.key;
+    // Concurrent deliveries share only the key fetch. Each body and signature is checked separately.
+    const active = pending.get(keyId);
+    if (active) return active;
     lookups = lookups.filter((at) => nowMs - at < 60_000);
     if (lookups.length >= maxKeyLookupsPerMinute)
       throw new Error("Plaid webhook key lookups are rate limited.");
     lookups.push(nowMs);
-    const fetched = await options.fetchKey(keyId);
-    cache.delete(keyId);
-    if (cache.size >= maxCachedKeys) {
-      const oldest = cache.keys().next().value;
-      if (oldest !== undefined) cache.delete(oldest);
+    const lookup = options.fetchKey(keyId);
+    pending.set(keyId, lookup);
+    try {
+      const fetched = await lookup;
+      cache.delete(keyId);
+      if (cache.size >= maxCachedKeys) {
+        const oldest = cache.keys().next().value;
+        if (oldest !== undefined) cache.delete(oldest);
+      }
+      cache.set(keyId, { fetchedAt: nowMs, key: fetched });
+      return fetched;
+    } finally {
+      pending.delete(keyId);
     }
-    cache.set(keyId, { fetchedAt: nowMs, key: fetched });
-    return fetched;
   }
 
   function reject(reason: PlaidWebhookRejection, retryable = false): PlaidWebhookVerification {

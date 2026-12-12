@@ -49,6 +49,21 @@ evidence. No live financial actions or deployment are authorized.
   [required check on the refined draft](https://github.com/coopersully/personal-os/actions/runs/48999463706/job/150712455870)
   failed because draft checks do not supply full source verification. The Work map passed.
 
+## December 12 outage replay
+
+- [x] Reproduced ten simultaneous signed deliveries exhausting the lookup allowance for one
+  key during a synthetic outage. All ten immediate retries still returned 503 after recovery.
+- [x] Share only concurrent lookups for the same key and release the pending entry on failure.
+  The in-memory route replay returned ten 503 responses with zero handoffs during the outage,
+  then ten 200 responses with exactly one scheduling handoff per distinct Item. The two waves
+  used two key lookups. The route made no bank data requests or ledger writes.
+- [x] Single-worker Vitest passed all 77 tests in `plaid.test.ts` and `plaid-webhook.test.ts`,
+  including forged signatures during recovery, concurrent rotation and distinct-key rate limits.
+  Biome and the provider network contract passed.
+- [ ] The replay stops at the scheduling boundary. Actual delivery timing and cursor effects
+  still rely on the earlier isolated persistence checks and authorized rollout evidence.
+  Separate sequential outages or distinct key IDs can still exhaust the lookup allowance.
+
 ## Before merge and rollout
 
 - [ ] AC-03, AC-04 and AC-06. Obtain independent review, complete frozen-candidate

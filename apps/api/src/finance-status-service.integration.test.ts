@@ -551,6 +551,10 @@ describe.sequential("Finance status service", () => {
     await planVersion(userId, "2026-08");
     const source = await account(userId, "current");
     await database.db
+      .update(financeAccounts)
+      .set({ ownershipShareBps: 10000, ownershipType: "individual" })
+      .where(eq(financeAccounts.id, source.id));
+    await database.db
       .insert(financeBudgets)
       .values({ category: "Food", limit: 100_000, month: "2026-08", userId });
     const [food, reimbursement] = await database.db
@@ -1017,6 +1021,8 @@ describe.sequential("Finance status service", () => {
     await database.db.insert(financeProfiles).values({
       effectiveDate: "2026-08-01",
       grossAnnualIncome: 72_000_00,
+      expectedNetPay: 600000,
+      payFrequency: "monthly",
       householdSize: 2,
       monthlyHousingCost: 1_800_00,
       reserveTargetMonths: 3,
@@ -1084,6 +1090,10 @@ describe.sequential("Finance status service", () => {
   it("keeps partial month-to-date income visible but missing as a reliable monthly baseline", async () => {
     const userId = await makeUser("Partial income Finance");
     const source = await account(userId, "current");
+    await database.db
+      .update(financeAccounts)
+      .set({ ownershipShareBps: 10000, ownershipType: "individual" })
+      .where(eq(financeAccounts.id, source.id));
     await database.db.insert(financeTransactions).values({
       accountId: source.id,
       amount: 500_00,

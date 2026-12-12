@@ -492,13 +492,13 @@ export type FinanceAccountList = z.infer<typeof financeAccountListSchema>;
 
 export const financeWealthSummarySchema = z.object({
   accountSemantics: financeAccountSemanticsSchema,
-  /** Planning baseline: the effective stated income when available, otherwise observed trailing income. */
+  /** Annual context only. Never use gross salary or raw deposits as available take-home. */
   annualIncome: moneySchema,
   cash: z.number().finite().nullable(),
   debt: z.number().finite().nullable(),
   incomeBasis: z.enum(["none", "observed", "stated"]),
   investments: z.number().finite().nullable(),
-  monthlyIncome: moneySchema,
+  monthlyIncome: moneySchema.nullable(),
   monthlyPlanRemaining: z.number().finite().nullable(),
   netWorth: z.number().finite().nullable(),
   observedAnnualIncome: moneySchema,

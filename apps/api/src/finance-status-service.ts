@@ -55,7 +55,13 @@ import {
 } from "./finance-allocation-projections.js";
 import { forecastCashflow } from "./finance-cashflow.js";
 import { assessFinanceHealth } from "./finance-health.js";
-import { reliableMonthlyCapacity, reliableMonthlyIncome } from "./finance-planning.js";
+import {
+  monthlyAmount,
+  observedNetDeposits,
+  profileMonthlyNet,
+  reliableMonthlyCapacity,
+  reliableMonthlyIncome,
+} from "./finance-planning.js";
 import { selectPlausibleReimbursementCredits } from "./finance-reimbursement-candidates.js";
 import { receiptEligibility, reimbursementTimezone } from "./finance-reimbursement-eligibility.js";
 import { deriveReimbursementStatus } from "./finance-reimbursement-service.js";
@@ -488,8 +494,10 @@ export function createFinanceStatusService({ db, now }: Options) {
         const postedExpenses = currentTransactions.filter(
           (row) => !row.pending && row.direction === "expense",
         );
-        const postedIncome = currentTransactions.filter(
-          (row) => !row.pending && row.direction === "income",
+        const postedIncome = observedNetDeposits(
+          accounts,
+          currentTransactions,
+          matchedCreditAmounts,
         );
         const grossSpending = postedExpenses.reduce((sum, row) => sum + row.amount, 0) / 100;
         const spending =
@@ -499,24 +507,14 @@ export function createFinanceStatusService({ db, now }: Options) {
               personalAllocationCents(row.id, row.amount, activeAllocations, excludedByAllocation),
             0,
           ) / 100;
-        const incomeObserved =
-          postedIncome.reduce(
-            (sum, row) => sum + Math.max(0, row.amount - (matchedCreditAmounts.get(row.id) ?? 0)),
-            0,
-          ) / 100;
-        const activeProfile = latestProfile(profiles, asOf.slice(0, 10));
+        const incomeObserved = postedIncome.reduce((sum, row) => sum + row.amount, 0) / 100;
+        const activeProfile = latestProfile(profiles, through);
         const incomeProfile = canonicalProfile ?? activeProfile;
         const householdSize = canonicalProfile
           ? canonicalProfile.householdSize
           : activeProfile?.householdSize;
         // An explicit canonical null must never resurrect stale legacy income.
-        const statedMonthlyIncome = canonicalProfile
-          ? canonicalProfile.expectedMonthlyTakeHome === null
-            ? null
-            : canonicalProfile.expectedMonthlyTakeHome / 100
-          : activeProfile?.grossAnnualIncome != null
-            ? activeProfile.grossAnnualIncome / 1200
-            : null;
+        const statedMonthlyIncome = profileMonthlyNet(canonicalProfile, activeProfile);
         const observedIncome = incomeObserved > 0 ? incomeObserved : null;
         const categoryLimitTotal =
           budgets.length > 0 ? budgets.reduce((sum, row) => sum + row.limit, 0) / 100 : null;
@@ -527,24 +525,12 @@ export function createFinanceStatusService({ db, now }: Options) {
         const daysInMonth = new Date(
           Date.UTC(Number(currentMonth.slice(0, 4)), Number(currentMonth.slice(5, 7)), 0),
         ).getUTCDate();
+        // Calendar boundaries alone cannot establish deposit coverage or recurrence.
         const reliableIncomeInput = {
-          expectedNetPay: canonicalProfile
-            ? statedMonthlyIncome
-            : activeProfile?.expectedNetPay == null
-              ? null
-              : activeProfile.expectedNetPay / 100,
-          expectedNetPayFrequency: canonicalProfile
-            ? "monthly"
-            : (activeProfile?.payFrequency ?? null),
-          grossAnnualIncome:
-            canonicalProfile || activeProfile?.grossAnnualIncome == null
-              ? null
-              : activeProfile.grossAnnualIncome / 100,
-          observedMonthlyIncome: observedIncome,
-          observedIncomeWindow: {
-            complete: selectedDay === daysInMonth,
-            days: selectedDay,
-          },
+          expectedNetPay: statedMonthlyIncome,
+          expectedNetPayFrequency: "monthly",
+          grossAnnualIncome: null,
+          observedMonthlyIncome: null,
         };
         const monthlyIncome = reliableMonthlyIncome(reliableIncomeInput);
         const forecast =
@@ -951,7 +937,8 @@ export function createFinanceStatusService({ db, now }: Options) {
               })
             : null;
         const recurringMonthlyTotal = recurringObligations.reduce(
-          (sum, obligation) => sum + obligation.expectedAmount / 100,
+          (sum, obligation) =>
+            sum + (monthlyAmount(obligation.expectedAmount, obligation.cadence) ?? 0) / 100,
           0,
         );
         const reserveMonthlyOutflow =

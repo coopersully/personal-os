@@ -2009,14 +2009,14 @@ function FinanceAtAGlance({ status }: { status: FinanceStatus }) {
 }
 
 function FinanceBudgetContext({ wealth }: { wealth: FinanceWealthSummary }) {
-  const incomeKnown = wealth.annualIncome > 0;
+  const { monthlyIncome, monthlyPlanRemaining } = wealth;
   return (
     <div className="mb-5 rounded-md border bg-muted/30 p-4 text-sm">
       <p className="font-medium">Plan from your real capacity</p>
       <p className="mt-1 text-muted-foreground">
-        {incomeKnown
-          ? `${formatMoney(wealth.monthlyIncome)} ${wealth.incomeBasis === "stated" ? "stated" : "observed"} monthly income · ${formatMoney(wealth.plannedThisMonth)} already allocated · ${formatMoney(wealth.monthlyPlanRemaining ?? 0)} left to assign.`
-          : "No non-transfer income has been detected yet, so budget limits will not be inferred from transfers."}
+        {monthlyIncome !== null && monthlyPlanRemaining !== null
+          ? `${formatMoney(monthlyIncome)} monthly take-home · ${formatMoney(wealth.plannedThisMonth)} already allocated · ${formatMoney(monthlyPlanRemaining)} left to assign.`
+          : "Confirm your monthly take-home to see how much is left to assign."}
       </p>
     </div>
   );

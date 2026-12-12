@@ -19,6 +19,7 @@ import {
   financeMaintenanceExecutionBindings,
   financeMerchants,
   financeProfiles,
+  financeProfileVersions,
   financeRecurringObligations,
   financeReimbursementMatches,
   financeReimbursements,
@@ -84,7 +85,7 @@ import {
   stableFinanceActionInput,
 } from "./finance-action-identity.js";
 import { evaluateMerchantEvidence } from "./finance-merchant-evidence.js";
-import { reliableMonthlyCapacity } from "./finance-planning.js";
+import { profileMonthlyNet, reliableMonthlyCapacity } from "./finance-planning.js";
 import {
   reimbursementTimezone,
   requireReceiptEligibility,
@@ -795,16 +796,18 @@ export function createFinanceActionService({
               )
               .orderBy(financeRecurringObligations.id),
           );
+          const [canonicalIncome] = await lockRead(
+            executor
+              .select()
+              .from(financeProfileVersions)
+              .where(eq(financeProfileVersions.userId, userId))
+              .orderBy(desc(financeProfileVersions.version))
+              .limit(1),
+          );
           const capacity = reliableMonthlyCapacity({
-            expectedNetPay:
-              effectiveProfile?.expectedNetPay == null
-                ? null
-                : effectiveProfile.expectedNetPay / 100,
-            expectedNetPayFrequency: effectiveProfile?.payFrequency ?? null,
-            grossAnnualIncome:
-              effectiveProfile?.grossAnnualIncome == null
-                ? null
-                : effectiveProfile.grossAnnualIncome / 100,
+            expectedNetPay: profileMonthlyNet(canonicalIncome, effectiveProfile),
+            expectedNetPayFrequency: "monthly",
+            grossAnnualIncome: null,
             observedMonthlyIncome: null,
             recurring: obligations.map((item) => ({
               amount: item.expectedAmount / 100,
@@ -827,6 +830,7 @@ export function createFinanceActionService({
             ]),
             categories: categories.map((item) => [item.id, item.updatedAt.toISOString()]).sort(),
             goals: ownedGoals.map((item) => [item.id, item.updatedAt.toISOString()]).sort(),
+            canonicalIncome: canonicalIncome ? [canonicalIncome.id, canonicalIncome.version] : null,
             profile: effectiveProfile
               ? [effectiveProfile.id, effectiveProfile.updatedAt.toISOString()]
               : null,
@@ -864,6 +868,9 @@ export function createFinanceActionService({
               ...categories.map((item) => localSource(item.id, item.updatedAt.toISOString())),
               ...ownedGoals.map((item) => localSource(item.id, item.updatedAt.toISOString())),
               ...currentBudgets.map((item) => localSource(item.id, item.updatedAt.toISOString())),
+              ...(canonicalIncome
+                ? [localSource(canonicalIncome.id, canonicalIncome.updatedAt.toISOString())]
+                : []),
               ...(effectiveProfile
                 ? [localSource(effectiveProfile.id, effectiveProfile.updatedAt.toISOString())]
                 : []),

@@ -26,6 +26,7 @@ import {
   financeMutationRecords,
   financePeriodReviews,
   financeProfiles,
+  financeProfileVersions,
   financeProviderItems,
   financeRecurringObligations,
   financeReimbursementMatches,
@@ -1220,6 +1221,78 @@ describe.sequential("finance service", () => {
     ]);
   });
 
+  it("keeps gross salary and ineligible deposits out of available monthly money", async () => {
+    const userId = crypto.randomUUID();
+    await database.db.insert(users).values({
+      id: userId,
+      displayName: "Monthly money",
+      email: `${userId}@example.com`,
+      passwordHash: "unused",
+      planningTimezone: "America/New_York",
+    });
+    const service = createFinanceService({
+      db: database.db,
+      now: () => new Date("2026-08-01T02:00:00Z"),
+    });
+    const [current, excluded] = await database.db
+      .insert(financeAccounts)
+      .values(
+        [true, false].map((includeInPlanning) => ({
+          userId,
+          includeInPlanning,
+          name: "Cash",
+          kind: "cash" as const,
+          provider: "manual" as const,
+          status: "manual" as const,
+          institution: "Bank",
+          currencyCode: "USD",
+          ownershipType: "individual" as const,
+          ownershipShareBps: 10000,
+        })),
+      )
+      .returning();
+    if (!current || !excluded) throw Error("missing accounts");
+    await database.db.insert(financeTransactions).values(
+      [
+        {},
+        { pending: true },
+        { accountId: excluded.id },
+        { currencyCode: "EUR" },
+        { transactionDate: "2026-08-01" },
+        { category: "Refund" },
+      ].map((fields) => ({
+        userId,
+        merchant: "Deposit",
+        category: "Income",
+        accountId: current.id,
+        amount: 100000,
+        transactionDate: "2026-07-31",
+        direction: "income" as const,
+        currencyCode: "USD",
+        ...fields,
+      })),
+    );
+    await database.db
+      .insert(financeProfiles)
+      .values({ userId, effectiveDate: "2026-07-01", grossAnnualIncome: 12000000 });
+    await database.db
+      .insert(financeBudgets)
+      .values({ userId, limit: 800000, category: "Plan", month: "2026-07" });
+    await expect(service.getWealthSummary(userId)).resolves.toMatchObject({
+      monthlyIncome: null,
+      monthlyPlanRemaining: null,
+      observedAnnualIncome: 1000,
+    });
+    await database.db
+      .insert(financeProfileVersions)
+      .values({ userId, version: 1, expectedMonthlyTakeHome: 700000 });
+    await expect(service.getWealthSummary(userId)).resolves.toMatchObject({
+      monthlyIncome: 7000,
+      monthlyPlanRemaining: -1000,
+      observedAnnualIncome: 1000,
+      statedAnnualIncome: 120000,
+    });
+  });
   it("atomically replaces an owned budget plan and records only a redacted audit summary", async () => {
     const [owner] = await database.db
       .insert(users)
@@ -1238,6 +1311,8 @@ describe.sequential("finance service", () => {
     await database.db.insert(financeProfiles).values({
       effectiveDate: "2026-07-01",
       grossAnnualIncome: 5_000_00,
+      expectedNetPay: 41000,
+      payFrequency: "monthly",
       userId: owner.id,
     });
     const context = { principal: financePrincipal(owner.id), requestId: "budget-plan" };
@@ -6756,7 +6831,14 @@ describe.sequential("finance service", () => {
     });
     const service = createFinanceService({ db: database.db, now: () => now });
     const account = await service.createAccount(
-      { balance: 5_000, institution: "Bank", kind: "cash", name: "Checking", provider: "manual" },
+      {
+        currencyCode: "USD",
+        balance: 5_000,
+        institution: "Bank",
+        kind: "cash",
+        name: "Checking",
+        provider: "manual",
+      },
       context,
     );
     await service.updateProfile(
@@ -11800,6 +11882,8 @@ describe.sequential("finance service", () => {
       annualIncome: 120000,
       incomeBasis: "stated",
       statedAnnualIncome: 120000,
+      monthlyIncome: null,
+      monthlyPlanRemaining: null,
     });
 
     const [stream] = await database.db

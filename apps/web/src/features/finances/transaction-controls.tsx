@@ -4,6 +4,7 @@ import type {
   FinancesWorkspacePreferences,
   FinanceTransaction,
 } from "@personal-os/domain";
+import { transactionAmountLimit } from "@personal-os/domain";
 import { useQuery } from "@tanstack/react-query";
 import { type ReactNode, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
@@ -64,10 +65,14 @@ import {
   financeTransactionCategoryLabel,
 } from "./transaction-category";
 import { transactionGroupingOptions } from "./transaction-groups";
+import { financeTransactionFilters } from "./transaction-query";
 import { useFinanceWorkspaceReadiness } from "./use-finance-workspace-readiness";
+
+const linkedFilters = ["accountIds", "categoryIds", "merchantIds", "uncategorized"] as const;
 
 /** Every URL key the filter dialog owns; applying or clearing touches only these. */
 const transactionFilterKeys = [
+  ...linkedFilters,
   "search",
   "accountId",
   "categoryId",
@@ -108,14 +113,20 @@ export function FinanceTransactionControls({
     workspace.readiness?.workspaceAccessible === true &&
     !params.has("financeTask");
   const [filtersOpen, setFiltersOpen] = useState(false);
+  const maximum = useRef<HTMLInputElement>(null);
   const openingDialog = useRef(false);
   const legacyReview = params.get("review");
   const reviewState =
     params.get("reviewState") ??
     (["all", "resolved", "needs_review"].includes(legacyReview ?? "") ? legacyReview : "all");
+  const applied = financeTransactionFilters(params);
   const activeFilters =
-    transactionFilterKeys.filter((key) => key !== "reviewState" && params.get(key)).length +
-    (reviewState && reviewState !== "all" ? 1 : 0);
+    transactionFilterKeys.filter(
+      (key) =>
+        key !== "reviewState" &&
+        applied[key] !== undefined &&
+        !(key === "uncategorized" && !applied.uncategorized),
+    ).length + (reviewState && reviewState !== "all" ? 1 : 0);
   const presentation = useFinancePresentationParams();
   const savePresentation = useSaveFinancePresentation();
   const view = presentation.get("view") === "cards" ? "cards" : "table";
@@ -239,13 +250,23 @@ export function FinanceTransactionControls({
               className="flex min-h-0 flex-col overflow-hidden"
               aria-label="Filter transactions"
               key={params.toString()}
+              onInput={() => maximum.current?.setCustomValidity("")}
               onSubmit={(event) => {
                 event.preventDefault();
                 const form = new FormData(event.currentTarget);
+                const low = form.get("minAmount");
+                const high = form.get("maxAmount");
+                if (low && high && Number(low) > Number(high)) {
+                  maximum.current?.setCustomValidity("The maximum must be at least the minimum.");
+                  maximum.current?.reportValidity();
+                  return;
+                }
                 const next = new URLSearchParams(params);
                 for (const key of transactionFilterKeys) {
                   const value = String(form.get(key) ?? "").trim();
-                  if (value) next.set(key, value);
+                  if (value && (key === "minAmount" || key === "maxAmount"))
+                    next.set(key, String(Number(value)));
+                  else if (value) next.set(key, value);
                   else next.delete(key);
                 }
                 if (["all", "resolved", "needs_review"].includes(next.get("review") ?? ""))
@@ -269,6 +290,27 @@ export function FinanceTransactionControls({
                   </Field>
                 </FieldGroup>
                 <FieldGroup className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
+                  {linkedFilters.map((key) => {
+                    const value = applied[key];
+                    if (!value) return null;
+                    const label = {
+                      accountIds: "Linked accounts",
+                      categoryIds: "Linked categories",
+                      merchantIds: "Linked merchants",
+                      uncategorized: "Uncategorized",
+                    }[key];
+                    return (
+                      <Field key={key}>
+                        <FieldLabel htmlFor={key}>{label}</FieldLabel>
+                        <NativeSelect id={key} name={key} defaultValue={String(value)}>
+                          <NativeSelectOption value={String(value)}>
+                            {Array.isArray(value) ? `${value.length} selected` : "Include"}
+                          </NativeSelectOption>
+                          <NativeSelectOption value="">Remove filter</NativeSelectOption>
+                        </NativeSelect>
+                      </Field>
+                    );
+                  })}
                   <Field>
                     <FieldLabel htmlFor="transaction-account">Account</FieldLabel>
                     <NativeSelect
@@ -320,6 +362,7 @@ export function FinanceTransactionControls({
                       type="number"
                       inputMode="decimal"
                       min={0}
+                      max={transactionAmountLimit}
                       step="0.01"
                       placeholder="Any amount"
                       defaultValue={params.get("minAmount") ?? ""}
@@ -328,11 +371,13 @@ export function FinanceTransactionControls({
                   <Field>
                     <FieldLabel htmlFor="transaction-max-amount">At most</FieldLabel>
                     <Input
+                      ref={maximum}
                       id="transaction-max-amount"
                       name="maxAmount"
                       type="number"
                       inputMode="decimal"
                       min={0}
+                      max={transactionAmountLimit}
                       step="0.01"
                       placeholder="Any amount"
                       defaultValue={params.get("maxAmount") ?? ""}

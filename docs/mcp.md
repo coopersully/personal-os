@@ -287,6 +287,15 @@ The [complete tool dictionary](engineering/workspace-agent-tools.md) contains di
 required grants, descriptions and adapter links. The [capability and test inventory](engineering/workspace-agent-capabilities.md)
 distinguishes runtime execution evidence, provider simulations, semantic equivalents, and owner controls.
 
+The read-only `list_finance_transactions` tool accepts up to 50 UUIDs each in `accountIds`,
+`categoryIds` and `merchantIds`. Choose any ID within a list. Lists intersect with other
+filters, including single account or category constraints. Set `uncategorized` to include rows
+without a category alongside `categoryIds`, or alone to select only those rows. Use `flow`
+(`in`, `out`, `transfer`) and `hasNotes` (true or false) independently. The inclusive
+`minAmount` and `maxAmount` compare unsigned dollar amounts before splits, from 0 to
+100,000,000 with at most two decimal places. Reversed bounds are rejected. Keep filters
+unchanged when passing the next cursor. HTTP callers use comma-separated IDs.
+
 The canonical Inbox (`get_finance_inbox`, `answer_finance_review`) and complete budget
 (`get_finance_budget`, `create_finance_budget`, `revise_finance_budget`, `approve_finance_budget`)
 are shared with **Finances → Review** and **Plan**. Each `create_finance_budget` line may carry a

@@ -86,9 +86,9 @@ export function SpendingList({
 }) {
   // The largest few answer "where did it go"; the rest wait one tap away.
   const [expanded, setExpanded] = useState(false);
-  const hidden = dashboard.groups.length - spendingListPreview;
-  const shown =
-    expanded || hidden <= 1 ? dashboard.groups : dashboard.groups.slice(0, spendingListPreview);
+  const ranked = [...dashboard.groups].sort((a, b) => b.netCents - a.netCents);
+  const hidden = ranked.length - spendingListPreview;
+  const shown = expanded || hidden <= 1 ? ranked : ranked.slice(0, spendingListPreview);
   return (
     <>
       <Card rows={dashboard.groups.length > 0}>

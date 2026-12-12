@@ -81,6 +81,41 @@ it("applies transaction filters from the header and clears only filter parameter
     "false",
   );
 });
+it("shows and preserves linked restrictions until removed, and blocks a reversed range", async () => {
+  const user = userEvent.setup();
+  const id = "6f9619ff-8b86-4d01-b42d-00cf4fc964ff";
+  render(
+    <MemoryRouter
+      initialEntries={[
+        "/finances/transactions?view=cards&accountIds=" +
+          id +
+          "&categoryIds=" +
+          id +
+          "&merchantIds=" +
+          id +
+          "&uncategorized=true&hasNotes=false",
+      ]}
+    >
+      <FinanceTransactionControls accounts={[]} categories={[]} />
+      <CurrentLocation />
+    </MemoryRouter>,
+  );
+  await user.click(screen.getByRole("button", { name: "Filters (5 active)" }));
+  expect(screen.getByLabelText("Linked accounts")).toHaveValue(id);
+  await user.selectOptions(screen.getByLabelText("Linked merchants"), "");
+  await user.type(screen.getByLabelText("At least"), "10");
+  await user.type(screen.getByLabelText("At most"), "5");
+  await user.click(screen.getByRole("button", { name: "Apply filters" }));
+  expect(screen.getByLabelText("At most")).toBeInvalid();
+  await user.type(screen.getByLabelText("At most"), "0");
+  await user.click(screen.getByRole("button", { name: "Apply filters" }));
+  expect(screen.getByLabelText("Location")).not.toHaveTextContent("merchantIds");
+  expect(screen.getByLabelText("Location")).toHaveTextContent("uncategorized=true");
+  await user.click(screen.getByRole("button", { name: "Filters (6 active)" }));
+  await user.click(screen.getByRole("button", { name: "Clear filters" }));
+  expect(screen.getByLabelText("Location")).toHaveTextContent(/^\?view=cards$/);
+});
+
 it("exposes mutually exclusive sort choices in the header", async () => {
   const onSort = vi.fn();
   render(

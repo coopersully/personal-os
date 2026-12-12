@@ -7,6 +7,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { FinanceAccountScreen, FinanceTransactionScreen } from "./details";
 import { FinanceSpendingScreen, Transactions } from "./spending";
 import { FinanceTransactionEditor } from "./transaction-editor";
+import { MultiChoice } from "./transaction-filters";
 
 vi.mock("expo-crypto", () => ({ randomUUID: () => crypto.randomUUID() }));
 vi.mock("react", async () => {
@@ -980,6 +981,26 @@ it("filters by categories and review state and sorts on the server", async () =>
   expect(screen.queryByRole("button", { name: /^Sorted by|^Rent And Utilities$/ })).toBeNull();
 });
 
+it("limits the picker to 50 IDs while leaving uncategorized and removal available", () => {
+  const values = Array.from({ length: 50 }, (_, i) => String(i));
+  const change = vi.fn();
+  mount(
+    <MultiChoice
+      title="Categories"
+      options={["0", "50", "uncategorized"].map((value) => ({ value, label: value }))}
+      values={values}
+      onChange={change}
+      onClose={vi.fn()}
+    />,
+  );
+  press("50");
+  expect(change).not.toHaveBeenCalled();
+  press("uncategorized");
+  expect(change).toHaveBeenCalledWith([...values, "uncategorized"]);
+  press("0");
+  expect(change).toHaveBeenLastCalledWith(values.slice(1));
+});
+
 it("filters by money flow, amount range, accounts and notes", async () => {
   mount(<Transactions />);
   await screen.findByRole("button", { name: /Corner market/ });
@@ -987,9 +1008,21 @@ it("filters by money flow, amount range, accounts and notes", async () => {
   fireEvent.click(screen.getByRole("button", { name: "Out" }));
   fireEvent.change(screen.getByLabelText("At least"), { target: { value: "$1,000" } });
   fireEvent.change(screen.getByLabelText("At most"), { target: { value: "20" } });
-  expect(
-    screen.getByText("The smallest amount is larger than the largest, so nothing can match."),
-  ).toBeTruthy();
+  expect(screen.getByText("The minimum must be less than or equal to the maximum.")).toBeTruthy();
+  expect(h.api.listFinanceTransactions).not.toHaveBeenCalledWith(
+    expect.objectContaining({ minAmount: 1000, maxAmount: 20 }),
+  );
+  for (const value of ["1,50", "100000001", "1.555", "-3"]) {
+    fireEvent.change(screen.getByLabelText("At least"), { target: { value } });
+    expect(screen.getByText(/Use a period for cents/)).toBeTruthy();
+    expect((screen.getByRole("button", { name: "Done" }) as HTMLButtonElement).disabled).toBe(true);
+  }
+  fireEvent.change(screen.getByLabelText("At least"), { target: { value: ".50" } });
+  await waitFor(() =>
+    expect(h.api.listFinanceTransactions).toHaveBeenLastCalledWith(
+      expect.objectContaining({ minAmount: 0.5, maxAmount: 20 }),
+    ),
+  );
   fireEvent.change(screen.getByLabelText("At least"), { target: { value: "5.5" } });
   fireEvent.click(await screen.findByRole("button", { name: /^Accounts, All accounts/ }));
   fireEvent.click(

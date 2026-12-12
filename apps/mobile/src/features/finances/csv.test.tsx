@@ -798,6 +798,16 @@ it("exports the list's own view: its account, dates and filters, page after page
   );
   mount(<Transactions accountId="acct-v" from="2026-11-01" through="2026-11-30" />);
   await screen.findByText("Corner Shop");
+  h.api.getFinanceCategories.mockResolvedValue([]);
+  press(/^Filters and sort/);
+  press("Out");
+  fireEvent.change(screen.getByLabelText("At least"), { target: { value: "0.50" } });
+  press("Done");
+  await waitFor(() =>
+    expect(h.api.listFinanceTransactions).toHaveBeenLastCalledWith(
+      expect.objectContaining({ flow: "out", minAmount: 0.5 }),
+    ),
+  );
   h.api.listFinanceTransactions.mockClear();
   press("Export transactions as CSV");
   await waitFor(() =>
@@ -806,12 +816,20 @@ it("exports the list's own view: its account, dates and filters, page after page
   expect(h.api.listFinanceTransactions.mock.calls.map((call) => call[0])).toEqual([
     expect.objectContaining({
       accountId: "acct-v",
+      flow: "out",
+      minAmount: 0.5,
       from: "2026-11-01",
       to: "2026-11-30",
       cursor: undefined,
       limit: 100,
     }),
-    expect.objectContaining({ accountId: "acct-v", from: "2026-11-01", cursor: "next" }),
+    expect.objectContaining({
+      accountId: "acct-v",
+      from: "2026-11-01",
+      cursor: "next",
+      flow: "out",
+      minAmount: 0.5,
+    }),
   ]);
 });
 

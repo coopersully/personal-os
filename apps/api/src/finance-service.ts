@@ -354,7 +354,7 @@ type TransactionListQuery = Omit<FinanceTransactionQuery, "sortBy" | "sortDirect
   Partial<Pick<FinanceTransactionQuery, "sortBy" | "sortDirection">>;
 
 /** The record filters of a transaction list; budget scope, search, paging and sort stay separate. */
-export function transactionFilterConditions(
+function transactionFilterConditions(
   query: Pick<
     FinanceTransactionQuery,
     | "accountId"
@@ -398,16 +398,16 @@ export function transactionFilterConditions(
   // Whole cents. Compare magnitudes, so a range never depends on how a provider signed it.
   if (query.minAmount !== undefined)
     conditions.push(
-      sql`abs(${financeTransactions.amount}) >= ${Math.round(query.minAmount * 100)}`,
+      sql`abs(${financeTransactions.amount}::bigint) >= ${Math.round(query.minAmount * 100)}`,
     );
   if (query.maxAmount !== undefined)
     conditions.push(
-      sql`abs(${financeTransactions.amount}) <= ${Math.round(query.maxAmount * 100)}`,
+      sql`abs(${financeTransactions.amount}::bigint) <= ${Math.round(query.maxAmount * 100)}`,
     );
-  if (query.hasNotes === true)
-    conditions.push(sql`nullif(btrim(${financeTransactions.notes}), '') is not null`);
-  if (query.hasNotes === false)
-    conditions.push(sql`nullif(btrim(${financeTransactions.notes}), '') is null`);
+  if (query.hasNotes !== undefined)
+    conditions.push(
+      sql`(coalesce(${financeTransactions.notes}, '') ~ '[^[:space:]]') = ${query.hasNotes}`,
+    );
   return conditions;
 }
 

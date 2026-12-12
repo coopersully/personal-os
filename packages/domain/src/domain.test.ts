@@ -2484,7 +2484,16 @@ describe("finance agent contracts", () => {
       minAmount: 0,
       uncategorized: true,
     });
-    expect(financeTransactionQuerySchema.safeParse({ accountIds: "" }).success).toBe(false);
+    for (const accountIds of ["", `${a},`, Array(51).fill(a)]) {
+      expect(financeTransactionQuerySchema.safeParse({ accountIds }).success).toBe(false);
+    }
+    expect(
+      financeTransactionQuerySchema.parse({ accountIds: Array(50).fill(a), maxAmount: ".50" })
+        .maxAmount,
+    ).toBe(0.5);
+    for (const minAmount of ["", " ", "1,50", "0.001", 0.001, 100000001, null]) {
+      expect(financeTransactionQuerySchema.safeParse({ minAmount }).success).toBe(false);
+    }
     expect(financeTransactionQuerySchema.safeParse({ flow: "sideways" }).success).toBe(false);
     expect(financeTransactionQuerySchema.safeParse({ minAmount: "-1" }).success).toBe(false);
   });

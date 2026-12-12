@@ -631,6 +631,7 @@ export function FinanceSpendingScreen() {
                     />
                   ) : (
                     <SpendingList
+                      key={JSON.stringify(request)}
                       dashboard={query.data}
                       from={request.scope.from}
                       through={request.scope.through}

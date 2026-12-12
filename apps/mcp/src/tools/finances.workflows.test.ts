@@ -168,13 +168,30 @@ describe("Finance MCP workflows", () => {
     const client = new Client({ name: "test", version: "1" });
     const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
     await Promise.all([server.connect(serverTransport), client.connect(clientTransport)]);
-    await client.callTool({
-      name: "list_finance_transactions",
-      arguments: { search: "market", accountId: id, budgetId: id },
-    });
-    expect(api.listFinanceTransactions).toHaveBeenCalledWith(
-      expect.objectContaining({ search: "market", accountId: id, budgetId: id }),
-    );
+    const filters = {
+      search: "market",
+      accountId: id,
+      budgetId: id,
+      accountIds: [id],
+      categoryIds: [id],
+      merchantIds: [id],
+      uncategorized: true,
+      flow: "out",
+      minAmount: 0,
+      maxAmount: 12.34,
+      hasNotes: false,
+    };
+    await client.callTool({ name: "list_finance_transactions", arguments: filters });
+    expect(api.listFinanceTransactions).toHaveBeenCalledWith(expect.objectContaining(filters));
+    expect(
+      (
+        await client.callTool({
+          name: "list_finance_transactions",
+          arguments: { minAmount: 0.001 },
+        })
+      ).isError,
+    ).toBe(true);
+    expect(api.listFinanceTransactions).toHaveBeenCalledTimes(1);
     const input = {
       accountId: id,
       expectedUpdatedAt: "2026-09-03T12:00:00.000Z",

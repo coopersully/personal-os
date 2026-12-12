@@ -1535,13 +1535,26 @@ it("lists the largest categories first and keeps the rest one tap away", () => {
     kind: "category",
     netCents: 9000 - index * 1000,
   }));
+  groups.reverse();
+  const open = vi.fn();
   mount(
     <SpendingList
       dashboard={dashboard("2026-11-15", "2026-11-21", [], { groups })}
       from="2026-11-15"
       through="2026-11-21"
+      onOpen={open}
     />,
   );
+  expect(screen.getAllByText(/^Category /).map((node) => node.textContent)).toEqual([
+    "Category 1",
+    "Category 2",
+    "Category 3",
+    "Category 4",
+    "Category 5",
+  ]);
+  expect(groups[0]?.label).toBe("Category 8");
+  press(/Category 1/);
+  expect(open).toHaveBeenCalledWith("Category 1", "2026-11-15", "2026-11-21", "group-0");
   expect(screen.getByText("Category 5")).toBeTruthy();
   expect(screen.queryByText("Category 6")).toBeNull();
   press("Show 3 more");

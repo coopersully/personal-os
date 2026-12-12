@@ -1678,6 +1678,12 @@ export type CreateFinanceBudgetInput = z.infer<typeof createFinanceBudgetInputSc
 export function financeBankRecoveryMessage(details: unknown) {
   if (!details || typeof details !== "object" || !("recovery" in details)) return null;
   switch (details.recovery) {
+    case "review_existing_accounts":
+      return "These bank accounts are already connected. Review your existing accounts.";
+    case "verification_delayed":
+      return "Bank sign-in couldn’t be verified yet. Check Accounts and try again later. If this continues, contact support.";
+    case "verification_unavailable":
+      return "Bank sign-in verification is unavailable. Contact support before trying again.";
     case "check_connection":
       return "Bank sign-in is already being saved. Check Accounts for its status.";
     case "restart_connection":

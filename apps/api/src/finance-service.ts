@@ -5676,7 +5676,10 @@ export function createFinanceService({
           );
         accessToken = credentials.accessToken;
       }
-      const linkToken = await getPlaid().createLinkToken({
+      const provider = getPlaid();
+      if (!encryptionKey)
+        throw new AppError("service_unavailable", "Bank credential storage is unavailable.");
+      const linkToken = await provider.createLinkToken({
         ...(accessToken ? { accessToken } : {}),
         clientName: "nohmi",
         countryCodes: ["US"],
@@ -5690,7 +5693,9 @@ export function createFinanceService({
       });
       return {
         linkToken,
-        intentId: accountId ? null : await issueDirectLinkIntent(db, principal, now()),
+        intentId: accountId
+          ? null
+          : await issueDirectLinkIntent(db, principal, now(), linkToken, encryptionKey),
       };
     },
     async completePlaidReconnect(
@@ -5862,7 +5867,7 @@ export function createFinanceService({
       if (!encryptionKey)
         throw new AppError("service_unavailable", "Bank credential storage is unavailable.");
       const connectionId = input.intentId;
-      const claim = await claimDirectLink(db, context.principal, input, now);
+      const claim = await claimDirectLink(db, context.principal, input, now, plaid, encryptionKey);
       if (claim === "claimed") {
         try {
           if (input.metadata) {

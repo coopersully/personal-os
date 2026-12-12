@@ -124,6 +124,16 @@ async function waitForPostgresSleep(pool: DatabaseClient["pool"]) {
   throw new Error("Expected the first Finance budget plan write to reach its test barrier.");
 }
 
+// Existing ingestion fixtures mint the public token named by each direct
+// intent. Attribution tests below use Plaid's real /link/token/get parser.
+async function directResults(linkToken: string) {
+  if (!linkToken.startsWith("fixture-link-")) throw new Error("Unknown test Link");
+  return { publicTokens: [linkToken.slice("fixture-link-".length)] };
+}
+function directPlaidConnector(options: Parameters<typeof createPlaidConnector>[0]) {
+  return { ...createPlaidConnector(options), getHostedLinkResult: directResults };
+}
+
 function plaidFetch(): typeof globalThis.fetch {
   let exchangeCall = 0;
   let syncCall = 0;
@@ -387,8 +397,14 @@ describe.sequential("finance service", () => {
       .onConflictDoNothing();
     return principal;
   }
-  async function directIntent(principal: Principal) {
-    return issueDirectLinkIntent(database.db, await signInForBank(principal), now);
+  async function directIntent(principal: Principal, publicToken: string) {
+    return issueDirectLinkIntent(
+      database.db,
+      await signInForBank(principal),
+      now,
+      `fixture-link-${publicToken}`,
+      key,
+    );
   }
 
   // These persistence tests exercise the semantic writer inside the already-reviewed
@@ -2083,7 +2099,7 @@ describe.sequential("finance service", () => {
       db: database.db,
       encryptionKey: key,
       now: () => now,
-      plaid: createPlaidConnector({
+      plaid: directPlaidConnector({
         clientId: "client",
         environment: "sandbox",
         fetch: plaidFetch(),
@@ -2096,7 +2112,7 @@ describe.sequential("finance service", () => {
     };
     const connected = await service.exchangePlaidToken(
       {
-        intentId: await directIntent(context.principal),
+        intentId: await directIntent(context.principal, "public-token-delete"),
         institution: "Deletion Bank",
         publicToken: "public-token-delete",
       },
@@ -4120,7 +4136,9 @@ describe.sequential("finance service", () => {
     const exchangePublicToken = vi
       .fn()
       .mockResolvedValue({ accessToken: "existing-access", itemId: "existing-item" });
-    const createLinkToken = vi.fn().mockResolvedValue("update-link");
+    const createLinkToken = vi.fn(async (input: { accessToken?: string }) =>
+      input.accessToken ? "update-link" : crypto.randomUUID(),
+    );
     const getItem = vi.fn().mockResolvedValue({ itemId: "existing-item" });
     const getAccounts = vi.fn().mockResolvedValue([
       {
@@ -4132,6 +4150,7 @@ describe.sequential("finance service", () => {
       },
     ]);
     const plaid = {
+      getHostedLinkResult: directResults,
       createLinkToken,
       validateCredentials: async () => undefined,
       exchangePublicToken,
@@ -4155,7 +4174,7 @@ describe.sequential("finance service", () => {
     const context = { principal: financePrincipal(userId), requestId: "update-mode" };
     const [account] = await service.exchangePlaidToken(
       {
-        intentId: await directIntent(context.principal),
+        intentId: await directIntent(context.principal, "initial-token"),
         publicToken: "initial-token",
         institution: "Fixture",
       },
@@ -4332,6 +4351,118 @@ describe.sequential("finance service", () => {
     await database.db.delete(users).where(eq(users.id, userId));
   });
 
+  it("verifies the originating Link before claiming either of two swapped direct callbacks", async () => {
+    const a = crypto.randomUUID(),
+      b = crypto.randomUUID();
+    await database.db.insert(users).values(
+      [a, b].map((id) => ({
+        id,
+        displayName: "Bank sign-in",
+        email: `${id}@example.com`,
+        passwordHash: "unused",
+        planningTimezone: "UTC",
+      })),
+    );
+    const first = await signInForBank(financePrincipal(a)),
+      second = await signInForBank(financePrincipal(b));
+    const fallback = plaidFetch();
+    let result: "ok" | "unavailable" | "empty" | "multiple" | "mismatch" | "logout" = "ok";
+    let reads = 0,
+      exchanges = 0;
+    const plaid = createPlaidConnector({
+      clientId: "client",
+      environment: "sandbox",
+      secret: "secret",
+      fetch: async (input, init) => {
+        const path = new URL(String(input)).pathname;
+        const request = JSON.parse(String(init?.body));
+        if (path === "/link/token/create")
+          return Response.json({
+            link_token: request.user.client_user_id === a ? "link-alpha" : "link-beta",
+          });
+        if (path === "/link/token/get") {
+          reads++;
+          const token = request.link_token === "link-alpha" ? "public-token-a" : "public-token-b";
+          if (result === "unavailable")
+            return Response.json({ error_code: "RATE_LIMIT_EXCEEDED" }, { status: 429 });
+          if (result === "logout") await database.db.delete(sessions).where(eq(sessions.userId, b));
+          const tokens =
+            result === "empty" ? [] : result === "multiple" ? [token, "unexpected"] : [token];
+          return Response.json({
+            link_token: result === "mismatch" ? "invalid-origin" : request.link_token,
+            link_sessions: [
+              { results: { item_add_results: tokens.map((public_token) => ({ public_token })) } },
+            ],
+          });
+        }
+        if (path === "/item/public_token/exchange") exchanges++;
+        return fallback(input, init);
+      },
+    });
+    const options = { db: database.db, now: () => now, encryptionKey: key };
+    const service = createFinanceService({ ...options, plaid });
+    const begin = async (principal: Principal, publicToken: string) => {
+      const { intentId } = await service.createPlaidLinkToken(principal);
+      if (!intentId) throw new Error("Missing intent");
+      return { intentId, institution: null, publicToken };
+    };
+    const left = await begin(first, "public-token-a"),
+      right = await begin(second, "public-token-b");
+    await expect(begin(second, "another")).rejects.toMatchObject({ code: "service_unavailable" });
+    const context = (principal: Principal) => ({ principal, requestId: crypto.randomUUID() });
+    const exchange = (principal: Principal, input: typeof left) =>
+      service.exchangePlaidToken(input, context(principal));
+    await expect(
+      exchange(first, { ...left, publicToken: right.publicToken }),
+    ).rejects.toMatchObject({ details: { recovery: "restart_connection" } });
+    await expect(
+      exchange(second, { ...right, publicToken: left.publicToken }),
+    ).rejects.toMatchObject({ details: { recovery: "restart_connection" } });
+    for (const mode of ["unavailable", "empty", "multiple", "mismatch"] as const) {
+      result = mode;
+      await expect(exchange(first, left)).rejects.toMatchObject({
+        details: {
+          recovery:
+            mode === "multiple"
+              ? "restart_connection"
+              : mode === "mismatch"
+                ? "verification_unavailable"
+                : "verification_delayed",
+        },
+      });
+    }
+    const { getHostedLinkResult: _, ...unsupported } = plaid;
+    await expect(
+      createFinanceService({ ...options, plaid: unsupported }).exchangePlaidToken(
+        left,
+        context(first),
+      ),
+    ).rejects.toMatchObject({ details: { recovery: "verification_unavailable" } });
+    result = "logout";
+    await expect(exchange(second, right)).rejects.toMatchObject({ code: "forbidden" });
+    expect(exchanges).toBe(0);
+    const rows = await database.db
+      .select()
+      .from(financePlaidLinkIntents)
+      .where(inArray(financePlaidLinkIntents.id, [left.intentId, right.intentId]));
+    expect(rows).toHaveLength(2);
+    for (const row of rows) {
+      expect(row).toMatchObject({
+        publicTokenDigest: null,
+        claimedAt: null,
+        encryptedLinkToken: expect.any(Object),
+      });
+      expect(JSON.stringify(row)).not.toMatch(/link-alpha|link-beta|public-token-[ab]/);
+    }
+    result = "ok";
+    await expect(exchange(first, left)).resolves.toHaveLength(2);
+    const beforeReplay = reads;
+    result = "unavailable";
+    await expect(exchange(first, left)).resolves.toHaveLength(2);
+    expect(reads).toBe(beforeReplay);
+    expect(exchanges).toBe(1);
+    await database.db.delete(users).where(inArray(users.id, [a, b]));
+  });
   it("binds direct Plaid callbacks to the initiating live session and consumes a token once across workers", async () => {
     const ownerId = crypto.randomUUID(),
       otherId = crypto.randomUUID();
@@ -4368,7 +4499,12 @@ describe.sequential("finance service", () => {
         db: database.db,
         now: () => now,
         encryptionKey: key,
-        plaid: { ...connector, exchangePublicToken },
+        plaid: {
+          ...connector,
+          exchangePublicToken,
+          createLinkToken: async () => crypto.randomUUID(),
+          getHostedLinkResult: async () => ({ publicTokens: ["public-token-owner"] }),
+        },
       });
     const first = runtime(),
       second = runtime();
@@ -4418,7 +4554,7 @@ describe.sequential("finance service", () => {
       .select()
       .from(financePlaidLinkIntents)
       .where(eq(financePlaidLinkIntents.id, input.intentId));
-    expect(intent).toMatchObject({ retainedAt: now, failedAt: null });
+    expect(intent).toMatchObject({ retainedAt: now, failedAt: null, encryptedLinkToken: null });
     expect(JSON.stringify(intent)).not.toContain(input.publicToken);
     expect(
       await database.db.select().from(financeAccounts).where(eq(financeAccounts.userId, otherId)),
@@ -4457,10 +4593,17 @@ describe.sequential("finance service", () => {
         db: database.db,
         now: () => clock,
         encryptionKey: key,
-        plaid: { ...connector, exchangePublicToken },
+        plaid: {
+          ...connector,
+          exchangePublicToken,
+          createLinkToken: async () => `fixture-link-${nextPublicToken}`,
+          getHostedLinkResult: directResults,
+        },
       });
     const first = runtime();
+    let nextPublicToken: string;
     const begin = async (publicToken: string) => {
+      nextPublicToken = publicToken;
       const link = await first.createPlaidLinkToken(principal);
       if (!link.intentId) throw new Error("Missing Link intent");
       return { intentId: link.intentId, publicToken, institution: "Fixture" };
@@ -4516,6 +4659,7 @@ describe.sequential("finance service", () => {
       encryptionKey: key,
       now: () => now,
       plaid: {
+        getHostedLinkResult: directResults,
         createLinkToken: async () => "unused",
         validateCredentials: async () => undefined,
         exchangePublicToken,
@@ -4544,7 +4688,7 @@ describe.sequential("finance service", () => {
     const context = { principal: financePrincipal(userId), requestId: "duplicate-preflight" };
     const [saved] = await service.exchangePlaidToken(
       {
-        intentId: await directIntent(context.principal),
+        intentId: await directIntent(context.principal, "first-token"),
         publicToken: "first-token",
         institution: "Fixture",
       },
@@ -4553,7 +4697,7 @@ describe.sequential("finance service", () => {
     await expect(
       service.exchangePlaidToken(
         {
-          intentId: await directIntent(context.principal),
+          intentId: await directIntent(context.principal, "must-not-exchange"),
           publicToken: "must-not-exchange",
           institution: "Fixture",
           metadata: {
@@ -4587,13 +4731,13 @@ describe.sequential("finance service", () => {
     const context = { principal, requestId: crypto.randomUUID() };
     const authorization = await loadFinanceAuthorization({ db: database.db, ...context });
     const input = {
-      intentId: await directIntent(principal),
+      intentId: await directIntent(principal, `public-token-${id}`),
       institution: null,
       publicToken: `public-token-${id}`,
     };
     let reads = 0,
       exchanges = 0;
-    const plaid = createPlaidConnector({
+    const plaid = directPlaidConnector({
       clientId: "client",
       environment: "sandbox",
       secret: "secret",
@@ -4684,6 +4828,7 @@ describe.sequential("finance service", () => {
       now: () => now,
       log: (entry) => recoveryLogs.push(entry),
       plaid: {
+        getHostedLinkResult: directResults,
         createLinkToken: async () => "unused",
         validateCredentials: async () => undefined,
         exchangePublicToken,
@@ -4701,14 +4846,18 @@ describe.sequential("finance service", () => {
     });
     const context = { principal: financePrincipal(ownerId), requestId: "direct-recovery" };
     await service.exchangePlaidToken(
-      { intentId: await directIntent(context.principal), institution: null, publicToken: "first" },
+      {
+        intentId: await directIntent(context.principal, "first"),
+        institution: null,
+        publicToken: "first",
+      },
       context,
     );
     remoteId = "duplicate-account";
     const duplicate = await service
       .exchangePlaidToken(
         {
-          intentId: await directIntent(context.principal),
+          intentId: await directIntent(context.principal, "duplicate"),
           institution: null,
           publicToken: "duplicate",
         },
@@ -4772,7 +4921,7 @@ describe.sequential("finance service", () => {
     const failed = await service
       .exchangePlaidToken(
         {
-          intentId: await directIntent(context.principal),
+          intentId: await directIntent(context.principal, "read-failure"),
           institution: null,
           publicToken: "read-failure",
         },
@@ -4873,7 +5022,7 @@ describe.sequential("finance service", () => {
       await expect(
         service.exchangePlaidToken(
           {
-            intentId: await directIntent(context.principal),
+            intentId: await directIntent(context.principal, "persistence-outage"),
             institution: null,
             publicToken: "persistence-outage",
           },
@@ -4908,7 +5057,7 @@ describe.sequential("finance service", () => {
       passwordHash: "unused",
       planningTimezone: "UTC",
     });
-    const plaid = createPlaidConnector({
+    const plaid = directPlaidConnector({
       clientId: "client",
       environment: "sandbox",
       fetch: async (input) => {
@@ -4954,7 +5103,7 @@ describe.sequential("finance service", () => {
       BEFORE INSERT ON finance_provider_items
       FOR EACH ROW EXECUTE FUNCTION fail_atomic_provider_item();
     `);
-    const atomicIntent = await directIntent(context.principal);
+    const atomicIntent = await directIntent(context.principal, "atomic-public-token");
     try {
       await expect(
         service.exchangePlaidToken(
@@ -8006,7 +8155,7 @@ describe.sequential("finance service", () => {
       db: database.db,
       encryptionKey: key,
       now: () => now,
-      plaid: createPlaidConnector({
+      plaid: directPlaidConnector({
         clientId: "client",
         environment: "sandbox",
         fetch,
@@ -8052,7 +8201,7 @@ describe.sequential("finance service", () => {
     });
     const accounts = await service.exchangePlaidToken(
       {
-        intentId: await directIntent(context.principal),
+        intentId: await directIntent(context.principal, "public-token"),
         institution: "Plaid Bank",
         publicToken: "public-token",
       },
@@ -8434,7 +8583,7 @@ describe.sequential("finance service", () => {
       ]);
       reconnectExchange = service.exchangePlaidToken(
         {
-          intentId: await directIntent(context.principal),
+          intentId: await directIntent(context.principal, "public-token-relink"),
           institution: null,
           publicToken: "public-token-relink",
         },
@@ -8586,7 +8735,7 @@ describe.sequential("finance service", () => {
       db: database.db,
       encryptionKey: key,
       now: () => now,
-      plaid: createPlaidConnector({
+      plaid: directPlaidConnector({
         clientId: "client",
         environment: "sandbox",
         fetch,
@@ -8595,7 +8744,7 @@ describe.sequential("finance service", () => {
     });
     const [account] = await service.exchangePlaidToken(
       {
-        intentId: await directIntent(context.principal),
+        intentId: await directIntent(context.principal, "amount-drift-public"),
         institution: "Amount Drift Bank",
         publicToken: "amount-drift-public",
       },
@@ -8874,7 +9023,7 @@ describe.sequential("finance service", () => {
       );
     });
     const logs = vi.fn();
-    const plaid = createPlaidConnector({
+    const plaid = directPlaidConnector({
       clientId: "client",
       environment: "sandbox",
       fetch,
@@ -8914,7 +9063,7 @@ describe.sequential("finance service", () => {
     };
     const connectedHealthAccounts = await workerOne.exchangePlaidToken(
       {
-        intentId: await directIntent(context.principal),
+        intentId: await directIntent(context.principal, "health-public-token"),
         institution: "Health Bank",
         publicToken: "health-public-token",
       },
@@ -9204,7 +9353,7 @@ describe.sequential("finance service", () => {
     mode = "success";
     await workerOne.exchangePlaidToken(
       {
-        intentId: await directIntent(context.principal),
+        intentId: await directIntent(context.principal, "health-reconnect-token"),
         institution: "Health Bank",
         publicToken: "health-reconnect-token",
       },
@@ -9386,7 +9535,7 @@ describe.sequential("finance service", () => {
       db: database.db,
       encryptionKey: key,
       now: () => now,
-      plaid: createPlaidConnector({
+      plaid: directPlaidConnector({
         clientId: "client",
         environment: "sandbox",
         fetch,
@@ -9399,7 +9548,7 @@ describe.sequential("finance service", () => {
     };
     const [restartAccount] = await service.exchangePlaidToken(
       {
-        intentId: await directIntent(context.principal),
+        intentId: await directIntent(context.principal, "restart-public-token"),
         institution: "Restart Bank",
         publicToken: "restart-public-token",
       },
@@ -9506,7 +9655,7 @@ describe.sequential("finance service", () => {
     if (!maintenanceUser) throw new Error("Maintenance heartbeat user was not created.");
     const runId = crypto.randomUUID();
     const claimId = crypto.randomUUID();
-    const plaid = createPlaidConnector({
+    const plaid = directPlaidConnector({
       clientId: "client",
       environment: "sandbox",
       fetch: async (input) => {
@@ -9567,7 +9716,7 @@ describe.sequential("finance service", () => {
     };
     const [account] = await service.exchangePlaidToken(
       {
-        intentId: await directIntent(context.principal),
+        intentId: await directIntent(context.principal, "public-token-heartbeat"),
         institution: "Heartbeat Bank",
         publicToken: "public-token-heartbeat",
       },
@@ -9665,7 +9814,7 @@ describe.sequential("finance service", () => {
     });
     let syncCall = 0;
     const observedSyncCursors: unknown[] = [];
-    const plaid = createPlaidConnector({
+    const plaid = directPlaidConnector({
       clientId: "client",
       environment: "sandbox",
       fetch: async (input, init) => {
@@ -9790,7 +9939,7 @@ describe.sequential("finance service", () => {
     });
     const accounts = await service.exchangePlaidToken(
       {
-        intentId: await directIntent(financePrincipal(userId)),
+        intentId: await directIntent(financePrincipal(userId), "scope-token"),
         institution: "Scope Bank",
         publicToken: "scope-token",
       },
@@ -10197,7 +10346,7 @@ describe.sequential("finance service", () => {
     const providerStart = new Promise<void>((resolvePromise) => {
       providerStarted = resolvePromise;
     });
-    const plaid = createPlaidConnector({
+    const plaid = directPlaidConnector({
       clientId: "client",
       environment: "sandbox",
       fetch: async (input, init) => {
@@ -10270,7 +10419,7 @@ describe.sequential("finance service", () => {
     });
     const connected = await firstRuntime.exchangePlaidToken(
       {
-        intentId: await directIntent(financePrincipal(userId)),
+        intentId: await directIntent(financePrincipal(userId), "canonical-token"),
         institution: "Canonical Bank",
         publicToken: "canonical-token",
       },

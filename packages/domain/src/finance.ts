@@ -816,10 +816,12 @@ export const resolveFinanceAlertInputSchema = z.object({
 });
 export type ResolveFinanceAlertInput = z.infer<typeof resolveFinanceAlertInputSchema>;
 export const updateFinanceIncomeStreamInputSchema = z.object({
+  expectedRevision: z.int().positive(),
   status: z.enum(["active", "paused"]),
 });
 export type UpdateFinanceIncomeStreamInput = z.infer<typeof updateFinanceIncomeStreamInputSchema>;
 export const updateFinanceRecurringObligationInputSchema = z.object({
+  expectedRevision: z.int().positive(),
   status: z.enum(["active", "cancelled", "paused"]),
 });
 export type UpdateFinanceRecurringObligationInput = z.infer<

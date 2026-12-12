@@ -81,19 +81,23 @@ export function FinanceCashflowPage() {
     mutationFn: async (input: ManageFinanceRecurringItemInput) =>
       requireFinanceResult(await api.manageFinanceRecurringItem(input)),
     onSuccess: refresh,
+    onError: refresh,
   });
   const income = recurring.data?.data.income ?? [];
   const obligations = recurring.data?.data.obligations ?? [];
   const change = (
     item: FinanceIncomeStream | FinanceRecurringObligation,
     itemType: "income" | "obligation",
-  ) =>
+  ) => {
+    if (!item.revision) return;
     update.mutate({
+      expectedRevision: item.revision,
       itemId: item.id,
       itemType,
       operation: item.status === "active" ? "pause" : "resume",
       idempotencyKey: crypto.randomUUID(),
     });
+  };
   const selectedId = params.get("record");
   const sourceItems = <T extends { id: string }>(items: T[]) =>
     selectedId === null
@@ -106,7 +110,7 @@ export function FinanceCashflowPage() {
     <Button
       size="icon-sm"
       variant="ghost"
-      disabled={update.isPending}
+      disabled={update.isPending || !item.revision}
       aria-label={`${item.status === "active" ? "Pause" : item.status === "needs_review" ? "Confirm" : "Resume"} ${item.displayName}`}
       onClick={() => change(item, itemType)}
     >

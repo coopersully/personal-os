@@ -645,6 +645,7 @@ describe("Finance section states", () => {
         displayName: "Contract work",
         expectedAmount: 400,
         id: "contract",
+        revision: 9,
         nextExpectedDate: null,
         status: "needs_review",
       },
@@ -656,6 +657,7 @@ describe("Finance section states", () => {
         displayName: "Music",
         expectedAmount: 12,
         id: "music",
+        revision: 5,
         kind: "subscription",
         nextExpectedDate: "2026-09-01",
         status: "active",
@@ -666,6 +668,7 @@ describe("Finance section states", () => {
         displayName: "Gym",
         expectedAmount: 40,
         id: "gym",
+        revision: 3,
         kind: "subscription",
         nextExpectedDate: null,
         status: "needs_review",
@@ -676,6 +679,7 @@ describe("Finance section states", () => {
         displayName: "Paused video",
         expectedAmount: 15,
         id: "video",
+        revision: 6,
         kind: "subscription",
         nextExpectedDate: null,
         status: "paused",
@@ -1478,6 +1482,7 @@ describe("Finance section states", () => {
         displayName: "Contract work",
         expectedAmount: 400,
         id: "contract",
+        revision: 9,
         nextExpectedDate: null,
         status: "needs_review",
       },
@@ -1489,6 +1494,7 @@ describe("Finance section states", () => {
         displayName: "Gym",
         expectedAmount: 40,
         id: "gym",
+        revision: 3,
         kind: "subscription",
         nextExpectedDate: null,
         status: "needs_review",
@@ -1499,6 +1505,7 @@ describe("Finance section states", () => {
         displayName: "Music",
         expectedAmount: 12,
         id: "music",
+        revision: 5,
         kind: "subscription",
         nextExpectedDate: null,
         status: "active",
@@ -1509,6 +1516,7 @@ describe("Finance section states", () => {
         displayName: "Video",
         expectedAmount: 15,
         id: "video",
+        revision: 6,
         kind: "subscription",
         nextExpectedDate: null,
         status: "paused",
@@ -1525,8 +1533,12 @@ describe("Finance section states", () => {
     fireEvent.click(screen.getByRole("button", { name: "Review" }));
     await waitFor(() => {
       expect(api.refreshFinanceInsights).toHaveBeenCalled();
-      expect(api.updateFinanceIncomeStream).toHaveBeenCalledWith("contract", { status: "active" });
+      expect(api.updateFinanceIncomeStream).toHaveBeenCalledWith("contract", {
+        expectedRevision: 9,
+        status: "active",
+      });
       expect(api.updateFinanceRecurringObligation).toHaveBeenCalledWith("gym", {
+        expectedRevision: 3,
         status: "active",
       });
       expect(api.resolveFinanceAlert).toHaveBeenCalledWith("alert", {
@@ -1545,12 +1557,15 @@ describe("Finance section states", () => {
     fireEvent.click(cancelSubscription);
     await waitFor(() => {
       expect(api.updateFinanceRecurringObligation).toHaveBeenCalledWith("music", {
+        expectedRevision: 5,
         status: "paused",
       });
       expect(api.updateFinanceRecurringObligation).toHaveBeenCalledWith("video", {
+        expectedRevision: 6,
         status: "active",
       });
       expect(api.updateFinanceRecurringObligation).toHaveBeenCalledWith("gym", {
+        expectedRevision: 3,
         status: "cancelled",
       });
     });

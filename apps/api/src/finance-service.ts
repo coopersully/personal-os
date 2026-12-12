@@ -5403,10 +5403,15 @@ export function createFinanceService({
         )
         .limit(1);
       if (!before) throw new AppError("not_found", "The income stream was not found.");
+      if (before.revision !== input.expectedRevision)
+        throw new AppError(
+          "conflict",
+          "The recurring source changed. Refresh and review it again.",
+        );
       const [row] = await executor
         .update(financeIncomeStreams)
         .set({
-          source: "user",
+          source: context.principal.actorType === "user" ? "user" : before.source,
           status: input.status,
           scheduleCarry: carrySchedule(before, { status: input.status }),
           ...(context.principal.actorType === "user" && input.status === "active"
@@ -5416,11 +5421,18 @@ export function createFinanceService({
           updatedAt: now(),
         })
         .where(
-          and(eq(financeIncomeStreams.id, id), eq(financeIncomeStreams.revision, before.revision)),
+          and(
+            eq(financeIncomeStreams.id, id),
+            eq(financeIncomeStreams.userId, context.principal.userId),
+            eq(financeIncomeStreams.revision, input.expectedRevision),
+          ),
         )
         .returning();
       if (!row)
-        throw new AppError("conflict", "The recurring source changed. Refresh and try again.");
+        throw new AppError(
+          "conflict",
+          "The recurring source changed. Refresh and review it again.",
+        );
       const value = incomeStreamValue(
         requireDatabaseRecord(row, "The income stream could not be updated."),
       );
@@ -5469,6 +5481,11 @@ export function createFinanceService({
         )
         .limit(1);
       if (!before) throw new AppError("not_found", "The recurring payment was not found.");
+      if (before.revision !== input.expectedRevision)
+        throw new AppError(
+          "conflict",
+          "The recurring source changed. Refresh and review it again.",
+        );
       if (before.status === input.status) return recurringValue(before);
       const [row] = await executor
         .update(financeRecurringObligations)
@@ -5481,12 +5498,16 @@ export function createFinanceService({
         .where(
           and(
             eq(financeRecurringObligations.id, id),
-            eq(financeRecurringObligations.revision, before.revision),
+            eq(financeRecurringObligations.userId, context.principal.userId),
+            eq(financeRecurringObligations.revision, input.expectedRevision),
           ),
         )
         .returning();
       if (!row)
-        throw new AppError("conflict", "The recurring source changed. Refresh and try again.");
+        throw new AppError(
+          "conflict",
+          "The recurring source changed. Refresh and review it again.",
+        );
       const value = recurringValue(
         requireDatabaseRecord(row, "The recurring payment could not be updated."),
       );
@@ -6697,7 +6718,10 @@ export function createFinanceService({
               );
             const item = await this.updateIncomeStream(
               input.itemId,
-              { status: input.operation === "pause" ? "paused" : "active" },
+              {
+                expectedRevision: input.expectedRevision,
+                status: input.operation === "pause" ? "paused" : "active",
+              },
               auditContext,
               tx,
             );
@@ -6709,6 +6733,7 @@ export function createFinanceService({
           const item = await this.updateRecurringObligation(
             input.itemId,
             {
+              expectedRevision: input.expectedRevision,
               status:
                 input.operation === "cancel"
                   ? "cancelled"

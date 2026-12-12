@@ -16,7 +16,9 @@ import {
   type DatabaseClient,
   domainProfiles,
   financeAccounts,
+  financeIncomeStreams,
   financeProviderItems,
+  financeRecurringObligations,
   financeTransactions,
   mailMessages,
   mailReviews,
@@ -241,6 +243,153 @@ describe.sequential("Personal OS API", () => {
   async function payload(response: Response) {
     return response.status === 204 ? null : response.json();
   }
+
+  it("requires the displayed recurring revision before changing setup decisions from Cash Flow", async () => {
+    const owner = await payload(
+      await request("/v1/auth/register", {
+        auth: "none",
+        // Isolate this registration from the suite's shared auth rate limit.
+        headers: { "x-forwarded-for": "203.0.113.25" },
+        body: {
+          displayName: "Cash Flow owner",
+          email: "cash-flow-revision@example.test",
+          password: "LocalTestOnly123!",
+          planningTimezone: "UTC",
+        },
+      }),
+    );
+    const session = (path: string, options: RequestOptions = {}) =>
+      request(`/v1/finances/${path}`, {
+        auth: "none",
+        headers: { authorization: `Session ${owner.sessionToken}` },
+        ...options,
+      });
+    const source = {
+      userId: owner.user.id,
+      cadence: "monthly",
+      expectedAmount: 10000,
+      amountTolerance: 0,
+      confidence: 9000,
+      status: "needs_review",
+      source: "inferred",
+      nextExpectedDate: "2026-07-20",
+    } as const;
+    await database.db
+      .insert(financeIncomeStreams)
+      .values({ ...source, payer: "Payroll", displayName: "Payroll" });
+    await database.db
+      .insert(financeRecurringObligations)
+      .values({ ...source, kind: "bill", merchant: "Gym", displayName: "Gym" });
+    const read = async () => (await payload(await session("recurring-items"))).data;
+    const original = await read();
+    const [income] = original.income;
+    const [bill] = original.obligations;
+    const decision = ({ id, revision }: { id: string; revision: number }) => ({
+      id,
+      revision,
+      keep: false,
+    });
+    const created = await payload(
+      await request("/v1/access-tokens", {
+        auth: "none",
+        headers: { authorization: `Session ${owner.sessionToken}` },
+        body: { name: "Cash Flow agent", scopes: ["finances:read", "finances:write"] },
+      }),
+    );
+    const pending = [];
+    for (const [path, item] of [
+      ["income-streams", income],
+      ["recurring", bill],
+    ] as const) {
+      const propose = () =>
+        session(`${path}/${item.id}`, {
+          method: "PATCH",
+          headers: { authorization: `Bearer ${created.token.token}` },
+          body: { status: "active", expectedRevision: item.revision },
+        });
+      const proposal = await payload(await propose());
+      expect(proposal).toMatchObject({ status: "pending_review" });
+      pending.push({ propose, reviewId: proposal.review.id });
+    }
+    for (const answers of [
+      { payReview: {}, pay: [decision(income)], bills: [] },
+      { pay: [], bills: [decision(bill)] },
+    ]) {
+      const { draft } = await payload(await session("setup/draft"));
+      const correction = await session("setup/draft/confirm", {
+        body: {
+          idempotencyKey: crypto.randomUUID(),
+          reviewRevision: draft.reviewRevision,
+          ...answers,
+        },
+      });
+      expect(correction.status, await correction.text()).toBe(200);
+    }
+    for (const { propose, reviewId } of pending) {
+      expect((await propose()).status).toBe(409);
+      const approval = await session(`action-reviews/${reviewId}/approve`, {
+        method: "POST",
+      });
+      expect(await payload(approval)).toMatchObject({ outcome: { status: "needs_input" } });
+    }
+    const corrected = await read();
+    expect(corrected.income[0]).toMatchObject({ status: "paused", revision: income.revision + 1 });
+    expect(corrected.obligations[0]).toMatchObject({
+      status: "cancelled",
+      revision: bill.revision + 1,
+    });
+    for (const [itemType, path, item, current] of [
+      ["income", "income-streams", income, corrected.income[0]],
+      ["obligation", "recurring", bill, corrected.obligations[0]],
+    ] as const) {
+      const patch = (body: unknown) => session(`${path}/${item.id}`, { method: "PATCH", body });
+      const post = (body: Record<string, unknown>) =>
+        session("recurring-items", {
+          body: {
+            itemType,
+            itemId: item.id,
+            operation: "resume",
+            idempotencyKey: crypto.randomUUID(),
+            ...body,
+          },
+        });
+      expect((await patch({ status: "active" })).status).toBe(400);
+      expect((await post({})).status).toBe(400);
+      expect((await post({ expectedRevision: item.revision })).status).toBe(409);
+      for (const status of ["active", current.status]) {
+        expect((await patch({ status, expectedRevision: item.revision })).status).toBe(409);
+      }
+      expect(await read()).toEqual(corrected);
+    }
+
+    const resume = {
+      itemType: "income",
+      itemId: income.id,
+      operation: "resume",
+      idempotencyKey: crypto.randomUUID(),
+      expectedRevision: corrected.income[0].revision,
+    };
+    const confirm = () => session("recurring-items", { body: resume });
+    expect((await confirm()).status).toBe(200);
+    expect((await confirm()).status).toBe(200);
+    expect(
+      (
+        await session(`recurring/${bill.id}`, {
+          method: "PATCH",
+          body: { status: "active", expectedRevision: corrected.obligations[0].revision },
+        })
+      ).status,
+    ).toBe(200);
+    const confirmed = await read();
+    expect(confirmed.income[0]).toMatchObject({
+      status: "active",
+      revision: corrected.income[0].revision + 1,
+    });
+    expect(confirmed.obligations[0]).toMatchObject({
+      status: "active",
+      revision: corrected.obligations[0].revision + 1,
+    });
+  });
 
   it("composes shared agent identity routes with authentication and owner-only linking", async () => {
     expect((await app.request("/v1/agent-accounts")).status).toBe(401);
@@ -6131,7 +6280,7 @@ describe.sequential("Personal OS API", () => {
     expect(
       (
         await request(`/v1/finances/income-streams/${unknownFinanceId}`, {
-          body: { status: "active" },
+          body: { expectedRevision: 1, status: "active" },
           method: "PATCH",
         })
       ).status,
@@ -6139,7 +6288,7 @@ describe.sequential("Personal OS API", () => {
     expect(
       (
         await request(`/v1/finances/recurring/${unknownFinanceId}`, {
-          body: { status: "active" },
+          body: { expectedRevision: 1, status: "active" },
           method: "PATCH",
         })
       ).status,
@@ -6388,6 +6537,7 @@ describe.sequential("Personal OS API", () => {
         await request("/v1/finances/recurring-items", {
           body: {
             idempotencyKey: "route-recurring",
+            expectedRevision: 1,
             itemId: unknownFinanceId,
             itemType: "obligation",
             operation: "pause",

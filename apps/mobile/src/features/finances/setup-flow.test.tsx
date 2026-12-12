@@ -1782,6 +1782,7 @@ it("adds a missed bill from a searched charge, with an Undo that removes it", as
   );
   expect(h.api.updateFinanceRecurringObligation).toHaveBeenCalledTimes(1);
   expect(h.api.updateFinanceRecurringObligation).toHaveBeenCalledWith(id(40), {
+    expectedRevision: 1,
     status: "cancelled",
   });
   await screen.findByText("2 bills found. All correct?");

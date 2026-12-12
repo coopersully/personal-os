@@ -1979,7 +1979,7 @@ describe("Personal OS MCP server", () => {
     });
     await client.callTool({
       name: "update_finance_recurring_obligation",
-      arguments: { id, status: "active" },
+      arguments: { id, expectedRevision: 4, status: "active" },
     });
     await client.callTool({
       name: "resolve_finance_alert",
@@ -2867,10 +2867,13 @@ describe("Personal OS MCP server", () => {
       rationale: "One-off receipt breakdown.",
     });
     await client.callTool({
-      arguments: { id, status: "active" },
+      arguments: { id, expectedRevision: 3, status: "active" },
       name: "update_finance_income_stream",
     });
-    expect(api.updateFinanceIncomeStream).toHaveBeenCalledWith(id, { status: "active" });
+    expect(api.updateFinanceIncomeStream).toHaveBeenCalledWith(id, {
+      expectedRevision: 3,
+      status: "active",
+    });
     await client.callTool({
       arguments: {
         effectiveDate: "2026-07-01",

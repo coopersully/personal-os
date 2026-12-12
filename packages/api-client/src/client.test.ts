@@ -1959,9 +1959,9 @@ describe("Personal OS API client", () => {
         role: null,
       }),
     ).resolves.toEqual(pending);
-    await expect(api.updateFinanceRecurringObligation(id, { status: "active" })).resolves.toEqual(
-      needsInput,
-    );
+    await expect(
+      api.updateFinanceRecurringObligation(id, { expectedRevision: 2, status: "active" }),
+    ).resolves.toEqual(needsInput);
   });
 
   it("targets exact Finance reads without losing the bounded limit", async () => {
@@ -2731,12 +2731,14 @@ describe("Personal OS API client", () => {
       }),
     ).resolves.toMatchObject({ employer: "Acme" });
     await expect(api.listFinanceIncomeStreams()).resolves.toEqual([]);
-    await expect(api.updateFinanceIncomeStream(id, { status: "active" })).resolves.toMatchObject({
+    await expect(
+      api.updateFinanceIncomeStream(id, { expectedRevision: 2, status: "active" }),
+    ).resolves.toMatchObject({
       status: "active",
     });
     await expect(api.listFinanceRecurringObligations()).resolves.toEqual([]);
     await expect(
-      api.updateFinanceRecurringObligation(id, { status: "active" }),
+      api.updateFinanceRecurringObligation(id, { expectedRevision: 2, status: "active" }),
     ).resolves.toMatchObject({
       status: "active",
     });
@@ -2933,6 +2935,7 @@ describe("Personal OS API client", () => {
     await expect(
       api.manageFinanceRecurringItem({
         idempotencyKey: "recurring-1",
+        expectedRevision: 2,
         itemId: id,
         itemType: "obligation",
         operation: "pause",

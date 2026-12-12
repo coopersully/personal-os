@@ -4,6 +4,7 @@ import type {
   FinanceBudgetStatus,
   FinanceCategory,
   FinanceForecast,
+  FinanceIncomeStream,
   FinanceLedgerHealth,
   FinancePlaybookResponse,
   FinanceRecurringObligation,
@@ -12,6 +13,8 @@ import type {
   FinanceTransaction,
   FinanceTransactionQuery,
   FinanceWealthSummary,
+  UpdateFinanceIncomeStreamInput,
+  UpdateFinanceRecurringObligationInput,
 } from "@personal-os/domain";
 import {
   addMonths,
@@ -456,16 +459,18 @@ export function FinancesPage() {
     },
   });
   const updateRecurring = useFeedbackMutation({
-    feedback: { action: "update this recurring payment", safeToRetry: true, form: false },
-    mutationFn: ({ id, status }: { id: string; status: "active" | "cancelled" | "paused" }) =>
-      api.updateFinanceRecurringObligation(id, { status }),
+    feedback: { action: "update this recurring payment", safeToRetry: false, form: false },
+    mutationFn: ({ id, ...input }: UpdateFinanceRecurringObligationInput & { id: string }) =>
+      api.updateFinanceRecurringObligation(id, input),
     onSuccess: refresh,
+    onError: refresh,
   });
   const updateIncomeStream = useFeedbackMutation({
-    feedback: { action: "update this income stream", safeToRetry: true, form: false },
-    mutationFn: ({ id, status }: { id: string; status: "active" | "paused" }) =>
-      api.updateFinanceIncomeStream(id, { status }),
+    feedback: { action: "update this income stream", safeToRetry: false, form: false },
+    mutationFn: ({ id, ...input }: UpdateFinanceIncomeStreamInput & { id: string }) =>
+      api.updateFinanceIncomeStream(id, input),
     onSuccess: refresh,
+    onError: refresh,
   });
   const resolveAlert = useFeedbackMutation({
     feedback: { action: "update this financial alert", safeToRetry: true, form: false },
@@ -1103,8 +1108,12 @@ export function FinancesPage() {
             incomeStreams={incomeStreams.data ?? []}
             onRefresh={() => refreshInsights.mutate()}
             onResolveAlert={(id, action) => resolveAlert.mutate({ action, id })}
-            onUpdateIncome={(id, status) => updateIncomeStream.mutate({ id, status })}
-            onUpdateRecurring={(id, status) => updateRecurring.mutate({ id, status })}
+            onUpdateIncome={(id, status, expectedRevision) =>
+              updateIncomeStream.mutate({ id, status, expectedRevision })
+            }
+            onUpdateRecurring={(id, status, expectedRevision) =>
+              updateRecurring.mutate({ id, status, expectedRevision })
+            }
             recurring={recurring.data ?? []}
           />
           <FinanceReimbursementList />
@@ -1113,7 +1122,9 @@ export function FinancesPage() {
       {section === "subscriptions" && !(recurring.isError && !recurring.data) ? (
         <SubscriptionsPanel
           items={(recurring.data ?? []).filter((item) => item.kind === "subscription")}
-          onUpdate={(id, status) => updateRecurring.mutate({ id, status })}
+          onUpdate={(id, status, expectedRevision) =>
+            updateRecurring.mutate({ id, status, expectedRevision })
+          }
         />
       ) : null}
       {section === "overview" && wealth.data ? (
@@ -2711,18 +2722,15 @@ function CashflowPanel({
 }: {
   alerts: Array<{ body: string; id: string; severity: "info" | "warning"; title: string }>;
   forecast: FinanceForecast | undefined;
-  incomeStreams: Array<{
-    confidence: number;
-    displayName: string;
-    expectedAmount: number;
-    id: string;
-    nextExpectedDate: string | null;
-    status: "active" | "needs_review" | "paused";
-  }>;
+  incomeStreams: FinanceIncomeStream[];
   onRefresh: () => void;
   onResolveAlert: (id: string, action: "dismiss" | "resolve") => void;
-  onUpdateIncome: (id: string, status: "active" | "paused") => void;
-  onUpdateRecurring: (id: string, status: "active" | "cancelled" | "paused") => void;
+  onUpdateIncome: (id: string, status: "active" | "paused", expectedRevision: number) => void;
+  onUpdateRecurring: (
+    id: string,
+    status: "active" | "cancelled" | "paused",
+    expectedRevision: number,
+  ) => void;
   recurring: FinanceRecurringObligation[];
 }) {
   return (
@@ -2784,7 +2792,10 @@ function CashflowPanel({
                     <ShadcnItemActions>
                       {stream.status === "needs_review" ? (
                         <ShadcnButton
-                          onClick={() => onUpdateIncome(stream.id, "active")}
+                          disabled={!stream.revision}
+                          onClick={() =>
+                            stream.revision && onUpdateIncome(stream.id, "active", stream.revision)
+                          }
                           size="sm"
                           variant="outline"
                         >
@@ -2829,7 +2840,10 @@ function CashflowPanel({
                     <ShadcnItemActions>
                       {item.status === "needs_review" ? (
                         <ShadcnButton
-                          onClick={() => onUpdateRecurring(item.id, "active")}
+                          disabled={!item.revision}
+                          onClick={() =>
+                            item.revision && onUpdateRecurring(item.id, "active", item.revision)
+                          }
                           size="sm"
                           variant="outline"
                         >
@@ -2892,7 +2906,11 @@ export function SubscriptionsPanel({
   onUpdate,
 }: {
   items: FinanceRecurringObligation[];
-  onUpdate: (id: string, status: "active" | "cancelled" | "paused") => void;
+  onUpdate: (
+    id: string,
+    status: "active" | "cancelled" | "paused",
+    expectedRevision: number,
+  ) => void;
 }) {
   return (
     <ShadcnCard>
@@ -2921,7 +2939,8 @@ export function SubscriptionsPanel({
                 <ShadcnItemActions>
                   {item.status === "needs_review" ? (
                     <ShadcnButton
-                      onClick={() => onUpdate(item.id, "active")}
+                      disabled={!item.revision}
+                      onClick={() => item.revision && onUpdate(item.id, "active", item.revision)}
                       size="sm"
                       variant="outline"
                     >
@@ -2929,8 +2948,14 @@ export function SubscriptionsPanel({
                     </ShadcnButton>
                   ) : (
                     <ShadcnButton
+                      disabled={!item.revision}
                       onClick={() =>
-                        onUpdate(item.id, item.status === "paused" ? "active" : "paused")
+                        item.revision &&
+                        onUpdate(
+                          item.id,
+                          item.status === "paused" ? "active" : "paused",
+                          item.revision,
+                        )
                       }
                       size="sm"
                       variant="outline"
@@ -2939,7 +2964,8 @@ export function SubscriptionsPanel({
                     </ShadcnButton>
                   )}
                   <ShadcnButton
-                    onClick={() => onUpdate(item.id, "cancelled")}
+                    disabled={!item.revision}
+                    onClick={() => item.revision && onUpdate(item.id, "cancelled", item.revision)}
                     size="sm"
                     variant="ghost"
                   >

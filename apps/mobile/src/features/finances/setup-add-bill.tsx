@@ -165,6 +165,7 @@ export function AddBillStep({
     const id = toast.loading("Undoing…");
     try {
       const outcome = await api.updateFinanceRecurringObligation(result.bill.id, {
+        expectedRevision: result.bill.revision,
         status: "cancelled",
       });
       if ("status" in outcome && !("id" in outcome) && outcome.status !== "applied")

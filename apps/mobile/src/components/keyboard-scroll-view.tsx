@@ -4,6 +4,7 @@ import { Keyboard, Platform, ScrollView, type ScrollViewProps, TextInput } from 
 /** Native form scrolling, with a second visibility check when focus changes under an open keyboard. */
 export function KeyboardScrollView({
   automaticallyAdjustKeyboardInsets = true,
+  onContentSizeChange,
   onScroll,
   onLayout,
   onFocus,
@@ -13,8 +14,10 @@ export function KeyboardScrollView({
   const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
   const focused = useRef<ReturnType<typeof TextInput.State.currentlyFocusedInput>>(null);
   const offset = useRef(0);
+  const measured = useRef(0);
 
   const revealFocusedInput = useCallback(() => {
+    const request = ++measured.current;
     const view = scroll.current;
     const input = focused.current;
     if (!view || !input) return;
@@ -22,7 +25,15 @@ export function KeyboardScrollView({
     if (!keyboard) return;
     view.getNativeScrollRef()?.measureInWindow((_x, top, _width, height) => {
       input.measureInWindow((_inputX, inputTop, _inputWidth, inputHeight) => {
-        if (focused.current !== input || !height || !inputHeight) return;
+        if (
+          measured.current !== request ||
+          scroll.current !== view ||
+          focused.current !== input ||
+          !height ||
+          !inputHeight ||
+          Keyboard.metrics()?.screenY !== keyboard.screenY
+        )
+          return;
         const bottom = Math.min(top + height, keyboard.screenY);
         const overflow = inputTop + inputHeight - bottom;
         const delta = inputTop < top ? inputTop - top : overflow;
@@ -35,7 +46,8 @@ export function KeyboardScrollView({
 
   useEffect(() => {
     // A keyboard-avoiding parent provides the inset for pages with a fixed footer.
-    if (Platform.OS !== "ios" || automaticallyAdjustKeyboardInsets) return;
+    if (Platform.OS !== "android" && (Platform.OS !== "ios" || automaticallyAdjustKeyboardInsets))
+      return;
     const show = Keyboard.addListener("keyboardDidShow", revealFocusedInput);
     return () => show.remove();
   }, [automaticallyAdjustKeyboardInsets, revealFocusedInput]);
@@ -52,12 +64,17 @@ export function KeyboardScrollView({
         offset.current = event.nativeEvent.contentOffset.y;
         onScroll?.(event);
       }}
+      onContentSizeChange={(width, height) => {
+        revealFocusedInput();
+        onContentSizeChange?.(width, height);
+      }}
       onLayout={(event) => {
         revealFocusedInput();
         onLayout?.(event);
       }}
       onFocus={(event) => {
-        if (Platform.OS === "ios") focused.current = TextInput.State.currentlyFocusedInput();
+        if (Platform.OS === "ios" || Platform.OS === "android")
+          focused.current = TextInput.State.currentlyFocusedInput();
         // Native insets handle the initial keyboard transition. Moving between fields can
         // leave the keyboard frame unchanged, so it also needs a focus-driven check.
         revealFocusedInput();

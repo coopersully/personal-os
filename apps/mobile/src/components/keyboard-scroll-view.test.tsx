@@ -10,6 +10,7 @@ vi.mock("react", async () => {
 });
 const h = vi.hoisted(() => ({
   props: {} as Record<string, unknown>,
+  platform: { OS: "ios" },
   keyboardTop: 500,
   viewportBottom: 700,
   inputTop: 480,
@@ -26,7 +27,7 @@ vi.mock("react-native", async () => {
       callback(0, top, 300, height);
   const viewportTop = 100;
   return {
-    Platform: { OS: "ios" },
+    Platform: h.platform,
     Keyboard: {
       metrics: () => (h.keyboardTop ? { screenY: h.keyboardTop } : undefined),
       addListener: h.addListener,
@@ -65,6 +66,7 @@ const dispatch = (name: string, event = {}) => {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  h.platform.OS = "ios";
   h.keyboardTop = 500;
   h.viewportBottom = 700;
   h.inputTop = 480;
@@ -110,4 +112,22 @@ it("reveals the focused input above the resized viewport without adding a second
   expect(h.scrollTo).toHaveBeenCalledTimes(1);
   cleanup();
   expect(h.remove).toHaveBeenCalledOnce();
+});
+
+it("keeps the Android numeric field above the resized footer and rechecks the next focused input", () => {
+  h.platform.OS = "android";
+  h.keyboardTop = 0;
+  render(<KeyboardScrollView automaticallyAdjustKeyboardInsets={false} />);
+  dispatch("onFocus");
+  h.keyboardTop = 470;
+  h.viewportBottom = 394;
+  h.reveal?.();
+  expect(h.scrollTo).toHaveBeenCalledWith({ y: 130, animated: true });
+  dispatch("onScroll", { nativeEvent: { contentOffset: { y: 130 } } });
+  h.inputTop = 72;
+  dispatch("onFocus");
+  expect(h.scrollTo).toHaveBeenLastCalledWith({ y: 102, animated: true });
+  dispatch("onBlur");
+  dispatch("onContentSizeChange");
+  expect(h.scrollTo).toHaveBeenCalledTimes(2);
 });

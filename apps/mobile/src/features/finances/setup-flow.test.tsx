@@ -511,7 +511,7 @@ it("opens on a marked draft verdict with what nohmi found", async () => {
     screen.getByText("1 move between accounts, card payments or refunds left out of spending"),
   ).toBeTruthy();
   expect(button("Review bills")).toBeTruthy();
-  expect(button("Skip bill review")).toBeTruthy();
+  expect(button("Use these bills")).toBeTruthy();
 });
 
 it("reveals the dated balance, pending payments and partially settled bills on demand", async () => {
@@ -585,7 +585,7 @@ it("says it can't tell which account is spent from rather than guessing", async 
 it("accepts nohmi's draft as is and goes straight to the budget", async () => {
   mount();
   await screen.findByText("Draft");
-  press("Skip bill review");
+  press("Use these bills");
   await screen.findByText("How your budget works");
   // The rules read the person's own rollover settings, here the defaults.
   await screen.findByText("Starts fresh each month");
@@ -844,7 +844,7 @@ it("keeps an existing budget instead of approving another", async () => {
   h.api.getFinanceBudget.mockResolvedValue(result({ id: id(7), status: "active" }));
   mount();
   await screen.findByText("Draft");
-  press("Skip bill review");
+  press("Use these bills");
   await screen.findByText("How your budget works");
   press("Next");
   await screen.findByText("You already have a budget.");
@@ -1054,7 +1054,7 @@ it("reloads after a conflict and reports an unconfirmed save without moving on",
   mount();
   await screen.findByText("Draft");
   h.api.confirmFinanceSetupDraft.mockRejectedValueOnce(rejection(409));
-  press("Skip bill review");
+  press("Use these bills");
   await waitFor(() =>
     expect(h.error).toHaveBeenCalledWith(
       "Something changed since this was shown. Nothing was saved; check again.",
@@ -1065,7 +1065,7 @@ it("reloads after a conflict and reports an unconfirmed save without moving on",
   expect(screen.getByText("Draft")).toBeTruthy();
 
   h.api.confirmFinanceSetupDraft.mockRejectedValueOnce(rejection(502));
-  press("Skip bill review");
+  press("Use these bills");
   await waitFor(() =>
     expect(h.error).toHaveBeenCalledWith(
       "Couldn’t confirm this was saved. Try again; it won’t be saved twice.",
@@ -1074,7 +1074,7 @@ it("reloads after a conflict and reports an unconfirmed save without moving on",
   );
   const [first] = h.api.confirmFinanceSetupDraft.mock.calls.at(-1) ?? [];
   h.api.confirmFinanceSetupDraft.mockResolvedValueOnce({ draft, profileVersion: 1 });
-  press("Skip bill review");
+  press("Use these bills");
   await screen.findByText("How your budget works");
   const [retry] = h.api.confirmFinanceSetupDraft.mock.calls.at(-1) ?? [];
   expect(retry.idempotencyKey).toBe(first.idempotencyKey);
@@ -1276,7 +1276,7 @@ it("continues a budget made with Claude without making another", async () => {
   );
   mount();
   await screen.findByText("Draft");
-  press("Skip bill review");
+  press("Use these bills");
   await screen.findByText("How your budget works");
   press("Next");
   await screen.findByText("It looks like you already made a budget. Continue?");
@@ -1316,7 +1316,7 @@ it("ignores an agent's proposal for another month", async () => {
   );
   mount();
   await screen.findByText("Draft");
-  press("Skip bill review");
+  press("Use these bills");
   await screen.findByText("How your budget works");
   press("Next");
   await screen.findByText("Your budget for December");
@@ -1351,10 +1351,10 @@ const flexible = (key: string, categoryId: string, amount: number) => ({
   group: "flexible",
 });
 
-/** From the draft's "Skip bill review" through How it works to the budget. */
+/** From the draft's "Use these bills" through How it works to the budget. */
 async function skipToBudget() {
   await screen.findByText("Draft");
-  press("Skip bill review");
+  press("Use these bills");
   await screen.findByText("How your budget works");
   press("Next");
   await screen.findByText("Your budget for December");
@@ -2258,7 +2258,7 @@ it("says when the rollover settings didn't load, with Sonner only", async () => 
   h.api.getWorkspaceSettings.mockRejectedValue(new Error("offline"));
   mount();
   await screen.findByText("Draft");
-  press("Skip bill review");
+  press("Use these bills");
   await screen.findByText("How your budget works");
   await waitFor(() =>
     expect(h.error).toHaveBeenCalledWith(
@@ -2347,7 +2347,7 @@ it("suggests next month late in a month, lets the person pick, and starts the bu
   h.api.approveFinanceBudget.mockResolvedValue(result({ id: id(60), status: "active" }));
   mount();
   await screen.findByText("Draft");
-  press("Skip bill review");
+  press("Use these bills");
   await screen.findByText("How your budget works");
   press("Next");
   await screen.findByText("Your budget for January");

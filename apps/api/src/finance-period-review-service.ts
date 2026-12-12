@@ -31,7 +31,7 @@ import {
 } from "./finance/execution-claim-fence.js";
 import { guardFinanceExecutionTransaction } from "./finance/execution-owner-guard.js";
 import { createFinancePositionService } from "./finance/position-service.js";
-import type { RecognitionInput } from "./finance/recognition.js";
+import { netPostedSpendCents, type RecognitionInput } from "./finance/recognition.js";
 import type { createFinanceService } from "./finance-service.js";
 
 type StatusReader = {
@@ -310,7 +310,8 @@ export function createFinancePeriodReviewService({ db, finances, status }: Optio
             activity.qualifications.length > 0;
           const proposal = hasActivitySource ? actualSnapshot?.proposedPeriod : undefined;
           const income = hasActivitySource ? activity.observedIncomeCents / 100 : null;
-          const personal = hasActivitySource ? activity.postedSpendCents / 100 : null;
+          const personalCents = netPostedSpendCents(activity);
+          const personal = hasActivitySource ? personalCents / 100 : null;
           const month = period.start.slice(0, 7);
           const approved =
             period.start === `${month}-01` && period.end === finalDayOfMonth(month)
@@ -357,7 +358,7 @@ export function createFinancePeriodReviewService({ db, finances, status }: Optio
               ? {
                   proposed: {
                     personal: proposal.personalCents / 100,
-                    personalDelta: (proposal.personalCents - activity.postedSpendCents) / 100,
+                    personalDelta: (proposal.personalCents - personalCents) / 100,
                     gross: proposal.grossCents / 100,
                     income: proposal.incomeCents / 100,
                   },
@@ -435,14 +436,11 @@ export function createFinancePeriodReviewService({ db, finances, status }: Optio
             spending: {
               budgetVariance:
                 approved && !qualified
-                  ? (activity.postedSpendCents - limits.reduce((sum, row) => sum + row.amount, 0)) /
-                    100
+                  ? (personalCents - limits.reduce((sum, row) => sum + row.amount, 0)) / 100
                   : null,
               gross: hasActivitySource ? activity.grossPostedExpenseCents / 100 : null,
               personal,
-              savings: qualified
-                ? null
-                : (activity.observedIncomeCents - activity.postedSpendCents) / 100,
+              savings: qualified ? null : (activity.observedIncomeCents - personalCents) / 100,
             },
             work: {
               approvals: reviews.filter((review) => review.status === "applied").length,

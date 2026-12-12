@@ -205,7 +205,11 @@ import { createProfileBudgetService } from "./finance/profile-budget-service.js"
 import { appendFinanceProfile } from "./finance/profile-writer.js";
 import { createFinanceProviderTransactionEvidenceService } from "./finance/provider-transaction-evidence-service.js";
 import { receiptAccess } from "./finance/receipt-access.js";
-import { type RecognitionInput, recognizeFinanceActivity } from "./finance/recognition.js";
+import {
+  netPostedSpendCents,
+  type RecognitionInput,
+  recognizeFinanceActivity,
+} from "./finance/recognition.js";
 import { createFinanceRecurringOccurrenceService } from "./finance/recurring-occurrence-service.js";
 import { createFinanceRecurringScheduleService } from "./finance/recurring-schedule-service.js";
 import { issueMaintenanceReviewQuestion } from "./finance/review-action-service.js";
@@ -1633,7 +1637,7 @@ export function createFinanceService({
         matches: [...base.matches, ...proposedMatches],
       });
       return {
-        personalCents: proposed.postedSpendCents,
+        personalCents: netPostedSpendCents(proposed),
         grossCents: proposed.grossPostedExpenseCents,
         incomeCents: proposed.observedIncomeCents,
       };

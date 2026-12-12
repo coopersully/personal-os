@@ -1,0 +1,176 @@
+import { financeAccounts, financeTransactions, workspaceChatMessages } from "@personal-os/database";
+import { eq } from "drizzle-orm";
+import { workspaceChat } from "../../apps/api/src/workspace-chat.js";
+import { createMcpWorkspaceFixture, type WorkspaceFixture } from "./fixture.js";
+
+describe("Shared workspace channel", () => {
+  let f: WorkspaceFixture;
+  beforeAll(async () => {
+    f = await createMcpWorkspaceFixture();
+  }, 120_000);
+  afterAll(async () => {
+    await f?.close();
+  });
+
+  it("stores agent posts once, with record links, and never queues them for an answer", async () => {
+    const accountId = crypto.randomUUID();
+    await f.db.insert(financeAccounts).values({
+      id: accountId,
+      userId: f.owner.id,
+      provider: "manual",
+      institution: "Manual",
+      name: "Cash",
+    });
+    const transactionId = crypto.randomUUID();
+    const anotherId = crypto.randomUUID();
+    await f.db.insert(financeTransactions).values(
+      [transactionId, anotherId].map((id) => ({
+        id,
+        userId: f.owner.id,
+        accountId,
+        amount: 1200,
+        merchant: "Lunch",
+        direction: "expense" as const,
+        transactionDate: "2026-10-18",
+      })),
+    );
+    const post = {
+      text: "I sorted 4 transactions. One needs you.",
+      idempotencyKey: "run-1-summary",
+      recordRefs: [{ kind: "transaction", id: transactionId }],
+    };
+    const first = await f.db.transaction((tx) =>
+      workspaceChat(tx, f.owner.id, "finances").post(post),
+    );
+    const retry = await f.db.transaction((tx) =>
+      workspaceChat(tx, f.owner.id, "finances").post(post),
+    );
+    expect(first.created).toBe(true);
+    expect(retry).toEqual({ id: first.id, created: false });
+    await expect(
+      f.db.transaction((tx) =>
+        workspaceChat(tx, f.owner.id, "finances").post({ ...post, text: "Something else" }),
+      ),
+    ).rejects.toMatchObject({ code: "conflict" });
+
+    for (const recordRefs of [[], [{ kind: "transaction", id: anotherId }]]) {
+      await expect(
+        f.db.transaction((tx) =>
+          workspaceChat(tx, f.owner.id, "finances").post({ ...post, recordRefs }),
+        ),
+      ).rejects.toMatchObject({ code: "conflict" });
+    }
+    await expect(
+      f.db.transaction((tx) => workspaceChat(tx, f.otherOwner.id, "finances").post(post)),
+    ).rejects.toMatchObject({ code: "not_found" });
+    await expect(
+      f.db.transaction((tx) => workspaceChat(tx, f.owner.id, "mail").post(post)),
+    ).rejects.toMatchObject({ code: "invalid_request" });
+    await expect(
+      f.db.transaction((tx) =>
+        workspaceChat(tx, f.owner.id, "finances").post({
+          ...post,
+          idempotencyKey: "invalid-budget",
+          recordRefs: [{ kind: "budget_plan", id: accountId }],
+        }),
+      ),
+    ).rejects.toMatchObject({ code: "invalid_request" });
+    const history = await f.db.transaction((tx) =>
+      workspaceChat(tx, f.owner.id, "finances").history(),
+    );
+    expect(history.queued).toBe(0);
+    expect(history.messages).toEqual([
+      expect.objectContaining({
+        id: first.id,
+        text: post.text,
+        direction: "outbound",
+        authorKind: "agent",
+        recordRefs: post.recordRefs,
+      }),
+    ]);
+    await f.db.delete(financeTransactions).where(eq(financeTransactions.id, transactionId));
+    expect(
+      await f.db.transaction((tx) => workspaceChat(tx, f.owner.id, "finances").post(post)),
+    ).toEqual(retry);
+    await expect(
+      f.db.transaction((tx) =>
+        workspaceChat(tx, f.owner.id, "finances").post({ ...post, idempotencyKey: "missing" }),
+      ),
+    ).rejects.toMatchObject({ code: "not_found" });
+    // Another workspace's channel stays separate.
+    const mail = await f.db.transaction((tx) => workspaceChat(tx, f.owner.id, "mail").history());
+    expect(mail.messages).toEqual([]);
+  });
+
+  it("deduplicates concurrent posts within one owner and workspace and isolates deliveries", async () => {
+    const post = { text: "Review", idempotencyKey: "concurrent" };
+    const send = (userId: string, workspace: "tasks" | "mail") =>
+      f.db.transaction((tx) => workspaceChat(tx, userId, workspace).post(post));
+    const results = await Promise.all([send(f.owner.id, "tasks"), send(f.owner.id, "tasks")]);
+    expect(results.filter((r) => r.created)).toHaveLength(1);
+    const id = results[0]?.id;
+    if (!id) throw new Error("Missing post");
+    expect(results[1]?.id).toBe(id);
+    expect((await send(f.otherOwner.id, "tasks")).created).toBe(true);
+    expect((await send(f.owner.id, "mail")).created).toBe(true);
+    const question = crypto.randomUUID(),
+      host = crypto.randomUUID(),
+      now = new Date();
+    await f.db.transaction((tx) => workspaceChat(tx, f.owner.id, "tasks").send(question, "Help"));
+    const pending = await f.db.transaction((tx) =>
+      workspaceChat(tx, f.owner.id, "tasks").claim(host, now),
+    );
+    expect(pending.map((m) => m.id)).toEqual([question]);
+    const delivery = pending[0]?.deliveryId;
+    if (!delivery) throw new Error("Missing delivery");
+    await expect(
+      f.db.transaction((tx) => workspaceChat(tx, f.otherOwner.id, "tasks").history(question)),
+    ).rejects.toMatchObject({ code: "not_found" });
+    await expect(
+      f.db.transaction((tx) =>
+        workspaceChat(tx, f.otherOwner.id, "tasks").reply(host, delivery, question, "No", now),
+      ),
+    ).rejects.toMatchObject({ code: "not_found" });
+    await expect(
+      f.db.transaction((tx) =>
+        workspaceChat(tx, f.owner.id, "tasks").reply(
+          crypto.randomUUID(),
+          delivery,
+          question,
+          "No",
+          now,
+        ),
+      ),
+    ).rejects.toMatchObject({ code: "conflict" });
+    await expect(
+      f.db.transaction((tx) =>
+        workspaceChat(tx, f.owner.id, "tasks").reply(host, delivery, id, "No", now),
+      ),
+    ).rejects.toMatchObject({ code: "not_found" });
+    await f.db.transaction((tx) =>
+      workspaceChat(tx, f.owner.id, "tasks").reply(host, delivery, question, "Yes", now),
+    );
+    expect(
+      (await f.db.transaction((tx) => workspaceChat(tx, f.owner.id, "tasks").history())).queued,
+    ).toBe(0);
+  });
+
+  it("marks the person's messages and rejects an agent reply stored as the person", async () => {
+    const id = crypto.randomUUID();
+    await f.db.transaction((tx) => workspaceChat(tx, f.owner.id, "tasks").send(id, "Hello"));
+    const [row] = await f.db
+      .select()
+      .from(workspaceChatMessages)
+      .where(eq(workspaceChatMessages.id, id));
+    expect(row).toMatchObject({ authorKind: "person", recordRefs: [], idempotencyKey: null });
+    await expect(
+      f.db.insert(workspaceChatMessages).values({
+        userId: f.owner.id,
+        workspace: "tasks",
+        body: "Bad reply",
+        replyTo: id,
+        authorKind: "person",
+      }),
+    ).rejects.toThrow();
+  });
+});

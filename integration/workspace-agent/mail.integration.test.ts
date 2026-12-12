@@ -197,7 +197,14 @@ describe("Manage Mail host binding", () => {
     await human.postManagerMessage(input);
     expect(await human.getManagerConversation("UTC", undefined, "mail")).toMatchObject({
       queued: 1,
-      messages: expect.arrayContaining([{ id: input.id, text: input.text, direction: "inbound" }]),
+      messages: expect.arrayContaining([
+        expect.objectContaining({
+          id: input.id,
+          text: input.text,
+          direction: "inbound",
+          authorKind: "person",
+        }),
+      ]),
     });
     const outsider = await f.connectAgent(["mail:read", "mail:write"]);
     await expect(outsider.api.mailChatTurn(binding)).rejects.toMatchObject({ status: 404 });

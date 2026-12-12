@@ -11,7 +11,7 @@ and [root policy](../../AGENTS.md).
 - [x] Preserve complete project-only results, status filters, pagination and PR links.
 - [x] Restore missing-type bug evidence and full cycle totals, estimates and progress.
 - [x] Exercise positive and negative local fixtures and check the integrated diff.
-- [ ] Record verification, dependencies and remaining risks before publishing the existing draft.
+- [x] Record verification, dependencies and remaining risks before publishing the existing draft.
 - [ ] Verify hosted state and resolve applicable review findings before acceptance.
 
 ## Acceptance evidence
@@ -28,3 +28,15 @@ and [root policy](../../AGENTS.md).
 - `python3 .codex/scripts/check-skills.py` passed for 30 skills. Ruby YAML parsing passed for
   all headers and client metadata. Biome matched zero Markdown/YAML files. No application UI,
   API or native code changed.
+- `pnpm check:repo` passed, including the 147 skill script tests. Skill lint and fixture replay
+  were checked separately on the revised instructions. `git diff --check` passed.
+
+## Publication and remaining gates
+
+- The existing draft targets main. Keep its original branch and historical issue reference.
+  The Markdown task is authoritative for this refinement. No tracker access or workflow edits.
+- `PR_BODY=… bash .codex/scripts/check-pr-body.sh` exited 1 because it requires a Linear task
+  URL. This is an outstanding metadata gate for the contributor tools owner.
+- Shared verification admission returned 75 (busy) for `pnpm lint`, `pnpm typecheck` and
+  `pnpm build`. Check hosted results on the published head. Complete verification and
+  independent review are required before merge. Real client routing remains unverified.

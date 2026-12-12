@@ -1,5 +1,18 @@
 # nohmi — Implementation Log
 
+## 2026-12-12 — iPhone Tasks checklist (draft)
+
+[PR #508 — iPhone checklist](https://github.com/coopersully/personal-os/pull/508) adds a small and
+medium Home Screen checklist alongside the other widgets. The personal Tasks workspace supplies
+assigned tasks and reminders. Items due or reserved today appear first, then earlier unfinished
+items. Only tasks due before today say “late”. Medium also shows the nearest upcoming deadline.
+Rows open the item and the header opens Today. The circle checks off the displayed revision.
+
+The widget shows only a count when reading a locked session. A refused session invalidates its
+cache and an incomplete read cannot report a clear day. See the
+[Markdown checklist](../engineering/issues/2026-12-09-tasks-widgets-siri.md) for evidence and
+remaining device checks. This draft has not shipped.
+
 ## 2026-12-11 — Ritual Show and Decide steps (NOH-59)
 
 Steps 4 and 5 of the [rituals spec](../design/redesigns/rituals/spec.md) build order, first slice.
@@ -215,25 +228,6 @@ of Swift files that both the Mac widget bundle and the iPhone widget extension b
   intents), Swift unit tests for the request body, Undo window and heading, and offline renders. The
   iPhone extension was verified by a simulator build. No button was tapped in a placed widget.
   Tracking issue to file.
-
-## 2026-12-07 — iPhone "today" checklist widget
-
-The iPhone widget extension gains "today" in small and medium Home Screen sizes: tasks and
-reminders as one list, items due today in time order, then earlier unfinished items as ordinary
-rows. Only a task whose deadline has passed carries a small "late" label; there is no overdue pile.
-The header reads "today" and "N left", an empty list reads "clear for today", and rows past the
-third show "N more". The medium size adds at most one quiet line naming the nearest task deadline
-in the next three days. Tapping a row's circle checks it off through `POST /v1/tasks/:id/complete`
-or `POST /v1/reminders/:id/complete` with the shared widget session, with no confirmation; tapping
-a row opens it (`personal-os://task-editor?id=…&kind=…`) and the header opens Today. The widget reads
-`GET /v1/tasks` and `GET /v1/reminders` directly and keeps the last snapshot in the App Group, so a
-locked iPhone shows that snapshot; signed out it reads "sign in to see your day". The ordering rule
-lives in `apps/desktop/macos/Sources/PersonalOsNative/TodayChecklist.swift`, symlinked into the
-widget target, and matches the Mac widget's checklist.
-
-- Verified by Swift unit tests for the ordering, late, coming-up and cache rules and a simulator
-  build of the app with the widget. Not yet verified on a device. Tracking issue to file (Nohmi
-  Linear write access missing in the session that built it).
 
 ## 2026-12-07 — iPhone "Needs you" widget and two Mail Siri phrases
 

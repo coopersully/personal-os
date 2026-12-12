@@ -12,6 +12,9 @@ struct TodayChecklistItem: Codable, Equatable {
   var kind: Kind
   var title: String
   var dueAt: String?
+  var scheduledAt: String?
+  var revision: Int?
+  var updatedAt: String?
 }
 
 struct TodayChecklistRow: Equatable, Identifiable {
@@ -20,6 +23,7 @@ struct TodayChecklistRow: Equatable, Identifiable {
   let late: Bool
   /// Due today, so its time is worth showing.
   let dueToday: Bool
+  let displayAt: String
   var id: String { "\(item.kind.rawValue):\(item.id)" }
 }
 
@@ -31,6 +35,12 @@ struct TodayChecklistSnapshot: Codable, Equatable {
   var version: Int
   var generatedAt: String
   var items: [TodayChecklistItem]
+  // An opaque handle for buttons. Never put a session marker or credentials in an intent.
+  var generation = UUID().uuidString
+
+  static func nextMidnight(after date: Date, calendar: Calendar = .current) -> Date? {
+    calendar.dateInterval(of: .day, for: date)?.end
+  }
 
   /// How far ahead the snapshot reads, so a deadline coming up can be named.
   static let lookaheadDays = 3
@@ -38,22 +48,25 @@ struct TodayChecklistSnapshot: Codable, Equatable {
   func rows(now: Date, calendar: Calendar = .current) -> [TodayChecklistRow] {
     let start = calendar.startOfDay(for: now)
     guard let end = calendar.date(byAdding: .day, value: 1, to: start) else { return [] }
-    var today: [TodayChecklistRow] = []
-    var earlier: [TodayChecklistRow] = []
     var seen = Set<String>()
-    for item in items {
-      guard let due = parseDate(item.dueAt) else { continue }
+    let rows = items.compactMap { item -> (TodayChecklistRow, Date)? in
+      let due = parseDate(item.dueAt)
+      let scheduled = item.kind == .task ? parseDate(item.scheduledAt) : nil
+      let earlier = due.map { $0 < start } ?? false
+      let reserved = !earlier && scheduled.map { $0 >= start && $0 < end } == true
+      guard let at = reserved ? scheduled : due, at < end,
+        let raw = reserved ? item.scheduledAt : item.dueAt
+      else { return nil }
       let row = TodayChecklistRow(
-        item: item, late: item.kind == .task && due < start, dueToday: due >= start && due < end)
-      guard row.dueToday || due < start, seen.insert(row.id).inserted else { continue }
-      if row.dueToday { today.append(row) } else { earlier.append(row) }
+        item: item, late: item.kind == .task && earlier,
+        dueToday: at >= start, displayAt: raw)
+      guard seen.insert(row.id).inserted else { return nil }
+      return (row, at)
     }
-    func byDue(_ a: TodayChecklistRow, _ b: TodayChecklistRow) -> Bool {
-      let left = parseDate(a.item.dueAt) ?? .distantFuture
-      let right = parseDate(b.item.dueAt) ?? .distantFuture
-      return left != right ? left < right : a.id < b.id
-    }
-    return today.sorted(by: byDue) + earlier.sorted(by: byDue)
+    return rows.sorted { a, b in
+      if a.0.dueToday != b.0.dueToday { return a.0.dueToday }
+      return a.1 != b.1 ? a.1 < b.1 : a.0.id < b.0.id
+    }.map { $0.0 }
   }
 
   /// The nearest task deadline after today and within the lookahead, if any: the one quiet line
@@ -132,7 +145,9 @@ struct TodayChecklistCache {
   }
   func write(_ snapshot: TodayChecklistSnapshot, identity: String) throws {
     let data = try JSONEncoder().encode(Entry(identity: identity, snapshot: snapshot))
-    try data.write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+    guard data.count <= 512 * 1024 else { throw CocoaError(.fileWriteOutOfSpace) }
+    try data.write(
+      to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
   }
   func clear() { try? FileManager.default.removeItem(at: url) }
 }

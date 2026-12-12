@@ -12,21 +12,26 @@ struct CompleteTodayItemIntent: AppIntent {
   static var isDiscoverable = false
   @Parameter(title: "Item") var itemId: String
   @Parameter(title: "Kind") var kind: String
+  @Parameter(title: "Snapshot") var generation: String
   init() {}
-  init(_ item: TodayChecklistItem) {
+  init(_ item: TodayChecklistItem, generation: String) {
+    self.generation = generation
     itemId = item.id
     kind = item.kind.rawValue
   }
   func perform() async throws -> some IntentResult {
-    guard let kind = TodayChecklistItem.Kind(rawValue: kind) else { return .result() }
-    try await TodayChecklistLoader.complete(id: itemId, kind: kind)
+    guard let kind = TodayChecklistItem.Kind(rawValue: kind) else {
+      throw TodayChecklistLoader.Failure.stale
+    }
+    try await TodayChecklistLoader.live.complete(id: itemId, kind: kind, generation: generation)
     return .result()
   }
 }
 
 struct TodayChecklistEntry: TimelineEntry {
   enum State {
-    case ready(TodayChecklistSnapshot, stale: Bool, canCheckOff: Bool)
+    case ready(TodayChecklistSnapshot, interactive: Bool)
+    case count(Int)
     case signedOut
     case locked
     case unavailable
@@ -37,7 +42,7 @@ struct TodayChecklistEntry: TimelineEntry {
 
 struct TodayChecklistProvider: TimelineProvider {
   func placeholder(in context: Context) -> TodayChecklistEntry {
-    TodayChecklistEntry(date: Date(), state: .ready(.sample, stale: false, canCheckOff: true))
+    TodayChecklistEntry(date: Date(), state: .ready(.sample, interactive: true))
   }
   func getSnapshot(in context: Context, completion: @escaping (TodayChecklistEntry) -> Void) {
     if context.isPreview { return completion(placeholder(in: context)) }
@@ -50,9 +55,11 @@ struct TodayChecklistProvider: TimelineProvider {
       let first = await entry()
       // Rows are computed from the snapshot at each entry's date, so the list rolls over at
       // midnight even before WidgetKit grants the next read.
-      let midnight = Calendar.current.startOfDay(for: first.date).addingTimeInterval(86_400)
       var entries = [first]
-      if midnight.timeIntervalSince(first.date) < 30 * 60 {
+      if case .ready = first.state,
+        let midnight = TodayChecklistSnapshot.nextMidnight(after: first.date),
+        midnight.timeIntervalSince(first.date) <= 30 * 60
+      {
         entries.append(TodayChecklistEntry(date: midnight, state: first.state))
       }
       completion(Timeline(entries: entries, policy: .after(first.date.addingTimeInterval(30 * 60))))
@@ -61,8 +68,10 @@ struct TodayChecklistProvider: TimelineProvider {
   private func entry() async -> TodayChecklistEntry {
     let state: TodayChecklistEntry.State
     do {
-      let result = try await TodayChecklistLoader.load()
-      state = .ready(result.snapshot, stale: result.stale, canCheckOff: result.canCheckOff)
+      switch try await TodayChecklistLoader.live.load() {
+      case .ready(let snapshot, let interactive): state = .ready(snapshot, interactive: interactive)
+      case .count(let count): state = .count(count)
+      }
     } catch TodayChecklistLoader.Failure.signedOut {
       state = .signedOut
     } catch TodayChecklistLoader.Failure.locked {
@@ -79,24 +88,36 @@ private let tasksAccent = Color("TasksAccent")
 struct TodayChecklistView: View {
   let entry: TodayChecklistEntry
   @Environment(\.widgetFamily) private var family
+  @Environment(\.redactionReasons) private var redaction
   private var limit: Int { 3 }
   var body: some View {
     VStack(alignment: .leading, spacing: 6) {
       switch entry.state {
-      case .ready(let snapshot, let stale, let canCheckOff):
+      case .ready(let snapshot, let interactive):
         let rows = snapshot.rows(now: entry.date)
         header(TodayChecklistText.left(rows.count))
-        if rows.isEmpty {
+        if redaction.contains(.privacy) {
+          Spacer(minLength: 0)
+        } else if rows.isEmpty {
           Spacer(minLength: 0)
           Text("clear for today").font(.title3.weight(.semibold))
           Spacer(minLength: 0)
         } else {
           ForEach(rows.prefix(limit)) { row in
-            TodayChecklistRowView(row: row, family: family, canCheckOff: canCheckOff)
+            TodayChecklistRowView(
+              row: row, family: family,
+              generation: interactive ? snapshot.generation : nil
+            ).privacySensitive()
           }
           Spacer(minLength: 0)
         }
-        footer(rows: rows, snapshot: snapshot, stale: stale)
+        if !redaction.contains(.privacy) {
+          footer(rows: rows, snapshot: snapshot).privacySensitive()
+        }
+      case .count(let count):
+        header("\(count) left")
+        Spacer(minLength: 0)
+        Text("last saved count").font(.caption).foregroundStyle(.secondary)
       default:
         header(nil)
         Spacer(minLength: 0)
@@ -123,13 +144,13 @@ struct TodayChecklistView: View {
 
   /// "2 more", and on the medium size one quiet line for a deadline coming up.
   @ViewBuilder private func footer(
-    rows: [TodayChecklistRow], snapshot: TodayChecklistSnapshot, stale: Bool
+    rows: [TodayChecklistRow], snapshot: TodayChecklistSnapshot
   ) -> some View {
     let more = rows.count > limit ? "\(rows.count - limit) more" : nil
     let next =
       family == .systemMedium
       ? snapshot.comingUp(now: entry.date).flatMap { TodayChecklistText.comingUp($0) } : nil
-    let parts = [more, next, stale ? "may be outdated" : nil].compactMap { $0 }
+    let parts = [more, next].compactMap { $0 }
     if !parts.isEmpty {
       Text(parts.joined(separator: " · ")).font(.caption2).foregroundStyle(.secondary)
         .lineLimit(1)
@@ -138,7 +159,7 @@ struct TodayChecklistView: View {
 
   private func message(_ state: TodayChecklistEntry.State) -> String {
     switch state {
-    case .ready: return ""
+    case .ready, .count: return ""
     case .signedOut: return "sign in to see your day"
     case .locked: return "unlock to see your day"
     case .unavailable: return "open nohmi to see your day"
@@ -149,12 +170,11 @@ struct TodayChecklistView: View {
 struct TodayChecklistRowView: View {
   let row: TodayChecklistRow
   let family: WidgetFamily
-  /// Locked, the circles would fail, so the list shows without them.
-  let canCheckOff: Bool
+  let generation: String?
   var body: some View {
     HStack(spacing: 6) {
-      if canCheckOff {
-        Button(intent: CompleteTodayItemIntent(row.item)) {
+      if let generation {
+        Button(intent: CompleteTodayItemIntent(row.item, generation: generation)) {
           Image(systemName: "circle").font(.body).foregroundStyle(tasksAccent)
         }
         .buttonStyle(.plain)
@@ -167,7 +187,7 @@ struct TodayChecklistRowView: View {
           if row.late {
             Text("late").font(.caption2).foregroundStyle(.secondary)
           } else if family == .systemMedium, row.dueToday,
-            let time = TodayChecklistText.time(row.item.dueAt)
+            let time = TodayChecklistText.time(row.displayAt)
           {
             Text(time).font(.caption2.monospacedDigit()).foregroundStyle(.secondary)
           }
@@ -183,7 +203,7 @@ struct TodayChecklistWidget: Widget {
     StaticConfiguration(kind: kind, provider: TodayChecklistProvider()) { entry in
       TodayChecklistView(entry: entry)
     }
-    .configurationDisplayName("today")
+    .configurationDisplayName("today’s checklist")
     .description("your tasks and reminders for today. tap a circle to check one off.")
     .supportedFamilies([.systemSmall, .systemMedium])
   }

@@ -44,7 +44,9 @@ final class TodayChecklistTests: XCTestCase {
     let twice = snapshot([task("a", "2026-09-08T12:00:00Z"), task("a", "2026-09-08T12:00:00Z")])
     XCTAssertEqual(twice.rows(now: now, calendar: utc).count, 1)
     // A task and a reminder may share an ID without colliding.
-    let shared = snapshot([task("a", "2026-09-08T12:00:00Z"), reminder("a", "2026-09-08T12:00:00Z")])
+    let shared = snapshot([
+      task("a", "2026-09-08T12:00:00Z"), reminder("a", "2026-09-08T12:00:00Z"),
+    ])
     XCTAssertEqual(shared.rows(now: now, calendar: utc).map(\.id), ["reminder:a", "task:a"])
   }
 
@@ -63,8 +65,10 @@ final class TodayChecklistTests: XCTestCase {
       task("too-far", "2026-09-12T09:00:00Z"),
     ])
     XCTAssertEqual(s.comingUp(now: now, calendar: utc)?.id, "tomorrow")
-    XCTAssertNil(snapshot([task("too-far", "2026-09-12T09:00:00Z")]).comingUp(now: now, calendar: utc))
-    XCTAssertNil(snapshot([reminder("r", "2026-09-09T08:00:00Z")]).comingUp(now: now, calendar: utc))
+    XCTAssertNil(
+      snapshot([task("too-far", "2026-09-12T09:00:00Z")]).comingUp(now: now, calendar: utc))
+    XCTAssertNil(
+      snapshot([reminder("r", "2026-09-09T08:00:00Z")]).comingUp(now: now, calendar: utc))
   }
 
   func testRemovingDropsOnlyTheCheckedItem() {
@@ -79,7 +83,8 @@ final class TodayChecklistTests: XCTestCase {
     XCTAssertEqual(TodayChecklistText.left(3), "3 left")
     XCTAssertNil(TodayChecklistText.left(0))
     XCTAssertEqual(
-      TodayChecklistText.comingUp(task("renew passport", "2026-09-10T09:00:00Z"), timeZone: utcZone),
+      TodayChecklistText.comingUp(
+        task("renew passport", "2026-09-10T09:00:00Z"), timeZone: utcZone),
       "next: renew passport · thu")
     XCTAssertNil(TodayChecklistText.time(nil))
     XCTAssertEqual(

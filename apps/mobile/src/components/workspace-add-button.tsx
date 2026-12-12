@@ -4,6 +4,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useTheme, workspaceColor } from "../theme";
 import { GlassSurface } from "./glass-surface";
 import { Icon } from "./icons";
+import { captureGap, captureSize } from "./workspace-clearance";
 
 /** Contextual capture for Tasks. Mail owns its own Compose action. */
 export function WorkspaceAddButton({
@@ -25,7 +26,7 @@ export function WorkspaceAddButton({
   if (owner === "tasks" && page === "views") return null;
   if (owner !== "tasks") return null;
   return (
-    <GlassSurface style={[styles.floating, { bottom: insets.bottom + 12 }]}>
+    <GlassSurface style={[styles.floating, { bottom: insets.bottom + captureGap }]}>
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={container ? `Add ${container}` : "Add task"}
@@ -50,9 +51,9 @@ const styles = StyleSheet.create({
     // Above the dock fade, below the workspace header.
     zIndex: 1,
     right: 20,
-    width: 56,
-    height: 56,
-    borderRadius: 28,
+    width: captureSize,
+    height: captureSize,
+    borderRadius: captureSize / 2,
     overflow: "hidden",
   },
   button: { flex: 1, alignItems: "center", justifyContent: "center" },

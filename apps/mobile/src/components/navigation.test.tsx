@@ -14,6 +14,7 @@ import WorkspaceLayout from "../app/(workspaces)/_layout";
 import { MobileDataProvider } from "../features/tasks/data";
 import { regionMotion, WorkspaceMotion } from "../navigation/workspace-motion";
 import { WorkspaceAddButton } from "./workspace-add-button";
+import { useWorkspaceListPadding } from "./workspace-clearance";
 import { WorkspaceDock } from "./workspace-dock";
 import { WorkspaceHeader } from "./workspace-header";
 
@@ -62,7 +63,7 @@ vi.mock("expo-router", () => ({
   usePathname: () => h.path,
   useLocalSearchParams: () => h.params,
   useGlobalSearchParams: () => ({}),
-  Stack: () => <div data-testid="page-stack" />,
+  Stack: () => <div data-testid="page-stack" data-list-padding={useWorkspaceListPadding()} />,
 }));
 vi.mock("react-native-safe-area-context", () => ({
   useSafeAreaInsets: () => ({ top: 44, bottom: h.bottom }),
@@ -839,7 +840,7 @@ it("leaves Settings transitions to the native stack and resets workspace motion 
   expect(h.animations).toHaveLength(count + 1);
 });
 
-it("leaves the iPhone Mail dock and its inset to Mail alone", () => {
+it("leaves the iPhone Mail dock and its inset to Mail alone", async () => {
   h.platform.OS = "ios";
   h.path = "/mail/chat";
   render(
@@ -847,6 +848,7 @@ it("leaves the iPhone Mail dock and its inset to Mail alone", () => {
       <WorkspaceLayout />
     </MobileDataProvider>,
   );
+  await act(async () => {});
   expect(screen.queryByRole("tablist")).toBeNull();
   expect(screen.getByTestId("page-insets")).toHaveAttribute("data-bottom", "34");
 });
@@ -864,4 +866,27 @@ it.each([
   h.path = "/finances/spending";
   view.rerender(<WorkspaceDock />);
   expect(slot()).toHaveStyle({ height: `${reserved + 56}px`, marginTop: "-56px" });
+});
+
+it.each([
+  ["/tasks", 0, 120],
+  ["/tasks/projects", 34, 154],
+  ["/tasks/lists", 50, 170],
+  ["/tasks/views", 34, 142],
+  ["/", 34, 100],
+] as const)("allows the final row on %s to scroll past the dock and capture with inset %i", async (path, bottom, padding) => {
+  h.path = path;
+  h.bottom = bottom;
+  h.platform.OS = "ios";
+  render(
+    <MobileDataProvider>
+      <WorkspaceLayout />
+    </MobileDataProvider>,
+  );
+  await act(async () => {});
+  expect(screen.getByTestId("page-stack")).toHaveAttribute("data-list-padding", String(padding));
+  expect(screen.getByTestId("page-insets")).toHaveAttribute(
+    "data-bottom",
+    String(bottom + (path === "/" ? 0 : 52)),
+  );
 });

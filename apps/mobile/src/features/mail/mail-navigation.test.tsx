@@ -2,6 +2,7 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { useContext } from "react";
 import { afterEach, expect, it, vi } from "vitest";
+import { WorkspaceClearance } from "../../components/workspace-clearance";
 import { InboxControls } from "./inbox-controls";
 import { MailNavigation } from "./mail-navigation.ios";
 
@@ -16,7 +17,7 @@ vi.mock("../../navigation/use-stable-pan", () => ({ useStablePan: () => ({}) }))
 vi.mock("../finances/conversation-unread", () => ({ useAssistantBadge: () => undefined }));
 vi.mock("react-native-safe-area-context", async () => ({
   SafeAreaInsetsContext: (await import("react")).createContext({ bottom: 0 }),
-  useSafeAreaInsets: () => ({ bottom: 0 }),
+  useSafeAreaInsets: () => ({ bottom: 34 }),
 }));
 const nav = vi.hoisted(() => ({
   path: "/mail",
@@ -36,6 +37,7 @@ vi.mock("expo-router", () => ({
     const controls = useContext(InboxControls);
     return (
       <>
+        <output aria-label="Page clearance">{useContext(WorkspaceClearance)}</output>
         {controls?.heading}
         {controls?.compose}
         <output aria-label="Sender photos">
@@ -266,4 +268,15 @@ it("keeps one tab list and disables Compose without a sender", () => {
   expect(nav.navigate).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole("tab", { name: "Chat" }));
   expect(nav.navigate).toHaveBeenCalledWith("/mail/chat");
+});
+
+it("clears one home indicator, dock row and fade in Inbox and keeps Chat free of the fade", () => {
+  const view = render(<MailNavigation />);
+  expect(screen.getByLabelText("Page clearance")).toHaveTextContent("142");
+  fireEvent.click(screen.getByRole("tab", { name: "Chat" }));
+  expect(nav.navigate).toHaveBeenCalledWith("/mail/chat");
+  nav.path = "/mail/chat";
+  view.rerender(<MailNavigation />);
+  expect(screen.getByLabelText("Page clearance")).toHaveTextContent("86");
+  expect(screen.getByRole("tab", { name: "Chat" })).toHaveAttribute("aria-pressed", "true");
 });

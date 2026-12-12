@@ -12,6 +12,7 @@ import { PageRefreshIndicator, usePageRefresh } from "../../components/page-refr
 import { type RowAction, RowActionButton } from "../../components/row-action-button";
 import { RowActions } from "../../components/row-actions";
 import { SettingsAccentProvider } from "../../components/settings-accent";
+import { useWorkspaceListPadding } from "../../components/workspace-clearance";
 import { useWorkspaceHeaderInset } from "../../components/workspace-header-inset";
 import { spacing, useTheme } from "../../theme";
 import { adjacentThread } from "./browser-state";
@@ -94,6 +95,7 @@ export function MailThreadList({
 }) {
   const t = useTheme();
   const inset = useWorkspaceHeaderInset();
+  const bottom = useWorkspaceListPadding();
   const {
     mailSearch = "",
     mailThread,
@@ -534,7 +536,7 @@ export function MailThreadList({
           scrollIndicatorInsets={{ top: topInset }}
           contentContainerStyle={{
             paddingTop: topInset + spacing.sm,
-            paddingBottom: 100,
+            paddingBottom: bottom,
             flexGrow: 1,
           }}
           keyboardDismissMode="on-drag"

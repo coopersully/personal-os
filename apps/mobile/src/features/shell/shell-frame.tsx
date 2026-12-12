@@ -2,6 +2,11 @@ import { usePathname } from "expo-router";
 import type { PropsWithChildren } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { Icon, type IconName } from "../../components/icons";
+import {
+  dockOverlap,
+  hasWorkspaceDock,
+  WorkspaceClearance,
+} from "../../components/workspace-clearance";
 import { WorkspaceDock } from "../../components/workspace-dock";
 import { WorkspaceHeader } from "../../components/workspace-header";
 import {
@@ -215,7 +220,9 @@ export function ShellFrame({ children }: PropsWithChildren) {
   const { width, height } = useWindowDimensions();
   const wide = width >= wideShellWidth;
   const docked = width >= dockedManagerWidth;
-  const owner = shellOwner(usePathname());
+  const path = usePathname();
+  const owner = shellOwner(path);
+  const showDock = !wide && hasWorkspaceDock(path);
   const paged = owner !== null && owner in workspacePages ? (owner as WorkspaceWithPages) : null;
   return (
     // The frame fills the window, so pages scroll inside the content column, not the document.
@@ -230,9 +237,12 @@ export function ShellFrame({ children }: PropsWithChildren) {
           <ManagerPaneToggle docked={docked} />
         </View>
         <View role="main" style={styles.content}>
-          {children}
+          {/* The row is in flow on web. Only the fade extends into the page. */}
+          <WorkspaceClearance.Provider value={showDock ? dockOverlap(path) : 0}>
+            {children}
+          </WorkspaceClearance.Provider>
         </View>
-        {!wide && paged ? (
+        {showDock ? (
           <View role="navigation" aria-label="Page navigation">
             <WorkspaceDock />
           </View>

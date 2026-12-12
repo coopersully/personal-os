@@ -11,22 +11,17 @@ import { type WorkspacePageDefinition, workspacePages } from "../navigation/work
 import { useTheme, workspaceColor } from "../theme";
 import { Icon } from "./icons";
 import { PageBarBackdrop } from "./page-bar-backdrop";
+import { dockOverlap, nativePageClearance, WorkspaceClearance } from "./workspace-clearance";
 
 /** A count on a page's icon, with the words a screen reader says for it. */
 type DockBadge = { value: string; label: string };
 
 /** Height of the icon row; the page fade starts above it. */
 const dockRowHeight = 52;
-const fadeAbove = 56;
 
 /** Space under the icons: the home indicator on iPhone, a small margin elsewhere. */
 function dockBottomPadding(bottomInset: number) {
   return Platform.OS === "ios" ? bottomInset : Math.max(bottomInset, 8);
-}
-
-/** Whether the current workspace shows the dock, so pages can clear it. */
-export function hasWorkspaceDock(path: string) {
-  return Object.hasOwn(workspacePages, path.split("/")[1]);
 }
 
 /** Icons on the page itself: no material, border or capsule, only a fade of the page behind. */
@@ -47,10 +42,13 @@ function FinanceDock() {
 /** The native page content clears the row, but the dock itself uses the physical inset. */
 export function DockInsets({ children, enabled = true }: PropsWithChildren<{ enabled?: boolean }>) {
   const insets = useSafeAreaInsets();
+  const path = usePathname();
   const bottom = enabled ? dockRowHeight + dockBottomPadding(insets.bottom) : insets.bottom;
   return (
     <SafeAreaInsetsContext.Provider value={{ ...insets, bottom }}>
-      {children}
+      <WorkspaceClearance.Provider value={enabled ? nativePageClearance(path, bottom) : 0}>
+        {children}
+      </WorkspaceClearance.Provider>
     </SafeAreaInsetsContext.Provider>
   );
 }
@@ -122,8 +120,7 @@ export function Dock({
   const active = dragged ?? selected;
   if (!pages) return null;
   const bottom = dockBottomPadding(insets.bottom);
-  // Never draw a blur over the pinned message field, even when taps pass through.
-  const overlap = selected === "assistant" || selected === "chat" ? 0 : fadeAbove;
+  const overlap = dockOverlap(path);
   return (
     <View
       pointerEvents="box-none"

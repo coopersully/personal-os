@@ -3,6 +3,7 @@ import { cleanup, render, screen } from "@testing-library/react";
 import type { PropsWithChildren } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { Screen, tabBarClearance } from "./screen";
+import { WorkspaceClearance } from "./workspace-clearance";
 
 vi.mock("react", async () => {
   const { createRequire } = await import("node:module");
@@ -142,3 +143,20 @@ it("keeps web page motion separate from workspace motion and leaves room for sti
 vi.mock("../features/auth/context", () => ({ useOptionalAuth: () => null }));
 
 vi.mock("sonner-native", () => ({ toast: { error: vi.fn() } }));
+
+it.each([
+  ["ios", 142],
+  ["web", 56],
+] as const)("lets the final %s row scroll clear of the fade without double counting the inset", (platform, clearance) => {
+  h.platform.OS = platform;
+  render(
+    <WorkspaceClearance.Provider value={clearance}>
+      <Screen chrome tabBar>
+        Spending
+      </Screen>
+    </WorkspaceClearance.Provider>,
+  );
+  expect(h.scroll.contentContainerStyle).toEqual(
+    expect.arrayContaining([expect.objectContaining({ paddingBottom: clearance })]),
+  );
+});

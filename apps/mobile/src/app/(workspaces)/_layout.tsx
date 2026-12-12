@@ -3,7 +3,8 @@ import { type RefObject, useEffect, useRef, useState } from "react";
 import { Platform, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { WorkspaceAddButton } from "../../components/workspace-add-button";
-import { DockInsets, hasWorkspaceDock, WorkspaceDock } from "../../components/workspace-dock";
+import { hasWorkspaceDock } from "../../components/workspace-clearance";
+import { DockInsets, WorkspaceDock } from "../../components/workspace-dock";
 import { WorkspaceHeader } from "../../components/workspace-header";
 import {
   WorkspaceHeaderInset,

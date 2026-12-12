@@ -1350,7 +1350,9 @@ Keep its native Liquid Glass capsule and reserve its safe-area-plus-header heigh
 so initial headings never sit under the controls. Shared Screen and virtualized Tasks lists use the
 same header inset; scrolling content and decorative backgrounds can pass behind the fixed header.
 Native pages scroll under the workspace dock. The page inset includes the icon row and the
-physical safe area once. The five Finances pages reserve at least 100 points on iPhone.
+physical safe area once. At the end of a list, the last row must clear the fade and any floating
+Tasks capture button. Keep that extra space in the list so it does not move the controls.
+The five Finances pages reserve at least 100 points on iPhone.
 Mail on iPhone owns a single dock so it can show the selected inboxes’ unread count, pending
 Decisions when enabled, Chat and New message. Disable New message without a sender.
 Narrow browser windows reserve the icon row in normal flow as the visible viewport changes.

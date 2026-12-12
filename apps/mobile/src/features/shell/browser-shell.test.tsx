@@ -4,6 +4,7 @@ import type { User } from "@personal-os/domain";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { PropsWithChildren } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { WorkspaceClearance } from "../../components/workspace-clearance";
 import { ExpoBrowserShell } from "./browser-shell";
 
 vi.mock("react", async () => {
@@ -207,7 +208,9 @@ afterEach(() => {
 function shell(entry?: Parameters<typeof ExpoBrowserShell>[0]["entry"]) {
   return render(
     <ExpoBrowserShell entry={entry}>
-      <p>routed screen</p>
+      <WorkspaceClearance.Consumer>
+        {(bottom) => <p data-clearance={bottom}>routed screen</p>}
+      </WorkspaceClearance.Consumer>
     </ExpoBrowserShell>,
   );
 }
@@ -461,6 +464,7 @@ it("draws the rail and the workspace's page sidebar on a wide window", async () 
   h.me = () => json(200, { user: account() });
   shell();
   const rail = await screen.findByRole("navigation", { name: "Workspace navigation" });
+  expect(screen.getByText("routed screen")).toHaveAttribute("data-clearance", "0");
   const links = Array.from(rail.querySelectorAll('[role="link"]')).map((link) =>
     link.getAttribute("aria-label"),
   );
@@ -513,6 +517,7 @@ it("uses the iPhone app bar and page dock on a narrow window", async () => {
   h.width = 390;
   const view = shell();
   expect(await screen.findByText("page dock")).toBeInTheDocument();
+  expect(screen.getByText("routed screen")).toHaveAttribute("data-clearance", "56");
   expect(screen.getByText("workspace header")).toBeInTheDocument();
   expect(screen.queryByRole("navigation", { name: "Workspace navigation" })).toBeNull();
   view.unmount();

@@ -15,6 +15,8 @@ and missing iPhone page motion. The future “Ask anything” field is outside n
 - [x] Keep bottom controls reachable on narrow web, with small safe areas and keyboard changes.
   Keep the wide sidebar unchanged.
 - [x] Restore horizontal page motion and respect Reduce Motion.
+- [x] Let the last row scroll clear of the fade and Tasks capture without raising the dock.
+  Verify Inbox and Chat use one iPhone safe area and preserve the narrow browser composer.
 - [x] Exercise regression paths, changed-file formatting, lint and browser geometry.
 - [x] Check mobile types and prepare the existing draft against main with the Markdown Work map.
 - [ ] Complete iOS and web exports and confirm required checks on the published candidate.
@@ -22,7 +24,21 @@ and missing iPhone page motion. The future “Ask anything” field is outside n
   in a fresh iPhone build with expo-blur, expo-linear-gradient and masked-view.
 - [ ] Obtain visual review and complete required verification before merge.
 
-## Evidence and remaining risks
+## December 12 clearance follow-up
+
+The old 100-point list padding left the last row under the fade. With a 34-point bottom inset
+the native dock uses 86 points including its 52-point row. Inbox now reserves 142 points through
+the fade. Tasks reserves 154 through the add button, while Browse needs only 142. Chat keeps
+the 86-point dock inset without a fade over the composer. Narrow web reserves only the overlap
+inside scrolling pages because the row already occupies space. The wide sidebar adds none.
+
+A one-worker Vitest selection passed 27 tests in six files (268 unrelated tests filtered out).
+Coverage included zero, 34 and 50-point insets, the Inbox-to-Chat switch, disabled Compose,
+selected-inbox counts, list paging and narrow versus wide shell behavior. Mobile type checking
+and Biome on all 13 changed source and test files passed. The tests use native adapters.
+Physical scroll and keyboard checks remain open.
+
+## Earlier evidence and remaining risks
 
 - Main `409f1dad` merged cleanly into the draft. The iPhone shell defers Mail to its own
   shared dock, where inbox selection and sender state live. The page stack moves independently
@@ -46,4 +62,5 @@ and missing iPhone page motion. The future “Ask anything” field is outside n
 - The browser reserves the row in normal flow. Assistant and Chat keep the fade off fixed controls.
   Native devices need a new binary to load the three rendering modules.
 - Markdown is the task record by request. The Work map validator still requires a direct Linear
-  issue and blocks merge. No policy changes or tracking substitutions are planned.
+  issue and blocks merge pending [PR #575 — Markdown tracking](https://github.com/coopersully/personal-os/pull/575).
+  This change leaves that gate untouched.

@@ -1,4 +1,4 @@
-import type { PropsWithChildren } from "react";
+import { type PropsWithChildren, useContext } from "react";
 import {
   Animated,
   Platform,
@@ -11,6 +11,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { regionMotion, useWorkspaceMotion } from "../navigation/workspace-motion";
 import { useTheme } from "../theme";
 import { PageRefreshControl } from "./page-refresh";
+import { WorkspaceClearance } from "./workspace-clearance";
 import { useWorkspaceHeaderInset } from "./workspace-header-inset";
 
 export function Screen({
@@ -40,9 +41,12 @@ export function Screen({
   const motion = useWorkspaceMotion();
   const insets = useSafeAreaInsets();
   const headerInset = useWorkspaceHeaderInset();
-  // The dock already joins the bottom inset; iPhone dock pages keep extra room past its fade.
-  const tabBarInset =
-    tabBar && Platform.OS === "ios" ? Math.max(tabBarClearance, insets.bottom) : undefined;
+  const clearance = useContext(WorkspaceClearance);
+  const bottom = Math.max(
+    insets.bottom,
+    chrome || tabBar ? clearance : 0,
+    tabBar && Platform.OS === "ios" ? tabBarClearance : 0,
+  );
   return (
     <View
       style={{
@@ -86,7 +90,7 @@ export function Screen({
                   edgeToEdge ? styles.edgeContent : styles.content,
                   {
                     paddingTop: edgeToEdge ? 0 : headerInset + (chrome ? 4 : 16),
-                    paddingBottom: tabBarInset ?? Math.max(insets.bottom, 20),
+                    paddingBottom: Math.max(bottom, 20),
                   },
                 ]}
               >
@@ -100,7 +104,7 @@ export function Screen({
                     flex: 1,
                     minHeight: 0,
                     paddingTop: headerInset,
-                    paddingBottom: tabBarInset ?? insets.bottom,
+                    paddingBottom: bottom,
                   },
                 ]}
               >

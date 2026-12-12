@@ -19,20 +19,19 @@ what it means for nohmi, and ends with rules a nohmi designer can apply on a rea
 ## Essays
 
 Each essay explores its sources, outlines the argument, then commits to one thesis and works it
-through to concrete nohmi rules. One essay is written so far; the rest are in progress and get a
-link here when they land.
+through to concrete nohmi rules.
 
 | # | Essay | Sources | The question it answers for nohmi | State |
 | --- | --- | --- | --- | --- |
 | 1 | [Inevitability and care](inevitability-and-care.md) | Jony Ive | Why does care in the seams decide whether a person will delegate to nohmi? | Written |
-| 2 | Concepts, not features | Ryo Lu (Notion, Cursor) | How do five workspaces stay one product instead of five apps? | In progress |
-| 3 | Less, but better | Dieter Rams | What does each of Rams' ten principles demand of a nohmi screen? | In progress |
-| 4 | Calm technology | Mark Weiser, John Seely Brown, Amber Case | When should nohmi take the center of attention, and when should it stay at the edge? | In progress |
-| 5 | Reducing to fundamentals | Clayton Christensen (jobs to be done), Larry Tesler (conserved complexity) | How do we find what a workspace is for, and who should carry its complexity? | In progress |
-| 6 | Designing with agents in the loop | Eric Horvitz; Parasuraman, Sheridan and Wickens; Ryo Lu | How much should an agent do on its own, and how does the person stay in charge? | In progress |
-| 7 | The design of everyday things | Don Norman | How do signifiers, feedback and mapping hold up on native iPhone and Mac? | In progress |
-| 8 | Platform-native calm | Apple Human Interface Guidelines | Why should nohmi feel like it belongs on the device? | In progress |
-| 9 | Emptiness and attention | Kenya Hara, Herbert Simon | Why are quiet states and empty space part of the product, not leftovers? | In progress |
+| 2 | [Concepts, not features](concepts-not-features.md) | Ryo Lu (Notion, Cursor) | How do four workspaces stay one product instead of four apps? | Written |
+| 3 | [Less, but better](less-but-better.md) | Dieter Rams | What does each of Rams' ten principles demand of a nohmi screen? | Written |
+| 4 | [Calm technology](calm-technology.md) | Mark Weiser, John Seely Brown, Amber Case | When should nohmi take the center of attention, and when should it stay at the edge? | Written |
+| 5 | [Reducing to fundamentals](reducing-to-fundamentals.md) | Clayton Christensen (jobs to be done), Larry Tesler (conserved complexity) | How do we find what a workspace is for, and who should carry its complexity? | Written |
+| 6 | [Designing with agents in the loop](agents-in-the-loop.md) | Eric Horvitz; Parasuraman, Sheridan and Wickens; Ryo Lu | How much should an agent do on its own, and how does the person stay in charge? | Written |
+| 7 | [The design of everyday things](design-of-everyday-things.md) | Don Norman | How do signifiers, feedback and mapping hold up on native iPhone and Mac? | Written |
+| 8 | [Platform-native calm](platform-native-calm.md) | Apple Human Interface Guidelines | Why should nohmi feel like it belongs on the device? | Written |
+| 9 | [Emptiness and attention](emptiness-and-attention.md) | Kenya Hara, Herbert Simon | Why are quiet states and empty space part of the product, not leftovers? | Written |
 
 ## How to use these essays
 

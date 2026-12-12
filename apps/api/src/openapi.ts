@@ -2374,7 +2374,7 @@ export function createOpenApiDocument(apiBaseUrl: string) {
           security,
           parameters: [
             ...paginationParameters,
-            queryParameter("kind", { type: "string", enum: ["morning", "night"] }),
+            queryParameter("ritualId", { type: "string", format: "uuid" }),
             queryParameter("dateFrom", { type: "string", format: "date" }),
             queryParameter("dateTo", { type: "string", format: "date" }),
             queryParameter("status", {
@@ -2396,11 +2396,13 @@ export function createOpenApiDocument(apiBaseUrl: string) {
           responses: { 200: { description: "Private ritual export; interactive user only" } },
         },
       },
-      "/v1/rituals/{kind}": {
+      "/v1/rituals/{id}": {
         put: {
           security,
           requestBody: jsonRequest("RitualDefinitionInput"),
-          parameters: [{ in: "path", name: "kind", required: true, schema: { type: "string" } }],
+          parameters: [
+            { in: "path", name: "id", required: true, schema: { type: "string", format: "uuid" } },
+          ],
           "x-required-scopes": ["tracking:read", "tracking:write"],
           responses: { 200: { description: "Revision-bound ritual configuration" } },
         },
@@ -2423,13 +2425,17 @@ export function createOpenApiDocument(apiBaseUrl: string) {
           requestBody: jsonRequest("RitualActionInput"),
           parameters: [{ in: "path", name: "id", required: true, schema: { type: "string" } }],
           "x-required-scopes": ["tracking:read", "tracking:write"],
-          responses: { 200: { description: "Record snooze/skip press, confirm or cancel" } },
+          responses: {
+            200: { description: "Skip, undo a skip, or complete with optional follow-up" },
+          },
         },
       },
-      "/v1/rituals/{kind}/data": {
+      "/v1/rituals/{id}/data": {
         delete: {
           security,
-          parameters: [{ in: "path", name: "kind", required: true, schema: { type: "string" } }],
+          parameters: [
+            { in: "path", name: "id", required: true, schema: { type: "string", format: "uuid" } },
+          ],
           "x-required-scopes": ["tracking:read", "tracking:write"],
           responses: {
             204: { description: "Delete ritual and its history; interactive user only" },

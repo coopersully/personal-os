@@ -291,7 +291,7 @@ export function todayGlanceVerdictLine(
 }
 
 /** "" for today, "yesterday " for the day before, otherwise "Dec 5 ". */
-function dayWords(checked: Date, now: Date, timeZone: string): string {
+export function dayWords(checked: Date, now: Date, timeZone: string): string {
   const key = ({ year, month, day }: LocalDate) => `${year}-${month}-${day}`;
   const checkedDay = key(localDateAt(checked, timeZone));
   const today = localDateAt(now, timeZone);

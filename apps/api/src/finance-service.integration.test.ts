@@ -3676,6 +3676,124 @@ describe.sequential("finance service", () => {
     ).resolves.toEqual([{ updatedAt: synced.updatedAt }]);
   });
 
+  it("matches timestamped imports by the owner's posting day across a UTC month boundary", async () => {
+    const { service, context, userId } = await manualFinanceFixture("import-calendar");
+    await database.db
+      .update(users)
+      .set({ planningTimezone: "America/New_York" })
+      .where(eq(users.id, userId));
+    const wallet = await service.createAccount(
+      {
+        balance: null,
+        currencyCode: "USD",
+        name: "Signed export",
+        institution: "Venmo",
+        provider: "venmo",
+      },
+      context,
+    );
+    const input = {
+      accountId: wallet.id,
+      provider: "venmo" as const,
+      csv: "Date,Type,Amount (total),ID\n2026-11-30,Standard Transfer,-20,payout",
+    };
+    await expect(
+      service.previewCsv(userId, { ...input, accountId: crypto.randomUUID() }),
+    ).rejects.toMatchObject({ code: "not_found" });
+    await service.importCsv(input, context);
+    const stored = () =>
+      database.db
+        .select()
+        .from(financeTransactions)
+        .where(eq(financeTransactions.accountId, wallet.id));
+    const [saved] = await stored();
+    if (!saved) throw new Error("Missing imported transfer");
+    const posted = "2026-12-01T04:59:00Z";
+    await database.db
+      .update(financeTransactions)
+      .set({ transactionDate: posted, currencyCode: null })
+      .where(eq(financeTransactions.id, saved.id));
+    const summary = await service.previewCsv(userId, input);
+    expect(summary).toMatchObject({ duplicates: 1, importable: 0, ambiguous: 0 });
+    await expect(
+      service.importCsv({ ...input, previewRevision: summary.revision }, context),
+    ).resolves.toMatchObject({ imported: 0, skipped: 1 });
+    const anonymous = { ...input, csv: input.csv.replace("payout", "") };
+    await expect(service.previewCsv(userId, anonymous)).resolves.toMatchObject({
+      ambiguous: 1,
+      importable: 0,
+    });
+    await expect(
+      service.previewCsv(userId, { ...anonymous, csv: anonymous.csv.replace("11-30", "12-01") }),
+    ).resolves.toMatchObject({ ambiguous: 0, importable: 1 });
+    expect(await stored()).toMatchObject([{ id: saved.id, transactionDate: posted }]);
+    await database.db
+      .update(financeTransactions)
+      .set({ transactionDate: "2026-12-01T05:00:00Z" })
+      .where(eq(financeTransactions.id, saved.id));
+    await expect(service.previewCsv(userId, anonymous)).resolves.toMatchObject({
+      ambiguous: 0,
+      importable: 1,
+    });
+    await expect(
+      service.importCsv({ ...input, previewRevision: summary.revision }, context),
+    ).rejects.toMatchObject({ code: "conflict" });
+  });
+  it("holds anonymous transfer repairs, including legacy digests, apart from unrelated manual entries", async () => {
+    const { service, context, userId } = await manualFinanceFixture("legacy-transfer");
+    const wallet = await service.createAccount(
+      {
+        balance: null,
+        currencyCode: "USD",
+        name: "Signed export",
+        institution: "Venmo",
+        provider: "venmo",
+      },
+      context,
+    );
+    const input = {
+      accountId: wallet.id,
+      provider: "venmo" as const,
+      csv: "Date,Type,Amount (total),ID\n2026-07-01,Standard Transfer,-20,",
+    };
+    await expect(
+      service.previewCsv(userId, { ...input, csv: "Date,Amount,Status\n2026-07-01,10,Cancelled" }),
+    ).resolves.toMatchObject({ importable: 0, unsupported: 1 });
+    await service.importCsv(input, context);
+    const [saved] = await database.db
+      .select()
+      .from(financeTransactions)
+      .where(eq(financeTransactions.accountId, wallet.id));
+    if (!saved) throw new Error("Missing anonymous transfer");
+    await database.db
+      .update(financeTransactions)
+      .set({ providerDirection: null })
+      .where(eq(financeTransactions.id, saved.id));
+    await database.db.insert(financeTransactions).values({
+      userId,
+      accountId: wallet.id,
+      transactionDate: "2026-07-01",
+      merchant: "Manual",
+      amount: 100,
+      direction: "expense",
+    });
+    await expect(service.previewCsv(userId, input)).resolves.toMatchObject({
+      ambiguous: 1,
+      duplicates: 0,
+      importable: 0,
+    });
+    const identity = JSON.stringify(["2026-07-01", "transfer", 2000, "USD", saved.merchant, null]);
+    const legacy = createHash("sha256")
+      .update("venmo:anonymous:fallback:" + identity + ":1")
+      .digest("hex");
+    await database.db
+      .update(financeTransactions)
+      .set({ providerTransactionId: legacy })
+      .where(eq(financeTransactions.id, saved.id));
+    await expect(
+      service.previewCsv(userId, { ...input, csv: input.csv + "new-id" }),
+    ).resolves.toMatchObject({ ambiguous: 1, importable: 0 });
+  });
   it("repairs only the reviewed direction of identified signed transfers", async () => {
     const { service, context, userId } = await manualFinanceFixture("signed-transfers");
     const wallet = await service.createAccount(

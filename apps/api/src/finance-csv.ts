@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { type Database, financeAccounts, financeTransactions } from "@personal-os/database";
+import { type Database, financeAccounts, financeTransactions, users } from "@personal-os/database";
 import {
   type FinanceCsvImportInput,
   financeCsvIdentity,
@@ -7,6 +7,8 @@ import {
 } from "@personal-os/domain";
 import { and, eq, gte, lte } from "drizzle-orm";
 import { AppError } from "./errors.js";
+import { financePostingDay } from "./finance/posting-day.js";
+import { localPostingDates } from "./finance/spending-local-date.js";
 
 export type { ImportedFinanceRecord } from "@personal-os/domain";
 
@@ -29,12 +31,14 @@ export async function prepareFinanceImport(
   lock: boolean,
 ) {
   const query = tx
-    .select()
+    .select({ destination: financeAccounts, timezone: users.planningTimezone })
     .from(financeAccounts)
+    .innerJoin(users, eq(financeAccounts.userId, users.id))
     .where(and(eq(financeAccounts.userId, userId), eq(financeAccounts.id, input.accountId)))
     .limit(1);
-  const [destination] = await (lock ? query.for("update") : query);
-  if (!destination) throw new AppError("not_found", "The financial account was not found.");
+  const [scope] = await (lock ? query.for("update", { of: financeAccounts }) : query);
+  if (!scope) throw new AppError("not_found", "The financial account was not found.");
+  const { destination, timezone } = scope;
   if (destination.provider !== input.provider)
     throw new AppError(
       "invalid_request",
@@ -42,7 +46,10 @@ export async function prepareFinanceImport(
     );
   const parsed = previewFinanceCsv(input.provider, input.csv, destination.currencyCode);
   if ("problem" in parsed) throw new AppError("invalid_request", parsed.problem);
-  const existing = parsed.rows.length
+  // A bank timestamp and a CSV calendar date can be the same posting.
+  // Normalize both the query bounds and the subsequent identity comparison.
+  const day = financePostingDay(timezone);
+  const stored = parsed.rows.length
     ? await tx
         .select()
         .from(financeTransactions)
@@ -50,11 +57,12 @@ export async function prepareFinanceImport(
           and(
             eq(financeTransactions.userId, userId),
             eq(financeTransactions.accountId, destination.id),
-            gte(financeTransactions.transactionDate, parsed.from),
-            lte(financeTransactions.transactionDate, parsed.to),
+            gte(day, parsed.from),
+            lte(day, parsed.to),
           ),
         )
     : [];
+  const existing = localPostingDates(stored, timezone);
   const byId = new Map(existing.map((item) => [item.providerTransactionId, item]));
   // Anonymous imports have no evidence of a distinct provider ID. Retain their
   // multiplicity separately so changing which export has IDs is symmetric.
@@ -157,6 +165,7 @@ export async function prepareFinanceImport(
         userId,
         destination.id,
         destination.currencyCode,
+        timezone,
         input.provider,
         input.csv,
         summary,

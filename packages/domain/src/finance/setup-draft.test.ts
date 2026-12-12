@@ -252,10 +252,18 @@ describe("projectFinanceSetupDraft", () => {
   it("reports whole months of history read, up to a year", () => {
     expect(projectFinanceSetupDraft(base()).history).toEqual({ months: 0 });
     expect(
-      projectFinanceSetupDraft(base({ earliestTransactionDate: "2026-07-07" })).history,
+      projectFinanceSetupDraft(
+        base({ coveredMonths: ["2026-08", "2026-09", "2026-10", "2026-11"] }),
+      ).history,
     ).toEqual({ months: 4 });
     expect(
-      projectFinanceSetupDraft(base({ earliestTransactionDate: "2024-12-06" })).history,
+      projectFinanceSetupDraft(
+        base({
+          coveredMonths: Array.from({ length: 14 }, (_, i) =>
+            new Date(Date.UTC(2026, 10 - i, 1)).toISOString().slice(0, 7),
+          ),
+        }),
+      ).history,
     ).toEqual({ months: 12 });
     expect(wholeMonthsBetween("2026-11-06", "2026-12-06")).toBe(1);
     expect(wholeMonthsBetween("2026-11-07", "2026-12-06")).toBe(0);
@@ -284,8 +292,9 @@ describe("projectFinanceSetupDraft", () => {
     const home = { categoryId: id(81), categoryName: "Housing" };
     const draft = projectFinanceSetupDraft(
       base({
+        coveredMonths: ["2026-09", "2026-10", "2026-11"],
         expenses: [
-          expense(1, "2026-09-01", 10_000, food),
+          expense(1, "2026-09-02", 10_000, food),
           expense(2, "2026-10-04", 30_000, food),
           expense(3, "2026-11-05", 50_000),
           expense(4, "2026-11-01", 120_000, { merchantId: id(90), merchant: "Other", ...home }),
@@ -354,6 +363,7 @@ describe("projectFinanceSetupDraft", () => {
       projectFinanceSetupDraft(
         base({
           obligations: [rent, insurance, water],
+          coveredMonths: ["2026-09", "2026-10", "2026-11"],
           expenses: [
             charge(1, "2026-09-01", "Grocer", 30_000, id(80), "Groceries"),
             charge(2, "2026-10-10", "CITY WATER #22", 9_000, id(82), "Utilities"),
@@ -439,6 +449,7 @@ describe("projectFinanceSetupDraft", () => {
     const draft = projectFinanceSetupDraft(
       base({
         obligations: [prime],
+        coveredMonths: ["2026-09", "2026-10", "2026-11"],
         expenses: [
           order(1, "2026-09-01", 1_500),
           order(2, "2026-09-10", 8_000),
@@ -454,6 +465,16 @@ describe("projectFinanceSetupDraft", () => {
     );
     // Only the three Prime charges are the bill; the six orders average $240 a month.
     expect(draft.plan.flexibleMonthlyCents).toBe(24_000);
+  });
+
+  it("counts covered zero months and stops at the first gap", () => {
+    expect(
+      projectFinanceSetupDraft(base({ coveredMonths: ["2026-11", "2026-09"] })).plan,
+    ).toMatchObject({ basisMonths: 1, flexibleMonthlyCents: 0 });
+    expect(projectFinanceSetupDraft(base({ coveredMonths: ["2026-10"] })).plan).toMatchObject({
+      basisMonths: 0,
+      flexibleMonthlyCents: null,
+    });
   });
 
   it("only counts months that history fully covers", () => {
@@ -551,6 +572,7 @@ describe("projectFinanceSetupDraft ordering and gaps", () => {
           yearly(2, "Alpha", "2027-02-01"),
           yearly(3, "Undated", null),
         ],
+        coveredMonths: ["2026-09", "2026-10", "2026-11"],
         expenses: [
           charge(2, "2026-11-10", "YEARLY 1", id(82), "Insurance"),
           charge(1, "2026-11-10", "YEARLY 1", id(83), "Fees"),

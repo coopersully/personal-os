@@ -252,6 +252,7 @@ function addCents(map: Map<string, number>, id: string, amount: number): void {
  * qualifications to the shared validating MoneyFact reason codes.
  */
 export type FinanceResolvedSpendingEvidence = {
+  cardPayments: ReadonlySet<string>;
   excludedTransactionIds: ReadonlySet<string>;
   transferTransactionIds: ReadonlySet<string>;
   refundTransactionIds: ReadonlySet<string>;
@@ -514,6 +515,7 @@ function recognize(input: RecognitionInput): {
   }
 
   const evidence: FinanceResolvedSpendingEvidence = {
+    cardPayments,
     excludedTransactionIds,
     transferTransactionIds,
     refundTransactionIds,

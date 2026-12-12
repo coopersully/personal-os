@@ -16,7 +16,13 @@ export type ImportedFinanceRecord = {
   date: string;
   /** Local date drives the preview. Preserve the instant for future owner
    * calendars and the printed date for historical export comparisons. */
-  timestamp?: { instant: string; sourceDate: string; legacyExternalId: string };
+  timestamp?: {
+    instant: string;
+    sourceDate: string;
+    legacyExternalId: string;
+    legacyMerchant: string;
+    legacyDirection: "expense" | "income";
+  };
   direction: "expense" | "income" | "transfer";
   providerDirection?: "expense" | "income";
   externalId: string;
@@ -108,6 +114,14 @@ function parseDate(text: string) {
     milliseconds,
   );
   return { sourceDate, instant: parsed };
+}
+
+// Reproduce the literal-day importer's interpretation solely for comparing
+// old ledger entries. Its default sign convention reversed Venmo payments.
+function legacyPostingDirection(provider: Provider, raw: number, type: string) {
+  if (/refund|payment received|credit|deposit|received/.test(type)) return "income";
+  if (provider === "zelle" && /sent|payment/.test(type)) return "expense";
+  return raw < 0 ? "income" : "expense";
 }
 
 function signedAmount(value: string) {
@@ -272,6 +286,12 @@ export function previewFinanceCsv(
             timestamp: {
               instant: posting.instant.toISOString(),
               sourceDate: posting.sourceDate,
+              legacyMerchant,
+              legacyDirection: legacyPostingDirection(
+                provider,
+                raw,
+                type || get("status").toLowerCase(),
+              ),
               legacyExternalId: `${posting.sourceDate}:${legacyMerchant}:${raw}:${index}`,
             },
           }

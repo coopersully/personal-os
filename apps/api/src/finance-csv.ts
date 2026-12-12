@@ -183,37 +183,71 @@ export async function prepareFinanceImport(
   const remaining = unmatched.filter(
     (c) => c.dayId === c.providerTransactionId || !exact(c, c.dayId),
   );
-  function overlap({ row, key, legacyId }: Candidate, mode: "instant" | "day" | "legacy") {
+  function overlap({ row, key, legacyId }: Candidate, mode: "instant" | "day") {
     const stamp = row.timestamp;
     if (mode === "instant" && !stamp) return false;
-    if (mode === "legacy") {
-      if (!stamp) return false;
-      // A legacy ID can still prove a plausible overlap if the old parser
-      // interpreted the same signed amount as a different direction.
-      if (legacyId && historical(legacyId) && groupsById.get(legacyId)?.delete(legacyId)) {
-        ambiguous++;
-        return true;
-      }
-      if (stamp.sourceDate === row.date) return false;
-      key = financeCsvIdentity({ ...row, date: stamp.sourceDate });
-    }
     const group = existingGroups.get(key);
     if (!group) return false;
     for (const id of group) {
       if (row.identified && !anonymousIds.has(id) && id !== legacyId) continue;
-      if (mode === "legacy" && !historical(id)) continue;
       if (mode === "instant" && stamp && instants.get(id) !== Date.parse(stamp.instant)) continue;
       if (mode === "day" && stamp && instants.has(id)) continue;
+      // On the printed day, compare old records using the original parser's
+      // sign convention. A modern credit can look like a historical debit.
+      if (stamp?.sourceDate === row.date && historical(id)) continue;
       group.delete(id);
       ambiguous++;
       return true;
     }
     return false;
   }
-  const records = remaining
+  const unresolved = remaining
     .filter((c) => !overlap(c, "instant"))
     .filter((c) => !overlap(c, "day"))
-    .filter((c) => !overlap(c, "legacy"))
+    .filter(({ legacyId }) => {
+      if (!legacyId || !historical(legacyId) || !groupsById.get(legacyId)?.delete(legacyId))
+        return true;
+      ambiguous++;
+      return false;
+    });
+
+  // Legacy anonymous digests included the file index. A reordered export or
+  // a subset can lose that match. Consume each remaining historical posting
+  // once by the source facts, even if the newer export supplies an ID.
+  const legacyKey = (date: string, merchant: string, direction: string, cents: number) =>
+    JSON.stringify([date, merchant, direction, cents]);
+  const historicalGroups = new Map<string, { anonymous: number; unknown: number }>();
+  for (const prior of existing) {
+    const id = prior.providerTransactionId;
+    if (!id || !historical(id) || !groupsById.get(id)?.has(id)) continue;
+    const key = legacyKey(prior.transactionDate, prior.merchant, prior.direction, prior.amount);
+    const group = historicalGroups.get(key) ?? { anonymous: 0, unknown: 0 };
+    if (anonymousIds.has(id)) group.anonymous++;
+    else group.unknown++;
+    historicalGroups.set(key, group);
+  }
+  const records = unresolved
+    .filter(({ row }) => {
+      const stamp = row.timestamp;
+      if (!stamp) return true;
+      const key = legacyKey(
+        stamp.sourceDate,
+        stamp.legacyMerchant,
+        stamp.legacyDirection,
+        Math.round(row.amount * 100),
+      );
+      const group = historicalGroups.get(key);
+      if (!group) return true;
+      // Keep distinct provider IDs if both parsers agreed on the payment.
+      // Reserve proven anonymous entries for matches that require them.
+      const changed =
+        stamp.legacyMerchant !== row.merchant || stamp.legacyDirection !== row.direction;
+      if ((!row.identified || changed) && group.unknown) group.unknown--;
+      else if (group.anonymous) group.anonymous--;
+      else return true;
+      ambiguous++;
+      return false;
+    })
     .map(({ row, providerTransactionId }) => ({
       ...row,
       date: row.timestamp?.instant ?? row.date,

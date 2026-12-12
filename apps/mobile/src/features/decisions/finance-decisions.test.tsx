@@ -453,6 +453,57 @@ it("asks yes or no on a task found in Mail and on a stale task, each with a ten-
   expect(h.answerTaskSuggestion).toHaveBeenLastCalledWith("stale", "decline");
   expect(screen.queryByText(/Moved to Someday|Task added/)).toBeNull();
 });
+it.each([
+  ["stale", "keep", "accept", "Kept"],
+  ["create", "no", "decline", "Skipped"],
+] as const)("targets the visible %s suggestion from chat and clears the selection after %s", async (kind, words, side, confirmation) => {
+  h.listScheduleProposals.mockResolvedValue([]);
+  h.listTaskSuggestions.mockResolvedValue([
+    {
+      kind,
+      id: "card",
+      taskId: "task",
+      title: "Return lease",
+      reason: "Due Friday",
+      source: { sender: "Sam", subject: "Lease" },
+    },
+  ]);
+  h.getTaskSuggestion.mockResolvedValue({ status: side === "accept" ? "accepted" : "declined" });
+  const ref = createRef<FinanceDecisionReply>();
+  const selection = vi.fn(),
+    empty = vi.fn();
+  render(
+    <QueryClientProvider
+      client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
+    >
+      <WorkspaceDecisions
+        workspace="tasks"
+        replyRef={ref}
+        onDecision={selection}
+        onEmptyChange={empty}
+      />
+    </QueryClientProvider>,
+  );
+  await screen.findByText("Return lease");
+  expect(selection).toHaveBeenLastCalledWith(
+    expect.objectContaining({ label: expect.stringContaining("Return lease"), count: 1 }),
+  );
+  const captured = ref.current;
+  h.listTaskSuggestions.mockResolvedValue([]);
+  await act(async () => {
+    expect(await answerFinanceDecisionReply(words, captured, ref.current)).toBe("applied");
+  });
+  expect(h.answerTaskSuggestion).toHaveBeenCalledWith("card", side);
+  expect(h.success).toHaveBeenCalledWith(
+    confirmation,
+    expect.objectContaining({ duration: 10000 }),
+  );
+  await waitFor(() => expect(empty).toHaveBeenLastCalledWith(true));
+  expect(selection).toHaveBeenLastCalledWith(null);
+  expect(ref.current).toBeNull();
+  expect(await answerFinanceDecisionReply(words, captured, ref.current)).toBe("stale");
+  expect(h.answerTaskSuggestion).toHaveBeenCalledTimes(1);
+});
 it("requires the reviewed Mail preview and an active profile before enabling a rule", async () => {
   const rule = {
     id: "rule",

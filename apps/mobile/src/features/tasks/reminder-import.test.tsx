@@ -104,3 +104,45 @@ it("keeps permission denial retryable with one Sonner result", async () => {
   expect(h.createTask).not.toHaveBeenCalled();
   expect(h.setItemAsync).not.toHaveBeenCalled();
 });
+
+it.each([
+  [[], "No open reminders to copy"],
+  [[one], "Copied 1 reminder"],
+] as const)("confirms the actual reminder count once across overlapping mounts (%#)", async (rows, message) => {
+  h.readOpen.mockResolvedValueOnce(rows);
+  renderHook(useReminderImport);
+  renderHook(useReminderImport);
+  await waitFor(() => expect(h.toast.success).toHaveBeenCalledWith(message, { id: "loading" }));
+  expect(h.alert).toHaveBeenCalledTimes(1);
+  expect(h.createTask).toHaveBeenCalledTimes(rows.length);
+  expect(h.setItemAsync).toHaveBeenCalledTimes(1);
+});
+it("leaves the import retryable when the account changes during the final write", async () => {
+  h.createTask.mockImplementationOnce(async () => {
+    h.epoch++;
+  });
+  renderHook(useReminderImport);
+  await waitFor(() => expect(h.toast.dismiss).toHaveBeenCalledWith("loading"));
+  expect(h.setItemAsync).not.toHaveBeenCalled();
+  expect(h.toast.success).not.toHaveBeenCalled();
+  expect(h.refresh).not.toHaveBeenCalled();
+});
+it("ignores consent given after an account switch", async () => {
+  h.alert.mockImplementationOnce((_title, _message, actions) => {
+    h.epoch++;
+    actions[1].onPress();
+  });
+  renderHook(useReminderImport);
+  await waitFor(() => expect(h.alert).toHaveBeenCalled());
+  expect(h.readOpen).not.toHaveBeenCalled();
+  expect(h.setItemAsync).not.toHaveBeenCalled();
+});
+it("does not ask for device access if the saved choice cannot be read", async () => {
+  h.getItemAsync.mockRejectedValueOnce(Error("locked"));
+  renderHook(useReminderImport);
+  await waitFor(() =>
+    expect(h.toast.error).toHaveBeenCalledWith("Couldn’t save your Reminders choice."),
+  );
+  expect(h.alert).not.toHaveBeenCalled();
+  expect(h.readOpen).not.toHaveBeenCalled();
+});

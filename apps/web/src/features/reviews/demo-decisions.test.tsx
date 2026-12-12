@@ -72,6 +72,10 @@ const h = vi.hoisted(() => ({
   getMailSetupContext: vi.fn(),
   listScheduleProposals: vi.fn(),
   listTaskSuggestions: vi.fn(),
+  answerTaskSuggestion: vi.fn(),
+  getTaskSuggestion: vi.fn(),
+  undoTaskSuggestion: vi.fn(),
+  undoScheduleProposal: vi.fn(),
   answerScheduleProposal: vi.fn(),
   getScheduleProposal: vi.fn(),
 }));
@@ -375,4 +379,69 @@ it("shows stale Tasks cards with their actual move destination", async () => {
   expect(await screen.findByText(/Sort papers/)).toBeVisible();
   expect(screen.getByRole("button", { name: "Someday" })).toBeEnabled();
   expect(screen.getByRole("button", { name: "Keep" })).toBeEnabled();
+});
+
+it.each([
+  ["create", "Add task", "accept", "Task added"],
+  ["create", "Skip", "decline", "Skipped"],
+  ["stale", "Keep", "accept", "Task kept"],
+  ["stale", "Someday", "decline", "Moved to Someday"],
+  ["schedule", "Accept", "accept", "Task scheduled"],
+] as const)("confirms the %s action %s and sends Undo to its own receipt", async (kind, label, side, message) => {
+  const schedule = kind === "schedule";
+  const id = schedule ? task.id : "offer";
+  const status = side === "accept" ? "accepted" : "declined";
+  if (schedule) h.getScheduleProposal.mockResolvedValue({ ...task, status });
+  else {
+    h.listScheduleProposals.mockResolvedValue([]);
+    h.listTaskSuggestions.mockResolvedValue([
+      {
+        id,
+        kind,
+        title: "Return lease",
+        reason: "Due Friday",
+        source: { sender: "Sam", subject: "Lease renewal" },
+      },
+    ]);
+    h.getTaskSuggestion.mockResolvedValue({ status });
+  }
+  const success = vi.spyOn(toast, "success");
+  const error = vi.spyOn(toast, "error");
+  try {
+    mount(<DemoDecisions userId={user} timeZone="UTC" workspace="tasks" stack />);
+    const button = await screen.findByRole("button", { name: label });
+    if (kind === "create") expect(screen.getByText(/Sam · Lease renewal/)).toBeVisible();
+    h.listScheduleProposals.mockResolvedValue([]);
+    h.listTaskSuggestions.mockResolvedValue([]);
+    fireEvent.click(button);
+    await screen.findByText("0 pending");
+    if (schedule) expect(h.answerScheduleProposal).toHaveBeenCalledWith("tasks", id, side);
+    else expect(h.answerTaskSuggestion).toHaveBeenCalledWith(id, side);
+    expect(success).toHaveBeenCalledWith(
+      message,
+      expect.objectContaining({
+        duration: 10000,
+        action: { label: "Undo", onClick: expect.any(Function) },
+      }),
+    );
+    const action = success.mock.calls.at(-1)?.[1]?.action;
+    if (!action || typeof action !== "object" || !("onClick" in action))
+      throw Error("Expected Undo");
+    if (label === "Someday") h.undoTaskSuggestion.mockRejectedValueOnce(Error("changed"));
+    action.onClick({} as React.MouseEvent<HTMLButtonElement>);
+    if (label === "Someday")
+      await waitFor(() =>
+        expect(error).toHaveBeenCalledWith("Couldn’t undo this decision.", expect.anything()),
+      );
+    else
+      await waitFor(() =>
+        expect(success).toHaveBeenCalledWith("Decision undone", expect.anything()),
+      );
+    if (schedule) expect(h.undoScheduleProposal).toHaveBeenCalledWith("tasks", id);
+    else expect(h.undoTaskSuggestion).toHaveBeenCalledWith(id);
+    expect(screen.queryByText(/Decision undone|Couldn’t undo/)).toBeNull();
+  } finally {
+    success.mockRestore();
+    error.mockRestore();
+  }
 });

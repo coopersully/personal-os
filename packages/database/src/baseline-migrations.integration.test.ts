@@ -57,12 +57,32 @@ describe.sequential("schema baseline migration", () => {
       await migrateDatabase(client.db, folder);
       const before = (await client.pool.query(ledger)).rows;
       expect(before).toHaveLength(index);
+      const owners = [randomUUID(), randomUUID()];
+      for (const owner of owners)
+        await client.pool.query(
+          "INSERT INTO users (id,email,display_name,password_hash) VALUES ($1,$2,'Owner','unused')",
+          [owner, `${owner}@example.test`],
+        );
       await migrateDatabase(client.db, current);
       await migrateDatabase(client.db, current);
       const after = (await client.pool.query(ledger)).rows;
       expect(after.slice(0, index)).toEqual(before);
       expect(after).toHaveLength(await activeMigrationCount());
       expect((await client.pool.query("SELECT * FROM task_suggestions")).rows).toEqual([]);
+      const insert =
+        "INSERT INTO task_suggestions (user_id,id,kind,source_message_id,suggestion) VALUES ($1,$2,'create',$3,'{}') RETURNING status";
+      const message = randomUUID(),
+        card = randomUUID();
+      for (const owner of owners)
+        expect((await client.pool.query(insert, [owner, card, message])).rows).toEqual([
+          { status: "pending" },
+        ]);
+      await expect(
+        client.pool.query(insert, [owners[0], randomUUID(), message]),
+      ).rejects.toMatchObject({ code: "23505", constraint: "task_suggestions_message_idx" });
+      await expect(
+        client.pool.query(insert, [owners[0], randomUUID(), null]),
+      ).rejects.toMatchObject({ code: "23514", constraint: "task_suggestions_source_check" });
     } finally {
       await client.close();
       await rm(folder, { recursive: true, force: true });

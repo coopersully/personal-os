@@ -7,12 +7,13 @@ import { promisify } from "node:util";
 const execute = promisify(execFile);
 
 it.each([
-  ["the approved ritual backdrop", ".browser-ritual { backdrop-filter: blur(24px); }", "", true],
+  ["the removed ritual backdrop", ".browser-ritual { backdrop-filter: blur(24px); }", "", false],
   ["a different ritual radius", ".browser-ritual { backdrop-filter: blur(48px); }", "", false],
   ["another selector", ".other-dialog { backdrop-filter: blur(24px); }", "", false],
   ["a nested card", ".browser-ritual .card { backdrop-filter: blur(24px); }", "", false],
   ["an arbitrary utility", "", 'const classes = "backdrop-blur-xl";', false],
-] as const)("keeps the ritual theme exception narrow: %s", async (_label, css, source, allowed) => {
+  ["no backdrop", ".browser-ritual { border-radius: 24px; }", "", true],
+] as const)("allows only CSS without a backdrop-filter: %s", async (_label, css, source, allowed) => {
   const root = await mkdtemp(join(tmpdir(), "nohmi-theme-contract-"));
   const src = join(root, "apps/web/src");
   try {

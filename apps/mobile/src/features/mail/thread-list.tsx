@@ -1,8 +1,9 @@
-import { type MailThreadSummary, mailRuleSummaryLine } from "@personal-os/domain";
+import { type MailDraft, type MailThreadSummary, mailRuleSummaryLine } from "@personal-os/domain";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { router, useLocalSearchParams } from "expo-router";
 import { useContext, useEffect, useRef, useState } from "react";
 import { ActivityIndicator, FlatList, Pressable, Text, View } from "react-native";
+import { toast } from "sonner-native";
 import { BackLink } from "../../components/back-link";
 import { Action } from "../../components/forms/form-rows";
 import { GlassSurface } from "../../components/glass-surface";
@@ -44,7 +45,7 @@ import {
   withMailChanges,
 } from "./logic";
 import { NewSenderCard } from "./new-sender-card";
-import { MailReader } from "./reader";
+import { type DraftStart, MailReader } from "./reader";
 import { RecapSheet } from "./recap-sheet";
 import { MailRefreshMark } from "./refresh-mark";
 import {
@@ -96,12 +97,18 @@ export function MailThreadList({
   const {
     mailSearch = "",
     mailThread,
+    mailDraft,
     notification,
+    reply,
     summary,
   } = useLocalSearchParams<{
     mailSearch?: string;
     mailThread?: string;
+    /** A saved draft on `mailThread` to open for review (Siri's "Draft a reply to…"). */
+    mailDraft?: string;
     notification?: string;
+    /** Opens a reply to `mailThread` (the "Waiting on" widget's nudge). */
+    reply?: string;
     summary?: string;
   }>();
   const controls = useContext(InboxControls);
@@ -148,22 +155,81 @@ export function MailThreadList({
   const triage = useMailTriage();
   const cache = useQueryClient();
   const [nativeOpened, setNativeOpen] = useState<MailThreadSummary | null>(null);
+  /** A reply a deep link asked for on the opened conversation, with its saved draft if any. */
+  const [nativeReplying, setNativeReplying] = useState<{
+    draft?: MailDraft;
+    onStarted?: (outcome: DraftStart) => void;
+  } | null>(null);
+  /** The conversation open now, and a count of opens, so a late draft Retry can tell it moved. */
+  const openedNow = useRef<{ id: string | null; generation: number }>({ id: null, generation: 0 });
   const readThread = useMailThreadRead();
   const reader = useRef(readThread);
   reader.current = readThread;
+  const listDrafts = useRef(() => api.listMailDrafts());
+  listDrafts.current = () => api.listMailDrafts();
   useEffect(() => {
     if (!showLists || !notification || !mailThread) return;
     let active = true;
-    void reader.current(mailThread).then((thread) => {
-      if (active) {
-        setNativeOpen(thread);
-        router.setParams({ notification: "", mailThread: "" });
-      }
+    // A draft that no longer exists, or was sent before the link opened, opens the conversation
+    // alone; a lookup that failed is reported with a retry instead of read as "no draft".
+    const lookup = async (draftId: string) =>
+      (await listDrafts.current()).find(
+        (d) =>
+          d.id === draftId && d.threadId === mailThread && d.sendStatus !== "sent" && !d.sentAt,
+      );
+    void Promise.all([
+      reader.current(mailThread),
+      mailDraft
+        ? lookup(mailDraft).then(
+            (draft) => ({ draft }),
+            () => "failed" as const,
+          )
+        : { draft: undefined },
+    ]).then(([thread, found]) => {
+      if (!active) return;
+      openedNow.current = { id: thread?.id ?? null, generation: openedNow.current.generation + 1 };
+      const generation = openedNow.current.generation;
+      setNativeOpen(thread);
+      const draft = found === "failed" ? undefined : found.draft;
+      setNativeReplying(draft ? { draft } : reply ? {} : null);
+      router.setParams({ notification: "", mailThread: "", mailDraft: "", reply: "" });
+      if (found !== "failed" || !thread || !mailDraft) return;
+      const id = "mail-draft-link";
+      const failed = () =>
+        toast.error("Couldn’t open the draft.", {
+          id,
+          action: { label: "Retry", onClick: () => void retry() },
+        });
+      // The retry belongs to the conversation the link opened, and only while it stays open.
+      const stillOpen = () =>
+        openedNow.current.id === mailThread && openedNow.current.generation === generation;
+      const retry = async () => {
+        if (!stillOpen()) return toast.dismiss(id);
+        toast.loading("Opening the draft…", { id });
+        let again: MailDraft | undefined;
+        try {
+          again = await lookup(mailDraft);
+        } catch {
+          return stillOpen() ? failed() : toast.dismiss(id);
+        }
+        if (!stillOpen()) return toast.dismiss(id);
+        if (!again) return toast.error("That draft was sent or deleted.", { id });
+        // Success is reported only once the reader has started the draft's composer.
+        setNativeReplying({
+          draft: again,
+          onStarted: (outcome) => {
+            if (outcome === "opened") toast.success("Draft opened", { id });
+            else if (outcome === "kept") toast.info("Kept the reply you’re writing.", { id });
+            else failed();
+          },
+        });
+      };
+      failed();
     });
     return () => {
       active = false;
     };
-  }, [mailThread, notification, showLists]);
+  }, [mailDraft, mailThread, notification, reply, showLists]);
   const [nativeWriting, setNativeWriting] = useState(false);
   const [selected, setSelected] = useState<string[]>([]);
   // What a snooze sheet is choosing a time for: one conversation, or the selection.
@@ -172,8 +238,13 @@ export function MailThreadList({
   const opened = browser ? browser.thread : nativeOpened;
   const writing = browser ? browser.writing : nativeWriting;
   const setWriting = browser?.compose ?? setNativeWriting;
-  const setOpen = (thread: MailThreadSummary | null) =>
-    browser ? browser.open(thread?.id ?? null) : setNativeOpen(thread);
+  const setOpen = (thread: MailThreadSummary | null) => {
+    if (browser) return browser.open(thread?.id ?? null);
+    openedNow.current = { id: thread?.id ?? null, generation: openedNow.current.generation + 1 };
+    // A reply a deep link asked for belongs to the conversation it opened.
+    setNativeReplying(null);
+    setNativeOpen(thread);
+  };
   const snoozed =
     scope.kind === "snoozed" || (scope.kind === "mailbox" && scope.filter === "snoozed");
   const rows = emptyFilter
@@ -748,7 +819,18 @@ export function MailThreadList({
           compose
           {...(browser?.reply
             ? { replying: { open: !!browser.replying, set: browser.reply } }
-            : {})}
+            : nativeReplying
+              ? {
+                  replying: {
+                    open: true,
+                    ...(nativeReplying.draft ? { draft: nativeReplying.draft } : {}),
+                    ...(nativeReplying.onStarted ? { onStarted: nativeReplying.onStarted } : {}),
+                    set: (next: boolean) => {
+                      if (!next) setNativeReplying(null);
+                    },
+                  },
+                }
+              : {})}
           inline={!!browser}
           sheet={sheet}
           close={() => setOpen(null)}

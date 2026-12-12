@@ -1,5 +1,6 @@
+import { ApiClientError } from "@personal-os/api-client";
 import type { FinanceTransaction } from "@personal-os/domain";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../../api.js";
 
 export function useRulePreview(
@@ -7,6 +8,7 @@ export function useRulePreview(
   transaction: FinanceTransaction | null | undefined,
   category: string | undefined,
 ) {
+  const client = useQueryClient();
   const merchant = transaction?.rawMerchant ?? transaction?.merchant;
   const preview = useQuery({
     queryKey: ["finance-rule-preview", transaction?.id, merchant, category],
@@ -21,7 +23,16 @@ export function useRulePreview(
     gcTime: 0,
     refetchOnWindowFocus: false,
   });
-  const data = enabled && preview.isSuccess && !preview.isFetching ? preview.data : undefined;
+  // A new match or a changed merchant rule can invalidate the preview even when
+  // the transaction revision is identical. Keep Save pending through the reread.
+  const onConflict = (error: unknown) => {
+    if (transaction && enabled && error instanceof ApiClientError && error.status === 409)
+      return client.invalidateQueries({ queryKey: ["finance-rule-preview", transaction.id] });
+  };
+  const data =
+    enabled && preview.isSuccess && preview.fetchStatus === "idle" && preview.data?.revision
+      ? preview.data
+      : undefined;
   const summary = !enabled ? null : data ? (
     <div className="space-y-1 text-sm">
       <p>
@@ -39,5 +50,5 @@ export function useRulePreview(
   ) : preview.isError ? (
     <p>Turn off the rule to save just this purchase.</p>
   ) : null;
-  return { summary, revision: data?.revision, required: enabled && !data };
+  return { onConflict, summary, revision: data?.revision, required: enabled && !data };
 }

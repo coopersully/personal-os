@@ -1,3 +1,4 @@
+import { ApiClientError } from "@personal-os/api-client";
 import { resolveWorkspaceSettings } from "@personal-os/domain";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { renderWithFeedback as render } from "@/test-utils/feedback";
@@ -42,6 +43,7 @@ const api = vi.hoisted(() => ({
   getFinanceForecast: vi.fn(),
   getFinanceLedgerHealth: vi.fn(),
   getFinanceOverview: vi.fn(),
+  getFinanceTransaction: vi.fn(),
   getFinanceOverviewForAccounts: vi.fn(),
   getFinanceOverviewForMonth: vi.fn(),
   getFinancePlaybook: vi.fn(),
@@ -1662,12 +1664,10 @@ it("shows a failed exact legacy review request instead of an unavailable record"
   expect(api.resolveFinanceReview).not.toHaveBeenCalled();
 });
 
-it.each([
-  "transactions",
-  "review/legacy",
-])("keeps a rejected category save visible inside the %s dialog and retries the preserved draft", async (section) => {
+async function openCategoryDraft(section: string) {
   const transaction = {
     accountId: "checking",
+    editRevision: "a".repeat(64),
     amount: 18.5,
     category: null,
     categoryConfidence: null,
@@ -1708,7 +1708,6 @@ it.each([
     },
   ]);
   const save = section === "transactions" ? api.updateFinanceTransaction : api.resolveFinanceReview;
-  save.mockRejectedValueOnce(new Error("private database details")).mockResolvedValue({});
   renderPage(`/finances/${section}`);
   if (section === "transactions")
     fireEvent.click(await screen.findByRole("row", { name: "Open Cafe transaction" }));
@@ -1719,6 +1718,111 @@ it.each([
   );
   const dialog = await screen.findByRole("dialog", { name: "Categorize Cafe" });
   fireEvent.change(within(dialog).getByLabelText("Category"), { target: { value: "Dining" } });
+  return { transaction, save, dialog };
+}
+
+it.each([
+  "transactions",
+  "review/legacy",
+])("keeps a typed category on %s until the changed transaction is reviewed and saved", async (section) => {
+  const { transaction, save, dialog } = await openCategoryDraft(section);
+  const latest = {
+    ...transaction,
+    category: "Travel",
+    notes: "Conference lunch",
+    editRevision: "b".repeat(64),
+    updatedAt: "2026-08-24T12:00:00.000Z",
+  };
+  api.getFinanceTransaction.mockResolvedValue({ data: latest });
+  save
+    .mockRejectedValueOnce(
+      new ApiClientError({ status: 409, code: "conflict", message: "changed" }),
+    )
+    .mockResolvedValueOnce(
+      section === "transactions" ? latest : { applied: true, transaction: latest },
+    );
+  const button = within(dialog).getByRole("button", { name: "Save category" });
+  fireEvent.click(button);
+  const comparison = await screen.findByRole("dialog", { name: "Review transaction changes" });
+  expect(within(comparison).getByText("Travel")).toBeVisible();
+  expect(within(comparison).getByText("Saved note · Conference lunch")).toBeVisible();
+  expect(within(comparison).getByText("Dining")).toBeVisible();
+  expect(button).toBeDisabled();
+  expect(api.getFinanceTransaction).toHaveBeenCalledExactlyOnceWith("meal");
+  expect(save.mock.calls[0]?.[1]).toMatchObject({
+    expectedEditRevision: transaction.editRevision,
+    expectedTransactionUpdatedAt: transaction.updatedAt,
+  });
+  fireEvent.click(
+    within(comparison).getByRole("button", { name: "Keep my edits on this version" }),
+  );
+  expect(within(dialog).getByLabelText("Category")).toHaveValue("Dining");
+  expect(save).toHaveBeenCalledOnce();
+  fireEvent.click(button);
+  await waitFor(() => expect(save).toHaveBeenCalledTimes(2));
+  expect(save.mock.calls[1]?.[1]).toMatchObject({
+    ...(section === "transactions" ? { category: "Dining" } : { categoryId: "dining" }),
+    expectedEditRevision: latest.editRevision,
+    expectedTransactionUpdatedAt: latest.updatedAt,
+  });
+  if (section === "transactions") {
+    const result = await screen.findByText("Category updated");
+    expect(result.closest("[data-sonner-toast]")).not.toBeNull();
+    expect(within(dialog).queryByText("Category updated")).not.toBeInTheDocument();
+  }
+  await waitFor(() => expect(dialog).not.toBeInTheDocument());
+});
+
+it("does not reuse the rejected rule preview when its refresh fails during review", async () => {
+  const { transaction, save, dialog } = await openCategoryDraft("review/legacy");
+  const preview = {
+    merchant: "sq cafe",
+    category: "Dining",
+    matches: 2,
+    conflicts: 1,
+    prior: null,
+    revision: "d".repeat(64),
+    undo: "Remove the rule.",
+  };
+  api.getFinanceTransaction.mockResolvedValue({ data: transaction });
+  api.previewFinanceRule
+    .mockResolvedValueOnce(preview)
+    .mockRejectedValueOnce(new Error("offline"))
+    .mockResolvedValue({ ...preview, matches: 4, revision: "e".repeat(64) });
+  save
+    .mockRejectedValueOnce(
+      new ApiClientError({ status: 409, code: "conflict", message: "changed" }),
+    )
+    .mockResolvedValueOnce({ applied: true, transaction });
+  const toggle = within(dialog).getByRole("switch", { name: /Always use this category/ });
+  fireEvent.click(toggle);
+  expect(await within(dialog).findByText(/2 past matches/)).toBeVisible();
+  const button = within(dialog).getByRole("button", { name: "Save category" });
+  fireEvent.click(button);
+  expect(await within(dialog).findByText(/Turn off the rule/)).toBeVisible();
+  await waitFor(() => expect(api.getFinanceTransaction).toHaveBeenCalledOnce());
+  expect(button).toBeDisabled();
+  expect(within(dialog).queryByText(/2 past matches/)).not.toBeInTheDocument();
+  fireEvent.click(toggle);
+  fireEvent.click(toggle);
+  expect(await within(dialog).findByText(/4 past matches/)).toBeVisible();
+  await waitFor(() => expect(button).toBeEnabled());
+  expect(save).toHaveBeenCalledOnce();
+  fireEvent.click(button);
+  await waitFor(() => expect(save).toHaveBeenCalledTimes(2));
+  expect(save.mock.calls[1]?.[1]).toMatchObject({
+    learnMerchant: "always",
+    categoryId: "dining",
+    rulePreviewRevision: "e".repeat(64),
+  });
+});
+
+it.each([
+  "transactions",
+  "review/legacy",
+])("keeps a rejected category save visible inside the %s dialog and retries the preserved draft", async (section) => {
+  const { save, dialog } = await openCategoryDraft(section);
+  save.mockRejectedValueOnce(new Error("private database details")).mockResolvedValue({});
   fireEvent.click(within(dialog).getByRole("button", { name: "Save category" }));
   const message =
     section === "transactions"

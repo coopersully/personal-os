@@ -155,6 +155,7 @@ function BreakdownEditor({
         rationale: "User-entered transaction breakdown.",
       });
     },
+    onError: rulePreview.onConflict,
     resultFeedback: (outcome) => {
       if ("status" in outcome && outcome.status !== "applied")
         return {
@@ -190,8 +191,6 @@ function BreakdownEditor({
         setRows(initialRows(latest, categories));
         setFutureRule(false);
       }
-      if (futureRule)
-        void queryClient.invalidateQueries({ queryKey: ["finance-rule-preview", transaction.id] });
     },
   );
   return (

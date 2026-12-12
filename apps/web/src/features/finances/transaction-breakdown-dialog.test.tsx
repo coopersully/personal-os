@@ -8,6 +8,7 @@ import { act, fireEvent, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { vi } from "vitest";
+import { api } from "@/api";
 import { RecoveryQueue } from "@/components/recovery-request";
 import { TransactionBreakdownDialog } from "./transaction-breakdown-dialog.js";
 
@@ -521,6 +522,71 @@ it("keeps split rows across a revision conflict and reconciles the reviewed tota
       ],
       expectedEditRevision: latest.editRevision,
       expectedTransactionUpdatedAt: latest.updatedAt,
+    }),
+  );
+});
+
+it("requires a renewed rule preview after a conflict even when the transaction is unchanged", async () => {
+  const record = { ...transaction, editRevision: "c".repeat(64) };
+  getFinanceTransaction.mockResolvedValue({ data: record });
+  setFinanceTransactionBreakdown
+    .mockReset()
+    .mockRejectedValueOnce(
+      new ApiClientError({ status: 409, code: "conflict", message: "Preview the rule again." }),
+    )
+    .mockResolvedValueOnce(record);
+  const onOpenChange = vi.fn();
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <TransactionBreakdownDialog
+        categories={categories}
+        onOpenChange={onOpenChange}
+        open
+        transaction={record}
+      />
+    </QueryClientProvider>,
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Remove allocation 2" }));
+  fireEvent.click(screen.getByRole("switch", { name: /Use for future purchases/ }));
+  expect(await screen.findByText(/1 past matches/)).toBeVisible();
+  const preview = vi.mocked(api.previewFinanceRule);
+  let finish!: () => void;
+  preview.mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        finish = () =>
+          resolve({
+            merchant: "cvs",
+            category: "Shopping",
+            matches: 3,
+            conflicts: 1,
+            prior: null,
+            revision: "b".repeat(64),
+            undo: "Remove the rule.",
+          });
+      }),
+  );
+  const save = screen.getByRole("button", { name: "Save breakdown" });
+  fireEvent.click(save);
+  await waitFor(() => expect(finish).toBeDefined());
+  expect(save).toBeDisabled();
+  expect(screen.queryByText(/1 past matches/)).not.toBeInTheDocument();
+  expect(setFinanceTransactionBreakdown.mock.calls[0]?.[1].futureRule.rulePreviewRevision).toBe(
+    "a".repeat(64),
+  );
+  await act(async () => finish());
+  expect(await screen.findByText(/3 past matches/)).toBeVisible();
+  await waitFor(() => expect(save).toBeEnabled());
+  expect(screen.queryByText("Review transaction changes")).not.toBeInTheDocument();
+  expect(setFinanceTransactionBreakdown).toHaveBeenCalledOnce();
+  fireEvent.click(save);
+  await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
+  expect(setFinanceTransactionBreakdown).toHaveBeenLastCalledWith(
+    id,
+    expect.objectContaining({
+      expectedEditRevision: record.editRevision,
+      expectedTransactionUpdatedAt: record.updatedAt,
+      futureRule: expect.objectContaining({ categoryId, rulePreviewRevision: "b".repeat(64) }),
     }),
   );
 });

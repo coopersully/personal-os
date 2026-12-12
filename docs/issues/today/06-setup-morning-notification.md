@@ -8,12 +8,13 @@ Sources are [Today decisions 8 and 17 and setup](../../design/pages/today.md),
 [delivery boundary](../../engineering/external-boundary-reliability.md).
 
 - [x] Reconcile main, shared glance, ritual IDs and templates, migration and upgrade fixture.
-- [ ] Defer setup choices until the last answer and protect existing preferences.
-- [ ] Restore confirmed settings after offline bursts and test partial success.
-- [ ] Enforce elapsed grace across DST at discovery and submission. Exercise retries,
+- [x] Defer setup choices until the last answer and protect existing preferences.
+- [x] Restore confirmed settings after offline bursts and test partial success.
+- [x] Enforce elapsed grace across DST at discovery and submission. Exercise retries,
       suppression, quiet hours, duplicate passes, lease loss and mixed push traffic.
-- [ ] Check mounted setup, accessibility, delivery routing and agent permissions.
-- [ ] Verify fresh and upgrade migrations, lint, types and build. Review and publish in place.
+- [x] Check mounted setup, accessibility, delivery routing and agent permissions.
+- [ ] Run lint, types and builds, review final changes and update the existing PR.
+- [x] Verify fresh migrations and the upgrade from 0186.
 - [ ] Before merge, recheck migration order against live main, review and full verification.
 - [ ] Before release, verify real device presentation and routing separately from APNs acceptance.
 
@@ -26,10 +27,12 @@ Sources are [Today decisions 8 and 17 and setup](../../design/pages/today.md),
   once per local date.
 - **Settings.** The briefing time is its own setting, `morning_minute`, separate from the Mail digest
   hour. iPhone Settings has a switch and a time picker. Picker changes save one at a time in order;
-  an older response never overwrites a newer value.
+  pending edits overlay the confirmed account value. Failed edits disappear even offline.
 - **Setup.** A tap-only setup card on the real briefing: Here's your day → the 7:30 briefing → the
-  morning check-in → the evening check-in → You're set up. If abandoned, the briefing stays at 7:30
-  and rituals stay off. Progress is saved per account. Each new step moves VoiceOver focus to its
+  morning check-in → the evening check-in → You're set up. Before the final tap, choices stay local. Leaving
+  preserves the existing settings (7:30 and check-ins off for a new account). The last tap
+  saves the briefing and then the two check-ins. These are separate writes. If a later one
+  fails, earlier saves stand and the failed question can be answered again. Progress is saved per account. Each new step moves VoiceOver focus to its
   question, and a step that fails to save gets one Sonner error.
 - **Set up.** Setup is offered, and the briefing sent, only after any one workspace is set up: Mail,
   a provider calendar or a Finances account is connected, or Tasks/Reminders holds at least one
@@ -74,21 +77,31 @@ On deploy, accounts with Finance or Mail push on start receiving the briefing be
 Cooper chose to merge with this. The quiet-hours rule `MORNING_BRIEFING_QUIET_HOURS` stays
 `"exempt"`, so the briefing sends at its chosen time.
 
-## Migration on the December 12 audit branch
+## Integration order
 
 Drizzle generated snapshot 0019 after 0186_ritual_generalization. Migration
 0187_today_morning_briefing keeps the backfill for non-default morning hours.
-The upgrade test now starts at 0186. Verification below describes the original branch.
+The upgrade test starts at 0186 on main at `409f1dad`. Apply the database change before
+starting the new API, then release the app. Other open branches also propose 0187. Recheck the
+journal, timestamps and snapshot chain immediately before integration. If another migration
+lands first, reconcile against that predecessor with the integration owner, preserve applied
+history and rerun both migration paths. Do not apply competing chains to the same database.
 
 ## Verification
 
-- Database integration tests with Docker passed: today-morning-briefing (20, including the real
-  glance and setup signal, the delivery cutoff, spring-forward and fall-back times, isolated
-  discovery failures and agent refusal) and native-push-service (20).
-- Unit tests passed in domain, api, api-client and mobile, including 19 setup tests (ordered
-  autosave, web hiding, step failures, focus) and the setup signal.
-- `tsc`, biome and the contract scripts pass.
-- Not run: real APNs delivery (tests use a stub), a native build, the simulator and a device.
+- The three original audit probes passed on replay after failing before the fixes. They
+  covered leaving setup after the morning answer, three failed offline picker writes and
+  the repeated-hour cutoff. Permanent tests also cover a partially successful burst.
+- Single-worker Vitest passed 300 tests in 19 suites across the domain, API, API client
+  and mounted mobile components. The eligibility refinement then passed 49 tests across
+  four overlapping suites, including a disconnected and unfinished Finance account.
+- Single-worker PostgreSQL 17.5 Testcontainers passed 54 tests across three suites.
+  Morning briefing passed 33, existing Finance and Mail delivery passed 20 and the upgrade
+  from 0186 passed one. Fresh migrations ran before both delivery suites. Dashboard hours
+  8, 6 and 23 remained unchanged with corresponding briefing minutes 450, 360 and 1380.
+  All push submissions used a fake transport.
+- Biome checked 47 changed TypeScript files. Normal and domain import checks, frontend
+  theme, icons and provider network contracts passed. The shared verifier is queued.
 
 ## What could still fail in production
 
@@ -99,11 +112,10 @@ The upgrade test now starts at 0186. Verification below describes the original b
   several concurrent queries (Tasks, Reminders, Calendar, Mail, Finances and the agent directory),
   so a pass that claims 25 briefings can hold a multiple of 25 connections, not 25. Abandoned reads
   are not awaited, so they can still be running when the next pass starts and add to its reads.
-- **Delayed Finance and Mail pushes.** Deliveries in a pass are submitted one at a time, and each
-  new briefing event's Today read can take up to the 20-second deadline. Finance and Mail
-  deliveries behind them in the same pass can wait up to about 25 × 20 seconds (about 8 minutes)
-  in the worst case. A timed-out read is logged as `today_briefing_read_timed_out` with its request
-  id and duration.
+- **Latency.** Finance and Mail have a separate page ahead of briefings. The dispatcher
+  stops starting new briefing reads after 20 seconds in that page. A slow in-flight query,
+  row lock or transport can still delay the next pass. Watch `today_briefing_read_timed_out`
+  and pending delivery ages. Stale leases with uncertain submission are never replayed.
 - **Real APNs.** Tests use a stub transport; acceptance by APNs is not proof that a banner
   appeared.
 

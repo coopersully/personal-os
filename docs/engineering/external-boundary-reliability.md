@@ -380,14 +380,14 @@ port, credential or agent schedule. The API's existing 30-second native-push pas
 account's morning time (`today_dashboard_settings.morning_minute`, default 7:30; independent of
 the `morning_hour` that times the dashboard and Mail digest) has arrived in its
 planning time zone and commits one `native_push_events` row of source type `today_briefing` whose
-revision is the local date. Its query returns only accounts due now that have no event for that
-local date, and skips a planning time zone PostgreSQL does not know instead of failing for
-everyone. The unique event key is the per-user, per-local-date idempotency boundary, so later
-passes, restarts and a repeated fall-back hour are no-ops. Comparing wall-clock minutes keeps it
-DST-safe; a skipped spring-forward time sends at the first minute after it. The three-hour cutoff
-applies twice: discovery commits no event more than three hours after the morning time, and
-delivery drops a queued, held or retried briefing once that window has passed (outage, restart,
-quiet hours under `wait`) rather than sending a late "morning" briefing. A failed discovery pass
+revision is the local date. Discovery excludes existing dates and unknown PostgreSQL zones.
+Near clock changes it admits additional candidates for the shared scheduling rule. A skipped time
+starts at the first valid minute after the gap. A repeated time starts at the earlier occurrence.
+Both discovery and submission require the same local date and fewer than three elapsed hours
+since that instant. The unique event key prevents another event on retries or restarts.
+Finance and Mail deliveries get their own page of up to 25 before up to 25 briefing deliveries.
+After 20 seconds in the briefing page, no new event read starts in that pass. In-flight work may
+finish later and unclaimed rows stay pending. A failed discovery pass
 is logged as `native_push_morning_discovery_failed` and never blocks Finance discovery or
 dispatch; one account's failure is logged and passed over, then retried on a later pass.
 

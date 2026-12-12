@@ -63,6 +63,7 @@ import type {
   FinanceCategory,
   FinanceConfiguration,
   FinanceContextualQuestionResult,
+  FinanceCreationIntent,
   FinanceCsvImportInput,
   FinanceDomainOutcome,
   FinanceExport,
@@ -172,6 +173,7 @@ import {
   type FinanceSetupBudgetIntent,
   financeBudgetBaselineQualificationReadSchema,
   financeBudgetBaselineReviewSchema,
+  financeCreationReceiptSchema,
   financeGlanceResponseSchema,
   financeLedgerChallengePageSchema,
   financeLedgerChallengeSchema,
@@ -621,6 +623,14 @@ export function createFinanceApi(request: FinanceRequest) {
         method: "POST",
       });
       return actionResult(response, "results");
+    },
+    async recoverFinanceCreation(input: FinanceCreationIntent) {
+      return financeCreationReceiptSchema.parse(
+        await request("/v1/finances/creations/recover", {
+          body: JSON.stringify(input),
+          method: "POST",
+        }),
+      );
     },
     async createFinanceAccount(input: CreateFinanceAccountInput): Promise<FinanceAccount> {
       const response = await request<{ account: FinanceAccount }>("/v1/finances/accounts", {

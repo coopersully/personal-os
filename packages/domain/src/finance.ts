@@ -1594,7 +1594,22 @@ export const financeBudgetPaceSchema = z.object({
 });
 export type FinanceBudgetPace = z.infer<typeof financeBudgetPaceSchema>;
 
+const financeCreationKey = z.string().trim().min(8).max(200);
+export const financeCreationIntentSchema = z
+  .object({
+    kind: z.enum(["account", "transaction"]),
+    idempotencyKey: financeCreationKey,
+  })
+  .strict();
+export type FinanceCreationIntent = z.infer<typeof financeCreationIntentSchema>;
+export const financeCreationReceiptSchema = z.union([
+  z.object({ state: z.literal("completed"), id: idSchema }).strict(),
+  z.object({ state: z.enum(["unknown", "pending", "failed"]) }).strict(),
+]);
+export type FinanceCreationReceipt = z.infer<typeof financeCreationReceiptSchema>;
+
 export const createFinanceAccountInputSchema = z.object({
+  idempotencyKey: financeCreationKey.optional(),
   currencyCode: financeAccountSchema.shape.currencyCode.optional(),
   balance: z
     .number()
@@ -1621,6 +1636,7 @@ export const createFinanceAccountInputSchema = z.object({
 export type CreateFinanceAccountInput = z.infer<typeof createFinanceAccountInputSchema>;
 
 export const createFinanceTransactionInputSchema = z.object({
+  idempotencyKey: financeCreationKey.optional(),
   accountId: idSchema,
   amount: moneySchema,
   category: categorySchema.nullable().default(null),

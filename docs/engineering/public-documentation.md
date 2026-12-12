@@ -79,6 +79,18 @@ advertising, and non-transferable SMS consent. Changes to those commitments requ
 The operator should review jurisdiction-specific legal requirements before treating these general
 terms as a complete legal program; no jurisdiction, arbitration scheme, or legal entity was invented.
 
+## Waitlist and invitations
+
+The public form collects a name, email and intended use. Resend delivers a 30-minute confirmation link. Opening the link shows a confirmation button. Submitting it consumes the single-use token and admits the normalized email if it is eligible. The API deletes undelivered challenges on failure and purges expired ones at startup and every minute. Earlier unverified entries must confirm before an owner can use the waitlist invitation flow.
+
+An owner issues an invitation for the verified address from account settings. The emailed signup link opens registration with the saved name and email. The invitee requests a Twilio Verify code and submits it with their password. The browser reads the invitation from the URL fragment and clears it before loading registration. Account creation encrypts the normalized phone, claims its keyed fingerprint and consumes the invitation together. Before serving requests, the API seals and clears any account phones saved by migration 0189. Agent Texting has its own consent and enrollment flow.
+
+The request endpoint returns 429 after three attempts per recipient in 15 minutes, including failed sends. This limit is local to each API instance. Delivery failure returns 503. A successful request means the mail provider accepted the message. Only confirming its link can admit an address.
+
+### Signup database upgrades
+
+Main through ritual generalization keeps its existing receipts. The four waitlist SQL files follow in slots 0187 through 0190. Databases with a published waitlist prefix after finance glance keep those original receipts. Startup checks the exact prefix timestamps and SQL hashes, then applies the missing main and waitlist migrations in order. Restore rehearsal uses the same plan. Do not run an older binary against a reconciled alternate ledger without verifying its compatibility. Recheck these slots and the snapshot chain whenever main advances.
+
 ## Actual Twilio integration
 
 - `packages/connectors/src/twilio.ts` is the only Twilio SDK boundary: Verify SMS challenge/check,

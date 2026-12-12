@@ -25,6 +25,7 @@ export type ValidateInvitationInput = z.infer<typeof validateInvitationInputSche
 
 export const invitationValidationSchema = z.object({
   valid: z.boolean(),
+  waitlist: z.object({ email: emailAddressSchema, displayName: z.string() }).optional(),
 });
 export type InvitationValidation = z.infer<typeof invitationValidationSchema>;
 
@@ -52,6 +53,11 @@ export const registerInputSchema = z.object({
   displayName: z.string().trim().min(1).max(80),
   email: emailAddressSchema,
   inviteCode: invitationCodeSchema.optional(),
+  phoneChallenge: z.string().min(1).max(2048).optional(),
+  phoneCode: z
+    .string()
+    .regex(/^\d{4,10}$/)
+    .optional(),
   password: passwordSchema,
   planningTimezone: timeZoneSchema.default("UTC"),
 });

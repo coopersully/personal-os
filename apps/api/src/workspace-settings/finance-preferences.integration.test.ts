@@ -17,6 +17,7 @@ import {
 import {
   currentMigrations,
   historicalMigrations,
+  historicalUsers,
 } from "@personal-os/database/historical-migrations.fixture";
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import { eq, sql } from "drizzle-orm";
@@ -55,7 +56,7 @@ describe.sequential("Finance preferences and migration-time access", () => {
     await writeFile(journalPath, JSON.stringify(journal));
     await migrateDatabase(database.db, staging);
     const owners = await database.db
-      .insert(users)
+      .insert(historicalUsers)
       .values([
         { email: "finance-legacy@example.com", displayName: "Legacy", passwordHash: "unused" },
         { email: "finance-empty@example.com", displayName: "Empty", passwordHash: "unused" },
@@ -71,7 +72,7 @@ describe.sequential("Finance preferences and migration-time access", () => {
     // A partially started Finance session is approved legacy access evidence, not completion.
     await database.db.insert(financeSetupSessions).values({ userId: legacyId });
     const additional = await database.db
-      .insert(users)
+      .insert(historicalUsers)
       .values(
         ["account", "plan", "goal", "profile", "version", "provider"].map((kind) => ({
           email: `finance-legacy-${kind}@example.com`,

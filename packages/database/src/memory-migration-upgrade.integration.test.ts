@@ -3,8 +3,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import { sql } from "drizzle-orm";
-import { historicalMigrations } from "./historical-migrations.fixture.js";
-import { createDatabaseClient, type DatabaseClient, migrateDatabase, users } from "./index.js";
+import { historicalMigrations, historicalUsers } from "./historical-migrations.fixture.js";
+import { createDatabaseClient, type DatabaseClient, migrateDatabase } from "./index.js";
 
 const realFolder = historicalMigrations();
 
@@ -68,7 +68,7 @@ describe.sequential("memory schema upgrade across migration 0147", () => {
       expect((await memorySchema(database)).column).toEqual([]);
 
       const [user] = await database.db
-        .insert(users)
+        .insert(historicalUsers)
         .values({ displayName: "Upgrade", email: "upgrade@example.com", passwordHash: "unused" })
         .returning();
       if (!user) throw new Error("Fixture user was not created.");

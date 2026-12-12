@@ -164,7 +164,9 @@ const iconFile =
 
 /** Which generator or build step owns an output file. Unknown files are reported, not guessed. */
 export function ownerOf(path: string): StaticOwner | null {
-  if (path === "/index.html" || path === "/offline.html") return "app-shell";
+  // signup-link.js runs before the shell to carry an invite link into sign-up.
+  if (path === "/index.html" || path === "/offline.html" || path === "/signup-link.js")
+    return "app-shell";
   if (path === associationPath) return "association";
   if (path.startsWith("/skills/")) return "agent-skill";
   if (path.startsWith("/_expo/") || path.startsWith("/assets/")) return "bundle";

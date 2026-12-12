@@ -3,6 +3,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { pgTable, text, uuid } from "drizzle-orm/pg-core";
 
 const repository = fileURLToPath(new URL("../../../", import.meta.url));
 const archiveCommit = "f567b7b378a5c3d3d2080fd06ab3b379e5ac54d8";
@@ -36,3 +37,12 @@ export function historicalMigrations(...segments: string[]): string {
   process.once("exit", () => rmSync(directory, { force: true, recursive: true }));
   return join(directory, archivePath, ...segments);
 }
+
+/** Stable subset for inserts against the archived schema before current account columns exist. */
+export const historicalUsers = pgTable("users", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  email: text("email").notNull(),
+  displayName: text("display_name").notNull(),
+  passwordHash: text("password_hash").notNull(),
+  planningTimezone: text("planning_timezone").notNull().default("UTC"),
+});

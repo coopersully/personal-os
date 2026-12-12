@@ -5,6 +5,7 @@ import {
   type FinanceSetupDraft,
   type FinanceSetupPay,
   type ManualFinanceSetupPay,
+  nextPayCalendarDate,
   updateFinanceProfileInputSchema,
 } from "@personal-os/domain";
 import { useState } from "react";
@@ -214,6 +215,9 @@ export function SetupPayReview({
   const [amount, setAmount] = useState("");
   const [cadence, setCadence] = useState<ManualFinanceSetupPay["cadence"]>("biweekly");
   const [nextDate, setNextDate] = useState("");
+  const [dayOne, setDayOne] = useState("");
+  const [dayTwo, setDayTwo] = useState("");
+  const days: [number, number] = [Number(dayOne), Number(dayTwo)];
   const cents = amountCents(amount);
   const validDate =
     /^\d{4}-\d{2}-\d{2}$/.test(nextDate) &&
@@ -226,10 +230,18 @@ export function SetupPayReview({
     cents > 0 &&
     cents <= 2_147_483_647 &&
     validDate &&
+    (cadence !== "semimonthly" ||
+      (days.every(Number.isInteger) &&
+        days[0] > 0 &&
+        days[0] <= 27 &&
+        days[1] > days[0] &&
+        days[1] <= 31 &&
+        nextPayCalendarDate(nextDate, cadence, days) !== null)) &&
     nextDate > draft.asOf &&
     (!draft.fundingAccounts || selectedAccount)
       ? {
           ...(selectedAccount ? { accountId: selectedAccount.id } : {}),
+          ...(cadence === "semimonthly" ? { semimonthlyDays: days } : {}),
           name: name.trim(),
           amountCents: cents,
           cadence,
@@ -429,6 +441,26 @@ export function SetupPayReview({
                 />
               ))}
             </Question>
+            {cadence === "semimonthly" && (
+              <Stack>
+                <Field
+                  label="First payday of the month"
+                  value={dayOne}
+                  onChangeText={setDayOne}
+                  placeholder="1"
+                />
+                <Field
+                  label="Second payday of the month"
+                  value={dayTwo}
+                  onChangeText={setDayTwo}
+                  placeholder="15"
+                />
+                <Hint>
+                  Use 31 for the last day of the month. The next payday must match one of these
+                  days.
+                </Hint>
+              </Stack>
+            )}
             <Field
               label="Next payday (YYYY-MM-DD)"
               value={nextDate}

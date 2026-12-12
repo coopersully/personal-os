@@ -110,13 +110,13 @@ import {
   financeProviderSourceAdmissionResultSchema,
   financeReviewBatchDecisionSchema,
   financeReviewReasonSchema,
-  financeSetupNextDateAfter,
   financeSpendingAccount,
   financeSpendingAssumptionText,
   financeTransferPairDecisionSchema,
   idSchema,
   localDateAt,
   localDateToIso,
+  nextPayCalendarDate,
   toCents,
 } from "@personal-os/domain";
 import {
@@ -203,8 +203,8 @@ import { type RecognitionInput, recognizeFinanceActivity } from "./finance/recog
 import { createFinanceRecurringOccurrenceService } from "./finance/recurring-occurrence-service.js";
 import { createFinanceRecurringScheduleService } from "./finance/recurring-schedule-service.js";
 import { issueMaintenanceReviewQuestion } from "./finance/review-action-service.js";
-import { carrySchedule } from "./finance/schedule-revision.js";
 import { confirmRule, nextRuleVersion, previewRule } from "./finance/rule-preview.js";
+import { carrySchedule, observedPayAdvance } from "./finance/schedule-revision.js";
 import { createSetupService } from "./finance/setup-service.js";
 import {
   checkEditRevision,
@@ -230,6 +230,7 @@ import {
   cadenceFromDates,
   forecastCashflow,
   obsoleteMissingAlertIds,
+  payCadenceFromDates,
   selectEffectiveRecord,
 } from "./finance-cashflow.js";
 import { prepareFinanceImport } from "./finance-csv.js";
@@ -3927,15 +3928,15 @@ export function createFinanceService({
       .from(financeTransactions)
       .where(and(eq(financeTransactions.userId, userId), eq(financeTransactions.pending, false)))
       .orderBy(asc(financeTransactions.transactionDate));
-    const today = now().toISOString().slice(0, 10);
+    const today = await planningDate(userId, executor);
     const incomeByPayer = new Map<string, Array<typeof financeTransactions.$inferSelect>>();
     const billKey = (merchant: string, accountId: string | null) =>
       JSON.stringify([normalizedMerchant(merchant), accountId]);
     const expensesByMerchant = new Map<string, Array<typeof financeTransactions.$inferSelect>>();
     for (const item of transactions) {
+      if (item.transactionDate > today) continue;
       if (
         item.direction === "income" &&
-        item.transactionDate <= today &&
         item.amount > 0 &&
         item.category !== "OTHER" &&
         !item.transferGroupId &&
@@ -3962,23 +3963,6 @@ export function createFinanceService({
     for (const [payer, history] of incomeByPayer) {
       const last = history.at(-1);
       if (!last) continue;
-      const rows = history.slice(-6);
-      const depositDates = [...new Set(rows.map((row) => row.transactionDate))];
-      const cadence = cadenceFromDates(depositDates);
-      if (!cadence || !["weekly", "biweekly", "monthly"].includes(cadence.cadence)) continue;
-      const amounts = rows.map((row) => row.amount).sort((a, b) => a - b);
-      const upper = amounts[Math.floor(amounts.length / 2)];
-      const lower = amounts[Math.ceil(amounts.length / 2) - 1];
-      if (upper === undefined || lower === undefined) continue;
-      const expectedAmount = Math.round((upper + lower) / 2);
-      const tolerance = Math.max(500, Math.round(expectedAmount * 0.08));
-      const confidence =
-        cadence.regular &&
-        depositDates.length >= 4 &&
-        depositDates.length === rows.length &&
-        amounts.every((amount) => Math.abs(amount - expectedAmount) <= tolerance)
-          ? 9700
-          : 8200;
       const existing = await executor
         .select()
         .from(financeIncomeStreams)
@@ -4000,39 +3984,15 @@ export function createFinanceService({
         )
         .limit(1);
       const reviewed = existing[0];
-      const expected = reviewed?.nextExpectedDate;
-      const matching =
-        expected && reviewed?.setupPayReviewedAt
-          ? history.filter(
-              (row) =>
-                row.transactionDate >= dateAfter(expected, -3) &&
-                row.transactionDate <= dateAfter(expected, 3) &&
-                row.amount === reviewed.expectedAmount,
-            )
-          : [];
-      if (
-        reviewed?.setupPayReviewedAt &&
-        reviewed.status === "active" &&
-        reviewed.accountId === last.accountId &&
-        expected &&
-        (reviewed.cadence === "weekly" ||
-          reviewed.cadence === "biweekly" ||
-          reviewed.cadence === "monthly") &&
-        (!reviewed.lastObservedDate || last.transactionDate > reviewed.lastObservedDate) &&
-        matching.length === 1 &&
-        matching[0]?.id === last.id
-      ) {
-        const nextDate = financeSetupNextDateAfter(expected, reviewed.cadence, expected);
+      const advancement =
+        reviewed?.setupPayReviewedAt && reviewed.accountId === last.accountId
+          ? observedPayAdvance(reviewed, history)
+          : null;
+      if (reviewed && advancement) {
         const [saved] = await executor
           .update(financeIncomeStreams)
           .set({
-            lastObservedDate: last.transactionDate,
-            nextExpectedDate: nextDate,
-            scheduleCarry: carrySchedule(
-              reviewed,
-              { lastObservedDate: last.transactionDate, nextExpectedDate: nextDate },
-              true,
-            ),
+            ...advancement.values,
             revision: sql`${financeIncomeStreams.revision} + 1`,
             updatedAt: now(),
           })
@@ -4044,7 +4004,7 @@ export function createFinanceService({
           )
           .returning();
         if (saved && context?.maintenance) {
-          const source = await financeTransactionSource(userId, last, executor);
+          const source = await financeTransactionSource(userId, advancement.receipt, executor);
           await executor.insert(auditEvents).values(
             auditValues({
               action: "finance.income_stream_refreshed",
@@ -4061,24 +4021,48 @@ export function createFinanceService({
         }
         continue;
       }
+      const rows = history.slice(-6);
+      const depositDates = [...new Set(rows.map((row) => row.transactionDate))];
+      const cadence = payCadenceFromDates(depositDates);
+      if (!cadence || !["weekly", "biweekly", "monthly", "semimonthly"].includes(cadence.cadence))
+        continue;
+      const amounts = rows.map((row) => row.amount).sort((a, b) => a - b);
+      const upper = amounts[Math.floor(amounts.length / 2)];
+      const lower = amounts[Math.ceil(amounts.length / 2) - 1];
+      if (upper === undefined || lower === undefined) continue;
+      const expectedAmount = Math.round((upper + lower) / 2);
+      const tolerance = Math.max(500, Math.round(expectedAmount * 0.08));
+      const confidence =
+        cadence.regular &&
+        depositDates.length >= 4 &&
+        depositDates.length === rows.length &&
+        amounts.every((amount) => Math.abs(amount - expectedAmount) <= tolerance)
+          ? 9700
+          : 8200;
       if (!existing[0] || existing[0].source === "inferred") {
         const values = {
           accountId: last.accountId,
           amountTolerance: tolerance,
-          cadence: cadence.cadence as "weekly" | "biweekly" | "monthly",
+          cadence: cadence.cadence as "weekly" | "biweekly" | "monthly" | "semimonthly",
+          payCalendarDays: cadence.days,
+          sourceCurrencyCode: last.currencyCode,
           confidence,
           displayName: titleCaseMerchant(last.merchant),
           expectedAmount,
           lastObservedDate: last.transactionDate,
-          nextExpectedDate: dateAfter(last.transactionDate, cadence.average),
+          nextExpectedDate:
+            nextPayCalendarDate(last.transactionDate, cadence.cadence, cadence.days) ??
+            dateAfter(last.transactionDate, cadence.average),
           payer: existing[0]?.payer ?? payer,
           source: "inferred" as const,
           status: confidence >= 9500 ? ("active" as const) : ("needs_review" as const),
         };
         const unchanged =
           existing[0] &&
-          Object.entries(values).every(
-            ([key, value]) => existing[0]?.[key as keyof typeof values] === value,
+          Object.entries(values).every(([key, value]) =>
+            key === "payCalendarDays"
+              ? JSON.stringify(existing[0]?.payCalendarDays) === JSON.stringify(value)
+              : existing[0]?.[key as keyof typeof values] === value,
           );
         const [saved] = existing[0]
           ? unchanged

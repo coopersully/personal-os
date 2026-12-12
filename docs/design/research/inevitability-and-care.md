@@ -7,13 +7,11 @@
 
 ## Thesis
 
-Jony Ive's two favorite words, **inevitable** and **care**, are usually read as taste: a clean
-object, a nice box. For nohmi they are about something more practical. nohmi asks a person to
-hand over their mail, money and time to software and agents they cannot watch every second. A
-person decides whether to do that the same way they decide whether to trust a contractor: by
-the evidence they can see. Inevitability means nothing surprises them. Care means the parts
-they happen to check were done right. **In a product that acts for you, care is the trust
-interface, and inevitability is what makes delegation feel safe.**
+A person who lets software manage their mail, money and time cannot supervise every action.
+They learn whether to trust it from the few things they check. Could they predict which messages
+would move? Can they tell why one moved, and put it back? Jony Ive’s interviews
+suggest two tests for that experience. **Inevitability makes an action predictable. Care makes
+its consequences easy to inspect and, where possible, reverse.**
 
 ## Outline
 
@@ -26,28 +24,20 @@ interface, and inevitability is what makes delegation feel safe.**
 
 ## 1. Inevitability is a property of the problem, not the pixels
 
-Ive has described the goal of Apple's design work for more than twenty years in nearly the same
-words. In 2003: "So much of what we try to do is get to a point where the solution seems
-inevitable," and "that sense of inevitability in the solution is really hard to achieve"
-([Icon magazine, via Wikiquote](https://en.wikiquote.org/wiki/Jonathan_Ive)). In 2025, describing
-his work at OpenAI, a design "should seem obvious—as if there wasn't possibly another rational
-solution to the problem" ([Fortune](https://fortune.com/2025/10/07/legendary-apple-designer-jony-ive-wants-to-fix-our-relationships-with-technology-openai/)).
+In a [2003 interview with Icon](https://www.iconeye.com/back-issues/jonathan-ive-icon-004-july-august-2003),
+Ive described the goal as reaching a point where “the solution seems inevitable.” Two decades
+later, discussing devices at OpenAI, he said a design should feel as if there were no other
+rational solution to the problem, according to [Fortune’s reporting](https://fortune.com/2025/10/07/legendary-apple-designer-jony-ive-wants-to-fix-our-relationships-with-technology-openai/).
 
-The phrase that matters is *rational solution to the problem*. Inevitability is not a style you
-apply at the end. It is what happens when the problem is stated so precisely that most answers
-are obviously wrong. Ive makes the same distinction about simplicity: "There's an applied style
-of being minimal and simple, and then there's real simplicity" (Wired, 2003), and "True
-simplicity is derived from so much more than just the absence of clutter and ornamentation. It's
-about bringing order to complexity" (iOS 7 film, 2013; both via
-[Wikiquote](https://en.wikiquote.org/wiki/Jonathan_Ive)).
+The useful word here is *problem*. State it precisely enough and many attractive solutions
+stop making sense. Removing ornament from the wrong solution still leaves the wrong solution.
 
 An applied minimal style is easy to recognize in personal software: lots of white space, three
 example rows, a soft gradient. It looks calm in a screenshot and falls apart with real data. A
 real inbox has three thousand threads. A real budget has forty categories and a refund that
 doesn't match its charge. Real simplicity survives that, because the structure was built for it.
 
-**The nohmi version.** Today's December 7 redesign, decided but not yet shipped, starts from one
-question: "what needs me today, and is everything else fine?"
+**The nohmi version.** The December 7 target for Today starts with one question, "what needs me today, and is everything else fine?"
 ([Today decision 1](../pages/today.md#numbered-decisions)). Once the question was that sharp, the
 timeline most daily dashboards keep by habit had no job, so it was cut from the target. What is
 left (a one-line verdict, at most five "needs you" rows, up to three checklist items, the next
@@ -57,23 +47,17 @@ much.
 
 ## 2. Care is evidence about the parts you cannot see
 
-Ive has a story he tells about the cable in an Apple box. Few people think about how a cable is
-wrapped. He argues that they still notice: someone opens the box, takes out the cable and feels
-that somebody cared about them (Stripe Sessions 2025; paraphrased from
-[Jim Nielsen's notes](https://blog.jim-nielsen.com/2025/notes-from-interview-with-jony-ive/) and
-the [session page](https://stripe.com/sessions/2025/a-conversation-with-sir-jony-ive)). In the
-same conversation, as recorded in Nielsen's notes: "A mark of how evolved we are as people is what
-we do when no one sees."
-Years earlier, he put the negative version bluntly: "It's sad and frustrating that we are
-surrounded by products that seem to testify to a complete lack of care" (Daily Telegraph, 2005,
-via [Wikiquote](https://en.wikiquote.org/wiki/Jonathan_Ive); Wikiquote flags this citation as
-needing a specific reference).
+At [Stripe Sessions in 2025](https://stripe.com/sessions/2025/a-conversation-with-sir-jony-ive),
+Ive discussed the effort behind the way a cable was wrapped in an Apple box.
+To paraphrase [Jim Nielsen’s notes on the conversation](https://blog.jim-nielsen.com/2025/notes-from-interview-with-jony-ive/),
+the person unwrapping it might feel that someone had cared about their experience.
+Nielsen writes, “A mark of how evolved we are as people is what
+we do when no one sees.”
 
 Strip away the sentiment and this is a claim about inference. People cannot inspect how a
 product was made, so they judge it from the small parts they do touch. A well-wrapped cable is
 evidence that the parts you didn't see were probably done well too. A sloppy one is evidence of
-the opposite. "Testify" is the right word: products give evidence about their makers whether the
-makers mean them to or not.
+the opposite.
 
 ## 3. Why this matters more when software acts on your behalf
 
@@ -89,10 +73,8 @@ whether to keep delegating. Whatever they happen to look at is the cable in the 
 
 That gives Ive's two ideas a job beyond aesthetics:
 
-- **Inevitability is predictability.** If every decision card behaves the same way, every result
-  confirms the same way and every agent change can be undone the same way, the person can
-  predict what nohmi will do before it does it. A surprise, even a pleasant one, is a small breach
-  of trust in a product you have handed your money to.
+- **Inevitability is predictability.** Before approving an action, the person can tell
+  which records it affects, who else will see the result and whether it can be undone.
 - **Care is auditability.** Each edge a person touches is a sample of how carefully the rest was
   built. "Calendar data is 2 hours old" instead of a vague warning
   ([voice rules](../foundations.md#voice-rules)) tells them nohmi is honest about what it does not
@@ -101,20 +83,16 @@ That gives Ive's two ideas a job beyond aesthetics:
   believed when it appears.
 
 Put the other way round: a careless empty state, a toast that says "Done" before the provider
-confirmed, or an agent change with no Undo does not just look bad. It teaches the person that
+confirmed, or an offer to undo a message already delivered does not just look bad. It teaches the person that
 nohmi's other claims might be careless too, and a person who cannot trust the claims stops
 delegating. At that point nohmi is a set of apps with extra steps.
 
 ## 4. Focus is how care scales
 
-Care is expensive, so it has to be spent somewhere. Ive's 2025 comments are mostly about where.
-On his OpenAI work: "That momentum has led us to create 15 to 20 really compelling product ideas.
-The challenge is to focus," and "It would be easy if you knew there are three good ones"
-([Fortune](https://fortune.com/2025/10/07/legendary-apple-designer-jony-ive-wants-to-fix-our-relationships-with-technology-openai/)).
-On the culture that produces careless products, he says, as recorded in Nielsen's notes, that
-"breaking stuff and moving on quickly leaves us surrounded by carnage" ([Nielsen's notes](https://blog.jim-nielsen.com/2025/notes-from-interview-with-jony-ive/)),
-and that "the ramifications and consequences of not caring and not being careful are truly
-horrendous" ([Fortune](https://fortune.com/2025/10/07/legendary-apple-designer-jony-ive-wants-to-fix-our-relationships-with-technology-openai/)).
+In [Fortune’s October 2025 account](https://fortune.com/2025/10/07/legendary-apple-designer-jony-ive-wants-to-fix-our-relationships-with-technology-openai/),
+Ive describes having 15 to 20 promising product ideas and the difficulty of choosing among
+them. As [Nielsen’s notes](https://blog.jim-nielsen.com/2025/notes-from-interview-with-jony-ive/) put it,
+“breaking stuff and moving on quickly leaves us surrounded by carnage.”
 
 A small product cannot give every feature Apple-level attention. It can have fewer features, so
 each one gets it. That is why nohmi's rule to rethink each workspace from the ground up matters:
@@ -135,34 +113,38 @@ care at every edge, in every theme, on every device, for people and agents alike
 
 ### Run a care audit on every workspace
 
-Before a workspace is called done, check each seam a person is likely to spot-check. These are
-the cables in nohmi's box.
+Check the moments a person is likely to remember when deciding whether to delegate again.
 
 | Seam | What care looks like |
 | --- | --- |
 | First run | Real data or a clear path to it in one tap; never a page of placeholder cards. |
 | Empty | Says what was checked and when; never claims "nothing" for a source that failed or is not connected. |
 | Stale or failed | Names the age or the failure and offers one-tap repair. |
-| After an action | One Sonner result with Undo where the change can be reversed ([feedback](../feedback.md)). "Done" only for a confirmed result. |
-| After an agent change | What it changed, why, and Undo, in the same place the person would have made the change. |
+| After an action | For a discrete command, update one Sonner toast through completion. Offer Undo only while the change can be reversed ([feedback](../feedback.md)). "Done" only for a confirmed result. |
+| After an agent change | Show the change, reason and available recovery where the person would act. Offer Undo only if it still works. |
 | Long and odd content | Long titles, missing merchants, foreign currencies, all-day events across time zones. |
 | Locked or glance surfaces | Counts only unless titles are opted in ([Today decision 13](../pages/today.md#numbered-decisions)). |
 | Speed | A one-second decision takes one second, including load. |
 
 ### Make the trust ledger visible
 
-- "Handled for you" should not be a vanity count. Today's design makes it expandable; expanding it
-  should show each item, what nohmi did, and how to undo it. This is the place a delegating person checks most, so it gets the most care.
-- Agents and people make the same changes through the same records, previews and Undo
-  ([principle 7](../principles.md#7-built-for-people-and-agents-alike)). An agent action that
-  cannot be shown in the person's own interface should not exist.
+[Today’s briefing design](../pages/today.md#briefing-decisions-december-7-2026) lets a person
+expand “Handled for you.” I’d use each row to answer three questions. What changed? Why?
+What can I do now?
+
+- **Archive.** Show which rule moved the message. Offer Undo while the provider can restore
+  it. If restoration fails, keep the real state visible and offer a safe retry where possible.
+- **Send.** Show the recipient and content before requesting approval. Once delivered, show
+  the send record and offer to draft a correction. Removing a local copy cannot recall mail.
+
+Apply the same limits to [people and agents](../principles.md#7-built-for-people-and-agents-alike).
+[Undo is a permission](agents-in-the-loop.md) explores how reversibility affects delegation.
 
 ### Let the interface recede
 
-- Workspace color stays in the workspace icon ([foundations](../foundations.md#material-and-color)).
-  No decorative accents: no colored left edge on a card, no gradient behind a header, no shadow
-  that does not mean "raised and actionable." Decoration is design the person can see, which is
-  the wrong kind.
+- Keep workspace color in the icon and related identity marks
+  ([foundations](../foundations.md#material-and-color)). Leave decorative gradients and
+  shadows out of the content area.
 - Use native controls, type and motion on iPhone and Mac. The person already knows how they
   behave, so they disappear and the content is what's left.
 
@@ -177,39 +159,28 @@ the cables in nohmi's box.
 - **"Inevitable" can hide taste.** Anyone can call their preferred design inevitable. The guard
   is the stated question and the rejected alternatives: if you cannot show what was rejected and
   why, the claim is just preference.
-- **Inevitable is not the same as familiar.** Foundations asks each workspace to "begin with a
-  familiar instrument" ([principle 8](../foundations.md#experience-principles)), and a familiar
+- **Familiarity can mislead.** Foundations asks each workspace to start with a
+  familiar instrument ([principle 8](../foundations.md#experience-principles)), and a familiar
   pattern often does feel inevitable. But nohmi's context (every workspace, memory and agents)
-  can make a familiar answer obsolete, as the timeline cut from Today's December 7 design shows. Start from the familiar;
-  don't stop there.
+  can make a familiar answer obsolete, as the timeline cut from Today's December 7 design shows.
 - **Care is not unlimited.** Nielsen wonders, while admitting it may be too cynical, whether the
   cable story is partly about the people who were paid for that care and the buyers who pay for the
   feeling of being cared for. A small team has to spend care in proportion to
   consequence, the same way nohmi spends attention ([foundations, "Earn attention"](../foundations.md#experience-principles)).
   An agent's change to money gets more than the color of a settings divider.
-- **Care that cannot be seen still counts.** Ive's line about what we do when no one sees applies
+- **Care that cannot be seen still counts.** The observation in Nielsen’s notes about unseen work applies
   to nohmi's server code too: idempotent writes, honest pending states and recoverable failures
   are care that only shows up on the day something goes wrong. That is the day trust is decided.
 
 ## Sources
 
-Quotes are as published in the sources below. Where a source is a secondary write-up or a
-translation, the text says "paraphrased."
-
-- Jony Ive quotations on simplicity, inevitability and care, with their original sources (Icon
-  magazine 2003, Wired 2003, Daily Telegraph 2005, iOS 7 film 2013),
-  [Wikiquote](https://en.wikiquote.org/wiki/Jonathan_Ive). Wikiquote marks some citations as
-  needing a specific reference.
-- "A conversation with Sir Jony Ive KBE," Patrick Collison, [Stripe Sessions 2025](https://stripe.com/sessions/2025/a-conversation-with-sir-jony-ive).
-- Jim Nielsen, ["Notes From an Interview With Jony Ive"](https://blog.jim-nielsen.com/2025/notes-from-interview-with-jony-ive/),
-  2025, his own notes from the Stripe Sessions conversation. Quotes taken from them are labeled in the
-  text.
-- Marco Quiroz-Gutierrez, ["Legendary Apple designer Jony Ive wants to fix our relationships with technology"](https://fortune.com/2025/10/07/legendary-apple-designer-jony-ive-wants-to-fix-our-relationships-with-technology-openai/),
-  Fortune, October 7, 2025.
-- [9to5Mac](https://9to5mac.com/2025/05/08/watch-jony-ive-talk-apple-legacy-lovefrom-philosophy-and-more/)
-  and [MacRumors](https://www.macrumors.com/2025/05/09/jony-ive-reflects-on-culture-products-and-warning/)
-  coverage of the Stripe Sessions conversation.
-- [iMore, "Why Apple's designs are inevitable"](https://www.imore.com/jonathan-ive-apples-designs-inevitable-important)
-  and Business Insider, ["Why Apple's design geniuses are obsessed with making 'inevitable' products"](https://www.businessinsider.in/retail/Why-Apples-design-geniuses-are-obsessed-with-making-inevitable-products/articleshow/46280591.cms).
-- Further reading: Ian Parker, "The Shape of Things to Come," The New Yorker, February 2015, a long
-  profile of Ive's studio ([summary at Longform](https://longform.org/posts/the-shape-of-things-to-come)).
+- [Icon’s interview with Jonathan Ive](https://www.iconeye.com/back-issues/jonathan-ive-icon-004-july-august-2003),
+  July/August 2003, supplies the opening quotation.
+- [Patrick Collison’s conversation with Jony Ive](https://stripe.com/sessions/2025/a-conversation-with-sir-jony-ive),
+  Stripe Sessions 2025, is the event behind the cable story.
+- [Jim Nielsen’s interview notes](https://blog.jim-nielsen.com/2025/notes-from-interview-with-jony-ive/)
+  are the source for the cable paraphrase and the two quotations about unseen work and
+  moving quickly. Those quotations reproduce Nielsen’s notes. They have not been checked
+  against the recording.
+- [Fortune’s coverage of Ive’s OpenAI appearance](https://fortune.com/2025/10/07/legendary-apple-designer-jony-ive-wants-to-fix-our-relationships-with-technology-openai/),
+  October 7, 2025, is paraphrased in sections 1 and 4.

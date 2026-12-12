@@ -24,5 +24,5 @@ Read the [brand kit](brand-kit.md) for the brand direction, the psychology behin
 - [`../engineering/settings-ui-standards.md`](../engineering/settings-ui-standards.md)
   remains the settings-specific extension of this system.
 
-Design documentation is a product contract, not a mood board. A UI change that
+The design contract excludes the research essays. A UI change that
 introduces a shared pattern updates this directory in the same change.

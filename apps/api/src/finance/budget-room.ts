@@ -1,10 +1,12 @@
-import type {
-  FinanceBudgetBaselineQualificationRead,
-  FinanceBudgetPlanContext,
-  FinanceBudgetVersion,
-  FinanceCashflowProjectionView,
-  FinancePositionEvidence,
-  FinanceSpendingDashboard,
+import {
+  classifyFinanceSpendingAccounts,
+  type FinanceBudgetBaselineQualificationRead,
+  type FinanceBudgetPlanContext,
+  type FinanceBudgetVersion,
+  type FinanceCashflowProjectionView,
+  type FinancePositionEvidence,
+  type FinanceSpendingDashboard,
+  financeSpendingAssumptionText,
 } from "@personal-os/domain";
 import { budgetPlanningDate } from "./budget-plan-projection.js";
 import { positionRevision } from "./position.js";
@@ -21,12 +23,20 @@ export type BudgetRoomSources = {
   position: FinancePositionEvidence | null;
   cashflow: FinanceCashflowProjectionView | null;
   fundingAccountIds: string[];
+  /** Plain sentences for guesses about which accounts fund the room. */
+  fundingAssumptions?: string[];
   readUnavailableReasons?: string[];
+  /** Money each category's lines carried over by the rollover settings. */
+  carriedInByCategory?: ReadonlyMap<string, number>;
+  /** True when the rollover couldn't be read, so carried money is left out of what's left. */
+  carryUnavailable?: boolean;
 };
 export type BudgetCategoryRoom = {
   categoryId: string | null;
   label: string;
   budgetCents: number;
+  /** Carried over from earlier months; what's left is budget + carried in − spent. */
+  carriedInCents: number;
   observedCents: number | null;
   observedRemainingCents: number | null;
   estimatedUsableCents: number | null;
@@ -50,6 +60,31 @@ export type BudgetRoom = {
     payday: FinanceCashflowProjectionView["projection"] | null;
   };
 };
+/**
+ * Spending accounts in the budget scope fund the room; savings and vaults do not. Every planning
+ * cash account is passed so a vault in scope still sees the checking account on its connection.
+ */
+export function budgetRoomFunding(
+  accounts: readonly {
+    id: string;
+    name: string;
+    kind: string;
+    provider: string;
+    providerSubtype: string | null;
+    connectionId: string | null;
+    includeInPlanning: boolean;
+  }[],
+  scopeAccountIds: readonly string[],
+) {
+  const inScope = new Set(scopeAccountIds);
+  const split = classifyFinanceSpendingAccounts(accounts);
+  return {
+    accountIds: split.spendingIds.filter((id) => inScope.has(id)),
+    assumptions: split.assumptions
+      .filter((row) => inScope.has(row.accountId))
+      .map(financeSpendingAssumptionText),
+  };
+}
 const sameIds = (a: string[], b: string[]) =>
   a.length === b.length &&
   new Set(a).size === a.length &&
@@ -196,6 +231,7 @@ export function projectFinanceBudgetRoom(input: BudgetRoomSources): BudgetRoom {
       label:
         spending?.categories.find((category) => category.id === id)?.label ?? "Budgeted category",
       budgetCents: 0,
+      carriedInCents: id ? (input.carriedInByCategory?.get(id) ?? 0) : 0,
       observedCents: null,
       observedRemainingCents: null,
       estimatedUsableCents: null,
@@ -209,7 +245,7 @@ export function projectFinanceBudgetRoom(input: BudgetRoomSources): BudgetRoom {
       row.observedCents = snapshot.contributions
         .filter((c) => c.categoryId === row.categoryId)
         .reduce((sum, c) => sum + c.netCents, 0);
-      row.observedRemainingCents = row.budgetCents - row.observedCents;
+      row.observedRemainingCents = row.budgetCents + row.carriedInCents - row.observedCents;
       if (!Number.isSafeInteger(row.observedRemainingCents)) reasons.add("invalid_money");
     }
   }
@@ -244,6 +280,13 @@ export function projectFinanceBudgetRoom(input: BudgetRoomSources): BudgetRoom {
       position,
       cashflow,
       readUnavailableReasons: input.readUnavailableReasons,
+      // Absent carry keeps earlier revisions stable.
+      ...(input.carryUnavailable ? { carryUnavailable: true } : {}),
+      ...(input.carriedInByCategory?.size
+        ? {
+            carriedIn: [...input.carriedInByCategory].sort(([a], [b]) => a.localeCompare(b)),
+          }
+        : {}),
     }),
     budget: { id: budget.id, version: budget.version, planId: budget.planId },
     period,
@@ -261,14 +304,19 @@ export function projectFinanceBudgetRoom(input: BudgetRoomSources): BudgetRoom {
       qualification: scope ? { id: scope.id, revision: scope.revision } : null,
       payday: forecast ?? null,
     },
-    assumptions:
-      forecast?.status === "estimated"
+    assumptions: [
+      ...(forecast?.status === "estimated"
         ? [
             ...forecast.assumptions,
+            ...(input.fundingAssumptions ?? []),
             "Future cashflow is estimated, not permission to spend.",
             "Category estimates share the same funding and must not be added together.",
           ]
-        : [],
+        : []),
+      ...(input.carryUnavailable
+        ? ["Money carried over from earlier months couldn't be read, so what's left leaves it out."]
+        : []),
+    ],
   };
 }
 
@@ -290,7 +338,7 @@ export function budgetRoomCommunication(room: BudgetRoom) {
       row.observedRemainingCents === null
         ? []
         : [
-            `${row.label}: ${format(row.observedRemainingCents)} remaining from observed spending against this month's budget.${row.estimatedUsableCents === null ? " This is not usable cash." : ` Estimated usable room before payday: ${format(row.estimatedUsableCents)}.`}`,
+            `${row.label}: ${format(row.observedRemainingCents)} remaining from observed spending against this month's budget${row.carriedInCents ? `, including ${format(row.carriedInCents)} carried over` : ""}.${row.estimatedUsableCents === null ? " This is not usable cash." : ` Estimated usable room before payday: ${format(row.estimatedUsableCents)}.`}`,
           ],
     ),
     disclosures:

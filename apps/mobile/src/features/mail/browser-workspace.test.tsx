@@ -26,6 +26,8 @@ type BrowserProps = {
   step?: (id: string) => void;
   split?: boolean;
   writing: boolean;
+  compose?: (open: boolean) => void;
+  composeAction?: unknown;
   reply?: (open: boolean) => void;
 };
 const h = vi.hoisted(() => ({
@@ -33,6 +35,8 @@ const h = vi.hoisted(() => ({
   navigate: vi.fn(),
   toast: vi.fn(),
   back: vi.fn(),
+  width: 390,
+  layout: "split" as "split" | "single",
   selected: {} as Record<string, unknown>,
   list: undefined as undefined | { scope: MailScope; browser: BrowserProps },
   reader: undefined as
@@ -55,22 +59,51 @@ vi.mock("react-native", () => ({
     </section>
   ),
   Text: ({ children }: PropsWithChildren) => <span>{children}</span>,
+  useWindowDimensions: () => ({ width: h.width, height: 800 }),
   ActivityIndicator: ({ accessibilityLabel }: { accessibilityLabel: string }) => (
     <span role="progressbar" aria-label={accessibilityLabel} />
   ),
 }));
 vi.mock("sonner-native", () => ({ toast: h.toast }));
 vi.mock("../../theme", () => ({ spacing: { page: 16, xs: 4 }, useTheme: () => ({}) }));
-vi.mock("@personal-os/web/expo-host", () => ({
+vi.mock("@personal-os/web/renderer", () => ({
   useRendererLocation: () => ({ pathname: "/mail", search: h.search }),
   useRendererNavigate: () => h.navigate,
-  RendererLink: ({ to, children }: PropsWithChildren<{ to: string }>) => (
-    <a href={to}>{children}</a>
+}));
+vi.mock("../../components/glass-button", () => ({
+  GlassButton: ({ label, onPress }: { label: string; onPress: () => void }) => (
+    <button type="button" onClick={onPress}>
+      {label}
+    </button>
+  ),
+}));
+vi.mock("../../components/settings-accent", () => ({ useSettingsAccent: () => "#c00" }));
+vi.mock("./filter-menu", () => ({
+  MailFilterMenu: ({
+    title,
+    choices,
+  }: {
+    title: string;
+    choices: { id: string; name: string; checked: boolean; toggle(): void }[];
+  }) => (
+    <fieldset aria-label={title}>
+      {choices.map((choice) => (
+        <button
+          key={choice.id}
+          type="button"
+          aria-pressed={choice.checked}
+          onClick={() => choice.toggle()}
+        >
+          {choice.name}
+        </button>
+      ))}
+    </fieldset>
   ),
 }));
 vi.mock("@tanstack/react-query", () => ({ useQuery: () => h.selected }));
 vi.mock("./data", () => ({
   useMail: () => ({ api: {}, owner: "owner" }),
+  useMailConversationLayout: () => h.layout,
   useMailAccounts: () => ({
     data: [
       {
@@ -99,12 +132,22 @@ vi.mock("./reader", () => ({
     return <p>reader {props.thread.id}</p>;
   },
 }));
-vi.mock("./thread-list", () => ({
-  MailThreadList: (props: { scope: MailScope; browser: BrowserProps }) => {
-    h.list = props;
-    return <p>{props.browser.split ? "split list" : "phone list"}</p>;
-  },
-}));
+vi.mock("./thread-list", async () => {
+  const { useContext } = await import("react");
+  const { InboxControls } = await import("./inbox-controls");
+  return {
+    MailThreadList: (props: { scope: MailScope; browser: BrowserProps }) => {
+      h.list = props;
+      const controls = useContext(InboxControls);
+      return (
+        <div>
+          {controls?.heading}
+          <p>{props.browser.split ? "split list" : "phone list"}</p>
+        </div>
+      );
+    },
+  };
+});
 
 const show = (search: string) => {
   h.search = search;
@@ -116,6 +159,8 @@ const list = () => {
 };
 
 beforeEach(() => {
+  h.width = 390;
+  h.layout = "split";
   h.selected = { data: undefined, isPending: false, isError: false, error: null };
   h.list = undefined;
   h.reader = undefined;
@@ -159,66 +204,79 @@ describe("addresses", () => {
       filter: "snoozed",
     });
     expect(list().browser).toMatchObject({ query: "invoice", accountIds: [work], split: false });
-    expect(screen.getByLabelText("Mail account")).toHaveValue(work);
-    expect(screen.getByLabelText("Mailbox folder")).toHaveValue(receipts);
-    expect(screen.getByLabelText("Show")).toHaveValue("snoozed");
-    expect(screen.getByRole("option", { name: "Drafts" })).toBeDisabled();
-    expect(screen.getByRole("link", { name: "Review lists" })).toHaveAttribute(
-      "href",
-      "/mail/managed",
-    );
   });
 
-  it("writes each control back into the address", () => {
+  it("shows the iPhone filter line instead of form fields and writes each choice to the address", () => {
     show(`?account=${work}&mailbox=${receipts}&unread=1`);
-    fireEvent.change(screen.getByLabelText("Search mail"), { target: { value: "receipt" } });
-    expect(h.navigate).toHaveBeenLastCalledWith(
-      `/mail?account=${work}&mailbox=${receipts}&unread=1&q=receipt`,
-      { replace: true },
-    );
-    fireEvent.change(screen.getByLabelText("Show"), { target: { value: "starred" } });
-    expect(h.navigate).toHaveBeenLastCalledWith(
-      `/mail?account=${work}&mailbox=${receipts}&view=starred`,
-      undefined,
-    );
-    // Another account's view cannot keep this account's mailbox.
-    fireEvent.change(screen.getByLabelText("Mail account"), { target: { value: home } });
-    expect(h.navigate).toHaveBeenLastCalledWith(`/mail?account=${home}&unread=1`, undefined);
-    fireEvent.change(screen.getByLabelText("Mail account"), { target: { value: "all" } });
+    expect(screen.queryByRole("combobox")).toBeNull();
+    expect(screen.queryByRole("searchbox")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Split view" })).toBeNull();
+    expect(screen.getByRole("group", { name: "Receipts" })).toBeInTheDocument();
+    expect(screen.getByText("in")).toBeInTheDocument();
+    expect(screen.getByRole("group", { name: "Work" })).toBeInTheDocument();
+    // A view leaves the mailbox, as the workspace header's view menu does.
+    fireEvent.click(screen.getByRole("button", { name: "Starred" }));
+    expect(h.navigate).toHaveBeenLastCalledWith(`/mail?account=${work}&view=starred`, undefined);
+    // Another account's view cannot keep this account's mailbox; adding every inbox is all.
+    fireEvent.click(screen.getByRole("button", { name: "Home" }));
     expect(h.navigate).toHaveBeenLastCalledWith(`/mail?mailbox=${receipts}&unread=1`, undefined);
-    fireEvent.change(screen.getByLabelText("Mailbox folder"), { target: { value: "inbox" } });
-    expect(h.navigate).toHaveBeenLastCalledWith(`/mail?account=${work}&unread=1`, undefined);
+    // The last chosen inbox stays: the address cannot name none.
+    h.navigate.mockClear();
+    fireEvent.click(screen.getByRole("button", { name: "Work" }));
+    expect(h.navigate).not.toHaveBeenCalled();
+    cleanup();
+    show("?view=sent");
+    expect(screen.getByRole("group", { name: "Sent" })).toBeInTheDocument();
+    expect(screen.getByText("across")).toBeInTheDocument();
+    expect(screen.getByRole("group", { name: "all inboxes" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Home" }));
+    expect(h.navigate).toHaveBeenLastCalledWith(`/mail?account=${work}&view=sent`, undefined);
+    // A new message leaves the list's filters in the address.
+    expect(list().browser.composeAction).toBeTruthy();
+    list().browser.compose?.(true);
+    expect(h.navigate).toHaveBeenLastCalledWith("/mail?view=sent&compose=new", undefined);
   });
 
-  it("names several accounts and lists drafts for them", () => {
+  it("lists drafts for several accounts and composes from a floating action", () => {
     show(`?account=${work}&account=${home}&view=drafts`);
-    expect(screen.getByLabelText("Mail account")).toHaveValue("several");
-    expect(screen.getByRole("option", { name: "2 accounts" })).toBeDisabled();
     expect(screen.getByText(`drafts for ${work},${home}`)).toBeInTheDocument();
-    fireEvent.change(screen.getByLabelText("Mailbox folder"), { target: { value: receipts } });
+    // Both of two accounts is every inbox.
+    expect(screen.getByRole("group", { name: "all inboxes" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "New message" }));
     expect(h.navigate).toHaveBeenLastCalledWith(
-      `/mail?account=${work}&account=${home}&mailbox=${receipts}`,
+      `/mail?account=${work}&account=${home}&view=drafts&compose=new`,
       undefined,
     );
+    cleanup();
+    show(`?account=${work}&view=drafts&compose=new`);
+    expect(screen.getByText("composer")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "New message" })).toBeNull();
   });
 });
 
 describe("the desktop split view", () => {
-  it("opens from the address and toggles without leaving the list", () => {
+  it("opens on a wide window by default and from the address on any window", () => {
+    show(`?mailbox=${receipts}`);
+    expect(screen.getByText("phone list")).toBeInTheDocument();
+    cleanup();
     show(`?mailbox=${receipts}&layout=desktop`);
     expect(screen.getByText("split list")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Split view" })).toHaveAttribute(
-      "aria-pressed",
-      "true",
-    );
-    fireEvent.click(screen.getByRole("button", { name: "Split view" }));
-    expect(h.navigate).toHaveBeenLastCalledWith(`/mail?mailbox=${receipts}`, { replace: true });
     cleanup();
+    h.width = 1280;
     show(`?mailbox=${receipts}`);
-    fireEvent.click(screen.getByRole("button", { name: "Split view" }));
-    expect(h.navigate).toHaveBeenLastCalledWith(`/mail?mailbox=${receipts}&layout=desktop`, {
-      replace: true,
-    });
+    expect(screen.getByText("split list")).toBeInTheDocument();
+    // The address is not rewritten: reload keeps following the window and the preference.
+    expect(h.navigate).not.toHaveBeenCalled();
+  });
+
+  it("follows the account's single-pane layout until the address asks for the split", () => {
+    h.width = 1280;
+    h.layout = "single";
+    show(`?mailbox=${receipts}`);
+    expect(screen.getByText("phone list")).toBeInTheDocument();
+    cleanup();
+    show(`?mailbox=${receipts}&layout=desktop`);
+    expect(screen.getByText("split list")).toBeInTheDocument();
   });
 
   it("moves between conversations with a history replace", () => {
@@ -347,24 +405,31 @@ describe("draft conversations (NOH-163)", () => {
   it("puts the drafts list beside the conversation in the split view only", () => {
     h.selected = { data: { id: thread }, isPending: false, isError: false, error: null };
     const view = show(`?thread=${thread}&view=drafts&layout=desktop`);
-    expect(screen.getByLabelText("Drafts")).toHaveAttribute("data-direction", "row");
+    expect(screen.getByLabelText("Drafts", { selector: "section" })).toHaveAttribute(
+      "data-direction",
+      "row",
+    );
     expect(screen.getByText(`reader ${thread}`)).toBeInTheDocument();
     view.unmount();
     show(`?thread=${thread}&view=drafts`);
-    expect(screen.getByLabelText("Drafts")).toHaveAttribute("data-direction", "column");
+    expect(screen.getByLabelText("Drafts", { selector: "section" })).toHaveAttribute(
+      "data-direction",
+      "column",
+    );
     cleanup();
     // With no conversation open, the split view keeps the list-only layout.
     h.selected = { data: undefined, isPending: false, isError: false, error: null };
     show("?view=drafts&layout=desktop");
-    expect(screen.getByLabelText("Drafts")).toHaveAttribute("data-direction", "column");
+    expect(screen.getByLabelText("Drafts", { selector: "section" })).toHaveAttribute(
+      "data-direction",
+      "column",
+    );
     expect(screen.queryByText(/^reader/)).toBeNull();
   });
 
   it("lists drafts for every account when a mailbox is written beside them, as the web reader does", () => {
     show(`?mailbox=${receipts}&view=drafts`);
     expect(screen.getByText("drafts for every account")).toBeInTheDocument();
-    expect(screen.getByLabelText("Mailbox folder")).toHaveValue("inbox");
-    expect(screen.getByRole("option", { name: "Drafts" })).not.toBeDisabled();
     expect(h.navigate).not.toHaveBeenCalled();
   });
 });

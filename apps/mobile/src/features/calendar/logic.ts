@@ -192,6 +192,23 @@ export function timelineHours(layouts: DayEventLayout[]) {
   };
 }
 
+/**
+ * Lines a narrow timeline title may use. It wraps only between words: when the longest word is
+ * wider than the block, it keeps one ellipsized line rather than breaking inside the word. The
+ * width estimate is deliberately generous for 12pt semibold text; unknown widths stay on one line.
+ */
+export function timelineTitleLines(
+  title: string,
+  textWidth: number,
+  blockHeight: number,
+  { lineHeight = 16, charWidth = 7.2, verticalPadding = 8 } = {},
+) {
+  const available = Math.max(1, Math.floor((blockHeight - verticalPadding) / lineHeight));
+  if (available === 1 || textWidth <= 0) return 1;
+  const longest = Math.max(0, ...title.split(/\s+/).map((word) => word.length));
+  return longest * charWidth <= textWidth ? available : 1;
+}
+
 export function formatHour(hour: number) {
   if (hour % 24 === 0) return "12 AM";
   if (hour === 12) return "12 PM";
@@ -330,4 +347,24 @@ export function attendeeLabel(attendee: NonNullable<CalendarEvent["attendees"]>[
       .filter(Boolean)
       .join(" · "),
   };
+}
+
+/** Dated tasks and reminders due on one local day, earliest first. */
+export function itemsDueOnDay<T extends { record: { dueAt: string | null; title: string } }>(
+  items: readonly T[],
+  day: LocalDate,
+  timeZone: string,
+): T[] {
+  return items
+    .filter(
+      (item) =>
+        item.record.dueAt !== null &&
+        sameLocalDate(localDateAt(new Date(item.record.dueAt), timeZone), day),
+    )
+    .sort(
+      (left, right) =>
+        new Date(left.record.dueAt as string).getTime() -
+          new Date(right.record.dueAt as string).getTime() ||
+        left.record.title.localeCompare(right.record.title),
+    );
 }

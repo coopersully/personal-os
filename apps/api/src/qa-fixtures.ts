@@ -73,6 +73,7 @@ import { MAIL_PLAYBOOK } from "./mail-playbook.js";
 import { financeActivityFixture } from "./qa-finance-activity.js";
 import { financeHistoryFixture } from "./qa-finance-history.js";
 import { financePlanningFixture } from "./qa-finance-planning.js";
+import { addFinanceSetupFixture } from "./qa-finance-setup.js";
 import { demoPlanningStory } from "./qa-planning-story.js";
 import { hashPassword } from "./security.js";
 
@@ -186,6 +187,15 @@ export const qaFixtureAccounts = [
     key: "qa-onboarding-finances",
     password: QA_PASSWORD,
     scenario: "onboarding-finances",
+  },
+  {
+    description: "Linked bank with Finances setup not started; what nohmi found awaits review.",
+    displayName: "Jordan Lee",
+    email: "qa+finance-setup@nohmi.test",
+    id: "fa000000-0000-4000-8000-000000000001",
+    key: "qa-finance-setup",
+    password: QA_PASSWORD,
+    scenario: "complete",
   },
   {
     description: "Partially configured account at the final onboarding summary.",
@@ -1459,6 +1469,11 @@ function addLoadedWorkspace(
     row.providerItemRecordId = itemId;
     row.providerItemId = `fixture-${row.id}`;
     row.providerAccountId = `fixture-account-${row.id}`;
+    // Plaid reports a subtype for every deposit account; only checking is money to spend.
+    if (row.kind === "cash") {
+      row.providerType = "depository";
+      row.providerSubtype = row.id === checkingId ? "checking" : "savings";
+    }
     data.financeProviderItems.push({
       id: itemId,
       userId: account.id,
@@ -2161,6 +2176,8 @@ export async function loadQaFixtures(
       account.scenario === "complete" || account.scenario === "degraded"
         ? addLoadedWorkspace(data, account, now, account.scenario === "degraded")
         : undefined;
+    if (loaded && account.key === "qa-finance-setup")
+      addFinanceSetupFixture(data, account.id, (record) => fixtureId(account, record), now);
     if (
       loaded &&
       account.scenario === "complete" &&

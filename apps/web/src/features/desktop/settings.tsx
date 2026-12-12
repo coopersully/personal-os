@@ -444,6 +444,11 @@ function DesktopSettingsContent({
                     value={draft.launchAtLogin}
                     onChange={(launchAtLogin) => update({ launchAtLogin })}
                   />
+                  <Toggle
+                    label="Show due rituals on the desktop"
+                    value={draft.showDueRituals ?? false}
+                    onChange={(showDueRituals) => update({ showDueRituals })}
+                  />
                   {background}
                 </SettingsSection>
                 <SettingsSection layout="rows" title="Widgets">

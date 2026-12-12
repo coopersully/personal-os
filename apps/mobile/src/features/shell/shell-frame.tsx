@@ -1,4 +1,4 @@
-import { router, usePathname } from "expo-router";
+import { usePathname } from "expo-router";
 import type { PropsWithChildren } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { Icon, type IconName } from "../../components/icons";
@@ -10,22 +10,17 @@ import {
   workspaceOrder,
 } from "../../navigation/workspace-motion";
 import { type WorkspaceWithPages, workspacePages } from "../../navigation/workspace-pages";
-import { useTheme, workspaceColor, workspaces } from "../../theme";
+import { radius, useTheme, workspaceColor, workspaces } from "../../theme";
 import { useAssistantBadge } from "../finances/conversation-unread";
 import { useMailUpkeep } from "../mail/data";
 import { useTasksUpkeep } from "../tasks/upkeep";
-import { shellOwns } from "./gate";
-import { handOff } from "./handoff";
+import { ManagerPane, ManagerPaneToggle } from "./manager-pane";
+import { shellNavigate } from "./navigate";
 
 /** The web shell's desktop breakpoint: the rail and page sidebar replace the phone dock. */
 export const wideShellWidth = 768;
-
-/** Opens `href` in the shell when it owns it, else hands the document to the web host. */
-export function navigateShell(href: string) {
-  const url = new URL(href, "https://nohmi.invalid");
-  if (shellOwns(url)) router.navigate(href as never);
-  else handOff(href, { push: true });
-}
+/** Wide enough to dock the manager conversation beside the page, as the web shell does. */
+export const dockedManagerWidth = 1024;
 
 /** The workspace a location belongs to: `index` (Today), a workspace id, or null. */
 export function shellOwner(path: string): string | null {
@@ -59,7 +54,7 @@ function RailLink({
       accessibilityRole="link"
       accessibilityLabel={label}
       aria-current={active ? "page" : undefined}
-      onPress={() => navigateShell(href)}
+      onPress={() => shellNavigate(href)}
       style={({ pressed }) => [
         styles.railLink,
         (active || pressed) && { backgroundColor: t.dark ? "#ffffff12" : "#0000000a" },
@@ -131,7 +126,7 @@ function SidebarPage({
       accessibilityRole="link"
       accessibilityLabel={badge ? `${page.label}, ${badge.label}` : page.label}
       aria-current={selected ? "page" : undefined}
-      onPress={() => navigateShell(pageHref(owner, page.name))}
+      onPress={() => shellNavigate(pageHref(owner, page.name))}
       style={({ pressed }) => [
         styles.page,
         (selected || pressed) && { backgroundColor: t.dark ? "#ffffff12" : "#0000000a" },
@@ -214,14 +209,16 @@ export function ShellSidebar({ owner }: { owner: WorkspaceWithPages }) {
 }
 
 /**
- * The signed-in browser frame. Wide: rail, the workspace's page sidebar and a content column
- * under the app bar. Narrow: the iPhone layout, with the app bar on top and the page dock below.
- * The app bar is the iPhone workspace header, which owns workspace switching and search.
+ * The signed-in browser frame. Wide: rail, the workspace's page sidebar, a content column under
+ * the app bar and, wide enough, the docked manager conversation. Narrow: the iPhone layout, with
+ * the app bar on top and the page dock below. The app bar is the iPhone workspace header, which
+ * owns workspace switching and search, plus the agent chat control.
  */
 export function ShellFrame({ children }: PropsWithChildren) {
   const t = useTheme();
   const { width, height } = useWindowDimensions();
   const wide = width >= wideShellWidth;
+  const docked = width >= dockedManagerWidth;
   const owner = shellOwner(usePathname());
   const paged = owner !== null && owner in workspacePages ? (owner as WorkspaceWithPages) : null;
   return (
@@ -231,7 +228,10 @@ export function ShellFrame({ children }: PropsWithChildren) {
       {wide && paged ? <ShellSidebar owner={paged} /> : null}
       <View style={styles.column}>
         <View role="banner" style={styles.appBar}>
-          <WorkspaceHeader />
+          <View style={styles.header}>
+            <WorkspaceHeader />
+          </View>
+          <ManagerPaneToggle docked={docked} />
         </View>
         <View role="main" style={styles.content}>
           {children}
@@ -242,6 +242,7 @@ export function ShellFrame({ children }: PropsWithChildren) {
           </View>
         ) : null}
       </View>
+      {docked ? <ManagerPane /> : null}
     </View>
   );
 }
@@ -259,7 +260,7 @@ const styles = StyleSheet.create({
   railLink: {
     width: 44,
     height: 44,
-    borderRadius: 14,
+    borderRadius: radius.menu,
     alignItems: "center",
     justifyContent: "center",
   },
@@ -268,7 +269,7 @@ const styles = StyleSheet.create({
   sidebarTitle: { fontSize: 22, fontWeight: "700", paddingHorizontal: 10, paddingVertical: 12 },
   page: {
     minHeight: 40,
-    borderRadius: 12,
+    borderRadius: radius.menu,
     paddingHorizontal: 10,
     flexDirection: "row",
     alignItems: "center",
@@ -278,7 +279,8 @@ const styles = StyleSheet.create({
   count: {
     minWidth: 22,
     paddingHorizontal: 6,
-    borderRadius: 11,
+    // Clamped to half the 22-point badge, so it stays a capsule.
+    borderRadius: radius.menu,
     overflow: "hidden",
     textAlign: "center",
     fontSize: 12,
@@ -286,6 +288,7 @@ const styles = StyleSheet.create({
     lineHeight: 22,
   },
   column: { flex: 1, minWidth: 0, minHeight: 0 },
-  appBar: { zIndex: 20 },
+  appBar: { zIndex: 20, flexDirection: "row", alignItems: "center", paddingRight: 12 },
+  header: { flex: 1, minWidth: 0 },
   content: { flex: 1, minHeight: 0 },
 });

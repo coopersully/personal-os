@@ -1,4 +1,5 @@
 import {
+  automationHostSchedules,
   calendarAccounts,
   mailMessages,
   mailThreads,
@@ -311,6 +312,16 @@ describe("Manage Mail host binding", () => {
         ...register,
         hostAutomationId: "second-external",
       });
+    expect(b.label).toBe("Mail agent");
+    // A registration saved under the retired name is shown as "Mail agent".
+    await f.db
+      .update(automationHostSchedules)
+      .set({ schedule: sql`jsonb_set(schedule, '{label}', '"Manage Mail"')` })
+      .where(eq(automationHostSchedules.id, b.id));
+    expect(
+      (await second.api.getManagedMailHostSetup()).schedules.find((host) => host.id === b.id)
+        ?.label,
+    ).toBe("Mail agent");
     const scope = { type: "all_outstanding" } as const,
       hostA = { scheduleId: a.id, expectedVersion: 1 },
       hostB = { scheduleId: b.id, expectedVersion: 1 };

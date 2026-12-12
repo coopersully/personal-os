@@ -1,13 +1,13 @@
-import type { TaskWorkspaceItem } from "@personal-os/domain";
+import type { TodayGlanceChecklistItem } from "@personal-os/domain";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { AccessibilityInfo, Animated, Platform, Pressable, Text, View } from "react-native";
-import { Collapsible } from "../../components/dashboard-ui";
+
 import { Icon } from "../../components/icons";
-import { spacing, useTheme } from "../../theme";
-import { BriefCard, BriefText } from "./brief-card";
+import { useTheme } from "../../theme";
+
 import { checkFeedback } from "./completion-feedback";
 
-const key = (item: TaskWorkspaceItem) => item.kind + item.record.id;
+const key = (item: TodayGlanceChecklistItem) => item.id;
 /** How long a checked item takes to leave the open list. */
 export const CHECK_LEAVE_MS = 240;
 
@@ -73,27 +73,6 @@ function LeavingRow({
   );
 }
 
-/** A completed item; it opens the Tasks record it belongs to. */
-function DoneRow({ item, onOpen }: { item: TaskWorkspaceItem; onOpen: () => void }) {
-  const t = useTheme();
-  return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={`Open ${item.kind}: ${item.record.title}`}
-      onPress={onOpen}
-      style={{ flexDirection: "row", alignItems: "center", gap: spacing.sm, minHeight: 36 }}
-    >
-      <Icon name="save" size={14} color={t.secondary} />
-      <Text
-        numberOfLines={1}
-        style={{ flex: 1, color: t.secondary, fontSize: 14, textDecorationLine: "line-through" }}
-      >
-        {item.record.title}
-      </Text>
-    </Pressable>
-  );
-}
-
 /**
  * Today's checklist: the open Tasks and Reminders due today. Checking one confirms with a haptic,
  * a small sound and a short animation, and the item leaves the list. What was checked off stays
@@ -105,17 +84,13 @@ export function DailyChecklist({
   status,
   renderRow,
   complete,
-  onOpenDone,
-  footer,
 }: {
-  open: readonly TaskWorkspaceItem[];
-  done: readonly TaskWorkspaceItem[];
+  open: readonly TodayGlanceChecklistItem[];
+  done: readonly TodayGlanceChecklistItem[];
   status: "loading" | "error" | "ready";
   /** Draws an open row; its checkbox calls `check`. */
-  renderRow: (item: TaskWorkspaceItem, check: () => void) => ReactNode;
-  complete: (item: TaskWorkspaceItem) => Promise<unknown> | unknown;
-  onOpenDone: (item: TaskWorkspaceItem) => void;
-  footer?: ReactNode;
+  renderRow: (item: TodayGlanceChecklistItem, check: () => void) => ReactNode;
+  complete: (item: TodayGlanceChecklistItem) => Promise<unknown> | unknown;
 }) {
   const t = useTheme();
   const reduceMotion = useReduceMotion();
@@ -134,7 +109,7 @@ export function DailyChecklist({
     return callback;
   };
 
-  function check(item: TaskWorkspaceItem) {
+  function check(item: TodayGlanceChecklistItem) {
     const id = key(item);
     if (leaving.has(id)) return;
     checkFeedback();
@@ -150,7 +125,7 @@ export function DailyChecklist({
   }
 
   const visible = open.filter((item) => !gone.has(key(item)));
-  const row = (item: TaskWorkspaceItem) => (
+  const row = (item: TodayGlanceChecklistItem) => (
     <LeavingRow
       key={key(item)}
       leaving={leaving.has(key(item))}
@@ -177,42 +152,18 @@ export function DailyChecklist({
           <Icon name="chevron" size={14} color={t.secondary} />
         </View>
       </Pressable>
-      <Collapsible expanded={showDone}>
-        <View>
-          {done.map((item) => (
-            <DoneRow key={key(item)} item={item} onOpen={() => onOpenDone(item)} />
-          ))}
-        </View>
-      </Collapsible>
+      {showDone &&
+        done.map((item) => (
+          <View key={key(item)}>{renderRow(item, () => void complete(item))}</View>
+        ))}
     </View>
   ) : null;
   return (
-    <BriefCard
-      title="Tasks & reminders"
-      moreCount={Math.max(0, visible.length - 3)}
-      details={visible.length > 3 ? <View>{visible.slice(3).map(row)}</View> : undefined}
-      footer={
-        footer || doneList ? (
-          <View>
-            {footer}
-            {doneList}
-          </View>
-        ) : undefined
-      }
-    >
-      {visible.length ? (
-        visible.slice(0, 3).map(row)
-      ) : (
-        <BriefText
-          text={
-            status === "error"
-              ? "Tasks unavailable."
-              : status === "loading"
-                ? "Loading tasks…"
-                : "Nothing left for today."
-          }
-        />
-      )}
-    </BriefCard>
+    <>
+      {open.length
+        ? visible.map(row)
+        : status === "ready" && <Text style={{ color: t.secondary }}>Nothing left for today.</Text>}
+      {doneList}
+    </>
   );
 }

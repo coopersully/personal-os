@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
 import "@testing-library/jest-dom/vitest";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { toast } from "sonner";
 import { vi } from "vitest";
 import { FinanceReimbursementList } from "./reimbursement-list.js";
 import { FinanceAgentReviewQueue } from "./review-queue.js";
@@ -108,7 +109,12 @@ it("shows, answers, and approves the complete Finance review queue", async () =>
   expect(await screen.findByText("Was this dinner reimbursable?")).toBeInTheDocument();
   expect(screen.getByText("Based on 1 ledger source record.")).toBeInTheDocument();
   await browser.selectOptions(screen.getByLabelText("Purpose"), "work");
-  await browser.click(screen.getAllByRole("button", { name: "Answer" })[0]!);
+  const answerFor = (label: string) => {
+    const fields = screen.getByLabelText(label).closest("fieldset");
+    if (!fields) throw new Error(`Missing question fields for ${label}`);
+    return within(fields).getByRole("button", { name: "Answer" });
+  };
+  await browser.click(answerFor("Purpose"));
   await waitFor(() =>
     expect(answerFinanceQuestion).toHaveBeenCalledWith(
       id,
@@ -119,7 +125,7 @@ it("shows, answers, and approves the complete Finance review queue", async () =>
 
   const answer = screen.getByLabelText("Monthly Housing Cost");
   await browser.type(answer, "1500");
-  await browser.click(screen.getAllByRole("button", { name: "Answer" })[1]!);
+  await browser.click(answerFor("Monthly Housing Cost"));
   await waitFor(() =>
     expect(answerFinanceQuestion).toHaveBeenCalledWith(
       secondId,
@@ -335,4 +341,96 @@ it("offers named claim balances and submits only selected reimbursement matches"
     }),
     question.revision,
   );
+});
+
+it("paginates questions and approvals independently using their last source IDs", async () => {
+  const user = userEvent.setup();
+  listFinanceQuestions
+    .mockResolvedValueOnce(
+      Array.from({ length: 50 }, (_, i) => ({ id: `question-${i}`, resolution: "answered" })),
+    )
+    .mockResolvedValue([
+      {
+        id,
+        actionKind: "categorization",
+        prompt: "Check the next statement",
+        why: "Incomplete record",
+        sourceRefs: [],
+      },
+    ]);
+  listFinanceActionReviews
+    .mockResolvedValueOnce(
+      Array.from({ length: 50 }, (_, i) => ({ id: `approval-${i}`, status: "applied" })),
+    )
+    .mockResolvedValue([
+      {
+        id: secondId,
+        actionKind: "categorization",
+        status: "pending",
+        fingerprint: "f",
+        changes: [],
+        assumptions: [],
+        sourceRefs: [],
+        requestingAgentId: "agent",
+        rationale: "Check the next charge",
+      },
+    ]);
+  renderWithQueryClient(<FinanceAgentReviewQueue />);
+  await user.click(await screen.findByRole("button", { name: "More questions" }));
+  expect(await screen.findByText("Check the next statement")).toBeVisible();
+  expect(screen.getByText(/Review the source records/)).toBeVisible();
+  expect(listFinanceQuestions).toHaveBeenLastCalledWith(50, undefined, "question-49");
+  expect(listFinanceActionReviews).toHaveBeenCalledOnce();
+  await user.click(screen.getByRole("button", { name: "More approvals" }));
+  expect(await screen.findByText("Review Categorization")).toBeVisible();
+  expect(listFinanceActionReviews).toHaveBeenLastCalledWith(50, undefined, "approval-49");
+  expect(screen.queryByRole("button", { name: /More questions|More approvals/ })).toBeNull();
+  expect(approveFinanceActionReview).not.toHaveBeenCalled();
+});
+
+it("preserves a structured answer after rejection and distinguishes null from empty fields", async () => {
+  const user = userEvent.setup();
+  listFinanceQuestions.mockResolvedValue([
+    {
+      actionKind: "set_finance_profile",
+      choices: [],
+      id,
+      prompt: "Check profile",
+      why: "Confirm details",
+      sourceRefs: [],
+      revision: "d".repeat(64),
+      expectedAnswer: [
+        { name: "labels", required: true, type: "string_array" },
+        { name: "details", required: true, type: "object" },
+        { name: "start", required: true, type: "string", example: "YYYY-MM-DD", nullable: true },
+      ],
+    },
+  ]);
+  const failure = vi.spyOn(toast, "error");
+  answerFinanceQuestion.mockRejectedValueOnce(new Error("network"));
+  const changed = vi.fn();
+  renderWithQueryClient(<FinanceAgentReviewQueue questionId={id} onChanged={changed} />);
+  const start = await screen.findByLabelText("Start");
+  expect(start).toHaveAttribute("type", "date");
+  await user.click(screen.getByRole("button", { name: "Leave unset" }));
+  expect(start).toBeDisabled();
+  await user.click(screen.getByRole("button", { name: "Enter a value" }));
+  expect(start).toBeEnabled();
+  await user.click(screen.getByRole("button", { name: "Leave unset" }));
+  await user.type(screen.getByPlaceholderText("Separate values with commas"), "travel, food");
+  const details = screen.getByPlaceholderText("JSON object");
+  await user.type(details, '{{"paid":true}');
+  await user.click(screen.getByRole("button", { name: "Answer" }));
+  await waitFor(() => expect(listFinanceQuestions).toHaveBeenCalledTimes(2));
+  expect(changed).not.toHaveBeenCalled();
+  await waitFor(() => expect(failure).toHaveBeenCalledOnce());
+  expect(screen.queryByText(/Couldn’t save this answer/)).toBeNull();
+  failure.mockRestore();
+  expect(details).toHaveValue('{"paid":true}');
+  expect(JSON.parse(answerFinanceQuestion.mock.calls[0]?.[1])).toEqual({
+    labels: ["travel", "food"],
+    details: { paid: true },
+    start: null,
+  });
+  expect(answerFinanceQuestion.mock.calls[0]?.[2]).toBe("d".repeat(64));
 });

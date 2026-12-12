@@ -759,8 +759,132 @@ it("reloads an unavailable deep link and displays only its exact case when avail
         "Has this charge cleared?",
       ),
     );
-  mount("/finances/review?item=" + nextId);
+  mount(`/finances/review?item=${nextId}`);
   await userEvent.click(await screen.findByRole("button", { name: "Reload review" }));
   expect(await screen.findByText("Has this charge cleared?")).toBeVisible();
   expect(screen.queryByText("Review question unavailable")).toBeNull();
+});
+
+it("retries both history reads and keeps an agent clarification separate from unavailable transaction context", async () => {
+  const user = userEvent.setup();
+  const summary = {
+    ...review(),
+    context: null,
+    transactionId: null,
+    status: "resolved",
+    resolvedAt: now,
+  };
+  api.listFinanceReviewHistory
+    .mockRejectedValueOnce(new Error("offline"))
+    .mockResolvedValue({ items: [summary], nextCursor: null });
+  api.getFinanceReviewHistoryItem.mockRejectedValueOnce(new Error("offline")).mockResolvedValue({
+    ...summary,
+    resolutionProvenance: { actorType: "agent" },
+    resolution: { clarification: "Monthly pass", changes: { transit: "monthly" } },
+  });
+  mount();
+  await user.click(await screen.findByRole("button", { name: "Older questions and approvals" }));
+  const history = within(await screen.findByRole("region", { name: "Finance review history" }));
+  await user.click(await history.findByRole("button", { name: "Try again" }));
+  await user.click(
+    await history.findByRole("button", { name: /View evidence for category_ambiguity/ }),
+  );
+  const evidence = within(await screen.findByRole("dialog", { name: "Finance review evidence" }));
+  await user.click(await evidence.findByRole("button", { name: "Try again" }));
+  expect(await evidence.findByText("Recorded by an agent")).toBeVisible();
+  expect(evidence.getByText("Clarification: Monthly pass")).toBeVisible();
+  expect(evidence.queryByRole("link")).toBeNull();
+  expect(evidence.queryByRole("region", { name: "Source transaction context" })).toBeNull();
+  await user.click(evidence.getByText("Profile changes"));
+  expect(evidence.getByText(/"transit": "monthly"/)).toBeVisible();
+  expect(api.getFinanceReviewHistoryItem.mock.calls).toEqual([[reviewId], [reviewId]]);
+  expect(api.answerFinanceReview).not.toHaveBeenCalled();
+});
+
+it("distinguishes pending source context with no currency or institution from a recorded resolution", async () => {
+  const user = userEvent.setup();
+  const item = {
+    ...review(),
+    transactionId,
+    context: {
+      merchant: "Corner shop",
+      date: "2026-09-01",
+      accountName: "Checking",
+      institution: null,
+      amount: 42,
+      currencyCode: null,
+      direction: "expense",
+      pending: true,
+    },
+  };
+  api.listFinanceReviewHistory.mockResolvedValue({ items: [item], nextCursor: null });
+  api.getFinanceReviewHistoryItem.mockResolvedValue(item);
+  mount();
+  await user.click(await screen.findByRole("button", { name: "Older questions and approvals" }));
+  await user.click(await screen.findByRole("button", { name: "View evidence for Corner shop" }));
+  const context = within(await screen.findByRole("region", { name: "Source transaction context" }));
+  expect(context.getByText("Checking")).toBeVisible();
+  expect(context.getByText("42 Currency unavailable · expense · Pending")).toBeVisible();
+  expect(screen.queryByRole("region", { name: "Recorded outcome" })).toBeNull();
+  expect(screen.queryByText(/Recorded by/)).toBeNull();
+});
+
+it("retries a related lookup without losing the selected relationship, then guards both source revisions", async () => {
+  const user = userEvent.setup();
+  api.listFinanceTransactions.mockRejectedValueOnce(new Error("offline")).mockResolvedValue({
+    items: [
+      {
+        id: nextId,
+        merchant: "Return credit",
+        amount: 42,
+        currencyCode: "USD",
+        date: "2026-09-03",
+      },
+    ],
+    nextCursor: null,
+  });
+  api.answerFinanceReview.mockResolvedValue(response([]));
+  mount();
+  await user.selectOptions(await screen.findByLabelText("Resolution"), "link_transactions");
+  await user.selectOptions(screen.getByLabelText("Relationship"), "refund");
+  await user.type(screen.getByLabelText("Your answer"), "Returned purchase");
+  expect(screen.getByRole("button", { name: "Save answer" })).toBeDisabled();
+  await user.click(
+    await within(screen.getByRole("region", { name: "Couldn’t load this material." })).findByRole(
+      "button",
+      { name: "Try again" },
+    ),
+  );
+  await user.selectOptions(
+    screen.getByLabelText("Related transaction"),
+    await screen.findByRole("option", { name: /Return credit/ }),
+  );
+  await waitFor(() => expect(api.getFinanceTransaction).toHaveBeenCalledWith(nextId));
+  await waitFor(() => expect(screen.getByRole("button", { name: "Save answer" })).toBeEnabled());
+  await user.click(screen.getByRole("button", { name: "Save answer" }));
+  await waitFor(() =>
+    expect(api.answerFinanceReview).toHaveBeenCalledExactlyOnceWith(
+      reviewId,
+      expect.objectContaining({
+        answer: "Returned purchase",
+        resolution: {
+          type: "link_transactions",
+          relationship: "refund",
+          relatedTransactionId: nextId,
+        },
+        expectedEdits: [
+          {
+            transactionId,
+            expectedEditRevision: "a".repeat(64),
+            expectedTransactionUpdatedAt: now,
+          },
+          {
+            transactionId: nextId,
+            expectedEditRevision: "b".repeat(64),
+            expectedTransactionUpdatedAt: now,
+          },
+        ],
+      }),
+    ),
+  );
 });

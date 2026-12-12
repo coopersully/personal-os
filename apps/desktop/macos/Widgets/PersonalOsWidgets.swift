@@ -21,8 +21,7 @@ struct TodayEntry: TimelineEntry {
   let snapshot: NativeSnapshot?
   let configuration: WorkspaceConfiguration
   var stale: Bool {
-    snapshot?.stale != false
-      || date.timeIntervalSince(parseDate(snapshot?.generatedAt) ?? .distantPast) > 900
+    snapshot?.checklistIsStale(at: date) ?? true
   }
 }
 struct TodayProvider: AppIntentTimelineProvider {
@@ -38,17 +37,10 @@ struct TodayProvider: AppIntentTimelineProvider {
     let s = SharedSnapshotStore.read()
     var dates = [now, now.addingTimeInterval(900)]
     if let s {
-      if let midnight = s.calendar.date(
-        byAdding: .day, value: 1, to: s.calendar.startOfDay(for: now))
-      {
-        dates.append(midnight)
-      }
-      dates += s.events.flatMap {
-        [parseDate($0.startsAt), parseDate($0.endsAt)].compactMap { $0 }
-      }.filter { $0 > now && $0 < now.addingTimeInterval(86400) }
+      dates += s.checklistRefreshDates(now: now, includeTasks: configuration.tasks)
     }
     return Timeline(
-      entries: Array(Set(dates)).sorted().prefix(24).map {
+      entries: Set(dates).sorted().map {
         TodayEntry(date: $0, snapshot: s, configuration: configuration)
       }, policy: .after(now.addingTimeInterval(900)))
   }
@@ -96,9 +88,6 @@ final class WidgetTransport: NSObject, URLSessionTaskDelegate {
     if let body {
       request.setValue("application/json", forHTTPHeaderField: "Content-Type")
       request.httpBody = body
-    } else if method == "POST" {
-      request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-      request.httpBody = Data("{\"completed\":true}".utf8)
     }
     let configuration = URLSessionConfiguration.ephemeral
     configuration.httpCookieStorage = nil
@@ -135,52 +124,29 @@ struct CompleteWorkIntent: AppIntent {
   @Parameter(title: "Kind") var kind: String
   @Parameter(title: "Server") var server: String
   @Parameter(title: "Account") var account: String
+  @Parameter(title: "Version") var version: String?
   init() {}
-  init(itemID: String, kind: String, snapshot: NativeSnapshot) {
-    self.itemID = itemID
-    self.kind = kind
+  init(row: ChecklistRow, snapshot: NativeSnapshot) {
+    self.itemID = row.item.id
+    self.kind = row.kind
     self.server = snapshot.serverUrl
     self.account = snapshot.accountId
+    self.version = row.item.completionVersion
   }
   func perform() async throws -> some IntentResult {
-    guard ["task", "reminder"].contains(kind),
-      itemID.range(of: "^[A-Za-z0-9_-]+$", options: .regularExpression) != nil
-    else { throw NativeError.message("Invalid nohmi item") }
-    let origin = try canonicalOrigin(server)
-    guard let s = SharedSnapshotStore.read(), s.serverUrl == origin, s.accountId == account else {
-      throw NativeError.message("This widget belongs to a previous sign-in. Open nohmi to refresh.")
+    guard let group = SessionKeychain.accessGroup, !group.isEmpty, !group.contains("$(") else {
+      throw NativeError.message("Open nohmi to sign in. Widget completion requires shared Keychain access.")
     }
-    guard let group = SessionKeychain.accessGroup, !group.isEmpty,
-      let token = try SessionKeychain.getCurrent(origin)
-    else {
-      throw NativeError.message(
-        "Open nohmi to sign in. Widget completion requires provisioned shared Keychain access.")
-    }
+    let completion = ChecklistCompletion(
+      origin: server, account: account, kind: kind, id: itemID, version: version ?? "")
     let transport = WidgetTransport(account: account)
-    let me = try await transport.request(origin: origin, path: "/v1/me", token: token)
-    guard let user = me["user"] as? [String: Any], user["id"] as? String == account else {
-      throw NativeError.message("Your nohmi account changed. Open nohmi to refresh.")
-    }
-    let collection = kind == "task" ? "tasks" : "reminders"
-    let existing = try await transport.request(
-      origin: origin, path: "/v1/\(collection)/\(itemID)", token: token)
-    guard let raw = existing[kind],
-      let current = try? JSONDecoder().decode(
-        WorkItem.self, from: JSONSerialization.data(withJSONObject: raw)), current.id == itemID,
-      current.active
-    else {
-      throw NativeError.message(
-        "This item is no longer available to complete. Open nohmi to refresh.")
-    }
-    guard SharedSnapshotStore.read()?.identity == s.identity else {
-      throw NativeError.message("Your nohmi account changed")
-    }
-    let result = try await transport.request(
-      origin: origin, path: "/v1/\(collection)/\(itemID)/complete", token: token, method: "POST")
-    guard let completed = result[kind] as? [String: Any], completed["id"] as? String == itemID,
-      completed["completedAt"] is String || completed["status"] as? String == "completed"
-    else { throw NativeError.message("nohmi did not confirm completion") }
-    try SharedSnapshotStore.removeCompleted(id: itemID, kind: kind, identity: s.identity)
+    try await completion.run(
+      snapshot: SharedSnapshotStore.read, credential: { try SessionKeychain.getCurrent(server) },
+      request: { path, token, body in
+        try await transport.request(
+          origin: server, path: path, token: token, method: body == nil ? "GET" : "POST", body: body)
+      },
+      remove: { try SharedSnapshotStore.removeCompleted(completion) })
     return .result()
   }
 }
@@ -189,7 +155,7 @@ struct WidgetWorkRow: View {
   let snapshot: NativeSnapshot
   var body: some View {
     HStack(spacing: 8) {
-      Button(intent: CompleteWorkIntent(itemID: row.item.id, kind: row.kind, snapshot: snapshot)) {
+      Button(intent: CompleteWorkIntent(row: row, snapshot: snapshot)) {
         Image(systemName: "circle").font(.title3).foregroundStyle(DesignTokens.TaskRow.statusOpen)
       }.buttonStyle(.plain).accessibilityLabel("Complete \(row.item.title)")
       Link(destination: widgetRoute(row.kind == "task" ? "/tasks" : "/reminders")) {
@@ -197,7 +163,7 @@ struct WidgetWorkRow: View {
           maxWidth: .infinity, alignment: .leading)
       }
       if row.late {
-        Text("late").font(.caption2).foregroundStyle(DesignTokens.TaskRow.statusOverdue)
+        Text("late").font(.caption2).foregroundStyle(.secondary)
       }
     }
   }
@@ -206,7 +172,7 @@ struct WorkTodayView: View {
   let entry: TodayEntry
   @Environment(\.widgetFamily) private var family
   var body: some View {
-    VStack(alignment: .leading, spacing: 8) {
+    VStack(alignment: .leading, spacing: 4) {
       if let s = entry.snapshot {
         // One list: tasks and reminders together, today's first, then anything carried over.
         let rows = s.todayChecklist(
@@ -325,7 +291,7 @@ struct TasksWidget: Widget {
       kind: "app.personal-os.desktop.tasks", intent: WorkspaceConfiguration.self,
       provider: TodayProvider()
     ) { WorkTodayView(entry: $0) }.configurationDisplayName("Tasks & Reminders Today").description(
-      "Due today and earlier overdue work, with authenticated completion."
+      "Check off today’s tasks and reminders, including unfinished work from earlier days."
     ).supportedFamilies([.systemSmall, .systemMedium, .systemLarge])
   }
 }

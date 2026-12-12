@@ -128,9 +128,9 @@ enum SharedSnapshotStore {
     WidgetCenter.shared.reloadAllTimelines()
   }
   static func read() -> NativeSnapshot? { fileStore?.read() }
-  static func removeCompleted(id: String, kind: String, identity: String) throws {
+  static func removeCompleted(_ completion: ChecklistCompletion) throws {
     guard let fileStore else { throw NativeError.message("Widgets require App Group access") }
-    try fileStore.removeCompleted(id: id, kind: kind, identity: identity)
+    try fileStore.removeCompleted(completion)
     WidgetCenter.shared.reloadAllTimelines()
   }
   static func invalidateRevokedSession(server: String, account: String, rejectedToken: String)
@@ -247,13 +247,14 @@ struct WidgetSnapshotFileStore {
     else { return nil }
     return snapshot
   }
-  func removeCompleted(id: String, kind: String, identity: String) throws {
+  func removeCompleted(_ completion: ChecklistCompletion) throws {
     try locked {
-      guard var latest = readUnlocked(), latest.identity == identity else { return }
-      if kind == "task" {
-        latest.tasks.removeAll { $0.id == id }
-      } else if kind == "reminder" {
-        latest.reminders.removeAll { $0.id == id }
+      // Never remove a reopened row or a replacement account's row after a late response.
+      guard var latest = readUnlocked(), completion.matches(latest) else { return }
+      if completion.kind == "task" {
+        latest.tasks.removeAll { $0.id == completion.id }
+      } else if completion.kind == "reminder" {
+        latest.reminders.removeAll { $0.id == completion.id }
       } else {
         throw NativeError.message("Invalid completed widget item")
       }

@@ -2,9 +2,14 @@ import type {
   FinanceAccount,
   FinanceAccountKind,
   FinanceAccountOwnershipType,
+  FinanceAccountRole,
   UpdateFinanceAccountInput,
 } from "@personal-os/domain";
-import { isFinanceExportProvider } from "@personal-os/domain";
+import {
+  financeAccountRoleEdit,
+  financeAccountRoleOptions,
+  isFinanceExportProvider,
+} from "@personal-os/domain";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
@@ -246,6 +251,7 @@ export function FinanceAccountsPage() {
       {editing ? (
         <AccountEditor
           account={editing}
+          accounts={accounts.data?.accounts ?? []}
           key={`${editing.id}:${editing.updatedAt}`}
           onClose={() => {
             if (
@@ -306,10 +312,12 @@ function AccountKindField({
 
 function AccountEditor({
   account,
+  accounts,
   onClose,
   onReload,
 }: {
   account: FinanceAccount;
+  accounts: readonly FinanceAccount[];
   onClose: () => void;
   onReload: () => Promise<void>;
 }) {
@@ -317,6 +325,9 @@ function AccountEditor({
   const [name, setName] = useState(account.name);
   const [institution, setInstitution] = useState(account.institution);
   const [kind, setKind] = useState(account.kind);
+  const [role, setRole] = useState<FinanceAccountRole | null>(account.confirmedRole ?? null);
+  const [parentAccountId, setParentAccountId] = useState(account.parentAccountId ?? null);
+  const structure = financeAccountRoleEdit(account, accounts, { role, kind, parentAccountId });
   const [ownership, setOwnership] = useState(account.ownershipType);
   const [share, setShare] = useState(
     account.ownershipShare === null ? "" : String(account.ownershipShare * 100),
@@ -336,7 +347,7 @@ function AccountEditor({
     ...(canSetCurrency && currencyCode ? { currencyCode } : {}),
     ...(included !== account.includeInPlanning ? { includeInPlanning: included } : {}),
     ...(institution.trim() !== account.institution ? { institution: institution.trim() } : {}),
-    ...(kind !== account.kind ? { kind } : {}),
+    ...structure.changes,
     ...(name.trim() !== account.name ? { name: name.trim() } : {}),
     ...(ownership !== account.ownershipType || ownershipShare !== account.ownershipShare
       ? { ownershipType: ownership, ownershipShare }
@@ -416,7 +427,7 @@ function AccountEditor({
             className="flex flex-col gap-5"
             onSubmit={(event) => {
               event.preventDefault();
-              if (validShare && hasChanges) save.mutate();
+              if (validShare && hasChanges && !structure.problem) save.mutate();
             }}
           >
             <ResponsiveDialogBody>
@@ -445,7 +456,49 @@ function AccountEditor({
                       value={institution}
                     />
                   </Field>
-                  <AccountKindField onChange={setKind} value={kind} />
+                  {!role && <AccountKindField onChange={setKind} value={kind} />}
+                  <Field>
+                    <FieldLabel htmlFor="account-role">Account role</FieldLabel>
+                    <NativeSelect
+                      id="account-role"
+                      name="role"
+                      value={role ?? ""}
+                      onChange={(event) => setRole(event.target.value as FinanceAccountRole)}
+                    >
+                      {!role && (
+                        <NativeSelectOption value="" disabled>
+                          Choose
+                        </NativeSelectOption>
+                      )}
+                      {financeAccountRoleOptions.map(({ value, label }) => (
+                        <NativeSelectOption key={value} value={value}>
+                          {label}
+                        </NativeSelectOption>
+                      ))}
+                    </NativeSelect>
+                  </Field>
+                  {role === "vault" && (
+                    <Field>
+                      <FieldLabel htmlFor="parent-account">Parent account</FieldLabel>
+                      <NativeSelect
+                        id="parent-account"
+                        name="parentAccountId"
+                        disabled={!structure.parents.length}
+                        value={structure.selectedParent ?? ""}
+                        onChange={(event) => setParentAccountId(event.target.value)}
+                      >
+                        <NativeSelectOption value="" disabled>
+                          Choose
+                        </NativeSelectOption>
+                        {structure.parents.map(({ value, label }) => (
+                          <NativeSelectOption key={value} value={value}>
+                            {label}
+                          </NativeSelectOption>
+                        ))}
+                      </NativeSelect>
+                    </Field>
+                  )}
+                  {structure.problem && <FieldDescription>{structure.problem}</FieldDescription>}
                   <Field>
                     <FieldLabel htmlFor="account-ownership">Ownership</FieldLabel>
                     <NativeSelect
@@ -550,7 +603,7 @@ function AccountEditor({
               >
                 Cancel
               </Button>
-              <Button disabled={save.isPending || !hasChanges} type="submit">
+              <Button disabled={save.isPending || !hasChanges || !!structure.problem} type="submit">
                 {save.isPending ? "Saving account…" : "Save account"}
               </Button>
             </DialogFooter>

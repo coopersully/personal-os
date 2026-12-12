@@ -1,5 +1,11 @@
 import { ApiClientError } from "@personal-os/api-client";
-import type { FinanceAccount, FinanceAccountKind } from "@personal-os/domain";
+import {
+  type FinanceAccount,
+  type FinanceAccountKind,
+  type FinanceAccountRole,
+  financeAccountRoleEdit,
+  financeAccountRoleOptions,
+} from "@personal-os/domain";
 import { useQueryClient } from "@tanstack/react-query";
 import { randomUUID } from "expo-crypto";
 import { router, Stack, useLocalSearchParams } from "expo-router";
@@ -78,7 +84,13 @@ export function TextRow({
   );
 }
 
-function AccountForm({ record }: { record: FinanceAccount | null }) {
+function AccountForm({
+  record,
+  accounts = [],
+}: {
+  record: FinanceAccount | null;
+  accounts?: readonly FinanceAccount[];
+}) {
   const { api, owner } = useFinance();
   const client = useQueryClient();
   const keyboardOffset = useFormKeyboardOffset();
@@ -91,6 +103,11 @@ function AccountForm({ record }: { record: FinanceAccount | null }) {
   const [name, setName] = useState(snapshot?.name ?? "");
   const [institution, setInstitution] = useState(snapshot?.institution ?? "");
   const [kind, setKind] = useState<FinanceAccountKind>(snapshot?.kind ?? "cash");
+  const [role, setRole] = useState<FinanceAccountRole | null>(snapshot?.confirmedRole ?? null);
+  const [parentAccountId, setParentAccountId] = useState(snapshot?.parentAccountId ?? null);
+  const structure = snapshot
+    ? financeAccountRoleEdit(snapshot, accounts, { role, kind, parentAccountId })
+    : null;
   // Where a new account's records come from: entered by hand, or CSV exports of one service.
   const [provider, setProvider] = useState<AccountSource>("manual");
   const [currency, setCurrency] = useState("");
@@ -120,7 +137,11 @@ function AccountForm({ record }: { record: FinanceAccount | null }) {
   const invalidCurrency = !!currency && !/^[A-Z]{3}$/.test(currency);
   const invalidBalance = manual && amount === undefined;
   const invalid =
-    !name.trim() || !institution.trim() || invalidBalance || (canSetCurrency && invalidCurrency);
+    !!structure?.problem ||
+    !name.trim() ||
+    !institution.trim() ||
+    invalidBalance ||
+    (canSetCurrency && invalidCurrency);
   const close = () =>
     edited
       ? Alert.alert("Discard changes?", "Unsaved edits will be lost.", [
@@ -146,7 +167,7 @@ function AccountForm({ record }: { record: FinanceAccount | null }) {
     const changes = {
       ...(name.trim() !== account.name ? { name: name.trim() } : {}),
       ...(institution.trim() !== account.institution ? { institution: institution.trim() } : {}),
-      ...(kind !== account.kind ? { kind } : {}),
+      ...structure?.changes,
       ...(canSetCurrency && currency ? { currencyCode: currency } : {}),
       ...(manual && (amount ?? null) !== account.balance ? { balance: amount ?? null } : {}),
     };
@@ -250,13 +271,37 @@ function AccountForm({ record }: { record: FinanceAccount | null }) {
               maxLength={160}
               placeholder="Required"
             />
-            <EnumChoice
-              label="Account type"
-              value={kind}
-              disabled={pending}
-              options={kinds}
-              onChange={(value) => edit(setKind)(value as FinanceAccountKind)}
-            />
+            {!role && (
+              <EnumChoice
+                label="Account type"
+                value={kind}
+                disabled={pending}
+                options={kinds}
+                onChange={(value) => edit(setKind)(value as FinanceAccountKind)}
+              />
+            )}
+            {snapshot && (
+              <EnumChoice
+                label="Account role"
+                stacked={role === "vault"}
+                value={role}
+                {...(!role ? { valueLabel: "Choose" } : {})}
+                disabled={pending}
+                options={financeAccountRoleOptions}
+                onChange={(value) => edit(setRole)(value as FinanceAccountRole)}
+              />
+            )}
+            {role === "vault" && structure && (
+              <EnumChoice
+                label="Parent account"
+                stacked
+                value={structure.selectedParent}
+                {...(!structure.selectedParent ? { valueLabel: "Choose" } : {})}
+                disabled={pending || !structure.parents.length}
+                options={structure.parents}
+                onChange={edit(setParentAccountId)}
+              />
+            )}
             {!snapshot && (
               <EnumChoice
                 label="Records from"
@@ -293,6 +338,7 @@ function AccountForm({ record }: { record: FinanceAccount | null }) {
             )}
           </PaddedSurfaceRows>
         </Card>
+        {structure?.problem && <Copy secondary>{structure.problem}</Copy>}
         <Copy secondary>
           Name and Institution are required.{" "}
           {!snapshot
@@ -335,7 +381,11 @@ export function FinanceAccountEditor() {
           <Copy secondary>This account is unavailable.</Copy>
         </FinanceScreen>
       ) : record ? (
-        <AccountForm key={JSON.stringify([owner, id])} record={record} />
+        <AccountForm
+          key={JSON.stringify([owner, id])}
+          record={record}
+          accounts={query.data?.accounts ?? []}
+        />
       ) : (
         <ManualCreationGate account>
           <AccountForm key={owner} record={null} />

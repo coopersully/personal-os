@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { FinanceAccount, FinanceAccountKind } from "../finance.js";
 
 /**
  * What an account is, in the person's words. A vault is a bucket inside another account (SoFi
@@ -173,4 +174,92 @@ export function suggestFinanceAccountStructure(
     });
   }
   return out;
+}
+
+type StructureSource = Pick<
+  FinanceAccount,
+  | "id"
+  | "providerType"
+  | "providerSubtype"
+  | "providerConnectionId"
+  | "confirmedRole"
+  | "parentAccountId"
+>;
+type RoleEditSource = StructureSource &
+  Pick<FinanceAccount, "name" | "institution" | "accountMask" | "kind" | "purposeCategoryId">;
+
+/** Use identical provider grouping for setup, lists and both account editors. */
+export function financeAccountStructures(accounts: readonly StructureSource[]) {
+  return suggestFinanceAccountStructure(
+    accounts.map((account) => ({
+      id: account.id,
+      providerType: account.providerType,
+      providerSubtype: account.providerSubtype,
+      connectionId: account.providerConnectionId ?? null,
+      confirmedRole: account.confirmedRole ?? null,
+      parentAccountId: account.parentAccountId ?? null,
+    })),
+  );
+}
+
+export const financeAccountRoleOptions = financeAccountRoleSchema.options.map((value) => ({
+  value,
+  label: financeAccountRoleNames[value],
+}));
+
+/** Bind kind to any explicit role. A vault can only point to a different cash account. */
+export function financeAccountRoleEdit(
+  account: RoleEditSource,
+  accounts: readonly RoleEditSource[],
+  draft: {
+    role: FinanceAccountRole | null;
+    kind: FinanceAccountKind;
+    parentAccountId: string | null;
+  },
+) {
+  const role = draft.role ?? account.confirmedRole ?? null;
+  const kind = role ? financeAccountRoleKind(role) : draft.kind;
+  const parent = role === "vault" ? draft.parentAccountId : null;
+  const roleChanged = role !== (account.confirmedRole ?? null);
+  const changes = {
+    ...(roleChanged ? { role } : {}),
+    ...(roleChanged || kind !== account.kind ? { kind } : {}),
+    ...(parent !== (account.parentAccountId ?? null) ? { parentAccountId: parent } : {}),
+    ...(roleChanged && role !== "credit_card" && account.purposeCategoryId
+      ? { purposeCategoryId: null }
+      : {}),
+  };
+  const parents: { label: string; value: string }[] = [];
+  let problem: string | null = null;
+  let selectedParent: string | null = null;
+  if (role === "vault") {
+    const structures = financeAccountStructures(accounts);
+    for (const other of accounts) {
+      if (
+        other.id === account.id ||
+        other.kind !== "cash" ||
+        structures.get(other.id)?.role === "vault"
+      )
+        continue;
+      parents.push({
+        label: [other.name, other.institution, other.accountMask ? `••${other.accountMask}` : null]
+          .filter(Boolean)
+          .join(" · "),
+        value: other.id,
+      });
+    }
+    const order = new Intl.Collator(undefined, { sensitivity: "base", numeric: true });
+    parents.sort((a, b) => order.compare(a.label, b.label) || a.value.localeCompare(b.value));
+    selectedParent = parents.find((option) => option.value === parent)?.value ?? null;
+    if (!selectedParent)
+      problem = parents.length
+        ? "Choose the cash account that holds this vault."
+        : "Add another cash account before assigning a vault.";
+  }
+  if (
+    (role === "vault" || kind !== "cash") &&
+    accounts.some((other) => other.parentAccountId === account.id)
+  )
+    problem = "Move the vaults inside this account before changing its type.";
+  return { changes, parents, problem, selectedParent };
 }

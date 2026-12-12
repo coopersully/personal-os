@@ -1,7 +1,7 @@
-import type { FinanceAccount } from "@personal-os/domain";
+import { type FinanceAccount, financeAccountRoleLabels } from "@personal-os/domain";
 import { formatAccountMoney } from "./format";
 
-type AccountTypeSource = Pick<FinanceAccount, "kind" | "providerSubtype"> &
+type AccountTypeSource = Pick<FinanceAccount, "kind" | "providerSubtype" | "confirmedRole"> &
   Partial<Pick<FinanceAccount, "providerType">>;
 export const accountTypeLabels = {
   credit_card: "Credit card",
@@ -46,7 +46,10 @@ export function financeAccountType(account: AccountTypeSource): AccountType {
 }
 
 export function financeAccountTypeLabel(account: AccountTypeSource) {
-  return accountTypeLabels[financeAccountType(account)];
+  // The owner can correct a bank's stale subtype. Artwork still uses the reported product.
+  return account.confirmedRole
+    ? financeAccountRoleLabels[account.confirmedRole]
+    : accountTypeLabels[financeAccountType(account)];
 }
 
 /** Missing currency stays missing; never silently format an account balance as USD. */

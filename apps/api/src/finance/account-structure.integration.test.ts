@@ -136,6 +136,58 @@ describe.sequential("Finance account structure", () => {
     });
   });
 
+  it("corrects checking to savings on the reviewed revision and rejects a stale reclassification", async () => {
+    const { checking, update } = await fixture();
+    const reviewed = await update(checking.id, { role: "checking" });
+    const expectedUpdatedAt = required(reviewed.data).updatedAt;
+    await expect(
+      update(checking.id, { expectedUpdatedAt, role: "savings", kind: "cash" }),
+    ).resolves.toMatchObject({
+      data: { confirmedRole: "savings", kind: "cash", kindSource: "user" },
+    });
+    await expect(
+      update(checking.id, { expectedUpdatedAt, role: "checking" }),
+    ).rejects.toMatchObject({ code: "conflict" });
+    await expect(update(checking.id, { kind: "debt" })).rejects.toMatchObject({
+      code: "invalid_request",
+    });
+  });
+
+  it("requires a cash parent when assigning a vault and protects it across later changes", async () => {
+    const { checking, vault, card, update } = await fixture();
+    await expect(update(vault.id, { role: "vault" })).rejects.toMatchObject({
+      code: "invalid_request",
+    });
+    await expect(
+      update(vault.id, { role: "vault", parentAccountId: card.id }),
+    ).rejects.toMatchObject({ code: "invalid_request" });
+    await update(vault.id, { role: "vault", parentAccountId: checking.id });
+    await expect(update(vault.id, { parentAccountId: null })).rejects.toMatchObject({
+      code: "invalid_request",
+    });
+    await expect(update(checking.id, { role: "loan" })).rejects.toMatchObject({
+      code: "invalid_request",
+    });
+    await expect(update(checking.id, { kind: "debt" })).rejects.toMatchObject({
+      code: "invalid_request",
+    });
+    await expect(update(checking.id, { role: "savings" })).resolves.toMatchObject({
+      data: { confirmedRole: "savings" },
+    });
+  });
+
+  it("serializes changing a cash account to debt against putting a vault inside it", async () => {
+    const { checking, vault, update } = await fixture();
+    const result = await Promise.allSettled([
+      update(vault.id, { role: "vault", parentAccountId: checking.id }),
+      update(checking.id, { role: "credit_card" }),
+    ]);
+    expect(result.filter((item) => item.status === "fulfilled")).toHaveLength(1);
+    expect(result.find((item) => item.status === "rejected")).toMatchObject({
+      reason: { code: "invalid_request" },
+    });
+  });
+
   it("refuses structures that would count money twice or point outside the person's data", async () => {
     const { checking, vault, card, update } = await fixture();
     const other = await fixture();

@@ -1669,3 +1669,59 @@ it("keeps an open manual account draft through a failed visibility refresh, but 
   await screen.findByRole("button", { name: "Retry loading" });
   expect(screen.queryByLabelText("Name")).toBeNull();
 });
+
+it("corrects a confirmed checking role to savings on the version the person reviewed", async () => {
+  h.params = { id: linked.id };
+  h.api.listFinanceAccounts.mockResolvedValue(
+    accounts([{ ...linked, confirmedRole: "checking" }, manual]),
+  );
+  h.api.updateFinanceAccount.mockResolvedValue(completed(linked));
+  mount(<FinanceAccountEditor />);
+  await screen.findByRole("button", { name: "Account role, Checking" });
+  expect(screen.queryByRole("button", { name: "Account type, Cash" })).toBeNull();
+  press("Account role, Checking");
+  press("Savings");
+  press("Save changes");
+  await waitFor(() =>
+    expect(h.success).toHaveBeenCalledWith("Account updated", { id: "feedback" }),
+  );
+  expect(h.api.updateFinanceAccount).toHaveBeenCalledExactlyOnceWith(linked.id, {
+    role: "savings",
+    kind: "cash",
+    expectedUpdatedAt: linked.updatedAt,
+    idempotencyKey: expect.any(String),
+  });
+  expect(h.api.listFinanceAccounts).toHaveBeenCalledTimes(2);
+});
+
+it("lets a person assign a vault only to another cash account and identifies it even if names match", async () => {
+  h.params = { id: manual.id };
+  h.api.listFinanceAccounts.mockResolvedValue(
+    accounts([
+      manual,
+      { ...linked, accountMask: "1000" },
+      { ...twin, name: linked.name, accountMask: "2000" },
+      { ...linked, id: "debt", kind: "debt", name: "Student loan" },
+      { ...linked, id: "vault", name: "Trip", confirmedRole: "vault", parentAccountId: linked.id },
+    ]),
+  );
+  h.api.updateFinanceAccount.mockResolvedValue(completed(manual));
+  mount(<FinanceAccountEditor />);
+  await screen.findByRole("button", { name: "Account role, Choose" });
+  press("Account role, Choose");
+  press("A vault inside another account");
+  expect(screen.getByRole("button", { name: "Save changes" })).toBeDisabled();
+  press("Parent account, Choose");
+  expect(screen.queryByRole("button", { name: /Student loan|Trip|House fund/ })).toBeNull();
+  press(/Everyday checking.*Example bank.*2000/);
+  press("Save changes");
+  await waitFor(() =>
+    expect(h.api.updateFinanceAccount).toHaveBeenCalledExactlyOnceWith(manual.id, {
+      role: "vault",
+      kind: "cash",
+      parentAccountId: twin.id,
+      expectedUpdatedAt: manual.updatedAt,
+      idempotencyKey: expect.any(String),
+    }),
+  );
+});

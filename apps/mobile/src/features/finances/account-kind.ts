@@ -2,23 +2,11 @@ import {
   type FinanceAccount,
   type FinanceAccountStructure,
   financeAccountRoleLabels,
-  suggestFinanceAccountStructure,
+  financeAccountStructures,
 } from "@personal-os/domain";
 import { byDisplayName } from "../../lib/display-order";
 
-/** Each account's role and parent: what the person confirmed, else nohmi's guess. */
-export function accountStructure(accounts: readonly FinanceAccount[]) {
-  return suggestFinanceAccountStructure(
-    accounts.map((account) => ({
-      id: account.id,
-      providerType: account.providerType,
-      providerSubtype: account.providerSubtype,
-      connectionId: account.providerConnectionId ?? null,
-      confirmedRole: account.confirmedRole ?? null,
-      parentAccountId: account.parentAccountId ?? null,
-    })),
-  );
-}
+export const accountStructure = financeAccountStructures;
 
 const kindFallback = {
   cash: "Bank account",

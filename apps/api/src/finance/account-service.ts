@@ -59,6 +59,12 @@ type AccountChange = {
   notes?: string | null | undefined;
 };
 
+function editsAccountStructure(change: AccountChange) {
+  return (
+    change.role !== undefined || change.kind !== undefined || change.parentAccountId !== undefined
+  );
+}
+
 function result<T>(
   data: T,
   headline: string,
@@ -244,8 +250,8 @@ export function createFinanceAccountService(input: { db: Database; now: () => Da
 
   /**
    * Validates a role, parent, purpose or notes change. A confirmed role sets the account's kind
-   * to match; a parent is only for a vault, must be another of the person's accounts and can't be
-   * a vault itself. Clearing the role (null) returns the account to nohmi's guess.
+   * to match. A vault requires another cash account as its parent, which cannot itself be a
+   * vault. Clearing the role (null) returns the account to nohmi's guess.
    */
   async function accountStructure(
     executor: Pick<Database, "select">,
@@ -263,7 +269,10 @@ export function createFinanceAccountService(input: { db: Database; now: () => Da
         throw new AppError("invalid_request", "Only a vault can sit inside another account.");
       parentAccountId = null;
     }
-    if (parentAccountId && parentAccountId !== before.parentAccountId) {
+    const editingStructure = editsAccountStructure(change);
+    if (editingStructure && role === "vault" && !parentAccountId)
+      throw new AppError("invalid_request", "Choose the cash account that holds this vault.");
+    if (editingStructure && parentAccountId) {
       if (parentAccountId === before.id)
         throw new AppError("invalid_request", "An account can’t sit inside itself.");
       // A vault the person confirmed, or one nohmi guesses (as the setup screen shows it), can't
@@ -271,6 +280,7 @@ export function createFinanceAccountService(input: { db: Database; now: () => Da
       const owned = await executor
         .select({
           id: financeAccounts.id,
+          kind: financeAccounts.kind,
           providerType: financeAccounts.providerType,
           providerSubtype: financeAccounts.providerSubtype,
           providerItemRecordId: financeAccounts.providerItemRecordId,
@@ -280,8 +290,10 @@ export function createFinanceAccountService(input: { db: Database; now: () => Da
         })
         .from(financeAccounts)
         .where(eq(financeAccounts.userId, userId));
-      if (!owned.some((account) => account.id === parentAccountId))
-        throw new AppError("not_found", "That account was not found.");
+      const parent = owned.find((account) => account.id === parentAccountId);
+      if (!parent) throw new AppError("not_found", "That account was not found.");
+      if (parent.kind !== "cash")
+        throw new AppError("invalid_request", "A vault must be inside a cash account.");
       const structure = suggestFinanceAccountStructure(
         owned.map((account) => ({
           id: account.id,
@@ -295,7 +307,8 @@ export function createFinanceAccountService(input: { db: Database; now: () => Da
       if (structure.get(parentAccountId)?.role === "vault")
         throw new AppError("invalid_request", "A vault can’t sit inside another vault.");
     }
-    if (role === "vault" && before.confirmedRole !== "vault") {
+    const kind = role ? financeAccountRoleKind(role) : (change.kind ?? before.kind);
+    if (editingStructure && (role === "vault" || kind !== "cash")) {
       const [child] = await executor
         .select({ id: financeAccounts.id })
         .from(financeAccounts)
@@ -306,7 +319,7 @@ export function createFinanceAccountService(input: { db: Database; now: () => Da
       if (child)
         throw new AppError(
           "invalid_request",
-          "Other vaults sit inside this account, so it can’t be a vault.",
+          "Move the vaults inside this account before changing its type.",
         );
     }
     if (change.purposeCategoryId) {
@@ -584,6 +597,10 @@ export function createFinanceAccountService(input: { db: Database; now: () => Da
         {
           idempotencyKey: change.idempotencyKey,
           operation: "finance.account.update",
+          // Validate both sides of a vault relationship under the same lock as relinks.
+          lockIdentities: editsAccountStructure(change)
+            ? [`finance-provider-topology:${context.userId}`]
+            : [],
           payload: { ...change, id },
         },
         async (tx) => {

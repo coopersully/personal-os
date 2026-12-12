@@ -2077,3 +2077,56 @@ it("retains edits made during a save and checks the earlier account before creat
   );
   expect(api.createFinanceAccount).toHaveBeenCalledOnce();
 });
+
+it("corrects a confirmed checking account to savings with its reviewed revision", async () => {
+  const listing = await api.listFinanceAccounts();
+  api.listFinanceAccounts.mockResolvedValue({
+    ...listing,
+    accounts: [{ ...account, confirmedRole: "checking" }],
+  });
+  mount(<FinanceAccountsPage />);
+  fireEvent.click(await screen.findByRole("button", { name: "Edit Shared checking" }));
+  expect(screen.getByLabelText("Account role")).toHaveValue("checking");
+  expect(screen.queryByLabelText("Account kind")).toBeNull();
+  fireEvent.change(screen.getByLabelText("Account role"), { target: { value: "savings" } });
+  fireEvent.click(screen.getByRole("button", { name: "Save account" }));
+  await waitFor(() =>
+    expect(api.updateFinanceAccount).toHaveBeenCalledExactlyOnceWith(account.id, {
+      role: "savings",
+      kind: "cash",
+      expectedUpdatedAt: account.updatedAt,
+      idempotencyKey: expect.any(String),
+    }),
+  );
+  await waitFor(() => expect(screen.queryByLabelText("Account name")).toBeNull());
+});
+
+it("requires a valid cash parent when assigning a vault in the web account editor", async () => {
+  const listing = await api.listFinanceAccounts();
+  api.listFinanceAccounts.mockResolvedValue({
+    ...listing,
+    accounts: [
+      { ...account, confirmedRole: "savings" },
+      { ...account, name: "Trip", id: "parent" },
+      { ...account, name: "Loan", id: "loan", kind: "debt" },
+    ],
+  });
+  mount(<FinanceAccountsPage />);
+  fireEvent.click(await screen.findByRole("button", { name: "Edit Shared checking" }));
+  fireEvent.change(screen.getByLabelText("Account role"), { target: { value: "vault" } });
+  const parent = screen.getByLabelText("Parent account");
+  expect(within(parent).getAllByRole("option")).toHaveLength(2);
+  expect(screen.getByRole("button", { name: "Save account" })).toBeDisabled();
+  fireEvent.change(parent, { target: { value: "parent" } });
+  fireEvent.click(screen.getByRole("button", { name: "Save account" }));
+  await waitFor(() =>
+    expect(api.updateFinanceAccount).toHaveBeenCalledExactlyOnceWith(account.id, {
+      role: "vault",
+      kind: "cash",
+      parentAccountId: "parent",
+      expectedUpdatedAt: account.updatedAt,
+      idempotencyKey: expect.any(String),
+    }),
+  );
+  await waitFor(() => expect(screen.queryByLabelText("Account name")).toBeNull());
+});

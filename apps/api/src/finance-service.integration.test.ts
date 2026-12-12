@@ -1,6 +1,5 @@
 import { createHash } from "node:crypto";
 import { rm } from "node:fs/promises";
-import { resolve } from "node:path";
 import { createPlaidConnector } from "@personal-os/connectors";
 import {
   accessTokens,
@@ -41,6 +40,10 @@ import {
   users,
   workspaceMaintenanceRuns,
 } from "@personal-os/database";
+import {
+  currentMigrations,
+  historicalMigrations,
+} from "@personal-os/database/historical-migrations.fixture";
 import { financeProviderSourceAdmissionResultSchema } from "@personal-os/domain";
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import { and, desc, eq, inArray, sql } from "drizzle-orm";
@@ -419,7 +422,7 @@ describe.sequential("finance service", () => {
       .withPassword("personal_os")
       .start();
     database = createDatabaseClient(container.getConnectionUri());
-    const migrationsFolder = resolve(process.cwd(), "packages/database/migrations");
+    const migrationsFolder = historicalMigrations();
     const legacyMigrations = await migrationsWithout(migrationsFolder, "nohmi-finance-legacy-", [
       "0041_domain_profile_approvals",
       "0042_finance_provider_direction",
@@ -644,6 +647,7 @@ describe.sequential("finance service", () => {
       throw new Error("Legacy manual transaction fixture was not created.");
     }
     await migrateDatabase(database.db, migrationsFolder);
+    await migrateDatabase(database.db, currentMigrations());
     await expect(
       database.pool.query<{
         name: string;
@@ -1057,6 +1061,57 @@ describe.sequential("finance service", () => {
       }),
     );
     expect(JSON.stringify(logs.mock.calls)).not.toContain("private connector failure");
+  });
+
+  it("forecasts safe to spend from spending accounts, not savings or vaults", async () => {
+    const [owner] = await database.db
+      .insert(users)
+      .values({
+        displayName: "Vault owner",
+        email: "vault-owner@example.com",
+        passwordHash: "unused",
+        planningTimezone: "UTC",
+      })
+      .returning();
+    if (!owner) throw new Error("Vault owner was not created.");
+    const account = (
+      name: string,
+      providerSubtype: string | null,
+      balance: number,
+      extra: Partial<typeof financeAccounts.$inferInsert> = {},
+    ) => ({
+      userId: owner.id,
+      provider: "plaid" as const,
+      status: "connected" as const,
+      institution: "SoFi",
+      name,
+      kind: "cash" as const,
+      providerType: "depository" as const,
+      providerSubtype,
+      providerItemId: "item-sofi",
+      providerAccountId: `vault-test-${name}`,
+      balance,
+      currencyCode: "USD",
+      ...extra,
+    });
+    await database.db
+      .insert(financeAccounts)
+      .values([
+        account("Checking", "checking", 842_534),
+        account("Emergency vault", "cash management", 600_000),
+        account("Travel vault", "cash management", 125_000),
+        account("Savings", "savings", 1_520_000, { providerItemId: "item-discover" }),
+        account("Old checking", "checking", 90_000, { includeInPlanning: false }),
+        account("Mystery", null, 40_000, { providerItemId: "item-other" }),
+      ]);
+    const forecast = await createFinanceService({ db: database.db, now: () => now }).getForecast(
+      owner.id,
+    );
+    expect(forecast.safeToSpend).toBe(8_425.34);
+    expect(forecast.lowestProjectedBalance).toBe(8_425.34);
+    expect(forecast.spendingAssumptions).toEqual([
+      "Mystery is left out of money to spend because its account type is unknown.",
+    ]);
   });
 
   it("atomically replaces an owned budget plan and records only a redacted audit summary", async () => {
@@ -3184,6 +3239,188 @@ describe.sequential("finance service", () => {
     ).toBe(false);
   });
 
+  it("corrects the date of a manual transaction only, against its current revision", async () => {
+    const { service, context, agentContext, userId, account, shopping } =
+      await manualFinanceFixture("date");
+    const manual = await service.createTransaction(
+      {
+        accountId: account.id,
+        amount: 9,
+        category: null,
+        categoryConfidence: null,
+        date: "2026-07-19",
+        direction: "expense",
+        merchant: "Dated Shop",
+        notes: null,
+      },
+      context,
+    );
+    const storedDate = async (id: string) =>
+      (
+        await database.db
+          .select({ transactionDate: financeTransactions.transactionDate })
+          .from(financeTransactions)
+          .where(eq(financeTransactions.id, id))
+      )[0]?.transactionDate;
+    const revision = async (id: string) => {
+      const [row] = await database.db
+        .select({ updatedAt: financeTransactions.updatedAt })
+        .from(financeTransactions)
+        .where(eq(financeTransactions.id, id));
+      if (!row) throw new Error("Transaction revision was not found.");
+      return row.updatedAt.toISOString();
+    };
+
+    await expect(
+      service.updateTransaction(
+        manual.id,
+        { date: "2026-07-02", expectedTransactionUpdatedAt: "2020-01-01T00:00:00.000Z" },
+        context,
+      ),
+    ).rejects.toMatchObject({
+      code: "conflict",
+      message: "The transaction changed; reload it before editing.",
+      status: 409,
+    });
+    await expect(
+      service.updateTransaction(manual.id, { date: "2026-07-02" }, context),
+    ).rejects.toMatchObject({ code: "invalid_request", status: 400 });
+    await expect(storedDate(manual.id)).resolves.toBe("2026-07-19");
+
+    const dateContext = { ...context, requestId: "manual-finance-date-change" };
+    const redated = await service.updateTransaction(
+      manual.id,
+      { date: "2026-07-02", expectedTransactionUpdatedAt: manual.updatedAt },
+      dateContext,
+    );
+    expect(redated).toMatchObject({ date: "2026-07-02", id: manual.id, notes: null });
+    await expect(storedDate(manual.id)).resolves.toBe("2026-07-02");
+    await expect(
+      database.db
+        .select({
+          action: auditEvents.action,
+          after: auditEvents.after,
+          before: auditEvents.before,
+        })
+        .from(auditEvents)
+        .where(eq(auditEvents.requestId, dateContext.requestId)),
+    ).resolves.toEqual([
+      {
+        action: "finance.transaction_updated",
+        after: { changedFields: ["date"], date: "2026-07-02" },
+        before: { date: "2026-07-19" },
+      },
+    ]);
+
+    await expect(
+      service.updateTransaction(
+        manual.id,
+        {
+          category: "Shopping",
+          confidence: 0.99,
+          date: "2026-07-03",
+          expectedTransactionUpdatedAt: await revision(manual.id),
+          rationale: "Agent evidence.",
+        },
+        { ...agentContext, financePreparedAction: true },
+      ),
+    ).rejects.toMatchObject({
+      code: "invalid_request",
+      message: "Change a transaction's date separately from an agent categorization.",
+    });
+    const combinedContext = { ...context, requestId: "manual-finance-date-and-category" };
+    const recategorized = await service.updateTransaction(
+      manual.id,
+      {
+        category: "Shopping",
+        date: "2026-07-03",
+        expectedTransactionUpdatedAt: await revision(manual.id),
+        notes: "Receipt dated the third",
+      },
+      combinedContext,
+    );
+    expect(recategorized).toMatchObject({
+      category: "Shopping",
+      date: "2026-07-03",
+      notes: "Receipt dated the third",
+    });
+    await expect(
+      database.db
+        .select({
+          action: auditEvents.action,
+          after: auditEvents.after,
+          before: auditEvents.before,
+        })
+        .from(auditEvents)
+        .where(eq(auditEvents.requestId, combinedContext.requestId)),
+    ).resolves.toEqual([
+      {
+        action: "finance.transaction_categorized",
+        after: expect.objectContaining({ categoryId: shopping.id, date: "2026-07-03" }),
+        before: expect.objectContaining({ categoryId: null, date: "2026-07-02" }),
+      },
+    ]);
+    // A save that leaves the date as it was records only the fields that changed.
+    const unchangedContext = { ...context, requestId: "manual-finance-date-unchanged" };
+    await service.updateTransaction(
+      manual.id,
+      {
+        date: "2026-07-03",
+        expectedTransactionUpdatedAt: await revision(manual.id),
+        notes: "Kept",
+      },
+      unchangedContext,
+    );
+    await expect(
+      database.db
+        .select({ after: auditEvents.after, before: auditEvents.before })
+        .from(auditEvents)
+        .where(eq(auditEvents.requestId, unchangedContext.requestId)),
+    ).resolves.toEqual([{ after: { changedFields: ["notes"] }, before: null }]);
+
+    const [plaidAccount] = await database.db
+      .insert(financeAccounts)
+      .values({
+        institution: "Synced Bank",
+        name: "Synced checking",
+        provider: "plaid",
+        status: "connected",
+        userId,
+      })
+      .returning();
+    if (!plaidAccount) throw new Error("Synced account was not created.");
+    const [synced] = await database.db
+      .insert(financeTransactions)
+      .values({
+        accountId: plaidAccount.id,
+        amount: 1_200,
+        direction: "expense",
+        merchant: "Synced Shop",
+        transactionDate: "2026-07-19",
+        userId,
+      })
+      .returning();
+    if (!synced) throw new Error("Synced transaction was not created.");
+    await expect(
+      service.updateTransaction(
+        synced.id,
+        { date: "2026-07-02", expectedTransactionUpdatedAt: synced.updatedAt.toISOString() },
+        context,
+      ),
+    ).rejects.toMatchObject({
+      code: "invalid_request",
+      message: "Dates on synced transactions can't be changed.",
+      status: 400,
+    });
+    await expect(storedDate(synced.id)).resolves.toBe("2026-07-19");
+    await expect(
+      database.db
+        .select({ updatedAt: financeTransactions.updatedAt })
+        .from(financeTransactions)
+        .where(eq(financeTransactions.id, synced.id)),
+    ).resolves.toEqual([{ updatedAt: synced.updatedAt }]);
+  });
+
   it("preserves the manual ledger through learning, import, budgets and guidance-fenced deletion", async () => {
     const { service, context, userId, account, shopping } = await manualFinanceFixture("ledger");
     const review = await service.createTransaction(
@@ -3524,25 +3761,26 @@ describe.sequential("finance service", () => {
         officialName: null,
       },
     ]);
+    const plaid = {
+      createLinkToken,
+      validateCredentials: async () => undefined,
+      exchangePublicToken,
+      getItem,
+      getAccounts,
+      syncTransactions: async () => ({
+        added: [],
+        modified: [],
+        removed: [],
+        hasMore: false,
+        nextCursor: "unused",
+        transactionsUpdateStatus: null,
+      }),
+    };
     const service = createFinanceService({
       db: database.db,
       encryptionKey: key,
       now: () => now,
-      plaid: {
-        createLinkToken,
-        validateCredentials: async () => undefined,
-        exchangePublicToken,
-        getItem,
-        getAccounts,
-        syncTransactions: async () => ({
-          added: [],
-          modified: [],
-          removed: [],
-          hasMore: false,
-          nextCursor: "unused",
-          transactionsUpdateStatus: null,
-        }),
-      },
+      plaid,
     });
     const context = { principal: financePrincipal(userId), requestId: "update-mode" };
     const [account] = await service.exchangePlaidToken(
@@ -3572,6 +3810,33 @@ describe.sequential("finance service", () => {
     expect(createLinkToken).toHaveBeenCalledWith(
       expect.objectContaining({ accessToken: "existing-access" }),
     );
+    // Without the iPhone redirect setting, naming the iPhone app changes nothing in the request.
+    const unset = createLinkToken.mock.calls.at(-1)?.[0];
+    await service.createPlaidLinkToken(userId, account.id, "ios");
+    expect(createLinkToken.mock.calls.at(-1)?.[0]).toEqual(unset);
+    await service.createPlaidLinkToken(userId);
+    const unsetConnect = createLinkToken.mock.calls.at(-1)?.[0];
+    await service.createPlaidLinkToken(userId, undefined, "ios");
+    expect(createLinkToken.mock.calls.at(-1)?.[0]).toEqual(unsetConnect);
+    expect(unset).not.toHaveProperty("redirectUri");
+    expect(unsetConnect).not.toHaveProperty("redirectUri");
+    // With it, only the iPhone app's tokens carry the redirect, in connect and update mode.
+    const redirectUri = "https://app.example.com/plaid/return";
+    const configured = createFinanceService({
+      db: database.db,
+      encryptionKey: key,
+      now: () => now,
+      plaid,
+      plaidIosRedirectUri: redirectUri,
+    });
+    await configured.createPlaidLinkToken(userId, account.id);
+    expect(createLinkToken.mock.calls.at(-1)?.[0]).toEqual(unset);
+    await configured.createPlaidLinkToken(userId);
+    expect(createLinkToken.mock.calls.at(-1)?.[0]).toEqual(unsetConnect);
+    await configured.createPlaidLinkToken(userId, account.id, "ios");
+    expect(createLinkToken.mock.calls.at(-1)?.[0]).toEqual({ ...unset, redirectUri });
+    await configured.createPlaidLinkToken(userId, undefined, "ios");
+    expect(createLinkToken.mock.calls.at(-1)?.[0]).toEqual({ ...unsetConnect, redirectUri });
     await expect(
       service.createPlaidLinkToken(crypto.randomUUID(), account.id),
     ).rejects.toMatchObject({ code: "not_found" });
@@ -4343,6 +4608,50 @@ describe.sequential("finance service", () => {
         }),
       ]),
     );
+    const healthBudget = (await service.getBudgetStatus(owner.id, "2026-07")).find(
+      (item) => item.budget.category === "Health",
+    )?.budget;
+    if (!healthBudget) throw new Error("Health budget was not created.");
+    const contributing = await service.listTransactions(owner.id, {
+      budgetId: healthBudget.id,
+      limit: 50,
+      review: "all",
+    });
+    expect(contributing.items.map((item) => item.id)).toContain(transaction.id);
+    await expect(
+      service.listTransactions(other.id, { budgetId: healthBudget.id, limit: 50, review: "all" }),
+    ).rejects.toMatchObject({ code: "not_found" });
+    const changed = await reviewedCreateBudget(
+      service,
+      {
+        budgetId: healthBudget.id,
+        expectedBudgetUpdatedAt: healthBudget.updatedAt,
+        category: healthBudget.category,
+        month: healthBudget.month,
+        limit: 125,
+      },
+      context,
+    );
+    expect(changed.id).toBe(healthBudget.id);
+    expect(changed.limit).toBe(125);
+    expect(
+      (await service.getBudgetStatus(owner.id, "2026-07")).filter(
+        (item) => item.budget.category === "Health",
+      ),
+    ).toHaveLength(1);
+    await expect(
+      reviewedCreateBudget(
+        service,
+        {
+          budgetId: healthBudget.id,
+          expectedBudgetUpdatedAt: "2020-01-01T00:00:00.000Z",
+          category: healthBudget.category,
+          month: healthBudget.month,
+          limit: 999,
+        },
+        context,
+      ),
+    ).rejects.toMatchObject({ code: "conflict" });
     await expect(service.listOverview(owner.id, "2026-07")).resolves.toMatchObject({
       spendingThisMonth: 62.14,
       transactions: expect.arrayContaining([
@@ -5671,6 +5980,96 @@ describe.sequential("finance service", () => {
     }
   });
 
+  it("leaves a card payment out of spending and refunds only when a connected card received it", async () => {
+    const [cardUser] = await database.db
+      .insert(users)
+      .values({
+        displayName: "Card payer",
+        email: "card-payer@example.com",
+        passwordHash: "unused",
+        planningTimezone: "UTC",
+      })
+      .returning();
+    if (!cardUser) throw new Error("Card user was not created.");
+    const service = createFinanceService({ db: database.db, now: () => now });
+    const context = { principal: financePrincipal(cardUser.id), requestId: "card-payment" };
+    const checking = await service.createAccount(
+      { balance: 5000, institution: "Test bank", name: "Checking", provider: "manual" },
+      context,
+    );
+    const card = await service.createAccount(
+      { balance: 300, institution: "Test bank", name: "Card", provider: "manual" },
+      context,
+    );
+    const observe = (status: "connected" | "needs_reauth") =>
+      database.db
+        .update(financeAccounts)
+        .set({ kind: "debt", providerType: "credit", status })
+        .where(eq(financeAccounts.id, card.id));
+    await observe("connected");
+    const add = async (
+      accountId: string,
+      amount: number,
+      direction: "expense" | "income",
+      category: string,
+      date: string,
+      cardPayment: boolean,
+    ) => {
+      const created = await service.createTransaction(
+        {
+          accountId,
+          amount,
+          category,
+          categoryConfidence: null,
+          date,
+          direction,
+          merchant: `${category} ${amount}`,
+          notes: null,
+        },
+        context,
+      );
+      if (cardPayment)
+        await database.db
+          .update(financeTransactions)
+          .set({ providerCategoryDetailed: "LOAN_PAYMENTS_CREDIT_CARD_PAYMENT" })
+          .where(eq(financeTransactions.id, created.id));
+    };
+    await add(card.id, 40, "expense", "Shopping", "2026-07-08", false);
+    await add(checking.id, 300, "expense", "LOAN_PAYMENTS", "2026-07-10", true);
+    await add(card.id, 300, "income", "LOAN_PAYMENTS", "2026-07-11", true);
+    // No observed card received this one: it paid a card nohmi cannot see.
+    await add(checking.id, 77, "expense", "LOAN_PAYMENTS", "2026-07-12", true);
+    await reviewedCreateBudget(
+      service,
+      { category: "LOAN_PAYMENTS", limit: 500, month: "2026-07" },
+      context,
+    );
+
+    await expect(service.listOverview(cardUser.id, "2026-07")).resolves.toMatchObject({
+      refundCreditsThisMonth: 0,
+      spendingThisMonth: 117,
+    });
+    await expect(service.getBudgetStatus(cardUser.id, "2026-07")).resolves.toEqual([
+      expect.objectContaining({ spent: 77 }),
+    ]);
+    await expect(service.getBudgetPace(cardUser.id, "month")).resolves.toMatchObject({
+      cells: expect.arrayContaining([
+        // Cumulative: the settled payment and its receipt add nothing on the 10th and 11th.
+        expect.objectContaining({ date: "2026-07-11", spent: 40 }),
+        expect.objectContaining({ date: "2026-07-12", spent: 117 }),
+      ]),
+    });
+
+    // A card awaiting re-authentication observes no purchases, so nothing is left out.
+    await observe("needs_reauth");
+    await expect(service.listOverview(cardUser.id, "2026-07")).resolves.toMatchObject({
+      refundCreditsThisMonth: 300,
+    });
+    await expect(service.getBudgetStatus(cardUser.id, "2026-07")).resolves.toEqual([
+      expect.objectContaining({ spent: 77 }),
+    ]);
+  });
+
   it("uses posted net spending, preserves refunds, and exposes complete ledger health and export data", async () => {
     const [integrityUser] = await database.db
       .insert(users)
@@ -5892,6 +6291,154 @@ describe.sequential("finance service", () => {
     await database.db
       .delete(users)
       .where(inArray(users.id, [foreignOwner.id, crossOwnerReader.id, manualReader.id]));
+  });
+
+  it("keeps everyday spending out of bills and matches a known bill however its merchant is written", async () => {
+    const userId = crypto.randomUUID();
+    await database.db.insert(users).values({
+      id: userId,
+      displayName: "Bill finder",
+      email: `bills-${userId}@example.com`,
+      passwordHash: "hash",
+      planningTimezone: "UTC",
+    });
+    const context = { principal: financePrincipal(userId), requestId: "bill-finder" };
+    const service = createFinanceService({ db: database.db, now: () => now });
+    const account = await service.createAccount(
+      { balance: 5_000, institution: "Bank", kind: "cash", name: "Checking", provider: "manual" },
+      context,
+    );
+    const obligation = (
+      merchant: string,
+      source: "inferred" | "user",
+      status: "active" | "needs_review",
+    ) => ({
+      accountId: account.id,
+      amountTolerance: 500,
+      cadence: "monthly" as const,
+      confidence: source === "user" ? 9_000 : 8_200,
+      displayName: merchant,
+      expectedAmount: 165_000,
+      kind: "bill" as const,
+      merchant,
+      nextExpectedDate: "2026-08-01",
+      source,
+      status,
+      userId,
+    });
+    // The person's own rent, written in capitals, and an earlier mistaken guess about groceries.
+    await database.db
+      .insert(financeRecurringObligations)
+      .values([
+        obligation("RENT", "user", "active"),
+        { ...obligation("whole foods", "inferred", "needs_review"), expectedAmount: 10_920 },
+        { ...obligation("joe s pizza", "user", "active"), expectedAmount: 3_150 },
+      ]);
+    const charges: Array<[string, string, number]> = [
+      ["RENT", "Housing", 1_650],
+      ["Whole Foods", "Groceries", 109.2],
+      ["Joe's Pizza", "Dining", 31.5],
+      ["Hudson Table", "Dining", 69],
+      ["Con Edison", "Utilities", 84],
+    ];
+    for (const date of ["2026-04-01", "2026-05-01", "2026-06-01", "2026-07-01"])
+      for (const [merchant, category, amount] of charges)
+        await service.createTransaction(
+          {
+            accountId: account.id,
+            amount,
+            category,
+            categoryConfidence: 1,
+            date,
+            direction: "expense",
+            merchant,
+            notes: null,
+          },
+          context,
+        );
+    await service.refreshCashflowInsights(userId);
+
+    const bills = await service.listRecurringObligations(userId);
+    const byMerchant = new Map(bills.map((row) => [row.merchant, row]));
+    // One rent: the confirmed bill, not a second "rent" guessed from the same charges.
+    expect(bills.filter((row) => /rent/i.test(row.merchant))).toEqual([
+      expect.objectContaining({ merchant: "RENT", source: "user", status: "active" }),
+    ]);
+    // Groceries and restaurants are habits, not bills; the old guess is withdrawn.
+    expect(byMerchant.get("whole foods")).toMatchObject({ status: "cancelled" });
+    expect(byMerchant.has("hudson table")).toBe(false);
+    // What the person confirmed is never withdrawn.
+    expect(byMerchant.get("joe s pizza")).toMatchObject({ source: "user", status: "active" });
+    // A real bill is still found.
+    expect(byMerchant.get("con edison")).toMatchObject({
+      kind: "bill",
+      source: "inferred",
+      cadence: "monthly",
+    });
+  });
+
+  it("keeps the same inferred bill open on every refresh when a withdrawn twin exists", async () => {
+    const userId = crypto.randomUUID();
+    await database.db.insert(users).values({
+      id: userId,
+      displayName: "Stable bills",
+      email: `stable-bills-${userId}@example.com`,
+      passwordHash: "hash",
+      planningTimezone: "UTC",
+    });
+    const context = { principal: financePrincipal(userId), requestId: "stable-bills" };
+    const service = createFinanceService({ db: database.db, now: () => now });
+    const account = await service.createAccount(
+      { balance: 5_000, institution: "Bank", kind: "cash", name: "Checking", provider: "manual" },
+      context,
+    );
+    const bill = (merchant: string, status: "cancelled" | "needs_review", createdAt: Date) => ({
+      accountId: account.id,
+      amountTolerance: 700,
+      cadence: "monthly" as const,
+      confidence: 8_200,
+      displayName: "Con Edison",
+      expectedAmount: 8_400,
+      kind: "bill" as const,
+      merchant,
+      nextExpectedDate: "2026-08-01",
+      source: "inferred" as const,
+      status,
+      userId,
+      createdAt,
+    });
+    // A withdrawn guess, stored first, and the open bill for the same merchant.
+    const [withdrawn, open] = await database.db
+      .insert(financeRecurringObligations)
+      .values([
+        bill("CON EDISON", "cancelled", new Date("2026-05-01T00:00:00Z")),
+        bill("con edison", "needs_review", new Date("2026-06-01T00:00:00Z")),
+      ])
+      .returning();
+    for (const date of ["2026-04-03", "2026-05-03", "2026-06-03", "2026-07-03"])
+      await service.createTransaction(
+        {
+          accountId: account.id,
+          amount: 84,
+          category: "Utilities",
+          categoryConfidence: 1,
+          date,
+          direction: "expense",
+          merchant: "Con Edison",
+          notes: null,
+        },
+        context,
+      );
+    const statuses = async () =>
+      new Map((await service.listRecurringObligations(userId)).map((row) => [row.id, row.status]));
+    await service.refreshCashflowInsights(userId);
+    const first = await statuses();
+    await service.refreshCashflowInsights(userId);
+    const second = await statuses();
+    if (!open || !withdrawn) throw new Error("Missing bill fixture");
+    expect(first.get(open.id)).toBe("needs_review");
+    expect(first.get(withdrawn.id)).toBe("cancelled");
+    expect(second).toEqual(first);
   });
 
   it("builds an individual cash-flow profile, conservative paycheck stream, and high-confidence subscription", async () => {

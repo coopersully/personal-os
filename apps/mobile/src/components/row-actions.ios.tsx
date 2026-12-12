@@ -5,13 +5,14 @@ import {
   font,
   foregroundStyle,
   frame,
+  lineLimit,
 } from "@expo/ui/swift-ui/modifiers";
 import { useAssets } from "expo-asset";
 import { touchTarget, useTheme } from "../theme";
 import { icons, menuIcons } from "./icons";
 import { RowActionButton, type RowActionsProps } from "./row-action-button";
 /** One direct action; multiple actions use the system dropdown. */
-export function RowActions({ label, actions, placement }: RowActionsProps) {
+export function RowActions({ label, actions, placement, chevron }: RowActionsProps) {
   const t = useTheme();
   const ordered = [
     ...actions.filter((a) => !a.destructive),
@@ -43,7 +44,7 @@ export function RowActions({ label, actions, placement }: RowActionsProps) {
           <Text
             modifiers={[
               font({ size: 26, weight: "semibold" }),
-              foregroundStyle(placement === "header" ? "#202024" : t.ink),
+              foregroundStyle(t.ink),
               frame({
                 width: touchTarget,
                 height: touchTarget,
@@ -51,7 +52,7 @@ export function RowActions({ label, actions, placement }: RowActionsProps) {
               }),
             ]}
           >
-            ⋮
+            {chevron ? "⌄" : "⋮"}
           </Text>
         }
       >
@@ -66,7 +67,12 @@ export function RowActions({ label, actions, placement }: RowActionsProps) {
                   modifiers={[disabled(!!action.disabled)]}
                 >
                   <HStack>
-                    <Text modifiers={[foregroundStyle(action.destructive ? t.destructive : t.ink)]}>
+                    <Text
+                      modifiers={[
+                        lineLimit(1),
+                        foregroundStyle(action.destructive ? t.destructive : t.ink),
+                      ]}
+                    >
                       {action.label}
                     </Text>
                     {assets?.[index]?.localUri && (

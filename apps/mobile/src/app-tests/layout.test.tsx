@@ -1,4 +1,6 @@
 // @vitest-environment jsdom
+import { readdirSync } from "node:fs";
+import { resolve } from "node:path";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { PropsWithChildren } from "react";
 import { afterEach, expect, it, vi } from "vitest";
@@ -22,6 +24,7 @@ const h = vi.hoisted(() => ({
   mounts: [] as string[],
 }));
 vi.mock("../features/auth/context", () => ({
+  useOptionalAuth: () => null,
   AuthProvider: ({ children }: PropsWithChildren) => <>{children}</>,
   useAuth: () => ({ state: { status: h.status, user: h.user }, session: { restore: h.restore } }),
 }));
@@ -40,6 +43,7 @@ vi.mock("../features/tasks/data", async () => {
     },
   };
 });
+vi.mock("../features/links/opener", () => ({ LinkOpener: () => <div data-testid="links" /> }));
 vi.mock("sonner-native", () => ({ toast: { error: h.error } }));
 vi.mock("expo-router", () => ({
   Stack: Object.assign(({ children }: PropsWithChildren) => <>{children}</>, {
@@ -74,12 +78,19 @@ it("admits only the correct routes and remounts account data when the owner chan
   h.user = undefined;
   const { rerender } = render(<RootLayout />);
   expect(screen.getAllByTestId("route").map((node) => node.textContent)).toEqual(["sign-in"]);
+  // A link is opened only for a signed-in user; until then it waits in the queue.
+  expect(screen.queryByTestId("links")).not.toBeInTheDocument();
   h.status = "signedIn";
   h.user = { id: "one" };
   rerender(<RootLayout />);
   expect(screen.queryByText("sign-in")).not.toBeInTheDocument();
-  expect(screen.getByText("task-editor")).toBeVisible();
+  // Expo registers an omitted file as an unprotected route, including on a signed-out launch.
+  const privateRoutes = readdirSync(resolve("apps/mobile/src/app")).filter(
+    (file) => /^[a-z][a-z-]*\.tsx$/.test(file) && file !== "sign-in.tsx",
+  );
+  for (const file of privateRoutes) expect(screen.getByText(file.slice(0, -4))).toBeVisible();
   expect(screen.getByText("(workspaces)")).toBeVisible();
+  expect(screen.getByTestId("links")).toBeVisible();
   h.user = { id: "two" };
   rerender(<RootLayout />);
   expect(h.mounts).toEqual(["signed-out", "clear:signed-out", "one", "clear:one", "two"]);

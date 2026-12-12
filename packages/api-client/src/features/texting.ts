@@ -25,6 +25,43 @@ type Request = <T>(path: string, init?: RequestInit) => Promise<T>;
 
 export function createTextingApiClient(request: Request, toQuery: (query: object) => string) {
   return {
+    getManagerConversation: <W extends "mail" | undefined = undefined>(
+      timeZone: string,
+      before?: string,
+      workspace?: W,
+    ) =>
+      request<{
+        ready: boolean;
+        local: boolean;
+        upkeepConnected?: boolean;
+        thinking: boolean;
+        nextCheckAt?: string;
+        queued: number;
+        messages: (W extends "mail"
+          ? Pick<TextMessage, "id" | "text" | "direction">
+          : TextMessage)[];
+        before: string | null;
+      }>(
+        workspace
+          ? `/v1/mail/chat${before ? "?before=" + encodeURIComponent(before) : ""}`
+          : `/v1/manager/conversation?${toQuery({ timeZone, ...(before ? { before } : {}) })}`,
+        {
+          cache: "no-store",
+        },
+      ),
+    postManagerMessage: (input: {
+      id: string;
+      text: string;
+      recordOnly?: boolean;
+      workspace?: "mail";
+    }) =>
+      request<{ id: string }>(
+        input.workspace ? "/v1/mail/chat/messages" : "/v1/manager/conversation/messages",
+        {
+          method: "POST",
+          body: JSON.stringify(input.workspace ? { id: input.id, text: input.text } : input),
+        },
+      ),
     recoverTextingAgentRun: (runId: string, input: TextingAgentRecovery) =>
       request<TextingAgentStatus>(`/v1/texting/agent/runs/${encodeURIComponent(runId)}/recover`, {
         method: "POST",
@@ -35,6 +72,15 @@ export function createTextingApiClient(request: Request, toQuery: (query: object
         `/v1/texting/agent${input.beforeRun ? `?${toQuery(input)}` : ""}`,
         { cache: "no-store" },
       ),
+    listTextingAgentConnections: () =>
+      request<{ id: string; label: string }[]>("/v1/texting/agent/connections", {
+        cache: "no-store",
+      }),
+    registerTextingRoutine: (input: { connectionId: string; triggerId: string; token: string }) =>
+      request<{ id: string }>("/v1/texting/agent/routine", {
+        method: "PUT",
+        body: JSON.stringify(input),
+      }),
     configureTextingAgent: (input: TextingAgentSettingsInput) =>
       request<TextingAgentStatus>("/v1/texting/agent", {
         method: "PUT",
@@ -102,6 +148,12 @@ export function createTextingApiClient(request: Request, toQuery: (query: object
     },
     async disconnectTexting(): Promise<void> {
       await request<void>("/v1/texting", { method: "DELETE" });
+    },
+    async postConversationMessage(input: { id: string; text: string }): Promise<{ id: string }> {
+      return request("/v1/texting/conversation/messages", {
+        method: "POST",
+        body: JSON.stringify(input),
+      });
     },
     async getTextConversation(
       timeZone: string,

@@ -30,6 +30,7 @@ export const financeConversationReadinessSchema = z
         label: z.string().min(1).max(100),
         trigger: automationHostTriggerSchema,
         nextExpectedAt: isoDateTimeSchema.nullable(),
+        latestChatReplyAt: isoDateTimeSchema.optional(),
         latestRun: z
           .object({
             id: idSchema,
@@ -68,12 +69,31 @@ export const financeConversationReadinessSchema = z
   .strict();
 export type FinanceConversationReadiness = z.infer<typeof financeConversationReadinessSchema>;
 
-export const financeConversationRecordReferenceSchema = z
+const ordinaryReference = z
   .object({
-    kind: z.enum(["transaction", "account", "review_case", "contextual_question"]),
+    kind: z.enum([
+      "transaction",
+      "account",
+      "review_case",
+      "contextual_question",
+      "review_batch",
+      "budget_start_preview",
+      "review_batch_undo",
+    ]),
     id: idSchema,
   })
   .strict();
+const budgetReference = z
+  .object({ kind: z.literal("budget_plan"), id: idSchema, budgetVersionId: idSchema })
+  .strict();
+export const financeConversationRecordReferenceSchema = z.discriminatedUnion("kind", [
+  ordinaryReference,
+  budgetReference,
+]);
+const conversationDisplayedReferenceSchema = z.discriminatedUnion("kind", [
+  ordinaryReference.extend({ displayLabel: z.string().max(240).optional() }),
+  budgetReference,
+]);
 export const financeConversationMessageSchema = z
   .object({
     id: idSchema,
@@ -81,7 +101,7 @@ export const financeConversationMessageSchema = z
     authorKind: z.enum(["user", "agent"]),
     text: z.string().trim().min(1).max(10_000),
     caseId: idSchema.nullable(),
-    recordRefs: z.array(financeConversationRecordReferenceSchema).max(100),
+    recordRefs: z.array(conversationDisplayedReferenceSchema).max(100),
     runId: idSchema.nullable(),
     sourceMessageIds: z.array(idSchema).max(100),
     smsProvenance: z
@@ -106,6 +126,15 @@ export const financeConversationSendInputSchema = z
   })
   .strict();
 export type FinanceConversationSendInput = z.infer<typeof financeConversationSendInputSchema>;
+/** An attributed card is informational; it does not acknowledge a host turn or approve an effect. */
+export const financeConversationAgentCardInputSchema = z.strictObject({
+  text: z.string().trim().min(1).max(1200),
+  idempotencyKey: z.string().trim().min(1).max(200),
+  recordRefs: z.array(financeConversationRecordReferenceSchema).min(1).max(12),
+});
+export type FinanceConversationAgentCardInput = z.infer<
+  typeof financeConversationAgentCardInputSchema
+>;
 export const financeConversationBatchSchema = z
   .object({
     runId: idSchema,
@@ -163,6 +192,19 @@ export function projectFinanceConversationReadiness(input: {
   return { ...base, canSend: true, reason: "ready", recovery: "none" };
 }
 
+export const financeConversationHistoryQuerySchema = z
+  .object({
+    after: financeConversationSequenceSchema.optional(),
+    before: financeConversationSequenceSchema.optional(),
+    latest: z.literal("true").optional(),
+    limit: z.coerce.number().int().min(1).max(100).default(50),
+  })
+  .strict()
+  .refine(
+    (q) => [q.after, q.before, q.latest].filter((v) => v !== undefined).length <= 1,
+    "Choose one history direction.",
+  );
+
 export const financeConversationHistoryPageSchema = z
   .object({
     messages: z.array(financeConversationMessageSchema).max(100),
@@ -185,6 +227,7 @@ export const financeConversationReplyInputSchema = z
     idempotencyKey: z.string().trim().min(1).max(200),
     caseId: idSchema.nullable().default(null),
     sourceMessageIds: z.array(idSchema).min(1).max(100),
+    recordRefs: z.array(financeConversationRecordReferenceSchema).max(12).optional(),
   })
   .strict();
 export type FinanceConversationReplyInput = z.infer<typeof financeConversationReplyInputSchema>;
@@ -326,3 +369,21 @@ export const financeConversationEvidenceReadResultSchema = z.discriminatedUnion(
 export type FinanceConversationEvidenceReadResult = z.infer<
   typeof financeConversationEvidenceReadResultSchema
 >;
+
+/** A bounded chat turn has no financial run/effect authority. */
+export const financeConversationTurnPageSchema = z
+  .object({
+    turn: z
+      .object({
+        id: idSchema,
+        automationScheduleId: idSchema,
+        authorizationConnectionId: idSchema,
+        cutoffSequence: financeConversationSequenceSchema,
+        createdAt: isoDateTimeSchema,
+      })
+      .strict()
+      .nullable(),
+    messages: z.array(financeConversationMessageSchema).max(100),
+  })
+  .strict();
+export type FinanceConversationTurnPage = z.infer<typeof financeConversationTurnPageSchema>;

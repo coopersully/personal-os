@@ -17,7 +17,9 @@ it("exposes domain input fields instead of silently narrowing workspace mutation
     prepare_finance_budget_baseline_qualification:
       domain.prepareFinanceBudgetBaselineQualificationInputSchema,
     acknowledge_finance_conversation_batch: domain.financeConversationAcknowledgmentInputSchema,
+    acknowledge_finance_conversation_turn: domain.financeConversationAcknowledgmentInputSchema,
     reply_to_finance_conversation_batch: domain.financeConversationReplyInputSchema,
+    reply_to_finance_conversation_turn: domain.financeConversationReplyInputSchema,
     list_events: domain.eventListQuerySchema,
     get_finance_host_prompt_history: domain.automationHostPromptPageInputSchema,
     issue_finance_host_prompt: domain.automationHostPromptIssueInputSchema,
@@ -110,6 +112,7 @@ it("accounts for every typed workspace operation with an adapter or named semant
     "finance-activity",
     "mail",
     "mail-stewardship",
+    "mail-managed",
     "calendar",
     "tasks",
     "task-workspace",
@@ -150,6 +153,29 @@ it("requires every listed grant for multi-scope tools and hides all mutations fr
           false,
         );
       }
+  }
+});
+
+it("exposes manager reads, publications, and specialist handoffs with their distinct grants", async () => {
+  const entries = new Map(
+    (await discoverToolDictionary()).map(({ tool, definition }) => [tool.name, definition]),
+  );
+  const operations = [
+    ["get_today_dashboard", true, ["today:read"]],
+    ["get_today_glance", true, ["today:read"]],
+    ["get_weekly_check_in", true, ["today:read"]],
+    ["publish_today_dashboard", false, ["today:read", "today:publish"]],
+    ["save_weekly_check_in", false, ["today:read", "today:publish"]],
+    ["propose_schedule_decision", false, ["today:publish"]],
+    ["list_specialist_requests", true, ["today:delegate"]],
+    ["ask_workspace_specialist", false, ["today:delegate", "today:publish"]],
+    ["claim_specialist_request", false, ["today:delegate"]],
+    ["answer_specialist_request", false, ["today:delegate"]],
+  ] as const;
+  for (const [name, readOnly, requiredScopes] of operations) {
+    const entry = entries.get(name);
+    expect(entry, name).toMatchObject({ readOnly, requiredScopes });
+    if (!readOnly) expect(entry?.policy, name).toBe("approved_rule");
   }
 });
 

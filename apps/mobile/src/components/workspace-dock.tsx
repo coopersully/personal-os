@@ -2,6 +2,7 @@ import * as Haptics from "expo-haptics";
 import { router, usePathname } from "expo-router";
 import { type ComponentRef, useRef, useState } from "react";
 import { Animated, Platform, Pressable, StyleSheet, View } from "react-native";
+import { useMailUpkeep } from "../features/mail/data";
 import { useStablePan } from "../navigation/use-stable-pan";
 import { regionMotion, useWorkspaceMotion } from "../navigation/workspace-motion";
 import { workspacePages } from "../navigation/workspace-pages";
@@ -11,12 +12,21 @@ import { Icon } from "./icons";
 
 /** Persistent material boundary; only the controls inside it move. */
 export function WorkspaceDock() {
+  return usePathname().split("/")[1] === "mail" ? <MailDock /> : <Dock />;
+}
+function MailDock() {
+  const hosts = useMailUpkeep();
+  return <Dock hideDecisions={!hosts.data?.schedules.some((s) => s.state === "active")} />;
+}
+function Dock({ hideDecisions = false }: { hideDecisions?: boolean }) {
   const theme = useTheme();
   const path = usePathname();
   const owner = path.split("/")[1] as keyof typeof workspacePages;
-  const pages = workspacePages[owner];
+  const pages = hideDecisions
+    ? workspacePages[owner]?.filter((p) => p.name !== "review")
+    : workspacePages[owner];
   const page = path.split("/")[2] || "index";
-  const selected = owner === "settings" && page === "agents" ? "app" : page;
+  const selected = page;
   const motion = useWorkspaceMotion();
   const row = useRef<ComponentRef<typeof View>>(null);
   const bounds = useRef({ x: 0, y: 0, width: 0, height: 0 });

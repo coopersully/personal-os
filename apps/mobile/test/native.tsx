@@ -1,4 +1,4 @@
-import { type PropsWithChildren, type ReactNode, useState } from "react";
+import { type PropsWithChildren, type ReactNode, type Ref, useState } from "react";
 
 // Accessible event adapter for application behavior tests, not native layout/glass assertions.
 type Props = PropsWithChildren<{
@@ -14,8 +14,27 @@ export const StyleSheet = {
   absoluteFillObject: {},
 };
 export const useColorScheme = () => "light";
-export const useWindowDimensions = () => ({ width: 390, height: 844 });
-export const View = ({ children, testID }: Props) => <div data-testid={testID}>{children}</div>;
+export const useWindowDimensions = () => ({ width: 390, height: 844, fontScale: 1, scale: 3 });
+export const Keyboard = { addListener: () => ({ remove: () => {} }) };
+export const View = ({
+  children,
+  testID,
+  accessibilityRole,
+  accessibilityLabel,
+  role,
+  "aria-label": ariaLabel,
+}: Props & { role?: string; "aria-label"?: string }) => {
+  const label = ariaLabel ?? accessibilityLabel;
+  return (
+    <div
+      data-testid={testID}
+      role={role ?? accessibilityRole ?? (label ? "group" : undefined)}
+      {...(label ? { "aria-label": label } : {})}
+    >
+      {children}
+    </div>
+  );
+};
 export const Text = ({ children, accessibilityRole }: Props) =>
   accessibilityRole === "header" ? <h2>{children}</h2> : <span>{children}</span>;
 export const ScrollView = View;
@@ -32,12 +51,16 @@ export function Pressable({
   onHoverOut,
   disabled,
   accessibilityLabel,
+  accessibilityHint,
   accessibilityRole,
   accessibilityState,
   style,
+  ref,
 }: Props & {
+  accessibilityHint?: string;
+  ref?: Ref<HTMLButtonElement>;
   onPress?: () => void;
-  onLongPress?: () => void;
+  onLongPress?: (event: { nativeEvent: { pageX: number; pageY: number } }) => void;
   onHoverIn?: () => void;
   onHoverOut?: () => void;
   disabled?: boolean;
@@ -47,14 +70,18 @@ export function Pressable({
   if (typeof style === "function") style({ pressed });
   const semantics = {
     role: accessibilityRole ?? "button",
-    ...(accessibilityRole === "checkbox" || accessibilityRole === "radio"
+    ...(accessibilityRole === "checkbox" ||
+    accessibilityRole === "radio" ||
+    accessibilityRole === "switch"
       ? { "aria-checked": accessibilityState?.checked ?? false }
       : {}),
   };
   return (
     <button
+      ref={ref}
       type="button"
       aria-label={accessibilityLabel}
+      aria-description={accessibilityHint}
       {...semantics}
       aria-expanded={accessibilityState?.expanded}
       aria-pressed={accessibilityState?.selected}
@@ -62,7 +89,7 @@ export function Pressable({
       onClick={onPress}
       onContextMenu={(event) => {
         event.preventDefault();
-        onLongPress?.();
+        onLongPress?.({ nativeEvent: { pageX: event.pageX, pageY: event.pageY } });
       }}
       onMouseDown={() => setPressed(true)}
       onMouseUp={() => setPressed(false)}
@@ -83,7 +110,11 @@ export function TextInput({
   onSubmitEditing,
   editable,
   secureTextEntry,
+  accessibilityHint,
+  ref,
 }: {
+  accessibilityHint?: string;
+  ref?: Ref<HTMLInputElement>;
   value?: string;
   onChangeText?: (value: string) => void;
   accessibilityLabel?: string;
@@ -96,7 +127,9 @@ export function TextInput({
 }) {
   return (
     <input
+      ref={ref}
       aria-label={accessibilityLabel}
+      aria-description={accessibilityHint}
       placeholder={placeholder}
       value={value ?? ""}
       type={secureTextEntry ? "password" : "text"}

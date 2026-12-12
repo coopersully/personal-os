@@ -4,6 +4,7 @@ import type {
   CreateMailStewardshipFeedbackInput,
   MailDisposition,
   MailMaintenanceDispatchResult,
+  MailMaintenanceRequest,
   MailObligation,
   MailResponseBrief,
   MailReview,
@@ -12,7 +13,6 @@ import type {
   MailStewardshipQuestion,
   MailThreadStewardship,
   MaintenanceRun,
-  MaintenanceScope,
   PreviewMailResponseBriefInput,
   SetMailDispositionInput,
   UpdateMailObligationInput,
@@ -27,7 +27,7 @@ export function createMailStewardshipApiClient(request: Request) {
       const response = await request<{ status: MailStatus }>("/v1/mail/status");
       return response.status;
     },
-    async maintainMail(input: { scope: MaintenanceScope }): Promise<MailMaintenanceDispatchResult> {
+    async maintainMail(input: MailMaintenanceRequest): Promise<MailMaintenanceDispatchResult> {
       return request<MailMaintenanceDispatchResult>("/v1/mail/maintenance", {
         body: JSON.stringify(input),
         method: "POST",

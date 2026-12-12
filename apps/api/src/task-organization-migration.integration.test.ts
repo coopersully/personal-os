@@ -1,10 +1,11 @@
 import { access, rm } from "node:fs/promises";
 import { resolve } from "node:path";
 import { createDatabaseClient, type DatabaseClient, migrateDatabase } from "@personal-os/database";
+import { historicalMigrations } from "@personal-os/database/historical-migrations.fixture";
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import { migrationsWithout } from "./test-migrations.js";
 
-const migrationsFolder = resolve(process.cwd(), "packages/database/migrations");
+const migrationsFolder = historicalMigrations();
 const migrationPath = resolve(migrationsFolder, "0055_task_organization.sql");
 const reconciliationMigration = "0059_task_organization_reconciliation";
 const finalReconciliationMigration = "0073_task_organization_reconciliation";
@@ -356,7 +357,7 @@ describe.sequential("Task organization migration", { timeout: 15_000 }, () => {
     const database = await createIsolatedDatabase("task_organization_parallel_0055");
     const financeHistory = await migrationsWithout(
       migrationsFolder,
-      "ilo-task-organization-parallel-0055-",
+      "personal-os-task-organization-parallel-0055-",
       [
         "0055_task_organization",
         reconciliationMigration,
@@ -525,7 +526,7 @@ describe.sequential("Task organization migration", { timeout: 15_000 }, () => {
     await requireTaskOrganizationMigration();
     const database = await createIsolatedDatabase("task_organization_upgrade");
     const priorMigrations = await migrationsBeforeTaskOrganization(
-      "ilo-task-organization-upgrade-",
+      "personal-os-task-organization-upgrade-",
     );
     await migrateDatabase(database.db, priorMigrations);
 
@@ -681,7 +682,7 @@ describe.sequential("Task organization migration", { timeout: 15_000 }, () => {
     await requireTaskOrganizationMigration();
     const database = await createIsolatedDatabase("task_organization_oversized");
     const priorMigrations = await migrationsBeforeTaskOrganization(
-      "ilo-task-organization-oversized-",
+      "personal-os-task-organization-oversized-",
     );
     await migrateDatabase(database.db, priorMigrations);
     const insertedUser = await database.pool.query<{ id: string }>(

@@ -11,7 +11,9 @@ API contracts and existing ownership/revision rules continue to determine mutati
 A settings row reads as **entity icon (when meaningful) → label → current value → accessory**.
 Center all four vertically within the row. Give the label and value bounded, flexible width;
 long values truncate in the trigger and remain available in the picker. Labels may wrap without
-clipping, and larger accessibility type must grow the row. Use explicit accessible names containing
+clipping, and larger accessibility type must grow the row. At larger text sizes, shared navigation
+and read-only detail rows stack the label above the full-width value so neither becomes a narrow
+word column; retain the semantic icon, accessory and complete accessible name. Use explicit accessible names containing
 both the label and current value. Preserve disabled and selected states.
 
 Content cards are a different pattern: their identity icons, task checkboxes and trailing record
@@ -23,13 +25,60 @@ therefore be top-aligned on a project card and vertically centered in a Project 
 - `TitleField` owns the prominent, growing record name/title input.
 - `Field` owns a persistent label and its text input. Stacked labels and multiline notes are one
   field block, not a key/value row; multiline text starts at the top of its input.
-- `Choice` owns short finite choices. `SearchableChoice` owns entity association selection with
+- `Choice` owns finite single-selection choices using native popup menus on iOS. `SearchableChoice` owns entity association selection with
   the canonical entity icon, search, selection, cancellation, and a no-results state.
 - `ToggleRow` owns label/switch presentation. `DateField` owns the native date/time control.
 - `Section`/`Group` own rounded surfaces and inset seams. `FormBody` owns scroll and keyboard insets.
-- `styles.settingRow` defines the shared horizontal row geometry: minimum 56 points high,
-  16-point padding, 12-point gaps, vertically centered contents. Keep interactive targets at least
-  44 points. Use the theme's 4-point spacing scale and 16-point grouped-surface radius.
+- `formRow` (`components/forms/form-row.ts`) is the single row geometry: minimum 56 points high,
+  16-point side padding, 12-point vertical padding and gaps, vertically centered contents. Every
+  label/value, toggle, picker, navigation and action row uses it; `styles.settingRow` is an alias.
+  Keep interactive targets at least 44 points. Use the theme's 4-point spacing scale and 16-point
+  grouped-surface radius. Never give one screen's row its own padding.
+- Rows always sit inside a `Section`/`Group`. `SectionNote` owns explanatory or read-only copy in a
+  group (secondary, ink or warning), `SectionItem` gives a content row such as `RecordRow` the
+  group's side padding, and `SectionFootnote` sets copy under the group it explains.
+- `insetRow` is the same row for a surface that already pads its sides, such as a finance card.
+  When a shared row component (`EnumChoice`, `Field`, `ToggleRow`) sits in such a surface, wrap it
+  in `PaddedSurfaceRows` so it lines up with the surface's other rows instead of indenting twice.
+  `formBlock` is the padding of a stacked block: a label above its editor or chips.
+- An expanding row (date, time, tags, an inline finance editor) ends with `Actions`: one
+  right-aligned line of text `Action`s, dismissing command first and confirming command last.
+- `TitleField` owns the leading identity slot of a record title; do not position an icon beside it.
+
+### Shared chrome
+
+These live in `apps/mobile/src/components` and are the only way to build form and settings chrome:
+
+- `editorDismissOptions` declares a stack screen's leading Close, Cancel, Back or Done. On iOS it
+  is a native bar item, so UIKit owns the glass, label width and centered title. Do not pass a
+  custom view as `headerLeft`: the bar wraps it in a second, icon-sized glass capsule.
+- `editorActionsOptions` declares trailing record actions: none renders nothing (never an empty
+  glass circle), one is a native icon button, several use the shared ellipsis menu. It takes the
+  screen's theme so a destructive action stays red. Never set `headerRight: () => null`.
+- `SheetHeader` is the header of an in-content sheet. Both side slots reserve the wider side's
+  width, so the title is centered on the sheet and a long title truncates between the controls;
+  the title is hidden until both sides are measured. A sheet that can be abandoned keeps Close
+  or Cancel leading and passes its confirming control as `trailing`. A sheet that only confirms
+  puts Done on the trailing side with `dismiss="trailing"`.
+- Name the task in the stack header, such as “Edit transaction.” A record title keeps its spelling. A screen has one title: the bar names the kind of screen and the
+  page heading, when there is one, shows the record's own name. Never repeat the bar title as
+  the page heading; set the bar title to `""` when the page heading already says it.
+- `stackChromeOptions` is the `screenOptions` of every native stack. It sets the bar's interface
+  style from the app theme; a stack without it draws light glass controls under the dark theme.
+- The `SheetHeader` title grows with large text no further than the glass controls (1.3 times)
+  and shrinks to fit before it truncates.
+- `BackLink` is the in-page way back to a parent list shown in place rather than pushed on a
+  stack (a mailbox's conversations over the mailbox list). It draws the registry chevron
+  mirrored beside the parent's name; never type a "‹" character. A pushed screen uses the
+  native stack back button instead.
+- Retry and other text commands in a sheet or page (Try again, Retry loading) are the shared
+  `Action`, inside a `SettingsAccentProvider` for the workspace, not a hand-built pressable.
+- Rows in a workspace sheet or list page use the same groups as forms: `Group` or `Section`
+  owns the surface and seams, a `formRow` pressable or a `SectionItem` around a `RecordRow`
+  owns the padding (Calendars sheet, Mailboxes).
+- `GlassButton` is the one Liquid Glass button: a 44-point capsule for a text label, a 44-point
+  circle for a bar icon and a 56-point circle for the floating Save/Add. Labels are primary ink in
+  both appearances; callers may place it but cannot resize or recolor its label.
 
 Icons identify meaningful concepts, not every primitive setting. Resolve entity identities from
 `src/product/entities.ts`; List and Project retain their glyph across pages, pickers and editors.
@@ -140,25 +189,52 @@ Filters to open a focused sheet with compact labeled choices, followed by dates/
 insert configuration fields into the result list. Changes preview immediately; Done dismisses
 the sheet. Preserve list/project and fixed Tasks/Reminders scope; omit inapplicable type choices.
 
+Global task views narrow by List and by Project through the searchable choice sheet used when
+moving a task. A list or project browser and the Reminders view never offer these choices, so a
+fixed scope cannot be filtered away. Choosing a list keeps only that list's projects on offer and
+drops a project from another list; either choice returns tasks only and removes the Type choice.
+A project chosen on its own stays when its own list is then chosen.
+Both rows stay disabled until lists and projects have loaded, and while Type is Reminders. If
+that read fails, both read Unavailable beside a retry. If a later refresh fails, the choices
+already loaded stay usable beside the same retry, and the failure is the one Sonner error every
+failed read raises, never copy in the sheet. A selected list or project that is no
+longer offered stays in its row under its name, or as Unavailable when it cannot be read; the row
+and its chip always show the same label. Any list and Any project take no entity icon.
+
+Due within offers Today, Tomorrow and Next 7 days above the date pickers. Each is a whole-day
+range in the planning timezone, written to the same Due after and Due before bounds as the web
+presets. A shortcut or a due date picked by hand replaces a due state such as Today & overdue,
+and choosing a due state clears the range. A range edited by hand reads Custom range.
+
 Sort by and Group by are presentation choices, separate from matching filters. On iOS use native
 menu pickers with system selection marks, not check characters prefixed to option text. Describe
 choices in user language (Open & completed, Due date, Newest first), never raw enum values. Show
 the effective sort/group summary next to the result count, including inherited defaults.
 
 Active overrides/search use removable 44-point chips with readable values and explicit accessible
-remove labels. Dates are formatted for people. Reset filters preserves presentation and search;
+remove labels. Dates are formatted for people; a List or Project chip shows its name and a
+shortcut range is one chip (Due within: Tomorrow) that removes both bounds. Reset filters preserves presentation and search;
 Reset view returns to the destination's scope and saved defaults. Saving sort/group defaults is
 a distinct explicit action with Sonner feedback and existing revision safeguards.
 
 
-## Inline selection and dates
+## Selection menus and dates
 
-Short finite choices such as Priority expand below the setting row, with labels start-aligned
-and one plain selected check at the trailing edge. Selection collapses the options. Keep selected
-state accessible; do not prefix labels with check characters or center the options. Native
-sort/group menus remain appropriate for toolbar configuration. Searchable entity sheets remain
-appropriate for long collections: use the dictionary icon in the trigger and before each entity
-option, with selection at the trailing edge. An explicit None option is not an entity.
+Finite single-selection settings such as Priority, Mail conversation layout and list density use
+one compact label/value row that opens Apple's native popup menu on iOS. Compose the shared
+`EnumChoice` (also exported as `Choice`); SwiftUI Menu and Picker own Liquid Glass, placement,
+dismissal and adaptive selection marks. Do not expand enum options below the row or recreate the
+system popup with a custom glass sheet. Selection updates the visible value through the existing
+draft/autosave callback; do not change a screen's persistence or confirmation semantics.
+
+Vertically center the semantic field icon, leading label, trailing current value and accessory.
+Use neutral value foreground across workspaces and explicit field metadata for semantic icons;
+entity identities still come from the dictionary. Option labels start-align. Native iOS menus use
+the platform’s leading selection mark; non-iOS selection dialogs keep checks trailing. Preserve
+disabled states and accessible label/current-value names. Non-iOS uses an accessible bounded
+selection dialog. Page/view navigation retains its navigation controls;
+multiselect, date/time and long searchable entity associations retain their appropriate editors.
+This popup contract supersedes the earlier inline-enum expansion guidance.
 
 Use the shared DateField for due dates, reserved time, project targets and date filters. On iPhone,
 expand an Apple native inline calendar and, for timestamps, a native time wheel below the row;
@@ -183,5 +259,108 @@ not an exception to the goal of reversible actions.
 References: Apple's [Pickers](https://developer.apple.com/design/human-interface-guidelines/pickers)
 guidance favors contextual, predictably ordered selection and provides inline date and time
 styles. [Undo and redo](https://developer.apple.com/design/human-interface-guidelines/undo-and-redo)
-asks for predictable reversal and visible results. Our inline short-choice rows and Sonner actions
+asks for predictable reversal and visible results. Our native popup choices and Sonner actions
 are nohmi's application of those principles, not claims of native UIKit menu or undo-manager behavior.
+
+## Native Settings contracts
+
+Settings uses the account utility navigation tree in [mobile frontend standards](mobile-frontend.md#settings-navigation-target).
+Keep root search non-mutating: matching a preference opens its existing destination; it never saves,
+creates or grants access. Profile, Security & Access, Connections, Activity Log, Goals & Motives,
+Rituals, workspace configuration, Agents and app settings remain separate native-stack children.
+
+Independent preference writes use partial updates and the revision the person reviewed. Serialize
+writes shared by sibling editors; a rejection or uncertain result blocks further writes until an
+explicit reload/review. Keep the attempted value visible. Do not adopt a remote revision and replay
+an unreviewed draft. Dependent Profile, guidance, personal-record, ritual and financial-profile
+forms use explicit Save. Preserve their immutable editing baseline and untouched server fields.
+The existing Tasks preferences editor also retains one reviewed draft and explicit Save for its
+capture, sorting, grouping, row-detail and search controls. This native editor choice does not change
+the independent autosave contract of the other workspace preference rows.
+Close becomes Cancel after edits; confirm discard and block dismissal during pending writes.
+All dismissal paths, including system modal dismissal, use the same guard. Confirmation and a
+separate Save reconcile text-policy conflicts; an already-committed result must not produce a
+duplicate write. Current implementation gaps belong in the parity matrix rather than being
+reclassified as platform exceptions.
+
+Use searchable native sheets for timezone/place choices, the complete bundled timezone catalog
+filtered through available DateTimeFormat support, and native time/date controls. Keep the one
+account planning timezone; record editors do not create their own. A selected home place retains
+its coordinates and adopts its returned timezone. Credentials use secure inputs and remain only
+in their pending form; never persist an app-specific password, phone verification code or one-time
+agent token in a receipt. Failed writes retain safe drafts; accepted or discarded credential forms
+clear their secrets.
+
+Provider setup is an explicit browser handoff when no registered native return exists. Browser
+launch is not provider authorization; refresh authoritative connection state on return. Activity
+states its latest-100 contract and filters only that loaded history; detail omits private before/after
+payloads. iPhone due-alert permission/scheduling and server text-message policy are distinct
+capabilities. Sonner owns every discrete action and error, including explicit refresh commands.
+Routine native pull-to-refresh uses the native spinner, silent success and one Sonner error;
+it shows no loading or success toast. Successful background autosaves stay silent.
+Configuration state and correction controls are allowed inline,
+not action-result messages. Device acceptance never proves a visible banner, provider grant,
+SMS delivery or background execution.
+
+### Settings hierarchy and color ownership
+
+General Settings uses a neutral ink accent. A workspace's Settings subtree uses that workspace's
+accent, including child editors and guidance; Tasks color must not leak through reused controls.
+Root workspace destinations have framed identity icons tinted with their own workspace color.
+Labels stay leading and values trailing in compact centered rows. Long email addresses, timezone
+names and identifiers must remain inspectable through wrapping or the focused editor; missing
+artwork reserves its normal icon slot with a semantic fallback, never replacing the label.
+
+Peer views such as Goals, Completed and Motives use a compact horizontal view switcher rather
+than a vertical list of form choices. Activity separates compact filters from readable event rows;
+metadata and identifiers are disclosed on demand. Connections leads with account identity,
+services and actual status, then discloses sync details and consequential account actions.
+
+Connected-account rows use provider-supplied profile photos with initials when missing or failed.
+Account details open a native child page; they never expand inside the account list. Every Mail
+or Calendar service label in connection permissions and status includes its workspace icon.
+
+
+### Focused Settings detail pages
+
+Use the shared action, read-only detail and identity rows for Settings content. A discrete action's
+icon and label share one touch target; destructive actions are red, named and separated from
+ordinary settings. Provider connection rows render canonical brand artwork, retaining Google's
+required colors, rather than approximating logos. Provider photos use a safe initials fallback.
+Choose a provider before selecting that connection's Mail/Calendar permissions; choosing services
+never grants access before the existing authorization flow completes.
+
+Security lists readable device summaries and opens technical metadata/revocation on a native
+child page. Mark a session current only when the authenticated server response says `isCurrent`
+is true; user-agent, IP and missing metadata cannot establish identity. That session leads the
+page as "This iPhone" under This device; the rest follow under Other devices, most recently active
+first. The session API returns no device name or platform, so a name is only what the user agent
+supports: browser and operating system, "nohmi app" for the app's own signature, another client's
+product name, or "Unknown device". A device row stacks the name over one line of recency
+("Active 3 hours ago"); exact times, IP and the raw user agent stay on the child page. Sign out
+sits in its own group below the ordinary account actions. Invitations have separate
+list/create pages. Agents opens concise Connected agents, Setup, Reviews, Access and Review
+policy pages; setup material, token permissions and one-time secrets do not become a root-page wall.
+Agents copy says "permissions", never "scopes", and names permissions in plain language; a
+confirmation states what will happen in the same words as the screen it belongs to.
+All existing human authority, role checks, scope confirmations and secret-clearing guards remain.
+
+Notifications leads with device controls and links to separate Global and Finances text-policy
+editors. Each dependent editor has a floating Save outside its scroll body and retains explicit
+revision review/recovery. Deployment-unavailable Texting hides futile setup inputs but keeps actual
+masked connection/consent state, legal material, refresh and named disconnect available. A code
+already requested can still arrive; cancelling local setup never claims to recall it.
+
+Workspace preferences group search, behavior and shared web/desktop presentation. Name choices
+that affect other devices rather than suggesting that they change the iPhone layout. Say so when a
+shared choice does change iPhone: Tasks row details and "Include archived in search" apply to
+iPhone task rows and task search as well as the web app, and their notes say what each shows. Tasks opens
+its reviewed preferences editor directly, keeping guidance and device-notification links reachable.
+Mail rules and Calendar sources use compact record rows and native child detail pages. Accepted
+writes update the correct owner's cache; older reads cannot silently replace accepted state.
+
+Personal editors use the shared fields, switches, action rows and native date/time controls.
+Day multiselect opens a bounded native sheet with Done, not inline expanding settings rows.
+API date/time/day values retain their existing formats. While Save is pending, disable every draft
+input and reject queued native callbacks using the same synchronous save lock. Failed saves retain
+the submitted draft; later input must not disappear when an earlier request closes the editor.

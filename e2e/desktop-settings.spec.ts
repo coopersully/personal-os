@@ -145,6 +145,23 @@ for (const width of [390, 1100, 1440]) {
       for (const title of ["Layout", "Appearance", "Framing"]) {
         await expect(page.getByRole("region", { name: title, exact: true })).toHaveCount(1);
       }
+      if (width === 1100) {
+        await expect(page.getByRole("complementary", { name: "Agent chat" })).toBeVisible();
+        await expect
+          .poll(() =>
+            page.locator(".wallpaper-editor").evaluate((editor) => {
+              const settings = editor
+                .querySelector(".wallpaper-editor__settings")!
+                .getBoundingClientRect();
+              const preview = editor
+                .querySelector(".wallpaper-editor__preview")!
+                .getBoundingClientRect();
+              return settings.top >= preview.bottom;
+            }),
+          )
+          .toBe(true);
+        await page.getByRole("button", { name: "Hide agent chat" }).click();
+      }
       if (width >= 1100) {
         const settingsBounds = await page.locator(".wallpaper-editor__settings").boundingBox();
         const previewBounds = await page.locator(".wallpaper-editor__preview").boundingBox();

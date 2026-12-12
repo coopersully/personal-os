@@ -1,0 +1,8 @@
+User-agent: *
+Allow: /
+Disallow: /v1/
+Disallow: /login
+Disallow: /signup
+Disallow: /previews/
+
+Sitemap: https://nohmi.coopersully.me/sitemap.xml

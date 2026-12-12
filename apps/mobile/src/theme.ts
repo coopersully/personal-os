@@ -1,32 +1,39 @@
+import { colorRoles, radius, size, spacing } from "@personal-os/design-tokens/native";
 import { useColorScheme } from "react-native";
+import { useOptionalAuth } from "./features/auth/context";
 import { workspacePalette } from "./navigation/workspace-palette";
 
-// Native points mirror the documented 4-unit rhythm and 12px base radius.
-export const spacing = { xs: 4, sm: 8, md: 12, lg: 16, page: 20, xl: 24, xxl: 32 } as const;
-export const radius = { sm: 4, md: 6, control: 8, menu: 12, panel: 16 } as const;
-export const touchTarget = 44;
+// Spacing, radii and colors come from the shared design tokens; see docs/design/system.md.
+export { radius, spacing };
+export const touchTarget = size.touchTarget;
 
+const fill = colorRoles.light;
 const common = {
-  mail: "#d4005a",
-  tasks: "#7928ff",
-  calendar: "#005be6",
-  finances: "#007f3d",
+  mail: fill.workspaceFillMail,
+  tasks: fill.workspaceFillTasks,
+  calendar: fill.workspaceFillCalendar,
+  finances: fill.workspaceFillFinances,
+  // Text on a solid workspace fill. Native-only: the web theme forbids pure white.
   white: "#ffffff",
 };
 export function useTheme() {
-  const dark = useColorScheme() === "dark";
+  const system = useColorScheme();
+  const choice = useOptionalAuth()?.state.user?.theme ?? "system";
+  const dark = choice === "system" ? system === "dark" : choice === "dark";
+  // Theme preference is resolved here; the generated tokens only hold both themes' values.
+  const roles = colorRoles[dark ? "dark" : "light"];
   return {
     ...common,
     dark,
-    canvas: dark ? "#18181b" : "#faf9f7",
-    surface: dark ? "#27272b" : "#efeeeb",
-    ink: dark ? "#fafafa" : "#202024",
-    secondary: dark ? "#b4b4bd" : "#626268",
-    line: dark ? "#3b3b40" : "#dad8d3",
-    destructive: dark ? "#ff8190" : "#ba2944",
-    warning: dark ? "#efbe6a" : "#89501b",
-    success: dark ? "#71d5a0" : "#23784f",
-    information: dark ? "#78aaff" : "#235ec5",
+    canvas: roles.canvas,
+    surface: roles.surface,
+    ink: roles.foreground,
+    secondary: roles.foregroundSecondary,
+    line: roles.separator,
+    destructive: roles.destructive,
+    warning: roles.warning,
+    success: roles.success,
+    information: roles.information,
   };
 }
 export const workspaces = [

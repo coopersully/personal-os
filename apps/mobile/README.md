@@ -2,12 +2,21 @@
 
 Expo SDK 58 supplies a React Native application with iOS and web targets. The native
 shell uses authenticated API sessions, workspace-specific native tabs and Apple's Liquid Glass
-on supported iOS versions. Tasks includes tasks, reminders, lists, projects, filters, history,
-archive and trash. Other workspaces remain previews; they do not yet provide web feature parity.
-The existing web and Tauri desktop UI remain separate consumers of shared domain/API contracts.
+on supported iOS versions. Tasks includes tasks, reminders, lists, projects (active, completed
+and cancelled), filters, history, archive and trash. Finance includes Overview, Spending, Plan, Accounts and Assistant read workflows,
+plus category/notes editing, category budget limits and conversation sending. Today combines live
+Tasks and Finance reads with a time/weather hero and optional foreground location. Other workspace experiences
+retain their existing preview boundaries. Full Finance web parity (creation, approvals, imports and automation configuration)
+remains in progress.
+On web, this Expo project now renders the full nohmi web UI from `apps/web` instead of the native
+screens; Vite still builds the production PWA and the Tauri desktop UI. See the
+[Expo web migration](../../docs/engineering/expo-web-migration.md) for how that works and what remains.
 
 Sessions use SecureStore; domain reads stay in memory and writes require connectivity. Encrypted
-offline caching and Universal Links are not implemented in this increment. Device notifications
+offline caching is not implemented in this increment. Signed builds claim nohmi record links on
+their HTTPS web origin (Universal Links); see "nohmi web links" in the mobile frontend standards
+and "iPhone Universal Links" in `docs/engineering/external-boundary-reliability.md` for what
+must be true outside the repository before a link opens the app. Device notifications
 schedule up to 50 future deadlines locally and reconcile while the app is active; web edits made
 while it is closed are not pushed to the device. See the mobile frontend standards and native API
 boundary documentation for the current scope.
@@ -23,7 +32,8 @@ From the repository root:
 ```sh
 pnpm install --frozen-lockfile
 pnpm --filter @personal-os/mobile start
-pnpm --filter @personal-os/mobile web
+pnpm --filter @personal-os/mobile web          # the shared web UI on Expo web
+pnpm --filter @personal-os/mobile export:web
 pnpm --filter @personal-os/mobile typecheck
 pnpm --filter @personal-os/mobile export
 ```
@@ -40,10 +50,40 @@ pnpm --filter @personal-os/mobile archive
 ```
 
 The Release simulator build needs no signing identity. Archive uses Xcode automatic signing
-for John Cooper (`7J7HDVDCKQ`), bundle ID `app.personal-os.mobile`, version `0.1.0`, build `4`.
+for John Cooper (`7J7HDVDCKQ`), bundle ID `app.personal-os.mobile`, version and build number from `app.json`.
 Archive builds explicitly bind to `https://nohmi-api.coopersully.me`, reject development API
 overrides and disable dotenv loading. Verify the signed archive against the committed source.
 Increment `ios.buildNumber` before every new App Store Connect upload and regenerate native files.
+An archive carries the `applinks:nohmi.coopersully.me` associated-domains entitlement, so the
+App ID needs the Associated Domains capability. Automatic signing is expected to add it; if the
+archive fails on the provisioning profile, enable the capability for `app.personal-os.mobile` in
+the Apple developer portal and archive again.
+
+## Widgets and Siri
+
+`targets/widgets` is the iPhone widget extension. `@bacons/apple-targets` adds it to the generated
+Xcode project on every prebuild; edit the Swift there or `expo-target.config.js`, never `ios/`.
+Files in `targets/widgets/_shared` also build into the app. `MailGlance.swift` there is a symlink to
+the Mac widget's copy, so both platforms decode the glance the same way.
+`plugins/with-app-shortcuts.cjs` builds `native/app-shortcuts` into the app, because App Shortcuts
+must be registered by the app, and an app has one provider (`NohmiShortcuts`). Mail and Calendar
+may each use at most their two phrases; the app may register at most 10.
+`_shared/CalendarToday.swift` mirrors the Mac's `CalendarNow` (it lives inside the Mac snapshot
+file, so it cannot be shared by symlink); keep the two in step. "Hide titles on the Lock Screen" in
+Calendar settings is a device-only App Group value, written in
+`src/features/widgets/calendar-widget-settings.ios.tsx`.
+
+A due ritual whose Live Activity setting is on shows as a Live Activity ("Morning check-in · ready ·
+3 steps"). The widget target draws it (`RitualLiveActivity.swift`); the local module
+`modules/ritual-activity` starts, updates and ends it. The Today ritual card calls
+`syncRitualLiveActivity(ritual | null)` from `src/features/widgets/ritual-live-activity.ios.ts`
+whenever the due ritual changes, and with null once it is done, skipped or over. Both sides build one attributes type through
+symlinks to `apps/desktop/macos/Sources/PersonalOsNative/RitualActivityModel.swift`.
+
+Signing needs the `app.personal-os.mobile.widgets` App ID. Both App IDs need the
+`group.app.personal-os.mobile` App Group. The Keychain group `$(AppIdentifierPrefix)app.personal-os.mobile`
+is the app's own identifier, so existing Keychain items are unaffected. The app shares its session
+with widgets in `src/features/widgets/mail-widget-session.ios.ts`.
 
 ## TestFlight
 
@@ -68,6 +108,13 @@ using Xcode’s authenticated account. This export is restricted to internal Tes
 Build commands never upload automatically, and there is no OTA update channel. The app uses standard platform HTTPS and SecureStore cryptography; reassess export compliance
 when adding cryptographic capabilities. Native SDK privacy
 manifests are generated during prebuild; reassess declared collection on every added SDK.
+
+Plaid Link (`react-native-plaid-link-sdk` 13.5, an autolinked Expo module with no config plugin)
+vendors LinkKit 7.4 and that framework's own `PrivacyInfo.xcprivacy`: UserDefaults access (reason
+CA92.1) and a User ID collected for app functionality, linked to the person and not used for
+tracking. The App Store Connect privacy answers must be reassessed against that before the next
+upload; the release owner does this, and it is not automated. The module needs iOS 15.1 and a
+regenerated native project with `pod install`; a build made before it was added cannot open Link.
 
 ## External boundary
 
@@ -143,7 +190,8 @@ workspace. `src/navigation/workspace-pages.ts` mirrors the web's
 - Tasks: today, views, pinned, history.
 - Mail: inbox, mailboxes.
 - Finances: overview, money, planning, manage.
-- Settings: account, personal, workspaces, app (opened by the account icon).
+- Settings is an account utility entered through the account menu, with a searchable grouped root
+  and native-stack detail pages. It has no bottom app bar or Settings tabs.
 - Today and Calendar: no bottom bar, matching the web contract.
 
 These destinations are route shells with titles only. They do not implement the sidebar groups'
@@ -194,8 +242,8 @@ or put human credentials in browser storage to make local previews work.
 
 Expo export/typecheck and session lifecycle unit tests cover local correctness.
 A real account sign-in, cold restart, foreground expiry and logout on a physical
-phone remain release smoke checks. Domain screens still contain sample data or empty
-shells: authentication does not imply live Mail/Tasks/Finance data integration.
+phone remain release smoke checks. Workspace screens and the header search read live
+account data; only the unlinked preview settings and monitoring screens show example content.
 
 The iOS workspace selector uses an Expo UI SwiftUI Menu with an inline Picker.
 The system supplies its glass presentation, selection checkmark and dismissal; the
@@ -207,3 +255,82 @@ control rendered with SwiftUI glassEffect and a moving glass selection capsule.
 The app owns drag routing and haptics; Apple supplies actual material and animation.
 It opens below the search field, keeps icons aligned, and supports direct dragging
 from the closed trigger as well as tap-open/tap-select. Bottom tabs remain NativeTabs.
+
+## Native Settings candidate scope
+
+The source includes account Profile (identity, planning timezone/hours, home place and workspace
+setup choices), Security & Access (sessions, password reset, owner-gated invitations), Connections,
+Activity Log, persisted shared appearance and installed version/build. Personal Goals & Motives
+and morning/evening Ritual configuration/history are domain-owned children. Workspace and Agent
+settings reuse authenticated typed APIs and existing permissions, revisions and Finance outcomes.
+Field/action classification, including current gaps and shared preferences consumed by other
+devices, is tracked in the COO-211 — Mobile Settings delivery record.
+
+Google/X setup uses an explicitly confirmed browser handoff and authoritative status refresh;
+iCloud uses a secure app-specific-password form. Texting enrollment requires current consent and
+explicit verification; an interrupted pending challenge survives background/foreground within the
+mounted form. No provider callback or raw phone/code persistence is added.
+Notifications reuse existing on-device task/reminder scheduling separately from global/Finance
+server text-message policy. Desktop widgets, wallpaper, pets, login lifecycle and desktop alert
+preferences stay desktop-specific. Activity loads at most the latest 100 events and never invents
+cursor pagination or exposes private audit payloads.
+
+This section describes current source scope, not a shipped/TestFlight or production-provider
+acceptance receipt. Focused tests, native simulator evidence, the frozen-candidate verifier,
+protected delivery and an installable TestFlight build are separate gates. Settings source uses
+partial/revisioned saves, retained-draft recovery and Sonner feedback as specified by
+`docs/design/mobile-forms.md` and `docs/design/feedback.md`.
+
+
+The approved Settings refinement source adds canonical native provider artwork and provider-first
+connection setup; focused Security/Agents/policy detail trees; shared personal editors with bounded
+day sheets; grouped workspace preferences and accepted-write cache publication. Human session
+listing adds server-derived `isCurrent`; an older API omitting it remains compatible and receives no
+inferred current-device badge. Native-stack status-bar ownership requires the generated iOS
+controller-based flag. Routine pull refresh uses a spinner and Sonner errors without success toasts.
+These are source contracts; installable build and production acceptance require separate receipts.
+
+## Native Finance push candidate
+
+Finance notifications have a separate, explicit per-account opt-in in Settings → Notifications.
+iOS permission alone does not opt in. The native adapter uses Apple's APNs device token from
+`getDevicePushTokenAsync`, never an Expo push token or Expo delivery service. It re-registers on
+foreground and token rotation, unregisters when permissions are revoked or consent is disabled,
+and fences asynchronous results by the human-session epoch. Successful background synchronization stays silent; failures use a deduplicated Sonner error.
+Explicit changes update one Sonner toast. Existing local Task due scheduling
+and server text-message preferences retain their separate controls and lifecycles.
+
+`PERSONAL_OS_APNS_ENVIRONMENT=sandbox|production` is trusted native build configuration;
+`app.config.ts` embeds it in Expo extra and the APNs entitlement. A missing value disables the
+Finance toggle. The archive environment explicitly sets `production`, independently of `__DEV__`.
+After changing this value, regenerate/rebuild native code; changing JS alone cannot change the
+signed entitlement or provisioning profile. The APNs key, Apple App ID capability, signing profile,
+and backend environment/topic must agree. Device tokens remain private authenticated API inputs.
+
+Payload data is limited to `{version: 1, kind: "finance", eventId, audience}`. Taps require a
+matching current registration audience and an authenticated event lookup bound to this installation
+before opening Conversation or Activity in the existing Finance assistant. Attention updates open
+an authenticated native detail that rereads the current source summary/status and offers its
+server-generated existing web review destination plus Finance chat. It does not introduce native
+approval controls. Resolved or replaced notifications explain that the update is unavailable.
+Web handoff revalidates the source and only permits the configured `EXPO_PUBLIC_APP_URL` origin
+and supported Finance paths. Archive builds bind that origin to production; synthetic QA must set
+it to the synthetic API's configured app origin. Payloads never carry money, transcript text, an
+owner ID or a raw account/session token. Logout/account replacement removes response and token
+listeners, invalidates outstanding callbacks and clears presented Finance notifications; the server
+revokes session-bound registrations on logout. Previously delivered OS banners may already have
+been visible; the app cannot retract information the OS already presented.
+
+Provider acceptance, APNs delivery and physical-device presentation remain separate evidence.
+Unit and mounted tests establish callback isolation, opt-in, routing and toast delivery. Simulated
+notification injection establishes routing only. A signed production build on a physical device
+is required to establish the actual production APNs registration/delivery path. Native permission
+requests can await human action; device token acquisition has a 15-second deadline; network and native token failures keep opt-in unsuccessful and
+are retried by explicit action or subsequent foreground synchronization for saved consent.
+
+Mail uses the same APNs installation and session lifecycle as Finance, with independent device
+consent. In Mail settings, enable **Allow Mail notifications** on the iPhone and choose the events
+to receive. The API publishes events transactionally when a new inbox message is synced, a managed
+reply is confirmed, the agent replies in Mail chat, or an inbox summary is published. APNs receives
+generic notification text and opaque identifiers. Opening an alert rechecks account access and
+source availability before navigating to Mail. Apply migration 0163 before deploying these paths.

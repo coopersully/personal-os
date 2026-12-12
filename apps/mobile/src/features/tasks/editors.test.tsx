@@ -15,12 +15,14 @@ const h = vi.hoisted(() => ({
   params: {} as Record<string, string>,
   record: undefined as unknown,
   isError: false,
+  loadError: undefined as unknown,
   resourceError: false,
   liveQueries: false,
   headerOptions: {} as { headerLeft?: () => ReactNode; headerRight?: () => ReactNode },
   timezone: "America/New_York" as string | undefined,
   back: vi.fn(),
   replace: vi.fn(),
+  canGoBack: vi.fn(() => true),
   refetch: vi.fn(),
   success: vi.fn(),
   error: vi.fn(),
@@ -61,6 +63,8 @@ const h = vi.hoisted(() => ({
 vi.mock("react-native", () => {
   const Box = ({ children }: PropsWithChildren) => <div>{children}</div>;
   return {
+    useWindowDimensions: () => ({ width: 390, height: 844, fontScale: 1, scale: 3 }),
+    Keyboard: { addListener: () => ({ remove: () => {} }) },
     View: Box,
     Text: Box,
     ScrollView: Box,
@@ -156,7 +160,7 @@ vi.mock("expo-glass-effect", () => ({
   isLiquidGlassAvailable: () => false,
 }));
 vi.mock("expo-router", () => ({
-  router: { back: h.back, replace: h.replace },
+  router: { back: h.back, replace: h.replace, canGoBack: h.canGoBack },
   useLocalSearchParams: () => h.params,
   usePathname: () => "/task-editor",
   Stack: {
@@ -181,7 +185,10 @@ vi.mock("../../components/icons", () => ({
   Icon: ({ name }: { name: string }) => <span data-icon={name} />,
 }));
 vi.mock("../auth/context", () => ({
-  useAuth: () => ({ state: { user: { planningTimezone: h.timezone } } }),
+  useOptionalAuth: () => null,
+  useAuth: () => ({
+    state: { status: "signedIn", user: { id: "user-a", planningTimezone: h.timezone } },
+  }),
 }));
 vi.mock("sonner-native", () => ({
   toast: { success: h.success, error: h.error, loading: h.loading },
@@ -203,6 +210,8 @@ vi.mock("@tanstack/react-query", async () => {
             data: h.record,
             isPending: !h.record && !h.isError,
             isError: h.isError,
+            error: h.loadError,
+            errorUpdatedAt: h.isError ? 1 : 0,
             isSuccess: !!h.record && !h.isError,
             isFetchedAfterMount: !!h.record || h.isError,
             refetch: h.refetch,
@@ -212,7 +221,13 @@ vi.mock("@tanstack/react-query", async () => {
     useQueryClient: () => {
       const useSelectedClient = h.liveQueries
         ? real.useQueryClient
-        : () => ({ invalidateQueries: vi.fn(), refetchQueries: vi.fn() });
+        : () => ({
+            invalidateQueries: vi.fn(),
+            refetchQueries: vi.fn(),
+            cancelQueries: vi.fn(async () => {}),
+            setQueryData: vi.fn(),
+            removeQueries: vi.fn(),
+          });
       return useSelectedClient();
     },
   };
@@ -251,10 +266,12 @@ beforeEach(() => {
   h.params = {};
   h.record = undefined;
   h.isError = false;
+  h.loadError = undefined;
   h.resourceError = false;
   h.liveQueries = false;
   h.headerOptions = {};
   h.timezone = "America/New_York";
+  h.canGoBack.mockReturnValue(true);
   vi.stubGlobal(
     "confirm",
     vi.fn(() => true),
@@ -1015,7 +1032,7 @@ it.each([
     </MobileDataProvider>,
   );
   expect(screen.queryByLabelText("Title")).not.toBeInTheDocument();
-  expect(h.headerOptions.headerRight?.()).toBeNull();
+  expect(h.headerOptions.headerRight).toBeUndefined();
   let finish!: (value: unknown) => void;
   get.mockImplementationOnce(
     () =>
@@ -1030,7 +1047,7 @@ it.each([
     </MobileDataProvider>,
   );
   expect(screen.queryByLabelText("Title")).not.toBeInTheDocument();
-  expect(h.headerOptions.headerRight?.()).toBeNull();
+  expect(h.headerOptions.headerRight).toBeUndefined();
   await waitFor(() => expect(get).toHaveBeenCalledTimes(3));
   await act(async () => finish({ ...original, title: "Updated task", name: "Updated list" }));
   await waitFor(() =>
@@ -1038,4 +1055,96 @@ it.each([
       kind === "task" ? "Updated task" : "Updated list",
     ),
   );
+});
+
+it("closes an unavailable existing container without inventing an editable record", () => {
+  h.params = { kind: "list", id: garden.id };
+  h.isError = true;
+  render(<ContainerEditorScreen />);
+  expect(screen.queryByLabelText("Title")).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Close" }));
+  expect(h.back).toHaveBeenCalledOnce();
+  expect(h.api.updateTaskList).not.toHaveBeenCalled();
+});
+it("retains a reviewed list appearance in the draft and submits its identity only on Save", async () => {
+  h.params = { kind: "list" };
+  render(<ContainerEditorScreen />);
+  fireEvent.change(screen.getByLabelText("Title"), { target: { value: "Home improvements" } });
+  fireEvent.click(screen.getByRole("button", { name: "Edit list icon and color" }));
+  fireEvent.click(screen.getByRole("button", { name: "home icon" }));
+  fireEvent.click(screen.getByRole("button", { name: "#22c55e" }));
+  fireEvent.click(screen.getByRole("button", { name: "Done" }));
+  expect(h.api.createTaskList).not.toHaveBeenCalled();
+  fireEvent.click(save());
+  await waitFor(() =>
+    expect(h.api.createTaskList).toHaveBeenCalledWith(
+      expect.objectContaining({ name: "Home improvements", icon: "home", color: "#22c55e" }),
+    ),
+  );
+});
+
+it.each([
+  [true, 403],
+  [true, 404],
+  [false, 410],
+])("recovers a Today task that can no longer load (history %s, status %s)", (history, status) => {
+  h.params = { kind: "task", id: garden.id, from: "today", readOnly: "0" };
+  h.isError = true;
+  h.loadError = new ApiClientError({ status, code: "not_found", message: "Not found" });
+  h.canGoBack.mockReturnValue(history);
+  render(<TaskEditorScreen />);
+  expect(h.error).toHaveBeenCalledOnce();
+  expect(h.error).toHaveBeenCalledWith("This task is no longer available.");
+  if (history) expect(h.back).toHaveBeenCalledOnce();
+  else expect(h.replace).toHaveBeenCalledWith("/today");
+  expect(screen.queryByRole("button", { name: "Retry loading" })).not.toBeInTheDocument();
+});
+it("keeps a transient load failure retryable with one Sonner error", () => {
+  h.params = { kind: "task", id: garden.id, from: "today" };
+  h.isError = true;
+  h.loadError = new ApiClientError({ status: 503, code: "unavailable", message: "Down" });
+  render(<TaskEditorScreen />);
+  expect(h.error).toHaveBeenCalledOnce();
+  expect(h.back).not.toHaveBeenCalled();
+  expect(screen.getByRole("button", { name: "Retry loading" })).toBeVisible();
+});
+it("returns a completed Today task to Today when there is no history to go back through", async () => {
+  h.params = { kind: "task", id: garden.id, from: "today", readOnly: "0" };
+  h.record = existingTask();
+  h.canGoBack.mockReturnValue(false);
+  h.api.completeTask.mockResolvedValue({ ...existingTask(), lifecycle: "completed", revision: 5 });
+  render(<TaskEditorScreen />);
+  fireEvent.click(screen.getByRole("button", { name: "Record actions" }));
+  fireEvent.click(screen.getByRole("button", { name: "Complete" }));
+  await waitFor(() => expect(h.replace).toHaveBeenCalledWith("/today"));
+  expect(h.back).not.toHaveBeenCalled();
+  expect(h.api.completeTask).toHaveBeenCalledWith(garden.id, { expectedRevision: 4 });
+  expect(h.success).toHaveBeenCalledWith(
+    "Task completed",
+    expect.objectContaining({ id: "action" }),
+  );
+});
+it("keeps the editor open on a completion conflict and shows the current lifecycle", async () => {
+  h.params = { kind: "task", id: garden.id, from: "today" };
+  h.record = existingTask();
+  h.api.completeTask.mockRejectedValue(
+    new ApiClientError({ status: 409, code: "conflict", message: "Changed" }),
+  );
+  h.api.getTask.mockResolvedValue({ ...existingTask(), lifecycle: "cancelled", revision: 5 });
+  render(<TaskEditorScreen />);
+  fireEvent.click(screen.getByRole("button", { name: "Record actions" }));
+  fireEvent.click(screen.getByRole("button", { name: "Complete" }));
+  await waitFor(() =>
+    expect(h.error).toHaveBeenCalledWith("This task changed elsewhere", {
+      id: "action",
+      description: "It is already cancelled.",
+    }),
+  );
+  expect(h.back).not.toHaveBeenCalled();
+  expect(h.api.completeTask).toHaveBeenCalledOnce();
+  expect(
+    screen.getByRole("button", { name: "Reload current record (discard draft)" }),
+  ).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: "Record actions" }));
+  expect(screen.getByRole("button", { name: "Reopen" })).toBeDisabled();
 });

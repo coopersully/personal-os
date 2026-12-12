@@ -1,4 +1,1 @@
-import { WorkspaceTabs } from "../../../components/workspace-tabs";
-export default function Layout() {
-  return <WorkspaceTabs workspace="mail" />;
-}
+export { MailNavigation as default } from "../../../features/mail/mail-navigation";

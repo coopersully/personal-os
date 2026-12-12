@@ -18,8 +18,10 @@ import {
   financeAccounts,
   financeProviderItems,
   financeTransactions,
+  mailMessages,
   mailReviews,
   mailRuleWorkItems,
+  mailSenderSignals,
   mailStewardshipQuestions,
   mailThreadDispositions,
   mailThreads,
@@ -28,6 +30,7 @@ import {
   notificationIntents,
   notificationPreferences,
   reminders,
+  sessions,
   taskLists,
   taskProjects,
   textMessages,
@@ -43,7 +46,7 @@ import type { EmailMessage } from "./email-delivery.js";
 import { GooglePubSubAuthError } from "./google-pubsub-auth.js";
 import { DEMO_QA_PASSWORD, loadQaFixtures, qaFixtureAccounts } from "./qa-fixtures.js";
 import { createRuntimeLifecycle, type RuntimeLifecycle } from "./runtime-lifecycle.js";
-import { encryptJson, verifyPassword } from "./security.js";
+import { encryptJson, hashToken, verifyPassword } from "./security.js";
 
 const invalidLowercasePassword = ["alllowercase", "123", "!"].join("");
 
@@ -55,11 +58,30 @@ type RequestOptions = {
   rawBody?: string;
 };
 
-describe.sequential("ilo API", () => {
+describe.sequential("Personal OS API", () => {
   it("serves public desktop distribution status without requiring a session", async () => {
     const response = await app.request("/v1/desktop-release");
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({ status: "disabled", release: null });
+  });
+
+  it("drains idle communication schedulers and refuses further dispatch after quiesce", async () => {
+    const tick = createApp({ db: database.db, config: appConfig });
+    const finances = tick.runFinanceNotifications();
+    expect(tick.runFinanceNotifications()).toBe(finances);
+    const mailScans = tick.runFinanceMailScans();
+    expect(tick.runFinanceMailScans()).toBe(mailScans);
+    await Promise.all([
+      finances,
+      mailScans,
+      tick.dispatchNativePush(),
+      tick.dispatchDueMailMaintenance(),
+      tick.superviseICloudMail(),
+    ]);
+    tick.quiesceTextingRecovery();
+    expect(tick.runFinanceNotifications()).toBeNull();
+    expect(tick.dispatchNativePush()).toBeNull();
+    expect(tick.runFinanceMailScans()).toBeNull();
   });
 
   let container: StartedPostgreSqlContainer;
@@ -146,6 +168,7 @@ describe.sequential("ilo API", () => {
     database = createDatabaseClient(container.getConnectionUri());
     await migrateDatabase(database.db, resolve(process.cwd(), "packages/database/migrations"));
     appConfig = {
+      mcpInternalSecret: "test-mcp-internal",
       allowedOrigins: ["https://app.example.com"],
       apiBaseUrl: "https://api.example.com",
       apiShutdownTimeoutMs: 105_000,
@@ -158,8 +181,8 @@ describe.sequential("ilo API", () => {
       googleCalendarPushEnabled: true,
       googleCalendarWebhookUrl:
         "https://api.example.com/v1/connectors/google/calendar/notifications",
-      googleGmailPubsubSubscription: "projects/ilo/subscriptions/gmail-push",
-      googleGmailPubsubTopic: "projects/ilo/topics/gmail-push",
+      googleGmailPubsubSubscription: "projects/personal-os/subscriptions/gmail-push",
+      googleGmailPubsubTopic: "projects/personal-os/topics/gmail-push",
       googleGmailPushAudience: "https://api.example.com/v1/connectors/google/gmail/notifications",
       googleGmailPushEnabled: true,
       googleGmailPushServiceAccount: "pubsub@example.iam.gserviceaccount.com",
@@ -3879,6 +3902,36 @@ describe.sequential("ilo API", () => {
       });
     });
 
+    it("a completion retried after a lost acknowledgement applies once and rereads as completed", async () => {
+      // NOH-146: the client contract completes at the revision the person saw, treats a lost
+      // response as unknown, retries with the same revision and reconciles by rereading.
+      const task = await createTask("Lost acknowledgement Task");
+      const first = await taskRequest(`/v1/tasks/${task.id}/complete`, {
+        body: { expectedRevision: task.revision },
+      });
+      // The response is lost in transit; the client never reads it.
+      expect(first.status).toBe(200);
+      const retry = await taskRequest(`/v1/tasks/${task.id}/complete`, {
+        body: { expectedRevision: task.revision },
+      });
+      expect(retry.status).toBe(409);
+      expect((await payload(retry)).error).toMatchObject({
+        code: "conflict",
+        details: { currentRevision: task.revision + 1 },
+      });
+      const reread = await taskRequest(`/v1/tasks/${task.id}`);
+      expect(reread.status).toBe(200);
+      expect((await payload(reread)).task).toMatchObject({
+        lifecycle: "completed",
+        revision: task.revision + 1,
+      });
+      const audits = await database.db
+        .select({ action: auditEvents.action })
+        .from(auditEvents)
+        .where(and(eq(auditEvents.entityId, task.id), eq(auditEvents.action, "task.completed")));
+      expect(audits).toHaveLength(1);
+    });
+
     it("task audit snapshots do not disclose Task intent or container names to audit-only tokens", async () => {
       const secretListName = "Private Client Planning";
       const secretProjectName = "Sensitive Acquisition Outcome";
@@ -4517,7 +4570,7 @@ describe.sequential("ilo API", () => {
     });
   });
 
-  it("returns every connector callback to ilo when persistence fails unexpectedly", async () => {
+  it("returns every connector callback to nohmi when persistence fails unexpectedly", async () => {
     const callbackLogs = vi.fn();
     const failingDatabase = new Proxy(database.db, {
       get(target, property, receiver) {
@@ -4574,6 +4627,61 @@ describe.sequential("ilo API", () => {
     expect(JSON.stringify(callbackLogs.mock.calls)).not.toContain("raw-provider-canary");
   });
 
+  it("queues a look through Mail from setup and works it in the background, never in the request", async () => {
+    const [owner] = await database.db
+      .insert(users)
+      .values({
+        displayName: "Mail look owner",
+        email: "mail-look-owner@example.test",
+        passwordHash: "unused",
+        planningTimezone: "UTC",
+      })
+      .returning();
+    if (!owner) throw new Error("Mail look owner was not created.");
+    const token = await createAuthService({
+      db: database.db,
+      now: () => new Date("2026-07-13T12:00:00.000Z"),
+      sessionTtlDays: 30,
+    }).createAccessToken(owner.id, {
+      name: "Mail look",
+      scopes: ["finances:read", "finances:write"],
+    });
+    await database.db.insert(calendarAccounts).values({
+      calendarEnabled: false,
+      email: "look@icloud.com",
+      encryptedCredentials: encryptJson(
+        { email: "look@icloud.com", appSpecificPassword: "xxxx-xxxx-xxxx-xxxx" },
+        appConfig.encryptionKey,
+      ),
+      label: "iCloud",
+      mailEnabled: true,
+      provider: "icloud",
+      providerAccountId: "mail-look-icloud",
+      userId: owner.id,
+    });
+    const headers = { authorization: `Bearer ${token.token}` };
+    const started = await app.request("/v1/finances/setup/mail-accounts/scan", {
+      method: "POST",
+      headers: { ...headers, "content-type": "application/json" },
+      body: "{}",
+    });
+    expect(started.status).toBe(200);
+    const queued = (await started.json()).scan;
+    // The request returns the queued look; the woken pass may already be working on it.
+    expect(["queued", "running", "failed"]).toContain(queued.state);
+    expect(queued.mailboxes).toEqual([
+      expect.objectContaining({ provider: "icloud", address: "look@icloud.com", examined: 0 }),
+    ]);
+    // This iCloud connector can't page through Mail, so the woken pass reports it, honestly.
+    await vi.waitFor(async () => {
+      const read = await app.request("/v1/finances/setup/mail-accounts", { headers });
+      expect((await read.json()).scan).toMatchObject({
+        state: "failed",
+        mailboxes: [{ state: "failed", failure: "unavailable" }],
+      });
+    });
+  });
+
   it("authenticates Gmail push and acknowledges only after durable coalescing", async () => {
     const [pushUser] = await database.db
       .insert(users)
@@ -4599,25 +4707,28 @@ describe.sequential("ilo API", () => {
       .returning();
     if (!account) throw new Error("Gmail push account was not created.");
     const privacyKey = Buffer.alloc(32, 1).toString("base64");
-    await database.db.insert(connectorSubscriptions).values({
-      accountId: account.id,
-      kind: "gmail_mailbox",
-      provider: "google",
-      providerCursor: "100",
-      remoteIdentityHash: createHmac(
+    const hashMailbox = (email: string) =>
+      createHmac(
         "sha256",
         Buffer.from(
           hkdfSync(
             "sha256",
             Buffer.from(privacyKey, "base64"),
             Buffer.alloc(0),
-            "ilo/connector-notification/remote-identity/v1",
+            "personal-os/connector-notification/remote-identity/v2",
             32,
           ),
         ),
       )
-        .update("push-mailbox@example.com")
-        .digest("hex"),
+        .update(email)
+        .digest("hex");
+    await database.db.insert(connectorSubscriptions).values({
+      accountId: account.id,
+      kind: "gmail_mailbox",
+      provider: "google",
+      providerCursor: "100",
+      remoteIdentityHash: hashMailbox("unknown@example.com"),
+      remoteIdentityHashV2: hashMailbox("push-mailbox@example.com"),
       status: "active",
     });
     const envelope = (emailAddress: string, historyId: string) => ({
@@ -4625,7 +4736,7 @@ describe.sequential("ilo API", () => {
         data: Buffer.from(JSON.stringify({ emailAddress, historyId })).toString("base64"),
         messageId: `message-${historyId}`,
       },
-      subscription: "projects/ilo/subscriptions/gmail-push",
+      subscription: "projects/personal-os/subscriptions/gmail-push",
     });
     logs.mockClear();
 
@@ -4749,7 +4860,7 @@ describe.sequential("ilo API", () => {
               data: Buffer.alloc(8_193).toString("base64"),
               messageId: "oversized-decoded-payload",
             },
-            subscription: "projects/ilo/subscriptions/gmail-push",
+            subscription: "projects/personal-os/subscriptions/gmail-push",
           }),
         )
       ).status,
@@ -5067,7 +5178,6 @@ describe.sequential("ilo API", () => {
       },
       db: database.db,
     });
-    expect((await betaApp.request("/health/ready")).headers.get("x-ilo-drain-protocol")).toBeNull();
     const signUp = (email: string, inviteCode?: string) =>
       betaApp.request("/v1/auth/register", {
         body: JSON.stringify({
@@ -5292,8 +5402,8 @@ describe.sequential("ilo API", () => {
       ]),
     );
     expect(messages).toHaveLength(5);
-    // Nine current records plus 159 transactions across the four completed history months.
-    expect(transactions).toHaveLength(168);
+    // Eleven current records plus 159 transactions across the four completed history months.
+    expect(transactions).toHaveLength(170);
     expect(profiles).toContainEqual(expect.objectContaining({ domain: "mail", status: "active" }));
     expect(emptyTasks).toEqual([]);
     expect(degradedAccounts).toContainEqual(
@@ -5531,12 +5641,10 @@ describe.sequential("ilo API", () => {
     expect(await payload(live)).toEqual({
       status: "ok",
     });
-    expect(live.headers.get("x-ilo-drain-protocol")).toBeNull();
     const ready = await request("/health/ready", { auth: "none" });
     expect(await payload(ready)).toEqual({
       status: "ready",
     });
-    expect(ready.headers.get("x-ilo-drain-protocol")).toBe("quiesce-v1");
     expect(ready.headers.get("cache-control")).toBe("no-store");
     const openApiDocument = await payload(await request("/openapi.json", { auth: "none" }));
     expect(openApiDocument.servers).toEqual([{ url: "https://api.example.com" }]);
@@ -6327,38 +6435,39 @@ describe.sequential("ilo API", () => {
       return Response.json({ error_message: "Unexpected Plaid call" }, { status: 400 });
     });
     vi.stubGlobal("fetch", plaidFetch);
-    const plaidApp = createApp({
-      config: {
-        allowedOrigins: ["https://app.example.com"],
-        apiBaseUrl: "https://api.example.com",
-        apiShutdownTimeoutMs: 105_000,
-        appBaseUrl: "https://app.example.com",
-        databaseUrl: container.getConnectionUri(),
-        emailFrom: "",
-        encryptionKey: Buffer.alloc(32, 1).toString("base64"),
-        googleClientId: "",
-        googleClientSecret: "",
-        googleRedirectUri: "https://api.example.com/v1/connectors/google/callback",
-        logLevel: "info",
-        plaidClientId: "client",
-        plaidEnvironment: "sandbox",
-        plaidSecret: "secret",
-        port: 8787,
-        production: false,
-        resendApiKey: "",
-        sessionCookieName: "personal_os_session",
-        sessionTtlDays: 30,
-        xClientId: "",
-        xClientSecret: "",
-        xRedirectUri: "https://api.example.com/v1/x-bookmarks/callback",
-      },
+    const plaidConfig = {
+      allowedOrigins: ["https://app.example.com"],
+      apiBaseUrl: "https://api.example.com",
+      apiShutdownTimeoutMs: 105_000,
+      appBaseUrl: "https://app.example.com",
+      databaseUrl: container.getConnectionUri(),
+      emailFrom: "",
+      encryptionKey: Buffer.alloc(32, 1).toString("base64"),
+      googleClientId: "",
+      googleClientSecret: "",
+      googleRedirectUri: "https://api.example.com/v1/connectors/google/callback",
+      logLevel: "info",
+      plaidClientId: "client",
+      plaidEnvironment: "sandbox",
+      plaidSecret: "secret",
+      port: 8787,
+      production: false,
+      resendApiKey: "",
+      sessionCookieName: "personal_os_session",
+      sessionTtlDays: 30,
+      xClientId: "",
+      xClientSecret: "",
+      xRedirectUri: "https://api.example.com/v1/x-bookmarks/callback",
+    } satisfies Parameters<typeof createApp>[0]["config"];
+    const plaidDependencies = {
       db: database.db,
       icloud: icloudConnector,
       log: logs,
       now: () => new Date("2026-07-13T12:00:00.000Z"),
-    });
-    const plaidRequest = (path: string, body?: unknown) =>
-      plaidApp.request(path, {
+    };
+    const plaidApp = createApp({ config: plaidConfig, ...plaidDependencies });
+    const plaidRequest = (path: string, body?: unknown, app = plaidApp) =>
+      app.request(path, {
         ...(body === undefined ? {} : { body: JSON.stringify(body) }),
         headers: {
           authorization: `Session ${sessionToken}`,
@@ -6367,6 +6476,36 @@ describe.sequential("ilo API", () => {
         method: "POST",
       });
     expect((await plaidRequest("/v1/finances/plaid/link-token")).status).toBe(200);
+    const linkTokenBody = () => {
+      const call = plaidFetch.mock.calls.at(-1) as unknown as [RequestInfo | URL, RequestInit];
+      expect(String(call[0])).toContain("/link/token/create");
+      return JSON.parse(String(call[1].body)) as Record<string, unknown>;
+    };
+    const webLinkBody = linkTokenBody();
+    expect(webLinkBody).not.toHaveProperty("redirect_uri");
+    // With no redirect configured, the iPhone app's request to Plaid is exactly the web one.
+    expect((await plaidRequest("/v1/finances/plaid/link-token", { client: "ios" })).status).toBe(
+      200,
+    );
+    expect(linkTokenBody()).toEqual(webLinkBody);
+    expect(
+      (await plaidRequest("/v1/finances/plaid/link-token", { client: "android" })).status,
+    ).toBe(400);
+    const redirectApp = createApp({
+      config: { ...plaidConfig, plaidIosRedirectUri: "https://app.example.com/plaid/return" },
+      ...plaidDependencies,
+    });
+    expect(
+      (await plaidRequest("/v1/finances/plaid/link-token", undefined, redirectApp)).status,
+    ).toBe(200);
+    expect(linkTokenBody()).toEqual(webLinkBody);
+    expect(
+      (await plaidRequest("/v1/finances/plaid/link-token", { client: "ios" }, redirectApp)).status,
+    ).toBe(200);
+    expect(linkTokenBody()).toEqual({
+      ...webLinkBody,
+      redirect_uri: "https://app.example.com/plaid/return",
+    });
     const plaidExchange = await plaidRequest("/v1/finances/plaid/exchange", {
       institution: "Integration Bank",
       publicToken: "public-token",
@@ -6509,6 +6648,71 @@ describe.sequential("ilo API", () => {
     ).toBe("updated@example.com");
     const sessions = (await payload(await request("/v1/sessions"))).sessions;
     expect(sessions).toHaveLength(2);
+    const currentSession = sessions.find((session: { isCurrent: boolean }) => session.isCurrent);
+    expect(currentSession).toMatchObject({ isCurrent: true, userAgent: "Integration Browser" });
+    expect(sessions.filter((session: { isCurrent: boolean }) => !session.isCurrent)).toHaveLength(
+      1,
+    );
+    const originalSession = sessions.find((session: { isCurrent: boolean }) => !session.isCurrent);
+    const cookieSessions = (
+      await payload(
+        await request("/v1/sessions", {
+          auth: "none",
+          headers: { cookie: String(sessionCookie) },
+        }),
+      )
+    ).sessions;
+    expect(cookieSessions.filter((session: { isCurrent: boolean }) => session.isCurrent)).toEqual([
+      currentSession,
+    ]);
+    const originalCookie = `${appConfig.sessionCookieName}=${registrationBody.sessionToken}`;
+    const originalCookieSessions = (
+      await payload(
+        await request("/v1/sessions", {
+          auth: "none",
+          headers: { cookie: originalCookie },
+        }),
+      )
+    ).sessions;
+    expect(
+      originalCookieSessions.find((session: { id: string }) => session.id === originalSession.id),
+    ).toMatchObject({ isCurrent: true });
+    expect(
+      originalCookieSessions.find((session: { id: string }) => session.id === currentSession.id),
+    ).toMatchObject({ isCurrent: false });
+    const headerWithOtherCookie = (
+      await payload(
+        await request("/v1/sessions", {
+          headers: { cookie: originalCookie },
+        }),
+      )
+    ).sessions;
+    expect(
+      headerWithOtherCookie.find((session: { id: string }) => session.id === currentSession.id),
+    ).toMatchObject({ isCurrent: true });
+    for (const listed of [
+      sessions,
+      cookieSessions,
+      originalCookieSessions,
+      headerWithOtherCookie,
+    ]) {
+      for (const summary of listed)
+        expect(Object.keys(summary).sort()).toEqual([
+          "createdAt",
+          "expiresAt",
+          "id",
+          "ipAddress",
+          "isCurrent",
+          "lastSeenAt",
+          "userAgent",
+        ]);
+      const serialized = JSON.stringify(listed);
+      for (const token of [sessionToken, registrationBody.sessionToken]) {
+        expect(serialized).not.toContain(token);
+        expect(serialized).not.toContain(hashToken(token));
+      }
+    }
+    expect((await request("/v1/sessions", { auth: "none" })).status).toBe(401);
     expect(
       sessions.some(
         (session: { ipAddress: string | null }) => session.ipAddress === "203.0.113.10",
@@ -6546,6 +6750,7 @@ describe.sequential("ilo API", () => {
     );
     agentToken = createdToken.token.token;
     expect(agentToken).toMatch(/^pos_/);
+    expect((await request("/v1/sessions", { auth: "agent" })).status).toBe(403);
     expect(
       (
         await request(`/v1/finances/accounts/${paypalAccount.id}/disconnect`, {
@@ -8417,6 +8622,85 @@ describe.sequential("ilo API", () => {
     ).toBe(200);
   });
 
+  it("seeds learned Mail habits from history when the owner finishes Mail setup", async () => {
+    // Signed in directly: another registration or login would trip the file's shared auth limit.
+    const own = "mail-learning-owner@example.test";
+    const [user] = await database.db
+      .insert(users)
+      .values({
+        displayName: "Mail learning owner",
+        email: own,
+        passwordHash: "unused",
+        planningTimezone: "UTC",
+      })
+      .returning();
+    const userId = user?.id ?? "";
+    const token = `sess_${crypto.randomUUID().replaceAll("-", "")}`;
+    await database.db.insert(sessions).values({
+      expiresAt: new Date("2026-08-13T12:00:00.000Z"),
+      tokenHash: hashToken(token),
+      userId,
+    });
+    const [account] = await database.db
+      .insert(calendarAccounts)
+      .values({ email: own, label: "Learning", mailEnabled: true, provider: "google", userId })
+      .returning();
+    for (const [index, day] of [3, 2].entries()) {
+      const receivedAt = new Date(`2026-07-0${day}T12:00:00.000Z`);
+      const [thread] = await database.db
+        .insert(mailThreads)
+        .values({
+          accountId: account?.id ?? "",
+          bodyText: "Body",
+          from: { address: "alex@learning.example", name: null },
+          provider: "google",
+          receivedAt,
+          remoteThreadId: `learning-${index}`,
+          snippet: "Snippet",
+          subject: "Lunch",
+          userId,
+        })
+        .returning();
+      await database.db.insert(mailMessages).values([
+        {
+          bodyText: "Body",
+          from: { address: "alex@learning.example", name: null },
+          receivedAt,
+          remoteMessageId: `learning-${index}-1`,
+          threadId: thread?.id ?? "",
+        },
+        {
+          bodyText: "Reply",
+          from: { address: own, name: null },
+          receivedAt: new Date(receivedAt.getTime() + 600_000),
+          remoteMessageId: `learning-${index}-2`,
+          threadId: thread?.id ?? "",
+        },
+      ]);
+    }
+    const alex = () =>
+      database.db
+        .select()
+        .from(mailSenderSignals)
+        .where(
+          and(
+            eq(mailSenderSignals.userId, userId),
+            eq(mailSenderSignals.address, "alex@learning.example"),
+          ),
+        );
+    const save = (body: object) =>
+      request("/v1/mail/managed/profile", {
+        auth: "none",
+        body,
+        headers: { authorization: `Session ${token}` },
+        method: "PATCH",
+      });
+    expect((await save({ goal: "Inbox zero" })).status).toBe(200);
+    expect(await alex()).toEqual([]);
+    expect((await save({ setupComplete: true })).status).toBe(200);
+    expect(await alex()).toMatchObject([{ conversations: 2, replies: 2, replyMinutes: 10 }]);
+  });
+
   it("rejects HTTP work after runtime quiesce", async () => {
     const lifecycle = createRuntimeLifecycle();
     const drainingApp = createApp({
@@ -8456,7 +8740,7 @@ describe.sequential("ilo API", () => {
     });
   });
 
-  it("issues and rotates ilo MCP OAuth tokens with PKCE", async () => {
+  it("issues and rotates nohmi MCP OAuth tokens with PKCE", async () => {
     const userRegistration = await request("/v1/auth/register", {
       auth: "none",
       body: {
@@ -8520,6 +8804,46 @@ describe.sequential("ilo API", () => {
     expect(consentPage).toContain('class="oauth-card"');
     expect(consentPage).toContain("Requested access");
     expect(consentPage).toContain('class="oauth-cancel"');
+    expect(consentPage).not.toContain("Memory:");
+    const defaultAuthorize = new URL(authorize);
+    defaultAuthorize.searchParams.delete("scope");
+    const defaultConsentPage = await (
+      await app.request(defaultAuthorize.pathname + defaultAuthorize.search, {
+        headers: { authorization: `Session ${oauthSessionToken}` },
+      })
+    ).text();
+    expect(
+      defaultConsentPage.match(/<li>Memory: read and save what nohmi knows about you<\/li>/g),
+    ).toHaveLength(1);
+    expect(defaultConsentPage).not.toContain("<li>Read memory</li>");
+    expect(defaultConsentPage).not.toContain("<li>Save memory</li>");
+    expect(defaultConsentPage).toMatch(/name="scope" value="[^"]*knowledge:read knowledge:write/);
+    const textingAuthorize = new URL(defaultAuthorize);
+    textingAuthorize.searchParams.set("resource", "https://api.example.com/mcp/texting");
+    const consentHeaders = { authorization: `Session ${oauthSessionToken}` };
+    const textingConsent = await app.request(textingAuthorize.pathname + textingAuthorize.search, {
+      headers: consentHeaders,
+    });
+    expect(await textingConsent.text()).toContain(
+      'name="scope" value="texting:read texting:write texting:execute"',
+    );
+    textingAuthorize.searchParams.set("scope", "finances:read");
+    expect(
+      (
+        await app.request(textingAuthorize.pathname + textingAuthorize.search, {
+          headers: consentHeaders,
+        })
+      ).status,
+    ).toBe(400);
+    const readOnlyMemory = new URL(authorize);
+    readOnlyMemory.searchParams.set("scope", "tasks:read knowledge:read");
+    const readOnlyMemoryPage = await (
+      await app.request(readOnlyMemory.pathname + readOnlyMemory.search, {
+        headers: { authorization: `Session ${oauthSessionToken}` },
+      })
+    ).text();
+    expect(readOnlyMemoryPage).toContain("<li>Read memory</li>");
+    expect(readOnlyMemoryPage).not.toContain("Memory: read and save");
     const approved = await app.request("/oauth/authorize", {
       body: new URLSearchParams(Object.fromEntries(authorize.searchParams)).toString(),
       headers: {
@@ -8572,6 +8896,73 @@ describe.sequential("ilo API", () => {
       (await app.request("/v1/me", { headers: { authorization: `Bearer ${tokens.access_token}` } }))
         .status,
     ).toBe(401);
+    textingAuthorize.searchParams.delete("scope");
+    const formHeaders = { "content-type": "application/x-www-form-urlencoded" };
+    const postForm = (path: string, fields: Record<string, string>, headers = {}) =>
+      app.request(path, {
+        method: "POST",
+        body: new URLSearchParams(fields),
+        headers: { ...formHeaders, ...headers },
+      });
+    const textingApproval = await postForm(
+      "/oauth/authorize",
+      Object.fromEntries(textingAuthorize.searchParams),
+      consentHeaders,
+    );
+    const textingCode = new URL(textingApproval.headers.get("location") ?? "").searchParams.get(
+      "code",
+    );
+    const tokenFields = {
+      client_id: client.client_id,
+      code: textingCode ?? "",
+      code_verifier: verifier,
+      grant_type: "authorization_code",
+      redirect_uri: authorize.searchParams.get("redirect_uri") ?? "",
+    };
+    const generalResource = "https://api.example.com/mcp";
+    const textingResource = `${generalResource}/texting`;
+    expect(
+      (await postForm("/oauth/token", { ...tokenFields, resource: generalResource })).status,
+    ).toBe(401);
+    const textingExchange = await postForm("/oauth/token", {
+      ...tokenFields,
+      resource: textingResource,
+    });
+    expect(textingExchange.status).toBe(200);
+    const textingTokens = await textingExchange.json();
+    const mcpRequest = (token: string, resource: string) =>
+      app.request("/v1/assistant/context", {
+        headers: {
+          authorization: `Bearer ${token}`,
+          "x-personal-os-mcp-resource": resource,
+          "x-personal-os-mcp-key": "test-mcp-internal",
+        },
+      });
+    expect((await mcpRequest(textingTokens.access_token, textingResource)).status).toBe(200);
+    expect((await mcpRequest(textingTokens.access_token, generalResource)).status).toBe(401);
+    expect((await mcpRequest(tokens.access_token, textingResource)).status).toBe(401);
+    const pat = await payload(
+      await app.request("/v1/access-tokens", {
+        method: "POST",
+        headers: { ...consentHeaders, "content-type": "application/json" },
+        body: JSON.stringify({ name: "Personal", scopes: ["texting:read"] }),
+      }),
+    );
+    expect((await mcpRequest(pat.token.token, textingResource)).status).toBe(401);
+    const list = await (await app.request("/v1/oauth/clients", { headers: consentHeaders })).json();
+    const textingClient = list.clients.find((item: { scopes: string[] }) =>
+      item.scopes.includes("texting:execute"),
+    );
+    expect(textingClient.id).toBe(`texting:${client.client_id}`);
+    expect(
+      (
+        await app.request(`/v1/oauth/clients/${textingClient.id}`, {
+          method: "DELETE",
+          headers: consentHeaders,
+        })
+      ).status,
+    ).toBe(204);
+    expect((await mcpRequest(textingTokens.access_token, textingResource)).status).toBe(401);
     const refreshed = await app.request("/oauth/token", {
       body: new URLSearchParams({
         client_id: client.client_id,

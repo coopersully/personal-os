@@ -16,6 +16,11 @@ function fixture() {
     scopes: new Set<AccessScope>(["finances:read", "finances:write", "finances:maintain"]),
   };
   const service = {
+    getAgentHistory: vi.fn(async () => ({ messages: [], nextCursor: null })),
+    publishAgentCard: vi.fn(async () => ({ id: runId, authorKind: "agent" })),
+    beginTurn: vi.fn(async () => ({ turn: null, messages: [] })),
+    acknowledgeTurn: vi.fn(async () => ({ acknowledgedMessageIds: [] })),
+    replyToTurn: vi.fn(async () => ({ id: runId })),
     getReadiness: vi.fn(async () => ({ canSend: false })),
     getHostReadiness: vi.fn(async () => ({ canSend: true })),
     messageContext: vi.fn(async () => ({ targetMessageId: runId, messages: [] })),
@@ -54,6 +59,65 @@ const post = (body: unknown): RequestInit => ({
 });
 
 describe("Finance conversation leaf routes", () => {
+  it("routes agent annotations without passing author or host authority from the request", async () => {
+    const f = fixture();
+    const input = {
+      text: "Review this proposal.",
+      idempotencyKey: "card",
+      recordRefs: [{ kind: "budget_start_preview", id: runId }],
+    };
+    expect((await f.app.request("/v1/finances/conversation/agent/cards", post(input))).status).toBe(
+      201,
+    );
+    expect(f.service.publishAgentCard).toHaveBeenCalledWith(
+      { principal: f.principal, requestId: "conversation-route" },
+      input,
+    );
+    expect(
+      (
+        await f.app.request(
+          "/v1/finances/conversation/agent/cards",
+          post({ ...input, authorKind: "user" }),
+        )
+      ).status,
+    ).toBe(400);
+    const read = await f.app.request("/v1/finances/conversation/agent/messages?limit=10");
+    expect(read.headers.get("cache-control")).toBe("no-store");
+    expect(f.service.getAgentHistory).toHaveBeenCalledWith(
+      { principal: f.principal, requestId: "conversation-route" },
+      { limit: "10" },
+    );
+  });
+  it("routes bounded turn capture, acknowledgment and causal reply through authenticated service", async () => {
+    const f = fixture();
+    expect(
+      (await f.app.request(`/v1/finances/conversation/hosts/${runId}/turns`, post({}))).status,
+    ).toBe(200);
+    expect(f.service.beginTurn).toHaveBeenCalledWith(f.principal, runId);
+    expect(
+      (
+        await f.app.request(
+          `/v1/finances/conversation/hosts/${runId}/turns`,
+          post({ userId: ownerId }),
+        )
+      ).status,
+    ).toBe(400);
+    await f.app.request(
+      `/v1/finances/conversation/turns/${runId}/acknowledgments`,
+      post({ messageIds: [runId] }),
+    );
+    expect(f.service.acknowledgeTurn).toHaveBeenCalledWith(f.principal, runId, [runId]);
+    const input = {
+      text: "Hello",
+      idempotencyKey: "retry",
+      sourceMessageIds: [runId],
+      caseId: null,
+    };
+    expect(
+      (await f.app.request(`/v1/finances/conversation/turns/${runId}/replies`, post(input))).status,
+    ).toBe(201);
+    expect(f.service.replyToTurn).toHaveBeenCalledWith(f.principal, runId, input);
+  });
   it("uses authenticated owner identity, prevents private caching and rejects foreign-owner overrides", async () => {
     const f = fixture();
     const response = await f.app.request(
@@ -61,11 +125,33 @@ describe("Finance conversation leaf routes", () => {
     );
     expect(response.status).toBe(200);
     expect(response.headers.get("cache-control")).toBe("no-store");
-    expect(f.service.history).toHaveBeenCalledWith(ownerId, "9007199254740993", 1);
+    expect(f.service.history).toHaveBeenCalledWith(ownerId, "9007199254740993", 1, undefined);
     expect((await f.app.request("/v1/finances/conversation/messages?userId=foreign")).status).toBe(
       400,
     );
     expect(f.service.history).toHaveBeenCalledTimes(1);
+  });
+  it("accepts latest and before history modes without allowing ambiguous cursors", async () => {
+    const f = fixture();
+    expect(
+      (await f.app.request("/v1/finances/conversation/messages?latest=true&limit=50")).status,
+    ).toBe(200);
+    expect(f.service.history).toHaveBeenLastCalledWith(ownerId, undefined, 50, {
+      before: undefined,
+    });
+    expect(
+      (await f.app.request("/v1/finances/conversation/messages?before=9007199254740993")).status,
+    ).toBe(200);
+    expect(f.service.history).toHaveBeenLastCalledWith(ownerId, undefined, 50, {
+      before: "9007199254740993",
+    });
+    for (const query of [
+      "latest=true&after=1",
+      "before=2&after=1",
+      "latest=true&before=2",
+      "latest=false",
+    ])
+      expect((await f.app.request(`/v1/finances/conversation/messages?${query}`)).status).toBe(400);
   });
   it("prohibits agent live history scans and owner send impersonation, while forwarding only a run-bound batch", async () => {
     const f = fixture();

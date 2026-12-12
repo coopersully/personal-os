@@ -9,6 +9,7 @@ import {
   type FinancePositionEvidenceCheckpoint,
   type FinancePositionReadScope,
   type FinanceStatus,
+  finalDayOfMonth,
   financeBudgetEvaluationCheckpointSchema,
   financePositionEvidenceCheckpointSchema,
   financePositionFactNames,
@@ -419,12 +420,6 @@ function safeErrorMessage(error: unknown): string {
   return "Finance maintenance could not finish this step.";
 }
 
-function finalDayOfMonth(month: string): string {
-  const year = Number(month.slice(0, 4));
-  const monthNumber = Number(month.slice(5, 7));
-  return new Date(Date.UTC(year, monthNumber, 0)).toISOString().slice(0, 10);
-}
-
 function positionScopeFor(
   scope: MaintenanceScope,
   observed: FinanceStatus,
@@ -594,7 +589,9 @@ export function createFinanceMaintenanceService({
           (questions === undefined
             ? (durableEffects?.questionStepCreations ?? durableEffects?.questions ?? 0)
             : (questions.created ?? 0)),
-        total: verificationStatus.details.review.total,
+        total:
+          verificationStatus.attention?.activeDecisionCount ??
+          verificationStatus.details.review.total,
       },
       verification: {
         duplicateActions: durableEffects.duplicateActions,
@@ -605,7 +602,7 @@ export function createFinanceMaintenanceService({
   }
 
   async function dispatchRun(runId: string): Promise<FinanceMaintenanceRun | null> {
-    const claim = await maintenance.claim(runId);
+    const claim = await maintenance.claim(runId, "finances");
     if (!claim) return null;
     const { claimId, run } = claim;
     const executionFence =
@@ -1277,8 +1274,11 @@ export function createFinanceMaintenanceService({
       return { attempted: due.length, claimed: runs.length, runs };
     },
     dispatchRun,
-    getRun(userId: string, runId: string) {
-      return maintenance.getOwnedRun(userId, runId);
+    async getRun(userId: string, runId: string) {
+      const run = await maintenance.getOwnedRun(userId, runId);
+      if (run.domain !== "finances")
+        throw new AppError("not_found", "Finance maintenance run not found.");
+      return run;
     },
     async startOrResume(userId: string, scope: MaintenanceScope): Promise<FinanceMaintenanceRun> {
       const observed = await currentStatus(userId, scope);

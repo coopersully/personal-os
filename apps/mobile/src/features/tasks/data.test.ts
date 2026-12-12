@@ -15,15 +15,20 @@ const mocks = vi.hoisted(() => ({
   loading: vi.fn(() => "toast"),
   invalidateQueries: vi.fn(),
   refetchQueries: vi.fn(),
+  cancelQueries: vi.fn(async () => {}),
   refresh: vi.fn(),
 }));
 vi.mock("sonner-native", () => ({ toast: mocks }));
 vi.mock("../notifications/events", () => ({ refreshDueAlerts: mocks.refresh }));
-vi.mock("../auth/context", () => ({ useAuth: vi.fn() }));
+vi.mock("../auth/context", () => ({
+  useOptionalAuth: () => null,
+  useAuth: vi.fn(),
+}));
 vi.mock("@tanstack/react-query", () => ({
   useQueryClient: () => ({
     invalidateQueries: mocks.invalidateQueries,
     refetchQueries: mocks.refetchQueries,
+    cancelQueries: mocks.cancelQueries,
   }),
   QueryCache: vi.fn(),
   QueryClient: vi.fn(),
@@ -53,7 +58,8 @@ it("offers Sonner Undo only after acceptance and consumes it once", async () => 
   expect(undo).toHaveBeenCalledExactlyOnceWith(8);
   expect(mocks.success).toHaveBeenLastCalledWith("Action undone", { id: "toast" });
   expect(mocks.refresh).toHaveBeenCalledTimes(2);
-  expect(mocks.invalidateQueries).toHaveBeenCalledTimes(2);
+  // Each reread covers the task root and Calendar's today answer.
+  expect(mocks.invalidateQueries).toHaveBeenCalledTimes(4);
 });
 it("reports failed reversals through Sonner without claiming success", async () => {
   const { result } = renderHook(() => useTaskAction());

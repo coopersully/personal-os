@@ -35,7 +35,12 @@ import { serializeUser } from "./serialization.js";
 import type { Principal } from "./types.js";
 
 const allScopes = new Set<AccessScope>([
+  "knowledge:read",
+  "knowledge:write",
   "audit:read",
+  "today:read",
+  "today:delegate",
+  "today:publish",
   "automations:read",
   "automations:write",
   "bookmarks:read",
@@ -76,6 +81,7 @@ export type SessionSummary = {
   createdAt: string;
   expiresAt: string;
   id: string;
+  isCurrent: boolean;
   ipAddress: string | null;
   lastSeenAt: string;
   userAgent: string | null;
@@ -202,6 +208,7 @@ export function createAuthService(options: AuthServiceOptions) {
       token: string,
       audience?: string,
       requestId: string = randomUUID(),
+      requireExactAudience = false,
     ): Promise<Principal> {
       const currentTime = now();
       const [record] = await db
@@ -211,7 +218,9 @@ export function createAuthService(options: AuthServiceOptions) {
           and(
             eq(accessTokens.tokenHash, hashToken(token)),
             audience
-              ? or(isNull(accessTokens.audience), eq(accessTokens.audience, audience))
+              ? requireExactAudience
+                ? eq(accessTokens.audience, audience)
+                : or(isNull(accessTokens.audience), eq(accessTokens.audience, audience))
               : isNull(accessTokens.audience),
             isNull(accessTokens.revokedAt),
             or(isNull(accessTokens.expiresAt), gt(accessTokens.expiresAt, currentTime)),
@@ -262,6 +271,7 @@ export function createAuthService(options: AuthServiceOptions) {
       return {
         actorId: record.user.id,
         actorType: "user",
+        sessionId: record.session.id,
         scopes: allScopes,
         userId: record.user.id,
       };
@@ -482,7 +492,8 @@ export function createAuthService(options: AuthServiceOptions) {
       return records.map(serializeAccessToken);
     },
 
-    async listSessions(userId: string): Promise<SessionSummary[]> {
+    async listSessions(userId: string, currentSessionToken?: string): Promise<SessionSummary[]> {
+      const currentTokenHash = currentSessionToken ? hashToken(currentSessionToken) : undefined;
       const records = await db
         .select()
         .from(sessions)
@@ -492,6 +503,7 @@ export function createAuthService(options: AuthServiceOptions) {
         createdAt: record.createdAt.toISOString(),
         expiresAt: record.expiresAt.toISOString(),
         id: record.id,
+        isCurrent: currentTokenHash !== undefined && record.tokenHash === currentTokenHash,
         ipAddress: record.ipAddress,
         lastSeenAt: record.lastSeenAt.toISOString(),
         userAgent: record.userAgent,

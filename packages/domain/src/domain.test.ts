@@ -771,11 +771,11 @@ describe("domain schemas", () => {
         skill: {
           displayName: "nohmi Guided Setup",
           installPrompt: "Install the nohmi skill.",
-          invocation: "$ilo-setup",
-          name: "ilo-setup",
+          invocation: "$nohmi-setup",
+          name: "nohmi-setup",
           revision: "release-0.1.0",
           setupPrompt: "Set up nohmi.",
-          sourceUrl: "https://example.com/ilo-setup",
+          sourceUrl: "https://example.com/nohmi-setup",
           version: "0.1.0",
         },
       }),
@@ -1364,6 +1364,28 @@ describe("domain schemas", () => {
     ).toBe(false);
     expect(() => updateFinanceTransactionInputSchema.parse({ learnMerchant: false })).toThrow();
     expect(
+      updateFinanceTransactionInputSchema.parse({
+        date: "2026-11-02",
+        expectedTransactionUpdatedAt: start,
+      }),
+    ).toEqual({ date: "2026-11-02", expectedTransactionUpdatedAt: start });
+    expect(updateFinanceTransactionInputSchema.safeParse({}).error?.issues[0]?.message).toBe(
+      "Provide a category, note or date.",
+    );
+    expect(
+      updateFinanceTransactionInputSchema.safeParse({ date: "2026-11-02" }).error?.issues,
+    ).toEqual([
+      expect.objectContaining({
+        message: "A date change needs the transaction's current revision.",
+      }),
+    ]);
+    expect(
+      updateFinanceTransactionInputSchema.safeParse({
+        date: "11/02/2026",
+        expectedTransactionUpdatedAt: start,
+      }).success,
+    ).toBe(false);
+    expect(
       createAccessTokenInputSchema.parse({ name: "Agent", scopes: ["audit:read", "audit:read"] })
         .scopes,
     ).toEqual(["audit:read"]);
@@ -1373,6 +1395,15 @@ describe("domain schemas", () => {
         scopes: ["finances:maintain"],
       }).scopes,
     ).toEqual(["finances:maintain"]);
+    expect(() =>
+      createAccessTokenInputSchema.parse({ name: "Memory writer", scopes: ["knowledge:write"] }),
+    ).toThrow("knowledge:read");
+    expect(
+      createAccessTokenInputSchema.parse({
+        name: "Memory agent",
+        scopes: ["knowledge:read", "knowledge:write"],
+      }).scopes,
+    ).toEqual(["knowledge:read", "knowledge:write"]);
     const brief = dailyBriefSchema.parse({
       allDay: [],
       anytime: [],
@@ -2483,7 +2514,7 @@ describe("connected account health", () => {
   it("parses retrying account health with automatic recovery", () => {
     expect(
       connectedAccountHealthSchema.parse({
-        message: "Google is temporarily unavailable. ilo will retry automatically.",
+        message: "Google is temporarily unavailable. nohmi will retry automatically.",
         nextSyncAt: "2026-08-05T20:05:00.000Z",
         recovery: "automatic",
         state: "retrying",
@@ -2550,6 +2581,7 @@ describe("connector notification contracts", () => {
       "google_calendar_list",
       "google_calendar_events",
       "icloud_mail_idle",
+      "imap_mail_idle",
     ]);
     expect(connectorSubscriptionStatusSchema.options).toEqual([
       "pending",

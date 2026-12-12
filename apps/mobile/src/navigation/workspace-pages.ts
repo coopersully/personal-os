@@ -5,25 +5,21 @@ export type WorkspacePageDefinition = { name: string; label: string; icon: IconN
 export const workspacePages = {
   tasks: [
     { name: "index", label: "to-do", icon: "calendar" },
-    { name: "projects", label: "projects", icon: "target" },
+    { name: "projects", label: "projects", icon: "project" },
     { name: "lists", label: "lists", icon: "views" },
     { name: "views", label: "browse", icon: "grid" },
   ],
   mail: [
-    { name: "index", label: "inbox", icon: "inbox" },
-    { name: "mailboxes", label: "mailboxes", icon: "inbox" },
+    { name: "review", label: "Decisions", icon: "hand" },
+    { name: "index", label: "Inbox", icon: "inbox" },
+    { name: "chat", label: "Chat", icon: "comment" },
   ],
   finances: [
     { name: "index", label: "overview", icon: "grid" },
-    { name: "money", label: "money", icon: "finances" },
-    { name: "planning", label: "planning", icon: "wallet" },
-    { name: "manage", label: "manage", icon: "settings" },
-  ],
-  settings: [
-    { name: "index", label: "account", icon: "profile" },
-    { name: "personal", label: "personal", icon: "target" },
-    { name: "workspaces", label: "workspaces", icon: "grid" },
-    { name: "app", label: "app", icon: "settings" },
+    { name: "spending", label: "spending", icon: "receipt" },
+    { name: "plan", label: "plan", icon: "wallet" },
+    { name: "accounts", label: "accounts", icon: "finances" },
+    { name: "assistant", label: "assistant", icon: "star" },
   ],
 } as const satisfies Record<string, readonly WorkspacePageDefinition[]>;
 export type WorkspaceWithPages = keyof typeof workspacePages;

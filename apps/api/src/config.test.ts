@@ -1,3 +1,4 @@
+import { generateKeyPairSync } from "node:crypto";
 import { loadConfig, officialAgentSkill } from "./config.js";
 
 const required = {
@@ -64,6 +65,14 @@ describe("API configuration", () => {
       icloudMailIdleConcurrency: 5,
       icloudMailIdleEnabled: false,
       logLevel: "info",
+      nativePush: {
+        enabled: false,
+        teamId: "",
+        keyId: "",
+        privateKey: "",
+        topic: "app.personal-os.mobile",
+        environment: "production",
+      },
       mcpResourceUrl: "https://api.example.com/mcp",
       port: 8788,
       plaidClientId: "",
@@ -107,8 +116,8 @@ describe("API configuration", () => {
     expect(
       loadConfig({
         ...required,
-        GOOGLE_GMAIL_PUBSUB_SUBSCRIPTION: "projects/ilo/subscriptions/gmail-push",
-        GOOGLE_GMAIL_PUBSUB_TOPIC: "projects/ilo/topics/gmail-push",
+        GOOGLE_GMAIL_PUBSUB_SUBSCRIPTION: "projects/personal-os/subscriptions/gmail-push",
+        GOOGLE_GMAIL_PUBSUB_TOPIC: "projects/personal-os/topics/gmail-push",
         GOOGLE_GMAIL_PUSH_AUDIENCE:
           "https://api.example.com/v1/connectors/google/gmail/notifications",
         GOOGLE_GMAIL_PUSH_ENABLED: "true",
@@ -121,8 +130,8 @@ describe("API configuration", () => {
     expect(() =>
       loadConfig({
         ...required,
-        GOOGLE_GMAIL_PUBSUB_SUBSCRIPTION: "projects/ilo/subscriptions/gmail-push",
-        GOOGLE_GMAIL_PUBSUB_TOPIC: "projects/ilo/topics/gmail-push",
+        GOOGLE_GMAIL_PUBSUB_SUBSCRIPTION: "projects/personal-os/subscriptions/gmail-push",
+        GOOGLE_GMAIL_PUBSUB_TOPIC: "projects/personal-os/topics/gmail-push",
         GOOGLE_GMAIL_PUSH_AUDIENCE: "https://attacker.example.com/gmail",
         GOOGLE_GMAIL_PUSH_ENABLED: "true",
         GOOGLE_GMAIL_PUSH_SERVICE_ACCOUNT: "pubsub@example.iam.gserviceaccount.com",
@@ -157,25 +166,25 @@ describe("API configuration", () => {
       loadConfig({
         ...required,
         AGENT_SKILL_REVISION: "release-2.1.0",
-        AGENT_SKILL_SOURCE_URL: "https://skills.example.com/ilo-setup/release-2.1.0",
+        AGENT_SKILL_SOURCE_URL: "https://skills.example.com/nohmi-setup/release-2.1.0",
         AGENT_SKILL_VERSION: "2.1.0",
       }),
     ).toMatchObject({
       agentSkillRevision: "release-2.1.0",
-      agentSkillSourceUrl: "https://skills.example.com/ilo-setup/release-2.1.0",
+      agentSkillSourceUrl: "https://skills.example.com/nohmi-setup/release-2.1.0",
       agentSkillVersion: "2.1.0",
     });
     expect(() =>
       loadConfig({
         ...required,
-        AGENT_SKILL_SOURCE_URL: "https://skills.example.com/ilo-setup/latest",
+        AGENT_SKILL_SOURCE_URL: "https://skills.example.com/nohmi-setup/latest",
       }),
     ).toThrow("AGENT_SKILL_SOURCE_URL must include AGENT_SKILL_REVISION");
     expect(() =>
       loadConfig({
         ...required,
         AGENT_SKILL_REVISION: "release-2.1.0",
-        AGENT_SKILL_SOURCE_URL: "https://skills.example.com/ilo-setup/release-2.1.0",
+        AGENT_SKILL_SOURCE_URL: "https://skills.example.com/nohmi-setup/release-2.1.0",
         AGENT_SKILL_VERSION: "latest",
       }),
     ).toThrow();
@@ -183,7 +192,7 @@ describe("API configuration", () => {
       loadConfig({
         ...required,
         AGENT_SKILL_REVISION: "release-2.1.0",
-        AGENT_SKILL_SOURCE_URL: "https://skills.example.com/ilo-setup/release-2.1.0",
+        AGENT_SKILL_SOURCE_URL: "https://skills.example.com/nohmi-setup/release-2.1.0",
         AGENT_SKILL_VERSION: "2.1.0-rc.1+build.7",
       }).agentSkillVersion,
     ).toBe("2.1.0-rc.1+build.7");
@@ -191,107 +200,39 @@ describe("API configuration", () => {
       loadConfig({
         ...required,
         AGENT_SKILL_REVISION: "release-2.1.0",
-        AGENT_SKILL_SOURCE_URL: "https://skills.example.com/ilo-setup/release-2.1.0",
+        AGENT_SKILL_SOURCE_URL: "https://skills.example.com/nohmi-setup/release-2.1.0",
         AGENT_SKILL_VERSION: "2.1.0-01",
       }),
     ).toThrow("Use a valid semantic version");
   });
 
-  it("migrates only the former official full environment to the immutable release", () => {
-    const formerOfficialEnvironment = {
-      ...required,
-      AGENT_SKILL_SOURCE_URL: officialAgentSkill.legacySourceUrls[0],
-      ALLOWED_ORIGINS: "https://app.example.com",
-      AUTH_RATE_LIMIT_MAX_REQUESTS: "20",
-      AUTH_RATE_LIMIT_WINDOW_SECONDS: "300",
-      EMAIL_FROM: "",
-      LOG_LEVEL: "info",
-      MCP_RESOURCE_URL: "https://api.example.com/mcp",
-      OWNER_EMAILS: "",
-      PLAID_ENV: "sandbox",
-      PORT: "8788",
-      REGISTRATION_MODE: "invite",
-      SESSION_COOKIE_NAME: "personal_os_session",
-      SESSION_TTL_DAYS: "30",
-      TRUST_PROXY: "false",
-    };
-    expect(loadConfig(formerOfficialEnvironment)).toMatchObject({
+  it("uses the official release for an empty source override", () => {
+    expect(loadConfig({ ...required, AGENT_SKILL_SOURCE_URL: "" })).toMatchObject({
       agentSkillRevision: officialAgentSkill.revision,
       agentSkillSourceUrl: `https://app.example.com${officialAgentSkill.sourcePath}`,
       agentSkillVersion: officialAgentSkill.version,
     });
+  });
+
+  it("keeps the iPhone Plaid redirect unset unless it is a plain HTTPS URL", () => {
+    expect(loadConfig(required)).not.toHaveProperty("plaidIosRedirectUri");
+    expect(loadConfig({ ...required, PLAID_IOS_REDIRECT_URI: "  " })).not.toHaveProperty(
+      "plaidIosRedirectUri",
+    );
     expect(
-      loadConfig({
-        ...formerOfficialEnvironment,
-        AGENT_SKILL_REVISION: officialAgentSkill.legacyRevisions.at(-1),
-        AGENT_SKILL_SOURCE_URL: `https://app.example.com${officialAgentSkill.legacySourcePaths[0]}`,
-        AGENT_SKILL_VERSION: officialAgentSkill.legacyVersions[0],
-      }),
-    ).toMatchObject({
-      agentSkillRevision: officialAgentSkill.revision,
-      agentSkillSourceUrl: `https://app.example.com${officialAgentSkill.sourcePath}`,
-      agentSkillVersion: officialAgentSkill.version,
-    });
-    expect(
-      loadConfig({
-        ...formerOfficialEnvironment,
-        AGENT_SKILL_REVISION: officialAgentSkill.legacyRevisions.at(-1),
-        AGENT_SKILL_SOURCE_URL: "",
-        AGENT_SKILL_VERSION: officialAgentSkill.legacyVersions[0],
-      }),
-    ).toMatchObject({
-      agentSkillRevision: officialAgentSkill.revision,
-      agentSkillSourceUrl: `https://app.example.com${officialAgentSkill.sourcePath}`,
-      agentSkillVersion: officialAgentSkill.version,
-    });
-    expect(
-      loadConfig({
-        ...formerOfficialEnvironment,
-        AGENT_SKILL_REVISION: officialAgentSkill.legacyRevisions.at(-1),
-        AGENT_SKILL_SOURCE_URL: undefined,
-        AGENT_SKILL_VERSION: officialAgentSkill.legacyVersions[0],
-      }),
-    ).toMatchObject({
-      agentSkillRevision: officialAgentSkill.revision,
-      agentSkillSourceUrl: `https://app.example.com${officialAgentSkill.sourcePath}`,
-      agentSkillVersion: officialAgentSkill.version,
-    });
-    expect(
-      loadConfig({
-        ...formerOfficialEnvironment,
-        AGENT_SKILL_REVISION: officialAgentSkill.legacyRevisions[0],
-        AGENT_SKILL_SOURCE_URL: officialAgentSkill.legacySourceUrls[1],
-        AGENT_SKILL_VERSION: officialAgentSkill.version,
-      }),
-    ).toMatchObject({
-      agentSkillRevision: officialAgentSkill.revision,
-      agentSkillSourceUrl: `https://app.example.com${officialAgentSkill.sourcePath}`,
-      agentSkillVersion: officialAgentSkill.version,
-    });
-    expect(() =>
-      loadConfig({
-        ...formerOfficialEnvironment,
-        AGENT_SKILL_SOURCE_URL: "https://skills.example.com/ilo-setup/main",
-      }),
-    ).toThrow("AGENT_SKILL_SOURCE_URL must include AGENT_SKILL_REVISION");
-    expect(() =>
-      loadConfig({
-        ...formerOfficialEnvironment,
-        AGENT_SKILL_VERSION: "9.0.0",
-      }),
-    ).toThrow("AGENT_SKILL_SOURCE_URL must include AGENT_SKILL_REVISION");
-    expect(() =>
-      loadConfig({
-        ...formerOfficialEnvironment,
-        AGENT_SKILL_REVISION: "release-explicitly-pinned",
-      }),
-    ).toThrow("AGENT_SKILL_SOURCE_URL must include AGENT_SKILL_REVISION");
-    expect(() =>
-      loadConfig({
-        ...formerOfficialEnvironment,
-        AGENT_SKILL_SOURCE_URL: "not a URL",
-      }),
-    ).toThrow();
+      loadConfig({ ...required, PLAID_IOS_REDIRECT_URI: " https://app.example.com/plaid/return " }),
+    ).toMatchObject({ plaidIosRedirectUri: "https://app.example.com/plaid/return" });
+    for (const invalid of [
+      "http://app.example.com/plaid/return",
+      "personal-os://plaid/return",
+      "https://user:pass@app.example.com/plaid/return",
+      "https://app.example.com/plaid/return?state=1",
+      "https://app.example.com/plaid/return#return",
+      "not a URL",
+    ])
+      expect(() => loadConfig({ ...required, PLAID_IOS_REDIRECT_URI: invalid })).toThrow(
+        "PLAID_IOS_REDIRECT_URI must be an HTTPS URL",
+      );
   });
 
   it("normalizes production overrides and de-duplicates origins", () => {
@@ -301,7 +242,7 @@ describe("API configuration", () => {
         ALLOWED_ORIGINS:
           " https://mobile.example.com,https://app.example.com,https://desktop.example.com ",
         API_SHUTDOWN_TIMEOUT_MS: "100000",
-        EMAIL_FROM: "ilo <noreply@example.com>",
+        EMAIL_FROM: "nohmi <noreply@example.com>",
         GOOGLE_CLIENT_ID: "client",
         GOOGLE_CLIENT_SECRET: "secret",
         LOG_LEVEL: "warn",
@@ -350,7 +291,7 @@ describe("API configuration", () => {
     expect(() =>
       loadConfig({
         ...required,
-        EMAIL_FROM: "ilo <noreply@example.com>",
+        EMAIL_FROM: "nohmi <noreply@example.com>",
         MCP_INTERNAL_SECRET: "mcp-internal-secret-that-is-long-enough",
         NODE_ENV: "production",
         OWNER_EMAILS: "owner@example.com",
@@ -364,7 +305,7 @@ describe("API configuration", () => {
   it("fails production startup when either Google credential is empty", () => {
     const production = {
       ...required,
-      EMAIL_FROM: "ilo <noreply@example.com>",
+      EMAIL_FROM: "nohmi <noreply@example.com>",
       GOOGLE_CLIENT_ID: "client",
       GOOGLE_CLIENT_SECRET: "secret",
       MCP_INTERNAL_SECRET: "mcp-internal-secret-that-is-long-enough",
@@ -376,5 +317,34 @@ describe("API configuration", () => {
     expect(() => loadConfig({ ...production, GOOGLE_CLIENT_SECRET: "" })).toThrow(
       "GOOGLE_CLIENT_SECRET",
     );
+  });
+});
+
+describe("APNs configuration", () => {
+  const pem = generateKeyPairSync("ec", { namedCurve: "prime256v1" })
+    .privateKey.export({ type: "pkcs8", format: "pem" })
+    .toString();
+  const valid = {
+    ...required,
+    NATIVE_PUSH_ENABLED: "true",
+    APNS_TEAM_ID: "TESTTEAM00",
+    APNS_KEY_ID: "TESTKEY000",
+    APNS_PRIVATE_KEY_BASE64: Buffer.from(pem).toString("base64"),
+  };
+  it("accepts encoded P-256 PEM and keeps the flag fail-closed", () => {
+    expect(loadConfig(valid).nativePush).toMatchObject({
+      enabled: true,
+      privateKey: pem,
+      environment: "production",
+    });
+    expect(() => loadConfig({ ...valid, NATIVE_PUSH_ENABLED: "yes" })).toThrow();
+  });
+  it.each([
+    { APNS_PRIVATE_KEY_BASE64: "bad" },
+    { APNS_TOPIC: "wrong.topic" },
+    { APNS_TEAM_ID: "bad" },
+    { NODE_ENV: "production", APNS_ENVIRONMENT: "sandbox" },
+  ])("rejects unsafe configuration %o", (change) => {
+    expect(() => loadConfig({ ...valid, ...change })).toThrow();
   });
 });

@@ -60,7 +60,7 @@ import {
   updateFinanceRecurringObligationInputSchema,
   updateFinanceTransactionInputSchema,
 } from "@personal-os/domain";
-import { and, asc, desc, eq, inArray, ne, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNull, ne, sql } from "drizzle-orm";
 import { auditValues } from "./audit.js";
 import { AppError } from "./errors.js";
 import { projectFinanceActionQuestion } from "./finance/action-question-projection.js";
@@ -504,6 +504,7 @@ export function createFinanceActionService({ db, finances, now }: FinanceActionS
     executor: Pick<Database, "execute" | "select"> = db,
     lockTargets = false,
     actorType: Principal["actorType"] = "agent",
+    staleBudget: "conflict" | "needs_input" = "conflict",
   ): Promise<PreparedAction | { status: "needs_input"; question: FinanceQuestion }> {
     const missing = (
       why: string,
@@ -892,6 +893,18 @@ export function createFinanceActionService({ db, finances, now }: FinanceActionS
             .orderBy(financeBudgets.id),
         );
         const existing = allocations.find((item) => item.category === String(input.category));
+        if (
+          input.budgetId &&
+          (!existing ||
+            existing.id !== input.budgetId ||
+            existing.updatedAt.toISOString() !== input.expectedBudgetUpdatedAt)
+        ) {
+          const message = "This budget changed. Reload it before editing the limit.";
+          // Queued work must reach its normal supersede/rebuild path. A fresh
+          // direct edit still reports a conflict rather than claiming submission.
+          if (staleBudget === "needs_input") return missing(message, []);
+          throw new AppError("conflict", message);
+        }
         // A complete replacement can remove this category and leave it absent.
         // Bind to the whole month so that absence cannot revive an old approval.
         const revision = snapshotRevision({
@@ -1288,10 +1301,15 @@ export function createFinanceActionService({ db, finances, now }: FinanceActionS
           return missing("Provide the transaction ID to update.", [expectedAnswer("id", "string")]);
         if (!input)
           return missing(
-            "Provide a valid transaction category or note change.",
+            "Provide a valid transaction category, note or date change.",
             "category" in rawInput
               ? [expectedAnswer("category", "string")]
-              : [expectedAnswer("notes", "string")],
+              : "date" in rawInput
+                ? [
+                    expectedAnswer("date", "string"),
+                    expectedAnswer("expectedTransactionUpdatedAt", "string"),
+                  ]
+                : [expectedAnswer("notes", "string")],
           );
         // Keep the same account-before-transaction order as account deletion.
         // This preliminary read never decides the action; it only determines
@@ -1416,7 +1434,9 @@ export function createFinanceActionService({ db, finances, now }: FinanceActionS
               summary:
                 input.category !== undefined
                   ? `Set ${item.merchant} category to ${String(input.category)}.`
-                  : `Update note for ${item.merchant}.`,
+                  : input.date !== undefined
+                    ? `Change the date of ${item.merchant} to ${String(input.date)}.`
+                    : `Update note for ${item.merchant}.`,
             },
           ],
           [transactionSource(item, account)],
@@ -1551,6 +1571,7 @@ export function createFinanceActionService({ db, finances, now }: FinanceActionS
               .from(financeClassificationDecisions)
               .where(
                 and(
+                  isNull(financeClassificationDecisions.retractedAt),
                   eq(financeClassificationDecisions.userId, userId),
                   eq(financeClassificationDecisions.merchantId, merchant.id),
                   inArray(financeClassificationDecisions.outcome, ["confirmed", "corrected"]),
@@ -2787,6 +2808,7 @@ export function createFinanceActionService({ db, finances, now }: FinanceActionS
     userId: string,
     executor: FinanceExecutor,
     actorType: Principal["actorType"] = "agent",
+    staleBudget: "conflict" | "needs_input" = "needs_input",
   ) {
     if (prepared.actionKind === "reimbursement") await lockReimbursementTopology(executor, userId);
     // There is no row lock for an absent target. The target-key advisory lock
@@ -2807,9 +2829,16 @@ export function createFinanceActionService({ db, finances, now }: FinanceActionS
       executor,
       true,
       actorType,
+      staleBudget,
     );
     if ("status" in current) return current;
     if (current.expectedRevision !== prepared.expectedRevision) {
+      if (prepared.actionKind === "budget_plan" && staleBudget === "conflict") {
+        throw new AppError(
+          "conflict",
+          "The Finance records changed after this action was prepared. Refresh the evidence and submit a new action.",
+        );
+      }
       return {
         question: question(
           prepared.actionKind,
@@ -3175,6 +3204,7 @@ export function createFinanceActionService({ db, finances, now }: FinanceActionS
         executor,
         true,
         context.principal.actorType,
+        "needs_input",
       );
       if (
         "status" in prepared ||
@@ -3699,7 +3729,13 @@ export function createFinanceActionService({ db, finances, now }: FinanceActionS
         !(await readBypass(db, context.principal.userId))
       ) {
         return db.transaction(async (tx) => {
-          const current = await revalidate(prepared, context.principal.userId, tx, "user");
+          const current = await revalidate(
+            prepared,
+            context.principal.userId,
+            tx,
+            "user",
+            "conflict",
+          );
           if ("status" in current) return current;
           return {
             review: (await queue(current, context, tx)) as FinancePendingActionReview,
@@ -3721,14 +3757,26 @@ export function createFinanceActionService({ db, finances, now }: FinanceActionS
           if (prepared.actionKind === "reimbursement")
             await lockReimbursementTopology(tx, context.principal.userId);
           if (!(await readBypass(tx, context.principal.userId, true))) {
-            const current = await revalidate(prepared, context.principal.userId, tx, "agent");
+            const current = await revalidate(
+              prepared,
+              context.principal.userId,
+              tx,
+              "agent",
+              "conflict",
+            );
             if ("status" in current) return current;
             return {
               review: (await queue(current, context, tx)) as FinancePendingActionReview,
               status: "pending_review",
             };
           }
-          const current = await revalidate(prepared, context.principal.userId, tx, "agent");
+          const current = await revalidate(
+            prepared,
+            context.principal.userId,
+            tx,
+            "agent",
+            "conflict",
+          );
           if ("status" in current) return current;
           return {
             result: (await applyPrepared(current, context, tx)) as T,

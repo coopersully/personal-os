@@ -3,6 +3,7 @@ import {
   appendFileSync,
   closeSync,
   constants,
+  existsSync,
   fstatSync,
   openSync,
   readdirSync,
@@ -18,7 +19,6 @@ const scopeKeys = [
   "prose_only",
   "full",
   "repo",
-  "terraform",
   "node",
   "database",
   "browser",
@@ -35,16 +35,18 @@ function fullScope(overrides = {}) {
   return { ...emptyScope(), full: true, ...overrides };
 }
 
-function workspacePackages() {
+function workspacePackages(repository = repositoryRoot) {
   const packages = [];
   for (const root of ["apps", "packages"]) {
-    const rootPath = resolve(repositoryRoot, root);
+    const rootPath = resolve(repository, root);
     for (const entry of readdirSync(rootPath, { withFileTypes: true })) {
       if (!entry.isDirectory()) continue;
       const relativeDirectory = `${root}/${entry.name}`;
-      const manifest = JSON.parse(
-        readFileSync(resolve(repositoryRoot, relativeDirectory, "package.json"), "utf8"),
-      );
+      const manifestPath = resolve(repository, relativeDirectory, "package.json");
+      // A removed package can leave an ignored folder (node_modules) behind in a checkout; it is
+      // not a workspace package and must not turn every change into a full run.
+      if (!existsSync(manifestPath)) continue;
+      const manifest = JSON.parse(readFileSync(manifestPath, "utf8"));
       packages.push({
         dependencies: new Set(
           Object.keys({
@@ -216,7 +218,7 @@ export function classifyChanges(paths, options = {}) {
   const result = emptyScope();
   let packages;
   try {
-    packages = workspacePackages();
+    packages = workspacePackages(options.root ?? repositoryRoot);
   } catch {
     return fullScope();
   }
@@ -242,11 +244,6 @@ export function classifyChanges(paths, options = {}) {
 
     if (path.startsWith(".github/")) {
       result.full = true;
-      continue;
-    }
-
-    if (path.startsWith("infra/")) {
-      result.terraform = true;
       continue;
     }
 
@@ -310,15 +307,7 @@ export function classifyChanges(paths, options = {}) {
   return result;
 }
 
-export const jobIds = [
-  "changes",
-  "infrastructure",
-  "repository",
-  "lint-and-format",
-  "quality",
-  "browser",
-  "desktop",
-];
+export const jobIds = ["changes", "repository", "lint-and-format", "quality", "browser", "desktop"];
 
 export function expectedJobs(scope) {
   if (
@@ -367,10 +356,32 @@ export function requiredGate(results, scope) {
   );
 }
 
-function githubOutputs(scope) {
+// A draft is still being iterated. Its fast lane defers the expensive acceptance
+// matrices until the PR is ready for review; `ci:full` opts a draft back in.
+// A fast-lane run never reports Source verification, so it can never satisfy
+// the protected gate: the canonical scope and its expected jobs are unchanged.
+export const deferredDraftJobs = ["browser", "desktop"];
+
+export function sourceLane(scope, options = {}) {
+  const selected = expectedJobs(scope);
+  return options.draft === true &&
+    options.forceFull !== true &&
+    selected?.some((job) => deferredDraftJobs.includes(job))
+    ? "fast"
+    : "full";
+}
+
+export function laneJobs(scope, lane) {
+  const selected = expectedJobs(scope);
+  if (!selected || lane !== "fast") return selected;
+  return selected.filter((job) => !deferredDraftJobs.includes(job));
+}
+
+function githubOutputs(scope, lane) {
   return [
     ...scopeKeys.map((key) => `${key}=${scope[key]}`),
-    `required_jobs=${JSON.stringify(expectedJobs(scope))}`,
+    `lane=${lane}`,
+    `required_jobs=${JSON.stringify(laneJobs(scope, lane))}`,
     `changed_packages=${JSON.stringify(scope.changed_packages)}`,
     `scope_json=${JSON.stringify(scope)}`,
   ].join("\n");
@@ -414,9 +425,9 @@ function parseArguments(args) {
 function runCli() {
   let options;
   let scope;
+  const forceFull = process.env.CI_FULL === "true";
   try {
     options = parseArguments(process.argv.slice(2));
-    const forceFull = process.env.CI_FULL === "true";
     scope = options.githubPush
       ? classifyGitHubPush({ forceFull })
       : options.base !== undefined && options.head !== undefined
@@ -432,7 +443,8 @@ function runCli() {
   }
 
   if (options?.githubOutput) {
-    appendFileSync(options.githubOutput, `${githubOutputs(scope)}\n`);
+    const lane = sourceLane(scope, { draft: process.env.CI_DRAFT === "true", forceFull });
+    appendFileSync(options.githubOutput, `${githubOutputs(scope, lane)}\n`);
   }
   if (options?.json || !options?.githubOutput) {
     process.stdout.write(`${JSON.stringify(scope)}\n`);

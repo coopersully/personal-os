@@ -31,7 +31,7 @@ it("admits qualification through real HTTP with only Finance read scope and crea
     expect(viaMcp.isError).not.toBe(true);
     expect(viaMcp.structuredContent).toMatchObject({
       result,
-      _ilo: { domain: "finances", policy: "read_only", stage: "prepare" },
+      _nohmi: { domain: "finances", policy: "read_only", stage: "prepare" },
     });
     await expect(
       reader.api.previewFinanceReviewBatch({ ...input, idempotencyKey: "must-not-write" }),

@@ -1,0 +1,4 @@
+interface:
+  display_name: "nohmi Feature Design"
+  short_description: "Design a nohmi workspace or feature to feel inevitable"
+  default_prompt: "Use $nohmi-feature-design to design this nohmi workspace or feature."

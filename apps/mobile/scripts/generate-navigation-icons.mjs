@@ -7,7 +7,33 @@ import * as registry from "../../web/src/components/icons";
 
 // The web registry remains the only module importing reicon. Native uses generated template images.
 const names = [
+  "Agent",
+  "Notification",
+  "Refresh",
+  "Project",
+  "Search",
+  "MapPin",
+  "Reply",
+  "Hand",
+  "CircleArrowUp",
+  "Tags",
+  "Layers",
+  "CircleHelp",
+  "GroceryCart",
+  "Dining",
+  "Transport",
+  "Travel",
+  "Health",
+  "Merchant",
+  "Dollar",
+  "Education",
+  "Gift",
+  "Entertainment",
+  "Sparkles",
+
+  "Info",
   "Plus",
+  "Edit",
   "X",
   "Trash",
   "Check",
@@ -32,9 +58,13 @@ const names = [
   "History",
   "Inbox",
   "Grid",
+  "Reorder",
+  "FileText",
   "Wallet",
   "Settings",
   "Target",
+  "Eye",
+  "EyeOff",
 ];
 const directory = resolve(import.meta.dirname, "../assets/navigation");
 await mkdir(directory, { recursive: true });
@@ -45,7 +75,9 @@ try {
       viewport: { width: 24, height: 24 },
       deviceScaleFactor: scale,
     });
-    for (const name of names) {
+    for (const name of names.filter(
+      (name) => !process.env.ICON_NAMES || process.env.ICON_NAMES.split(",").includes(name),
+    )) {
       for (const weight of ["Outline", "Filled"]) {
         // biome-ignore lint/performance/noDynamicNamespaceImportAccess: build-time asset generation, never bundled into the client.
         const svg = renderToStaticMarkup(createElement(registry[`${name}Icon`], { weight }));
@@ -61,7 +93,17 @@ try {
         );
       }
     }
-    for (const name of ["Trash", "Archive", "X", "Pin", "Settings", "CircleCheck", "History"]) {
+    for (const name of [
+      "Trash",
+      "Archive",
+      "X",
+      "Pin",
+      "Settings",
+      "CircleCheck",
+      "History",
+    ].filter(
+      (name) => !process.env.ICON_NAMES || process.env.ICON_NAMES.split(",").includes(name),
+    )) {
       // Native menu images preserve original pixels, so ship explicit semantic color variants.
       for (const [tone, color] of Object.entries({
         Light: "#202024",

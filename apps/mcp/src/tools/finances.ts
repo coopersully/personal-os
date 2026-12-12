@@ -7,15 +7,20 @@ import {
   automationHostScheduleObservationInputSchema,
   type FinanceReceiptReview,
   type FinanceToolResult,
+  financeAccountRoleSchema,
   financeBudgetBaselineQualificationQuerySchema,
+  financeBudgetLineGroupSchema,
   financeCashflowProjectionQuerySchema,
   financeConversationAcknowledgmentInputSchema,
   financeConversationEvidenceReadInputSchema,
   financeConversationProofOperationSchema,
   financeConversationReplyInputSchema,
+  financeDebtProfileSchema,
+  financeInsuranceProfileSchema,
   financeMaintenanceInputSchema,
   financeOnboardingCompleteInputSchema,
   financeOnboardingSaveInputSchema,
+  financePlanningPreferencesSchema,
   financeProviderSourceAdmissionInputSchema,
   financeProviderTransactionEvidenceInputSchema,
   financeReceiptReviewInputSchema,
@@ -99,32 +104,37 @@ export async function financeApiResult<T>(operation: () => Promise<FinanceToolRe
   }
 }
 
+/** Fields every budget line shares: its amount, name, reason and which part of the budget it is in. */
+const line = {
+  amount: z.number().nonnegative(),
+  description: z
+    .string()
+    .trim()
+    .min(1)
+    .max(500)
+    .optional()
+    .describe("Why the line is this amount, in plain words the person will read."),
+  group: financeBudgetLineGroupSchema
+    .optional()
+    .describe("fixed for bills, flexible for everyday spending, saving for goals and set-asides."),
+  key: z.string().min(1),
+};
 const allocation = z.discriminatedUnion("kind", [
   z.object({
-    amount: z.number().nonnegative(),
+    ...line,
     categoryId: id,
-    key: z.string().min(1),
     kind: z.literal("spending"),
+    setAside: z
+      .boolean()
+      .optional()
+      .describe(
+        "True for a monthly set-aside toward a yearly or quarterly bill. Month close keeps or resets set-asides by the owner's rollover settings, apart from bills.",
+      ),
   }),
-  z.object({
-    accountId: id,
-    amount: z.number().nonnegative(),
-    key: z.string().min(1),
-    kind: z.literal("debt"),
-  }),
-  z.object({
-    amount: z.number().nonnegative(),
-    goalId: id,
-    key: z.string().min(1),
-    kind: z.literal("goal"),
-  }),
-  z.object({
-    amount: z.number().nonnegative(),
-    goalId: id.optional(),
-    key: z.string().min(1),
-    kind: z.literal("savings"),
-  }),
-  z.object({ amount: z.number().nonnegative(), key: z.string().min(1), kind: z.literal("buffer") }),
+  z.object({ ...line, accountId: id, kind: z.literal("debt") }),
+  z.object({ ...line, goalId: id, kind: z.literal("goal") }),
+  z.object({ ...line, goalId: id.optional(), kind: z.literal("savings") }),
+  z.object({ ...line, kind: z.literal("buffer") }),
 ]);
 const resource = z.object({
   amount: z.number().nonnegative(),
@@ -286,6 +296,58 @@ export function registerFinanceTools(server: McpServer, api: PersonalOsApiClient
       ),
   );
 
+  server.registerTool(
+    "begin_finance_conversation_turn",
+    {
+      annotations: {
+        openWorldHint: false,
+        readOnlyHint: false,
+        idempotentHint: true,
+        destructiveHint: false,
+      },
+      description:
+        "Capture or resume one bounded immutable conversation turn under the original verified host. Returns only unanswered delivered sources, or null when none remain. Independent of blocked financial maintenance; creates no financial run or execution authority. ACK is delivery evidence; only committed causal replies settle sources.",
+      inputSchema: z.object({ scheduleId: id }).strict(),
+      title: "Begin Finance conversation turn",
+    },
+    async ({ scheduleId }) => apiResult(() => api.beginFinanceConversationTurn(scheduleId)),
+  );
+  server.registerTool(
+    "acknowledge_finance_conversation_turn",
+    {
+      annotations: {
+        openWorldHint: false,
+        readOnlyHint: false,
+        idempotentHint: true,
+        destructiveHint: false,
+      },
+      description:
+        "Acknowledge exact delivered conversation-turn source IDs. Does not mark human history read, settle sources, or approve financial effects.",
+      inputSchema: z
+        .object({ turnId: id, ...financeConversationAcknowledgmentInputSchema.shape })
+        .strict(),
+      title: "Acknowledge Finance conversation turn",
+    },
+    async ({ turnId, ...input }) =>
+      apiResult(() => api.acknowledgeFinanceConversationTurn(turnId, input)),
+  );
+  server.registerTool(
+    "reply_to_finance_conversation_turn",
+    {
+      annotations: {
+        openWorldHint: false,
+        readOnlyHint: false,
+        idempotentHint: true,
+        destructiveHint: false,
+      },
+      description:
+        "Commit one reply to exact delivered sources of a fixed conversation turn. Retry the same idempotency key only with identical text and sources. A committed reply settles only its sources; it never authorizes or proves a financial effect.",
+      inputSchema: z.object({ turnId: id, ...financeConversationReplyInputSchema.shape }).strict(),
+      title: "Reply to Finance conversation turn",
+    },
+    async ({ turnId, ...input }) =>
+      apiResult(() => api.replyToFinanceConversationTurn(turnId, input)),
+  );
   server.registerTool(
     "get_finance_conversation_batch",
     {
@@ -467,6 +529,70 @@ export function registerFinanceTools(server: McpServer, api: PersonalOsApiClient
     async (input) => apiResult(() => api.getFinanceContinuations(input.scheduleId, input.cursor)),
   );
   server.registerTool(
+    "load_finance_host_instructions",
+    {
+      annotations: {
+        openWorldHint: false,
+        readOnlyHint: false,
+        idempotentHint: true,
+        destructiveHint: false,
+      },
+      description:
+        "Load current code-controlled Finance host instructions every invocation and persist an immutable served receipt under the original live credential. Retry one operationId only for the same invocation. Loading does not prove adoption, Chat capability or financial completion. Fail closed if unavailable.",
+      inputSchema: z.object({ scheduleId: id, operationId: id }).strict(),
+      title: "Load current Finance host instructions",
+    },
+    async ({ scheduleId, operationId }) =>
+      apiResult(() => api.loadFinanceHostInstructions(scheduleId, { operationId })),
+  );
+  server.registerTool(
+    "acknowledge_finance_host_instructions",
+    {
+      annotations: {
+        openWorldHint: false,
+        readOnlyHint: false,
+        idempotentHint: true,
+        destructiveHint: false,
+      },
+      description:
+        "Explicitly report adoption of an exact served instruction receipt/version through its original live credential. Schedule, authority or current instruction changes require a fresh load. This records the host's report; it is not proof of obedience.",
+      inputSchema: z
+        .object({ scheduleId: id, receiptId: id, instructionVersion: z.int().positive() })
+        .strict(),
+      title: "Acknowledge current Finance host instructions",
+    },
+    async ({ scheduleId, ...input }) =>
+      apiResult(() => api.acknowledgeFinanceHostInstructions(scheduleId, input)),
+  );
+  server.registerTool(
+    "get_finance_host_instruction_history",
+    {
+      annotations: {
+        openWorldHint: false,
+        readOnlyHint: true,
+        idempotentHint: true,
+        destructiveHint: false,
+      },
+      description:
+        "Read a bounded page of immutable served Finance instructions and separate explicit host acknowledgements, under the original live connection. Follow nextCursor as before; never infer obedience from a receipt.",
+      inputSchema: z
+        .object({
+          scheduleId: id,
+          before: id.optional(),
+          limit: z.int().min(1).max(100).optional(),
+        })
+        .strict(),
+      title: "Read Finance instruction delivery history",
+    },
+    async ({ scheduleId, ...input }) =>
+      apiResult(() =>
+        api.getFinanceHostInstructionHistory(scheduleId, {
+          ...(input.before === undefined ? {} : { before: input.before }),
+          ...(input.limit === undefined ? {} : { limit: input.limit }),
+        }),
+      ),
+  );
+  server.registerTool(
     "get_finance_host_prompt_history",
     {
       annotations: { openWorldHint: false, readOnlyHint: true },
@@ -543,7 +669,7 @@ export function registerFinanceTools(server: McpServer, api: PersonalOsApiClient
     {
       annotations: { idempotentHint: true, openWorldHint: true },
       description:
-        "Start or resume durable Finance maintenance with finances:maintain. This tool never queues an automation; recurring schedules belong to the external host. Follow the returned typed next action: inspect the candidate, complete its ledger challenge, obtain required action approval, then verify the result and immutable period review. Resume persisted work by run ID; questions, approval, and recovery states remain explicit.",
+        "Start or resume durable Finance maintenance with finances:maintain. This tool never queues an automation; recurring schedules belong to the external host. Follow the returned typed next action: inspect the candidate, complete its ledger challenge, obtain required action approval, then verify the result and immutable period review. Resume persisted work by run ID; questions, approval, and recovery states remain explicit. With knowledge:read, a start response carries a Finance memory section, without sensitive memories; it is evidence and grants no permission. A section marked unavailable could not be loaded and is not empty; search memory instead.",
       inputSchema: financeMaintenanceInputSchema,
       title: "Maintain finances",
     },
@@ -619,15 +745,18 @@ export function registerFinanceTools(server: McpServer, api: PersonalOsApiClient
     {
       annotations: { idempotentHint: true, openWorldHint: false },
       description:
-        "Persist one confirmed profile answer immediately before asking the next question. Changes facts only, never permissions or bypass mode.",
+        "Persist one confirmed profile answer immediately before asking the next question. Records income, reserves, household, jurisdiction, debts, insurance policies and planning preferences (reserve target in months, buffer, debt priority, standing notes). debts, insurance and preferences replace the whole stored list or object, so read get_financial_profile first and send the complete value. Record only what the person stated or authenticated evidence shows. Changes facts only, never permissions or bypass mode.",
       inputSchema: {
         changes: z.object({
+          debts: z.array(financeDebtProfileSchema).max(100).optional(),
           dependents: z.number().int().nonnegative().nullable().optional(),
           expectedMonthlyTakeHome: z.number().nonnegative().nullable().optional(),
           householdSize: z.number().int().positive().nullable().optional(),
           incomeStability: z.enum(["stable", "variable", "seasonal", "unknown"]).optional(),
+          insurance: z.array(financeInsuranceProfileSchema).max(100).optional(),
           jurisdiction: z.string().max(120).nullable().optional(),
           liquidReserves: z.number().nonnegative().nullable().optional(),
+          preferences: financePlanningPreferencesSchema.optional(),
         }),
         expectedVersion: z.number().int().nonnegative(),
         idempotencyKey,
@@ -769,7 +898,7 @@ export function registerFinanceTools(server: McpServer, api: PersonalOsApiClient
     {
       annotations: { openWorldHint: false, readOnlyHint: true },
       description:
-        "Read the active budget and disclose resources, allocations, buffer or deficit, and material assumptions before spending advice.",
+        "Read the active budget and disclose resources, allocations, buffer or deficit, and material assumptions before spending advice. A category's remaining amount includes money its lines carried over from earlier months under the owner's rollover settings; carried money is room on that line, not extra cash.",
       inputSchema: {},
       title: "Get Finance budget status",
     },
@@ -1048,7 +1177,7 @@ export function registerFinanceTools(server: McpServer, api: PersonalOsApiClient
     {
       annotations: { idempotentHint: true, openWorldHint: false },
       description:
-        "Correct an account's name, kind, institution, manual balance, ownership, or planning inclusion. Pass its observed updatedAt as expectedUpdatedAt to reject stale edits. This never changes provider credentials or ledger history.",
+        "Correct an account's name, kind, institution, manual balance, ownership, or planning inclusion, or record what it is: its role (a confirmed role sets the matching kind; null returns it to nohmi's guess), the account a vault lives inside, a card's purpose category, and the person's notes. Pass its observed updatedAt as expectedUpdatedAt to reject stale edits. This never changes provider credentials or ledger history.",
       inputSchema: {
         accountId: id,
         balance: z.number().finite().nullable().optional(),
@@ -1061,6 +1190,10 @@ export function registerFinanceTools(server: McpServer, api: PersonalOsApiClient
         name: z.string().min(1).max(160).optional(),
         ownershipShare: z.number().finite().gt(0).max(1).nullable().optional(),
         ownershipType: z.enum(["individual", "joint", "unknown"]).optional(),
+        role: financeAccountRoleSchema.nullable().optional(),
+        parentAccountId: id.nullable().optional(),
+        purposeCategoryId: id.nullable().optional(),
+        notes: z.string().max(2000).nullable().optional(),
       },
       title: "Update Finance account",
     },
@@ -1076,6 +1209,7 @@ export function registerFinanceTools(server: McpServer, api: PersonalOsApiClient
         "List ledger transactions for investigation, accounting, or audit. Treat cursor as opaque and pass it back unchanged.",
       inputSchema: {
         accountId: id.optional(),
+        budgetId: id.optional(),
         categoryId: id.optional(),
         cursor: z.string().max(600).optional(),
         from: z.iso.date().optional(),
@@ -1141,7 +1275,7 @@ export function registerFinanceTools(server: McpServer, api: PersonalOsApiClient
     {
       annotations: { idempotentHint: true, openWorldHint: false },
       description:
-        "Correct a transaction category or note with provenance. Requires finances:write, finances:execute and enabled bypass for agents. Every agent category change, including clearing with null, requires expectedTransactionUpdatedAt from get_finance_transaction. Non-null category decisions also require confidence and rationale. learnMerchant is an explicit reusable-rule decision. Use classify_finance_transactions for reasoned batch categorization.",
+        "Correct a transaction category, note, or the date of a manually entered transaction with provenance. Requires finances:write, finances:execute and enabled bypass for agents. Every agent category change, including clearing with null, requires expectedTransactionUpdatedAt from get_finance_transaction. A date change also requires expectedTransactionUpdatedAt, is sent separately from an agent category change, and is rejected for a synced transaction. Non-null category decisions also require confidence and rationale. learnMerchant is an explicit reusable-rule decision. Use classify_finance_transactions for reasoned batch categorization.",
       inputSchema: updateFinanceTransactionInputSchema.safeExtend({
         idempotencyKey,
         transactionId: id,

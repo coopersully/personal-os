@@ -1,4 +1,5 @@
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 use std::{
     path::PathBuf,
     sync::atomic::{AtomicU64, Ordering},
@@ -7,7 +8,9 @@ use tauri::{Emitter, Manager};
 use tokio::sync::{watch, Mutex, Notify};
 
 pub const HOSTED_SERVER: &str = "https://nohmi-api.coopersully.me";
-const LEGACY_HOSTED_SERVER: &str = "https://api.ilo.coopersully.me";
+// Attest the discontinued hosted origin while preserving exact matching for direct version skips.
+const PREVIOUS_HOSTED_ORIGIN_SHA256: &str =
+    "217899aefe97a8c6689a437dd0098be1b3d107bbe4d17f20684d30659b2a874f";
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(default, rename_all = "camelCase", deny_unknown_fields)]
@@ -64,6 +67,9 @@ pub struct DesktopSettings {
     pub pet_workspaces: Vec<String>,
     pub widget_workspaces: Vec<String>,
     pub notifications: NotificationSettings,
+    /// Lets a due ritual float as a small card on the desktop. Off by default (NOH-59): the menu
+    /// bar and Today are the signal, and nothing floats unless the person turns this on.
+    pub show_due_rituals: bool,
 }
 impl Default for DesktopSettings {
     fn default() -> Self {
@@ -86,6 +92,7 @@ impl Default for DesktopSettings {
             pet_workspaces: vec!["tasks".into(), "reminders".into(), "calendar".into()],
             widget_workspaces: vec!["tasks".into(), "reminders".into(), "calendar".into()],
             notifications: NotificationSettings::default(),
+            show_due_rituals: false,
         }
     }
 }
@@ -158,13 +165,14 @@ impl DesktopSettings {
         Ok(())
     }
 }
-fn migrate_legacy_hosted_server(settings: &mut DesktopSettings) -> bool {
-    if settings.server_url != LEGACY_HOSTED_SERVER {
+fn migrate_hosted_origin(settings: &mut DesktopSettings, previous_origin: &str) -> bool {
+    if format!("{:x}", Sha256::digest(settings.server_url.as_bytes())) != previous_origin {
         return false;
     }
     settings.server_url = HOSTED_SERVER.into();
     true
 }
+
 pub fn canonical_server(input: &str) -> Result<String, String> {
     let url = url::Url::parse(input.trim()).map_err(|_| "Enter a valid API server URL.")?;
     let loopback = matches!(url.host_str(), Some("localhost" | "127.0.0.1" | "[::1]"));
@@ -245,7 +253,7 @@ impl DesktopState {
                 .unwrap_or("http://localhost:8787")
                 .into();
         }
-        let migrated = migrate_legacy_hosted_server(&mut settings);
+        let migrated = migrate_hosted_origin(&mut settings, PREVIOUS_HOSTED_ORIGIN_SHA256);
         settings.validate()?;
         if migrated {
             let temporary = settings_path.with_extension("tmp");
@@ -452,6 +460,7 @@ async fn save_settings(
         state.invalidate();
         crate::ritual::hide(&app).await;
         *state.account_id.lock().await = None;
+        crate::menu_bar::forget(&app);
         *state.pending_action.lock().await = None;
         *state.deferred_action.lock().await = None;
         for operation in
@@ -506,6 +515,10 @@ async fn save_settings(
     *current = settings;
     drop(current);
     state.invalidate();
+    // Show or hide a resting ritual card at once when "Show due rituals on the desktop" changes.
+    app.state::<crate::ritual::RitualRuntime>()
+        .refresh
+        .notify_one();
     app.emit(
         "desktop-settings-changed",
         serde_json::json!({"serverChanged":switched}),
@@ -630,15 +643,25 @@ mod tests {
         }
     }
     #[test]
+    fn a_version_skip_rewrites_only_the_exact_verified_hosted_origin() {
+        let origin = "https://previous-hosted.example.test";
+        let approved = format!("{:x}", Sha256::digest(origin.as_bytes()));
+        let mut initial = DesktopSettings::default();
+        initial.server_url = origin.into();
+        assert!(migrate_hosted_origin(&mut initial, &approved));
+        assert_eq!(initial.server_url, HOSTED_SERVER);
+        assert!(!migrate_hosted_origin(&mut initial, &approved));
+        initial.server_url = format!("{origin}.invalid");
+        assert!(!migrate_hosted_origin(&mut initial, &approved));
+        assert_eq!(initial.server_url, format!("{origin}.invalid"));
+    }
+
+    #[test]
     fn server_origins_are_canonical_and_transport_safe() {
         assert_eq!(
             DesktopSettings::default().server_url,
             "https://nohmi-api.coopersully.me"
         );
-        let mut legacy = DesktopSettings::default();
-        legacy.server_url = "https://api.ilo.coopersully.me".into();
-        assert!(migrate_legacy_hosted_server(&mut legacy));
-        assert_eq!(legacy.server_url, "https://nohmi-api.coopersully.me");
         assert_eq!(
             canonical_server("https://EXAMPLE.com:443/").unwrap(),
             "https://example.com"

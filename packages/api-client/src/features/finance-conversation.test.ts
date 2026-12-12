@@ -3,6 +3,31 @@ import { createFinanceConversationApi } from "./finance-conversation.js";
 import type { FinanceRequest } from "./finances.js";
 
 describe("Finance conversation client leaf", () => {
+  it("keeps agent card transport separate from human messages and original-host turns", async () => {
+    const request = vi.fn().mockResolvedValue({ message: { authorKind: "agent" } });
+    const api = createFinanceConversationApi(request);
+    await api.getFinanceAgentChat({ before: "9007199254740993", limit: 10 });
+    const input = {
+      text: "Review the proposal.",
+      idempotencyKey: "card",
+      recordRefs: [{ kind: "budget_start_preview" as const, id: "preview" }],
+    };
+    expect(await api.publishFinanceAgentCard(input)).toEqual({ authorKind: "agent" });
+    expect(request.mock.calls).toEqual([
+      ["/v1/finances/conversation/agent/messages?before=9007199254740993&limit=10"],
+      ["/v1/finances/conversation/agent/cards", { method: "POST", body: JSON.stringify(input) }],
+    ]);
+  });
+  it("requests recent history and older pages without lossy cursor conversion", async () => {
+    const request = vi.fn().mockResolvedValue({ messages: [], nextCursor: null });
+    const api = createFinanceConversationApi(request);
+    await api.getFinanceConversationHistory({ latest: true, limit: 50 });
+    await api.getFinanceConversationHistory({ before: "9007199254740993", limit: 50 });
+    expect(request.mock.calls.map(([path]) => path)).toEqual([
+      "/v1/finances/conversation/messages?latest=true&limit=50",
+      "/v1/finances/conversation/messages?before=9007199254740993&limit=50",
+    ]);
+  });
   it("preserves lossless cursors, source IDs and challenge exchange without self-reported proof", async () => {
     const request = vi.fn(async (path: string) =>
       path.endsWith("/messages")
@@ -72,4 +97,29 @@ it("fetches exact human message context using the shared transport and encoded m
   const api = createFinanceConversationApi(request as unknown as FinanceRequest);
   await api.getFinanceConversationMessageContext("message/id");
   expect(request).toHaveBeenCalledWith("/v1/finances/conversation/messages/message%2Fid/context");
+});
+
+it("uses the independent turn transport without coercing fixed decimal cutoffs", async () => {
+  const request = vi.fn(async (path: string) =>
+    path.endsWith("/replies")
+      ? { message: { id: "reply" } }
+      : { turn: { cutoffSequence: "9007199254740993" }, messages: [] },
+  );
+  const api = createFinanceConversationApi(request as unknown as FinanceRequest);
+  expect(await api.beginFinanceConversationTurn("schedule/id")).toMatchObject({
+    turn: { cutoffSequence: "9007199254740993" },
+  });
+  await api.acknowledgeFinanceConversationTurn("turn/id", { messageIds: ["source"] });
+  const input = {
+    text: "reply",
+    idempotencyKey: "retry",
+    sourceMessageIds: ["source"],
+    caseId: null,
+  };
+  expect(await api.replyToFinanceConversationTurn("turn/id", input)).toEqual({ id: "reply" });
+  expect(request.mock.calls.map((call) => call[0])).toEqual([
+    "/v1/finances/conversation/hosts/schedule%2Fid/turns",
+    "/v1/finances/conversation/turns/turn%2Fid/acknowledgments",
+    "/v1/finances/conversation/turns/turn%2Fid/replies",
+  ]);
 });

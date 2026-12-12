@@ -20,7 +20,7 @@ Linear link on each issue. Never use `{TEAM}-NEW`, route repository work to anot
 silently leave it unprojected.
 
 Use one primary issue key in a new branch name when possible:
-`cooper/coo-123-short-description`. One PR may advance multiple independently shippable issues, but
+`cooper/noh-123-short-description`. One PR may advance multiple independently shippable issues, but
 its Work map must link all of them and explain each contribution. Do not add issue keys to the PR
 title merely as decoration.
 
@@ -71,7 +71,7 @@ One or two sentences that stand alone: what changed and why it matters.
 
 - Project: [Nohmi](<live-project-url>) — how this PR advances it.
 - Milestone: [Milestone](<live-milestone-url>) — contribution. <!-- omit when absent -->
-- Task: [COO-123](<live-issue-url>) — how this PR advances or completes it.
+- Task: [NOH-123](<live-issue-url>) — how this PR advances or completes it.
 - Reference: [Current doc](<path-or-url>) — the rule, contract, or behavior needed for review.
 - Related: prior PR, discussion, design, incident, or source artifact — only when it changes review.
 
@@ -141,7 +141,9 @@ Nohmi Linear coverage.
 - Link the live Nohmi Project, milestone when present, and every direct issue in the PR body.
 - After the PR URL exists, add it through Linear's structured link or attachment field on every
   direct issue. A URL only in a comment or description is incomplete.
-- Keep draft and open PR work `In Progress` while the live workspace has no review-specific status.
+- Keep drafts `In Progress` and use the live `In Review` status for review-ready work when available.
+- For an open PR with a legacy Work map, verify each current issue by title, scope, and linked
+  evidence before updating the map and backlink. Keep the existing branch name.
 - Add at most one concise Linear comment for a material scope, progress, verification, or blocker
   event; metadata-only linking belongs in the audit ledger.
 - Re-read both systems before handoff and confirm project, milestone, task coverage, branch,

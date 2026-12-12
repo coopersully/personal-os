@@ -121,6 +121,149 @@ In v1, nohmi does not infer intent from prose and does not use model judgment fo
 a bounded question when explicit evidence is absent. Maintenance does not initiate delivery;
 the signed-in Mail surface and separately authorized exact-draft MCP calls use the delivery service.
 
+### Agent setup
+
+Copy calls the external automation “your agent” or “your Mail agent”. The inbox menu, the
+Mail chat notice and the Expo chat queue offer **Add an agent** when none is registered.
+Disconnecting reads “Disconnect this agent”. “Manage Mail”, “inbox upkeep” and “host” are
+internal names only; `copy-contract.test.ts` fails if one appears in Mail screen text.
+
+Setup is connect, check, one question:
+
+1. **Add an agent.** Explains what the agent does and shares its setup instructions. The step
+   polls for the agent's registration and advances by itself with a Sonner confirmation. Its
+   primary button reads “Waiting for your agent” and stays disabled until then; there is no
+   connection-check button.
+2. **Check its calls.** Up to ten cards from the person's inbox of the last two weeks, one per
+   sender, mostly ones the plain rules would flag and a few they would let wait. Each asks “I
+   would have flagged this. Right?” or “I would have let this wait. Right?” with Yes and No.
+   Back undoes the last answer. “Skip the rest” leaves the step early.
+3. **Interruptions.** One radio question, “How often should I interrupt you?”: Only when it
+   can't wait (default), Once a day, As it happens.
+
+Finish saves the interrupt setting and the answers, marks setup complete and opens Decisions.
+Mail settings keep the interrupt question, inbox goal, instructions, list switches and learned
+preferences. The calibration read is owner-only (`GET /v1/mail/managed/calibration`); agents
+read the saved answers in `get_managed_mail_state` and cannot answer on the person's behalf.
+
+### Plain inbox rules
+
+The main inbox is sorted by rules that need no agent, so a new account is already calmer:
+
+- **Filed.** Mail from a machine-style sender or a Gmail Promotions/Updates category leaves the
+  main list. The Filed chip, beside All and the person's lists, shows only what was filed.
+- **Returned.** A conversation the person answered last comes back to the inbox three days after
+  their message if nobody replied, until fourteen days have passed.
+- **Status line.** One secondary line under the inbox heading: “3 need a reply, 2 waiting, 41 filed
+  today”, leaving out zero parts. With nothing outstanding it reads “Nothing needs you right now”.
+  It is hidden in a list, the Filed view and search results.
+- **Move to inbox.** In the Filed view each conversation offers Move to inbox. The result is one
+  Sonner toast with a ten-second Undo; the rules never file that conversation again.
+
+Rules change only nohmi's view. The provider's labels and folders, search, other mailboxes and
+clients that do not ask for rules see the provider inbox unchanged.
+
+### New-sender card
+
+- **When.** The newest inbox conversation from a person (not a machine-style address) whose first
+  message arrived in the last fourteen days, whom the person has never written to from any
+  connected account, and who has not been answered. One card at a time, at the top of the sorted
+  inbox; hidden in lists, the Filed view, search and selection.
+- **Card.** “New sender” (or “New sender · 3 waiting”), the sender's name and address, the subject,
+  then “Let them into your inbox?” with No and Yes. Swipe right lets them in; swipe left screens
+  them out.
+- **Feedback.** One Sonner toast with a ten-second Undo that clears the answer and brings the card
+  back. Screening out says the mail stays out of the inbox; nothing is deleted.
+- **Settings.** Settings → Mail → New senders lists every answer with the opposite action (Let in
+  or Screen out), each with Undo.
+
+### Handled for you
+
+- **Status line.** “3 need a reply, 2 waiting, 45 handled today · Checked 9:40 AM”. Handled counts
+  what the rules filed plus what an agent archived, snoozed or drafted since local midnight, less
+  anything undone. Checked is the latest finished sync of any connected inbox.
+- **Recap.** With anything handled, the line is a button that opens “Handled for you”: one count
+  line (“41 filed, 2 archived”), then Filed, Archived, Snoozed and Drafted groups. A row opens its
+  conversation; Undo moves a filed or archived conversation back to the inbox, ends a snooze or
+  deletes an unsent draft. Each undo is one Sonner toast; an item already undone reads “Undone”.
+- **Empty day.** With nothing handled the line is plain text and there is no recap.
+
+### What needs you
+
+- **Learned silently.** Mail counts, per sender over 180 days, replies and reply speed, stars,
+  setup and decision-card answers, conversations opened then archived without a reply, and mail
+  left unread for three days. Two replies, or three signs of engagement, make a sender one who
+  usually needs you; five ignored conversations or two “no” answers with no engagement make one who
+  usually doesn't. These habits change the status line's “need a reply” count with no question.
+- **Learned from your mail.** Mail settings list each habit as “Remove: Mail from … usually needs
+  you.” Removing is one Sonner toast with a ten-second Undo.
+- **Asked first.** When three senders at one company share the “doesn't need you” habit, Mail
+  settings ask once: “Mail from anyone at shop.example usually doesn't need you.” with **Yes, use
+  this rule** and **No**. Only a yes applies it, and either answer has Undo. Shared mail domains
+  such as gmail.com are never suggested.
+- **Not this kind.** On a decision card, the left-swipe menu's **Not this kind** dismisses the card
+  and keeps that kind of decision from that sender out. The toast says where to change it: Mail
+  settings, Learned preferences.
+- Learning never sends mail or changes anything at the provider, and calls no model.
+
+### Widgets and Siri
+
+- **Needs you** (Mac small, medium and large; iPhone Home Screen and Lock Screen). Names first, then
+  subject, then how long. The longest-waiting person is listed first. There is no unread count and
+  no red. The footer reads "2 waiting · 45 handled today · Checked 9:40". An empty widget says
+  "Nothing needs you.", which is the success state. Each row opens its conversation. Lock Screen
+  widgets show names only unless **Show subjects on the Lock Screen** is on. An account filter is a
+  widget setting.
+- **New sender** (Mac and iPhone medium). The inbox card's question on the widget: "New sender" (or
+  "New sender · 3 waiting"), the name and address, the subject, then "Let them into your inbox?"
+  with No and Yes. After an answer, the widget shows "Let Jacob in" or "Screened out Jacob" with
+  Undo for ten minutes. Screening out deletes nothing. With nobody waiting it says
+  "No new senders."
+- **Waiting on** (Mac and iPhone small and medium). People the person wrote to and is waiting to
+  hear back from, longest wait first: name, subject, how long. Tapping a row opens that
+  conversation with a reply started, so a nudge is one tap away. Nothing is sent from the widget.
+  An empty widget says "You're not waiting on anyone."
+- **Siri.** "What needs me in nohmi?" answers with names and how long, without opening the app.
+  "Draft a reply to … in nohmi" is Mail's only other phrase. It saves a nohmi draft on that
+  conversation, reusing an unsent one if there is one, and opens it for review. When an agent can
+  write drafts, it fills this one in. Siri never sends mail. Before Mail's first sync, Siri never
+  says that nothing needs the person.
+- **Focus.** On iPhone, a Mail Focus filter can choose which accounts Mail's widgets and Siri show
+  and how often Mail may interrupt during that Focus, using the same three answers as the interrupt
+  setting. Only when it can't wait holds back "You have new mail"; Once a day also holds back agent
+  replies and keeps only the inbox summary; As it happens holds nothing back. iOS applies this on
+  the device, and Finance notifications are never held back. A widget's own account choice wins
+  over the Focus. The account choice follows the Focus even while nohmi isn't running.
+- **Shortcuts actions.** Get mail that needs me, Check mail now and Snooze thread are plain
+  actions for people's own shortcuts. They have no Siri phrase of their own. Check mail now reads
+  nohmi's latest Mail state and refreshes the widgets; it does not make the mail provider sync.
+- **Not for now.** No Spotlight or Siri indexing of mail, no "watch this thread" Live Activity and
+  no unread-count widget. A Mac menu bar item comes later.
+
+### Recurring Manage Mail
+
+The owner shares setup instructions with their external agent. Codex registers its actual routine ID,
+interval, timezone and next slot. Claude registers its actual routine ID and local scheduled times.
+The authenticated API binds that registration to its owner and durable connection. It uses the
+existing Mail read/write HTTPS API and MCP transport. The scheduler runs outside nohmi.
+
+At each invocation the original connection loads fresh instructions, including the saved schedule
+ID and version. nohmi records the load time. Codex supplies its next slot and nohmi calculates
+Claude's next slot from the declared local cadence. These observations describe host activity.
+The durable Mail run provides evidence of maintenance progress, pending effects and settlement.
+
+The host passes its binding to `maintain_mail` on start and resume. A retry can supply the exact
+run ID and scope. A blocked retry retains the binding in its successor. Unfinished bound runs wait
+for the host's next invocation. An authorized replacement can retire an abandoned run when its
+original grant becomes unavailable and its lease has expired. Completed steps and provider-effect
+records remain available for reconciliation. The owner can disconnect a deleted external schedule
+in Mail settings, which revokes its nohmi registration and retires its abandoned work. The external
+scheduler owns changes to the routine itself.
+
+Mail read and write access permit filing and preparing reply choices. The owner reviews the exact
+reply and recipients before sending. The host receives suggestions from repeated dismissals, and
+the person can adopt or remove those preferences.
+
 ## Acceptance
 
 - Mail uses the full workspace body: the conversation list and reader fill the
@@ -230,3 +373,35 @@ Sent filters and selected accounts; Drafts mirrors the owner-wide unsent draft v
 The counts use shared sidebar metadata and refresh with conversation/draft changes.
 
 Mobile Mail uses a Mailboxes section landing page for Inbox, Unread, Starred, Snoozed, Sent, and Drafts, reusing sidebar rows/counts and preserving selected accounts. Compose stays in a bottom-right floating action above the section app bar.
+
+On iPhone, a compact pair of menus selects the conversation folder and which accounts it includes. All Conversations across All Inboxes opens by default. Each account has its own checkmark and provider profile photo when available. The folder menu includes Snoozed, Starred, Sent, Scheduled, Drafts, Spam, Trash, and Archive. Scheduled displays the provider's synchronized scheduled folders. Drafts includes editable nohmi drafts and synchronized provider conversations.
+
+The dock groups Inbox and Decisions on the left with a separate compose button on the right. Decisions opens the swipeable Mail cards, review lists and agent chat. Swipe right on an inbox row to toggle its read status or left to archive it. A trailing star updates the conversation. Pulling down refreshes Mail with a pulsing nohmi mark. The composer offers recipients from known correspondents and keeps explicit review before send. On iPhone the reader displays the original email layout in an ephemeral WebKit view. Sender styles, tables and HTTPS images render inside the message. Page scripts and automatic navigation are disabled. The HTML canvas has 12-point continuous corners. Back, conversation actions, Reply and Forward float above the scrollable conversation on Liquid Glass. Opening a linked message from a review list or decision brings that message into view beneath the toolbar.
+
+iPhone conversation avatars use the connected account photo when the sender address matches.
+Organization senders can use a cached site icon. The lookup sends only the public registrable
+domain to DuckDuckGo, excluding personal mailbox providers. An unavailable image falls back to
+the sender’s initial. The iPhone status overlay samples the scrolling inbox through a native
+blur with a feathered lower edge and a light Mail tint.
+
+When a server still exposes Mail stewardship but lacks managed reply cards, Decisions shows
+available rules or stewardship questions and offers manual inbox review. Keeping a conversation
+advances locally. Archiving requires an explicit action on the conversation.
+
+On iPhone, the Inbox badge counts unread mail in the selected inboxes. Each conversation with an
+open decision has a white hand on a Mail-colored badge beside its timestamp. The Inbox summary
+floats under search. Its backdrop blurs the entire paragraph and feathers below the text. Closing
+it restores the Inbox options menu in the same position. The menu opens the summary, starts
+selection, or opens Mail settings. Holding a row also selects it. The selection bar provides
+select all, read, unread, archive, snooze, and cancel.
+
+Mail settings store left and right swipe actions independently. A new account starts with archive
+on the left and read or unread on the right. Either gesture can also star, snooze, or do nothing.
+The Decisions empty state shows the latest recorded review or summary publication as the agent’s
+check-in. Opening or refreshing Mail never advances that timestamp.
+
+Mail push is opt-in on each iPhone. New inbox messages, agent replies (Mail chat or a confirmed
+decision reply), and published summaries each have their own account preference, initially off.
+Mail uses the native APNs delivery queue and global notification quiet hours. Lock-screen copy
+omits senders, subjects, bodies, and summary text. A tap resolves the event against the signed-in
+session and opens the conversation, chat, or summary history.

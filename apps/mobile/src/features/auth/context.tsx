@@ -2,13 +2,14 @@ import { fetch as expoFetch } from "expo/fetch";
 import { createContext, type PropsWithChildren, useContext, useEffect, useState } from "react";
 import { AppState } from "react-native";
 import { toast } from "sonner-native";
-import { createSession, resolveApiOrigin, type SessionState } from "./session";
+import { resetManagerDraft } from "../manager/conversation-draft";
+import { mobileApiOrigin } from "./origin";
+import { bindForegroundRefresh } from "./query-lifecycle";
+import { createSession, type SessionState } from "./session";
 import { sessionStorage } from "./storage";
 
-const origin = resolveApiOrigin(
-  process.env.EXPO_PUBLIC_API_URL ?? "https://nohmi-api.coopersully.me",
-);
-const Context = createContext<{
+export { mobileApiOrigin, mobileAppOrigin } from "./origin";
+export const SessionContext = createContext<{
   state: SessionState;
   session: ReturnType<typeof createSession>;
 } | null>(null);
@@ -16,12 +17,16 @@ export function AuthProvider({ children }: PropsWithChildren) {
   const [state, setState] = useState<SessionState>({ status: "checking", user: null });
   const [session] = useState(() =>
     createSession({
-      origin,
-      storage: sessionStorage(origin),
+      origin: mobileApiOrigin,
+      storage: sessionStorage(mobileApiOrigin),
       fetch: expoFetch,
-      onChange: setState,
+      onChange: (next) => {
+        if (next.status === "signedOut") resetManagerDraft();
+        setState(next);
+      },
     }),
   );
+  useEffect(() => bindForegroundRefresh(), []);
   useEffect(() => {
     void session
       .restore()
@@ -36,10 +41,15 @@ export function AuthProvider({ children }: PropsWithChildren) {
     });
     return () => listener.remove();
   }, [session]);
-  return <Context.Provider value={{ state, session }}>{children}</Context.Provider>;
+  return <SessionContext.Provider value={{ state, session }}>{children}</SessionContext.Provider>;
 }
 export function useAuth() {
-  const value = useContext(Context);
+  const value = useContext(SessionContext);
   if (!value) throw new Error("AuthProvider is missing.");
   return value;
+}
+
+/** Theme can render before authentication without creating a provider dependency. */
+export function useOptionalAuth() {
+  return useContext(SessionContext);
 }

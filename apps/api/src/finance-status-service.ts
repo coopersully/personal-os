@@ -38,6 +38,7 @@ import type { createAssistantService } from "./assistant-service.js";
 import { AppError } from "./errors.js";
 import { summarizeFinanceAccounts } from "./finance/account-semantics.js";
 import { projectFinanceActionQuestion } from "./finance/action-question-projection.js";
+import { readFinanceAttentionSnapshot } from "./finance/attention-read.js";
 import { budgetPlanningDate, readBudgetPlanContext } from "./finance/budget-plan-projection.js";
 import { findUnverifiedLegacyFinanceEffects } from "./finance/legacy-maintenance-evidence.js";
 import {
@@ -52,6 +53,7 @@ import { reliableMonthlyCapacity, reliableMonthlyIncome } from "./finance-planni
 import { selectPlausibleReimbursementCredits } from "./finance-reimbursement-candidates.js";
 import { deriveReimbursementStatus } from "./finance-reimbursement-service.js";
 import type { createFinanceService } from "./finance-service.js";
+import { serializeGoal, serializeMotive } from "./goal-serializers.js";
 import type { createGoalsService } from "./goals-service.js";
 import type { WorkspaceMaintenanceService } from "./workspace-maintenance-service.js";
 
@@ -217,30 +219,6 @@ export function latestProfile(rows: Array<typeof financeProfiles.$inferSelect>, 
   return rows
     .filter((row) => row.effectiveDate <= date)
     .toSorted((left, right) => right.effectiveDate.localeCompare(left.effectiveDate))[0];
-}
-
-function serializeGoal(row: typeof goalRows.$inferSelect) {
-  return {
-    createdAt: row.createdAt.toISOString(),
-    description: row.description,
-    id: row.id,
-    progress: row.progress,
-    status: row.status,
-    targetDate: row.targetDate,
-    title: row.title,
-    updatedAt: row.updatedAt.toISOString(),
-  };
-}
-
-function serializeMotive(row: typeof motiveRows.$inferSelect) {
-  return {
-    createdAt: row.createdAt.toISOString(),
-    detail: row.detail,
-    id: row.id,
-    isActive: row.isActive,
-    title: row.title,
-    updatedAt: row.updatedAt.toISOString(),
-  };
 }
 
 function questionId(code: string) {
@@ -1104,6 +1082,7 @@ export function createFinanceStatusService({ db, now }: Options) {
                   operation: "maintain_finances",
                 };
         return financeStatusSchema.parse({
+          attention: await readFinanceAttentionSnapshot(db, userId, asOfDate, tx),
           activeRun,
           asOf,
           details: {

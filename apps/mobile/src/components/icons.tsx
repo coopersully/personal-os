@@ -1,6 +1,34 @@
-import { Image, type ImageSourcePropType } from "react-native";
+import type { ImageSourcePropType } from "react-native";
+
+import { IconImage } from "./icon-image";
 
 export const icons = {
+  agent: require("../../assets/navigation/Agent.png"),
+  notification: require("../../assets/navigation/Notification.png"),
+  refresh: require("../../assets/navigation/Refresh.png"),
+  hand: require("../../assets/navigation/Hand.png"),
+  reply: require("../../assets/navigation/Reply.png"),
+  project: require("../../assets/navigation/Project.png"),
+  search: require("../../assets/navigation/Search.png"),
+  location: require("../../assets/navigation/MapPin.png"),
+  send: require("../../assets/navigation/CircleArrowUp.png"),
+  categoryTags: require("../../assets/navigation/Tags.png"),
+  categoryLayers: require("../../assets/navigation/Layers.png"),
+  categoryCircleHelp: require("../../assets/navigation/CircleHelp.png"),
+  categoryGroceryCart: require("../../assets/navigation/GroceryCart.png"),
+  categoryDining: require("../../assets/navigation/Dining.png"),
+  categoryTransport: require("../../assets/navigation/Transport.png"),
+  categoryTravel: require("../../assets/navigation/Travel.png"),
+  categoryHealth: require("../../assets/navigation/Health.png"),
+  categoryMerchant: require("../../assets/navigation/Merchant.png"),
+  categoryDollar: require("../../assets/navigation/Dollar.png"),
+  categoryEducation: require("../../assets/navigation/Education.png"),
+  categoryGift: require("../../assets/navigation/Gift.png"),
+  categoryEntertainment: require("../../assets/navigation/Entertainment.png"),
+  categorySparkles: require("../../assets/navigation/Sparkles.png"),
+
+  info: require("../../assets/navigation/Info.png"),
+  edit: require("../../assets/navigation/Edit.png"),
   home: require("../../assets/navigation/House.png"),
   star: require("../../assets/navigation/Star.png"),
   people: require("../../assets/navigation/Users.png"),
@@ -13,6 +41,9 @@ export const icons = {
   history: require("../../assets/navigation/History.png"),
   inbox: require("../../assets/navigation/Inbox.png"),
   grid: require("../../assets/navigation/Grid.png"),
+  comment: require("../../assets/navigation/ChatRound.png"),
+  note: require("../../assets/navigation/FileText.png"),
+  reorder: require("../../assets/navigation/Reorder.png"),
   wallet: require("../../assets/navigation/Wallet.png"),
   settings: require("../../assets/navigation/Settings.png"),
   target: require("../../assets/navigation/Target.png"),
@@ -30,11 +61,22 @@ export const icons = {
   archive: require("../../assets/navigation/Archive.png"),
   profile: require("../../assets/navigation/User.png"),
   disconnected: require("../../assets/navigation/LinkOff.png"),
+  showPassword: require("../../assets/navigation/Eye.png"),
+  hidePassword: require("../../assets/navigation/EyeOff.png"),
 } satisfies Record<string, ImageSourcePropType>;
 
 export type IconName = keyof typeof icons;
 export const selectedIcons = {
+  hand: require("../../assets/navigation/HandFilled.png"),
+  agent: require("../../assets/navigation/AgentFilled.png"),
+  notification: require("../../assets/navigation/NotificationFilled.png"),
+  project: require("../../assets/navigation/ProjectFilled.png"),
+  send: require("../../assets/navigation/CircleArrowUpFilled.png"),
+  receipt: require("../../assets/navigation/ReceiptFilled.png"),
+  star: require("../../assets/navigation/StarFilled.png"),
   profile: require("../../assets/navigation/UserFilled.png"),
+  comment: require("../../assets/navigation/ChatRound.png"),
+  note: require("../../assets/navigation/FileTextFilled.png"),
   views: require("../../assets/navigation/ListTodoFilled.png"),
   pin: require("../../assets/navigation/PinFilled.png"),
   history: require("../../assets/navigation/HistoryFilled.png"),
@@ -62,14 +104,15 @@ export function Icon({
   filled?: boolean;
 }) {
   return (
-    <Image
-      accessible={false}
+    <IconImage
+      name={name}
+      color={color}
+      size={size}
       source={
         filled && name in selectedIcons
           ? selectedIcons[name as keyof typeof selectedIcons]
           : icons[name]
       }
-      style={{ width: size, height: size, tintColor: color }}
     />
   );
 }

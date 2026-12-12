@@ -5,6 +5,8 @@ import {
   automationHostSchedules,
   type Database,
   financeAccounts,
+  financeBudgetStartPreviews,
+  financeBudgetVersions,
   financeContextRevisions,
   financeContextualQuestions,
   financeConversationBatches,
@@ -13,6 +15,10 @@ import {
   financeConversationMessages,
   financeConversationReadCursors,
   financeConversations,
+  financeConversationTurnMessages,
+  financeConversationTurns,
+  financeReviewBatchCorrections,
+  financeReviewBatchRuns,
   financeReviewCases,
   financeTransactions,
   workspaceMaintenanceRuns,
@@ -29,10 +35,12 @@ import {
   projectFinanceConversationReadiness,
 } from "@personal-os/domain";
 import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, lt, ne, sql } from "drizzle-orm";
-import { activeHostConnectionGrant } from "../automation-host-grant.js";
+import { activeHostConnectionGrant, financeHostSchedule } from "../automation-host-grant.js";
 import { AppError } from "../errors.js";
+import { enqueueNativePushEvent } from "../native-push-service.js";
 import type { Principal } from "../types.js";
 import { requireWorkspaceExecution } from "../workspace-execution.js";
+import { createFinanceAgentConversationService } from "./conversation-agent-service.js";
 import {
   advanceConversationProof,
   type ConversationProof,
@@ -55,6 +63,30 @@ import {
 import { requireHostRunAuthority } from "./host-run-authority.js";
 
 type Transaction = Parameters<Parameters<Database["transaction"]>[0]>[0];
+function replyReferences(parsed: FinanceConversationSendInput) {
+  const refs = [...parsed.recordRefs];
+  if (
+    refs.length > 12 ||
+    refs.some((ref) => ref.kind === "review_case" && ref.id !== parsed.caseId)
+  )
+    throw new AppError(
+      "invalid_request",
+      "Use at most twelve references and attach a review case through its causal case ID.",
+    );
+  if (parsed.caseId && !refs.some((ref) => ref.kind === "review_case"))
+    refs.unshift({ kind: "review_case", id: parsed.caseId });
+  return [
+    ...new Map(
+      refs.map((ref) => [
+        ref.kind === "budget_plan"
+          ? `${ref.kind}:${ref.id}:${ref.budgetVersionId}`
+          : `${ref.kind}:${ref.id}`,
+        ref,
+      ]),
+    ).values(),
+  ];
+}
+
 function messageValue(
   row: typeof financeConversationMessages.$inferSelect,
 ): FinanceConversationMessage {
@@ -75,6 +107,44 @@ async function messageValues(
   db: Pick<Database, "select">,
   rows: Array<typeof financeConversationMessages.$inferSelect>,
 ): Promise<FinanceConversationMessage[]> {
+  const owner = rows[0]?.userId;
+  const accountIds = [
+    ...new Set(
+      rows.flatMap((row) =>
+        row.recordRefs.filter((ref) => ref.kind === "account").map((ref) => ref.id),
+      ),
+    ),
+  ];
+  const accounts =
+    owner && accountIds.length
+      ? await db
+          .select({
+            id: financeAccounts.id,
+            name: financeAccounts.name,
+            mask: financeAccounts.providerAccountMask,
+          })
+          .from(financeAccounts)
+          .where(and(eq(financeAccounts.userId, owner), inArray(financeAccounts.id, accountIds)))
+      : [];
+  const labels = new Map(
+    accounts.map((account) => [
+      account.id,
+      `${account.name}${account.mask ? ` · ••${account.mask}` : ""}`.slice(0, 240),
+    ]),
+  );
+  function displayed(
+    row: typeof financeConversationMessages.$inferSelect,
+  ): FinanceConversationMessage {
+    const value = messageValue(row);
+    return {
+      ...value,
+      recordRefs: value.recordRefs.map((ref) => {
+        const displayLabel =
+          ref.kind === "account" && row.userId === owner ? labels.get(ref.id) : undefined;
+        return displayLabel ? { ...ref, displayLabel } : ref;
+      }),
+    };
+  }
   const smsRows = rows.filter(
     (row) =>
       row.authorKind === "user" &&
@@ -82,7 +152,7 @@ async function messageValues(
       row.idempotencyKey === `sms-context:${row.sourceOperationId}`,
   );
   const ownerId = smsRows[0]?.userId;
-  if (!ownerId) return rows.map(messageValue);
+  if (!ownerId) return rows.map(displayed);
   const sources = await db
     .select()
     .from(financeContextRevisions)
@@ -97,7 +167,7 @@ async function messageValues(
       ),
     );
   return rows.map((row) => {
-    const value = messageValue(row);
+    const value = displayed(row);
     const source = sources.find(
       (source) =>
         source.userId === row.userId &&
@@ -123,7 +193,7 @@ async function lockOwner(tx: Transaction, userId: string) {
     sql`select pg_advisory_xact_lock(hashtextextended(${`finance-maintenance:${userId}`}, 0))`,
   );
 }
-async function nextSequence(tx: Transaction, userId: string) {
+export async function nextFinanceConversationSequence(tx: Transaction, userId: string) {
   const [row] = await tx
     .insert(financeConversations)
     .values({ userId, nextSequence: 1n })
@@ -136,7 +206,7 @@ async function nextSequence(tx: Transaction, userId: string) {
   return row.nextSequence;
 }
 
-/** No model or independent dispatcher: all agent access is to an existing maintenance run. */
+/** API-owned durable conversation protocol; no independent model dispatcher. */
 export function createFinanceConversationService({
   db,
   now = () => new Date(),
@@ -149,7 +219,11 @@ export function createFinanceConversationService({
       .select()
       .from(automationHostSchedules)
       .where(
-        and(eq(automationHostSchedules.userId, userId), eq(automationHostSchedules.id, scheduleId)),
+        and(
+          financeHostSchedule,
+          eq(automationHostSchedules.userId, userId),
+          eq(automationHostSchedules.id, scheduleId),
+        ),
       )
       .for("share");
     if (!schedule) throw new AppError("not_found", "The Finance host registration was not found.");
@@ -181,6 +255,7 @@ export function createFinanceConversationService({
       .from(automationHostSchedules)
       .where(
         and(
+          financeHostSchedule,
           eq(automationHostSchedules.userId, userId),
           scheduleId ? eq(automationHostSchedules.id, scheduleId) : undefined,
         ),
@@ -213,6 +288,35 @@ export function createFinanceConversationService({
         )
         .orderBy(desc(workspaceMaintenanceRuns.createdAt), desc(workspaceMaintenanceRuns.id))
         .limit(1);
+      const [latestReply] = await tx
+        .select({ createdAt: financeConversationMessages.createdAt })
+        .from(financeConversationTurns)
+        .innerJoin(
+          financeConversationTurnMessages,
+          and(
+            eq(financeConversationTurnMessages.userId, userId),
+            eq(financeConversationTurnMessages.turnId, financeConversationTurns.id),
+          ),
+        )
+        .innerJoin(
+          financeConversationMessages,
+          and(
+            eq(financeConversationMessages.userId, userId),
+            eq(financeConversationMessages.id, financeConversationTurnMessages.replyMessageId),
+          ),
+        )
+        .where(
+          and(
+            eq(financeConversationTurns.userId, userId),
+            eq(financeConversationTurns.automationScheduleId, selected.id),
+            eq(
+              financeConversationTurns.authorizationConnectionId,
+              selected.authorizationConnectionId,
+            ),
+          ),
+        )
+        .orderBy(desc(financeConversationMessages.createdAt))
+        .limit(1);
       return {
         ...result,
         host: {
@@ -222,6 +326,7 @@ export function createFinanceConversationService({
           trigger: selected.schedule.trigger,
           nextExpectedAt: observeAutomationHostScheduleHealth(selected.schedule, now())
             .nextExpectedAt,
+          ...(latestReply ? { latestChatReplyAt: latestReply.createdAt.toISOString() } : {}),
           latestRun: latestRun
             ? {
                 id: latestRun.id,
@@ -340,6 +445,22 @@ export function createFinanceConversationService({
       if (!owned) throw new AppError("not_found", "The Finance case was not found.");
     }
     for (const ref of input.recordRefs) {
+      if (ref.kind === "budget_plan") {
+        const [version] = await tx
+          .select({ id: financeBudgetVersions.id })
+          .from(financeBudgetVersions)
+          .where(
+            and(
+              eq(financeBudgetVersions.userId, userId),
+              eq(financeBudgetVersions.planId, ref.id),
+              eq(financeBudgetVersions.id, ref.budgetVersionId),
+            ),
+          )
+          .for("share");
+        if (!version)
+          throw new AppError("not_found", "A referenced Finance budget version was not found.");
+        continue;
+      }
       const table =
         ref.kind === "transaction"
           ? financeTransactions
@@ -347,7 +468,13 @@ export function createFinanceConversationService({
             ? financeAccounts
             : ref.kind === "review_case"
               ? financeReviewCases
-              : financeContextualQuestions;
+              : ref.kind === "review_batch"
+                ? financeReviewBatchRuns
+                : ref.kind === "budget_start_preview"
+                  ? financeBudgetStartPreviews
+                  : ref.kind === "review_batch_undo"
+                    ? financeReviewBatchCorrections
+                    : financeContextualQuestions;
       const [owned] = await tx
         .select({ id: table.id })
         .from(table)
@@ -392,14 +519,334 @@ export function createFinanceConversationService({
     );
     return saved;
   }
+  async function turnAuthority(
+    tx: Transaction,
+    principal: Principal,
+    scheduleId: string,
+    connectionId: string,
+  ) {
+    await requireHostRunAuthority(
+      tx,
+      {
+        userId: principal.userId,
+        automationScheduleId: scheduleId,
+        authorizationConnectionId: connectionId,
+      },
+      principal,
+      now(),
+    );
+    await requireWorkspaceExecution(tx, principal, "finances", now());
+    await requireCurrentFinanceExecutionProof(tx, principal.userId, scheduleId, connectionId);
+  }
+  async function ownedTurn(tx: Transaction, principal: Principal, turnId: string) {
+    const [turn] = await tx
+      .select()
+      .from(financeConversationTurns)
+      .where(
+        and(
+          eq(financeConversationTurns.userId, principal.userId),
+          eq(financeConversationTurns.id, turnId),
+        ),
+      )
+      .for("update");
+    if (!turn) throw new AppError("not_found", "The Finance conversation turn was not found.");
+    await turnAuthority(tx, principal, turn.automationScheduleId, turn.authorizationConnectionId);
+    return turn;
+  }
+  async function guardTurn(tx: Transaction, principal: Principal) {
+    await guardFinanceExecutionTransaction(tx, principal.userId, {
+      actorIds: principal.actorType === "agent" ? [principal.actorId] : [],
+      connectionIds: principal.authorizationConnectionId
+        ? [principal.authorizationConnectionId]
+        : [],
+      hostSchedules: true,
+    });
+    await lockOwner(tx, principal.userId);
+  }
   return {
+    ...createFinanceAgentConversationService({
+      db,
+      now,
+      lockOwner,
+      nextSequence: nextFinanceConversationSequence,
+      validateContext,
+      present: messageValue,
+      presentMany: messageValues,
+    }),
+    /** Atomic bounded capture/resume; no financial run is created, rebound or advanced. */
+    async beginTurn(principal: Principal, scheduleId: string) {
+      return db.transaction(async (tx) => {
+        await guardTurn(tx, principal);
+        const { schedule } = await liveSchedule(tx, principal.userId, scheduleId);
+        await turnAuthority(tx, principal, scheduleId, schedule.authorizationConnectionId);
+        let [turn] = await tx
+          .select()
+          .from(financeConversationTurns)
+          .where(
+            and(
+              eq(financeConversationTurns.userId, principal.userId),
+              eq(financeConversationTurns.automationScheduleId, scheduleId),
+              eq(
+                financeConversationTurns.authorizationConnectionId,
+                schedule.authorizationConnectionId,
+              ),
+              sql`EXISTS (SELECT 1 FROM ${financeConversationTurnMessages} tm WHERE tm.user_id = ${principal.userId}::uuid AND tm.turn_id = ${financeConversationTurns.id} AND tm.reply_message_id IS NULL)`,
+            ),
+          )
+          .orderBy(asc(financeConversationTurns.createdAt), asc(financeConversationTurns.id))
+          .limit(1)
+          .for("update");
+        if (!turn) {
+          const pending = await tx
+            .select()
+            .from(financeConversationMessages)
+            .where(
+              and(
+                eq(financeConversationMessages.userId, principal.userId),
+                eq(financeConversationMessages.authorKind, "user"),
+                sql`NOT EXISTS (SELECT 1 FROM ${financeConversationTurnMessages} tm WHERE tm.user_id = ${principal.userId}::uuid AND tm.message_id = ${financeConversationMessages.id})`,
+                sql`NOT EXISTS (SELECT 1 FROM ${financeConversationBatchMessages} bm WHERE bm.user_id = ${principal.userId}::uuid AND bm.message_id = ${financeConversationMessages.id})`,
+              ),
+            )
+            .orderBy(asc(financeConversationMessages.sequence))
+            .limit(100);
+          const lastPending = pending.at(-1);
+          if (!lastPending) return { turn: null, messages: [] };
+          [turn] = await tx
+            .insert(financeConversationTurns)
+            .values({
+              userId: principal.userId,
+              automationScheduleId: scheduleId,
+              authorizationConnectionId: schedule.authorizationConnectionId,
+              cutoffSequence: lastPending.sequence,
+              createdAt: now(),
+            })
+            .returning();
+          if (!turn) throw new AppError("internal_error", "The conversation turn was not saved.");
+          const turnId = turn.id;
+          await tx.insert(financeConversationTurnMessages).values(
+            pending.map((message) => ({
+              userId: principal.userId,
+              turnId,
+              messageId: message.id,
+            })),
+          );
+        }
+        const sources = await tx
+          .select({ message: financeConversationMessages })
+          .from(financeConversationTurnMessages)
+          .innerJoin(
+            financeConversationMessages,
+            and(
+              eq(financeConversationMessages.userId, financeConversationTurnMessages.userId),
+              eq(financeConversationMessages.id, financeConversationTurnMessages.messageId),
+            ),
+          )
+          .where(
+            and(
+              eq(financeConversationTurnMessages.userId, principal.userId),
+              eq(financeConversationTurnMessages.turnId, turn.id),
+              isNull(financeConversationTurnMessages.replyMessageId),
+            ),
+          )
+          .orderBy(asc(financeConversationMessages.sequence));
+        await tx
+          .update(financeConversationTurnMessages)
+          .set({
+            deliveredAt: sql`coalesce(${financeConversationTurnMessages.deliveredAt}, ${now()})`,
+          })
+          .where(
+            and(
+              eq(financeConversationTurnMessages.userId, principal.userId),
+              eq(financeConversationTurnMessages.turnId, turn.id),
+              isNull(financeConversationTurnMessages.replyMessageId),
+            ),
+          );
+        return {
+          turn: {
+            id: turn.id,
+            automationScheduleId: turn.automationScheduleId,
+            authorizationConnectionId: turn.authorizationConnectionId,
+            cutoffSequence: turn.cutoffSequence.toString(),
+            createdAt: turn.createdAt.toISOString(),
+          },
+          messages: await messageValues(
+            tx,
+            sources.map((row) => row.message),
+          ),
+        };
+      });
+    },
+    async acknowledgeTurn(principal: Principal, turnId: string, messageIds: string[]) {
+      if (messageIds.length > 100)
+        throw new AppError("invalid_request", "Acknowledge at most 100 delivered messages.");
+      return db.transaction(async (tx) => {
+        await guardTurn(tx, principal);
+        await ownedTurn(tx, principal, turnId);
+        const rows = await tx
+          .select()
+          .from(financeConversationTurnMessages)
+          .where(
+            and(
+              eq(financeConversationTurnMessages.userId, principal.userId),
+              eq(financeConversationTurnMessages.turnId, turnId),
+              isNotNull(financeConversationTurnMessages.deliveredAt),
+              inArray(financeConversationTurnMessages.messageId, messageIds),
+            ),
+          );
+        requireDeliveredConversationAcknowledgment(
+          rows.map((row) => row.messageId),
+          messageIds,
+        );
+        if (messageIds.length)
+          await tx
+            .update(financeConversationTurnMessages)
+            .set({
+              acknowledgedAt: sql`coalesce(${financeConversationTurnMessages.acknowledgedAt}, ${now()})`,
+            })
+            .where(
+              and(
+                eq(financeConversationTurnMessages.userId, principal.userId),
+                eq(financeConversationTurnMessages.turnId, turnId),
+                inArray(financeConversationTurnMessages.messageId, messageIds),
+              ),
+            );
+        return { acknowledgedMessageIds: messageIds };
+      });
+    },
+    async replyToTurn(
+      principal: Principal,
+      turnId: string,
+      input: {
+        text: string;
+        idempotencyKey: string;
+        sourceMessageIds: string[];
+        caseId?: string | null;
+        recordRefs?: FinanceConversationSendInput["recordRefs"] | undefined;
+      },
+    ) {
+      const parsed = financeConversationSendInputSchema.parse({
+        text: input.text,
+        idempotencyKey: input.idempotencyKey,
+        caseId: input.caseId ?? null,
+        recordRefs: input.recordRefs ?? [],
+      });
+      const recordRefs = replyReferences(parsed);
+      if (
+        !input.sourceMessageIds.length ||
+        input.sourceMessageIds.length > 100 ||
+        new Set(input.sourceMessageIds).size !== input.sourceMessageIds.length
+      )
+        throw new AppError("invalid_request", "Choose one to 100 exact source messages.");
+      return db.transaction(async (tx) => {
+        await guardTurn(tx, principal);
+        const turn = await ownedTurn(tx, principal, turnId);
+        const sources = await tx
+          .select({ member: financeConversationTurnMessages, message: financeConversationMessages })
+          .from(financeConversationTurnMessages)
+          .innerJoin(
+            financeConversationMessages,
+            and(
+              eq(financeConversationMessages.userId, financeConversationTurnMessages.userId),
+              eq(financeConversationMessages.id, financeConversationTurnMessages.messageId),
+            ),
+          )
+          .where(
+            and(
+              eq(financeConversationTurnMessages.userId, principal.userId),
+              eq(financeConversationTurnMessages.turnId, turnId),
+              isNotNull(financeConversationTurnMessages.deliveredAt),
+              inArray(financeConversationTurnMessages.messageId, input.sourceMessageIds),
+            ),
+          );
+        if (
+          sources.length !== input.sourceMessageIds.length ||
+          sources.some((row) => row.message.sequence > turn.cutoffSequence)
+        )
+          throw new AppError(
+            "conflict",
+            "Cite only delivered messages from this fixed conversation turn.",
+          );
+        if (
+          parsed.caseId &&
+          !sources.some((row) => messageValue(row.message).caseId === parsed.caseId)
+        )
+          throw new AppError("conflict", "The reply case must match its sources.");
+        const [existing] = await tx
+          .select()
+          .from(financeConversationMessages)
+          .where(
+            and(
+              eq(financeConversationMessages.userId, principal.userId),
+              eq(financeConversationMessages.authorKind, "agent"),
+              eq(financeConversationMessages.idempotencyKey, parsed.idempotencyKey),
+            ),
+          );
+        if (existing) {
+          if (
+            existing.runId ||
+            existing.text !== parsed.text ||
+            messageValue(existing).caseId !== parsed.caseId ||
+            !isDeepStrictEqual(existing.recordRefs, recordRefs) ||
+            !isDeepStrictEqual(existing.sourceMessageIds, input.sourceMessageIds) ||
+            sources.some((row) => row.member.replyMessageId !== existing.id)
+          )
+            throw new AppError(
+              "conflict",
+              "This reply identity already has different content or sources.",
+            );
+          return messageValue(existing);
+        }
+        if (sources.some((row) => row.member.replyMessageId))
+          throw new AppError("conflict", "A source message already has a committed reply.");
+        await validateContext(tx, principal.userId, {
+          ...parsed,
+          caseId: null,
+          recordRefs: recordRefs.filter((ref) => ref.kind !== "review_case"),
+        });
+        const [message] = await tx
+          .insert(financeConversationMessages)
+          .values({
+            ...parsed,
+            userId: principal.userId,
+            authorKind: "agent",
+            caseOwnerId: parsed.caseId ? principal.userId : null,
+            recordRefs,
+            runId: null,
+            sourceMessageIds: input.sourceMessageIds,
+            sequence: await nextFinanceConversationSequence(tx, principal.userId),
+            createdAt: now(),
+          })
+          .returning();
+        if (!message) throw new AppError("internal_error", "The Finance reply was not saved.");
+        await tx
+          .update(financeConversationTurnMessages)
+          .set({ replyMessageId: message.id })
+          .where(
+            and(
+              eq(financeConversationTurnMessages.userId, principal.userId),
+              eq(financeConversationTurnMessages.turnId, turnId),
+              inArray(financeConversationTurnMessages.messageId, input.sourceMessageIds),
+            ),
+          );
+        await enqueueNativePushEvent(tx, {
+          userId: principal.userId,
+          sourceId: message.id,
+          kind: "reply",
+          sourceRevision: "1",
+          createdAt: message.createdAt,
+        });
+        return messageValue(message);
+      });
+    },
     async getReadiness(userId: string) {
       return db.transaction(async (tx) => {
         await guardFinanceExecutionTransaction(tx, userId, { hostSchedules: true });
         return readiness(tx, userId);
       });
     },
-    async getHostReadiness(userId: string, scheduleId: string) {
+    async getHostReadiness(userId: string, scheduleId: string, transaction?: Transaction) {
+      if (transaction) return readiness(transaction, userId, scheduleId);
       return db.transaction(async (tx) => {
         await guardFinanceExecutionTransaction(tx, userId, { hostSchedules: true });
         return readiness(tx, userId, scheduleId);
@@ -448,7 +895,7 @@ export function createFinanceConversationService({
             "Verify an active Finance host message protocol before sending.",
           );
         await validateContext(tx, principal.userId, input);
-        const sequence = await nextSequence(tx, principal.userId);
+        const sequence = await nextFinanceConversationSequence(tx, principal.userId);
         const [row] = await tx
           .insert(financeConversationMessages)
           .values({
@@ -465,8 +912,17 @@ export function createFinanceConversationService({
         return messageValue(row);
       });
     },
-    async history(userId: string, after = "0", limit = 50) {
+    async history(
+      userId: string,
+      after = "0",
+      limit = 50,
+      backward?: { before?: string | undefined },
+    ) {
       const sequence = BigInt(financeConversationSequenceSchema.parse(after));
+      const before =
+        backward?.before === undefined
+          ? undefined
+          : BigInt(financeConversationSequenceSchema.parse(backward.before));
       if (!Number.isInteger(limit) || limit < 1 || limit > 100)
         throw new AppError("invalid_request", "Choose a page size between 1 and 100.");
       const rows = await db
@@ -475,15 +931,29 @@ export function createFinanceConversationService({
         .where(
           and(
             eq(financeConversationMessages.userId, userId),
-            gt(financeConversationMessages.sequence, sequence),
+            backward
+              ? before === undefined
+                ? undefined
+                : lt(financeConversationMessages.sequence, before)
+              : gt(financeConversationMessages.sequence, sequence),
           ),
         )
-        .orderBy(asc(financeConversationMessages.sequence))
+        .orderBy(
+          backward
+            ? desc(financeConversationMessages.sequence)
+            : asc(financeConversationMessages.sequence),
+        )
         .limit(limit + 1);
-      const messages = await messageValues(db, rows.slice(0, limit));
+      const messages = await messageValues(
+        db,
+        backward ? rows.slice(0, limit).reverse() : rows.slice(0, limit),
+      );
       return {
         messages,
-        nextCursor: rows.length > limit ? (messages.at(-1)?.sequence ?? null) : null,
+        nextCursor:
+          rows.length > limit
+            ? ((backward ? messages[0] : messages.at(-1))?.sequence ?? null)
+            : null,
       };
     },
     async messageContext(userId: string, messageId: string) {
@@ -700,13 +1170,16 @@ export function createFinanceConversationService({
         idempotencyKey: string;
         sourceMessageIds: string[];
         caseId?: string | null;
+        recordRefs?: FinanceConversationSendInput["recordRefs"] | undefined;
       },
     ) {
       const parsed = financeConversationSendInputSchema.parse({
         text: input.text,
         idempotencyKey: input.idempotencyKey,
         caseId: input.caseId ?? null,
+        recordRefs: input.recordRefs ?? [],
       });
+      const recordRefs = replyReferences(parsed);
       if (!input.sourceMessageIds.length || input.sourceMessageIds.length > 100)
         throw new AppError("invalid_request", "A reply requires bounded batch source messages.");
       return db.transaction(async (tx) => {
@@ -756,11 +1229,17 @@ export function createFinanceConversationService({
             existing.runId !== input.runId ||
             existing.text !== parsed.text ||
             messageValue(existing).caseId !== parsed.caseId ||
+            !isDeepStrictEqual(existing.recordRefs, recordRefs) ||
             !isDeepStrictEqual(existing.sourceMessageIds, input.sourceMessageIds)
           )
             throw new AppError("conflict", "This reply identity already has different content.");
           return messageValue(existing);
         }
+        await validateContext(tx, principal.userId, {
+          ...parsed,
+          caseId: null,
+          recordRefs: recordRefs.filter((ref) => ref.kind !== "review_case"),
+        });
         const [row] = await tx
           .insert(financeConversationMessages)
           .values({
@@ -768,14 +1247,21 @@ export function createFinanceConversationService({
             userId: principal.userId,
             authorKind: "agent",
             caseOwnerId: parsed.caseId ? principal.userId : null,
-            recordRefs: parsed.caseId ? [{ kind: "review_case", id: parsed.caseId }] : [],
+            recordRefs,
             runId: input.runId,
             sourceMessageIds: input.sourceMessageIds,
-            sequence: await nextSequence(tx, principal.userId),
+            sequence: await nextFinanceConversationSequence(tx, principal.userId),
             createdAt: now(),
           })
           .returning();
         if (!row) throw new AppError("internal_error", "The Finance reply was not persisted.");
+        await enqueueNativePushEvent(tx, {
+          userId: principal.userId,
+          sourceId: row.id,
+          kind: "reply",
+          sourceRevision: "1",
+          createdAt: row.createdAt,
+        });
         return messageValue(row);
       });
     },

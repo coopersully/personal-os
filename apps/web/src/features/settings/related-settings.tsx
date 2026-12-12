@@ -9,6 +9,7 @@ import {
   UserIcon,
 } from "@/components/icons";
 import { ProfileRow, ProfileSection } from "./profile-rows";
+import { settingsPath } from "./settings-routes";
 
 const icons: Record<string, Icon> = {
   setup: SparklesIcon,
@@ -20,6 +21,11 @@ const icons: Record<string, Icon> = {
   sessions: LockIcon,
   invitations: UserIcon,
 };
+/** The canonical `/settings?page=…[&subpage=…]` href for a row, keeping its workspace. */
+export function relatedSettingsHref(section: string, workspace?: string): string {
+  const path = settingsPath(section);
+  return workspace ? `${path}&${new URLSearchParams({ workspace })}` : path;
+}
 /** Navigation rows use arrows; chevrons are reserved for modal editors. */
 export function RelatedSettings({
   title,
@@ -42,7 +48,7 @@ export function RelatedSettings({
                 <Icon weight="Filled" />
               </span>
             }
-            to={`/settings?${new URLSearchParams({ section: item.section, ...(item.workspace ? { workspace: item.workspace } : {}) })}`}
+            to={relatedSettingsHref(item.section, item.workspace)}
           />
         );
       })}

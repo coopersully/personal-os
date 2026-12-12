@@ -1,12 +1,9 @@
 ---
 name: personal-os-workspace-stewardship
-description: Use when designing, implementing, or reviewing a nohmi workspace steward, maintenance workflow, expert playbook, knowledge contract, domain rulebook, learning loop, advisory output, or period review.
+description: Guides the design and review of a nohmi workspace steward, covering its ledger, playbook, setup, maintenance loop, knowledge contract and advisory outputs. Use when building or changing a workspace maintenance workflow, expert playbook, rulebook, learning loop or period review.
 ---
 
 # nohmi workspace stewardship
-
-Apply the repository [tracking lifecycle](../../../docs/engineering/work-context.md#mandatory-tracking-lifecycle)
-to assigned durable work; pure read-only use of this skill creates no tracking work.
 
 Build each workspace as an expert, self-maintaining product domain rather than a collection of CRUD tools or
 client-authored prompts.

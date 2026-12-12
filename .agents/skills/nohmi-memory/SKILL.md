@@ -5,8 +5,7 @@ description: Design, build or review how nohmi remembers, recalls, corrects and 
 
 # nohmi memory
 
-Apply the repository [tracking lifecycle](../../../docs/engineering/work-context.md#mandatory-tracking-lifecycle)
-to assigned durable work; pure discussion creates no tracking work. The canonical contract is
+The canonical contract is
 [User Knowledge](../../../docs/product/user-knowledge.md); the architecture is
 [ADR 0005](../../../docs/architecture/0005-user-knowledge.md). Design changes also follow
 [`nohmi-feature-design`](../nohmi-feature-design/SKILL.md) and the

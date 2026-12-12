@@ -1,6 +1,6 @@
 ---
 name: linear-janitor
-description: Use when running a Nohmi Linear hygiene sweep, stale issue audit, issue/PR sanity check, linked branch audit, or scheduled reconciliation with GitHub.
+description: Sweeps recent Nohmi Linear issues against GitHub branches and PRs, proposing missing links and stale statuses as a dry run before any write. Use for a scheduled or requested hygiene audit across many issues, not for syncing one piece of work.
 ---
 
 # Nohmi Linear Janitor

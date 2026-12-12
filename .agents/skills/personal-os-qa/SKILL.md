@@ -10,7 +10,7 @@ browser behavior. Treat QA as a contract check, not a screenshot tour.
 
 ## Start safely
 
-1. Read `AGENTS.md`, `docs/engineering/qa-fixtures.md`, and the relevant design
+1. Read `docs/engineering/qa-fixtures.md`, and the relevant design
    or product specification.
 2. Read the category runbook selected below.
 3. Run:

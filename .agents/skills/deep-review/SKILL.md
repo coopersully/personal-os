@@ -1,6 +1,6 @@
 ---
 name: deep-review
-description: Review nohmi proposals, local changes or PRs against repository acceptance gates and code standards with independent specialists; also use for PR refinement.
+description: Runs independent specialist review of a nohmi proposal, local diff or PR against the acceptance contract and code standards, producing the acceptance record that merging requires. Use for delivery acceptance, AC-02/AC-03 evidence, or a thorough pre-merge review.
 ---
 
 # nohmi deep review

@@ -15,7 +15,7 @@ thread resolution, PR metadata, bounded Nohmi Linear writes, factual review repl
 requests needed for this PR, and normal protected merge. It does not authorize scope expansion,
 force pushes, protection changes, administrator bypass, deferred auto-merge, or other Projects.
 
-Read `docs/engineering/delivery-verification.md`, `AGENTS.md`, `docs/engineering/pr-rubric.md`, `docs/engineering/work-context.md`, and
+Read `docs/engineering/delivery-verification.md`, `docs/engineering/pr-rubric.md`, `docs/engineering/work-context.md`, and
 [execution and recovery](references/execution.md). Preserve existing network roles: an assigned
 orchestrator delegates implementation to its worker; a worker never merges. Ordinary contribution
 invocations may implement and merge within their authorized scope.

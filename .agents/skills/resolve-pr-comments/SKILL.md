@@ -1,6 +1,6 @@
 ---
 name: resolve-pr-comments
-description: Use when addressing review feedback, requested changes, review comments, or re-review follow-up on the current nohmi pull request.
+description: Handles every review comment, review summary and requested change on the current nohmi PR as its author, pushing verified fixes and resolving threads. Use when addressing review feedback or re-review follow-up.
 ---
 
 # Resolve PR comments
@@ -23,7 +23,7 @@ override or scope expansion. Thread resolution after a verified pushed fix needs
 
 1. Run `gh pr view --json number,url,headRefName,baseRefName,title,author`.
 2. Stop if the current branch has no open PR.
-3. Read `AGENTS.md`, `docs/engineering/pr-rubric.md`, `docs/engineering/work-context.md`,
+3. Read `docs/engineering/pr-rubric.md`, `docs/engineering/work-context.md`,
    `../linear-context/SKILL.md`, the applicable repo-local skills, and current docs named by or
    relevant to the feedback.
 
@@ -161,11 +161,3 @@ Use the PR workflow output contract in `docs/engineering/pr-rubric.md`, then inc
 - linked issue updates;
 - proposed GitHub replies, or `None`; and
 - blockers requiring reviewer or user judgment.
-
-## Shipping verification policy
-
-For an authorized ship-it run, follow `docs/engineering/delivery-verification.md`: converge review
-with focused checks, freeze/commit the candidate, then obtain complete local or equivalent hosted
-verification. This replaces duplicate full-suite invocations in the steps above; it does not waive
-any required check, unexplained failure, or issue-specific acceptance. Local `pnpm verify` uses the
-shared host runner. Metadata-only changes refresh metadata gates, not unchanged source verification.

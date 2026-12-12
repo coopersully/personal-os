@@ -16,72 +16,46 @@ in the draft, [Today](../design/pages/today.md), [glance payload](today/02-glanc
 - [x] Keep completed tasks and reminders reachable in a collapsed list beyond 50. Refresh and Undo
   must agree. Show clear only for a verified empty day with completions.
 - [x] Apply completion feedback on both paths. Verify animation, reduced motion, recovery and Undo.
-- [x] Verify fresh installation and upgrade from main with the inherited SQL. Apply main's Mail
+- [x] Verify fresh installation and upgrade from main with the inherited SQL. Preserve the parent's Mail
   interrupt mapping. No independent checklist migration, Sunday planning or widget implementation.
 - [x] Review the integrated diff, exercise screen and API behavior and check changed files.
-- [x] Recheck parent `d30f2451` and retain the existing draft and its base. See the publication risks below.
+- [x] Integrate parent `fe908f23` and retain the existing draft and its base. See the publication risks below.
 
-## Evidence and blockers
+## Refreshed parent
 
-The app opts into done rows on the same glance read. Shared scope and local-day membership come from Tasks.
-The verdict counts reservations without double-counting deadlines.
+Merged Tasks onboarding `fe908f23` into the published checklist history. The parent contains main
+`409f1dad`. The original checklist audit reproduced a lost prior-day reservation and missing
+feedback for reminders in Needs you. Both paths now use the Tasks projection and the same
+completion feedback. The verdict counts each reservation once, including when it also has a deadline.
 
-Initial audit reproduced a lost prior-day reservation and a reminder outside the feedback path.
-The parent currently predates the main migration chain. Recheck before publication and merge.
+The child uses the parent's queue lock, retry and ID checks, ownership and revision checks,
+quiet period and shared capacity limit. The shared decision composer handles suggestions and
+deferrals once. The upkeep test follows the parent's alert labels. There are no migration,
+schema or journal differences from the parent. Snapshot 0019 was semantically identical and the
+parent's file order is retained. The parent's migration test also verifies that an existing user
+and a newly inserted suggestion survive repeat migration.
 
-The checklist adds no tables. The audit merge preserved main through 0186 and carried the parent
-task suggestions SQL into 0187 with the next snapshot. The parent draft still uses the pre-main
-sequence. Never apply the two histories together. Before merge, compare the integrated parent
-journal, hashes and snapshots, reconcile any collision with its owner and rerun fresh and upgrade
-tests. An environment that applied the old parent-only sequence needs separate ledger review.
+## Verification
 
-- The 7-file focused run passed 112 tests with one Vitest worker across the glance domain, API
-  service, wiring, API client, Today screen, data hook and feedback adapters.
-- The PostgreSQL planning-day selection passed 3 tests (19 unrelated skipped), including both
-  New York daylight-saving changes, 51 completions, archived and deleted records.
-- The PostgreSQL sharing suite passed all 12 tests. An assigned task stayed with the assignee
-  through completion and reopening, then left their day on reassignment.
-
-## Candidate verification
-
-The commands below used a single Vitest worker with isolated PostgreSQL fixtures for integration.
-The filtered baseline run selected concurrent fresh setup and upgrade from the established ledger.
-Four unrelated cases were skipped. The upgrade retained the original ledger, user and a task
-suggestion through another migration run. A static check matched the 19 main SQL files and
-journal entries, the inherited SQL bytes and the 216-table snapshot chain.
+The one-worker test run on `9723d65e` used isolated PostgreSQL fixtures.
 
 ```sh
-pnpm exec vitest run --maxWorkers=1 apps/mobile/src/features/briefing/{today.test.tsx,live-data.test.tsx,completion-feedback.test.ts} apps/api/src/{today-glance-service,today-glance-wiring}.test.ts packages/{domain/src/today-glance,api-client/src/features/today-glance}.test.ts
-pnpm exec vitest run --maxWorkers=1 apps/api/src/task-workspace-service.integration.test.ts
-pnpm exec vitest run --maxWorkers=1 apps/api/src/sharing-service.integration.test.ts
-pnpm exec vitest run --maxWorkers=1 apps/api/src/today-glance.integration.test.ts
-pnpm exec vitest run --maxWorkers=1 packages/database/src/baseline-migrations.integration.test.ts -t "initializes the application|adds task suggestions"
+pnpm exec vitest run --maxWorkers=1 packages/database/src/baseline-migrations.integration.test.ts apps/api/src/{task-workspace-service,sharing-service,today-glance,tasks-upkeep}.integration.test.ts apps/api/src/{today-glance-service,today-glance-wiring}.test.ts apps/mobile/src/features/{briefing/today.test.tsx,briefing/live-data.test.tsx,briefing/completion-feedback.test.ts,tasks/upkeep.test.tsx,decisions/finance-decisions.test.tsx} packages/{domain/src/today-glance,api-client/src/features/today-glance}.test.ts
 ```
 
-The respective passing totals were 112, 23, 12, 5 and 2. The 23-test run includes the
-earlier planning-day selection. The 12-test sharing run preceded the final task-only cursor
-adjustment. The route cases confirmed scoped reads and isolation. Above 2,000 matching rows,
-Tasks reports failed coverage instead of returning a truncated day.
+All 183 tests across 14 files passed under shared-host admission. The six migration cases covered fresh setup, ledger adoption, upgrade and repeat migration. The run also covered rollover, both daylight-saving boundaries, 51 completions, shared assignments, completion and Undo, suggestion limits, decisions and upkeep.
 
-Biome checked 75 changed TypeScript files against main with two warnings, nine informational
-diagnostics and no errors. The icon and import boundary checks passed. Git whitespace checks
-passed against main and the audit merge. Against the old parent, four trailing blank lines in
-macOS Mail files are identical to main and outside this change.
+Biome checked all 28 changed TypeScript files against the parent without diagnostics.
+`git diff --check fe908f23 HEAD` passed. The previous candidate's changed-file TypeScript
+diagnostics found no errors. Package checks and builds did not start on that candidate because
+the shared runner was occupied.
 
 ## Publication and remaining work
 
-- [ ] Integrate the refreshed onboarding parent before merging, recheck migration ordering
-  and rerun the sharing and migration suites on the final combined candidate.
-- [ ] Run full verification, browser acceptance and physical iOS sound, haptic and motion checks.
-  The iOS module needs a native rebuild. Android uses haptics and Web Audio is best effort.
-- [ ] Confirm hosted checks and independent review. Earlier CI timed out on one shard and exited
-  134 on build. Draft status and a Linear-only Work map check may block required CI.
-- [ ] Run package types and builds. The shared runner returned 75 through 30 bounded retries
-  before starting the API and mobile type checks and builds. TypeScript compiler API syntactic
-  and semantic diagnostics on all 75 changed TypeScript files reported zero errors. This omits
-  unchanged consumers and does not replace full verification.
-
-The draft includes the main catch-up until its parent integrates main. Review the
-[post-audit changes](https://github.com/coopersully/personal-os/compare/8cec276898b8dbab1224b22060019c6a26db9838...claude/project-thread-mvwt5n-tasks-daily-checklist)
-separately from the original feedback module and the parent changes. Check the refreshed parent
-again before accepting the stack. No new issue tracker writes are part of this workflow.
+- [x] Preserve the stack and draft. Onboarding owns migration 0187. This checklist adds no
+  migration. Sunday planning can integrate the refreshed child after publication.
+- [ ] Recheck the migration sequence before protected merge if main or the parent changes.
+- [ ] Complete package type checks, builds, full verification, browser acceptance and device checks.
+  The iOS click requires a native rebuild. Android uses haptics and Web Audio is best effort.
+- [ ] Confirm hosted checks and independent review. The prior required check reported draft-only
+  CI and an unvalidated Work map. Markdown is the authorized tracker for this assignment.

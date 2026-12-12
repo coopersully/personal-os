@@ -5138,65 +5138,54 @@ export function createFinanceService({
       if (!user) throw new AppError("not_found", "The user was not found.");
       const localDate = localDateAt(snapshotTime, user.planningTimezone);
       const month = `${localDate.year}-${String(localDate.month).padStart(2, "0")}`;
-      const [
-        accountRows,
-        profile,
-        incomeStreams,
-        recurring,
-        alerts,
-        ledgerHealth,
-        budgets,
-        reviews,
-        automationSettings,
-        [guidance],
-      ] = await Promise.all([
-        db
-          .select()
-          .from(financeAccounts)
-          .where(eq(financeAccounts.userId, userId))
-          .orderBy(financeAccounts.institution, financeAccounts.name),
-        this.getProfile(userId),
-        this.listIncomeStreams(userId),
-        this.listRecurringObligations(userId),
-        this.listAlerts(userId),
-        this.getLedgerHealth(userId),
-        // Guidance describes saved limits only. Unavailable spending evidence
-        // must still block actuals, without blocking access to source recovery.
-        db
-          .select({ limit: financeBudgets.limit })
-          .from(financeBudgets)
-          .where(and(eq(financeBudgets.userId, userId), eq(financeBudgets.month, month))),
-        db
-          .select({ reason: financeReviewCases.reason })
-          .from(financeReviewCases)
-          .where(
-            and(
-              eq(financeReviewCases.userId, userId),
-              inArray(financeReviewCases.status, ["deferred", "open"]),
+      // Configuration loads each section in its own bounded transaction. Guided setup
+      // shares one PostgreSQL client within that section, so finish each read in turn.
+      const accountRows = await db
+        .select()
+        .from(financeAccounts)
+        .where(eq(financeAccounts.userId, userId))
+        .orderBy(financeAccounts.institution, financeAccounts.name);
+      const profile = await this.getProfile(userId);
+      const incomeStreams = await this.listIncomeStreams(userId);
+      const recurring = await this.listRecurringObligations(userId);
+      const alerts = await this.listAlerts(userId);
+      const ledgerHealth = await this.getLedgerHealth(userId);
+      // Guidance describes saved limits only. Unavailable spending evidence
+      // must still block actuals, without blocking access to source recovery.
+      const budgets = await db
+        .select({ limit: financeBudgets.limit })
+        .from(financeBudgets)
+        .where(and(eq(financeBudgets.userId, userId), eq(financeBudgets.month, month)));
+      const reviews = await db
+        .select({ reason: financeReviewCases.reason })
+        .from(financeReviewCases)
+        .where(
+          and(
+            eq(financeReviewCases.userId, userId),
+            inArray(financeReviewCases.status, ["deferred", "open"]),
+          ),
+        );
+      const automationSettings = await this.getAutomationSettings(userId);
+      const [guidance] = await db
+        .select({
+          approvedGuidance: domainProfileApprovals,
+          guidanceProfile: domainProfiles,
+        })
+        .from(domainProfiles)
+        .leftJoin(
+          domainProfileApprovals,
+          and(
+            eq(domainProfileApprovals.profileId, domainProfiles.id),
+            eq(domainProfileApprovals.userId, domainProfiles.userId),
+            eq(domainProfileApprovals.domain, domainProfiles.domain),
+            or(
+              eq(domainProfileApprovals.approvedByUserId, userId),
+              eq(domainProfileApprovals.approvalSource, "agent_self_approval"),
             ),
           ),
-        this.getAutomationSettings(userId),
-        db
-          .select({
-            approvedGuidance: domainProfileApprovals,
-            guidanceProfile: domainProfiles,
-          })
-          .from(domainProfiles)
-          .leftJoin(
-            domainProfileApprovals,
-            and(
-              eq(domainProfileApprovals.profileId, domainProfiles.id),
-              eq(domainProfileApprovals.userId, domainProfiles.userId),
-              eq(domainProfileApprovals.domain, domainProfiles.domain),
-              or(
-                eq(domainProfileApprovals.approvedByUserId, userId),
-                eq(domainProfileApprovals.approvalSource, "agent_self_approval"),
-              ),
-            ),
-          )
-          .where(and(eq(domainProfiles.userId, userId), eq(domainProfiles.domain, "finances")))
-          .limit(1),
-      ]);
+        )
+        .where(and(eq(domainProfiles.userId, userId), eq(domainProfiles.domain, "finances")))
+        .limit(1);
       const guidanceProfile = guidance?.guidanceProfile;
       const approvedGuidance = guidance?.approvedGuidance;
       const approvedProfile = approvedProfileFrom(approvedGuidance);

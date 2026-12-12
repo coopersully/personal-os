@@ -34,6 +34,13 @@ Use Sonner for discrete feedback. Persist pending identity through ambiguous res
 - Use one domain operation for the same decision across clients. Keep original bank observations distinct from confirmed terms. A semantic revision changes when economic meaning changes. Presentation, observation and approval receipts have their own identities. Resolve conflicts under lock and invalidate only affected projections.
 - Keep credentials and recovery data inside the authorized boundary. Use durable, bounded, owner-scoped handoffs with explicit failure, retry and terminal states. A successful registration cannot prove external host execution.
 
+## Interrupted entries and calendar boundaries
+
+- A timeout while adding an account or purchase leaves the outcome uncertain. Check the signed-in owner’s exact attempt. A matching name, amount or date cannot confirm the save. A completed attempt identifies the original record even if the owner later changed or removed it. A corrected draft stays visible until the person resolves the earlier save.
+- Store an opaque attempt key and a protected comparison value on the client. Keep raw notes, account names, balances and database errors out of recovery markers. A changed draft cannot silently replace a submitted entry. A retry while the outcome is unknown must reuse the original key.
+- A calendar date stays on that day. Convert an explicit instant in the owner’s planning timezone before filtering, paging, grouping, comparing or advancing a schedule. A three-day transfer window counts calendar days across daylight saving changes. Preserve original provider evidence.
+- Flag plausible historical overlaps during import. Keep the original row intact and disclose how many entries could not be distinguished. A duplicate question concerns posted purchases on the same account and local day, in the same currency, with matching amount, direction and merchant. A merchant match alone cannot remove spending.
+
 ## Design checks
 
 Keep the familiar review queue, rule preview, category room and recurring corrections. The one-sentence job above sets the effort budget. Reuse confirmed answers and exact links. Offer a yes/no choice or a bounded relationship choice when the evidence cannot decide. Keep every approved effect inspectable and correctable. Remove repeated explanatory copy from the quiet state. Validate the resulting experience with keyboard, large text, screen reader labels, restart and one-tap reconciliation on supported surfaces. These checks require observed behavior before acceptance.

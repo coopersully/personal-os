@@ -4084,15 +4084,24 @@ export function createFinanceService({
       );
       if (withdrawn.length || everyday) {
         for (const row of withdrawn) {
-          await executor
+          const [saved] = await executor
             .update(financeRecurringObligations)
             .set({
               status: "cancelled",
               revision: sql`${financeRecurringObligations.revision} + 1`,
               updatedAt: now(),
             })
-            .where(eq(financeRecurringObligations.id, row.id));
-          if (context?.maintenance && lastRow) {
+            .where(
+              and(
+                eq(financeRecurringObligations.id, row.id),
+                eq(financeRecurringObligations.userId, userId),
+                eq(financeRecurringObligations.revision, row.revision),
+                eq(financeRecurringObligations.source, "inferred"),
+                eq(financeRecurringObligations.status, "needs_review"),
+              ),
+            )
+            .returning({ id: financeRecurringObligations.id });
+          if (saved && context?.maintenance && lastRow) {
             const source = await financeTransactionSource(userId, lastRow, executor);
             await executor.insert(auditEvents).values(
               auditValues({

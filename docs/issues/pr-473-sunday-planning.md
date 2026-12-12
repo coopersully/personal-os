@@ -7,11 +7,12 @@
 Sources include [Tasks charter §9b](../product/tasks-workspace-charter.md#9b-today-checklist-and-weekly-planning), [December 9 ritual decision](../design/redesigns/rituals/spec.md), and [shipped source coverage](../product/implementation-log.md). The ritual decision supersedes the standalone Sunday trigger.
 
 - [x] Preserve parent checklist, reconcile current base and migration history, check fresh install and upgrade.
-- [x] Reclaim expired or changed proposals. Serialize capacity, budget, availability, acceptance and Undo. No orphaned or duplicate local reservations.
+- [x] Reclaim expired or changed proposals. Serialize capacity, budget, availability, acceptance and Undo. Retire prior reservations on manual time changes and restore replaced holds on Undo.
 - [x] Expose schedule-only decisions in the editable Tasks Sunday ritual with shared skip, notification and activity behavior. Preserve agent-free planning, free-time guidance, actions and Undo.
 - [ ] Test stale, competing, skipped, rescheduled, hidden, manual and mixed-queue cases and review the complete delta.
-- [ ] Record focused tests, format, lint, types, builds, integration and UI evidence, exclusions and remaining risks.
-- [ ] Recheck parent, publish the draft, verify head, base and checks. Reconcile migration numbering against the eventual integration base before merge.
+- [x] Record focused tests, format, lint, types, builds, integration and UI evidence, exclusions and remaining risks.
+- [x] Recheck parent, publish the draft, verify head, base and checks.
+- [ ] Reconcile migration numbering against the eventual integration base before merge.
 
 ## Implementation and evidence
 
@@ -30,3 +31,11 @@ The original stack head was `65b45b2b` over `51134604`. Merge `829ccac9` brought
 - `vitest run --maxWorkers=1 integration/workspace-agent/operation-cases.test.ts -t "keeps every documented schema"` passed the dictionary check, 14 unrelated tests skipped.
 - TypeScript compiler API syntactic and semantic diagnostics on all 35 changed TypeScript files found zero errors. This excludes unchanged consumers. Biome checked 35 files with no errors. Import boundaries and Git whitespace checks passed.
 - [ ] Verify PostgreSQL decision races, hidden calendars and hold lifecycle on this candidate. Complete full package typechecks, lint, builds, device and browser acceptance, independent review and frozen-candidate verification. Shared runner admission returned 75 before those heavy checks could start. Do not treat queued checks as passing.
+
+## Publication
+
+The [published Sunday planning draft](https://github.com/coopersully/personal-os/pull/473) fast-forwarded from `65b45b2b` to `4965040f` over the published checklist `ffe7fdde`. GitHub returned the expected 38 files and the same title and description. The following documentation-only commit records that check. No open review feedback was returned. Classification and required CI were queued, with GitGuardian neutral at the first publication check.
+
+- Browser Undo cleanup rerun passed 3/3 with no React warning. Final changed-file Biome pass reported 17 warnings, 5 informational diagnostics and no errors. The checklist parent supplies the migration upgrade test.
+- The local PR body check rejected the Markdown task link because it requires a concrete tracker issue. Preserve the Markdown exception and the existing check. This remains a merge blocker.
+- Run `vitest run --maxWorkers=1 apps/api/src/tasks-upkeep.integration.test.ts apps/api/src/workspace-decisions.integration.test.ts packages/database/src/baseline-migrations.integration.test.ts` through shared admission, then package typechecks and builds for API, mobile and web, repository lint and complete verification. Exit 75 means no test result. A scheduled slot can still change if a separate calendar writer or provider sync commits after the local availability check.

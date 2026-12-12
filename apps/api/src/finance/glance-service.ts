@@ -67,7 +67,7 @@ export function createFinanceGlanceService({
       const read = await db.transaction(async (tx) => {
         const asOf = await readFinancePlanningDate(tx, userId, at);
         // One connection serves this transaction, so reads run one after another.
-        const facts = await readFinanceLeftToSpendRows(tx, userId);
+        const facts = await readFinanceLeftToSpendRows(tx, userId, at);
         const onboarding = await tx
           .select({ completedAt: financeOnboardingStates.completedAt })
           .from(financeOnboardingStates)

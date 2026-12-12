@@ -44,7 +44,13 @@ export type BudgetLine = {
 /** Monthly cents for the plan, or null when pay is unknown or does not cover it. */
 export function planNumbers(draft: FinanceSetupDraft, flexibleCents: number | null) {
   const income = draft.plan.incomeMonthlyCents;
-  if (income === null || flexibleCents === null) return null;
+  if (
+    draft.unavailableReason ||
+    draft.plan.billsMonthlyCents === null ||
+    income === null ||
+    flexibleCents === null
+  )
+    return null;
   const buffer = income - draft.plan.billsMonthlyCents - flexibleCents;
   if (buffer < 0) return null;
   return { income, bills: draft.plan.billsMonthlyCents, flexible: flexibleCents, buffer };

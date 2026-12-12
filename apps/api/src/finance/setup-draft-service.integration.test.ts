@@ -6,11 +6,13 @@ import {
   financeCategories,
   financeIncomeStreams,
   financeProfileVersions,
+  financeProviderItems,
   financeRecurringObligations,
   financeTransactions,
   migrateDatabase,
   users,
 } from "@personal-os/database";
+import { confirmFinanceSetupDraftInputSchema } from "@personal-os/domain";
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import { and, eq } from "drizzle-orm";
 import { loadFinanceAuthorization } from "./context.js";
@@ -52,6 +54,26 @@ describe.sequential("Finance setup draft", () => {
           .returning()
       )[0],
     );
+    const item = required(
+      (
+        await db
+          .insert(financeProviderItems)
+          .values({
+            userId: owner.id,
+            provider: "plaid",
+            providerItemId: crypto.randomUUID(),
+            syncState: "current",
+            lastSyncedAt: now,
+            encryptedCredentials: {
+              ciphertext: "fixture",
+              iv: "fixture",
+              tag: "fixture",
+              version: 1,
+            },
+          })
+          .returning()
+      )[0],
+    );
     const account = (values: Partial<typeof financeAccounts.$inferInsert>) =>
       db
         .insert(financeAccounts)
@@ -64,7 +86,10 @@ describe.sequential("Finance setup draft", () => {
           kind: "cash",
           providerType: "depository",
           providerSubtype: "checking",
-          providerItemId: "item-synthetic",
+          providerItemId: item.providerItemId,
+          providerItemRecordId: item.id,
+          providerAccountId: crypto.randomUUID(),
+          lastSyncedAt: now,
           balance: 250_000,
           currencyCode: "USD",
           ownershipType: "individual",
@@ -134,6 +159,7 @@ describe.sequential("Finance setup draft", () => {
       userId: owner.id,
       accountId: checking.id,
       merchant: "Grocer",
+      currencyCode: "USD",
       amount: 10_000,
       direction: "expense" as const,
       transactionDate: "2026-11-10",
@@ -205,7 +231,7 @@ describe.sequential("Finance setup draft", () => {
       .insert(financeIncomeStreams)
       .values({
         userId: f.owner.id,
-        accountId: f.checking.id,
+        accountId: kind === "split_deposit" ? f.vault.id : f.checking.id,
         payer: "NEW PAYROLL",
         displayName: "New payroll",
         cadence: "biweekly",
@@ -213,7 +239,7 @@ describe.sequential("Finance setup draft", () => {
         amountTolerance: 500,
         confidence: 9_700,
         lastObservedDate: "2026-12-04",
-        nextExpectedDate: "2026-12-18",
+        nextExpectedDate: kind === "split_deposit" ? "2026-12-11" : "2026-12-18",
         source: "inferred",
         status: "active",
       })
@@ -634,6 +660,108 @@ describe.sequential("Finance setup draft", () => {
     expect(bills).toHaveLength(2);
   });
 
+  it("binds all 51 deposits and 201 bills to one displayed revision and rejects a partial or stale review", async () => {
+    const f = await fixture();
+    const db = database.db;
+    const read = () => f.service.getFinanceSetupDraft(f.owner.id);
+    const first = await read();
+    await db.insert(financeIncomeStreams).values(
+      Array.from({ length: 50 }, (_, i) => ({
+        userId: f.owner.id,
+        accountId: f.checking.id,
+        payer: `deposit-${i}`,
+        displayName: `Deposit ${i}`,
+        cadence: "monthly" as const,
+        expectedAmount: 10000,
+        amountTolerance: 0,
+        confidence: 9500,
+        source: "inferred" as const,
+        status: "needs_review" as const,
+        nextExpectedDate: "2026-12-28",
+      })),
+    );
+    await db.insert(financeRecurringObligations).values(
+      Array.from({ length: 199 }, (_, i) => ({
+        userId: f.owner.id,
+        accountId: f.checking.id,
+        merchant: `bill-${i}`,
+        displayName: `Bill ${i}`,
+        kind: "bill" as const,
+        cadence: "monthly" as const,
+        expectedAmount: 100,
+        amountTolerance: 0,
+        confidence: 9500,
+        source: "inferred" as const,
+        status: "needs_review" as const,
+        nextExpectedDate: "2026-12-28",
+      })),
+    );
+    const current = await read();
+    const decisions = (rows: { id: string; revision: number }[]) =>
+      rows.map(({ id, revision }) => ({ id, revision, keep: true }));
+    const confirm = (draft: typeof current, pay: boolean, omitLast = false) =>
+      f.service.confirmFinanceSetupDraft(
+        confirmFinanceSetupDraftInputSchema.parse({
+          idempotencyKey: crypto.randomUUID(),
+          reviewRevision: draft.reviewRevision,
+          pay: pay ? decisions(draft.pay).slice(0, omitLast ? -1 : undefined) : [],
+          ...(pay ? { payReview: {} } : {}),
+          bills: pay ? [] : decisions(draft.bills).slice(0, omitLast ? -1 : undefined),
+        }),
+        f.context,
+      );
+    await expect(confirm(first, true)).rejects.toMatchObject({ code: "conflict" });
+    await expect(confirm(current, true, true)).rejects.toMatchObject({ code: "conflict" });
+    const saved = await confirm(current, true);
+    expect(saved.draft.pay.filter((row) => row.reviewed)).toHaveLength(51);
+    await expect(confirm(saved.draft, false, true)).rejects.toMatchObject({ code: "conflict" });
+    const reviewed = await confirm(saved.draft, false);
+    expect(reviewed.draft.bills.filter((row) => row.status === "active")).toHaveLength(201);
+  }, 30000);
+  it("withholds both pay and spending estimates on stale funds and refuses a mixed-currency plan", async () => {
+    const f = await fixture();
+    const db = database.db;
+    const read = () => f.service.getFinanceSetupDraft(f.owner.id);
+    const first = await read();
+    const confirmed = await f.service.confirmFinanceSetupDraft(
+      {
+        reviewRevision: first.reviewRevision,
+        idempotencyKey: crypto.randomUUID(),
+        pay: [{ id: f.stream.id, revision: 1, keep: true }],
+        payReview: {},
+        bills: [],
+      },
+      f.context,
+    );
+    expect(confirmed.draft.verdict.state).toBe("estimate");
+    await db
+      .update(financeAccounts)
+      .set({ lastSyncedAt: new Date(now.getTime() - 86400001) })
+      .where(eq(financeAccounts.id, f.checking.id));
+    expect(await read()).toMatchObject({
+      source: "syncing",
+      unavailableReason: "stale_source",
+      verdict: { state: "unknown" },
+      plan: { incomeMonthlyCents: null, billsMonthlyCents: null, flexibleMonthlyCents: null },
+    });
+    await db
+      .update(financeAccounts)
+      .set({ lastSyncedAt: now })
+      .where(eq(financeAccounts.id, f.checking.id));
+    await db.insert(financeTransactions).values({
+      userId: f.owner.id,
+      accountId: f.checking.id,
+      merchant: "Foreign purchase",
+      amount: 1000,
+      currencyCode: "EUR",
+      transactionDate: "2026-11-11",
+      direction: "expense",
+    });
+    expect(await read()).toMatchObject({
+      unavailableReason: "mixed_currency",
+      plan: { incomeMonthlyCents: null, categories: [] },
+    });
+  });
   it("does not let one owner answer for another owner's items", async () => {
     const f = await fixture();
     const other = await fixture();

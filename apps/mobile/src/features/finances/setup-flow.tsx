@@ -187,6 +187,7 @@ export function FinanceSetupFlow({ payOnly = false }: { payOnly?: boolean } = {}
     });
   }
   const [pay, setPay] = useState<Decisions>({});
+  const [billLimit, setBillLimit] = useState(50);
   const [bills, setBills] = useState<Decisions>({});
   const [addingBill, setAddingBill] = useState(false);
   const [flexible, setFlexible] = useState<number | null | undefined>(undefined);
@@ -305,6 +306,7 @@ export function FinanceSetupFlow({ payOnly = false }: { payOnly?: boolean } = {}
       ),
     ];
     const input = {
+      ...(source.reviewRevision ? { reviewRevision: source.reviewRevision } : {}),
       pay: payReview
         ? payRows.map((row) => {
             const decision = pay[row.id] ?? {
@@ -534,7 +536,7 @@ export function FinanceSetupFlow({ payOnly = false }: { payOnly?: boolean } = {}
           <PayCard
             key={row.id}
             row={row}
-            currency={draft.currencyCode}
+            currency={row.currencyCode ?? draft.currencyCode}
             asOf={draft.asOf}
             decision={pay[row.id] ?? (row.reviewed ? { keep: row.status === "active" } : undefined)}
             change={(next) => setPay((prior) => ({ ...prior, [row.id]: next }))}
@@ -571,19 +573,25 @@ export function FinanceSetupFlow({ payOnly = false }: { payOnly?: boolean } = {}
       <Page
         {...common}
         title="Bills"
-        next={forward}
-        nextLabel={edited || !draft.bills.length ? "Continue" : "All correct"}
+        next={draft.bills.length > billLimit ? () => setBillLimit((n) => n + 50) : forward}
+        nextLabel={
+          draft.bills.length > billLimit
+            ? `Review next ${Math.min(50, draft.bills.length - billLimit)} bills`
+            : edited || !draft.bills.length
+              ? "Continue"
+              : "All correct"
+        }
       >
         {draft.bills.length ? (
           <>
             <Lead>{`${draft.bills.length} ${draft.bills.length === 1 ? "bill" : "bills"} found. All correct?`}</Lead>
             <Hint>Untick anything that isn’t a bill. Tap one to fix it.</Hint>
             <Stack>
-              {draft.bills.map((row) => (
+              {draft.bills.slice(0, billLimit).map((row) => (
                 <BillRow
                   key={row.id}
                   row={row}
-                  currency={draft.currencyCode}
+                  currency={row.currencyCode ?? draft.currencyCode}
                   decision={bills[row.id] ?? { keep: true }}
                   change={(next) => setBills({ ...bills, [row.id]: next })}
                 />
@@ -872,8 +880,24 @@ function PlanStep({
         </Hint>
       </Page>
     );
+  if (draft.unavailableReason)
+    return (
+      <Page {...common} title="Your budget" next={skip} nextLabel="Review later">
+        <Lead>Check your accounts before planning</Lead>
+        <Hint>
+          {draft.unavailableReason === "stale_source"
+            ? "Wait for your bank to finish syncing."
+            : draft.unavailableReason === "mixed_currency" ||
+                draft.unavailableReason === "unsupported_currency"
+              ? "Choose accounts and charges in US dollars in Finances settings."
+              : "Check missing dates, ownership and payment details in Finances."}
+        </Hint>
+      </Page>
+    );
   const shortfall =
-    income !== null && flexible !== null ? draft.plan.billsMonthlyCents + flexible - income : null;
+    income !== null && flexible !== null && draft.plan.billsMonthlyCents !== null
+      ? draft.plan.billsMonthlyCents + flexible - income
+      : null;
   const label = (value: string) =>
     new Date(`${value}-15T12:00:00Z`).toLocaleDateString(undefined, {
       month: "long",
@@ -957,7 +981,12 @@ function Verdict({ draft }: { draft: FinanceSetupDraft }) {
     no_payday: "Confirm your current pay and an upcoming payday to see what’s left.",
     no_balance: "Your checking balance isn’t available yet.",
     no_spending_account: "nohmi can’t tell which account you spend from yet.",
-    mixed_currency: "Your accounts use more than one currency.",
+    mixed_currency: "Choose planning accounts and charges in one currency.",
+    unsupported_currency: "Setup needs accounts and charges with confirmed US dollar amounts.",
+    stale_source: "Waiting for your bank to update all included accounts.",
+    missing_source: "Check the account and ownership for each payment.",
+    incomplete_history: "Review missing statement dates before using this estimate.",
+    unconfirmed_schedule: "Check your payment dates and amounts before using this estimate.",
   };
   const steady = draft.pay.filter((row) => row.steady);
   const assumptions = verdict.state === "estimate" ? verdict.assumptions : [];

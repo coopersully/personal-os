@@ -27,6 +27,11 @@ export const financeGlanceReasonCodeSchema = z.enum([
   "no_balance",
   "no_spending_account",
   "mixed_currency",
+  "unsupported_currency",
+  "stale_source",
+  "missing_source",
+  "unconfirmed_schedule",
+  "incomplete_history",
   "reconnect_needed",
   "syncing",
   "not_set_up",
@@ -103,6 +108,11 @@ const unknownReasons: Record<Extract<FinanceSetupVerdict, { state: "unknown" }>[
     no_balance: "nohmi can’t see your checking balance yet",
     no_spending_account: "nohmi can’t tell which account you spend from",
     mixed_currency: "Your accounts use more than one currency",
+    unsupported_currency: "Check the currency of your accounts",
+    stale_source: "Your bank balances need an update",
+    missing_source: "Check your accounts and ownership",
+    unconfirmed_schedule: "Confirm your payment schedule",
+    incomplete_history: "Review missing statement dates",
   };
 
 const dayNumber = (value: string) => Date.parse(`${value}T00:00:00Z`) / 86_400_000;

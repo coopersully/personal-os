@@ -42,7 +42,13 @@ export function registerWorkspaceRecoveryTools(server: McpServer, api: PersonalO
         "Choose a fresh UUID registrationId per intent and reuse it only for identical retries. Register metadata for an externally managed schedule using this caller's existing connection and a subset of its scopes. Does not schedule the external host. Requires finances:read and finances:maintain. Agent mutations also require finances:write, finances:execute and enabled review bypass.",
       inputSchema: automationHostRegistrationInputSchema,
     },
-    async (input) => apiResult(() => api.createAutomationHostSchedule(input)),
+    async (input) =>
+      apiResult(() =>
+        api.createAutomationHostSchedule({
+          ...input,
+          registrationId: idSchema.parse(input.registrationId),
+        }),
+      ),
   );
   server.registerTool(
     "bind_automation_host_schedule",

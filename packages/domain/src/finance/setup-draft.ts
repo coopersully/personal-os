@@ -332,7 +332,13 @@ export const confirmFinanceSetupDraftInputSchema = z
       .regex(/^[a-f0-9]{64}$/)
       .optional(),
     pay: z
-      .array(decisionSchema.extend({ semimonthlyDays: semimonthlyDaysSchema.optional() }))
+      .array(
+        decisionSchema.extend({
+          // A deferred source still participates in the reviewed snapshot.
+          keep: z.boolean().nullable(),
+          semimonthlyDays: semimonthlyDaysSchema.optional(),
+        }),
+      )
       .max(1000),
     payReview: z
       .object({
@@ -364,6 +370,18 @@ export const confirmFinanceSetupDraftInputSchema = z
     }
     const change = value.payReview?.transition;
     const unlink = value.payReview?.unlinkId;
+    for (const [index, row] of value.pay.entries()) {
+      if (
+        row.keep === null &&
+        (!value.payReview || !value.reviewRevision || row.id === unlink || row.semimonthlyDays)
+      ) {
+        context.addIssue({
+          code: "custom",
+          message: "Defer only unchanged deposits in a current pay review.",
+          path: ["pay", index],
+        });
+      }
+    }
     if (unlink && (change || !value.pay.some((row) => row.id === unlink)))
       context.addIssue({
         code: "custom",

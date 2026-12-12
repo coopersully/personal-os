@@ -713,6 +713,16 @@ export function createFinanceSetupDraftService({ db, now }: { db: Database; now:
           for (const decision of input.pay) {
             const before = streams.find((row) => row.id === decision.id);
             if (!before) continue;
+            if (decision.keep === null) {
+              if (
+                !input.payReview ||
+                before.setupPayReviewedAt ||
+                !observed?.pay.some((row) => row.id === before.id && !row.reviewed)
+              ) {
+                throw new AppError("conflict", "Only unconfirmed pay can be left for later.");
+              }
+              continue;
+            }
             if (!input.payReview && before.setupPayReviewedAt)
               throw new AppError(
                 "conflict",

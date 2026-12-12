@@ -636,7 +636,8 @@ it("confirms a payroll switch once and reveals payday only after the server save
     reviewed: false,
   };
   h.api.getFinanceProfile.mockResolvedValue({ ...knownPayroll, grossAnnualIncome: 145000 });
-  h.api.getFinanceSetupDraft.mockResolvedValue({ ...draft, pay: [previous, current] });
+  const other = { ...current, id: id(87), steady: false, name: "Another deposit", nextDate: null };
+  h.api.getFinanceSetupDraft.mockResolvedValue({ ...draft, pay: [previous, current, other] });
   h.api.confirmFinanceSetupDraft.mockResolvedValue({
     draft: {
       ...draft,
@@ -650,6 +651,8 @@ it("confirms a payroll switch once and reveals payday only after the server save
   await screen.findByText("$145,000 a year");
   expect(screen.getByText("Still estimating")).toBeTruthy();
   expect(screen.queryByText("About $1,300.00 left until Dec 11")).toBeNull();
+  expect(button("Other deposits (1)")).toBeTruthy();
+  expect(screen.queryByText("Another deposit")).toBeNull();
   press("Did your pay change?");
   expect(button("Confirm pay change")).toBeDisabled();
   fireEvent.click(screen.getAllByRole("radio", { name: /Old processor · Last deposit/ })[0]);
@@ -669,6 +672,7 @@ it("confirms a payroll switch once and reveals payday only after the server save
     pay: [
       { id: previous.id, revision: previous.revision, keep: false },
       { id: current.id, revision: current.revision, keep: true },
+      { id: other.id, revision: other.revision, keep: null },
     ],
     bills: [],
     payReview: {

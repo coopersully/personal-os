@@ -8,6 +8,7 @@ import {
   financeAccounts,
   financeProviderItems,
   financeRecurringObligations,
+  financeTransactionCoverage,
   financeTransactions,
   migrateDatabase,
   users,
@@ -307,6 +308,62 @@ describe.sequential("Finance account copy resolver", () => {
       (await database.db.select().from(financeAccounts).where(eq(financeAccounts.id, ambiguous)))[0]
         ?.mergedIntoAccountId,
     ).toBeNull();
+  });
+
+  it.each([
+    "same Item",
+    "statement coverage",
+    "conflicting masks",
+  ])("leaves history visible when a group has %s", async (scenario) => {
+    const live = await link("protected");
+    await markSynced(live);
+    await charge(live, "2026-10-01", 999);
+    const [keeper] = await database.db
+      .select()
+      .from(financeAccounts)
+      .where(eq(financeAccounts.id, live));
+    if (!keeper?.providerItemRecordId) throw new Error("Missing keeper Item.");
+    const old = await stale(
+      scenario === "same Item"
+        ? {
+            providerItemRecordId: keeper.providerItemRecordId,
+            providerItemId: keeper.providerItemId,
+            syncErrorCode: "plaid_account_missing_from_item",
+            syncRecovery: "operator",
+          }
+        : {},
+    );
+    const id = await charge(old, "2026-09-01", 450);
+    if (scenario === "statement coverage") {
+      await database.db.insert(financeTransactionCoverage).values({
+        userId,
+        accountId: old,
+        fromDate: "2026-09-01",
+        throughDate: "2026-09-30",
+        timezone: "UTC",
+        currencyCode: "USD",
+        evidenceRef: "synthetic-statement",
+        recordedAt: now,
+      });
+    }
+    if (scenario === "conflicting masks") {
+      await database.db.update(financeAccounts).set({ providerPersistentAccountId: "shared" });
+      await database.db
+        .update(financeAccounts)
+        .set({ providerAccountMask: null })
+        .where(eq(financeAccounts.id, live));
+      await stale({ providerAccountMask: "2222", providerPersistentAccountId: "shared" });
+    }
+    expect(await service().resolveStaleAccountCopies({ userId })).toMatchObject({ merged: 0 });
+    expect(await accountOf(id)).toBe(old);
+    const list = await createFinanceAccountService({ db: database.db, now: () => now }).list(
+      userId,
+      { includeExcluded: true },
+    );
+    expect(list.accounts.map((account) => account.id)).toContain(old);
+    expect(
+      await database.db.$count(auditEvents, eq(auditEvents.action, "finance.account_copy_merged")),
+    ).toBe(0);
   });
 
   it("retains conflicting ownership, a vault parent and personal notes", async () => {

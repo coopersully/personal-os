@@ -62,3 +62,24 @@ first, coordinate a fresh reconciliation against main before merge. Preserve app
   with exit 75 while occupied. Full package checks and `pnpm verify` remain outstanding.
 - Verified the existing draft targets main and all 24 published paths match the local
   diff. Hosted checks were queued at handoff. No merge, deployment or live cleanup.
+
+## December 12 retention check
+
+- [x] Reproduced three unsafe consolidations on b7018077 using the synthetic PostgreSQL
+  fixture. The resolver retired a missing sibling on the same Plaid Item, hid an account
+  with statement coverage, and combined copies with different masks when the keeper
+  lacked a mask. The new tests failed with one, one and two retirements respectively.
+- [x] Defer the entire group when accounts share an Item, provider evidence conflicts
+  across copies or a copy has transaction coverage. Each regression now asserts the
+  original transaction owner, visible account and absence of a merge audit event.
+- [x] `vitest run apps/api/src/finance/account-copy --maxWorkers=1 --no-file-parallelism`
+  passed all 31 tests in three files, including fresh schema, populated upgrade, rollback,
+  replay and both UUID orders. Biome and focused TypeScript diagnostics passed for both
+  changed TypeScript files. `git diff --check` passed.
+- [x] Verified all 20 journal entries against SQL filenames and the snapshot chain.
+  Main at 409f1dad is an unchanged prefix through 0186. Migration 0187 appends snapshot
+  0019 after 0018 and changes only the finance accounts table. No renumbering.
+- [ ] Recheck migration ordering before integration. On b7018077 all six Node shards,
+  Node quality, build, lint and repository contracts passed. Required CI still failed.
+  [PR #575 — Markdown tracking](https://github.com/coopersully/personal-os/pull/575)
+  owns the pending Work map change. Final checks and independent review remain open.

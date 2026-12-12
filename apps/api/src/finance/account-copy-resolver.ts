@@ -116,6 +116,26 @@ export function planFinanceAccountCopyMerges(rows: AccountRow[]): {
 
 type MergeContext = { now: Date; requestId: string };
 
+// Two different accounts on the same Item are siblings, even when one goes missing
+// during sync. A keeper missing a field must not bridge contradictory stale copies.
+function hasConflictingEvidence(group: AccountRow[]): boolean {
+  const itemIds = group.flatMap((row) =>
+    row.providerItemRecordId ? [row.providerItemRecordId] : [],
+  );
+  const remoteItems = group.flatMap((row) => (row.providerItemId ? [row.providerItemId] : []));
+  const disagrees = (read: (row: AccountRow) => string | null) =>
+    new Set(group.map((row) => read(row)?.trim()).filter(Boolean)).size > 1;
+  return (
+    new Set(itemIds).size !== itemIds.length ||
+    new Set(remoteItems).size !== remoteItems.length ||
+    disagrees((row) => row.providerPersistentAccountId) ||
+    disagrees((row) => row.providerInstitutionId) ||
+    disagrees(mask) ||
+    disagrees((row) => row.providerType) ||
+    disagrees((row) => row.providerSubtype)
+  );
+}
+
 // Preserve confirmed structure and approved references in place when we cannot carry
 // them without changing their meaning. Resolve the whole group or leave it visible.
 async function safeGroup(tx: FinanceTransaction, keeper: AccountRow, copies: AccountRow[]) {
@@ -127,7 +147,7 @@ async function safeGroup(tx: FinanceTransaction, keeper: AccountRow, copies: Acc
   );
   if (
     ownership.size > 1 ||
-    new Set(group.map((row) => row.providerPersistentAccountId?.trim()).filter(Boolean)).size > 1 ||
+    hasConflictingEvidence(group) ||
     copies.some(
       (row) =>
         (row.confirmedRole && row.confirmedRole !== keeper.confirmedRole) ||
@@ -155,6 +175,7 @@ async function safeGroup(tx: FinanceTransaction, keeper: AccountRow, copies: Acc
     UNION ALL SELECT 1 FROM finance_contextual_questions WHERE account_id IN (${ids})
     UNION ALL SELECT 1 FROM finance_recurring_schedule_versions WHERE account_id IN (${ids})
     UNION ALL SELECT 1 FROM finance_cash_balance_bases WHERE account_id IN (${ids})
+    UNION ALL SELECT 1 FROM finance_transaction_coverage WHERE account_id IN (${ids})
     UNION ALL SELECT 1 FROM finance_opening_statements WHERE account_id IN (${ids})
     LIMIT 1
   `);

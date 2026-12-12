@@ -102,6 +102,7 @@ import {
   financeMaintenanceCandidateItemProjectionSchema,
   financeMaintenanceCandidateSchema,
   financeOwnedBalanceCents,
+  financePlanningEvidenceCurrencySchema,
   financeProviderSourceActionInputSchema,
   financeProviderSourceAdmissionResultSchema,
   financeReviewBatchDecisionSchema,
@@ -188,6 +189,7 @@ import {
 import { createProfileBudgetService } from "./finance/profile-budget-service.js";
 import { appendFinanceProfile } from "./finance/profile-writer.js";
 import { createFinanceProviderTransactionEvidenceService } from "./finance/provider-transaction-evidence-service.js";
+import { receiptAccess } from "./finance/receipt-access.js";
 import { createFinanceRecurringOccurrenceService } from "./finance/recurring-occurrence-service.js";
 import { createFinanceRecurringScheduleService } from "./finance/recurring-schedule-service.js";
 import { issueMaintenanceReviewQuestion } from "./finance/review-action-service.js";
@@ -278,7 +280,14 @@ type Options = {
   providerItems?: ReturnType<typeof createFinanceProviderItemService>;
   searchReceiptCandidates?: (
     userId: string,
-    input: { amount: number; from: string; merchant: string; to: string },
+    input: {
+      amountCents: number;
+      currencyCode: string;
+      mailAccountIds: string[];
+      from: string;
+      merchant: string;
+      to: string;
+    },
   ) => Promise<
     Array<{ date: string; fields: Array<"merchant" | "amount" | "date">; sourceId: string }>
   >;
@@ -4696,39 +4705,45 @@ export function createFinanceService({
       return providerTransactionEvidence.read(principal, input, sessionTokenHash);
     },
     async reviewReceipt(
-      userId: string,
+      principal: Principal,
       transactionId: string,
       input: FinanceReceiptReviewInput,
     ): Promise<FinanceReceiptReview> {
+      const userId = principal.userId;
       const row = await ownedTransaction(userId, transactionId);
       const transaction = await enrichTransaction(row);
       const question = `What did you buy or pay for at ${transaction.merchant}?`;
-      if (!input.searchMail || !searchReceiptCandidates) {
-        return {
-          evidence: {
-            confidence: 0,
-            matches: [],
-            nextAction: "ask_person",
-            question,
-            status: input.searchMail ? "mail_disabled" : "not_requested",
-          },
-          transaction,
-        };
-      }
+      const empty = (
+        status: "not_requested" | "mail_disabled" | "unavailable",
+      ): FinanceReceiptReview => ({
+        evidence: { confidence: 0, matches: [], nextAction: "ask_person", question, status },
+        transaction,
+      });
+      if (!input.searchMail) return empty("not_requested");
+      const mailAccountIds = input.mailAccountIds ?? [];
+      const allowed = () => receiptAccess(db, principal, mailAccountIds, now);
+      if (!(await allowed())) return empty("mail_disabled");
+      const currencyCode = financePlanningEvidenceCurrencySchema.safeParse(row.currencyCode).data;
+      if (!searchReceiptCandidates || !currencyCode || !row.merchant.trim())
+        return empty("unavailable");
       const start = new Date(`${transaction.date}T00:00:00.000Z`);
       start.setUTCDate(start.getUTCDate() - input.windowDays);
       try {
         const matches = await searchReceiptCandidates(userId, {
-          amount: transaction.amount,
+          amountCents: Math.abs(row.amount),
+          currencyCode,
+          mailAccountIds,
           from: start.toISOString().slice(0, 10),
           merchant: transaction.merchant,
           to: transaction.date,
         });
+        if (!(await allowed())) return empty("mail_disabled");
         const status =
           matches.length === 1 ? "matched" : matches.length > 1 ? "conflicting" : "no_match";
         return {
           evidence: {
-            confidence: matches.length === 1 ? 0.92 : matches.length > 1 ? 0.55 : 0,
+            // Text matches require review. They carry no calibrated confidence.
+            confidence: 0,
             matches,
             nextAction: status === "matched" ? "review_evidence" : "ask_person",
             question,
@@ -4736,7 +4751,8 @@ export function createFinanceService({
           },
           transaction,
         };
-      } catch {
+      } catch (error) {
+        if (error instanceof AppError && error.code === "forbidden") throw error;
         log?.({
           durationMs: 0,
           event: "finance_receipt_mail_search_failed",
@@ -4745,16 +4761,7 @@ export function createFinanceService({
           requestId: randomUUID(),
           status: 503,
         });
-        return {
-          evidence: {
-            confidence: 0,
-            matches: [],
-            nextAction: "ask_person",
-            question,
-            status: "mail_disabled",
-          },
-          transaction,
-        };
+        return empty("unavailable");
       }
     },
     getFinanceAccountConnection: canonicalAccounts.getConnection,

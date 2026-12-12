@@ -286,6 +286,7 @@ describe.sequential("Finances glance", () => {
       nextBill: {
         name: "Rent",
         amountCents: 120_000,
+        currencyCode: "USD",
         dueDate: "2026-12-08",
         coveredBeforePayday: true,
       },

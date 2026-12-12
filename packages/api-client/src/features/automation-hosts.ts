@@ -10,6 +10,7 @@ import type {
   AutomationHostScheduleObservationInput,
   AutomationHostScheduleRevokeInput,
   AutomationHostScheduleUpdateInput,
+  FinanceAnswerBindingInput,
   FinanceConversationReadiness,
   FinanceHostInstructionDelivery,
   FinanceHostInstructionReceipt,
@@ -98,7 +99,9 @@ export function createAutomationHostApi(request: Request) {
         { id: string; label: string; scopes: AccessScope[]; agentAccount?: AgentAccount | null }[]
       >("/v1/automation-hosts/connections"),
     listAutomationHostSchedules: () => request<HostScheduleStatus[]>("/v1/automation-hosts"),
-    createAutomationHostSchedule: (input: AutomationHostScheduleCreateInput) =>
+    createAutomationHostSchedule: (
+      input: AutomationHostScheduleCreateInput & { registrationId: string },
+    ) =>
       request<HostScheduleStatus>("/v1/automation-hosts", {
         method: "POST",
         body: JSON.stringify(input),
@@ -165,10 +168,10 @@ export function createAutomationHostApi(request: Request) {
       } while (cursor);
       return answers;
     },
-    bindFinanceAnswerContinuation: (id: string, scheduleId: string) =>
+    bindFinanceAnswerContinuation: (id: string, input: FinanceAnswerBindingInput) =>
       request<{ id: string }>(`/v1/automation-hosts/answers/${encodeURIComponent(id)}/bind`, {
         method: "POST",
-        body: JSON.stringify({ scheduleId }),
+        body: JSON.stringify(input),
       }),
     listFinanceHostRuns: () =>
       request<
@@ -210,5 +213,27 @@ export function createAutomationHostApi(request: Request) {
           nextCursor: string | null;
         }
       >(`${path(id)}/continuations${cursor ? `?cursor=${encodeURIComponent(cursor)}` : ""}`),
+  };
+}
+
+// Each mounted session retains undecided registrations across failed replies and
+// navigation. Two successful, intentionally identical registrations get different IDs.
+const registrationAttempts = new WeakMap<object, Map<string, string>>();
+export function financeRegistrationIntent(
+  client: object,
+  session: string,
+  input: AutomationHostScheduleCreateInput,
+  uuid: () => string,
+) {
+  const attempts = registrationAttempts.get(client) ?? new Map<string, string>();
+  registrationAttempts.set(client, attempts);
+  const key = JSON.stringify([session, input]);
+  const registrationId = attempts.get(key) ?? uuid();
+  attempts.set(key, registrationId);
+  return {
+    input: { ...input, registrationId },
+    settle() {
+      if (attempts.get(key) === registrationId) attempts.delete(key);
+    },
   };
 }

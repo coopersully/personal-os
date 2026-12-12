@@ -110,6 +110,15 @@ export function createFinanceGlanceService({
           obligations: facts.obligations,
           accounts: facts.accounts,
         });
+        const accountCurrencies = new Map(
+          basis.accounts.map((account) => [account.id, account.currencyCode]),
+        );
+        const billCurrencies = new Map(
+          facts.obligationRecords.map((bill) => [
+            bill.id,
+            bill.accountId ? (accountCurrencies.get(bill.accountId) ?? null) : null,
+          ]),
+        );
         const verdict = projectFinanceGlanceVerdict({
           asOf,
           // Not set up means onboarding is unfinished and no bank was ever connected.
@@ -169,6 +178,7 @@ export function createFinanceGlanceService({
           asOf,
           verdict,
           leftToSpend,
+          billCurrencies,
           planContext,
           categories,
           chosen: settings[0]?.chosen ?? null,
@@ -218,7 +228,12 @@ export function createFinanceGlanceService({
       return financeGlanceSchema.parse({
         ...read.verdict,
         categories: selectFinanceGlanceCategories(lines, read.chosen),
-        nextBill: selectFinanceGlanceNextBill(read.leftToSpend, read.verdict, read.asOf),
+        nextBill: selectFinanceGlanceNextBill(
+          read.leftToSpend,
+          read.verdict,
+          read.asOf,
+          read.billCurrencies,
+        ),
         openQuestions: read.openQuestions,
         goal: read.goal,
         // When the oldest spending balance was read, not when this request ran.

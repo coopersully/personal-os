@@ -79,6 +79,8 @@ export const financeMailAccountsSchema = z
   .object({
     /** False when no mailbox is connected; setup then skips the page. */
     mailConnected: z.boolean(),
+    /** Connected sources outside this bounded pass or currently without usable credentials. */
+    uncheckedMailboxes: z.array(z.string().max(320)).optional(),
     /** Finds still waiting for an answer, newest first. */
     finds: z.array(financeMailAccountFindSchema),
     /** The latest look through Mail, running or finished; `null` before the first. */
@@ -479,22 +481,29 @@ export function findFinanceMailAccount(
 }
 
 /**
- * True when a linked account already covers what the email shows: the same institution and, when
- * both are known, the same last four digits.
+ * A missing suffix is not a match, and two products can have the same suffix.
  */
 export function financeMailAccountIsLinked(
-  evidence: Pick<FinanceMailAccountEvidence, "institutionKey" | "last4">,
-  linked: readonly { institution: string; mask: string | null; institutionKey?: string | null }[],
+  evidence: Pick<FinanceMailAccountEvidence, "institutionKey" | "last4"> & {
+    kind?: FinanceMailAccountKind;
+  },
+  linked: readonly {
+    institution: string;
+    mask: string | null;
+    institutionKey?: string | null;
+    kind?: string | null;
+  }[],
 ): boolean {
   const same = linked.filter(
     (account) =>
       (account.institutionKey ?? financeMailInstitutionFor(account.institution)) ===
       evidence.institutionKey,
   );
-  if (!same.length) return false;
-  // Without digits to compare, a linked account at the same bank is taken to be this one.
-  if (!evidence.last4 || same.every((account) => account.mask === null)) return true;
-  return same.some((account) => account.mask === evidence.last4);
+  if (!evidence.last4) return false;
+  return same.some(
+    (account) =>
+      account.mask === evidence.last4 && (!evidence.kind || account.kind === evidence.kind),
+  );
 }
 
 const statementTerms =

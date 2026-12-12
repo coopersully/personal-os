@@ -193,6 +193,11 @@ describe("Finances glance left to spend", () => {
         spendingAccounts: [{ balanceCents: null, currencyCode: "USD", syncCurrent: true }],
       }),
     ).toEqual({ state: "unknown", reason: "no_balance" });
+    for (const currencyCode of [null, "XXX", "JPY"]) {
+      expect(
+        reason({ spendingAccounts: [{ balanceCents: 123, currencyCode, syncCurrent: true }] }),
+      ).toEqual({ state: "unknown", reason: "mixed_currency" });
+    }
     expect(
       reason({
         spendingAccounts: [
@@ -337,6 +342,7 @@ describe("Finances glance next bill and goal", () => {
     ],
   };
   const left = projectFinanceLeftToSpend(input);
+  const currencies = new Map([[id(20), "USD"]]);
 
   it("rolls a confirmed bill forward and says whether payday covers it", () => {
     const verdict = projectFinanceGlanceVerdict({
@@ -346,8 +352,9 @@ describe("Finances glance next bill and goal", () => {
       leftToSpend: left,
     });
     expect(verdict.leftToSpend).toEqual({ amountCents: 27_000, untilDate: "2026-12-11" });
-    expect(selectFinanceGlanceNextBill(left, verdict, asOf)).toEqual({
+    expect(selectFinanceGlanceNextBill(left, verdict, asOf, currencies)).toEqual({
       name: "Power",
+      currencyCode: "USD",
       amountCents: 9_000,
       dueDate: "2026-12-09",
       coveredBeforePayday: true,
@@ -355,29 +362,37 @@ describe("Finances glance next bill and goal", () => {
     expect(
       selectFinanceGlanceNextBill(
         left,
-        { leftToSpend: { amountCents: -1, untilDate: "2026-12-11" } },
+        { currencyCode: "USD", leftToSpend: { amountCents: -1, untilDate: "2026-12-11" } },
         asOf,
+        currencies,
       )?.coveredBeforePayday,
     ).toBe(false);
     expect(
       selectFinanceGlanceNextBill(
         left,
-        { leftToSpend: { amountCents: 1, untilDate: "2026-12-08" } },
+        { currencyCode: "USD", leftToSpend: { amountCents: 1, untilDate: "2026-12-08" } },
         asOf,
+        currencies,
       )?.coveredBeforePayday,
     ).toBeNull();
     // Due after payday: never "not covered", even when left-to-spend is negative.
     expect(
       selectFinanceGlanceNextBill(
         left,
-        { leftToSpend: { amountCents: -1, untilDate: "2026-12-08" } },
+        { currencyCode: "USD", leftToSpend: { amountCents: -1, untilDate: "2026-12-08" } },
         asOf,
+        currencies,
       )?.coveredBeforePayday,
     ).toBeNull();
     expect(
-      selectFinanceGlanceNextBill(left, { leftToSpend: null }, asOf)?.coveredBeforePayday,
+      selectFinanceGlanceNextBill(left, { leftToSpend: null }, asOf, currencies)
+        ?.coveredBeforePayday,
     ).toBe(null);
-    expect(selectFinanceGlanceNextBill({ bills: [] }, verdict, asOf)).toBeNull();
+    expect(selectFinanceGlanceNextBill(left, verdict, asOf, new Map())).toBeNull();
+    expect(
+      selectFinanceGlanceNextBill(left, verdict, asOf, new Map([[id(20), "EUR"]])),
+    ).toMatchObject({ currencyCode: "EUR", coveredBeforePayday: null });
+    expect(selectFinanceGlanceNextBill({ bills: [] }, verdict, asOf, currencies)).toBeNull();
   });
 
   it("picks the highest-priority active goal", () => {
@@ -420,7 +435,7 @@ describe("Finances glance next bill and goal", () => {
       financeGlanceSchema.parse({
         ...verdict,
         categories: [],
-        nextBill: selectFinanceGlanceNextBill(left, verdict, asOf),
+        nextBill: selectFinanceGlanceNextBill(left, verdict, asOf, currencies),
         openQuestions: 2,
         goal: null,
         computedAt: "2026-12-07T15:00:00.000Z",
@@ -483,6 +498,7 @@ describe("Finances glance tie-breaks and unnamed accounts", () => {
         },
         { leftToSpend: null },
         "2026-12-07",
+        new Map([[id(4), "EUR"]]),
       )?.name,
     ).toBe("Power");
 

@@ -706,6 +706,7 @@ function toQuery(value: object): string {
 
 export type PersonalOsApiClient = ReturnType<typeof createApiClient>;
 
+export { financeRegistrationIntent } from "./features/automation-hosts.js";
 export {
   financeMonthSpendingBasis,
   financeMonthSpendingQuery,

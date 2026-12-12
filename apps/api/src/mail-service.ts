@@ -1348,22 +1348,39 @@ export function createMailService({
     },
     async searchReceiptCandidates(
       userId: string,
-      input: { amount: number; from: string; merchant: string; to: string },
+      input: {
+        amountCents: number;
+        currencyCode: string;
+        mailAccountIds: string[];
+        from: string;
+        merchant: string;
+        to: string;
+      },
     ) {
       const pattern = `%${input.merchant.replace(/[\\%_]/g, "\\$&")}%`;
-      const amount = input.amount.toFixed(2);
+      // A bare number or ambiguous dollar sign cannot distinguish currencies.
+      if (
+        !/^[A-Z]{3}$/.test(input.currencyCode) ||
+        !Number.isSafeInteger(input.amountCents) ||
+        input.amountCents < 0
+      )
+        return [];
+      const amount = (input.amountCents / 100).toFixed(2).replace(".", "[.]");
+      const exact = `(^|[^[:alnum:]_.,])(${input.currencyCode}[[:space:]]*${amount}|${amount}[[:space:]]*${input.currencyCode})([^[:alnum:]_.,]|$)`;
+
       const rows = await db
         .select({
           id: mailThreads.id,
           receivedAt: mailThreads.receivedAt,
-          bodyText: mailThreads.bodyText,
-          snippet: mailThreads.snippet,
         })
         .from(mailThreads)
         .innerJoin(
           calendarAccounts,
           and(
             eq(calendarAccounts.id, mailThreads.accountId),
+            eq(calendarAccounts.userId, userId),
+            eq(calendarAccounts.provider, mailThreads.provider),
+            inArray(calendarAccounts.id, input.mailAccountIds),
             eq(calendarAccounts.mailEnabled, true),
           ),
         )
@@ -1373,23 +1390,16 @@ export function createMailService({
             isNull(mailThreads.deletedAt),
             gte(mailThreads.receivedAt, new Date(`${input.from}T00:00:00.000Z`)),
             lte(mailThreads.receivedAt, new Date(`${input.to}T23:59:59.999Z`)),
-            or(ilike(mailThreads.bodyText, pattern), ilike(mailThreads.snippet, pattern)),
+            and(ilike(mailThreads.bodyText, pattern), sql`${mailThreads.bodyText} ~* ${exact}`),
           ),
         )
         .orderBy(desc(mailThreads.receivedAt), desc(mailThreads.id))
         .limit(20);
-      return rows
-        .map((row) => ({
-          date: row.receivedAt.toISOString().slice(0, 10),
-          fields: ["merchant", "amount"] as Array<"merchant" | "amount" | "date">,
-          sourceId: row.id,
-        }))
-        .filter((match) =>
-          new RegExp(
-            `(?:\\$|USD\\s*)${amount.replace(".", "[.]?\\s*")}(?:\\b|$)|\\b${amount}\\b`,
-            "i",
-          ).test(rows.find((row) => row.id === match.sourceId)?.bodyText ?? ""),
-        );
+      return rows.map((row) => ({
+        date: row.receivedAt.toISOString().slice(0, 10),
+        fields: ["merchant", "amount"] as Array<"merchant" | "amount" | "date">,
+        sourceId: row.id,
+      }));
     },
     async validateProfileSources(
       transaction: MailSourceExecutor,

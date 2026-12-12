@@ -97,6 +97,22 @@ describe("static delivery contract", () => {
     expect(slashLocation("/a b/c")).toBe("/a%20b/c/");
   });
 
+  it("keeps signup in the app shell and never substitutes HTML for its link script", () => {
+    for (const path of ["/signup", "/signup/"])
+      expect(resolveStaticResponse(path, lookup)).toMatchObject({
+        file: "/index.html",
+        shell: true,
+      });
+    const script = "/signup-link.js";
+    expect(ownerOf(script)).toBe("app-shell");
+    expect(resolveStaticResponse(script, lookupIn([...files, script]))).toMatchObject({
+      contentType: "application/javascript",
+      cacheControl: "no-cache",
+      shell: false,
+    });
+    expect(resolveStaticResponse(script, lookup)).toEqual({ status: 404 });
+  });
+
   it("gives app routes the shell but missing assets a real 404", () => {
     expect(resolveStaticResponse("/today", lookup)).toMatchObject({
       status: 200,

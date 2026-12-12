@@ -2052,6 +2052,48 @@ describe("Personal OS web app", () => {
     expect(view.location.value).toBe("/today");
   });
 
+  it("discards a boot invitation when an authenticated visitor bypasses signup", async () => {
+    Object.assign(window, { nohmiSignupCode: "ABCD2345" });
+    try {
+      const view = setup("/signup");
+      await waitFor(() => expect(view.location.value).toBe("/today"));
+      expect(window).not.toHaveProperty("nohmiSignupCode");
+      expect(mocks.invitationDetails).not.toHaveBeenCalled();
+    } finally {
+      Reflect.deleteProperty(window, "nohmiSignupCode");
+    }
+  });
+
+  it("uses a boot invitation only on the initial signup visit", async () => {
+    mocks.getMe.mockRejectedValue(new Error("unauthorized"));
+    Object.assign(window, { nohmiSignupCode: "ABCD2345" });
+    const view = setup("/signup");
+    expect(await screen.findByLabelText("Invite code")).toHaveValue("ABCD2345");
+    expect(window).not.toHaveProperty("nohmiSignupCode");
+    view.unmount();
+    setup("/signup");
+    expect(await screen.findByLabelText("Invite code")).toHaveValue("");
+    expect(mocks.invitationDetails).toHaveBeenCalledExactlyOnceWith({ inviteCode: "ABCD2345" });
+    expect(mocks.register).not.toHaveBeenCalled();
+  });
+
+  it("recovers a signup fragment when the early script is unavailable", async () => {
+    mocks.getMe.mockRejectedValue(new Error("unauthorized"));
+    const view = setup("/signup/?next=%2Ftasks#inviteCode=abcd2345");
+    expect(await screen.findByLabelText("Invite code")).toHaveValue("ABCD2345");
+    await waitFor(() => expect(view.location.value).toBe("/signup/?next=%2Ftasks"));
+    expect(mocks.invitationDetails).toHaveBeenCalledExactlyOnceWith({ inviteCode: "ABCD2345" });
+    expect(mocks.register).not.toHaveBeenCalled();
+  });
+
+  it("clears a malformed signup fragment and leaves manual entry available", async () => {
+    mocks.getMe.mockRejectedValue(new Error("unauthorized"));
+    const view = setup("/signup#inviteCode=bad");
+    expect(await screen.findByLabelText("Invite code")).toHaveValue("");
+    await waitFor(() => expect(view.location.value).toBe("/signup"));
+    expect(mocks.invitationDetails).not.toHaveBeenCalled();
+  });
+
   it("opens sign-up directly and keeps auth mode in the URL", async () => {
     mocks.getMe.mockRejectedValue(new Error("unauthorized"));
     const browser = userEvent.setup();

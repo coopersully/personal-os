@@ -259,3 +259,20 @@ test("both web shells remove signup secrets before starting the application", ()
   assert.equal(location.href, "https://example.com/signup?next=%2Ftasks");
   assert.equal(window.nohmiSignupCode, "ABCD2345");
 });
+
+test("signup links cannot carry a boot invitation past account recovery", () => {
+  const script = readFileSync(web("public/signup-link.js"), "utf8");
+  for (const action of ["verifyEmail", "resetPassword"]) {
+    const location = new URL(`https://example.com/signup/?${action}=test#inviteCode=abcd2345`);
+    const window = {};
+    const history = {
+      replaceState(_state, _title, url) {
+        location.href = new URL(url, location).href;
+      },
+    };
+    runInNewContext(script, { location, window, history, URLSearchParams });
+    assert.equal(location.hash, "");
+    assert.equal(location.search, `?${action}=test`);
+    assert.equal("nohmiSignupCode" in window, false);
+  }
+});

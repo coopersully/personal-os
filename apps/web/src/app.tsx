@@ -681,6 +681,12 @@ function AppContent({ me }: { me: UseQueryResult<User> }) {
   }, [signedOut, onSignedOut]);
   const tokenQuery = new URLSearchParams(location.search);
   const hasAuthToken = Boolean(tokenQuery.get("verifyEmail") || tokenQuery.get("resetPassword"));
+  // The form never mounts on a session redirect or an account recovery link.
+  // Do not carry the invitation into a later signup in this tab.
+  useEffect(() => {
+    if (me.data || hasAuthToken || !/^\/signup\/?$/.test(location.pathname))
+      Reflect.deleteProperty(window, "nohmiSignupCode");
+  }, [hasAuthToken, location.pathname, me.data]);
   if (hasAuthToken) return <AuthScreen />;
   // The prerendered landing stays on screen while the session check runs, so a visitor never
   // sees it replaced by a spinner.
@@ -842,10 +848,6 @@ function CredentialsScreen() {
   const authPath = location.pathname.replace(/\/$/, "");
   const mode =
     authPath === "/signup" ? "register" : authPath === "/forgot-password" ? "recovery" : "login";
-  const [linkedCode] = useState(() => {
-    const boot = window as Window & { nohmiSignupCode?: string };
-    return mode === "register" ? (boot.nohmiSignupCode ?? "") : "";
-  });
   const [inviteBlurred, setInviteBlurred] = useState(false);
   const [phone, setPhone] = useState("");
   const [phoneCode, setPhoneCode] = useState("");
@@ -853,7 +855,7 @@ function CredentialsScreen() {
     confirmPassword: "",
     displayName: "",
     email: "",
-    inviteCode: linkedCode,
+    inviteCode: "",
     password: "",
   });
   const invitationValidation = useFeedbackMutation({
@@ -863,14 +865,23 @@ function CredentialsScreen() {
   const validateInvite = invitationValidation.mutate;
   const checkedLink = useRef("");
   useEffect(() => {
-    if (linkedCode === checkedLink.current) return;
-    checkedLink.current = linkedCode;
-    delete (window as Window & { nohmiSignupCode?: string }).nohmiSignupCode;
-    if (!/^[A-Z0-9]{8}$/.test(linkedCode)) return;
-    setCredentials((current) => ({ ...current, inviteCode: linkedCode }));
+    if (mode !== "register") return;
+    // A missing early script leaves the fragment in the router. Consume it once
+    // here too, without creating a history entry or dropping the return target.
+    const fragment = new URLSearchParams(location.hash.slice(1));
+    const boot = window as Window & { nohmiSignupCode?: string };
+    const linkedCode = fragment.get("inviteCode") ?? boot.nohmiSignupCode;
+    delete boot.nohmiSignupCode;
+    if (fragment.has("inviteCode"))
+      navigate({ pathname: location.pathname, search: location.search }, { replace: true });
+    if (!linkedCode || !/^[A-Z0-9]{8}$/i.test(linkedCode)) return;
+    const inviteCode = linkedCode.toUpperCase();
+    if (inviteCode === checkedLink.current) return;
+    checkedLink.current = inviteCode;
+    setCredentials((current) => ({ ...current, inviteCode }));
     setInviteBlurred(true);
-    validateInvite(linkedCode);
-  }, [linkedCode, validateInvite]);
+    validateInvite(inviteCode);
+  }, [location.hash, location.pathname, location.search, mode, navigate, validateInvite]);
   const waitlistProfile =
     mode === "register" && invitationValidation.variables === credentials.inviteCode
       ? invitationValidation.data?.waitlist

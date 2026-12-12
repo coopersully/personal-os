@@ -28,7 +28,12 @@ import {
   TextButton,
 } from "./setup-pieces";
 
-export type PayDecision = { keep: boolean; amountCents?: number; nextDate?: string };
+export type PayDecision = {
+  semimonthlyDays?: [number, number];
+  keep: boolean;
+  amountCents?: number;
+  nextDate?: string;
+};
 
 const changes: readonly { kind: FinancePayrollChange; label: string }[] = [
   { kind: "payroll_switch", label: "Same job, new payroll provider" },
@@ -286,6 +291,24 @@ export function SetupPayReview({
       decisions[row.id]?.keep ||
       (row.steady && row.nextDate !== null && row.nextDate > draft.asOf),
   );
+  const invalidCalendar = rows.some((row) => {
+    const choice = decisions[row.id];
+    const date = choice?.nextDate ?? row.nextDate;
+    if (row.cadence !== "semimonthly" || ending.has(row.id) || !(choice?.keep ?? row.reviewed))
+      return false;
+    const anchors = choice?.semimonthlyDays ?? row.payCalendarDays;
+    return (
+      !date ||
+      !anchors ||
+      anchors.length !== 2 ||
+      !anchors[0] ||
+      !anchors[1] ||
+      anchors[0] > 27 ||
+      anchors[0] >= anchors[1] ||
+      anchors[1] > 31 ||
+      !nextPayCalendarDate(date, row.cadence, anchors)
+    );
+  });
   const other = openRows.filter((row) => !main.includes(row));
   return (
     <Page
@@ -300,7 +323,9 @@ export function SetupPayReview({
               ? "Confirm selected pay"
               : "Continue"
       }
-      disabled={page.disabled || (editingChange && !transition) || (addingPay && !manual)}
+      disabled={
+        page.disabled || invalidCalendar || (editingChange && !transition) || (addingPay && !manual)
+      }
       next={() =>
         main.length > payLimit
           ? setPayLimit((n) => n + 50)
@@ -427,6 +452,9 @@ export function SetupPayReview({
           Only confirmed pay counts toward the estimate. Past pay and other deposits stay in your
           history.
         </Hint>
+        {invalidCalendar && (
+          <Hint>Use Fix amount or day to enter both monthly paydays and a matching next date.</Hint>
+        )}
         {main.slice(0, payLimit).map(renderPay)}
         {!!other.length && (
           <TextButton

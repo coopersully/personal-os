@@ -1197,7 +1197,10 @@ it("opens the canonical destinations from Overview metrics, schedules and activi
   for (const [name, target] of [
     [
       /^Spent this month,/,
-      { pathname: "/finances/spending", params: { period: "month", mode: "Summary" } },
+      {
+        pathname: "/finances/spending",
+        params: { period: "month", mode: "Summary", origin: expect.any(String) },
+      },
     ],
     [/^Cash/, "/finances/accounts"],
     [/Net worth/, { pathname: "/finances/plan", params: { view: "Wealth" } }],

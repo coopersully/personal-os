@@ -585,7 +585,20 @@ describe.sequential("Finances glance", () => {
 
   it("does not ask for sign-in while a Plaid link is still being completed", async () => {
     const { person } = await ready();
-    // An account created for a connection that has not finished: needs_reauth, no connection.
+    await checking(person.id, {
+      status: "needs_reauth",
+      providerItemId: null,
+      providerAccountId: null,
+      lastSyncedAt: null,
+      syncState: "stale",
+      balance: null,
+    });
+    expect(await service().getFinanceGlance(person.id)).toMatchObject({
+      state: "okay",
+      reasonCode: "okay",
+      leftToSpend: { amountCents: 130000 },
+    });
+    // A real account whose connection disappeared must not be mistaken for an unfinished link.
     await checking(person.id, {
       status: "needs_reauth",
       institution: "Chase",
@@ -593,9 +606,9 @@ describe.sequential("Finances glance", () => {
       balance: null,
     });
     expect(await service().getFinanceGlance(person.id)).toMatchObject({
-      state: "okay",
-      reasonCode: "okay",
-      leftToSpend: { amountCents: 130_000, untilDate: "2026-12-11" },
+      state: "cant_tell",
+      reasonCode: "missing_source",
+      leftToSpend: null,
     });
   });
 

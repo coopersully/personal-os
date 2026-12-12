@@ -429,6 +429,39 @@ describe.sequential("Finance setup draft", () => {
     expect(result.draft.verdict).toEqual({ state: "unknown", reason: "no_payday" });
   });
 
+  it("requires a consistent pair of calendar days and invalidates old schedule terms after a correction", async () => {
+    const f = await fixture();
+    await database.db
+      .update(financeIncomeStreams)
+      .set({ cadence: "semimonthly", payCalendarDays: [1, 15], nextExpectedDate: "2026-12-15" })
+      .where(eq(financeIncomeStreams.id, f.stream.id));
+    const confirm = (semimonthlyDays?: [number, number]) =>
+      f.service.confirmFinanceSetupDraft(
+        {
+          idempotencyKey: crypto.randomUUID(),
+          payReview: {},
+          bills: [],
+          pay: [
+            {
+              id: f.stream.id,
+              revision: f.stream.revision,
+              keep: true,
+              nextDate: "2026-12-16",
+              semimonthlyDays,
+            },
+          ],
+        },
+        f.context,
+      );
+    await expect(confirm()).rejects.toMatchObject({ code: "invalid_request" });
+    const result = await confirm([1, 16]);
+    expect(result.draft.pay[0]).toMatchObject({ payCalendarDays: [1, 16], nextDate: "2026-12-16" });
+    const [current] = await database.db
+      .select()
+      .from(financeIncomeStreams)
+      .where(eq(financeIncomeStreams.id, f.stream.id));
+    expect(current?.scheduleCarry).toBeNull();
+  });
   it("adds manually confirmed pay once and does not revive an excluded bank candidate", async () => {
     const f = await fixture();
     const input = {

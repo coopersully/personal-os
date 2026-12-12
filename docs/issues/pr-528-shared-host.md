@@ -51,3 +51,32 @@ the combined parent and main tree isolates nine files. No schema migration or UI
 External scheduler delivery is unverified. Loading instructions records an observation and does
 not guarantee the next invocation. The release owner should verify the next observation with a
 test connection. Full `pnpm verify`, independent review and protected checks remain merge gates.
+
+## Host isolation follow-up
+
+- [x] Compare the shared factory and persisted routing with the registry at `77824aa2`.
+  The factory accepted Mail scopes under the Tasks key. Stored rows with Mail scopes alone
+  appeared in setup even for event triggers or incompatible host surfaces.
+- [x] Reject configuration mismatches before accessing the database. Use the registration
+  schema's surface and trigger pairs in the shared lookup, alongside exact scope matching.
+  Existing Mail tool names, grants, prompts and the manual maintenance path stay unchanged.
+- [x] Repeat the isolated PostgreSQL lookup. Before the fix, five of six fixture rows appeared
+  in Mail setup. Afterward, only recurring Codex and scheduled Claude rows appeared. Event,
+  crossed surfaces and extra Finance authority returned no schedule and chat returned 404.
+  This probe used temporary tables. Production data was outside the audit.
+- [x] Check the source patch against [PR #529 — Agent channels](https://github.com/coopersully/personal-os/pull/529)
+  at `a9792d1b` and [PR #531 — Coordinator registration](https://github.com/coopersully/personal-os/pull/531)
+  at `e33f3c3b`. Both three-way application checks were clean. Child runtime tests belong to
+  those branches.
+- [x] Integrate the latest registry tests at `cd8b81f9`. Single-worker Vitest passed 36/36
+  across Mail integration (8), operation cases (15) and registry (13). The shared verifier
+  was busy. A local provisioning adapter supplied socket-only PostgreSQL 16.15 databases
+  instead of Testcontainers 17.5. The normal migrations, API, MCP transport and assertions
+  ran unchanged, including text fallback and the original Mail tools.
+- [x] TypeScript 5.9.3 reported zero syntactic or semantic diagnostics for both changed
+  TypeScript files using the integration configuration. Biome reported only the existing
+  draft fixture warning. `git diff --check` passed. Full package checks and the standard
+  container run remain part of pre-merge verification.
+- [ ] Resolve the [existing Work map failure](https://github.com/coopersully/personal-os/actions/runs/49000746533/job/150716659305)
+  through [PR #575 — Markdown tracking](https://github.com/coopersully/personal-os/pull/575).
+  No metadata changes in this pass.

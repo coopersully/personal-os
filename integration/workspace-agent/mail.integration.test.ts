@@ -9,6 +9,8 @@ import {
   workspaceMaintenanceRuns,
 } from "@personal-os/database";
 import { eq, sql } from "drizzle-orm";
+import { mailAgentHostConfig } from "../../apps/api/src/mail-host-service.js";
+import { createWorkspaceAgentHostService } from "../../apps/api/src/workspace-agent-host-service.js";
 import { createWorkspaceMaintenanceService } from "../../apps/api/src/workspace-maintenance-service.js";
 import { createMcpWorkspaceFixture, type WorkspaceFixture } from "./fixture.js";
 import { connectHumanFinanceClient } from "./human-finance.js";
@@ -416,6 +418,38 @@ describe("Manage Mail host binding", () => {
     expect((await agent.api.loadManagedMailHostInstructions(load)).schedule.lastObservedAt).toBe(
       "2026-10-11T15:00:00.000Z",
     );
+  });
+  it("rejects a host configured with another workspace's grants", () => {
+    expect(() =>
+      createWorkspaceAgentHostService(f.db, () => new Date(), {
+        ...mailAgentHostConfig,
+        key: "tasks",
+      }),
+    ).toThrow(/registry/);
+  });
+  it("keeps incompatible schedules out of Mail setup and channel turns", async () => {
+    const { api } = await f.connectAgent(["mail:read", "mail:write"]);
+    const { schedule } = await api.registerManagedMailHost({
+      hostSurface: "claude_code_routine",
+      hostAutomationId: "mail-surface-check",
+      trigger: { type: "scheduled", timeZone: "UTC", localTimes: ["18:00"] },
+    });
+    const binding = { scheduleId: schedule.id, expectedVersion: schedule.version };
+    // Simulate incompatible stored records without changing the owner, grant or schedule ID.
+    for (const change of [
+      { trigger: { type: "event", expectedMaximumLatencyMinutes: 5 }, nextExpectedAt: null },
+      { hostSurface: "codex_desktop" },
+    ]) {
+      await f.db
+        .update(automationHostSchedules)
+        .set({ schedule: sql`${JSON.stringify({ ...schedule, ...change })}::jsonb` })
+        .where(eq(automationHostSchedules.id, schedule.id));
+      expect((await api.getManagedMailHostSetup()).schedules).toEqual([]);
+      await expect(api.mailChatTurn(binding)).rejects.toMatchObject({ status: 404 });
+      await expect(api.loadManagedMailHostInstructions(binding)).rejects.toMatchObject({
+        status: 404,
+      });
+    }
   });
   it("installs on the calling connection, reads fresh instructions, and isolates the host from other credentials", async () => {
     const agent = await f.connectAgent(["mail:read", "mail:write"]);

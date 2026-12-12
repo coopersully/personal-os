@@ -36,6 +36,7 @@ import {
   financeReviewCases,
   financeSetupBackfillState,
   financeTransactionAllocations,
+  financeTransactionRelationships,
   financeTransactionRevisions,
   financeTransactions,
   goals,
@@ -56,6 +57,8 @@ import { createExecutionPolicyService } from "./execution-policy-service.js";
 import { createFinanceAccountService } from "./finance/account-service.js";
 import { createFinanceConnectionHandoffService } from "./finance/connection-handoff-service.js";
 import { loadFinanceAuthorization } from "./finance/context.js";
+import { retireLedgerEvents } from "./finance/ledger-relationships.js";
+import { reviewedLegs } from "./finance/link-evidence.test-support.js";
 import { issueDirectLinkIntent } from "./finance/plaid-link-intent.js";
 import { providerHistoryGaps } from "./finance/provider-history-gaps.js";
 import { financeActionFingerprint, stableFinanceActionInput } from "./finance-action-identity.js";
@@ -2565,6 +2568,203 @@ describe.sequential("finance service", () => {
     return { service, context, agentContext, userId, account, shopping };
   }
 
+  it("keeps correction, reimbursement and category reviews separate across repeated maintenance", async () => {
+    const { userId, service, account } = await manualFinanceFixture("review-evidence");
+    const db = database.db;
+    const reasons = ["amount_changed", "refund_or_reversal", "possible_reimbursement"] as const;
+    const entries = await db
+      .insert(financeTransactions)
+      .values(
+        reasons.map((reason) => ({
+          accountId: account.id,
+          userId,
+          direction: "expense" as const,
+          transactionDate: "2026-07-16",
+          currencyCode: "USD",
+          amount: 1700,
+          merchant: `Store ${reason}`,
+          needsReview: true,
+        })),
+      )
+      .returning();
+    const related = await db
+      .insert(financeReviewCases)
+      .values(
+        entries.map((entry, i) => {
+          const reason = reasons[i];
+          if (!reason) throw new Error("Missing reason");
+          return {
+            transactionId: entry.id,
+            userId,
+            status: i === 0 ? ("deferred" as const) : ("open" as const),
+            reason,
+            rationale: `Original ${reason}`,
+            evidence: { receipt: `source-${i}` },
+          };
+        }),
+      )
+      .returning();
+    for (let i = 0; i < 2; i++)
+      await service.refreshMaintenanceQuestionsForUser(userId, { type: "all_outstanding" });
+    const read = () =>
+      db.select().from(financeReviewCases).where(eq(financeReviewCases.userId, userId));
+    expect(await read()).toEqual(expect.arrayContaining(related));
+    const [entry] = entries;
+    if (!entry) throw new Error("Missing row");
+    await db.insert(financeReviewCases).values([
+      { userId, transactionId: entry.id, reason: "low_confidence", rationale: "Old category" },
+      {
+        userId,
+        transactionId: entry.id,
+        reason: "possible_reimbursement",
+        reasonCode: "reimbursement",
+        rationale: "Paid by another person",
+      },
+    ]);
+    const before = await read();
+    const others = before.filter(
+      (r) => r.reason !== "low_confidence" && r.reason !== "unknown_merchant",
+    );
+    const scope = { type: "all_outstanding" } as const;
+    for (let i = 0; i < 2; i++) {
+      const result = await service.refreshMaintenanceQuestionsForUser(userId, scope);
+      expect(await read()).toEqual(expect.arrayContaining(others));
+      expect(result.total).toBe(before.length);
+    }
+  });
+  it("does not recreate a question resolved by its owner during maintenance", async () => {
+    const { userId, service, account, shopping, context } =
+      await manualFinanceFixture("maintenance-owner");
+    const entry = await service.createTransaction(
+      {
+        accountId: account.id,
+        amount: 27,
+        category: null,
+        categoryConfidence: null,
+        date: "2026-07-19",
+        direction: "expense",
+        merchant: "Mystery Basket",
+        notes: null,
+      },
+      context,
+    );
+    const [review] = await database.db
+      .insert(financeReviewCases)
+      .values({
+        userId,
+        transactionId: entry.id,
+        reason: "low_confidence",
+        rationale: "Old category",
+      })
+      .returning();
+    if (!review) throw new Error("Missing review");
+    let progress = 0;
+    const result = await service.refreshMaintenanceQuestionsForUser(
+      userId,
+      { type: "all_outstanding" },
+      undefined,
+      async () => {
+        if (++progress === 2)
+          await service.resolveReview(
+            review.id,
+            {
+              action: "recategorize",
+              categoryId: shopping.id,
+              expectedTransactionUpdatedAt: entry.updatedAt,
+              learnMerchant: "never",
+              rationale: "I checked the receipt.",
+            },
+            context,
+          );
+      },
+    );
+    expect(progress).toBeGreaterThanOrEqual(2);
+    expect(
+      await database.db
+        .select()
+        .from(financeReviewCases)
+        .where(eq(financeReviewCases.userId, userId)),
+    ).toMatchObject([{ id: review.id, status: "resolved" }]);
+    expect(result).toEqual({ created: 0, total: 0 });
+  });
+  it("collapses confirmed duplicate events but keeps a third independent charge visible", async () => {
+    const { userId, service, account, context } = await manualFinanceFixture("linked-duplicate");
+    const db = database.db;
+    const item = {
+      userId,
+      accountId: account.id,
+      amount: 2000,
+      merchant: "Shop",
+      currencyCode: "USD",
+      transactionDate: "2026-07-16",
+      needsReview: false,
+      direction: "expense" as const,
+    };
+    const ids = (await db.insert(financeTransactions).values([item, item]).returning()).map(
+      (r) => r.id,
+    );
+    const scope = { type: "all_outstanding" } as const;
+    const close = async () =>
+      (
+        await createFinanceStatusService({
+          assistant: {} as never,
+          db,
+          finances: service,
+          goals: {} as never,
+          maintenance: {} as never,
+          now: () => now,
+        }).getFinanceStatus(userId, scope)
+      ).details.closeReadiness.possibleDuplicates;
+    const link = () =>
+      loadFinanceAuthorization({ db, ...context }).then(async (auth) =>
+        service.linkFinanceTransactions(
+          {
+            expectedEdits: await reviewedLegs(db, userId, ids),
+            transactionIds: ids,
+            relationship: "duplicate",
+            rationale: "I confirmed the matching receipts.",
+            idempotencyKey: crypto.randomUUID(),
+          },
+          auth,
+        ),
+      );
+    let progress = 0;
+    // The owner can finish linking after the scanner saw two candidate rows.
+    await service.refreshMaintenanceQuestionsForUser(userId, scope, undefined, async () => {
+      if (++progress === 2) await link();
+    });
+    expect(progress).toBeGreaterThanOrEqual(2);
+    expect(await service.getLedgerHealth(userId)).toMatchObject({
+      possibleDuplicates: 0,
+      unresolvedReviews: 0,
+    });
+    expect(await close()).toBe(0);
+    expect(await service.refreshMaintenanceQuestionsForUser(userId, scope)).toEqual({
+      created: 0,
+      total: 0,
+    });
+    const [relation] = await db
+      .select()
+      .from(financeTransactionRelationships)
+      .where(eq(financeTransactionRelationships.userId, userId));
+    if (!relation) throw new Error("Missing link");
+    await db.transaction(async (tx) => {
+      await retireLedgerEvents(tx, userId, [relation.economicEventId], now, "provider_corrected");
+    });
+    expect(await close()).toBe(1);
+    await link();
+    expect(await close()).toBe(0);
+    const [third] = await db.insert(financeTransactions).values(item).returning();
+    expect(await service.getLedgerHealth(userId)).toMatchObject({ possibleDuplicates: 1 });
+    expect(await close()).toBe(1);
+    await Promise.all([
+      service.refreshMaintenanceQuestionsForUser(userId, scope),
+      service.refreshMaintenanceQuestionsForUser(userId, scope),
+    ]);
+    expect(
+      await db.select().from(financeReviewCases).where(eq(financeReviewCases.userId, userId)),
+    ).toMatchObject([{ transactionId: third?.id, reason: "possible_duplicate" }]);
+  });
   it("counts the same posted duplicate group in health, close and maintenance across local midnight", async () => {
     const { userId, service, account } = await manualFinanceFixture("duplicates");
     const db = database.db;

@@ -39,6 +39,11 @@ export function provenance(
 
 // Historical versions are evidence only. A correction that stops referencing a
 // leg must release that leg, so determine the latest version before filtering.
+export function latestLedgerRelationship() {
+  const links = financeTransactionRelationships;
+  return sql`not exists (select 1 from ${links} newer where newer.user_id=${links.userId} and newer.economic_event_id=${links.economicEventId} and (newer.created_at,newer.id)>(${links.createdAt},${links.id}))`;
+}
+
 export async function activeLinks(tx: Pick<Database, "select">, userId: string, ids: string[]) {
   if (!ids.length) return [];
   const links = financeTransactionRelationships;
@@ -52,7 +57,7 @@ export async function activeLinks(tx: Pick<Database, "select">, userId: string, 
           ids.map((id) => sql`${id}`),
           sql`,`,
         )}]::text[]`,
-        sql`not exists (select 1 from ${links} newer where newer.user_id=${links.userId} and newer.economic_event_id=${links.economicEventId} and (newer.created_at,newer.id)>(${links.createdAt},${links.id}))`,
+        latestLedgerRelationship(),
       ),
     );
 }

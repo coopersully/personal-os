@@ -160,7 +160,6 @@ import { createFinanceBudgetBucketService } from "./finance/budget-bucket-servic
 import { monthlyBudgetImpact } from "./finance/budget-impact.js";
 import { readFinanceRolloverSettings } from "./finance/budget-rollover-service.js";
 import { isCreditCardPaymentMovement } from "./finance/card-payment.js";
-import { cardPurposeReviewReason } from "./finance/card-purpose-review.js";
 import {
   categoryBudget as budget,
   categoryBudgetStatus,
@@ -2755,6 +2754,20 @@ export function createFinanceService({
     return next;
   }
 
+  const categoryPromptReasons = ["low_confidence", "unknown_merchant", "one_time"] as const;
+  const categoryPromptCodes = [
+    "category_ambiguity",
+    "merchant_identity",
+    "missing_provenance",
+  ] as const;
+  const isCategoryPrompt = (reason: string) =>
+    categoryPromptReasons.some((value) => value === reason);
+  const canRefreshCategory = (review: typeof financeReviewCases.$inferSelect) =>
+    isCategoryPrompt(review.reason) &&
+    review.economicEventId === null &&
+    categoryPromptCodes.some((code) => code === review.reasonCode) &&
+    review.status === "open" &&
+    review.humanAction.state === "absent";
   async function putInReview(
     transactionId: string,
     userId: string,
@@ -2781,19 +2794,23 @@ export function createFinanceService({
           eq(financeReviewCases.transactionId, transactionId),
           eq(financeReviewCases.userId, userId),
           inArray(financeReviewCases.status, ["deferred", "open"]),
-          // A transfer question must never overwrite a separate receipt,
-          // duplicate or categorization decision about this transaction.
-          reason === "possible_transfer"
-            ? eq(financeReviewCases.reason, reason)
-            : ne(financeReviewCases.reason, "possible_transfer"),
-          // A card-purpose question is its own case; never repurpose it.
-          ne(financeReviewCases.reason, cardPurposeReviewReason),
+          // Match the question as well as its parent. A transaction can
+          // need a provider correction, a receipt and a category at once.
+          isCategoryPrompt(reason)
+            ? and(
+                inArray(financeReviewCases.reason, categoryPromptReasons),
+                inArray(financeReviewCases.reasonCode, categoryPromptCodes),
+                isNull(financeReviewCases.economicEventId),
+              )
+            : eq(financeReviewCases.reason, reason),
         ),
       )
       .orderBy(desc(financeReviewCases.updatedAt))
       .limit(1);
-    const [existing] = await (reviewPolicy ? existingQuery.for("update") : existingQuery);
+    const [existing] = await existingQuery.for("update");
     if (existing) {
+      if (existing.status === "deferred" || existing.humanAction.state !== "absent")
+        return existing;
       if (
         existing.reason === reason &&
         existing.suggestedCategoryId === suggestedCategoryId &&
@@ -8167,81 +8184,120 @@ export function createFinanceService({
           .where(eq(financeTransactions.userId, userId))
           .orderBy(financeTransactions.id)
       ).filter(inScope);
-      const openByTransaction = new Map(
-        reviewsBefore.map((review) => [review.transactionId, review]),
-      );
+      const openByTransaction = new Map<string, typeof reviewsBefore>();
+      for (const review of reviewsBefore) {
+        const entries = openByTransaction.get(review.transactionId) ?? [];
+        entries.push(review);
+        openByTransaction.set(review.transactionId, entries);
+      }
       const accounts = await db
         .select()
         .from(financeAccounts)
         .where(eq(financeAccounts.userId, userId));
-      const duplicateTransactionIds = new Set<string>();
-      for (const group of possibleDuplicatePostings(rows, accounts)) {
-        for (const row of group) duplicateTransactionIds.add(row.id);
-        const existingDuplicate = group
-          .map((row) => openByTransaction.get(row.id))
-          .find((review) => review?.reason === "possible_duplicate");
-        if (existingDuplicate) continue;
-        // A new duplicate prompt must not overwrite another unresolved decision.
-        const candidate = group.find((row) => !openByTransaction.has(row.id));
-        if (!candidate) continue;
-        const source = await financeTransactionSource(userId, candidate);
+      // Discovery is advisory. Revalidate live legs, links and the exact
+      // question generations under the same owner lock as human decisions.
+      // A maintenance run must not reopen something answered mid-scan.
+      const refresh = async (group: typeof rows, duplicate: boolean) => {
         await onProgress?.();
-        const review = context?.maintenance
-          ? await db.transaction(async (tx) => {
-              await assertMaintenanceClaim(tx, context);
-              return putInReview(
-                candidate.id,
-                userId,
-                "possible_duplicate",
-                null,
-                "Another posted transaction has the same account, date, merchant, amount, and direction.",
-                tx,
-                context,
-                source,
-              );
-            })
-          : await putInReview(
+        const ids = group.map((row) => row.id);
+        const observed = group.flatMap((row) => openByTransaction.get(row.id) ?? []);
+        const review = await db.transaction(async (tx) => {
+          await lockReimbursementTopology(tx, userId);
+          await assertMaintenanceClaim(tx, context);
+          const current = await tx
+            .select(ownerTransactionColumns(userId))
+            .from(financeTransactions)
+            .where(
+              and(
+                eq(financeTransactions.userId, userId),
+                sql`${financeTransactions.id} = ANY(${sql.param(ids)}::uuid[])`,
+              ),
+            )
+            .orderBy(financeTransactions.id)
+            .for("update");
+          const revisions = new Map(group.map((row) => [row.id, row.contextualRevision]));
+          if (
+            current.length !== ids.length ||
+            current.some((row) => revisions.get(row.id) !== row.contextualRevision || row.pending)
+          )
+            return;
+          const active = await tx
+            .select()
+            .from(financeReviewCases)
+            .where(
+              and(
+                eq(financeReviewCases.userId, userId),
+                sql`${financeReviewCases.transactionId} = ANY(${sql.param(ids)}::uuid[])`,
+                inArray(financeReviewCases.status, ["deferred", "open"]),
+              ),
+            )
+            .orderBy(financeReviewCases.id)
+            .for("update");
+          const seen = new Map(observed.map((row) => [row.id, row]));
+          if (
+            active.length !== observed.length ||
+            active.some(
+              (row) =>
+                seen.get(row.id)?.contextualRevision !== row.contextualRevision ||
+                seen.get(row.id)?.actionRevision !== row.actionRevision,
+            )
+          )
+            return;
+          if (duplicate) {
+            if (active.some((row) => row.reason === "possible_duplicate")) return;
+            const [remaining] = await possibleDuplicatePostings(tx, userId, current, accounts);
+            const candidate = remaining?.find((row) => !openByTransaction.has(row.id));
+            if (!candidate) return;
+            return putInReview(
               candidate.id,
               userId,
               "possible_duplicate",
               null,
               "Another posted transaction has the same account, date, merchant, amount, and direction.",
+              tx,
+              context,
+              await financeTransactionSource(userId, candidate, tx),
             );
-        openByTransaction.set(candidate.id, review);
-      }
-      for (const row of rows.filter(
-        (item) => item.needsReview && !item.pending && !duplicateTransactionIds.has(item.id),
-      )) {
-        const existing = openByTransaction.get(row.id);
-        if (existing?.reason === "possible_transfer" || existing?.reason === "possible_duplicate") {
+          }
+          const row = current[0];
+          if (!row?.needsReview || (active.length && !active.some(canRefreshCategory))) return;
+          const source = await financeTransactionSource(userId, row, tx);
+          const proposal = await categorizationProposal(
+            userId,
+            await enrichTransaction(row, tx),
+            source,
+            tx,
+          );
+          return putInReview(
+            row.id,
+            userId,
+            proposal.suggestedCategory ? "low_confidence" : "unknown_merchant",
+            proposal.suggestedCategory?.id ?? null,
+            proposal.rationale,
+            tx,
+            context,
+            source,
+            "preserve_open_context_rationale",
+          );
+        });
+        if (review && !openByTransaction.has(review.transactionId))
+          openByTransaction.set(review.transactionId, [review]);
+      };
+      const duplicateTransactionIds = new Set<string>();
+      for (const group of await possibleDuplicatePostings(db, userId, rows, accounts)) {
+        for (const row of group) duplicateTransactionIds.add(row.id);
+        if (
+          group.some((row) =>
+            openByTransaction.get(row.id)?.some((review) => review.reason === "possible_duplicate"),
+          )
+        )
           continue;
-        }
-        const proposal = await categorizationProposal(userId, await enrichTransaction(row));
-        const reason = proposal.suggestedCategory ? "low_confidence" : "unknown_merchant";
-        const source = await financeTransactionSource(userId, row);
-        await onProgress?.();
-        const review = context?.maintenance
-          ? await db.transaction(async (tx) => {
-              await assertMaintenanceClaim(tx, context);
-              return putInReview(
-                row.id,
-                userId,
-                reason,
-                proposal.suggestedCategory?.id ?? null,
-                proposal.rationale,
-                tx,
-                context,
-                source,
-              );
-            })
-          : await putInReview(
-              row.id,
-              userId,
-              reason,
-              proposal.suggestedCategory?.id ?? null,
-              proposal.rationale,
-            );
-        openByTransaction.set(row.id, review);
+        if (group.some((row) => !openByTransaction.has(row.id))) await refresh(group, true);
+      }
+      for (const row of rows) {
+        if (!row.needsReview || row.pending || duplicateTransactionIds.has(row.id)) continue;
+        const existing = openByTransaction.get(row.id);
+        if (!existing || existing.some(canRefreshCategory)) await refresh([row], false);
       }
       const today = financeSpendingLocalDate(now().toISOString(), timezone);
       const trailingHistoryStart = new Date(today);
@@ -8456,10 +8512,18 @@ export function createFinanceService({
           context,
         );
       }
-      const scopedReviews = [...openByTransaction.values()].filter((review) => {
-        const row = rows.find((item) => item.id === review.transactionId);
-        return row !== undefined;
-      });
+      const scopedIds = new Set(rows.map((row) => row.id));
+      const scopedReviews = (
+        await db
+          .select({ id: financeReviewCases.id, transactionId: financeReviewCases.transactionId })
+          .from(financeReviewCases)
+          .where(
+            and(
+              eq(financeReviewCases.userId, userId),
+              inArray(financeReviewCases.status, ["open", "deferred"]),
+            ),
+          )
+      ).filter((review) => scopedIds.has(review.transactionId));
       const beforeIds = new Set(reviewsBefore.map((review) => review.id));
       return {
         created: scopedReviews.filter((review) => !beforeIds.has(review.id)).length,
@@ -10079,43 +10143,51 @@ export function createFinanceService({
       );
     },
     async getLedgerHealth(userId: string): Promise<FinanceLedgerHealth> {
-      const [accounts, transactions, reviews] = await Promise.all([
-        db.select().from(financeAccounts).where(eq(financeAccounts.userId, userId)),
-        db
-          .select(ownerTransactionColumns(userId))
-          .from(financeTransactions)
-          .where(eq(financeTransactions.userId, userId)),
-        db
-          .select()
-          .from(financeReviewCases)
-          .where(
-            and(
-              eq(financeReviewCases.userId, userId),
-              inArray(financeReviewCases.status, ["deferred", "open"]),
-            ),
-          ),
-      ]);
-      const synchronizedAccounts = await serializeAccounts(accounts);
-      const cutoff = now().getTime() - 24 * 60 * 60 * 1000;
-      return {
-        asOf: now().toISOString(),
-        balanceOnlyAccounts: accounts.filter(
-          (account) => !transactions.some((item) => item.accountId === account.id),
-        ).length,
-        candidateTransfers: transactions.filter((item) => item.reconciliationStatus === "candidate")
-          .length,
-        missingProvenance: transactions.filter(
-          (item) => item.category !== null && item.categorySource === null,
-        ).length,
-        pendingTransactions: transactions.filter((item) => item.pending).length,
-        possibleDuplicates: possibleDuplicatePostings(transactions, accounts).length,
-        staleAccounts: synchronizedAccounts.filter(
-          (account) =>
-            account.status === "connected" &&
-            (!account.lastSyncedAt || new Date(account.lastSyncedAt).getTime() < cutoff),
-        ).length,
-        unresolvedReviews: reviews.length,
-      };
+      return db.transaction(
+        async (tx) => {
+          const [accounts, transactions, reviews] = await Promise.all([
+            tx.select().from(financeAccounts).where(eq(financeAccounts.userId, userId)),
+            tx
+              .select(ownerTransactionColumns(userId))
+              .from(financeTransactions)
+              .where(eq(financeTransactions.userId, userId)),
+            tx
+              .select()
+              .from(financeReviewCases)
+              .where(
+                and(
+                  eq(financeReviewCases.userId, userId),
+                  inArray(financeReviewCases.status, ["deferred", "open"]),
+                ),
+              ),
+          ]);
+          const synchronizedAccounts = await serializeFinanceAccountRows(tx, accounts, now());
+          const cutoff = now().getTime() - 24 * 60 * 60 * 1000;
+          return {
+            asOf: now().toISOString(),
+            balanceOnlyAccounts: accounts.filter(
+              (account) => !transactions.some((item) => item.accountId === account.id),
+            ).length,
+            candidateTransfers: transactions.filter(
+              (item) => item.reconciliationStatus === "candidate",
+            ).length,
+            missingProvenance: transactions.filter(
+              (item) => item.category !== null && item.categorySource === null,
+            ).length,
+            pendingTransactions: transactions.filter((item) => item.pending).length,
+            possibleDuplicates: (
+              await possibleDuplicatePostings(tx, userId, transactions, accounts)
+            ).length,
+            staleAccounts: synchronizedAccounts.filter(
+              (account) =>
+                account.status === "connected" &&
+                (!account.lastSyncedAt || new Date(account.lastSyncedAt).getTime() < cutoff),
+            ).length,
+            unresolvedReviews: reviews.length,
+          };
+        },
+        { isolationLevel: "repeatable read", accessMode: "read only" },
+      );
     },
     async setTransactionBreakdown(
       id: string,

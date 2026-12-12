@@ -242,9 +242,13 @@ describe.sequential("Personal OS API", () => {
     return response.status === 204 ? null : response.json();
   }
 
-  it("rejects stale interactive transaction edits without losing a later save", async () => {
+  it("rejects stale interactive transaction edits without losing a later save", async ({
+    onTestFinished,
+  }) => {
+    // Keep the shared app's fixed-clock registration quota and maintenance backlog untouched.
     const registration = await request("/v1/auth/register", {
       auth: "none",
+      headers: { "x-forwarded-for": "192.0.2.49" },
       body: {
         displayName: "Revision owner",
         email: "revision-owner@example.test",
@@ -253,7 +257,11 @@ describe.sequential("Personal OS API", () => {
       },
     });
     expect(registration.status).toBe(201);
-    const headers = { authorization: `Session ${(await payload(registration)).sessionToken}` };
+    const { user, sessionToken } = await payload(registration);
+    onTestFinished(async () => {
+      await database.db.delete(users).where(eq(users.id, user.id));
+    });
+    const headers = { authorization: `Session ${sessionToken}` };
     const send = (path: string, body: unknown, method = "POST") =>
       request(path, { auth: "none", headers, body, method });
     const { account } = await payload(
@@ -289,6 +297,12 @@ describe.sequential("Personal OS API", () => {
     for (const edit of [{ notes: null }, { category: "Groceries" }, { date: "2026-07-12" }]) {
       expect((await patch(saved.updatedAt, edit)).status).toBe(409);
     }
+    const current = await payload(await request(path, { auth: "none", headers }));
+    expect(current.data).toMatchObject({
+      notes: "Later",
+      category: "Shopping",
+      updatedAt: later.updatedAt,
+    });
     const { transaction: restored } = await payload(
       await patch(later.updatedAt, { notes: "First" }),
     );

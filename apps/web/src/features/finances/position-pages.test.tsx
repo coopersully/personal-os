@@ -812,6 +812,7 @@ describe("Finance position pages", () => {
     fireEvent.click(screen.getByRole("button", { name: "Add account" }));
     await waitFor(() =>
       expect(api.createFinanceAccount).toHaveBeenCalledWith({
+        expectedOwnerId: "11111111-1111-4111-8111-111111111111",
         idempotencyKey: expect.any(String),
         name: "Cash reserve",
         currencyCode: null,
@@ -1961,9 +1962,7 @@ it("refreshes accounts after successful reauthorization without starting a secon
   expect(api.createFinanceAccount).not.toHaveBeenCalled();
 });
 
-it("recovers a lost account response before allowing a separate account with edited details", async () => {
-  api.createFinanceAccount.mockRejectedValueOnce(new Error("Lost response"));
-  api.recoverFinanceCreation.mockResolvedValue({ state: "completed", id: "saved-account" });
+function openManualAccountDraft() {
   mount(<FinanceCreateButton />, "/", "11111111-1111-4111-8111-111111111111");
   fireEvent.click(screen.getByRole("button", { name: "Add in Finances" }));
   fireEvent.click(screen.getByRole("button", { name: "Account" }));
@@ -1972,6 +1971,13 @@ it("recovers a lost account response before allowing a separate account with edi
   const name = form.getByLabelText("Account name");
   fireEvent.change(name, { target: { value: "Emergency fund" } });
   fireEvent.change(form.getByLabelText("Institution"), { target: { value: "Local credit union" } });
+  return { form, name, submit: form.getByRole("button", { name: "Add account" }) };
+}
+
+it("recovers a lost account response before allowing a separate account with edited details", async () => {
+  api.createFinanceAccount.mockRejectedValueOnce(new Error("Lost response"));
+  api.recoverFinanceCreation.mockResolvedValue({ state: "completed", id: "saved-account" });
+  const { form, name } = openManualAccountDraft();
   fireEvent.click(form.getByRole("button", { name: "Add account" }));
   const error = await screen.findByText(/Couldn’t confirm whether we could create this account/);
   expect(error.closest("[data-sonner-toast]")).not.toBeNull();
@@ -1983,6 +1989,7 @@ it("recovers a lost account response before allowing a separate account with edi
   expect(saved).toHaveAttribute("target", "_blank");
   expect(api.recoverFinanceCreation).toHaveBeenCalledExactlyOnceWith({
     kind: "account",
+    expectedOwnerId: "11111111-1111-4111-8111-111111111111",
     idempotencyKey: key,
   });
   expect(api.createFinanceAccount).toHaveBeenCalledOnce();
@@ -1997,4 +2004,76 @@ it("recovers a lost account response before allowing a separate account with edi
     idempotencyKey: expect.not.stringMatching(key),
   });
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+});
+
+it("keeps the draft after recovering a removed account until explicit new creation", async () => {
+  api.createFinanceAccount.mockRejectedValueOnce(new Error("offline"));
+  api.recoverFinanceCreation.mockResolvedValue({ state: "removed" });
+  const { form, name, submit } = openManualAccountDraft();
+  fireEvent.click(submit);
+  await screen.findByText(/Couldn’t confirm whether we could create this account/);
+  fireEvent.click(submit);
+  const confirm = await form.findByRole("button", { name: "Add new account" });
+  expect(name).toHaveValue("Emergency fund");
+  expect(api.createFinanceAccount).toHaveBeenCalledOnce();
+  expect(
+    (await screen.findByText(/The earlier account was removed/)).closest("[data-sonner-toast]"),
+  ).not.toBeNull();
+  expect(form.queryByText(/earlier account was removed/)).toBeNull();
+  expect(screen.queryByText("Account added")).toBeNull();
+  expect(form.queryByRole("link", { name: "Check saved account" })).toBeNull();
+  fireEvent.click(confirm);
+  expect(await screen.findByText("Account added")).toBeVisible();
+  const [first, next] = api.createFinanceAccount.mock.calls.map(([request]) => request);
+  expect(next.idempotencyKey).not.toEqual(first.idempotencyKey);
+  expect(next.name).toBe(first.name);
+});
+
+it("checks the exact original key after another tab clears a mounted account's failed attempt", async () => {
+  api.createFinanceAccount.mockRejectedValueOnce(new Error("offline"));
+  api.recoverFinanceCreation.mockResolvedValue({ state: "completed", id: "saved" });
+  const { form, name, submit } = openManualAccountDraft();
+  fireEvent.click(submit);
+  await screen.findByText(/Couldn’t confirm whether we could create this account/);
+  const [first] = api.createFinanceAccount.mock.calls[0] ?? [];
+  localStorage.clear();
+  fireEvent.click(submit);
+  expect(await form.findByRole("link", { name: "Check saved account" })).toHaveAttribute(
+    "href",
+    "/finances/accounts?accountId=saved",
+  );
+  expect(screen.queryByText("Your previous account was saved.")).toBeNull();
+  expect(name).toHaveValue("Emergency fund");
+  expect(api.recoverFinanceCreation).toHaveBeenCalledExactlyOnceWith({
+    kind: "account",
+    expectedOwnerId: first.expectedOwnerId,
+    idempotencyKey: first.idempotencyKey,
+  });
+  expect(api.createFinanceAccount).toHaveBeenCalledOnce();
+  expect(form.getByRole("button", { name: "Add separate account" })).toBeEnabled();
+});
+
+it("retains edits made during a save and checks the earlier account before creating another", async () => {
+  let finish!: (value: unknown) => void;
+  api.createFinanceAccount.mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
+  );
+  api.recoverFinanceCreation.mockResolvedValue({ state: "completed", id: "saved-account" });
+  const { form, name, submit } = openManualAccountDraft();
+  fireEvent.click(submit);
+  await waitFor(() => expect(api.createFinanceAccount).toHaveBeenCalledOnce());
+  expect(name).toBeDisabled();
+  fireEvent.change(name, { target: { value: "Newer edits" } });
+  await act(async () => finish({ id: "saved-account" }));
+  expect(await screen.findByText(/Your newer edits are still in the form/)).toBeVisible();
+  expect(name).toHaveValue("Newer edits");
+  fireEvent.click(form.getByRole("button", { name: "Add account" }));
+  expect(await form.findByRole("link", { name: "Check saved account" })).toHaveAttribute(
+    "href",
+    "/finances/accounts?accountId=saved-account",
+  );
+  expect(api.createFinanceAccount).toHaveBeenCalledOnce();
 });

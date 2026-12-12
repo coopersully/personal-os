@@ -1590,6 +1590,7 @@ describe("Finance section states", () => {
     await waitFor(() => {
       expect(api.syncFinanceAccount).toHaveBeenCalledWith("checking");
       expect(api.createFinanceAccount).toHaveBeenCalledWith({
+        expectedOwnerId: "owner",
         idempotencyKey: expect.any(String),
         balance: 25,
         currencyCode: "USD",
@@ -2750,7 +2751,12 @@ it("offers context for uncategorized posted income and sends the selected record
   expect(onBreakdown).toHaveBeenCalledExactlyOnceWith(income);
 });
 
-it("preserves transaction edits and reuses the original key only after confirmation of a changed retry", async () => {
+it.each([
+  null,
+  "2026-08-31",
+  "2026-09-01",
+])("preserves transaction edits and reuses the original key after confirmation with retry date %s", async (retryDate) => {
+  const clock = vi.spyOn(Date, "now").mockReturnValue(Date.parse("2026-09-01T03:59:59Z"));
   api.getFinanceOverview.mockResolvedValue({
     ...(await api.getFinanceOverview()),
     accounts: [{ id: "cash", provider: "manual", name: "Cash" }],
@@ -2783,12 +2789,21 @@ it("preserves transaction edits and reuses the original key only after confirmat
   );
   expect(failed.closest("[data-sonner-toast]")).not.toBeNull();
   const first = api.createFinanceTransaction.mock.calls[0]?.[0];
-  expect(first).toMatchObject({ amount: 7.5, idempotencyKey: expect.any(String) });
+  expect(first).toMatchObject({
+    expectedOwnerId: "owner",
+    amount: 7.5,
+    idempotencyKey: expect.any(String),
+  });
+  if (retryDate) {
+    clock.mockReturnValue(Date.parse("2026-09-01T04:00:01Z"));
+    api.getMe.mockResolvedValue({ id: "owner", planningTimezone: "Asia/Tokyo" });
+  }
   fireEvent.change(amount, { target: { value: "8.75" } });
   fireEvent.click(submit);
   const confirm = await form.findByRole("button", { name: "Retry with changes" });
   expect(api.recoverFinanceCreation).toHaveBeenCalledExactlyOnceWith({
     kind: "transaction",
+    expectedOwnerId: "owner",
     idempotencyKey: first.idempotencyKey,
   });
   expect(api.createFinanceTransaction).toHaveBeenCalledOnce();
@@ -2799,9 +2814,22 @@ it("preserves transaction edits and reuses the original key only after confirmat
     ),
   ).not.toBeNull();
   expect(form.queryByText(/The earlier transaction is unconfirmed/)).toBeNull();
+  expect(first.date).toBe("2026-08-31");
+  if (retryDate) {
+    const date = form.getByLabelText("Transaction date");
+    expect(date).toHaveValue("");
+    expect(within(date).getByRole("option", { name: "Original · 2026-08-31" })).toBeInTheDocument();
+    expect(within(date).getByRole("option", { name: "Today · 2026-09-01" })).toBeInTheDocument();
+    fireEvent.click(confirm);
+    expect(api.createFinanceTransaction).toHaveBeenCalledOnce();
+    fireEvent.change(date, { target: { value: retryDate } });
+  } else expect(form.queryByLabelText("Transaction date")).toBeNull();
   fireEvent.click(confirm);
   await waitFor(() => expect(dialog).not.toBeInTheDocument());
-  expect(api.createFinanceTransaction.mock.calls).toEqual([[first], [{ ...first, amount: 8.75 }]]);
+  expect(api.createFinanceTransaction.mock.calls).toEqual([
+    [first],
+    [{ ...first, amount: 8.75, date: retryDate ?? first.date }],
+  ]);
   expect(
     (await screen.findByText("Transaction added")).closest("[data-sonner-toast]"),
   ).not.toBeNull();

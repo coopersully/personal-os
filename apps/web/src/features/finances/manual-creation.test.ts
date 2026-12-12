@@ -41,12 +41,13 @@ function openSession(id = owner) {
   const cache = new QueryClient();
   cache.setQueryData(["me"], { id });
   const captured = { ...preferenceSession(cache) };
+  const mounted = { current: null };
   return {
     cache,
     save: (
       draft: Parameters<typeof submitManualCreation>[2],
       approval?: Parameters<typeof submitManualCreation>[3],
-    ) => submitManualCreation(cache, captured, draft, approval),
+    ) => submitManualCreation(cache, captured, draft, approval, mounted),
   };
 }
 const offline = new Error("lost response");
@@ -68,15 +69,21 @@ it("resends the same request after reload across midnight, without storing perso
   api.createFinanceTransaction.mockRejectedValueOnce(offline);
   await expect(openSession().save(transaction)).rejects.toThrow(offline);
   const request = api.createFinanceTransaction.mock.calls[0]?.[0];
-  expect(request).toMatchObject({ date: "2026-08-31", idempotencyKey: expect.any(String) });
+  expect(request).toMatchObject({
+    expectedOwnerId: owner,
+    date: "2026-08-31",
+    idempotencyKey: expect.any(String),
+  });
   const stored = JSON.stringify(localStorage);
   expect(stored).toContain(request.idempotencyKey);
   for (const value of [owner, "private-account", "Dining", "Secret Cafe", "19.25", "2026-08-31"])
     expect(stored).not.toContain(value);
   clock.mockReturnValue(Date.parse("2026-09-01T04:00:01Z"));
+  api.getMe.mockResolvedValue({ id: owner, planningTimezone: "Asia/Tokyo" });
   await expect(openSession().save(transaction)).resolves.toMatchObject({ saved: true });
   expect(api.recoverFinanceCreation).toHaveBeenCalledExactlyOnceWith({
     kind: "transaction",
+    expectedOwnerId: owner,
     idempotencyKey: request.idempotencyKey,
   });
   expect(api.createFinanceTransaction.mock.calls).toEqual([[request], [request]]);
@@ -97,6 +104,7 @@ it("isolates a lost account response by owner and operation and does not infer s
   await expect(openSession().save(account)).resolves.toMatchObject({ saved: true });
   expect(api.recoverFinanceCreation).toHaveBeenCalledExactlyOnceWith({
     kind: "account",
+    expectedOwnerId: owner,
     idempotencyKey: key,
   });
   expect(api.createFinanceAccount).toHaveBeenCalledTimes(2);
@@ -117,10 +125,13 @@ it("blocks while pending or unreachable and rotates only after a confirmed failu
   expect(api.createFinanceAccount).toHaveBeenCalledOnce();
   await expect(save(corrected)).resolves.toMatchObject({ saved: true });
   expect(api.recoverFinanceCreation.mock.calls).toEqual(
-    Array.from({ length: 3 }, () => [{ kind: "account", idempotencyKey: initial.idempotencyKey }]),
+    Array.from({ length: 3 }, () => [
+      { kind: "account", expectedOwnerId: owner, idempotencyKey: initial.idempotencyKey },
+    ]),
   );
   expect(api.createFinanceAccount).toHaveBeenLastCalledWith({
     ...corrected.input,
+    expectedOwnerId: owner,
     idempotencyKey: expect.not.stringMatching(initial.idempotencyKey),
   });
 });
@@ -150,6 +161,7 @@ it.each([
   const result = mode === "conflict" ? await second : await openSession().save(corrected);
   expect(api.createFinanceAccount).toHaveBeenLastCalledWith({
     ...corrected.input,
+    expectedOwnerId: owner,
     idempotencyKey: firstKey,
   });
   expect(result.saved).toBeFalsy();
@@ -325,4 +337,190 @@ it("does not queue a second tab behind a save that will clear its key", async ()
     if (original) Object.defineProperty(navigator, "locks", original);
     else Reflect.deleteProperty(navigator, "locks");
   }
+});
+
+it.each([
+  "cleared",
+  "replaced",
+])("checks the mounted attempt after a second tab has %s the shared marker", async (state) => {
+  const first = openSession();
+  api.createFinanceAccount.mockRejectedValueOnce(offline);
+  await expect(first.save(account)).rejects.toThrow(offline);
+  const original = api.createFinanceAccount.mock.calls[0]?.[0];
+  api.recoverFinanceCreation.mockResolvedValue(saved);
+  await expect(openSession().save(account)).resolves.toMatchObject({ saved: true });
+  expect(localStorage.length).toBe(0);
+  if (state === "replaced") {
+    api.createFinanceAccount.mockRejectedValueOnce(offline);
+    await expect(openSession().save(corrected)).rejects.toThrow(offline);
+  }
+  const before = JSON.stringify(localStorage);
+  const creates = api.createFinanceAccount.mock.calls.length;
+  const review = await first.save(account);
+  expect(review.saved).toBeFalsy();
+  expect(review.approval).toMatchObject({ action: "separate", savedId: saved.id });
+  expect(api.recoverFinanceCreation).toHaveBeenLastCalledWith({
+    kind: "account",
+    expectedOwnerId: owner,
+    idempotencyKey: original.idempotencyKey,
+  });
+  expect(api.createFinanceAccount).toHaveBeenCalledTimes(creates);
+  expect(JSON.stringify(localStorage)).toEqual(before);
+});
+
+it("does not overwrite a newer tab's unknown attempt while retrying an older request", async () => {
+  const { save } = openSession();
+  api.createFinanceAccount.mockRejectedValue(offline);
+  await expect(save(account)).rejects.toThrow(offline);
+  const key = api.createFinanceAccount.mock.calls[0]?.[0].idempotencyKey;
+  localStorage.clear();
+  await expect(openSession().save(corrected)).rejects.toThrow(offline);
+  const before = JSON.stringify(localStorage);
+  expect((await save(account)).message).toMatch(/other account save/);
+  expect(api.recoverFinanceCreation).toHaveBeenCalledExactlyOnceWith({
+    kind: "account",
+    expectedOwnerId: owner,
+    idempotencyKey: key,
+  });
+  expect(api.createFinanceAccount).toHaveBeenCalledTimes(2);
+  expect(JSON.stringify(localStorage)).toEqual(before);
+});
+
+const invalid = new ApiClientError({
+  status: 400,
+  code: "invalid_request",
+  message: "Invalid amount",
+});
+
+it("releases a fresh validation failure so an unrelated transaction is dated today", async () => {
+  const clock = vi.spyOn(Date, "now").mockReturnValue(Date.parse("2026-09-01T03:59:59Z"));
+  const { save } = openSession();
+  api.createFinanceTransaction.mockRejectedValueOnce(invalid);
+  await expect(save(transaction)).rejects.toBe(invalid);
+  expect(localStorage.length).toBe(0);
+  clock.mockReturnValue(Date.parse("2026-09-01T04:00:01Z"));
+  await expect(
+    save({ ...transaction, input: { ...transaction.input, merchant: "Books" } }),
+  ).resolves.toMatchObject({ saved: true });
+  expect(api.recoverFinanceCreation).not.toHaveBeenCalled();
+  const [original, next] = api.createFinanceTransaction.mock.calls.map(([request]) => request);
+  expect(original.date).toBe("2026-08-31");
+  expect(next.date).toBe("2026-09-01");
+  expect(next.idempotencyKey).not.toBe(original.idempotencyKey);
+});
+
+it("retains the original key when only its replay fails validation", async () => {
+  const { save } = openSession();
+  api.createFinanceAccount.mockRejectedValueOnce(offline).mockRejectedValueOnce(invalid);
+  await expect(save(account)).rejects.toBe(offline);
+  const key = api.createFinanceAccount.mock.calls[0]?.[0].idempotencyKey;
+  await expect(save(account)).rejects.toBe(invalid);
+  expect(JSON.stringify(localStorage)).toContain(key);
+  api.recoverFinanceCreation.mockResolvedValueOnce(saved);
+  await expect(save(account)).resolves.toMatchObject({ saved: true });
+  expect(api.createFinanceAccount).toHaveBeenCalledTimes(2);
+});
+
+it("requires fresh confirmation if a removed record is discovered during conflict recovery", async () => {
+  const { save } = openSession();
+  api.createFinanceTransaction.mockRejectedValueOnce(
+    new ApiClientError({ status: 409, code: "conflict", message: "Removed" }),
+  );
+  api.recoverFinanceCreation.mockResolvedValue({ state: "removed" });
+  const first = await save(transaction);
+  expect(first.approval?.action).toBe("replace");
+  expect(first.saved).toBeFalsy();
+  const edited = { ...transaction, input: { ...transaction.input, amount: 17 } };
+  const second = await save(edited, first.approval);
+  expect(second.approval?.action).toBe("replace");
+  expect(api.createFinanceTransaction).toHaveBeenCalledOnce();
+  await expect(save(edited, second.approval)).resolves.toMatchObject({ saved: true });
+  const [original, replacement] = api.createFinanceTransaction.mock.calls.map(
+    ([request]) => request,
+  );
+  expect(replacement.idempotencyKey).not.toBe(original.idempotencyKey);
+  expect(replacement.amount).toBe(17);
+  expect(api.recoverFinanceCreation.mock.calls).toEqual(
+    Array.from({ length: 3 }, () => [
+      { kind: "transaction", expectedOwnerId: owner, idempotencyKey: original.idempotencyKey },
+    ]),
+  );
+});
+
+it("requires inspection when a second tab won the same transaction key with a different amount", async () => {
+  const tabA = openSession();
+  const tabB = openSession();
+  const first = { ...transaction, input: { ...transaction.input, amount: 2400 } };
+  const edited = { ...transaction, input: { ...transaction.input, amount: 2900 } };
+  api.createFinanceTransaction.mockRejectedValueOnce(offline);
+  await expect(tabA.save(first)).rejects.toThrow(offline);
+  const retry = await tabB.save(edited);
+  expect(retry.approval?.action).toBe("retry");
+  await expect(tabB.save(edited, retry.approval)).resolves.toMatchObject({ saved: true });
+  const [sent, winner] = api.createFinanceTransaction.mock.calls.map(([request]) => request);
+  expect(sent.amount).toBe(2400);
+  expect(winner).toEqual({ ...sent, amount: 2900 });
+  expect(localStorage.length).toBe(0);
+  api.recoverFinanceCreation.mockResolvedValue({ state: "completed", id: "saved-transaction" });
+  const review = await tabA.save(first);
+  expect(review.saved).toBeFalsy();
+  expect(review.approval).toMatchObject({
+    action: "separate",
+    savedId: "saved-transaction",
+    key: sent.idempotencyKey,
+  });
+  expect(api.createFinanceTransaction).toHaveBeenCalledTimes(2);
+});
+
+it("keeps an unknown replay ambiguous after losing the shared marker and a second response", async () => {
+  const tabA = openSession();
+  api.createFinanceAccount.mockRejectedValue(offline);
+  await expect(tabA.save(account)).rejects.toThrow(offline);
+  localStorage.clear();
+  const retry = await tabA.save(account);
+  expect(retry.approval?.action).toBe("retry");
+  expect(api.createFinanceAccount).toHaveBeenCalledOnce();
+  await expect(tabA.save(account, retry.approval)).rejects.toThrow(offline);
+  expect(api.createFinanceAccount.mock.calls[0]).toEqual(api.createFinanceAccount.mock.calls[1]);
+  api.recoverFinanceCreation.mockResolvedValue(saved);
+  const review = await openSession().save(account);
+  expect(review.saved).toBeFalsy();
+  expect(review.approval).toMatchObject({ action: "separate", savedId: saved.id });
+  expect(api.createFinanceAccount).toHaveBeenCalledTimes(2);
+});
+
+it("rechecks the chosen day if the user changes fields again while reviewing an older transaction", async () => {
+  const clock = vi.spyOn(Date, "now").mockReturnValue(Date.parse("2026-09-01T03:59:59Z"));
+  const { save } = openSession();
+  api.createFinanceTransaction.mockRejectedValueOnce(offline);
+  await expect(save(transaction)).rejects.toBe(offline);
+  const first = api.createFinanceTransaction.mock.calls[0]?.[0];
+  clock.mockReturnValue(Date.parse("2026-09-01T04:00:01Z"));
+  const changed = await save({ ...transaction, input: { ...transaction.input, amount: 35 } });
+  const selectToday = (result: typeof changed) => {
+    const approval = result.approval;
+    if (!approval?.dates) throw new Error("Expected a choice of transaction date");
+    return { ...approval, dates: { ...approval.dates, selected: approval.dates.today } };
+  };
+  const reverted = await save(transaction, selectToday(changed));
+  expect(reverted.approval?.dates?.selected).toBe("");
+  expect(api.createFinanceTransaction).toHaveBeenCalledOnce();
+  await expect(save(transaction, selectToday(reverted))).resolves.toMatchObject({ saved: true });
+  expect(api.createFinanceTransaction).toHaveBeenLastCalledWith({ ...first, date: "2026-09-01" });
+});
+
+it("still inspects an uncertain transaction from an older instant-based retry key", async () => {
+  vi.spyOn(Date, "now").mockReturnValue(Date.parse("2026-09-02T15:00:00Z"));
+  api.createFinanceTransaction.mockRejectedValueOnce(offline);
+  await expect(openSession().save(transaction)).rejects.toBe(offline);
+  const slot = localStorage.key(0);
+  if (!slot) throw new Error("Expected a pending creation");
+  const key = `${Date.parse("2026-09-01T03:59:59Z")}-${crypto.randomUUID()}`;
+  localStorage.setItem(slot, JSON.stringify({ key, digest: "ambiguous" }));
+  const found = await openSession().save(transaction);
+  expect(found.approval).toMatchObject({
+    key,
+    dates: { original: "2026-08-31", today: "2026-09-02" },
+  });
+  expect(api.createFinanceTransaction).toHaveBeenCalledOnce();
 });

@@ -36,6 +36,7 @@ import {
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import { and, desc, eq, inArray } from "drizzle-orm";
 import { financeCandidateEffectKey } from "./finance/candidate-effect-receipt.js";
+import { previewRule } from "./finance/rule-preview.js";
 import { financeCandidateActionFingerprint } from "./finance-action-identity.js";
 import type { SupportedActionKind } from "./finance-action-service.js";
 import { createFinanceActionService } from "./finance-action-service.js";
@@ -3163,7 +3164,17 @@ describe.sequential("finance action service", () => {
     });
     const input = {
       ...breakdown.input,
-      futureRule: { categoryId: category.id, rationale: "Apply this confirmed merchant pattern." },
+      futureRule: {
+        categoryId: category.id,
+        rulePreviewRevision: (
+          await previewRule(database.db, userId, {
+            operation: "create",
+            merchant: row.merchant,
+            category: category.name,
+          })
+        ).revision,
+        rationale: "Apply this confirmed merchant pattern.",
+      },
     };
     const queued = await service.performDirect("transaction_breakdown", input, {
       principal: agent(userId),
@@ -3200,6 +3211,22 @@ describe.sequential("finance action service", () => {
       service.performDirect(
         "transaction_breakdown",
         { ...input, expectedTransactionUpdatedAt: updatedTransaction.updatedAt.toISOString() },
+        { principal: agent(userId), requestId: "future-rule-stale-preview" },
+      ),
+    ).rejects.toMatchObject({ code: "conflict" });
+    const refreshed = await previewRule(database.db, userId, {
+      operation: "create",
+      merchant: row.merchant,
+      category: category.name,
+    });
+    await expect(
+      service.performDirect(
+        "transaction_breakdown",
+        {
+          ...input,
+          futureRule: { ...input.futureRule, rulePreviewRevision: refreshed.revision },
+          expectedTransactionUpdatedAt: updatedTransaction.updatedAt.toISOString(),
+        },
         { principal: agent(userId), requestId: "future-rule-bypass" },
       ),
     ).resolves.toMatchObject({ status: "applied" });
@@ -3441,6 +3468,13 @@ describe.sequential("finance action service", () => {
       })
       .returning();
     if (!transaction) throw new Error("Evidence transaction was not created.");
+    const rulePreviewRevision = (
+      await previewRule(database.db, userId, {
+        operation: "create",
+        merchant: transaction.merchant,
+        category: category.name,
+      })
+    ).revision;
     const decision = (confidence: number, learnMerchant: "always" | "suggest" = "suggest") => ({
       decisions: [
         {
@@ -3448,6 +3482,7 @@ describe.sequential("finance action service", () => {
           confidence,
           expectedTransactionUpdatedAt: transaction.updatedAt.toISOString(),
           learnMerchant,
+          rulePreviewRevision,
           rationale: "Two confirmed merchant observations.",
           transactionId: transaction.id,
         },
@@ -3561,6 +3596,13 @@ describe.sequential("finance action service", () => {
               confidence: 1,
               expectedTransactionUpdatedAt: nextTransaction.updatedAt.toISOString(),
               learnMerchant: "always",
+              rulePreviewRevision: (
+                await previewRule(database.db, userId, {
+                  operation: "create",
+                  merchant: nextTransaction.merchant,
+                  category: category.name,
+                })
+              ).revision,
               rationale: "Two confirmed merchant observations.",
               transactionId: nextTransaction.id,
             },
@@ -5833,6 +5875,13 @@ describe.sequential("finance action service", () => {
           expectedTransactionUpdatedAt: transaction.updatedAt.toISOString(),
           id: transaction.id,
           learnMerchant: true,
+          rulePreviewRevision: (
+            await previewRule(database.db, userId, {
+              operation: "create",
+              merchant: transaction.merchant,
+              category: category.name,
+            })
+          ).revision,
           rationale,
         },
         { principal: agent(userId), requestId: "agent-transaction-permanent-rule" },

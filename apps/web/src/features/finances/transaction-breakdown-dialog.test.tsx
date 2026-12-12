@@ -13,7 +13,18 @@ const { setFinanceTransactionBreakdown } = vi.hoisted(() => ({
   setFinanceTransactionBreakdown: vi.fn(),
 }));
 vi.mock("../../api.js", () => ({
-  api: { setFinanceTransactionBreakdown },
+  api: {
+    setFinanceTransactionBreakdown,
+    previewFinanceRule: vi.fn().mockResolvedValue({
+      merchant: "cvs",
+      matches: 1,
+      conflicts: 0,
+      category: "Shopping",
+      prior: null,
+      revision: "a".repeat(64),
+      undo: "Remove the rule.",
+    }),
+  },
   errorMessage: (error: unknown) => (error instanceof Error ? error.message : "Unknown error"),
 }));
 
@@ -395,12 +406,13 @@ it("saves a single-category future rule and keeps a failed save recoverable", as
   const future = screen.getByRole("switch", { name: /Use for future purchases/ });
   expect(future).toBeEnabled();
   await browser.click(future);
+  expect(await screen.findByText(/Use Shopping for future/)).toBeVisible();
   await browser.click(screen.getByRole("button", { name: "Save breakdown" }));
   expect(screen.getByRole("button", { name: "Saving…" })).toBeDisabled();
   expect(setFinanceTransactionBreakdown).toHaveBeenCalledWith(
     id,
     expect.objectContaining({
-      futureRule: expect.objectContaining({ categoryId }),
+      futureRule: expect.objectContaining({ categoryId, rulePreviewRevision: "a".repeat(64) }),
     }),
   );
   rejectSave?.(new Error("Breakdown save failed"));

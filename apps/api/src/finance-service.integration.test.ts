@@ -3704,9 +3704,19 @@ describe.sequential("finance service", () => {
       );
       await service.reconcileTransfers(userId);
     }
+    const change = {
+      operation: "create" as const,
+      merchant: review.rawMerchant ?? review.merchant,
+      category: "Shopping",
+    };
+    const rulePreview = await service.previewFinanceRule(userId, change);
+    expect(rulePreview).toMatchObject({ prior: null, category: "Shopping" });
+    await expect(
+      service.updateTransaction(review.id, { category: "Shopping", learnMerchant: true }, context),
+    ).rejects.toThrow("Preview the current merchant rule");
     await service.updateTransaction(
       review.id,
-      { category: "Shopping", learnMerchant: true },
+      { category: "Shopping", learnMerchant: true, rulePreviewRevision: rulePreview.revision },
       context,
     );
     await expect(
@@ -3749,7 +3759,17 @@ describe.sequential("finance service", () => {
         },
         context,
       ),
-    ).resolves.toMatchObject({ category: null, needsReview: true });
+    ).resolves.toMatchObject({ category: "Shopping", needsReview: false });
+    expect(await service.previewFinanceRule(userId, change)).toMatchObject({
+      prior: { category: "Shopping" },
+    });
+    await expect(
+      service.updateTransaction(
+        review.id,
+        { category: "Shopping", learnMerchant: true, rulePreviewRevision: rulePreview.revision },
+        context,
+      ),
+    ).rejects.toThrow("Preview the current merchant rule");
     await expect(
       service.updateTransaction(review.id, { category: "Personal", learnMerchant: false }, context),
     ).resolves.toMatchObject({ category: "Personal", needsReview: false });
@@ -3864,7 +3884,7 @@ describe.sequential("finance service", () => {
       context,
     );
     const overview = await service.listOverview(userId);
-    expect(overview).toMatchObject({ reviewCount: 3, spendingThisMonth: 97.75 });
+    expect(overview).toMatchObject({ reviewCount: 2, spendingThisMonth: 97.75 });
     expect(overview.budgets).toHaveLength(1);
     await expect(service.listOverview(userId, "2026-06")).resolves.toMatchObject({
       budgets: [],

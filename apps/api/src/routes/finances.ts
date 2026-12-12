@@ -52,6 +52,7 @@ import {
   manageFinanceRuleInputSchema,
   mergeFinanceMerchantsInputSchema,
   previewFinanceBudgetPolicySchema,
+  previewFinanceRuleInputSchema,
   reconcileFinanceReimbursementInputSchema,
   resolveFinanceAccountDuplicateInputSchema,
   resolveFinanceAlertInputSchema,
@@ -740,6 +741,14 @@ export function registerFinanceRoutes({
   );
   app.get("/v1/finances/rules", async (context) =>
     context.json(await finances.listFinanceRules(context.get("principal").userId)),
+  );
+  app.post("/v1/finances/rules/preview", async (context) =>
+    context.json(
+      await finances.previewFinanceRule(
+        context.get("principal").userId,
+        await parseBody(context, previewFinanceRuleInputSchema),
+      ),
+    ),
   );
   app.post("/v1/finances/rules", async (context) =>
     context.json(

@@ -30,6 +30,7 @@ vi.mock("./use-finance-workspace-readiness", () => ({
 
 const api = vi.hoisted(() => ({
   getMe: vi.fn(),
+  previewFinanceRule: vi.fn(),
   getWorkspaceSettings: vi.fn(),
   updateWorkspaceSettings: vi.fn(),
   createFinanceAccount: vi.fn(),
@@ -970,7 +971,18 @@ describe("Finance section states", () => {
     fireEvent.change(screen.getByLabelText("Treat this transaction as"), {
       target: { value: "expense" },
     });
+    api.previewFinanceRule.mockResolvedValue({
+      merchant: "account movement",
+      matches: 2,
+      conflicts: 1,
+      category: "Transfers",
+      prior: { category: "Banking" },
+      revision: "a".repeat(64),
+      undo: "Restore the old rule.",
+    });
     fireEvent.click(screen.getByRole("switch", { name: /Always use this category/ }));
+    expect(await screen.findByText(/Replace Banking with Transfers/)).toBeVisible();
+    expect(screen.getByText(/2 past matches/)).toBeVisible();
     fireEvent.click(screen.getByRole("button", { name: "Save category" }));
     await waitFor(() =>
       expect(api.resolveFinanceReview).toHaveBeenCalledWith(
@@ -978,6 +990,7 @@ describe("Finance section states", () => {
         expect.objectContaining({
           action: "recategorize",
           learnMerchant: "always",
+          rulePreviewRevision: "a".repeat(64),
           nonTransferDirection: "expense",
         }),
       ),

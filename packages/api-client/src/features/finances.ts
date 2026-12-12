@@ -108,6 +108,7 @@ import type {
   FinanceReviewHistoryQuery,
   FinanceReviewManifestPage,
   FinanceRule,
+  FinanceRulePreview,
   FinanceScenarioInput,
   FinanceScenarioResult,
   FinanceSetupDraft,
@@ -133,6 +134,7 @@ import type {
   MergeFinanceMerchantsInput,
   PrepareFinanceBudgetBaselineQualificationInput,
   PreviewFinanceBudgetPolicyInput,
+  PreviewFinanceRuleInput,
   ReconcileFinanceReimbursementInput,
   RemoveFinanceTransactionInput,
   ResolveFinanceAccountDuplicateInput,
@@ -1135,6 +1137,9 @@ export function createFinanceApi(request: FinanceRequest) {
     },
     async listFinanceRules(): Promise<FinanceToolResult<FinanceRule[]>> {
       return request("/v1/finances/rules");
+    },
+    async previewFinanceRule(input: PreviewFinanceRuleInput): Promise<FinanceRulePreview> {
+      return request("/v1/finances/rules/preview", { method: "POST", body: JSON.stringify(input) });
     },
     async manageFinanceRule(
       input: ManageFinanceRuleInput,

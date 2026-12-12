@@ -168,17 +168,14 @@ export const financeRuleSchema = z.object({
 });
 export type FinanceRule = z.infer<typeof financeRuleSchema>;
 
-const financeRuleMutationKeySchema = z.object({
-  idempotencyKey: z.string().trim().min(1).max(200),
-});
-export const manageFinanceRuleInputSchema = z.union([
-  financeRuleMutationKeySchema.extend({
+export const previewFinanceRuleInputSchema = z.union([
+  z.object({
     category: z.string().trim().min(1).max(80),
     merchant: z.string().trim().min(1).max(240),
     operation: z.literal("create"),
   }),
-  financeRuleMutationKeySchema
-    .extend({
+  z
+    .object({
       category: z.string().trim().min(1).max(80).optional(),
       merchant: z.string().trim().min(1).max(240).optional(),
       operation: z.literal("update"),
@@ -187,10 +184,29 @@ export const manageFinanceRuleInputSchema = z.union([
     .refine((input) => input.category !== undefined || input.merchant !== undefined, {
       message: "Provide a category or merchant to update.",
     }),
-  financeRuleMutationKeySchema.extend({
+  z.object({
     operation: z.literal("remove"),
     ruleId: idSchema,
   }),
+]);
+export type PreviewFinanceRuleInput = z.infer<typeof previewFinanceRuleInputSchema>;
+export type FinanceRulePreview = {
+  category: string | null;
+  merchant: string;
+  prior: FinanceRule | null;
+  revision: string;
+  matches: number;
+  conflicts: number;
+  undo: string;
+};
+const ruleKeys = {
+  idempotencyKey: z.string().trim().min(1).max(200),
+  rulePreviewRevision: z.string().regex(/^[a-f0-9]{64}$/),
+};
+export const manageFinanceRuleInputSchema = z.union([
+  previewFinanceRuleInputSchema.options[0].safeExtend(ruleKeys),
+  previewFinanceRuleInputSchema.options[1].safeExtend(ruleKeys),
+  previewFinanceRuleInputSchema.options[2].safeExtend(ruleKeys),
 ]);
 export type ManageFinanceRuleInput = z.infer<typeof manageFinanceRuleInputSchema>;
 

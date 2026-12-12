@@ -2895,6 +2895,7 @@ describe("Personal OS API client", () => {
       api.manageFinanceRule({
         category: "Dining",
         idempotencyKey: "rule-1",
+        rulePreviewRevision: "a".repeat(64),
         merchant: "Cafe",
         operation: "create",
       }),

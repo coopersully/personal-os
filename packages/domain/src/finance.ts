@@ -1093,6 +1093,10 @@ export const setFinanceTransactionBreakdownInputSchema = z
     expectedTransactionUpdatedAt: isoDateTimeSchema,
     futureRule: z
       .object({
+        rulePreviewRevision: z
+          .string()
+          .regex(/^[a-f0-9]{64}$/)
+          .optional(),
         categoryId: idSchema,
         rationale: z.string().trim().min(1).max(1_000),
       })
@@ -1283,6 +1287,10 @@ const financeCategorizationDecisionSchema = z.object({
   confidence: z.number().min(0).max(1),
   expectedEditRevision: financeTransactionSchema.shape.editRevision,
   expectedTransactionUpdatedAt: isoDateTimeSchema,
+  rulePreviewRevision: z
+    .string()
+    .regex(/^[a-f0-9]{64}$/)
+    .optional(),
   learnMerchant: z.enum(["always", "never", "suggest"]).default("suggest"),
   rationale: z.string().trim().min(1).max(1_000),
   transactionId: idSchema,
@@ -1368,6 +1376,10 @@ export const financeReviewDecisionInputSchema = z
     confidence: z.number().min(0).max(1).optional(),
     expectedEditRevision: financeTransactionSchema.shape.editRevision,
     expectedTransactionUpdatedAt: isoDateTimeSchema.optional(),
+    rulePreviewRevision: z
+      .string()
+      .regex(/^[a-f0-9]{64}$/)
+      .optional(),
     learnMerchant: z.enum(["always", "never", "suggest"]).default("suggest"),
     nonTransferDirection: z.enum(["expense", "income"]).optional(),
     rationale: z.string().trim().max(1_000).nullable().default(null),
@@ -1498,6 +1510,10 @@ export const updateFinanceTransactionInputSchema = z
     date: z.iso.date().optional(),
     expectedEditRevision: financeTransactionSchema.shape.editRevision,
     expectedTransactionUpdatedAt: isoDateTimeSchema.optional(),
+    rulePreviewRevision: z
+      .string()
+      .regex(/^[a-f0-9]{64}$/)
+      .optional(),
     learnMerchant: z.boolean().optional(),
     notes: z.string().trim().max(4_000).nullable().optional(),
     rationale: z.string().trim().min(1).max(1_000).optional(),

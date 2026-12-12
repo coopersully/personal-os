@@ -1,4 +1,4 @@
-import type { MailAddress, MailThreadSummary } from "@personal-os/domain";
+import type { MailAddress, MailDraft, MailThreadSummary } from "@personal-os/domain";
 import { decodeHTMLStrict } from "entities";
 import { router } from "expo-router";
 import { type ComponentRef, type ReactNode, useEffect, useRef, useState } from "react";
@@ -24,6 +24,7 @@ import { SheetHeader } from "../../components/sheet-header";
 import { spacing, touchTarget, useTheme } from "../../theme";
 import { mailChatDraft } from "../manager/conversation-draft";
 import { MailComposer } from "./composer";
+import { type ComposerGuard, guardConversationComposer } from "./composer-guard";
 import {
   confirmMailRead,
   retryMailRead,
@@ -34,11 +35,13 @@ import {
 } from "./data";
 import {
   type ComposeStart,
+  draftStart,
   forwardStart,
   mailtoStart,
   replyAllStart,
   replyStart,
 } from "./draft-logic";
+import { useUnconfirmedSendsRestored } from "./drafts";
 import { actionsKey, senderName } from "./logic";
 import { MailMessageBody } from "./message-body";
 import { SenderAvatar } from "./sender-avatar";
@@ -59,10 +62,26 @@ type ReaderProps = {
   sourceMessageId?: string;
   actions?: readonly RowAction[];
   compose?: boolean;
+  /**
+   * A reply held in the address, as the browser does: `open` opens the reply composer once the
+   * conversation and the person's own address are known, and closing it calls `set(false)`.
+   */
+  replying?: {
+    open: boolean;
+    set: (open: boolean) => void;
+    draft?: MailDraft;
+    /**
+     * Reports what became of `draft`: `opened` once its composer started, `blocked` when
+     * unsettled sends could not be restored, `kept` when the person kept the composer already
+     * open. With it, the opener owns the feedback; without it, the reader reports a failure.
+     */
+    onStarted?: (outcome: DraftStart) => void;
+  };
   inline?: boolean;
   sheet?: ReactNode;
   close: () => void;
 };
+export type DraftStart = "opened" | "blocked" | "kept";
 type Viewed = (thread: MailThreadSummary) => void;
 export function MailReader(props: ReaderProps & { onViewed?: Viewed }) {
   return props.onViewed ? (
@@ -80,6 +99,7 @@ function ConversationReader({
   sourceMessageId,
   actions,
   compose = false,
+  replying,
   inline = false,
   sheet,
   close,
@@ -104,6 +124,96 @@ function ConversationReader({
     if (thread.unread) onViewed(thread);
   }, [loaded, thread, onViewed]);
   const own = accounts.data?.find((account) => account.accountId === thread.accountId)?.email;
+  // A composer in this conversation is lost with it, so leaving the conversation asks it first.
+  const composerGuard = useRef<ComposerGuard | null>(null);
+  const writingHere = !!composing;
+  useEffect(() => {
+    if (!writingHere) return;
+    return guardConversationComposer((proceed) =>
+      composerGuard.current ? composerGuard.current(proceed) : proceed(),
+    );
+  }, [writingHere]);
+  // The address's reply opens once per request; closing it clears the address. When the address
+  // stops asking (browser Back), a reply it opened closes through the composer's own guard, so
+  // unsaved text is confirmed first. A forward or reply-all opened here is left alone.
+  const replyOpened = useRef(false);
+  const handledRequest = useRef<unknown>(undefined);
+  const addressReply = useRef(false);
+  const replyRequested = !!replying?.open;
+  // A saved draft to review opens as itself rather than as a new reply.
+  const replyDraft = replying?.draft;
+  // Like the Drafts list, a saved draft opens only once the device's record of unsettled sends is
+  // back, so one with an unconfirmed send still shows its delivery warning after a restart.
+  const marks = useUnconfirmedSendsRestored();
+  const onStarted = replying?.onStarted;
+  const reportsStart = !!onStarted;
+  const marksFailed = !!replyRequested && !!replyDraft && marks.state === "failed" && !reportsStart;
+  const retryMarks = useRef(marks.retry);
+  retryMarks.current = marks.retry;
+  useEffect(() => {
+    if (!marksFailed) return;
+    const retry = () =>
+      void retryMailRead(async () => ({ isError: !(await retryMarks.current()) }));
+    toast.error("Couldn’t load mail.", {
+      id: "mail-read-retry",
+      action: { label: "Retry", onClick: retry },
+    });
+  }, [marksFailed]);
+  useEffect(() => {
+    if (!replyRequested) {
+      replyOpened.current = false;
+      if (addressReply.current) {
+        addressReply.current = false;
+        const close = () => setComposing(null);
+        if (composerGuard.current) composerGuard.current(close);
+        else close();
+      }
+      return;
+    }
+    // Each request the opener makes (such as a draft Retry) is handled once, on its own.
+    const request = onStarted ?? replyDraft;
+    if (request !== handledRequest.current) {
+      handledRequest.current = request;
+      replyOpened.current = false;
+    }
+    if (replyOpened.current || !compose) return;
+    if (!replyDraft) {
+      // A new reply needs the conversation and the person's own address.
+      if (!loaded?.length || !own) return;
+      replyOpened.current = true;
+      addressReply.current = true;
+      setComposing(replyStart(thread, loaded, own));
+      return;
+    }
+    // A saved draft is complete in itself, but opens only once unsettled sends are restored.
+    if (marks.state === "pending") return;
+    if (marks.state === "failed") {
+      // The opener reports this request's outcome, so the restore is tried again for it.
+      const report = onStarted;
+      if (!report) return;
+      replyOpened.current = true;
+      void retryMarks.current().then((ok) => {
+        if (ok) replyOpened.current = false;
+        else report("blocked");
+      });
+      return;
+    }
+    replyOpened.current = true;
+    const report = onStarted;
+    const open = () => {
+      addressReply.current = true;
+      setComposing(draftStart(replyDraft));
+      report?.("opened");
+    };
+    // A composer already open here (a reply started by hand) is asked first, as leaving is.
+    if (composerGuard.current) composerGuard.current(open, () => report?.("kept"));
+    else open();
+  }, [replyRequested, replyDraft, onStarted, compose, loaded, own, thread, marks.state]);
+  const closeComposer = () => {
+    addressReply.current = false;
+    setComposing(null);
+    if (replying?.open) replying.set(false);
+  };
   // A reply needs the person's own address to tell their messages from the other party's, so
   // it waits for that; a forward needs only the loaded conversation.
   const groupReply =
@@ -149,7 +259,8 @@ function ConversationReader({
             id: "reply",
             label: "Reply",
             icon: "reply" as const,
-            onPress: () => setComposing(replyStart(thread, loaded, own)),
+            onPress: () =>
+              replying ? replying.set(true) : setComposing(replyStart(thread, loaded, own)),
           },
         ]
       : []),
@@ -436,7 +547,17 @@ function ConversationReader({
           </View>
         )}
       </View>
-      {composing && <MailComposer start={composing} close={() => setComposing(null)} />}
+      {composing && (
+        <MailComposer
+          // A saved draft replacing another composer starts a fresh one with its own state.
+          key={composing.draft?.id ?? "compose"}
+          start={composing}
+          close={closeComposer}
+          onGuard={(guard) => {
+            composerGuard.current = guard;
+          }}
+        />
+      )}
       {sheet}
     </SafeAreaView>
   );

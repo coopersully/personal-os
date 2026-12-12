@@ -7,7 +7,8 @@
     ".": "./src/client.ts",
     "./decisions": "./src/features/finance-decision.ts",
     "./finance-open-sync": "./src/features/finance-open-sync.ts",
-    "./rituals": "./src/features/rituals.ts"
+    "./rituals": "./src/features/rituals.ts",
+    "./session": "./src/session.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit"

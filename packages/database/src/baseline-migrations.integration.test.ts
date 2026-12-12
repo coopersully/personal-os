@@ -10,6 +10,13 @@ import { historicalMigrations } from "./historical-migrations.fixture.js";
 const current = resolve("packages/database/migrations");
 const sourceHistory = historicalMigrations();
 const ledger = "SELECT id, hash, created_at FROM drizzle.__drizzle_migrations ORDER BY id";
+/** Active migrations: the baseline receipt plus every migration appended after it. */
+async function activeMigrationCount(): Promise<number> {
+  const journal = JSON.parse(await readFile(resolve(current, "meta/_journal.json"), "utf8")) as {
+    entries: unknown[];
+  };
+  return journal.entries.length;
+}
 
 describe.sequential("schema baseline migration", () => {
   let container: StartedPostgreSqlContainer;
@@ -39,14 +46,18 @@ describe.sequential("schema baseline migration", () => {
     try {
       await Promise.all([migrateDatabase(client.db, current), migrateDatabase(client.db, current)]);
       const firstLedger = (await client.pool.query(ledger)).rows;
-      expect(firstLedger).toHaveLength(1);
+      expect(firstLedger).toHaveLength(await activeMigrationCount());
       expect(
         (
           await client.pool.query(
             "select count(*)::int AS count from pg_tables where schemaname='public'",
           )
         ).rows,
-      ).toEqual([{ count: 203 }]);
+        // The baseline's 203 tables, 0171–0175's five, mail_ingest_outbox (0176),
+        // finance_mail_account_finds (0180), finance_mail_scan_runs (0182),
+        // finance_glance_verdicts (0183), and friendships, project_invites and
+        // project_members (0185).
+      ).toEqual([{ count: 215 }]);
       await migrateDatabase(client.db, current);
       expect((await client.pool.query(ledger)).rows).toEqual(firstLedger);
     } finally {
@@ -92,7 +103,7 @@ describe.sequential("schema baseline migration", () => {
       await migrateDatabase(client.db, current);
       await migrateDatabase(client.db, current);
       const after = (await client.pool.query(ledger)).rows;
-      expect(after).toHaveLength(before.length + 1);
+      expect(after).toHaveLength(before.length + (await activeMigrationCount()));
       expect(after.slice(0, before.length)).toEqual(before);
       expect(
         (await client.pool.query("SELECT * FROM users WHERE email='baseline@example.test'")).rows,

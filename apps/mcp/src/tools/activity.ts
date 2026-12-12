@@ -94,6 +94,17 @@ export function registerActivityTools(server: McpServer, api: PersonalOsApiClien
     async () => result(await api.getTodayDashboard()),
   );
   server.registerTool(
+    "get_today_glance",
+    {
+      annotations: { openWorldHint: false, readOnlyHint: true },
+      description:
+        "Read the shared Today glance: the verdict, up to five rows that need the person, up to three checklist items, the next event, the money line, the handled count and each source's coverage and last-checked time. A stale, failed or unconnected source is never counted as clear; sources this grant cannot read report no_access.",
+      inputSchema: z.object({}),
+      title: "Read Today glance",
+    },
+    async () => result(await api.getTodayGlance()),
+  );
+  server.registerTool(
     "publish_today_dashboard",
     {
       description:

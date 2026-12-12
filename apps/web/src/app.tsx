@@ -3,7 +3,6 @@ import { SidebarCollapseHandle } from "@/components/sidebar-collapse-handle";
 import { DemoDecisions } from "@/features/reviews/demo-decisions";
 import { settingsPath } from "@/features/settings/settings-routes";
 import { DemoConversation, isLocalChatDemo } from "@/features/texting/demo-conversation";
-import { DemoCardDashboard } from "@/features/today/demo-card-dashboard";
 import { ExpoWorkspaceContext, useExpoWorkspace } from "./components/expo-workspace.js";
 import {
   DayTimeline,
@@ -17,11 +16,11 @@ import {
   timelineLaneStyle,
 } from "./features/calendar/day-timeline.js";
 import { calendarEventColorStyle } from "./features/calendar/event-color.js";
+import { useCalendarOccurrenceUpdate } from "./features/calendar/occurrence-update.js";
 import { LoginDestination } from "./features/public-site/login-destination";
 import { GoalProgressEditor } from "./features/settings/goal-progress-editor.js";
 import { RecordDateEditor } from "./features/settings/record-date-editor";
 import { settingsParents, settingsRoute } from "./features/settings/settings-routes";
-import { TextingAgentSettings } from "./features/texting/agent-settings.js";
 import { TextConversation } from "./features/texting/conversation.js";
 
 export {
@@ -37,6 +36,16 @@ import {
   type Session,
   type XBookmarkAccount,
 } from "@personal-os/api-client";
+import {
+  calendarDraftDisposition,
+  calendarEventRevision,
+  calendarOccurrenceReturn,
+  calendarOccurrenceTarget,
+} from "@personal-os/client-features/calendar";
+import {
+  calendarDestinationHref,
+  parseCalendarDestination,
+} from "@personal-os/client-features/navigation";
 import type {
   Calendar,
   CalendarEvent,
@@ -65,7 +74,6 @@ import {
   parseLocalDate,
   sameLocalDate,
 } from "@personal-os/domain";
-import { Badge, Button, Input, Label, Spinner } from "@personal-os/ui";
 import { type UseQueryResult, useQuery, useQueryClient } from "@tanstack/react-query";
 import { isTauri } from "@tauri-apps/api/core";
 import {
@@ -184,6 +192,7 @@ import {
   XIcon,
 } from "@/components/icons";
 import { LogoMark } from "@/components/logo-mark";
+import { LoadingIndicator } from "@/components/material-state";
 import { NavigationHighlight } from "@/components/navigation-highlight";
 import { OccasionCard } from "@/components/occasion-card";
 import { OfflineState } from "@/components/offline-state";
@@ -272,6 +281,7 @@ import {
   ItemMedia as ShadcnItemMedia,
   ItemTitle as ShadcnItemTitle,
 } from "@/components/ui/item";
+import { Label as ShadcnLabel } from "@/components/ui/label";
 import {
   NativeSelectOption,
   NativeSelect as ShadcnNativeSelect,
@@ -314,9 +324,6 @@ import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/comp
 import { WorkspaceLayout } from "@/components/workspace-layout";
 import { AgentChatPane } from "@/features/agent-chat/agent-chat-pane";
 import { ConnectionAuthorizationOutcome } from "@/features/connections/authorization-outcome";
-import { FinanceConversationPage } from "@/features/finances/conversation-page";
-import { MailChatPane } from "@/features/mail/chat-pane";
-import { ManagedMailPage } from "@/features/mail/managed-page";
 import { TaskCreationProgress } from "@/features/tasks/creation-progress";
 import { api, isUnauthorized } from "./api.js";
 import { minuteToTimelinePixels, scrollTimelineToMinute } from "./calendar-timeline.js";
@@ -326,6 +333,7 @@ import { InlineError, PageLoading, QueryFeedback } from "./components/async-stat
 import { AuthFooter } from "./components/auth-footer.js";
 import { useConfirmAction } from "./components/confirm-action.js";
 import { FeedbackForm } from "./components/feedback-form.js";
+import { lazyPage } from "./components/lazy-page.js";
 import { MobileWorkspaceDock } from "./components/mobile-workspace-dock.js";
 import { MutationFeedback } from "./components/mutation-feedback.js";
 import { SettingsRecord, SettingsRecordAction } from "./components/settings-record.js";
@@ -343,6 +351,7 @@ import {
   WorkspaceSecondaryAppBar,
   WorkspaceSecondaryAppBarContent,
 } from "./components/workspace-secondary-app-bar.js";
+import type { WorkspaceSkeletonKind } from "./components/workspace-skeleton.js";
 import { ActivityPage, ActivityTopbarControls } from "./features/activity/page.js";
 import { CalendarFloatingNav } from "./features/calendar/floating-nav.js";
 import {
@@ -364,25 +373,19 @@ import {
   connectionHealth,
   visibleConnectorRefreshInterval,
 } from "./features/connections/health.js";
-import { DesktopDownloads } from "./features/desktop/downloads.js";
 import { useDesktopActions } from "./features/desktop/events.js";
 import { resetDesktopSession } from "./features/desktop/session.js";
-import { DesktopSettingsPanel } from "./features/desktop/settings.js";
 import { FinanceRecoveryReturn } from "./features/finances/finance-recovery-return.js";
 import {
   FinanceSidebarNavigation,
   financeSectionFromPath,
 } from "./features/finances/navigation.js";
-import { FinanceSettings } from "./features/finances/settings.js";
 import {
   MailPage as MailFeaturePage,
   MailSidebar as MailFeatureSidebar,
 } from "./features/mail/mail.js";
 import { MailAppBarControls, MailAppBarTitle } from "./features/mail/workspace-header.js";
-import {
-  authenticationDestination,
-  isAuthenticationPath,
-} from "./features/public-site/auth-navigation.js";
+import { isAuthenticationPath } from "./features/public-site/auth-navigation.js";
 import { ProductLanding } from "./features/public-site/landing.js";
 import { RemindersCreateButton } from "./features/reminders/page.js";
 import { ReviewFlowHost } from "./features/reviews/flow.js";
@@ -395,6 +398,8 @@ import {
   WorkspaceSettings,
   type WorkspaceSettingsActions,
 } from "./features/settings/agent-access.js";
+import { ImapConnectDialog } from "./features/settings/imap-connect-dialog.js";
+import { memorySettingsSection } from "./features/settings/manifest.js";
 import { ProfileChoice } from "./features/settings/profile-choice.js";
 import { ProfileInlineField } from "./features/settings/profile-inline-field.js";
 import { ProfileRow, ProfileSection } from "./features/settings/profile-rows.js";
@@ -409,9 +414,7 @@ import { TasksCreateButton, TasksSidebar } from "./features/tasks/page.js";
 import { TaskDialog } from "./features/tasks/task-dialog.js";
 import { TodayCommitmentRow } from "./features/tasks/today-row";
 import { TasksAppBarControls } from "./features/tasks/workspace-header.js";
-import { TasksWorkspacePage } from "./features/tasks/workspace-page.js";
 import { textingSettingsNavigationItem } from "./features/texting/manifest.js";
-import { TextingSettings } from "./features/texting/page.js";
 import { CommitmentControls } from "./features/today/commitment-controls";
 import {
   allCommitmentPages,
@@ -420,8 +423,7 @@ import {
   commitmentRange,
   scopedCommitments,
 } from "./features/today/commitment-scope";
-import { BrowserRitual } from "./features/tracking/browser-ritual.js";
-import { RitualSettings } from "./features/tracking/ritual-settings.js";
+import { DueRitualCard } from "./features/tracking/due-ritual-card.js";
 import type { SearchAction } from "./features/workspace-search/catalog.js";
 import { WorkspaceFinder } from "./features/workspace-search/search.js";
 import { useWorkspacePreferences } from "./features/workspace-settings/preferences.js";
@@ -437,6 +439,7 @@ import { invalidateMaterial } from "./lib/material-queries.js";
 import { SettingsFeedbackContext } from "./lib/settings-feedback.js";
 import { formatRelativeTime } from "./lib/time-format.js";
 import { useFeedbackMutation } from "./lib/use-feedback-mutation.js";
+import { returnDestination, signInRedirect, webNavigation } from "./navigation/destinations.js";
 import {
   navigationOwnerForLocation,
   rendersApplicationShell,
@@ -480,6 +483,53 @@ type CalendarMap = Map<string, Calendar>;
 type ContextSidebarMode = "finances" | "mail" | "settings" | "tasks" | null;
 
 const RichEventNotes = lazy(() => import("./rich-event-notes.js"));
+// Page bodies load with the route that renders them. The shell (gates, rail, app bar, docked
+// chat) stays in the entry, so an Expo-owned route in the Expo host never fetches them (NOH-144).
+const DemoCardDashboard = lazyPage(() =>
+  import("@/features/today/demo-card-dashboard").then((module) => module.DemoCardDashboard),
+);
+const TextingAgentSettings = lazyPage(() =>
+  import("./features/texting/agent-settings.js").then((module) => module.TextingAgentSettings),
+);
+const FinanceConversationPage = lazyPage(() =>
+  import("@/features/finances/conversation-page").then((module) => module.FinanceConversationPage),
+);
+const MailChatPane = lazyPage(() =>
+  import("@/features/mail/chat-pane").then((module) => module.MailChatPane),
+);
+const ManagedMailPage = lazyPage(() =>
+  import("@/features/mail/managed-page").then((module) => module.ManagedMailPage),
+);
+const DesktopDownloads = lazyPage(() =>
+  import("./features/desktop/downloads.js").then((module) => module.DesktopDownloads),
+);
+const FinanceSettings = lazyPage(() =>
+  import("./features/finances/settings.js").then((module) => module.FinanceSettings),
+);
+const MemoryPage = lazyPage(() =>
+  import("./features/knowledge/page.js").then((module) => module.MemoryPage),
+);
+const TasksWorkspacePage = lazyPage(() =>
+  import("./features/tasks/workspace-page.js").then((module) => module.TasksWorkspacePage),
+);
+const TextingSettings = lazyPage(() =>
+  import("./features/texting/page.js").then((module) => module.TextingSettings),
+);
+const RitualSettings = lazyPage(() =>
+  import("./features/tracking/ritual-settings.js").then((module) => module.RitualSettings),
+);
+// Desktop settings only render inside the Tauri shell (every caller checks `isTauri()`).
+const DesktopSettingsPanelBody = lazyPage(
+  () => import("./features/desktop/settings.js").then((module) => module.DesktopSettingsPanel),
+  true,
+);
+function DesktopSettingsPanel(props: ComponentProps<typeof DesktopSettingsPanelBody>) {
+  return (
+    <Suspense fallback={null}>
+      <DesktopSettingsPanelBody {...props} />
+    </Suspense>
+  );
+}
 const FinanceWorkspacePage = lazy(() =>
   import("./features/finances/workspace-page.js").then((module) => ({
     default: module.FinanceWorkspacePage,
@@ -562,7 +612,15 @@ export function App() {
   if (location.pathname === "/downloads") {
     return (
       <>
-        <DesktopDownloads standalone />
+        <Suspense
+          fallback={
+            <main className="center-screen">
+              <LoadingIndicator label="Opening downloads" />
+            </main>
+          }
+        >
+          <DesktopDownloads standalone />
+        </Suspense>
         <Toaster position="bottom-right" theme="system" />
       </>
     );
@@ -572,7 +630,7 @@ export function App() {
       <Suspense
         fallback={
           <main className="center-screen">
-            <Spinner label="Opening preview" />
+            <LoadingIndicator label="Opening preview" />
           </main>
         }
       >
@@ -623,10 +681,13 @@ function AppContent({ me }: { me: UseQueryResult<User> }) {
   const tokenQuery = new URLSearchParams(location.search);
   const hasAuthToken = Boolean(tokenQuery.get("verifyEmail") || tokenQuery.get("resetPassword"));
   if (hasAuthToken) return <AuthScreen />;
+  // The prerendered landing stays on screen while the session check runs, so a visitor never
+  // sees it replaced by a spinner.
+  if (me.isPending && location.pathname === "/" && !isTauri()) return <ProductLanding />;
   if (me.isPending) {
     return (
       <main className="center-screen">
-        <Spinner label="Opening nohmi" />
+        <LoadingIndicator label="Opening nohmi" />
       </main>
     );
   }
@@ -635,20 +696,15 @@ function AppContent({ me }: { me: UseQueryResult<User> }) {
   }
   if (signedOut) {
     if (isAuthenticationPath(location.pathname)) return <AuthScreen />;
-    return (
-      <Navigate
-        replace
-        to={`/login?next=${encodeURIComponent(location.pathname + location.search + location.hash)}`}
-      />
-    );
+    return <Navigate replace to={signInRedirect(location)} />;
   }
   if (me.data && isAuthenticationPath(location.pathname)) {
-    return <Navigate replace to={authenticationDestination(location.search)} />;
+    return <Navigate replace to={returnDestination(location.search)} />;
   }
   if (me.isError && !me.data)
     return (
       <main className="center-screen">
-        <Spinner label="Waiting for account connection" />
+        <LoadingIndicator label="Waiting for account connection" />
       </main>
     );
   return (
@@ -658,10 +714,44 @@ function AppContent({ me }: { me: UseQueryResult<User> }) {
   );
 }
 
+/** Whether `href` names the same location, ignoring only the order of query keys. */
+function sameWrittenLocation(
+  location: { pathname: string; search: string; hash: string },
+  href: string,
+): boolean {
+  const target = new URL(href, "https://nohmi.invalid");
+  const sorted = (search: string) =>
+    [...new URLSearchParams(search)]
+      .map(([key, value]) => `${key}=${value}`)
+      .sort()
+      .join("&");
+  return (
+    target.pathname === location.pathname &&
+    target.hash === location.hash &&
+    sorted(target.search) === sorted(location.search)
+  );
+}
+
 function AuthenticatedExperience({ user }: { user: User }) {
   const expo = useContext(ExpoWorkspaceContext);
   useDocumentTheme(user.theme);
   const location = useLocation();
+  // The Expo host normalizes on entry through its own dispatch, which keeps screen addresses
+  // such as `/task-editor` that only it serves; the Vite host normalizes here (NOH-156).
+  // The replace runs from an effect so the mounted workspace keeps its state across it.
+  const navigate = useNavigate();
+  const resolution = expo ? null : webNavigation(location);
+  const redirect =
+    resolution?.action === "redirect" && !sameWrittenLocation(location, resolution.href)
+      ? resolution
+      : null;
+  const redirectHref = redirect?.href;
+  const notice = redirect?.notice;
+  useEffect(() => {
+    if (!redirectHref) return;
+    navigate(redirectHref, { replace: true });
+    if (notice) toast.error(notice, { id: "navigation-recovery" });
+  }, [redirectHref, notice, navigate]);
   // A standalone flow owns the whole viewport and must resolve before the
   // redirect that sends unfinished accounts into it, or the redirect chases
   // its own destination and never renders.
@@ -670,7 +760,7 @@ function AuthenticatedExperience({ user }: { user: User }) {
       <Suspense
         fallback={
           <main className="center-screen">
-            <Spinner label="Opening setup" />
+            <LoadingIndicator label="Opening setup" />
           </main>
         }
       >
@@ -681,12 +771,7 @@ function AuthenticatedExperience({ user }: { user: User }) {
   if (user.setup.status === "not_started" || user.setup.status === "in_progress") {
     return <Navigate replace to="/setup" />;
   }
-  const content = (
-    <>
-      <AuthenticatedApp user={user} />
-      {!isTauri() ? <BrowserRitual key={user.id} userId={user.id} /> : null}
-    </>
-  );
+  const content = <AuthenticatedApp user={user} />;
   return expo ? expo.wrap(user, content) : content;
 }
 
@@ -777,6 +862,14 @@ function CredentialsScreen() {
             ? "create your account"
             : "send a password reset link",
       form: true,
+      ...(mode === "recovery"
+        ? {
+            pending: "Sending reset link…",
+            success: "Check your email",
+            successDescription:
+              "If an account exists for that email, a password-reset link is on its way.",
+          }
+        : {}),
     },
     mutationFn: async () => {
       if (mode === "login") {
@@ -893,7 +986,7 @@ function CredentialsScreen() {
               ? "Login"
               : mode === "recovery"
                 ? "Reset your password"
-                : "Redeem Invite Code"}
+                : "Redeem your invite code"}
           </h2>
           {mode !== "login" ? (
             <p>
@@ -970,14 +1063,9 @@ function CredentialsScreen() {
           />
         ) : null}
 
-        {mutation.isSuccess && mode === "recovery" ? (
-          <p className="form-success" role="status">
-            If an account exists for that email, a password-reset link is on its way.
-          </p>
-        ) : null}
         <ShadcnButton className="button--wide" disabled={mutation.isPending} type="submit">
           {mutation.isPending ? (
-            <Spinner label="Signing in" />
+            <LoadingIndicator label="Signing in" />
           ) : mode === "login" ? (
             "Log in"
           ) : mode === "recovery" ? (
@@ -1010,7 +1098,12 @@ function EmailVerificationScreen({ token }: { token: string }) {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const verification = useFeedbackMutation({
-    feedback: { action: "confirm your email", form: true },
+    feedback: {
+      action: "confirm your email",
+      form: true,
+      pending: "Confirming your email…",
+      success: "Email confirmed",
+    },
     mutationFn: () => api.confirmEmailVerification({ token }),
     onSuccess: (user) => {
       queryClient.setQueryData(["me"], user);
@@ -1022,20 +1115,13 @@ function EmailVerificationScreen({ token }: { token: string }) {
       description="Confirm the email address for this nohmi account."
       title="Confirm your email"
     >
-      {verification.isSuccess ? (
-        <p className="form-success" role="status">
-          Your email is confirmed. You can close this page or continue using nohmi.
-        </p>
-      ) : (
-        <Button
-          disabled={verification.isPending}
-          onClick={() => verification.mutate()}
-          tone="accent"
-        >
-          {verification.isPending ? <Spinner label="Confirming email" /> : "Confirm email"}
-        </Button>
-      )}
-      <MutationFeedback feedback={verification.feedback} />
+      <ShadcnButton
+        disabled={verification.isPending || verification.isSuccess}
+        onClick={() => verification.mutate()}
+        type="button"
+      >
+        {verification.isPending ? <LoadingIndicator label="Confirming email" /> : "Confirm email"}
+      </ShadcnButton>
     </AuthActionShell>
   );
 }
@@ -1046,7 +1132,13 @@ function PasswordResetScreen({ token }: { token: string }) {
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const reset = useFeedbackMutation({
-    feedback: { action: "reset your password", form: true },
+    feedback: {
+      action: "reset your password",
+      form: true,
+      pending: "Resetting your password…",
+      success: "Password reset",
+      successDescription: "Sign in with your new password.",
+    },
     mutationFn: () => api.resetPassword({ password, token }),
     onSuccess: async () => {
       // Reset revokes sessions; discard cached account/workspace data before another login.
@@ -1058,9 +1150,9 @@ function PasswordResetScreen({ token }: { token: string }) {
   return (
     <AuthActionShell title="Choose a new password">
       {complete ? (
-        <p className="form-success" role="status">
-          Your password has been reset. <Link to="/login">Return to sign in.</Link>
-        </p>
+        <Link className="text-button" to="/login">
+          Return to sign in
+        </Link>
       ) : (
         <FeedbackForm
           feedback={reset.feedback}
@@ -1087,9 +1179,9 @@ function PasswordResetScreen({ token }: { token: string }) {
             value={password}
           />
 
-          <Button disabled={reset.isPending} tone="accent" type="submit">
-            {reset.isPending ? <Spinner label="Resetting password" /> : "Reset password"}
-          </Button>
+          <ShadcnButton disabled={reset.isPending} type="submit">
+            {reset.isPending ? <LoadingIndicator label="Resetting password" /> : "Reset password"}
+          </ShadcnButton>
         </FeedbackForm>
       )}
     </AuthActionShell>
@@ -1227,7 +1319,21 @@ function AuthenticatedApp({ user }: { user: User }) {
 
   const sidebarState = sidebarWidth === collapsedSidebarWidth ? "collapsed" : "expanded";
   const location = useLocation();
+  const navigate = useNavigate();
   const shellPathname = normalizeShellPathname(location.pathname);
+  /**
+   * A confirmed edit made from Calendar returns to the date the occurrence now starts on, with
+   * it selected; view, follow and weekend choices are kept. Elsewhere the page stays as it was.
+   */
+  const returnToOccurrence = (saved: CalendarEvent) => {
+    if (location.pathname !== "/calendar") return;
+    const current = parseCalendarDestination("/calendar", new URLSearchParams(location.search));
+    const origin = current?.status === "valid" ? current.destination : {};
+    navigate(
+      calendarDestinationHref(calendarOccurrenceReturn(saved, user.planningTimezone, origin)),
+      { replace: true },
+    );
+  };
   const isMailInbox =
     shellPathname === "/mail" && !new URLSearchParams(location.search).has("managed");
   const isMobileWorkspaceDock = useMediaQuery("(max-width: 900px)");
@@ -1672,10 +1778,14 @@ function AuthenticatedApp({ user }: { user: User }) {
             triggerTarget={chatTriggerTarget}
             content={
               sectionOwner === "mail" ? (
-                <MailChatPane key={user.id} ownerId={user.id} timeZone={user.planningTimezone} />
+                <Suspense fallback={<PageLoading workspace="mail" />}>
+                  <MailChatPane key={user.id} ownerId={user.id} timeZone={user.planningTimezone} />
+                </Suspense>
               ) : sectionOwner === "finances" ? (
                 <div className="min-h-0 flex-1 overflow-y-auto px-4">
-                  <FinanceConversationPage key={user.id} ownerId={user.id} />
+                  <Suspense fallback={<PageLoading workspace="finances" />}>
+                    <FinanceConversationPage key={user.id} ownerId={user.id} />
+                  </Suspense>
                 </div>
               ) : (
                 expoWorkspace?.manager()
@@ -1711,9 +1821,13 @@ function AuthenticatedApp({ user }: { user: User }) {
         )}
         {editor?.kind === "event" && (!editor.event || editor.mode === "edit") && (
           <EventDialog
+            // Each editor request is its own dialog: a quick-add while an event is open must
+            // never inherit that event and save onto it.
+            key={editorInstanceKey(editor)}
             calendars={calendars.data ?? []}
             close={() => setEditor(null)}
             event={editor.event}
+            onSaved={returnToOccurrence}
             user={user}
             {...(editor.draft ? { draft: editor.draft } : {})}
           />
@@ -1769,7 +1883,8 @@ function WorkspaceRoutes({
   };
 }) {
   const expo = useExpoWorkspace();
-  const compatibility = (
+  const location = useLocation();
+  const routes = (
     <Routes>
       {(["calendar", "mail", "tasks", "finances"] as const).map((workspace) => (
         <Route
@@ -1900,6 +2015,11 @@ function WorkspaceRoutes({
       <Route path="*" element={<Navigate replace to="/today" />} />
     </Routes>
   );
+  const compatibility = (
+    <Suspense fallback={<PageLoading workspace={compatibilitySkeleton(location.pathname)} />}>
+      {routes}
+    </Suspense>
+  );
   if (!expo) return compatibility;
   return (
     <>
@@ -1911,6 +2031,16 @@ function WorkspaceRoutes({
   );
 }
 
+/** The skeleton shown while a compatibility page's chunk loads. */
+function compatibilitySkeleton(pathname: string): WorkspaceSkeletonKind {
+  const workspace = pathname.split("/")[1];
+  return workspace === "reminders"
+    ? "tasks"
+    : ((["calendar", "finances", "mail", "tasks", "today"] as const).find(
+        (kind) => kind === workspace,
+      ) ?? "generic");
+}
+
 function LegacyMessagesRedirect({ workspace }: { workspace: string }) {
   const location = useLocation();
   const params = new URLSearchParams(location.search);
@@ -1920,9 +2050,12 @@ function LegacyMessagesRedirect({ workspace }: { workspace: string }) {
 
 function LegacySettingsRedirect({ section }: { section: SettingsSectionId }) {
   const location = useLocation();
-  const search = new URLSearchParams(location.search);
-  search.set("section", section);
-  return <Navigate replace to={`/settings?${search.toString()}`} />;
+  // Go straight to the canonical page, keeping the remaining query and the fragment.
+  const search = new URLSearchParams(settingsPath(section).split("?")[1]);
+  const rest = new URLSearchParams(location.search);
+  for (const key of ["section", "page", "subpage"]) rest.delete(key);
+  for (const [key, value] of rest) search.append(key, value);
+  return <Navigate replace to={`/settings?${search}${location.hash}`} />;
 }
 
 function SidebarNavigationItem({
@@ -2466,6 +2599,16 @@ function WorkspaceMenuItem({
   );
 }
 
+/** After the Today ritual card leaves, focus returns to the page content, never the body. */
+function focusTodayContent() {
+  const main = document.getElementById("main-content");
+  if (!main) return;
+  // Focusable only while focus is placed here, so a mouse click never focuses <main>.
+  main.tabIndex = -1;
+  main.addEventListener("blur", () => main.removeAttribute("tabindex"), { once: true });
+  main.focus({ preventScroll: true });
+}
+
 function TodayPage({
   brief,
   calendars,
@@ -2681,6 +2824,7 @@ function TodayPage({
     return (
       <>
         {feedback}
+        <DueRitualCard key={user.id} userId={user.id} onSettled={focusTodayContent} />
         <DemoCardDashboard
           key={user.id}
           userId={user.id}
@@ -2695,6 +2839,7 @@ function TodayPage({
   return (
     <div className="today-layout" data-page="today">
       {feedback}
+      <DueRitualCard key={user.id} userId={user.id} onSettled={focusTodayContent} />
       {schedule}
       {tasks}
     </div>
@@ -3190,7 +3335,9 @@ function CalendarPage({
     feedback: { action: "move this event", safeToRetry: true },
     mutationFn: async (input: CalendarEventMove) => {
       const times = movedEventTimes(input.event, input.day, input.minute, user.planningTimezone);
-      return api.updateEvent(input.event.id, times);
+      // A drag is conditioned on the revision it was dropped from, so a change saved in another
+      // session refuses the move instead of being overwritten; the grid then rolls back.
+      return api.updateEvent(input.event.id, { ...times, ...calendarEventRevision(input.event) });
     },
     onError: (_error, _input, context) => {
       if (context) {
@@ -4548,6 +4695,7 @@ function TimelineEvent({
     >
       <button
         aria-label={`${formatTime(event.startsAt, timeZone)} ${event.title}`}
+        data-testid="calendar-timeline-event"
         className={`calendar-timeline-event${compact ? " calendar-timeline-event--compact" : ""}${blockColors.length > 0 ? " has-blocks" : ""}${writable && allowDrag ? " is-draggable" : " is-readonly"}${isDragging ? " is-dragging" : ""}${moveBlocked ? " is-move-blocked" : ""}`}
         draggable={writable && allowDrag}
         onDragEnd={onDragEnd}
@@ -5939,6 +6087,7 @@ type SettingsSectionId =
   | "invitations"
   | "mail"
   | "motives"
+  | "memory"
   | "profile"
   | "reviews"
   | "sessions"
@@ -5983,6 +6132,7 @@ const settingsNavigation: Array<{
   {
     label: "Personal",
     items: [
+      memorySettingsSection,
       { icon: TargetIcon, id: "goals", label: "Goals & Motives" },
       { icon: SparklesIcon, id: "rituals", label: "Rituals" },
     ],
@@ -6234,6 +6384,7 @@ function SettingsPageContent({
       }
     >
       <FinanceRecoveryReturn />
+      {section === "memory" ? <MemoryPage ownerId={user.id} /> : null}
       {section === "mail" ? (
         <div className="settings-stack">
           <WorkspacePreferencesSection workspace="mail" />
@@ -6324,7 +6475,7 @@ function SettingsPageContent({
         <RitualSettings view="morning" content="checklist" timeZone={user.planningTimezone} />
       ) : null}
       {section === "ritual-evening" ? (
-        <RitualSettings view="night" content="checklist" timeZone={user.planningTimezone} />
+        <RitualSettings view="evening" content="checklist" timeZone={user.planningTimezone} />
       ) : null}
       {section === "ritual-history" ? (
         <RitualSettings view="history" timeZone={user.planningTimezone} />
@@ -6507,6 +6658,7 @@ function ConnectorsSettings() {
     queryKey: ["x-bookmarks", "folders"],
   });
   const [showICloud, setShowICloud] = useState(false);
+  const [showImap, setShowImap] = useState(false);
   const [icloudStep, setICloudStep] = useState<1 | 2>(1);
   const [connectMenuOpen, setConnectMenuOpen] = useState(false);
   const [icloudReconnectAccount, setICloudReconnectAccount] = useState<CalendarAccount | null>(
@@ -6641,6 +6793,10 @@ function ConnectorsSettings() {
                 <CalendarProviderEmblem provider="icloud" />
                 iCloud
               </DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => setShowImap(true)}>
+                <MailIcon aria-hidden="true" />
+                Other mailbox (IMAP)
+              </DropdownMenuItem>
               <DropdownMenuItem disabled={xConnect.isPending} onSelect={() => xConnect.mutate()}>
                 <ExternalLinkIcon aria-hidden="true" />X bookmarks
               </DropdownMenuItem>
@@ -6682,6 +6838,17 @@ function ConnectorsSettings() {
         query={xFolders}
         title="Couldn’t load bookmark folders."
         unavailableLabel="Bookmark folders unavailable"
+      />
+      <ImapConnectDialog
+        onConnected={() =>
+          Promise.all([
+            queryClient.invalidateQueries({ queryKey: ["connectors"] }),
+            queryClient.invalidateQueries({ queryKey: ["mailboxes"] }),
+            queryClient.invalidateQueries({ queryKey: ["mail-threads"] }),
+          ])
+        }
+        onOpenChange={setShowImap}
+        open={showImap}
       />
       <Dialog
         open={showICloud}
@@ -9015,9 +9182,9 @@ function ReminderDialog({
               </ShadcnFieldGroup>
             </ResponsiveDialogBody>
             <ResponsiveDialogFooter className="mt-5">
-              <Button disabled={mutation.isPending} type="submit">
+              <ShadcnButton disabled={mutation.isPending} type="submit" variant="secondary">
                 {mutation.isPending ? "Saving…" : reminder ? "Save changes" : "Create reminder"}
-              </Button>
+              </ShadcnButton>
             </ResponsiveDialogFooter>
           </FeedbackForm>
         </div>
@@ -9136,11 +9303,17 @@ function EventInspector({
         <div className="event-sheet__calendar">
           <i aria-hidden="true" style={{ background: calendar?.color ?? "#777ce3" }} />
           <span>{calendar?.name ?? "Calendar"}</span>
-          <Badge>{event.provider}</Badge>
+          <ShadcnBadge variant="secondary">{event.provider}</ShadcnBadge>
         </div>
-        <Button aria-label="Close event details" onClick={close} tone="ghost">
+        <ShadcnButton
+          aria-label="Close event details"
+          onClick={close}
+          size="icon"
+          type="button"
+          variant="ghost"
+        >
           <XIcon aria-hidden="true" className="size-[19px]" />
-        </Button>
+        </ShadcnButton>
       </header>
       <ResponsiveDialogBody className="event-sheet__body">
         <div className="event-sheet__title">
@@ -9296,23 +9469,31 @@ function EventInspector({
         {confirmDelete ? (
           <div className="event-sheet__confirm">
             <span>Delete this event everywhere?</span>
-            <Button onClick={() => setConfirmDelete(false)}>Keep Event</Button>
-            <Button disabled={remove.isPending} onClick={() => remove.mutate()} tone="danger">
-              {remove.isPending ? <Spinner label="Deleting" /> : "Delete Event"}
-            </Button>
+            <ShadcnButton onClick={() => setConfirmDelete(false)} type="button" variant="secondary">
+              Keep Event
+            </ShadcnButton>
+            <ShadcnButton
+              disabled={remove.isPending}
+              onClick={() => remove.mutate()}
+              type="button"
+              variant="destructive"
+            >
+              {remove.isPending ? <LoadingIndicator label="Deleting" /> : "Delete Event"}
+            </ShadcnButton>
           </div>
         ) : (
           <>
-            <Button
+            <ShadcnButton
               disabled={!calendar?.isWritable}
               onClick={() => setConfirmDelete(true)}
-              tone="danger"
+              type="button"
+              variant="destructive"
             >
               <TrashIcon aria-hidden="true" className="size-[15px]" /> Delete
-            </Button>
-            <Button disabled={!calendar?.isWritable} onClick={edit} tone="accent">
+            </ShadcnButton>
+            <ShadcnButton disabled={!calendar?.isWritable} onClick={edit} type="button">
               <EditIcon aria-hidden="true" className="size-[15px]" /> Edit Event
-            </Button>
+            </ShadcnButton>
           </>
         )}
       </ResponsiveDialogFooter>
@@ -9435,20 +9616,49 @@ function EventVisibilityList({
   );
 }
 
+const editorInstances = new WeakMap<object, number>();
+let nextEditorInstance = 0;
+/** A stable key per editor request object, so each request mounts a fresh dialog. */
+export function editorInstanceKey(editor: object) {
+  let key = editorInstances.get(editor);
+  if (key === undefined) {
+    key = ++nextEditorInstance;
+    editorInstances.set(editor, key);
+  }
+  return key;
+}
+
 export function EventDialog({
   calendars,
   close,
   draft,
-  event,
+  event: opened,
+  onSaved,
   user,
 }: {
   calendars: Calendar[];
   close: () => void;
   draft?: EventDraft;
   event: CalendarEvent | undefined;
+  /** Receives the record the API confirmed for an edit, so the caller can return to it. */
+  onSaved?: (event: CalendarEvent) => void;
   user: User;
 }) {
   const queryClient = useQueryClient();
+  // The draft keeps the revision it opened with, so a change saved in another session is a
+  // conflict rather than something this save silently overwrites. Reload rebases it.
+  const [event, setEvent] = useState(opened);
+  const [revision, setRevision] = useState(0);
+  const [locked, setLocked] = useState(false);
+  const occurrence = useCalendarOccurrenceUpdate({
+    reload: (current) => {
+      setEvent(current);
+      setStartValue(toDateTimeLocal(current.startsAt, user.planningTimezone));
+      setEndValue(toDateTimeLocal(current.endsAt, user.planningTimezone));
+      setLocked(false);
+      setRevision((value) => value + 1);
+    },
+  });
   const preferences = useWorkspacePreferences("calendar");
   const defaultDuration =
     preferences.data?.preferences.defaultEventDurationMinutes ??
@@ -9490,7 +9700,7 @@ export function EventDialog({
       startsAt: string;
       timezone: string;
       title: string;
-    }) => (event ? api.updateEvent(event.id, input) : api.createEvent(input)),
+    }) => api.createEvent(input),
     onSuccess: async () => {
       await invalidateMaterial(queryClient);
       close();
@@ -9499,6 +9709,29 @@ export function EventDialog({
   const submit = (formEvent: FormEvent<HTMLFormElement>) => {
     formEvent.preventDefault();
     const form = new FormData(formEvent.currentTarget);
+    if (event) {
+      void occurrence
+        .save(calendarOccurrenceTarget(event), event, {
+          title: String(form.get("title")),
+          location: nullable(form.get("location")),
+          notes: nullable(form.get("notes")),
+          timing: {
+            allDay: form.get("allDay") === "on",
+            startsAt: dateTimeLocalToIso(String(form.get("startsAt")), user.planningTimezone),
+            endsAt: dateTimeLocalToIso(String(form.get("endsAt")), user.planningTimezone),
+            timezone: user.planningTimezone,
+          },
+        })
+        .then((outcome) => {
+          if (!outcome) return;
+          const disposition = calendarDraftDisposition(outcome);
+          if (disposition === "locked") setLocked(true);
+          if (outcome.kind !== "saved") return;
+          onSaved?.(outcome.event);
+          close();
+        });
+      return;
+    }
     mutation.mutate({
       allDay: form.get("allDay") === "on",
       calendarId: String(form.get("calendarId")),
@@ -9517,7 +9750,8 @@ export function EventDialog({
       title={event ? "Refine event" : "Shape a block of time"}
     >
       <FeedbackForm
-        feedback={mutation.feedback}
+        key={revision}
+        feedback={event ? occurrence.feedback : mutation.feedback}
         validate={(form) => {
           const values = new FormData(form);
           return String(values.get("endsAt")) <= String(values.get("startsAt"))
@@ -9593,7 +9827,8 @@ export function EventDialog({
         </ResponsiveDialogBody>
         <FormActions
           close={close}
-          pending={mutation.isPending}
+          disabled={locked}
+          pending={mutation.isPending || occurrence.pending}
           submitLabel={event ? "Save changes" : "Create event"}
         />
       </FeedbackForm>
@@ -9662,21 +9897,24 @@ function Modal({
 
 function FormActions({
   close,
+  disabled = false,
   pending,
   submitLabel,
 }: {
   close: () => void;
+  /** The draft is kept but cannot be sent as it is, for example after a conflict. */
+  disabled?: boolean;
   pending: boolean;
   submitLabel: string;
 }) {
   return (
     <ResponsiveDialogFooter className="form-actions">
-      <Button onClick={close} type="button">
+      <ShadcnButton onClick={close} type="button" variant="secondary">
         Cancel
-      </Button>
-      <Button disabled={pending} tone="accent" type="submit">
-        {pending ? <Spinner label="Saving" /> : submitLabel}
-      </Button>
+      </ShadcnButton>
+      <ShadcnButton disabled={pending || disabled} type="submit">
+        {pending ? <LoadingIndicator label="Saving" /> : submitLabel}
+      </ShadcnButton>
     </ResponsiveDialogFooter>
   );
 }
@@ -9688,10 +9926,10 @@ function Field({
   const generatedId = useId();
   const fieldId = props.id ?? generatedId;
   return (
-    <Label className="field" htmlFor={fieldId}>
+    <ShadcnLabel className="field items-stretch font-normal leading-normal" htmlFor={fieldId}>
       <span>{label}</span>
-      <Input {...props} id={fieldId} />
-    </Label>
+      <ShadcnInput {...props} id={fieldId} />
+    </ShadcnLabel>
   );
 }
 

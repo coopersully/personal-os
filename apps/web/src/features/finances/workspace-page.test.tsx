@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import "@testing-library/jest-dom/vitest";
 import { render, screen } from "@testing-library/react";
-import { MemoryRouter } from "react-router-dom";
+import { MemoryRouter, useLocation } from "react-router-dom";
 import { api } from "../../api.js";
 import { FinanceWorkspacePage } from "./workspace-page";
 
@@ -40,6 +40,10 @@ vi.mock("./activity-page.js", () => ({
 }));
 vi.mock("./spending-page", () => ({ FinanceSpendingPage: () => <p>Spending destination</p> }));
 vi.mock("./use-finance-open-sync", () => ({ useFinanceOpenSync: () => undefined }));
+vi.mock("./spending-transactions-link", () => ({
+  SpendingTransactionsLink: () => <p>Spending transactions</p>,
+}));
+vi.mock("./overview-page.js", () => ({ FinanceOverviewPage: () => <p>Overview destination</p> }));
 
 it.each([
   ["chat", "Chat for owner-one"],
@@ -62,4 +66,43 @@ it.each([
       }),
     );
   }
+});
+
+function Address() {
+  const location = useLocation();
+  return <output aria-label="Address">{location.pathname + location.search}</output>;
+}
+
+// Expo-written Finance addresses (inventory A-F3 and A-F5) also open here, keeping their state.
+it.each([
+  ["/finances/assistant?view=Conversation", "Chat for owner-one"],
+  [
+    "/finances/assistant?view=Conversation&transactionId=10000000-0000-4000-8000-000000000001",
+    "Chat for owner-one",
+  ],
+  ["/finances/assistant?view=Activity", "Activity for owner-one: function"],
+  ["/finances/spending?mode=Transactions&period=month", "Spending transactions"],
+  ["/finances/spending?mode=Summary&period=month", "Spending destination"],
+])("opens %s on its matching destination", (address, text) => {
+  render(
+    <MemoryRouter initialEntries={[address]}>
+      <FinanceWorkspacePage ownerId="owner-one" />
+      <Address />
+    </MemoryRouter>,
+  );
+  expect(screen.getByText(text)).toBeInTheDocument();
+  expect(screen.getByLabelText("Address")).toHaveTextContent(address);
+});
+
+it.each([
+  "/finances/assistant",
+  "/finances/assistant?view=For+you",
+])("opens the review queue for %s instead of the overview fallback", (address) => {
+  render(
+    <MemoryRouter initialEntries={[address]}>
+      <FinanceWorkspacePage ownerId="owner-one" />
+      <Address />
+    </MemoryRouter>,
+  );
+  expect(screen.getByLabelText("Address")).toHaveTextContent("/finances?review=open");
 });

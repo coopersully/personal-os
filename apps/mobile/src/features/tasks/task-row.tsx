@@ -1,8 +1,11 @@
-import type { TaskWorkspaceItem } from "@personal-os/domain";
+import { taskRowColors } from "@personal-os/design-tokens/native";
+import type { Person, TaskWorkspaceItem } from "@personal-os/domain";
+import type { ComponentRef, Ref } from "react";
 import { Pressable, Text, View } from "react-native";
 import { Icon } from "../../components/icons";
 import { spacing, useTheme, workspaceColor } from "../../theme";
 import { useAuth } from "../auth/context";
+import { Avatar } from "../sharing/avatars";
 import { isPastDue } from "./due-date";
 import { isOpen } from "./logic";
 import {
@@ -18,6 +21,7 @@ export function TaskRow({
   details,
   list,
   project,
+  assignee,
   compact = false,
   marked,
   selecting,
@@ -27,6 +31,7 @@ export function TaskRow({
   onSelect,
   onComplete,
   onOpen,
+  openRef,
 }: {
   item: TaskWorkspaceItem;
   /** The saved row-detail preference; nothing optional shows until it has loaded. */
@@ -34,6 +39,8 @@ export function TaskRow({
   /** Names of the owning List and Project, left out where the screen already names them. */
   list?: string;
   project?: string;
+  /** Who a shared task is assigned to; the row adds their avatar and nothing else. */
+  assignee?: Person | undefined;
   compact?: boolean;
   marked: boolean;
   selecting: boolean;
@@ -43,8 +50,11 @@ export function TaskRow({
   onSelect: () => void;
   onComplete: () => void;
   onOpen: () => void;
+  /** The open control, for screens that return keyboard focus to the row they opened. */
+  openRef?: Ref<ComponentRef<typeof Pressable>>;
 }) {
   const t = useTheme();
+  const roles = taskRowColors[t.dark ? "dark" : "light"];
   const done = !isOpen(item);
   const overdue = !done && !item.deletedAt && isPastDue(item.record.dueAt);
   const { state } = useAuth();
@@ -69,7 +79,7 @@ export function TaskRow({
             : marked
               ? `${workspaceColor(t, "tasks")}22`
               : overdue
-                ? `${t.destructive}0D`
+                ? `${roles.statusOverdue}0D`
                 : t.surface,
           borderBottomColor: t.line,
           borderBottomWidth: last ? 0 : 0.5,
@@ -100,8 +110,8 @@ export function TaskRow({
             height: compact ? 16 : 25,
             borderRadius: 13,
             borderWidth: 1.5,
-            borderColor: done || marked ? workspaceColor(t, "tasks") : t.secondary,
-            backgroundColor: done || marked ? workspaceColor(t, "tasks") : "transparent",
+            borderColor: done || marked ? roles.statusCompleted : roles.statusOpen,
+            backgroundColor: done || marked ? roles.statusCompleted : "transparent",
             alignItems: "center",
             justifyContent: "center",
           }}
@@ -110,8 +120,9 @@ export function TaskRow({
         </View>
       </Pressable>
       <Pressable
+        ref={openRef}
         accessibilityRole="button"
-        accessibilityLabel={`Open ${item.kind}: ${item.record.title}`}
+        accessibilityLabel={`Open ${item.kind}: ${item.record.title}${assignee ? `, assigned to ${assignee.displayName}` : ""}`}
         accessibilityValue={summary ? { text: summary } : undefined}
         onPress={() => (selecting ? onSelect() : onOpen())}
         onLongPress={onSelect}
@@ -134,13 +145,13 @@ export function TaskRow({
           {item.record.title}
         </Text>
         {!compact && metadata.length > 0 && (
-          <Text numberOfLines={1} style={{ color: t.secondary, fontSize: 12 }}>
+          <Text numberOfLines={1} style={{ color: roles.labelSecondary, fontSize: 12 }}>
             {metadata.map((part, index) => (
               <Text
                 key={part}
                 style={
                   part.startsWith("Due ") && overdue
-                    ? { color: t.destructive, fontWeight: "600" }
+                    ? { color: roles.statusOverdue, fontWeight: "600" }
                     : undefined
                 }
               >
@@ -151,17 +162,17 @@ export function TaskRow({
           </Text>
         )}
         {shown.context.length > 0 && (
-          <Text numberOfLines={1} style={{ color: t.secondary, fontSize: 12 }}>
+          <Text numberOfLines={1} style={{ color: roles.labelSecondary, fontSize: 12 }}>
             {shown.context.join(" · ")}
           </Text>
         )}
         {shown.container && (
-          <Text numberOfLines={1} style={{ color: t.secondary, fontSize: 12 }}>
+          <Text numberOfLines={1} style={{ color: roles.labelSecondary, fontSize: 12 }}>
             {shown.container}
           </Text>
         )}
         {shown.notes && (
-          <Text numberOfLines={2} style={{ color: t.secondary, fontSize: 13 }}>
+          <Text numberOfLines={2} style={{ color: roles.labelSecondary, fontSize: 13 }}>
             {shown.notes}
           </Text>
         )}
@@ -181,7 +192,7 @@ export function TaskRow({
                   backgroundColor: t.canvas,
                 }}
               >
-                <Text numberOfLines={1} style={{ color: t.secondary, fontSize: 12 }}>
+                <Text numberOfLines={1} style={{ color: roles.labelSecondary, fontSize: 12 }}>
                   {tag}
                 </Text>
               </View>
@@ -189,6 +200,11 @@ export function TaskRow({
           </View>
         )}
       </Pressable>
+      {assignee && !compact && (
+        <View style={{ paddingTop: spacing.xs }}>
+          <Avatar person={assignee} size={24} />
+        </View>
+      )}
     </View>
   );
 }

@@ -6,6 +6,7 @@ import { FilterChip } from "../../components/filter-chip";
 import { Icon } from "../../components/icons";
 import { RecordRow } from "../../components/record-row";
 import { useTheme, workspaceColor } from "../../theme";
+import { offerLink } from "../links/pending";
 import { nameList as list, useWorkspaceSearch } from "./data";
 import { searchDestination, searchResultIcon, searchResultPreview } from "./destinations";
 
@@ -67,7 +68,8 @@ export function WorkspaceSearchResults({
                 onPress={() => {
                   const destination = searchDestination(group.workspace, item);
                   onOpen();
-                  if (destination.open === "push") router.push(destination.href);
+                  if (destination.kind === "conversation") offerLink(destination);
+                  else if (destination.open === "push") router.push(destination.href);
                   else router.navigate(destination.href);
                 }}
               />

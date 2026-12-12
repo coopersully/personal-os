@@ -1,5 +1,5 @@
 {
-  "id": "e77567ca-e60a-432c-8544-732cb27b0db7",
+  "id": "45fb1803-0e3b-4970-a776-e3890ec07a2e",
   "prevId": "6b8f29eb-4da6-4235-96b8-e17fa1ad0df5",
   "version": "7",
   "dialect": "postgresql",
@@ -15567,18 +15567,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "sync_requested_at": {
-          "name": "sync_requested_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "webhook_url": {
-          "name": "webhook_url",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
         "sync_error": {
           "name": "sync_error",
           "type": "text",
@@ -15643,28 +15631,6 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "finance_provider_items_provider_item_idx": {
-          "name": "finance_provider_items_provider_item_idx",
-          "columns": [
-            {
-              "expression": "provider",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "provider_item_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "where": "\"finance_provider_items\".\"provider_item_id\" IS NOT NULL",
           "concurrently": false,
           "method": "btree",
           "with": {}
@@ -22153,6 +22119,30 @@
           "notNull": true,
           "default": "'draft'"
         },
+        "create_request_id": {
+          "name": "create_request_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "create_request_fingerprint": {
+          "name": "create_request_fingerprint",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "send_released_claim_id": {
+          "name": "send_released_claim_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "send_released_claimed_at": {
+          "name": "send_released_claimed_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp with time zone",
@@ -22186,6 +22176,34 @@
             }
           ],
           "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "mail_drafts_create_request_idx": {
+          "name": "mail_drafts_create_request_idx",
+          "columns": [
+            {
+              "expression": "user_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "account_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "create_request_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"mail_drafts\".\"create_request_id\" IS NOT NULL",
           "concurrently": false,
           "method": "btree",
           "with": {}
@@ -22236,6 +22254,14 @@
       "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {
+        "mail_drafts_create_request_check": {
+          "name": "mail_drafts_create_request_check",
+          "value": "(\"mail_drafts\".\"create_request_id\" IS NULL) = (\"mail_drafts\".\"create_request_fingerprint\" IS NULL)"
+        },
+        "mail_drafts_send_release_check": {
+          "name": "mail_drafts_send_release_check",
+          "value": "\n        (\"mail_drafts\".\"send_released_claim_id\" IS NULL) = (\"mail_drafts\".\"send_released_claimed_at\" IS NULL)\n        AND (\"mail_drafts\".\"send_released_claim_id\" IS NULL OR \"mail_drafts\".\"sent_at\" IS NULL)\n      "
+        },
         "mail_drafts_send_state_check": {
           "name": "mail_drafts_send_state_check",
           "value": "\n        (\n          \"mail_drafts\".\"send_status\" = 'draft'\n          AND \"mail_drafts\".\"sent_at\" IS NULL\n          AND \"mail_drafts\".\"send_claim_id\" IS NULL\n          AND \"mail_drafts\".\"send_claimed_at\" IS NULL\n        )\n        OR (\n          \"mail_drafts\".\"send_status\" = 'sending'\n          AND \"mail_drafts\".\"sent_at\" IS NULL\n          AND \"mail_drafts\".\"send_claim_id\" IS NOT NULL\n          AND \"mail_drafts\".\"send_claimed_at\" IS NOT NULL\n        )\n        OR (\n          \"mail_drafts\".\"send_status\" = 'reconcile'\n          AND \"mail_drafts\".\"sent_at\" IS NULL\n          AND \"mail_drafts\".\"send_claim_id\" IS NOT NULL\n          AND \"mail_drafts\".\"send_claimed_at\" IS NOT NULL\n        )\n        OR (\n          \"mail_drafts\".\"send_status\" = 'sent'\n          AND \"mail_drafts\".\"sent_at\" IS NOT NULL\n          AND \"mail_drafts\".\"send_claim_id\" IS NULL\n          AND \"mail_drafts\".\"send_claimed_at\" IS NULL\n        )\n      "

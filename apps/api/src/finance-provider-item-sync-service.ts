@@ -39,6 +39,10 @@ import {
 import { AppError } from "./errors.js";
 import { financeAccountKindFromProviderType } from "./finance/account-semantics.js";
 import {
+  cardPurposeReviewReason,
+  reconcileCardPurposeReviews,
+} from "./finance/card-purpose-review.js";
+import {
   type FinanceRefreshDispatch,
   pendingFinanceRefreshSql,
   readFinanceRefreshDispatch,
@@ -836,6 +840,7 @@ export function createFinanceProviderItemSyncService(options: Options) {
               and(
                 eq(financeReviewCases.transactionId, projected.id),
                 eq(financeReviewCases.status, "open"),
+                ne(financeReviewCases.reason, cardPurposeReviewReason),
               ),
             )
             .for("update")
@@ -859,6 +864,7 @@ export function createFinanceProviderItemSyncService(options: Options) {
               and(
                 eq(financeReviewCases.transactionId, existing.id),
                 inArray(financeReviewCases.status, ["deferred", "open"]),
+                ne(financeReviewCases.reason, cardPurposeReviewReason),
               ),
             )
             .orderBy(desc(financeReviewCases.updatedAt))
@@ -904,6 +910,13 @@ export function createFinanceProviderItemSyncService(options: Options) {
           .returning({ id: financeTransactions.id });
         changed += deletedDeferred.length;
       }
+
+      // Charges on a card with a purpose are asked about, never re-sorted.
+      await reconcileCardPurposeReviews(tx, {
+        accountIds: accounts.map((account) => account.id),
+        now: now(),
+        userId: input.context.principal.userId,
+      });
 
       const updatedAt = now();
       await tx

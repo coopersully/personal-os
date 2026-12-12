@@ -1,4 +1,6 @@
 // @vitest-environment jsdom
+
+import { ApiClientError } from "@personal-os/api-client";
 import {
   defaultTodayComposition,
   localDateAt,
@@ -17,12 +19,14 @@ import {
 } from "@testing-library/react";
 import type { PropsWithChildren, ReactNode } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import FinanceChatRoute from "../../app/(workspaces)/finances/chat";
+import FinanceTransactionLinkRoute from "../../app/(workspaces)/finances/transactions.web";
 import BudgetCategoryRoute from "../../app/finance-budget-category";
 import BudgetEditRoute from "../../app/finance-budget-edit";
-import TodayHome from "../briefing/today";
 import { FinanceAccountsScreen } from "./accounts";
 import { FinanceAssistantScreen } from "./assistant";
 import { FinanceBudgetCategoryScreen, FinanceBudgetEditor } from "./budget-category";
+import { withSourceMessages } from "./conversation";
 import { FinanceConversationReference } from "./conversation-reference";
 import { FinanceTransactionScreen } from "./details";
 import { InstitutionLogo } from "./institution-logo";
@@ -108,6 +112,7 @@ const h = vi.hoisted(() => ({
     executeFinanceReviewBatch: vi.fn(),
     getFinanceContextualQuestion: vi.fn(),
     getFinanceBudgetStatus: vi.fn().mockResolvedValue([]),
+    getFinanceBudgetRollover: vi.fn(),
     getFinanceConversationReadiness: vi.fn().mockResolvedValue({ canSend: true }),
     sendFinanceConversationMessage: vi.fn().mockResolvedValue({ id: "sent" }),
     listFinanceGoals: vi.fn(),
@@ -117,6 +122,7 @@ const h = vi.hoisted(() => ({
     updateFinanceAccount: vi.fn(),
     resolveFinanceReview: vi.fn().mockResolvedValue({ applied: true }),
     getFinanceConversationHistory: vi.fn(),
+    getFinanceConversationMessageContext: vi.fn(),
     getFinanceTransaction: vi.fn(),
     getFinanceCategories: vi.fn(),
     updateFinanceTransaction: vi.fn(),
@@ -267,6 +273,8 @@ vi.mock("react-native", () => {
     ),
   };
 });
+// The guided setup flow has its own suite; Overview only needs its entry card.
+vi.mock("./setup-flow", () => ({ FinanceSetupFlow: () => null }));
 vi.mock("../../components/screen", () => ({
   Screen: ({ children, tabBar }: PropsWithChildren<{ tabBar?: boolean }>) => (
     <main data-tab-bar={String(!!tabBar)}>{children}</main>
@@ -360,6 +368,7 @@ beforeEach(() => {
   h.api.listDecisionDeferrals.mockImplementation(async () => ({ date: date(), deferred: [] }));
   h.api.listTaskWorkspace.mockReset().mockResolvedValue({ items: [], total: 0, nextCursor: null });
   h.api.getFinanceBudgetStatus.mockResolvedValue([]);
+  h.api.getFinanceBudgetRollover.mockResolvedValue(rolloverRead("2026-11", []));
   h.owner = "owner-a";
   h.timezone = "America/New_York";
   h.params = { id: "transaction-1" };
@@ -410,6 +419,14 @@ it("shows real amounts and source qualifications without a duplicate review read
   expect(await screen.findByText("$42.00")).toBeTruthy();
   expect(tabBar()).toBe("true");
   expect(screen.getByText("Partial total")).toBeTruthy();
+  // Web Overview's same-named metric is posted-only; this basis must stay visible, not only in
+  // the explanation sheet, and must match the request it labels.
+  expect(screen.getByText("Your share · includes pending · refunds subtracted")).toBeTruthy();
+  expect(h.api.getFinanceSpending).toHaveBeenCalledWith(
+    expect.objectContaining({
+      scope: expect.objectContaining({ includePending: true, subtractRefunds: true }),
+    }),
+  );
   expect(screen.queryByText(/Your share of spending/)).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "About spent this month" }));
   expect(screen.getByText(/Your share of spending/)).toBeTruthy();
@@ -1563,6 +1580,22 @@ it.each([
   expect(screen.getByText("Partial total")).toBeTruthy();
 });
 
+function rolloverRead(
+  currentMonth: string,
+  lines: { key: string; categoryId: string; lineClass: string; cents: number }[],
+) {
+  return {
+    currentMonth,
+    month: "2026-10",
+    close: null,
+    months: [],
+    carriedIntoCurrent: {
+      budget: null,
+      unplacedCents: 0,
+      lines: lines.map((line) => ({ ...line, identity: `line:${line.key}`, goalId: null })),
+    },
+  };
+}
 const categoryBudget = {
   id: "budget-1",
   category: "Groceries",
@@ -2707,179 +2740,6 @@ it("shows saved recurring categories and sorts Coming next by date", async () =>
   ).toBeTruthy();
 });
 
-it("builds Today from owner-scoped live reads and opens canonical details", async () => {
-  const dueAt = new Date(Date.now() - 60_000).toISOString();
-  h.api.listTaskWorkspace.mockImplementation(async (query) => ({
-    items:
-      query.view === "upcoming"
-        ? []
-        : [
-            {
-              kind: "task",
-              record: {
-                id: "live-task",
-                title: "Send the proposal",
-                dueAt,
-                priority: "high",
-                lifecycle: "open",
-                tags: [],
-              },
-              readOnly: false,
-            },
-          ],
-    total: query.view === "upcoming" ? 0 : 7,
-    nextCursor: null,
-  }));
-  const view = mount(<TodayHome />);
-  expect(await screen.findByText("Send the proposal")).toBeTruthy();
-  expect(screen.getByText("7 to-do")).toBeTruthy();
-  expect(screen.getByLabelText("Complete Send the proposal")).toBeTruthy();
-  expect(h.api.listTaskWorkspace).toHaveBeenCalledWith({
-    view: "today",
-    status: "open",
-    sort: "auto",
-    limit: 100,
-  });
-  expect(h.api.listFinanceActivity).toHaveBeenCalledWith(
-    expect.objectContaining({ actor: "agent", type: "financial_action" }),
-  );
-  expect(
-    view.client
-      .getQueryCache()
-      .getAll()
-      .every((query) => query.queryKey[1] === "owner-a"),
-  ).toBe(true);
-  fireEvent.click(screen.getByRole("button", { name: "Open task: Send the proposal" }));
-  expect(h.push).toHaveBeenCalledWith({
-    pathname: "/task-editor",
-    params: { id: "live-task", kind: "task", readOnly: "0" },
-  });
-  expect(screen.queryByText("sample day")).toBeNull();
-});
-it("Today shows only confirmed agent work and keeps partial failures honest", async () => {
-  const entry = {
-    id: "applied",
-    kind: "financial_action",
-    actor: { type: "agent" },
-    status: "applied",
-    action: "categorize",
-    explanation: "Categorized a saved transaction",
-    targets: [{ kind: "transaction", id: "saved" }],
-    occurredAt: new Date().toISOString(),
-  };
-  h.api.listFinanceActivity.mockResolvedValue({
-    entries: [
-      entry,
-      { ...entry, id: "human", actor: { type: "user" }, explanation: "Human work" },
-      { ...entry, id: "pending", status: "proposed", explanation: "Not done" },
-    ],
-    nextCursor: null,
-  });
-  h.api.listTaskWorkspace.mockRejectedValue(new Error("Offline"));
-  mount(<TodayHome />);
-  expect(await screen.findByText("Categorized a saved transaction")).toBeTruthy();
-  expect(screen.queryByText("Human work")).toBeNull();
-  expect(screen.queryByText("Not done")).toBeNull();
-  expect(screen.queryByText("Nothing needs your attention right now.")).toBeNull();
-  expect(await screen.findByText("To-do unavailable")).toBeTruthy();
-  await waitFor(() =>
-    expect(h.error).toHaveBeenCalledWith(
-      "Some of Today couldn’t refresh.",
-      expect.objectContaining({ action: expect.any(Object) }),
-    ),
-  );
-  fireEvent.click(screen.getByRole("button", { name: /Categorized a saved transaction/ }));
-  expect(h.push).toHaveBeenCalledWith({
-    pathname: "/finance-transaction",
-    params: { id: "saved" },
-  });
-});
-it("Today requires the user's timezone before reading date-scoped records", async () => {
-  h.timezone = undefined;
-  mount(<TodayHome />);
-  expect(screen.getByText("Set your timezone")).toBeTruthy();
-  expect(h.api.listTaskWorkspace).not.toHaveBeenCalled();
-  expect(h.api.listFinanceRecurringOccurrences).not.toHaveBeenCalled();
-});
-it("Today keeps review details out of the spending card", async () => {
-  h.api.getFinanceReviewQueue.mockResolvedValue([{ status: "open", transaction }]);
-  mount(<TodayHome />);
-  expect(await screen.findByText("Spending")).toBeTruthy();
-  const amounts = await screen.findAllByText("$42.00");
-  expect(amounts.filter((amount) => !amount.closest("[hidden]"))).toHaveLength(1);
-  expect(screen.queryByText(transaction.merchant)).toBeNull();
-});
-
-it("Today shows expected payments separately from tasks and excludes settled payments", async () => {
-  h.timezone = "UTC";
-  const tomorrow = new Date(Date.now() + 86_400_000).toISOString().slice(0, 10);
-  h.api.listTaskWorkspace.mockImplementation(async (query) => ({
-    items:
-      query.view === "upcoming"
-        ? [
-            {
-              kind: "reminder",
-              record: { id: "scheduled", title: "Prepare presentation", dueAt: null },
-              relevantAt: `${tomorrow}T15:00:00Z`,
-              readOnly: false,
-            },
-          ]
-        : [],
-    total: 0,
-    nextCursor: null,
-  }));
-  const occurrence = {
-    key: "rent",
-    displayName: "Apartment rent",
-    source: { kind: "obligation", id: "rent-source" },
-    localDate: tomorrow,
-    remainingExpectedCents: 280000,
-    currencyCode: "USD",
-    matchState: "expected",
-    inCurrentSchedule: true,
-  };
-  h.api.listFinanceRecurringOccurrences.mockResolvedValue({
-    occurrences: [
-      occurrence,
-      { ...occurrence, key: "paid", displayName: "Already paid", matchState: "matched" },
-    ],
-    unavailableSources: [],
-  });
-  mount(<TodayHome />);
-  expect(await screen.findByText("Apartment rent")).toBeTruthy();
-  expect(screen.queryByText("Prepare presentation")).toBeNull();
-  expect(screen.queryByText("Already paid")).toBeNull();
-  expect(screen.getByText("−$2,800.00")).toBeTruthy();
-  fireEvent.click(screen.getByRole("button", { name: /Apartment rent/ }));
-  expect(h.push).toHaveBeenCalledWith({
-    pathname: "/finances/plan",
-    params: { view: "Cash flow" },
-  });
-});
-it("Today explains its budget badge on demand and respects missing payment coverage", async () => {
-  h.api.getFinanceBudgetStatus.mockResolvedValue([
-    {
-      budget: {
-        id: "dining-limit",
-        category: "Dining",
-        month: localDateToIso(localDateAt(new Date(), h.timezone ?? "UTC")).slice(0, 7),
-        limit: 100,
-      },
-      spent: 125,
-    },
-  ]);
-  h.api.listFinanceRecurringOccurrences.mockResolvedValue({
-    occurrences: [],
-    unavailableSources: [{ id: "missing" }],
-  });
-  mount(<TodayHome />);
-  expect(await screen.findByText("Over budget")).toBeTruthy();
-  expect(screen.getByText("Payments incomplete")).toBeTruthy();
-  expect(screen.queryByText("0 payments")).toBeNull();
-  fireEvent.click(screen.getByRole("button", { name: /Budget details: 125%/ }));
-  expect(screen.getByText("$125.00 spent ÷ $100.00 budget = 125%")).toBeTruthy();
-});
-
 it("refreshes delayed Finance replies only while focused and foregrounded", async () => {
   h.params = { view: "Conversation" };
   h.api.getFinanceConversationHistory.mockResolvedValue({ messages: [], nextCursor: null });
@@ -3446,6 +3306,69 @@ it("marks high-paced categories and preserves invalid legacy limits for correcti
   }
 });
 
+it("adds carried-over money to a carried line and leaves a reset line at its limit", async () => {
+  vi.setSystemTime(new Date("2026-11-10T12:00:00Z"));
+  try {
+    h.api.getFinanceBudgetRollover.mockResolvedValue(
+      rolloverRead("2026-11", [
+        { key: "groceries", categoryId: "cat-groceries", lineClass: "flexible", cents: 2500 },
+      ]),
+    );
+    h.api.getFinanceCategories.mockResolvedValue([
+      { id: "cat-groceries", name: "Groceries" },
+      { id: "cat-dining", name: "Dining" },
+    ]);
+    h.api.getFinanceBudgetStatus.mockResolvedValue([
+      { budget: categoryBudget, spent: 100, remaining: 500 },
+      {
+        budget: { ...categoryBudget, id: "dining", category: "Dining", limit: 200 },
+        spent: 50,
+        remaining: 150,
+      },
+    ]);
+    mount(<FinancePlanScreen />);
+    expect(await screen.findByText("$525.00 left")).toBeTruthy();
+    expect(screen.getByText("$100.00 of $625.00")).toBeTruthy();
+    expect(screen.getByText("Includes $25.00 carried over")).toBeTruthy();
+    expect(screen.getByText("$150.00 left")).toBeTruthy();
+    expect(screen.getByText("$50.00 of $200.00")).toBeTruthy();
+    expect(screen.getAllByText(/carried over/)).toHaveLength(1);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("states a category's carried-over room on its budget page", async () => {
+  h.params = { id: categoryBudget.id, month: categoryBudget.month };
+  h.api.getFinanceBudgetRollover.mockResolvedValue(
+    rolloverRead("2026-11", [
+      { key: "groceries", categoryId: "cat-groceries", lineClass: "flexible", cents: 2500 },
+    ]),
+  );
+  h.api.getFinanceCategories.mockResolvedValue([{ id: "cat-groceries", name: "Groceries" }]);
+  h.api.getFinanceBudgetStatus.mockResolvedValue([
+    { budget: categoryBudget, spent: 42, remaining: 558 },
+  ]);
+  mount(<BudgetCategoryRoute />);
+  expect(await screen.findByText("$583.00 left · includes $25.00 carried over")).toBeTruthy();
+});
+
+it("shows no carry on a budget page for a category that reset", async () => {
+  h.params = { id: categoryBudget.id, month: categoryBudget.month };
+  h.api.getFinanceBudgetRollover.mockResolvedValue(
+    rolloverRead("2026-11", [
+      { key: "dining", categoryId: "cat-dining", lineClass: "flexible", cents: 2500 },
+    ]),
+  );
+  h.api.getFinanceCategories.mockResolvedValue([{ id: "cat-dining", name: "Dining" }]);
+  h.api.getFinanceBudgetStatus.mockResolvedValue([
+    { budget: categoryBudget, spent: 42, remaining: 558 },
+  ]);
+  mount(<BudgetCategoryRoute />);
+  await screen.findByText("Monthly limit");
+  expect(screen.queryByText(/carried over/)).toBeNull();
+});
+
 it("does not submit a budget write if its screen closes while checking the current revision", async () => {
   h.params = { id: categoryBudget.id, month: categoryBudget.month };
   let finish!: (value: unknown) => void;
@@ -3505,7 +3428,7 @@ it.each([
     ],
   });
   mount(<FinanceAccountScreen />);
-  await screen.findByText("••4321");
+  await screen.findByText("Bank account · ••4321");
   expect(screen.getByText(new Date(synced).toLocaleString())).toBeTruthy();
   if (status === "needs_reauth") expect(screen.getByText("Reconnect needed")).toBeTruthy();
 });
@@ -3935,4 +3858,95 @@ it.each([
   );
   expect(screen.queryByText(transaction.merchant)).toBeNull();
   expect(screen.getByLabelText("Loading finance data")).toBeTruthy();
+});
+
+const sourceId = "10000000-0000-4000-8000-000000000001";
+const chatMessage = (id: string, sequence: string, text: string) => ({
+  id,
+  sequence,
+  authorKind: "agent",
+  text,
+  createdAt: "2026-11-07T12:00:00Z",
+});
+
+it("opens the canonical transaction link with its amount, currency and source account", async () => {
+  h.params = { transactionId: "transaction-1" };
+  h.api.getFinanceTransaction.mockResolvedValue({ data: { ...transaction, currencyCode: "EUR" } });
+  mount(<FinanceTransactionLinkRoute />);
+  expect(await screen.findByText("Everyday checking")).toBeInTheDocument();
+  expect(h.api.getFinanceTransaction).toHaveBeenCalledWith("transaction-1");
+  // Money keeps its own currency; it is never shown in the account's or a default currency.
+  // The amount metric names the currency code beside the figure.
+  expect(screen.getByText("EUR")).toBeInTheDocument();
+  expect(screen.getByText("42.00")).toBeInTheDocument();
+  expect(screen.queryByText("$42.00")).toBeNull();
+});
+
+it("opens a referenced chat at its source message without marking the transcript read", async () => {
+  h.params = { message: sourceId };
+  h.api.getFinanceConversationHistory.mockResolvedValue({
+    messages: [chatMessage("latest", "40", "Latest reply")],
+    nextCursor: "39",
+  });
+  h.api.getFinanceConversationMessageContext.mockResolvedValue({
+    targetMessageId: sourceId,
+    messages: [
+      chatMessage("before", "11", "Before the source"),
+      chatMessage(sourceId, "12", "The source message"),
+    ],
+  });
+  mount(<FinanceChatRoute />);
+  expect(await screen.findByText("The source message")).toBeInTheDocument();
+  expect(screen.getByText("Latest reply")).toBeInTheDocument();
+  expect(h.api.getFinanceConversationMessageContext).toHaveBeenCalledWith(sourceId);
+  expect(h.loading).toHaveBeenCalledWith("Loading source message…");
+  await waitFor(() =>
+    expect(h.success).toHaveBeenCalledWith("Source message loaded", { id: "save" }),
+  );
+  // The transcript stays at the source instead of jumping to the latest reply.
+  h.chatScroll.onLayout();
+  h.chatScroll.onContentSizeChange();
+  expect(h.scrollToEnd).not.toHaveBeenCalled();
+  const text = document.body.textContent ?? "";
+  expect(text.indexOf("Before the source")).toBeLessThan(text.indexOf("The source message"));
+  expect(text.indexOf("The source message")).toBeLessThan(text.indexOf("Latest reply"));
+});
+
+it("reports a missing source message through one Sonner outcome and shows the latest", async () => {
+  h.params = { message: sourceId };
+  h.api.getFinanceConversationHistory.mockResolvedValue({
+    messages: [chatMessage("latest", "40", "Latest reply")],
+    nextCursor: null,
+  });
+  h.api.getFinanceConversationMessageContext.mockRejectedValue(
+    new ApiClientError({ status: 404, code: "not_found", message: "Not found" }),
+  );
+  mount(<FinanceChatRoute />);
+  expect(await screen.findByText("Latest reply")).toBeInTheDocument();
+  await waitFor(() =>
+    expect(h.error).toHaveBeenCalledWith("Couldn’t load source message", {
+      id: "save",
+      description: "It was not found. The latest messages are shown instead.",
+    }),
+  );
+  expect(h.scrollToEnd).toHaveBeenCalled();
+  expect(screen.queryByText(/not found/i)).toBeNull();
+});
+
+it("places source messages among loaded history by sequence, once each", () => {
+  const loaded = [chatMessage("b", "20", "B"), chatMessage("c", "30", "C")];
+  const merged = withSourceMessages(
+    loaded as never,
+    [chatMessage("a", "10", "A"), chatMessage("b", "20", "B")] as never,
+  );
+  expect(merged.map((message) => message.id)).toEqual(["a", "b", "c"]);
+  expect(withSourceMessages(loaded as never, undefined).map((message) => message.id)).toEqual([
+    "b",
+    "c",
+  ]);
+  expect(
+    withSourceMessages(loaded as never, [chatMessage("x", "oops", "X")] as never).map(
+      (message) => message.id,
+    ),
+  ).toEqual(["b", "c"]);
 });

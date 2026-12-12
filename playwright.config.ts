@@ -28,7 +28,7 @@ export default defineConfig({
   webServer: {
     command: "pnpm exec tsx e2e/serve.ts",
     reuseExistingServer: false,
-    timeout: renderer === "expo" ? 240_000 : 120_000,
+    timeout: renderer !== "vite" ? 240_000 : 120_000,
     url: webUrl,
   },
   workers: 1,

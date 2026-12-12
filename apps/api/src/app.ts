@@ -13,6 +13,7 @@ import {
   assistantDomains,
   confirmEmailVerificationInputSchema,
   connectICloudInputSchema,
+  connectImapInputSchema,
   createAccessTokenInputSchema,
   createInvitationInputSchema,
   desktopActivityQuerySchema,
@@ -46,6 +47,7 @@ import { createAutomationHostService } from "./automation-host-service.js";
 import { calendarProviderReconciliationLog } from "./calendar-provider-log.js";
 import { createCalendarService } from "./calendar-service.js";
 import { createCalendarStewardshipService } from "./calendar-stewardship-service.js";
+import { createCalendarTodayService } from "./calendar-today-service.js";
 import { officialAgentSkill } from "./config.js";
 import { createConnectorService } from "./connector-service.js";
 import { createDailyBriefService } from "./daily-brief-service.js";
@@ -68,6 +70,8 @@ import { createFinanceConversationEvidenceService } from "./finance/conversation
 import { createFinanceConversationService } from "./finance/conversation-persistence.js";
 import { createFinanceConversationUnreadService } from "./finance/conversation-unread-service.js";
 import { createFinanceEvidenceRefreshService } from "./finance/evidence-refresh-service.js";
+import { createFinanceGlanceService } from "./finance/glance-service.js";
+import { createFinanceMailAccountsService } from "./finance/mail-accounts-service.js";
 import { createFinanceMaintenanceExecutionService } from "./finance/maintenance-execution-service.js";
 import { createFinanceMaintenanceIntentService } from "./finance/maintenance-intent-service.js";
 import { runFinanceMaintenanceTick } from "./finance/maintenance-tick.js";
@@ -77,6 +81,7 @@ import { createFinanceOpeningPositionService } from "./finance/opening-position-
 import { createFinancePositionService } from "./finance/position-service.js";
 import { createFinanceReviewBacklogService } from "./finance/review-backlog-service.js";
 import { createFinanceReviewBatchService } from "./finance/review-batch-service.js";
+import { createFinanceSetupDraftService } from "./finance/setup-draft-service.js";
 import { createFinanceSmsPort } from "./finance/sms-answer-port.js";
 import { createFinanceSmsApprovalService } from "./finance/sms-approval-service.js";
 import { createFinanceSmsContextDispatcher } from "./finance/sms-context-dispatcher.js";
@@ -110,6 +115,7 @@ import { createKnowledgeTagService } from "./knowledge/tag-service.js";
 import { createKnowledgeWorkflowMemory } from "./knowledge/workflow-memory.js";
 import { createLocalManagerDemo } from "./local-manager-demo.js";
 import { createManagedMailHostService } from "./mail-host-service.js";
+import { drainMailIngestOutbox, type MailIngestDrainResult } from "./mail-ingest-outbox.js";
 import { createMailMaintenanceService } from "./mail-maintenance-service.js";
 import { createManagedMailNoticeDispatcher } from "./mail-managed-notices.js";
 import { createMailService } from "./mail-service.js";
@@ -137,8 +143,11 @@ import { registerFinanceAttentionRoutes } from "./routes/finance-attention.js";
 import { registerFinanceConversationRoutes } from "./routes/finance-conversation.js";
 import { registerFinanceConversationEvidenceRoutes } from "./routes/finance-conversation-evidence.js";
 import { registerFinanceConversationUnreadRoutes } from "./routes/finance-conversation-unread.js";
+import { registerFinanceGlanceRoutes } from "./routes/finance-glance.js";
 import { registerFinanceMaintenanceExecutionRoutes } from "./routes/finance-maintenance-execution.js";
 import { registerFinanceOnboardingRoutes } from "./routes/finance-onboarding.js";
+import { registerFinanceSetupDraftRoutes } from "./routes/finance-setup-draft.js";
+import { registerFinanceSetupMailAccountRoutes } from "./routes/finance-setup-mail-accounts.js";
 import { registerFinanceRoutes } from "./routes/finances.js";
 import { registerGoalsRoutes } from "./routes/goals.js";
 import { registerKnowledgeRoutes } from "./routes/knowledge.js";
@@ -152,6 +161,7 @@ import { registerPlaidWebhookRoutes } from "./routes/plaid-webhooks.js";
 import { registerReminderRoutes } from "./routes/reminders.js";
 import { registerRitualRoutes } from "./routes/rituals.js";
 import { registerScheduleProposals } from "./routes/schedule-proposals.js";
+import { registerSharingRoutes } from "./routes/sharing.js";
 import { registerSpecialistRequests } from "./routes/specialist-requests.js";
 import {
   requestMetadata as metadata,
@@ -168,8 +178,10 @@ import { registerTextingRoutes } from "./routes/texting.js";
 import { registerTextingAgentRoutes } from "./routes/texting-agent.js";
 import { registerTextingRecoveryRoutes } from "./routes/texting-recovery.js";
 import { registerTodayDashboard } from "./routes/today-dashboard.js";
+import { registerTodayGlance } from "./routes/today-glance.js";
 import { registerWeeklyReview } from "./routes/weekly-review.js";
 import { registerWorkspaceSearchRoutes } from "./routes/workspace-search.js";
+import { createSharingService } from "./sharing-service.js";
 import { createTaskListService } from "./task-list-service.js";
 import { createTaskProjectService } from "./task-project-service.js";
 import { createTaskService } from "./task-service.js";
@@ -183,6 +195,7 @@ import { createTextingRecoveryService } from "./texting-recovery-service.js";
 import { createTextingService } from "./texting-service.js";
 import { createSmsAdmission, createSmsApprovalAdmission } from "./texting-sms-admission.js";
 import { createDashboardNotices } from "./today-dashboard-notices.js";
+import { createTodayGlanceWiring } from "./today-glance-wiring.js";
 import type { AppDependencies, AppEnv, Principal } from "./types.js";
 import { createWeatherService } from "./weather-service.js";
 import { requireWorkspaceSourceExecution } from "./workspace-execution.js";
@@ -215,12 +228,15 @@ export type PersonalOsApp = Hono<AppEnv> & {
     userRowsScanned: number;
   }>;
   dispatchDueMailRuleWork: () => Promise<void>;
+  dispatchMailIngestOutbox: () => Promise<MailIngestDrainResult>;
   dispatchDueMailMaintenance: () => Promise<void>;
   dispatchDueFinanceMaintenance: () => Promise<void>;
   runTextingRecovery: () => Promise<void> | null;
   runFinanceNotifications: () => Promise<void> | null;
   runKnowledgePurge: () => Promise<void>;
   dispatchNativePush: () => Promise<void> | null;
+  /** One pass over due looks through Mail for missed accounts; `null` while quiescing. */
+  runFinanceMailScans: () => Promise<{ claimed: number }> | null;
   quiesceTextingRecovery: () => void;
   superviseICloudMail: () => Promise<void>;
   syncDueConnectors: () => Promise<{
@@ -330,6 +346,12 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
     now: () => now().getTime(),
     windowMs: (dependencies.config.authRateLimitWindowSeconds ?? 300) * 1_000,
   });
+  // Each IMAP test or connect dials a person-supplied server; bound how often one owner can.
+  const mailServerRateLimiter = createFixedWindowRateLimiter({
+    maxRequests: 10,
+    now: () => now().getTime(),
+    windowMs: 5 * 60_000,
+  });
   const auth = createAuthService({
     db: dependencies.db,
     now,
@@ -380,6 +402,7 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
     movePreviewSecret: dependencies.config.encryptionKey,
     now,
   });
+  const sharing = createSharingService({ db: dependencies.db, now });
   const google =
     dependencies.google ??
     createGoogleConnector({
@@ -508,6 +531,13 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
     listEvents: calendar.listEvents,
     listReminders: async (userId) =>
       (await reminders.list(userId, { completed: false, limit: 100 })).items,
+    listTasks: (userId, query) => tasks.list(userId, query),
+    now,
+  });
+  const calendarToday = createCalendarTodayService({
+    db: dependencies.db,
+    listCalendars: calendar.list,
+    listEvents: calendar.listEvents,
     listTasks: (userId, query) => tasks.list(userId, query),
     now,
   });
@@ -890,6 +920,22 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
     origin: dependencies.config.appBaseUrl,
     texting,
   });
+  // Looks through Mail run as durable, leased jobs; the 30-second scheduler is authoritative and
+  // a newly queued look only wakes the same single-flight runtime sooner.
+  let financeMailScanRuntime: ReturnType<typeof createTextingRecoveryRuntime<{ claimed: number }>>;
+  const financeMailAccounts = createFinanceMailAccountsService({
+    db: dependencies.db,
+    now,
+    gateway: connectors.mailGateway,
+    wake: () => {
+      dependencies.runtimeLifecycle?.startBackgroundTask("finance-mail-scan", async () => {
+        await financeMailScanRuntime.run();
+      });
+    },
+  });
+  financeMailScanRuntime = createTextingRecoveryRuntime((shouldContinue) =>
+    financeMailAccounts.runDueScans({ continuing: shouldContinue }),
+  );
   const textingRecoveryRuntime = createTextingRecoveryRuntime(async (shouldContinue) => {
     await dispatchTextingAgent(shouldContinue);
     await dispatchTextingAgentNotices(shouldContinue);
@@ -1330,6 +1376,17 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
   app.use("/v1/tasks/*", authenticate);
   app.use("/v1/tasks", authenticate);
   app.use("/v1/task-workspace", authenticate);
+  for (const path of [
+    "/v1/shared-projects",
+    "/v1/shared-projects/*",
+    "/v1/shared-tasks/*",
+    "/v1/project-invites",
+    "/v1/project-invites/*",
+    "/v1/friends",
+    "/v1/friends/*",
+  ]) {
+    app.use(path, authenticate);
+  }
   app.use("/v1/workspaces/*", authenticate);
   // A client cache must never serve another session's private dashboard, decisions or chat.
   for (const prefix of ["/v1/manager/*", "/v1/today/*", "/v1/decisions/*"]) {
@@ -1402,6 +1459,21 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
   });
   app.use("/v1/connectors/google/start", requireVerifiedEmail);
   app.use("/v1/connectors/icloud", requireVerifiedEmail);
+  const rateLimitMailServer: MiddlewareHandler<AppEnv> = async (context, next) => {
+    const result = mailServerRateLimiter.check(context.get("principal").userId);
+    if (!result.allowed) {
+      context.header("retry-after", String(result.retryAfterSeconds));
+      throw new AppError(
+        "rate_limited",
+        "Too many mail server checks. Try again in a few minutes.",
+      );
+    }
+    await next();
+  };
+  for (const path of ["/v1/connectors/imap", "/v1/connectors/imap/test"]) {
+    app.use(path, requireVerifiedEmail);
+    app.use(path, rateLimitMailServer);
+  }
   app.use("/v1/x-bookmarks", authenticate);
   app.use("/v1/x-bookmarks/*", authenticate);
   app.use("/v1/desktop/activity", authenticate, requireHuman);
@@ -1564,6 +1636,17 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
     );
     return context.json({ account: { accountId: result.accountId, email: result.email } }, 201);
   });
+  app.post("/v1/connectors/imap/test", async (context) => {
+    await connectors.testImap(await parseBody(context, connectImapInputSchema));
+    return context.json({ ok: true });
+  });
+  app.post("/v1/connectors/imap", async (context) => {
+    const result = await connectors.connectImap(
+      context.get("principal").userId,
+      await parseBody(context, connectImapInputSchema),
+    );
+    return context.json({ account: { accountId: result.accountId, email: result.email } }, 201);
+  });
   app.post("/v1/connectors/:id/sync", async (context) =>
     context.json({
       result: await connectors.syncAccount(
@@ -1680,6 +1763,23 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
     now,
     localManagerDemo?.notifyDashboard ?? dashboardNotices.enqueue,
   );
+  const agentAccounts = createAgentAccountService({ db: dependencies.db, now });
+  const financeGlance = createFinanceGlanceService({ db: dependencies.db, now, budgets: finances });
+  registerTodayGlance(app, {
+    getTimeZone: async (userId) => (await auth.getUser(userId)).planningTimezone,
+    glance: createTodayGlanceWiring({
+      agentAccounts,
+      calendar,
+      db: dependencies.db,
+      financeGlance,
+      finances,
+      log: dependencies.log,
+      mail,
+      now,
+      reminders,
+      tasks,
+    }),
+  });
   registerWorkspaceSearchRoutes({
     app,
     now,
@@ -1771,6 +1871,30 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
         requestId: context.get("requestId"),
       }),
   });
+  registerFinanceSetupDraftRoutes({
+    app,
+    setup: createFinanceSetupDraftService({ db: dependencies.db, now }),
+    authorize: (context) =>
+      loadFinanceAuthorization({
+        db: dependencies.db,
+        principal: context.get("principal"),
+        requestId: context.get("requestId"),
+      }),
+  });
+  registerFinanceGlanceRoutes({
+    app,
+    glance: financeGlance,
+  });
+  registerFinanceSetupMailAccountRoutes({
+    app,
+    mailAccounts: financeMailAccounts,
+    authorize: (context) =>
+      loadFinanceAuthorization({
+        db: dependencies.db,
+        principal: context.get("principal"),
+        requestId: context.get("requestId"),
+      }),
+  });
   registerFinanceActivityRoutes({ app, activity: financeActivity });
 
   registerReminderRoutes({ app, mutationContext, reminders });
@@ -1780,6 +1904,7 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
   registerTaskProjectRoutes({ app, mutationContext, taskProjects });
 
   registerTaskRoutes({ app, mutationContext, tasks });
+  registerSharingRoutes({ app, mutationContext, sharing });
   registerTaskWorkspaceRoutes({ app, taskWorkspace });
 
   registerCalendarRoutes({
@@ -1787,6 +1912,7 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
     calendar,
     mutationContext,
     stewardship: calendarStewardship,
+    today: calendarToday,
   });
 
   // Public: Plaid signs each delivery. Absent unless a webhook URL is configured.
@@ -1816,7 +1942,7 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
   });
   registerAgentAccountRoutes({
     app,
-    accounts: createAgentAccountService({ db: dependencies.db, now }),
+    accounts: agentAccounts,
   });
   registerAutomationHostRoutes({
     app,
@@ -1889,7 +2015,11 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
     dispatchNativePush() {
       return nativePushRuntime.run();
     },
+    runFinanceMailScans() {
+      return financeMailScanRuntime.run();
+    },
     quiesceTextingRecovery() {
+      financeMailScanRuntime.quiesce();
       nativePushRuntime.quiesce();
       financeNotificationRuntime.quiesce();
       textingRecoveryRuntime.quiesce();
@@ -1921,6 +2051,25 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
           status: 500,
         });
         throw error;
+      });
+    },
+    async dispatchMailIngestOutbox() {
+      const signal = dependencies.runtimeLifecycle?.signal;
+      return drainMailIngestOutbox({
+        consumers: dependencies.mailIngestConsumers ?? [],
+        db: dependencies.db,
+        log: (entry) =>
+          dependencies.log?.({
+            code: entry.code,
+            durationMs: 0,
+            event: entry.code,
+            method: "SCHEDULER",
+            path: "/internal/mail/ingest-outbox/dispatch",
+            requestId: randomUUID(),
+            status: 500,
+          }),
+        now,
+        ...(signal ? { signal } : {}),
       });
     },
     async dispatchDueMailMaintenance() {

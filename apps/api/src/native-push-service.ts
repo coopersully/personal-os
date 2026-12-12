@@ -24,22 +24,44 @@ import {
 } from "@personal-os/domain";
 import { and, asc, eq, gt, inArray, lte, sql } from "drizzle-orm";
 import { AppError } from "./errors.js";
-import type { ApnsConfig, NativePushTransport } from "./native-push-transport.js";
+import type {
+  ApnsConfig,
+  NativePushFilterCriteria,
+  NativePushTransport,
+} from "./native-push-transport.js";
 import { decryptJson, encryptJson, hashToken } from "./security.js";
 import type { Principal } from "./types.js";
 
 type Transaction = Parameters<Parameters<Database["transaction"]>[0]>[0];
 type Store = Pick<Database, "insert" | "select" | "execute">;
 
+// `criteria` lets an iPhone Focus hold some Mail pushes back on the device. Keep the values in
+// step with MailFocus.swift in the iPhone widgets.
 const mailAlerts = {
-  mail_chat: { column: mailWorkspaceSettings.notifyAgentReply, body: "Your Mail agent replied." },
-  mail_message: { column: mailWorkspaceSettings.notifyNewMail, body: "You have new mail." },
-  mail_reply: { column: mailWorkspaceSettings.notifyAgentReply, body: "Your Mail reply was sent." },
+  mail_chat: {
+    column: mailWorkspaceSettings.notifyAgentReply,
+    body: "Your Mail agent replied.",
+    criteria: "mail.agent",
+  },
+  mail_message: {
+    column: mailWorkspaceSettings.notifyNewMail,
+    body: "You have new mail.",
+    criteria: "mail.new",
+  },
+  mail_reply: {
+    column: mailWorkspaceSettings.notifyAgentReply,
+    body: "Your Mail reply was sent.",
+    criteria: "mail.agent",
+  },
   mail_summary: {
     column: mailWorkspaceSettings.notifySummary,
     body: "Your inbox summary is ready.",
+    criteria: "mail.summary",
   },
-} as const;
+} as const satisfies Record<
+  string,
+  { column: unknown; body: string; criteria: NativePushFilterCriteria }
+>;
 function mailAlert(source?: string) {
   return source && Object.hasOwn(mailAlerts, source)
     ? mailAlerts[source as keyof typeof mailAlerts]
@@ -599,6 +621,7 @@ export function createNativePushService(options: {
                     body: mailAlert(row.event.sourceType)?.body ?? "You have a Finance update.",
                   },
                   sound: "default",
+                  "filter-criteria": mailAlert(row.event.sourceType)?.criteria ?? "finance",
                 },
                 version: 1,
                 kind: mailAlert(row.event.sourceType) ? "mail" : "finance",

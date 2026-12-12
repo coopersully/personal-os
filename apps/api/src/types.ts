@@ -16,6 +16,7 @@ import type {
   ConnectorSubscriptionKind,
   ConnectorSyncRecovery,
   ConnectorSyncTriggerReason,
+  MailMessageIngestedConsumer,
 } from "@personal-os/domain";
 import type { AppConfig } from "./config.js";
 import type { EmailDelivery } from "./email-delivery.js";
@@ -38,6 +39,8 @@ export type AppDependencies = {
   google?: GoogleConnector;
   icloud?: ICloudConnector;
   log?: (entry: RequestLog) => void;
+  /** In-process reactions to newly ingested inbound mail, delivered from the durable outbox. */
+  mailIngestConsumers?: readonly MailMessageIngestedConsumer[];
   now?: () => Date;
   plaid?: PlaidConnector;
   runtimeLifecycle?: RuntimeLifecycle;
@@ -61,6 +64,8 @@ export type RequestLog = TransportDiagnostics & {
   category?: ConnectorFailureCategory | "timeout" | "overflow" | "unexpected";
   workspace?: AgentAccessDomain;
   source?: string;
+  /** A partial read's per-source outcome; the response status stays the request's own. */
+  sourceOutcome?: "failed";
   code?: string | undefined;
   disposition?: ConnectorSyncRecovery;
   durationMs: number;
@@ -99,10 +104,14 @@ export type RequestLog = TransportDiagnostics & {
     | "plaid_webhook_registration_failed"
     | "plaid_webhook_rejected"
     | "mail_rule_work_dispatch_failed"
+    | "mail_ingest_delivery_failed"
+    | "mail_ingest_delivery_retry"
     | "finance_configuration_section_failed"
     | "finance_onboarding_chat_unavailable"
     | "workspace_review_search_source_failed"
+    | "today_glance_source_failed"
     | "mail_attachment_download_failed"
+    | "mail_search_failed"
     | "knowledge_workflow_memory_failed"
     | "knowledge_core_failed"
     | "request";
@@ -121,7 +130,7 @@ export type RequestLog = TransportDiagnostics & {
   nextSyncAt?: string | null;
   notificationDisposition?: "accepted" | "duplicate" | "rejected" | undefined;
   path: string;
-  provider?: Extract<CalendarProvider, "google" | "icloud"> | "plaid" | "x";
+  provider?: Extract<CalendarProvider, "google" | "icloud"> | "imap" | "plaid" | "x";
   renewalLagMs?: number | undefined;
   requestId: string;
   status: number;

@@ -217,6 +217,26 @@ Run `pnpm test:mac-production` and `pnpm verify`. Tests are implementation evide
 not proof of Cloudflare authority, public certificates, real callbacks, startup
 recovery, or offsite restore. Record each live gate separately.
 
+## Static web delivery and the Cloudflare edge
+
+`deploy/nginx.conf` serves the web output by the contract in each output's
+`/static-output.json`; `node deploy/check-static-output.mjs <output>` checks it in the
+production nginx image. Hashed trees (`/_expo/`, `/assets/`, `/skills/`) are immutable;
+everything else, including `/sw.js`, `/expo-sw.js` and `/register-pwa.js`, is
+`Cache-Control: no-cache`. A missing path with a file extension is a 404, never the shell.
+`/sw.js` keeps shipping indefinitely as the retiring worker. Never send `Clear-Site-Data`
+with `"storage"` or `"*"`: it would wipe queued mail sends and edit recovery.
+
+The Cloudflare zone is configured outside this repository. It must respect origin
+`Cache-Control` for those three worker scripts: no Cache Rule, Page Rule or Edge Cache TTL
+may give them an edge TTL, and "Browser Cache TTL" must stay "Respect existing headers".
+An edge-cached worker script would keep browsers on a stale worker after a release.
+Verify this on the live zone when the Expo export first ships: request each script twice
+and confirm `cf-cache-status` is not `HIT` with a stale body.
+
+`deploy/mac-mini/build.mjs` builds the `web` image with `WEB_OUTPUT=vite` until the Expo
+cutover is approved; the Dockerfile default is the stamped Expo export.
+
 ## Diagnostics and centralized monitoring
 
 `node deploy/mac-mini/cli.mjs diagnostics /absolute/private/config.json` returns a bounded read-only

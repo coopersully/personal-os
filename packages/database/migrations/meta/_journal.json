@@ -117,15 +117,36 @@
     {
       "idx": 16,
       "version": "7",
-      "when": 1796743245918,
-      "tag": "0184_workspace_chat_authors",
+      "when": 1796873298507,
+      "tag": "0184_calendar_tasks_toggle",
       "breakpoints": true
     },
     {
       "idx": 17,
       "version": "7",
-      "when": 1796743568958,
-      "tag": "0185_finance_channel_copy",
+      "when": 1796931542574,
+      "tag": "0185_shared_projects",
+      "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1796968302559,
+      "tag": "0186_ritual_generalization",
+      "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1796968302560,
+      "tag": "0187_workspace_chat_authors",
+      "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "7",
+      "when": 1796968302561,
+      "tag": "0188_finance_channel_copy",
       "breakpoints": true
     }
   ]

@@ -180,4 +180,4 @@ Each slice is a stacked draft PR. Calendar and Tasks slices stay drafts and are 
 
 ## Tracking
 
-No issues yet. Slices are split into GitHub Issues once the open decisions are answered.
+Linear is full, so slices are tracked in [workspace agents: issues](workspace-agents-issues.md).

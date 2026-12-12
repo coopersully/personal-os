@@ -53,6 +53,7 @@ const api = vi.hoisted(() => ({
   getFinanceSpending: vi.fn(),
   listAgentAccessWorkItems: vi.fn(),
   createFinanceAccount: vi.fn(),
+  recoverFinanceCreation: vi.fn(),
   getFinanceConfiguration: vi.fn(),
   getWorkspaceSettings: vi.fn(),
   getFinanceLedgerHealth: vi.fn().mockResolvedValue({ balanceOnlyAccounts: 0 }),
@@ -124,10 +125,11 @@ const goal = {
   createdAt: account.createdAt,
   updatedAt: account.updatedAt,
 };
-function mount(page: React.ReactNode, location = "/") {
+function mount(page: React.ReactNode, location = "/", owner?: string) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   });
+  if (owner) client.setQueryData(["me"], { id: owner });
   return render(
     <QueryClientProvider client={client}>
       <TooltipProvider>
@@ -138,6 +140,7 @@ function mount(page: React.ReactNode, location = "/") {
 }
 afterEach(cleanup);
 beforeEach(() => {
+  localStorage.clear();
   vi.resetAllMocks();
   workspaceReadiness.mockReturnValue({
     manualCreationVisible: true,
@@ -796,6 +799,8 @@ describe("Finance position pages", () => {
         <FinanceCreateButton />
         <FinanceAccountsPage />
       </>,
+      "/",
+      "11111111-1111-4111-8111-111111111111",
     );
     fireEvent.click(screen.getByRole("button", { name: "Add in Finances" }));
     fireEvent.click(screen.getByRole("button", { name: "Account" }));
@@ -807,6 +812,7 @@ describe("Finance position pages", () => {
     fireEvent.click(screen.getByRole("button", { name: "Add account" }));
     await waitFor(() =>
       expect(api.createFinanceAccount).toHaveBeenCalledWith({
+        idempotencyKey: expect.any(String),
         name: "Cash reserve",
         currencyCode: null,
         institution: "Personal records",
@@ -830,6 +836,8 @@ describe("Finance position pages", () => {
         <FinanceCreateButton />
         <FinanceAccountsPage />
       </>,
+      "/",
+      "11111111-1111-4111-8111-111111111111",
     );
     fireEvent.click(screen.getByRole("button", { name: "Add in Finances" }));
     fireEvent.click(screen.getByRole("button", { name: "Account" }));
@@ -845,6 +853,7 @@ describe("Finance position pages", () => {
       .mocked(toast.loading)
       .mock.calls.find(([message]) => message === "Adding account…")?.[1]?.id;
     expect(pendingNotice).toEqual(expect.any(String));
+    await waitFor(() => expect(api.createFinanceAccount).toHaveBeenCalledOnce());
     finishCreate?.({ ...account, id: "manual-pending", provider: "manual" });
     await waitFor(() =>
       expect(screen.queryByRole("button", { name: "Adding account…" })).not.toBeInTheDocument(),
@@ -882,6 +891,8 @@ describe("Finance position pages", () => {
         <FinanceCreateButton />
         <FinanceAccountsPage />
       </>,
+      "/",
+      "11111111-1111-4111-8111-111111111111",
     );
     fireEvent.click(await screen.findByRole("button", { name: "Edit Cash box" }));
     fireEvent.change(screen.getByLabelText("Institution"), { target: { value: "Home safe" } });
@@ -1492,7 +1503,7 @@ it.each([
   "USD",
   "EUR",
 ])("passes explicitly stated %s manual currency without guessing", async (currencyCode) => {
-  mount(<FinanceCreateButton />);
+  mount(<FinanceCreateButton />, "/", "11111111-1111-4111-8111-111111111111");
   fireEvent.click(screen.getByRole("button", { name: "Add in Finances" }));
   fireEvent.click(screen.getByRole("button", { name: "Account" }));
   fireEvent.click(screen.getByRole("button", { name: "Track account manually" }));
@@ -1948,4 +1959,42 @@ it("refreshes accounts after successful reauthorization without starting a secon
   await act(async () => reconnect.onConnected());
   expect(api.listFinanceAccounts).toHaveBeenCalledOnce();
   expect(api.createFinanceAccount).not.toHaveBeenCalled();
+});
+
+it("recovers a lost account response before allowing a separate account with edited details", async () => {
+  api.createFinanceAccount.mockRejectedValueOnce(new Error("Lost response"));
+  api.recoverFinanceCreation.mockResolvedValue({ state: "completed", id: "saved-account" });
+  mount(<FinanceCreateButton />, "/", "11111111-1111-4111-8111-111111111111");
+  fireEvent.click(screen.getByRole("button", { name: "Add in Finances" }));
+  fireEvent.click(screen.getByRole("button", { name: "Account" }));
+  fireEvent.click(screen.getByRole("button", { name: "Track account manually" }));
+  const form = within(screen.getByRole("dialog", { name: "Track account manually" }));
+  const name = form.getByLabelText("Account name");
+  fireEvent.change(name, { target: { value: "Emergency fund" } });
+  fireEvent.change(form.getByLabelText("Institution"), { target: { value: "Local credit union" } });
+  fireEvent.click(form.getByRole("button", { name: "Add account" }));
+  const error = await screen.findByText(/Couldn’t confirm whether we could create this account/);
+  expect(error.closest("[data-sonner-toast]")).not.toBeNull();
+  const key = api.createFinanceAccount.mock.calls[0]?.[0].idempotencyKey;
+  fireEvent.change(name, { target: { value: "Vacation fund" } });
+  fireEvent.click(form.getByRole("button", { name: "Add account" }));
+  const saved = await form.findByRole("link", { name: "Check saved account" });
+  expect(saved).toHaveAttribute("href", "/finances/accounts?accountId=saved-account");
+  expect(saved).toHaveAttribute("target", "_blank");
+  expect(api.recoverFinanceCreation).toHaveBeenCalledExactlyOnceWith({
+    kind: "account",
+    idempotencyKey: key,
+  });
+  expect(api.createFinanceAccount).toHaveBeenCalledOnce();
+  expect(name).toHaveValue("Vacation fund");
+  const feedback = await screen.findByText(/An earlier account was saved/);
+  expect(feedback.closest("[data-sonner-toast]")).not.toBeNull();
+  expect(form.queryByText(/An earlier account was saved/)).toBeNull();
+  fireEvent.click(form.getByRole("button", { name: "Add separate account" }));
+  await waitFor(() => expect(api.createFinanceAccount).toHaveBeenCalledTimes(2));
+  expect(api.createFinanceAccount.mock.calls[1]?.[0]).toMatchObject({
+    name: "Vacation fund",
+    idempotencyKey: expect.not.stringMatching(key),
+  });
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
 });

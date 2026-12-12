@@ -44,10 +44,12 @@ import { api } from "../../api.js";
 import { FeedbackForm } from "../../components/feedback-form.js";
 import { SettingsFeedbackContext } from "../../lib/settings-feedback.js";
 import { useFeedbackMutation } from "../../lib/use-feedback-mutation.js";
+import { usePreferenceSession } from "../workspace-settings/account-save-session";
 import { AccountDuplicateDialog } from "./account-duplicate-dialog";
 import { FinanceAccountsView } from "./accounts-view";
 import { financeAccountNeedsConnectionAttention } from "./attention";
 import { BankAccount } from "./bank-account";
+import { useManualCreation } from "./manual-creation";
 import {
   isConfirmedFinanceMutationFailure,
   requireFinanceMutationResult,
@@ -596,9 +598,10 @@ function AccountEditor({
 }
 
 export function ManualAccountEditor({ onClose }: { onClose: () => void }) {
+  const session = usePreferenceSession(useQueryClient());
   return (
     <SettingsFeedbackContext.Provider value={true}>
-      <ManualAccountForm onClose={onClose} />
+      <ManualAccountForm key={session.epoch} onClose={onClose} />
     </SettingsFeedbackContext.Provider>
   );
 }
@@ -611,28 +614,21 @@ function ManualAccountForm({ onClose }: { onClose: () => void }) {
   const [balance, setBalance] = useState("");
   const [provider, setProvider] = useState<"manual" | "venmo" | "paypal" | "zelle">("manual");
   const [currencyCode, setCurrencyCode] = useState("");
-  const create = useFeedbackMutation({
-    feedback: {
-      action: "create this account",
-      safeToRetry: false,
-      form: true,
-      pending: "Adding account…",
-      success: "Account added",
-    },
-    mutationFn: () =>
-      api.createFinanceAccount({
+  const create = useManualCreation(
+    {
+      kind: "account",
+      input: {
         balance: balance.trim() === "" ? null : Number(balance),
         currencyCode: currencyCode.trim() || null,
         institution: institution.trim(),
         kind,
         name: name.trim(),
         provider,
-      }),
-    onSuccess: async () => {
-      await refreshFinancePosition(client);
-      onClose();
+      },
     },
-  });
+    onClose,
+    () => refreshFinancePosition(client),
+  );
   return (
     <ResponsiveDialog
       open
@@ -652,7 +648,7 @@ function ManualAccountForm({ onClose }: { onClose: () => void }) {
           className="flex min-h-0 flex-col gap-5 overflow-hidden"
           onSubmit={(event) => {
             event.preventDefault();
-            create.mutate();
+            create.submit();
           }}
         >
           <ResponsiveDialogBody>
@@ -733,11 +729,12 @@ function ManualAccountForm({ onClose }: { onClose: () => void }) {
           </ResponsiveDialogBody>
 
           <ResponsiveDialogFooter className="flex-row justify-end">
+            {create.previous}
             <Button disabled={create.isPending} onClick={onClose} type="button" variant="outline">
               Cancel
             </Button>
             <Button disabled={create.isPending} type="submit">
-              {create.isPending ? "Adding account…" : "Add account"}
+              {create.isPending ? "Adding account…" : create.label}
             </Button>
           </ResponsiveDialogFooter>
         </FeedbackForm>

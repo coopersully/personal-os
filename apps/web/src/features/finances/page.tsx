@@ -22,8 +22,6 @@ import {
   formatDateOnly,
   formatMonth,
   hasFinanceBudgetRoom,
-  localDateAt,
-  localDateToIso,
 } from "@personal-os/domain";
 import {
   type QueryKey,
@@ -165,6 +163,7 @@ export { FinanceBudgetBucketManager } from "./bucket-manager.js";
 import { BudgetPaceGraph } from "./budget-pace-graph.js";
 import { financeSetupTask } from "./finance-workspace-access";
 import { formatMoney } from "./format.js";
+import { useManualCreation } from "./manual-creation";
 import { financeSectionFromPath } from "./navigation.js";
 import { PlaidConnectButton } from "./plaid-connect.js";
 import { FinanceReimbursementList } from "./reimbursement-list.js";
@@ -182,6 +181,11 @@ import { financeSpendingReferenceFilter, financeTransactionFilters } from "./tra
 import { useFinanceWorkspaceReadiness } from "./use-finance-workspace-readiness";
 
 export function FinancesPage() {
+  const session = usePreferenceSession(useQueryClient());
+  return <FinancePageContent key={session.epoch} />;
+}
+
+function FinancePageContent() {
   const location = useLocation();
   const workspace = useFinanceWorkspaceReadiness();
   const financeTask = financeSetupTask(location.pathname, location.search);
@@ -434,18 +438,19 @@ export function FinancesPage() {
     mutationFn: (id: string) => api.syncFinanceAccount(id),
     onSuccess: refresh,
   });
-  const addAccount = useFeedbackMutation({
-    feedback: { action: "add this account", safeToRetry: false, form: true },
-    mutationFn: () =>
-      api.createFinanceAccount({
+  const addAccount = useManualCreation(
+    {
+      kind: "account",
+      input: {
         balance: balance ? Number(balance) : null,
         institution: institution.trim(),
         kind: accountKind,
         name: accountName.trim(),
         provider: accountProvider,
         currencyCode: accountCurrency || null,
-      }),
-    onSuccess: () => {
+      },
+    },
+    () => {
       setInstitution("");
       setAccountName("");
       setBalance("");
@@ -453,9 +458,9 @@ export function FinancesPage() {
       setAccountCurrency("");
       setAccountKind("cash");
       setShowAccountForm(false);
-      return refresh();
     },
-  });
+    refresh,
+  );
   const updateRecurring = useFeedbackMutation({
     feedback: { action: "update this recurring payment", safeToRetry: false, form: false },
     mutationFn: ({ id, ...input }: UpdateFinanceRecurringObligationInput & { id: string }) =>
@@ -481,27 +486,27 @@ export function FinancesPage() {
     mutationFn: api.refreshFinanceInsights,
     onSuccess: refresh,
   });
-  const addTransaction = useFeedbackMutation({
-    feedback: { action: "add this transaction", safeToRetry: false, form: true },
-    mutationFn: async () =>
-      api.createFinanceTransaction({
+  const addTransaction = useManualCreation(
+    {
+      kind: "transaction",
+      input: {
         accountId,
         amount: Number(amount),
         category: category.trim() || null,
         categoryConfidence: null,
-        date: localDateToIso(localDateAt(new Date(), (await api.getMe()).planningTimezone)),
         direction: "expense",
         merchant: merchant.trim(),
         notes: null,
-      }),
-    onSuccess: () => {
+      },
+    },
+    () => {
       setMerchant("");
       setAmount("");
       setCategory("");
       closeTransactionForm();
-      return refresh();
     },
-  });
+    refresh,
+  );
   const addBudget = useMutation({
     retry: false,
     onMutate: () => toast.loading("Submitting budget change…"),
@@ -1518,90 +1523,95 @@ export function FinancesPage() {
                 feedback={addAccount.feedback}
                 onSubmit={(event) => {
                   event.preventDefault();
-                  addAccount.mutate();
+                  addAccount.submit();
                 }}
               >
-                <ShadcnFieldGroup>
-                  <FinanceTextField
-                    id="finance-institution"
-                    label="Institution"
-                    onChange={setInstitution}
-                    value={institution}
-                  />
-                  <FinanceTextField
-                    id="finance-account"
-                    label="Account name"
-                    onChange={setAccountName}
-                    value={accountName}
-                  />
-                  <ShadcnField>
-                    <ShadcnFieldLabel htmlFor="finance-provider">Source</ShadcnFieldLabel>
-                    <ShadcnNativeSelect
-                      id="finance-provider"
-                      name="provider"
-                      onChange={(event) =>
-                        setAccountProvider(
-                          event.target.value as "manual" | "paypal" | "venmo" | "zelle",
-                        )
-                      }
-                      value={accountProvider}
-                    >
-                      <NativeSelectOption value="manual">Manual or cash</NativeSelectOption>
-                      <NativeSelectOption value="paypal">PayPal manual</NativeSelectOption>
-                      <NativeSelectOption value="venmo">Venmo manual</NativeSelectOption>
-                      <NativeSelectOption value="zelle">Zelle manual</NativeSelectOption>
-                    </ShadcnNativeSelect>
-                  </ShadcnField>
-                  <ShadcnField>
-                    <ShadcnFieldLabel htmlFor="finance-account-kind">Account type</ShadcnFieldLabel>
-                    <ShadcnNativeSelect
-                      id="finance-account-kind"
-                      name="kind"
-                      onChange={(event) =>
-                        setAccountKind(
-                          event.target.value as "cash" | "investment" | "debt" | "other",
-                        )
-                      }
-                      value={accountKind}
-                    >
-                      <NativeSelectOption value="cash">Cash or checking</NativeSelectOption>
-                      <NativeSelectOption value="investment">Investment</NativeSelectOption>
-                      <NativeSelectOption value="debt">Debt or credit</NativeSelectOption>
-                      <NativeSelectOption value="other">Other asset</NativeSelectOption>
-                    </ShadcnNativeSelect>
-                  </ShadcnField>
-                  <ShadcnField>
-                    <ShadcnFieldLabel htmlFor="finance-account-currency">
-                      Currency code
-                    </ShadcnFieldLabel>
-                    <ShadcnInput
-                      id="finance-account-currency"
-                      name="currencyCode"
-                      value={accountCurrency}
-                      maxLength={3}
-                      pattern="[A-Z]{3}"
-                      placeholder="Optional"
-                      onChange={(event) => setAccountCurrency(event.target.value.toUpperCase())}
+                <fieldset disabled={addAccount.isPending} className="min-w-0">
+                  <ShadcnFieldGroup>
+                    <FinanceTextField
+                      id="finance-institution"
+                      label="Institution"
+                      onChange={setInstitution}
+                      value={institution}
                     />
-                  </ShadcnField>
-                  <FinanceTextField
-                    id="finance-balance"
-                    inputMode="decimal"
-                    label="Current balance"
-                    onChange={setBalance}
-                    value={balance}
-                  />
-                  <ShadcnButton disabled={addAccount.isPending} type="submit">
-                    Add account
-                  </ShadcnButton>
-                </ShadcnFieldGroup>
+                    <FinanceTextField
+                      id="finance-account"
+                      label="Account name"
+                      onChange={setAccountName}
+                      value={accountName}
+                    />
+                    <ShadcnField>
+                      <ShadcnFieldLabel htmlFor="finance-provider">Source</ShadcnFieldLabel>
+                      <ShadcnNativeSelect
+                        id="finance-provider"
+                        name="provider"
+                        onChange={(event) =>
+                          setAccountProvider(
+                            event.target.value as "manual" | "paypal" | "venmo" | "zelle",
+                          )
+                        }
+                        value={accountProvider}
+                      >
+                        <NativeSelectOption value="manual">Manual or cash</NativeSelectOption>
+                        <NativeSelectOption value="paypal">PayPal manual</NativeSelectOption>
+                        <NativeSelectOption value="venmo">Venmo manual</NativeSelectOption>
+                        <NativeSelectOption value="zelle">Zelle manual</NativeSelectOption>
+                      </ShadcnNativeSelect>
+                    </ShadcnField>
+                    <ShadcnField>
+                      <ShadcnFieldLabel htmlFor="finance-account-kind">
+                        Account type
+                      </ShadcnFieldLabel>
+                      <ShadcnNativeSelect
+                        id="finance-account-kind"
+                        name="kind"
+                        onChange={(event) =>
+                          setAccountKind(
+                            event.target.value as "cash" | "investment" | "debt" | "other",
+                          )
+                        }
+                        value={accountKind}
+                      >
+                        <NativeSelectOption value="cash">Cash or checking</NativeSelectOption>
+                        <NativeSelectOption value="investment">Investment</NativeSelectOption>
+                        <NativeSelectOption value="debt">Debt or credit</NativeSelectOption>
+                        <NativeSelectOption value="other">Other asset</NativeSelectOption>
+                      </ShadcnNativeSelect>
+                    </ShadcnField>
+                    <ShadcnField>
+                      <ShadcnFieldLabel htmlFor="finance-account-currency">
+                        Currency code
+                      </ShadcnFieldLabel>
+                      <ShadcnInput
+                        id="finance-account-currency"
+                        name="currencyCode"
+                        value={accountCurrency}
+                        maxLength={3}
+                        pattern="[A-Z]{3}"
+                        placeholder="Optional"
+                        onChange={(event) => setAccountCurrency(event.target.value.toUpperCase())}
+                      />
+                    </ShadcnField>
+                    <FinanceTextField
+                      id="finance-balance"
+                      inputMode="decimal"
+                      label="Current balance"
+                      onChange={setBalance}
+                      value={balance}
+                    />
+                    {addAccount.previous}
+                    <ShadcnButton disabled={addAccount.isPending} type="submit">
+                      {addAccount.label}
+                    </ShadcnButton>
+                  </ShadcnFieldGroup>
+                </fieldset>
               </FeedbackForm>
             </ShadcnCardContent>
           </ShadcnCard>
           <ResponsiveDialog
             open={showTransactionForm}
             onOpenChange={(open) => {
-              if (!open) closeTransactionForm();
+              if (!open && !addTransaction.isPending) closeTransactionForm();
             }}
           >
             <ResponsiveDialogContent
@@ -1618,65 +1628,68 @@ export function FinancesPage() {
                     feedback={addTransaction.feedback}
                     onSubmit={(event) => {
                       event.preventDefault();
-                      addTransaction.mutate();
+                      addTransaction.submit();
                     }}
                   >
-                    <ShadcnFieldGroup>
-                      <ShadcnField>
-                        <ShadcnFieldLabel htmlFor="finance-account-select">
-                          Account
-                        </ShadcnFieldLabel>
-                        <ShadcnNativeSelect
-                          id="finance-account-select"
-                          name="accountId"
-                          required
-                          onChange={(event) => setAccountId(event.target.value)}
-                          value={accountId}
-                        >
-                          <NativeSelectOption value="">Select account</NativeSelectOption>
-                          {finance.accounts
-                            .filter((item) => item.provider === "manual")
-                            .map((item) => (
-                              <NativeSelectOption key={item.id} value={item.id}>
-                                {item.name}
-                              </NativeSelectOption>
-                            ))}
-                        </ShadcnNativeSelect>
-                      </ShadcnField>
-                      <ShadcnField>
-                        <ShadcnFieldLabel htmlFor="finance-merchant">Merchant</ShadcnFieldLabel>
-                        <FinanceEntitySelector
-                          id="finance-merchant"
-                          label="Merchant"
-                          value={merchant}
-                          onValueChange={setMerchant}
-                          options={(merchants.data ?? []).map((item) => item.displayName)}
-                          required
+                    <fieldset disabled={addTransaction.isPending} className="min-w-0">
+                      <ShadcnFieldGroup>
+                        <ShadcnField>
+                          <ShadcnFieldLabel htmlFor="finance-account-select">
+                            Account
+                          </ShadcnFieldLabel>
+                          <ShadcnNativeSelect
+                            id="finance-account-select"
+                            name="accountId"
+                            required
+                            onChange={(event) => setAccountId(event.target.value)}
+                            value={accountId}
+                          >
+                            <NativeSelectOption value="">Select account</NativeSelectOption>
+                            {finance.accounts
+                              .filter((item) => item.provider === "manual")
+                              .map((item) => (
+                                <NativeSelectOption key={item.id} value={item.id}>
+                                  {item.name}
+                                </NativeSelectOption>
+                              ))}
+                          </ShadcnNativeSelect>
+                        </ShadcnField>
+                        <ShadcnField>
+                          <ShadcnFieldLabel htmlFor="finance-merchant">Merchant</ShadcnFieldLabel>
+                          <FinanceEntitySelector
+                            id="finance-merchant"
+                            label="Merchant"
+                            value={merchant}
+                            onValueChange={setMerchant}
+                            options={(merchants.data ?? []).map((item) => item.displayName)}
+                            required
+                          />
+                        </ShadcnField>
+                        <FinanceTextField
+                          id="finance-amount"
+                          inputMode="decimal"
+                          label="Amount"
+                          onChange={setAmount}
+                          value={amount}
                         />
-                      </ShadcnField>
-                      <FinanceTextField
-                        id="finance-amount"
-                        inputMode="decimal"
-                        label="Amount"
-                        onChange={setAmount}
-                        value={amount}
-                      />
-                      <ShadcnField>
-                        <ShadcnFieldLabel htmlFor="finance-category">
-                          Category (optional)
-                        </ShadcnFieldLabel>
-                        <FinanceEntitySelector
-                          id="finance-category"
-                          label="Category (optional)"
-                          value={category}
-                          onValueChange={setCategory}
-                          options={(categories.data ?? []).map((item) => item.name)}
-                        />
-                      </ShadcnField>
-                      <ShadcnButton disabled={addTransaction.isPending} type="submit">
-                        Add transaction
-                      </ShadcnButton>
-                    </ShadcnFieldGroup>
+                        <ShadcnField>
+                          <ShadcnFieldLabel htmlFor="finance-category">
+                            Category (optional)
+                          </ShadcnFieldLabel>
+                          <FinanceEntitySelector
+                            id="finance-category"
+                            label="Category (optional)"
+                            value={category}
+                            onValueChange={setCategory}
+                            options={(categories.data ?? []).map((item) => item.name)}
+                          />
+                        </ShadcnField>
+                        {addTransaction.previous}
+                        <ShadcnButton disabled={addTransaction.isPending} type="submit">
+                          {addTransaction.label}
+                        </ShadcnButton>
+                      </ShadcnFieldGroup>
+                    </fieldset>
                   </FeedbackForm>
                 </div>
               </ResponsiveDialogBody>

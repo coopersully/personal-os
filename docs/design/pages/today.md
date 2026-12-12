@@ -50,6 +50,14 @@ Coverage
 | Web | Same briefing and order as iPhone. Nothing floats; a due ritual is the card at the top of Today and in its owning workspace (Dec 8 decision 11). |
 | Mac | The floating ritual card is opt-in and off by default; the menu bar dot is the signal (Dec 8 decision 10). |
 
+**Current ritual implementation (NOH-59, PR #509).** This describes the code, not production;
+release status lives in the implementation log. On the web, a due morning or evening ritual is a
+resting card at the top of the existing Today page; Open shows the steps in place and nothing
+floats. On the Mac, the floating card is opt-in through the `showDueRituals` desktop setting, off by
+default. Skip is one tap with no dialog and no Undo yet, because the ritual API has no un-skip. The
+streak number stays and the 7-day dots are gone. The ritual-owning workspace card, the menu bar
+dot and the rest of the briefing above are still target scope.
+
 **Setup on the real briefing** (first visit after any one workspace is set up): “Here's your
 day” with unconnected workspaces as one-tap rows at the bottom → “Send your morning briefing at
 7:30?” → morning check-in yes/no → evening check-in yes/no → “You're set up” with the widget

@@ -4,13 +4,16 @@ import {
   type RitualDefinitionInput,
   type RitualOccurrence,
   type RitualStep,
+  type RitualStepSource,
   ritualDefinitionInputSchema,
+  ritualSourceLabels,
+  ritualStepSources,
+  ritualStepType,
 } from "@personal-os/domain";
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { randomUUID } from "expo-crypto";
 import { File, Paths } from "expo-file-system";
 import { router, Stack, useLocalSearchParams, usePreventRemove } from "expo-router";
-import * as SecureStore from "expo-secure-store";
 import { useEffect, useRef, useState } from "react";
 import { Alert, Share, View } from "react-native";
 import { toast } from "sonner-native";
@@ -29,25 +32,17 @@ import { Action, Field, ReadState, Section, ToggleRow } from "../goals/controls"
 import { useSettingsRefresh } from "../settings/data";
 import { SettingsActionRow, SettingsRow } from "../settings/settings-row";
 import { DaySelection } from "./day-selection";
+import { ritualDeviceId } from "./device";
 
-let devicePromise: Promise<string> | undefined;
-function deviceId() {
-  if (!devicePromise)
-    devicePromise = (async () => {
-      const stored = await SecureStore.getItemAsync("ritual-settings-device");
-      if (stored) return stored;
-      const id = randomUUID();
-      await SecureStore.setItemAsync("ritual-settings-device", id);
-      return id;
-    })().catch((error) => {
-      devicePromise = undefined;
-      throw error;
-    });
-  return devicePromise;
-}
-function initialDraft(kind: "morning" | "night", definition?: RitualDefinition) {
+type RitualTemplateKind = "morning" | "evening";
+function initialDraft(kind: RitualTemplateKind, definition?: RitualDefinition) {
   return {
-    kind,
+    owner: definition?.owner ?? ("today" as const),
+    template: kind,
+    trigger: "schedule" as const,
+    windowEnds: definition?.windowEnds ?? ("next_ritual" as const),
+    notify: definition?.notify ?? true,
+    liveActivity: definition?.liveActivity ?? true,
     title: definition?.title ?? (kind === "morning" ? "Morning" : "Evening"),
     enabled: definition?.enabled ?? false,
     time: definition?.time ?? (kind === "morning" ? "08:00" : "20:00"),
@@ -77,20 +72,20 @@ function RitualHome() {
     "Rituals refreshed",
   );
   const [pending, setPending] = useState(false);
-  const [confirmKind, setConfirmKind] = useState<"morning" | "night" | null>(null);
+  const [confirmKind, setConfirmKind] = useState<RitualTemplateKind | null>(null);
   const [confirmation, setConfirmation] = useState("");
   const refresh = async () => {
     await client.invalidateQueries({ queryKey: key });
   };
   const actionLock = useRef(false);
-  const action = async (remove?: "morning" | "night") => {
+  const action = async (remove?: RitualDefinition) => {
     if (actionLock.current) return;
     actionLock.current = true;
     setPending(true);
     const id = toast.loading(remove ? "Deleting ritual data…" : "Preparing export…");
     try {
       if (remove) {
-        await api.deleteRitualData(remove);
+        await api.deleteRitualData(remove.id);
         setConfirmKind(null);
         setConfirmation("");
         void refresh();
@@ -124,8 +119,8 @@ function RitualHome() {
       />
       {definitions.data && (
         <Section title="Rituals">
-          {(["morning", "night"] as const).map((kind) => {
-            const definition = definitions.data.rituals.find((d) => d.kind === kind);
+          {(["morning", "evening"] as const).map((kind) => {
+            const definition = definitions.data.rituals.find((d) => d.template === kind);
             return (
               <SettingsRow
                 icon="clock"
@@ -158,19 +153,21 @@ function RitualHome() {
         />
       </Section>
       <Section title="Delete data">
-        {(["morning", "night"] as const).map((kind) => (
-          <Action
-            key={kind}
-            destructive
-            disabled={pending}
-            onPress={() => {
-              setConfirmation("");
-              setConfirmKind(kind);
-            }}
-          >
-            Delete {kind === "morning" ? "Morning" : "Evening"} data
-          </Action>
-        ))}
+        {(["morning", "evening"] as const)
+          .filter((kind) => definitions.data?.rituals.some((d) => d.template === kind))
+          .map((kind) => (
+            <Action
+              key={kind}
+              destructive
+              disabled={pending}
+              onPress={() => {
+                setConfirmation("");
+                setConfirmKind(kind);
+              }}
+            >
+              Delete {kind === "morning" ? "Morning" : "Evening"} data
+            </Action>
+          ))}
       </Section>
       {confirmKind && (
         <Section title="Confirm deletion">
@@ -187,7 +184,16 @@ function RitualHome() {
             onPress={() =>
               Alert.alert("Permanently delete ritual data?", "This cannot be undone.", [
                 { text: "Cancel", style: "cancel" },
-                { text: "Delete", style: "destructive", onPress: () => void action(confirmKind) },
+                {
+                  text: "Delete",
+                  style: "destructive",
+                  onPress: () => {
+                    const definition = definitions.data?.rituals.find(
+                      (d) => d.template === confirmKind,
+                    );
+                    if (definition) void action(definition);
+                  },
+                },
               ])
             }
           >
@@ -203,7 +209,7 @@ function RitualHome() {
 }
 export function RitualEditorScreen() {
   const { kind: rawKind } = useLocalSearchParams<{ kind?: string }>();
-  const kind = rawKind === "night" ? "night" : "morning";
+  const kind: RitualTemplateKind = rawKind === "evening" ? "evening" : "morning";
   const { state, session } = useAuth();
   const client = useQueryClient();
   const key = ["personal-rituals", state.user?.id];
@@ -226,7 +232,7 @@ export function RitualEditorScreen() {
     <RitualEditor
       key={`${state.user?.id}:${kind}`}
       kind={kind}
-      definition={definitions.data.rituals.find((d) => d.kind === kind)}
+      definition={definitions.data.rituals.find((d) => d.template === kind)}
       close={() => router.back()}
       refresh={() => client.invalidateQueries({ queryKey: key })}
     />
@@ -242,7 +248,7 @@ function RitualEditor({
   close,
   refresh,
 }: {
-  kind: "morning" | "night";
+  kind: RitualTemplateKind;
   definition?: RitualDefinition;
   close: () => void;
   refresh: () => Promise<void>;
@@ -251,6 +257,7 @@ function RitualEditor({
   const [baseline] = useState(() => initialDraft(kind, definition));
   const [draft, setDraft] = useState(baseline);
   const [revision, setRevision] = useState(definition?.revision ?? 0);
+  const [ritualId, setRitualId] = useState(() => definition?.id ?? randomUUID());
   const [pending, setPending] = useState(false);
   const [conflict, setConflict] = useState(false);
   const lock = useRef(false);
@@ -291,7 +298,12 @@ function RitualEditor({
     try {
       if (conflict) {
         const latest = await session.api().listRituals();
-        setRevision(latest.rituals.find((d) => d.kind === kind)?.revision ?? 0);
+        // Another device may have created this template meanwhile: edit that definition.
+        const current =
+          latest.rituals.find((d) => d.id === ritualId) ??
+          latest.rituals.find((d) => d.template === kind);
+        if (current) setRitualId(current.id);
+        setRevision(current?.revision ?? 0);
         setConflict(false);
         request.current = null;
         toast.dismiss(id);
@@ -312,11 +324,11 @@ function RitualEditor({
             timeZone: state.user?.planningTimezone,
             expectedRevision: revision,
             requestId: randomUUID(),
-            deviceId: await deviceId(),
+            deviceId: await ritualDeviceId(),
           }),
         };
       }
-      await session.api().saveRitual(request.current.input);
+      await session.api().saveRitual(ritualId, request.current.input);
       toast.success("Ritual saved", { id });
       void refresh();
       permitDismiss();
@@ -392,19 +404,59 @@ function RitualEditor({
             />
             <EnumChoice
               disabled={pending}
-              label="Step type"
-              value={step.kind}
-              options={["checkbox", "short_text", "time", "date", "number", "multiple_choice"].map(
-                (value) => ({
+              label={`Step ${index + 1} is`}
+              value={ritualStepType(step)}
+              options={[
+                { label: "Ask", value: "ask" },
+                { label: "Show", value: "show" },
+                { label: "Decide", value: "decide" },
+              ]}
+              onChange={(value) =>
+                stepChange(
+                  index,
+                  value === "ask"
+                    ? { type: undefined, source: undefined }
+                    : {
+                        type: value as "show" | "decide",
+                        source: ritualStepSources[value as "show" | "decide"][0],
+                        kind: "checkbox",
+                        options: undefined,
+                      },
+                )
+              }
+            />
+            {ritualStepType(step) !== "ask" ? (
+              <EnumChoice
+                disabled={pending}
+                label={ritualStepType(step) === "show" ? "Shows" : "Decides on"}
+                value={step.source ?? ""}
+                options={ritualStepSources[ritualStepType(step) as "show" | "decide"].map(
+                  (source) => ({ label: ritualSourceLabels[source], value: source }),
+                )}
+                onChange={(value) => stepChange(index, { source: value as RitualStepSource })}
+              />
+            ) : (
+              <EnumChoice
+                disabled={pending}
+                label="Step type"
+                value={step.kind}
+                options={[
+                  "checkbox",
+                  "short_text",
+                  "time",
+                  "date",
+                  "number",
+                  "multiple_choice",
+                ].map((value) => ({
                   label: value
                     .split("_")
                     .map((word) => word[0]?.toUpperCase() + word.slice(1))
                     .join(" "),
                   value,
-                }),
-              )}
-              onChange={(value) => stepChange(index, { kind: value as RitualStep["kind"] })}
-            />
+                }))}
+                onChange={(value) => stepChange(index, { kind: value as RitualStep["kind"] })}
+              />
+            )}
             <ToggleRow
               label={`Step ${index + 1} optional`}
               value={step.optional ?? false}
@@ -473,7 +525,12 @@ function RitualEditor({
 function RitualHistory({ close }: { close: () => void }) {
   const t = useTheme();
   const { state, session } = useAuth();
-  const [kind, setKind] = useState("all");
+  const [ritualId, setRitualId] = useState("all");
+  const rituals = useQuery({
+    queryKey: ["personal-rituals", state.user?.id, "definitions"],
+    queryFn: () => session.api().listRituals(),
+    enabled: !!state.user,
+  });
   const [status, setStatus] = useState("all");
   const [search, setSearch] = useState("");
   const [dateFrom, setDateFrom] = useState("");
@@ -481,7 +538,7 @@ function RitualHistory({ close }: { close: () => void }) {
   const [sort, setSort] = useState<"newest" | "oldest">("newest");
   const [selectedDetail, setDetail] = useState<RitualOccurrence | null>(null);
   const filters = {
-    kind: kind === "all" ? undefined : kind,
+    ritualId: ritualId === "all" ? undefined : ritualId,
     status: status === "all" ? undefined : (status as RitualOccurrence["status"]),
     search,
     dateFrom,
@@ -547,8 +604,7 @@ function RitualHistory({ close }: { close: () => void }) {
             </SectionNote>
             <SectionNote>
               Timezone: {detail.timeZone}; revision {detail.definitionRevision}; due {detail.dueAt},
-              expires {detail.expiresAt}; settled {detail.settledAt ?? "Not settled"}; snoozed until{" "}
-              {detail.snoozedUntil ?? "None"}
+              expires {detail.expiresAt}; settled {detail.settledAt ?? "Not settled"}
             </SectionNote>
           </Section>
           <Section title="Steps">
@@ -591,13 +647,15 @@ function RitualHistory({ close }: { close: () => void }) {
           <Section title="Filters">
             <EnumChoice
               label="Ritual"
-              value={kind}
+              value={ritualId}
               options={[
-                { label: "All Rituals", value: "all" },
-                { label: "Morning", value: "morning" },
-                { label: "Evening", value: "night" },
+                { label: "All rituals", value: "all" },
+                ...(rituals.data?.rituals ?? []).map((ritual) => ({
+                  label: ritual.title,
+                  value: ritual.id,
+                })),
               ]}
-              onChange={setKind}
+              onChange={setRitualId}
             />
             <EnumChoice
               label="Status"

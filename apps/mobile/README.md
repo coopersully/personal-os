@@ -73,6 +73,13 @@ file, so it cannot be shared by symlink); keep the two in step. "Hide titles on 
 Calendar settings is a device-only App Group value, written in
 `src/features/widgets/calendar-widget-settings.ios.tsx`.
 
+A due ritual whose Live Activity setting is on shows as a Live Activity ("Morning check-in · ready ·
+3 steps"). The widget target draws it (`RitualLiveActivity.swift`); the local module
+`modules/ritual-activity` starts, updates and ends it. The Today ritual card calls
+`syncRitualLiveActivity(ritual | null)` from `src/features/widgets/ritual-live-activity.ios.ts`
+whenever the due ritual changes, and with null once it is done, skipped or over. Both sides build one attributes type through
+symlinks to `apps/desktop/macos/Sources/PersonalOsNative/RitualActivityModel.swift`.
+
 Signing needs the `app.personal-os.mobile.widgets` App ID. Both App IDs need the
 `group.app.personal-os.mobile` App Group. The Keychain group `$(AppIdentifierPrefix)app.personal-os.mobile`
 is the app's own identifier, so existing Keychain items are unaffected. The app shares its session

@@ -71,6 +71,7 @@ import { createMailStewardshipApiClient } from "./features/mail-stewardship.js";
 import { createNativePushApi } from "./features/native-push.js";
 import { createReminderApiClient } from "./features/reminders.js";
 import { createRitualsApiClient } from "./features/rituals.js";
+import { createSharingApiClient } from "./features/sharing.js";
 import { createTaskWorkspaceApiClient } from "./features/task-workspace.js";
 import { createTaskApiClient } from "./features/tasks.js";
 import { createTextingApiClient } from "./features/texting.js";
@@ -257,6 +258,7 @@ export function createApiClient(options: ClientOptions) {
     ...createMailStewardshipApiClient(request),
     ...createManagedMailApiClient(request),
     ...createReminderApiClient(request, toQuery),
+    ...createSharingApiClient(request),
     ...createTaskApiClient(request, toQuery),
     ...createTaskWorkspaceApiClient(request, toQuery),
     ...createTextingApiClient(request, toQuery),

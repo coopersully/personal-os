@@ -2,6 +2,9 @@
 //! remaining events at the top of the tray menu. It reads the calendar today answer the
 //! coordinator saves for widgets (redacted, so private events are "Busy") and only picks what is
 //! current; next, free time and the checks stay the API's.
+//!
+//! A due ritual adds one dot beside the icon and its row at the top of the menu (rituals spec,
+//! "How it looks on each device > Mac"); nothing floats unless the person turned that on.
 use crate::desktop::DesktopState;
 use chrono::{DateTime, TimeZone, Utc};
 use serde_json::{json, Value};
@@ -34,6 +37,8 @@ pub struct Event {
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Row {
+    /// The ritual that is due now, by its title ("Morning check-in").
+    Ritual(String),
     /// An event in progress.
     Now(Event),
     Next(Event),
@@ -58,6 +63,10 @@ struct Saved {
     stale: bool,
 }
 static SAVED: Mutex<Option<Saved>> = Mutex::new(None);
+/// The title of the ritual due now for the signed-in account, kept by the ritual loop.
+static DUE_RITUAL: Mutex<Option<String>> = Mutex::new(None);
+/// The dot beside the icon while a ritual is due.
+const RITUAL_DOT: &str = "•";
 /// The link, server and account behind the menu's "join" item.
 type JoinTarget = (String, String, String);
 /// The last model and join target shown, so an unchanged minute does not rebuild an open menu.
@@ -214,6 +223,33 @@ pub fn model(calendar_today: &Value, now: DateTime<Utc>, stale: bool) -> Model {
     }
 }
 
+/// Adds the due ritual to a model: a dot before the title and its row first in the menu.
+pub fn with_ritual(mut model: Model, ritual: Option<&str>) -> Model {
+    let Some(title) = ritual.map(str::trim).filter(|t| !t.is_empty()) else {
+        return model;
+    };
+    model.title = Some(match model.title {
+        Some(title) => format!("{RITUAL_DOT} {title}"),
+        None => RITUAL_DOT.to_string(),
+    });
+    model.rows.insert(0, Row::Ritual(title.to_string()));
+    model
+}
+
+/// Records the ritual due now (or none). Returns whether it changed, so the caller refreshes.
+pub fn set_due_ritual(title: Option<String>) -> bool {
+    let mut due = lock(&DUE_RITUAL);
+    if *due == title {
+        return false;
+    }
+    *due = title;
+    true
+}
+
+pub fn menu_id_is_ritual(id: &str) -> bool {
+    id == "ritual-due"
+}
+
 /// The menu text for a row, with times in `zone`.
 pub fn label<Z: TimeZone>(row: &Row, zone: &Z) -> String
 where
@@ -224,6 +260,7 @@ where
         Row::Now(e) => format!("now · {} · until {}", e.title, at(&e.ends_at)),
         Row::Next(e) | Row::Later(e) => format!("{} · {}", at(&e.starts_at), e.title),
         Row::Join(e) => format!("join {}", e.title),
+        Row::Ritual(title) => title.clone(),
         Row::Outdated => "may be outdated".into(),
     }
 }
@@ -258,9 +295,13 @@ pub async fn refresh(app: &tauri::AppHandle) {
                 Some((server, account)),
             )
         }
-        // Signed out, another account or no answer: nothing beside the icon.
-        _ => (Model::default(), None),
+        // No calendar answer for this account: only a due ritual, if any.
+        (_, Some(account)) => (Model::default(), Some((server, account))),
+        // Signed out: nothing beside the icon.
+        (_, None) => (Model::default(), None),
     };
+    let ritual = owner.as_ref().and(lock(&DUE_RITUAL).clone());
+    let model = with_ritual(model, ritual.as_deref());
     let join = model.rows.iter().find_map(|row| match row {
         Row::Join(e) => e.join_url.clone(),
         _ => None,
@@ -297,6 +338,7 @@ pub async fn refresh(app: &tauri::AppHandle) {
 /// Forgets the saved answer and clears the title and menu now, on sign-out or a server switch.
 pub fn forget(app: &tauri::AppHandle) {
     save("", "", None, false);
+    set_due_ritual(None);
     let app = app.clone();
     tauri::async_runtime::spawn(async move { refresh(&app).await });
 }
@@ -461,6 +503,36 @@ mod tests {
         assert_eq!(m.title.as_deref(), Some("quarterly planning… · 10m"));
         assert!(!m.rows.iter().any(|r| matches!(r, Row::Join(_))));
         assert_eq!(m.rows.last(), Some(&Row::Outdated));
+    }
+
+    #[test]
+    fn a_due_ritual_adds_a_dot_and_its_row_first() {
+        let m = with_ritual(
+            model(&today(), at("15:00"), false),
+            Some("Morning check-in"),
+        );
+        assert_eq!(m.title.as_deref(), Some("• standup · 30m"));
+        assert_eq!(m.rows[0], Row::Ritual("Morning check-in".into()));
+        assert_eq!(label(&m.rows[0], &Utc), "Morning check-in");
+        assert!(matches!(&m.rows[1], Row::Now(e) if e.title == "focus"));
+
+        let quiet = with_ritual(Model::default(), Some("Evening wind-down"));
+        assert_eq!(quiet.title.as_deref(), Some("•"));
+        assert_eq!(quiet.rows, [Row::Ritual("Evening wind-down".into())]);
+
+        assert_eq!(with_ritual(Model::default(), None), Model::default());
+        assert_eq!(with_ritual(Model::default(), Some("  ")), Model::default());
+        assert!(menu_id_is_ritual("ritual-due"));
+        assert!(!menu_id_is_ritual("ritual"));
+    }
+
+    #[test]
+    fn the_due_ritual_is_set_once_until_it_changes() {
+        set_due_ritual(None);
+        assert!(set_due_ritual(Some("Payday".into())));
+        assert!(!set_due_ritual(Some("Payday".into())));
+        assert!(set_due_ritual(None));
+        assert!(!set_due_ritual(None));
     }
 
     #[test]

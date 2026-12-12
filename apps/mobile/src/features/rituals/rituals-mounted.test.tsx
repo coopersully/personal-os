@@ -160,14 +160,28 @@ vi.mock("../../components/forms/enum-choice", () => ({
 }));
 
 const definition = {
-  id: "morning",
-  kind: "morning",
-  title: "Morning",
-  time: "08:00",
-  enabled: true,
+  id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
   revision: 1,
+  enabledAt: "2026-11-01T00:00:00Z",
+  owner: "today",
+  template: "morning",
+  title: "Morning",
+  enabled: true,
+  trigger: "schedule",
+  eventKind: null,
+  time: "08:00",
+  windowEnds: "next_ritual",
+  notify: true,
+  liveActivity: true,
   timeZone: "UTC",
   steps: [{ id: "step", kind: "checkbox", label: "Reflect" }],
+};
+const evening = {
+  ...definition,
+  id: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+  template: "evening",
+  title: "Evening",
+  time: "20:00",
 };
 const wrap = (node: React.ReactNode) => (
   <MobileDataProvider key={h.owner}>{node}</MobileDataProvider>
@@ -178,7 +192,7 @@ beforeEach(() => {
   h.owner = "owner";
   h.timezone = "UTC";
   h.params = { kind: "morning" };
-  h.definitions.mockResolvedValue({ rituals: [definition] });
+  h.definitions.mockResolvedValue({ rituals: [definition, evening] });
   h.history.mockResolvedValue({ items: [], nextCursor: null });
 });
 afterEach(cleanup);
@@ -204,7 +218,7 @@ it("retries failed ritual reads and navigates to configured/unconfigured kinds o
   fireEvent.click(screen.getByRole("button", { name: /^Evening/ }));
   expect(h.push).toHaveBeenLastCalledWith({
     pathname: "/settings/rituals/edit",
-    params: { kind: "night" },
+    params: { kind: "evening" },
   });
   fireEvent.click(screen.getByText("History"));
   expect(h.push).toHaveBeenLastCalledWith("/settings/rituals/history");
@@ -315,7 +329,6 @@ const privateOccurrence = {
   dueAt: "2026-11-10T08:00:00Z",
   expiresAt: "2026-11-10T20:00:00Z",
   settledAt: null,
-  snoozedUntil: null,
   responses: [
     {
       id: "response",
@@ -432,12 +445,13 @@ it("filters actual history by ritual/status and renders optional follow-up plus 
   h.history.mockResolvedValue({ items: [snapshot], nextCursor: null });
   render(wrap(<RitualHistoryScreen />));
   await screen.findByText(/Historical check-in/);
-  fireEvent.click(screen.getByText("Evening"));
+  expect(screen.getByRole("button", { name: "All rituals" })).toBeVisible();
+  fireEvent.click(await screen.findByRole("button", { name: "Evening" }));
   fireEvent.click(screen.getByText("Missed"));
   await waitFor(() =>
     expect(h.history).toHaveBeenLastCalledWith(
       undefined,
-      expect.objectContaining({ kind: "night", status: "missed" }),
+      expect.objectContaining({ ritualId: evening.id, status: "missed" }),
     ),
   );
   fireEvent.click(await screen.findByText(/Historical check-in/));
@@ -452,6 +466,10 @@ it("keeps a disabled ritual visibly configured instead of treating it as absent"
   h.definitions.mockResolvedValue({ rituals: [{ ...definition, enabled: false }] });
   render(wrap(<RitualsSettingsScreen />));
   expect(await screen.findByRole("button", { name: /Morning.*Disabled/ })).toBeVisible();
+  expect(screen.getByRole("button", { name: /Evening.*Not configured/ })).toBeVisible();
+  // Only a configured template offers data deletion.
+  expect(screen.getByText("Delete Morning data")).toBeVisible();
+  expect(screen.queryByText("Delete Evening data")).toBeNull();
   expect(h.remove).not.toHaveBeenCalled();
 });
 it("uses entered history date boundaries without requiring a record-specific timezone", async () => {

@@ -5,7 +5,7 @@ import { useTheme, workspaceColor } from "../theme";
 import { GlassSurface } from "./glass-surface";
 import { Icon } from "./icons";
 
-/** Contextual capture for Tasks. Calendar and Mail have no add button until they can create. */
+/** Contextual capture for Tasks. Mail owns its own Compose action. */
 export function WorkspaceAddButton({
   browserOwnsTaskCapture = false,
 }: {
@@ -47,6 +47,8 @@ export function WorkspaceAddButton({
 const styles = StyleSheet.create({
   floating: {
     position: "absolute",
+    // Above the dock fade, below the workspace header.
+    zIndex: 1,
     right: 20,
     width: 56,
     height: 56,

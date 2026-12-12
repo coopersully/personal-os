@@ -74,8 +74,8 @@ function WorkspacePages({ localMail }: { localMail: boolean }) {
             contentStyle: { backgroundColor: theme.canvas },
           }}
         />
-        <WorkspaceAddButton browserOwnsTaskCapture={Platform.OS === "web"} />
       </View>
+      <WorkspaceAddButton browserOwnsTaskCapture={Platform.OS === "web"} />
     </DockInsets>
   );
 }

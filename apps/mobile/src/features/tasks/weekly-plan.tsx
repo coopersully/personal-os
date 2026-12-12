@@ -17,12 +17,7 @@ export function WeeklyPlan() {
   if (upkeep.isError)
     return <Text style={{ color: t.secondary }}>Tasks are unavailable right now.</Text>;
   if (upkeep.isPending) return <Text style={{ color: t.secondary }}>Loading plan…</Text>;
-  if (!upkeep.installed)
-    return (
-      <>
-        <ManualPlan />
-      </>
-    );
+  if (!upkeep.installed) return <ManualPlan />;
   return (
     <>
       <Text style={{ color: t.secondary, fontSize: 14 }}>

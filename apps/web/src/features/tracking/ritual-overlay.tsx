@@ -749,6 +749,8 @@ export function RitualChecklist({
                 <li key={step.id} className="flex flex-col gap-2">
                   {step.source && ritualStepType(step) !== "ask" ? (
                     <RitualSourceStep
+                      timeZone={occurrence.timeZone}
+                      occurrenceId={occurrence.id}
                       step={{ ...step, source: step.source }}
                       load={loadSource}
                       done={answers[step.id]?.value === true}

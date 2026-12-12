@@ -141,13 +141,22 @@ export function registerFinanceManagementTools(server: McpServer, api: PersonalO
     {
       title: "List finance action reviews",
       description:
-        "Inspect pending Finance action approvals and their exact proposed effects. Requires finances:read.",
+        "Inspect Finance action reviews. For maintenance summaries at the 100-change or 100-source limit request manifest with reviewId, follow nextCursor as cursor until approvalProof is returned. Requires finances:read.",
       inputSchema: {
         limit: z.number().int().min(1).max(200).default(50),
         reviewId: idSchema.optional(),
+        manifest: z.boolean().optional(),
+        cursor: z.string().min(1).max(256).optional(),
       },
     },
-    async ({ limit, reviewId }) => apiResult(() => api.listFinanceActionReviews(limit, reviewId)),
+    async ({ limit, reviewId, manifest, cursor }) => {
+      if (manifest || cursor)
+        return apiResult(async () => {
+          if (!reviewId) throw new Error("A review ID is required for a manifest.");
+          return api.getFinanceReviewManifest(reviewId, cursor);
+        });
+      return apiResult(() => api.listFinanceActionReviews(limit, reviewId));
+    },
   );
   server.registerTool(
     "list_finance_budget_policies",

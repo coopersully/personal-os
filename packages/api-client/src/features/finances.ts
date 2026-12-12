@@ -106,6 +106,7 @@ import type {
   FinanceReviewHistoryItem,
   FinanceReviewHistoryPage,
   FinanceReviewHistoryQuery,
+  FinanceReviewManifestPage,
   FinanceRule,
   FinanceScenarioInput,
   FinanceScenarioResult,
@@ -1291,10 +1292,21 @@ export function createFinanceApi(request: FinanceRequest) {
       );
       return response.questions;
     },
-    async approveFinanceActionReview(id: string): Promise<FinanceActionOutcome<unknown>> {
+    async getFinanceReviewManifest(
+      id: string,
+      cursor?: string,
+    ): Promise<FinanceReviewManifestPage> {
+      return request(
+        `/v1/finances/action-reviews/${encodeURIComponent(id)}/manifest${cursor ? `?cursor=${encodeURIComponent(cursor)}` : ""}`,
+      );
+    },
+    async approveFinanceActionReview(
+      id: string,
+      manifestProof?: string,
+    ): Promise<FinanceActionOutcome<unknown>> {
       const response = await request<{ outcome: FinanceActionOutcome<unknown> }>(
         `/v1/finances/action-reviews/${encodeURIComponent(id)}/approve`,
-        { method: "POST" },
+        { method: "POST", ...(manifestProof ? { body: JSON.stringify({ manifestProof }) } : {}) },
       );
       return response.outcome;
     },

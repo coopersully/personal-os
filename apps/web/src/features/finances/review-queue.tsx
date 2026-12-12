@@ -1,3 +1,10 @@
+import {
+  approveCompleteFinanceReview,
+  type CompleteFinanceReview,
+  financeEvidenceLabels,
+  loadCompleteFinanceReview,
+  needsFinanceManifest,
+} from "@personal-os/api-client";
 import type { FinanceActionReview, FinanceQuestion } from "@personal-os/domain";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
@@ -66,7 +73,7 @@ export function FinanceAgentReviewQueue({
   });
   const approve = useFeedbackMutation({
     feedback: { action: "approve this financial change", safeToRetry: false, form: false },
-    mutationFn: api.approveFinanceActionReview,
+    mutationFn: (review: CompleteFinanceReview) => approveCompleteFinanceReview(api, review),
     onSuccess: refresh,
   });
   const dismiss = useFeedbackMutation({
@@ -110,7 +117,7 @@ export function FinanceAgentReviewQueue({
         <ReviewCard
           isPending={approve.isPending || dismiss.isPending}
           key={review.id}
-          onApprove={() => approve.mutate(review.id)}
+          onApprove={(complete) => approve.mutate(complete)}
           onDismiss={() => dismiss.mutate(review.id)}
           review={review}
         />
@@ -201,13 +208,21 @@ function ReviewCard({
   isPending,
   onApprove,
   onDismiss,
-  review,
+  review: summary,
 }: {
   isPending: boolean;
-  onApprove: () => void;
+  onApprove: (review: CompleteFinanceReview) => void;
   onDismiss: () => void;
   review: FinanceActionReview;
 }) {
+  const needed = needsFinanceManifest(summary);
+  const manifest = useQuery({
+    queryKey: ["finance-action-reviews", "manifest", summary.id, summary.fingerprint],
+    queryFn: () => loadCompleteFinanceReview(api, summary),
+    enabled: needed,
+  });
+  const review = (needed && manifest.data) || summary;
+  const incomplete = needed && (!manifest.data || manifest.isError);
   return (
     <Card>
       <CardHeader>
@@ -221,11 +236,14 @@ function ReviewCard({
             : `Review ${label(review.actionKind)}`}
         </CardTitle>
         <CardDescription>
-          {review.changes.length} proposed {review.changes.length === 1 ? "change" : "changes"} ·
-          prepared by {review.requestingAgentId}
+          {incomplete
+            ? "Partial preview"
+            : `${review.changes.length} proposed ${review.changes.length === 1 ? "change" : "changes"}`}{" "}
+          · prepared by {review.requestingAgentId}
         </CardDescription>
       </CardHeader>
       <CardContent className="grid gap-3">
+        {needed && <QueryFeedback query={manifest} title="Couldn’t load all changes." />}
         <Collapsible>
           <CollapsibleTrigger asChild>
             <Button size="sm" variant="ghost">
@@ -235,7 +253,8 @@ function ReviewCard({
           <CollapsibleContent>
             <ItemGroup className="mt-2">
               {review.changes.map((change, index) => (
-                <Item key={`${change.entityType}:${change.entityId ?? index}`} variant="outline">
+                // biome-ignore lint/suspicious/noArrayIndexKey: fixed manifest order may include the same entity twice
+                <Item key={`${index}:${change.entityType}:${change.entityId}`} variant="outline">
                   <ItemContent>
                     <ItemTitle>{change.summary}</ItemTitle>
                     <ItemDescription>{change.entityType.replaceAll("_", " ")}</ItemDescription>
@@ -243,6 +262,11 @@ function ReviewCard({
                 </Item>
               ))}
             </ItemGroup>
+            {financeEvidenceLabels(review).map((ref) => (
+              <p key={ref} className="break-all text-xs text-muted-foreground">
+                {ref}
+              </p>
+            ))}
             {review.assumptions.length ? (
               <p className="mt-2 text-xs text-muted-foreground">
                 Assumptions: {review.assumptions.join(" · ")}
@@ -251,7 +275,7 @@ function ReviewCard({
           </CollapsibleContent>
         </Collapsible>
         <ItemActions>
-          <Button disabled={isPending} onClick={onApprove}>
+          <Button disabled={isPending || incomplete} onClick={() => onApprove(review)}>
             Approve
           </Button>
           <Button disabled={isPending} onClick={onDismiss} variant="outline">

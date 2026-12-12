@@ -1,4 +1,10 @@
-import { ApiClientError } from "@personal-os/api-client";
+import {
+  ApiClientError,
+  approveCompleteFinanceReview,
+  financeEvidenceLabels,
+  loadCompleteFinanceReview,
+  needsFinanceManifest,
+} from "@personal-os/api-client";
 import type { FinanceActionReview } from "@personal-os/domain";
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
@@ -41,7 +47,7 @@ export function ActionReviews() {
 }
 
 function ActionReviewCard({
-  review,
+  review: summary,
   readAt,
 }: {
   review: FinanceActionReview;
@@ -49,6 +55,14 @@ function ActionReviewCard({
   readAt: number;
 }) {
   const { api, owner } = useFinance();
+  const needed = needsFinanceManifest(summary);
+  const manifest = useFinanceRead(
+    ["action-reviews", "manifest", summary.id, summary.fingerprint],
+    (client) => loadCompleteFinanceReview(client, summary),
+    needed,
+  );
+  const review = (needed && manifest.data) || summary;
+  const incomplete = needed && (!manifest.data || manifest.isError);
   const client = useQueryClient();
   const [pending, setPending] = useState(false);
   // After an outcome nobody confirmed, the card waits for a fresh read of the reviews.
@@ -88,7 +102,7 @@ function ActionReviewCard({
     const id = toast.loading(approving ? "Approving…" : "Dismissing…");
     try {
       if (approving) {
-        const outcome = await api.approveFinanceActionReview(review.id);
+        const outcome = await approveCompleteFinanceReview(api, review);
         if (!current()) return void toast.dismiss(id);
         if (outcome.status === "applied") toast.success("Approved and applied", { id });
         else if (outcome.status === "needs_input")
@@ -150,6 +164,11 @@ function ActionReviewCard({
     <Card>
       <Copy>{title}</Copy>
       <Copy secondary>{review.rationale}</Copy>
+      {needed && (
+        <ReadState query={manifest}>
+          <Copy>{review.changes.length} proposed changes</Copy>
+        </ReadState>
+      )}
       <View style={{ gap: 4 }}>
         {review.changes.slice(0, showAll ? undefined : shownChanges).map((change, index) => (
           // Summaries are free text and may repeat; their order is the stable identity.
@@ -157,7 +176,13 @@ function ActionReviewCard({
           <Copy key={index}>{change.summary}</Copy>
         ))}
       </View>
-      {more > 0 && (
+      {showAll &&
+        financeEvidenceLabels(review).map((ref) => (
+          <Copy key={ref} secondary>
+            {ref}
+          </Copy>
+        ))}
+      {(more > 0 || review.sourceRefs.length > 0) && (
         // Approve applies every change, so every change can be read first.
         <SettingsAccentProvider workspace="finances">
           <Actions inset={false}>
@@ -165,9 +190,11 @@ function ActionReviewCard({
               label={
                 showAll
                   ? "Show fewer changes"
-                  : `Show ${more} more ${more === 1 ? "change" : "changes"}`
+                  : more <= 0
+                    ? "Show evidence"
+                    : `Show ${more} more ${more === 1 ? "change" : "changes"}`
               }
-              accessibilityLabel={`${showAll ? "Show fewer changes" : `Show ${more} more ${more === 1 ? "change" : "changes"}`} in ${title}`}
+              accessibilityLabel={`${showAll ? "Show fewer changes" : more <= 0 ? "Show evidence" : `Show ${more} more ${more === 1 ? "change" : "changes"}`} in ${title}`}
               onPress={() => setShowAll((value) => !value)}
             />
           </Actions>
@@ -181,7 +208,7 @@ function ActionReviewCard({
           <Action
             label="Approve"
             accessibilityLabel={`Approve ${title}`}
-            disabled={locked}
+            disabled={locked || incomplete}
             onPress={() => void decide("approve")}
           />
           <Action

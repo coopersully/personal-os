@@ -484,7 +484,13 @@ budget changes and receive `applied`, `pending_review`, or
 persisted app-only review bypass and current evidence; this includes the Finance
 insight refresh mutation. Agents cannot toggle bypass. Approving or dismissing action reviews
 additionally requires explicit `finances:execute`, enabled bypass, and the current work reference.
-They may apply a permanent merchant-learning rule only as part of an
+Maintenance review summaries show at most 100 changes and 100 references. When
+either count reaches 100, call `list_finance_action_reviews` with the review ID
+and `manifest: true`. Pass each returned `nextCursor` as `cursor` for the same
+review until every proposed change and reference is available. To approve,
+pass the final `approvalProof` as `manifestProof` to `approve_finance_action_review`.
+A changed review, expired proof or changed identity requires a fresh read.
+Agents may apply a permanent merchant-learning rule only as part of an
 explicitly prepared categorization action, and it remains subject to the same
 confidence, ambiguity, evidence, ownership, and revision checks; bypass never
 waives those checks. A scoped same-user agent may list pending Finance questions

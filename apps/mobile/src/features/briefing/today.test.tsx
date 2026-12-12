@@ -12,7 +12,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { PropsWithChildren } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { Platform } from "../../../test/native";
+import { AccessibilityInfo, Animated, Platform } from "../../../test/native";
 import TodayHome from "../../app/(workspaces)/index";
 
 vi.mock("react", async () => {
@@ -26,6 +26,7 @@ vi.mock("@tanstack/react-query", async () => {
 const h = vi.hoisted(() => ({
   data: {} as Record<string, unknown>,
   timezone: "UTC" as string | undefined,
+  feedback: vi.fn(),
   push: vi.fn(),
   open: vi.fn(),
   hero: vi.fn(),
@@ -38,6 +39,7 @@ const h = vi.hoisted(() => ({
     requestLocation: ReturnType<typeof vi.fn>;
   },
 }));
+vi.mock("./completion-feedback", () => ({ checkFeedback: h.feedback }));
 vi.mock("react-native", async () => {
   const native = await import("../../../test/native");
   return { ...native, AppState: { addEventListener: () => ({ remove: () => {} }) } };
@@ -288,7 +290,7 @@ it.each([
   expect(screen.getByRole("heading", { name: line })).toBeVisible();
 });
 
-it("shows at most five needs-you rows, each opening its record or completing in place", () => {
+it("shows at most five needs-you rows, each opening its record or completing in place", async () => {
   const rows = Array.from({ length: 6 }, (_, index) => item(index + 1));
   h.data = data(
     glance({
@@ -302,8 +304,11 @@ it("shows at most five needs-you rows, each opening its record or completing in 
   expect(screen.getByText("2 more in your workspaces")).toBeVisible();
   fireEvent.click(screen.getByRole("button", { name: "Task 1, Due 1:00 PM" }));
   expect(h.open).toHaveBeenCalledWith("/tasks?task=1");
-  fireEvent.click(screen.getByRole("checkbox", { name: "Complete Task 2" }));
+  await act(async () => {
+    fireEvent.click(screen.getByRole("checkbox", { name: "Complete Task 2" }));
+  });
   expect(h.data.complete).toHaveBeenCalledWith(rows[1]);
+  expect(h.feedback).toHaveBeenCalledOnce();
 });
 
 it("hides agent-only reasons and the decision stack until an agent is connected", () => {
@@ -373,6 +378,7 @@ it("checks daily-checklist items in place without inline result copy", async () 
     fireEvent.click(screen.getByRole("checkbox", { name: "Complete Water plants" }));
   });
   expect(h.data.toggleChecklist).toHaveBeenCalledWith(checklist[0]);
+  expect(h.feedback).toHaveBeenCalledOnce();
   fireEvent.click(done);
   expect(h.data.toggleChecklist).toHaveBeenLastCalledWith(checklist[1]);
   expect(screen.queryByText(/completed|reopened|undo/i)).toBeNull();
@@ -871,4 +877,52 @@ it("restores a row when the completion fails", async () => {
   expect(screen.queryByText("Water plants")).toBeNull();
   await act(async () => settle());
   expect(screen.getByText("Water plants")).toBeVisible();
+});
+
+it("never clears stale data or a checklist with work in Needs you", () => {
+  const doneToday = [
+    {
+      id: "task:a",
+      kind: "task",
+      recordId: "a",
+      title: "Water plants",
+      done: true,
+      path: "/tasks?task=a",
+    },
+  ];
+  h.data = { ...data(glance()), doneToday, staleGlance: true };
+  mount();
+  expect(screen.queryByText("Nothing left for today.")).toBeNull();
+  expect(screen.queryByText("You're clear")).toBeNull();
+  cleanup();
+  h.data = { ...data(glance({ needsYou: [item(1)] })), doneToday };
+  mount();
+  expect(screen.queryByText("Nothing left for today.")).toBeNull();
+});
+
+it.each([
+  false,
+  true,
+])("honors reduced motion %s and checks a reminder despite missing feedback", async (reduce) => {
+  const motion = vi.spyOn(AccessibilityInfo, "isReduceMotionEnabled").mockResolvedValue(reduce);
+  const animation = vi.spyOn(Animated, "timing");
+  try {
+    const row = item(1, { kind: "reminder", title: "Water plants" });
+    h.data = data(glance({ needsYou: [row] }));
+    h.feedback.mockImplementationOnce(() => {
+      throw Error("unavailable");
+    });
+    await act(async () => {
+      mount();
+    });
+    animation.mockClear();
+    await act(async () => {
+      fireEvent.click(screen.getByRole("checkbox", { name: "Complete Water plants" }));
+    });
+    expect(h.data.complete).toHaveBeenCalledWith(row);
+    expect(animation).toHaveBeenCalledTimes(reduce ? 0 : 1);
+  } finally {
+    motion.mockRestore();
+    animation.mockRestore();
+  }
 });

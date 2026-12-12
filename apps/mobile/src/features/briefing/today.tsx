@@ -26,7 +26,7 @@ import {
 } from "../../components/workspace-header-inset";
 import { radius, spacing, useTheme, workspaceColor } from "../../theme";
 import { useAuth } from "../auth/context";
-import { DailyChecklist } from "./daily-checklist";
+import { CompletionRow, DailyChecklist } from "./daily-checklist";
 import {
   distinctChecklist,
   glanceClock,
@@ -164,30 +164,42 @@ function NeedsYou({ glance, data }: { glance: TodayGlance; data: Data }) {
     .filter((item) => item.kind !== "decision")
     .slice(0, TODAY_GLANCE_NEEDS_YOU_LIMIT);
   if (!rows.length) return null;
-  const more = glance.verdict.count - glance.needsYou.length;
+  const more =
+    glance.verdict.count -
+    glance.needsYou.length -
+    distinctChecklist(glance).filter((row) => !row.done).length;
   return (
     <Section title="Needs you">
-      {rows.map((item) => (
-        <Row
-          key={item.id}
-          icon={workspaceIcon[item.workspace]}
-          color={workspaceColor(t, item.workspace)}
-          title={item.title}
-          context={item.context}
-          reason={glance.agentConnected ? item.reason : null}
-          onPress={() => openGlancePath(item.path)}
-          check={
-            item.action === "complete" ? (
-              <CheckButton
-                label={`Complete ${item.title}`}
-                checked={false}
-                disabled={data.pending}
-                onPress={() => void data.complete(item)}
-              />
-            ) : undefined
-          }
-        />
-      ))}
+      {rows.map((item) => {
+        const row = (check?: () => void) => (
+          <Row
+            key={item.id}
+            icon={workspaceIcon[item.workspace]}
+            color={workspaceColor(t, item.workspace)}
+            title={item.title}
+            context={item.context}
+            reason={glance.agentConnected ? item.reason : null}
+            onPress={() => openGlancePath(item.path)}
+            check={
+              check ? (
+                <CheckButton
+                  label={`Complete ${item.title}`}
+                  checked={false}
+                  disabled={data.pending}
+                  onPress={check}
+                />
+              ) : undefined
+            }
+          />
+        );
+        return item.action === "complete" ? (
+          <CompletionRow key={item.id} complete={() => data.complete(item)}>
+            {row}
+          </CompletionRow>
+        ) : (
+          row()
+        );
+      })}
       {more > 0 && (
         <Text style={{ color: t.secondary, fontSize: 13, padding: spacing.md, paddingTop: 0 }}>
           {more} more in your workspaces
@@ -257,10 +269,10 @@ function Checklist({ items, data }: { items: TodayGlanceChecklistItem[]; data: D
       <DailyChecklist
         open={open}
         done={done}
-        status={
-          covered && !data.glance?.needsYou.some((row) => row.action === "complete")
-            ? "ready"
-            : "error"
+        cleared={
+          !!covered &&
+          !data.staleGlance &&
+          !data.glance?.needsYou.some((row) => row.action === "complete")
         }
         complete={data.toggleChecklist}
         renderRow={(item, check) => (
@@ -269,6 +281,7 @@ function Checklist({ items, data }: { items: TodayGlanceChecklistItem[]; data: D
             icon={item.kind === "reminder" ? "notification" : "tasks"}
             color={workspaceColor(t, "tasks")}
             title={item.title}
+            context={item.late ? "Late" : null}
             onPress={() => openGlancePath(item.path)}
             check={
               <CheckButton
@@ -412,11 +425,14 @@ export default function TodayHome() {
         />
       </Screen>
     );
-  const verdict = glance
-    ? todayGlanceVerdictLine(glance.verdict, glance.timeZone, new Date())
-    : data.loadFailed
-      ? "Today couldn’t load"
-      : "Checking your day…";
+  const verdict =
+    glance && data.staleGlance && glance.verdict.kind === "clear"
+      ? "Today needs a refresh"
+      : glance
+        ? todayGlanceVerdictLine(glance.verdict, glance.timeZone, new Date())
+        : data.loadFailed
+          ? "Today couldn’t load"
+          : "Checking your day…";
   return (
     <Screen
       chrome

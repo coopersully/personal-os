@@ -14,6 +14,7 @@ import {
 import {
   type AccessScope,
   createTaskInputSchema,
+  localDayRange,
   taskListQuerySchema,
   taskWorkspaceQuerySchema,
 } from "@personal-os/domain";
@@ -263,11 +264,29 @@ describe.sequential("friends and shared Projects", () => {
     expect(averyProject.items.map((item) => item.record.title)).toContain("Book the movers");
     expect((await sharing.getSharedProject(projectId, ids.sam)).assignedToMeCount).toBe(1);
 
+    const daily = (userId: string) =>
+      workspace.dailyChecklist(userId, localDayRange(instant, "UTC"), true);
+    const assignedRow = async (userId: string) =>
+      (await daily(userId)).find((row) => row.id === movers.id);
+    expect(await assignedRow(ids.sam)).toMatchObject({ done: false });
+    expect(await assignedRow(ids.stranger)).toBeUndefined();
+    expect(await assignedRow(ids.avery)).toBeUndefined();
+    const finished = await tasks.complete(
+      movers.id,
+      { expectedRevision: planned.revision },
+      as("sam"),
+    );
+    expect(await assignedRow(ids.sam)).toMatchObject({ done: true });
+    expect(await assignedRow(ids.avery)).toBeUndefined();
+    await tasks.reopen(movers.id, { expectedRevision: finished.revision }, as("sam"));
+    expect(await assignedRow(ids.sam)).toMatchObject({ done: false });
+
     const reassigned = await sharing.assignTask(
       movers.id,
       { assigneeUserId: ids.avery },
       as("sam"),
     );
+    expect(await assignedRow(ids.sam)).toBeUndefined();
     expect(reassigned).toMatchObject({ assigneeUserId: ids.avery, scheduledAt: null });
     expect(
       (await sharing.assignTask(movers.id, { assigneeUserId: ids.avery }, as("sam"))).revision,

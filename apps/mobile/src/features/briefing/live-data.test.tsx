@@ -131,7 +131,6 @@ function server() {
   let task = { id: taskId, title: "Water plants", lifecycle: "open", revision: 3 };
   let reminder = { id: reminderId, completedAt: null as string | null, updatedAt: "v1" };
   h.api = {
-    listTaskWorkspace: vi.fn(async () => ({ items: [] })),
     getTodayGlance: vi.fn(async () => current),
     getTask: vi.fn(async () => ({ ...task })),
     completeTask: vi.fn(async (_id: string, input: { expectedRevision: number }) => {
@@ -749,22 +748,20 @@ it("reports a stale or unconfirmed decision and ignores rows that are not schedu
   expect(h.api.answerScheduleProposal).not.toHaveBeenCalled();
 });
 
-it("reads what was completed since local midnight for the done today list", async () => {
-  const completed = (title: string, completedAt: string) => ({
-    kind: "task",
-    record: { id: title, title, completedAt },
+it("refreshes done rows with the glance and rejects yesterday’s cached clear state", async () => {
+  const done = checklistItem("task", true);
+  const { client } = mount();
+  await waitFor(() => expect(hook.staleGlance).toBe(true));
+  expect(h.api.getTodayGlance).toHaveBeenCalledWith({ includeDone: true });
+  h.api.getTodayGlance.mockResolvedValue(
+    glance({ generatedAt: new Date().toISOString(), doneToday: [done] }),
+  );
+  await act(async () => hook.pull());
+  await waitFor(() => expect(hook.doneToday).toEqual([done]));
+  h.api.getTodayGlance.mockRejectedValue(new Error("offline"));
+  await act(async () => {
+    await expect(hook.pull()).rejects.toThrow("offline");
   });
-  h.api.listTaskWorkspace.mockResolvedValue({
-    items: [
-      completed("Pay rent", new Date().toISOString()),
-      completed("Old chore", new Date(Date.now() - 2 * 86400000).toISOString()),
-    ],
-  });
-  mount();
-  await waitFor(() => expect(hook.doneToday?.map((item) => item.title)).toEqual(["Pay rent"]));
-  expect(h.api.listTaskWorkspace).toHaveBeenCalledWith({
-    view: "history",
-    status: "completed",
-    limit: 50,
-  });
+  await waitFor(() => expect(hook.staleGlance).toBe(true));
+  expect(client.getQueryCache().findAll({ queryKey: ["tasks", "done-today"] })).toHaveLength(0);
 });

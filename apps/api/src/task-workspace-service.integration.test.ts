@@ -8,7 +8,7 @@ import {
   taskProjects,
   users,
 } from "@personal-os/database";
-import { type AccessScope, taskWorkspaceQuerySchema } from "@personal-os/domain";
+import { type AccessScope, localDayRange, taskWorkspaceQuerySchema } from "@personal-os/domain";
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import { eq } from "drizzle-orm";
 import { Hono } from "hono";
@@ -211,6 +211,34 @@ describe.sequential("shared task workspace PostgreSQL projection", () => {
     expect((await list({ due: "overdue" })).items.map((item) => item.record.title)).toEqual([
       "Overdue",
     ]);
+  });
+
+  it.each([
+    ["2026-03-08T15:00:00Z", "2026-03-08T05:00:00Z", "2026-03-09T04:00:00Z"],
+    ["2026-11-01T15:00:00Z", "2026-11-01T04:00:00Z", "2026-11-02T05:00:00Z"],
+  ])("keeps both boundaries of the planning day %s and all 51 completions", async (now, start, end) => {
+    const day = localDayRange(new Date(now), "America/New_York");
+    const before = new Date(Date.parse(start) - 1);
+    await insert("Carry", { kind: "task", scheduledAt: before });
+    await insert("Archived", { kind: "task", scheduledAt: before, taskListId: archivedListId });
+    await insert("Deleted", { kind: "task", scheduledAt: before, deletedAt: before });
+    await insert("Later", { kind: "task", scheduledAt: new Date(end) });
+    await insert("Yesterday", { completedAt: before });
+    await insert("Tomorrow", { completedAt: new Date(end) });
+    await database.db.insert(reminders).values(
+      Array.from({ length: 51 }, (_, i) => ({
+        title: `Done ${i}`,
+        userId,
+        completedAt: i === 0 ? new Date(start) : new Date(Date.parse(end) - i),
+      })),
+    );
+    const rows = await service.dailyChecklist(userId, day, true);
+    expect(rows.filter((row) => row.done)).toHaveLength(51);
+    expect(rows.filter((row) => row.done).every((row) => row.title.startsWith("Done "))).toBe(true);
+    expect(rows.filter((row) => !row.done)).toMatchObject([
+      { title: "Carry", scheduledAt: before.toISOString() },
+    ]);
+    expect(await service.dailyChecklist(userId, day, false)).toMatchObject([{ title: "Carry" }]);
   });
 
   it("paginates mixed Today default results in overdue, reserved, then due-today tiers", async () => {

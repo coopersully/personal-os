@@ -1134,6 +1134,9 @@ export function createOpenApiDocument(apiBaseUrl: string) {
       },
       "/v1/today/glance": {
         get: {
+          parameters: [
+            { name: "includeDone", in: "query", schema: { type: "boolean", default: false } },
+          ],
           security,
           summary:
             "Read the shared Today glance: verdict, needs-you rows, checklist, next event, money line, handled count and per-source coverage",

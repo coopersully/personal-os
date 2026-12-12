@@ -7,9 +7,11 @@ import {
   financeReviewArchives,
   financeTransactions,
   migrateDatabase,
-  users,
 } from "@personal-os/database";
-import { historicalMigrations } from "@personal-os/database/historical-migrations.fixture";
+import {
+  historicalMigrations,
+  historicalUsers,
+} from "@personal-os/database/historical-migrations.fixture";
 import { PostgreSqlContainer } from "@testcontainers/postgresql";
 import { eq } from "drizzle-orm";
 import { createInboxService } from "./inbox-service.js";
@@ -51,7 +53,7 @@ it("upgrades a database that already applied the first published 0105 archive", 
     await migrateDatabase(database.db, oldMigrations);
 
     const [owner] = await database.db
-      .insert(users)
+      .insert(historicalUsers)
       .values({
         displayName: "Archive upgrade",
         email: `archive-upgrade-${randomUUID()}@example.com`,

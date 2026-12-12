@@ -163,7 +163,14 @@ describe.sequential("schema baseline migration", () => {
       expect(after.slice(0, before.length)).toEqual(before);
       expect(
         (await client.pool.query("SELECT * FROM users WHERE email='baseline@example.test'")).rows,
-      ).toEqual(user.rows);
+      ).toEqual(
+        user.rows.map((row) => ({
+          ...row,
+          verified_phone: null,
+          encrypted_verified_phone: null,
+          verified_phone_fingerprint: null,
+        })),
+      );
     } finally {
       await client.close();
     }

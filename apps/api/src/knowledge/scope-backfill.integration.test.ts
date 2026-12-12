@@ -13,7 +13,10 @@ import {
   sessions,
   users,
 } from "@personal-os/database";
-import { historicalMigrations } from "@personal-os/database/historical-migrations.fixture";
+import {
+  currentMigrations,
+  historicalMigrations,
+} from "@personal-os/database/historical-migrations.fixture";
 import {
   type AccessScope,
   accessScopeSchema,
@@ -170,6 +173,7 @@ describe.sequential("memory scope backfill", () => {
     container = await new PostgreSqlContainer("postgres:17.5-alpine").start();
     database = createDatabaseClient(container.getConnectionUri());
     await migrateDatabase(database.db, migrationsFolder);
+    await migrateDatabase(database.db, currentMigrations());
   }, 120_000);
   afterAll(async () => {
     await database?.close();

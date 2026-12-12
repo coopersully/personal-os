@@ -1,12 +1,10 @@
 import { randomUUID } from "node:crypto";
 import { rm } from "node:fs/promises";
+import { createDatabaseClient, type DatabaseClient, migrateDatabase } from "@personal-os/database";
 import {
-  createDatabaseClient,
-  type DatabaseClient,
-  migrateDatabase,
-  users,
-} from "@personal-os/database";
-import { historicalMigrations } from "@personal-os/database/historical-migrations.fixture";
+  historicalMigrations,
+  historicalUsers,
+} from "@personal-os/database/historical-migrations.fixture";
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import { migrationsWithout } from "../test-migrations.js";
 
@@ -30,7 +28,7 @@ describe("Finance SMS provenance migration", () => {
   });
   it("preserves existing app and agent answer provenance while adding the nullable historical binding fence", async () => {
     const userId = randomUUID();
-    await database.db.insert(users).values({
+    await database.db.insert(historicalUsers).values({
       id: userId,
       email: `${userId}@example.com`,
       displayName: "Migration",

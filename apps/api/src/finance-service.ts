@@ -200,7 +200,8 @@ import { readPaydayBasis } from "./finance/payday-read.js";
 import { resolvePayrollLinks } from "./finance/payroll-links.js";
 import {
   claimDirectLink,
-  endUncertainExchange,
+  DirectLinkDuplicateError,
+  failDirectLink,
   issueDirectLinkIntent,
   requireLinkSession,
 } from "./finance/plaid-link-intent.js";
@@ -5878,15 +5879,7 @@ export function createFinanceService({
                 institutionId: input.metadata?.institutionId,
               })),
             );
-            if (duplicateIds.length > 0)
-              throw new AppError(
-                "conflict",
-                "These bank accounts are already connected. Review existing accounts before reconnecting.",
-                {
-                  reason: "duplicate_bank_accounts",
-                  accountIds: duplicateIds,
-                },
-              );
+            if (duplicateIds.length > 0) throw new DirectLinkDuplicateError(duplicateIds);
           }
           const { accessToken, itemId } = await plaid.exchangePublicToken(input.publicToken);
           await accountHandoff.retainExchange(
@@ -5895,7 +5888,7 @@ export function createFinanceService({
             authorization,
           );
         } catch (error) {
-          await endUncertainExchange(db, connectionId, context.principal.userId, now());
+          await failDirectLink(db, connectionId, context.principal.userId, now(), error);
           if (error instanceof AppError) throw error;
           throw new AppError(
             "service_unavailable",

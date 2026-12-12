@@ -4694,12 +4694,19 @@ describe.sequential("finance service", () => {
       },
       context,
     );
+    const retry = {
+      intentId: await directIntent(context.principal, "must-not-exchange"),
+      publicToken: "must-not-exchange",
+      institution: "Fixture",
+    };
+    const duplicate = {
+      reason: "duplicate_bank_accounts",
+      recovery: "review_existing_accounts",
+    };
     await expect(
       service.exchangePlaidToken(
         {
-          intentId: await directIntent(context.principal, "must-not-exchange"),
-          publicToken: "must-not-exchange",
-          institution: "Fixture",
+          ...retry,
           metadata: {
             institutionId: "ins-fixture",
             accounts: [{ name: " checking ", mask: "0042" }],
@@ -4709,8 +4716,34 @@ describe.sequential("finance service", () => {
       ),
     ).rejects.toMatchObject({
       code: "conflict",
-      details: { reason: "duplicate_bank_accounts", accountIds: [saved?.id] },
+      details: { ...duplicate, accountIds: [saved?.id] },
     });
+    // The first response was lost. The retry omits all Link metadata.
+    const replay = service.exchangePlaidToken(retry, context);
+    await expect(replay).rejects.toMatchObject({
+      code: "conflict",
+      details: duplicate,
+    });
+    await expect(replay).rejects.not.toHaveProperty("details.accountIds");
+    await expect(
+      service.exchangePlaidToken({ ...retry, publicToken: "different-token" }, context),
+    ).rejects.toMatchObject({
+      code: "conflict",
+      details: { recovery: "restart_connection" },
+    });
+    const renewed = await signInForBank({ ...context.principal, sessionId: crypto.randomUUID() });
+    await expect(
+      service.exchangePlaidToken(retry, { ...context, principal: renewed }),
+    ).rejects.toMatchObject({
+      code: "forbidden",
+      details: { recovery: "restart_connection" },
+    });
+    const [marker] = await database.db
+      .select()
+      .from(financePlaidLinkIntents)
+      .where(eq(financePlaidLinkIntents.id, retry.intentId));
+    expect(marker).toMatchObject({ duplicateAccounts: true, failedAt: now, retainedAt: null });
+    expect(JSON.stringify(marker)).not.toContain(saved?.id);
     expect(exchangePublicToken).toHaveBeenCalledExactlyOnceWith("first-token");
     await database.db.delete(users).where(eq(users.id, userId));
   });

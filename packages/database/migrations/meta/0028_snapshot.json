@@ -1,5 +1,5 @@
 {
-  "id": "9ca6b2bf-33ac-4f4d-a706-79785787df5e",
+  "id": "5e09c2c7-a26c-4902-8990-ebcb0d18c81b",
   "prevId": "3955260c-c25a-40a8-b877-10f9ad089f9f",
   "version": "7",
   "dialect": "postgresql",
@@ -15575,6 +15575,13 @@
           "primaryKey": false,
           "notNull": false
         },
+        "duplicate_accounts": {
+          "name": "duplicate_accounts",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
         "claimed_at": {
           "name": "claimed_at",
           "type": "timestamp with time zone",
@@ -15662,7 +15669,7 @@
       "checkConstraints": {
         "finance_plaid_link_claim_shape": {
           "name": "finance_plaid_link_claim_shape",
-          "value": "\n      (\"finance_plaid_link_intents\".\"encrypted_link_token\" is null) = (\"finance_plaid_link_intents\".\"claimed_at\" is not null)\n      and (\"finance_plaid_link_intents\".\"public_token_digest\" is null) = (\"finance_plaid_link_intents\".\"claimed_at\" is null)\n      and (\"finance_plaid_link_intents\".\"retained_at\" is null or (\"finance_plaid_link_intents\".\"claimed_at\" is not null and \"finance_plaid_link_intents\".\"failed_at\" is null))\n      and (\"finance_plaid_link_intents\".\"failed_at\" is null or \"finance_plaid_link_intents\".\"claimed_at\" is not null)\n    "
+          "value": "\n      (\"finance_plaid_link_intents\".\"encrypted_link_token\" is null) = (\"finance_plaid_link_intents\".\"claimed_at\" is not null)\n      and (\"finance_plaid_link_intents\".\"public_token_digest\" is null) = (\"finance_plaid_link_intents\".\"claimed_at\" is null)\n      and (not \"finance_plaid_link_intents\".\"duplicate_accounts\" or \"finance_plaid_link_intents\".\"failed_at\" is not null)\n      and (\"finance_plaid_link_intents\".\"retained_at\" is null or (\"finance_plaid_link_intents\".\"claimed_at\" is not null and \"finance_plaid_link_intents\".\"failed_at\" is null))\n      and (\"finance_plaid_link_intents\".\"failed_at\" is null or \"finance_plaid_link_intents\".\"claimed_at\" is not null)\n    "
         }
       },
       "isRLSEnabled": false

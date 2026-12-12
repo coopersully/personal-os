@@ -17,6 +17,18 @@ function wrongSession() {
     { recovery: "restart_connection" },
   );
 }
+// Only the initial response includes account identities. Replaying a
+// preflight rejection uses the terminal flag, never client metadata.
+export class DirectLinkDuplicateError extends AppError {
+  constructor(accountIds?: string[]) {
+    super("conflict", "These bank accounts are already connected. Review your existing accounts.", {
+      reason: "duplicate_bank_accounts",
+      recovery: "review_existing_accounts",
+      ...(accountIds ? { accountIds } : {}),
+    });
+  }
+}
+
 function restart() {
   return new AppError(
     "conflict",
@@ -139,8 +151,11 @@ export async function claimDirectLink(
         .for("share");
       if (!session || session.expiresAt <= now()) throw wrongSession();
       if (row.claimedAt) {
-        if (row.publicTokenDigest !== digest || row.failedAt || row.expiresAt <= now())
+        if (row.publicTokenDigest !== digest || row.expiresAt <= now()) throw restart();
+        if (row.failedAt) {
+          if (row.duplicateAccounts) throw new DirectLinkDuplicateError();
           throw restart();
+        }
         if (row.retainedAt) return "replay" as const;
         if (row.claimedAt.getTime() + claimTtl <= now().getTime()) throw restart();
         throw new AppError(
@@ -183,10 +198,16 @@ export async function claimDirectLink(
   return result;
 }
 
-export async function endUncertainExchange(db: Database, id: string, userId: string, at: Date) {
+export async function failDirectLink(
+  db: Database,
+  id: string,
+  userId: string,
+  at: Date,
+  cause: unknown,
+) {
   await db
     .update(intents)
-    .set({ failedAt: at })
+    .set({ failedAt: at, duplicateAccounts: cause instanceof DirectLinkDuplicateError })
     .where(
       and(
         eq(intents.id, id),

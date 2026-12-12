@@ -7,5 +7,5 @@ export function financePostingDay(timezone: string) {
   const date = financeTransactions.transactionDate;
   return sql<string>`CASE WHEN ${date} ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'
     THEN ${date}
-    ELSE to_char(${date}::timestamptz AT TIME ZONE ${timezone}, 'YYYY-MM-DD') END`;
+    WHEN ${date} ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}T' AND pg_input_is_valid(${date}, 'timestamp with time zone') THEN to_char(${date}::timestamptz AT TIME ZONE ${timezone}, 'YYYY-MM-DD') END`;
 }

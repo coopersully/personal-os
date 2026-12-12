@@ -9,6 +9,7 @@ import {
   financeBudgetVersions,
   financeCategories,
   financeEconomicEvents,
+  financeProviderItems,
   financeRecurringObligations,
   financeReimbursementMatches,
   financeReimbursements,
@@ -856,10 +857,41 @@ describe.sequential("Canonical budget status category room", () => {
       .set({ provider: "plaid", lastSyncedAt: now, syncState: "current" })
       .where(eq(financeAccounts.id, f.account.id));
     const before = await readRoom(f);
-    expect(before.reasons).not.toContain("source_not_current");
+    expect(before.reasons).toContain("source_not_current");
+    const item = required(
+      (
+        await database.db
+          .insert(financeProviderItems)
+          .values({
+            userId: f.owner.id,
+            provider: "plaid",
+            providerItemId: crypto.randomUUID(),
+            syncState: "current",
+            lastSyncedAt: now,
+            encryptedCredentials: {
+              ciphertext: "fixture",
+              iv: "fixture",
+              tag: "fixture",
+              version: 1,
+            },
+          })
+          .returning()
+      )[0],
+    );
+    await database.db
+      .update(financeAccounts)
+      .set({
+        providerItemId: item.providerItemId,
+        providerItemRecordId: item.id,
+        providerAccountId: "linked",
+        status: "connected",
+      })
+      .where(eq(financeAccounts.id, f.account.id));
+    const connected = await readRoom(f);
+    expect(connected.reasons).not.toContain("source_not_current");
     expect(before.categories[0]?.observedCents).toBe(1000);
     await transaction(f, { transactionDate: "2020-01-01" });
-    expect((await readRoom(f)).revision).toBe(before.revision);
+    expect((await readRoom(f)).revision).toBe(connected.revision);
     const revised = required(
       (
         await database.db
@@ -871,7 +903,7 @@ describe.sequential("Canonical budget status category room", () => {
     );
     expect(revised.contextualRevision).toBe(relevant.contextualRevision + 1n);
     const after = await readRoom(f);
-    expect(after.revision).not.toBe(before.revision);
+    expect(after.revision).not.toBe(connected.revision);
     expect(after.categories[0]?.observedCents).toBe(1000);
     await database.db
       .update(financeAccounts)

@@ -12,6 +12,7 @@ import {
   domainProfiles,
   executionPolicySettings,
   financeAccountConnections,
+  financeAccountGaps,
   financeAccounts,
   financeAgentActionReviews,
   financeAlerts,
@@ -4174,6 +4175,12 @@ describe.sequential("finance service", () => {
       .update(financeAccounts)
       .set({
         syncCursor: "preserved-account-cursor",
+        syncErrorCode: "plaid_account_missing_from_item",
+        syncError: "Missing account",
+        syncErrorCategory: "authorization",
+        syncFailureCount: 1,
+        syncRecovery: "reconnect",
+        syncState: "blocked",
         name: "My renamed checking",
         status: "needs_reauth",
         nextSyncAt: null,
@@ -4225,6 +4232,12 @@ describe.sequential("finance service", () => {
       { accountId: account.id, authorizationVerified: true, synchronizationScheduled: true },
     );
     await service.completePlaidReconnect(account.id, input, authorization);
+    expect(
+      await database.db
+        .select()
+        .from(financeAccountGaps)
+        .where(eq(financeAccountGaps.accountId, account.id)),
+    ).toMatchObject([{ previousCursor: null, restoredAt: null, itemRecordId: item.id }]);
     expect(exchangePublicToken).toHaveBeenCalledExactlyOnceWith("initial-token");
     expect(getItem).toHaveBeenCalledOnce();
     const [savedItem] = await database.db

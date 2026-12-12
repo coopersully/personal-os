@@ -210,6 +210,7 @@ import {
 import { financePostingDay } from "./finance/posting-day.js";
 import { createProfileBudgetService } from "./finance/profile-budget-service.js";
 import { appendFinanceProfile } from "./finance/profile-writer.js";
+import { rememberLegacyGaps } from "./finance/provider-history-gaps.js";
 import { retireSettlementLinks } from "./finance/provider-removal.js";
 import { createFinanceProviderTransactionEvidenceService } from "./finance/provider-transaction-evidence-service.js";
 import { receiptAccess } from "./finance/receipt-access.js";
@@ -5749,6 +5750,8 @@ export function createFinanceService({
               "The selected account is unavailable in this bank authorization.",
             );
           await requireFinanceExecution(tx, context, now());
+          // Reconnect clears errors on all attached siblings before their next sync.
+          await rememberLegacyGaps(tx, lockedItem.id, accounts, now());
           const reset = {
             nextSyncAt: now(),
             syncState: "stale" as const,

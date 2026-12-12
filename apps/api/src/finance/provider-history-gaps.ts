@@ -75,3 +75,46 @@ function historyBlock(row: { currency: string | null; from: string; through: str
     syncState: "blocked",
   } as const;
 }
+
+export const missingAccountCode = "plaid_account_missing_from_item";
+
+export function rememberLegacyGaps(
+  tx: Pick<Database, "insert">,
+  itemId: string,
+  rows: Array<typeof account.$inferSelect>,
+  at: Date,
+) {
+  return rememberGaps(
+    tx,
+    itemId,
+    rows.filter((row) => row.syncErrorCode === missingAccountCode),
+    null,
+    at,
+  );
+}
+
+// Preserve the earliest safe checkpoint through repeated omissions and
+// interrupted attempts. Null means no known safe checkpoint. An initial sync
+// and an empty cursor are both known starts, never replay tokens.
+export async function rememberGaps(
+  tx: Pick<Database, "insert">,
+  itemId: string,
+  rows: Array<typeof account.$inferSelect>,
+  previousCursor: string | null,
+  at: Date,
+) {
+  if (!rows.length) return;
+  await tx
+    .insert(gap)
+    .values(
+      rows.map((row) => ({
+        userId: row.userId,
+        accountId: row.id,
+        itemRecordId: itemId,
+        previousCursor,
+        lastObservedAt: row.lastSyncedAt,
+        missingAt: at,
+      })),
+    )
+    .onConflictDoNothing();
+}

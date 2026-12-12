@@ -1129,11 +1129,24 @@ describe.sequential("finance service", () => {
       .insert(mailThreads)
       .values(
         Array.from({ length: 20 }, (_, i) =>
-          thread(["USD 12x34", "USD 1234", "EUR 12.34", "12.34", "USD 112.34"][i % 5] ?? "", i),
+          thread(
+            [
+              "USD 12x34",
+              "USD 1234",
+              "EUR 12.34",
+              "12.34",
+              "USD 112.34",
+              "USD 12.345",
+              "USD 12.34,50",
+              "1,12.34 USD",
+              "1.12.34 USD",
+            ][i % 9] ?? "",
+            i,
+          ),
         ),
       );
     expect((await review(principal, transaction.id, input)).evidence.status).toBe("no_match");
-    await db.insert(mailThreads).values(thread("USD 12.34", 1000));
+    await db.insert(mailThreads).values(thread("USD 12.34.", 1000));
     const one = await review(principal, transaction.id, input);
     expect(one.evidence).toMatchObject({
       status: "matched",
@@ -1141,7 +1154,7 @@ describe.sequential("finance service", () => {
       confidence: 0,
     });
     expect(JSON.stringify(one.evidence)).not.toMatch(/Private|Secret|sender/);
-    await db.insert(mailThreads).values(thread("12.34 USD", 2000));
+    await db.insert(mailThreads).values(thread("12.34 USD, paid", 2000));
     expect((await review(principal, transaction.id, input)).evidence.status).toBe("conflicting");
     search.mockImplementationOnce(async (...args) => {
       const result = await mail.searchReceiptCandidates(...args);

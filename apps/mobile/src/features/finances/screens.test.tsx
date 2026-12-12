@@ -2487,6 +2487,66 @@ it("offers direct approval for an unassigned transaction with a suggested catego
   );
 });
 
+it("isolates an uncertain transaction message from another attachment and general chat", async () => {
+  h.params = { view: "Conversation", transactionId: transaction.id };
+  h.api.sendFinanceConversationMessage.mockRejectedValueOnce(new Error("lost"));
+  const view = mount(<FinanceAssistantScreen />);
+  await screen.findByText("Corner market · $42.00");
+  fireEvent.change(screen.getByLabelText("Message nohmi"), {
+    target: { value: "Please check this" },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Send message" }));
+  await waitFor(() => expect(h.error).toHaveBeenCalled());
+  const first = h.api.sendFinanceConversationMessage.mock.calls[0][0];
+  const rerender = () =>
+    view.rerender(
+      <QueryClientProvider client={view.client}>
+        <FinanceAssistantScreen />
+      </QueryClientProvider>,
+    );
+  h.params = { view: "Conversation", transactionId: "other" };
+  rerender();
+  expect(screen.getByLabelText("Message nohmi")).toHaveProperty("value", "");
+  h.params = { view: "Conversation" };
+  rerender();
+  expect(screen.getByLabelText("Message nohmi")).toHaveProperty("value", "");
+  fireEvent.click(screen.getByRole("button", { name: "Resume previous draft" }));
+  expect(h.setParams).toHaveBeenCalledWith({ transactionId: transaction.id });
+  h.params = { view: "Conversation", transactionId: transaction.id };
+  rerender();
+  expect(screen.getByLabelText("Message nohmi")).toHaveProperty("value", "Please check this");
+  fireEvent.click(screen.getByRole("button", { name: "Send message" }));
+  await waitFor(() =>
+    expect(h.api.sendFinanceConversationMessage.mock.calls[1]?.[0]).toEqual(first),
+  );
+});
+it("keeps identical text in another context when a late receipt settles", async () => {
+  h.params = { view: "Conversation", transactionId: transaction.id };
+  let finish!: () => void;
+  h.api.sendFinanceConversationMessage.mockImplementationOnce(
+    () =>
+      new Promise<void>((resolve) => {
+        finish = resolve;
+      }),
+  );
+  const view = mount(<FinanceAssistantScreen />);
+  await screen.findByText("Corner market · $42.00");
+  const type = () =>
+    fireEvent.change(screen.getByLabelText("Message nohmi"), { target: { value: "Same words" } });
+  type();
+  fireEvent.click(screen.getByRole("button", { name: "Send message" }));
+  h.params = { view: "Conversation" };
+  view.rerender(
+    <QueryClientProvider client={view.client}>
+      <FinanceAssistantScreen />
+    </QueryClientProvider>,
+  );
+  type();
+  await act(async () => finish());
+  expect(screen.getByLabelText("Message nohmi")).toHaveProperty("value", "Same words");
+  expect(h.setParams).not.toHaveBeenCalledWith({ transactionId: undefined });
+});
+
 it("uses a new delivery key when an uncertain draft loses its attachment", async () => {
   h.params = { view: "Conversation", transactionId: transaction.id };
   h.api.sendFinanceConversationMessage.mockRejectedValueOnce(new Error("offline"));
@@ -2496,6 +2556,7 @@ it("uses a new delivery key when an uncertain draft loses its attachment", async
   fireEvent.click(screen.getByRole("button", { name: "Send message" }));
   await waitFor(() => expect(h.error).toHaveBeenCalled());
   const first = h.api.sendFinanceConversationMessage.mock.calls[0][0];
+  fireEvent.click(screen.getByRole("button", { name: "Remove transaction attachment" }));
   h.params = { view: "Conversation" };
   view.rerender(
     <QueryClientProvider client={view.client}>

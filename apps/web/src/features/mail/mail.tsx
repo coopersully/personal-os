@@ -71,7 +71,7 @@ import { formatRelativeTime } from "../../lib/time-format.js";
 import { useFeedbackMutation } from "../../lib/use-feedback-mutation.js";
 import { visibleConnectorRefreshInterval } from "../connections/health.js";
 import { type ComposeIntent, FloatingMailComposer } from "./floating-compose.js";
-import { useMailLayoutPreferences } from "./layout-preferences";
+import { useMacMailSplit, useMailLayoutPreferences } from "./layout-preferences";
 import { AddMessageToList } from "./managed-lists";
 import { managedMailViews } from "./managed-navigation";
 import { ManagedMailPage } from "./managed-page";
@@ -374,6 +374,7 @@ function MailInbox({ user }: { user: User }) {
     () => ({ "mail-list": listWidth, "mail-reader": 100 - listWidth }),
     [listWidth],
   );
+  const splitRefs = useMacMailSplit(conversationLayout === "split", readerLayout);
   const messages = useQuery({
     enabled: Boolean(selected),
     queryFn: () => api.listMailMessages(selected?.id as string),
@@ -532,6 +533,7 @@ function MailInbox({ user }: { user: User }) {
         <QueryFeedback query={threads} title="Couldn’t refresh conversations." staleOnly />
         <QueryFeedback query={setup} title="Couldn’t load sending accounts." />
         <ResizablePanelGroup
+          {...splitRefs}
           className={`mail-workspace mail-workspace--${conversationLayout} mail-workspace--${selectedId ? "reader" : "list"}`}
           key={layoutSettings.isPending ? "loading-preferences" : "ready"}
           defaultLayout={readerLayout}

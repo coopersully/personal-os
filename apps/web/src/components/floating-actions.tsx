@@ -3,6 +3,7 @@ import * as m from "motion/react-m";
 import { type ComponentProps, forwardRef, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
+import { hasGlass } from "@/features/desktop/glass";
 import { cn } from "@/lib/utils";
 
 /** Shared visual shell; the workspace owns placement and the opened workflow. */
@@ -21,20 +22,28 @@ export function FloatingActionRegion({
 
 export function FloatingActionButton({
   label,
+  macLabel,
   className,
   ...props
-}: Omit<ComponentProps<typeof Button>, "aria-label" | "size" | "variant"> & { label: string }) {
+}: Omit<ComponentProps<typeof Button>, "aria-label" | "size" | "variant"> & {
+  label: string;
+  macLabel?: string;
+}) {
+  const title = hasGlass() ? macLabel : undefined;
   return (
     <TooltipProvider delayDuration={400}>
       <Tooltip>
         <TooltipTrigger asChild>
           <Button
             {...props}
-            aria-label={label}
+            aria-label={title && !label.startsWith(title) ? title : label}
+            data-mac-action={title}
             className={cn("floating-actions__button", className)}
             size="icon"
             variant="ghost"
-          />
+          >
+            {title ?? props.children}
+          </Button>
         </TooltipTrigger>
         <TooltipContent side="top" sideOffset={8}>
           {label}

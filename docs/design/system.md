@@ -313,6 +313,14 @@ colors, raw color utilities, or a second spacing scale.
 | Navigation | Active navigation keeps the same geometry as inactive navigation and uses the solid form of its icon; inactive items use the outline form. |
 | Motion | Motion confirms a spatial change and stays brief. It never conveys the only signal of urgency, completion, or error. Respect reduced motion. |
 
+The main Mac window has a narrow exception to the effects and primary color rules.
+When AppKit supplies Liquid Glass, use the system material for the workspace rail,
+grouped toolbar controls, search, segmented navigation, the agent composer and
+primary creation or editor controls. System buttons may use the Mac accent and
+system type. Keep the page heading on the canvas. Avoid nesting glass and retain
+opaque cards, messages, dialogs, grids and lists. Keep the web action as the
+single focus and accessibility target. Other hosts keep the shared treatments.
+
 Calendar grids use one-pixel `--line` separators owned by the grid container. A
 day cell must not add a second coincident border, and current or selected-day
 color may not replace the grid surface or obscure its time rules.
@@ -675,7 +683,10 @@ Contextual search and filters can occupy a second row. Mobile page sheets contai
 page navigation only: account, password, and sign-out controls belong in Settings.
 Rows preserve leading icons, truncated labels, and end-aligned metadata with 44px
 touch targets.
-Desktop placement remains workspace-specific.
+Desktop placement remains workspace-specific. In a Mac window above 900 px
+with native glass, Choose date and New event share Calendar's page controls
+so they leave the last day of the grid unobstructed. Below that width they
+return to the floating group.
 
 The feature owns positioning, safe-area/mobile-dock clearance, and the opened
 workflow; the shared block owns appearance and targets. Do not move either action

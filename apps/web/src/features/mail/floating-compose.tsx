@@ -34,6 +34,7 @@ import {
 import { Field, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
+import { hasGlass } from "@/features/desktop/glass";
 import { api } from "../../api.js";
 import { useConfirmAction } from "../../components/confirm-action.js";
 import { FeedbackForm } from "../../components/feedback-form.js";
@@ -435,6 +436,7 @@ export function FloatingMailComposer({
           <FloatingActions aria-label="Mail actions">
             <FloatingActionButton
               label="Compose a message"
+              macLabel="Compose"
               onClick={() => openComposer()}
               ref={triggerRef}
             >
@@ -707,48 +709,58 @@ export function FloatingMailComposer({
               ) : null}
             </FeedbackForm>
           </ResponsiveDialogBody>
-          <ResponsiveDialogFooter className="mail-floating-compose__footer">
-            <span aria-live="polite">
-              {saveState === "saving" ? "Saving…" : saveState === "saved" ? "Saved" : ""}
-            </span>
-            <ResponsiveDialogActions>
-              <Button
-                disabled={
-                  accountsState !== "ready" ||
-                  !accountId ||
-                  saveState === "saving" ||
-                  sendUncertain ||
-                  createUncertain
-                }
-                onClick={() => {
-                  setSaveState("saving");
-                  void persist()
-                    .then(() => toast.success("Draft saved"))
-                    .catch((caught) => {
-                      setSaveState("idle");
-                      setOperationFeedback(
-                        classifyMutationError(caught, { action: "save the draft", form: true }),
-                      );
-                    });
-                }}
-                variant="secondary"
-              >
-                Save draft
-              </Button>
-              <Button
-                disabled={
-                  selectedAccount?.sendCapability !== "available" ||
-                  sending ||
-                  sendUncertain ||
-                  createUncertain
-                }
-                form="mail-compose-form"
-                type="submit"
-              >
-                Review and send
-              </Button>
-            </ResponsiveDialogActions>
-          </ResponsiveDialogFooter>
+          {!(
+            hasGlass() &&
+            accountsState === "ready" &&
+            !available.length &&
+            !dirty &&
+            saveState === "idle" &&
+            !sendUncertain &&
+            !createUncertain
+          ) && (
+            <ResponsiveDialogFooter className="mail-floating-compose__footer">
+              <span aria-live="polite">
+                {saveState === "saving" ? "Saving…" : saveState === "saved" ? "Saved" : ""}
+              </span>
+              <ResponsiveDialogActions>
+                <Button
+                  disabled={
+                    accountsState !== "ready" ||
+                    !accountId ||
+                    saveState === "saving" ||
+                    sendUncertain ||
+                    createUncertain
+                  }
+                  onClick={() => {
+                    setSaveState("saving");
+                    void persist()
+                      .then(() => toast.success("Draft saved"))
+                      .catch((caught) => {
+                        setSaveState("idle");
+                        setOperationFeedback(
+                          classifyMutationError(caught, { action: "save the draft", form: true }),
+                        );
+                      });
+                  }}
+                  variant="secondary"
+                >
+                  Save draft
+                </Button>
+                <Button
+                  disabled={
+                    selectedAccount?.sendCapability !== "available" ||
+                    sending ||
+                    sendUncertain ||
+                    createUncertain
+                  }
+                  form="mail-compose-form"
+                  type="submit"
+                >
+                  Review and send
+                </Button>
+              </ResponsiveDialogActions>
+            </ResponsiveDialogFooter>
+          )}
         </ResponsiveDialogContent>
       </ResponsiveDialog>
       <ResponsiveDialog

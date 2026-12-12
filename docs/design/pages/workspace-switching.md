@@ -23,7 +23,14 @@ as the other workspaces. Settings is a separate neutral link pinned
 to the bottom and stays selected throughout account utilities. Route ownership
 controls selection, so Reminders continues to highlight Tasks.
 
-The narrow selector is a standard shadcn `DropdownMenu`. It does not preview routes,
+The Mac window with native glass uses an AppKit menu for compact switching.
+Use the manifest order, a system checkmark for the current destination and
+separators before the workspace settings shortcuts and the rail restore action.
+The account initial opens Profile, Connections and Security. Dismissing either
+menu leaves the route alone. The ordinary rail links keep their accessible names.
+When the rail is minimized, reserve space beside the title for the switcher.
+
+On other hosts the narrow selector is a standard shadcn `DropdownMenu`. It does not preview routes,
 mount destination trees, show live summaries, or move a custom hover indicator.
 The menu is for choosing a destination, not inspecting one.
 
@@ -69,7 +76,7 @@ Desktop links navigate on activation only. Hover and focus expose their labels
 without navigating or prefetching destination data. Normal Tab navigation, Enter,
 and browser link actions remain available. The active link has `aria-current="page"`.
 
-For the narrow selector:
+For the shared web selector:
 
 1. Opening the selector performs no route data prefetch and does not change the
    visible workspace.

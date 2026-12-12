@@ -74,6 +74,9 @@ import {
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
+import { WorkspaceHeaderControls } from "@/components/workspace-header-controls";
+import { hasGlass } from "@/features/desktop/glass";
+import { useMediaQuery } from "@/hooks/use-media-query";
 import { api } from "../../api.js";
 import { FeedbackForm } from "../../components/feedback-form.js";
 import { invalidateMaterial } from "../../lib/material-queries.js";
@@ -109,6 +112,7 @@ export function CalendarFloatingNav({
   timeZone,
   user,
 }: CalendarFloatingNavProps) {
+  const wide = useMediaQuery("(min-width: 901px)");
   const [mode, setMode] = useState<FloatingMode>("closed");
   const dateTrigger = useRef<HTMLButtonElement>(null);
   const createTrigger = useRef<HTMLButtonElement>(null);
@@ -127,22 +131,32 @@ export function CalendarFloatingNav({
     }
   }, [draft]);
 
+  const controls = (
+    <FloatingActions aria-label="Calendar actions" className="calendar-floating-nav__pill">
+      <FloatingActionButton label="Choose date" onClick={() => open("date")} ref={dateTrigger}>
+        <CalendarIcon aria-hidden="true" />
+      </FloatingActionButton>
+      <FloatingActionButton
+        label="Create event"
+        macLabel="New event"
+        onClick={() => open("create")}
+        ref={createTrigger}
+      >
+        <PlusIcon aria-hidden="true" />
+      </FloatingActionButton>
+    </FloatingActions>
+  );
   return (
     <>
-      <FloatingActionRegion align="end" className="calendar-floating-nav" data-mode="closed">
-        <FloatingActions aria-label="Calendar actions" className="calendar-floating-nav__pill">
-          <FloatingActionButton label="Choose date" onClick={() => open("date")} ref={dateTrigger}>
-            <CalendarIcon aria-hidden="true" />
-          </FloatingActionButton>
-          <FloatingActionButton
-            label="Create event"
-            onClick={() => open("create")}
-            ref={createTrigger}
-          >
-            <PlusIcon aria-hidden="true" />
-          </FloatingActionButton>
-        </FloatingActions>
-      </FloatingActionRegion>
+      {wide && hasGlass() ? (
+        <WorkspaceHeaderControls label="Calendar creation and date">
+          {controls}
+        </WorkspaceHeaderControls>
+      ) : (
+        <FloatingActionRegion align="end" className="calendar-floating-nav" data-mode="closed">
+          {controls}
+        </FloatingActionRegion>
+      )}
       {eventDetails}
       <ResponsiveDialog
         open={mode !== "closed" && !eventDetails}

@@ -52,7 +52,7 @@ export function RemindersCreateButton({ onCreate }: { onCreate: () => void }) {
   return (
     <FloatingActionRegion align="end">
       <FloatingActions aria-label="Reminder actions">
-        <FloatingActionButton label="New reminder" onClick={onCreate}>
+        <FloatingActionButton label="New reminder" macLabel="New reminder" onClick={onCreate}>
           <PlusIcon aria-hidden="true" />
         </FloatingActionButton>
       </FloatingActions>

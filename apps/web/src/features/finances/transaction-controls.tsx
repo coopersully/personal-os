@@ -146,7 +146,7 @@ export function FinanceTransactionControls({
   const createAction = canCreate ? (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <FloatingActionButton label="Add in Transactions">
+        <FloatingActionButton label="Add in Transactions" macLabel="Add">
           <PlusIcon />
         </FloatingActionButton>
       </DropdownMenuTrigger>

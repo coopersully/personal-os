@@ -5,6 +5,7 @@ import { api } from "@/api";
 import { ArrowUpIcon, ChevronDownIcon } from "@/components/icons";
 import { Button } from "@/components/ui/button";
 import { InputGroup, InputGroupAddon, InputGroupTextarea } from "@/components/ui/input-group";
+import { hasGlass } from "@/features/desktop/glass";
 import { decisionTagPrefix, useMailDecisionTag } from "@/features/mail/decision-chat";
 import { type ChatDecision, decisionReply } from "@/features/reviews/decision-reply";
 import { DemoDecisions } from "@/features/reviews/demo-decisions";
@@ -17,7 +18,15 @@ export function isLocalChatDemo(email: string) {
   );
 }
 
-export function DemoConversation({ userId, timeZone }: { userId: string; timeZone: string }) {
+export function DemoConversation({
+  userId,
+  timeZone,
+  embedded = false,
+}: {
+  userId: string;
+  timeZone: string;
+  embedded?: boolean;
+}) {
   const [rows, setRows] = useState<TextMessage[]>([]);
   const [thinking, setThinking] = useState(false);
   const [nextCheckAt, setNextCheckAt] = useState<string>();
@@ -35,7 +44,7 @@ export function DemoConversation({ userId, timeZone }: { userId: string; timeZon
     setDomain(value);
     setCount(size);
   }, []);
-  const [linked, setLinked] = useState(true);
+  const [linked, setLinked] = useState(() => !(embedded && hasGlass()));
   const [sending, setSending] = useState(false);
   useEffect(() => {
     let active = true;
@@ -117,7 +126,7 @@ export function DemoConversation({ userId, timeZone }: { userId: string; timeZon
     }
   }
   return (
-    <div className="mx-auto flex h-full min-h-0 w-full max-w-3xl flex-1 flex-col gap-3 pb-3">
+    <div className="demo-conversation mx-auto flex h-full min-h-0 w-full max-w-3xl flex-1 flex-col gap-3 pb-3">
       <p className="text-xs text-muted-foreground">
         {online ? "Local demo · Claude" : "Local demo · Claude disconnected"}
       </p>
@@ -131,16 +140,18 @@ export function DemoConversation({ userId, timeZone }: { userId: string; timeZon
         )}
       </div>
       <div
-        className="flex max-h-[65%] min-h-0 flex-col rounded-xl"
+        className="chat-decision-group flex max-h-[65%] min-h-0 flex-col rounded-xl"
         style={
-          domain && linked ? { border: `1px solid var(--workspace-${domain}-accent)` } : undefined
+          domain && linked && !hasGlass()
+            ? { border: `1px solid var(--workspace-${domain}-accent)` }
+            : undefined
         }
       >
         {domain && (
           <Button
             variant="ghost"
             size="sm"
-            className="w-full justify-between text-muted-foreground"
+            className="chat-decision-toggle w-full justify-between text-muted-foreground"
             disabled={sending || !!attempt.current}
             aria-expanded={linked}
             onClick={() => {
@@ -148,11 +159,12 @@ export function DemoConversation({ userId, timeZone }: { userId: string; timeZon
               setLinked(!linked);
             }}
           >
-            {count === 1 ? "1 item needs your decision" : count + " items need your decision"}
+            {count === 1 ? "1 item needs your decision" : `${count} items need your decision`}
             <ChevronDownIcon className={linked ? "rotate-180" : undefined} />
           </Button>
         )}
         <div
+          data-chat-decisions=""
           hidden={!!domain && !linked}
           data-fading-scroll=""
           className={`min-h-0 overflow-y-auto ${domain && linked ? "[&_.decision-card]:border-0" : ""}`}

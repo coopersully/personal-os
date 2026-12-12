@@ -30,6 +30,7 @@ import {
   ComboboxTrigger,
 } from "@/components/ui/combobox";
 import { InputGroupAddon } from "@/components/ui/input-group";
+import { hasGlass } from "@/features/desktop/glass";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { parseCalendarDateQuery } from "../calendar/search-date";
 import { useWorkspacePreferences } from "../workspace-settings/preferences";
@@ -336,7 +337,7 @@ function FinderInput({
     <ComboboxInput
       ref={registerInput}
       aria-label={label}
-      placeholder=""
+      placeholder={hasGlass() ? label : ""}
       showTrigger={false}
       className="workspace-finder-input w-full rounded-full"
       onClick={() => setOpen(true)}

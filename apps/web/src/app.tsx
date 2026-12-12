@@ -17,6 +17,7 @@ import {
 } from "./features/calendar/day-timeline.js";
 import { calendarEventColorStyle } from "./features/calendar/event-color.js";
 import { useCalendarOccurrenceUpdate } from "./features/calendar/occurrence-update.js";
+import { hasGlass, showGlassMenu } from "./features/desktop/glass.js";
 import { LoginDestination } from "./features/public-site/login-destination";
 import { GoalProgressEditor } from "./features/settings/goal-progress-editor.js";
 import { RecordDateEditor } from "./features/settings/record-date-editor";
@@ -170,6 +171,7 @@ import {
   MonitorIcon,
   MoonIcon,
   PaintBrushIcon,
+  PanelLeftIcon,
   PauseIcon,
   PinIcon,
   PlayIcon,
@@ -1479,7 +1481,14 @@ function AuthenticatedApp({ user }: { user: User }) {
         data-rail-collapsed={!isMobileWorkspaceDock && railCollapsed ? "true" : undefined}
         data-sidebar-state={!isMobileWorkspaceDock && sidebarMode ? sidebarState : undefined}
         style={
-          sidebarMode ? ({ "--sidebar-width": `${sidebarWidth}px` } as CSSProperties) : undefined
+          sidebarMode
+            ? ({
+                "--sidebar-width":
+                  sidebarState === "expanded"
+                    ? "var(--sidebar-expanded-width)"
+                    : `${sidebarWidth}px`,
+              } as CSSProperties)
+            : undefined
         }
       >
         <a className="skip-link" href="#main-content">
@@ -1543,6 +1552,23 @@ function AuthenticatedApp({ user }: { user: User }) {
               <span className="truncate text-sm font-semibold">
                 {sidebarMode === "settings" ? "Settings" : activeWorkspace?.label}
               </span>
+              {hasGlass() && !(railCollapsed && sidebarState === "collapsed") && (
+                <ActionButton
+                  size="icon-sm"
+                  variant="ghost"
+                  aria-label={sidebarState === "expanded" ? "Collapse sidebar" : "Expand sidebar"}
+                  aria-controls="app-sidebar"
+                  aria-expanded={sidebarState === "expanded"}
+                  onClick={() =>
+                    updateSidebarWidth(
+                      sidebarState === "expanded" ? collapsedSidebarWidth : defaultSidebarWidth,
+                      true,
+                    )
+                  }
+                >
+                  <PanelLeftIcon aria-hidden="true" />
+                </ActionButton>
+              )}
             </ShadcnSidebarHeader>
             <ShadcnSidebarContent
               className={`sidebar__content${sidebarMode ? " sidebar__content--context" : " sidebar__content--app"}`}
@@ -1705,7 +1731,6 @@ function AuthenticatedApp({ user }: { user: User }) {
                 todayBrief={todayBrief.data}
                 togglePin={togglePin}
                 user={user}
-                weather={weather.data}
               />
             )
           }
@@ -2189,7 +2214,6 @@ function WorkspaceAppBarForRoute({
   todayBrief,
   togglePin,
   user,
-  weather,
   workspaceSwitcher,
 }: {
   actionsRef: (element: HTMLDivElement | null) => void;
@@ -2201,7 +2225,6 @@ function WorkspaceAppBarForRoute({
   todayBrief: DailyBrief | undefined;
   togglePin: () => void;
   user: User;
-  weather: WeatherSnapshot | undefined;
   workspaceSwitcher: ReactNode;
 }) {
   const handleSearchAction = useWorkspaceSearchAction(setEditor);
@@ -2266,9 +2289,7 @@ function WorkspaceAppBarForRoute({
         search={<WorkspaceFinder workspace="mail" onAction={handleSearchAction} />}
       />
     ) : workspace === "finances" ? (
-      <>
-        <WorkspaceFinder workspace="finances" onAction={handleSearchAction} />
-      </>
+      <WorkspaceFinder workspace="finances" onAction={handleSearchAction} />
     ) : null;
 
   return (
@@ -2277,24 +2298,22 @@ function WorkspaceAppBarForRoute({
         actionsRef={actionsRef}
         compact={isMessages}
         actions={
-          <>
-            {"__TAURI_INTERNALS__" in window && (
-              <Tooltip>
-                <TooltipTrigger asChild>
-                  <ShadcnButton
-                    aria-label="Keep window on top"
-                    aria-pressed={pinned}
-                    onClick={togglePin}
-                    size="icon"
-                    variant={pinned ? "secondary" : "ghost"}
-                  >
-                    <PinIcon aria-hidden="true" weight={pinned ? "Filled" : "Outline"} />
-                  </ShadcnButton>
-                </TooltipTrigger>
-                <TooltipContent side="bottom">Keep window on top</TooltipContent>
-              </Tooltip>
-            )}
-          </>
+          "__TAURI_INTERNALS__" in window && (
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <ShadcnButton
+                  aria-label="Keep window on top"
+                  aria-pressed={pinned}
+                  onClick={togglePin}
+                  size="icon"
+                  variant={pinned ? "secondary" : "ghost"}
+                >
+                  <PinIcon aria-hidden="true" weight={pinned ? "Filled" : "Outline"} />
+                </ShadcnButton>
+              </TooltipTrigger>
+              <TooltipContent side="bottom">Keep window on top</TooltipContent>
+            </Tooltip>
+          )
         }
         attention={
           isSpatialCalendar ? (
@@ -2336,6 +2355,7 @@ function WorkspaceRail({
   user: User;
   weather: WeatherSnapshot | undefined;
 }) {
+  const navigate = useNavigate();
   const owner = navigationOwnerForLocation(pathname);
   return (
     <nav aria-label="Workspace navigation" className="workspace-rail" id="workspace-rail">
@@ -2372,6 +2392,24 @@ function WorkspaceRail({
         })}
       </div>
       <div className="workspace-rail__settings flex flex-col gap-2">
+        {hasGlass() && (
+          <ActionButton
+            className="mac-account"
+            size="icon"
+            variant="secondary"
+            aria-label="Account menu"
+            aria-haspopup="menu"
+            onClick={(event) =>
+              void showGlassMenu(event.currentTarget, [
+                { label: "Profile", run: () => navigate(settingsPath("profile")) },
+                { label: "Connections", run: () => navigate(settingsPath("connections")) },
+                { label: "Security", run: () => navigate(settingsPath("security")) },
+              ])
+            }
+          >
+            {user.email.slice(0, 1).toUpperCase()}
+          </ActionButton>
+        )}
         <Tooltip>
           <TooltipTrigger asChild>
             <ShadcnButton
@@ -2441,6 +2479,43 @@ function WorkspaceSwitcher({
       ? todayWeatherIcon(currentWeather, user.planningTimezone)
       : (workspace?.icon ?? GridIcon);
 
+  const navigate = useNavigate();
+  if (hasGlass()) {
+    const go = (path: string) => () => {
+      onNavigate();
+      navigate(path);
+    };
+    return (
+      <ActionButton
+        aria-label="Switch workspace"
+        aria-haspopup="menu"
+        className="sidebar__workspace-trigger workspace-navigation-item"
+        data-compact={compact || undefined}
+        size={compact ? "icon" : "default"}
+        variant="secondary"
+        onClick={(event) =>
+          void showGlassMenu(event.currentTarget, [
+            ...workspaceShortcuts.map(({ label, path, id }) => ({
+              label,
+              active: workspace?.id === id,
+              run: go(path),
+            })),
+            null,
+            { label: "Messages", active: pathname === "/messages", run: go("/messages") },
+            { label: "Settings", active: isSettings, run: go("/settings") },
+            null,
+            ...workspaceShortcuts
+              .filter((item) => item.id !== "today")
+              .map(({ label, id }) => ({ label: `${label} settings`, run: go(settingsPath(id)) })),
+            ...(onShowRail ? [null, { label: "Show workspace rail", run: onShowRail }] : []),
+          ])
+        }
+      >
+        <CurrentWorkspaceIcon aria-hidden="true" weight="Filled" />
+        {!compact && section}
+      </ActionButton>
+    );
+  }
   return (
     <ShadcnSidebarMenu>
       <ShadcnSidebarMenuItem>
@@ -2630,7 +2705,7 @@ function TodayPage({
 }) {
   const mobile = useMediaQuery("(max-width: 767px)");
   const [scheduleExpanded, setScheduleExpanded] = useState<boolean | null>(null);
-  const expanded = scheduleExpanded ?? !mobile;
+  const expanded = scheduleExpanded ?? (!mobile && !hasGlass());
   if (brief.isError && !brief.data)
     return <InlineError error={brief.error} retry={brief.refetch} />;
   if (brief.isPending || !brief.data) return <PageLoading workspace="today" />;

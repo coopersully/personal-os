@@ -5,12 +5,13 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { AgentChatPane } from "./agent-chat-pane.js";
 
-function TestPane() {
+function TestPane({ workspace = "tasks" }: { workspace?: string }) {
   const [target, setTarget] = useState<HTMLElement | null>(null);
   return (
     <>
       <nav ref={setTarget} />
       <AgentChatPane
+        workspace={workspace}
         content={<textarea aria-label="Message the manager" />}
         triggerTarget={target}
         userId="owner"
@@ -86,4 +87,34 @@ it("keeps chat usable when browser preference storage is blocked", async () => {
   await browser.click(screen.getByRole("button", { name: "Hide agent chat" }));
   await browser.click(screen.getByRole("button", { name: "Open agent chat" }));
   expect(screen.getByRole("textbox")).toBeVisible();
+});
+
+it("gives the Mac reader space while remembering separate chat choices", async () => {
+  vi.stubGlobal("webkit", { messageHandlers: { nohmiGlass: { postMessage: vi.fn() } } });
+  const browser = userEvent.setup();
+  const mail = render(<TestPane workspace="mail" />);
+  await browser.click(screen.getByRole("button", { name: "Open agent chat" }));
+  expect(screen.getByRole("heading", { name: "Mail chat" })).toBeVisible();
+  mail.unmount();
+  for (const workspace of ["calendar", "settings", "finances"]) {
+    const view = render(<TestPane workspace={workspace} />);
+    expect(screen.getByRole("button", { name: "Open agent chat" })).toBeVisible();
+    view.unmount();
+  }
+  const tasks = render(pane);
+  await browser.click(screen.getByRole("button", { name: "Hide agent chat" }));
+  tasks.unmount();
+  render(<TestPane workspace="mail" />);
+  expect(screen.getByRole("button", { name: "Hide agent chat" })).toBeVisible();
+});
+
+it("keeps an unsent draft when a Mac workspace temporarily hides the conversation", async () => {
+  vi.stubGlobal("webkit", { messageHandlers: { nohmiGlass: { postMessage: vi.fn() } } });
+  const browser = userEvent.setup();
+  const view = render(pane);
+  await browser.type(screen.getByRole("textbox"), "Come back to this");
+  view.rerender(<TestPane workspace="calendar" />);
+  expect(screen.queryByRole("textbox")).toBeNull();
+  view.rerender(pane);
+  expect(screen.getByRole("textbox")).toHaveValue("Come back to this");
 });

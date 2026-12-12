@@ -208,3 +208,26 @@ it("selects time segments for replacement and advances completed hours to minute
   expect(minute).toHaveFocus();
   vi.useRealTimers();
 });
+
+it("keeps Mac event creation clear of the week grid and restores focus after dismissal", async () => {
+  vi.stubGlobal("webkit", { messageHandlers: { nohmiGlass: { postMessage: vi.fn() } } });
+  const media = window.matchMedia;
+  vi.stubGlobal("matchMedia", (query: string) => ({
+    ...media?.(query),
+    matches: query === "(min-width: 901px)",
+    addEventListener: vi.fn(),
+    removeEventListener: vi.fn(),
+  }));
+  try {
+    const browser = userEvent.setup();
+    renderCalendar();
+    const trigger = screen.getByRole("button", { name: "New event" });
+    expect(trigger.closest(".workspace-header-controls")).not.toBeNull();
+    expect(trigger.closest(".floating-action-region")).toBeNull();
+    await browser.click(trigger);
+    await browser.keyboard("{Escape}");
+    await waitFor(() => expect(trigger).toHaveFocus());
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});

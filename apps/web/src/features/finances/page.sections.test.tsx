@@ -53,6 +53,7 @@ const api = vi.hoisted(() => ({
   getPlaidStatus: vi.fn(),
   exportFinanceData: vi.fn(),
   importFinanceCsv: vi.fn(),
+  previewFinanceImport: vi.fn(),
   listFinanceActionReviews: vi.fn(),
   listFinanceAlerts: vi.fn(),
   listFinanceIncomeStreams: vi.fn(),
@@ -1664,27 +1665,28 @@ it("shows a failed exact legacy review request instead of an unavailable record"
   expect(api.resolveFinanceReview).not.toHaveBeenCalled();
 });
 
+const meal = {
+  accountId: "checking",
+  editRevision: "a".repeat(64),
+  amount: 18.5,
+  category: null,
+  categoryConfidence: null,
+  categoryId: null,
+  categorySource: null,
+  createdAt: "2026-08-23T12:00:00.000Z",
+  date: "2026-08-23",
+  direction: "expense",
+  id: "meal",
+  merchant: "Cafe",
+  merchantId: null,
+  needsReview: true,
+  notes: "Lunch",
+  pending: false,
+  rawMerchant: "SQ CAFE",
+  updatedAt: "2026-08-23T12:00:00.000Z",
+};
 async function openCategoryDraft(section: string) {
-  const transaction = {
-    accountId: "checking",
-    editRevision: "a".repeat(64),
-    amount: 18.5,
-    category: null,
-    categoryConfidence: null,
-    categoryId: null,
-    categorySource: null,
-    createdAt: "2026-08-23T12:00:00.000Z",
-    date: "2026-08-23",
-    direction: "expense",
-    id: "meal",
-    merchant: "Cafe",
-    merchantId: null,
-    needsReview: true,
-    notes: "Lunch",
-    pending: false,
-    rawMerchant: "SQ CAFE",
-    updatedAt: "2026-08-23T12:00:00.000Z",
-  };
+  const transaction = { ...meal };
   api.getFinanceCategories.mockResolvedValue([
     {
       id: "dining",
@@ -2070,6 +2072,12 @@ it.each([
   {
     manualCreationVisible: undefined,
     isPending: false,
+    isError: false,
+    copy: "Manual import availability has not been confirmed.",
+  },
+  {
+    manualCreationVisible: undefined,
+    isPending: false,
     isError: true,
     copy: "Couldn’t check manual import availability.",
   },
@@ -2080,14 +2088,20 @@ it.each([
     copy: "Manual import is hidden.",
   },
 ])("keeps import task availability honest: $copy", async (state) => {
+  const reload = vi.fn();
   workspaceReadiness.mockReturnValue({
     ...state,
     error: new Error("Unavailable"),
     readiness: undefined,
-    reload: vi.fn(),
+    reload,
   });
   renderPage("/finances/transactions?financeTask=import&import=1");
   expect(await screen.findByText(state.copy, { exact: false })).toBeVisible();
+  if (state.isError) {
+    const recovery = within(screen.getByRole("region", { name: state.copy }));
+    fireEvent.click(recovery.getByRole("button", { name: "Try again" }));
+    expect(reload).toHaveBeenCalledOnce();
+  }
   expect(screen.queryByRole("dialog", { name: "Import transactions" })).not.toBeInTheDocument();
   expect(api.listFinanceTransactions).not.toHaveBeenCalled();
 });
@@ -2519,4 +2533,216 @@ it.each([
     expect(await within(detail).findByText(/Meals & groceries/)).toBeVisible();
     expect(within(detail).queryByText(/Loading category…/)).not.toBeInTheDocument();
   }
+});
+
+it.each([
+  ["pending_review", "Category submitted for review"],
+  ["needs_input", "More information is needed to change this category."],
+])("distinguishes a %s category submission from an applied change", async (status, message) => {
+  const { save, dialog } = await openCategoryDraft("transactions");
+  save.mockResolvedValueOnce({ status });
+  fireEvent.click(within(dialog).getByRole("button", { name: "Save category" }));
+  const result = await screen.findByText(message);
+  expect(result.closest("[data-sonner-toast]")).not.toBeNull();
+  expect(screen.queryByText("Category updated")).toBeNull();
+  expect(within(dialog).queryByText(message)).toBeNull();
+});
+
+it("can discard the category draft before splitting the updated transaction", async () => {
+  const { save, dialog, transaction } = await openCategoryDraft("transactions");
+  save.mockRejectedValueOnce(
+    new ApiClientError({ status: 409, code: "conflict", message: "changed" }),
+  );
+  api.getFinanceTransaction.mockResolvedValue({
+    data: { ...transaction, category: "Travel", merchant: "Station", editRevision: "c".repeat(64) },
+  });
+  fireEvent.click(within(dialog).getByRole("button", { name: "Save category" }));
+  const comparison = await screen.findByRole("dialog", { name: "Review transaction changes" });
+  fireEvent.click(within(comparison).getByRole("button", { name: "Use saved values" }));
+  expect(within(dialog).getByLabelText("Category")).toHaveValue("Travel");
+  fireEvent.click(within(dialog).getByRole("button", { name: "Split purchase" }));
+  expect(await screen.findByRole("dialog", { name: "Split Station" })).toBeVisible();
+  expect(save).toHaveBeenCalledOnce();
+});
+
+async function openImport() {
+  api.getFinanceOverview.mockResolvedValue({
+    ...(await api.getFinanceOverview()),
+    accounts: [
+      { id: "pay", name: "Pay account", provider: "paypal" },
+      { id: "send", name: "Sending", provider: "venmo" },
+    ],
+  });
+  renderPage("/finances/transactions?financeTask=import&import=1", false, true);
+  const dialog = await screen.findByRole("dialog", { name: "Import transactions" });
+  const destination = within(dialog).getByLabelText("Destination account");
+  fireEvent.change(destination, { target: { value: "pay" } });
+  const upload = within(dialog).getByLabelText("CSV export");
+  const select = (name: string, text: () => Promise<string>) =>
+    fireEvent.change(upload, { target: { files: [{ name, text }] } });
+  return {
+    dialog,
+    destination,
+    upload,
+    select,
+    submit: within(dialog).getByRole("button", { name: "Import CSV" }),
+  };
+}
+const duplicatePreview = {
+  importable: 0,
+  duplicates: 1,
+  unsupported: 0,
+  ambiguous: 0,
+  directionRepairs: 0,
+  revision: "a".repeat(64),
+};
+it("ignores an obsolete file read and refuses duplicate-only or unreadable export previews", async () => {
+  const { dialog, destination, upload, select, submit } = await openImport();
+  fireEvent.change(within(dialog).getByLabelText("Export provider"), {
+    target: { value: "venmo" },
+  });
+  expect(destination).toHaveValue("");
+  expect(within(dialog).queryByRole("option", { name: "Pay account" })).toBeNull();
+  fireEvent.change(destination, { target: { value: "send" } });
+  fireEvent.change(upload, { target: { files: [] } });
+  select("broken.csv", async () => {
+    throw new Error("Read failed");
+  });
+  expect(
+    (await screen.findByText("Couldn’t read that file. Choose it again.")).closest(
+      "[data-sonner-toast]",
+    ),
+  ).not.toBeNull();
+  expect(within(dialog).queryByText(/Couldn’t read/)).toBeNull();
+  expect(api.previewFinanceImport).not.toHaveBeenCalled();
+  let finish!: (csv: string) => void;
+  select(
+    "old.csv",
+    () =>
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
+  );
+  api.previewFinanceImport
+    .mockResolvedValueOnce(duplicatePreview)
+    .mockRejectedValueOnce(new Error("Bad header"));
+  select("new.csv", async () => "new export");
+  expect(await within(dialog).findByText(/0 new · 1 duplicates/)).toBeVisible();
+  await act(async () => finish("old export"));
+  expect(within(dialog).getByText("new.csv")).toBeVisible();
+  expect(api.previewFinanceImport).toHaveBeenCalledExactlyOnceWith({
+    accountId: "send",
+    provider: "venmo",
+    csv: "new export",
+  });
+  expect(submit).toBeDisabled();
+  select("invalid.csv", async () => "bad export");
+  expect(
+    await within(dialog).findByText("Choose a readable export from the selected provider."),
+  ).toBeVisible();
+  expect(submit).toBeDisabled();
+  expect(api.importFinanceCsv).not.toHaveBeenCalled();
+});
+
+it("locks a repair-only import while pending and renews the preview proof before a retry", async () => {
+  const { dialog, select, submit } = await openImport();
+  const repair = { ...duplicatePreview, directionRepairs: 1 };
+  const nextRevision = "b".repeat(64);
+  api.previewFinanceImport
+    .mockResolvedValueOnce(repair)
+    .mockResolvedValue({ ...repair, revision: nextRevision });
+  let reject!: (error: Error) => void;
+  api.importFinanceCsv
+    .mockImplementationOnce(
+      () =>
+        new Promise((_, fail) => {
+          reject = fail;
+        }),
+    )
+    .mockResolvedValue({ imported: 0, skipped: 1 });
+  select("repairs.csv", async () => "transfer export");
+  await within(dialog).findByText(/Restore the signed direction of 1 existing transfers/);
+  fireEvent.click(submit);
+  expect(await within(dialog).findByRole("button", { name: "Importing" })).toBeDisabled();
+  fireEvent.keyDown(document, { key: "Escape" });
+  expect(dialog).toBeVisible();
+  expect(api.importFinanceCsv).toHaveBeenCalledExactlyOnceWith({
+    accountId: "pay",
+    provider: "paypal",
+    csv: "transfer export",
+    previewRevision: repair.revision,
+  });
+  await act(async () => reject(new Error("Conflict")));
+  expect(
+    (await screen.findByText(/Couldn’t confirm the import/)).closest("[data-sonner-toast]"),
+  ).not.toBeNull();
+  expect(within(dialog).queryByText(/Couldn’t confirm/)).toBeNull();
+  await waitFor(() => expect(api.previewFinanceImport).toHaveBeenCalledTimes(2));
+  await waitFor(() => expect(submit).toBeEnabled());
+  fireEvent.click(submit);
+  const result = await screen.findByText(
+    "Imported 0 transactions. Skipped 1. Restored transfer directions.",
+  );
+  expect(result.closest("[data-sonner-toast]")).not.toBeNull();
+  expect(api.importFinanceCsv).toHaveBeenLastCalledWith({
+    accountId: "pay",
+    provider: "paypal",
+    csv: "transfer export",
+    previewRevision: nextRevision,
+  });
+  await waitFor(() => expect(submit).toBeDisabled());
+  fireEvent.keyDown(document, { key: "Escape" });
+  const reopen = await screen.findByRole("button", { name: "Import transactions" });
+  expect(screen.getByLabelText("Current route")).toHaveTextContent(
+    /^\/finances\/transactions\?financeTask=import$/,
+  );
+  fireEvent.click(reopen);
+  expect(await screen.findByRole("dialog", { name: "Import transactions" })).toBeVisible();
+});
+
+it("recovers a linked source without losing the requested transaction or editing a different row", async () => {
+  api.getFinanceTransaction
+    .mockRejectedValueOnce(new Error("offline"))
+    .mockResolvedValue({ outcome: "completed", data: meal });
+  renderPage("/finances/transactions?transactionId=meal");
+  const recovery = await screen.findByRole("region", { name: "Couldn’t load this material." });
+  fireEvent.click(within(recovery).getByRole("button", { name: "Try again" }));
+  const source = within(await screen.findByRole("region", { name: "Source transaction" }));
+  expect(source.getByText("Reported merchant: SQ CAFE")).toBeVisible();
+  expect(source.getByText("Lunch")).toBeVisible();
+  expect(api.getFinanceTransaction.mock.calls).toEqual([["meal"], ["meal"]]);
+  fireEvent.click(source.getByRole("button", { name: "Categorize" }));
+  const dialog = within(await screen.findByRole("dialog", { name: "Categorize Cafe" }));
+  fireEvent.click(dialog.getByRole("button", { name: "Cancel" }));
+  fireEvent.click(source.getByRole("button", { name: "View breakdown" }));
+  expect(await screen.findByRole("dialog", { name: "Split Cafe" })).toBeVisible();
+  expect(api.updateFinanceTransaction).not.toHaveBeenCalled();
+});
+
+it("offers context for uncategorized posted income and sends the selected record to both editors", () => {
+  const income = { ...meal, direction: "income" as const, currencyCode: "USD" };
+  const onBreakdown = vi.fn();
+  const onCategorize = vi.fn();
+  const cache = new QueryClient();
+  const details = (pending: boolean) => (
+    <QueryClientProvider client={cache}>
+      <MemoryRouter>
+        <TransactionDetails
+          canAddContext
+          isCategorizing={false}
+          onBreakdown={onBreakdown}
+          onCategorize={onCategorize}
+          transaction={{ ...income, pending }}
+        />
+      </MemoryRouter>
+    </QueryClientProvider>
+  );
+  const { rerender } = render(details(true));
+  expect(screen.queryByRole("button", { name: "Add context" })).toBeNull();
+  rerender(details(false));
+  expect(screen.getByRole("button", { name: "Add context" })).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: "Categorize" }));
+  fireEvent.click(screen.getByRole("button", { name: "Split purchase" }));
+  expect(onCategorize).toHaveBeenCalledExactlyOnceWith(income);
+  expect(onBreakdown).toHaveBeenCalledExactlyOnceWith(income);
 });

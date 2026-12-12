@@ -1844,3 +1844,108 @@ it.each([
       ),
   ).toBe(true);
 });
+
+it("keeps card history repair and sync accessible together and opens that card for editing", async () => {
+  api.listFinanceAccounts.mockResolvedValue({
+    ...(await api.listFinanceAccounts()),
+    accounts: [
+      {
+        ...account,
+        kind: "debt",
+        providerType: "credit",
+        providerSubtype: "credit card",
+        synchronization: {
+          ...account.synchronization,
+          state: "blocked",
+          failureCode: "plaid_account_history_gap",
+        },
+      },
+    ],
+  });
+  api.syncFinanceAccount.mockResolvedValue({});
+  mount(<FinanceAccountsPage />);
+  const rail = within(await screen.findByRole("region", { name: "Card accounts" }));
+  expect(rail.getByText("Check statements").closest("a")).toHaveAttribute(
+    "href",
+    "/finances/spending",
+  );
+  fireEvent.click(rail.getByRole("button", { name: "Sync account" }));
+  await waitFor(() => expect(api.syncFinanceAccount).toHaveBeenCalledExactlyOnceWith(account.id));
+  fireEvent.click(rail.getByRole("button", { name: "Account options for Shared checking" }));
+  const details = await screen.findByRole("dialog", { name: "Details for Shared checking" });
+  fireEvent.click(within(details).getByRole("button", { name: "Edit Shared checking" }));
+  expect(await screen.findByLabelText("Account name")).toHaveValue(account.name);
+  fireEvent.keyDown(document, { key: "Escape" });
+  await waitFor(() => expect(screen.queryByLabelText("Account name")).toBeNull());
+  expect(api.updateFinanceAccount).not.toHaveBeenCalled();
+});
+
+it("allows a missing export currency to be set only on the exact account from statement checks", async () => {
+  const paypal = {
+    ...account,
+    id: "payments",
+    name: "Payments",
+    provider: "paypal",
+    status: "manual",
+    currencyCode: null,
+  };
+  api.listFinanceAccounts.mockResolvedValue({
+    ...(await api.listFinanceAccounts()),
+    accounts: [account, paypal],
+  });
+  mount(<FinanceAccountsPage />, "/finances/accounts?accountId=payments");
+  const input = await screen.findByLabelText("Currency code");
+  expect(screen.getByLabelText("Account name")).toHaveValue(paypal.name);
+  const save = screen.getByRole("button", { name: "Save account" });
+  expect(save).toBeDisabled();
+  fireEvent.change(input, { target: { value: "usd" } });
+  expect(input).toHaveValue("USD");
+  fireEvent.click(save);
+  await waitFor(() =>
+    expect(api.updateFinanceAccount).toHaveBeenCalledExactlyOnceWith(paypal.id, {
+      expectedUpdatedAt: paypal.updatedAt,
+      currencyCode: "USD",
+      idempotencyKey: expect.any(String),
+    }),
+  );
+});
+
+it("explains how an export source gets activity and closes without creating a manual account", async () => {
+  mount(
+    <>
+      <FinanceCreateButton />
+      <FinanceAccountsPage />
+    </>,
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Add in Finances" }));
+  fireEvent.click(screen.getByRole("button", { name: "Account" }));
+  fireEvent.click(screen.getByRole("button", { name: "Track account manually" }));
+  fireEvent.change(screen.getByLabelText("Records from"), { target: { value: "venmo" } });
+  expect(screen.getByText(/Balances won’t sync automatically/)).toBeVisible();
+  fireEvent.keyDown(document, { key: "Escape" });
+  await waitFor(() => expect(screen.queryByLabelText("Records from")).toBeNull());
+  expect(api.createFinanceAccount).not.toHaveBeenCalled();
+});
+
+it("refreshes accounts after successful reauthorization without starting a second connection", async () => {
+  api.listFinanceAccounts.mockResolvedValue({
+    ...(await api.listFinanceAccounts()),
+    accounts: [
+      {
+        ...account,
+        status: "needs_reauth",
+        synchronization: { ...account.synchronization, state: "blocked" },
+      },
+    ],
+  });
+  mount(<FinanceAccountsPage />);
+  await screen.findByRole("button", { name: "Connect bank" });
+  const reconnect = plaidConnectProps.mock.calls.find(
+    ([props]) => props.accountId === account.id,
+  )?.[0];
+  expect(reconnect.label).toBe("Reconnect Shared checking");
+  api.listFinanceAccounts.mockClear();
+  await act(async () => reconnect.onConnected());
+  expect(api.listFinanceAccounts).toHaveBeenCalledOnce();
+  expect(api.createFinanceAccount).not.toHaveBeenCalled();
+});

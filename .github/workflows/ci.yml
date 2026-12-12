@@ -103,6 +103,8 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: 22
+      # The coverage contract exercises the installed runner and provider together.
+      - run: pnpm --filter . install --frozen-lockfile --ignore-scripts
       - run: pnpm check:repo
 
   lint-and-format:

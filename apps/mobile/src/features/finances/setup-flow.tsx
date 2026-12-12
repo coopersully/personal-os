@@ -44,6 +44,7 @@ import {
   TrackStep,
   versionLines,
 } from "./setup-budget";
+import { type SetupVersion, setupBudgetIntent } from "./setup-budget-intent";
 import { FinanceSetupFinished, type FinishedSummary } from "./setup-finished";
 import { MailAccountsStep } from "./setup-mail-accounts";
 import { leaveFinanceSetup as leave } from "./setup-navigation";
@@ -895,12 +896,18 @@ export function FinanceSetupFlow({ payOnly = false }: { payOnly?: boolean } = {}
       );
       return false;
     }
-    const slot = `${owner}:plan:${JSON.stringify(input)}`;
     const id = toast.loading("Approving your budget…");
+    let intent: Awaited<ReturnType<typeof setupBudgetIntent>> | undefined;
     try {
-      const created = await api.createFinanceBudget({ ...input, idempotencyKey: keyFor(slot) });
+      intent = await setupBudgetIntent(owner, input);
+      if (!current()) {
+        toast.dismiss(id);
+        return false;
+      }
+      if (intent.proposal) return await approveVersion(intent.proposal, id, intent);
+      const created = await api.createFinanceBudget({ ...input, idempotencyKey: intent.create });
       if (created.outcome !== "completed" || !created.data) {
-        if (created.outcome === "failed") keys.current.delete(slot);
+        if (created.outcome === "failed") await intent.finish();
         if (!current()) {
           toast.dismiss(id);
           return false;
@@ -908,25 +915,36 @@ export function FinanceSetupFlow({ payOnly = false }: { payOnly?: boolean } = {}
         toast.error(created.communication.headline || "Your budget wasn’t saved.", { id });
         return false;
       }
-      keys.current.delete(slot);
-      return await approveVersion(created.data, id);
+      await intent.remember(created.data);
+      return await approveVersion(created.data, id, intent);
     } catch (error) {
+      if (confirmedRejection(error)) await intent?.finish();
       return failedApproval(error, id);
     }
   }
 
-  /** Approves one saved budget version, updating the toast `id` to the confirmed outcome. */
-  async function approveVersion(version: FinanceBudgetVersion, id: string | number) {
+  async function approveVersion(
+    version: SetupVersion,
+    id: string | number,
+    intent?: Awaited<ReturnType<typeof setupBudgetIntent>>,
+  ) {
     try {
-      const approveSlot = `${owner}:approve:${version.id}`;
-      const result = await api.approveFinanceBudget({
+      const approval = {
         budgetVersionId: version.id,
         expectedVersion: version.version,
         expectedProfileVersionId: version.profileVersionId ?? null,
-        approvalSource: "user_instruction",
-        idempotencyKey: keyFor(approveSlot),
+        approvalSource: "user_instruction" as const,
+      };
+      intent ??= await setupBudgetIntent(owner, approval);
+      if (!current()) {
+        toast.dismiss(id);
+        return false;
+      }
+      const result = await api.approveFinanceBudget({
+        ...approval,
+        idempotencyKey: intent.approve,
       });
-      keys.current.delete(approveSlot);
+      if (result.outcome === "completed" || result.outcome === "failed") await intent.finish();
       if (!current()) {
         toast.dismiss(id);
         return false;
@@ -939,6 +957,7 @@ export function FinanceSetupFlow({ payOnly = false }: { payOnly?: boolean } = {}
       toast.success("Your budget is approved", { id });
       return true;
     } catch (error) {
+      if (confirmedRejection(error)) await intent?.finish();
       return failedApproval(error, id);
     }
   }
@@ -949,8 +968,16 @@ export function FinanceSetupFlow({ payOnly = false }: { payOnly?: boolean } = {}
       return false;
     }
     if (error instanceof ApiClientError && error.status === 409) {
-      setStep("plan");
+      setStep("draft");
+      setEditing(null);
+      setConfirmed(null);
       setConfirmedOmission(null);
+      setReviewedGoals(null);
+      setBillLimit(50);
+      setPay({});
+      setBills({});
+      void draftQuery.refetch();
+      void budget.refetch();
       void goals.refetch();
     }
     toast.error(

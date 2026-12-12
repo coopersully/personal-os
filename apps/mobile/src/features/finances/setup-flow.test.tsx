@@ -19,7 +19,19 @@ import { budgetRuleRows, groupOf, versionLines } from "./setup-budget";
 import { budgetLines, FinanceSetupFlow, goalMonthlyCents, planNumbers } from "./setup-flow";
 import { mailScanPollMs } from "./setup-mail-accounts";
 
-vi.mock("expo-crypto", () => ({ randomUUID: () => crypto.randomUUID() }));
+const retryStore = vi.hoisted(() => new Map<string, string>());
+vi.mock("expo-secure-store", () => ({
+  getItemAsync: async (key: string) => retryStore.get(key),
+  setItemAsync: async (key: string, value: string) => retryStore.set(key, value),
+  deleteItemAsync: async (key: string) => retryStore.delete(key),
+  WHEN_UNLOCKED_THIS_DEVICE_ONLY: "device",
+}));
+vi.mock("expo-crypto", () => ({
+  randomUUID: () => crypto.randomUUID(),
+  CryptoDigestAlgorithm: { SHA256: "sha256" },
+  digestStringAsync: async (_algorithm: string, text: string) =>
+    (await import("node:crypto")).createHash("sha256").update(text).digest("hex"),
+}));
 vi.mock("react", async () => {
   const { createRequire } = await import("node:module");
   return createRequire(`${process.cwd()}/package.json`)("react");
@@ -344,6 +356,7 @@ function expectNoInlineResult() {
 }
 
 beforeEach(() => {
+  retryStore.clear();
   h.notifications = null;
   // Everything About you, goals and keep in mind ask is already known, so those steps are skipped.
   h.api.getFinancialProfile.mockResolvedValue(result(knownProfile));
@@ -667,6 +680,52 @@ it("confirms a payroll switch once and reveals payday only after the server save
       },
     },
   });
+});
+
+async function reachApproval() {
+  const ui = mount();
+  await screen.findByText("Draft");
+  press("Use these bills");
+  await screen.findByText("How your budget works");
+  press("Next");
+  await screen.findByText("Your budget for December");
+  press("Looks good");
+  await screen.findByText("What nohmi can track for you");
+  press("Approve budget");
+  return ui;
+}
+
+it("resumes the same proposal and approval after a lost reply and restart", async () => {
+  h.api.createFinanceBudget.mockResolvedValue(
+    result({ id: id(9), version: 1, status: "proposed", profileVersionId: id(8) }),
+  );
+  h.api.approveFinanceBudget
+    .mockRejectedValueOnce(new Error("reply lost"))
+    .mockResolvedValue(result({ id: id(9), version: 1, status: "active" }));
+  const ui = await reachApproval();
+  await waitFor(() => expect(h.error).toHaveBeenCalled());
+  expect(retryStore.size).toBe(1);
+  ui.unmount();
+  await reachApproval();
+  await screen.findByText("Moves money, pays bills, or signs in to your bank.");
+  expect(h.api.createFinanceBudget).toHaveBeenCalledTimes(1);
+  expect(h.api.approveFinanceBudget).toHaveBeenCalledTimes(2);
+  expect(h.api.approveFinanceBudget.mock.calls[1]).toEqual(
+    h.api.approveFinanceBudget.mock.calls[0],
+  );
+  expect(retryStore.size).toBe(0);
+});
+
+it("refreshes pinned pay and bill evidence after approval conflicts", async () => {
+  h.api.createFinanceBudget.mockResolvedValue(
+    result({ id: id(9), version: 1, status: "proposed" }),
+  );
+  h.api.approveFinanceBudget.mockRejectedValueOnce(rejection(409));
+  await reachApproval();
+  await waitFor(() => expect(h.error).toHaveBeenCalled());
+  await screen.findByText("Draft");
+  expect(h.api.getFinanceSetupDraft.mock.calls.length).toBeGreaterThan(1);
+  expect(retryStore.size).toBe(0);
 });
 
 it("walks pay, bills and transfers, then approves a balanced plan and finishes", async () => {

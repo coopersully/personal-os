@@ -348,6 +348,115 @@ describe.sequential("reimbursement lifecycle", () => {
     };
     expect(await service.listIncomeStreams(userId)).toMatchObject([review, review]);
   });
+  async function claimAndRefund() {
+    const { principal, allocation, expense, credit } = await fixture();
+    const userId = principal.userId;
+    const service = createFinanceReimbursementService({ db: database.db, now: () => now });
+    const context = { principal, requestId: crypto.randomUUID() };
+    const create = () =>
+      service.reconcile(
+        {
+          operation: "create",
+          allocationId: allocation.id,
+          expectedAmount: 100,
+          payer: "Avery",
+          dueDate: "2026-08-20",
+          evidence: evidence(),
+          rationale: "Avery's share",
+        },
+        context,
+      );
+    const refund = () =>
+      database.db.transaction((tx) =>
+        linkLedgerTransactions(
+          tx,
+          {
+            userId,
+            actorId: userId,
+            actorType: "user",
+            requestId: crypto.randomUUID(),
+            canMutate: true,
+            canSelfApprove: false,
+            bypassEnabled: false,
+          },
+          {
+            relationship: "refund",
+            transactionIds: [expense.id, credit.id],
+            rationale: "Bank refund",
+          },
+          now,
+        ),
+      );
+    return { service, context, allocation, create, refund };
+  }
+  it("rejects a new reimbursement after a refund and the reverse order", async () => {
+    const first = await claimAndRefund();
+    await first.refund();
+    await expect(first.create()).rejects.toMatchObject({ code: "conflict" });
+    expect(await first.service.list(first.context.principal.userId)).toMatchObject({
+      reimbursements: [],
+    });
+    const second = await claimAndRefund();
+    const claim = await second.create();
+    await expect(second.refund()).rejects.toMatchObject({ code: "conflict" });
+    await expect(second.create()).resolves.toMatchObject({ id: claim.id, expectedAmount: 100 });
+  });
+  it("serializes competing refunds and reimbursement claims for the same purchase", async () => {
+    const f = await claimAndRefund();
+    const results = await Promise.allSettled([f.create(), f.refund()]);
+    expect(results.filter((result) => result.status === "fulfilled")).toHaveLength(1);
+    expect(results.find((result) => result.status === "rejected")).toMatchObject({
+      reason: { code: "conflict" },
+    });
+  });
+  it("blocks increasing a legacy overlapping claim but allows reducing or cancelling it", async () => {
+    const { service, context, allocation, refund } = await claimAndRefund();
+    await refund();
+    const [claim] = await database.db
+      .insert(financeReimbursements)
+      .values({
+        userId: context.principal.userId,
+        allocationId: allocation.id,
+        expectedAmount: 10000,
+        payer: "Avery",
+        dueDate: "2026-08-20",
+        evidence: evidence(),
+        rationale: "Historical overlap",
+        status: "expected",
+      })
+      .returning();
+    if (!claim) throw new Error("Claim fixture failed.");
+    const correct = (expectedAmount: number) =>
+      service.reconcile(
+        {
+          operation: "correct_expected",
+          reimbursementId: claim.id,
+          expectedRevision: claim.revision,
+          expectedAmount,
+          payer: claim.payer,
+          dueDate: claim.dueDate,
+          evidence: evidence(),
+          rationale: "Correct Avery's share",
+          idempotencyKey: crypto.randomUUID(),
+        },
+        context,
+      );
+    await expect(correct(110)).rejects.toMatchObject({ code: "conflict" });
+    const reduced = await correct(90);
+    expect(reduced.expectedAmount).toBe(90);
+    await expect(
+      service.reconcile(
+        {
+          operation: "cancel",
+          reimbursementId: claim.id,
+          expectedRevision: reduced.revision,
+          evidence: evidence(),
+          rationale: "Already refunded by the merchant",
+        },
+        context,
+      ),
+    ).resolves.toMatchObject({ status: "cancelled" });
+  });
   it("keeps foreign and unknown credits out of both suggestions and settlement", async () => {
     const { account, allocation, credit, principal } = await fixture();
     const context = { principal, requestId: crypto.randomUUID() };

@@ -122,6 +122,7 @@ const eventListResponseSchema = z.object({
   items: z.array(eventSchema).default([]),
   nextPageToken: z.string().optional(),
   nextSyncToken: z.string().optional(),
+  timeZone: z.string().optional(),
 });
 
 const labelSchema = z.object({
@@ -394,7 +395,7 @@ export function createGoogleConnector(options: GoogleConnectorOptions): GoogleCo
       const result = await authenticatedRequest(currentCredentials, url.toString(), {}, operation);
       currentCredentials = result.credentials;
       const page = eventListResponseSchema.parse(await parseResponse(result.response));
-      changes.push(...page.items.map((event) => normalizeChange(event, "UTC")));
+      changes.push(...page.items.map((event) => normalizeChange(event, page.timeZone ?? "UTC")));
       pageToken = page.nextPageToken;
       nextSyncToken = page.nextSyncToken ?? nextSyncToken;
     } while (pageToken);

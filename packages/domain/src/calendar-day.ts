@@ -1,0 +1,29 @@
+import type { CalendarEvent } from "./calendar.js";
+import { addLocalDays, type LocalDate, localDateRange, localDateToIso } from "./time.js";
+
+/** Calendar clients read provider DATE values from the ISO prefix, independent of device zone. */
+export function normalizeProviderAllDayRange(start: string, end: string) {
+  function midnight(value: string) {
+    const instant = new Date(`${value}T00:00:00Z`);
+    if (!Number.isFinite(instant.getTime()) || instant.toISOString().slice(0, 10) !== value)
+      throw new Error("Invalid all-day calendar date.");
+    return instant;
+  }
+  const startsAt = midnight(start);
+  const endsAt = midnight(end);
+  if (endsAt <= startsAt) throw new Error("All-day end date must follow its start.");
+  return { startsAt, endsAt };
+}
+
+export function calendarDayFilter(day: LocalDate, planningTimezone: string) {
+  const date = localDateToIso(day);
+  const range = localDateRange(day, addLocalDays(day, 1), planningTimezone);
+  const from = Date.parse(range.from);
+  const to = Date.parse(range.to);
+  return (event: Pick<CalendarEvent, "allDay" | "startsAt" | "endsAt" | "provider">) => {
+    if (event.allDay && event.provider !== "local") {
+      return event.startsAt.slice(0, 10) <= date && date < event.endsAt.slice(0, 10);
+    }
+    return Date.parse(event.startsAt) < to && Date.parse(event.endsAt) > from;
+  };
+}

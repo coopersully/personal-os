@@ -278,3 +278,14 @@ Calendar previous/next precede search on desktop; the phone view menu retains th
 The floating Calendar actions sit at the bottom right at every viewport width and contain Choose date
 and Create event. Search belongs to the top navigation and is not repeated in that pill.
 Phone controls stay in the same bottom-right floating surface. Do not relocate create/date actions into the header or show a duplicate day/week/month dock; the selectable title phrase owns view switching.
+
+### Provider calendar dates
+
+A provider DATE names a day, with an exclusive end. Calendar and the daily brief compare
+the ISO date prefixes of provider all-day events. UTC midnight carries the date through the
+API, independent of the viewing time zone. Local events and timed appointments use overlap
+with the planning day, so a local all-day end at 23:59 still occupies that day.
+
+For older Google all-day rows, valid raw DATE pairs can correct a sub-day offset before
+range filtering and duplicate detection. Reads keep the same record and revision. They do
+not rewrite stored rows or infer a new day from an invalid or missing pair.

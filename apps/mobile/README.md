@@ -79,8 +79,9 @@ Calendar settings is a device-only App Group value, written in
 The Today widget (lock screen inline and rectangular, home small and medium) reads
 `GET /v1/today/glance`. "Show titles on lock screen" (Settings › Widgets & Siri) is written to the
 App Group by `src/features/widgets/today-widget-settings.ios.ts`. With titles off, the locked
-phone gives counts and timing. Settings explains how to run “Play my nohmi briefing” when an
-alarm stops or CarPlay connects.
+phone gives counts and freshness information, omitting event and departure times. Opting in
+allows titles and event times. Financial details remain private. Settings explains how to run
+“Play my nohmi briefing” when an alarm stops or CarPlay connects.
 
 Today pairs Mail’s session marker with a random App Group generation. A switch or sign-out
 invalidates cached briefings and old buttons even when the original token returns. A locked phone

@@ -7,7 +7,15 @@ import WidgetKit
 // unless the person turned on "Show titles on lock screen" (TodayWidgetSettings).
 
 extension TodaySessionReader.Result {
-  fileprivate var showTitles: Bool { !locked || TodayWidgetSettings.showTitlesWhenLocked }
+  fileprivate func spoken(_ kind: Speech) throws -> String {
+    let consent = TodayWidgetSettings.showTitlesWhenLocked
+    let answer = speech(kind, titlesWhenLocked: consent)
+    try validate()
+    if locked && consent && !TodayWidgetSettings.showTitlesWhenLocked {
+      throw TodayReadFailure.unavailable
+    }
+    return answer
+  }
 
   fileprivate func validate() throws {
     try session.requireCurrent(NohmiWidgetAPI.current)
@@ -21,11 +29,6 @@ extension TodaySessionReader.Result {
   }
 }
 
-/// Prefixes an answer read from the cache because a fresh glance could not be read.
-private func spoken(_ text: String, _ result: TodaySessionReader.Result) -> String {
-  result.stale && !result.locked ? "From the last check: " + text : text
-}
-
 /// "What needs me today in nohmi?": the verdict and up to three items, without opening the app.
 struct WhatNeedsMeTodayIntent: AppIntent {
   static var title: LocalizedStringResource = "What needs me today?"
@@ -36,9 +39,8 @@ struct WhatNeedsMeTodayIntent: AppIntent {
   func perform() async throws -> some IntentResult & ProvidesDialog {
     do {
       let result = try await TodayGlanceLoader.load()
-      let answer = TodayGlanceText.needsYouSpoken(result.glance, showTitles: result.showTitles)
-      try result.validate()
-      return .result(dialog: "\(spoken(answer, result))")
+      let answer = try result.spoken(.needsYou)
+      return .result(dialog: "\(answer)")
     } catch {
       return .result(dialog: "\(TodayGlanceSpokenFailure.text(error))")
     }
@@ -55,11 +57,8 @@ struct PlayBriefingIntent: AppIntent {
   func perform() async throws -> some IntentResult & ProvidesDialog {
     do {
       let result = try await TodayGlanceLoader.load()
-      let answer = TodayGlanceText.briefingSpoken(
-        result.locked ? result.glance.hidingFinances() : result.glance,
-        showTitles: result.showTitles)
-      try result.validate()
-      return .result(dialog: "\(spoken(answer, result))")
+      let answer = try result.spoken(.briefing)
+      return .result(dialog: "\(answer)")
     } catch {
       return .result(dialog: "\(TodayGlanceSpokenFailure.text(error))")
     }
@@ -107,11 +106,7 @@ struct GetTodayBriefingIntent: AppIntent {
 
   func perform() async throws -> some IntentResult & ReturnsValue<String> & ProvidesDialog {
     let result = try await TodayGlanceLoader.load()
-    let answer = spoken(
-      TodayGlanceText.briefingSpoken(
-        result.locked ? result.glance.hidingFinances() : result.glance,
-        showTitles: result.showTitles), result)
-    try result.validate()
+    let answer = try result.spoken(.briefing)
     return .result(value: answer, dialog: "\(answer)")
   }
 }

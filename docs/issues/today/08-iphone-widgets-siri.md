@@ -63,3 +63,24 @@ The existing draft was fast-forwarded to implementation commit `e6d1ae42` agains
 record. GitGuardian passed on that implementation commit and Actions were queued at inspection.
 No review comments required changes. Full Expo build and device acceptance remain open. The
 shared heavy verification slot was occupied at handoff. Check the latest draft checks before review.
+
+## December 12 · Locked briefing follow-up
+
+- [x] Reproduce three counts-only failures in the existing fixtures. The inline widget showed an
+  event or departure time and the spoken briefing included the next event time with titles off.
+- [x] Keep freshness and counts visible. Gate schedule details on title consent. Recheck consent
+  when rendering a queued widget or returning speech. Keep financial rows and the money line out
+  of both locked Siri answers, including the Shortcuts text result.
+- [x] Exercise cached responses when a refresh times out and access changes to locked, unavailable
+  or remains unlocked. An unknown state refuses fallback. An unlocked offline answer identifies
+  itself as cached.
+- [ ] On a signed iPhone, verify actual Siri playback, the Shortcuts return value, both Lock Screen
+  families and StandBy before and after withdrawing consent. Check how quickly WidgetKit replaces
+  a previously rendered snapshot. This pass used fixtures and static checks only.
+
+`swift test --package-path apps/desktop/macos --jobs 1 --filter TodayGlanceWidgetTests` passed
+11/11. Single-worker Vitest passed 12/12 across `app-shortcuts.test.ts`,
+`today-widget-settings.test.ts` and `widgets-mounted.test.tsx`. Strict Swift formatting passed
+for all four changed Swift files. From `apps/mobile`, `xcrun --sdk iphonesimulator swiftc
+-typecheck -j 1 -target arm64-apple-ios17.0-simulator` passed with the shared sources plus
+each of the shortcut and widget source groups separately. No simulator was launched.

@@ -16,13 +16,17 @@ struct TodayEntry: TimelineEntry {
   }
   let date: Date
   let state: State
-  var showTitlesWhenLocked = false
+  var titlesAtLoad = false
+  // A queued entry must also respect a later opt-out when WidgetKit renders it.
+  var showTitlesWhenLocked: Bool {
+    titlesAtLoad && (generation == nil || TodayWidgetSettings.showTitlesWhenLocked)
+  }
   var generation: String?
 }
 
 struct TodayProvider: TimelineProvider {
   func placeholder(in context: Context) -> TodayEntry {
-    TodayEntry(date: Date(), state: .ready(.sample, stale: false), showTitlesWhenLocked: true)
+    TodayEntry(date: Date(), state: .ready(.sample, stale: false), titlesAtLoad: true)
   }
   func getSnapshot(in context: Context, completion: @escaping (TodayEntry) -> Void) {
     if context.isPreview { return completion(placeholder(in: context)) }
@@ -47,7 +51,7 @@ struct TodayProvider: TimelineProvider {
       try result.session.requireCurrent(NohmiWidgetAPI.current)
       return TodayEntry(
         date: Date(), state: .ready(result.glance, stale: result.stale),
-        showTitlesWhenLocked: TodayWidgetSettings.showTitlesWhenLocked,
+        titlesAtLoad: TodayWidgetSettings.showTitlesWhenLocked,
         generation: result.session.generation)
     } catch NohmiWidgetAPI.Failure.signedOut {
       state = .signedOut
@@ -56,8 +60,7 @@ struct TodayProvider: TimelineProvider {
     } catch {
       state = .unavailable
     }
-    return TodayEntry(
-      date: Date(), state: state, showTitlesWhenLocked: TodayWidgetSettings.showTitlesWhenLocked)
+    return TodayEntry(date: Date(), state: state)
   }
 }
 
@@ -99,7 +102,7 @@ struct TodayWidgetView: View {
   }
 }
 
-/// One line above the clock: "2 need you · next 3:00".
+/// One line above the clock, with schedule details only by opt-in.
 struct TodayInline: View {
   let entry: TodayEntry
   var body: some View {
@@ -112,7 +115,7 @@ struct TodayInline: View {
   }
 }
 
-/// The verdict, the next event's time and, only with titles on, the first item.
+/// The verdict, with optional item and event titles.
 struct TodayRectangular: View {
   let entry: TodayEntry
   var body: some View {
@@ -122,15 +125,14 @@ struct TodayRectangular: View {
         Text(TodayGlanceText.verdictLine(glance)).font(.headline).widgetAccentable()
           .lineLimit(1)
         if entry.showTitlesWhenLocked {
-          ForEach(glance.needsYou.prefix(2)) { item in
+          ForEach(glance.hidingFinances().needsYou.prefix(2)) { item in
             Text(item.title).font(.caption).lineLimit(1)
           }
-        }
-        if let event = glance.nextEvent,
-          let time = TodayGlanceText.nextTime(event, timeZone: glance.timeZone)
-        {
-          Text(entry.showTitlesWhenLocked ? "\(event.title) · \(time)" : time.capitalizedFirst)
-            .font(.caption).foregroundStyle(.secondary).lineLimit(1)
+          if let event = glance.nextEvent,
+            let time = TodayGlanceText.nextTime(event, timeZone: glance.timeZone)
+          {
+            Text("\(event.title) · \(time)").font(.caption).foregroundStyle(.secondary).lineLimit(1)
+          }
         }
       default:
         Text("Today").font(.headline).widgetAccentable()
@@ -171,7 +173,7 @@ struct TodayHome: View {
   @ViewBuilder private func small(_ glance: TodayGlance) -> some View {
     if let first = glance.needsYou.first {
       Text(first.title).font(.caption).lineLimit(2)
-        .privacySensitive(!entry.showTitlesWhenLocked)
+        .privacySensitive(!entry.showTitlesWhenLocked || first.workspace == "finances")
     }
   }
 
@@ -192,7 +194,7 @@ struct TodayHome: View {
     if !parts.isEmpty {
       Link(destination: todayLinkURL(glance.nextEvent?.path ?? "/today")) {
         Text(parts.joined(separator: " · ")).font(.caption2).foregroundStyle(.secondary)
-          .lineLimit(1).privacySensitive(!entry.showTitlesWhenLocked && family != .systemSmall)
+          .lineLimit(1).privacySensitive(!entry.showTitlesWhenLocked)
       }
     }
   }
@@ -218,10 +220,10 @@ struct TodayRow: View {
       Link(destination: todayLinkURL(item.path)) {
         VStack(alignment: .leading, spacing: 0) {
           Text(item.title).font(.caption.weight(.medium)).lineLimit(1)
-            .privacySensitive(!showTitlesWhenLocked)
+            .privacySensitive(!showTitlesWhenLocked || item.workspace == "finances")
           if let context = item.context {
             Text(context).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
-              .privacySensitive(!showTitlesWhenLocked)
+              .privacySensitive()
           }
         }
         .frame(maxWidth: .infinity, alignment: .leading)

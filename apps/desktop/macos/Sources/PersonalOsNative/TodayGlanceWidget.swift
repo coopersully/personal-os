@@ -73,18 +73,15 @@ extension TodayGlanceText {
     return clock(event.startsAt, timeZone: timeZone).map { "next \($0)" }
   }
 
-  /// The Lock Screen's one line: "2 need you · next 3:00". With titles turned on, the next event
-  /// is named: "2 need you · Standup 3:00".
+  /// Event and departure times are schedule details, outside the default counts-only view.
   static func lockLine(_ glance: TodayGlance, showTitles: Bool) -> String {
-    var parts = [compactVerdict(glance)]
-    if let event = glance.nextEvent {
-      if showTitles, let start = clock(event.leaveBy ?? event.startsAt, timeZone: glance.timeZone) {
-        parts.append("\(event.title) \(start)")
-      } else if let time = nextTime(event, timeZone: glance.timeZone) {
-        parts.append(time)
-      }
+    let verdict = compactVerdict(glance)
+    guard showTitles, let event = glance.nextEvent else { return verdict }
+    if let leave = clock(event.leaveBy, timeZone: glance.timeZone) {
+      return "\(verdict) · \(event.title) leave \(leave)"
     }
-    return parts.joined(separator: " · ")
+    guard let start = clock(event.startsAt, timeZone: glance.timeZone) else { return verdict }
+    return "\(verdict) · \(event.title) \(start)"
   }
 
   /// The rows a widget may show: needs-you first, then open checklist items, as one list.
@@ -137,12 +134,11 @@ extension TodayGlanceText {
   /// the money line and what was handled. Titles, event names and money stay out unless allowed.
   static func briefingSpoken(_ glance: TodayGlance, showTitles: Bool) -> String {
     var sentences = [needsYouSpoken(glance, showTitles: showTitles)]
-    if let event = glance.nextEvent, let start = time(event.startsAt, timeZone: glance.timeZone) {
+    if showTitles, let event = glance.nextEvent,
+      let start = time(event.startsAt, timeZone: glance.timeZone)
+    {
       let leave = time(event.leaveBy, timeZone: glance.timeZone).map { ", leave by \($0)" } ?? ""
-      sentences.append(
-        showTitles
-          ? "Next, \(clipped(event.title, to: 48)) at \(start)\(leave)."
-          : "Your next event is at \(start)\(leave).")
+      sentences.append("Next, \(clipped(event.title, to: 48)) at \(start)\(leave).")
     }
     if showTitles, let money = glance.money {
       let line = money.text.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -248,6 +244,20 @@ struct TodaySessionReader {
     let glance: TodayGlance
     let stale: Bool
     let locked: Bool
+
+    enum Speech { case needsYou, briefing }
+
+    /// Title consent never includes financial details, even on the short Siri path.
+    func speech(_ kind: Speech, titlesWhenLocked: Bool) -> String {
+      let visible = locked ? glance.hidingFinances() : glance
+      let titles = !locked || titlesWhenLocked
+      let answer: String
+      switch kind {
+      case .needsYou: answer = TodayGlanceText.needsYouSpoken(visible, showTitles: titles)
+      case .briefing: answer = TodayGlanceText.briefingSpoken(visible, showTitles: titles)
+      }
+      return stale && !locked ? "From the last check: " + answer : answer
+    }
   }
 
   let current: () -> TodaySession?

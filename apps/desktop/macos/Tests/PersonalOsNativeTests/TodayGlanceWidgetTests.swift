@@ -66,7 +66,7 @@ final class TodayGlanceWidgetTests: XCTestCase {
   func testLockScreenShowsCountsOnlyUnlessTitlesAreOn() {
     let busy = glance(
       count: 2, needsYou: [item(1, "Pay rent"), item(2, "Sign lease")], nextEvent: standup)
-    XCTAssertEqual(TodayGlanceText.lockLine(busy, showTitles: false), "2 need you · next 3:00")
+    XCTAssertEqual(TodayGlanceText.lockLine(busy, showTitles: false), "2 need you")
     XCTAssertEqual(TodayGlanceText.lockLine(busy, showTitles: true), "2 need you · Standup 3:00")
     XCTAssertEqual(TodayGlanceText.lockLine(glance(count: 1), showTitles: false), "1 needs you")
     XCTAssertEqual(
@@ -76,7 +76,10 @@ final class TodayGlanceWidgetTests: XCTestCase {
     leave.leaveBy = "2026-12-07T19:40:00Z"
     XCTAssertEqual(
       TodayGlanceText.lockLine(glance(kind: .clear, count: 0, nextEvent: leave), showTitles: false),
-      "You're clear · leave 2:40")
+      "You're clear")
+    XCTAssertEqual(
+      TodayGlanceText.lockLine(glance(count: 1, nextEvent: leave), showTitles: true),
+      "1 needs you · Standup leave 2:40")
     XCTAssertEqual(TodayGlanceText.title(item(1, "Pay rent"), showTitles: false), "A task")
     XCTAssertEqual(
       TodayGlanceText.title(item(3, "Re: offer", kind: "mail_thread"), showTitles: false),
@@ -97,7 +100,7 @@ final class TodayGlanceWidgetTests: XCTestCase {
     XCTAssertEqual(TodayGlanceText.needsYouSpoken(busy, showTitles: false), "5 things need you.")
     XCTAssertEqual(
       TodayGlanceText.briefingSpoken(busy, showTitles: false),
-      "5 things need you. Your next event is at 3:00 PM. nohmi handled 12 things for you.")
+      "5 things need you. nohmi handled 12 things for you.")
     XCTAssertEqual(
       TodayGlanceText.briefingSpoken(busy, showTitles: true),
       "5 things need you. Pay rent, Sign lease, and Call Dana. And 2 more. Next, Standup at 3:00 PM. $420 left to spend this month. nohmi handled 12 things for you."
@@ -105,6 +108,59 @@ final class TodayGlanceWidgetTests: XCTestCase {
     XCTAssertEqual(
       TodayGlanceText.needsYouSpoken(glance(kind: .stale, count: 1), showTitles: false),
       "Last checked \(day)6:10. 1 thing needs you so far.")
+  }
+
+  func testLockedSpeechUsesOnePolicyForBothAnswersEvenWhenRefreshFails() async throws {
+    let owner = TodaySession(identity: "a", generation: "1")
+    let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let cache = TodayGlanceCache(container: dir)
+    var review = item(1, "Private transaction", kind: "finance_review", action: "open")
+    review.workspace = "finances"
+    var event = standup
+    event.leaveBy = "2026-12-07T19:40:00Z"
+    let g = glance(
+      needsYou: [review, item(2, "Sign lease")], nextEvent: event,
+      money: TodayGlanceMoney(text: "Private balance", path: "/finances"))
+    try cache.write(g, identity: owner.cacheKey)
+    let time = try XCTUnwrap(parseDate(g.generatedAt))
+    let unlocked = MailWidgetAccess.signedIn(
+      MailWidgetCredentials(origin: "https://example.test", token: "fixture"))
+    var access = unlocked
+    var afterFetch = MailWidgetAccess<MailWidgetCredentials>.locked
+    let reader = TodaySessionReader(
+      current: { owner }, access: { _ in access },
+      cache: cache, now: { time },
+      fetch: { _, _ in
+        access = afterFetch
+        throw URLError(.timedOut)
+      })
+    let result = try await reader.load()
+    XCTAssertTrue(result.locked)
+    XCTAssertTrue(result.stale)
+    for kind in [TodaySessionReader.Result.Speech.needsYou, .briefing] {
+      XCTAssertEqual(
+        result.speech(kind, titlesWhenLocked: false),
+        "Last checked \(day)10:00. 2 things need you so far.")
+      let optedIn = result.speech(kind, titlesWhenLocked: true)
+      XCTAssertTrue(optedIn.contains("Sign lease"))
+      XCTAssertFalse(optedIn.contains("Private"))
+    }
+    XCTAssertTrue(result.speech(.briefing, titlesWhenLocked: true).contains("Standup"))
+    access = unlocked
+    afterFetch = .unavailable
+    do {
+      _ = try await reader.load()
+      XCTFail("Access became unknown during refresh")
+    } catch TodayReadFailure.unavailable {}
+    access = unlocked
+    afterFetch = unlocked
+    let offline = try await reader.load()
+    let text = offline.speech(.briefing, titlesWhenLocked: false)
+    XCTAssertTrue(text.hasPrefix("From the last check:"))
+    XCTAssertTrue(text.contains("Private balance"))
+    XCTAssertTrue(text.contains("Private transaction"))
   }
 
   func testRowsAppendOpenChecklistItemsWithoutDuplicates() {

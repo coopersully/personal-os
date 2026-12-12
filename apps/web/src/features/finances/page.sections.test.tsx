@@ -1355,7 +1355,7 @@ describe("Finance section states", () => {
     api.getFinanceBudgetStatus.mockResolvedValue(null);
 
     const overviewView = renderPage("/finances");
-    expect(await screen.findByText(/stated monthly income/)).toBeInTheDocument();
+    expect(await screen.findByText(/Confirm your monthly take-home/)).toBeInTheDocument();
     fireEvent.click(
       screen.getByRole("button", { name: "Cash tracked: configure included accounts" }),
     );

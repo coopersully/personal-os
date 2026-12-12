@@ -26,6 +26,7 @@ import {
   financeMerchants,
   financeMutationRecords,
   financeProfiles,
+  financeProfileVersions,
   financeProviderItems,
   financeRecurringObligations,
   financeReimbursementMatches,
@@ -145,6 +146,7 @@ import {
   serializeFinanceAccountRows,
 } from "./finance/account-service.js";
 import { activeAllocationEvidence } from "./finance/allocation-evidence.js";
+import { selectApplicableBudgetVersion } from "./finance/applicable-budget.js";
 import {
   assertCashflowAccountMayBeDeleted,
   createFinanceBalanceBasisService,
@@ -228,7 +230,13 @@ import {
 } from "./finance-cashflow.js";
 import { prepareFinanceImport } from "./finance-csv.js";
 import { evaluateMerchantEvidence } from "./finance-merchant-evidence.js";
-import { monthlyAmount, reliableMonthlyCapacity } from "./finance-planning.js";
+import {
+  isIncomeCategory,
+  monthlyAmount,
+  observedNetDeposits,
+  profileMonthlyNet,
+  reliableMonthlyCapacity,
+} from "./finance-planning.js";
 import { createFinanceProviderItemService } from "./finance-provider-item-service.js";
 import {
   createFinanceProviderItemSyncService,
@@ -589,9 +597,7 @@ export function providerNeedsReview(value: PlaidCategoryConfidence) {
  * match it without regard to case. Treating a categorized paycheck as a refund would subtract it
  * from spending.
  */
-export function isIncomeCategory(category: string | null) {
-  return category?.toUpperCase() === "INCOME";
-}
+export { isIncomeCategory };
 
 export function isRefundOrReversal(row: typeof financeTransactions.$inferSelect) {
   return (
@@ -9162,14 +9168,17 @@ export function createFinanceService({
               eq(financeRecurringObligations.status, "active"),
             ),
           );
+        const [canonicalIncome] = await tx
+          .select()
+          .from(financeProfileVersions)
+          .where(eq(financeProfileVersions.userId, context.principal.userId))
+          .orderBy(desc(financeProfileVersions.version))
+          .limit(1)
+          .for("update");
         const capacity = reliableMonthlyCapacity({
-          expectedNetPay:
-            effectiveProfile?.expectedNetPay == null ? null : effectiveProfile.expectedNetPay / 100,
-          expectedNetPayFrequency: effectiveProfile?.payFrequency ?? null,
-          grossAnnualIncome:
-            effectiveProfile?.grossAnnualIncome == null
-              ? null
-              : effectiveProfile.grossAnnualIncome / 100,
+          expectedNetPay: profileMonthlyNet(canonicalIncome, effectiveProfile),
+          expectedNetPayFrequency: "monthly",
+          grossAnnualIncome: null,
           observedMonthlyIncome: null,
           recurring: obligations.map((item) => ({
             amount: item.amount / 100,
@@ -9924,67 +9933,92 @@ export function createFinanceService({
       };
     },
     async getWealthSummary(userId: string): Promise<FinanceWealthSummary> {
-      const nowDate = now();
-      const trailingStart = new Date(nowDate);
-      trailingStart.setUTCFullYear(trailingStart.getUTCFullYear() - 1);
-      const [accounts, budgets, income, matches, profile] = await Promise.all([
-        db.select().from(financeAccounts).where(eq(financeAccounts.userId, userId)),
-        db
-          .select()
-          .from(financeBudgets)
-          .where(
-            and(
-              eq(financeBudgets.userId, userId),
-              eq(financeBudgets.month, nowDate.toISOString().slice(0, 7)),
-            ),
-          ),
-        db
-          .select()
-          .from(financeTransactions)
-          .where(
-            and(
-              eq(financeTransactions.userId, userId),
-              gte(financeTransactions.transactionDate, trailingStart.toISOString().slice(0, 10)),
-            ),
-          ),
-        db
-          .select({
-            amount: financeReimbursementMatches.amount,
-            creditTransactionId: financeReimbursementMatches.creditTransactionId,
-          })
-          .from(financeReimbursementMatches)
-          .where(eq(financeReimbursementMatches.userId, userId)),
-        this.getProfile(userId, nowDate.toISOString().slice(0, 10)),
-      ]);
-      const { accountSemantics, totals } = summarizeFinanceAccounts(
-        await serializeAccounts(accounts),
-        financeProviderDuplicateGroups(accounts),
+      return db.transaction(
+        async (tx) => {
+          const nowDate = now();
+          const through = await planningDate(userId, tx);
+          const month = through.slice(0, 7);
+          const trailingStart = new Date(through);
+          trailingStart.setUTCFullYear(trailingStart.getUTCFullYear() - 1);
+          const accounts = await tx
+            .select()
+            .from(financeAccounts)
+            .where(eq(financeAccounts.userId, userId));
+          const budgets = await tx
+            .select()
+            .from(financeBudgets)
+            .where(and(eq(financeBudgets.userId, userId), eq(financeBudgets.month, month)));
+          const income = await tx
+            .select()
+            .from(financeTransactions)
+            .where(
+              and(
+                eq(financeTransactions.userId, userId),
+                gt(financeTransactions.transactionDate, trailingStart.toISOString().slice(0, 10)),
+                lte(financeTransactions.transactionDate, through),
+                eq(financeTransactions.pending, false),
+                eq(financeTransactions.direction, "income"),
+              ),
+            );
+          const matches = await tx
+            .select({
+              amount: financeReimbursementMatches.amount,
+              creditTransactionId: financeReimbursementMatches.creditTransactionId,
+            })
+            .from(financeReimbursementMatches)
+            .where(eq(financeReimbursementMatches.userId, userId));
+          const profile = await this.getProfile(userId, through, tx);
+          const [canonical] = await tx
+            .select()
+            .from(financeProfileVersions)
+            .where(eq(financeProfileVersions.userId, userId))
+            .orderBy(desc(financeProfileVersions.version))
+            .limit(1);
+          const approved = await selectApplicableBudgetVersion(tx, userId, month);
+          const { accountSemantics, totals } = summarizeFinanceAccounts(
+            await serializeFinanceAccountRows(tx, accounts, nowDate),
+            financeProviderDuplicateGroups(accounts),
+          );
+          const matchedCredit = matchedReimbursementCentsByCredit(matches);
+          const observedAnnualIncome =
+            observedNetDeposits(accounts, income, matchedCredit).reduce(
+              (sum, item) => sum + item.amount,
+              0,
+            ) / 100;
+          const statedAnnualIncome = profile?.grossAnnualIncome ?? null;
+          const annualIncome = statedAnnualIncome ?? observedAnnualIncome;
+          const incomeBasis =
+            statedAnnualIncome !== null ? "stated" : annualIncome > 0 ? "observed" : "none";
+          const plannedThisMonth = approved
+            ? approved.allocatedTotal / 100
+            : budgets.reduce((sum, item) => sum + item.limit, 0) / 100;
+          const monthlyIncome = profileMonthlyNet(
+            canonical,
+            profile
+              ? {
+                  expectedNetPay:
+                    profile.expectedNetPay === null ? null : toCents(profile.expectedNetPay),
+                  payFrequency: profile.payFrequency,
+                }
+              : undefined,
+          );
+          return {
+            ...totals,
+            accountSemantics,
+            annualIncome,
+            incomeBasis,
+            monthlyIncome,
+            plannedThisMonth,
+            monthlyPlanRemaining:
+              monthlyIncome === null
+                ? null
+                : Math.round((monthlyIncome - plannedThisMonth) * 100) / 100,
+            observedAnnualIncome,
+            statedAnnualIncome,
+          };
+        },
+        { isolationLevel: "repeatable read", accessMode: "read only" },
       );
-      const matchedCredit = matchedReimbursementCentsByCredit(matches);
-      const observedAnnualIncome =
-        income
-          .filter((item) => item.direction === "income" && isIncomeCategory(item.category))
-          .reduce(
-            (sum, item) => sum + Math.max(0, item.amount - (matchedCredit.get(item.id) ?? 0)),
-            0,
-          ) / 100;
-      const statedAnnualIncome = profile?.grossAnnualIncome ?? null;
-      const annualIncome = statedAnnualIncome ?? observedAnnualIncome;
-      const incomeBasis =
-        statedAnnualIncome !== null ? "stated" : annualIncome > 0 ? "observed" : "none";
-      const plannedThisMonth = budgets.reduce((sum, item) => sum + item.limit, 0) / 100;
-      const monthlyIncome = annualIncome / 12;
-      return {
-        ...totals,
-        accountSemantics,
-        annualIncome,
-        incomeBasis,
-        monthlyIncome,
-        plannedThisMonth,
-        monthlyPlanRemaining: annualIncome > 0 ? monthlyIncome - plannedThisMonth : null,
-        observedAnnualIncome,
-        statedAnnualIncome,
-      };
     },
     async getLedgerHealth(userId: string): Promise<FinanceLedgerHealth> {
       const [accounts, transactions, reviews] = await Promise.all([

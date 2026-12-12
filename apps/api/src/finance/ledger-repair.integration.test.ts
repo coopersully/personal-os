@@ -25,6 +25,7 @@ import { eq } from "drizzle-orm";
 import { expect, it } from "vitest";
 import { lockReimbursementTopology } from "../finance-reimbursement-locks.js";
 import { createFinanceService } from "../finance-service.js";
+import { prepareBreakdown } from "./ledger-allocations.js";
 import { activeLinks, linkLedgerTransactions, provenance } from "./ledger-relationships.js";
 import { repairFinanceLedger } from "./ledger-repair.js";
 import { reviewedLegs } from "./link-evidence.test-support.js";
@@ -143,6 +144,31 @@ it("previews owner-scoped repairs, archives duplicate split value and recovers o
           provenance: info,
           rationale: "Original split.",
         });
+        // A fresh breakdown must not claim a child that still contributes
+        // to a legacy split, even when its full amount and category match.
+        if (scenario === "posted") {
+          const [child] = children;
+          if (!child?.categoryId) throw new Error("Missing linked part");
+          await expect(
+            prepareBreakdown(
+              tx,
+              child,
+              {
+                allocations: [
+                  {
+                    amount: child.amount / 100,
+                    categoryId: child.categoryId,
+                    treatment: "personal",
+                    rationale: "Reclassify part",
+                  },
+                ],
+                rationale: "Replace",
+              },
+              "user",
+              () => new Date(),
+            ),
+          ).rejects.toThrow(/linked split/);
+        }
         await tx.insert(financeTransactionRevisions).values({
           userId,
           transactionId: parent,

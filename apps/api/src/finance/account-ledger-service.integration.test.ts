@@ -244,6 +244,42 @@ describe.sequential("canonical Finance account and ledger mutations", () => {
         status: "connected",
       },
     });
+    await database.db
+      .update(financeAccountConnections)
+      .set({
+        encryptedHandoffState: { ciphertext: "ciphertext", iv: "iv", tag: "tag", version: 1 },
+        accountIds: [],
+        status: "pending",
+        lastError: null,
+      })
+      .where(eq(financeAccountConnections.id, connection.id));
+    await expect(service.getConnection(userId, connection.id)).resolves.toMatchObject({
+      data: { externalHandoff: null },
+    });
+    await expect(
+      service.getConnection(userId, connection.id, database.db, true),
+    ).resolves.toMatchObject({
+      data: {
+        externalHandoff: {
+          artifact: "https://provider.example/connect",
+          expiresAt: "2026-08-24T20:00:00.000Z",
+        },
+      },
+    });
+    await expect(
+      service.update(
+        account.id,
+        { idempotencyKey: "agent-confirm-currency", currencyCode: "USD" },
+        context,
+      ),
+    ).rejects.toMatchObject({ code: "forbidden" });
+    await expect(
+      service.update(
+        account.id,
+        { idempotencyKey: "invalid-joint-zero", ownershipShare: 0, ownershipType: "joint" },
+        context,
+      ),
+    ).rejects.toThrow(/ownership type and share/);
     const [plainConnection] = await database.db
       .insert(financeAccountConnections)
       .values({ accountIds: [], provider: "plaid", status: "pending", userId })
@@ -580,6 +616,18 @@ describe.sequential("canonical Finance account and ledger mutations", () => {
         context,
       ),
     ).resolves.toMatchObject({ data: { relationship: "transfer" } });
+    await expect(
+      service.linkTransactions(
+        {
+          transactionIds: pair,
+          relationship: "refund",
+          idempotencyKey: "already-linked-transfer",
+          rationale: "Incoming reversal",
+          expectedEdits: await reviewedLegs(database.db, userId, pair),
+        },
+        context,
+      ),
+    ).rejects.toThrow(/already linked/);
     const alternatives = await database.db
       .insert(financeTransactions)
       .values(
@@ -840,6 +888,33 @@ describe.sequential("canonical Finance account and ledger mutations", () => {
         ),
       ),
     ).rejects.toMatchObject({ code: "not_found" });
+    // A legacy transfer group may exist even without a canonical relationship.
+    const legacyGroup = crypto.randomUUID();
+    const legacyIds = [crypto.randomUUID(), crypto.randomUUID()];
+    await database.db.insert(financeTransactions).values(
+      legacyIds.map((id, i) => ({
+        id,
+        userId,
+        accountId: i ? destination.id : account.id,
+        amount: 500,
+        direction: i ? ("income" as const) : ("expense" as const),
+        transactionDate: "2026-08-23",
+        merchant: "Existing transfer",
+        transferGroupId: legacyGroup,
+      })),
+    );
+    await expect(
+      service.linkTransactions(
+        {
+          transactionIds: legacyIds,
+          relationship: "transfer",
+          idempotencyKey: "legacy-group-guard",
+          rationale: "Reconfirm",
+          expectedEdits: await reviewedLegs(database.db, userId, legacyIds),
+        },
+        context,
+      ),
+    ).rejects.toThrow(/already belongs/);
     const removal = async (id: string) => {
       const detail = (await service.getTransaction(userId, id)).data;
       if (!detail.editRevision) throw new Error("Missing edit revision.");

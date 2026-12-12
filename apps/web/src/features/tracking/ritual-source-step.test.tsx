@@ -79,6 +79,26 @@ function wrap(children: ReactNode) {
   );
 }
 
+it("shows one decision per source row with its question and ranking reason", async () => {
+  const decision = {
+    ...today.needsYou[0],
+    id: "decision:calendar:1",
+    workspace: "calendar",
+    title: "Team call",
+    context: "Move to noon?",
+    reason: "Another call overlaps",
+    path: "/reviews",
+    action: "yes_no",
+  } as TodayGlance["needsYou"][number];
+  const ranked = { ...today, decisions: [decision], needsYou: [...today.needsYou, decision] };
+  const load = vi.fn(async (reads: "today" | "finance") => (reads === "today" ? ranked : finance));
+  wrap(<RitualChecklist state={state} saveResponse={vi.fn()} act={vi.fn()} loadSource={load} />);
+  const link = await screen.findByRole("link", { name: /Team call/ });
+  expect(link.getAttribute("href")).toBe("/reviews");
+  expect(link.textContent).toContain("calendar · Move to noon? · Another call overlaps");
+  expect(screen.getAllByText("Team call")).toHaveLength(1);
+});
+
 it("shows a live source and records Done for a Decide step", async () => {
   const load = vi.fn(async (reads: "today" | "finance") => (reads === "today" ? today : finance));
   const saveResponse = vi.fn(async () => state);

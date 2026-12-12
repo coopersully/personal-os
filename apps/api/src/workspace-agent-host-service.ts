@@ -10,6 +10,7 @@ import {
 import {
   type AccessScope,
   automationHostScheduleSchema,
+  type CoordinatorChannels,
   type LoadWorkspaceAgentInstructionsInput,
   type MaintenanceScope,
   nextScheduledAutomationHostSlot,
@@ -20,6 +21,7 @@ import {
 import { and, eq, gt, inArray, isNull, or, sql } from "drizzle-orm";
 import { auditValues } from "./audit.js";
 import { activeHostConnectionGrant } from "./automation-host-grant.js";
+import { coordinatorGrantScopes } from "./coordinator-grant.js";
 import { AppError } from "./errors.js";
 import type { Principal } from "./types.js";
 import { workspaceChat } from "./workspace-chat.js";
@@ -57,6 +59,7 @@ export type WorkspaceAgentHostConfig = {
   bootstrap(scheduleId: string, version: number): string;
   /** Instructions returned on every load, after the host has been bound. */
   instructions(host: { scheduleId: string; expectedVersion: number }): string;
+  readChannels?(tx: Tx, userId: string): Promise<CoordinatorChannels>;
   /** Called inside the transaction when the owner's chat message is first saved. */
   onChatSent?(tx: Tx, userId: string, text: string): Promise<void>;
 };
@@ -74,6 +77,10 @@ export function createWorkspaceAgentHostService(
       throw new AppError("not_found", `The ${config.noun} agent has no workspace channel.`);
     return config.workspace;
   }
+  const grantScopes =
+    config.key === "coordinator"
+      ? coordinatorGrantScopes
+      : sql`${accessTokens.scopes} @> ${JSON.stringify(config.scopes)}::jsonb`;
   function liveGrant(at: Date) {
     return sql<boolean>`EXISTS (${db
       .select({ id: accessTokens.id })
@@ -86,7 +93,7 @@ export function createWorkspaceAgentHostService(
             automationHostSchedules.authorizationConnectionId,
           ),
           activeHostConnectionGrant(at),
-          sql`${accessTokens.scopes} @> ${JSON.stringify(config.scopes)}::jsonb`,
+          grantScopes,
         ),
       )})`;
   }
@@ -95,6 +102,7 @@ export function createWorkspaceAgentHostService(
     if (
       principal.actorType !== "agent" ||
       !id ||
+      (config.key === "coordinator" && principal.scopes.size !== config.scopes.length) ||
       !config.scopes.every((scope) => principal.scopes.has(scope))
     )
       throw new AppError("forbidden", config.accessMessage);
@@ -108,7 +116,7 @@ export function createWorkspaceAgentHostService(
           eq(accessTokens.id, principal.actorId),
           isNull(accessTokens.revokedAt),
           or(isNull(accessTokens.expiresAt), gt(accessTokens.expiresAt, at)),
-          sql`${accessTokens.scopes} @> ${JSON.stringify(config.scopes)}::jsonb`,
+          grantScopes,
         ),
       )
       .for("share")
@@ -239,7 +247,7 @@ export function createWorkspaceAgentHostService(
             eq(accessTokens.userId, principal.userId),
             eq(accessTokens.authorizationConnectionId, old.connectionId),
             activeHostConnectionGrant(now()),
-            sql`${accessTokens.scopes} @> ${JSON.stringify(config.scopes)}::jsonb`,
+            grantScopes,
           ),
         )
         .limit(1);
@@ -589,6 +597,9 @@ export function createWorkspaceAgentHostService(
         );
         return {
           schedule,
+          ...(config.readChannels
+            ? { channels: await config.readChannels(tx, principal.userId) }
+            : {}),
           version: config.instructionVersion,
           instructions: config.instructions({
             scheduleId: row.id,

@@ -1,5 +1,6 @@
 import type {
   AutomationHostSchedule,
+  CoordinatorChannels,
   LoadWorkspaceAgentInstructionsInput,
   RegisterWorkspaceAgentHostInput,
 } from "@personal-os/domain";
@@ -24,10 +25,12 @@ export function createCoordinatorApiClient(request: Request) {
       );
     },
     loadCoordinatorInstructions(input: LoadWorkspaceAgentInstructionsInput) {
-      return request<{ schedule: AutomationHostSchedule; version: number; instructions: string }>(
-        `${base}/instructions`,
-        post(input),
-      );
+      return request<{
+        schedule: AutomationHostSchedule;
+        version: number;
+        instructions: string;
+        channels: CoordinatorChannels;
+      }>(`${base}/instructions`, post(input));
     },
   };
 }

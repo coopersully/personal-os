@@ -45,18 +45,29 @@ const recurringAutomationHostTriggerSchema = z
       .strict(),
   })
   .strict();
-export const scheduledAutomationHostTriggerSchema = z
-  .object({
-    type: z.literal("scheduled"),
-    localTimes: z
-      .array(z.string().regex(/^(?:[01][0-9]|2[0-3]):[0-5][0-9]$/))
-      .min(1)
-      .max(8)
-      .refine((times) => new Set(times).size === times.length, "Use distinct local times.")
-      .transform((times) => [...times].sort()),
-    timeZone: automationHostTimeZoneSchema,
-  })
-  .strict();
+const scheduledTrigger = (minimum: number, maximum: number) =>
+  z
+    .object({
+      type: z.literal("scheduled"),
+      localTimes: z
+        .array(z.string().regex(/^(?:[01][0-9]|2[0-3]):[0-5][0-9]$/))
+        .min(minimum)
+        .max(maximum)
+        .refine((times) => new Set(times).size === times.length, "Use distinct local times.")
+        .transform((times) => [...times].sort()),
+      timeZone: automationHostTimeZoneSchema,
+    })
+    .strict();
+const storedScheduledTrigger = scheduledTrigger(1, 24);
+export const scheduledAutomationHostTriggerSchema = scheduledTrigger(1, 8);
+const hourlyTrigger = scheduledTrigger(24, 24).refine(
+  ({ localTimes }) =>
+    localTimes.length === 24 &&
+    localTimes.every(
+      (time, index) => time === String(index).padStart(2, "0") + localTimes[0]?.slice(2),
+    ),
+  "Provide one time every hour at the same minute.",
+);
 const eventAutomationHostTriggerSchema = z
   .object({
     type: z.literal("event"),
@@ -89,9 +100,19 @@ export const registerManagedMailHostSchema = z.discriminatedUnion("hostSurface",
     .strict(),
 ]);
 export type RegisterManagedMailHostInput = z.input<typeof registerManagedMailHostSchema>;
-/** Every workspace agent registers the same way Mail does. */
-export const registerWorkspaceAgentHostSchema = registerManagedMailHostSchema;
-export type RegisterWorkspaceAgentHostInput = RegisterManagedMailHostInput;
+/** Coordinator registration is hourly. Mail and Finance retain their original cadence limits. */
+const [codexHost, claudeHost] = registerManagedMailHostSchema.options;
+export const registerWorkspaceAgentHostSchema = z.discriminatedUnion("hostSurface", [
+  codexHost.extend({
+    trigger: recurringAutomationHostTriggerSchema.extend({
+      recurrence: recurringAutomationHostTriggerSchema.shape.recurrence.extend({
+        everyMinutes: z.int().min(60).max(60),
+      }),
+    }),
+  }),
+  claudeHost.extend({ trigger: hourlyTrigger }),
+]);
+export type RegisterWorkspaceAgentHostInput = z.input<typeof registerWorkspaceAgentHostSchema>;
 export const loadManagedMailHostSchema = z
   .object({
     scheduleId: idSchema,
@@ -180,7 +201,7 @@ export const automationHostScheduleSchema = z
         ...automationHostScheduleStoredCommonFields,
         hostSurface: z.literal("claude_code_routine"),
         hostAutomationId: hostAutomationIdSchema,
-        trigger: scheduledAutomationHostTriggerSchema,
+        trigger: storedScheduledTrigger,
         state: z.literal("active"),
         nextExpectedAt: isoDateTimeSchema,
       })
@@ -190,7 +211,7 @@ export const automationHostScheduleSchema = z
         ...automationHostScheduleStoredCommonFields,
         hostSurface: z.literal("claude_code_routine"),
         hostAutomationId: hostAutomationIdSchema,
-        trigger: scheduledAutomationHostTriggerSchema,
+        trigger: storedScheduledTrigger,
         state: z.literal("paused"),
         nextExpectedAt: z.null(),
       })
@@ -200,7 +221,7 @@ export const automationHostScheduleSchema = z
         ...automationHostScheduleStoredCommonFields,
         hostSurface: z.literal("claude_code_routine"),
         hostAutomationId: hostAutomationIdSchema,
-        trigger: scheduledAutomationHostTriggerSchema,
+        trigger: storedScheduledTrigger,
         state: z.literal("revoked"),
         nextExpectedAt: z.null(),
       })
@@ -251,7 +272,7 @@ export const automationHostScheduleSchema = z
         ...automationHostScheduleStoredCommonFields,
         hostSurface: z.literal("claude_code_routine"),
         hostAutomationId: z.null(),
-        trigger: z.union([eventAutomationHostTriggerSchema, scheduledAutomationHostTriggerSchema]),
+        trigger: z.union([eventAutomationHostTriggerSchema, storedScheduledTrigger]),
         state: z.literal("setup_pending"),
         nextExpectedAt: z.null(),
       })
@@ -261,7 +282,7 @@ export const automationHostScheduleSchema = z
         ...automationHostScheduleStoredCommonFields,
         hostSurface: z.literal("claude_code_routine"),
         hostAutomationId: z.null(),
-        trigger: z.union([eventAutomationHostTriggerSchema, scheduledAutomationHostTriggerSchema]),
+        trigger: z.union([eventAutomationHostTriggerSchema, storedScheduledTrigger]),
         state: z.literal("cancelled"),
         nextExpectedAt: z.null(),
       })
@@ -286,11 +307,30 @@ export const automationHostScheduleSchema = z
       .strict(),
   ])
   .superRefine((input, context) => {
-    if (automationHostOwner(input) === null) {
+    const owner = automationHostOwner(input);
+    if (
+      input.trigger.type === "scheduled" &&
+      !(owner === "coordinator" ? hourlyTrigger : scheduledAutomationHostTriggerSchema).safeParse(
+        input.trigger,
+      ).success
+    ) {
       context.addIssue({
         code: "custom",
-        message:
-          "Use Finance maintenance authority for a Finance schedule or the designated Mail or Texting routine scopes.",
+        message: "Invalid schedule for this host.",
+        path: ["trigger"],
+      });
+    }
+    if (
+      owner === "coordinator" &&
+      input.trigger.type === "recurring" &&
+      input.trigger.recurrence.everyMinutes !== 60
+    ) {
+      context.addIssue({ code: "custom", message: "Use a 60-minute interval.", path: ["trigger"] });
+    }
+    if (owner === null) {
+      context.addIssue({
+        code: "custom",
+        message: "Use the designated scopes and trigger for this automation host.",
         path: ["effectiveScopes"],
       });
     }
@@ -521,7 +561,7 @@ export function nextScheduledAutomationHostSlot(
   trigger: z.infer<typeof scheduledAutomationHostTriggerSchema>,
   after: Date,
 ): string {
-  const parsed = scheduledAutomationHostTriggerSchema.parse(trigger);
+  const parsed = storedScheduledTrigger.parse(trigger);
   if (!Number.isFinite(after.getTime())) throw new Error("Invalid schedule observation time.");
   const formatter = new Intl.DateTimeFormat("en-CA", {
     timeZone: parsed.timeZone,

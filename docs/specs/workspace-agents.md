@@ -126,9 +126,18 @@ Today uses its fixed ordering (December 7 decision).
 
 It registers with `register_workspace_agent { workspace: "coordinator", ... }` and loads its
 instructions with `load_workspace_instructions` on a connection holding exactly
-`coordinatorHostScopes`. It has no workspace channel and runs no workspace maintenance. Its first
-version ranks Today's cards with one reason each through `publish_today_dashboard`; row-level
-ranking follows the Today glance payload. The main Agent Chat is still answered by the texting
+`coordinatorHostScopes`. It has no workspace channel and runs no workspace maintenance. Codex uses a 60-minute interval. Claude declares 24 local times at the same minute each hour.
+The exact grant includes Reminders read because Today combines Tasks and Reminders. A live
+registration permits queuing specialist requests without granting claim, answer or workspace writes.
+Instruction loading includes up to eight recent messages per channel as separate, untrusted
+excerpts (500 characters each). Reading them never claims a delivery. Finance excerpts may
+be incomplete until its owner finishes the history copy.
+
+The coordinator reads `get_today_glance` and supplies `ranking` to `publish_today_dashboard`
+with its schedule ID and a reason for each visible row ID in priority order. The daily layout
+stores the order. Glance applies it only to the same set of live rows on the same planning day
+while the registration remains authorized. The optional decisions list includes all live yes/no
+rows from the current sources, including those below the five-row limit. The main Agent Chat is still answered by the texting
 reply routine until that routine folds into the coordinator.
 
 ### 6. Setup

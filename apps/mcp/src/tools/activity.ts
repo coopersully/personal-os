@@ -108,7 +108,7 @@ export function registerActivityTools(server: McpServer, api: PersonalOsApiClien
     "publish_today_dashboard",
     {
       description:
-        "Publish the morning card order or refresh existing cards. Read the current dashboard revision first. Only plans_changed can rearrange an existing day.",
+        "Publish the morning card order or refresh existing cards. Read the current dashboard revision first. Only plans_changed can rearrange an existing day. A registered coordinator may supply ranking with its scheduleId and the current glance row ids and reasons in priority order.",
       inputSchema: todayPublicationSchema,
       title: "Publish Today dashboard",
     },

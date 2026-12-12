@@ -1,5 +1,5 @@
 import type { Database } from "@personal-os/database";
-import { coordinatorHostScopes } from "@personal-os/domain";
+import { coordinatorHostScopes, specialistWorkspaceSchema } from "@personal-os/domain";
 import {
   COORDINATOR_INSTRUCTION_VERSION,
   coordinatorBootstrap,
@@ -10,6 +10,7 @@ import {
   createWorkspaceAgentHostService,
   type WorkspaceAgentHostConfig,
 } from "./workspace-agent-host-service.js";
+import { workspaceChat } from "./workspace-chat.js";
 
 /** The coordinator's entry on the shared agent host. Its chat is the main Agent Chat. */
 export const coordinatorHostConfig: WorkspaceAgentHostConfig = {
@@ -25,6 +26,21 @@ export const coordinatorHostConfig: WorkspaceAgentHostConfig = {
   installInstructions: coordinatorInstallInstructions,
   bootstrap: coordinatorBootstrap,
   instructions: () => coordinatorWorkflow,
+  // Read the shared projection without claiming deliveries. Content stays outside the prompt.
+  readChannels: (tx, userId) =>
+    Promise.all(
+      specialistWorkspaceSchema.options.map(async (workspace) => ({
+        workspace,
+        messages: (await workspaceChat(tx, userId, workspace).recent()).map(
+          ({ id, authorKind, text }) => ({
+            id,
+            authorKind,
+            text: text.slice(0, 500),
+            truncated: text.length > 500,
+          }),
+        ),
+      })),
+    ),
 };
 
 export function createCoordinatorHostService(db: Database, now: () => Date) {

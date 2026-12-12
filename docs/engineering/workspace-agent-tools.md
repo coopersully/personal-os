@@ -10687,7 +10687,7 @@ At each actual invocation load the current workflow on the original connection. 
 At each actual invocation load the agent's current instructions on the original connection. Records the invocation and the observed or projected next scheduled time.
 
 - Domain: today; stage: commit; policy: approve_each.
-- Grants (all): today:read, today:publish.
+- Grants (all): today:read, today:delegate, today:publish, automations:read, mail:read, tasks:read, reminders:read, calendar:read, finances:read.
 - Compatibility: normal discovery; annotations: `{"readOnlyHint":false,"destructiveHint":false,"idempotentHint":false,"openWorldHint":false}`.
 - [Adapter source](../../apps/mcp/src/tools/workspace-agents.ts); typed API methods: `loadCoordinatorInstructions`.
 
@@ -13837,7 +13837,7 @@ Write the owner a short inbox-wide update from the current review. At most once 
 
 ## publish_today_dashboard
 
-Publish the morning card order or refresh existing cards. Read the current dashboard revision first. Only plans_changed can rearrange an existing day.
+Publish the morning card order or refresh existing cards. Read the current dashboard revision first. Only plans_changed can rearrange an existing day. A registered coordinator may supply ranking with its scheduleId and the current glance row ids and reasons in priority order.
 
 - Domain: today; stage: commit; policy: approved_rule.
 - Grants (all): today:read, today:publish.
@@ -13885,6 +13885,46 @@ Publish the morning card order or refresh existing cards. Read the current dashb
           "upcomingMoney"
         ]
       }
+    },
+    "ranking": {
+      "type": "object",
+      "properties": {
+        "scheduleId": {
+          "type": "string",
+          "format": "uuid",
+          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+        },
+        "rows": {
+          "maxItems": 5,
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 160
+              },
+              "reason": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 180,
+                "pattern": "^[^\\r\\n]+$"
+              }
+            },
+            "required": [
+              "id",
+              "reason"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "required": [
+        "scheduleId",
+        "rows"
+      ],
+      "additionalProperties": false
     },
     "summaries": {
       "type": "object",
@@ -15631,7 +15671,7 @@ Register the calling Mail connection's actual external automation ID and existin
 Register the calling connection's actual external automation ID and cadence as a nohmi agent. Workspace coordinator is nohmi itself: it ranks Today and passes requests to workspace agents. Returns the server-issued bootstrap to save as the automation's prompt. Registration grants no new authority.
 
 - Domain: today; stage: commit; policy: approve_each.
-- Grants (all): today:read, today:publish.
+- Grants (all): today:read, today:delegate, today:publish, automations:read, mail:read, tasks:read, reminders:read, calendar:read, finances:read.
 - Compatibility: normal discovery; annotations: `{"readOnlyHint":false,"destructiveHint":false,"idempotentHint":false,"openWorldHint":false}`.
 - [Adapter source](../../apps/mcp/src/tools/workspace-agents.ts); typed API methods: `registerCoordinatorHost`.
 
@@ -15668,8 +15708,8 @@ Register the calling connection's actual external automation ID and cadence as a
                 },
                 "everyMinutes": {
                   "type": "integer",
-                  "minimum": 1,
-                  "maximum": 10080
+                  "minimum": 60,
+                  "maximum": 60
                 },
                 "timeZone": {
                   "type": "string",
@@ -15738,8 +15778,8 @@ Register the calling connection's actual external automation ID and cadence as a
               "const": "scheduled"
             },
             "localTimes": {
-              "minItems": 1,
-              "maxItems": 8,
+              "minItems": 24,
+              "maxItems": 24,
               "type": "array",
               "items": {
                 "type": "string",

@@ -7,6 +7,8 @@ import {
   approveFinanceReviewBatchInputSchema,
   automationHostScheduleSchema,
   confirmFinanceOpeningStatementInputSchema,
+  coordinatorChannelsSchema,
+  coordinatorHostScopes,
   createManagedMailListSchema,
   executeFinanceReviewBatchInputSchema,
   financeAttentionSnapshotSchema,
@@ -46,6 +48,7 @@ import {
   previewFinanceReviewBatchUndoInputSchema,
   publishMailStatusSchema,
   registerManagedMailHostSchema,
+  registerWorkspaceAgentHostSchema,
   resetFinanceNotificationPreferencesSchema,
   ritualActionInputSchema,
   ritualDefinitionInputSchema,
@@ -170,6 +173,16 @@ export function createOpenApiDocument(apiBaseUrl: string) {
         ),
         ManagedMailHost: z.toJSONSchema(
           z.object({ bootstrap: z.string(), schedule: automationHostScheduleSchema }),
+          { io: "input" },
+        ),
+        RegisterCoordinatorHost: z.toJSONSchema(registerWorkspaceAgentHostSchema, { io: "input" }),
+        CoordinatorInstructions: z.toJSONSchema(
+          z.object({
+            instructions: z.string(),
+            version: z.int(),
+            schedule: automationHostScheduleSchema,
+            channels: coordinatorChannelsSchema,
+          }),
           { io: "input" },
         ),
         ManagedMailInstructions: z.toJSONSchema(
@@ -1523,8 +1536,8 @@ export function createOpenApiDocument(apiBaseUrl: string) {
         post: workspaceOperation(
           "Register the calling external coordinator host",
           "ManagedMailHost",
-          ["today:publish"],
-          "RegisterManagedMailHost",
+          [...coordinatorHostScopes],
+          "RegisterCoordinatorHost",
           200,
           false,
         ),
@@ -1542,8 +1555,8 @@ export function createOpenApiDocument(apiBaseUrl: string) {
       "/v1/today/coordinator/hosts/instructions": {
         post: workspaceOperation(
           "Record this invocation and load fresh coordinator instructions",
-          "ManagedMailInstructions",
-          ["today:publish"],
+          "CoordinatorInstructions",
+          [...coordinatorHostScopes],
           "LoadManagedMailHost",
           200,
           false,

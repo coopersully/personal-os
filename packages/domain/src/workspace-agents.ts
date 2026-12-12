@@ -42,6 +42,7 @@ export const coordinatorHostScopes = [
   "automations:read",
   "mail:read",
   "tasks:read",
+  "reminders:read",
   "calendar:read",
   "finances:read",
 ] as const;
@@ -104,6 +105,10 @@ const textingRoutineHost = {
 function matchesScopes(rule: HostScopeRule, scopes: readonly string[]) {
   if (rule.kind === "includes") return scopes.includes(rule.scope);
   return scopes.length === rule.scopes.length && rule.scopes.every((s) => scopes.includes(s));
+}
+
+export function isCoordinatorHostScopeSet(scopes: readonly string[]) {
+  return matchesScopes({ kind: "exact", scopes: coordinatorHostScopes }, scopes);
 }
 
 export function isManagedMailHostScopeSet(scopes: readonly string[]) {

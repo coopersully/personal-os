@@ -520,7 +520,9 @@ async function reviewAndSave() {
   fireEvent.click(screen.getByRole("radio", { name: /Later/ }));
   press("Save review");
   await waitFor(() => expect(button("Finish setup").disabled).toBe(false));
-  press("Finish setup");
+  await act(async () => {
+    press("Finish setup");
+  });
 }
 
 it("keeps a failed draft request retryable", async () => {
@@ -922,6 +924,23 @@ it("walks pay, bills and transfers, then approves a balanced plan and finishes",
   press("Continue");
 
   await screen.findByText("nohmi won’t count 1 transfer as spending. Correct?");
+  // The server advances the rent revision and removes the cancelled Gym from
+  // the next draft and its fixed allocations.
+  h.api.confirmFinanceSetupDraft.mockResolvedValueOnce({
+    draft: {
+      ...draft,
+      reviewRevision: "b".repeat(64),
+      bills: [{ ...draft.bills[0], status: "active", revision: 2 }],
+      plan: {
+        ...draft.plan,
+        billsMonthlyCents: 120_000,
+        categories: draft.plan.categories.map((row) =>
+          row.name === "Fitness" ? { ...row, billsMonthlyCents: 0 } : row,
+        ),
+      },
+    },
+    profileVersion: 2,
+  });
   press("Correct");
   await screen.findByText("How your budget works");
   press("Next");
@@ -944,12 +963,12 @@ it("walks pay, bills and transfers, then approves a balanced plan and finishes",
   });
 
   expect(screen.getByText("$1,500.00 a month")).toBeTruthy();
-  screen.getByText("Fixed · $1,240.00");
+  screen.getByText("Fixed · $1,200.00");
   screen.getByText("Flexible · $1,500.00");
   expect(screen.getAllByText("Your average over 3 months")).toHaveLength(3);
   press("Looks good");
   await screen.findByText("What nohmi can track for you");
-  screen.getByText("Housing, Fitness, Groceries");
+  screen.getByText("Housing, Groceries, Fitness");
   expect(h.api.createFinanceBudget).not.toHaveBeenCalled();
   press("Approve budget");
   await screen.findByText("Moves money, pays bills, or signs in to your bank.");
@@ -965,7 +984,7 @@ it("walks pay, bills and transfers, then approves a balanced plan and finishes",
           sourceId: id(1),
           description: "Harbor payroll",
           payday: true,
-          setupRevision: "a".repeat(64),
+          setupRevision: "b".repeat(64),
           setupGoals: {
             mode: "reviewed",
             goals: [
@@ -980,13 +999,12 @@ it("walks pay, bills and transfers, then approves a balanced plan and finishes",
       ],
       allocations: [
         fixed("Housing", id(20), 1200),
-        fixed("Fitness bills", id(22), 40),
         flexible("Groceries", id(21), 1000),
         flexible("Fitness", id(22), 500),
         {
           key: "Buffer",
           kind: "buffer",
-          amount: 1593.33,
+          amount: 1633.33,
           description: "What’s left after bills, spending and goals",
         },
       ],
@@ -1938,7 +1956,7 @@ it("adds a missed bill from a searched charge, with an Undo that removes it", as
   expect(options).toMatchObject({ duration: 10_000, action: { label: "Undo" } });
   expectNoInlineResult();
 
-  h.api.getFinanceSetupDraft.mockResolvedValue(draft);
+  h.api.getFinanceSetupDraft.mockRejectedValueOnce(rejection(503)).mockResolvedValue(draft);
   options.action.onClick();
   options.action.onClick();
   await waitFor(() =>
@@ -1951,6 +1969,11 @@ it("adds a missed bill from a searched charge, with an Undo that removes it", as
     expectedRevision: 1,
     status: "cancelled",
   });
+  await screen.findByText(/Setup couldn’t be loaded/);
+  expect(screen.queryByText("Peak Gym")).toBeNull();
+  expect(screen.queryByText("All correct")).toBeNull();
+  expect(h.api.confirmFinanceSetupDraft).not.toHaveBeenCalled();
+  press("Try again");
   await screen.findByText("2 bills found. All correct?");
 
   // Moving on saves the bills again, so the profile hears about what changed.
@@ -1958,6 +1981,76 @@ it("adds a missed bill from a searched charge, with an Undo that removes it", as
   await screen.findByText("nohmi won’t count 1 transfer as spending. Correct?");
   press("Correct");
   await waitFor(() => expect(h.api.confirmFinanceSetupDraft).toHaveBeenCalled());
+  expectNoInlineResult();
+});
+
+it("rechecks changed bill revisions across all pages after adding and undoing another bill", async () => {
+  const extra = Array.from({ length: 49 }, (_, index) => ({
+    ...draft.bills[1],
+    id: id(100 + index),
+    name: `Bill ${index}`,
+  }));
+  const bill = { ...draft.bills[1], id: id(40), name: "Peak Gym" };
+  const rent = { ...draft.bills[0], revision: 2, amountCents: 145000 };
+  const account = synced(5, { confirmedRole: "checking", ownershipType: "individual" });
+  h.api.listFinanceAccounts.mockResolvedValue({ accounts: [account] });
+  h.api.listFinanceTransactions.mockResolvedValue({ nextCursor: null, items: [charge(30, {})] });
+  h.api.getFinanceSetupDraft.mockResolvedValue({ ...draft, bills: [...draft.bills, ...extra] });
+  h.api.addFinanceSetupBill.mockResolvedValue({
+    bill,
+    linkedCharges: 1,
+    draft: {
+      ...draft,
+      reviewRevision: "b".repeat(64),
+      bills: [rent, draft.bills[1], ...extra, bill],
+    },
+  });
+  h.api.updateFinanceRecurringObligation.mockResolvedValue({ id: bill.id, status: "cancelled" });
+
+  mount();
+  await screen.findByText("Draft");
+  press("Review bills");
+  press("Fix Rent");
+  enterCorrection("Amount", "1350");
+  fireEvent.click(screen.getByRole("checkbox", { name: "Gym is a bill" }));
+  press("Review next bill");
+  fireEvent.click(screen.getByRole("checkbox", { name: "Bill 48 is a bill" }));
+  press("Add another one");
+  fireEvent.click(await screen.findByRole("button", { name: "Peak Gym, $45.00 on Nov 3" }));
+  fireEvent.click(await screen.findByRole("radio", { name: "Every month" }));
+  press("Add bill");
+
+  await screen.findByText("52 bills found. All correct?");
+  expect(button("Review next 2 bills")).toBeDisabled();
+  expect(screen.getByText(/\$1,450.00 every month/)).toBeTruthy();
+  expect(screen.getByRole("checkbox", { name: "Gym is a bill" })).not.toBeChecked();
+  press("Use updated Rent");
+  press("Review next 2 bills");
+  expect(screen.getByRole("checkbox", { name: "Bill 48 is a bill" })).not.toBeChecked();
+  press("Continue");
+  await screen.findByText("nohmi won’t count 1 transfer as spending. Correct?");
+  const undo = h.success.mock.calls.at(-1)?.[1] as unknown as { action: { onClick: () => void } };
+  h.api.getFinanceSetupDraft.mockResolvedValue({
+    ...draft,
+    reviewRevision: "c".repeat(64),
+    bills: [rent, draft.bills[1], ...extra.slice(0, -1), { ...extra[48], revision: 5 }],
+  });
+  undo.action.onClick();
+  await screen.findByText("51 bills found. All correct?");
+  press("Review next bill");
+  expect(button("Continue")).toBeDisabled();
+  expect(screen.getByRole("checkbox", { name: "Bill 48 is a bill" })).toBeChecked();
+  expect(h.api.confirmFinanceSetupDraft).not.toHaveBeenCalled();
+  press("Use updated Bill 48");
+  press("Continue");
+  press("Correct");
+  await waitFor(() => expect(h.api.confirmFinanceSetupDraft).toHaveBeenCalledOnce());
+  const input = h.api.confirmFinanceSetupDraft.mock.calls[0][0];
+  expect(input.reviewRevision).toBe("c".repeat(64));
+  expect(input.bills).toHaveLength(51);
+  expect(input.bills[0]).toEqual({ id: id(2), revision: 2, keep: true });
+  expect(input.bills[1]).toEqual({ id: id(3), revision: 4, keep: false });
+  expect(input.bills[50]).toEqual({ id: id(148), revision: 5, keep: true });
   expectNoInlineResult();
 });
 
@@ -3796,6 +3889,41 @@ it("never confirms unseen bills from the draft after deferring pay", async () =>
     reviewRevision: draft.reviewRevision,
     pay: [],
     bills: bills.map(({ id, revision }) => ({ id, revision, keep: true })),
+  });
+});
+
+it("keeps independent bill edits when returning to confirm pay before continuing", async () => {
+  const updated = {
+    ...draft,
+    reviewRevision: "b".repeat(64),
+    bills: [{ ...draft.bills[0], revision: 2, amountCents: 142_000 }, draft.bills[1]],
+  };
+  h.api.confirmFinanceSetupDraft.mockResolvedValueOnce({ draft: updated, profileVersion: 1 });
+  mount();
+  await screen.findByText("Review bills");
+  press("Review bills");
+  press("Fix Rent");
+  enterCorrection("Amount", "1300");
+  fireEvent.click(screen.getByRole("checkbox", { name: "Gym is a bill" }));
+  press("Back");
+  press("Review pay");
+  press("Fix amount or day");
+  enterCorrection("Amount", "2100");
+  press("Confirm selected pay");
+  await screen.findByText("Review bills");
+  press("Review bills");
+  expect(screen.getByRole("checkbox", { name: "Gym is a bill" })).not.toBeChecked();
+  expect(button("Continue")).toBeDisabled();
+  press("Use updated Rent");
+  press("Continue");
+  press("Correct");
+  await waitFor(() => expect(h.api.confirmFinanceSetupDraft).toHaveBeenCalledTimes(2));
+  expect(h.api.confirmFinanceSetupDraft.mock.calls[1][0]).toMatchObject({
+    reviewRevision: updated.reviewRevision,
+    bills: [
+      { id: id(2), revision: 2, keep: true },
+      { id: id(3), revision: 4, keep: false },
+    ],
   });
 });
 

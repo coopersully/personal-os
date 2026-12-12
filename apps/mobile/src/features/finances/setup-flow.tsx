@@ -103,6 +103,8 @@ type Step =
   | "notify";
 type Decision = PayDecision;
 type Decisions = Record<string, Decision>;
+type BillEdits = Record<string, { revision: number; decision: Decision }>;
+const billPageSize = 50;
 
 /** Only include complete, visible edits in the wire format. */
 function corrected(decision: Decision) {
@@ -239,8 +241,16 @@ export function FinanceSetupFlow({ payOnly = false }: { payOnly?: boolean } = {}
     });
   }
   const [pay, setPay] = useState<Decisions>({});
-  const [billLimit, setBillLimit] = useState(50);
-  const [bills, setBills] = useState<Decisions>({});
+  const [billLimit, setBillLimit] = useState(billPageSize);
+  const [bills, setBills] = useState<BillEdits>({});
+  // Adding or undoing a bill returns a new snapshot. Keep independent corrections
+  // only for the revisions the person saw, including edits on later pages.
+  const billChanged = (row: FinanceSetupBill) =>
+    bills[row.id] !== undefined && bills[row.id].revision !== row.revision;
+  const billDecision = (row: FinanceSetupBill): Decision =>
+    (!billChanged(row) && bills[row.id]?.decision) || { keep: true };
+  const billNeedsReview = (row: FinanceSetupBill) =>
+    billChanged(row) || invalidCorrection(bills[row.id]?.decision);
   const [addingBill, setAddingBill] = useState(false);
   const [flexibleText, setFlexibleText] = useState<string>();
   /** The month the budget starts; unset means setup's suggestion. */
@@ -360,7 +370,7 @@ export function FinanceSetupFlow({ payOnly = false }: { payOnly?: boolean } = {}
     source: FinanceSetupDraft,
     payReview?: ConfirmFinanceSetupDraftInput["payReview"],
   ): Promise<FinanceSetupDraft | null> {
-    if (!payReview && source.bills.some((row) => invalidCorrection(bills[row.id]))) {
+    if (!payReview && (source.bills.length > billLimit || source.bills.some(billNeedsReview))) {
       setStep("bills");
       return null;
     }
@@ -416,7 +426,7 @@ export function FinanceSetupFlow({ payOnly = false }: { payOnly?: boolean } = {}
         : source.bills.map((row) => ({
             id: row.id,
             revision: row.revision,
-            ...corrected(bills[row.id] ?? { keep: true }),
+            ...corrected(billDecision(row)),
           })),
     };
     const slot = `${owner}:confirm:${JSON.stringify(input)}`;
@@ -440,10 +450,9 @@ export function FinanceSetupFlow({ payOnly = false }: { payOnly?: boolean } = {}
       setEditing(null);
       setConfirmed(payReview ? null : result.draft);
       setPay({});
-      if (payReview) {
-        setBills({});
-        setBillLimit(50);
-      }
+      // A pay review does not submit any of the bill edits.
+      if (!payReview) setBills({});
+      setBillLimit(billPageSize);
       client.setQueryData(draftKey, result.draft);
       void client.invalidateQueries({ queryKey: ["today", owner, "glance"] });
       void client.invalidateQueries({
@@ -462,7 +471,7 @@ export function FinanceSetupFlow({ payOnly = false }: { payOnly?: boolean } = {}
       if (rejected && error.status === 409) {
         setEditing(null);
         setConfirmed(null);
-        setBillLimit(50);
+        setBillLimit(billPageSize);
         setPay({});
         setBills({});
         void draftQuery.refetch();
@@ -506,7 +515,7 @@ export function FinanceSetupFlow({ payOnly = false }: { payOnly?: boolean } = {}
       verdict: latest.verdict,
       currencyCode: latest.currencyCode,
       payCount: latest.pay.filter((row) => row.reviewed && row.status === "active").length,
-      billCount: latest.bills.filter((row) => (bills[row.id] ?? { keep: true }).keep).length,
+      billCount: latest.bills.filter((row) => billDecision(row).keep).length,
       planApproved: approved,
     });
   }
@@ -699,7 +708,10 @@ export function FinanceSetupFlow({ payOnly = false }: { payOnly?: boolean } = {}
             ? leave
             : () => {
                 setPay({});
-                if (!Object.keys(bills).length) setEditing(null);
+                if (!Object.keys(bills).length) {
+                  setEditing(null);
+                  setBillLimit(billPageSize);
+                }
                 go(1);
               },
           secondaryLabel: "Review pay later",
@@ -749,7 +761,8 @@ export function FinanceSetupFlow({ payOnly = false }: { payOnly?: boolean } = {}
     );
 
   if (active === "bills") {
-    const edited = Object.keys(bills).length > 0;
+    const edited = draft.bills.some((row) => bills[row.id]);
+    const nextCount = Math.min(billPageSize, draft.bills.length - billLimit);
     if (addingBill)
       return (
         <AddBillStep
@@ -762,14 +775,27 @@ export function FinanceSetupFlow({ payOnly = false }: { payOnly?: boolean } = {}
             void client.cancelQueries({ queryKey: ["finances", owner, "setup-draft"] });
             client.setQueryData(["finances", owner, "setup-draft"], result.draft);
             // A confirmed draft is saved again with the new bill when setup moves on.
-            setEditing(null);
+            setEditing(result.draft);
             setConfirmed(null);
+            setBillLimit(billPageSize);
             setAddingBill(false);
           }}
           refresh={() => {
-            setEditing(null);
-            setConfirmed(null);
-            void draftQuery.refetch();
+            if (!current()) return;
+            // Undo can still be on screen after moving to the transfer review.
+            // Reopen the list before the newer draft can be submitted.
+            void run(async () => {
+              setStep("bills");
+              setBillLimit(billPageSize);
+              setConfirmed(null);
+              setPay({});
+              // A failed refetch retains the pre-Undo cache. Reset this one read
+              // so a failure shows the existing retry screen, never deleted rows.
+              const queryKey = ["finances", owner, "setup-draft"];
+              setEditing(null);
+              await client.resetQueries({ queryKey, exact: true });
+              if (current()) setEditing(client.getQueryData<FinanceSetupDraft>(queryKey) ?? null);
+            });
           }}
           cancel={() => setAddingBill(false)}
         />
@@ -778,13 +804,10 @@ export function FinanceSetupFlow({ payOnly = false }: { payOnly?: boolean } = {}
       <Page
         {...common}
         title="Bills"
-        disabled={
-          common.disabled ||
-          draft.bills.slice(0, billLimit).some((row) => invalidCorrection(bills[row.id]))
-        }
+        disabled={common.disabled || draft.bills.slice(0, billLimit).some(billNeedsReview)}
         next={() => {
           setEditing(draft);
-          if (draft.bills.length > billLimit) setBillLimit((n) => n + 50);
+          if (draft.bills.length > billLimit) setBillLimit((n) => n + billPageSize);
           else if (payOnly)
             void run(async () => {
               if (await confirm(draft)) leave();
@@ -792,8 +815,10 @@ export function FinanceSetupFlow({ payOnly = false }: { payOnly?: boolean } = {}
           else forward();
         }}
         nextLabel={
-          draft.bills.length > billLimit
-            ? `Review next ${Math.min(50, draft.bills.length - billLimit)} bills`
+          nextCount > 0
+            ? nextCount === 1
+              ? "Review next bill"
+              : `Review next ${nextCount} bills`
             : edited || !draft.bills.length
               ? "Continue"
               : "All correct"
@@ -806,14 +831,18 @@ export function FinanceSetupFlow({ payOnly = false }: { payOnly?: boolean } = {}
             <Stack>
               {draft.bills.slice(0, billLimit).map((row) => (
                 <BillRow
-                  key={row.id}
+                  key={`${row.id}:${row.revision}`}
                   row={row}
                   currency={row.currencyCode ?? draft.currencyCode}
-                  decision={bills[row.id] ?? { keep: true }}
+                  changed={billChanged(row)}
+                  decision={billDecision(row)}
                   change={(next) => {
                     setEditing(draft);
                     setConfirmed(null);
-                    setBills({ ...bills, [row.id]: next });
+                    setBills((previous) => ({
+                      ...previous,
+                      [row.id]: { revision: row.revision, decision: next },
+                    }));
                   }}
                 />
               ))}
@@ -1136,7 +1165,7 @@ export function FinanceSetupFlow({ payOnly = false }: { payOnly?: boolean } = {}
     setConfirmed(null);
     setConfirmedOmission(null);
     setReviewedGoals(null);
-    setBillLimit(50);
+    setBillLimit(billPageSize);
     setPay({});
     setBills({});
     void draftQuery.refetch();
@@ -1669,10 +1698,12 @@ function AddAnotherRow({ onPress }: { onPress: () => void }) {
 function BillRow({
   row,
   currency,
+  changed,
   decision,
   change,
 }: {
   row: FinanceSetupBill;
+  changed: boolean;
   currency: string | null;
   decision: Decision;
   change: (next: Decision) => void;
@@ -1722,6 +1753,12 @@ function BillRow({
           </Text>
         </Pressable>
       </View>
+      {changed && (
+        <>
+          <Hint>This bill changed since your last edit. Check the amount and date again.</Hint>
+          <TextButton label={`Use updated ${row.name}`} onPress={() => change({ keep: true })} />
+        </>
+      )}
       {(fixing || invalidCorrection(decision)) && decision.keep && (
         <Fixes
           amountLabel="Amount"

@@ -5,386 +5,134 @@
     {
       "idx": 0,
       "version": "7",
-      "when": 1783958806119,
-      "tag": "0000_optimal_red_hulk",
-      "breakpoints": true
+      "when": 1796263946141,
+      "tag": "0168_schema_baseline",
+      "breakpoints": false
     },
     {
       "idx": 1,
       "version": "7",
-      "when": 1784070768890,
-      "tag": "0001_new_medusa",
+      "when": 1796507891986,
+      "tag": "0169_mail_draft_recovery_identity",
       "breakpoints": true
     },
     {
       "idx": 2,
       "version": "7",
-      "when": 1784071519772,
-      "tag": "0002_amusing_nitro",
+      "when": 1796597323696,
+      "tag": "0170_mail_interrupt_setting",
       "breakpoints": true
     },
     {
       "idx": 3,
       "version": "7",
-      "when": 1784127407765,
-      "tag": "0003_tranquil_weapon_omega",
+      "when": 1796598617857,
+      "tag": "0171_mail_rule_overrides",
       "breakpoints": true
     },
     {
       "idx": 4,
       "version": "7",
-      "when": 1784218603891,
-      "tag": "0004_yielding_mentallo",
+      "when": 1796599718309,
+      "tag": "0172_mail_sender_screens",
       "breakpoints": true
     },
     {
       "idx": 5,
       "version": "7",
-      "when": 1784221625954,
-      "tag": "0005_neat_sharon_carter",
+      "when": 1796600869046,
+      "tag": "0173_mail_handled_actions",
       "breakpoints": true
     },
     {
       "idx": 6,
       "version": "7",
-      "when": 1784227601983,
-      "tag": "0006_gifted_wendell_rand",
+      "when": 1796607897895,
+      "tag": "0174_mail_handled_action_draft_once",
       "breakpoints": true
     },
     {
       "idx": 7,
       "version": "7",
-      "when": 1784410534720,
-      "tag": "0007_clumsy_triathlon",
+      "when": 1796608190858,
+      "tag": "0175_mail_learning",
       "breakpoints": true
     },
     {
       "idx": 8,
       "version": "7",
-      "when": 1784413015664,
-      "tag": "0008_naive_junta",
+      "when": 1796652750780,
+      "tag": "0176_mail_ingest_outbox",
       "breakpoints": true
     },
     {
       "idx": 9,
       "version": "7",
-      "when": 1784413582940,
-      "tag": "0009_green_maximus",
+      "when": 1796652948885,
+      "tag": "0177_imap_mail_provider",
       "breakpoints": true
     },
     {
       "idx": 10,
       "version": "7",
-      "when": 1784480400000,
-      "tag": "0010_finance_foundation",
+      "when": 1796655348351,
+      "tag": "0178_finance_account_structure",
       "breakpoints": true
     },
     {
       "idx": 11,
       "version": "7",
-      "when": 1784484000000,
-      "tag": "0011_plaid_accounts",
+      "when": 1796657139789,
+      "tag": "0179_finance_budget_line_groups",
       "breakpoints": true
     },
     {
       "idx": 12,
       "version": "7",
-      "when": 1784552400000,
-      "tag": "0012_goals_and_motives",
+      "when": 1796658242105,
+      "tag": "0180_finance_mail_account_finds",
       "breakpoints": true
     },
     {
       "idx": 13,
       "version": "7",
-      "when": 1784556000000,
-      "tag": "0013_finance_category_rules",
+      "when": 1796658460848,
+      "tag": "0181_finance_budget_rollover",
       "breakpoints": true
     },
     {
       "idx": 14,
       "version": "7",
-      "when": 1784559600000,
-      "tag": "0014_notes",
+      "when": 1796658758707,
+      "tag": "0182_finance_mail_scan_runs",
       "breakpoints": true
     },
     {
       "idx": 15,
       "version": "7",
-      "when": 1784916000000,
-      "tag": "0015_calendar_conference_links",
+      "when": 1796684847785,
+      "tag": "0183_finance_glance",
       "breakpoints": true
     },
     {
       "idx": 16,
       "version": "7",
-      "when": 1785002400000,
-      "tag": "0016_finance_intelligence",
+      "when": 1796873298507,
+      "tag": "0184_calendar_tasks_toggle",
       "breakpoints": true
     },
     {
       "idx": 17,
       "version": "7",
-      "when": 1785006000000,
-      "tag": "0017_remove_journal_and_notes",
+      "when": 1796931542574,
+      "tag": "0185_shared_projects",
       "breakpoints": true
     },
     {
       "idx": 18,
       "version": "7",
-      "when": 1785019200000,
-      "tag": "0018_account_lifecycle",
-      "breakpoints": true
-    },
-    {
-      "idx": 19,
-      "version": "7",
-      "when": 1785022800000,
-      "tag": "0019_invitations",
-      "breakpoints": true
-    },
-    {
-      "idx": 20,
-      "version": "7",
-      "when": 1786831200000,
-      "tag": "0020_mcp_oauth",
-      "breakpoints": true
-    },
-    {
-      "idx": 21,
-      "version": "7",
-      "when": 1786834800000,
-      "tag": "0021_theme_preference",
-      "breakpoints": true
-    },
-    {
-      "idx": 22,
-      "version": "7",
-      "when": 1786838400000,
-      "tag": "0022_account_profile_avatar",
-      "breakpoints": true
-    },
-    {
-      "idx": 23,
-      "version": "7",
-      "when": 1786842000000,
-      "tag": "0023_weather_location",
-      "breakpoints": true
-    },
-    {
-      "idx": 24,
-      "version": "7",
-      "when": 1786845600000,
-      "tag": "0024_workspace_preferences_reconcile",
-      "breakpoints": true
-    },
-    {
-      "idx": 25,
-      "version": "7",
-      "when": 1786849200000,
-      "tag": "0025_weather_location_selection",
-      "breakpoints": true
-    },
-    {
-      "idx": 26,
-      "version": "7",
-      "when": 1785025600000,
-      "tag": "0026_mail_workflow",
-      "breakpoints": true
-    },
-    {
-      "idx": 27,
-      "version": "7",
-      "when": 1785029200000,
-      "tag": "0027_mail_messages",
-      "breakpoints": true
-    },
-    {
-      "idx": 28,
-      "version": "7",
-      "when": 1786860000000,
-      "tag": "0028_pinterest_wallpaper",
-      "breakpoints": true
-    },
-    {
-      "idx": 29,
-      "version": "7",
-      "when": 1786863600000,
-      "tag": "0029_pinterest_wallpaper_layout",
-      "breakpoints": true
-    },
-    {
-      "idx": 30,
-      "version": "7",
-      "when": 1786867200000,
-      "tag": "0030_pinterest_wallpaper_spacing",
-      "breakpoints": true
-    },
-    {
-      "idx": 31,
-      "version": "7",
-      "when": 1786870800000,
-      "tag": "0031_pinterest_wallpaper_style",
-      "breakpoints": true
-    },
-    {
-      "idx": 32,
-      "version": "7",
-      "when": 1786874400000,
-      "tag": "0032_pinterest_wallpaper_mosaic_fit",
-      "breakpoints": true
-    },
-    {
-      "idx": 33,
-      "version": "7",
-      "when": 1786878000000,
-      "tag": "0033_finance_intelligence_legacy_bridge",
-      "breakpoints": true
-    },
-    {
-      "idx": 34,
-      "version": "7",
-      "when": 1786881600000,
-      "tag": "0034_calendar_event_fidelity",
-      "breakpoints": true
-    },
-    {
-      "idx": 35,
-      "version": "7",
-      "when": 1786885200000,
-      "tag": "0035_x_bookmarks",
-      "breakpoints": true
-    },
-    {
-      "idx": 36,
-      "version": "7",
-      "when": 1786888800000,
-      "tag": "0036_home_location_and_planning_timezone",
-      "breakpoints": true
-    },
-    {
-      "idx": 37,
-      "version": "7",
-      "when": 1786892400000,
-      "tag": "0037_guided_account_setup",
-      "breakpoints": true
-    },
-    {
-      "idx": 38,
-      "version": "7",
-      "when": 1786896000000,
-      "tag": "0038_agent_setup_foundation",
-      "breakpoints": true
-    },
-    {
-      "idx": 39,
-      "version": "7",
-      "when": 1786899600000,
-      "tag": "0039_mail_exact_match_policy_normalization",
-      "breakpoints": true
-    },
-    {
-      "idx": 40,
-      "version": "7",
-      "when": 1786903200000,
-      "tag": "0040_mail_draft_send_claim",
-      "breakpoints": true
-    },
-    {
-      "idx": 41,
-      "version": "7",
-      "when": 1786906800000,
-      "tag": "0041_domain_profile_approvals",
-      "breakpoints": true
-    },
-    {
-      "idx": 42,
-      "version": "7",
-      "when": 1786910400000,
-      "tag": "0042_finance_provider_direction",
-      "breakpoints": true
-    },
-    {
-      "idx": 43,
-      "version": "7",
-      "when": 1786914000000,
-      "tag": "0043_finance_setup_backfill_state",
-      "breakpoints": true
-    },
-    {
-      "idx": 44,
-      "version": "7",
-      "when": 1786917600000,
-      "tag": "0044_durable_mail_rule_work",
-      "breakpoints": true
-    },
-    {
-      "idx": 45,
-      "version": "7",
-      "when": 1786921200000,
-      "tag": "0045_mail_calendar_commitment_intake",
-      "breakpoints": true
-    },
-    {
-      "idx": 46,
-      "version": "7",
-      "when": 1786924800000,
-      "tag": "0046_mail_calendar_account_hint",
-      "breakpoints": true
-    },
-    {
-      "idx": 47,
-      "version": "7",
-      "when": 1786928400000,
-      "tag": "0047_icloud_uidvalidity_identity",
-      "breakpoints": true
-    },
-    {
-      "idx": 48,
-      "version": "7",
-      "when": 1786932000000,
-      "tag": "0048_connector_sync_generation",
-      "breakpoints": true
-    },
-    {
-      "idx": 49,
-      "version": "7",
-      "when": 1786935600000,
-      "tag": "0049_attention_item_versions",
-      "breakpoints": true
-    },
-    {
-      "idx": 50,
-      "version": "7",
-      "when": 1786939200000,
-      "tag": "0050_connector_sync_health",
-      "breakpoints": true
-    },
-    {
-      "idx": 51,
-      "version": "7",
-      "when": 1786942800000,
-      "tag": "0051_connector_authorization_attempts",
-      "breakpoints": true
-    },
-    {
-      "idx": 52,
-      "version": "7",
-      "when": 1786946400000,
-      "tag": "0052_connector_notifications",
-      "breakpoints": true
-    },
-    {
-      "idx": 53,
-      "version": "7",
-      "when": 1786950000000,
-      "tag": "0053_oauth_states_expiry_index",
-      "breakpoints": true
-    },
-    {
-      "idx": 54,
-      "version": "7",
-      "when": 1786953600000,
-      "tag": "0054_agent_access_work_item_snapshots",
+      "when": 1796968302559,
+      "tag": "0186_ritual_generalization",
       "breakpoints": true
     }
   ]

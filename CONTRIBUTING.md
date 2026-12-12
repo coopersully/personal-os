@@ -1,6 +1,6 @@
-# Contributing to Personal OS
+# Contributing to nohmi
 
-Thanks for helping improve Personal OS. Please use a focused branch and pull
+Thanks for helping improve nohmi. Please use a focused branch and pull
 request for each change, explain the user impact, and include focused tests.
 
 ## Before opening a pull request
@@ -9,8 +9,10 @@ request for each change, explain the user impact, and include focused tests.
    identifiers, or generated build output.
 2. Update the nearest current documentation when behavior, API contracts,
    authorization, deployment, or operations change.
-3. Run `pnpm verify` before requesting review.
+3. Follow the [delivery verification policy](docs/engineering/delivery-verification.md) for focused review checks and full verification before merge.
 4. Keep changes compatible with self-hosted deployments where practical.
+
+See the [contributor workflow guide](docs/engineering/contributor-agent-workflows.md) for agent routing.
 
 ## Automated review
 

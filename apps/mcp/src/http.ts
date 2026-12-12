@@ -2,8 +2,9 @@ import { hostHeaderValidation } from "@modelcontextprotocol/express";
 import { toNodeHandler } from "@modelcontextprotocol/node";
 import { type AuthInfo, createMcpHandler } from "@modelcontextprotocol/server";
 import { ApiClientError, createApiClient } from "@personal-os/api-client";
-import type { IloAgentContext } from "@personal-os/domain";
+import { type PersonalOsAgentContext, textingAgentScopes } from "@personal-os/domain";
 import express, { type Request, type Response } from "express";
+import { createPersonalOsAppLinks, resolveAppBaseUrl } from "./app-links.js";
 import {
   createFixedWindowRateLimiter,
   isAllowedOrigin,
@@ -14,7 +15,10 @@ import {
 import { createPersonalOsMcpServer } from "./server.js";
 
 const apiUrl = process.env.PERSONAL_OS_API_URL ?? "http://127.0.0.1:8788";
-const appBaseUrl = (process.env.APP_BASE_URL ?? "http://localhost:8081").replace(/\/$/, "");
+const appBaseUrl = resolveAppBaseUrl(process.env, {
+  production: process.env.NODE_ENV === "production",
+});
+const appLinks = createPersonalOsAppLinks(appBaseUrl, "assistant");
 const host = process.env.HOST ?? "127.0.0.1";
 const port = Number(process.env.PORT ?? 8789);
 const publicUrl = (process.env.MCP_PUBLIC_URL ?? `http://${host}:${port}`).replace(/\/$/, "");
@@ -31,8 +35,9 @@ const rateLimiter = createFixedWindowRateLimiter({
   windowMs: security.rateLimitWindowMs,
 });
 
-type IloAuthExtra = {
-  context: IloAgentContext;
+type PersonalOsAuthExtra = {
+  context: PersonalOsAgentContext;
+  resource: URL;
   readOnly: boolean;
   timeZone: string;
 };
@@ -40,10 +45,10 @@ type IloAuthExtra = {
 const handler = createMcpHandler(
   ({ authInfo }) => {
     if (!authInfo) throw new Error("Authenticated MCP context is required.");
-    const extra = authInfo.extra as IloAuthExtra | undefined;
-    if (!extra?.context) throw new Error("Validated Ilo context is required.");
+    const extra = authInfo.extra as PersonalOsAuthExtra | undefined;
+    if (!extra?.context) throw new Error("Validated Personal OS context is required.");
     return createPersonalOsMcpServer({
-      api: apiClient(authInfo.token),
+      api: apiClient(authInfo.token, extra.resource),
       appBaseUrl,
       includeCompatibilityTools: process.env.MCP_INCLUDE_COMPATIBILITY_TOOLS === "true",
       readOnly: extra.readOnly,
@@ -54,43 +59,53 @@ const handler = createMcpHandler(
   {
     legacy: "stateless",
     onerror(error) {
-      process.stderr.write(`[ilo-mcp] ${error.name}: ${error.message}\n`);
+      process.stderr.write(`[personal-os-mcp] ${error.name}: ${error.message}\n`);
     },
   },
 );
 const nodeHandler = toNodeHandler(handler, {
   onerror(error) {
-    process.stderr.write(`[ilo-mcp] adapter ${error.name}: ${error.message}\n`);
+    process.stderr.write(`[personal-os-mcp] adapter ${error.name}: ${error.message}\n`);
   },
 });
 
 const app = express();
 app.disable("x-powered-by");
-app.use(express.json());
+app.use(express.json({ limit: "100kb" }));
 
 app.get("/health/live", (_request, response) => response.json({ status: "ok" }));
 app.use(hostHeaderValidation([new URL(publicUrl).hostname]));
 const protectedResourceMetadata = {
   authorization_servers: [authorizationServer],
   resource: resourceUrl.href,
-  resource_documentation: `${appBaseUrl}/settings?section=agents`,
-  resource_name: "ilo",
+  resource_documentation: appLinks.agentAccess,
+  resource_name: "nohmi",
   scopes_supported: [
+    "knowledge:read",
+    "knowledge:write",
     "tasks:read",
     "tasks:write",
+    "tasks:execute",
     "reminders:read",
     "reminders:write",
     "calendar:read",
     "calendar:write",
+    "calendar:execute",
     "mail:read",
     "mail:write",
+    "mail:execute",
     "goals:read",
     "goals:write",
     "automations:read",
     "audit:read",
     "finances:read",
     "finances:write",
+    "finances:execute",
+    "finances:maintain",
     "bookmarks:read",
+    "texting:read",
+    "texting:write",
+    "texting:execute",
   ],
 };
 app.get("/.well-known/oauth-protected-resource", (_request, response) =>
@@ -100,18 +115,38 @@ app.get("/.well-known/oauth-protected-resource/mcp", (_request, response) =>
   response.json(protectedResourceMetadata),
 );
 
-for (const path of ["/mcp", "/mcp/readonly"]) {
+const textingResource = new URL(`${resourceUrl.href}/texting`);
+app.get("/.well-known/oauth-protected-resource/mcp/texting", (_request, response) =>
+  response.json({
+    ...protectedResourceMetadata,
+    resource: textingResource.href,
+    resource_name: "nohmi Texting",
+    scopes_supported: textingAgentScopes,
+  }),
+);
+
+for (const path of ["/mcp", "/mcp/readonly", "/mcp/texting"]) {
   app.get(path, methodNotAllowed);
   app.delete(path, methodNotAllowed);
 }
 app.post("/mcp", (request, response) => serveMcp(request, response, false));
+app.post("/mcp/texting", (request, response) =>
+  serveMcp(request, response, false, textingResource),
+);
 app.post("/mcp/readonly", (request, response) => serveMcp(request, response, true));
 
 const listener = app.listen(port, host, () => {
-  process.stderr.write(`ilo MCP listening at http://${host}:${port}/mcp\n`);
+  process.stderr.write(`Personal OS MCP listening at http://${host}:${port}/mcp\n`);
 });
 
-async function serveMcp(request: Request, response: Response, readOnly: boolean): Promise<void> {
+async function serveMcp(
+  request: Request,
+  response: Response,
+  readOnly: boolean,
+  resource = resourceUrl,
+): Promise<void> {
+  const metadata =
+    resource === textingResource ? `${resourceMetadataUrl}/texting` : resourceMetadataUrl;
   if (!isAllowedOrigin(request.header("origin"), security.allowedOrigins)) {
     response.status(403).json({
       error: { code: -32_001, message: "This browser origin is not allowed." },
@@ -123,9 +158,9 @@ async function serveMcp(request: Request, response: Response, readOnly: boolean)
 
   const token = bearerToken(request);
   if (!token) {
-    response.setHeader("www-authenticate", `Bearer resource_metadata="${resourceMetadataUrl}"`);
+    response.setHeader("www-authenticate", `Bearer resource_metadata="${metadata}"`);
     response.status(401).json({
-      error: "An Ilo bearer token is required.",
+      error: "A nohmi bearer token is required.",
       id: null,
       jsonrpc: "2.0",
     });
@@ -146,12 +181,12 @@ async function serveMcp(request: Request, response: Response, readOnly: boolean)
   }
 
   try {
-    const context = await apiClient(token).getIloContext();
+    const context = await apiClient(token, resource).getPersonalOsContext();
     const timeZone = request.header("x-personal-os-timezone") ?? context.time.timezone ?? "UTC";
     const auth: AuthInfo = {
-      clientId: "ilo-mcp-client",
-      extra: { context, readOnly, timeZone } satisfies IloAuthExtra,
-      resource: resourceUrl,
+      clientId: "personal-os-mcp-client",
+      extra: { context, readOnly, resource, timeZone } satisfies PersonalOsAuthExtra,
+      resource,
       scopes: context.access.grantedScopes,
       token,
     };
@@ -159,16 +194,16 @@ async function serveMcp(request: Request, response: Response, readOnly: boolean)
     await nodeHandler(request, response, request.body);
   } catch (error) {
     if (error instanceof ApiClientError) {
-      response.setHeader("www-authenticate", `Bearer resource_metadata="${resourceMetadataUrl}"`);
+      response.setHeader("www-authenticate", `Bearer resource_metadata="${metadata}"`);
       response.status(error.status === 403 ? 403 : 401).json({
-        error: "The Ilo bearer token could not be authorized.",
+        error: "The nohmi bearer token could not be authorized.",
         id: null,
         jsonrpc: "2.0",
       });
       return;
     }
     process.stderr.write(
-      `[ilo-mcp] request failed: ${error instanceof Error ? error.name : "unknown error"}\n`,
+      `[personal-os-mcp] request failed: ${error instanceof Error ? error.name : "unknown error"}\n`,
     );
     if (!response.headersSent) {
       response.status(500).json({
@@ -180,12 +215,12 @@ async function serveMcp(request: Request, response: Response, readOnly: boolean)
   }
 }
 
-function apiClient(token: string) {
+function apiClient(token: string, resource: URL) {
   return createApiClient({
     baseUrl: apiUrl,
     headers: {
       "x-personal-os-mcp-key": process.env.MCP_INTERNAL_SECRET ?? "",
-      "x-personal-os-mcp-resource": resourceUrl.href,
+      "x-personal-os-mcp-resource": resource.href,
     },
     token,
   });

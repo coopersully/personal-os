@@ -8,22 +8,25 @@
   },
   "scripts": {
     "build": "tsup",
+    "dev": "pnpm dev:http",
+    "dev:container": "PORT=8788 pnpm dev:http",
     "dev:http": "tsx watch src/http.ts",
     "dev:stdio": "tsx src/stdio.ts",
     "start": "node dist/http.js",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@modelcontextprotocol/express": "^2.0.0",
-    "@modelcontextprotocol/node": "^2.0.0",
-    "@modelcontextprotocol/server": "^2.0.0",
+    "@modelcontextprotocol/express": "^2.0.2",
+    "@modelcontextprotocol/node": "2.1.0",
+    "@modelcontextprotocol/server": "^2.3.0",
     "@personal-os/api-client": "workspace:*",
     "@personal-os/domain": "workspace:*",
     "express": "^5.1.0",
-    "zod": "^4.0.5"
+    "hono": "^4.13.16",
+    "zod": "4.6.7"
   },
   "devDependencies": {
-    "@modelcontextprotocol/client": "^2.0.0",
+    "@modelcontextprotocol/client": "^2.3.0",
     "@types/express": "^5.0.3"
   }
 }

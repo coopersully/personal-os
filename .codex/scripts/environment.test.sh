@@ -1,159 +1,99 @@
 #!/usr/bin/env bash
-
 set -Eeuo pipefail
-IFS=$'\n\t'
 
-SOURCE_ROOT="$(git rev-parse --show-toplevel)"
-TEMP_ROOT="$(mktemp -d "${TMPDIR:-/tmp}/ilo-environment-test.XXXXXX")"
-export ILO_RUNTIME_DOCKER_BIN="$SOURCE_ROOT/.codex/scripts/environment.test-docker.sh"
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd -P)"
 
-cleanup() {
-  rm -rf "$TEMP_ROOT"
-}
-trap cleanup EXIT
-
-REPO="$TEMP_ROOT/repo"
-WORKTREE_A="$TEMP_ROOT/worktree-a"
-WORKTREE_B="$TEMP_ROOT/worktree-b"
-
-mkdir -p "$REPO/.codex/scripts"
-cp "$SOURCE_ROOT/.codex/scripts/environment.sh" "$REPO/.codex/scripts/environment.sh"
-git -C "$REPO" init -q
-git -C "$REPO" config user.email test@example.com
-git -C "$REPO" config user.name "Environment Test"
-git -C "$REPO" add .codex/scripts/environment.sh
-git -C "$REPO" commit -qm initial
-git -C "$REPO" branch worktree-a
-git -C "$REPO" branch worktree-b
-git -C "$REPO" worktree add -q "$WORKTREE_A" worktree-a
-git -C "$REPO" worktree add -q "$WORKTREE_B" worktree-b
-WORKTREE_A="$(cd "$WORKTREE_A" && pwd -P)"
-WORKTREE_B="$(cd "$WORKTREE_B" && pwd -P)"
-
-assert_contains() {
-  local output="$1" expected="$2"
-  if [[ "$output" != *"$expected"* ]]; then
-    printf 'Expected output to contain: %s\nActual output:\n%s\n' "$expected" "$output" >&2
-    exit 1
-  fi
-}
-
-# Regression: tier 2 is the registered Cooper worktree slot. Its port set must
-# remain stable instead of changing whenever another git worktree is added.
-(cd "$WORKTREE_A" && bash ./.codex/scripts/environment.sh activate 2 >/dev/null)
-config_before="$(cd "$WORKTREE_A" && bash ./.codex/scripts/environment.sh config)"
-assert_contains "$config_before" "Tier:      2"
-assert_contains "$config_before" "App:       http://localhost:8086"
-assert_contains "$config_before" "API:       http://127.0.0.1:8793"
-assert_contains "$config_before" "MCP:       http://127.0.0.1:8794"
-assert_contains "$config_before" "PostgreSQL 127.0.0.1:55438"
-
-git -C "$REPO" branch aaa-earlier
-git -C "$REPO" worktree add -q "$TEMP_ROOT/aaa-earlier" aaa-earlier
-config_after="$(cd "$WORKTREE_A" && bash ./.codex/scripts/environment.sh config)"
-if [[ "$config_after" != "$config_before" ]]; then
-  printf 'Tier configuration changed after adding another worktree.\nBefore:\n%s\nAfter:\n%s\n' \
-    "$config_before" "$config_after" >&2
+bash -n "$ROOT/.codex/scripts/environment.sh"
+grep -Fq 'compose-runtime-manager.mjs' "$ROOT/.codex/scripts/environment.sh"
+grep -Fq 'docker compose' "$ROOT/.codex/scripts/environment.sh"
+if grep -Eq 'runtime tier|reaper-enable|active-root' "$ROOT/.codex/scripts/environment.sh"; then
+  printf 'legacy tier lifecycle remains in environment.sh\n' >&2
   exit 1
 fi
 
-# Regression: another checkout cannot steal a tier that has an owned live
-# process, even if it requests that tier explicitly.
-(cd "$WORKTREE_A" && sleep 30) &
-owned_pid="$!"
-printf '%s\n' "$owned_pid" >"$WORKTREE_A/.codex/run/pids/web.pid"
-if (cd "$WORKTREE_B" && bash ./.codex/scripts/environment.sh activate 2 >/dev/null 2>&1); then
-  printf 'A second worktree stole tier 2 from a live owner.\n' >&2
-  kill "$owned_pid" >/dev/null 2>&1 || true
-  exit 1
-fi
-kill "$owned_pid" >/dev/null 2>&1 || true
-wait "$owned_pid" 2>/dev/null || true
-rm -f "$WORKTREE_A/.codex/run/pids/web.pid"
+printf 'environment lifecycle contract passed\n'
 
-# Regression: an unowned or PID-reused process is never terminated merely
-# because its working directory happens to be inside the checkout.
-(cd "$WORKTREE_A" && sleep 30) &
-foreign_pid="$!"
-printf '%s\n' "$foreign_pid" >"$WORKTREE_A/.codex/run/pids/web.pid"
-if (cd "$WORKTREE_A" && bash ./.codex/scripts/environment.sh stop >/dev/null 2>&1); then
-  printf 'Stop reported success for a process without recorded ownership.\n' >&2
-  exit 1
-fi
-if ! kill -0 "$foreign_pid" >/dev/null 2>&1; then
-  printf 'Stop terminated a process without recorded service ownership.\n' >&2
-  exit 1
-fi
-if [[ ! -f "$WORKTREE_A/.codex/run/pids/web.pid" ]]; then
-  printf 'Stop erased the PID evidence for an unowned process.\n' >&2
-  exit 1
-fi
-kill "$foreign_pid" >/dev/null 2>&1 || true
-wait "$foreign_pid" 2>/dev/null || true
-rm -f "$WORKTREE_A/.codex/run/pids/web.pid"
+# Real local remotes exercise setup without network credentials or changing this checkout.
+SETUP_SCRIPT="$ROOT/.codex/scripts/setup-main.sh"
+SANDBOX="$(mktemp -d)"
+trap 'rm -rf "$SANDBOX"' EXIT
+export GIT_CONFIG_NOSYSTEM=1
+export GIT_CONFIG_GLOBAL=/dev/null
+export GIT_AUTHOR_NAME=Test GIT_COMMITTER_NAME=Test
+export GIT_AUTHOR_EMAIL=test@example.com GIT_COMMITTER_EMAIL=test@example.com
 
-# Regression: Compose-only ownership blocks tier theft even when the original
-# checkout has no source PID files left.
-export TEST_DOCKER_OWNER="$WORKTREE_A"
-if (cd "$WORKTREE_B" && bash ./.codex/scripts/environment.sh activate 2 >/dev/null 2>&1); then
-  printf 'A second worktree stole tier 2 from a foreign Compose project.\n' >&2
-  exit 1
-fi
-unset TEST_DOCKER_OWNER
+git init -q --bare "$SANDBOX/origin.git"
+git init -q -b main "$SANDBOX/source"
+cd "$SANDBOX/source"
+git remote add origin "$SANDBOX/origin.git"
+printf 'first\n' > tracked.txt
+git add tracked.txt
+git commit -qm first
+git push -q origin main
+git clone -q -b main "$SANDBOX/origin.git" "$SANDBOX/checkout"
+git -C "$SANDBOX/checkout" checkout -q --detach
+printf 'second\n' >> tracked.txt
+git commit -qam second
+git push -q origin main
+EXPECTED="$(git rev-parse HEAD)"
+cd "$SANDBOX/checkout"
+bash "$SETUP_SCRIPT"
+[[ "$(git rev-parse HEAD)" == "$EXPECTED" ]]
+if git symbolic-ref -q HEAD; then exit 1; fi
+bash "$SETUP_SCRIPT" # Idempotent.
 
-# Regression: ownership checks fail closed when Compose omits either label or
-# points the project at a different configuration file.
-export TEST_DOCKER_OWNER="$WORKTREE_A"
-export TEST_DOCKER_CONFIG=""
-if (cd "$WORKTREE_A" && bash ./.codex/scripts/environment.sh config >/dev/null 2>&1); then
-  printf 'Compose ownership accepted a missing config-file label.\n' >&2
-  exit 1
-fi
-export TEST_DOCKER_CONFIG="$WORKTREE_A/other-compose.yaml"
-if (cd "$WORKTREE_A" && bash ./.codex/scripts/environment.sh config >/dev/null 2>&1); then
-  printf 'Compose ownership accepted the wrong config file.\n' >&2
-  exit 1
-fi
-export TEST_DOCKER_READY=1
-export TEST_DOCKER_OWNER=""
-export TEST_DOCKER_CONFIG="/compose.yaml"
-if (cd "$WORKTREE_A" && bash ./.codex/scripts/environment.sh config >/dev/null 2>&1); then
-  printf 'Compose ownership accepted a missing working-directory label.\n' >&2
-  exit 1
-fi
-unset TEST_DOCKER_READY TEST_DOCKER_OWNER TEST_DOCKER_CONFIG
+mkdir "$(git rev-parse --git-path rebase-merge)"
+if bash "$SETUP_SCRIPT"; then exit 1; fi
+rmdir "$(git rev-parse --git-path rebase-merge)"
+[[ "$(git rev-parse HEAD)" == "$EXPECTED" ]]
 
-export TEST_DOCKER_READY=1
-export TEST_DOCKER_PS_FAIL=1
-if (cd "$WORKTREE_A" && bash ./.codex/scripts/environment.sh config >/dev/null 2>&1); then
-  printf 'Compose ownership failed open when Docker project inspection failed.\n' >&2
-  exit 1
-fi
-unset TEST_DOCKER_READY TEST_DOCKER_PS_FAIL
+printf 'local\n' >> tracked.txt
+if bash "$SETUP_SCRIPT"; then exit 1; fi
+[[ "$(git rev-parse HEAD)" == "$EXPECTED" ]]
+git checkout -- tracked.txt
+printf 'untracked\n' > local.txt
+if bash "$SETUP_SCRIPT"; then exit 1; fi
+rm local.txt
 
-# Regression: the saved project can resolve the worktree explicitly activated
-# by Cooper Run, rather than blindly launching the primary checkout.
-active_root="$(cd "$REPO" && bash ./.codex/scripts/environment.sh active-root)"
-if [[ "$active_root" != "$WORKTREE_A" ]]; then
-  printf 'Expected active root %s, got %s\n' "$WORKTREE_A" "$active_root" >&2
-  exit 1
-fi
+git switch -qc cooper/test
+printf 'local commit\n' >> tracked.txt
+git commit -qam local
+LOCAL_HEAD="$(git rev-parse HEAD)"
+if bash "$SETUP_SCRIPT"; then exit 1; fi
+[[ "$(git rev-parse HEAD)" == "$LOCAL_HEAD" ]]
 
-# A second worktree gets a non-overlapping whole tier and cannot silently steal
-# an active tier from a live assignment.
-(cd "$WORKTREE_B" && bash ./.codex/scripts/environment.sh activate 3 >/dev/null)
-config_b="$(cd "$WORKTREE_B" && bash ./.codex/scripts/environment.sh config)"
-assert_contains "$config_b" "Tier:      3"
-assert_contains "$config_b" "App:       http://localhost:8091"
-assert_contains "$config_b" "API:       http://127.0.0.1:8798"
-assert_contains "$config_b" "MCP:       http://127.0.0.1:8799"
-assert_contains "$config_b" "PostgreSQL 127.0.0.1:55443"
+git switch -q main
+bash "$SETUP_SCRIPT"
+[[ "$(git branch --show-current)" == main ]]
+[[ "$(git rev-parse HEAD)" == "$EXPECTED" ]]
+git remote set-url origin "$SANDBOX/missing.git"
+if bash "$SETUP_SCRIPT"; then exit 1; fi
+[[ "$(git rev-parse HEAD)" == "$EXPECTED" ]]
+printf 'latest-main setup behavior passed\n'
 
-# Regression: an explicit activation recovers from a stale local tier file
-# instead of trying to reclaim that stale tier during script initialization.
-printf '2\n' >"$WORKTREE_B/.codex/run/tier"
-(cd "$WORKTREE_B" && bash ./.codex/scripts/environment.sh activate 3 >/dev/null)
-recovered_config="$(cd "$WORKTREE_B" && bash ./.codex/scripts/environment.sh config)"
-assert_contains "$recovered_config" "Tier:      3"
+# Exercise the real Git SSH transport selection without a network connection.
+cat > "$SANDBOX/ssh-probe" <<'SH'
+#!/usr/bin/env bash
+printf '%s\n' "$@" > "$SSH_ARGUMENT_LOG"
+exit 1
+SH
+chmod +x "$SANDBOX/ssh-probe"
+export SSH_ARGUMENT_LOG="$SANDBOX/ssh-arguments"
+git remote set-url origin git@example.invalid:repo.git
+git config core.sshCommand "$SANDBOX/ssh-probe -i configured-key"
+if bash "$SETUP_SCRIPT"; then exit 1; fi
+grep -Fxq 'configured-key' "$SSH_ARGUMENT_LOG"
+grep -Fxq 'BatchMode=yes' "$SSH_ARGUMENT_LOG"
+grep -Fxq 'ConnectTimeout=15' "$SSH_ARGUMENT_LOG"
+grep -Fxq 'ServerAliveInterval=15' "$SSH_ARGUMENT_LOG"
+grep -Fxq 'ServerAliveCountMax=3' "$SSH_ARGUMENT_LOG"
+[[ "$(git rev-parse HEAD)" == "$EXPECTED" ]]
+printf 'noninteractive SSH setup behavior passed\n'
 
-printf 'Codex environment lifecycle tests passed.\n'
+for override in '-o BatchMode=no' '-o bAtChMoDe=yes' '-o ConnectTimeout=0' '-o ServerAliveInterval=0' '-o sErVeRaLiVeCoUnTmAx=99'; do
+  rm -f "$SSH_ARGUMENT_LOG"
+  if GIT_SSH_COMMAND="$SANDBOX/ssh-probe $override" bash "$SETUP_SCRIPT"; then exit 1; fi
+  [[ ! -e "$SSH_ARGUMENT_LOG" ]]
+  [[ "$(git rev-parse HEAD)" == "$EXPECTED" ]]
+done
+printf 'SSH safety override rejection passed\n'

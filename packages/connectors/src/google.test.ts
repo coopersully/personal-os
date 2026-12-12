@@ -1,9 +1,8 @@
-import { simpleParser } from "mailparser";
 import { ConnectorError } from "./failures.js";
 import {
   createGoogleConnector,
   googleGrantedServices,
-  MailSendPreAcceptanceError,
+  googleMailSendGranted,
   projectGmailAttachments,
 } from "./google.js";
 import {
@@ -23,8 +22,10 @@ const fresh: GoogleCredentials = {
   tokenType: "Bearer",
 };
 const expired: GoogleCredentials = { ...fresh, expiresAt: "2026-07-13T11:00:00.000Z" };
+const credentialsWith = (scope: string): GoogleCredentials => ({ ...fresh, scope });
 const timedEvent = {
   conferenceData: {
+    createRequest: { status: { statusCode: "success" } },
     entryPoints: [
       { entryPointType: "phone", uri: "tel:+15551234567" },
       { entryPointType: "video", uri: "https://meet.google.com/abc-defg-hij" },
@@ -45,14 +46,26 @@ function response(value: unknown, status = 200): Response {
   return status === 204 ? new Response(null, { status }) : Response.json(value, { status });
 }
 
-function connector(fetch: typeof globalThis.fetch, configured = true) {
+function connector(
+  fetch: typeof globalThis.fetch,
+  configured = true,
+  clock: () => Date = () => now,
+) {
   return createGoogleConnector({
     clientId: configured ? "client" : "",
     clientSecret: configured ? "secret" : "",
     redirectUri: "https://api.example.com/callback",
     fetch,
-    now: () => now,
+    now: clock,
   });
+}
+
+function gmailCursor(token: string | null) {
+  if (!token?.startsWith("nohmi:gmail-sync:v1:"))
+    throw new Error("Expected a Gmail continuation cursor");
+  return JSON.parse(
+    Buffer.from(token.slice("nohmi:gmail-sync:v1:".length), "base64url").toString("utf8"),
+  ) as { historyId: string; remainingThreadIds: string[]; notBefore: string; reset: boolean };
 }
 
 function queued(...responses: Response[]) {
@@ -64,6 +77,42 @@ function queued(...responses: Response[]) {
 }
 
 describe("Google Calendar connector", () => {
+  it("persists refreshed credentials before a later provider failure", async () => {
+    const request = queued(
+      response({
+        access_token: "new-access",
+        refresh_token: "rotated",
+        expires_in: 3600,
+        token_type: "Bearer",
+      }),
+      response({}, 503),
+    );
+    const persistGoogleCredentials = vi.fn(async (value: GoogleCredentials) => {
+      expect(request).toHaveBeenCalledTimes(1);
+      return value;
+    });
+    await expect(
+      connector(request).listCalendars(expired, { persistGoogleCredentials }),
+    ).rejects.toThrow();
+    expect(persistGoogleCredentials).toHaveBeenCalledWith(
+      expect.objectContaining({ refreshToken: "rotated" }),
+    );
+  });
+
+  it("does not use a refreshed token when durable persistence fails", async () => {
+    const request = queued(
+      response({ access_token: "new-access", expires_in: 3600, token_type: "Bearer" }),
+    );
+    await expect(
+      connector(request).listCalendars(expired, {
+        persistGoogleCredentials: async () => {
+          throw new Error("persistence unavailable");
+        },
+      }),
+    ).rejects.toThrow("persistence unavailable");
+    expect(request).toHaveBeenCalledTimes(1);
+  });
+
   it("bounds nested Gmail MIME trees and calendar attachment metadata", () => {
     let nested: Record<string, unknown> = {
       body: {},
@@ -84,6 +133,17 @@ describe("Google Calendar connector", () => {
     expect(projectGmailAttachments(nested as never)).toEqual([
       calendarAttachmentProjectionOverflow("part:projection-overflow"),
     ]);
+
+    expect(
+      projectGmailAttachments({
+        body: { attachmentId: "inline-logo", size: 20 },
+        filename: "",
+        headers: [{ name: "Content-ID", value: "<logo@example.test>" }],
+        mimeType: "image/png",
+        partId: "1",
+        parts: [],
+      }),
+    ).toMatchObject([{ id: "inline-logo", contentId: "logo@example.test" }]);
 
     const excessiveCalendarParts = {
       body: {},
@@ -115,6 +175,40 @@ describe("Google Calendar connector", () => {
     const overflow = projectGmailAttachments(oversizedIdentifier);
     expect(overflow).toEqual([calendarAttachmentProjectionOverflow("part:projection-overflow")]);
     expect(JSON.stringify(overflow)).not.toContain(oversizedIdentifier.partId);
+  });
+
+  it("preserves attendee responses separately from the event confirmation status", async () => {
+    const google = connector(
+      queued(
+        response({
+          items: [
+            {
+              ...timedEvent,
+              attendees: [
+                { email: "cooper@example.com", displayName: "Cooper", responseStatus: "declined" },
+                { email: "host@example.com", responseStatus: "accepted", organizer: true },
+                { email: "maybe@example.com", responseStatus: "tentative" },
+                { email: "new@example.com" },
+              ],
+            },
+          ],
+          nextSyncToken: "next",
+        }),
+      ),
+    );
+    const result = await google.syncCalendar(fresh, "primary", null);
+    expect(result.value.changes[0]).toMatchObject({
+      kind: "upsert",
+      event: {
+        status: "confirmed",
+        attendees: [
+          { email: "cooper@example.com", name: "Cooper", response: "declined", isOrganizer: false },
+          { email: "host@example.com", name: null, response: "accepted", isOrganizer: true },
+          { email: "maybe@example.com", name: null, response: "tentative", isOrganizer: false },
+          { email: "new@example.com", name: null, response: "needs_action", isOrganizer: false },
+        ],
+      },
+    });
   });
 
   it("builds authorization and exchanges an offline code", async () => {
@@ -178,7 +272,6 @@ describe("Google Calendar connector", () => {
   });
 
   it("derives enabled services only from the complete granted scope set", () => {
-    const credentialsWith = (scope: string): GoogleCredentials => ({ ...fresh, scope });
     expect(
       googleGrantedServices(
         credentialsWith(
@@ -187,7 +280,6 @@ describe("Google Calendar connector", () => {
             "https://www.googleapis.com/auth/calendar.calendarlist.readonly",
             "https://www.googleapis.com/auth/calendar.events",
             "https://www.googleapis.com/auth/gmail.modify",
-            "https://www.googleapis.com/auth/gmail.send",
           ].join(" "),
         ),
       ),
@@ -198,7 +290,7 @@ describe("Google Calendar connector", () => {
           "https://www.googleapis.com/auth/calendar.calendarlist.readonly https://www.googleapis.com/auth/gmail.modify",
         ),
       ),
-    ).toEqual([]);
+    ).toEqual(["mail"]);
     expect(
       googleGrantedServices(
         credentialsWith(
@@ -207,15 +299,18 @@ describe("Google Calendar connector", () => {
       ),
     ).toEqual(["calendar"]);
     expect(
-      googleGrantedServices(
-        credentialsWith(
-          "https://www.googleapis.com/auth/gmail.modify https://www.googleapis.com/auth/gmail.send",
-        ),
-      ),
+      googleGrantedServices(credentialsWith("https://www.googleapis.com/auth/gmail.modify")),
     ).toEqual(["mail"]);
     expect(
       googleGrantedServices(credentialsWith("https://www.googleapis.com/auth/gmail.send")),
     ).toEqual([]);
+    expect(
+      googleMailSendGranted(credentialsWith("https://www.googleapis.com/auth/gmail.send")),
+    ).toBe(true);
+    expect(
+      googleMailSendGranted(credentialsWith("https://www.googleapis.com/auth/gmail.modify")),
+    ).toBe(false);
+    expect(googleMailSendGranted(credentialsWith("https://mail.google.com/"))).toBe(true);
     expect(
       googleGrantedServices(credentialsWith("https://www.googleapis.com/auth/calendar")),
     ).toEqual(["calendar"]);
@@ -228,6 +323,86 @@ describe("Google Calendar connector", () => {
     ).toEqual(["calendar"]);
     expect(googleGrantedServices(credentialsWith("https://mail.google.com/"))).toEqual(["mail"]);
     expect(googleGrantedServices(credentialsWith(""))).toEqual([]);
+  });
+
+  it("submits a plain-text message once with the confirmed provider thread", async () => {
+    const fetch = queued(response({ id: "message-1", threadId: "thread-1" }));
+    const google = connector(fetch);
+    if (!google.sendMail) throw new Error("Google Mail delivery capability is missing.");
+
+    await expect(
+      google.sendMail(
+        {
+          ...fresh,
+          scope:
+            "https://www.googleapis.com/auth/gmail.modify https://www.googleapis.com/auth/gmail.send",
+        },
+        {
+          body: "Prepared response",
+          cc: [{ address: "copy@example.com", name: null }],
+          from: "sender@example.com",
+          inReplyTo: "<prior@example.com>",
+          references: ["<root@example.com>", "<prior@example.com>"],
+          subject: "Follow up",
+          threadId: "thread-1",
+          to: [{ address: "person@example.com", name: "Person" }],
+        },
+      ),
+    ).resolves.toMatchObject({ accessToken: "access" });
+
+    expect(String(fetch.mock.calls[0]?.[0])).toBe(
+      "https://gmail.googleapis.com/gmail/v1/users/me/messages/send",
+    );
+    const body = JSON.parse(String(fetch.mock.calls[0]?.[1]?.body)) as {
+      raw: string;
+      threadId: string;
+    };
+    expect(body.threadId).toBe("thread-1");
+    const raw = Buffer.from(body.raw, "base64url").toString();
+    expect(raw).toContain("person@example.com");
+    expect(raw).toContain("In-Reply-To: <prior@example.com>");
+    expect(raw).toContain("References: <root@example.com> <prior@example.com>");
+  });
+
+  it("rejects Mail delivery before provider submission when send authority is absent", async () => {
+    const fetch = vi.fn<typeof globalThis.fetch>();
+    const google = connector(fetch);
+    if (!google.sendMail) throw new Error("Google Mail delivery capability is missing.");
+
+    await expect(
+      google.sendMail(credentialsWith("https://www.googleapis.com/auth/gmail.modify"), {
+        body: "Prepared response",
+        cc: [],
+        from: "sender@example.com",
+        subject: "Follow up",
+        to: [{ address: "person@example.com", name: null }],
+      }),
+    ).rejects.toMatchObject({ name: "MailSendPreAcceptanceError" });
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it("classifies credential failure before provider submission as known non-acceptance", async () => {
+    const fetch = queued(response({ error: "invalid_grant" }, 400));
+    const google = connector(fetch);
+    if (!google.sendMail) throw new Error("Google Mail delivery capability is missing.");
+
+    await expect(
+      google.sendMail(
+        {
+          ...expired,
+          scope: "https://www.googleapis.com/auth/gmail.send",
+        },
+        {
+          body: "Prepared response",
+          cc: [],
+          from: "sender@example.com",
+          subject: "Follow up",
+          to: [{ address: "person@example.com", name: null }],
+        },
+      ),
+    ).rejects.toMatchObject({ name: "MailSendPreAcceptanceError" });
+    expect(String(fetch.mock.calls[0]?.[0])).toBe("https://oauth2.googleapis.com/token");
+    expect(fetch).toHaveBeenCalledOnce();
   });
 
   it("refreshes credentials and reads a paginated profile and calendar list", async () => {
@@ -376,6 +551,7 @@ describe("Google Calendar connector", () => {
       endsAt: "2026-07-13T14:00:00.000Z",
       timezone: "America/New_York",
       allDay: false,
+      conferenceProvider: "google_meet",
     });
     expect(created.value).toMatchObject({
       title: "Focus",
@@ -383,14 +559,24 @@ describe("Google Calendar connector", () => {
       timezone: "America/New_York",
       etag: "etag-1",
       conferenceUrl: "https://meet.google.com/abc-defg-hij",
+      conferenceStatus: "success",
       notes: "Notes",
       location: "Desk",
       recurrence: ["RRULE:FREQ=DAILY"],
     });
     expect(JSON.parse(String(fetch.mock.calls[0]?.[1]?.body))).toMatchObject({
+      conferenceData: {
+        createRequest: {
+          conferenceSolutionKey: { type: "hangoutsMeet" },
+          requestId: expect.any(String),
+        },
+      },
       summary: "Focus",
       start: { dateTime: "2026-07-13T13:00:00.000Z", timeZone: "America/New_York" },
     });
+    expect(
+      new URL(String(fetch.mock.calls[0]?.[0])).searchParams.get("conferenceDataVersion"),
+    ).toBe("1");
 
     const allDay = await google.createEvent(fresh, "primary", {
       calendarId: "11111111-1111-4111-8111-111111111111",
@@ -492,9 +678,12 @@ describe("Google Calendar connector", () => {
             historyId: "history-2",
             id: "m2",
             internalDate: "1783958460000",
-            labelIds: ["INBOX"],
+            labelIds: ["SENT"],
             payload: {
               headers: [
+                { name: "Delivered-To", value: "user@example.com" },
+                { name: "Authentication-Results", value: "mx.google.com; dkim=pass" },
+                { name: "Authentication-Results", value: "mx.google.com; spf=pass" },
                 { name: "Subject", value: "Project update" },
                 { name: "From", value: '"Ada Lovelace" <ada@example.com>' },
                 { name: "To", value: '"Example User" <user@example.com>, other@example.com' },
@@ -502,6 +691,20 @@ describe("Google Calendar connector", () => {
               mimeType: "multipart/alternative",
               parts: [
                 { body: "invalid" },
+                {
+                  body: { data: encoded("Attachment html") },
+                  headers: [{ name: "Content-Disposition", value: "attachment" }],
+                  mimeType: "text/html",
+                },
+                {
+                  body: {
+                    data: Buffer.from("<h1>Caf\xe9 \x93update\x94</h1>", "latin1").toString(
+                      "base64url",
+                    ),
+                  },
+                  headers: [{ name: "Content-Type", value: 'text/html; charset="iso-8859-1"' }],
+                  mimeType: "text/html",
+                },
                 { body: { data: encoded("Plain body") }, headers: [], mimeType: "text/plain" },
                 {
                   body: { attachmentId: "attachment-1", size: 42 },
@@ -552,7 +755,10 @@ describe("Google Calendar connector", () => {
             internalDate: "1783958520000",
             payload: {
               body: { data: encoded("Direct body") },
-              headers: [{ name: "From", value: "direct@example.com" }],
+              headers: [
+                { name: "From", value: "direct@example.com" },
+                { name: "Content-Type", value: "text/plain; charset=unknown-charset" },
+              ],
               mimeType: "text/plain",
             },
           },
@@ -576,8 +782,12 @@ describe("Google Calendar connector", () => {
     const result = await syncMail(fresh, null);
     expect(result.value).toMatchObject({
       deletedThreadIds: [],
-      nextSyncToken: "history-full",
+      nextSyncToken: expect.stringMatching(/^nohmi:gmail-sync:v1:/u),
       reset: true,
+    });
+    expect(gmailCursor(result.value.nextSyncToken)).toMatchObject({
+      historyId: "history-full",
+      remainingThreadIds: [],
     });
     expect(result.value.mailboxes.map((mailbox) => mailbox.role)).toEqual([
       "inbox",
@@ -592,7 +802,7 @@ describe("Google Calendar connector", () => {
     expect(result.value.threads[0]).toMatchObject({
       bodyText: "Plain body",
       from: { address: "ada@example.com", name: "Ada Lovelace" },
-      mailboxIds: ["INBOX", "UNREAD", "STARRED"],
+      mailboxIds: ["INBOX", "UNREAD", "STARRED", "SENT"],
       messagesComplete: true,
       messageCount: 2,
       remoteThreadId: "thread/1",
@@ -630,10 +840,23 @@ describe("Google Calendar connector", () => {
         size: 84,
       },
     ]);
-    expect(result.value.threads[0]?.messages?.[1]).toMatchObject({
-      mailboxIds: ["INBOX"],
-      providerRevision: "history-2",
+    expect(result.value.threads[0]?.messages?.[0]).toMatchObject({
+      authenticationResults: [],
+      deliveredTo: null,
     });
+    expect(result.value.threads[0]?.messages?.[1]).toMatchObject({
+      authenticationResults: ["mx.google.com; dkim=pass", "mx.google.com; spf=pass"],
+      deliveredTo: "user@example.com",
+      providerRevision: "history-2",
+      bodyText: "Plain body",
+      bodyHtml: "<h1>Café “update”</h1>",
+    });
+    expect(result.value.threads[0]?.messages?.[0]?.mailboxIds).toEqual([
+      "INBOX",
+      "UNREAD",
+      "STARRED",
+    ]);
+    expect(result.value.threads[0]?.messages?.[1]?.mailboxIds).toEqual(["SENT"]);
     expect(result.value.threads[1]).toMatchObject({
       bodyText: "Fallback body",
       receivedAt: new Date(0),
@@ -690,13 +913,17 @@ describe("Google Calendar connector", () => {
 
     expect(result.value).toMatchObject({
       deletedThreadIds: ["thread-gone"],
-      nextSyncToken: "105",
+      nextSyncToken: expect.stringMatching(/^nohmi:gmail-sync:v1:/u),
       reset: false,
     });
     expect(result.value.threads.map((thread) => thread.remoteThreadId)).toEqual([
       "thread-1",
       "thread-2",
     ]);
+    expect(gmailCursor(result.value.nextSyncToken)).toMatchObject({
+      historyId: "105",
+      remainingThreadIds: [],
+    });
     const historyCalls = fetch.mock.calls.filter(([input]) => String(input).includes("/history"));
     expect(String(historyCalls[0]?.[0])).toContain("startHistoryId=100");
     expect(String(historyCalls[1]?.[0])).toContain("pageToken=next");
@@ -789,7 +1016,7 @@ describe("Google Calendar connector", () => {
     }
 
     await expect(
-      google.watchGmail(fresh, "projects/ilo/topics/gmail-notifications"),
+      google.watchGmail(fresh, "projects/personal-os/topics/gmail-notifications"),
     ).resolves.toMatchObject({
       credentials: fresh,
       value: { expiresAt: "2026-07-13T20:00:00.000Z", historyId: "gmail-history" },
@@ -815,7 +1042,7 @@ describe("Google Calendar connector", () => {
     ).resolves.toEqual(fresh);
 
     expect(JSON.parse(String(fetch.mock.calls[0]?.[1]?.body))).toEqual({
-      topicName: "projects/ilo/topics/gmail-notifications",
+      topicName: "projects/personal-os/topics/gmail-notifications",
     });
     expect(String(fetch.mock.calls[1]?.[0]).endsWith("/users/me/calendarList/watch")).toBe(true);
     expect(JSON.parse(String(fetch.mock.calls[1]?.[1]?.body))).toEqual({
@@ -848,16 +1075,16 @@ describe("Google Calendar connector", () => {
     );
     if (!google.watchGmail) throw new Error("Gmail watch capability is missing.");
     await expect(
-      google.watchGmail(expired, "projects/ilo/topics/gmail-notifications"),
+      google.watchGmail(expired, "projects/personal-os/topics/gmail-notifications"),
     ).resolves.toMatchObject({
       credentials: { accessToken: "watch-access", refreshToken: fresh.refreshToken },
     });
     await expect(
-      google.watchGmail(fresh, "projects/ilo/topics/gmail-notifications"),
+      google.watchGmail(fresh, "projects/personal-os/topics/gmail-notifications"),
     ).rejects.toBeDefined();
   });
 
-  it("caps a Gmail synchronization at one hundred conversations", async () => {
+  it("resumes all one hundred Gmail conversations in four quota-bounded batches without losing the history fence", async () => {
     const threadIds = Array.from({ length: 100 }, (_, index) => ({ id: `thread-${index}` }));
     let activeThreadRequests = 0;
     let maximumThreadRequests = 0;
@@ -875,6 +1102,18 @@ describe("Google Calendar connector", () => {
       if (url.pathname.endsWith("/threads")) {
         return response({ nextPageToken: "ignored", threads: threadIds });
       }
+      if (url.pathname.endsWith("/history")) {
+        expect(url.searchParams.get("startHistoryId")).toBe("history-100");
+        return response({
+          history: [
+            {
+              id: "new-history",
+              messagesAdded: [{ message: { id: "new-message", threadId: "thread-arrived" } }],
+            },
+          ],
+          historyId: "history-arrived-during-batches",
+        });
+      }
       activeThreadRequests += 1;
       maximumThreadRequests = Math.max(maximumThreadRequests, activeThreadRequests);
       await Promise.resolve();
@@ -884,93 +1123,69 @@ describe("Google Calendar connector", () => {
         messages: [{ id: "message", payload: { mimeType: "text/plain" } }],
       });
     });
-    const syncMail = connector(fetch).syncMail;
+    let clock = now;
+    const syncMail = connector(fetch, true, () => clock).syncMail;
     if (!syncMail) throw new Error("Google Mail connector is missing.");
-    const result = await syncMail(fresh, null);
-    expect(result.value.threads).toHaveLength(100);
-    expect(result.value.nextSyncToken).toBe("history-100");
-    expect(fetch).toHaveBeenCalledTimes(103);
+    let result = await syncMail(fresh, null);
+    const observed = result.value.threads.map((thread) => thread.remoteThreadId);
+    expect(result.value.threads).toHaveLength(25);
+    expect(result.value.reset).toBe(false);
+    expect(gmailCursor(result.value.nextSyncToken)).toMatchObject({
+      historyId: "history-100",
+      remainingThreadIds: threadIds.slice(25).map(({ id }) => id),
+    });
+    const beforeCooldown = fetch.mock.calls.length;
+    const waiting = await syncMail(fresh, result.value.nextSyncToken);
+    expect(waiting.value).toMatchObject({
+      threads: [],
+      continuation: { deferred: true },
+      nextSyncToken: result.value.nextSyncToken,
+    });
+    expect(fetch).toHaveBeenCalledTimes(beforeCooldown);
+    for (let pass = 1; pass < 4; pass += 1) {
+      clock = new Date(clock.getTime() + 65_000);
+      result = await syncMail(fresh, result.value.nextSyncToken);
+      expect(result.value.threads).toHaveLength(25);
+      expect(result.value.reset).toBe(false);
+      observed.push(...result.value.threads.map((thread) => thread.remoteThreadId));
+      expect(Boolean(result.value.continuation)).toBe(pass < 3);
+    }
+    expect(new Set(observed).size).toBe(100);
+    expect(
+      fetch.mock.calls.filter(([input]) => new URL(String(input)).pathname.endsWith("/profile")),
+    ).toHaveLength(1);
+    expect(
+      fetch.mock.calls.filter(([input]) => new URL(String(input)).pathname.endsWith("/threads")),
+    ).toHaveLength(1);
+    expect(gmailCursor(result.value.nextSyncToken)).toMatchObject({
+      historyId: "history-100",
+      remainingThreadIds: [],
+    });
+    const terminalWait = await syncMail(fresh, result.value.nextSyncToken);
+    expect(terminalWait.value.continuation?.deferred).toBe(true);
+    clock = new Date(clock.getTime() + 65_000);
+    const arrived = await syncMail(fresh, result.value.nextSyncToken);
+    expect(arrived.value.threads.map(({ remoteThreadId }) => remoteThreadId)).toEqual([
+      "thread-arrived",
+    ]);
+    expect(gmailCursor(arrived.value.nextSyncToken)).toMatchObject({
+      historyId: "history-arrived-during-batches",
+    });
     expect(maximumThreadRequests).toBe(1);
   });
 
-  it("writes Gmail labels and sends composed mail", async () => {
-    const fetch = queued(response({}), response({}), response({}), response({}), response({}));
+  it("writes Gmail labels", async () => {
+    const fetch = queued(response({}));
     const google = connector(fetch);
-    if (!google.updateMailThread || !google.sendMail)
-      throw new Error("Google Mail writes are missing.");
+    if (!google.updateMailThread) throw new Error("Google Mail writes are missing.");
     await google.updateMailThread(fresh, "thread/1", {
       addMailboxIds: ["STARRED"],
       removeMailboxIds: ["UNREAD"],
-    });
-    await google.sendMail(fresh, {
-      body: "Hello",
-      cc: [{ address: "cc@example.com", name: 'Zoë "Ops, Inc."' }],
-      from: "sender@example.com",
-      subject: "Résumé, review",
-      threadId: "thread/1",
-      to: [{ address: "to@example.com", name: 'Renée "Primary, Team"' }],
-    });
-    await google.sendMail(fresh, {
-      body: "Hello",
-      cc: [],
-      from: "sender@example.com",
-      subject: "Subject",
-      to: [{ address: "to@example.com", name: null }],
-    });
-    await google.sendMail(fresh, {
-      body: "Hello",
-      cc: [],
-      from: "sender@example.com",
-      subject: "Safe\r\nBcc: attacker@example.com",
-      to: [
-        {
-          address: "to@example.com",
-          name: "Visible\r\nBcc: attacker@example.com",
-        },
-      ],
-    });
-    await google.sendMail(fresh, {
-      body: "No subject",
-      cc: [],
-      from: "sender@example.com",
-      subject: "",
-      to: [{ address: "to@example.com", name: null }],
     });
     expect(JSON.parse(String(fetch.mock.calls[0]?.[1]?.body))).toEqual({
       addLabelIds: ["STARRED"],
       removeLabelIds: ["UNREAD"],
     });
-    const firstMessage = JSON.parse(String(fetch.mock.calls[1]?.[1]?.body));
-    expect(firstMessage.threadId).toBe("thread/1");
-    const parsedFirst = await simpleParser(Buffer.from(firstMessage.raw, "base64url"));
-    expect(parsedFirst.subject).toBe("Résumé, review");
-    const parsedFirstTo = Array.isArray(parsedFirst.to)
-      ? parsedFirst.to.flatMap((value) => value.value)
-      : parsedFirst.to?.value;
-    const parsedFirstCc = Array.isArray(parsedFirst.cc)
-      ? parsedFirst.cc.flatMap((value) => value.value)
-      : parsedFirst.cc?.value;
-    expect(parsedFirstTo).toEqual([{ address: "to@example.com", name: 'Renée "Primary, Team"' }]);
-    expect(parsedFirstCc).toEqual([{ address: "cc@example.com", name: 'Zoë "Ops, Inc."' }]);
-    expect(parsedFirst.from?.value).toEqual([{ address: "sender@example.com", name: "" }]);
-    const secondMessage = JSON.parse(String(fetch.mock.calls[2]?.[1]?.body));
-    expect(secondMessage.threadId).toBeUndefined();
-    expect(Buffer.from(secondMessage.raw, "base64url").toString()).toContain("To: to@example.com");
-    const injectedMessage = JSON.parse(String(fetch.mock.calls[3]?.[1]?.body));
-    const parsedInjected = await simpleParser(Buffer.from(injectedMessage.raw, "base64url"));
-    expect(parsedInjected.headers.has("bcc")).toBe(false);
-    const injectedRecipients = Array.isArray(parsedInjected.to)
-      ? parsedInjected.to.flatMap((value) => value.value)
-      : (parsedInjected.to?.value ?? []);
-    expect(injectedRecipients.map((recipient) => recipient.address)).toEqual(["to@example.com"]);
-    expect(Buffer.from(injectedMessage.raw, "base64url").toString()).not.toContain(
-      "\r\nBcc: attacker@example.com",
-    );
-    const emptySubjectMessage = JSON.parse(String(fetch.mock.calls[4]?.[1]?.body));
-    const parsedEmptySubject = await simpleParser(
-      Buffer.from(emptySubjectMessage.raw, "base64url"),
-    );
-    expect(parsedEmptySubject.subject ?? "").toBe("");
   });
 
   it("reads exact minimal Gmail state and uses recoverable Trash", async () => {
@@ -1000,39 +1215,6 @@ describe("Google Calendar connector", () => {
     expect(String(fetch.mock.calls[0]?.[0])).toContain("thread%2F1?format=minimal");
     expect(String(fetch.mock.calls[1]?.[0])).toContain("thread%2F1/trash");
     expect(fetch.mock.calls[1]?.[1]).toMatchObject({ method: "POST" });
-  });
-
-  it("distinguishes pre-request Mail send failures from ambiguous provider outcomes", async () => {
-    const input = {
-      body: "Hello",
-      cc: [],
-      from: "sender@example.com",
-      subject: "Subject",
-      to: [{ address: "to@example.com", name: null }],
-    };
-    for (const status of [400, 401, 500]) {
-      const sendMail = connector(queued(new Response(`status ${status}`, { status }))).sendMail;
-      if (!sendMail) throw new Error("Google Mail send is unavailable.");
-      await expect(sendMail(fresh, input)).rejects.toMatchObject({
-        name: "ConnectorError",
-        status,
-      });
-    }
-    const timeout = new DOMException("Timed out", "AbortError");
-    const timeoutFetch = vi.fn(async () => {
-      throw timeout;
-    });
-    const timedSend = connector(timeoutFetch).sendMail;
-    if (!timedSend) throw new Error("Google Mail send is unavailable.");
-    await expect(timedSend(fresh, input)).rejects.toBe(timeout);
-
-    const refreshRejected = connector(
-      queued(new Response("refresh rejected", { status: 401 })),
-    ).sendMail;
-    if (!refreshRejected) throw new Error("Google Mail send is unavailable.");
-    await expect(refreshRejected(expired, input)).rejects.toBeInstanceOf(
-      MailSendPreAcceptanceError,
-    );
   });
 
   it("surfaces provider, synchronization, and malformed-event failures", async () => {
@@ -1161,11 +1343,10 @@ describe("Google Calendar connector", () => {
     ).resolves.toBeDefined();
   });
 
-  it("writes Gmail thread labels and sends RFC 2822 mail", async () => {
-    const fetch = queued(response({}), response({ id: "sent" }));
+  it("writes Gmail thread labels", async () => {
+    const fetch = queued(response({}));
     const google = connector(fetch);
-    if (!google.updateMailThread || !google.sendMail)
-      throw new Error("Mail writes are unavailable.");
+    if (!google.updateMailThread) throw new Error("Mail writes are unavailable.");
     await expect(
       google.updateMailThread(fresh, "thread/1", {
         addMailboxIds: ["STARRED"],
@@ -1177,21 +1358,379 @@ describe("Google Calendar connector", () => {
       addLabelIds: ["STARRED"],
       removeLabelIds: ["UNREAD"],
     });
+  });
+});
 
+describe("Mail attachment retrieval", () => {
+  const attachment = {
+    id: "a/1",
+    providerAttachmentId: "a/1",
+    providerPartId: "1",
+    filename: "notes.txt",
+    contentType: "text/plain",
+    size: 5,
+  };
+  it("downloads Gmail bytes with encoded provider IDs", async () => {
+    const fetch = queued(response({ data: Buffer.from("hello").toString("base64url"), size: 5 }));
+    const result = await connector(fetch).downloadMailAttachment?.(fresh, "message/1", attachment);
+    expect(Buffer.from(result!.value).toString()).toBe("hello");
+    expect(String(fetch.mock.calls[0]?.[0])).toContain("message%2F1/attachments/a%2F1");
+  });
+  it("downloads older metadata that stores the provider ID only as id", async () => {
+    const fetch = queued(response({ data: "aGVsbG8" }));
+    const result = await connector(fetch).downloadMailAttachment?.(fresh, "message", {
+      id: "old-id",
+      filename: "notes.txt",
+      contentType: "text/plain",
+      size: 5,
+    });
+    expect(Buffer.from(result?.value ?? []).toString()).toBe("hello");
+    expect(String(fetch.mock.calls[0]?.[0])).toContain("/attachments/old-id");
+  });
+  it("reads inline MIME attachments without a separate attachment ID", async () => {
+    const fetch = queued(
+      response({ payload: { partId: "0", parts: [{ partId: "1", body: { data: "aGVsbG8" } }] } }),
+    );
+    const result = await connector(fetch).downloadMailAttachment?.(fresh, "message", {
+      ...attachment,
+      providerAttachmentId: null,
+    });
+    expect(Buffer.from(result!.value).toString()).toBe("hello");
+  });
+  it.each([
+    "",
+    undefined,
+  ])("retrieves root inline attachment %s using its projected locator", async (partId) => {
+    const result = await connector(
+      queued(response({ payload: { partId, body: { data: "aGVsbG8" } } })),
+    ).downloadMailAttachment?.(fresh, "message", {
+      ...attachment,
+      id: "part:root",
+      providerAttachmentId: null,
+      providerPartId: "root",
+    });
+    expect(Buffer.from(result?.value ?? []).toString()).toBe("hello");
+  });
+  it("classifies missing inline locators and missing MIME parts", async () => {
+    for (const providerPartId of [null, "absent"]) {
+      await expect(
+        connector(queued(response({ payload: {} }))).downloadMailAttachment?.(fresh, "message", {
+          ...attachment,
+          providerAttachmentId: null,
+          providerPartId,
+        }),
+      ).rejects.toMatchObject({ category: "not_found", status: 404 });
+    }
     await expect(
-      google.sendMail(fresh, {
-        body: "Hello",
-        cc: [{ address: "cc@example.com", name: "CC" }],
-        from: "sender@example.com",
-        subject: "Hello there",
-        threadId: "thread/1",
-        to: [{ address: "to@example.com", name: "To" }],
+      connector(queued(new Response("bad json"))).downloadMailAttachment?.(
+        fresh,
+        "message",
+        attachment,
+      ),
+    ).rejects.toMatchObject({ category: "invalid_response", status: 502 });
+  });
+  it("uses legacy inline part locators and skips malformed MIME children", async () => {
+    const result = await connector(
+      queued(
+        response({ payload: { parts: [null, 2, { partId: "1", body: { data: "aGVsbG8" } }] } }),
+      ),
+    ).downloadMailAttachment?.(fresh, "message", {
+      ...attachment,
+      id: "part:1",
+      providerAttachmentId: null,
+      providerPartId: null,
+    });
+    expect(Buffer.from(result?.value ?? []).toString()).toBe("hello");
+  });
+  it("rejects empty transport and decoded payloads beyond the byte limit", async () => {
+    for (const payload of [
+      new Response(null),
+      response({ data: Buffer.alloc(10 * 1024 * 1024 + 1).toString("base64url") }),
+    ]) {
+      await expect(
+        connector(queued(payload)).downloadMailAttachment?.(fresh, "message", attachment),
+      ).rejects.toMatchObject({ category: "invalid_response" });
+    }
+  });
+  it("rejects missing, malformed, and oversized bodies", async () => {
+    for (const body of [
+      null,
+      {},
+      { data: "a" },
+      { data: "not base64!" },
+      { data: "a".repeat(15 * 1024 * 1024) },
+    ]) {
+      await expect(
+        connector(queued(response(body))).downloadMailAttachment?.(fresh, "message", attachment),
+      ).rejects.toMatchObject({ category: "invalid_response", status: 502 });
+    }
+    await expect(
+      connector(queued(response({}, 404))).downloadMailAttachment?.(fresh, "message", attachment),
+    ).rejects.toThrow();
+  });
+});
+
+describe("Gmail resumable quota batches", () => {
+  it.each(
+    [
+      "nohmi:gmail-sync:v2:abc",
+      "nohmi:gmail-sync:v1:!",
+      `nohmi:gmail-sync:v1:${"a".repeat(40_001)}`,
+      `nohmi:gmail-sync:v1:${Buffer.from("not-json").toString("base64url")}`,
+      ...[
+        { version: 2 },
+        { remainingThreadIds: Array.from({ length: 101 }, (_, index) => `thread-${index}`) },
+        { remainingThreadIds: ["duplicate", "duplicate"] },
+        { remainingThreadIds: ["x".repeat(257)] },
+        { notBefore: "invalid-date" },
+        { extra: "unrecognized" },
+      ].map(
+        (override) =>
+          `nohmi:gmail-sync:v1:${Buffer.from(JSON.stringify({ version: 1, historyId: "fence", remainingThreadIds: [], reset: false, notBefore: now.toISOString(), ...override })).toString("base64url")}`,
+      ),
+    ].map((token, index) => [`case-${index + 1}`, token] as const),
+  )("rejects invalid bounded continuation %s before contacting Google", async (_case, token) => {
+    const fetch = vi.fn();
+    await expect(connector(fetch).syncMail?.(fresh, token)).rejects.toMatchObject({
+      code: "google_mail_cursor_invalid",
+      category: "invalid_response",
+    });
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it("resumes an incremental burst and removes only definitively missing threads", async () => {
+    let clock = now;
+    const fetched: string[] = [];
+    const fetch = vi.fn(async (input: string | URL | Request) => {
+      const url = new URL(String(input));
+      if (url.pathname.endsWith("/labels")) return response({ labels: [] });
+      if (url.pathname.endsWith("/history"))
+        return response({
+          historyId: "burst-fence",
+          history: [
+            {
+              id: "h1",
+              messagesAdded: Array.from({ length: 100 }, (_, index) => ({
+                message: { id: `m-${index}`, threadId: `thread-${index}` },
+              })),
+            },
+          ],
+        });
+      const id = url.pathname.split("/").at(-1) ?? "";
+      fetched.push(id);
+      return id === "thread-37"
+        ? response({}, 404)
+        : response({
+            id,
+            messages: [{ id: `message-${id}`, payload: { mimeType: "text/plain" } }],
+          });
+    });
+    const syncMail = connector(fetch, true, () => clock).syncMail;
+    if (!syncMail) throw new Error("Missing Gmail connector");
+    let token: string | null = "legacy-history";
+    const deleted: string[] = [];
+    for (let pass = 0; pass < 4; pass += 1) {
+      const result = await syncMail(fresh, token);
+      expect(result.value.threads.length + result.value.deletedThreadIds.length).toBe(25);
+      expect(result.value.reset).toBe(false);
+      token = result.value.nextSyncToken;
+      deleted.push(...result.value.deletedThreadIds);
+      clock = new Date(clock.getTime() + 65_000);
+    }
+    expect(fetched).toHaveLength(100);
+    expect(new Set(fetched).size).toBe(100);
+    expect(deleted).toEqual(["thread-37"]);
+    expect(gmailCursor(token)).toMatchObject({ historyId: "burst-fence", remainingThreadIds: [] });
+    expect(fetch.mock.calls.filter(([input]) => String(input).includes("/history?"))).toHaveLength(
+      1,
+    );
+  });
+
+  it("replays the same uncommitted batch after a transient failure without skipping any IDs", async () => {
+    const ids = Array.from({ length: 30 }, (_, index) => `thread-${index}`);
+    const token = `nohmi:gmail-sync:v1:${Buffer.from(JSON.stringify({ version: 1, historyId: "original-fence", remainingThreadIds: ids, reset: true, notBefore: now.toISOString() })).toString("base64url")}`;
+    let failure = true;
+    const fetched: string[] = [];
+    const fetch = vi.fn(async (input: string | URL | Request) => {
+      const url = new URL(String(input));
+      if (url.pathname.endsWith("/labels")) return response({ labels: [] });
+      const id = url.pathname.split("/").at(-1) ?? "";
+      fetched.push(id);
+      if (id === "thread-10" && failure) return response({}, 503);
+      return response({
+        id,
+        messages: [{ id: `message-${id}`, payload: { mimeType: "text/plain" } }],
+      });
+    });
+    const syncMail = connector(fetch).syncMail;
+    if (!syncMail) throw new Error("Missing Gmail connector");
+    await expect(syncMail(fresh, token)).rejects.toMatchObject({ disposition: "retry" });
+    failure = false;
+    const result = await syncMail(fresh, token);
+    expect(result.value.threads.map(({ remoteThreadId }) => remoteThreadId)).toEqual(
+      ids.slice(0, 25),
+    );
+    expect(gmailCursor(result.value.nextSyncToken)).toMatchObject({
+      historyId: "original-fence",
+      remainingThreadIds: ids.slice(25),
+    });
+    expect(fetched.filter((id) => id === "thread-0")).toHaveLength(2);
+  });
+});
+
+describe("Gmail look through Mail", () => {
+  const body = (text: string) => Buffer.from(text).toString("base64url");
+  const metadata = (id: string, from: string, subject: string) => ({
+    id,
+    threadId: `t-${id}`,
+    internalDate: String(Date.parse("2026-07-01T12:00:00.000Z")),
+    payload: {
+      headers: [
+        { name: "From", value: from },
+        { name: "Subject", value: subject },
+      ],
+    },
+  });
+  const full = (id: string, text: string) => ({
+    id,
+    threadId: `t-${id}`,
+    internalDate: String(Date.parse("2026-07-01T12:00:00.000Z")),
+    payload: {
+      mimeType: "text/plain",
+      headers: [
+        { name: "From", value: "Chase <alerts@chase.com>" },
+        {
+          name: "Authentication-Results",
+          value: "mx.google.com; dmarc=pass header.from=chase.com",
+        },
+      ],
+      body: { data: body(text) },
+      parts: [],
+    },
+  });
+  /** Answers by URL, since a page reads several messages at once. */
+  function routed(routes: Record<string, () => Response>) {
+    return vi.fn(async (input: RequestInfo | URL) => {
+      const url = new URL(String(input));
+      const key =
+        url.pathname === "/token"
+          ? "token"
+          : url.pathname.endsWith("/messages")
+            ? `list:${url.searchParams.get("pageToken") ?? ""}`
+            : `${url.pathname.split("/").at(-1)}:${url.searchParams.get("format")}`;
+      const route = routes[key];
+      if (!route) throw new Error(`Unexpected request ${key}`);
+      return route();
+    });
+  }
+
+  it("reads senders and subjects first and opens a body only for a sender it accepts", async () => {
+    const fetch = routed({
+      "list:page-2": () =>
+        response({
+          messages: [
+            { id: "m1", threadId: "t-m1" },
+            { id: "m2", threadId: "t-m2" },
+            { id: "m3", threadId: "t-m3" },
+          ],
+          nextPageToken: "page-3",
+          resultSizeEstimate: 1_200,
+        }),
+      "m1:metadata": () =>
+        response(metadata("m1", "Chase <alerts@chase.com>", "Your statement is ready")),
+      "m2:metadata": () => response(metadata("m2", "friend@example.com", "Statement of intent")),
+      "m3:metadata": () => response({ error: { code: 404 } }, 404),
+      "m1:full": () => response(full("m1", "Card ending in 4821")),
+    });
+    const open = vi.fn((header: { from: string }) => header.from.includes("@chase.com"));
+    const result = await connector(fetch).scanMailPage?.(fresh, {
+      gmailQuery: "newer_than:1y statement",
+      pageToken: "page-2",
+      pageSize: 3,
+      maxBodies: 10,
+      open,
+    });
+    const listed = new URL(String(fetch.mock.calls[0]?.[0]));
+    expect(listed.searchParams.get("q")).toBe("newer_than:1y statement");
+    expect(listed.searchParams.get("maxResults")).toBe("3");
+    const metadataUrl = new URL(
+      String(fetch.mock.calls.find(([url]) => String(url).includes("m1?format=metadata"))?.[0]),
+    );
+    expect(metadataUrl.searchParams.getAll("metadataHeaders")).toEqual([
+      "From",
+      "Subject",
+      "Date",
+      "Authentication-Results",
+    ]);
+    // The stranger's body is never requested; only metadata was read for it.
+    const requested = fetch.mock.calls.map(([url]) => String(url));
+    expect(requested.filter((url) => url.includes("format=full"))).toEqual([
+      expect.stringContaining("/messages/m1?format=full"),
+    ]);
+    expect(open).toHaveBeenCalledTimes(2);
+    expect(result?.value).toEqual({
+      examined: 3,
+      total: 1_200,
+      cursor: "page-3",
+      opened: [
+        {
+          remoteMessageId: "m1",
+          remoteThreadId: "t-m1",
+          from: "Chase <alerts@chase.com>",
+          subject: "Your statement is ready",
+          receivedAt: "2026-07-01T12:00:00.000Z",
+          text: "Card ending in 4821",
+          authenticationResults: ["mx.google.com; dmarc=pass header.from=chase.com"],
+        },
+      ],
+    });
+  });
+
+  it("stops at the body budget, ends without a page token and refreshes once per batch", async () => {
+    const fetch = routed({
+      token: () => response({ access_token: "renewed", expires_in: 3_600 }),
+      "list:": () =>
+        response({
+          messages: [
+            { id: "a", threadId: "t-a" },
+            { id: "b", threadId: "t-b" },
+          ],
+        }),
+      "a:metadata": () => response(metadata("a", "alerts@chase.com", "Statement")),
+      "b:metadata": () => response(metadata("b", "alerts@chase.com", "Statement")),
+      "a:full": () => response({ error: { code: 404 } }, 404),
+    });
+    const persisted: GoogleCredentials[] = [];
+    const result = await connector(fetch).scanMailPage?.(
+      expired,
+      { gmailQuery: "q", pageToken: null, pageSize: 500, maxBodies: 1, open: () => true },
+      {
+        persistGoogleCredentials: async (value) => {
+          persisted.push(value);
+          return value;
+        },
+      },
+    );
+    const listed = fetch.mock.calls.find(([url]) =>
+      String(url).endsWith("/messages?q=q&maxResults=100"),
+    );
+    expect(listed).toBeDefined();
+    expect(fetch.mock.calls.filter(([url]) => String(url).includes("/token"))).toHaveLength(1);
+    expect(persisted).toEqual([expect.objectContaining({ accessToken: "renewed" })]);
+    expect(result?.credentials.accessToken).toBe("renewed");
+    expect(result?.value).toEqual({ examined: 2, total: null, cursor: null, opened: [] });
+  });
+
+  it("reports a provider failure instead of a partial page", async () => {
+    const fetch = routed({ "list:": () => response({ error: { code: 429 } }, 429) });
+    await expect(
+      connector(fetch).scanMailPage?.(fresh, {
+        gmailQuery: "q",
+        pageToken: null,
+        pageSize: 10,
+        maxBodies: 10,
+        open: () => true,
       }),
-    ).resolves.toEqual(fresh);
-    const sent = JSON.parse(String(fetch.mock.calls[1]?.[1]?.body));
-    expect(sent.threadId).toBe("thread/1");
-    expect(Buffer.from(sent.raw, "base64url").toString()).toContain("Cc: CC <cc@example.com>");
-    expect(Buffer.from(sent.raw, "base64url").toString()).toContain("From: sender@example.com");
-    expect(Buffer.from(sent.raw, "base64url").toString()).toContain("Subject: Hello there");
+    ).rejects.toBeInstanceOf(ConnectorError);
   });
 });

@@ -1,4 +1,4 @@
 interface:
-  display_name: "Personal OS Frontend"
-  short_description: "Refine and build accessible Personal OS experiences."
-  default_prompt: "Use $personal-os-frontend to refine or build this Personal OS web experience."
+  display_name: "nohmi Frontend"
+  short_description: "Refine and build accessible nohmi experiences."
+  default_prompt: "Use $personal-os-frontend to refine or build this nohmi web experience."

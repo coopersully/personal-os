@@ -1,7 +1,9 @@
 import { z } from "zod";
+import { agentAccountSchema } from "./agent-account.js";
 import { accessScopeSchema } from "./auth.js";
 import { idSchema, isoDateTimeSchema, semanticVersionSchema } from "./common.js";
 import { agentMutationPolicies, materialSourceReferenceSchema } from "./feature-contracts.js";
+import { knowledgeCoreSchema, knowledgeMemoryUnavailableSchema } from "./knowledge-core.js";
 
 export const assistantDomains = [
   "mail",
@@ -130,6 +132,7 @@ export const createAttentionItemInputSchema = attentionItemSchema
 export type CreateAttentionItemInput = z.infer<typeof createAttentionItemInputSchema>;
 
 export const attentionItemQuerySchema = z.object({
+  id: idSchema.optional(),
   domain: assistantDomainSchema,
   limit: z.coerce.number().int().min(1).max(100).default(50),
   status: attentionItemStatusSchema.default("open"),
@@ -162,6 +165,15 @@ export const agentAccessWorkItemQuerySchema = z.object({
 export type AgentAccessWorkItemQuery = z.infer<typeof agentAccessWorkItemQuerySchema>;
 
 export const agentAccessWorkItemSchema = z.object({
+  preview: z
+    .array(
+      z.object({
+        label: z.string().trim().min(1).max(80),
+        value: z.string().trim().min(1).max(600),
+      }),
+    )
+    .max(4)
+    .optional(),
   action: z
     .object({
       label: z.string().trim().min(1).max(120),
@@ -234,12 +246,19 @@ export const configuredRuleBaseSchema = z.object({
 });
 export type ConfiguredRuleBase = z.infer<typeof configuredRuleBaseSchema>;
 
+export const profileApprovalProvenanceSchema = z.object({
+  source: z.enum(["user_instruction", "agent_self_approval"]),
+  agentId: idSchema.nullable(),
+  userId: idSchema.nullable(),
+});
+
 export const assistantSetupStatusSchema = z.object({
   domains: z.array(
     z.object({
       canRead: z.boolean(),
       canWrite: z.boolean(),
       domain: assistantDomainSchema,
+      approvedProfileApproval: profileApprovalProvenanceSchema.nullable().optional(),
       approvedProfileStatus: z.literal("active").nullable(),
       approvedProfileVersion: z.int().positive().nullable(),
       pendingDraftVersion: z.int().positive().nullable(),
@@ -250,7 +269,8 @@ export const assistantSetupStatusSchema = z.object({
 });
 export type AssistantSetupStatus = z.infer<typeof assistantSetupStatusSchema>;
 
-export const iloAgentContextSchema = z.object({
+export const personalOsAgentContextSchema = z.object({
+  agentAccount: agentAccountSchema.nullable().optional(),
   access: z.object({
     grantedScopes: z.array(accessScopeSchema),
   }),
@@ -267,13 +287,18 @@ export const iloAgentContextSchema = z.object({
     recovery: z.url(),
     today: z.url(),
   }),
+  /**
+   * Present when the caller holds `knowledge:read`: the session-start memory core, or an
+   * `unavailable` marker when it could not be built.
+   */
+  memory: z.union([knowledgeCoreSchema, knowledgeMemoryUnavailableSchema]).optional(),
   readiness: assistantSetupStatusSchema,
   time: z.object({
     timestamp: isoDateTimeSchema,
     timezone: z.string().min(1),
   }),
 });
-export type IloAgentContext = z.infer<typeof iloAgentContextSchema>;
+export type PersonalOsAgentContext = z.infer<typeof personalOsAgentContextSchema>;
 
 export const assistantSetupStepIds = [
   "connect_agent",
@@ -296,7 +321,7 @@ export const assistantSetupStepSchema = z.object({
   id: assistantSetupStepIdSchema,
   instructions: z.array(z.string().min(1)).max(20),
   order: z.int().positive(),
-  owner: z.enum(["agent", "ilo", "person"]),
+  owner: z.enum(["agent", "nohmi", "person"]),
   requiredTools: z.array(z.string().min(1)).max(20),
   state: z.enum(["blocked", "current", "complete"]),
   title: z.string().min(1),
@@ -317,6 +342,7 @@ export const assistantSetupPlanSchema = z.object({
   domain: assistantDomainSchema,
   nextAction: z.string().min(1),
   profile: z.object({
+    approval: profileApprovalProvenanceSchema.nullable().optional(),
     approvedStatus: z.literal("active").nullable(),
     approvedVersion: z.int().positive().nullable(),
     pendingDraftVersion: z.int().positive().nullable(),
@@ -345,6 +371,7 @@ export type AgentDomainSupport = z.infer<typeof agentDomainSupportSchema>;
 export const agentConnectionGuideSchema = z.object({
   domains: z.array(agentDomainSupportSchema),
   mcpUrl: z.url(),
+  textingMcpUrl: z.url().optional(),
   skill: z.object({
     displayName: z.string().min(1),
     installPrompt: z.string().min(1),

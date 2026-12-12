@@ -4,6 +4,11 @@ import type {
   CalendarCommitmentProposal,
   CalendarEvent,
   CalendarEventMutationRevision,
+  CalendarReview,
+  CalendarStatus,
+  CalendarToday,
+  CalendarTodayPrivacy,
+  CreateCalendarReviewInput,
   CreateEventBlockInput,
   CreateEventInput,
   CreateLocalCalendarInput,
@@ -29,6 +34,15 @@ export function createCalendarApiClient(request: ApiRequest) {
         method: "POST",
       });
       return response.calendar;
+    },
+    async createCalendarReview(
+      input: CreateCalendarReviewInput = { scope: { type: "all_outstanding" } },
+    ): Promise<CalendarReview> {
+      const response = await request<{ review: CalendarReview }>("/v1/calendars/reviews", {
+        body: JSON.stringify(input),
+        method: "POST",
+      });
+      return response.review;
     },
     async createEvent(input: CreateEventInput): Promise<CalendarEvent> {
       const response = await request<{ event: CalendarEvent }>("/v1/events", {
@@ -74,8 +88,28 @@ export function createCalendarApiClient(request: ApiRequest) {
       );
       return response.event;
     },
+    async getCalendarStatus(): Promise<CalendarStatus> {
+      const response = await request<{ status: CalendarStatus }>("/v1/calendars/status");
+      return response.status;
+    },
+    /**
+     * Today's next commitment, the rest of today, this week's deadlines and free time. Pass
+     * `redacted` where others can see the answer, such as a lock screen widget.
+     */
+    async getCalendarToday(
+      options: { privacy?: CalendarTodayPrivacy } = {},
+    ): Promise<CalendarToday> {
+      const response = await request<{ today: CalendarToday }>(
+        options.privacy === "redacted"
+          ? "/v1/calendars/today?privacy=redacted"
+          : "/v1/calendars/today",
+      );
+      return response.today;
+    },
     async getEvent(id: string): Promise<CalendarEvent> {
-      const response = await request<{ event: CalendarEvent }>(`/v1/events/${id}`);
+      const response = await request<{ event: CalendarEvent }>(
+        `/v1/events/${encodeURIComponent(id)}`,
+      );
       return response.event;
     },
     async listCalendars(): Promise<Calendar[]> {

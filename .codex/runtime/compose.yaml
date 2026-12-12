@@ -1,0 +1,144 @@
+x-app-common: &app-common
+  image: personal-os-${PERSONAL_OS_RUNTIME_ID:?}-dev
+  build:
+    context: ../..
+    dockerfile: .codex/runtime/Dockerfile.dev
+    target: development
+  env_file:
+    - ../../.env
+    - ../../.env.codex.local
+  labels: &runtime-labels
+    app.personal-os.runtime.id: ${PERSONAL_OS_RUNTIME_ID:?}
+    app.personal-os.runtime.repository: ${PERSONAL_OS_REPOSITORY_ID:?}
+    app.personal-os.runtime.root: ${PERSONAL_OS_RUNTIME_ROOT:?}
+  develop: &app-develop
+    watch:
+      # Native build trees are outside every sync root, including directory events.
+      - action: sync
+        path: ../../apps/api
+        target: /workspace/apps/api
+        ignore: &source-ignore
+          - '**/node_modules'
+          - '**/dist'
+          - '**/coverage'
+          - '**/playwright-report'
+          - '**/test-results'
+      - action: sync
+        path: ../../apps/web
+        target: /workspace/apps/web
+        ignore: *source-ignore
+      - action: sync
+        path: ../../apps/mobile/src
+        target: /workspace/apps/mobile/src
+      - action: sync
+        path: ../../apps/mobile/assets
+        target: /workspace/apps/mobile/assets
+      - action: sync+restart
+        path: ../../apps/mobile/web-host
+        target: /workspace/apps/mobile/web-host
+      - action: sync+restart
+        path: ../../apps/mobile/metro.config.cjs
+        target: /workspace/apps/mobile/metro.config.cjs
+      - action: sync+restart
+        path: ../../apps/mobile/babel.config.cjs
+        target: /workspace/apps/mobile/babel.config.cjs
+      - action: rebuild
+        path: ../../apps/mobile/package.json
+      - action: sync
+        path: ../../apps/mcp
+        target: /workspace/apps/mcp
+        ignore: *source-ignore
+      - action: sync
+        path: ../../packages
+        target: /workspace/packages
+        ignore: *source-ignore
+      - action: sync
+        path: ../../tsconfig.base.json
+        target: /workspace/tsconfig.base.json
+      - action: rebuild
+        path: ../../package.json
+      - action: rebuild
+        path: ../../pnpm-lock.yaml
+      - action: rebuild
+        path: ../../pnpm-workspace.yaml
+
+services:
+  postgres:
+    image: postgres:17.5-alpine
+    environment:
+      POSTGRES_DB: personal_os
+      POSTGRES_PASSWORD: personal_os
+      POSTGRES_USER: personal_os
+    healthcheck:
+      test: [CMD-SHELL, pg_isready -U personal_os -d personal_os]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+    labels: *runtime-labels
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+
+  api:
+    <<: *app-common
+    command: pnpm --filter @personal-os/api run dev:container
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgres://personal_os:personal_os@postgres:5432/personal_os
+      # Disposable local QA owner; explicit owner configuration always wins.
+      OWNER_EMAILS: ${OWNER_EMAILS:-qa+loaded@nohmi.test}
+      # Append fictional demo activity on date rollover; never enabled by production Compose.
+      QA_FIXTURE_CLOCK: "true"
+    healthcheck:
+      test: [CMD, node, -e, "fetch('http://127.0.0.1:8787/health/ready').then(r=>{if(!r.ok)process.exit(1)})"]
+      interval: 5s
+      timeout: 4s
+      retries: 30
+
+  mcp:
+    <<: *app-common
+    command: pnpm --filter @personal-os/mcp run dev:container
+    depends_on:
+      api:
+        condition: service_started
+    environment:
+      HOST: 0.0.0.0
+      PERSONAL_OS_API_URL: http://api:8787
+    healthcheck:
+      test: [CMD, node, -e, "fetch('http://127.0.0.1:8788/health/live').then(r=>{if(!r.ok)process.exit(1)})"]
+      interval: 5s
+      timeout: 4s
+      retries: 30
+
+  web:
+    <<: *app-common
+    command: pnpm --filter @personal-os/mobile run web:container
+    depends_on:
+      api:
+        condition: service_started
+      mcp:
+        condition: service_started
+    environment:
+      # Bound the dev server on hosts running several worktree runtimes.
+      NODE_OPTIONS: --max-old-space-size=2048
+      EXPO_NO_TELEMETRY: "1"
+      RAYON_NUM_THREADS: "1"
+      EXPO_PUBLIC_API_BASE_URL: ""
+      VITE_PROXY_API_TARGET: http://api:8787
+      VITE_PROXY_MCP_TARGET: http://mcp:8788
+    healthcheck:
+      test: [CMD, node, -e, "fetch('http://127.0.0.1:5173/').then(r=>{if(!r.ok)process.exit(1)})"]
+      interval: 5s
+      timeout: 4s
+      retries: 30
+    ports:
+      - 127.0.0.1:${LOCAL_WEB_PORT:?}:5173
+
+networks:
+  default:
+    labels: *runtime-labels
+
+volumes:
+  postgres-data:
+    labels: *runtime-labels

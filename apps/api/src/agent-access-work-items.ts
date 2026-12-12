@@ -1,13 +1,5 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
-import {
-  agentAccessWorkItemSnapshots,
-  attentionItems,
-  calendarAccounts,
-  type Database,
-  domainProfiles,
-  financeReviewCases,
-  mailRules,
-} from "@personal-os/database";
+import { agentAccessWorkItemSnapshots, type Database } from "@personal-os/database";
 import {
   type AgentAccessDomain,
   type AgentAccessWorkItem,
@@ -19,28 +11,13 @@ import {
   agentAccessDomains,
   featureAccessPolicies,
 } from "@personal-os/domain";
-import { and, eq, gt, lte, or } from "drizzle-orm";
+import { and, eq, gt, lte, sql } from "drizzle-orm";
 import { z } from "zod";
 import { AppError } from "./errors.js";
-import type { Principal } from "./types.js";
-
-type SourceInput = { snapshotAt: Date; userId: string };
-type SourceReaders = {
-  accounts: (input: SourceInput) => Promise<Array<typeof calendarAccounts.$inferSelect>>;
-  attention: (input: SourceInput) => Promise<Array<typeof attentionItems.$inferSelect>>;
-  financeReviews: (input: SourceInput) => Promise<Array<typeof financeReviewCases.$inferSelect>>;
-  mailRules: (input: SourceInput) => Promise<Array<typeof mailRules.$inferSelect>>;
-  profiles: (input: SourceInput) => Promise<Array<typeof domainProfiles.$inferSelect>>;
-};
-
-type SourceKey = keyof SourceReaders;
-type SourceResult = {
-  accounts: Awaited<ReturnType<SourceReaders["accounts"]>>;
-  attention: Awaited<ReturnType<SourceReaders["attention"]>>;
-  financeReviews: Awaited<ReturnType<SourceReaders["financeReviews"]>>;
-  mailRules: Awaited<ReturnType<SourceReaders["mailRules"]>>;
-  profiles: Awaited<ReturnType<SourceReaders["profiles"]>>;
-};
+import { ReviewSearchOverflowError } from "./finance/search-projection-bounds.js";
+import type { SourceKey, SourceReaders, SourceResult } from "./review-projections/contract.js";
+import { buildSourceReaders, projectItems, sourceImpact } from "./review-projections/registry.js";
+import type { Principal, RequestLog } from "./types.js";
 
 const priorityOrder: Record<AgentAccessWorkItemPriority, number> = {
   person_review: 0,
@@ -63,101 +40,84 @@ const cursorSchema = z.object({
 });
 type Cursor = z.infer<typeof cursorSchema>;
 
-const sourceImpact: Record<
-  SourceKey,
-  { domains: AgentAccessDomain[]; kinds: AgentAccessWorkItemKind[] }
-> = {
-  accounts: { domains: ["mail", "calendar"], kinds: ["attention"] },
-  attention: {
-    domains: [...agentAccessDomains],
-    kinds: ["attention"],
-  },
-  financeReviews: { domains: ["finances"], kinds: ["review"] },
-  mailRules: { domains: ["mail"], kinds: ["review"] },
-  profiles: {
-    domains: [...agentAccessDomains],
-    kinds: ["review"],
-  },
-};
-
-const workspaceRoutes: Record<AgentAccessDomain, string> = {
-  calendar: "/calendar",
-  finances: "/finances",
-  mail: "/mail",
-  tasks: "/tasks",
-};
-
 export function createAgentAccessWorkItemService({
   cursorSigningKey,
   db,
   now,
   sourceReaders: sourceReaderOverrides,
+  log,
 }: {
   cursorSigningKey: string;
   db: Database;
   now: () => Date;
   sourceReaders?: Partial<SourceReaders>;
+  log?: (entry: RequestLog) => void;
 }) {
-  const sourceReaders: SourceReaders = {
-    accounts: async ({ snapshotAt, userId }) =>
-      db
-        .select()
-        .from(calendarAccounts)
-        .where(
-          and(
-            eq(calendarAccounts.userId, userId),
-            eq(calendarAccounts.syncRecovery, "reconnect"),
-            lte(calendarAccounts.updatedAt, snapshotAt),
-          ),
-        ),
-    attention: async ({ snapshotAt, userId }) =>
-      db
-        .select()
-        .from(attentionItems)
-        .where(
-          and(
-            eq(attentionItems.userId, userId),
-            eq(attentionItems.status, "open"),
-            lte(attentionItems.updatedAt, snapshotAt),
-          ),
-        ),
-    financeReviews: async ({ snapshotAt, userId }) =>
-      db
-        .select()
-        .from(financeReviewCases)
-        .where(
-          and(
-            eq(financeReviewCases.userId, userId),
-            or(eq(financeReviewCases.status, "open"), eq(financeReviewCases.status, "deferred")),
-            lte(financeReviewCases.updatedAt, snapshotAt),
-          ),
-        ),
-    mailRules: async ({ snapshotAt, userId }) =>
-      db
-        .select()
-        .from(mailRules)
-        .where(
-          and(
-            eq(mailRules.userId, userId),
-            eq(mailRules.enabled, false),
-            lte(mailRules.updatedAt, snapshotAt),
-          ),
-        ),
-    profiles: async ({ snapshotAt, userId }) =>
-      db
-        .select()
-        .from(domainProfiles)
-        .where(
-          and(
-            eq(domainProfiles.userId, userId),
-            eq(domainProfiles.status, "draft"),
-            lte(domainProfiles.updatedAt, snapshotAt),
-          ),
-        ),
-    ...sourceReaderOverrides,
-  };
+  const sourceReaders = { ...buildSourceReaders(db), ...sourceReaderOverrides };
 
   return {
+    /** Reuse the review projection for workspace search without creating pagination snapshots. */
+    async searchItems(
+      principal: Principal,
+      workspace: AgentAccessDomain,
+      requestId = "unattributed",
+    ): Promise<{ items: AgentAccessWorkItem[]; unavailableSources: SourceKey[] }> {
+      if (!principal.scopes.has(featureAccessPolicies[workspace].readScope)) {
+        throw new AppError("forbidden", "This workspace requires read access.");
+      }
+      const input = { snapshotAt: now(), userId: principal.userId };
+      const entries = (
+        Object.entries(sourceReaders) as Array<[SourceKey, SourceReaders[SourceKey]]>
+      ).filter(([key]) => sourceImpact[key].domains.includes(workspace));
+      const settled = await Promise.allSettled(
+        entries.map(async ([key]) => {
+          const started = Date.now();
+          try {
+            return await db.transaction(async (tx) => {
+              // PostgreSQL cancels blocked/slow SQL and terminates over-budget transactions;
+              // a Promise.race alone would leave database work running after the response.
+              await tx.execute(sql`SET LOCAL statement_timeout = '2000ms'`);
+              await tx.execute(sql`SET LOCAL transaction_timeout = '2500ms'`);
+              await tx.execute(sql`SET TRANSACTION ISOLATION LEVEL REPEATABLE READ`);
+              const reader =
+                sourceReaderOverrides?.[key] ??
+                buildSourceReaders(tx as unknown as Database, 200)[key];
+              return reader(input);
+            });
+          } catch (error) {
+            log?.({
+              event: "workspace_review_search_source_failed",
+              requestId,
+              workspace,
+              source: key,
+              category: reviewSearchFailureCategory(error),
+              durationMs: Date.now() - started,
+              method: "GET",
+              path: `/v1/workspaces/${workspace}/search`,
+              status: 503,
+            });
+            throw error;
+          }
+        }),
+      );
+      const results = {} as Partial<SourceResult>;
+      const unavailableSources: SourceKey[] = [];
+      for (const [index, result] of settled.entries()) {
+        const key = entries[index]?.[0];
+        if (!key) continue;
+        if (result.status === "fulfilled") Object.assign(results, { [key]: result.value });
+        else unavailableSources.push(key);
+      }
+      return {
+        items: projectItems({
+          accessibleDomains: new Set([workspace]),
+          results,
+          includePreview: principal.actorType === "user",
+        }).filter((item) => item.domain === workspace),
+        unavailableSources,
+      };
+    },
+
     async list(
       principal: Principal,
       query: AgentAccessWorkItemQuery,
@@ -243,6 +203,7 @@ export function createAgentAccessWorkItemService({
       const items = projectItems({
         accessibleDomains,
         results,
+        includePreview: principal.actorType === "user",
       }).toSorted(compareItems);
       const unavailableDomains = [
         ...new Set([...failedSources].flatMap((source) => sourceImpact[source].domains)),
@@ -322,106 +283,6 @@ export function createAgentAccessWorkItemService({
       };
     },
   };
-}
-
-function projectItems({
-  accessibleDomains,
-  results,
-}: {
-  accessibleDomains: Set<AgentAccessDomain>;
-  results: Partial<SourceResult>;
-}): AgentAccessWorkItem[] {
-  const items: AgentAccessWorkItem[] = [];
-  for (const item of results.attention ?? []) {
-    if (!isAgentAccessDomain(item.domain) || !accessibleDomains.has(item.domain)) continue;
-    items.push({
-      action: { label: `Open ${workspaceLabel(item.domain)}`, to: workspaceRoutes[item.domain] },
-      actionAt: item.occursAt?.toISOString() ?? null,
-      domain: item.domain,
-      id: `attention:${item.id}`,
-      kind: "attention",
-      priority: item.importance,
-      source: item.source,
-      summary: item.summary,
-      title: item.title,
-      updatedAt: item.updatedAt.toISOString(),
-    });
-  }
-
-  if (accessibleDomains.has("mail")) {
-    for (const rule of results.mailRules ?? []) {
-      items.push({
-        action: {
-          label: "Review rule",
-          to: `/settings?section=workspace-access&workspace=mail&reviewRule=${rule.id}`,
-        },
-        actionAt: null,
-        domain: "mail",
-        id: `mail-rule:${rule.id}`,
-        kind: "review",
-        priority: "person_review",
-        source: null,
-        summary: rule.description || "Review the current bounded sample before activation.",
-        title: `Review ${rule.name}`,
-        updatedAt: rule.updatedAt.toISOString(),
-      });
-    }
-  }
-
-  if (accessibleDomains.has("finances")) {
-    for (const review of results.financeReviews ?? []) {
-      items.push({
-        action: { label: "Open Finance review", to: "/finances/review" },
-        actionAt: null,
-        domain: "finances",
-        id: `finance-review:${review.id}`,
-        kind: "review",
-        priority: "person_review",
-        source: null,
-        summary: "A Finance decision needs signed-in judgment; Ilo will not guess.",
-        title: "Review a Finance decision",
-        updatedAt: review.updatedAt.toISOString(),
-      });
-    }
-    for (const profile of results.profiles ?? []) {
-      if (profile.domain !== "finances") continue;
-      items.push({
-        action: { label: "Review guidance", to: "/finances/profile" },
-        actionAt: null,
-        domain: "finances",
-        id: `profile:${profile.id}:${profile.version}`,
-        kind: "review",
-        priority: "person_review",
-        source: null,
-        summary: profile.summary,
-        title: "Review Finances guidance",
-        updatedAt: profile.updatedAt.toISOString(),
-      });
-    }
-  }
-
-  for (const account of results.accounts ?? []) {
-    for (const domain of [
-      ...(account.mailEnabled ? (["mail"] as const) : []),
-      ...(account.calendarEnabled ? (["calendar"] as const) : []),
-    ]) {
-      if (!accessibleDomains.has(domain)) continue;
-      items.push({
-        action: { label: "Reconnect", to: "/settings?section=connections" },
-        actionAt: null,
-        domain,
-        id: `reconnect:${domain}:${account.id}`,
-        kind: "attention",
-        priority: "blocked",
-        source: null,
-        summary: `${workspaceLabel(domain)} cannot use this source until authorization is renewed.`,
-        title: `Reconnect ${account.label} for ${workspaceLabel(domain)}`,
-        updatedAt: account.updatedAt.toISOString(),
-      });
-    }
-  }
-
-  return items;
 }
 
 function summarizeItems(
@@ -526,10 +387,15 @@ function signaturesMatch(left: string, right: string): boolean {
   return leftBuffer.length === rightBuffer.length && timingSafeEqual(leftBuffer, rightBuffer);
 }
 
-function isAgentAccessDomain(value: string): value is AgentAccessDomain {
-  return agentAccessDomains.includes(value as AgentAccessDomain);
-}
-
-function workspaceLabel(domain: AgentAccessDomain): string {
-  return domain === "finances" ? "Finances" : `${domain[0]?.toUpperCase()}${domain.slice(1)}`;
+/** Classify known boundary failures without ever serializing driver errors or query parameters. */
+function reviewSearchFailureCategory(error: unknown): "timeout" | "overflow" | "unexpected" {
+  const seen = new Set<unknown>();
+  let cause = error;
+  while (typeof cause === "object" && cause !== null && !seen.has(cause)) {
+    seen.add(cause);
+    if (cause instanceof ReviewSearchOverflowError) return "overflow";
+    if ("code" in cause && (cause.code === "57014" || cause.code === "25P04")) return "timeout";
+    cause = "cause" in cause ? cause.cause : null;
+  }
+  return "unexpected";
 }

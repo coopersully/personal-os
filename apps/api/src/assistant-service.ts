@@ -20,24 +20,32 @@ import {
   type CreateAttentionItemInput,
   type DomainProfile,
   featureAccessPolicies,
-  type IloAgentContext,
+  type KnowledgeCore,
+  knowledgeMemoryUnavailable,
+  type PersonalOsAgentContext,
   type UpdateAttentionItemInput,
   type UpsertDomainProfileInput,
 } from "@personal-os/domain";
 import { and, desc, eq, gt, isNotNull, isNull, or } from "drizzle-orm";
+import { findAgentAccount } from "./agent-account-service.js";
 import { auditValues } from "./audit.js";
 import { requireDatabaseRecord } from "./database.js";
 import { AppError, isUniqueViolation } from "./errors.js";
+import {
+  type KnowledgeWorkflowRequest,
+  knowledgeFailureFields,
+} from "./knowledge/workflow-memory.js";
 import {
   auditAttentionItemMetadata,
   auditDomainProfileMetadata,
   domainProfileChangedFields,
   serializeAttentionItem,
 } from "./serialization.js";
-import type { Principal } from "./types.js";
+import type { Principal, RequestLog } from "./types.js";
+import { requireWorkspaceExecution } from "./workspace-execution.js";
 
 type MutationContext = { principal: Principal; requestId: string };
-export type ProfileSourceTransaction = Pick<Database, "select">;
+export type ProfileSourceTransaction = Pick<Database, "select" | "query">;
 
 type SetupRecipe = {
   inspect: string[];
@@ -65,7 +73,7 @@ const setupRecipes: Record<AssistantDomain, SetupRecipe> = {
       "Read the existing Finance profile and guided setup context before asking questions.",
       "Inspect account identity, ledger health, review state, and suggested workflows without exposing balances unnecessarily.",
       "Learn planning goals, account meanings, review cadence, and alert preferences; ask only about unresolved choices.",
-      "Save Finance guidance as a draft. The agent cannot approve it.",
+      "Save Finance guidance as a draft. Activation requires explicit finances:execute authority and enabled review bypass, or owner approval.",
     ],
     requiredTools: [
       "get_domain_profile",
@@ -75,7 +83,7 @@ const setupRecipes: Record<AssistantDomain, SetupRecipe> = {
     ],
     review: [
       "Summarize the accounts, assumptions, and reviewed workflows covered by the draft.",
-      "Direct the person to Finances → Profile for signed-in approval.",
+      "Activate the exact inspected guidance only with current Finance execution authority and review bypass; otherwise request owner approval.",
       "Do not categorize transactions, resolve reviews, or alter accounts during setup.",
     ],
   },
@@ -146,12 +154,17 @@ const setupRecipes: Record<AssistantDomain, SetupRecipe> = {
 export function createAssistantService({
   appBaseUrl = "http://localhost",
   db,
+  knowledgeCore,
+  log,
   now,
   profileRequiresApproval,
   validateProfileSources,
 }: {
   appBaseUrl?: string;
   db: Database;
+  /** Builds the session-start memory section for callers holding `knowledge:read`. */
+  knowledgeCore: { build(principal: Principal): Promise<KnowledgeCore> };
+  log?: ((entry: RequestLog) => void) | undefined;
   now: () => Date;
   profileRequiresApproval: (domain: AssistantDomain) => boolean;
   validateProfileSources: (
@@ -162,6 +175,7 @@ export function createAssistantService({
     status: UpsertDomainProfileInput["status"],
     actorType: Principal["actorType"],
     preferences: UpsertDomainProfileInput["preferences"],
+    principal: Principal,
   ) => Promise<UpsertDomainProfileInput["preferences"] | undefined>;
 }) {
   async function findProfile(userId: string, domain: AssistantDomain) {
@@ -178,6 +192,9 @@ export function createAssistantService({
     const profiles = await db
       .select({
         approvedVersion: domainProfileApprovals.profileVersion,
+        approvalSource: domainProfileApprovals.approvalSource,
+        approvedByAgentId: domainProfileApprovals.approvedByAgentId,
+        approvedByUserId: domainProfileApprovals.approvedByUserId,
         domain: domainProfiles.domain,
         status: domainProfiles.status,
         version: domainProfiles.version,
@@ -207,6 +224,14 @@ export function createAssistantService({
             ? "draft"
             : (profile?.status ?? null);
         return {
+          approvedProfileApproval:
+            approvedVersion !== null && profile?.approvalSource
+              ? {
+                  source: profile.approvalSource,
+                  agentId: profile.approvedByAgentId,
+                  userId: profile.approvedByUserId,
+                }
+              : null,
           approvedProfileStatus: approvedVersion === null ? null : ("active" as const),
           approvedProfileVersion: approvedVersion,
           canRead,
@@ -259,9 +284,33 @@ export function createAssistantService({
     };
   }
 
+  /**
+   * Memory is optional at session start: a failed core read is logged without its message and
+   * the context goes out with identity and readiness and memory marked `unavailable`. Without
+   * `knowledge:read` the section is omitted.
+   */
+  async function sessionMemory(principal: Principal, request: KnowledgeWorkflowRequest) {
+    if (!principal.scopes.has("knowledge:read")) return undefined;
+    const startedAt = performance.now();
+    try {
+      return await knowledgeCore.build(principal);
+    } catch (error) {
+      log?.({
+        event: "knowledge_core_failed",
+        ...knowledgeFailureFields(error),
+        durationMs: Math.round((performance.now() - startedAt) * 100) / 100,
+        ...request,
+      });
+      return knowledgeMemoryUnavailable;
+    }
+  }
+
   return {
-    async getContext(principal: Principal): Promise<IloAgentContext> {
-      const [user, readiness] = await Promise.all([
+    async getContext(
+      principal: Principal,
+      request: KnowledgeWorkflowRequest,
+    ): Promise<PersonalOsAgentContext> {
+      const [user, readiness, memory] = await Promise.all([
         db
           .select({ displayName: users.displayName, planningTimezone: users.planningTimezone })
           .from(users)
@@ -269,11 +318,16 @@ export function createAssistantService({
           .limit(1)
           .then(([record]) => record),
         getSetupStatus(principal),
+        sessionMemory(principal, request),
       ]);
-      if (!user) throw new AppError("not_found", "The Ilo account was not found.");
+      if (!user) throw new AppError("not_found", "The nohmi account was not found.");
       const link = (path: string) => new URL(path, appBaseUrl).href;
       const timestamp = now().toISOString();
       return {
+        agentAccount:
+          principal.actorType === "agent" && principal.authorizationConnectionId
+            ? await findAgentAccount(db, principal.userId, principal.authorizationConnectionId)
+            : null,
         access: { grantedScopes: [...principal.scopes].toSorted() },
         generatedAt: timestamp,
         identity: {
@@ -283,11 +337,12 @@ export function createAssistantService({
         },
         links: {
           activity: link("/activity"),
-          agentAccess: link("/settings?section=agents"),
-          approvals: link("/settings?section=agents"),
-          recovery: link("/settings?section=agents"),
+          agentAccess: link("/settings?section=workspace-access"),
+          approvals: link("/reviews"),
+          recovery: link("/settings?section=connections"),
           today: link("/today"),
         },
+        ...(memory ? { memory } : {}),
         readiness,
         time: { timestamp, timezone: user.planningTimezone },
       };
@@ -345,29 +400,29 @@ export function createAssistantService({
           completionEvidence: connection.observed
             ? [
                 principal.actorType === "agent"
-                  ? "This authenticated MCP caller reached Ilo."
-                  : `An authenticated agent last reached Ilo at ${connection.lastObservedAt}.`,
+                  ? "This authenticated MCP caller reached nohmi."
+                  : `An authenticated agent last reached nohmi at ${connection.lastObservedAt}.`,
               ]
             : [],
-          description: "Authorize one MCP host so Ilo can identify its actual scoped authority.",
+          description: "Authorize one MCP host so nohmi can identify its actual scoped authority.",
           id: "connect_agent",
           instructions: [
-            "Connect the host to the Ilo MCP URL and complete OAuth when the host supports it.",
-            "Do not request provider credentials; they remain inside Ilo.",
+            "Connect the host to the nohmi MCP URL and complete OAuth when the host supports it.",
+            "Do not request provider credentials; they remain inside nohmi.",
           ],
           order: 1,
           owner: "person",
           requiredTools: [],
           state: connection.observed ? "complete" : "current",
           title: "Connect an agent",
-          userAction: connection.observed ? null : "Connect an MCP-compatible agent host to Ilo.",
+          userAction: connection.observed ? null : "Connect an MCP-compatible agent host to nohmi.",
         },
         {
           completionEvidence: profileExists
             ? [`${domain} guidance exists at profile version ${domainStatus.profileVersion}.`]
             : [],
           description:
-            "Inspect existing Ilo material, infer useful defaults, and ask only about unresolved preferences.",
+            "Inspect existing nohmi material, infer useful defaults, and ask only about unresolved preferences.",
           id: "learn_preferences",
           instructions: recipe.inspect,
           order: 2,
@@ -381,14 +436,16 @@ export function createAssistantService({
           title: `Learn ${domain} preferences`,
           userAction:
             connection.observed && canRead && canWrite
-              ? "Answer only the preference questions the agent cannot resolve from Ilo evidence."
+              ? "Answer only the preference questions the agent cannot resolve from nohmi evidence."
               : null,
         },
         {
           completionEvidence: profileActive
             ? [
                 domainStatus.approvedProfileStatus === "active"
-                  ? `Signed-in approval is active at version ${domainStatus.approvedProfileVersion}.`
+                  ? domainStatus.approvedProfileApproval?.source === "agent_self_approval"
+                    ? `Agent self-approval is active at version ${domainStatus.approvedProfileVersion}.`
+                    : `Signed-in approval is active at version ${domainStatus.approvedProfileVersion}.`
                   : `${domain} guidance is active at version ${domainStatus.profileVersion}.`,
               ]
             : profileExists
@@ -397,33 +454,42 @@ export function createAssistantService({
           description:
             "Show what the guidance covers, preview consequential behavior, and preserve the approval boundary.",
           id: "review_guidance",
-          instructions: recipe.review,
+          instructions:
+            domainStatus.approvedProfileApproval?.source === "agent_self_approval"
+              ? [
+                  ...recipe.review,
+                  "This guidance was activated by an execution-authorized agent; retain its recorded approval provenance.",
+                ]
+              : recipe.review,
           order: 3,
-          owner: "person",
+          owner:
+            domainStatus.approvedProfileApproval?.source === "agent_self_approval"
+              ? "agent"
+              : "person",
           requiredTools: [],
           state: profileActive ? "complete" : profileExists ? "current" : "blocked",
           title: "Review the proposed guidance",
           userAction:
             profileExists && !profileActive
               ? profileRequiresApproval(domain)
-                ? `Review and approve the ${domain} guidance while signed in to Ilo.`
+                ? `Review and approve the ${domain} guidance while signed in to nohmi.`
                 : "Accept or revise the agent's summary before it activates the guidance."
               : null,
         },
         {
           completionEvidence:
             connection.observed && profileActive
-              ? ["Ilo observes both an authenticated agent and active domain guidance."]
+              ? ["nohmi observes both an authenticated agent and active domain guidance."]
               : [],
-          description: "Ilo confirms setup from observed connection and guidance state.",
+          description: "nohmi confirms setup from observed connection and guidance state.",
           id: "complete",
           instructions: [
-            "Call get_ilo_setup again after saving or approval to verify the terminal state.",
+            "Call get_nohmi_setup again after saving or approval to verify the terminal state.",
             "Report active versus draft behavior and any remaining human-only boundary.",
           ],
           order: 4,
-          owner: "ilo",
-          requiredTools: ["get_ilo_setup"],
+          owner: "nohmi",
+          requiredTools: ["get_nohmi_setup"],
           state: connection.observed && profileActive ? "complete" : "blocked",
           title: "Confirm setup",
           userAction: null,
@@ -439,7 +505,7 @@ export function createAssistantService({
               ? "needs_input"
               : "complete";
       const nextAction = !connection.observed
-        ? "Connect an MCP-compatible host to Ilo."
+        ? "Connect an MCP-compatible host to nohmi."
         : !canRead || !canWrite
           ? `Reconnect the agent with both ${access.readScope} and ${access.writeScope}.`
           : !profileExists
@@ -457,6 +523,7 @@ export function createAssistantService({
         domain,
         nextAction,
         profile: {
+          approval: domainStatus.approvedProfileApproval ?? null,
           approvedStatus: domainStatus.approvedProfileStatus,
           approvedVersion: domainStatus.approvedProfileVersion,
           pendingDraftVersion: domainStatus.pendingDraftVersion,
@@ -482,6 +549,8 @@ export function createAssistantService({
       let saved: typeof domainProfiles.$inferSelect;
       try {
         saved = await db.transaction(async (transaction) => {
+          if (input.domain === "finances" && input.status === "active")
+            await requireWorkspaceExecution(transaction, context.principal, "finances", now());
           const preferences =
             (await validateProfileSources(
               transaction,
@@ -491,6 +560,7 @@ export function createAssistantService({
               input.status,
               context.principal.actorType,
               input.preferences,
+              context.principal,
             )) ?? input.preferences;
           const values = {
             categories: input.categories,
@@ -546,15 +616,20 @@ export function createAssistantService({
             throw new AppError("conflict", "The domain profile changed while it was being saved.");
           }
           const recordsApproval =
-            profile.status === "active" &&
-            context.principal.actorType === "user" &&
-            profileRequiresApproval(profile.domain);
+            profile.status === "active" && profileRequiresApproval(profile.domain);
           if (recordsApproval) {
             await transaction
               .insert(domainProfileApprovals)
               .values({
                 approvedAt: updatedAt,
-                approvedByUserId: context.principal.userId,
+                approvedByUserId:
+                  context.principal.actorType === "user" ? context.principal.userId : null,
+                approvalSource:
+                  context.principal.actorType === "user"
+                    ? "user_instruction"
+                    : "agent_self_approval",
+                approvedByAgentId:
+                  context.principal.actorType === "agent" ? context.principal.actorId : null,
                 domain: profile.domain,
                 profile: serializeProfile(profile),
                 profileId: profile.id,
@@ -564,7 +639,14 @@ export function createAssistantService({
               .onConflictDoUpdate({
                 set: {
                   approvedAt: updatedAt,
-                  approvedByUserId: context.principal.userId,
+                  approvedByUserId:
+                    context.principal.actorType === "user" ? context.principal.userId : null,
+                  approvalSource:
+                    context.principal.actorType === "user"
+                      ? "user_instruction"
+                      : "agent_self_approval",
+                  approvedByAgentId:
+                    context.principal.actorType === "agent" ? context.principal.actorId : null,
                   profile: serializeProfile(profile),
                   profileId: profile.id,
                   profileVersion: profile.version,
@@ -660,6 +742,7 @@ export function createAssistantService({
             eq(attentionItems.userId, userId),
             eq(attentionItems.domain, query.domain),
             eq(attentionItems.status, query.status),
+            query.id ? eq(attentionItems.id, query.id) : undefined,
           ),
         )
         .orderBy(desc(attentionItems.createdAt))

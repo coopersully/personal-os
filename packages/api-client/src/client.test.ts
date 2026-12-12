@@ -2,6 +2,8 @@ import type {
   Calendar,
   CalendarCommitmentProposal,
   CalendarEvent,
+  CalendarReview,
+  CalendarStatus,
   DailyBrief,
   FinanceAccount,
   FinanceBudget,
@@ -14,13 +16,143 @@ import type {
   Motive,
   Reminder,
   Task,
+  TaskList,
+  TaskMovePreview,
+  TaskProject,
+  TaskProjectMovePreview,
   User,
+} from "@personal-os/domain";
+import {
+  type FinanceStatus,
+  financeStatusSchema,
+  type MaintenanceRun,
+  maintenanceRunSchema,
 } from "@personal-os/domain";
 import { ApiClientError, createApiClient } from "./client.js";
 
 const now = "2026-07-13T12:00:00.000Z";
 const id = "11111111-1111-4111-8111-111111111111";
 const accountId = "22222222-2222-4222-8222-222222222222";
+const financeStatus: FinanceStatus = financeStatusSchema.parse({
+  activeRun: null,
+  asOf: now,
+  details: {
+    accountRoles: { missingInputs: ["account_roles"], state: "unavailable" },
+    accounts: {
+      blocked: 0,
+      current: 0,
+      items: [],
+      providerItems: [],
+      retrying: 0,
+      stale: 0,
+      tracked: 0,
+    },
+    activeGoals: [],
+    activeMotives: [],
+    budget: { approved: false, month: "2026-07", total: null },
+    cashFlow: {
+      net: null,
+      projectedLowestBalance: null,
+      projectedLowestBalanceDate: null,
+      reserveRunwayMonths: null,
+    },
+    closeReadiness: {
+      missingProvenance: 0,
+      possibleDuplicates: 0,
+      ready: true,
+      reconciledThrough: null,
+      uncategorized: 0,
+      unansweredExceptions: 0,
+      unmatchedTransfers: 0,
+    },
+    evidence: { cutoff: null, current: false },
+    health: {
+      confidence: "insufficient",
+      confidenceEvidence: [],
+      dimensions: Object.fromEntries(
+        ["borrow", "goals", "invest", "plan", "save", "spend"].map((key) => [
+          key,
+          {
+            evidence: [],
+            missingInputs: [],
+            nextAction: null,
+            rating: "unknown",
+            trend: "unknown",
+          },
+        ]),
+      ),
+      missingInputs: [],
+      month: {
+        approvedBudget: null,
+        forecastSpending: null,
+        postedSpending: null,
+        rating: "unknown",
+      },
+    },
+    income: {
+      monthly: null,
+      observed: { asOf: null, basis: "missing", confidence: null, sourceRefs: [], value: null },
+      stated: { asOf: null, basis: "missing", confidence: null, sourceRefs: [], value: null },
+    },
+    interview: [],
+    ledger: {
+      candidateTransfers: 0,
+      missingProvenance: 0,
+      pendingTransactions: 0,
+      possibleDuplicates: 0,
+    },
+    month: { forecast: null, spending: null },
+    latestReview: null,
+    missingFacts: [],
+    plan: { budgetVariance: null, capacity: null, overAllocated: false },
+    prioritizedGoals: [],
+    proposals: [],
+    questions: [],
+    reimbursements: {
+      anomalies: 0,
+      expected: 0,
+      needsInput: 0,
+      open: 0,
+      outstanding: 0,
+      overdue: 0,
+      received: 0,
+      unresolved: 0,
+      unmatchedCredits: 0,
+    },
+    reviewMode: { reviewBypassEnabled: false },
+    review: { byReason: {}, total: 0 },
+    rulebookVersion: `sha256:${"a".repeat(64)}`,
+    wealth: { cash: null, debt: null, investments: null, netWorth: null },
+  },
+  domain: "finances",
+  freshness: { blockers: [], observedAt: now, state: "current" },
+  recommendedNextOperation: null,
+  state: "clean",
+  validNextOperations: [],
+  work: {
+    actionable: 0,
+    awaitingApproval: 0,
+    awaitingInput: 0,
+    blocked: 0,
+    oldestOutstandingAt: null,
+  },
+});
+const financeMaintenanceRun: MaintenanceRun = maintenanceRunSchema.parse({
+  checkpoint: null,
+  createdAt: now,
+  domain: "finances",
+  id,
+  lastSafeError: null,
+  leaseExpiresAt: null,
+  retryAt: null,
+  rulebookVersion: `sha256:${"a".repeat(64)}`,
+  scope: { type: "all_outstanding" },
+  settledResult: null,
+  sourceSnapshot: null,
+  status: "queued",
+  updatedAt: now,
+  userId: id,
+});
 const user: User = {
   accentColor: "#c7d23c",
   emailVerified: true,
@@ -62,6 +194,8 @@ const reminder: Reminder = {
   updatedAt: now,
 };
 const task: Task = {
+  cancelledAt: null,
+  completedAt: null,
   id,
   title: "Plan task",
   notes: null,
@@ -71,10 +205,90 @@ const task: Task = {
   priority: "medium",
   estimateMinutes: 30,
   tags: ["planning"],
-  status: "scheduled",
-  completedAt: null,
+  why: null,
+  legacyStatus: "scheduled",
+  lifecycle: "open",
+  listId: id,
+  projectId: null,
+  revision: 1,
+  deletedAt: null,
+  source: {
+    accountId: null,
+    provider: "local",
+    remoteId: id,
+    revision: "1",
+    sourceType: "task",
+  },
   createdAt: now,
   updatedAt: now,
+};
+const taskList: TaskList = {
+  archivedAt: null,
+  availability: "active",
+  color: null,
+  createdAt: now,
+  deletedAt: null,
+  description: null,
+  icon: "list",
+  id,
+  kind: "standard",
+  name: "Personal",
+  revision: 1,
+  source: {
+    accountId: null,
+    provider: "local",
+    remoteId: id,
+    revision: "1",
+    sourceType: "task_list",
+  },
+  updatedAt: now,
+};
+const taskProject: TaskProject = {
+  archivedAt: null,
+  availability: "active",
+  cancelledAt: null,
+  completedAt: null,
+  createdAt: now,
+  deletedAt: null,
+  id,
+  lifecycle: "open",
+  listId: id,
+  name: "Home refresh",
+  notes: null,
+  revision: 1,
+  source: {
+    accountId: null,
+    provider: "local",
+    remoteId: id,
+    revision: "1",
+    sourceType: "task_project",
+  },
+  targetDate: null,
+  updatedAt: now,
+  why: null,
+};
+const taskMovePreview: TaskMovePreview = {
+  destinationListId: accountId,
+  destinationListRevision: 2,
+  destinationProjectId: null,
+  destinationProjectRevision: null,
+  detachedProjectId: null,
+  previewToken: "task-move-preview",
+  sourceListId: id,
+  sourceListRevision: 1,
+  sourceProjectId: null,
+  taskId: id,
+  taskRevision: 1,
+};
+const taskProjectMovePreview: TaskProjectMovePreview = {
+  affectedTaskCount: 2,
+  destinationListId: accountId,
+  destinationListRevision: 2,
+  previewToken: "task-project-move-preview",
+  sourceListId: id,
+  sourceListRevision: 1,
+  taskProjectId: id,
+  taskProjectRevision: 1,
 };
 const calendar: Calendar = {
   id,
@@ -88,6 +302,49 @@ const calendar: Calendar = {
   isWritable: true,
   lastSyncedAt: null,
 };
+const calendarReview: CalendarReview = {
+  createdAt: now,
+  evidenceCutoff: now,
+  findings: [],
+  health: [],
+  id,
+  ledgerFingerprint: "a".repeat(64),
+  nextMaintenanceAt: "2026-07-13T12:15:00.000Z",
+  playbookVersion: "1.0.0",
+  profileVersion: null,
+  recommendations: [],
+  rulebookVersion: "calendar-defaults-v1",
+  scope: { type: "all_outstanding" },
+  scopeEnd: "2026-11-10T12:00:00.000Z",
+  scopeStart: "2026-06-13T12:00:00.000Z",
+  sourceFreshness: [],
+  state: "maintained",
+};
+const calendarStatus: CalendarStatus = {
+  asOf: now,
+  authority: {
+    approvedRule: [],
+    automatic: ["inspect", "assess"],
+    individualApproval: ["create_event", "move_event", "resize_event", "trash_event"],
+    unavailable: ["rsvp", "invite", "cancel_attended_event", "book_travel", "send_correspondence"],
+  },
+  backlog: {
+    actionable: 0,
+    ambiguousEffects: null,
+    awaitingApproval: null,
+    awaitingInput: 0,
+    blocked: 0,
+    failed: null,
+    openFindings: 0,
+  },
+  health: [],
+  latestReview: calendarReview,
+  lifecycle: "maintained",
+  readiness: "ready",
+  setupBlockers: [],
+  sources: [],
+  validNextOperations: ["assess_calendar"],
+};
 const event: CalendarEvent = {
   id,
   calendarId: id,
@@ -99,7 +356,9 @@ const event: CalendarEvent = {
   title: "Focus",
   notes: null,
   location: null,
+  conferenceStatus: null,
   conferenceUrl: null,
+  url: null,
   startsAt: now,
   endsAt: "2026-07-13T13:00:00.000Z",
   timezone: "UTC",
@@ -249,13 +508,30 @@ const brief: DailyBrief = {
 const financeAccount: FinanceAccount = {
   balance: 1200,
   createdAt: now,
+  currencyCode: null,
   id,
+  includeInPlanning: true,
   institution: "Test bank",
   kind: "cash",
+  kindSource: "user",
   lastSyncedAt: null,
   name: "Checking",
+  ownershipShare: 1,
+  ownershipType: "individual",
   provider: "manual",
+  providerSubtype: null,
+  providerType: null,
   status: "manual",
+  synchronization: {
+    failureCode: null,
+    failureCount: 0,
+    lastAttemptAt: null,
+    lastSuccessAt: null,
+    message: null,
+    nextRetryAt: null,
+    recovery: null,
+    state: "current",
+  },
   updatedAt: now,
 };
 const financeTransaction: FinanceTransaction = {
@@ -264,6 +540,7 @@ const financeTransaction: FinanceTransaction = {
   category: null,
   categoryConfidence: null,
   createdAt: now,
+  currencyCode: null,
   date: "2026-07-13",
   direction: "expense",
   id: accountId,
@@ -280,8 +557,33 @@ const financeBudget: FinanceBudget = {
   month: "2026-07",
   updatedAt: now,
 };
+const canonicalFinanceBudget = {
+  allocatedTotal: 8000,
+  allocations: [{ amount: 8000, key: "buffer", kind: "buffer" as const }],
+  approvedAt: null,
+  assumptions: [],
+  balanceDelta: 0,
+  createdAt: now,
+  effectiveFrom: "2026-09",
+  expectedResources: 8000,
+  id: accountId,
+  planId: id,
+  rationale: "Balanced fixture",
+  resources: [{ amount: 8000, key: "income", kind: "income" as const }],
+  status: "proposed" as const,
+  version: 1,
+};
+const financeEnvelope = (data: unknown) => ({
+  changes: [],
+  communication: { headline: "Done", optionalDetails: [], requiredDisclosures: [] },
+  data,
+  outcome: "completed",
+  remainingWork: { categories: [], count: 0 },
+  schemaVersion: 1,
+});
 const financeMerchant: FinanceMerchant = {
   aliases: ["CORNER STORE #102"],
+  behavior: "unknown",
   displayName: "Corner Store",
   id,
   isUserConfirmed: false,
@@ -604,6 +906,46 @@ function apiFetch() {
         ],
       });
     if (url.pathname === "/v1/finances/plaid/status") return json({ available: true });
+    if (url.pathname === "/v1/finances/setup")
+      return json(
+        financeEnvelope({
+          budgetVersionId: null,
+          maintenanceRunId: null,
+          question: null,
+          sessionId: id,
+          stage: "collecting_profile",
+          version: 1,
+        }),
+      );
+    if (url.pathname === "/v1/finances/profile/current") return json(financeEnvelope(null));
+    if (url.pathname === "/v1/finances/profile" && method === "PATCH")
+      return json(
+        financeEnvelope({
+          createdAt: now,
+          debts: [],
+          dependents: 0,
+          expectedMonthlyTakeHome: 8000,
+          householdSize: 1,
+          id,
+          incomeStability: "stable",
+          insurance: [],
+          jurisdiction: null,
+          liquidReserves: null,
+          preferences: {
+            bufferTarget: null,
+            debtPriority: null,
+            emergencyReserveMonths: null,
+            notes: [],
+          },
+          provenance: {},
+          userId: id,
+          version: 1,
+        }),
+      );
+    if (url.pathname === "/v1/assistant/execution-policy")
+      return json({
+        settings: { reviewBypassEnabled: method === "PATCH", version: method === "PATCH" ? 2 : 1 },
+      });
     if (url.pathname === "/v1/finances/guided-setup")
       return json({
         setup: {
@@ -694,6 +1036,8 @@ function apiFetch() {
       });
     if (url.pathname === "/v1/finances/budgets/pace")
       return json({ pace: { asOf: "2026-07-21", cells: [], period: "week" } });
+    if (url.pathname === "/v1/finances/budget/rollover")
+      return json({ month: url.searchParams.get("month") ?? "2026-06", close: null });
     if (url.pathname === "/v1/finances/health")
       return json({
         health: {
@@ -719,6 +1063,39 @@ function apiFetch() {
       });
     if (url.pathname === "/v1/finances/plaid/link-token") return json({ linkToken: "link-token" });
     if (url.pathname === "/v1/finances/plaid/exchange") return json({ accounts: [financeAccount] });
+    if (url.pathname === "/v1/finances/account-connections")
+      return json(financeEnvelope({ connectionId: id, status: "pending" }));
+    if (url.pathname === "/v1/finances/accounts" && method === "GET")
+      return json({
+        accounts: [financeAccount],
+        accountSemantics: {
+          excludedAccountIds: [],
+          possibleDuplicateGroups: [],
+          trustworthy: true,
+          unresolvedOwnershipAccountIds: [],
+        },
+        totals: { cash: 1200, debt: 0, investments: 0, netWorth: 1200, otherAssets: 0 },
+      });
+    if (url.pathname === `/v1/finances/account-connections/${id}`)
+      return json(financeEnvelope({ id, status: "connected" }));
+    if (url.pathname === `/v1/finances/accounts/${id}` && method === "PATCH")
+      return json(financeEnvelope(financeAccount));
+    if (url.pathname === `/v1/finances/accounts/${id}/disconnect`)
+      return json(financeEnvelope(financeAccount));
+    if (url.pathname === `/v1/finances/transactions/${id}` && method === "GET")
+      return json(financeEnvelope(financeTransaction));
+    if (url.pathname === `/v1/finances/transactions/${id}/remove`)
+      return json(financeEnvelope({ id, removed: true }));
+    if (url.pathname === "/v1/finances/transactions/split")
+      return json(financeEnvelope([financeTransaction]));
+    if (url.pathname === "/v1/finances/transactions/classify")
+      return json(financeEnvelope([financeTransaction]));
+    if (url.pathname === "/v1/finances/transactions/link")
+      return json(financeEnvelope({ relationship: "transfer" }));
+    if (url.pathname === "/v1/finances/rules")
+      return json(financeEnvelope(method === "GET" ? [] : { id }));
+    if (url.pathname === "/v1/finances/recurring-items")
+      return json(financeEnvelope(method === "GET" ? { income: [], obligations: [] } : { id }));
     if (url.pathname === "/v1/finances/categories")
       return json({
         categories: [
@@ -727,13 +1104,47 @@ function apiFetch() {
       });
     if (url.pathname === "/v1/finances/budgets/status")
       return json({ budgets: [{ budget: financeBudget, remaining: 231.5, spent: 18.5 }] });
+    if (url.pathname === "/v1/finances/budget-plans")
+      return json(financeEnvelope(canonicalFinanceBudget), method === "POST" ? 201 : 200);
+    if (url.pathname === `/v1/finances/budget-plans/${id}/revisions`)
+      return json(financeEnvelope({ ...canonicalFinanceBudget, version: 2 }), 201);
+    if (url.pathname === `/v1/finances/budget-versions/${accountId}/approve`)
+      return json(financeEnvelope({ ...canonicalFinanceBudget, status: "active" }));
+    if (url.pathname === "/v1/finances/budget-status")
+      return json(financeEnvelope({ ...canonicalFinanceBudget, status: "active" }));
+    if (url.pathname === "/v1/finances/goals")
+      return json(
+        financeEnvelope(
+          method === "GET"
+            ? []
+            : {
+                createdAt: now,
+                currentAmount: 0,
+                deadline: null,
+                id,
+                name: "Reserve",
+                priority: "high",
+                status: "active",
+                targetAmount: 12000,
+                updatedAt: now,
+                version: 1,
+              },
+        ),
+        method === "POST" ? 201 : 200,
+      );
     if (url.pathname === "/v1/finances/merchants" && method === "GET")
       return json({ merchants: [financeMerchant] });
     if (url.pathname === "/v1/finances/merchants/merge" && method === "POST")
       return json({ merchant: financeMerchant });
+    if (url.pathname === "/v1/finances/merchants/merge/canonical" && method === "POST")
+      return json(financeEnvelope(financeMerchant));
     if (url.pathname === `/v1/finances/merchants/${id}` && method === "PATCH")
       return json({ merchant: { ...financeMerchant, isUserConfirmed: true } });
+    if (url.pathname === `/v1/finances/merchants/${id}/canonical` && method === "PATCH")
+      return json(financeEnvelope({ ...financeMerchant, isUserConfirmed: true }));
     if (url.pathname === "/v1/finances/review") return json({ reviews: [] });
+    if (url.pathname === "/v1/finances/inbox") return json(financeEnvelope([]));
+    if (url.pathname === `/v1/finances/inbox/${id}/answer`) return json(financeEnvelope([]));
     if (url.pathname === "/v1/finances/categorizations/propose")
       return json({ nextCursor: "next-review-page", proposals: [] });
     if (url.pathname === "/v1/finances/categorizations/apply")
@@ -766,10 +1177,16 @@ function apiFetch() {
       return json({
         transaction: { ...financeTransaction, category: "Dining", needsReview: false },
       });
+    if (url.pathname === `/v1/finances/transactions/${accountId}/canonical` && method === "PATCH")
+      return json(
+        financeEnvelope({ ...financeTransaction, category: "Dining", needsReview: false }),
+      );
     if (url.pathname === `/v1/finances/accounts/${id}/sync`)
       return json({ result: { changed: 2 } });
     if (url.pathname === `/v1/finances/accounts/${id}/import`)
       return json({ result: { imported: 2, skipped: 1 } }, 201);
+    if (url.pathname === `/v1/finances/accounts/${id}/import/canonical`)
+      return json(financeEnvelope({ imported: 2, skipped: 1 }), 201);
     if (url.pathname === "/v1/finances")
       return json({
         overview: {
@@ -827,9 +1244,9 @@ function apiFetch() {
           identity: { actorType: "agent", displayName: "Test", userId: id },
           links: {
             activity: "https://app.example.com/activity",
-            agentAccess: "https://app.example.com/settings?section=agents",
-            approvals: "https://app.example.com/settings?section=agents",
-            recovery: "https://app.example.com/settings?section=agents",
+            agentAccess: "https://app.example.com/settings?section=workspace-access",
+            approvals: "https://app.example.com/reviews",
+            recovery: "https://app.example.com/settings?section=connections",
             today: "https://app.example.com/today",
           },
           readiness: { domains: [] },
@@ -866,13 +1283,13 @@ function apiFetch() {
           ],
           mcpUrl: "https://mcp.example.com/mcp",
           skill: {
-            displayName: "Ilo Guided Setup",
-            installPrompt: "Install the Ilo skill.",
-            invocation: "$ilo-setup",
-            name: "ilo-setup",
+            displayName: "nohmi Guided Setup",
+            installPrompt: "Install the nohmi skill.",
+            invocation: "$nohmi-setup",
+            name: "nohmi-setup",
             revision: "release-0.1.0",
-            setupPrompt: "Set up Ilo.",
-            sourceUrl: "https://example.com/ilo-setup",
+            setupPrompt: "Set up nohmi.",
+            sourceUrl: "https://example.com/nohmi-setup",
             version: "0.1.0",
           },
         },
@@ -883,10 +1300,8 @@ function apiFetch() {
     if (url.pathname === "/v1/assistant/attention" && method === "POST")
       return json({ item: attentionItem }, 201);
     if (url.pathname === "/v1/assistant/attention") return json({ items: [attentionItem] });
-    if (url.pathname === "/v1/mail/drafts" && method === "POST")
-      return json({ draft: { id } }, 201);
-    if (url.pathname === `/v1/mail/drafts/${id}/reconcile`)
-      return json({ draft: { id, sendStatus: "draft" } });
+    if (url.pathname === `/v1/mail/drafts/${id}` && method === "DELETE")
+      return new Response(null, { status: 204 });
     if (url.pathname === "/v1/mail/drafts")
       return json({
         drafts: [
@@ -896,13 +1311,10 @@ function apiFetch() {
             cc: [],
             createdAt: now,
             id,
-            reconciliationState: "none",
-            sendClaimedAt: null,
-            sendStatus: "draft",
-            sentAt: null,
+            deliveryState: "unsent",
             subject: "Subject",
             threadId: null,
-            to: [{ address: "to@example.com", name: null }],
+            to: ["to@example.com"],
             updatedAt: now,
           },
         ],
@@ -1005,6 +1417,10 @@ function apiFetch() {
     if (url.pathname === "/v1/mailboxes") return json({ mailboxes: [mailbox] });
     if (url.pathname === "/v1/calendars" && method === "POST") return json({ calendar }, 201);
     if (url.pathname === "/v1/calendars") return json({ calendars: [calendar] });
+    if (url.pathname === "/v1/calendars/status") return json({ status: calendarStatus });
+    if (url.pathname === "/v1/calendars/today") return json({ today: { date: "2026-12-09" } });
+    if (url.pathname === "/v1/calendars/reviews" && method === "POST")
+      return json({ review: calendarReview }, 201);
     if (url.pathname === "/v1/calendars/commitments/preview")
       return json({ proposal: commitmentProposal });
     if (url.pathname.includes("/calendars/")) return json({ calendar });
@@ -1014,6 +1430,7 @@ function apiFetch() {
       return json({ event });
     if (url.pathname.includes("/reminders/") && url.pathname.endsWith("/trash"))
       return json({ reminder });
+    if (url.pathname.includes("/tasks/") && url.pathname.endsWith("/trash")) return json({ task });
     if (url.pathname.endsWith("/trash"))
       return json({ revision: { blockUpdatedAtById: {}, eventId: id, updatedAt: now } });
     if (url.pathname.endsWith("/attention") && url.pathname.includes("/events/"))
@@ -1044,24 +1461,911 @@ function apiFetch() {
     if (url.pathname.includes("/reminders/") && url.pathname.endsWith("/attention"))
       return json({ item: attentionItem });
     if (url.pathname.includes("/reminders/")) return json({ reminder });
+    if (url.pathname === "/v1/task-lists" && method === "POST") return json({ taskList }, 201);
+    if (url.pathname === "/v1/task-lists") return json({ items: [taskList], nextCursor: null });
+    if (url.pathname.includes("/task-lists/")) return json({ taskList });
+    if (url.pathname === "/v1/task-projects" && method === "POST")
+      return json({ taskProject }, 201);
+    if (url.pathname === "/v1/task-projects")
+      return json({ items: [taskProject], nextCursor: null });
+    if (url.pathname.includes("/task-projects/") && url.pathname.endsWith("/move/preview"))
+      return json({ preview: taskProjectMovePreview });
+    if (url.pathname.includes("/task-projects/")) return json({ taskProject });
     if (url.pathname === "/v1/tasks" && method === "POST") return json({ task }, 201);
     if (url.pathname === "/v1/tasks") return json({ items: [task], nextCursor: null });
+    if (url.pathname.includes("/tasks/") && url.pathname.endsWith("/move/preview"))
+      return json({ preview: taskMovePreview });
     if (url.pathname.includes("/tasks/")) return json({ task });
     throw new Error(`Unhandled ${method} ${url.pathname}`);
   });
 }
 
-describe("ilo API client", () => {
+describe("Personal OS API client", () => {
+  it("uses canonical task organization HTTP transport", async () => {
+    const fetch = apiFetch();
+    const api = createApiClient({ baseUrl: "https://api.example.com", fetch });
+    const createTaskInput = {
+      dueAt: null,
+      estimateMinutes: null,
+      idempotencyKey: "33333333-3333-4333-8333-333333333333",
+      lifecycle: "open" as const,
+      listId: id,
+      notes: null,
+      priority: "medium" as const,
+      scheduledAt: null,
+      tags: [],
+      timezone: null,
+      title: "Plan task",
+      why: null,
+    };
+    const createTaskListInput = {
+      color: null,
+      description: null,
+      icon: "list" as const,
+      idempotencyKey: "44444444-4444-4444-8444-444444444444",
+      name: "Personal",
+    };
+    const createTaskProjectInput = {
+      idempotencyKey: "55555555-5555-4555-8555-555555555555",
+      listId: id,
+      name: "Home refresh",
+      notes: null,
+      targetDate: null,
+      why: null,
+    };
+
+    await api.listTasks({ lifecycle: "open", limit: 2 });
+    await api.createTask(createTaskInput);
+    await api.getTask(id);
+    await api.updateTask(id, { expectedRevision: 1, title: "Plan today" });
+    await api.completeTask(id, { expectedRevision: 1 });
+    await api.cancelTask(id, { expectedRevision: 1 });
+    await api.reopenTask(id, { expectedRevision: 1 });
+    await api.trashTask(id, { expectedRevision: 1 });
+    await api.restoreTask(id, { expectedRevision: 1 });
+    await api.previewTaskMove(id, {
+      destinationListId: accountId,
+      destinationProjectId: null,
+      expectedRevision: 1,
+    });
+    await api.moveTask(id, {
+      destinationListId: accountId,
+      destinationProjectId: null,
+      expectedRevision: 1,
+      previewToken: "task-move-preview",
+    });
+    await api.listTaskLists({ cursor: "next", limit: 2 });
+    await api.createTaskList(createTaskListInput);
+    await api.getTaskList(id);
+    await api.updateTaskList(id, { expectedRevision: 1, name: "Home" });
+    await api.archiveTaskList(id, { expectedRevision: 1 });
+    await api.listTaskProjects({ cursor: "next", limit: 2 });
+    await api.createTaskProject(createTaskProjectInput);
+    await api.getTaskProject(id);
+    await api.updateTaskProject(id, { expectedRevision: 1, name: "Bedroom refresh" });
+    await api.completeTaskProject(id, { expectedRevision: 1 });
+    await api.cancelTaskProject(id, { expectedRevision: 1 });
+    await api.archiveTaskProject(id, { expectedRevision: 1 });
+    await api.previewTaskProjectMove(id, { destinationListId: accountId, expectedRevision: 1 });
+    await api.moveTaskProject(id, {
+      destinationListId: accountId,
+      expectedRevision: 1,
+      previewToken: "task-project-move-preview",
+    });
+
+    expect(
+      fetch.mock.calls.map(([url, init]) => ({
+        body: init?.body ? JSON.parse(String(init.body)) : undefined,
+        method: init?.method ?? "GET",
+        path: `${new URL(String(url)).pathname}${new URL(String(url)).search}`,
+      })),
+    ).toEqual([
+      { method: "GET", path: "/v1/tasks?lifecycle=open&limit=2" },
+      { body: createTaskInput, method: "POST", path: "/v1/tasks" },
+      { method: "GET", path: `/v1/tasks/${id}` },
+      {
+        body: { expectedRevision: 1, title: "Plan today" },
+        method: "PATCH",
+        path: `/v1/tasks/${id}`,
+      },
+      { body: { expectedRevision: 1 }, method: "POST", path: `/v1/tasks/${id}/complete` },
+      { body: { expectedRevision: 1 }, method: "POST", path: `/v1/tasks/${id}/cancel` },
+      { body: { expectedRevision: 1 }, method: "POST", path: `/v1/tasks/${id}/reopen` },
+      { body: { expectedRevision: 1 }, method: "POST", path: `/v1/tasks/${id}/trash` },
+      { body: { expectedRevision: 1 }, method: "POST", path: `/v1/tasks/${id}/restore` },
+      {
+        body: { destinationListId: accountId, destinationProjectId: null, expectedRevision: 1 },
+        method: "POST",
+        path: `/v1/tasks/${id}/move/preview`,
+      },
+      {
+        body: {
+          destinationListId: accountId,
+          destinationProjectId: null,
+          expectedRevision: 1,
+          previewToken: "task-move-preview",
+        },
+        method: "POST",
+        path: `/v1/tasks/${id}/move`,
+      },
+      { method: "GET", path: "/v1/task-lists?cursor=next&limit=2" },
+      { body: createTaskListInput, method: "POST", path: "/v1/task-lists" },
+      { method: "GET", path: `/v1/task-lists/${id}` },
+      {
+        body: { expectedRevision: 1, name: "Home" },
+        method: "PATCH",
+        path: `/v1/task-lists/${id}`,
+      },
+      { body: { expectedRevision: 1 }, method: "POST", path: `/v1/task-lists/${id}/archive` },
+      { method: "GET", path: "/v1/task-projects?cursor=next&limit=2" },
+      { body: createTaskProjectInput, method: "POST", path: "/v1/task-projects" },
+      { method: "GET", path: `/v1/task-projects/${id}` },
+      {
+        body: { expectedRevision: 1, name: "Bedroom refresh" },
+        method: "PATCH",
+        path: `/v1/task-projects/${id}`,
+      },
+      { body: { expectedRevision: 1 }, method: "POST", path: `/v1/task-projects/${id}/complete` },
+      { body: { expectedRevision: 1 }, method: "POST", path: `/v1/task-projects/${id}/cancel` },
+      { body: { expectedRevision: 1 }, method: "POST", path: `/v1/task-projects/${id}/archive` },
+      {
+        body: { destinationListId: accountId, expectedRevision: 1 },
+        method: "POST",
+        path: `/v1/task-projects/${id}/move/preview`,
+      },
+      {
+        body: {
+          destinationListId: accountId,
+          expectedRevision: 1,
+          previewToken: "task-project-move-preview",
+        },
+        method: "POST",
+        path: `/v1/task-projects/${id}/move`,
+      },
+    ]);
+    expect(fetch.mock.calls.some(([, init]) => init?.method === "DELETE")).toBe(false);
+  });
+
+  it("sends a Plaid link-token body only for an account or a named native client", async () => {
+    const bodies: unknown[] = [];
+    const api = createApiClient({
+      baseUrl: "https://api.example.com",
+      fetch: async (_input, init) => {
+        bodies.push(init?.body ? JSON.parse(String(init.body)) : null);
+        return json({ linkToken: "link-token" });
+      },
+    });
+    const accountId = "018f6f2e-0000-7000-8000-000000000001";
+
+    await api.getPlaidLinkToken();
+    await api.getPlaidLinkToken(accountId);
+    await api.getPlaidLinkToken(undefined, "ios");
+    await api.getPlaidLinkToken(accountId, "ios");
+
+    expect(bodies).toEqual([null, { accountId }, { client: "ios" }, { accountId, client: "ios" }]);
+  });
+
+  it("serializes budget bucket routes with and without a month", async () => {
+    const requests: Array<{ body: unknown; method: string; path: string }> = [];
+    const api = createApiClient({
+      baseUrl: "https://api.example.com",
+      fetch: async (input, init) => {
+        const url = new URL(String(input));
+        const method = init?.method ?? "GET";
+        requests.push({
+          body: init?.body ? JSON.parse(String(init.body)) : null,
+          method,
+          path: url.pathname + url.search,
+        });
+        return json(method === "GET" ? { taxonomy: { buckets: [] } } : { buckets: [] });
+      },
+    });
+
+    await expect(api.listFinanceBudgetBuckets()).resolves.toEqual({ taxonomy: { buckets: [] } });
+    await expect(api.listFinanceBudgetBuckets("2026-08")).resolves.toEqual({
+      taxonomy: { buckets: [] },
+    });
+    await expect(
+      api.createFinanceBudgetBucket({
+        description: null,
+        idempotencyKey: "bucket-create",
+        name: "Care",
+      }),
+    ).resolves.toEqual({ buckets: [] });
+    await expect(
+      api.updateFinanceBudgetBucket("bucket-1", {
+        categoryIds: [],
+        description: null,
+        expectedVersion: 1,
+        idempotencyKey: "bucket-update",
+      }),
+    ).resolves.toEqual({ buckets: [] });
+    expect(requests).toEqual([
+      { body: null, method: "GET", path: "/v1/finances/budget-buckets" },
+      {
+        body: null,
+        method: "GET",
+        path: "/v1/finances/budget-buckets?month=2026-08",
+      },
+      {
+        body: { description: null, idempotencyKey: "bucket-create", name: "Care" },
+        method: "POST",
+        path: "/v1/finances/budget-buckets",
+      },
+      {
+        body: {
+          categoryIds: [],
+          description: null,
+          expectedVersion: 1,
+          idempotencyKey: "bucket-update",
+        },
+        method: "PATCH",
+        path: "/v1/finances/budget-buckets/bucket-1",
+      },
+    ]);
+  });
+
+  it("preserves agent dispositions for budget bucket mutations", async () => {
+    const pending = { review: { id, status: "pending" }, status: "pending_review" };
+    const needsInput = { question: { id, prompt: "Choose categories." }, status: "needs_input" };
+    const responses = [pending, needsInput];
+    const api = createApiClient({
+      baseUrl: "https://api.example.com",
+      fetch: async () => json(responses.shift()),
+    });
+
+    await expect(
+      api.createFinanceBudgetBucket({
+        description: null,
+        idempotencyKey: "bucket-create-agent",
+        name: "Care",
+      }),
+    ).resolves.toEqual(pending);
+    await expect(
+      api.updateFinanceBudgetBucket("bucket-1", {
+        categoryIds: [],
+        expectedVersion: 1,
+        idempotencyKey: "bucket-update-agent",
+      }),
+    ).resolves.toEqual(needsInput);
+  });
+
+  it("uses typed Finance status and durable-maintenance routes", async () => {
+    const requests: Array<{ body: string | null; method: string; path: string }> = [];
+    const api = createApiClient({
+      baseUrl: "https://api.example.com",
+      fetch: async (input, init) => {
+        const url = new URL(String(input));
+        requests.push({
+          body: init?.body ? String(init.body) : null,
+          method: init?.method ?? "GET",
+          path: `${url.pathname}${url.search}`,
+        });
+        if (url.pathname === "/v1/finances/status") return json({ status: financeStatus });
+        if (url.pathname === "/v1/finances/maintenance" && init?.method === "POST")
+          return json(
+            financeEnvelope({
+              run: financeMaintenanceRun,
+              challengeId: null,
+              nextAction: null,
+              recovery: null,
+            }),
+          );
+        if (url.pathname === `/v1/finances/maintenance/${id}`)
+          return json({
+            run: financeMaintenanceRun,
+            challengeId: null,
+            nextAction: null,
+            recovery: null,
+          });
+        return json({ error: { code: "not_found", message: "Not found" } }, 404);
+      },
+    });
+
+    await expect(api.getFinanceStatus()).resolves.toEqual(financeStatus);
+    await expect(
+      api.maintainFinances({
+        operation: "start",
+        scope: { type: "window", start: "2026-08-01", end: "2026-08-16" },
+      }),
+    ).resolves.toEqual(
+      financeEnvelope({
+        run: financeMaintenanceRun,
+        challengeId: null,
+        nextAction: null,
+        recovery: null,
+      }),
+    );
+    await expect(api.getFinanceMaintenanceRun(id)).resolves.toEqual({
+      run: financeMaintenanceRun,
+      challengeId: null,
+      nextAction: null,
+      recovery: null,
+    });
+
+    expect(requests).toEqual([
+      { body: null, method: "GET", path: "/v1/finances/status" },
+      {
+        body: JSON.stringify({
+          operation: "start",
+          scope: { type: "window", start: "2026-08-01", end: "2026-08-16" },
+        }),
+        method: "POST",
+        path: "/v1/finances/maintenance",
+      },
+      { body: null, method: "GET", path: `/v1/finances/maintenance/${id}` },
+    ]);
+  });
+
+  it("serializes Finance scenario comparisons and budget plans", async () => {
+    const requests: Array<{ body: string | null; method: string; path: string }> = [];
+    const scenarioInput = {
+      alternatives: [],
+      asOf: "2026-08-01",
+      baseline: {
+        assumptions: [],
+        budgetAllocations: [],
+        label: "Baseline",
+        monthlyDebtPayment: 0,
+        monthlyHousingCost: 0,
+        monthlyIncome: 3000,
+        monthlyReserveContribution: 250,
+        startingCash: 1000,
+      },
+      horizonMonths: 3,
+    };
+    const scenario = {
+      alternatives: [],
+      asOf: "2026-08-01",
+      assumptions: [],
+      baseline: {
+        debtPayoffMonths: null,
+        goalDateEffects: [],
+        label: "Baseline",
+        monthlyCashFlow: 2750,
+        projectedLowestBalance: 1000,
+        reserveRunwayMonths: 4,
+      },
+      fingerprint: "scenario-fingerprint",
+      goalConflicts: [],
+      missingInputs: [],
+      sensitivityWarnings: [],
+    };
+    const budgetPlan = {
+      acknowledgeOverAllocation: false,
+      allocations: [{ categoryId: id, limit: 250 }],
+      assumptions: ["Income remains stable."],
+      goalIds: [],
+      month: "2026-08",
+      rationale: "Allocate within reliable monthly capacity.",
+      replace: true,
+      scenarioFingerprint: "scenario-fingerprint",
+    };
+    const breakdown = {
+      allocations: [{ amount: 12, categoryId: id, rationale: "Receipt." }],
+      expectedTransactionUpdatedAt: now,
+      rationale: "One-off receipt breakdown.",
+    };
+    const api = createApiClient({
+      baseUrl: "https://api.example.com",
+      fetch: async (input, init) => {
+        const url = new URL(String(input));
+        requests.push({
+          body: init?.body ? String(init.body) : null,
+          method: init?.method ?? "GET",
+          path: `${url.pathname}${url.search}`,
+        });
+        if (url.pathname === "/v1/finances/scenarios/compare") return json({ scenario });
+        if (url.pathname === "/v1/finances/budget-plan") return json({ plan: budgetPlan });
+        if (url.pathname === `/v1/finances/transactions/${id}/breakdown`)
+          return json({ transaction: { allocations: [], id } });
+        return json({ error: { code: "not_found", message: "Not found" } }, 404);
+      },
+    });
+
+    await expect(api.compareFinanceScenarios(scenarioInput)).resolves.toEqual(scenario);
+    await expect(api.setFinanceBudgetPlan(budgetPlan)).resolves.toEqual(budgetPlan);
+    await expect(api.setFinanceTransactionBreakdown(id, breakdown)).resolves.toEqual({
+      allocations: [],
+      id,
+    });
+
+    expect(requests).toEqual([
+      {
+        body: JSON.stringify(scenarioInput),
+        method: "POST",
+        path: "/v1/finances/scenarios/compare",
+      },
+      {
+        body: JSON.stringify(budgetPlan),
+        method: "PUT",
+        path: "/v1/finances/budget-plan",
+      },
+      {
+        body: JSON.stringify(breakdown),
+        method: "PUT",
+        path: `/v1/finances/transactions/${id}/breakdown`,
+      },
+    ]);
+  });
+
+  it("forwards an agent Finance disposition instead of reading a human-only result field", async () => {
+    // Returning response.plan here would turn a valid pending review into undefined.
+    const pending = { status: "pending_review", review: { id, status: "pending" } };
+    const api = createApiClient({
+      baseUrl: "https://api.example.com",
+      fetch: async () => json(pending),
+    });
+
+    await expect(
+      api.setFinanceBudgetPlan({
+        acknowledgeOverAllocation: false,
+        allocations: [{ categoryId: id, limit: 250 }],
+        assumptions: [],
+        goalIds: [],
+        month: "2026-08",
+        rationale: "Allocate within reliable monthly capacity.",
+        replace: true,
+        scenarioFingerprint: null,
+      }),
+    ).resolves.toEqual(pending);
+  });
+
+  it("preserves root Finance dispositions for budget, profile, and recurring mutations", async () => {
+    const applied = { result: { month: "2026-08" }, status: "applied" };
+    const pending = { review: { id, status: "pending" }, status: "pending_review" };
+    const needsInput = { question: { id, prompt: "Choose status." }, status: "needs_input" };
+    const api = createApiClient({
+      baseUrl: "https://api.example.com",
+      fetch: async (input) => {
+        const path = new URL(String(input)).pathname;
+        return json(
+          path === "/v1/finances/budget-plan"
+            ? applied
+            : path === "/v1/finances/profile"
+              ? pending
+              : needsInput,
+        );
+      },
+    });
+    await expect(
+      api.setFinanceBudgetPlan({
+        acknowledgeOverAllocation: false,
+        allocations: [{ categoryId: id, limit: 1 }],
+        assumptions: [],
+        goalIds: [],
+        month: "2026-08",
+        rationale: "Test",
+        replace: true,
+        scenarioFingerprint: null,
+      }),
+    ).resolves.toEqual(applied);
+    await expect(
+      api.updateFinanceProfile({
+        effectiveDate: "2026-08-01",
+        employer: null,
+        employmentType: null,
+        expectedNetPay: null,
+        grossAnnualIncome: null,
+        nextPayday: null,
+        payAccountId: null,
+        payFrequency: null,
+        role: null,
+      }),
+    ).resolves.toEqual(pending);
+    await expect(api.updateFinanceRecurringObligation(id, { status: "active" })).resolves.toEqual(
+      needsInput,
+    );
+  });
+
+  it("targets exact Finance reads without losing the bounded limit", async () => {
+    const paths: string[] = [];
+    const api = createApiClient({
+      baseUrl: "https://api.example.com",
+      fetch: async (input) => {
+        const url = new URL(String(input));
+        paths.push(`${url.pathname}${url.search}`);
+        return json({ reviews: [], questions: [] });
+      },
+    });
+    await api.getFinanceReviewQueue(1, id);
+    await api.listFinanceActionReviews(1, id);
+    await api.listFinanceQuestions(1, id);
+    expect(paths).toEqual(
+      ["review", "action-reviews", "questions"].map(
+        (path) => `/v1/finances/${path}?limit=1&id=${id}`,
+      ),
+    );
+  });
+
+  it("uses exact action-review transport paths and result envelopes", async () => {
+    const requests: Array<{ body: string | null; method: string; path: string }> = [];
+    const review = { id, status: "dismissed" };
+    const outcome = { result: { id }, status: "applied" };
+    const api = createApiClient({
+      baseUrl: "https://api.example.com",
+      fetch: async (input, init) => {
+        const url = new URL(String(input));
+        requests.push({
+          body: init?.body ? String(init.body) : null,
+          method: init?.method ?? "GET",
+          path: `${url.pathname}${url.search}`,
+        });
+        return json(
+          url.pathname.endsWith("/approve")
+            ? { outcome }
+            : url.pathname.endsWith("/dismiss")
+              ? { review }
+              : { reviews: [review] },
+        );
+      },
+    });
+    await expect(api.listFinanceActionReviews(7)).resolves.toEqual([review]);
+    await expect(api.approveFinanceActionReview(id)).resolves.toEqual(outcome);
+    await expect(api.dismissFinanceActionReview(id)).resolves.toEqual(review);
+    expect(requests).toEqual([
+      { body: null, method: "GET", path: "/v1/finances/action-reviews?limit=7" },
+      { body: null, method: "POST", path: `/v1/finances/action-reviews/${id}/approve` },
+      { body: null, method: "POST", path: `/v1/finances/action-reviews/${id}/dismiss` },
+    ]);
+  });
+
+  it.each([
+    { result: { refreshed: true }, status: "applied" },
+    { review: { id, status: "pending" }, status: "pending_review" },
+    { question: { id, prompt: "Need evidence." }, status: "needs_input" },
+  ])("preserves refresh Finance action disposition $status", async (outcome) => {
+    const api = createApiClient({
+      baseUrl: "https://api.example.com",
+      fetch: async () => json(outcome),
+    });
+    await expect(api.refreshFinanceInsights()).resolves.toEqual(outcome);
+  });
+
+  it("lists public Finance questions through the dedicated recovery endpoint", async () => {
+    const question = {
+      id,
+      prompt: "Choose a replacement account.",
+      why: "The account is unavailable.",
+    };
+    const api = createApiClient({
+      baseUrl: "https://api.example.com",
+      fetch: async (input) => {
+        const url = new URL(String(input));
+        expect(`${url.pathname}${url.search}`).toBe("/v1/finances/questions?limit=3");
+        return json({ questions: [question] });
+      },
+    });
+    await expect(api.listFinanceQuestions(3)).resolves.toEqual([question]);
+  });
+
+  it("forwards typed reimbursement answers through the bounded question envelope", async () => {
+    let body: string | null = null;
+    const api = createApiClient({
+      baseUrl: "https://api.example.com",
+      fetch: async (_input, init) => {
+        body = String(init?.body ?? null);
+        return json({ outcome: { result: { reimbursementId: id }, status: "applied" } });
+      },
+    });
+    await expect(
+      api.answerFinanceQuestion(id, {
+        amount: 220,
+        dueDate: null,
+        kind: "reimbursable",
+        payer: "Alex",
+        rationale: "Alex owes their share.",
+      }),
+    ).resolves.toMatchObject({ status: "applied" });
+    expect(JSON.parse(body ?? "{}")).toEqual({
+      answer: JSON.stringify({
+        answer: {
+          amount: 220,
+          dueDate: null,
+          kind: "reimbursable",
+          payer: "Alex",
+          rationale: "Alex owes their share.",
+        },
+      }),
+    });
+  });
+
+  it("preserves Finance maintenance API errors with their request IDs", async () => {
+    const api = createApiClient({
+      baseUrl: "https://api.example.com",
+      fetch: async () =>
+        json(
+          {
+            error: {
+              code: "conflict",
+              details: { activeRunId: id },
+              message: "A Finance maintenance run is already active.",
+              requestId: "finance-maintenance-request-123",
+            },
+          },
+          409,
+        ),
+    });
+
+    await expect(
+      api.maintainFinances({ operation: "start", scope: { type: "all_outstanding" } }),
+    ).rejects.toMatchObject({
+      code: "conflict",
+      details: { activeRunId: id },
+      requestId: "finance-maintenance-request-123",
+      status: 409,
+    });
+  });
+
+  it("keeps Mail stewardship calls surgical and leaves sequencing to the API", async () => {
+    const requests: Array<{ body: string | null; method: string; path: string }> = [];
+    const api = createApiClient({
+      baseUrl: "https://api.example.com",
+      fetch: async (input, init) => {
+        const path = new URL(String(input)).pathname;
+        requests.push({
+          body: init?.body ? String(init.body) : null,
+          method: init?.method ?? "GET",
+          path,
+        });
+        if (path === "/v1/mail/status") return json({ status: { domain: "mail" } });
+        if (path === "/v1/mail/maintenance")
+          return json({ run: { domain: "mail", id }, summary: "Maintained", verification: null });
+        if (path === `/v1/mail/maintenance/${id}`) return json({ run: { id } });
+        if (path === `/v1/mail/reviews/${id}`) return json({ review: { id } });
+        if (path.endsWith("/stewardship")) return json({ stewardship: { threadId: id } });
+        if (path.endsWith("/response-brief/preview"))
+          return json({ brief: { transmittable: false } });
+        if (path.endsWith("/disposition")) return json({ disposition: { id } });
+        if (path.endsWith("/obligations")) return json({ obligation: { id } });
+        if (path === `/v1/mail/obligations/${id}`) return json({ obligation: { id } });
+        if (path === `/v1/mail/questions/${id}` || path.endsWith("/answer"))
+          return json({ question: { id } });
+        return json({ feedback: { id } });
+      },
+    });
+    const revision = "2026-08-25T16:00:00.000Z";
+
+    await api.getMailStatus();
+    await api.maintainMail({ scope: { type: "all_outstanding" } });
+    await api.getMailMaintenanceRun(id);
+    await api.getMailReview(id);
+    await api.getMailThreadStewardship(id);
+    await api.previewMailResponseBrief(id, {
+      expectedThreadUpdatedAt: revision,
+      factsToAddress: [],
+      materialsNeeded: [],
+      openQuestions: [],
+      purpose: "Prepare privately.",
+      toneConsiderations: [],
+    });
+    await api.setMailDisposition(id, {
+      disposition: "reference",
+      expectedThreadUpdatedAt: revision,
+      rationale: "Reference only.",
+    });
+    await api.createMailObligation(id, {
+      dueAt: null,
+      goalIds: [],
+      kind: "decide",
+      nextReviewAt: null,
+      owner: { kind: "user" },
+      rationale: "A decision remains.",
+      sourceMessageId: null,
+      sourceThreadRevision: revision,
+    });
+    await api.updateMailObligation(id, { expectedVersion: 1, state: "resolved" });
+    await expect(api.getMailQuestion(id)).resolves.toEqual({ id });
+    await api.answerMailQuestion(id, {
+      answer: "reference",
+      expectedVersion: 1,
+      generalize: false,
+    });
+    await api.createMailStewardshipFeedback({
+      comment: "Correct.",
+      kind: "correct",
+      targetId: id,
+      targetType: "review",
+    });
+
+    expect(requests.map(({ method, path }) => `${method} ${path}`)).toEqual([
+      "GET /v1/mail/status",
+      "POST /v1/mail/maintenance",
+      `GET /v1/mail/maintenance/${id}`,
+      `GET /v1/mail/reviews/${id}`,
+      `GET /v1/mail/threads/${id}/stewardship`,
+      `POST /v1/mail/threads/${id}/response-brief/preview`,
+      `PUT /v1/mail/threads/${id}/disposition`,
+      `POST /v1/mail/threads/${id}/obligations`,
+      `PATCH /v1/mail/obligations/${id}`,
+      `GET /v1/mail/questions/${id}`,
+      `POST /v1/mail/questions/${id}/answer`,
+      "POST /v1/mail/feedback",
+    ]);
+    expect(api).not.toHaveProperty("sendMail");
+  });
+
+  it("uses durable Mail draft routes and sends only a confirmed saved revision", async () => {
+    const requests: Array<{ body: string | null; method: string; path: string }> = [];
+    const draft = {
+      accountId,
+      body: "Prepared response",
+      cc: [],
+      createdAt: now,
+      id,
+      reconciliationState: "none" as const,
+      sendClaimedAt: null,
+      sendStatus: "draft" as const,
+      sentAt: null,
+      subject: "Follow up",
+      threadId: null,
+      to: [{ address: "person@example.com", name: null }],
+      updatedAt: now,
+    };
+    const api = createApiClient({
+      baseUrl: "https://api.example.com",
+      fetch: async (input, init) => {
+        const path = new URL(String(input)).pathname;
+        requests.push({
+          body: init?.body ? String(init.body) : null,
+          method: init?.method ?? "GET",
+          path,
+        });
+        if (path === "/v1/mail/send") return new Response(null, { status: 204 });
+        if (path.endsWith("/reconcile")) return json({ draft });
+        if (path === `/v1/mail/drafts/${id}` && init?.method === "DELETE")
+          return new Response(null, { status: 204 });
+        if (path === "/v1/mail/drafts" && !init?.method) return json({ drafts: [draft] });
+        return json({ draft }, init?.method === "POST" ? 201 : 200);
+      },
+    });
+    const input = { accountId, body: "", cc: [], subject: "", to: [] };
+
+    await expect(api.createMailDraft(input)).resolves.toEqual(draft);
+    await expect(api.updateMailDraft(id, { ...input, expectedUpdatedAt: now })).resolves.toEqual(
+      draft,
+    );
+    await expect(api.listMailDrafts()).resolves.toEqual([draft]);
+    await expect(
+      api.sendMailDraft({ confirmedUpdatedAt: now, draftId: id }),
+    ).resolves.toBeUndefined();
+    await expect(api.reconcileMailDraft(id, { outcome: "sent" })).resolves.toEqual(draft);
+    await expect(api.deleteMailDraft(id)).resolves.toBeUndefined();
+
+    expect(requests).toEqual([
+      { body: JSON.stringify(input), method: "POST", path: "/v1/mail/drafts" },
+      {
+        body: JSON.stringify({ ...input, expectedUpdatedAt: now }),
+        method: "PATCH",
+        path: `/v1/mail/drafts/${id}`,
+      },
+      { body: null, method: "GET", path: "/v1/mail/drafts" },
+      {
+        body: JSON.stringify({ confirmedUpdatedAt: now, draftId: id }),
+        method: "POST",
+        path: "/v1/mail/send",
+      },
+      {
+        body: JSON.stringify({ outcome: "sent" }),
+        method: "POST",
+        path: `/v1/mail/drafts/${id}/reconcile`,
+      },
+      { body: null, method: "DELETE", path: `/v1/mail/drafts/${id}` },
+    ]);
+  });
+
+  it("uses the complete Finance review, reimbursement, and maintenance transport", async () => {
+    const requests: Array<{ body: string | null; method: string; path: string }> = [];
+    const revision = `sha256:${"b".repeat(64)}`;
+    const challenge = {
+      candidateId: accountId,
+      candidateRevision: revision,
+      createdAt: now,
+      cutoff: now,
+      id,
+      rubricVersion: "finance-ledger-challenge-v1" as const,
+      runId: accountId,
+      state: "prepared" as const,
+      submittedAt: null,
+      submittingAgentId: null,
+      updatedAt: now,
+      userId: id,
+    };
+    const review = {
+      challenge: { checked: [], findings: 0, observations: 0 },
+      closeReadiness: financeStatus.details.closeReadiness,
+      createdAt: now,
+      cutoff: now,
+      goalsAndDebt: { activeGoals: 0, debt: 0, netWorth: 1000 },
+      id,
+      income: 5000,
+      monitoring: { href: "/finances", responsibility: "Review the next statement." },
+      period: { end: "2026-07-31", start: "2026-07-01" },
+      position: { cashLowPoint: 500, closing: 1000, opening: 750 },
+      recommendations: [],
+      reimbursements: financeStatus.details.reimbursements,
+      runId: accountId,
+      sourceIds: [],
+      spending: { budgetVariance: 20, gross: 500, personal: 450, savings: 50 },
+      status: "completed" as const,
+      userId: id,
+      work: { approvals: 0, exceptions: 0, questions: 0, rulesAndActions: 0 },
+    };
+    const api = createApiClient({
+      baseUrl: "https://api.example.com",
+      fetch: async (input, init) => {
+        const url = new URL(String(input));
+        requests.push({
+          body: init?.body ? String(init.body) : null,
+          method: init?.method ?? "GET",
+          path: `${url.pathname}${url.search}`,
+        });
+        if (url.pathname.endsWith("/receipt-review")) return json({ review: { reviewed: true } });
+        if (url.pathname === "/v1/finances/snapshot") return json(financeEnvelope({ asOf: now }));
+        if (url.pathname === "/v1/finances/reimbursements")
+          return json({ reimbursements: { reimbursements: [], unmatchedCredits: [] } });
+        if (url.pathname === "/v1/finances/reimbursements/reconcile")
+          return json({ reimbursement: { id } });
+        if (url.pathname === `/v1/finances/maintenance/challenges/${id}`)
+          return json({ page: { challenge, checks: [], items: [], nextCursor: null } });
+        if (url.pathname === `/v1/finances/maintenance/challenges/${id}/submit`)
+          return json({ challenge: { ...challenge, state: "submitted", submittedAt: now } });
+        if (url.pathname === `/v1/finances/period-reviews/${id}`) return json({ review });
+        if (url.pathname === `/v1/finances/period-reviews/${id}/presentation`)
+          return json(financeEnvelope(review));
+        if (url.pathname === "/v1/finances/playbook") return json({ version: "1" });
+        if (url.pathname === "/v1/finances/maintenance" && init?.method === "POST")
+          return json(financeEnvelope({ id }));
+        if (url.pathname === "/v1/finances/maintenance")
+          return json({ items: [], nextCursor: null });
+        if (url.pathname === `/v1/finances/maintenance/${id}`) return json({ id });
+        return json({ error: { code: "not_found", message: "Not found" } }, 404);
+      },
+    });
+
+    await expect(api.reviewFinanceReceipt(id, { decision: "accept" } as never)).resolves.toEqual({
+      reviewed: true,
+    });
+    await expect(api.getFinanceSnapshot()).resolves.toEqual(financeEnvelope({ asOf: now }));
+    await expect(api.listFinanceReimbursements()).resolves.toEqual({
+      reimbursements: [],
+      unmatchedCredits: [],
+    });
+    await expect(
+      api.reconcileFinanceReimbursement({ operation: "match" } as never),
+    ).resolves.toEqual({ id });
+    await expect(api.getFinanceLedgerChallenge(id)).resolves.toMatchObject({ challenge });
+    await expect(
+      api.submitFinanceLedgerChallenge({ challengeId: id } as never),
+    ).resolves.toMatchObject({ state: "submitted" });
+    await expect(api.getFinancePeriodReview(id)).resolves.toEqual(review);
+    await expect(api.getFinancePeriodReviewPresentation(id)).resolves.toEqual(
+      financeEnvelope(review),
+    );
+    await expect(api.getFinancePlaybook()).resolves.toEqual({ version: "1" });
+    await expect(api.maintainFinances({ operation: "resume", runId: id })).resolves.toEqual(
+      financeEnvelope({ id }),
+    );
+    await expect(api.getFinanceMaintenanceHistory({ limit: 25 })).resolves.toEqual({
+      items: [],
+      nextCursor: null,
+    });
+    await expect(api.getFinanceMaintenanceRun(id)).resolves.toEqual({ id });
+
+    expect(requests.map((request) => request.path)).toContain("/v1/finances/maintenance?limit=25");
+  });
+
   it("calls every API operation and serializes query parameters", async () => {
     const fetch = apiFetch();
     const api = createApiClient({
       baseUrl: "https://api.example.com/",
       fetch,
-      headers: { "x-ilo-client": "web" },
+      headers: { "x-personal-os-client": "web" },
       token: "pos_token",
     });
     expect(api).not.toHaveProperty("listAutomations");
     expect(api).not.toHaveProperty("runAutomation");
+    expect(api).not.toHaveProperty("sendMail");
     await expect(api.getMe()).resolves.toEqual(user);
     await expect(api.listGoals()).resolves.toEqual([goal]);
     await expect(
@@ -1076,6 +2380,23 @@ describe("ilo API client", () => {
     await expect(api.updateMotive(id, { isActive: false })).resolves.toEqual(motive);
     await api.deleteMotive(id);
     await expect(api.listCalendars()).resolves.toEqual([calendar]);
+    await expect(api.getCalendarStatus()).resolves.toEqual(calendarStatus);
+    await expect(api.getCalendarToday()).resolves.toEqual({ date: "2026-12-09" });
+    await expect(api.getCalendarToday({ privacy: "redacted" })).resolves.toEqual({
+      date: "2026-12-09",
+    });
+    expect(fetch).toHaveBeenCalledWith(
+      "https://api.example.com/v1/calendars/today?privacy=redacted",
+      expect.anything(),
+    );
+    await expect(api.createCalendarReview()).resolves.toEqual(calendarReview);
+    expect(fetch).toHaveBeenCalledWith(
+      "https://api.example.com/v1/calendars/reviews",
+      expect.objectContaining({
+        body: JSON.stringify({ scope: { type: "all_outstanding" } }),
+        method: "POST",
+      }),
+    );
     await expect(
       api.createCalendar({ name: "Personal", color: null, timezone: "UTC" }),
     ).resolves.toEqual(calendar);
@@ -1169,7 +2490,7 @@ describe("ilo API client", () => {
       }),
     ).resolves.toEqual(attentionItem);
     await api.deleteReminder(id);
-    await expect(api.listTasks({ status: "scheduled", limit: 10 })).resolves.toEqual({
+    await expect(api.listTasks({ lifecycle: "open", limit: 10 })).resolves.toEqual({
       items: [task],
       nextCursor: null,
     });
@@ -1182,14 +2503,79 @@ describe("ilo API client", () => {
         timezone: "UTC",
         priority: "medium",
         estimateMinutes: 30,
+        lifecycle: "open",
         tags: ["planning"],
-        status: "scheduled",
+        why: null,
       }),
     ).resolves.toEqual(task);
-    await expect(api.updateTask(id, { status: "next" })).resolves.toEqual(task);
-    await expect(api.completeTask(id, true)).resolves.toEqual(task);
-    await expect(api.restoreTask(id)).resolves.toEqual(task);
-    await api.deleteTask(id);
+    await expect(api.getTask(id)).resolves.toEqual(task);
+    await expect(api.updateTask(id, { expectedRevision: 1, title: "Plan today" })).resolves.toEqual(
+      task,
+    );
+    await expect(api.completeTask(id, { expectedRevision: 1 })).resolves.toEqual(task);
+    await expect(api.cancelTask(id, { expectedRevision: 1 })).resolves.toEqual(task);
+    await expect(api.reopenTask(id, { expectedRevision: 1 })).resolves.toEqual(task);
+    await expect(api.trashTask(id, { expectedRevision: 1 })).resolves.toEqual(task);
+    await expect(api.restoreTask(id, { expectedRevision: 1 })).resolves.toEqual(task);
+    await expect(
+      api.previewTaskMove(id, {
+        destinationListId: accountId,
+        destinationProjectId: null,
+        expectedRevision: 1,
+      }),
+    ).resolves.toEqual(taskMovePreview);
+    await expect(
+      api.moveTask(id, {
+        destinationListId: accountId,
+        destinationProjectId: null,
+        expectedRevision: 1,
+        previewToken: "task-move-preview",
+      }),
+    ).resolves.toEqual(task);
+    await expect(api.listTaskLists({ limit: 10 })).resolves.toEqual({
+      items: [taskList],
+      nextCursor: null,
+    });
+    await expect(
+      api.createTaskList({ color: null, description: null, icon: "list", name: "Personal" }),
+    ).resolves.toEqual(taskList);
+    await expect(api.getTaskList(id)).resolves.toEqual(taskList);
+    await expect(api.updateTaskList(id, { expectedRevision: 1, name: "Home" })).resolves.toEqual(
+      taskList,
+    );
+    await expect(api.archiveTaskList(id, { expectedRevision: 1 })).resolves.toEqual(taskList);
+    await expect(api.listTaskProjects({ limit: 10 })).resolves.toEqual({
+      items: [taskProject],
+      nextCursor: null,
+    });
+    await expect(
+      api.createTaskProject({
+        listId: id,
+        name: "Home refresh",
+        notes: null,
+        targetDate: null,
+        why: null,
+      }),
+    ).resolves.toEqual(taskProject);
+    await expect(api.getTaskProject(id)).resolves.toEqual(taskProject);
+    await expect(
+      api.updateTaskProject(id, { expectedRevision: 1, name: "Bedroom refresh" }),
+    ).resolves.toEqual(taskProject);
+    await expect(api.completeTaskProject(id, { expectedRevision: 1 })).resolves.toEqual(
+      taskProject,
+    );
+    await expect(api.cancelTaskProject(id, { expectedRevision: 1 })).resolves.toEqual(taskProject);
+    await expect(api.archiveTaskProject(id, { expectedRevision: 1 })).resolves.toEqual(taskProject);
+    await expect(
+      api.previewTaskProjectMove(id, { destinationListId: accountId, expectedRevision: 1 }),
+    ).resolves.toEqual(taskProjectMovePreview);
+    await expect(
+      api.moveTaskProject(id, {
+        destinationListId: accountId,
+        expectedRevision: 1,
+        previewToken: "task-project-move-preview",
+      }),
+    ).resolves.toEqual(taskProject);
     await expect(api.listActivity(25)).resolves.toHaveLength(1);
     await expect(api.getDailyBrief()).resolves.toEqual(brief);
     await expect(api.getWeather({ latitude: 40.7, longitude: -74 })).resolves.toEqual({
@@ -1220,6 +2606,9 @@ describe("ilo API client", () => {
         provider: "manual",
       }),
     ).resolves.toEqual(financeAccount);
+    await expect(api.setupFinances({ operation: "start" })).resolves.toMatchObject({
+      data: { sessionId: id },
+    });
     await expect(
       api.createFinanceTransaction({
         accountId: id,
@@ -1235,6 +2624,42 @@ describe("ilo API client", () => {
     await expect(
       api.createFinanceBudget({ category: "Dining", limit: 250, month: "2026-07" }),
     ).resolves.toEqual(financeBudget);
+    await expect(
+      api.createFinanceBudget({
+        allocations: [{ amount: 8000, key: "buffer", kind: "buffer" }],
+        assumptions: [],
+        effectiveFrom: "2026-09",
+        idempotencyKey: "budget-1",
+        name: "Monthly plan",
+        rationale: "Balanced fixture",
+        resources: [{ amount: 8000, key: "income", kind: "income" }],
+      }),
+    ).resolves.toMatchObject({ data: { balanceDelta: 0, planId: id } });
+    await expect(api.getFinanceBudget()).resolves.toMatchObject({ data: { planId: id } });
+    await expect(
+      api.reviseFinanceBudget({
+        allocations: [{ amount: 8000, key: "buffer", kind: "buffer" }],
+        assumptions: [],
+        effectiveFrom: "2026-09",
+        expectedVersion: 1,
+        idempotencyKey: "budget-2",
+        name: "Monthly plan",
+        planId: id,
+        rationale: "Balanced fixture",
+        resources: [{ amount: 8000, key: "income", kind: "income" }],
+      }),
+    ).resolves.toMatchObject({ data: { version: 2 } });
+    await expect(
+      api.approveFinanceBudget({
+        approvalSource: "user_instruction",
+        budgetVersionId: accountId,
+        expectedVersion: 1,
+        idempotencyKey: "approve-1",
+      }),
+    ).resolves.toMatchObject({ data: { status: "active" } });
+    await expect(api.getCanonicalFinanceBudgetStatus()).resolves.toMatchObject({
+      data: { status: "active" },
+    });
     await expect(api.getFinanceOverview()).resolves.toMatchObject({ reviewCount: 1 });
     await expect(api.getFinanceOverviewForMonth("2026-07")).resolves.toMatchObject({
       reviewCount: 1,
@@ -1245,12 +2670,42 @@ describe("ilo API client", () => {
       reviewCount: 1,
     });
     await expect(api.getFinanceBudgetPace("week")).resolves.toMatchObject({ period: "week" });
+    await expect(api.getFinanceBudgetRollover()).resolves.toMatchObject({ month: "2026-06" });
+    await expect(api.getFinanceBudgetRollover("2026-05")).resolves.toMatchObject({
+      month: "2026-05",
+    });
     await expect(api.getFinanceWealthSummary()).resolves.toMatchObject({ netWorth: 1000 });
+    await expect(api.getExecutionPolicySettings()).resolves.toEqual({
+      reviewBypassEnabled: false,
+      version: 1,
+    });
+    await expect(
+      api.updateExecutionPolicySettings({ expectedVersion: 1, reviewBypassEnabled: true }),
+    ).resolves.toEqual({ reviewBypassEnabled: true, version: 2 });
     await expect(api.getFinanceGuidedSetup()).resolves.toMatchObject({
       accountSources: [financeAccount],
       humanOnlyActions: expect.arrayContaining(["create_merchant_rule"]),
     });
     await expect(api.getFinanceProfile()).resolves.toMatchObject({ employer: "Acme" });
+    await expect(api.getFinancialProfile()).resolves.toMatchObject({ data: null });
+    await expect(
+      api.updateFinancialProfile({
+        changes: { expectedMonthlyTakeHome: 8000 },
+        expectedVersion: 0,
+        idempotencyKey: "profile-1",
+      }),
+    ).resolves.toMatchObject({ data: { version: 1 } });
+    await expect(api.listFinanceGoals()).resolves.toMatchObject({ data: [] });
+    await expect(
+      api.manageFinanceGoal({
+        deadline: null,
+        idempotencyKey: "goal-1",
+        name: "Reserve",
+        operation: "create",
+        priority: "high",
+        targetAmount: 12000,
+      }),
+    ).resolves.toMatchObject({ data: { name: "Reserve" } });
     await expect(
       api.updateFinanceProfile({
         effectiveDate: "2026-07-01",
@@ -1296,13 +2751,35 @@ describe("ilo API client", () => {
       api.updateFinanceMerchant(id, { displayName: "Corner Store" }),
     ).resolves.toMatchObject({ isUserConfirmed: true });
     await expect(
+      api.updateFinanceMerchantCanonical(id, {
+        displayName: "Corner Store",
+        idempotencyKey: "merchant-update-1",
+      }),
+    ).resolves.toMatchObject({ data: { isUserConfirmed: true } });
+    await expect(
       api.mergeFinanceMerchants({
         rationale: "Confirmed duplicate aliases.",
         sourceMerchantId: accountId,
         targetMerchantId: id,
       }),
     ).resolves.toEqual(financeMerchant);
+    await expect(
+      api.mergeFinanceMerchantsCanonical({
+        idempotencyKey: "merchant-merge-1",
+        rationale: "Confirmed duplicate aliases.",
+        sourceMerchantId: accountId,
+        targetMerchantId: id,
+      }),
+    ).resolves.toMatchObject({ data: financeMerchant });
     await expect(api.getFinanceReviewQueue()).resolves.toEqual([]);
+    await expect(api.getFinanceInbox()).resolves.toMatchObject({ data: [] });
+    await expect(
+      api.answerFinanceReview(id, {
+        answer: "Legitimate",
+        idempotencyKey: "review-1",
+        resolution: { rationale: "Confirmed", type: "dismiss" },
+      }),
+    ).resolves.toMatchObject({ data: [] });
     await expect(api.listFinanceTransactions({ review: "needs_review" })).resolves.toMatchObject({
       nextCursor: null,
     });
@@ -1345,6 +2822,21 @@ describe("ilo API client", () => {
     await expect(api.getPlaidStatus()).resolves.toEqual({ available: true });
     await expect(api.getPlaidLinkToken()).resolves.toBe("link-token");
     await expect(
+      api.startFinanceAccountConnection({ idempotencyKey: "connect-1", provider: "plaid" }),
+    ).resolves.toMatchObject({ data: { connectionId: id } });
+    await expect(api.getFinanceAccountConnection(id)).resolves.toMatchObject({
+      data: { status: "connected" },
+    });
+    await expect(
+      api.listFinanceAccounts({ includeExcluded: false, kind: "cash", query: "Checking" }),
+    ).resolves.toMatchObject({ accounts: [financeAccount], totals: { netWorth: 1200 } });
+    await expect(
+      api.updateFinanceAccount(id, { idempotencyKey: "account-1", name: "Primary" }),
+    ).resolves.toMatchObject({ data: financeAccount });
+    await expect(
+      api.disconnectFinanceAccount(id, { idempotencyKey: "disconnect-1" }),
+    ).resolves.toMatchObject({ data: financeAccount });
+    await expect(
       api.exchangePlaidToken({ institution: "Test bank", publicToken: "public-token" }),
     ).resolves.toEqual([financeAccount]);
     await expect(
@@ -1353,6 +2845,71 @@ describe("ilo API client", () => {
       category: "Dining",
       needsReview: false,
     });
+    await expect(
+      api.updateFinanceTransactionCanonical(accountId, {
+        category: "Dining",
+        idempotencyKey: "transaction-update-1",
+      }),
+    ).resolves.toMatchObject({ data: { category: "Dining" } });
+    await expect(api.getFinanceTransaction(id)).resolves.toMatchObject({
+      data: financeTransaction,
+    });
+    await expect(
+      api.removeFinanceTransaction(id, { idempotencyKey: "remove-1" }),
+    ).resolves.toMatchObject({ data: { removed: true } });
+    await expect(
+      api.splitFinanceTransaction({
+        expectedVersion: 1,
+        idempotencyKey: "split-1",
+        parts: [
+          { amount: 1, categoryId: id, meaning: "First", notes: null },
+          { amount: 1, categoryId: accountId, meaning: "Second", notes: null },
+        ],
+        transactionId: id,
+      }),
+    ).resolves.toMatchObject({ data: [financeTransaction] });
+    await expect(
+      api.classifyFinanceTransactions({
+        classifications: [
+          {
+            categoryId: id,
+            confidence: 0.9,
+            meaning: "Dining",
+            rationale: "Restaurant purchase",
+            transactionId: accountId,
+          },
+        ],
+        idempotencyKey: "classify-1",
+      }),
+    ).resolves.toMatchObject({ data: [financeTransaction] });
+    await expect(
+      api.linkFinanceTransactions({
+        idempotencyKey: "link-1",
+        rationale: "Matching transfer",
+        relationship: "transfer",
+        transactionIds: [id, accountId],
+      }),
+    ).resolves.toMatchObject({ data: { relationship: "transfer" } });
+    await expect(api.listFinanceRules()).resolves.toMatchObject({ data: [] });
+    await expect(
+      api.manageFinanceRule({
+        category: "Dining",
+        idempotencyKey: "rule-1",
+        merchant: "Cafe",
+        operation: "create",
+      }),
+    ).resolves.toMatchObject({ data: { id } });
+    await expect(api.listFinanceRecurringItems()).resolves.toMatchObject({
+      data: { income: [], obligations: [] },
+    });
+    await expect(
+      api.manageFinanceRecurringItem({
+        idempotencyKey: "recurring-1",
+        itemId: id,
+        itemType: "obligation",
+        operation: "pause",
+      }),
+    ).resolves.toMatchObject({ data: { id } });
     await expect(api.syncFinanceAccount(id)).resolves.toBe(2);
     await expect(
       api.importFinanceCsv({
@@ -1361,6 +2918,14 @@ describe("ilo API client", () => {
         provider: "paypal",
       }),
     ).resolves.toEqual({ imported: 2, skipped: 1 });
+    await expect(
+      api.importFinanceTransactions({
+        accountId: id,
+        csv: "Date,Amount\n2026-07-13,10",
+        idempotencyKey: "import-1",
+        provider: "paypal",
+      }),
+    ).resolves.toMatchObject({ data: { imported: 2, skipped: 1 } });
     await api.deleteFinanceAccount(id);
     await expect(api.listConnectors()).resolves.toEqual([
       expect.objectContaining({
@@ -1406,14 +2971,14 @@ describe("ilo API client", () => {
     await expect(api.getAssistantSetupStatus()).resolves.toMatchObject({
       domains: [expect.objectContaining({ domain: "mail" })],
     });
-    await expect(api.getIloContext()).resolves.toMatchObject({
+    await expect(api.getPersonalOsContext()).resolves.toMatchObject({
       access: { grantedScopes: ["mail:read", "mail:write"] },
       identity: { actorType: "agent", displayName: "Test" },
       links: { today: "https://app.example.com/today" },
       time: { timezone: "UTC" },
     });
     await expect(
-      api.getIloSetup({ domain: "mail", stepId: "learn_preferences" }),
+      api.getPersonalOsSetup({ domain: "mail", stepId: "learn_preferences" }),
     ).resolves.toMatchObject({
       currentStepId: "learn_preferences",
       domain: "mail",
@@ -1421,7 +2986,7 @@ describe("ilo API client", () => {
     });
     await expect(api.getAgentConnectionGuide()).resolves.toMatchObject({
       mcpUrl: "https://mcp.example.com/mcp",
-      skill: { name: "ilo-setup" },
+      skill: { name: "nohmi-setup" },
     });
     await expect(
       api.listAgentAccessWorkItems({ cursor: "opaque-next", kind: "review", limit: 10 }),
@@ -1480,22 +3045,6 @@ describe("ilo API client", () => {
         to: [],
       },
     ]);
-    await expect(
-      api.createMailDraft({
-        accountId,
-        body: "Draft",
-        cc: [],
-        subject: "Subject",
-        to: [{ address: "to@example.com", name: null }],
-      }),
-    ).resolves.toEqual({ id });
-    await expect(api.listMailDrafts()).resolves.toEqual([
-      expect.objectContaining({ body: "Draft", id, reconciliationState: "none" }),
-    ]);
-    await expect(api.reconcileMailDraft(id, { outcome: "not_sent" })).resolves.toEqual({
-      id,
-      sendStatus: "draft",
-    });
     await expect(
       api.createMailRule({
         actions: mailRule.actions,
@@ -1561,14 +3110,16 @@ describe("ilo API client", () => {
       }),
     ).resolves.toEqual(attentionItem);
     await api.snoozeMailThread(id, "2026-07-14T12:00:00.000Z");
-    await api.sendMail({
-      accountId,
-      body: "Hello",
-      cc: [],
-      subject: "Subject",
-      to: [{ address: "to@example.com", name: null }],
+    await expect(api.unsnoozeMailThread("a/b")).resolves.toBeUndefined();
+    const unsnoozeCall = fetch.mock.calls.at(-1);
+    expect(unsnoozeCall?.[1]?.method).toBe("DELETE");
+    expect(new URL(String(unsnoozeCall?.[0])).pathname).toBe("/v1/mail/threads/a%2Fb/snooze");
+    expect(unsnoozeCall?.[1]?.body).toBeUndefined();
+    await expect(api.syncConnector(id)).resolves.toEqual({
+      changed: 3,
+      pending: false,
+      nextSyncAt: null,
     });
-    await expect(api.syncConnector(id)).resolves.toBe(3);
     await api.deleteConnector(id);
     await expect(api.listAccessTokens()).resolves.toHaveLength(1);
     await expect(
@@ -1591,6 +3142,12 @@ describe("ilo API client", () => {
     await api.resendEmailVerification();
     await expect(api.getPinterestWallpaperSettings()).resolves.toMatchObject({ enabled: true });
     await expect(api.listPinterestPins()).resolves.toHaveLength(1);
+    await expect(api.listPinterestPins(12, "2026-09-08")).resolves.toHaveLength(1);
+    expect(
+      fetch.mock.calls.some(([url]) =>
+        String(url).endsWith("/v1/pinterest/pins?limit=12&planningDate=2026-09-08"),
+      ),
+    ).toBe(true);
     await expect(
       api.updatePinterestWallpaperSettings({ backgroundMode: "matched" }),
     ).resolves.toMatchObject({ enabled: true });
@@ -1606,7 +3163,7 @@ describe("ilo API client", () => {
     expect(new Headers(fetch.mock.calls[0]?.[1]?.headers).get("authorization")).toBe(
       "Bearer pos_token",
     );
-    expect(new Headers(fetch.mock.calls[0]?.[1]?.headers).get("x-ilo-client")).toBe("web");
+    expect(new Headers(fetch.mock.calls[0]?.[1]?.headers).get("x-personal-os-client")).toBe("web");
     const updateMailCall = fetch.mock.calls.find(
       ([url, init]) =>
         new URL(String(url)).pathname === `/v1/mail/threads/${id}` && init?.method === "PATCH",
@@ -1753,4 +3310,99 @@ describe("ilo API client", () => {
       requestId: null,
     });
   });
+});
+
+it("transports a duplicate preview and its exact reviewed resolution", async () => {
+  const fetch = vi.fn(
+    async () =>
+      new Response(JSON.stringify({ outcome: "completed", data: {} }), {
+        headers: { "content-type": "application/json" },
+      }),
+  );
+  const api = createApiClient({ baseUrl: "https://api.example.com", fetch });
+  await api.getFinanceAccountDuplicatePreview(id, accountId);
+  const previewCall = fetch.mock.calls[0] as unknown as [string, RequestInit];
+  expect(String(previewCall[0])).toBe(
+    `https://api.example.com/v1/finances/accounts/${id}/duplicate-preview?keepAccountId=${accountId}`,
+  );
+  const input = {
+    keepAccountId: accountId,
+    revision: "a".repeat(64),
+    idempotencyKey: "reviewed-pair",
+  };
+  await api.resolveFinanceAccountDuplicate(id, input);
+  const resolveCall = fetch.mock.calls[1] as unknown as [string, RequestInit];
+  expect(String(resolveCall[0])).toBe(
+    `https://api.example.com/v1/finances/accounts/${id}/resolve-duplicate`,
+  );
+  expect(resolveCall[1]).toMatchObject({ method: "POST", body: JSON.stringify(input) });
+});
+
+it("preserves durable connector continuation instead of reducing it to a changed count", async () => {
+  const pending = { changed: 25, pending: true, nextSyncAt: "2026-10-29T18:00:00.000Z" };
+  const fetch = vi
+    .fn<typeof globalThis.fetch>()
+    .mockResolvedValue(Response.json({ result: pending }));
+  const api = createApiClient({ baseUrl: "https://api.example.com", token: "scoped-token", fetch });
+  await expect(api.syncConnector(id)).resolves.toEqual(pending);
+  expect(fetch.mock.calls[0]?.[0]).toBe(`https://api.example.com/v1/connectors/${id}/sync`);
+  expect(fetch.mock.calls[0]?.[1]).toMatchObject({ method: "POST" });
+});
+
+it("keeps a record id inside its own path segment on single-record reads", async () => {
+  const fetch = vi.fn<typeof globalThis.fetch>().mockImplementation(async () => Response.json({}));
+  const api = createApiClient({ baseUrl: "https://api.example.com", fetch });
+  const hostile = "../accounts?all=1#x";
+  await api.getTask(hostile);
+  await api.getReminder(hostile);
+  await api.getEvent(hostile);
+  await api.getMailThread(hostile);
+  await api.listMailMessages(hostile);
+  const encoded = "..%2Faccounts%3Fall%3D1%23x";
+  expect(fetch.mock.calls.map(([url]) => String(url))).toEqual([
+    `https://api.example.com/v1/tasks/${encoded}`,
+    `https://api.example.com/v1/reminders/${encoded}`,
+    `https://api.example.com/v1/events/${encoded}`,
+    `https://api.example.com/v1/mail/threads/${encoded}`,
+    `https://api.example.com/v1/mail/threads/${encoded}/messages`,
+  ]);
+});
+
+it("preserves managed Mail revisions and opaque list and preference IDs at the wire boundary", async () => {
+  const calls: Array<[string, string, unknown]> = [];
+  const fetch: typeof globalThis.fetch = async (input, init) => {
+    const path = new URL(String(input)).pathname;
+    calls.push([init?.method ?? "GET", path, init?.body ? JSON.parse(String(init.body)) : null]);
+    return json({
+      list: { id: "saved list" },
+      decision: { version: 9 },
+      profile: { interrupt: "daily" },
+      candidates: [{ threadId: "t" }],
+    });
+  };
+  const api = createApiClient({ baseUrl: "https://api.example.com", fetch });
+  expect(await api.markManagedMailListRead("my/list", false, now)).toEqual({ id: "saved list" });
+  await api.markManagedMailListRead("my/list");
+  expect(
+    await api.updateManagedMailDecision("my/thread", {
+      action: "snooze",
+      expectedVersion: 8,
+      days: 3,
+    }),
+  ).toEqual({ version: 9 });
+  expect(await api.adoptManagedMailSuggestion("my/key")).toEqual({ interrupt: "daily" });
+  expect(await api.removeManagedMailPreference("my/key")).toEqual({ interrupt: "daily" });
+  expect(await api.getManagedMailCalibration()).toEqual([{ threadId: "t" }]);
+  expect(calls).toEqual([
+    ["PATCH", "/v1/mail/managed/lists/my%2Flist/read", { read: false, expectedUpdatedAt: now }],
+    ["PATCH", "/v1/mail/managed/lists/my%2Flist/read", { read: true }],
+    [
+      "PATCH",
+      "/v1/mail/managed/decisions/my%2Fthread",
+      { action: "snooze", expectedVersion: 8, days: 3 },
+    ],
+    ["POST", "/v1/mail/managed/suggestions/my%2Fkey/adopt", {}],
+    ["DELETE", "/v1/mail/managed/preferences/my%2Fkey", null],
+    ["GET", "/v1/mail/managed/calibration", null],
+  ]);
 });

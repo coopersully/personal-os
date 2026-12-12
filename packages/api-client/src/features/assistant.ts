@@ -10,8 +10,10 @@ import type {
   AttentionItemQuery,
   CreateAttentionItemInput,
   DomainProfile,
-  IloAgentContext,
+  ExecutionPolicySettings,
+  PersonalOsAgentContext,
   UpdateAttentionItemInput,
+  UpdateExecutionPolicySettingsInput,
   UpsertDomainProfileInput,
 } from "@personal-os/domain";
 import { agentAccessWorkItemPageSchema } from "@personal-os/domain";
@@ -22,8 +24,23 @@ type ToQuery = (query: object) => string;
 /** Shared agent-setup operations; domain services still own executable behavior. */
 export function createAssistantApiClient(request: Request, toQuery: ToQuery) {
   return {
-    async getIloContext(): Promise<IloAgentContext> {
-      const response = await request<{ context: IloAgentContext }>("/v1/assistant/context");
+    async getExecutionPolicySettings(): Promise<ExecutionPolicySettings> {
+      const response = await request<{ settings: ExecutionPolicySettings }>(
+        "/v1/assistant/execution-policy",
+      );
+      return response.settings;
+    },
+    async updateExecutionPolicySettings(
+      input: UpdateExecutionPolicySettingsInput,
+    ): Promise<ExecutionPolicySettings> {
+      const response = await request<{ settings: ExecutionPolicySettings }>(
+        "/v1/assistant/execution-policy",
+        { body: JSON.stringify(input), method: "PATCH" },
+      );
+      return response.settings;
+    },
+    async getPersonalOsContext(): Promise<PersonalOsAgentContext> {
+      const response = await request<{ context: PersonalOsAgentContext }>("/v1/assistant/context");
       return response.context;
     },
     async createAttentionItem(input: CreateAttentionItemInput): Promise<AttentionItem> {
@@ -37,7 +54,7 @@ export function createAssistantApiClient(request: Request, toQuery: ToQuery) {
       const response = await request<{ setup: AssistantSetupStatus }>("/v1/assistant/setup-status");
       return response.setup;
     },
-    async getIloSetup(query: AssistantSetupPlanQuery = {}): Promise<AssistantSetupPlan> {
+    async getPersonalOsSetup(query: AssistantSetupPlanQuery = {}): Promise<AssistantSetupPlan> {
       const suffix = Object.keys(query).length > 0 ? `?${toQuery(query)}` : "";
       const response = await request<{ plan: AssistantSetupPlan }>(
         `/v1/assistant/setup-plan${suffix}`,

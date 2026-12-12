@@ -3,7 +3,7 @@ import { createGooglePubSubAuth, type GooglePubSubAuthError } from "./google-pub
 
 const now = new Date("2026-08-06T12:00:00.000Z");
 const audience = "https://api.example.com/v1/connectors/google/gmail/notifications";
-const serviceAccount = "ilo-pubsub@example-project.iam.gserviceaccount.com";
+const serviceAccount = "personal-os-pubsub@example-project.iam.gserviceaccount.com";
 
 describe("Google Pub/Sub authentication", () => {
   it("accepts only a current Google-signed token for the exact audience and service account", async () => {
@@ -25,6 +25,18 @@ describe("Google Pub/Sub authentication", () => {
       .sign(privateKey);
 
     await expect(verify(token)).resolves.toEqual({ subject: "pubsub-push" });
+
+    const tokenWithoutSubject = await new SignJWT({
+      email: serviceAccount,
+      email_verified: true,
+    })
+      .setProtectedHeader({ alg: "ES256", kid: "test-key" })
+      .setAudience(audience)
+      .setExpirationTime(Math.floor(now.getTime() / 1_000) + 300)
+      .setIssuedAt(Math.floor(now.getTime() / 1_000))
+      .setIssuer("https://accounts.google.com")
+      .sign(privateKey);
+    await expect(verify(tokenWithoutSubject)).resolves.toEqual({ subject: null });
   });
 
   it.each([

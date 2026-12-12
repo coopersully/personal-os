@@ -1,4 +1,9 @@
 import { describe, expect, it } from "vitest";
+import { calendarNavigationItem } from "../features/calendar/manifest.js";
+import { financesNavigationItem } from "../features/finances/manifest.js";
+import { mailNavigationItem } from "../features/mail/manifest.js";
+import { settingsNavigationItem } from "../features/settings/manifest.js";
+import { tasksNavigationItem } from "../features/tasks/manifest.js";
 import {
   navigationOwnerForLocation,
   rendersApplicationShell,
@@ -6,19 +11,18 @@ import {
 } from "./manifest.js";
 
 describe("workspace navigation ownership", () => {
+  it("keeps decision queues inside each owning workspace", () => {
+    for (const workspace of ["calendar", "tasks", "mail", "finances"]) {
+      expect(navigationOwnerForLocation(`/${workspace}/decisions`)).toEqual({
+        kind: "workspace",
+        workspace,
+      });
+    }
+  });
   it("assigns every route family to a workspace or the account utility", () => {
-    expect(navigationOwnerForLocation("/goals")).toEqual({
-      kind: "workspace",
-      workspace: "today",
-    });
-    expect(navigationOwnerForLocation("/motives")).toEqual({
-      kind: "workspace",
-      workspace: "today",
-    });
-    expect(navigationOwnerForLocation("/activity")).toEqual({
-      kind: "workspace",
-      workspace: "today",
-    });
+    expect(navigationOwnerForLocation("/goals")).toEqual({ kind: "account-utility" });
+    expect(navigationOwnerForLocation("/motives")).toEqual({ kind: "account-utility" });
+    expect(navigationOwnerForLocation("/activity")).toEqual({ kind: "account-utility" });
     expect(navigationOwnerForLocation("/reviews")).toEqual({
       kind: "workspace",
       workspace: "today",
@@ -37,6 +41,11 @@ describe("workspace navigation ownership", () => {
     expect(rendersApplicationShell(navigationOwnerForLocation("/setup"))).toBe(false);
   });
 
+  it("gives Messages a shared channel shell without settings or workspace navigation", () => {
+    expect(navigationOwnerForLocation("/messages")).toEqual({ kind: "shared-channel" });
+    expect(rendersApplicationShell(navigationOwnerForLocation("/messages"))).toBe(true);
+    expect(workspaceDefinitions.some((workspace) => workspace.path === "/messages")).toBe(false);
+  });
   it("keeps the five workspace defaults in a stable order", () => {
     expect(workspaceDefinitions.map(({ id }) => id)).toEqual([
       "today",
@@ -45,5 +54,13 @@ describe("workspace navigation ownership", () => {
       "mail",
       "finances",
     ]);
+  });
+
+  it("keeps feature-owned navigation metadata aligned with the shell manifest", () => {
+    expect(calendarNavigationItem).toMatchObject({ label: "Calendar", path: "/calendar" });
+    expect(tasksNavigationItem).toMatchObject({ label: "Tasks", path: "/tasks" });
+    expect(mailNavigationItem).toMatchObject({ label: "Mail", path: "/mail" });
+    expect(financesNavigationItem).toMatchObject({ label: "Finances", path: "/finances" });
+    expect(settingsNavigationItem).toMatchObject({ label: "Settings", path: "/settings" });
   });
 });

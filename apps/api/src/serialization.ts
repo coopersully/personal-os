@@ -5,6 +5,8 @@ import type {
   mailboxes,
   mailThreads,
   reminders,
+  taskLists,
+  taskProjects,
   users,
 } from "@personal-os/database";
 import type {
@@ -16,12 +18,16 @@ import type {
   MailThread,
   Reminder,
   Task,
+  TaskList,
+  TaskProject,
   User,
 } from "@personal-os/domain";
 
 type UserRow = typeof users.$inferSelect;
 type AttentionItemRow = typeof attentionItems.$inferSelect;
 type ReminderRow = typeof reminders.$inferSelect;
+type TaskListRow = typeof taskLists.$inferSelect;
+type TaskProjectRow = typeof taskProjects.$inferSelect;
 type CalendarEventRow = typeof calendarEvents.$inferSelect;
 type CalendarRow = typeof calendars.$inferSelect;
 type MailboxRow = typeof mailboxes.$inferSelect;
@@ -94,20 +100,91 @@ export function serializeReminder(row: ReminderRow): Reminder {
 }
 
 export function serializeTask(row: ReminderRow): Task {
+  if (row.taskLifecycle === null || row.taskListId === null || row.taskRevision === null) {
+    throw new Error("Cannot serialize a Task without canonical lifecycle, List, and revision.");
+  }
   return {
+    assigneeUserId: row.assigneeUserId,
+    cancelledAt: row.taskCancelledAt?.toISOString() ?? null,
     completedAt: row.completedAt?.toISOString() ?? null,
+    completedByUserId: row.completedByUserId,
     createdAt: row.createdAt.toISOString(),
+    createdByUserId: row.createdByUserId,
+    deletedAt: row.deletedAt?.toISOString() ?? null,
     dueAt: row.dueAt?.toISOString() ?? null,
     estimateMinutes: row.estimateMinutes,
     id: row.id,
+    legacyStatus: row.status,
+    lifecycle: row.taskLifecycle,
+    listId: row.taskListId,
     notes: row.notes,
     priority: row.priority,
+    projectId: row.taskProjectId,
+    revision: row.taskRevision,
     scheduledAt: row.scheduledAt?.toISOString() ?? null,
-    status: row.status,
+    source: {
+      accountId: null,
+      provider: "local",
+      remoteId: row.id,
+      revision: String(row.taskRevision),
+      sourceType: "task",
+    },
     tags: row.tags,
     timezone: row.timezone,
     title: row.title,
     updatedAt: row.updatedAt.toISOString(),
+    why: row.taskWhy,
+  };
+}
+
+export function serializeTaskList(row: TaskListRow): TaskList {
+  return {
+    archivedAt: row.archivedAt?.toISOString() ?? null,
+    availability: row.availability,
+    color: row.color,
+    createdAt: row.createdAt.toISOString(),
+    deletedAt: row.deletedAt?.toISOString() ?? null,
+    description: row.description,
+    icon: row.icon,
+    id: row.id,
+    kind: row.kind,
+    name: row.name,
+    revision: row.revision,
+    source: {
+      accountId: null,
+      provider: "local",
+      remoteId: row.id,
+      revision: String(row.revision),
+      sourceType: "task_list",
+    },
+    updatedAt: row.updatedAt.toISOString(),
+  };
+}
+
+export function serializeTaskProject(row: TaskProjectRow): TaskProject {
+  return {
+    archivedAt: row.archivedAt?.toISOString() ?? null,
+    availability: row.availability,
+    cancelledAt: row.cancelledAt?.toISOString() ?? null,
+    completedAt: row.completedAt?.toISOString() ?? null,
+    createdAt: row.createdAt.toISOString(),
+    deletedAt: row.deletedAt?.toISOString() ?? null,
+    id: row.id,
+    lifecycle: row.lifecycle,
+    listId: row.listId,
+    name: row.name,
+    notes: row.notes,
+    revision: row.revision,
+    source: {
+      accountId: null,
+      provider: "local",
+      remoteId: row.id,
+      revision: String(row.revision),
+      sourceType: "task_project",
+    },
+    targetDate: row.targetDate,
+    updatedAt: row.updatedAt.toISOString(),
+    why: row.why,
   };
 }
 
@@ -130,6 +207,7 @@ export function serializeEvent(
   row: CalendarEventRow,
   blocks: CalendarEventBlock[] = [],
   accountId: string | null = null,
+  sourceCalendarIds: string[] = [row.calendarId],
 ): CalendarEvent {
   return {
     allDay: row.allDay,
@@ -138,6 +216,7 @@ export function serializeEvent(
     blocks,
     blockSourceEventId: row.blockSourceEventId,
     calendarId: row.calendarId,
+    conferenceStatus: calendarConferenceStatus(row),
     conferenceUrl: row.conferenceUrl,
     createdAt: row.createdAt.toISOString(),
     endsAt: row.endsAt.toISOString(),
@@ -145,6 +224,7 @@ export function serializeEvent(
     id: row.id,
     location: row.location,
     notes: row.notes,
+    url: row.url,
     provider: row.provider,
     recurrence: row.recurrence,
     reminders: row.reminders,
@@ -156,6 +236,7 @@ export function serializeEvent(
       revision: row.remoteEtag ?? row.updatedAt.toISOString(),
       sourceType: "calendar_event",
     },
+    sourceCalendarIds,
     startsAt: row.startsAt.toISOString(),
     status: row.status,
     transparency: row.transparency,
@@ -164,6 +245,20 @@ export function serializeEvent(
     updatedAt: row.updatedAt.toISOString(),
     visibility: row.visibility,
   };
+}
+
+function calendarConferenceStatus(row: CalendarEventRow): "failure" | "pending" | "success" | null {
+  if (row.conferenceUrl) return "success";
+  const conferenceData = row.raw?.conferenceData;
+  if (!conferenceData || typeof conferenceData !== "object") return null;
+  const createRequest = (conferenceData as Record<string, unknown>).createRequest;
+  if (!createRequest || typeof createRequest !== "object") return null;
+  const status = (createRequest as Record<string, unknown>).status;
+  if (!status || typeof status !== "object") return null;
+  const statusCode = (status as Record<string, unknown>).statusCode;
+  return statusCode === "failure" || statusCode === "pending" || statusCode === "success"
+    ? statusCode
+    : null;
 }
 
 export function serializeMailbox(row: MailboxRow): Mailbox {
@@ -185,6 +280,7 @@ export function serializeMailThread(
   return {
     accountId: row.accountId,
     bodyText: row.bodyText,
+    ...(row.agentDiscussedAt && { agentDiscussedAt: row.agentDiscussedAt.toISOString() }),
     from: row.from,
     id: row.id,
     mailboxIds: row.remoteMailboxIds.flatMap((remoteId) => {
@@ -352,7 +448,9 @@ const sensitiveAuditFields = new Set([
   "from",
   "location",
   "merchant",
+  "name",
   "notes",
+  "url",
   "passwordHash",
   "raw",
   "refreshToken",
@@ -362,6 +460,7 @@ const sensitiveAuditFields = new Set([
   "title",
   "to",
   "tokenHash",
+  "why",
 ]);
 
 function redactAuditValue(value: unknown): unknown {

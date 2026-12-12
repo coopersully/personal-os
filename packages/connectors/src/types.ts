@@ -1,16 +1,25 @@
 import type {
+  CalendarEvent,
   CreateEventInput,
   MailAddress,
   MailAttachment,
   MailboxRole,
+  MailServerEndpoint,
   UpdateEventInput,
 } from "@personal-os/domain";
 
 const conferenceHosts = [
   "meet.google.com",
+  "around.co",
+  "gotomeet.me",
+  "jitsi.net",
+  "meet.jit.si",
+  "meet.goto.com",
+  "riverside.fm",
   "teams.live.com",
   "teams.microsoft.com",
   "webex.com",
+  "whereby.com",
   "zoom.us",
 ];
 
@@ -43,7 +52,31 @@ export type GoogleCredentials = {
 export type ICloudCredentials = {
   appSpecificPassword: string;
   email: string;
+  /** Generic IMAP only: login name when it differs from the address. */
+  username?: string;
+  /** Generic IMAP only: the person's servers; iCloud uses Apple's fixed hosts. */
+  imap?: MailServerEndpoint & { address?: string };
+  smtp?: MailServerEndpoint & { address?: string };
 };
+
+/** A generic IMAP/SMTP mailbox: the iCloud mail paths with person-supplied servers. */
+export type ImapCredentials = ICloudCredentials & {
+  imap: MailServerEndpoint;
+  smtp: MailServerEndpoint;
+};
+
+export type ImapConnector = Required<
+  Pick<
+    ICloudConnector,
+    | "downloadMailAttachment"
+    | "listenForMailChanges"
+    | "readMailHtml"
+    | "sendMail"
+    | "updateMailThread"
+    | "verifyMail"
+  >
+> &
+  Pick<ICloudConnector, "syncMail">;
 
 export type XCredentials = {
   accessToken: string;
@@ -108,12 +141,21 @@ export type NormalizedRemoteMailThread = {
   mailboxIds: string[];
   messages?: Array<{
     attachments: MailAttachment[];
+    /** Raw Authentication-Results header values, topmost first; parsed by the ingest event. */
+    authenticationResults?: string[];
+    bodyHtml?: string;
     bodyText: string;
     cc: MailAddress[];
+    /** Topmost Delivered-To address, when the provider exposes one. */
+    deliveredTo?: string | null;
     from: MailAddress;
+    /** Message-level membership; thread labels can include other received or sent messages. */
     mailboxIds?: string[];
     providerRevision?: string | null;
     receivedAt: Date;
+    messageId?: string | null;
+    references?: string[];
+    replyTo?: MailAddress[];
     remoteMessageId: string;
     to: MailAddress[];
   }>;
@@ -130,6 +172,8 @@ export type NormalizedRemoteMailThread = {
 
 export type NormalizedRemoteEvent = {
   allDay: boolean;
+  attendees?: CalendarEvent["attendees"];
+  conferenceStatus?: "failure" | "pending" | "success" | null;
   conferenceUrl: string | null;
   endsAt: Date;
   etag: string | null;
@@ -159,7 +203,81 @@ export type SyncResult = CredentialResult<{
   reset: boolean;
 }>;
 
+/** One email a look through Mail opened, with its text. Callers read it and keep nothing. */
+export type MailSearchMessage = {
+  remoteMessageId: string;
+  remoteThreadId: string;
+  from: string;
+  subject: string;
+  receivedAt: string;
+  text: string;
+  /** Raw Authentication-Results header values, topmost first, so a caller can check the sender. */
+  authenticationResults: string[];
+};
+
+/** Who sent one email, its subject and when, read without its body. */
+export type MailSearchHeader = {
+  remoteMessageId: string;
+  remoteThreadId: string;
+  from: string;
+  subject: string;
+  receivedAt: string;
+  /**
+   * Raw Authentication-Results values, topmost first, when the provider returns them with the
+   * header (Gmail does; IMAP reads them only with the body).
+   */
+  authenticationResults?: string[];
+};
+
+/**
+ * One bounded page of a look through a mailbox. Every match's sender and subject are read; a
+ * body is opened only when `open` accepts its header, and at most `maxBodies` are opened.
+ */
+export type MailScanPageQuery = {
+  pageSize: number;
+  maxBodies: number;
+  open: (header: MailSearchHeader) => boolean;
+};
+
+export type GmailScanPageQuery = MailScanPageQuery & {
+  gmailQuery: string;
+  /** Gmail's opaque page token; `null` starts from the newest match. */
+  pageToken: string | null;
+};
+
+/**
+ * Where an IMAP look got to: the folder (by its position among the searched folders) and the UID
+ * below which it continues. A changed UIDVALIDITY restarts that folder.
+ */
+export type ImapScanCursor = {
+  folder: number;
+  path: string;
+  uidValidity: string;
+  below: number | null;
+};
+
+export type ImapScanPageQuery = MailScanPageQuery & {
+  since: Date;
+  subjects: readonly string[];
+  /** Domains searched by sender, a few at a time, alongside the subjects. */
+  senderDomains: readonly string[];
+  cursor: ImapScanCursor | null;
+};
+
+export type MailScanPage<Cursor> = {
+  /** Headers read on this page. */
+  examined: number;
+  /** About how many messages match in all; `null` when the provider can't say. */
+  total: number | null;
+  /** The bodies opened on this page, from senders `open` accepted. */
+  opened: MailSearchMessage[];
+  /** Where the next page starts; `null` when nothing is left. */
+  cursor: Cursor | null;
+};
+
 export type MailSyncResult = CredentialResult<{
+  /** More work, or a quota cooldown, remains; this pass does not establish freshness. */
+  continuation?: { notBefore: string; deferred?: boolean };
   deletedThreadIds: string[];
   mailboxes: RemoteMailbox[];
   nextSyncToken: string | null;
@@ -199,12 +317,15 @@ export type SendRemoteMailInput = {
   body: string;
   cc: MailAddress[];
   from: string;
+  inReplyTo?: string;
+  references?: string[];
   subject: string;
   threadId?: string;
   to: MailAddress[];
 };
 
 export type ProviderOperationOptions = {
+  persistGoogleCredentials?: (credentials: GoogleCredentials) => Promise<GoogleCredentials>;
   deadlineMs?: number;
   signal?: AbortSignal;
 };
@@ -219,6 +340,12 @@ export function throwIfProviderOperationCancelled(operation?: ProviderOperationO
 export type GoogleAuthorizationService = "calendar" | "mail";
 
 export type GoogleConnector = {
+  downloadMailAttachment?: (
+    credentials: GoogleCredentials,
+    messageId: string,
+    attachment: MailAttachment,
+    operation?: ProviderOperationOptions,
+  ) => Promise<CredentialResult<Uint8Array>>;
   authorizationUrl: (
     state: string,
     codeChallenge: string,
@@ -242,6 +369,16 @@ export type GoogleConnector = {
     redirectUri?: string,
   ) => Promise<GoogleCredentials>;
   getProfile: (credentials: GoogleCredentials) => Promise<CredentialResult<ProviderProfile>>;
+  readMailThread?: (
+    credentials: GoogleCredentials,
+    remoteThreadId: string,
+    operation?: ProviderOperationOptions,
+  ) => Promise<CredentialResult<NormalizedRemoteMailThread | null>>;
+  scanMailPage?: (
+    credentials: GoogleCredentials,
+    query: GmailScanPageQuery,
+    operation?: ProviderOperationOptions,
+  ) => Promise<CredentialResult<MailScanPage<string>>>;
   getMailThreadState?: (
     credentials: GoogleCredentials,
     remoteThreadId: string,
@@ -306,6 +443,22 @@ export type GoogleConnector = {
 };
 
 export type ICloudConnector = {
+  scanMailPage?: (
+    credentials: ICloudCredentials,
+    query: ImapScanPageQuery,
+    operation?: ProviderOperationOptions,
+  ) => Promise<MailScanPage<ImapScanCursor>>;
+  readMailHtml?: (
+    credentials: ICloudCredentials,
+    messageId: string,
+    operation?: ProviderOperationOptions,
+  ) => Promise<string>;
+  downloadMailAttachment?: (
+    credentials: ICloudCredentials,
+    messageId: string,
+    attachment: MailAttachment,
+    operation?: ProviderOperationOptions,
+  ) => Promise<Uint8Array>;
   createEvent: (
     credentials: ICloudCredentials,
     remoteCalendarId: string,
@@ -326,6 +479,8 @@ export type ICloudConnector = {
     operation?: ProviderOperationOptions,
   ) => Promise<void>;
   sendMail?: (credentials: ICloudCredentials, input: SendRemoteMailInput) => Promise<void>;
+  /** Signs in to IMAP and SMTP and disconnects, so a connection test reports a real login. */
+  verifyMail?: (credentials: ICloudCredentials) => Promise<void>;
   updateMailThread?: (
     credentials: ICloudCredentials,
     remoteThreadId: string,

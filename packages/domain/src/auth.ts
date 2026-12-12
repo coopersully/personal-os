@@ -30,8 +30,10 @@ export type InvitationValidation = z.infer<typeof invitationValidationSchema>;
 
 export const passwordSchema = z
   .string()
-  .min(PASSWORD_MIN_LENGTH)
-  .max(PASSWORD_MAX_LENGTH)
+  // Match existing credentials, passwordRequirementState and native form length limits.
+  .refine((value) => passwordRequirementState(value).length, {
+    message: `Use between ${PASSWORD_MIN_LENGTH} and ${PASSWORD_MAX_LENGTH} characters.`,
+  })
   .regex(/[a-z]/, "Include a lowercase letter.")
   .regex(/[A-Z]/, "Include an uppercase letter.")
   .regex(/[0-9]/, "Include a number.")
@@ -57,7 +59,11 @@ export type RegisterInput = z.infer<typeof registerInputSchema>;
 
 export const loginInputSchema = z.object({
   email: emailAddressSchema,
-  password: z.string().min(1).max(128),
+  password: z
+    .string()
+    .min(1)
+    .max(PASSWORD_MAX_LENGTH)
+    .refine((value) => value.length <= PASSWORD_MAX_LENGTH, "Password exceeds the length limit."),
 });
 export type LoginInput = z.infer<typeof loginInputSchema>;
 
@@ -101,6 +107,10 @@ export const updateAccountSetupInputSchema = z.discriminatedUnion("action", [
     action: z.literal("progress"),
     currentStep: accountSetupStepSchema,
     selectedWorkspaces: z.array(accountSetupWorkspaceSchema).optional(),
+  }),
+  z.object({
+    action: z.literal("preferences"),
+    selectedWorkspaces: z.array(accountSetupWorkspaceSchema),
   }),
   z.object({ action: z.literal("dismiss") }),
   z.object({ action: z.literal("complete") }),
@@ -194,31 +204,64 @@ export const updateUserInputSchema = z
 export type UpdateUserInput = z.infer<typeof updateUserInputSchema>;
 
 export const accessScopeSchema = z.enum([
+  "knowledge:read",
+  "knowledge:write",
   "reminders:read",
   "reminders:write",
   "tasks:read",
   "tasks:write",
+  "tasks:execute",
   "calendar:read",
   "calendar:write",
+  "calendar:execute",
   "mail:read",
   "mail:write",
+  "mail:execute",
   "goals:read",
   "goals:write",
+  "tracking:read",
+  "tracking:write",
+  "today:read",
+  "today:delegate",
+  "today:publish",
   "automations:read",
   "automations:write",
   "audit:read",
   "finances:read",
   "finances:write",
+  "finances:execute",
+  "finances:maintain",
   "bookmarks:read",
+  "texting:read",
+  "texting:write",
+  "texting:execute",
 ]);
 export type AccessScope = z.infer<typeof accessScopeSchema>;
 
-export const createAccessTokenInputSchema = z.object({
-  name: z.string().trim().min(1).max(80),
-  scopes: z
-    .array(accessScopeSchema)
-    .min(1)
-    .transform((values) => [...new Set(values)]),
-  expiresAt: isoDateTimeSchema.optional(),
-});
+export const createAccessTokenInputSchema = z
+  .object({
+    name: z.string().trim().min(1).max(80),
+    scopes: z
+      .array(accessScopeSchema)
+      .min(1)
+      .transform((values) => [...new Set(values)]),
+    expiresAt: isoDateTimeSchema.optional(),
+  })
+  .superRefine((input, context) => {
+    if (input.scopes.includes("texting:write") && !input.scopes.includes("texting:read")) {
+      context.addIssue({
+        code: "custom",
+        message: "The texting:write scope requires texting:read.",
+        path: ["scopes"],
+      });
+    }
+    // Every memory save also reads, so a write-only memory grant could never be used.
+    if (input.scopes.includes("knowledge:write") && !input.scopes.includes("knowledge:read")) {
+      context.addIssue({
+        code: "custom",
+        message: "The knowledge:write scope requires knowledge:read.",
+        path: ["scopes"],
+      });
+    }
+  });
 export type CreateAccessTokenInput = z.infer<typeof createAccessTokenInputSchema>;

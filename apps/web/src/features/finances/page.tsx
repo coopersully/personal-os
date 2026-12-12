@@ -2,36 +2,67 @@ import type {
   FinanceAccount,
   FinanceBudgetPacePeriod,
   FinanceBudgetStatus,
+  FinanceCategory,
   FinanceForecast,
-  FinanceGuidedSetupContext,
   FinanceLedgerHealth,
+  FinancePlaybookResponse,
   FinanceRecurringObligation,
   FinanceReviewCase,
+  FinanceStatus,
   FinanceTransaction,
   FinanceTransactionQuery,
   FinanceWealthSummary,
 } from "@personal-os/domain";
 import { addMonths, formatDateOnly, formatMonth } from "@personal-os/domain";
-import { EmptyState, Spinner } from "@personal-os/ui";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { type ColumnDef, flexRender, getCoreRowModel, useReactTable } from "@tanstack/react-table";
+import { type QueryKey, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Fragment, type ReactNode, useCallback, useEffect, useMemo, useState } from "react";
-import { Link, useLocation } from "react-router-dom";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import { Cell, Pie, PieChart, ResponsiveContainer, Tooltip } from "recharts";
+import { toast } from "sonner";
+import { ActionButton as ShadcnButton } from "@/components/action-button";
+import { ContentSkeleton } from "@/components/content-skeleton";
+import { CurrencyInput } from "@/components/currency-input";
+import { type DataColumn, DataTable } from "@/components/data-table";
+import { SortTrigger } from "@/components/data-view-controls";
+import { DateDisplay } from "@/components/date-display";
 import {
-  ArrowDownIcon,
-  ArrowUpIcon,
-  ChevronDownIcon,
   ChevronLeftIcon,
   ChevronRightIcon,
-  ChevronUpIcon,
   CircleCheckIcon,
   CircleHelpIcon,
+  ClockIcon,
   DownloadIcon,
-  SortIcon,
+  MerchantIcon,
+  ReceiptIcon,
 } from "@/components/icons";
+import { MaterialEmpty } from "@/components/material-state";
+import {
+  ResponsiveDialogBody as ImportBody,
+  ResponsiveDialogContent as ImportContent,
+  ResponsiveDialogDescription as ImportDescription,
+  ResponsiveDialog as ImportDialog,
+  ResponsiveDialogHeader as ImportHeader,
+  ResponsiveDialogTitle as ImportTitle,
+  ResponsiveDialog,
+  ResponsiveDialogBody,
+  ResponsiveDialogContent,
+  ResponsiveDialogHeader,
+  ResponsiveDialogTitle,
+  ResponsiveDialog as ShadcnDialog,
+  ResponsiveDialogContent as ShadcnDialogContent,
+  ResponsiveDialogDescription as ShadcnDialogDescription,
+  ResponsiveDialogFooter as ShadcnDialogFooter,
+  ResponsiveDialogHeader as ShadcnDialogHeader,
+  ResponsiveDialogTitle as ShadcnDialogTitle,
+} from "@/components/responsive-dialog";
+import {
+  Field as ShadcnField,
+  FieldDescription as ShadcnFieldDescription,
+  FieldGroup as ShadcnFieldGroup,
+  FieldLabel as ShadcnFieldLabel,
+} from "@/components/settings-field";
+import { TablePagination } from "@/components/table-pagination";
 import { Badge as ShadcnBadge } from "@/components/ui/badge";
-import { Button as ShadcnButton } from "@/components/ui/button";
 import {
   Card as ShadcnCard,
   CardAction as ShadcnCardAction,
@@ -40,15 +71,11 @@ import {
   CardHeader as ShadcnCardHeader,
   CardTitle as ShadcnCardTitle,
 } from "@/components/ui/card";
-import { Checkbox as ShadcnCheckbox } from "@/components/ui/checkbox";
 import {
-  Dialog as ShadcnDialog,
-  DialogContent as ShadcnDialogContent,
-  DialogDescription as ShadcnDialogDescription,
-  DialogFooter as ShadcnDialogFooter,
-  DialogHeader as ShadcnDialogHeader,
-  DialogTitle as ShadcnDialogTitle,
-} from "@/components/ui/dialog";
+  Collapsible as ShadcnCollapsible,
+  CollapsibleContent as ShadcnCollapsibleContent,
+  CollapsibleTrigger as ShadcnCollapsibleTrigger,
+} from "@/components/ui/collapsible";
 import {
   DropdownMenu as ShadcnDropdownMenu,
   DropdownMenuContent as ShadcnDropdownMenuContent,
@@ -57,12 +84,6 @@ import {
   DropdownMenuSeparator as ShadcnDropdownMenuSeparator,
   DropdownMenuTrigger as ShadcnDropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import {
-  Field as ShadcnField,
-  FieldDescription as ShadcnFieldDescription,
-  FieldGroup as ShadcnFieldGroup,
-  FieldLabel as ShadcnFieldLabel,
-} from "@/components/ui/field";
 import { Input as ShadcnInput } from "@/components/ui/input";
 import {
   Item as ShadcnItem,
@@ -85,55 +106,111 @@ import {
   TableHeader as ShadcnTableHeader,
   TableRow as ShadcnTableRow,
 } from "@/components/ui/table";
+import { TooltipContent, TooltipTrigger, Tooltip as UiTooltip } from "@/components/ui/tooltip";
+import { WorkspaceHeaderControls } from "@/components/workspace-header-controls";
 import { api } from "../../api.js";
-import { InlineError } from "../../components/async-state.js";
+import { InlineError, QueryFeedback } from "../../components/async-state.js";
+import { FeedbackForm } from "../../components/feedback-form.js";
+import { MutationFeedback } from "../../components/mutation-feedback.js";
 import { WorkspaceSkeleton } from "../../components/workspace-skeleton.js";
+import { classifyMutationError } from "../../lib/feedback.js";
+import { useFeedbackMutation } from "../../lib/use-feedback-mutation.js";
+import { usePreferenceSession } from "../workspace-settings/account-save-session";
+import {
+  useSaveWorkspacePreferences,
+  useWorkspacePreferences,
+} from "../workspace-settings/preferences";
+import {
+  preferenceValueLabel,
+  WorkspacePreferenceRecovery,
+} from "../workspace-settings/save-recovery";
+import { financeAccountPreferenceKeys, selectedFinanceAccounts } from "./account-preferences";
+import { AccountScopeDialog } from "./account-scope-dialog";
+import { FinanceBudgetBucketManager } from "./bucket-manager.js";
+import { FinanceBulkCategorization, useFinanceBulkSelection } from "./bulk-categorization";
+import { FinanceCategoryDialog } from "./category-dialog";
+import { AddTransactionContext } from "./contextual-question.js";
+import { FinanceEntitySelector } from "./entity-selector";
+import { useFinancePresentationParams } from "./presentation-preferences";
+import { FinanceTransactionChecks } from "./transaction-checks";
+import { groupTransactions } from "./transaction-groups";
+import {
+  TransactionContextEditor,
+  TransactionContextMenu,
+  TransactionDateEditor,
+} from "./transaction-interactions";
+import { FinanceTransactionItem } from "./transaction-item";
+
+export { FinanceBudgetBucketManager } from "./bucket-manager.js";
+
 import { BudgetPaceGraph } from "./budget-pace-graph.js";
+import { financeSetupTask } from "./finance-workspace-access";
 import { formatMoney } from "./format.js";
 import { financeSectionFromPath } from "./navigation.js";
 import { PlaidConnectButton } from "./plaid-connect.js";
-
-const financeHumanOnlyActionLabels = {
-  add_manual_transaction: "add manual transactions",
-  apply_categorization: "apply category decisions",
-  confirm_ambiguous_transfer: "confirm ambiguous transfers",
-  connect_or_disconnect_source: "connect or disconnect sources",
-  create_merchant_rule: "create permanent merchant rules",
-  import_transactions: "import transactions",
-  manage_accounts: "manage accounts",
-  manage_budgets: "manage budgets",
-  manage_financial_profile: "manage the financial profile",
-  manage_merchants: "rename or merge merchants",
-  refresh_provider_data: "refresh provider data",
-  resolve_alert: "resolve or dismiss alerts",
-  review_recurring_obligation: "change recurring-obligation review state",
-} satisfies Record<FinanceGuidedSetupContext["humanOnlyActions"][number], string>;
+import { FinanceReimbursementList } from "./reimbursement-list.js";
+import { FinanceAgentReviewQueue } from "./review-queue.js";
+import { spendingRecoveryDestination } from "./spending-reference";
+import { TransactionBreakdownDialog } from "./transaction-breakdown-dialog.js";
+import {
+  type FinanceCategoryReadState,
+  financeTransactionCategoryLabel,
+  groupFinanceTransactionsByCategory,
+  legacyFinanceCategoryLabel as transactionCategoryLabel,
+} from "./transaction-category";
+import { FinanceLinkedTransaction, FinanceTransactionControls } from "./transaction-controls.js";
+import { financeSpendingReferenceFilter, financeTransactionFilters } from "./transaction-query.js";
+import { useFinanceWorkspaceReadiness } from "./use-finance-workspace-readiness";
 
 export function FinancesPage() {
   const location = useLocation();
-  const section = financeSectionFromPath(location.pathname);
+  const workspace = useFinanceWorkspaceReadiness();
+  const financeTask = financeSetupTask(location.pathname, location.search);
+  const importTaskOnly = financeTask === "import";
+  const canCreateManual =
+    workspace.manualCreationVisible === true &&
+    !workspace.isError &&
+    !workspace.isPending &&
+    workspace.readiness?.workspaceAccessible === true &&
+    !financeTask;
+  const canImport =
+    workspace.manualCreationVisible === true &&
+    !workspace.isError &&
+    !workspace.isPending &&
+    (workspace.readiness?.workspaceAccessible === true || importTaskOnly) &&
+    (!financeTask || importTaskOnly);
+  const navigate = useNavigate();
+  const section =
+    location.pathname === "/finances/budgets"
+      ? "budgets"
+      : financeSectionFromPath(location.pathname);
+  const [categoryOpen, setCategoryOpen] = useState(false);
+  const [importOpen, setImportOpen] = useState(
+    () => new URLSearchParams(location.search).has("import") || importTaskOnly,
+  );
+  const transactionParams = new URLSearchParams(location.search);
+  const transactionFilters = financeTransactionFilters(transactionParams);
+  const spendingReference = financeSpendingReferenceFilter(transactionParams);
+  const exactSpending = spendingReference.status !== "absent";
+  const spendingRecoveryHref =
+    spendingReference.status === "valid"
+      ? spendingRecoveryDestination(spendingReference.filter)
+      : "/finances/spending";
+  const linkedTransactionId = transactionParams.get("transactionId");
+  const linkedReviewId = transactionParams.get("item") ?? undefined;
   const queryClient = useQueryClient();
   const currentMonth = new Date().toISOString().slice(0, 7);
   const [budgetMonth, setBudgetMonth] = useState(currentMonth);
   const [budgetPacePeriod, setBudgetPacePeriod] = useState<FinanceBudgetPacePeriod>("week");
-  const [accountScopes, setAccountScopes] = useState<Record<string, string[]>>({});
-  const [profileForm, setProfileForm] = useState({
-    effectiveDate: `${currentMonth}-01`,
-    employer: "",
-    employmentType: "" as
-      | ""
-      | "contract"
-      | "full_time"
-      | "part_time"
-      | "self_employed"
-      | "unemployed",
-    expectedNetPay: "",
-    grossAnnualIncome: "",
-    nextPayday: "",
-    payAccountId: "",
-    payFrequency: "" as "" | "biweekly" | "irregular" | "monthly" | "semimonthly" | "weekly",
-    role: "",
-  });
+  const accountPreferences = useWorkspacePreferences("finances");
+  const saveAccountPreferences = useSaveWorkspacePreferences("finances");
+  const recoveryScope = (
+    Object.keys(financeAccountPreferenceKeys) as Array<keyof typeof financeAccountPreferenceKeys>
+  ).find(
+    (scope) =>
+      saveAccountPreferences.recovery &&
+      financeAccountPreferenceKeys[scope] in saveAccountPreferences.recovery.attempted,
+  );
   const overview = useQuery({
     queryFn: () =>
       section === "budgets"
@@ -142,16 +219,10 @@ export function FinancesPage() {
     queryKey: ["finance-overview", section === "budgets" ? budgetMonth : currentMonth],
   });
   const scopedSpendAccountIds = overview.data
-    ? (accountScopes.spend ??
-      readSessionAccountScope("spend") ??
-      overview.data.accounts.map((account) => account.id))
+    ? selectedFinanceAccounts(overview.data.accounts, "spend", accountPreferences.data?.preferences)
     : [];
   const hasCustomSpendScope =
-    overview.data !== undefined &&
-    (scopedSpendAccountIds.length !== overview.data.accounts.length ||
-      scopedSpendAccountIds.some(
-        (id) => !overview.data.accounts.some((account) => account.id === id),
-      ));
+    overview.data !== undefined && accountPreferences.data?.preferences.spendAccountIds != null;
   const scopedSpending = useQuery({
     enabled: section === "overview" && hasCustomSpendScope,
     queryFn: () => api.getFinanceOverviewForAccounts(currentMonth, scopedSpendAccountIds),
@@ -162,52 +233,23 @@ export function FinancesPage() {
     queryFn: api.getFinanceWealthSummary,
     queryKey: ["finance-wealth"],
   });
+  const financeStatus = useQuery({
+    enabled: section === "overview",
+    queryFn: () => api.getFinanceStatus(),
+    queryKey: ["finance-status"],
+  });
+  const playbook = useQuery({
+    enabled: section === "overview",
+    queryFn: api.getFinancePlaybook,
+    queryKey: ["finance-playbook"],
+  });
   const ledgerHealth = useQuery({
-    enabled: section === "health" || section === "overview",
+    enabled: section === "transactions" || section === "overview",
     queryFn: api.getFinanceLedgerHealth,
     queryKey: ["finance-ledger-health"],
   });
-  const profile = useQuery({
-    enabled: section === "profile" || section === "cashflow" || section === "overview",
-    queryFn: api.getFinanceProfile,
-    queryKey: ["finance-profile"],
-  });
-  const agentSetup = useQuery({
-    enabled: section === "profile",
-    queryFn: () => api.getFinanceGuidedSetup(),
-    queryKey: ["finance-guided-setup"],
-  });
-  const agentProfile = useQuery({
-    enabled: section === "profile",
-    queryFn: () => api.getDomainProfile("finances"),
-    queryKey: ["domain-profile", "finances"],
-  });
-  const activateAgentProfile = useMutation({
-    mutationFn: async () => {
-      const current = agentProfile.data;
-      if (!current) throw new Error("No Finance guidance draft is available to activate.");
-      return api.upsertDomainProfile({
-        categories: current.categories,
-        domain: "finances",
-        expectedVersion: current.version,
-        instructions: current.instructions,
-        objective: current.objective,
-        preferences: current.preferences,
-        sourceContexts: current.sourceContexts,
-        status: "active",
-        summary: current.summary,
-      });
-    },
-    onSuccess: async () => {
-      await Promise.all([
-        queryClient.invalidateQueries({ queryKey: ["domain-profile", "finances"] }),
-        queryClient.invalidateQueries({ queryKey: ["finance-guided-setup"] }),
-        queryClient.invalidateQueries({ queryKey: ["assistant-setup-status"] }),
-      ]);
-    },
-  });
   const incomeStreams = useQuery({
-    enabled: section === "cashflow" || section === "profile" || section === "overview",
+    enabled: section === "cashflow" || section === "overview",
     queryFn: api.listFinanceIncomeStreams,
     queryKey: ["finance-income-streams"],
   });
@@ -236,14 +278,19 @@ export function FinancesPage() {
     queryFn: () => api.getFinanceBudgetPace(budgetPacePeriod),
     queryKey: ["finance-budget-pace", budgetPacePeriod],
   });
+  const merchants = useQuery({
+    queryKey: ["finance-merchants"],
+    queryFn: () => api.listFinanceMerchants(200),
+    enabled: section === "transactions",
+  });
   const categories = useQuery({
     queryFn: api.getFinanceCategories,
     queryKey: ["finance-categories"],
   });
   const reviewQueue = useQuery({
     enabled: section === "review",
-    queryFn: () => api.getFinanceReviewQueue(),
-    queryKey: ["finance-review-queue"],
+    queryFn: () => api.getFinanceReviewQueue(50, linkedReviewId),
+    queryKey: ["finance-review-queue", linkedReviewId],
   });
   const [reviewOnly, setReviewOnly] = useState(true);
   const [institution, setInstitution] = useState("");
@@ -269,7 +316,10 @@ export function FinancesPage() {
     category?: string;
     kind: "category" | "overages" | "planned" | "spent";
   } | null>(null);
-  const [showTransactionForm, setShowTransactionForm] = useState(false);
+  const showTransactionForm =
+    section === "transactions" && canCreateManual && location.hash === "#finance-add-transaction";
+  const closeTransactionForm = () =>
+    navigate({ pathname: location.pathname, search: location.search, hash: "" }, { replace: true });
   const [scopeDialog, setScopeDialog] = useState<"spend" | "cash" | "investments" | null>(null);
   const [learnMerchant, setLearnMerchant] = useState(false);
   const [categorizing, setCategorizing] = useState<{
@@ -280,42 +330,82 @@ export function FinancesPage() {
     nonTransferDirection?: "expense" | "income";
     possibleTransfer?: boolean;
     reviewId?: string;
+    transaction: FinanceTransaction;
   } | null>(null);
+  const [breakdownTransaction, setBreakdownTransaction] = useState<FinanceTransaction | null>(null);
+  const [transactionPageSize, setTransactionPageSize] = useState(50);
   const [transactionCursor, setTransactionCursor] = useState<string | null>(null);
   const [transactionCursorHistory, setTransactionCursorHistory] = useState<Array<string | null>>(
     [],
   );
+  const transactionFilterKey = JSON.stringify([
+    exactSpending ? spendingReference : transactionFilters,
+    transactionPageSize,
+  ]);
+  const [cursorFilterKey, setCursorFilterKey] = useState(transactionFilterKey);
+  const currentTransactionCursor =
+    cursorFilterKey === transactionFilterKey ? transactionCursor : null;
+  useEffect(() => {
+    if (cursorFilterKey === transactionFilterKey) return;
+    setTransactionCursor(null);
+    setTransactionCursorHistory([]);
+    setCursorFilterKey(transactionFilterKey);
+  }, [cursorFilterKey, transactionFilterKey]);
   const [transactionSort, setTransactionSort] = useState<{
     sortBy: FinanceTransactionQuery["sortBy"];
     sortDirection: FinanceTransactionQuery["sortDirection"];
   }>({ sortBy: "date", sortDirection: "desc" });
   const refresh = () =>
-    Promise.all([
-      queryClient.invalidateQueries({ queryKey: ["finance-overview"] }),
-      queryClient.invalidateQueries({ queryKey: ["finance-review-queue"] }),
-      queryClient.invalidateQueries({ queryKey: ["finance-transactions"] }),
-      queryClient.invalidateQueries({ queryKey: ["finance-wealth"] }),
-      queryClient.invalidateQueries({ queryKey: ["finance-ledger-health"] }),
-      queryClient.invalidateQueries({ queryKey: ["finance-budget-status"] }),
-      queryClient.invalidateQueries({ queryKey: ["finance-spending-scope"] }),
-      queryClient.invalidateQueries({ queryKey: ["finance-profile"] }),
-      queryClient.invalidateQueries({ queryKey: ["finance-income-streams"] }),
-      queryClient.invalidateQueries({ queryKey: ["finance-recurring"] }),
-      queryClient.invalidateQueries({ queryKey: ["finance-alerts"] }),
-      queryClient.invalidateQueries({ queryKey: ["finance-forecast"] }),
-    ]);
-  const transactionList = useQuery({
-    enabled: section === "transactions",
+    queryClient.invalidateQueries({
+      predicate: (query) =>
+        String(query.queryKey[0]).startsWith("finance-") ||
+        query.queryKey[0] === "agent-access-work-items",
+    });
+  const ordinaryTransactionList = useQuery({
+    enabled: section === "transactions" && !exactSpending && !importTaskOnly,
     queryFn: () =>
       api.listFinanceTransactions({
-        cursor: transactionCursor ?? undefined,
-        limit: 50,
+        ...transactionFilters,
+        cursor: currentTransactionCursor ?? undefined,
+        limit: transactionPageSize,
         sortBy: transactionSort.sortBy,
         sortDirection: transactionSort.sortDirection,
       }),
-    queryKey: ["finance-transactions", transactionCursor, transactionSort],
+    queryKey: [
+      "finance-transactions",
+      currentTransactionCursor,
+      transactionSort,
+      transactionFilters,
+      transactionPageSize,
+    ],
   });
-  const addAccount = useMutation({
+  const spendingTransactionQueryKey = [
+    "finance-spending-transactions",
+    spendingReference,
+    transactionPageSize,
+    currentTransactionCursor,
+  ];
+  const spendingTransactionList = useQuery({
+    enabled: section === "transactions" && !importTaskOnly && spendingReference.status === "valid",
+    queryKey: spendingTransactionQueryKey,
+    queryFn: () => {
+      if (spendingReference.status !== "valid") throw new Error("Invalid Spending reference");
+      return api.listFinanceSpendingTransactions(
+        spendingReference.filter,
+        currentTransactionCursor ?? undefined,
+        transactionPageSize,
+      );
+    },
+    retry: false,
+  });
+  const transactionList = exactSpending ? spendingTransactionList : ordinaryTransactionList;
+  const syncAccount = useFeedbackMutation({
+    feedback: { action: "sync this bank account", safeToRetry: true },
+    mutationFn: (id: string) => api.syncFinanceAccount(id),
+    onSuccess: refresh,
+  });
+  const addAccount = useFeedbackMutation({
+    feedback: { action: "add this account", safeToRetry: false, form: true },
     mutationFn: () =>
       api.createFinanceAccount({
         balance: balance ? Number(balance) : null,
@@ -334,57 +424,31 @@ export function FinancesPage() {
       return refresh();
     },
   });
-  const saveProfile = useMutation({
-    mutationFn: () =>
-      api.updateFinanceProfile({
-        effectiveDate: profileForm.effectiveDate,
-        employer: profileForm.employer.trim() || null,
-        employmentType: profileForm.employmentType || null,
-        expectedNetPay: profileForm.expectedNetPay ? Number(profileForm.expectedNetPay) : null,
-        grossAnnualIncome: profileForm.grossAnnualIncome
-          ? Number(profileForm.grossAnnualIncome)
-          : null,
-        nextPayday: profileForm.nextPayday || null,
-        payAccountId: profileForm.payAccountId || null,
-        payFrequency: profileForm.payFrequency || null,
-        role: profileForm.role.trim() || null,
-      }),
-    onSuccess: refresh,
-  });
-  const updateRecurring = useMutation({
+  const updateRecurring = useFeedbackMutation({
+    feedback: { action: "update this recurring payment", safeToRetry: true, form: false },
     mutationFn: ({ id, status }: { id: string; status: "active" | "cancelled" | "paused" }) =>
       api.updateFinanceRecurringObligation(id, { status }),
     onSuccess: refresh,
   });
-  const updateIncomeStream = useMutation({
+  const updateIncomeStream = useFeedbackMutation({
+    feedback: { action: "update this income stream", safeToRetry: true, form: false },
     mutationFn: ({ id, status }: { id: string; status: "active" | "paused" }) =>
       api.updateFinanceIncomeStream(id, { status }),
     onSuccess: refresh,
   });
-  const resolveAlert = useMutation({
+  const resolveAlert = useFeedbackMutation({
+    feedback: { action: "update this financial alert", safeToRetry: true, form: false },
     mutationFn: ({ id, action }: { action: "dismiss" | "resolve"; id: string }) =>
       api.resolveFinanceAlert(id, { action, rationale: null }),
     onSuccess: refresh,
   });
-  const refreshInsights = useMutation({
+  const refreshInsights = useFeedbackMutation({
+    feedback: { action: "refresh financial insights", safeToRetry: true, form: false },
     mutationFn: api.refreshFinanceInsights,
     onSuccess: refresh,
   });
-  useEffect(() => {
-    if (!profile.data) return;
-    setProfileForm({
-      effectiveDate: profile.data.effectiveDate,
-      employer: profile.data.employer ?? "",
-      employmentType: profile.data.employmentType ?? "",
-      expectedNetPay: profile.data.expectedNetPay?.toString() ?? "",
-      grossAnnualIncome: profile.data.grossAnnualIncome?.toString() ?? "",
-      nextPayday: profile.data.nextPayday ?? "",
-      payAccountId: profile.data.payAccountId ?? "",
-      payFrequency: profile.data.payFrequency ?? "",
-      role: profile.data.role ?? "",
-    });
-  }, [profile.data]);
-  const addTransaction = useMutation({
+  const addTransaction = useFeedbackMutation({
+    feedback: { action: "add this transaction", safeToRetry: false, form: true },
     mutationFn: () =>
       api.createFinanceTransaction({
         accountId,
@@ -400,25 +464,83 @@ export function FinancesPage() {
       setMerchant("");
       setAmount("");
       setCategory("");
-      setShowTransactionForm(false);
+      closeTransactionForm();
       return refresh();
     },
   });
   const addBudget = useMutation({
+    retry: false,
+    onMutate: () => toast.loading("Submitting budget change…"),
     mutationFn: () =>
       api.createFinanceBudget({
         category: budgetCategory.trim(),
         limit: Number(budgetLimit),
         month: budgetMonth,
       }),
-    onSuccess: () => {
+    onError: (error, _variables, id) => {
+      toast.error(
+        classifyMutationError(error, { action: "save this budget", form: true, safeToRetry: false })
+          .message,
+        { ...(id === undefined ? {} : { id }), duration: Number.POSITIVE_INFINITY },
+      );
+    },
+    onSuccess: async (result, _variables, id) => {
+      if ("status" in result && result.status === "pending_review") {
+        toast.message("Budget change needs approval", {
+          id,
+          description: "Your active budget has not changed.",
+          duration: Number.POSITIVE_INFINITY,
+          action: {
+            label: "Review change",
+            onClick: () =>
+              navigate(`/finances/review?approval=${encodeURIComponent(result.review.id)}`),
+          },
+        });
+        return;
+      }
+      if ("status" in result && result.status === "needs_input") {
+        toast.message("Budget change needs more information", {
+          id,
+          duration: Number.POSITIVE_INFINITY,
+          action: {
+            label: "Answer question",
+            onClick: () =>
+              navigate(`/finances/review?question=${encodeURIComponent(result.question.id)}`),
+          },
+        });
+        return;
+      }
       setBudgetCategory("");
       setBudgetLimit("");
       setShowBudgetForm(false);
-      return refresh();
+      toast.success("Budget saved", { id });
+      try {
+        await refresh();
+      } catch {
+        toast.error(
+          "Budget saved, but the view could not refresh. Reload to see the latest budget.",
+          { id },
+        );
+      }
     },
   });
-  const importHistory = useMutation({
+  const budgetFeedback = useMemo(
+    () =>
+      addBudget.isError
+        ? {
+            ...classifyMutationError(addBudget.error, {
+              action: "save this budget",
+              form: true,
+              safeToRetry: false,
+            }),
+            // Keep field corrections while the discrete result is announced only by Sonner.
+            persistent: false,
+          }
+        : null,
+    [addBudget.error, addBudget.isError],
+  );
+  const importHistory = useFeedbackMutation({
+    feedback: { action: "import this history", form: true, safeToRetry: false },
     mutationFn: () =>
       api.importFinanceCsv({
         accountId: importAccountId,
@@ -431,12 +553,14 @@ export function FinancesPage() {
       await refresh();
     },
   });
-  const categorize = useMutation({
+  const categorize = useFeedbackMutation({
+    feedback: { action: "save this category", form: true, safeToRetry: true },
     mutationFn: ({ id, value }: { id: string; value: string }) =>
       api.updateFinanceTransaction(id, { category: value }),
     onSuccess: refresh,
   });
-  const resolveReview = useMutation({
+  const resolveReview = useFeedbackMutation({
+    feedback: { action: "save this transaction review", form: true, safeToRetry: true },
     mutationFn: ({
       action,
       categoryId,
@@ -471,6 +595,7 @@ export function FinancesPage() {
       expectedTransactionUpdatedAt: item.updatedAt,
       id: item.id,
       merchant: item.merchant,
+      transaction: item,
     });
   }, []);
   const sortTransactions = useCallback((sortBy: FinanceTransactionQuery["sortBy"]) => {
@@ -493,16 +618,19 @@ export function FinancesPage() {
     setTransactionCursor(previousCursor);
   }, [transactionCursorHistory]);
   if (overview.isPending) return <FinancePageSkeleton />;
-  if (overview.isError) return <InlineError error={overview.error} />;
+  if (overview.isError && !overview.data)
+    return (
+      <InlineError
+        error={overview.error}
+        title="Couldn’t load your finances."
+        retry={() => overview.refetch()}
+      />
+    );
+  if (!overview.data) return <FinancePageSkeleton />;
   const finance = overview.data;
   const budgetHasPlan = finance.budgets.length > 0;
-  const selectedAccounts = (scope: "spend" | "cash" | "investments") => {
-    const eligible = finance.accounts.filter((account) =>
-      scope === "spend" ? true : account.kind === (scope === "cash" ? "cash" : "investment"),
-    );
-    const saved = accountScopes[scope] ?? readSessionAccountScope(scope);
-    return saved ?? eligible.map((account) => account.id);
-  };
+  const selectedAccounts = (scope: "spend" | "cash" | "investments") =>
+    selectedFinanceAccounts(finance.accounts, scope, accountPreferences.data?.preferences);
   const spentThisMonth = hasCustomSpendScope
     ? (scopedSpending.data?.spendingThisMonth ?? 0)
     : finance.spendingThisMonth;
@@ -516,17 +644,328 @@ export function FinancesPage() {
       : reviewOnly
         ? finance.transactions.filter((item) => item.needsReview)
         : finance.transactions;
-  const formError =
-    addAccount.error ??
-    addTransaction.error ??
-    addBudget.error ??
-    categorize.error ??
-    importHistory.error ??
-    resolveReview.error;
+  const importDialog = (
+    <ImportDialog
+      open={canImport && importOpen}
+      onOpenChange={(open) => {
+        if (importHistory.isPending) return;
+        setImportOpen(open);
+        if (!open && transactionParams.has("import")) {
+          const next = new URLSearchParams(location.search);
+          next.delete("import");
+          navigate({ pathname: location.pathname, search: next.toString() }, { replace: true });
+        }
+      }}
+    >
+      <ImportContent>
+        <ImportHeader>
+          <ImportTitle>Import transactions</ImportTitle>
+          <ImportDescription>
+            Upload a CSV exported from PayPal, Venmo, or Zelle. Duplicate rows are skipped.
+          </ImportDescription>
+        </ImportHeader>
+        <ImportBody>
+          <ShadcnFieldGroup>
+            <ShadcnField>
+              <ShadcnFieldLabel htmlFor="finance-import-account">
+                Destination account
+              </ShadcnFieldLabel>
+              <ShadcnNativeSelect
+                id="finance-import-account"
+                onChange={(event) => setImportAccountId(event.target.value)}
+                value={importAccountId}
+              >
+                <NativeSelectOption value="">Select account</NativeSelectOption>
+                {finance.accounts
+                  .filter((item) => item.provider === importProvider)
+                  .map((item) => (
+                    <NativeSelectOption key={item.id} value={item.id}>
+                      {item.name}
+                    </NativeSelectOption>
+                  ))}
+              </ShadcnNativeSelect>
+            </ShadcnField>
+            <ShadcnField>
+              <ShadcnFieldLabel htmlFor="finance-import-provider">Export provider</ShadcnFieldLabel>
+              <ShadcnNativeSelect
+                id="finance-import-provider"
+                onChange={(event) => {
+                  setImportProvider(event.target.value as "paypal" | "venmo" | "zelle");
+                  setImportAccountId("");
+                }}
+                value={importProvider}
+              >
+                <NativeSelectOption value="paypal">PayPal</NativeSelectOption>
+                <NativeSelectOption value="venmo">Venmo</NativeSelectOption>
+                <NativeSelectOption value="zelle">Zelle</NativeSelectOption>
+              </ShadcnNativeSelect>
+            </ShadcnField>
+            <ShadcnField>
+              <ShadcnFieldLabel htmlFor="finance-import-file">CSV export</ShadcnFieldLabel>
+              <ShadcnInput
+                accept="text/csv,.csv"
+                id="finance-import-file"
+                onChange={async (event) => {
+                  const file = event.currentTarget.files?.[0];
+                  if (!file) return;
+                  setImportCsv(await file.text());
+                  setImportFileName(file.name);
+                }}
+                type="file"
+              />
+              {importFileName ? (
+                <ShadcnFieldDescription>{importFileName} ready to import</ShadcnFieldDescription>
+              ) : null}
+            </ShadcnField>
+            <ShadcnButton
+              disabled={importHistory.isPending || !importAccountId || !importCsv}
+              onClick={() => importHistory.mutate()}
+            >
+              {importHistory.isPending ? "Importing" : "Import CSV"}
+            </ShadcnButton>
+            <MutationFeedback feedback={importHistory.feedback} />
+            {!importAccountId || !importCsv ? (
+              <p className="text-sm text-muted-foreground">
+                Choose an account and a CSV file to import.
+              </p>
+            ) : null}
+            {importHistory.data ? (
+              <ShadcnFieldDescription>
+                Imported {importHistory.data.imported}; skipped {importHistory.data.skipped}{" "}
+                duplicates.
+              </ShadcnFieldDescription>
+            ) : null}
+          </ShadcnFieldGroup>
+        </ImportBody>
+      </ImportContent>
+    </ImportDialog>
+  );
+  if (importTaskOnly) {
+    if (workspace.isPending)
+      return <ContentSkeleton label="Loading manual import availability…" rows={3} />;
+    if (workspace.isError)
+      return (
+        <InlineError
+          error={workspace.error}
+          title="Couldn’t check manual import availability."
+          retry={() => workspace.reload()}
+        />
+      );
+    if (workspace.manualCreationVisible === undefined)
+      return <p>Manual import availability has not been confirmed.</p>;
+    if (!canImport)
+      return (
+        <p>
+          Manual import is hidden.{" "}
+          <Link to="/settings?section=finances">Review manual tools in Finance settings</Link>.
+        </p>
+      );
+    return (
+      <>
+        {importDialog}
+        {!importOpen ? (
+          <ShadcnButton onClick={() => setImportOpen(true)}>Import transactions</ShadcnButton>
+        ) : null}
+      </>
+    );
+  }
   return (
     <div
       className={`wide-page flex w-full max-w-6xl flex-col gap-5 pb-8${section === "budgets" ? " wide-page--compact" : ""}`}
     >
+      {overview.isError ? (
+        <InlineError
+          error={overview.error}
+          title="Couldn’t refresh your finances."
+          stale
+          retry={() => overview.refetch()}
+        />
+      ) : null}
+      {incomeStreams.isError && ["cashflow", "profile", "overview"].includes(section) ? (
+        <InlineError
+          error={incomeStreams.error}
+          title="Couldn’t load income streams."
+          stale={Boolean(incomeStreams.data)}
+          retry={() => incomeStreams.refetch()}
+        />
+      ) : null}
+      {recurring.isError && ["cashflow", "subscriptions", "overview"].includes(section) ? (
+        <InlineError
+          error={recurring.error}
+          title="Couldn’t load recurring payments."
+          stale={Boolean(recurring.data)}
+          retry={() => recurring.refetch()}
+        />
+      ) : null}
+      {alerts.isError && ["cashflow", "overview"].includes(section) ? (
+        <InlineError
+          error={alerts.error}
+          title="Couldn’t load financial alerts."
+          stale={Boolean(alerts.data)}
+          retry={() => alerts.refetch()}
+        />
+      ) : null}
+      {forecast.isError && ["cashflow", "overview"].includes(section) ? (
+        <InlineError
+          error={forecast.error}
+          title="Couldn’t load cash-flow forecast."
+          stale={Boolean(forecast.data)}
+          retry={() => forecast.refetch()}
+        />
+      ) : null}
+      {budgetStatus.isError && section === "budgets" ? (
+        <InlineError
+          error={budgetStatus.error}
+          title="Couldn’t load budget status."
+          stale={Boolean(budgetStatus.data)}
+          retry={() => budgetStatus.refetch()}
+        />
+      ) : null}
+      {budgetPace.isError && ["overview"].includes(section) ? (
+        <InlineError
+          error={budgetPace.error}
+          title="Couldn’t load budget pace."
+          stale={Boolean(budgetPace.data)}
+          retry={() => budgetPace.refetch()}
+        />
+      ) : null}
+      {categories.isError ? (
+        <InlineError
+          error={categories.error}
+          title="Couldn’t load categories."
+          stale={Boolean(categories.data)}
+          retry={() => categories.refetch()}
+        />
+      ) : null}
+      {reviewQueue.isError && section === "review" ? (
+        <InlineError
+          error={reviewQueue.error}
+          title="Couldn’t load transaction review queue."
+          stale={Boolean(reviewQueue.data)}
+          retry={() => reviewQueue.refetch()}
+        />
+      ) : null}
+      {transactionList.isError && section === "transactions" ? (
+        <InlineError
+          error={transactionList.error}
+          title="Couldn’t load transactions."
+          stale={Boolean(transactionList.data)}
+          retry={() => transactionList.refetch()}
+        />
+      ) : null}
+      {wealth.isError && ["overview", "budgets"].includes(section) ? (
+        <InlineError
+          error={wealth.error}
+          title="Couldn’t load wealth summary."
+          stale={Boolean(wealth.data)}
+          retry={() => wealth.refetch()}
+        />
+      ) : null}
+      {scopedSpending.isError && section === "overview" ? (
+        <InlineError
+          error={scopedSpending.error}
+          title="Couldn’t load account spending."
+          stale={Boolean(scopedSpending.data)}
+          retry={() => scopedSpending.refetch()}
+        />
+      ) : null}
+      {section === "accounts" ? <MutationFeedback feedback={syncAccount.feedback} /> : null}
+      {section === "cashflow" || section === "subscriptions" ? (
+        <MutationFeedback feedback={updateRecurring.feedback} />
+      ) : null}
+      {section === "cashflow" ? <MutationFeedback feedback={updateIncomeStream.feedback} /> : null}
+      {section === "cashflow" ? <MutationFeedback feedback={resolveAlert.feedback} /> : null}
+      {section === "cashflow" ? <MutationFeedback feedback={refreshInsights.feedback} /> : null}
+      {section === "review" && !categorizing ? (
+        <MutationFeedback feedback={resolveReview.feedback} />
+      ) : null}
+      {section === "imports" ? (
+        <WorkspaceHeaderControls label="Import controls">
+          <ShadcnButton asChild size="icon" variant="ghost" title="Transactions">
+            <Link to="/finances/transactions" aria-label="Transactions">
+              <ReceiptIcon />
+            </Link>
+          </ShadcnButton>
+        </WorkspaceHeaderControls>
+      ) : null}
+      {section === "transactions" && !exactSpending ? (
+        <FinanceTransactionControls
+          onImport={() => {
+            if (canImport) setImportOpen(true);
+          }}
+          onAddCategory={() => setCategoryOpen(true)}
+          accounts={finance.accounts}
+          sort={`${transactionSort.sortBy}:${transactionSort.sortDirection}`}
+          onSort={(value) => {
+            const [sortBy, sortDirection] = value.split(":");
+            setTransactionSort({
+              sortBy: sortBy as FinanceTransactionQuery["sortBy"],
+              sortDirection: sortDirection as FinanceTransactionQuery["sortDirection"],
+            });
+            setTransactionCursor(null);
+            setTransactionCursorHistory([]);
+          }}
+          categories={categories.data ?? []}
+        />
+      ) : null}
+      {section === "transactions" && exactSpending ? (
+        <section
+          aria-label="Spending source view"
+          className="flex flex-wrap items-center justify-between gap-3"
+        >
+          <div>
+            <h2 className="font-medium">Spending source transactions</h2>
+            {spendingReference.status === "invalid" ? (
+              <p>This Spending link is invalid. Open Spending to choose the source again.</p>
+            ) : transactionList.isError ? (
+              <p>This Spending view could not be confirmed. Open Spending to refresh its source.</p>
+            ) : spendingTransactionList.data ? (
+              <p>
+                {formatMoney(spendingTransactionList.data.netCents / 100)} Spending contribution ·{" "}
+                {spendingTransactionList.data.totalTransactions} source transactions. Transaction
+                amounts show the full native records.
+              </p>
+            ) : null}
+          </div>
+          <div className="flex gap-2">
+            {spendingRecoveryHref ? (
+              <ShadcnButton asChild variant="outline" size="sm">
+                <Link to={spendingRecoveryHref}>Open Spending</Link>
+              </ShadcnButton>
+            ) : (
+              <p>
+                This selection cannot safely return to Spending. View the ledger to choose another
+                source.
+              </p>
+            )}
+            <ShadcnButton
+              variant="ghost"
+              size="sm"
+              onClick={() => {
+                const next = new URLSearchParams(location.search);
+                next.delete("spending");
+                navigate({ pathname: location.pathname, search: next.toString() });
+              }}
+            >
+              View ledger
+            </ShadcnButton>
+          </div>
+        </section>
+      ) : null}
+      {canCreateManual && categoryOpen ? (
+        <FinanceCategoryDialog onClose={() => setCategoryOpen(false)} />
+      ) : null}
+      {section === "transactions" && !exactSpending && linkedTransactionId ? (
+        <FinanceLinkedTransaction
+          id={linkedTransactionId}
+          categories={categories.data ?? []}
+          categoryReadState={
+            categories.isPending ? "loading" : categories.isError ? "unavailable" : "ready"
+          }
+          onBreakdown={setBreakdownTransaction}
+          onCategorize={openCategorize}
+        />
+      ) : null}
       {section === "budgets" ? (
         <div className="flex flex-wrap items-center justify-between gap-2">
           <FinanceMonthNavigator
@@ -546,63 +985,55 @@ export function FinancesPage() {
           </div>
         </div>
       ) : null}
-      {section === "profile" ? (
-        <>
-          <FinanceAgentGuidancePanel
-            activating={activateAgentProfile.isPending}
-            activationEligible={
-              agentProfile.data?.status === "draft" && agentProfile.data.sourceContexts.length > 0
-            }
-            error={agentSetup.error ?? agentProfile.error ?? activateAgentProfile.error}
-            loading={agentSetup.isPending || agentProfile.isPending}
-            onActivate={() => activateAgentProfile.mutate()}
-            profileStatus={agentProfile.data?.status ?? null}
-            setup={agentSetup.data}
+      {section === "cashflow" &&
+      ![alerts, forecast, recurring, incomeStreams].some(
+        (query) => query.isError && query.data === undefined,
+      ) ? (
+        <div className="grid gap-6">
+          <CashflowPanel
+            alerts={alerts.data ?? []}
+            forecast={forecast.data}
+            incomeStreams={incomeStreams.data ?? []}
+            onRefresh={() => refreshInsights.mutate()}
+            onResolveAlert={(id, action) => resolveAlert.mutate({ action, id })}
+            onUpdateIncome={(id, status) => updateIncomeStream.mutate({ id, status })}
+            onUpdateRecurring={(id, status) => updateRecurring.mutate({ id, status })}
+            recurring={recurring.data ?? []}
           />
-          <FinancialProfilePanel
-            accounts={overview.data?.accounts ?? []}
-            form={profileForm}
-            onChange={setProfileForm}
-            onSave={() => saveProfile.mutate()}
-            saving={saveProfile.isPending}
-          />
-        </>
+          <FinanceReimbursementList />
+        </div>
       ) : null}
-      {section === "cashflow" ? (
-        <CashflowPanel
-          alerts={alerts.data ?? []}
-          forecast={forecast.data}
-          incomeStreams={incomeStreams.data ?? []}
-          onRefresh={() => refreshInsights.mutate()}
-          onResolveAlert={(id, action) => resolveAlert.mutate({ action, id })}
-          onUpdateIncome={(id, status) => updateIncomeStream.mutate({ id, status })}
-          onUpdateRecurring={(id, status) => updateRecurring.mutate({ id, status })}
-          recurring={recurring.data ?? []}
-        />
-      ) : null}
-      {section === "subscriptions" ? (
+      {section === "subscriptions" && !(recurring.isError && !recurring.data) ? (
         <SubscriptionsPanel
           items={(recurring.data ?? []).filter((item) => item.kind === "subscription")}
           onUpdate={(id, status) => updateRecurring.mutate({ id, status })}
         />
       ) : null}
-      <section className="grid gap-4 md:grid-cols-3" hidden={section !== "overview"}>
-        <FinanceMetric
-          label="Spent this month"
-          onClick={() => setScopeDialog("spend")}
-          value={formatMoney(spentThisMonth)}
-        />
-        <FinanceMetric label="Accounts tracked" value={String(finance.accounts.length)} />
-        <FinanceMetric label="Needs your judgment" value={String(finance.reviewCount)} />
-      </section>
       {section === "overview" && wealth.data ? (
-        <FinanceWealthSummaryCard
-          cash={scopedBalance("cash")}
-          investments={scopedBalance("investments")}
-          onConfigure={setScopeDialog}
+        <FinanceCurrentPosition
+          cash={
+            finance.accounts.some((account) => account.kind === "cash")
+              ? scopedBalance("cash")
+              : wealth.data.cash
+          }
+          onConfigureCash={() => setScopeDialog("cash")}
+          onConfigureSpend={() => setScopeDialog("spend")}
+          reviewCount={finance.reviewCount}
+          spentThisMonth={spentThisMonth}
           wealth={wealth.data}
         />
       ) : null}
+      {section === "overview" && financeStatus.data ? (
+        <FinanceAtAGlance status={financeStatus.data} />
+      ) : null}
+      {section === "overview" && playbook.isError ? (
+        <InlineError
+          error={playbook.error}
+          retry={() => playbook.refetch()}
+          stale={playbook.data !== undefined}
+        />
+      ) : null}
+      {section === "overview" ? <FinancePlaybookCard data={playbook.data} /> : null}
       {section === "overview" ? (
         <BudgetPaceGraph
           data={budgetPace.data}
@@ -610,55 +1041,47 @@ export function FinancesPage() {
           period={budgetPacePeriod}
         />
       ) : null}
-      {section === "overview" ? <FinanceOverviewLinks reviewCount={finance.reviewCount} /> : null}
+      {section === "overview" && ledgerHealth.isError ? (
+        <InlineError
+          error={ledgerHealth.error}
+          title="Couldn’t load account health."
+          retry={() => ledgerHealth.refetch()}
+          stale={Boolean(ledgerHealth.data)}
+        />
+      ) : null}
       {section === "overview" && ledgerHealth.data ? (
-        <FinanceLedgerHealthCard health={ledgerHealth.data} />
+        <FinanceLedgerHealthDisclosure health={ledgerHealth.data} />
+      ) : null}
+      {section === "transactions" ? (
+        <FinanceTransactionChecks
+          health={ledgerHealth.data}
+          error={ledgerHealth.isError}
+          retry={() => void ledgerHealth.refetch()}
+        />
+      ) : null}
+      {section === "review" && !location.pathname.endsWith("/legacy") ? (
+        <FinanceAgentReviewQueue />
       ) : null}
       <section
         className={
-          section === "budgets" ? "grid gap-6" : "grid gap-6 xl:grid-cols-[minmax(0,1fr)_22rem]"
+          section === "budgets" ||
+          section === "transactions" ||
+          section === "health" ||
+          section === "imports"
+            ? "grid gap-6"
+            : "grid gap-6 xl:grid-cols-[minmax(0,1fr)_22rem]"
         }
-        hidden={
-          section === "overview" ||
-          section === "profile" ||
-          section === "cashflow" ||
-          section === "subscriptions"
-        }
+        hidden={section === "overview" || section === "cashflow" || section === "subscriptions"}
       >
         <div className="flex min-w-0 flex-col gap-6">
-          <ShadcnCard hidden={section !== "health"}>
-            <ShadcnCardHeader>
-              <ShadcnCardTitle>Ledger health</ShadcnCardTitle>
-              <ShadcnCardDescription>
-                Totals use posted, net activity. These checks make any uncertainty explicit before
-                it reaches your budget or cash-flow decisions.
-              </ShadcnCardDescription>
-            </ShadcnCardHeader>
-            <ShadcnCardContent>
-              {ledgerHealth.isPending ? <Spinner label="Loading ledger health" /> : null}
-              {ledgerHealth.isError ? <InlineError error={ledgerHealth.error} /> : null}
-              {ledgerHealth.data ? <FinanceLedgerHealthCard health={ledgerHealth.data} /> : null}
-            </ShadcnCardContent>
-          </ShadcnCard>
-          <ShadcnCard
-            className="min-w-0"
-            hidden={section !== "review" && section !== "transactions"}
-          >
-            <ShadcnCardHeader>
-              <ShadcnCardTitle>
-                {section === "transactions" ? "Transactions" : "Review queue"}
-              </ShadcnCardTitle>
-              <ShadcnCardDescription>
-                {section === "transactions"
-                  ? "One row per transaction, with normalized names and category evidence."
-                  : "Review only the categories the system cannot safely infer."}
-              </ShadcnCardDescription>
-              <ShadcnCardAction>
-                {section === "transactions" ? (
-                  <ShadcnButton onClick={() => setShowTransactionForm(true)} size="sm">
-                    New transaction
-                  </ShadcnButton>
-                ) : (
+          <TransactionSurface section={section}>
+            {section === "review" ? (
+              <ShadcnCardHeader>
+                <ShadcnCardTitle>Review queue</ShadcnCardTitle>
+                <ShadcnCardDescription>
+                  Review only the categories the system cannot safely infer.
+                </ShadcnCardDescription>
+                <ShadcnCardAction>
                   <ShadcnButton
                     onClick={() => setReviewOnly((value) => !value)}
                     size="sm"
@@ -666,20 +1089,50 @@ export function FinancesPage() {
                   >
                     {reviewOnly ? "View all" : "Review queue"}
                   </ShadcnButton>
-                )}
-              </ShadcnCardAction>
-            </ShadcnCardHeader>
-            <ShadcnCardContent className={section === "transactions" ? "min-w-0" : undefined}>
-              {section === "transactions" ? (
+                </ShadcnCardAction>
+              </ShadcnCardHeader>
+            ) : null}
+            <div className={section === "review" ? "px-4 pb-4" : "min-w-0"}>
+              {section === "transactions" &&
+              exactSpending &&
+              (spendingReference.status === "invalid" ||
+                transactionList.isError) ? null : section === "transactions" &&
+                exactSpending &&
+                spendingTransactionList.data?.items.length === 0 ? (
+                <MaterialEmpty
+                  icon={<CircleCheckIcon />}
+                  title="No source transactions in this Spending view"
+                >
+                  Open Spending to choose another period or group.
+                </MaterialEmpty>
+              ) : section === "transactions" ? (
                 <FinanceTransactionsTable
+                  key={JSON.stringify([
+                    transactionFilterKey,
+                    currentTransactionCursor,
+                    transactionSort,
+                  ])}
+                  accounts={finance.accounts}
+                  categories={categories.data ?? []}
+                  categoryReadState={
+                    categories.isPending ? "loading" : categories.isError ? "unavailable" : "ready"
+                  }
+                  selectionDisabled={
+                    transactionList.isFetching || transactionList.isError || categories.isError
+                  }
+                  pageIndex={transactionCursorHistory.length}
+                  pageSize={transactionPageSize}
+                  onPageSizeChange={setTransactionPageSize}
                   hasPreviousPage={transactionCursorHistory.length > 0}
                   isCategorizing={categorize.isPending}
                   isLoading={transactionList.isPending}
                   nextCursor={transactionList.data?.nextCursor ?? null}
+                  onBreakdown={setBreakdownTransaction}
                   onCategorize={openCategorize}
                   onNextPage={nextTransactionPage}
                   onPreviousPage={previousTransactionPage}
-                  onSort={sortTransactions}
+                  reloadQueryKey={exactSpending ? spendingTransactionQueryKey : undefined}
+                  onSort={exactSpending ? undefined : sortTransactions}
                   sort={transactionSort}
                   transactions={transactionList.data?.items ?? []}
                 />
@@ -706,6 +1159,7 @@ export function FinancesPage() {
                         : {}),
                       possibleTransfer: review.reason === "possible_transfer",
                       reviewId: review.id,
+                      transaction: review.transaction,
                     });
                   }}
                   onConfirmTransfer={(review) =>
@@ -717,13 +1171,21 @@ export function FinancesPage() {
                   }
                   onDefer={(id) => resolveReview.mutate({ action: "defer", id })}
                 />
+              ) : section === "review" && linkedReviewId !== undefined ? (
+                reviewQueue.isPending ? (
+                  <ContentSkeleton label="Loading requested review…" rows={3} />
+                ) : reviewQueue.error ? null : (
+                  <MaterialEmpty icon={<CircleCheckIcon />} title="Requested review unavailable">
+                    This item may have been resolved or may not belong to this account.
+                  </MaterialEmpty>
+                )
               ) : visibleTransactions.length === 0 ? (
-                <EmptyState
+                <MaterialEmpty
                   icon={<CircleCheckIcon />}
                   title={reviewOnly ? "Everything is categorized" : "No transactions yet"}
                 >
                   Add one manually now; connected providers will populate this list after sync.
-                </EmptyState>
+                </MaterialEmpty>
               ) : (
                 <ShadcnItemGroup>
                   {visibleTransactions.map((item) => (
@@ -757,9 +1219,10 @@ export function FinancesPage() {
                   ))}
                 </ShadcnItemGroup>
               )}
-            </ShadcnCardContent>
-          </ShadcnCard>
+            </div>
+          </TransactionSurface>
           <section aria-label={`${formatMonth(budgetMonth)} budget`} hidden={section !== "budgets"}>
+            <FinanceBudgetBucketManager categories={categories.data ?? []} month={budgetMonth} />
             <FinanceBudgetSummary
               budgets={finance.budgets}
               month={budgetMonth}
@@ -771,7 +1234,7 @@ export function FinancesPage() {
               <FinanceBudgetContext wealth={wealth.data} />
             ) : null}
             {finance.budgets.length === 0 ? (
-              <EmptyState
+              <MaterialEmpty
                 icon={<CircleHelpIcon />}
                 title={`No budget for ${formatMonth(budgetMonth)}`}
               >
@@ -783,7 +1246,7 @@ export function FinancesPage() {
                     Set a budget for {formatMonth(budgetMonth)}
                   </ShadcnButton>
                 </div>
-              </EmptyState>
+              </MaterialEmpty>
             ) : (
               <ShadcnItemGroup className="gap-3">
                 {finance.budgets.map((item) => (
@@ -815,85 +1278,7 @@ export function FinancesPage() {
               </ShadcnItemGroup>
             )}
           </section>
-          <ShadcnCard hidden={section !== "imports"}>
-            <ShadcnCardHeader>
-              <ShadcnCardTitle>Import account history</ShadcnCardTitle>
-              <ShadcnCardDescription>
-                Upload a CSV exported from PayPal, Venmo, or Zelle. Duplicate rows are skipped.
-              </ShadcnCardDescription>
-            </ShadcnCardHeader>
-            <ShadcnCardContent>
-              <ShadcnFieldGroup>
-                <ShadcnField>
-                  <ShadcnFieldLabel htmlFor="finance-import-account">
-                    Destination account
-                  </ShadcnFieldLabel>
-                  <ShadcnNativeSelect
-                    id="finance-import-account"
-                    onChange={(event) => setImportAccountId(event.target.value)}
-                    value={importAccountId}
-                  >
-                    <NativeSelectOption value="">Select account</NativeSelectOption>
-                    {finance.accounts
-                      .filter((item) => item.provider === importProvider)
-                      .map((item) => (
-                        <NativeSelectOption key={item.id} value={item.id}>
-                          {item.name}
-                        </NativeSelectOption>
-                      ))}
-                  </ShadcnNativeSelect>
-                </ShadcnField>
-                <ShadcnField>
-                  <ShadcnFieldLabel htmlFor="finance-import-provider">
-                    Export provider
-                  </ShadcnFieldLabel>
-                  <ShadcnNativeSelect
-                    id="finance-import-provider"
-                    onChange={(event) => {
-                      setImportProvider(event.target.value as "paypal" | "venmo" | "zelle");
-                      setImportAccountId("");
-                    }}
-                    value={importProvider}
-                  >
-                    <NativeSelectOption value="paypal">PayPal</NativeSelectOption>
-                    <NativeSelectOption value="venmo">Venmo</NativeSelectOption>
-                    <NativeSelectOption value="zelle">Zelle</NativeSelectOption>
-                  </ShadcnNativeSelect>
-                </ShadcnField>
-                <ShadcnField>
-                  <ShadcnFieldLabel htmlFor="finance-import-file">CSV export</ShadcnFieldLabel>
-                  <ShadcnInput
-                    accept="text/csv,.csv"
-                    id="finance-import-file"
-                    onChange={async (event) => {
-                      const file = event.currentTarget.files?.[0];
-                      if (!file) return;
-                      setImportCsv(await file.text());
-                      setImportFileName(file.name);
-                    }}
-                    type="file"
-                  />
-                  {importFileName ? (
-                    <ShadcnFieldDescription>
-                      {importFileName} ready to import
-                    </ShadcnFieldDescription>
-                  ) : null}
-                </ShadcnField>
-                <ShadcnButton
-                  disabled={importHistory.isPending || !importAccountId || !importCsv}
-                  onClick={() => importHistory.mutate()}
-                >
-                  {importHistory.isPending ? "Importing" : "Import CSV"}
-                </ShadcnButton>
-                {importHistory.data ? (
-                  <ShadcnFieldDescription>
-                    Imported {importHistory.data.imported}; skipped {importHistory.data.skipped}{" "}
-                    duplicates.
-                  </ShadcnFieldDescription>
-                ) : null}
-              </ShadcnFieldGroup>
-            </ShadcnCardContent>
-          </ShadcnCard>
+          {importDialog}
         </div>
         <div className="flex flex-col gap-6">
           <ShadcnCard hidden={section !== "accounts"}>
@@ -905,16 +1290,22 @@ export function FinancesPage() {
               </ShadcnCardDescription>
               <ShadcnCardAction>
                 <div className="flex items-center gap-2">
-                  <ShadcnButton asChild size="sm" variant="ghost">
-                    <Link to="/finances/imports">Import history</Link>
-                  </ShadcnButton>
-                  <ShadcnButton
-                    onClick={() => setShowAccountForm(true)}
-                    size="sm"
-                    variant="outline"
-                  >
-                    Track account
-                  </ShadcnButton>
+                  {canImport ? (
+                    <ShadcnButton asChild size="sm" variant="ghost">
+                      <Link to="/finances/imports">Import history</Link>
+                    </ShadcnButton>
+                  ) : null}
+                  {canCreateManual ? (
+                    <ShadcnButton
+                      onClick={() => {
+                        if (canCreateManual) setShowAccountForm(true);
+                      }}
+                      size="sm"
+                      variant="outline"
+                    >
+                      Track account
+                    </ShadcnButton>
+                  ) : null}
                   <PlaidConnectButton onConnected={refresh} />
                 </div>
               </ShadcnCardAction>
@@ -925,7 +1316,7 @@ export function FinancesPage() {
               ) : (
                 <ShadcnItemGroup>
                   {finance.accounts.map((item) => (
-                    <ShadcnItem key={item.id} variant="outline">
+                    <ShadcnItem id={`account-${item.id}`} key={item.id} variant="outline">
                       <ShadcnItemContent>
                         <ShadcnItemTitle>{item.name}</ShadcnItemTitle>
                         <ShadcnItemDescription>
@@ -936,7 +1327,8 @@ export function FinancesPage() {
                         {item.balance === null ? "—" : formatMoney(item.balance)}
                         {item.provider === "plaid" ? (
                           <ShadcnButton
-                            onClick={() => api.syncFinanceAccount(item.id).then(refresh)}
+                            disabled={syncAccount.isPending}
+                            onClick={() => syncAccount.mutate(item.id)}
                             size="sm"
                             variant="outline"
                           >
@@ -950,7 +1342,7 @@ export function FinancesPage() {
               )}
             </ShadcnCardContent>
           </ShadcnCard>
-          <ShadcnCard hidden={section !== "accounts" || !showAccountForm}>
+          <ShadcnCard hidden={section !== "accounts" || !showAccountForm || !canCreateManual}>
             <ShadcnCardHeader>
               <ShadcnCardTitle>Track an account</ShadcnCardTitle>
               <ShadcnCardDescription>
@@ -958,144 +1350,189 @@ export function FinancesPage() {
               </ShadcnCardDescription>
             </ShadcnCardHeader>
             <ShadcnCardContent>
-              <ShadcnFieldGroup>
-                <FinanceTextField
-                  id="finance-institution"
-                  label="Institution"
-                  onChange={setInstitution}
-                  value={institution}
-                />
-                <FinanceTextField
-                  id="finance-account"
-                  label="Account name"
-                  onChange={setAccountName}
-                  value={accountName}
-                />
-                <ShadcnField>
-                  <ShadcnFieldLabel htmlFor="finance-provider">Source</ShadcnFieldLabel>
-                  <ShadcnNativeSelect
-                    id="finance-provider"
-                    onChange={(event) =>
-                      setAccountProvider(
-                        event.target.value as "manual" | "paypal" | "venmo" | "zelle",
-                      )
-                    }
-                    value={accountProvider}
-                  >
-                    <NativeSelectOption value="manual">Manual or cash</NativeSelectOption>
-                    <NativeSelectOption value="paypal">PayPal manual</NativeSelectOption>
-                    <NativeSelectOption value="venmo">Venmo manual</NativeSelectOption>
-                    <NativeSelectOption value="zelle">Zelle manual</NativeSelectOption>
-                  </ShadcnNativeSelect>
-                </ShadcnField>
-                <ShadcnField>
-                  <ShadcnFieldLabel htmlFor="finance-account-kind">Account type</ShadcnFieldLabel>
-                  <ShadcnNativeSelect
-                    id="finance-account-kind"
-                    onChange={(event) =>
-                      setAccountKind(event.target.value as "cash" | "investment" | "debt" | "other")
-                    }
-                    value={accountKind}
-                  >
-                    <NativeSelectOption value="cash">Cash or checking</NativeSelectOption>
-                    <NativeSelectOption value="investment">Investment</NativeSelectOption>
-                    <NativeSelectOption value="debt">Debt or credit</NativeSelectOption>
-                    <NativeSelectOption value="other">Other asset</NativeSelectOption>
-                  </ShadcnNativeSelect>
-                </ShadcnField>
-                <FinanceTextField
-                  id="finance-balance"
-                  inputMode="decimal"
-                  label="Current balance"
-                  onChange={setBalance}
-                  value={balance}
-                />
-                <ShadcnButton
-                  disabled={addAccount.isPending || !institution.trim() || !accountName.trim()}
-                  onClick={() => addAccount.mutate()}
-                >
-                  Add account
-                </ShadcnButton>
-              </ShadcnFieldGroup>
+              <FeedbackForm
+                feedback={addAccount.feedback}
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  addAccount.mutate();
+                }}
+              >
+                <ShadcnFieldGroup>
+                  <FinanceTextField
+                    id="finance-institution"
+                    label="Institution"
+                    onChange={setInstitution}
+                    value={institution}
+                  />
+                  <FinanceTextField
+                    id="finance-account"
+                    label="Account name"
+                    onChange={setAccountName}
+                    value={accountName}
+                  />
+                  <ShadcnField>
+                    <ShadcnFieldLabel htmlFor="finance-provider">Source</ShadcnFieldLabel>
+                    <ShadcnNativeSelect
+                      id="finance-provider"
+                      name="provider"
+                      onChange={(event) =>
+                        setAccountProvider(
+                          event.target.value as "manual" | "paypal" | "venmo" | "zelle",
+                        )
+                      }
+                      value={accountProvider}
+                    >
+                      <NativeSelectOption value="manual">Manual or cash</NativeSelectOption>
+                      <NativeSelectOption value="paypal">PayPal manual</NativeSelectOption>
+                      <NativeSelectOption value="venmo">Venmo manual</NativeSelectOption>
+                      <NativeSelectOption value="zelle">Zelle manual</NativeSelectOption>
+                    </ShadcnNativeSelect>
+                  </ShadcnField>
+                  <ShadcnField>
+                    <ShadcnFieldLabel htmlFor="finance-account-kind">Account type</ShadcnFieldLabel>
+                    <ShadcnNativeSelect
+                      id="finance-account-kind"
+                      name="kind"
+                      onChange={(event) =>
+                        setAccountKind(
+                          event.target.value as "cash" | "investment" | "debt" | "other",
+                        )
+                      }
+                      value={accountKind}
+                    >
+                      <NativeSelectOption value="cash">Cash or checking</NativeSelectOption>
+                      <NativeSelectOption value="investment">Investment</NativeSelectOption>
+                      <NativeSelectOption value="debt">Debt or credit</NativeSelectOption>
+                      <NativeSelectOption value="other">Other asset</NativeSelectOption>
+                    </ShadcnNativeSelect>
+                  </ShadcnField>
+                  <FinanceTextField
+                    id="finance-balance"
+                    inputMode="decimal"
+                    label="Current balance"
+                    onChange={setBalance}
+                    value={balance}
+                  />
+                  <ShadcnButton disabled={addAccount.isPending} type="submit">
+                    Add account
+                  </ShadcnButton>
+                </ShadcnFieldGroup>
+              </FeedbackForm>
             </ShadcnCardContent>
           </ShadcnCard>
-          <ShadcnCard hidden={section !== "transactions" || !showTransactionForm}>
-            <ShadcnCardHeader>
-              <ShadcnCardTitle>Add a transaction</ShadcnCardTitle>
-            </ShadcnCardHeader>
-            <ShadcnCardContent>
-              <ShadcnFieldGroup>
-                <ShadcnField>
-                  <ShadcnFieldLabel htmlFor="finance-account-select">Account</ShadcnFieldLabel>
-                  <ShadcnNativeSelect
-                    id="finance-account-select"
-                    onChange={(event) => setAccountId(event.target.value)}
-                    value={accountId}
+          <ResponsiveDialog
+            open={showTransactionForm}
+            onOpenChange={(open) => {
+              if (!open) closeTransactionForm();
+            }}
+          >
+            <ResponsiveDialogContent
+              data-finance-dialog
+              data-finance-size="wide"
+              aria-describedby={undefined}
+            >
+              <ResponsiveDialogHeader>
+                <ResponsiveDialogTitle>Add a transaction</ResponsiveDialogTitle>
+              </ResponsiveDialogHeader>
+              <ResponsiveDialogBody>
+                <div className="min-w-0">
+                  <FeedbackForm
+                    feedback={addTransaction.feedback}
+                    onSubmit={(event) => {
+                      event.preventDefault();
+                      addTransaction.mutate();
+                    }}
                   >
-                    <NativeSelectOption value="">Select account</NativeSelectOption>
-                    {finance.accounts.map((item) => (
-                      <NativeSelectOption key={item.id} value={item.id}>
-                        {item.name}
-                      </NativeSelectOption>
-                    ))}
-                  </ShadcnNativeSelect>
-                </ShadcnField>
-                <FinanceTextField
-                  id="finance-merchant"
-                  label="Merchant"
-                  onChange={setMerchant}
-                  value={merchant}
-                />
-                <FinanceTextField
-                  id="finance-amount"
-                  inputMode="decimal"
-                  label="Amount"
-                  onChange={setAmount}
-                  value={amount}
-                />
-                <FinanceTextField
-                  id="finance-category"
-                  label="Category (optional)"
-                  onChange={setCategory}
-                  value={category}
-                />
-                <ShadcnButton
-                  disabled={
-                    addTransaction.isPending || !accountId || !merchant.trim() || !Number(amount)
-                  }
-                  onClick={() => addTransaction.mutate()}
-                >
-                  Add transaction
-                </ShadcnButton>
-              </ShadcnFieldGroup>
-            </ShadcnCardContent>
-          </ShadcnCard>
+                    <ShadcnFieldGroup>
+                      <ShadcnField>
+                        <ShadcnFieldLabel htmlFor="finance-account-select">
+                          Account
+                        </ShadcnFieldLabel>
+                        <ShadcnNativeSelect
+                          id="finance-account-select"
+                          name="accountId"
+                          required
+                          onChange={(event) => setAccountId(event.target.value)}
+                          value={accountId}
+                        >
+                          <NativeSelectOption value="">Select account</NativeSelectOption>
+                          {finance.accounts.map((item) => (
+                            <NativeSelectOption key={item.id} value={item.id}>
+                              {item.name}
+                            </NativeSelectOption>
+                          ))}
+                        </ShadcnNativeSelect>
+                      </ShadcnField>
+                      <ShadcnField>
+                        <ShadcnFieldLabel htmlFor="finance-merchant">Merchant</ShadcnFieldLabel>
+                        <FinanceEntitySelector
+                          id="finance-merchant"
+                          label="Merchant"
+                          value={merchant}
+                          onValueChange={setMerchant}
+                          options={(merchants.data ?? []).map((item) => item.displayName)}
+                          required
+                        />
+                      </ShadcnField>
+                      <FinanceTextField
+                        id="finance-amount"
+                        inputMode="decimal"
+                        label="Amount"
+                        onChange={setAmount}
+                        value={amount}
+                      />
+                      <ShadcnField>
+                        <ShadcnFieldLabel htmlFor="finance-category">
+                          Category (optional)
+                        </ShadcnFieldLabel>
+                        <FinanceEntitySelector
+                          id="finance-category"
+                          label="Category (optional)"
+                          value={category}
+                          onValueChange={setCategory}
+                          options={(categories.data ?? []).map((item) => item.name)}
+                        />
+                      </ShadcnField>
+                      <ShadcnButton disabled={addTransaction.isPending} type="submit">
+                        Add transaction
+                      </ShadcnButton>
+                    </ShadcnFieldGroup>
+                  </FeedbackForm>
+                </div>
+              </ResponsiveDialogBody>
+            </ResponsiveDialogContent>
+          </ResponsiveDialog>
           <ShadcnCard hidden={section !== "budgets" || !showBudgetForm}>
             <ShadcnCardHeader>
               <ShadcnCardTitle>Set a budget</ShadcnCardTitle>
             </ShadcnCardHeader>
             <ShadcnCardContent>
-              <ShadcnFieldGroup>
-                <FinanceTextField
-                  id="finance-budget-category"
-                  label="Category"
-                  onChange={setBudgetCategory}
-                  value={budgetCategory}
-                />
-                <FinanceTextField
-                  id="finance-budget-limit"
-                  inputMode="decimal"
-                  label="Monthly limit"
-                  onChange={setBudgetLimit}
-                  value={budgetLimit}
-                />
-                <ShadcnButton
-                  disabled={addBudget.isPending || !budgetCategory.trim() || !Number(budgetLimit)}
-                  onClick={() => addBudget.mutate()}
-                >
-                  Save budget
-                </ShadcnButton>
-              </ShadcnFieldGroup>
+              <FeedbackForm
+                feedback={budgetFeedback}
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  addBudget.mutate();
+                }}
+              >
+                <ShadcnFieldGroup>
+                  <FinanceTextField
+                    id="finance-budget-category"
+                    label="Category"
+                    onChange={setBudgetCategory}
+                    value={budgetCategory}
+                  />
+                  <FinanceTextField
+                    id="finance-budget-limit"
+                    inputMode="decimal"
+                    label="Monthly limit"
+                    onChange={setBudgetLimit}
+                    value={budgetLimit}
+                  />
+                  <ShadcnButton disabled={addBudget.isPending} type="submit">
+                    Save budget
+                  </ShadcnButton>
+                </ShadcnFieldGroup>
+              </FeedbackForm>
             </ShadcnCardContent>
           </ShadcnCard>
         </div>
@@ -1109,7 +1546,7 @@ export function FinancesPage() {
           }
         }}
       >
-        <ShadcnDialogContent>
+        <ShadcnDialogContent data-finance-dialog data-finance-size="wide">
           <ShadcnDialogHeader>
             <ShadcnDialogTitle>
               Categorize {categorizing?.merchant ?? "transaction"}
@@ -1119,56 +1556,72 @@ export function FinancesPage() {
               choose to make this a reusable merchant rule.
             </ShadcnDialogDescription>
           </ShadcnDialogHeader>
-          {categorizing ? (
-            <ShadcnFieldGroup>
-              <FinanceTextField
-                id="finance-review-category"
-                label="Category"
-                onChange={(value) => setCategorizing({ ...categorizing, category: value })}
-                value={categorizing.category}
-              />
-              {categorizing.reviewId ? (
-                <ShadcnField orientation="horizontal">
-                  <ShadcnFieldLabel htmlFor="finance-review-merchant-rule">
-                    Always use this category for {categorizing.merchant}
-                  </ShadcnFieldLabel>
-                  <ShadcnSwitch
-                    checked={learnMerchant}
-                    id="finance-review-merchant-rule"
-                    onCheckedChange={setLearnMerchant}
-                  />
-                </ShadcnField>
-              ) : null}
-              {categorizing.possibleTransfer ? (
-                <ShadcnField>
-                  <ShadcnFieldLabel htmlFor="finance-non-transfer-direction">
-                    Treat this transaction as
-                  </ShadcnFieldLabel>
-                  <ShadcnNativeSelect
-                    id="finance-non-transfer-direction"
-                    onChange={(event) =>
-                      setCategorizing({
-                        ...categorizing,
-                        nonTransferDirection: event.target.value as "expense" | "income",
-                      })
-                    }
-                    value={categorizing.nonTransferDirection ?? ""}
-                  >
-                    <NativeSelectOption value="">Choose income or expense</NativeSelectOption>
-                    <NativeSelectOption value="expense">Expense</NativeSelectOption>
-                    <NativeSelectOption value="income">Income</NativeSelectOption>
-                  </ShadcnNativeSelect>
-                </ShadcnField>
-              ) : null}
-              {categorizing.reviewId ? (
-                <ShadcnFieldDescription>
-                  Leave this off for a one-time charge. Turn it on only when this merchant should
-                  reliably use the same category in the future.
-                </ShadcnFieldDescription>
-              ) : null}
-            </ShadcnFieldGroup>
-          ) : null}
+          <ResponsiveDialogBody>
+            {categorizing ? (
+              <ShadcnFieldGroup>
+                <FinanceTextField
+                  id="finance-review-category"
+                  label="Category"
+                  onChange={(value) => setCategorizing({ ...categorizing, category: value })}
+                  value={categorizing.category}
+                />
+                {categorizing.reviewId ? (
+                  <ShadcnField orientation="horizontal">
+                    <ShadcnFieldLabel htmlFor="finance-review-merchant-rule">
+                      Always use this category for {categorizing.merchant}
+                    </ShadcnFieldLabel>
+                    <ShadcnSwitch
+                      checked={learnMerchant}
+                      id="finance-review-merchant-rule"
+                      onCheckedChange={setLearnMerchant}
+                    />
+                  </ShadcnField>
+                ) : null}
+                {categorizing.possibleTransfer ? (
+                  <ShadcnField>
+                    <ShadcnFieldLabel htmlFor="finance-non-transfer-direction">
+                      Treat this transaction as
+                    </ShadcnFieldLabel>
+                    <ShadcnNativeSelect
+                      id="finance-non-transfer-direction"
+                      onChange={(event) =>
+                        setCategorizing({
+                          ...categorizing,
+                          nonTransferDirection: event.target.value as "expense" | "income",
+                        })
+                      }
+                      value={categorizing.nonTransferDirection ?? ""}
+                    >
+                      <NativeSelectOption value="">Choose income or expense</NativeSelectOption>
+                      <NativeSelectOption value="expense">Expense</NativeSelectOption>
+                      <NativeSelectOption value="income">Income</NativeSelectOption>
+                    </ShadcnNativeSelect>
+                  </ShadcnField>
+                ) : null}
+                {categorizing.reviewId ? (
+                  <ShadcnFieldDescription>
+                    Leave this off for a one-time charge. Turn it on only when this merchant should
+                    reliably use the same category in the future.
+                  </ShadcnFieldDescription>
+                ) : null}
+              </ShadcnFieldGroup>
+            ) : null}
+            <MutationFeedback
+              feedback={categorizing?.reviewId ? resolveReview.feedback : categorize.feedback}
+            />
+          </ResponsiveDialogBody>
           <ShadcnDialogFooter>
+            {categorizing ? (
+              <ShadcnButton
+                onClick={() => {
+                  setBreakdownTransaction(categorizing.transaction);
+                  setCategorizing(null);
+                }}
+                variant="ghost"
+              >
+                Split purchase
+              </ShadcnButton>
+            ) : null}
             <ShadcnButton onClick={() => setCategorizing(null)} variant="outline">
               Cancel
             </ShadcnButton>
@@ -1227,11 +1680,67 @@ export function FinancesPage() {
           </ShadcnDialogFooter>
         </ShadcnDialogContent>
       </ShadcnDialog>
+      <TransactionBreakdownDialog
+        categories={categories.data ?? []}
+        onOpenChange={(open) => !open && setBreakdownTransaction(null)}
+        open={breakdownTransaction !== null}
+        transaction={breakdownTransaction}
+      />
+      {recoveryScope && !scopeDialog ? (
+        <ShadcnButton
+          type="button"
+          variant="secondary"
+          onClick={() => setScopeDialog(recoveryScope)}
+        >
+          Review unsaved account selections
+        </ShadcnButton>
+      ) : null}
       <AccountScopeDialog
         accounts={finance.accounts}
-        onChange={(scope, ids) => {
-          setAccountScopes((current) => ({ ...current, [scope]: ids }));
-          sessionStorage.setItem(`finance-account-scope:${scope}`, JSON.stringify(ids));
+        disabled={
+          !accountPreferences.isSuccess ||
+          saveAccountPreferences.isPending ||
+          !!saveAccountPreferences.recovery
+        }
+        feedback={
+          <>
+            <QueryFeedback
+              query={accountPreferences}
+              title="Couldn’t load saved account selections."
+            />
+            {!saveAccountPreferences.recovery ? (
+              <MutationFeedback feedback={saveAccountPreferences.feedback} />
+            ) : null}
+            <WorkspacePreferenceRecovery
+              workspace="finances"
+              formatValue={(value, key) => {
+                if (Array.isArray(value) && key.endsWith("AccountIds"))
+                  return value.length
+                    ? value
+                        .map(
+                          (id) =>
+                            finance.accounts.find((account) => account.id === id)?.name ??
+                            "Unavailable account",
+                        )
+                        .join(", ")
+                    : "None selected";
+                return preferenceValueLabel(value, key);
+              }}
+            />
+          </>
+        }
+        onReset={(scope) =>
+          saveAccountPreferences.mutate({ [financeAccountPreferenceKeys[scope]]: null })
+        }
+        onChange={(scope, id, checked) => {
+          saveAccountPreferences.mutate((current) => {
+            const selected = selectedFinanceAccounts(finance.accounts, scope, current);
+            return {
+              [financeAccountPreferenceKeys[scope]]: checked
+                ? [...new Set([...selected, id])]
+                : selected.filter((selectedId) => selectedId !== id),
+            };
+          });
         }}
         onOpenChange={(open) => !open && setScopeDialog(null)}
         scope={scopeDialog}
@@ -1246,8 +1755,35 @@ export function FinancesPage() {
         statuses={budgetStatus.data}
         transactions={finance.transactions}
       />
-      {formError ? <InlineError error={formError} /> : null}
     </div>
+  );
+}
+
+function FinancePlaybookCard({ data }: { data: FinancePlaybookResponse | undefined }) {
+  if (!data) return null;
+  return (
+    <ShadcnCard>
+      <ShadcnCardHeader>
+        <ShadcnCardTitle>Wealth-building priorities</ShadcnCardTitle>
+        <ShadcnCardDescription>
+          Approved nohmi Finance playbook {data.playbook.version} ·{" "}
+          {data.assessment.readiness.replace("_", " ")}
+        </ShadcnCardDescription>
+      </ShadcnCardHeader>
+      <ShadcnCardContent className="grid gap-3">
+        <ol className="grid gap-2 text-sm">
+          {data.playbook.steps.map((step) => (
+            <li className="flex gap-3" key={step.id}>
+              <span className="text-muted-foreground tabular-nums">{step.rank}.</span>
+              <span>{step.title}</span>
+            </li>
+          ))}
+        </ol>
+        {data.assessment.blockers.length > 0 ? (
+          <p className="text-muted-foreground text-sm">Next: {data.assessment.blockers[0]}</p>
+        ) : null}
+      </ShadcnCardContent>
+    </ShadcnCard>
   );
 }
 
@@ -1284,106 +1820,118 @@ function FinanceMetric({
   );
 }
 
-function FinanceWealthSummaryCard({
+function FinanceCurrentPosition({
   cash,
-  investments,
-  onConfigure,
+  onConfigureCash,
+  onConfigureSpend,
+  reviewCount,
+  spentThisMonth,
   wealth,
 }: {
   cash: number;
-  investments: number;
-  onConfigure: (scope: "cash" | "investments") => void;
+  onConfigureCash: () => void;
+  onConfigureSpend: () => void;
+  reviewCount: number;
+  spentThisMonth: number;
   wealth: FinanceWealthSummary;
 }) {
+  const reviewLabel = `Review ${reviewCount} ${reviewCount === 1 ? "decision" : "decisions"}`;
+  const metrics = [
+    { label: "Cash tracked", onClick: onConfigureCash, value: cash },
+    { label: "Spent this month", onClick: onConfigureSpend, value: spentThisMonth },
+    { label: "Net worth", value: wealth.netWorth },
+  ];
+
   return (
-    <section className="grid gap-4 md:grid-cols-4" aria-label="Wealth summary">
-      <FinanceMetric label="Net worth" value={formatMoney(wealth.netWorth)} />
-      <FinanceMetric
-        label="Investments"
-        onClick={() => onConfigure("investments")}
-        value={formatMoney(investments)}
-      />
-      <FinanceMetric label="Cash" onClick={() => onConfigure("cash")} value={formatMoney(cash)} />
-      <FinanceMetric
-        detail={
-          wealth.statedAnnualIncome === null
-            ? "Observed in the trailing 12 months"
-            : `${formatMoney(wealth.observedAnnualIncome)} observed in the trailing 12 months`
-        }
-        label={wealth.incomeBasis === "stated" ? "Stated annual income" : "Observed annual income"}
-        value={formatMoney(wealth.annualIncome)}
-      />
+    <section aria-label="Current financial position">
+      <ShadcnCard>
+        <ShadcnCardHeader>
+          <ShadcnCardTitle>Financial position</ShadcnCardTitle>
+          <ShadcnCardDescription>
+            Current balances and posted activity for this month.
+          </ShadcnCardDescription>
+          <ShadcnCardAction>
+            <div className="flex items-center gap-2">
+              <ShadcnButton asChild size="sm" variant="outline">
+                <Link to="/finances/accounts">Open accounts</Link>
+              </ShadcnButton>
+              {reviewCount > 0 ? (
+                <ShadcnButton asChild size="sm">
+                  <Link to="/finances/review">{reviewLabel}</Link>
+                </ShadcnButton>
+              ) : (
+                <ShadcnBadge variant="secondary">Nothing to review</ShadcnBadge>
+              )}
+            </div>
+          </ShadcnCardAction>
+        </ShadcnCardHeader>
+        <ShadcnCardContent className="grid gap-5 sm:grid-cols-3">
+          {metrics.map((metric) => (
+            <div className="flex min-w-0 flex-col gap-1" key={metric.label}>
+              <span className="text-xs font-medium text-muted-foreground">{metric.label}</span>
+              {metric.onClick ? (
+                <ShadcnButton
+                  aria-label={`${metric.label}: configure included accounts`}
+                  className="h-auto w-fit justify-start p-0 text-2xl font-semibold tabular-nums"
+                  onClick={metric.onClick}
+                  variant="ghost"
+                >
+                  {formatMoney(metric.value)}
+                </ShadcnButton>
+              ) : (
+                <strong className="text-2xl font-semibold tabular-nums">
+                  {formatMoney(metric.value)}
+                </strong>
+              )}
+            </div>
+          ))}
+        </ShadcnCardContent>
+      </ShadcnCard>
     </section>
   );
 }
 
-function AccountScopeDialog({
-  accounts,
-  onChange,
-  onOpenChange,
-  scope,
-  selectedIds,
-  transactions,
-}: {
-  accounts: FinanceAccount[];
-  onChange: (scope: "spend" | "cash" | "investments", ids: string[]) => void;
-  onOpenChange: (open: boolean) => void;
-  scope: "spend" | "cash" | "investments" | null;
-  selectedIds: string[];
-  transactions: FinanceTransaction[];
-}) {
-  if (!scope) return null;
-  const eligible = accounts.filter(
-    (account) => scope === "spend" || account.kind === (scope === "cash" ? "cash" : "investment"),
-  );
-  const title =
-    scope === "spend" ? "Accounts included in spending" : `Accounts included in ${scope ?? ""}`;
-  const month = new Date().toISOString().slice(0, 7);
+function FinanceAtAGlance({ status }: { status: FinanceStatus }) {
+  const latestReview = status.details.latestReview;
   return (
-    <ShadcnDialog onOpenChange={onOpenChange} open={scope !== null}>
-      <ShadcnDialogContent>
-        <ShadcnDialogHeader>
-          <ShadcnDialogTitle>{title}</ShadcnDialogTitle>
-          <ShadcnDialogDescription>
-            Selections are saved for this browser session.
-          </ShadcnDialogDescription>
-        </ShadcnDialogHeader>
-        <ShadcnFieldGroup>
-          {eligible.map((account) => {
-            const value =
-              scope === "spend"
-                ? transactions
-                    .filter(
-                      (item) =>
-                        item.accountId === account.id &&
-                        item.direction === "expense" &&
-                        item.date.startsWith(month),
-                    )
-                    .reduce((sum, item) => sum + item.amount, 0)
-                : (account.balance ?? 0);
-            return (
-              <ShadcnField key={account.id} orientation="horizontal">
-                <ShadcnCheckbox
-                  checked={selectedIds.includes(account.id)}
-                  id={`scope-${scope}-${account.id}`}
-                  onCheckedChange={(checked) =>
-                    onChange(
-                      scope,
-                      checked
-                        ? [...selectedIds, account.id]
-                        : selectedIds.filter((id) => id !== account.id),
-                    )
-                  }
-                />
-                <ShadcnFieldLabel htmlFor={`scope-${scope}-${account.id}`}>
-                  {account.name} · {formatMoney(value)}
-                </ShadcnFieldLabel>
-              </ShadcnField>
-            );
-          })}
-        </ShadcnFieldGroup>
-      </ShadcnDialogContent>
-    </ShadcnDialog>
+    <section aria-label="Finance at a glance" className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      <FinanceMetric
+        detail={
+          status.details.evidence.current
+            ? "Sources are current"
+            : "Refresh sources before relying on totals"
+        }
+        label="Personal spending"
+        value={formatMoney(status.details.month.spending ?? 0)}
+      />
+      <FinanceMetric
+        detail={status.details.cashFlow.projectedLowestBalanceDate ?? "No projected low date"}
+        label="Projected low balance"
+        value={formatMoney(status.details.cashFlow.projectedLowestBalance ?? 0)}
+      />
+      <FinanceMetric
+        detail={`${status.details.reimbursements.open} open`}
+        label="Expected back"
+        value={formatMoney(status.details.reimbursements.outstanding)}
+      />
+      <ShadcnCard>
+        <ShadcnCardHeader>
+          <ShadcnCardTitle>Latest review</ShadcnCardTitle>
+          <ShadcnCardDescription>
+            {latestReview
+              ? `Completed ${formatDateOnly(latestReview.completedAt.slice(0, 10), { day: "numeric", month: "short" })}`
+              : "No completed period review yet."}
+          </ShadcnCardDescription>
+        </ShadcnCardHeader>
+        {latestReview ? (
+          <ShadcnCardContent>
+            <ShadcnButton asChild size="sm" variant="outline">
+              <Link to={`/finances/reviews/${latestReview.id}`}>Open review</Link>
+            </ShadcnButton>
+          </ShadcnCardContent>
+        ) : null}
+      </ShadcnCard>
+    </section>
   );
 }
 
@@ -1478,7 +2026,7 @@ function FinanceBudgetSummary({
   );
 }
 
-function BudgetMetricCard({
+export function BudgetMetricCard({
   aside,
   label,
   onClick,
@@ -1525,9 +2073,7 @@ function BudgetMetricCardContent({
   return (
     <span className="block">
       <span className="flex items-center justify-between gap-2">
-        <span className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
-          {label}
-        </span>
+        <span className="text-xs font-medium tracking-wide text-muted-foreground">{label}</span>
         {aside ? <span className="shrink-0">{aside}</span> : null}
       </span>
       <span
@@ -1570,60 +2116,66 @@ function FinanceMonthNavigator({
   );
 }
 
+function FinanceExportItems() {
+  return (
+    <>
+      <ShadcnDropdownMenuLabel>Raw finance data (CSV)</ShadcnDropdownMenuLabel>
+      <ShadcnDropdownMenuSeparator />
+      <ShadcnDropdownMenuItem
+        onSelect={() =>
+          void api
+            .exportFinanceData()
+            .then((value) => downloadFinanceCsv("transactions", value.transactions))
+        }
+      >
+        Transactions
+      </ShadcnDropdownMenuItem>
+      <ShadcnDropdownMenuItem
+        onSelect={() =>
+          void api
+            .exportFinanceData()
+            .then((value) => downloadFinanceCsv("accounts", value.accounts))
+        }
+      >
+        Accounts
+      </ShadcnDropdownMenuItem>
+      <ShadcnDropdownMenuItem
+        onSelect={() =>
+          void api.exportFinanceData().then((value) => downloadFinanceCsv("budgets", value.budgets))
+        }
+      >
+        Budget plan
+      </ShadcnDropdownMenuItem>
+      <ShadcnDropdownMenuItem
+        onSelect={() =>
+          void api
+            .exportFinanceData()
+            .then((value) => downloadFinanceCsv("categories", value.categories))
+        }
+      >
+        Categories
+      </ShadcnDropdownMenuItem>
+    </>
+  );
+}
+
 function FinanceExportMenu() {
   return (
     <ShadcnDropdownMenu>
       <ShadcnDropdownMenuTrigger asChild>
         <ShadcnButton size="sm" variant="outline">
           <DownloadIcon data-icon="inline-start" />
-          Export data
+          Export
         </ShadcnButton>
       </ShadcnDropdownMenuTrigger>
       <ShadcnDropdownMenuContent align="end">
-        <ShadcnDropdownMenuLabel>Raw finance data (CSV)</ShadcnDropdownMenuLabel>
-        <ShadcnDropdownMenuSeparator />
-        <ShadcnDropdownMenuItem
-          onSelect={() =>
-            void api
-              .exportFinanceData()
-              .then((value) => downloadFinanceCsv("transactions", value.transactions))
-          }
-        >
-          Transactions
-        </ShadcnDropdownMenuItem>
-        <ShadcnDropdownMenuItem
-          onSelect={() =>
-            void api
-              .exportFinanceData()
-              .then((value) => downloadFinanceCsv("accounts", value.accounts))
-          }
-        >
-          Accounts
-        </ShadcnDropdownMenuItem>
-        <ShadcnDropdownMenuItem
-          onSelect={() =>
-            void api
-              .exportFinanceData()
-              .then((value) => downloadFinanceCsv("budgets", value.budgets))
-          }
-        >
-          Budget plan
-        </ShadcnDropdownMenuItem>
-        <ShadcnDropdownMenuItem
-          onSelect={() =>
-            void api
-              .exportFinanceData()
-              .then((value) => downloadFinanceCsv("categories", value.categories))
-          }
-        >
-          Categories
-        </ShadcnDropdownMenuItem>
+        <FinanceExportItems />{" "}
       </ShadcnDropdownMenuContent>
     </ShadcnDropdownMenu>
   );
 }
 
-function FinanceBudgetAllocationChart({
+export function FinanceBudgetAllocationChart({
   budgets,
 }: {
   budgets: Array<{ category: string; limit: number }>;
@@ -1635,9 +2187,9 @@ function FinanceBudgetAllocationChart({
   }));
   if (data.length === 0) {
     return (
-      <EmptyState icon={<CircleHelpIcon />} title="No planned categories">
+      <MaterialEmpty icon={<CircleHelpIcon />} title="No planned categories">
         Set a category limit to see its allocation.
-      </EmptyState>
+      </MaterialEmpty>
     );
   }
   return (
@@ -1726,7 +2278,7 @@ function BudgetProgress({
   );
 }
 
-function FinanceBudgetDetailDialog({
+export function FinanceBudgetDetailDialog({
   budgets,
   detail,
   month,
@@ -1748,7 +2300,9 @@ function FinanceBudgetDetailDialog({
     (item) =>
       item.date.startsWith(month) &&
       (item.direction === "expense" ||
-        (item.direction === "income" && item.category !== "INCOME" && item.category !== "OTHER")),
+        (item.direction === "income" &&
+          item.category?.toUpperCase() !== "INCOME" &&
+          item.category !== "OTHER")),
   );
   const spentByCategory = new Map<string, number>();
   for (const item of expenses) {
@@ -1807,518 +2361,146 @@ function FinanceBudgetDetailDialog({
 
   return (
     <ShadcnDialog onOpenChange={onOpenChange} open>
-      <ShadcnDialogContent className="max-h-[85vh] overflow-hidden p-0 sm:max-w-3xl">
+      <ShadcnDialogContent data-finance-dialog data-finance-size="wide" className="p-0">
         <ShadcnDialogHeader>
           <div className="p-4 pr-12">
             <ShadcnDialogTitle>{title}</ShadcnDialogTitle>
             <ShadcnDialogDescription className="mt-2">{description}</ShadcnDialogDescription>
           </div>
         </ShadcnDialogHeader>
-        <div className="app-scrollbar min-h-0 overflow-y-auto px-4 pb-4">
-          {detail.kind === "planned" ? (
-            <FinanceBudgetAllocationChart budgets={monthlyBudgets} />
-          ) : null}
-          {detail.kind === "overages" ? (
-            <details aria-label="Over-plan categories" className="rounded-md border" open>
-              <summary className="cursor-pointer px-3 py-2 text-sm font-medium">
-                Over-plan categories ({overBudgetCategories.length})
-              </summary>
-              <div className="space-y-2 border-t p-3">
-                {overBudgetCategories.length === 0 ? (
-                  <p className="text-sm text-muted-foreground">No categories are over plan.</p>
-                ) : (
-                  overBudgetCategories.map((category) => {
-                    const budget = budgetsByCategory.get(category);
-                    const overage =
-                      (authoritativeSpent.get(category) ?? spentByCategory.get(category) ?? 0) -
-                      (budget?.limit ?? 0);
-                    return (
-                      <div
-                        className="flex items-center justify-between gap-4 rounded-md border p-3"
-                        key={category}
-                      >
-                        <span className="font-medium">{transactionCategoryLabel(category)}</span>
-                        <span className="shrink-0 text-sm text-destructive">
-                          {formatMoney(overage)} over
-                        </span>
-                      </div>
-                    );
-                  })
-                )}
-              </div>
-            </details>
-          ) : null}
-          {detail.kind !== "planned" ? (
-            <details aria-label="Contributing transactions" className="mt-4 rounded-md border" open>
-              <summary className="cursor-pointer px-3 py-2 text-sm font-medium">
-                Contributing transactions ({detailTransactions.length})
-              </summary>
-              <div className="border-t">
-                {detailTransactions.length === 0 ? (
-                  <p className="p-3 text-sm text-muted-foreground">
-                    No expense transactions match this view yet.
-                  </p>
-                ) : (
-                  <ShadcnTable aria-label="Contributing transactions" className="min-w-[34rem]">
-                    <ShadcnTableHeader>
-                      <ShadcnTableRow>
-                        <ShadcnTableHead>Merchant</ShadcnTableHead>
-                        <ShadcnTableHead>Date</ShadcnTableHead>
-                        <ShadcnTableHead>Category</ShadcnTableHead>
-                        <ShadcnTableHead className="text-right">Amount</ShadcnTableHead>
-                      </ShadcnTableRow>
-                    </ShadcnTableHeader>
-                    <ShadcnTableBody>
-                      {detailTransactions.map((item) => (
-                        <ShadcnTableRow key={item.id}>
-                          <ShadcnTableCell className="font-medium">{item.merchant}</ShadcnTableCell>
-                          <ShadcnTableCell>
-                            {formatDateOnly(item.date, {
-                              day: "numeric",
-                              month: "short",
-                              year: "numeric",
-                            })}
-                          </ShadcnTableCell>
-                          <ShadcnTableCell>
-                            {transactionCategoryLabel(item.category)}
-                          </ShadcnTableCell>
-                          <ShadcnTableCell
-                            className={
-                              item.direction === "income"
-                                ? "text-right font-medium text-success"
-                                : "text-right font-medium text-destructive"
-                            }
-                          >
-                            {item.direction === "income" ? "+" : "−"}
-                            {formatMoney(item.amount)}
-                          </ShadcnTableCell>
+        <ResponsiveDialogBody>
+          <div className="app-scrollbar min-h-0 overflow-y-auto px-4 pb-4">
+            {detail.kind === "planned" ? (
+              <FinanceBudgetAllocationChart budgets={monthlyBudgets} />
+            ) : null}
+            {detail.kind === "overages" ? (
+              <details aria-label="Over-plan categories" className="rounded-md border" open>
+                <summary className="cursor-pointer px-3 py-2 text-sm font-medium">
+                  Over-plan categories ({overBudgetCategories.length})
+                </summary>
+                <div className="space-y-2 border-t p-3">
+                  {overBudgetCategories.length === 0 ? (
+                    <p className="text-sm text-muted-foreground">No categories are over plan.</p>
+                  ) : (
+                    overBudgetCategories.map((category) => {
+                      const budget = budgetsByCategory.get(category);
+                      const overage =
+                        (authoritativeSpent.get(category) ?? spentByCategory.get(category) ?? 0) -
+                        (budget?.limit ?? 0);
+                      return (
+                        <div
+                          className="flex items-center justify-between gap-4 rounded-md border p-3"
+                          key={category}
+                        >
+                          <span className="font-medium">{transactionCategoryLabel(category)}</span>
+                          <span className="shrink-0 text-sm text-destructive">
+                            {formatMoney(overage)} over
+                          </span>
+                        </div>
+                      );
+                    })
+                  )}
+                </div>
+              </details>
+            ) : null}
+            {detail.kind !== "planned" ? (
+              <details
+                aria-label="Contributing transactions"
+                className="mt-4 rounded-md border"
+                open
+              >
+                <summary className="cursor-pointer px-3 py-2 text-sm font-medium">
+                  Contributing transactions ({detailTransactions.length})
+                </summary>
+                <div className="border-t">
+                  {detailTransactions.length === 0 ? (
+                    <p className="p-3 text-sm text-muted-foreground">
+                      No expense transactions match this view yet.
+                    </p>
+                  ) : (
+                    <ShadcnTable aria-label="Contributing transactions" className="min-w-[34rem]">
+                      <ShadcnTableHeader>
+                        <ShadcnTableRow>
+                          <ShadcnTableHead>Merchant</ShadcnTableHead>
+                          <ShadcnTableHead>Date</ShadcnTableHead>
+                          <ShadcnTableHead>Category</ShadcnTableHead>
+                          <ShadcnTableHead className="text-right">Amount</ShadcnTableHead>
                         </ShadcnTableRow>
+                      </ShadcnTableHeader>
+                      <ShadcnTableBody>
+                        {detailTransactions.map((item) => (
+                          <ShadcnTableRow key={item.id}>
+                            <ShadcnTableCell className="font-medium">
+                              {item.merchant}
+                            </ShadcnTableCell>
+                            <ShadcnTableCell>
+                              {formatDateOnly(item.date, {
+                                day: "numeric",
+                                month: "short",
+                                year: "numeric",
+                              })}
+                            </ShadcnTableCell>
+                            <ShadcnTableCell>
+                              {transactionCategoryLabel(item.category)}
+                            </ShadcnTableCell>
+                            <ShadcnTableCell
+                              className={
+                                item.direction === "income"
+                                  ? "text-right font-medium text-success"
+                                  : "text-right font-medium text-destructive"
+                              }
+                            >
+                              {item.direction === "income" ? "+" : "−"}
+                              {formatMoney(item.amount)}
+                            </ShadcnTableCell>
+                          </ShadcnTableRow>
+                        ))}
+                      </ShadcnTableBody>
+                    </ShadcnTable>
+                  )}
+                </div>
+              </details>
+            ) : null}
+            {detail.kind !== "planned" ? (
+              <details aria-label="Potential allocation issues" className="mt-4 rounded-md border">
+                <summary className="cursor-pointer px-3 py-2 text-sm font-medium">
+                  <span>Potential allocation issues</span>
+                  <span className="ml-1 text-muted-foreground">({allocationSignals.length})</span>
+                </summary>
+                <div className="border-t p-3">
+                  <p className="text-sm text-muted-foreground">
+                    These are signals to review, not automatic corrections: uncategorized
+                    transactions, transactions awaiting review, or spending without a matching
+                    monthly budget.
+                  </p>
+                  {allocationSignals.length === 0 ? (
+                    <p className="mt-2 text-sm text-success">Nothing needs allocation review.</p>
+                  ) : (
+                    <ShadcnItemGroup className="mt-3">
+                      {allocationSignals.map((item) => (
+                        <ShadcnItem key={item.id} variant="outline">
+                          <ShadcnItemContent>
+                            <ShadcnItemTitle>{item.merchant}</ShadcnItemTitle>
+                            <ShadcnItemDescription>
+                              {item.needsReview
+                                ? "Needs category review"
+                                : item.category
+                                  ? "No monthly limit"
+                                  : "Uncategorized"}
+                            </ShadcnItemDescription>
+                          </ShadcnItemContent>
+                          <ShadcnItemActions>{formatMoney(item.amount)}</ShadcnItemActions>
+                        </ShadcnItem>
                       ))}
-                    </ShadcnTableBody>
-                  </ShadcnTable>
-                )}
-              </div>
-            </details>
-          ) : null}
-          {detail.kind !== "planned" ? (
-            <details aria-label="Potential allocation issues" className="mt-4 rounded-md border">
-              <summary className="cursor-pointer px-3 py-2 text-sm font-medium">
-                <span>Potential allocation issues</span>
-                <span className="ml-1 text-muted-foreground">({allocationSignals.length})</span>
-              </summary>
-              <div className="border-t p-3">
-                <p className="text-sm text-muted-foreground">
-                  These are signals to review, not automatic corrections: uncategorized
-                  transactions, transactions awaiting review, or spending without a matching monthly
-                  budget.
-                </p>
-                {allocationSignals.length === 0 ? (
-                  <p className="mt-2 text-sm text-success">Nothing needs allocation review.</p>
-                ) : (
-                  <ShadcnItemGroup className="mt-3">
-                    {allocationSignals.map((item) => (
-                      <ShadcnItem key={item.id} variant="outline">
-                        <ShadcnItemContent>
-                          <ShadcnItemTitle>{item.merchant}</ShadcnItemTitle>
-                          <ShadcnItemDescription>
-                            {item.needsReview
-                              ? "Needs category review"
-                              : item.category
-                                ? "No monthly limit"
-                                : "Uncategorized"}
-                          </ShadcnItemDescription>
-                        </ShadcnItemContent>
-                        <ShadcnItemActions>{formatMoney(item.amount)}</ShadcnItemActions>
-                      </ShadcnItem>
-                    ))}
-                  </ShadcnItemGroup>
-                )}
-              </div>
-            </details>
-          ) : null}
-        </div>
+                    </ShadcnItemGroup>
+                  )}
+                </div>
+              </details>
+            ) : null}
+          </div>
+        </ResponsiveDialogBody>
       </ShadcnDialogContent>
     </ShadcnDialog>
-  );
-}
-
-function FinanceAgentGuidancePanel({
-  activating,
-  activationEligible,
-  error,
-  loading,
-  onActivate,
-  profileStatus,
-  setup,
-}: {
-  activating: boolean;
-  activationEligible: boolean;
-  error: Error | null;
-  loading: boolean;
-  onActivate: () => void;
-  profileStatus: "active" | "draft" | null;
-  setup: FinanceGuidedSetupContext | undefined;
-}) {
-  const approvedProfile = setup?.guidance.approvedProfile ?? null;
-  const draftProposal = setup?.guidance.draftProposal ?? null;
-  const guidanceStatus =
-    approvedProfile && draftProposal
-      ? "Active + draft"
-      : approvedProfile
-        ? "Active"
-        : draftProposal || profileStatus === "draft"
-          ? "Draft"
-          : "Not configured";
-  const availableWorkflows =
-    setup?.suggestedWorkflows.filter((workflow) => workflow.available).length ?? 0;
-  const humanOnlyActionLabels =
-    setup?.humanOnlyActions
-      .map((action) => financeHumanOnlyActionLabels[action])
-      .filter((label): label is string => Boolean(label)) ?? [];
-  return (
-    <ShadcnCard>
-      <ShadcnCardHeader>
-        <ShadcnCardTitle>Agent guidance</ShadcnCardTitle>
-        <ShadcnCardDescription>
-          Durable source meanings, review preferences, terminology, thresholds, and safety
-          constraints for Claude, Codex, and other scoped hosts.
-        </ShadcnCardDescription>
-        <ShadcnCardAction>
-          <ShadcnBadge variant={approvedProfile ? "default" : "secondary"}>
-            {guidanceStatus}
-          </ShadcnBadge>
-        </ShadcnCardAction>
-      </ShadcnCardHeader>
-      <ShadcnCardContent className="flex flex-col gap-4">
-        {loading ? <Spinner label="Loading Finance agent guidance" /> : null}
-        {error ? <InlineError error={error} /> : null}
-        {setup ? (
-          <ShadcnItemGroup>
-            <ShadcnItem size="sm" variant="muted">
-              <ShadcnItemContent>
-                <ShadcnItemTitle>Sources ready</ShadcnItemTitle>
-                <ShadcnItemDescription>
-                  {setup.accountSources.length} account
-                  {setup.accountSources.length === 1 ? "" : "s"} available for a short,
-                  example-based interview. Profile source meanings guide interpretation; they do not
-                  restrict the accounts an authorized token can read.
-                </ShadcnItemDescription>
-              </ShadcnItemContent>
-            </ShadcnItem>
-            <ShadcnItem size="sm" variant="muted">
-              <ShadcnItemContent>
-                <ShadcnItemTitle>Suggested workflows</ShadcnItemTitle>
-                <ShadcnItemDescription>
-                  {availableWorkflows} available now. Ledger health and evidence come before
-                  categorization, cash-flow, or monthly-review guidance.
-                </ShadcnItemDescription>
-              </ShadcnItemContent>
-            </ShadcnItem>
-            <ShadcnItem size="sm" variant="muted">
-              <ShadcnItemContent>
-                <ShadcnItemTitle>Human-only boundaries</ShadcnItemTitle>
-                <ShadcnItemDescription>
-                  {humanOnlyActionLabels.length > 0
-                    ? `${humanOnlyActionLabels.join(", ")} stay in Finance.`
-                    : "Consequential finance actions stay in Finance."}
-                </ShadcnItemDescription>
-              </ShadcnItemContent>
-              <ShadcnItemActions>
-                <ShadcnButton asChild size="sm" variant="outline">
-                  <Link to="/settings?section=agent-connections">Connect an agent</Link>
-                </ShadcnButton>
-              </ShadcnItemActions>
-            </ShadcnItem>
-            {approvedProfile ? (
-              <ShadcnItem size="sm" variant="muted">
-                <ShadcnItemContent>
-                  <ShadcnItemTitle>Active approved guidance</ShadcnItemTitle>
-                  <ShadcnItemDescription>
-                    This signed-in-user-approved snapshot remains operative
-                    {draftProposal ? " while the pending draft is reviewed." : "."}
-                  </ShadcnItemDescription>
-                  <FinanceGuidanceDetails
-                    legend="Active approved Finance guidance contents"
-                    profile={approvedProfile}
-                  />
-                </ShadcnItemContent>
-              </ShadcnItem>
-            ) : null}
-            {draftProposal || profileStatus === "draft" ? (
-              <ShadcnItem size="sm" variant="muted">
-                <ShadcnItemContent>
-                  <ShadcnItemTitle>Draft activation</ShadcnItemTitle>
-                  <ShadcnItemDescription>
-                    {activationEligible
-                      ? "Review the recorded source meanings, thresholds, terminology, and safety constraints before activating this guidance."
-                      : "Add at least one owned account source to the draft before activation."}
-                  </ShadcnItemDescription>
-                  {draftProposal ? (
-                    <FinanceGuidanceDetails
-                      legend="Finance guidance draft contents"
-                      profile={draftProposal}
-                    />
-                  ) : null}
-                </ShadcnItemContent>
-                <ShadcnItemActions>
-                  <ShadcnButton
-                    disabled={!activationEligible || activating}
-                    onClick={onActivate}
-                    size="sm"
-                  >
-                    {activating ? "Activating…" : "Activate guidance"}
-                  </ShadcnButton>
-                </ShadcnItemActions>
-              </ShadcnItem>
-            ) : null}
-          </ShadcnItemGroup>
-        ) : null}
-      </ShadcnCardContent>
-    </ShadcnCard>
-  );
-}
-
-function withOccurrenceKeys(values: string[]) {
-  const occurrences = new Map<string, number>();
-  return values.map((value) => {
-    const occurrence = (occurrences.get(value) ?? 0) + 1;
-    occurrences.set(value, occurrence);
-    return { key: `${value}:${occurrence}`, value };
-  });
-}
-
-function FinanceGuidanceDetails({
-  legend,
-  profile,
-}: {
-  legend: string;
-  profile: NonNullable<FinanceGuidedSetupContext["guidance"]["approvedProfile"]>;
-}) {
-  return (
-    <fieldset className="mt-3 grid gap-3 text-sm">
-      <legend className="sr-only">{legend}</legend>
-      <div>
-        <p className="font-medium">Objective</p>
-        <p className="text-muted-foreground">{profile.objective}</p>
-      </div>
-      <div>
-        <p className="font-medium">Summary</p>
-        <p className="text-muted-foreground">{profile.summary}</p>
-      </div>
-      <div>
-        <p className="font-medium">Safety and operating instructions</p>
-        {profile.instructions.length > 0 ? (
-          <ul className="list-disc pl-5 text-muted-foreground">
-            {withOccurrenceKeys(profile.instructions).map(({ key, value }) => (
-              <li key={key}>{value}</li>
-            ))}
-          </ul>
-        ) : (
-          <p className="text-muted-foreground">None recorded.</p>
-        )}
-      </div>
-      <div>
-        <p className="font-medium">Account meanings</p>
-        {profile.sourceContexts.length > 0 ? (
-          <ul className="list-disc pl-5 text-muted-foreground">
-            {profile.sourceContexts.map((source) => (
-              <li key={source.sourceId}>
-                {source.sourceLabel} — {source.purpose}
-                {source.notes ? ` — ${source.notes}` : ""}
-              </li>
-            ))}
-          </ul>
-        ) : (
-          <p className="text-muted-foreground">None recorded.</p>
-        )}
-      </div>
-      <div>
-        <p className="font-medium">Categories</p>
-        <p className="text-muted-foreground">
-          {profile.categories.length > 0
-            ? profile.categories
-                .map((category) => `${category.label}: ${category.description}`)
-                .join("; ")
-            : "None recorded."}
-        </p>
-      </div>
-      <div>
-        <p className="font-medium">Preferences</p>
-        <p className="text-muted-foreground">
-          {Object.keys(profile.preferences).length > 0
-            ? Object.entries(profile.preferences)
-                .map(([key, value]) => `${key}: ${String(value)}`)
-                .join("; ")
-            : "None recorded."}
-        </p>
-      </div>
-    </fieldset>
-  );
-}
-
-function FinancialProfilePanel({
-  accounts,
-  form,
-  onChange,
-  onSave,
-  saving,
-}: {
-  accounts: FinanceAccount[];
-  form: {
-    effectiveDate: string;
-    employer: string;
-    employmentType: "" | "contract" | "full_time" | "part_time" | "self_employed" | "unemployed";
-    expectedNetPay: string;
-    grossAnnualIncome: string;
-    nextPayday: string;
-    payAccountId: string;
-    payFrequency: "" | "biweekly" | "irregular" | "monthly" | "semimonthly" | "weekly";
-    role: string;
-  };
-  onChange: React.Dispatch<React.SetStateAction<typeof form>>;
-  onSave: () => void;
-  saving: boolean;
-}) {
-  return (
-    <ShadcnCard>
-      <ShadcnCardHeader>
-        <ShadcnCardTitle>Financial profile</ShadcnCardTitle>
-        <ShadcnCardDescription>
-          Your private baseline for paycheck and cash-flow checks. It is never inferred as a job
-          change without your confirmation.
-        </ShadcnCardDescription>
-        <ShadcnCardAction>
-          <ShadcnButton disabled={saving} onClick={onSave}>
-            {saving ? "Saving…" : "Save profile"}
-          </ShadcnButton>
-        </ShadcnCardAction>
-      </ShadcnCardHeader>
-      <ShadcnCardContent>
-        <ShadcnFieldGroup className="grid gap-4 md:grid-cols-2">
-          <ShadcnField>
-            <ShadcnFieldLabel htmlFor="finance-employer">Employer</ShadcnFieldLabel>
-            <ShadcnInput
-              id="finance-employer"
-              onChange={(event) =>
-                onChange((value) => ({ ...value, employer: event.target.value }))
-              }
-              value={form.employer}
-            />
-          </ShadcnField>
-          <ShadcnField>
-            <ShadcnFieldLabel htmlFor="finance-role">Role</ShadcnFieldLabel>
-            <ShadcnInput
-              id="finance-role"
-              onChange={(event) => onChange((value) => ({ ...value, role: event.target.value }))}
-              value={form.role}
-            />
-          </ShadcnField>
-          <ShadcnField>
-            <ShadcnFieldLabel htmlFor="finance-employment-type">Employment type</ShadcnFieldLabel>
-            <ShadcnNativeSelect
-              id="finance-employment-type"
-              onChange={(event) =>
-                onChange((value) => ({
-                  ...value,
-                  employmentType: event.target.value as typeof form.employmentType,
-                }))
-              }
-              value={form.employmentType}
-            >
-              <NativeSelectOption value="">Not set</NativeSelectOption>
-              <NativeSelectOption value="full_time">Full time</NativeSelectOption>
-              <NativeSelectOption value="part_time">Part time</NativeSelectOption>
-              <NativeSelectOption value="contract">Contract</NativeSelectOption>
-              <NativeSelectOption value="self_employed">Self-employed</NativeSelectOption>
-              <NativeSelectOption value="unemployed">Not employed</NativeSelectOption>
-            </ShadcnNativeSelect>
-          </ShadcnField>
-          <ShadcnField>
-            <ShadcnFieldLabel htmlFor="finance-effective-date">Effective date</ShadcnFieldLabel>
-            <ShadcnInput
-              id="finance-effective-date"
-              onChange={(event) =>
-                onChange((value) => ({ ...value, effectiveDate: event.target.value }))
-              }
-              type="date"
-              value={form.effectiveDate}
-            />
-          </ShadcnField>
-          <ShadcnField>
-            <ShadcnFieldLabel htmlFor="finance-gross-income">Gross annual income</ShadcnFieldLabel>
-            <ShadcnInput
-              id="finance-gross-income"
-              inputMode="decimal"
-              onChange={(event) =>
-                onChange((value) => ({ ...value, grossAnnualIncome: event.target.value }))
-              }
-              placeholder="0.00"
-              value={form.grossAnnualIncome}
-            />
-          </ShadcnField>
-          <ShadcnField>
-            <ShadcnFieldLabel htmlFor="finance-net-pay">Expected net paycheck</ShadcnFieldLabel>
-            <ShadcnInput
-              id="finance-net-pay"
-              inputMode="decimal"
-              onChange={(event) =>
-                onChange((value) => ({ ...value, expectedNetPay: event.target.value }))
-              }
-              placeholder="0.00"
-              value={form.expectedNetPay}
-            />
-          </ShadcnField>
-          <ShadcnField>
-            <ShadcnFieldLabel htmlFor="finance-pay-frequency">Pay frequency</ShadcnFieldLabel>
-            <ShadcnNativeSelect
-              id="finance-pay-frequency"
-              onChange={(event) =>
-                onChange((value) => ({
-                  ...value,
-                  payFrequency: event.target.value as typeof form.payFrequency,
-                }))
-              }
-              value={form.payFrequency}
-            >
-              <NativeSelectOption value="">Not set</NativeSelectOption>
-              <NativeSelectOption value="weekly">Weekly</NativeSelectOption>
-              <NativeSelectOption value="biweekly">Every two weeks</NativeSelectOption>
-              <NativeSelectOption value="semimonthly">Twice monthly</NativeSelectOption>
-              <NativeSelectOption value="monthly">Monthly</NativeSelectOption>
-              <NativeSelectOption value="irregular">Irregular</NativeSelectOption>
-            </ShadcnNativeSelect>
-          </ShadcnField>
-          <ShadcnField>
-            <ShadcnFieldLabel htmlFor="finance-next-payday">Next payday</ShadcnFieldLabel>
-            <ShadcnInput
-              id="finance-next-payday"
-              onChange={(event) =>
-                onChange((value) => ({ ...value, nextPayday: event.target.value }))
-              }
-              type="date"
-              value={form.nextPayday}
-            />
-          </ShadcnField>
-          <ShadcnField>
-            <ShadcnFieldLabel htmlFor="finance-pay-account">Pay account</ShadcnFieldLabel>
-            <ShadcnNativeSelect
-              id="finance-pay-account"
-              onChange={(event) =>
-                onChange((value) => ({ ...value, payAccountId: event.target.value }))
-              }
-              value={form.payAccountId}
-            >
-              <NativeSelectOption value="">Not set</NativeSelectOption>
-              {accounts.map((account) => (
-                <NativeSelectOption key={account.id} value={account.id}>
-                  {account.institution} · {account.name}
-                </NativeSelectOption>
-              ))}
-            </ShadcnNativeSelect>
-          </ShadcnField>
-        </ShadcnFieldGroup>
-      </ShadcnCardContent>
-    </ShadcnCard>
   );
 }
 
@@ -2496,7 +2678,7 @@ function CashflowPanel({
   );
 }
 
-function SubscriptionsPanel({
+export function SubscriptionsPanel({
   items,
   onUpdate,
 }: {
@@ -2558,9 +2740,9 @@ function SubscriptionsPanel({
               </ShadcnItem>
             ))
           ) : (
-            <EmptyState icon={<CircleHelpIcon />} title="No subscriptions detected">
+            <MaterialEmpty icon={<CircleHelpIcon />} title="No subscriptions detected">
               We need at least three consistent charges to suggest a subscription.
-            </EmptyState>
+            </MaterialEmpty>
           )}
         </ShadcnItemGroup>
       </ShadcnCardContent>
@@ -2568,68 +2750,39 @@ function SubscriptionsPanel({
   );
 }
 
-function FinanceOverviewLinks({ reviewCount }: { reviewCount: number }) {
-  const links: Array<{ description: string; label: string; path: string }> = [
-    {
-      description: "Set your expected income, pay cadence, and private employment baseline.",
-      label: "Financial profile",
-      path: "/finances/profile",
-    },
-    {
-      description:
-        "See verified income, upcoming obligations, alerts, and your safe-to-spend forecast.",
-      label: "Cash flow",
-      path: "/finances/cashflow",
-    },
-    {
-      description: "Review recurring services and take action on subscription changes.",
-      label: "Subscriptions",
-      path: "/finances/subscriptions",
-    },
-    {
-      description: "See pending activity, transfer candidates, duplicates, and coverage gaps.",
-      label: "Ledger health",
-      path: "/finances/health",
-    },
-    {
-      description: reviewCount
-        ? `${reviewCount} transactions need a category.`
-        : "No categories need attention.",
-      label: "Review queue",
-      path: "/finances/review",
-    },
-    {
-      description: "See balances, sync status, and account connections.",
-      label: "Accounts",
-      path: "/finances/accounts",
-    },
-    {
-      description: "Set category limits and monitor monthly progress.",
-      label: "Budgets",
-      path: "/finances/budgets",
-    },
-    {
-      description: "Browse transactions or add a manual entry.",
-      label: "Transactions",
-      path: "/finances/transactions",
-    },
-  ];
+function FinanceLedgerHealthDisclosure({ health }: { health: FinanceLedgerHealth }) {
+  const affectedChecks = [
+    health.unresolvedReviews,
+    health.candidateTransfers,
+    health.possibleDuplicates,
+    health.pendingTransactions,
+    health.staleAccounts,
+    health.balanceOnlyAccounts,
+    health.missingProvenance,
+  ].filter((count) => count > 0).length;
+  const checkLabel = `${affectedChecks} ledger ${affectedChecks === 1 ? "check" : "checks"}`;
+
   return (
-    <section aria-label="Finance workspaces" className="grid gap-4 md:grid-cols-2">
-      {links.map((item) => (
-        <ShadcnCard key={item.path}>
-          <ShadcnCardHeader>
-            <ShadcnCardTitle>{item.label}</ShadcnCardTitle>
-            <ShadcnCardDescription>{item.description}</ShadcnCardDescription>
-            <ShadcnCardAction>
-              <ShadcnButton asChild size="sm" variant="outline">
-                <Link to={item.path}>Open {item.label.toLowerCase()}</Link>
-              </ShadcnButton>
-            </ShadcnCardAction>
-          </ShadcnCardHeader>
-        </ShadcnCard>
-      ))}
-    </section>
+    <ShadcnCollapsible asChild>
+      <section aria-label="Ledger health" className="rounded-xl border px-4 py-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex min-w-0 items-center gap-2">
+            <h2 className="text-sm font-medium">Ledger health</h2>
+            <ShadcnBadge variant={affectedChecks > 0 ? "destructive" : "secondary"}>
+              {affectedChecks > 0 ? `${affectedChecks} need attention` : "All checks clear"}
+            </ShadcnBadge>
+          </div>
+          <ShadcnCollapsibleTrigger asChild>
+            <ShadcnButton size="sm" variant="outline">
+              Review {checkLabel}
+            </ShadcnButton>
+          </ShadcnCollapsibleTrigger>
+        </div>
+        <ShadcnCollapsibleContent className="pt-4">
+          <FinanceLedgerHealthCard health={health} />
+        </ShadcnCollapsibleContent>
+      </section>
+    </ShadcnCollapsible>
   );
 }
 
@@ -2685,10 +2838,19 @@ function FinanceLedgerHealthCard({ health }: { health: FinanceLedgerHealth }) {
 }
 
 function FinanceTransactionsTable({
+  accounts,
+  pageIndex,
+  pageSize,
+  onPageSizeChange,
+  categories,
+  categoryReadState,
+  selectionDisabled = false,
+  reloadQueryKey,
   hasPreviousPage,
   isCategorizing,
   isLoading,
   nextCursor,
+  onBreakdown,
   onCategorize,
   onNextPage,
   onPreviousPage,
@@ -2696,45 +2858,87 @@ function FinanceTransactionsTable({
   sort,
   transactions,
 }: {
+  accounts: FinanceAccount[];
+  pageIndex: number;
+  pageSize: number;
+  onPageSizeChange: (size: number) => void;
+  categories: FinanceCategory[];
+  categoryReadState: FinanceCategoryReadState;
+  selectionDisabled?: boolean;
+  reloadQueryKey?: QueryKey | undefined;
   hasPreviousPage: boolean;
   isCategorizing: boolean;
   isLoading: boolean;
   nextCursor: string | null;
+  onBreakdown: (transaction: FinanceTransaction) => void;
   onCategorize: (transaction: FinanceTransaction) => void;
   onNextPage: () => void;
   onPreviousPage: () => void;
-  onSort: (sortBy: FinanceTransactionQuery["sortBy"]) => void;
+  onSort?: ((sortBy: FinanceTransactionQuery["sortBy"]) => void) | undefined;
   sort: {
     sortBy: FinanceTransactionQuery["sortBy"];
     sortDirection: FinanceTransactionQuery["sortDirection"];
   };
   transactions: FinanceTransaction[];
 }) {
-  const [expandedTransactionId, setExpandedTransactionId] = useState<string | null>(null);
-  const columns = useMemo<Array<ColumnDef<FinanceTransaction>>>(
+  const session = usePreferenceSession(useQueryClient());
+  const selection = useFinanceBulkSelection(transactions, selectionDisabled || isCategorizing);
+  const presentation = useFinancePresentationParams();
+  const view = presentation.get("view") === "cards" ? "cards" : "table";
+  const group = view === "cards" ? presentation.get("group") : null;
+  const groups = useMemo(
+    () =>
+      group === "category"
+        ? groupFinanceTransactionsByCategory(transactions, categories, categoryReadState)
+        : groupTransactions(transactions, group),
+    [transactions, group, categories, categoryReadState],
+  );
+  const groupedTransactions = useMemo(() => groups.flatMap((entry) => entry.items), [groups]);
+  const groupHeadings = new Map(
+    groups
+      .filter((entry) => entry.label)
+      .map((entry) => [
+        entry.items[0]?.id,
+        `${group === "date" ? formatTransactionDate(entry.label) : entry.label} (${entry.items.length})`,
+      ]),
+  );
+  const [selectedTransaction, setSelectedTransaction] = useState<FinanceTransaction | null>(null);
+  const [contextTransaction, setContextTransaction] = useState<FinanceTransaction | null>(null);
+  const columns = useMemo<Array<DataColumn<FinanceTransaction>>>(
     () => [
       {
-        accessorKey: "date",
-        cell: ({ getValue }) => formatTransactionDate(getValue<string>()),
-        header: () => (
-          <TransactionSortButton label="Date" onSort={onSort} sort={sort} sortBy="date" />
-        ),
+        id: "date",
+        label: "Date",
+        width: 140,
+        value: (item) => item.date,
+        cell: (item) => <DateDisplay value={item.date} />,
+        header: <TransactionSortButton label="Date" onSort={onSort} sort={sort} sortBy="date" />,
       },
       {
-        accessorKey: "merchant",
-        cell: ({ row }) => {
-          const item = row.original;
+        id: "merchant",
+        label: "Merchant",
+        primary: true,
+        width: 280,
+        value: (item) => item.merchant,
+        cell: (item) => {
           const isKnownMerchant = item.merchantId !== null && item.merchantId !== undefined;
           return (
             <div className="flex min-w-0 items-center gap-2">
               {isKnownMerchant ? (
-                <span aria-label="Merchant entity found" role="img" title="Merchant entity found">
-                  <CircleCheckIcon
-                    aria-hidden="true"
-                    className="shrink-0 text-muted-foreground"
-                    data-icon="inline-start"
-                  />
-                </span>
+                <UiTooltip>
+                  <TooltipTrigger asChild>
+                    <span aria-label="Merchant entity found" role="img">
+                      <MerchantIcon
+                        aria-hidden="true"
+                        className="shrink-0 text-muted-foreground"
+                        data-icon="inline-start"
+                      />
+                    </span>
+                  </TooltipTrigger>
+                  <TooltipContent>
+                    Matched to a merchant record. Categories can still need review.
+                  </TooltipContent>
+                </UiTooltip>
               ) : (
                 <span
                   aria-label="Merchant entity needs review"
@@ -2748,7 +2952,7 @@ function FinanceTransactionsTable({
                   />
                 </span>
               )}
-              <div className="min-w-0">
+              <div className="flex min-w-0 items-center gap-2">
                 <p className="truncate font-medium" title={item.merchant}>
                   {item.merchant}
                 </p>
@@ -2756,30 +2960,37 @@ function FinanceTransactionsTable({
             </div>
           );
         },
-        header: () => (
+        header: (
           <TransactionSortButton label="Merchant" onSort={onSort} sort={sort} sortBy="merchant" />
         ),
       },
       {
-        accessorFn: (item) => transactionCategoryLabel(item.category),
         id: "category",
-        cell: ({ getValue }) => (
-          <ShadcnBadge className="max-w-full truncate" title={getValue<string>()} variant="outline">
-            {getValue<string>()}
+        label: "Category",
+        width: 140,
+        value: (item) => financeTransactionCategoryLabel(item, categories, categoryReadState),
+        cell: (item) => (
+          <ShadcnBadge
+            className="max-w-full truncate"
+            title={financeTransactionCategoryLabel(item, categories, categoryReadState)}
+            variant="outline"
+          >
+            {financeTransactionCategoryLabel(item, categories, categoryReadState)}
           </ShadcnBadge>
         ),
-        header: "Category",
       },
       {
-        accessorKey: "amount",
-        cell: ({ row }) => (
-          <span
-            className={`font-medium tabular-nums ${transactionAmountTone(row.original.direction)}`}
-          >
-            {formatTransactionAmount(row.original.amount, row.original.direction)}
+        id: "amount",
+        label: "Amount",
+        width: 130,
+        align: "right",
+        value: (item) => formatTransactionAmount(item.amount, item.direction),
+        cell: (item) => (
+          <span className={`font-medium tabular-nums ${transactionAmountTone(item.direction)}`}>
+            {formatTransactionAmount(item.amount, item.direction)}
           </span>
         ),
-        header: () => (
+        header: (
           <TransactionSortButton
             align="right"
             label="Amount"
@@ -2790,130 +3001,226 @@ function FinanceTransactionsTable({
         ),
       },
       {
-        cell: ({ row }) => {
-          const isExpanded = expandedTransactionId === row.original.id;
-          return (
-            <ShadcnButton
-              aria-controls={`transaction-details-${row.original.id}`}
-              aria-expanded={isExpanded}
-              onClick={() => setExpandedTransactionId(isExpanded ? null : row.original.id)}
-              size="sm"
-              variant="ghost"
-            >
-              {isExpanded ? "Hide" : "Details"}
-              {isExpanded ? (
-                <ChevronUpIcon data-icon="inline-end" />
-              ) : (
-                <ChevronDownIcon data-icon="inline-end" />
-              )}
-            </ShadcnButton>
-          );
-        },
-        enableSorting: false,
-        header: "",
-        id: "details",
+        id: "status",
+        label: "Status",
+        width: 80,
+        align: "center",
+        value: (item) => (item.pending ? "Pending" : "Posted"),
+        cell: (item) => (
+          <UiTooltip>
+            <TooltipTrigger asChild>
+              <button type="button" aria-label={item.pending ? "Pending" : "Posted"}>
+                {item.pending ? (
+                  <ClockIcon aria-hidden="true" className="size-4" />
+                ) : (
+                  <CircleCheckIcon aria-hidden="true" className="size-4" />
+                )}
+              </button>
+            </TooltipTrigger>
+            <TooltipContent>{item.pending ? "Pending — not yet posted" : "Posted"}</TooltipContent>
+          </UiTooltip>
+        ),
       },
     ],
-    [expandedTransactionId, onSort, sort],
+    [onSort, sort, categories, categoryReadState],
   );
-  const table = useReactTable({
-    columns,
-    data: transactions,
-    getCoreRowModel: getCoreRowModel(),
-    getRowId: (row) => row.id,
-    manualSorting: true,
-  });
 
-  if (isLoading)
-    return (
-      <div className="flex min-h-48 items-center justify-center">
-        <Spinner />
-      </div>
-    );
+  if (isLoading) return <ContentSkeleton label="Loading transactions" rows={5} />;
 
   if (transactions.length === 0)
     return (
-      <EmptyState icon={<CircleCheckIcon />} title="No transactions yet">
+      <MaterialEmpty icon={<CircleCheckIcon />} title="No transactions yet">
         Add one manually now; connected providers will populate this ledger after sync.
-      </EmptyState>
+      </MaterialEmpty>
     );
 
   return (
     <div className="flex flex-col gap-3">
-      <ShadcnTable aria-label="Transactions" className="min-w-[33rem] table-fixed">
-        <ShadcnTableHeader>
-          {table.getHeaderGroups().map((headerGroup) => (
-            <ShadcnTableRow key={headerGroup.id}>
-              {headerGroup.headers.map((header) => (
-                <ShadcnTableHead
-                  className={transactionTableColumnClass(header.column.id)}
-                  key={header.id}
-                >
-                  {header.isPlaceholder
-                    ? null
-                    : flexRender(header.column.columnDef.header, header.getContext())}
-                </ShadcnTableHead>
-              ))}
-            </ShadcnTableRow>
+      {view === "cards" ? (
+        <FinanceBulkCategorization
+          selection={selection}
+          categories={categories}
+          reloadQueryKey={reloadQueryKey}
+        />
+      ) : null}
+      {groupHeadings.size > 0 && (hasPreviousPage || nextCursor) ? (
+        <p className="text-xs text-muted-foreground">Grouped within this page</p>
+      ) : null}
+      {view === "cards" ? (
+        <ShadcnItemGroup className="gap-3">
+          {groupedTransactions.map((transaction) => (
+            <Fragment key={transaction.id}>
+              {groupHeadings.has(transaction.id) ? (
+                <h2 className="mt-3 text-sm font-medium">{groupHeadings.get(transaction.id)}</h2>
+              ) : null}
+              <TransactionContextMenu
+                transaction={transaction}
+                onSplit={() => onBreakdown(transaction)}
+                onContext={() => setContextTransaction(transaction)}
+                onCategorize={() => onCategorize(transaction)}
+              >
+                <li className="flex min-w-0 list-none items-center gap-3">
+                  <div className="flex min-h-11 min-w-11 items-center justify-center">
+                    {selection.control(transaction)}
+                  </div>
+                  <button
+                    type="button"
+                    className="w-full rounded-lg text-left outline-none focus-visible:[&_[data-slot=item]]:border-foreground/50"
+                    aria-label={`Open ${transaction.merchant} transaction`}
+                    onClick={() => setSelectedTransaction(transaction)}
+                  >
+                    <FinanceTransactionItem
+                      presentation
+                      title={transaction.merchant}
+                      amount={transaction.amount}
+                      direction={transaction.direction}
+                      description={formatTransactionDate(transaction.date)}
+                      category={financeTransactionCategoryLabel(
+                        transaction,
+                        categories,
+                        categoryReadState,
+                      )}
+                      status={transaction.pending ? "pending" : undefined}
+                    />
+                  </button>
+                </li>
+              </TransactionContextMenu>
+            </Fragment>
           ))}
-        </ShadcnTableHeader>
-        <ShadcnTableBody>
-          {table.getRowModel().rows.map((row) => {
-            const isExpanded = expandedTransactionId === row.original.id;
-            return (
-              <Fragment key={row.id}>
-                <ShadcnTableRow data-state={isExpanded ? "selected" : undefined}>
-                  {row.getVisibleCells().map((cell) => (
-                    <ShadcnTableCell
-                      className={transactionTableColumnClass(cell.column.id)}
-                      key={cell.id}
-                    >
-                      {flexRender(cell.column.columnDef.cell, cell.getContext())}
-                    </ShadcnTableCell>
-                  ))}
-                </ShadcnTableRow>
-                {isExpanded ? (
-                  <ShadcnTableRow id={`transaction-details-${row.original.id}`}>
-                    <ShadcnTableCell
-                      className="whitespace-normal"
-                      colSpan={row.getVisibleCells().length}
-                    >
-                      <TransactionDetails
-                        isCategorizing={isCategorizing}
-                        onCategorize={onCategorize}
-                        transaction={row.original}
-                      />
-                    </ShadcnTableCell>
-                  </ShadcnTableRow>
-                ) : null}
-              </Fragment>
-            );
-          })}
-        </ShadcnTableBody>
-      </ShadcnTable>
-      <div className="flex items-center justify-between gap-3 border-t pt-3">
-        <p className="font-mono text-xs text-muted-foreground">
-          {transactions.length} transactions
-        </p>
-        <div className="flex items-center gap-2">
-          <ShadcnButton
-            disabled={!hasPreviousPage}
-            onClick={onPreviousPage}
-            size="sm"
-            variant="outline"
-          >
-            Previous
-          </ShadcnButton>
-          <ShadcnButton
-            disabled={nextCursor === null}
-            onClick={onNextPage}
-            size="sm"
-            variant="outline"
-          >
-            Next
-          </ShadcnButton>
-        </div>
-      </div>
+        </ShadcnItemGroup>
+      ) : (
+        <DataTable
+          rows={groupedTransactions}
+          columns={columns}
+          rowId={(transaction) => transaction.id}
+          rowLabel={(transaction) => `Open ${transaction.merchant} transaction`}
+          onOpen={setSelectedTransaction}
+          storageKey={`${session.owner ?? "anonymous"}:finance-transactions`}
+          menuItems={<FinanceExportItems />}
+          label="Transactions"
+          fileName="transactions.csv"
+          selectionControls={{
+            header: selection.selectPage,
+            cell: selection.control,
+            selected: selection.selected,
+            clear: selection.clear,
+            selectPage: selection.selectAll,
+            locked: selection.locked,
+            actions: (
+              <FinanceBulkCategorization
+                contextual
+                selection={selection}
+                categories={categories}
+                reloadQueryKey={reloadQueryKey}
+              />
+            ),
+          }}
+          renderRow={(transaction, children) => (
+            <TransactionContextMenu
+              key={transaction.id}
+              transaction={transaction}
+              onSplit={() => onBreakdown(transaction)}
+              onContext={() => setContextTransaction(transaction)}
+              onCategorize={() => onCategorize(transaction)}
+            >
+              {children}
+            </TransactionContextMenu>
+          )}
+        />
+      )}
+      {selectedTransaction ? (
+        <ResponsiveDialog open onOpenChange={(open) => !open && setSelectedTransaction(null)}>
+          <ResponsiveDialogContent data-finance-dialog data-finance-size="wide">
+            <ResponsiveDialogHeader>
+              <ResponsiveDialogTitle>{selectedTransaction.merchant}</ResponsiveDialogTitle>
+            </ResponsiveDialogHeader>
+            <ResponsiveDialogBody>
+              <ImportBody>
+                <p
+                  className={`text-2xl font-semibold tabular-nums ${transactionAmountTone(selectedTransaction.direction)}`}
+                >
+                  {formatTransactionAmount(
+                    selectedTransaction.amount,
+                    selectedTransaction.direction,
+                  )}
+                </p>
+                <p className="text-sm text-muted-foreground">
+                  <DateDisplay value={selectedTransaction.date} /> ·{" "}
+                  {financeTransactionCategoryLabel(
+                    selectedTransaction,
+                    categories,
+                    categoryReadState,
+                  )}{" "}
+                  · {selectedTransaction.pending ? "Pending" : "Posted"}
+                </p>
+                <TransactionDetails
+                  transaction={selectedTransaction}
+                  isCategorizing={isCategorizing}
+                  onBreakdown={onBreakdown}
+                  onCategorize={onCategorize}
+                  hideActions
+                />
+                <TransactionDateEditor
+                  key={selectedTransaction.id}
+                  transaction={selectedTransaction}
+                  manual={
+                    accounts.find((account) => account.id === selectedTransaction.accountId)
+                      ?.provider === "manual"
+                  }
+                  onSaved={() => setSelectedTransaction(null)}
+                />
+                <div className="flex flex-wrap gap-2">
+                  <ShadcnButton
+                    variant="outline"
+                    onClick={() => {
+                      onBreakdown(selectedTransaction);
+                      setSelectedTransaction(null);
+                    }}
+                  >
+                    Split purchase
+                  </ShadcnButton>
+                  <ShadcnButton
+                    variant="outline"
+                    onClick={() => {
+                      setContextTransaction(selectedTransaction);
+                      setSelectedTransaction(null);
+                    }}
+                  >
+                    {selectedTransaction.notes ? "Edit context" : "Add context"}
+                  </ShadcnButton>
+                  <ShadcnButton
+                    variant="outline"
+                    onClick={() => {
+                      onCategorize(selectedTransaction);
+                      setSelectedTransaction(null);
+                    }}
+                  >
+                    {selectedTransaction.category || selectedTransaction.categoryId
+                      ? "Recategorize"
+                      : "Categorize"}
+                  </ShadcnButton>
+                </div>
+              </ImportBody>
+            </ResponsiveDialogBody>
+          </ResponsiveDialogContent>
+        </ResponsiveDialog>
+      ) : null}
+      {contextTransaction ? (
+        <TransactionContextEditor
+          transaction={contextTransaction}
+          onClose={() => setContextTransaction(null)}
+        />
+      ) : null}
+      <TablePagination
+        pageIndex={pageIndex}
+        pageSize={pageSize}
+        count={transactions.length}
+        hasNext={nextCursor !== null}
+        pending={selectionDisabled}
+        onPrevious={onPreviousPage}
+        onNext={onNextPage}
+        onPageSizeChange={onPageSizeChange}
+      />
     </div>
   );
 }
@@ -2927,50 +3234,43 @@ function TransactionSortButton({
 }: {
   align?: "right";
   label: string;
-  onSort: (sortBy: FinanceTransactionQuery["sortBy"]) => void;
+  onSort?: ((sortBy: FinanceTransactionQuery["sortBy"]) => void) | undefined;
   sort: {
     sortBy: FinanceTransactionQuery["sortBy"];
     sortDirection: FinanceTransactionQuery["sortDirection"];
   };
   sortBy: FinanceTransactionQuery["sortBy"];
 }) {
+  if (!onSort) return <span>{label}</span>;
   const isActive = sort.sortBy === sortBy;
-  const Icon = !isActive ? SortIcon : sort.sortDirection === "asc" ? ArrowUpIcon : ArrowDownIcon;
   return (
-    <ShadcnButton
+    <SortTrigger
       aria-label={`Sort by ${label.toLowerCase()}`}
       className={align === "right" ? "ml-auto" : "-ml-2"}
       onClick={() => onSort(sortBy)}
-      size="sm"
-      variant="ghost"
-    >
-      {label}
-      <Icon aria-hidden="true" data-icon="inline-end" />
-    </ShadcnButton>
+      label={label}
+      direction={isActive ? sort.sortDirection : undefined}
+    />
   );
 }
 
-function transactionTableColumnClass(columnId: string) {
-  return {
-    amount: "w-24 text-right",
-    category: "w-24",
-    date: "w-20",
-    details: "w-20 text-right",
-    merchant: "w-44",
-  }[columnId];
-}
-
-function TransactionDetails({
+export function TransactionDetails({
+  canAddContext = false,
+  hideActions = false,
   isCategorizing,
+  onBreakdown,
   onCategorize,
   transaction,
 }: {
+  canAddContext?: boolean;
+  hideActions?: boolean;
   isCategorizing: boolean;
+  onBreakdown: (transaction: FinanceTransaction) => void;
   onCategorize: (transaction: FinanceTransaction) => void;
   transaction: FinanceTransaction;
 }) {
   return (
-    <dl className="grid gap-x-6 gap-y-3 py-1 text-sm sm:grid-cols-2 lg:grid-cols-4">
+    <dl className="grid min-w-0 gap-x-6 gap-y-3 py-2 text-sm [grid-template-columns:repeat(auto-fit,minmax(min(100%,9rem),1fr))]">
       <TransactionDetail label="Direction" value={directionLabel(transaction.direction)} />
       <TransactionDetail
         label="Confidence"
@@ -2982,15 +3282,28 @@ function TransactionDetails({
         value={transaction.rawMerchant ?? transaction.merchant}
       />
       {transaction.notes ? <TransactionDetail label="Notes" value={transaction.notes} /> : null}
-      {transaction.needsReview ? (
-        <div className="flex items-end">
-          <ShadcnButton
-            disabled={isCategorizing}
-            onClick={() => onCategorize(transaction)}
-            size="sm"
-          >
-            Categorize
+      {!hideActions ? (
+        <div className="col-span-full flex min-w-0 flex-wrap items-end gap-2">
+          <ShadcnButton onClick={() => onBreakdown(transaction)} size="sm" variant="outline">
+            Split purchase
           </ShadcnButton>
+          {canAddContext &&
+          transaction.needsReview &&
+          !transaction.pending &&
+          !transaction.categoryId &&
+          !transaction.category &&
+          (transaction.direction === "expense" || transaction.direction === "income") ? (
+            <AddTransactionContext key={transaction.id} transactionId={transaction.id} />
+          ) : null}
+          {transaction.needsReview ? (
+            <ShadcnButton
+              disabled={isCategorizing}
+              onClick={() => onCategorize(transaction)}
+              size="sm"
+            >
+              Categorize
+            </ShadcnButton>
+          ) : null}
         </div>
       ) : null}
     </dl>
@@ -3008,7 +3321,7 @@ function TransactionDetail({ label, value }: { label: string; value: string }) {
   );
 }
 
-function FinanceReviewItems({
+export function FinanceReviewItems({
   cases,
   isPending,
   onApprove,
@@ -3025,9 +3338,9 @@ function FinanceReviewItems({
 }) {
   if (cases.length === 0)
     return (
-      <EmptyState icon={<CircleCheckIcon />} title="Nothing needs your judgment">
+      <MaterialEmpty icon={<CircleCheckIcon />} title="Nothing needs your judgment">
         New uncertain transactions will appear here with the evidence behind each suggestion.
-      </EmptyState>
+      </MaterialEmpty>
     );
   return (
     <ShadcnItemGroup>
@@ -3101,15 +3414,48 @@ function FinanceTextField({
   onChange: (value: string) => void;
   value: string;
 }) {
+  const name =
+    (
+      {
+        "finance-institution": "institution",
+        "finance-account": "name",
+        "finance-balance": "balance",
+        "finance-merchant": "merchant",
+        "finance-amount": "amount",
+        "finance-category": "category",
+        "finance-budget-category": "category",
+        "finance-budget-limit": "limit",
+      } as Record<string, string>
+    )[id] ?? id;
+  const required = [
+    "finance-institution",
+    "finance-account",
+    "finance-merchant",
+    "finance-amount",
+    "finance-budget-category",
+    "finance-budget-limit",
+  ].includes(id);
   return (
     <ShadcnField>
       <ShadcnFieldLabel htmlFor={id}>{label}</ShadcnFieldLabel>
-      <ShadcnInput
-        id={id}
-        inputMode={inputMode}
-        onChange={(event) => onChange(event.target.value)}
-        value={value}
-      />
+      {inputMode === "decimal" ? (
+        <CurrencyInput
+          id={id}
+          name={name}
+          required={required}
+          value={value}
+          min={id === "finance-balance" ? Number.NEGATIVE_INFINITY : 0.01}
+          onValueChange={onChange}
+        />
+      ) : (
+        <ShadcnInput
+          id={id}
+          name={name}
+          required={required}
+          value={value}
+          onChange={(event) => onChange(event.target.value)}
+        />
+      )}
     </ShadcnField>
   );
 }
@@ -3128,7 +3474,7 @@ function downloadFinanceCsv(name: string, rows: Array<Record<string, unknown>>) 
   const href = URL.createObjectURL(blob);
   const link = document.createElement("a");
   link.href = href;
-  link.download = `personal-os-finances-${name}-${new Date().toISOString().slice(0, 10)}.csv`;
+  link.download = `nohmi-finances-${name}-${new Date().toISOString().slice(0, 10)}.csv`;
   link.click();
   URL.revokeObjectURL(href);
 }
@@ -3137,39 +3483,12 @@ function accountKindLabel(kind: "cash" | "investment" | "debt" | "other") {
   return { cash: "Cash", debt: "Debt", investment: "Investment", other: "Other asset" }[kind];
 }
 
-function readSessionAccountScope(scope: "spend" | "cash" | "investments"): string[] | null {
-  try {
-    const value: unknown = JSON.parse(
-      sessionStorage.getItem(`finance-account-scope:${scope}`) ?? "null",
-    );
-    return Array.isArray(value) && value.every((item) => typeof item === "string") ? value : null;
-  } catch {
-    return null;
-  }
-}
-
 function formatTransactionDate(value: string) {
   return formatDateOnly(value, {
     day: "numeric",
     month: "short",
     year: "numeric",
   });
-}
-
-function transactionCategoryLabel(category: string | null) {
-  if (category === null) return "Uncategorized";
-  const providerLabels: Record<string, string> = {
-    FOOD_AND_DRINK: "Food & Drink",
-    GENERAL_MERCHANDISE: "Shopping",
-    TRANSFER_IN: "Transfers",
-    TRANSFER_OUT: "Transfers",
-  };
-  if (providerLabels[category]) return providerLabels[category];
-  return category
-    .toLowerCase()
-    .split(/[_-]+/)
-    .map((word) => `${word.slice(0, 1).toUpperCase()}${word.slice(1)}`)
-    .join(" ");
 }
 
 function directionLabel(direction: FinanceTransaction["direction"]) {
@@ -3195,4 +3514,13 @@ function transactionAmountTone(direction: FinanceTransaction["direction"]) {
 
 function FinancePageSkeleton() {
   return <WorkspaceSkeleton kind="finances" />;
+}
+
+function TransactionSurface({ section, children }: { section: string; children: ReactNode }) {
+  if (section === "transactions") return <div className="min-w-0">{children}</div>;
+  return (
+    <ShadcnCard hidden={section !== "review"} className="min-w-0">
+      {children}
+    </ShadcnCard>
+  );
 }

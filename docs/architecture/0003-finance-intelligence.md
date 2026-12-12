@@ -11,6 +11,45 @@ pending, duplicated, or represent movement between accounts rather than a new
 purchase. The product also needs to surface pay, subscriptions, bills, and
 cash-flow guidance without an agent silently changing a user's financial record.
 
+## Finance stewardship intent
+
+Finances is a workspace with a steward, not merely a transaction store and collection of MCP tools.
+The target Finance steward combines the useful disciplines of a bookkeeper, accountant/controller,
+financial planner, investment analyst, auditor, and coach to keep a living financial ledger
+trustworthy and useful. It owns four continuous loops:
+
+- **close:** synchronize, reconcile, deduplicate, classify, annotate, and account for a selected
+  period;
+- **plan:** maintain budgets, income, recurring obligations, cash flow, savings, investments,
+  liabilities, net worth, and goals from the closed ledger;
+- **advise:** explain current health, trends, tradeoffs, risks, relevant market context, and
+  evidence-backed options aligned with the person's goals; and
+- **learn:** turn answers into one-off decisions or explicitly approved reusable rules, re-evaluate
+  affected evidence, and avoid asking the same resolved question again.
+
+Every maintenance turn produces a durable period review containing its scope and evidence cutoff,
+source freshness, work completed, budget and financial-health position, outstanding questions,
+learned or proposed rules, recommendations, and recovery or next-maintenance links. It must state
+partial or blocked outcomes honestly. It may provide informational guidance but cannot move money,
+trade, pay bills, file taxes, invent missing facts, or claim a licensed professional relationship.
+
+This is the target product contract described by
+[`Workspace stewardship`](../product/workspace-stewardship.md). The remainder of this ADR
+also records currently established Finance invariants. Code, tests, migrations, deployed evidence,
+and the implementation log—not this target statement alone—determine which stewardship
+capabilities are shipped.
+
+The shipped maintenance path prepares a durable candidate before it changes the
+canonical ledger. A connected agent must page through every candidate item and
+submit all checks in the versioned Finance challenge rubric. Findings can keep,
+remove, replace, or turn an item into a bounded question. Candidate revision,
+source revisions, run fences, and challenge coverage are revalidated before
+settlement. Bypass off queues one `maintenance_turn` approval for the challenged
+candidate; bypass on commits the same challenged candidate. Both paths resume
+the same durable run, verify the resulting ledger, and publish one immutable
+period review. A retry resumes the recorded checkpoint rather than reconstructing
+an agent-authored workflow.
+
 ## Decision
 
 The Finance vertical slice owns its data model, API route module, typed client,
@@ -30,13 +69,31 @@ seams are:
 - `apps/web/src/features/finances` for the user interface.
 
 All finance endpoints require `finances:read` for reads and `finances:write`
-for mutations. Provider connection, import, account, budget, financial-profile,
-and income-stream administration remain human-only. Permanent merchant rules
-and ambiguous-transfer confirmation also require an interactive human session.
-Finance MCP is proposal/read-only for ledger and review work: categorization
-application, recurring and alert state, merchant changes, manual transactions,
-and review resolution all require a signed-in Ilo user at the API route. A
-scoped agent may create or refresh shared attention for one owned transaction
+for mutations. A Finance write token may mutate the accounting ledger, financial
+profile, income data, and budget plans through the same API and audit path;
+budgets are not human-only. Registered execution operations additionally require explicit
+`finances:execute` and enabled review bypass: these include account administration, synchronization,
+activation, contextual-question creation and action-review decisions. MCP exposes imports and a
+hosted provider-consent handoff; provider login/MFA remains owner-controlled. Agents cannot change
+bypass or their own grants, move money, trade or pay bills. Each supported Finance
+semantic mutation, including insight refresh, returns `applied`, `pending_review`,
+or `needs_input`, derived by the API from evidence, confidence and ambiguity
+checks, ownership, revisions, policy, and the signed-in user's persisted app-only
+bypass setting. Bypass controls only queue-versus-apply after preparation; it
+never overrides evidence, confidence, or ambiguous-transfer protections. The
+Finance review routes require exact current work references; explicitly authorized execution agents
+may approve or dismiss eligible queued actions through those same domain services.
+Agents may apply a permanent merchant-learning rule only through an explicitly
+prepared categorization action, under those same checks. A scoped same-user
+agent may list pending questions through bounded public descriptors.
+`answer_finance_question` accepts only the requested bounded fields as evidence
+and prepares the durable original action again; Task 3 retains the server-owned
+apply-versus-review disposition. An authorized same-user `finances:write` agent
+may answer a maintenance-generated question, while an ordinary agent answer is
+limited to its originating agent. Typed reimbursement answers may conditionally
+classify allocations or create/match an internal reimbursement case, but never
+move money or initiate an external payment. The deprecated
+`resolve_finance_review` alias only translates legacy categorization answers. A scoped agent may create or refresh shared attention for one owned transaction
 through the Finance-owned endpoint. That endpoint locks the transaction,
 derives its material source from the account and current transaction revision,
 deduplicates the open transaction/kind pair, and audits atomically; generic
@@ -49,12 +106,12 @@ financial profile. Its `sourceContexts` are canonical Finance account IDs, not
 arbitrary labels, and the API rejects duplicates, stale accounts, and accounts
 owned by another user. They are interpretation guidance, not account-level
 authorization; token scopes determine access. Source-empty Finance domain
-profiles may remain drafts. An agent may save a draft, but activation requires
-a signed-in user, an exact profile version, and at least one owned account
-source. Guided setup exposes active guidance separately from an unapproved
-draft proposal; draft text is untrusted and non-operative until signed-in
-activation. A durable approval snapshot preserves the last signed-in approved
-version when an agent later saves a revised draft, so pending text cannot erase
+profiles may remain drafts. An agent may save a draft; activation requires an exact profile
+version and at least one owned account source, plus either a signed-in user or explicit
+Finance execution authority with enabled bypass. Guided setup exposes active guidance separately from an unapproved
+draft proposal; draft text is untrusted and non-operative until authorized activation.
+A durable approval snapshot records the approving user or agent and its approval source,
+and preserves the last approved version when an agent later saves a revised draft, so pending text cannot erase
 or masquerade as operative guidance. Finance preference keys use explicit units: confidence is a 0–1
 fraction, scalar currency thresholds require the current USD planning
 currency, and `recurringAmountChangePercent` is percentage points (`20` means
@@ -94,24 +151,24 @@ omits transaction amounts, merchants, notes, and rationales so an `audit:read`
 grant does not imply `finances:read`. Transfer confirmation uses the same
 transactional path.
 
-The pre-existing synchronous batch endpoint still has no durable batch entity:
+The synchronous categorization batch endpoint still has no durable batch entity:
 process loss or request abandonment can occur between individually committed
-decisions. This PR does not widen that risk—the route is now human-only,
-workers are bounded, and each returned decision is atomic—but durable
+decisions. Agent calls receive the same apply-or-review disposition as other
+semantic writes, workers are bounded, and each returned decision is atomic, but durable
 lost-response recovery remains a bounded follow-up. Only exact per-decision
 replays are idempotent today; the synchronous batch itself is not advertised as
-idempotent or exposed through MCP. Durable batch work should add a client
+idempotent. Durable batch work should add a client
 idempotency key, a `finance_categorization_batches` record, per-decision terminal
 state, an endpoint to query or resume unfinished work, and abort-aware scheduling
 with a process-loss integration test.
 
 The defensive service path for an agent-attributed category review requires the
 accepted proposal confidence and transaction `updatedAt`, then applies the same
-proposal, policy, and stale-revision checks as batch categorization. Public
-agent routes do not expose review resolution. Interactive users may resolve a
-current review directly, but must submit its displayed transaction revision;
-the apply transaction locks the open review so concurrent signed-in decisions
-cannot both commit. Ambiguous transfer confirmation remains human-only.
+proposal, policy, and stale-revision checks as batch categorization. Explicit review execution uses
+`finances:execute` plus enabled bypass and preserves agent attribution. Both owner and authorized
+agent decisions submit the displayed transaction revision; the apply transaction locks the open
+review so concurrent decisions cannot both commit. Ordinary categorization proposals still cannot
+silently confirm an ambiguous transfer.
 
 An exact retry of an unchanged below-threshold decision reuses the existing
 open review and deferred evidence. The result reports `replayed: true` and does
@@ -129,6 +186,15 @@ versus expense correctly; leaving candidate state clears any transfer group.
 Pending transactions remain distinct from posted spending.
 They may be organized provisionally, but cannot create classification evidence
 or permanent merchant learning before posting.
+
+Plaid transaction synchronization is item-atomic. The Provider Item owns the
+sole authoritative opaque cursor; account cursor fields are compatibility
+shadows only. Missing or divergent legacy shadows force a null-cursor replay,
+never timestamp-based cursor inference. A sync projects deltas for every owned
+sibling account, then advances the Item cursor and compatibility shadows only
+after every page payload has committed. A window or exact maintenance target may narrow later
+reconciliation, categorization, questions, and cash-flow health work; it never
+narrows the raw provider item projection or discards a sibling delta.
 
 ## Income, recurring activity, and cash flow
 
@@ -163,6 +229,13 @@ and matched debt payments, while unresolved candidates remain visible for
 review. Planned, spent, and remaining values therefore use the same ledger
 selection rules across overview, budget, export, and MCP surfaces.
 
+Transaction allocations are the canonical personal-spending projection for
+mixed purchases. Their exact cents must sum to the transaction, may separate
+personal and reimbursable treatment, and retain invalidated history as evidence.
+Reimbursement cases are internal ledger records only: expected, partial,
+received, overdue, needs-input, or cancelled. Matching a posted credit changes
+the accounting projection; it never initiates or claims an external payment.
+
 The budget-pace endpoint returns every cell in the selected calendar period and
 an `asOf` day. A `blank` cell deliberately represents future, missing,
 unbudgeted, or no-activity time; the UI renders all of those with the same
@@ -175,14 +248,24 @@ destructive colors, while neutral activity is muted.
 Read tools expose guided-setup readiness, the durable shared profile, overview,
 ledger health, transactions, budgets, merchants, review queue, wealth, and cash
 flow. Agents should inspect guided context, ledger health, and relevant
-transactions before offering financial guidance. Categorization exposes only a
-read-scoped proposal tool; a signed-in person applies the current decision in
-Finance. Proposal pages use the ledger's opaque cursor and read paths never
-materialize merchant/category enrichment. Direct category edits, merchant
-changes, review decisions, recurring state, alerts, and manual transactions are
-absent from MCP and guarded as human-only API routes. Agents must not turn an
-ambiguous result into a category, transfer, subscription, or permanent rule on
-their own.
+transactions before offering financial guidance. Categorization retains a
+read-scoped proposal tool, and proposal pages use the ledger's opaque cursor;
+read paths never materialize merchant/category enrichment. Finance also exposes
+write-scoped tools for ledger, profile, income, and budget mutations. The API
+continues to enforce ownership, revisions, policy, transactions, and audit, and
+returns `applied`, `pending_review`, or `needs_input` for every supported semantic
+mutation, including insight refresh. MCP cannot enable bypass or execute external financial
+activity. Registered account, provider-handoff and review execution paths require their explicit
+grants and standing authorization; provider login/MFA remains outside the agent boundary. Bypass never waives evidence,
+confidence, or ambiguity checks. Agents can apply an explicitly prepared permanent
+merchant-learning rule through categorization only after those checks. The
+account-list read accepts bounded name/institution, kind, status, and inclusion filters and returns
+the API-owned planning totals and trust disclosures. MCP forwards that typed result and does not
+reimplement provider classification, ownership weighting, debt signs, exclusion, or duplicate
+logic. The scoped question list returns bounded public descriptors; an originating agent
+may answer a question with only its requested bounded fields, which are merged
+into the original action and prepared again. `resolve_finance_review` safely
+translates legacy categorization answers only.
 
 Every account-onboarding path, including Plaid exchange, provisions the stable
 default category taxonomy inside the account transaction. Category reads remain
@@ -227,6 +310,11 @@ readers treat an unapproved active row as an untrusted draft and category reads
 serve the stable taxonomy without writing.
 
 ## Consequences
+
+Receipt-aware review is transaction-specific and opt-in. Mixed retailers are
+never categorized from merchant identity alone; bounded Mail evidence is
+sanitized by the Mail owner and remains a review input, not a categorization or
+merchant rule mutation.
 
 - Totals can be traced to source transactions and reconciliation state rather
   than a UI-only calculation.

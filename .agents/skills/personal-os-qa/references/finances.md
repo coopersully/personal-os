@@ -2,9 +2,9 @@
 
 ## Fixtures and routes
 
-- Populated: `demo+full@ilo.test`
-- Empty: `qa+empty@ilo.test`
-- Recovery: `qa+recovery@ilo.test`
+- Populated: `demo+full@nohmi.test`
+- Empty: `qa+empty@nohmi.test`
+- Recovery: `qa+recovery@nohmi.test`
 - Routes: `/finances`, `/finances/transactions`, `/finances/budgets`,
   `/finances/cashflow`, `/finances/subscriptions`, `/finances/health`,
   `/finances/profile`, `/finances/review`, `/finances/accounts`

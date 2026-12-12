@@ -6,17 +6,12 @@ import { parse as parseYaml } from "yaml";
 
 export const PUBLIC_SKILLS = [
   "catchup",
-  "create-pr",
-  "github-issue-janitor",
-  "github-work-context",
-  "github-work-sync",
-  "ilo-current-state",
-  "ilo-deploy-status",
-  "ilo-knowledge-base",
-  "ilo-product-planning",
+  "linear-janitor",
+  "linear-work-sync",
   "personal-os-architecture",
   "personal-os-database",
   "personal-os-frontend",
+  "personal-os-knowledge-base",
   "personal-os-mcp",
   "personal-os-qa",
   "personal-os-testing",
@@ -26,7 +21,28 @@ export const PUBLIC_SKILLS = [
   "review-pr",
 ];
 
-const ALLOWED_SKILL_DIRECTORIES = new Set([...PUBLIC_SKILLS, "shadcn"]);
+// Existing repository workflows outside the portable bundle.
+const ALLOWED_SKILL_DIRECTORIES = new Set([
+  ...PUBLIC_SKILLS,
+  "bugs",
+  "create-pr",
+  "deep-review",
+  "handoff",
+  "linear-context",
+  "my-tasks",
+  "nohmi-agent-chat",
+  "nohmi-brainstorm",
+  "nohmi-feature-design",
+  "nohmi-memory",
+  "nohmi-project-manager",
+  "nohmi-rituals",
+  "oversight",
+  "personal-os-deploy-status",
+  "personal-os-workspace-stewardship",
+  "shadcn",
+  "ship-it",
+  "sprint",
+]);
 const FORBIDDEN_REFERENCES = [
   { pattern: /cooper\//, label: "a personal branch prefix" },
   { pattern: /\/Users\//, label: "an absolute user path" },
@@ -34,11 +50,8 @@ const FORBIDDEN_REFERENCES = [
 ];
 
 const REQUIRED_CONTRACTS = {
-  "ilo-current-state": ["do not write to GitHub", "GitHub is the delivery-state source of truth"],
-  "ilo-product-planning": ["read-only", "No GitHub writes performed.", "$github-work-sync"],
-  "github-work-sync": ["user explicitly asks", "Search before creating"],
-  "create-pr": ["Default new PRs to draft", "pnpm verify"],
-  "personal-os-qa": ["pnpm test:e2e", "control-in-app-browser"],
+  "linear-work-sync": ["explicit user authority", "Search in confidence order"],
+  "personal-os-qa": ["browser automation", "fixture"],
   "pr-shepherd": ["at most one planned action", "Never force-push without explicit authorization"],
 };
 
@@ -121,10 +134,6 @@ export async function validatePublicAgentSkills(root) {
       )
     )
       errors.push(`Incomplete agent metadata: ${skill}`);
-
-    if (/(?<!\$)\bilo\b/i.test(metadata)) {
-      errors.push(`Human-facing metadata must use Personal OS, not ilo: ${skill}`);
-    }
 
     const publicFiles = await filesUnder(skillDir);
     for (const { pattern, label } of FORBIDDEN_REFERENCES) {

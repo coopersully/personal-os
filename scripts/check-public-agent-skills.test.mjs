@@ -5,11 +5,8 @@ import path from "node:path";
 import { PUBLIC_SKILLS, validatePublicAgentSkills } from "./check-public-agent-skills.mjs";
 
 const requiredContracts = {
-  "ilo-current-state": ["do not write to GitHub", "GitHub is the delivery-state source of truth"],
-  "ilo-product-planning": ["read-only", "No GitHub writes performed.", "$github-work-sync"],
-  "github-work-sync": ["user explicitly asks", "Search before creating"],
-  "create-pr": ["Default new PRs to draft", "pnpm verify"],
-  "personal-os-qa": ["pnpm test:e2e", "control-in-app-browser"],
+  "linear-work-sync": ["explicit user authority", "Search in confidence order"],
+  "personal-os-qa": ["browser automation", "fixture"],
   "pr-shepherd": ["at most one planned action", "Never force-push without explicit authorization"],
 };
 
@@ -22,11 +19,11 @@ async function withFixture(arrange) {
       const contracts = (requiredContracts[skill] ?? []).join("\n");
       await writeFile(
         path.join(skillDir, "SKILL.md"),
-        `---\nname: ${skill}\ndescription: Use this Personal OS workflow.\n---\n\n# ${skill}\n${contracts}\n`,
+        `---\nname: ${skill}\ndescription: Use this nohmi workflow.\n---\n\n# ${skill}\n${contracts}\n`,
       );
       await writeFile(
         path.join(skillDir, "agents", "openai.yaml"),
-        'interface:\n  display_name: "Personal OS Workflow"\n  short_description: "A public workflow."\n  default_prompt: "Use this workflow."\n',
+        'interface:\n  display_name: "nohmi Workflow"\n  short_description: "A public workflow."\n  default_prompt: "Use this workflow."\n',
       );
     }
     await arrange(root);
@@ -55,7 +52,7 @@ await withFixture(async (root) => {
     root,
     ".agents",
     "skills",
-    "create-pr",
+    "catchup",
     "references",
     "example.md",
   );
@@ -67,20 +64,20 @@ await withFixture(async (root) => {
 });
 
 await withFixture(async (root) => {
-  const createPr = path.join(root, ".agents", "skills", "create-pr", "SKILL.md");
-  await writeFile(createPr, '---\nname: create-pr\ndescription: "unclosed\n---\n\n# create-pr\n');
+  const catchup = path.join(root, ".agents", "skills", "catchup", "SKILL.md");
+  await writeFile(catchup, '---\nname: catchup\ndescription: "unclosed\n---\n\n# catchup\n');
   const errors = (await validatePublicAgentSkills(root)).join("\n");
-  assert.match(errors, /Invalid YAML in create-pr\/SKILL\.md frontmatter/);
+  assert.match(errors, /Invalid YAML in catchup\/SKILL\.md frontmatter/);
 });
 
 await withFixture(async (root) => {
-  const metadata = path.join(root, ".agents", "skills", "create-pr", "agents", "openai.yaml");
+  const metadata = path.join(root, ".agents", "skills", "catchup", "agents", "openai.yaml");
   await writeFile(
     metadata,
-    'interface:\n  display_name: "Personal OS\n  short_description: "A public workflow."\n  default_prompt: "Use this workflow."\n',
+    'interface:\n  display_name: "nohmi\n  short_description: "A public workflow."\n  default_prompt: "Use this workflow."\n',
   );
   const errors = (await validatePublicAgentSkills(root)).join("\n");
-  assert.match(errors, /Invalid YAML in create-pr\/agents\/openai\.yaml/);
+  assert.match(errors, /Invalid YAML in catchup\/agents\/openai\.yaml/);
 });
 
 console.log("Public agent skills validator tests passed.");

@@ -11,18 +11,84 @@ export type ConnectorFailureCategory =
 
 export type ConnectorFailureDisposition = "operator" | "reconnect" | "retry";
 
+// Only runtime-owned codes cross the logging boundary. Never inspect exception text,
+// hostnames, addresses, URLs, stacks, or provider response bodies.
+const transportPhases = {
+  ENOTFOUND: "dns",
+  EAI_AGAIN: "dns",
+  EAI_FAIL: "dns",
+  CERT_HAS_EXPIRED: "tls",
+  CERT_NOT_YET_VALID: "tls",
+  DEPTH_ZERO_SELF_SIGNED_CERT: "tls",
+  SELF_SIGNED_CERT_IN_CHAIN: "tls",
+  UNABLE_TO_VERIFY_LEAF_SIGNATURE: "tls",
+  UNABLE_TO_GET_ISSUER_CERT_LOCALLY: "tls",
+  ERR_TLS_CERT_ALTNAME_INVALID: "tls",
+  ERR_SSL_WRONG_VERSION_NUMBER: "tls",
+  ECONNRESET: "socket",
+  ECONNREFUSED: "socket",
+  EPIPE: "socket",
+  ENETUNREACH: "socket",
+  EHOSTUNREACH: "socket",
+  UND_ERR_SOCKET: "socket",
+  ETIMEDOUT: "timeout",
+  ESOCKETTIMEDOUT: "timeout",
+  UND_ERR_CONNECT_TIMEOUT: "timeout",
+  UND_ERR_HEADERS_TIMEOUT: "timeout",
+  UND_ERR_BODY_TIMEOUT: "timeout",
+} as const;
+export type TransportCode = keyof typeof transportPhases;
+export type TransportPhase = (typeof transportPhases)[TransportCode];
+export type TransportDiagnostics = {
+  transportCode?: TransportCode | undefined;
+  transportPhase?: TransportPhase | undefined;
+};
+
+export function transportDiagnostics(error: unknown): TransportDiagnostics {
+  try {
+    const pending: unknown[] = [error];
+    const seen = new Set<unknown>();
+    for (let index = 0; index < pending.length && index < 16; index++) {
+      const value = pending[index];
+      if (!value || typeof value !== "object" || seen.has(value)) continue;
+      seen.add(value);
+      const details = value as Record<string, unknown>;
+      // Native abort/deadline timeouts have numeric DOMException code 23.
+      // Normalize that runtime shape without accepting arbitrary provider-authored names.
+      if (value instanceof DOMException && value.name === "TimeoutError" && value.code === 23) {
+        return { transportCode: "ETIMEDOUT", transportPhase: "timeout" };
+      }
+      const code = details.code;
+      if (typeof code === "string" && Object.hasOwn(transportPhases, code)) {
+        const transportCode = code as TransportCode;
+        return { transportCode, transportPhase: transportPhases[transportCode] };
+      }
+      if (pending.length < 16 && details.cause) pending.push(details.cause);
+      if (Array.isArray(details.errors))
+        pending.push(...details.errors.slice(0, 16 - pending.length));
+    }
+  } catch {
+    // Diagnostics must never replace the provider failure or interrupt settlement.
+    return {};
+  }
+  return {};
+}
+
 export class ConnectorError extends Error {
   public readonly category: ConnectorFailureCategory;
   public readonly code: string;
   public readonly disposition: ConnectorFailureDisposition;
   public readonly retryAfterMs: number | null;
   public readonly status: number | null;
+  public readonly transportCode?: TransportCode | undefined;
+  public readonly transportPhase?: TransportPhase | undefined;
 
   public constructor(input: {
     category: ConnectorFailureCategory;
     code: string;
     disposition: ConnectorFailureDisposition;
     message: string;
+    transportCause?: unknown;
     retryAfterMs?: number;
     status?: number;
   }) {
@@ -33,21 +99,57 @@ export class ConnectorError extends Error {
     this.disposition = input.disposition;
     this.retryAfterMs = input.retryAfterMs ?? null;
     this.status = input.status ?? null;
+    const diagnostic = transportDiagnostics(input.transportCause);
+    this.transportCode = diagnostic.transportCode;
+    this.transportPhase = diagnostic.transportPhase;
   }
 }
 
 export async function connectorHttpError(
   response: Response,
-  provider: "google" | "x",
+  provider: "google" | "plaid" | "x",
 ): Promise<ConnectorError> {
   const retryAfterMs = retryAfter(response.headers.get("retry-after"));
-  const googleOAuthError = provider === "google" ? await readGoogleOAuthErrorCode(response) : null;
-  if (provider !== "google" || googleOAuthError === null) {
+  const safeProviderError =
+    provider === "google"
+      ? await readGoogleErrorCode(response)
+      : provider === "plaid"
+        ? await readPlaidErrorCode(response)
+        : null;
+  if (safeProviderError === null) {
     await response.body?.cancel().catch(() => undefined);
   }
-  const label = provider === "google" ? "Google" : "X";
-  const prefix = provider === "google" ? "google" : "x";
-  if (googleOAuthError === "invalid_grant") {
+  const label = provider === "google" ? "Google" : provider === "plaid" ? "Plaid" : "X";
+  const prefix = provider;
+  if (provider === "plaid" && safeProviderError === "INVALID_API_KEYS") {
+    return new ConnectorError({
+      category: "configuration",
+      code: "plaid_configuration_invalid",
+      disposition: "operator",
+      message: "Plaid is not configured correctly.",
+      status: response.status,
+    });
+  }
+  if (provider === "plaid" && safeProviderError === "ITEM_LOGIN_REQUIRED") {
+    return new ConnectorError({
+      category: "authorization",
+      code: "plaid_authorization_failed",
+      disposition: "reconnect",
+      message: "Plaid authorization is no longer valid.",
+      status: response.status,
+    });
+  }
+  if (provider === "plaid" && safeProviderError === "RATE_LIMIT_EXCEEDED") {
+    return new ConnectorError({
+      category: "rate_limited",
+      code: "plaid_rate_limited",
+      disposition: "retry",
+      message: "Plaid is temporarily rate-limiting nohmi.",
+      ...(retryAfterMs === null ? {} : { retryAfterMs }),
+      status: response.status,
+    });
+  }
+  if (safeProviderError === "invalid_grant") {
     return new ConnectorError({
       category: "authorization",
       code: "google_authorization_failed",
@@ -57,9 +159,9 @@ export async function connectorHttpError(
     });
   }
   if (
-    googleOAuthError === "invalid_client" ||
-    googleOAuthError === "unauthorized_client" ||
-    googleOAuthError === "redirect_uri_mismatch"
+    safeProviderError === "invalid_client" ||
+    safeProviderError === "unauthorized_client" ||
+    safeProviderError === "redirect_uri_mismatch"
   ) {
     return new ConnectorError({
       category: "configuration",
@@ -67,6 +169,50 @@ export async function connectorHttpError(
       disposition: "operator",
       message: "Google is not configured correctly.",
       status: response.status,
+    });
+  }
+  if (provider === "google" && response.status === 403) {
+    if (
+      [
+        "rateLimitExceeded",
+        "userRateLimitExceeded",
+        "dailyLimitExceeded",
+        "quotaExceeded",
+      ].includes(safeProviderError ?? "")
+    ) {
+      return new ConnectorError({
+        category: "rate_limited",
+        code: "google_rate_limited",
+        disposition: "retry",
+        message: "Google is temporarily rate-limiting nohmi.",
+        status: 403,
+        ...(retryAfterMs === null ? {} : { retryAfterMs }),
+      });
+    }
+    if (safeProviderError === "insufficientPermissions") {
+      return new ConnectorError({
+        category: "authorization",
+        code: "google_permission_missing",
+        disposition: "reconnect",
+        message: "Google needs additional permissions for this capability.",
+        status: 403,
+      });
+    }
+    if (safeProviderError === "accessNotConfigured") {
+      return new ConnectorError({
+        category: "configuration",
+        code: "google_configuration_invalid",
+        disposition: "operator",
+        message: "A required Google API is not enabled.",
+        status: 403,
+      });
+    }
+    return new ConnectorError({
+      category: "rejected",
+      code: "google_permission_denied",
+      disposition: "operator",
+      message: "Google denied access to this resource.",
+      status: 403,
     });
   }
   if (response.status === 401 || response.status === 403) {
@@ -92,7 +238,7 @@ export async function connectorHttpError(
       category: "rate_limited",
       code: `${prefix}_rate_limited`,
       disposition: "retry",
-      message: `${label} is temporarily rate-limiting ilo.`,
+      message: `${label} is temporarily rate-limiting nohmi.`,
       ...(retryAfterMs === null ? {} : { retryAfterMs }),
       status: response.status,
     });
@@ -115,7 +261,22 @@ export async function connectorHttpError(
   });
 }
 
-export function classifyICloudError(service: "calendar" | "mail", error: unknown): ConnectorError {
+/** Provider naming for an IMAP/SMTP or CalDAV failure: iCloud or a generic mail server. */
+export type AppPasswordProviderBrand = { codePrefix: "icloud" | "imap"; label: string };
+export const ICLOUD_PROVIDER_BRAND: AppPasswordProviderBrand = {
+  codePrefix: "icloud",
+  label: "iCloud",
+};
+export const IMAP_PROVIDER_BRAND: AppPasswordProviderBrand = {
+  codePrefix: "imap",
+  label: "The mail server",
+};
+
+export function classifyICloudError(
+  service: "calendar" | "mail",
+  error: unknown,
+  brand: AppPasswordProviderBrand = ICLOUD_PROVIDER_BRAND,
+): ConnectorError {
   if (error instanceof ConnectorError) return error;
   const details = objectDetails(error);
   const code = typeof details?.code === "string" ? details.code.toUpperCase() : null;
@@ -130,26 +291,36 @@ export function classifyICloudError(service: "calendar" | "mail", error: unknown
   const authenticationFailed =
     details?.authenticationFailed === true ||
     status === 401 ||
-    status === 403 ||
     responseStatus === "AUTHENTICATIONFAILED" ||
     code === "AUTHENTICATIONFAILED" ||
     code === "AUTH_FAILED" ||
     code === "EAUTH";
   const label = service === "calendar" ? "Calendar" : "Mail";
+  const subject = brand.codePrefix === "icloud" ? `${brand.label} ${label}` : brand.label;
   if (authenticationFailed) {
     return new ConnectorError({
       category: "authorization",
-      code: `icloud_${service}_authorization_failed`,
+      code: `${brand.codePrefix}_${service}_authorization_failed`,
       disposition: "reconnect",
-      message: `iCloud ${label} authorization is no longer valid.`,
+      message: `${subject} authorization is no longer valid.`,
       ...(status === null ? {} : { status }),
+    });
+  }
+  if (status === 403) {
+    return new ConnectorError({
+      category: "rejected",
+      code: `${brand.codePrefix}_${service}_permission_denied`,
+      disposition: "operator",
+      message: `${brand.label} denied access to this ${label} resource.`,
+      status,
     });
   }
   return new ConnectorError({
     category: "transport",
-    code: `icloud_${service}_transport_failure`,
+    code: `${brand.codePrefix}_${service}_transport_failure`,
+    transportCause: error,
     disposition: "retry",
-    message: `iCloud ${label} is temporarily unavailable.`,
+    message: `${subject} is temporarily unavailable.`,
     ...(status === null ? {} : { status }),
   });
 }
@@ -161,11 +332,18 @@ type GoogleOAuthErrorCode =
   | "invalid_client"
   | "invalid_grant"
   | "redirect_uri_mismatch"
-  | "unauthorized_client";
+  | "unauthorized_client"
+  | "rateLimitExceeded"
+  | "userRateLimitExceeded"
+  | "dailyLimitExceeded"
+  | "quotaExceeded"
+  | "insufficientPermissions"
+  | "accessNotConfigured";
+type PlaidErrorCode = "INVALID_API_KEYS" | "ITEM_LOGIN_REQUIRED" | "RATE_LIMIT_EXCEEDED";
 
-async function readGoogleOAuthErrorCode(response: Response): Promise<GoogleOAuthErrorCode | null> {
+async function readGoogleErrorCode(response: Response): Promise<GoogleOAuthErrorCode | null> {
   if (
-    response.status !== 400 ||
+    (response.status !== 400 && response.status !== 403) ||
     !response.headers.get("content-type")?.toLowerCase().includes("application/json") ||
     !response.body
   ) {
@@ -197,6 +375,23 @@ async function readGoogleOAuthErrorCode(response: Response): Promise<GoogleOAuth
   try {
     const parsed = JSON.parse(serialized) as unknown;
     const error = objectDetails(parsed)?.error;
+    if (response.status === 403) {
+      const errors = objectDetails(error)?.errors;
+      if (!Array.isArray(errors)) return null;
+      for (const entry of errors) {
+        const reason = objectDetails(entry)?.reason;
+        if (
+          reason === "rateLimitExceeded" ||
+          reason === "userRateLimitExceeded" ||
+          reason === "dailyLimitExceeded" ||
+          reason === "quotaExceeded" ||
+          reason === "insufficientPermissions" ||
+          reason === "accessNotConfigured"
+        )
+          return reason;
+      }
+      return null;
+    }
     if (
       error === "invalid_client" ||
       error === "invalid_grant" ||
@@ -209,6 +404,53 @@ async function readGoogleOAuthErrorCode(response: Response): Promise<GoogleOAuth
     return null;
   }
   return null;
+}
+
+async function readPlaidErrorCode(response: Response): Promise<PlaidErrorCode | null> {
+  if (
+    !response.headers.get("content-type")?.toLowerCase().includes("application/json") ||
+    !response.body
+  ) {
+    return null;
+  }
+
+  const serialized = await readBoundedProviderBody(response);
+  if (serialized === null) return null;
+  try {
+    const errorCode = objectDetails(JSON.parse(serialized))?.error_code;
+    return errorCode === "INVALID_API_KEYS" ||
+      errorCode === "ITEM_LOGIN_REQUIRED" ||
+      errorCode === "RATE_LIMIT_EXCEEDED"
+      ? errorCode
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+async function readBoundedProviderBody(response: Response): Promise<string | null> {
+  let reader: ReadableStreamDefaultReader<Uint8Array> | null = null;
+  const decoder = new TextDecoder();
+  let serialized = "";
+  let bytes = 0;
+  try {
+    reader = response.body?.getReader() ?? null;
+    if (!reader) return null;
+    while (true) {
+      const chunk = await reader.read();
+      if (chunk.done) break;
+      bytes += chunk.value.byteLength;
+      if (bytes > MAX_PROVIDER_ERROR_BODY_BYTES) {
+        await reader.cancel().catch(() => undefined);
+        return null;
+      }
+      serialized += decoder.decode(chunk.value, { stream: true });
+    }
+    return serialized + decoder.decode();
+  } catch {
+    await reader?.cancel().catch(() => undefined);
+    return null;
+  }
 }
 
 function retryAfter(value: string | null): number | null {

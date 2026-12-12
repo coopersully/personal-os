@@ -1,4 +1,4 @@
-// Regenerates every raster form of the ilo application mark from the authored SVG masters in
+// Regenerates every raster form of the nohmi application mark from the authored SVG masters in
 // apps/web/public. Run after changing icon.svg or icon-maskable.svg:
 //
 //   node scripts/generate-app-mark.mjs
@@ -8,18 +8,25 @@
 // set (.icns, .ico, Windows Square*Logo, Android, iOS) is derived from a 1024px master by the
 // Tauri CLI. That master is written to a temporary directory so it never ships in the web bundle.
 import { execFileSync } from "node:child_process";
-import { mkdtemp, readFile, writeFile } from "node:fs/promises";
+import { copyFile, cp, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import { chromium } from "@playwright/test";
 
+await import("./generate-brand-lockups.mjs");
+
 const repositoryRoot = resolve(import.meta.dirname, "..");
 const publicDirectory = resolve(repositoryRoot, "apps", "web", "public");
-const staging = await mkdtemp(resolve(tmpdir(), "ilo-app-mark-"));
+const staging = await mkdtemp(resolve(tmpdir(), "nohmi-app-mark-"));
 
 const targets = [
   { source: "icon.svg", directory: publicDirectory, output: "favicon-32.png", size: 32 },
-  { source: "icon.svg", directory: publicDirectory, output: "apple-touch-icon.png", size: 180 },
+  {
+    source: "icon-maskable.svg",
+    directory: publicDirectory,
+    output: "apple-touch-icon.png",
+    size: 180,
+  },
   { source: "icon.svg", directory: publicDirectory, output: "icon-192.png", size: 192 },
   { source: "icon.svg", directory: publicDirectory, output: "icon-512.png", size: 512 },
   {
@@ -40,7 +47,7 @@ try {
       deviceScaleFactor: 1,
     });
     await page.setContent(
-      `<!doctype html><style>html,body{margin:0;padding:0}svg{display:block;width:${size}px;height:${size}px}</style>${markup}`,
+      `<!doctype html><style>html,body{margin:0;padding:0}body>svg{display:block;width:${size}px;height:${size}px}</style>${markup}`,
     );
     await writeFile(
       resolve(directory, output),
@@ -53,9 +60,42 @@ try {
   await browser.close();
 }
 
+await copyFile(
+  resolve(publicDirectory, "favicon-32.png"),
+  resolve(repositoryRoot, "apps/mobile/assets/favicon.png"),
+);
+execFileSync(process.execPath, [resolve(repositoryRoot, "apps/mobile/scripts/generate-icon.mjs")]);
+
 console.log("\nRegenerating the desktop icon set from the 1024px master...");
 const pnpmExecutable = process.platform === "win32" ? "pnpm.cmd" : "pnpm";
-execFileSync(pnpmExecutable, ["exec", "tauri", "icon", resolve(staging, "icon-1024.png")], {
-  cwd: resolve(repositoryRoot, "apps", "desktop"),
-  stdio: "inherit",
-});
+execFileSync(
+  pnpmExecutable,
+  ["exec", "tauri", "icon", "--ios-color", "#18181b", resolve(staging, "icon-1024.png")],
+  {
+    cwd: resolve(repositoryRoot, "apps", "desktop"),
+    stdio: "inherit",
+  },
+);
+
+// Tauri shares its default input between desktop and iOS. Use the opaque Expo
+// master for the Apple mobile set so the system can apply its own corner mask.
+const mobileOutput = resolve(staging, "full-bleed");
+execFileSync(
+  pnpmExecutable,
+  [
+    "exec",
+    "tauri",
+    "icon",
+    "--output",
+    mobileOutput,
+    resolve(repositoryRoot, "apps/mobile/assets/icon.png"),
+  ],
+  { cwd: resolve(repositoryRoot, "apps/desktop"), stdio: "pipe" },
+);
+await cp(
+  resolve(mobileOutput, "ios"),
+  resolve(repositoryRoot, "apps/desktop/src-tauri/icons/ios"),
+  {
+    recursive: true,
+  },
+);

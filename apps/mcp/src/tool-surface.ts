@@ -1,13 +1,15 @@
 import type { McpServer } from "@modelcontextprotocol/server";
 import type { AccessScope } from "@personal-os/domain";
 import { z } from "zod";
+import { createPersonalOsAppLinks } from "./app-links.js";
+import { financePresentationResourceUris } from "./presentation-resources.js";
 import {
   canDiscoverTool,
-  type IloToolDefinition,
-  type IloToolName,
-  iloToolCatalog,
-  iloToolPolicies,
-  iloToolStages,
+  type PersonalOsToolDefinition,
+  type PersonalOsToolName,
+  personalOsToolCatalog,
+  personalOsToolPolicies,
+  personalOsToolStages,
 } from "./tool-catalog.js";
 
 const errorSchema = z.object({
@@ -18,24 +20,26 @@ const errorSchema = z.object({
   status: z.number().optional(),
 });
 
-export const iloToolOutputSchema = z.object({
-  _ilo: z.object({
-    domain: z.string(),
-    links: z.object({
-      activity: z.url(),
-      agentAccess: z.url(),
-      approvals: z.url(),
-      recovery: z.url(),
-      today: z.url(),
+export const personalOsToolOutputSchema = z
+  .object({
+    _nohmi: z.object({
+      domain: z.string(),
+      links: z.object({
+        activity: z.url(),
+        agentAccess: z.url(),
+        approvals: z.url(),
+        recovery: z.url(),
+        today: z.url(),
+      }),
+      policy: z.enum(personalOsToolPolicies),
+      readOnly: z.boolean(),
+      stage: z.enum(personalOsToolStages),
     }),
-    policy: z.enum(iloToolPolicies),
-    readOnly: z.boolean(),
-    stage: z.enum(iloToolStages),
-  }),
-  error: errorSchema.optional(),
-  ok: z.boolean().optional(),
-  result: z.unknown().optional(),
-});
+    error: errorSchema.optional(),
+    ok: z.boolean().optional(),
+    result: z.unknown().optional(),
+  })
+  .catchall(z.unknown());
 
 type ToolRegistrationConfig = {
   _meta?: Record<string, unknown>;
@@ -59,7 +63,7 @@ type RuntimeRegisterTool = (
   callback: ToolCallback,
 ) => unknown;
 
-export type IloToolSurfaceOptions = {
+export type PersonalOsToolSurfaceOptions = {
   appBaseUrl: string;
   includeCompatibility: boolean;
   readOnly: boolean;
@@ -70,7 +74,10 @@ export type IloToolSurfaceOptions = {
  * Wrap feature-owned registrations with one deterministic discovery and result contract.
  * The proxy is intentionally narrow at runtime: feature modules only call registerTool.
  */
-export function createIloToolSurface(server: McpServer, options: IloToolSurfaceOptions): McpServer {
+export function createPersonalOsToolSurface(
+  server: McpServer,
+  options: PersonalOsToolSurfaceOptions,
+): McpServer {
   const registerTool = server.registerTool.bind(server) as unknown as RuntimeRegisterTool;
 
   return new Proxy(server, {
@@ -95,10 +102,12 @@ export function createIloToolSurface(server: McpServer, options: IloToolSurfaceO
             ...config,
             _meta: {
               ...config._meta,
-              "ilo/domain": definition.domain,
-              "ilo/policy": definition.policy,
-              "ilo/stage": definition.stage,
-              ...(definition.ui ? { ui: { resourceUri: "ui://ilo/work-surface" } } : {}),
+              "nohmi/domain": definition.domain,
+              "nohmi/policy": definition.policy,
+              "nohmi/stage": definition.stage,
+              ...(definition.presentation
+                ? { ui: { resourceUri: financePresentationResourceUris[definition.presentation] } }
+                : {}),
             },
             annotations: {
               destructiveHint:
@@ -114,11 +123,11 @@ export function createIloToolSurface(server: McpServer, options: IloToolSurfaceO
                 src: `${options.appBaseUrl}/icon-192.png`,
               },
             ],
-            outputSchema: iloToolOutputSchema,
+            outputSchema: personalOsToolOutputSchema,
           },
           async (...args: unknown[]) => {
             const raw = await callback(...args);
-            return attachIloMetadata(raw, definition, options.appBaseUrl);
+            return attachPersonalOsMetadata(raw, definition, options.appBaseUrl);
           },
         );
       };
@@ -126,15 +135,19 @@ export function createIloToolSurface(server: McpServer, options: IloToolSurfaceO
   });
 }
 
-function getToolDefinition(name: string): IloToolDefinition {
-  const definition = iloToolCatalog[name as IloToolName];
+function getToolDefinition(name: string): PersonalOsToolDefinition {
+  const definition = personalOsToolCatalog[name as PersonalOsToolName];
   if (!definition) {
-    throw new Error(`MCP tool ${name} is missing from the Ilo tool catalog.`);
+    throw new Error(`MCP tool ${name} is missing from the nohmi tool catalog.`);
   }
   return definition;
 }
 
-function attachIloMetadata(raw: unknown, definition: IloToolDefinition, appBaseUrl: string) {
+function attachPersonalOsMetadata(
+  raw: unknown,
+  definition: PersonalOsToolDefinition,
+  appBaseUrl: string,
+) {
   if (!raw || typeof raw !== "object") return raw;
   const value = raw as {
     content?: unknown;
@@ -145,15 +158,9 @@ function attachIloMetadata(raw: unknown, definition: IloToolDefinition, appBaseU
     ...value,
     structuredContent: {
       ...value.structuredContent,
-      _ilo: {
+      _nohmi: {
         domain: definition.domain,
-        links: {
-          activity: `${appBaseUrl}/activity`,
-          agentAccess: `${appBaseUrl}/settings?section=agents`,
-          approvals: `${appBaseUrl}/settings?section=agents`,
-          recovery: `${appBaseUrl}/settings?section=agents`,
-          today: `${appBaseUrl}/today`,
-        },
+        links: createPersonalOsAppLinks(appBaseUrl, definition.domain),
         policy: definition.policy,
         readOnly: definition.readOnly,
         stage: definition.stage,

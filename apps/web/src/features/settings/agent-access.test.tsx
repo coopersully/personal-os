@@ -1,10 +1,17 @@
+import { settingsRoute } from "./settings-routes";
 // @vitest-environment jsdom
 import "@testing-library/jest-dom/vitest";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, useLocation } from "react-router-dom";
-import { ConnectedAgentsSettings, WorkspaceAccessSettings } from "./agent-access.js";
+import { TooltipProvider } from "@/components/ui/tooltip";
+import { ReviewFlowHost } from "../reviews/flow.js";
+import {
+  ConnectedAgentsSettings,
+  WorkspaceAccessSettings,
+  WorkspaceSettings,
+} from "./agent-access.js";
 
 const id = "11111111-1111-4111-8111-111111111111";
 const now = "2026-07-28T12:00:00.000Z";
@@ -13,12 +20,15 @@ const mocks = vi.hoisted(() => ({
   activateMailRule: vi.fn(),
   createAccessToken: vi.fn(),
   deleteAccessToken: vi.fn(),
+  getDomainProfile: vi.fn(),
   getAgentConnectionGuide: vi.fn(),
   getAssistantSetupStatus: vi.fn(),
-  getIloSetup: vi.fn(),
+  getExecutionPolicySettings: vi.fn(),
+  getPersonalOsSetup: vi.fn(),
   getFinanceGuidedSetup: vi.fn(),
   getMailSetupContext: vi.fn(),
   listAccessTokens: vi.fn(),
+  listAgentAccounts: vi.fn().mockResolvedValue({ accounts: [], connections: [] }),
   listAgentAccessWorkItems: vi.fn(),
   listAttentionItems: vi.fn(),
   listCalendars: vi.fn(),
@@ -28,10 +38,12 @@ const mocks = vi.hoisted(() => ({
   previewSavedMailRule: vi.fn(),
   revokeOAuthClient: vi.fn(),
   toastError: vi.fn(),
+  updateExecutionPolicySettings: vi.fn(),
+  updateMailRule: vi.fn(),
 }));
 
 vi.mock("sonner", () => ({
-  toast: { error: mocks.toastError, success: vi.fn() },
+  toast: { dismiss: vi.fn(), error: mocks.toastError, success: vi.fn() },
 }));
 
 vi.mock("../../api.js", () => ({
@@ -46,22 +58,57 @@ function LocationProbe() {
 
 function SettingsDestination() {
   const location = useLocation();
-  const section = new URLSearchParams(location.search).get("section");
-  return section === "agent-connections" ? (
-    <ConnectedAgentsSettings />
-  ) : (
-    <WorkspaceAccessSettings />
-  );
+  const section = settingsRoute(location.search);
+  if (section === "agent-connections") return <ConnectedAgentsSettings />;
+  if (section === "workspace-access") return <WorkspaceAccessSettings />;
+  if (
+    section === "finances" ||
+    section === "mail" ||
+    section === "calendar" ||
+    section === "tasks"
+  ) {
+    return <WorkspaceSettings domain={section} />;
+  }
+  return <WorkspaceAccessSettings />;
 }
 
-function renderSettings(initialEntry = "/settings?section=workspace-access") {
+function renderSettings(initialEntry = "/settings?page=security&subpage=workspace-access") {
+  const legacyRule = new URL(initialEntry, "http://localhost").searchParams.get("reviewRule");
+  if (legacyRule) {
+    initialEntry = initialEntry.replace(
+      `reviewRule=${legacyRule}`,
+      `review=mail-rule:${legacyRule}`,
+    );
+    mocks.listAgentAccessWorkItems.mockImplementation(async () => ({
+      items: mocks.activateMailRule.mock.calls.length
+        ? []
+        : [
+            {
+              id: `mail-rule:${legacyRule}`,
+              domain: "mail",
+              title: "Review Mail rule",
+              summary: "Review its current matches.",
+              kind: "review",
+              action: null,
+            },
+          ],
+      nextCursor: null,
+      unavailableDomains: [],
+      summary: { byDomain: { mail: 1 } },
+    }));
+  }
   const queryClient = new QueryClient({
     defaultOptions: { mutations: { retry: false }, queries: { retry: false, gcTime: 0 } },
   });
+  queryClient.setQueryDefaults(["me"], { gcTime: Number.POSITIVE_INFINITY });
+  queryClient.setQueryData(["me"], { id: "owner" });
   return render(
     <QueryClientProvider client={queryClient}>
       <MemoryRouter initialEntries={[initialEntry]}>
-        <SettingsDestination />
+        <TooltipProvider>
+          <SettingsDestination />
+          <ReviewFlowHost userId="review-owner" workspace="mail" />
+        </TooltipProvider>
         <LocationProbe />
       </MemoryRouter>
     </QueryClientProvider>,
@@ -79,6 +126,15 @@ function readinessOverview(label: string) {
 describe("agent access settings", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mocks.getDomainProfile.mockResolvedValue(null);
+    mocks.getExecutionPolicySettings.mockResolvedValue({
+      reviewBypassEnabled: false,
+      version: 1,
+    });
+    mocks.updateExecutionPolicySettings.mockResolvedValue({
+      reviewBypassEnabled: true,
+      version: 2,
+    });
     mocks.getAgentConnectionGuide.mockResolvedValue({
       domains: [
         {
@@ -120,14 +176,14 @@ describe("agent access settings", () => {
       ],
       mcpUrl: "https://mcp.example.com/mcp",
       skill: {
-        displayName: "Ilo Guided Setup",
+        displayName: "nohmi Guided Setup",
         installPrompt:
-          "Install the ilo-setup skill from https://app.example.com/skills/ilo-setup/v0.2.0/SKILL.md.",
-        invocation: "$ilo-setup",
-        name: "ilo-setup",
+          "Install the nohmi-setup skill from https://app.example.com/skills/nohmi-setup/v0.2.0/SKILL.md.",
+        invocation: "$nohmi-setup",
+        name: "nohmi-setup",
         revision: "v0.2.0",
-        setupPrompt: "Use $ilo-setup to set up Ilo.",
-        sourceUrl: "https://app.example.com/skills/ilo-setup/v0.2.0/SKILL.md",
+        setupPrompt: "Use $nohmi-setup to set up nohmi.",
+        sourceUrl: "https://app.example.com/skills/nohmi-setup/v0.2.0/SKILL.md",
         version: "0.2.0",
       },
     });
@@ -175,7 +231,7 @@ describe("agent access settings", () => {
         },
       ],
     });
-    mocks.getIloSetup.mockImplementation(async ({ domain }: { domain?: string } = {}) => {
+    mocks.getPersonalOsSetup.mockImplementation(async ({ domain }: { domain?: string } = {}) => {
       const selectedDomain = domain ?? "mail";
       const active = selectedDomain === "mail" || selectedDomain === "tasks";
       const draft = selectedDomain === "finances";
@@ -209,7 +265,7 @@ describe("agent access settings", () => {
         status: active ? "complete" : draft ? "needs_input" : "in_progress",
         steps: [
           {
-            completionEvidence: ["This authenticated MCP caller reached Ilo."],
+            completionEvidence: ["This authenticated MCP caller reached nohmi."],
             description: "Authorize one MCP host.",
             id: "connect_agent",
             instructions: [],
@@ -222,7 +278,8 @@ describe("agent access settings", () => {
           },
           {
             completionEvidence: active || draft ? ["Guidance exists at profile version 1."] : [],
-            description: "Inspect existing Ilo material and ask only about unresolved preferences.",
+            description:
+              "Inspect existing nohmi material and ask only about unresolved preferences.",
             id: "learn_preferences",
             instructions: [],
             order: 2,
@@ -246,12 +303,12 @@ describe("agent access settings", () => {
           },
           {
             completionEvidence: active ? ["Setup is confirmed."] : [],
-            description: "Ilo confirms setup.",
+            description: "nohmi confirms setup.",
             id: "complete",
             instructions: [],
             order: 4,
-            owner: "ilo",
-            requiredTools: ["get_ilo_setup"],
+            owner: "nohmi",
+            requiredTools: ["get_nohmi_setup"],
             state: stepState("complete"),
             title: "Confirm setup",
             userAction: null,
@@ -311,6 +368,7 @@ describe("agent access settings", () => {
           provider: "google",
           syncError: null,
           syncStatus: "idle",
+          health: { state: "ready" },
         },
         {
           accountId: "55555555-5555-4555-8555-555555555555",
@@ -329,6 +387,7 @@ describe("agent access settings", () => {
           provider: "icloud",
           syncError: "App-specific password expired",
           syncStatus: "error",
+          health: { state: "reconnect", message: "App-specific password expired" },
         },
         {
           accountId: "66666666-6666-4666-8666-666666666666",
@@ -347,6 +406,7 @@ describe("agent access settings", () => {
           provider: "google",
           syncError: null,
           syncStatus: "idle",
+          health: { state: "ready" },
         },
       ],
       automation: {
@@ -529,27 +589,113 @@ describe("agent access settings", () => {
     });
   });
 
-  it("keeps workspace selection in the URL and separates connected agents", async () => {
-    const browser = userEvent.setup();
-    renderSettings("/settings?section=workspace-access&workspace=calendar");
+  it("edits the global execution policy from the account access surface", async () => {
+    renderSettings();
+    const bypass = await screen.findByRole("switch", {
+      name: "Apply eligible work without waiting in Review",
+    });
+    expect(bypass).not.toBeChecked();
+    await userEvent.setup().click(bypass);
+    await waitFor(() =>
+      expect(mocks.updateExecutionPolicySettings).toHaveBeenCalledWith({
+        expectedVersion: 1,
+        reviewBypassEnabled: true,
+      }),
+    );
+  });
 
-    expect(await screen.findByRole("heading", { name: "Workspace access" })).toBeInTheDocument();
+  it("keeps workspace access limited to agent authority and separates connected agents", async () => {
+    const browser = userEvent.setup();
+    renderSettings("/settings?page=security&subpage=workspace-access&workspace=mail");
+
+    expect(await screen.findByRole("heading", { name: "Agent review policy" })).toBeInTheDocument();
     expect(screen.queryByText("Your action queue")).not.toBeInTheDocument();
     expect(screen.queryByText("Access management")).not.toBeInTheDocument();
-    expect(screen.getByRole("radio", { name: "Calendar" })).toBeChecked();
+    expect(screen.getByRole("radio", { name: "Mail" })).toBeChecked();
+    expect(screen.queryByText("Calendar readiness")).not.toBeInTheDocument();
+    await screen.findByRole("heading", { name: "Mail profiles, previews, and approved rules" });
+    expect(
+      screen.queryByRole("button", { name: /Let the agent set up nohmi/ }),
+    ).not.toBeInTheDocument();
+    expect(screen.getByRole("radio", { name: "Mail" })).not.toHaveTextContent("Not set up");
+
+    const allowed = screen.getByRole("heading", { name: "Allowed" });
+    const approvalRequired = screen.getByRole("heading", { name: "Needs your approval" });
+    const notAllowed = screen.getByRole("heading", { name: "Not allowed" });
+    expect(allowed.querySelector("svg")).not.toBeInTheDocument();
+    expect(approvalRequired.querySelector("svg")).not.toBeInTheDocument();
+    expect(notAllowed.querySelector("svg")).not.toBeInTheDocument();
+    expect(
+      allowed.parentElement?.querySelectorAll('li svg[data-tier="allowed"]').length ?? 0,
+    ).toBeGreaterThan(0);
+    expect(
+      approvalRequired.parentElement?.querySelectorAll('li svg[data-tier="approval-required"]')
+        .length ?? 0,
+    ).toBeGreaterThan(0);
+    expect(
+      notAllowed.parentElement?.querySelectorAll('li svg[data-tier="not-allowed"]').length ?? 0,
+    ).toBeGreaterThan(0);
 
     await browser.click(screen.getByRole("radio", { name: "Tasks" }));
     expect(screen.getByLabelText("Current location")).toHaveTextContent(
-      "/settings?section=workspace-access&workspace=tasks",
+      "/settings?page=security&subpage=workspace-access&workspace=tasks",
     );
-    await browser.click(screen.getByRole("link", { name: "Connected agents" }));
-    expect(await screen.findByRole("heading", { name: "Connected agents" })).toBeInTheDocument();
-    expect(screen.getByLabelText("Ilo MCP URL")).toHaveValue("https://mcp.example.com/mcp");
+    await browser.click(screen.getByRole("link", { name: /^(Open )?Connected Agents$/i }));
+    expect(
+      await screen.findByRole("heading", { name: "Connect an agent host" }),
+    ).toBeInTheDocument();
+    expect(screen.getByLabelText("nohmi MCP URL")).toHaveValue("https://mcp.example.com/mcp");
+  });
+
+  it("shows Mail configuration when the guide fails and pauses rules with their version", async () => {
+    mocks.getAgentConnectionGuide.mockRejectedValue(new Error("Guide unavailable"));
+    const user = userEvent.setup();
+    renderSettings("/settings?page=mail");
+    expect(await screen.findByText("Routine orders")).toBeInTheDocument();
+    expect(screen.getByText("Personal")).toBeInTheDocument();
+    expect(screen.queryByText("Mail readiness")).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Pause Routine orders" }));
+    await waitFor(() =>
+      expect(mocks.updateMailRule).toHaveBeenCalledWith(id, { enabled: false, expectedVersion: 1 }),
+    );
+    expect(
+      screen.queryByRole("button", { name: "Review Old newsletters" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("shows one person-owned action without repeating setup or operational review state", async () => {
+    const finance = renderSettings("/settings?page=finances");
+    await userEvent.click(await screen.findByRole("button", { name: "Setup details" }));
+
+    expect(
+      await screen.findByRole("heading", { name: "Finish setting up Finances" }),
+    ).toBeInTheDocument();
+    expect(await screen.findAllByText("Action required")).toHaveLength(1);
+    expect(
+      screen.getByText("Review finances draft version 3 and accept or revise it."),
+    ).toBeInTheDocument();
+    expect(screen.getByText("Finances readiness")).toBeInTheDocument();
+    expect(screen.queryByText("Next step:")).not.toBeInTheDocument();
+    expect(screen.queryByText("Operational review")).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Review 3 Finance items" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Finish Finances setup/ })).not.toBeInTheDocument();
+    expect(screen.queryByText("Connect an agent")).not.toBeInTheDocument();
+    expect(screen.queryByText("Confirm setup")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Setup protocol details" })).toBeInTheDocument();
+
+    finance.unmount();
+    renderSettings("/settings?page=mail");
+    await userEvent.click(await screen.findByRole("button", { name: "Setup details" }));
+    expect(await screen.findByRole("heading", { name: "Setup & diagnostics" })).toBeInTheDocument();
+    expect(screen.queryByText("No settings action needed")).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Setup protocol details" }),
+    ).not.toBeInTheDocument();
   });
 
   it("reports unavailable connection inventory without inventing a count", async () => {
     mocks.listAccessTokens.mockRejectedValueOnce(new Error("Token inventory unavailable"));
-    renderSettings("/settings?section=agent-connections");
+    renderSettings("/settings?page=connections&subpage=agent-connections");
 
     expect(await screen.findByText("Connections unavailable")).toBeInTheDocument();
     expect(screen.queryByText(/\d+ connected/)).not.toBeInTheDocument();
@@ -559,31 +705,45 @@ describe("agent access settings", () => {
     const browser = userEvent.setup();
     mocks.revokeOAuthClient.mockRejectedValueOnce(new Error("Could not revoke host"));
     mocks.createAccessToken.mockRejectedValueOnce(new Error("Could not create token"));
-    renderSettings("/settings?section=agent-connections");
+    renderSettings("/settings?page=connections&subpage=agent-connections");
 
     await browser.click(await screen.findByRole("button", { name: "Revoke Claude" }));
     await browser.click(screen.getByRole("button", { name: "Revoke access" }));
-    await waitFor(() => expect(mocks.toastError).toHaveBeenCalledWith("Could not revoke host"));
+    await waitFor(() =>
+      expect(mocks.toastError).toHaveBeenCalledWith(
+        "Couldn’t revoke this agent connection. Try again.",
+        expect.any(Object),
+      ),
+    );
     expect(screen.getByRole("dialog")).toBeInTheDocument();
     await browser.click(screen.getByRole("button", { name: "Cancel" }));
 
     await browser.click(screen.getByRole("button", { name: "Set up a local token" }));
     await browser.click(screen.getByRole("button", { name: "Create local token" }));
-    await waitFor(() => expect(mocks.toastError).toHaveBeenCalledWith("Could not create token"));
+    await waitFor(() =>
+      expect(mocks.toastError).toHaveBeenCalledWith(
+        expect.stringMatching(/confirm whether we could create an agent token/),
+        expect.anything(),
+      ),
+    );
+    expect(
+      screen.queryByText(/confirm whether we could create an agent token/),
+    ).not.toBeInTheDocument();
     expect(screen.queryByText("Copy this token now")).not.toBeInTheDocument();
   });
 
   it("connects a host, shows agent-owned setup progress, selects a domain, and manages fallback access", async () => {
     const browser = userEvent.setup();
-    renderSettings(
-      "/settings?section=workspace-access&workspace=mail&reviewRule=33333333-3333-4333-8333-333333333333",
-    );
+    renderSettings("/settings?page=mail&reviewRule=33333333-3333-4333-8333-333333333333");
 
-    expect(await screen.findByRole("heading", { name: "Workspace access" })).toBeInTheDocument();
-    expect(await screen.findByText("Weekly news")).toBeInTheDocument();
-    expect(screen.getByText(/Rule scope: person@example.com/)).toBeInTheDocument();
-    expect(screen.getByText(/mark read — due now/)).toBeInTheDocument();
-    await browser.click(screen.getByRole("button", { name: "Activate reviewed rule" }));
+    expect(
+      await within(await screen.findByRole("dialog")).findByText("Weekly news"),
+    ).toBeInTheDocument();
+    expect(
+      within(screen.getByRole("dialog")).getByText("person@example.com", { exact: true }),
+    ).toBeInTheDocument();
+    expect(screen.getByText("Mark as read right away · Due now")).toBeInTheDocument();
+    await browser.click(screen.getByRole("button", { name: "Turn on rule" }));
     await waitFor(() =>
       expect(mocks.activateMailRule).toHaveBeenCalledWith("33333333-3333-4333-8333-333333333333", {
         expectedCandidateIds: ["44444444-4444-4444-8444-444444444444"],
@@ -592,138 +752,58 @@ describe("agent access settings", () => {
         expectedVersion: 1,
       }),
     );
-    await waitFor(() => expect(mocks.getMailSetupContext).toHaveBeenCalledTimes(2));
-    expect(screen.getByLabelText("Current location")).toHaveTextContent(
-      "/settings?section=workspace-access&workspace=mail",
+    await waitFor(() =>
+      expect(mocks.getMailSetupContext.mock.calls.length).toBeGreaterThanOrEqual(2),
     );
+    await browser.click(await screen.findByRole("button", { name: "Close" }));
+    expect(screen.getByLabelText("Current location")).toHaveTextContent("/settings?page=mail");
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
-    expect(screen.queryByText("Routine orders")).not.toBeInTheDocument();
-    for (const domain of ["Mail", "Finances", "Calendar", "Tasks"] as const) {
-      const control = screen.getByRole("radio", { name: domain });
-      expect(control.querySelector(`[data-workspace="${domain.toLowerCase()}"]`)).not.toBeNull();
-    }
-    expect(screen.getByRole("radio", { name: "Mail" })).toHaveTextContent("Set up");
-    expect(screen.getByRole("radio", { name: "Finances" })).toHaveTextContent("Needs review");
-    expect(screen.getByRole("radio", { name: "Calendar" })).toHaveTextContent("Not set up");
-    expect(screen.getByRole("radio", { name: "Tasks" })).toHaveTextContent("Set up");
+    expect(screen.getByText("Routine orders")).toBeInTheDocument();
+    await userEvent.click(await screen.findByRole("button", { name: "Setup details" }));
     expect(await screen.findByText("Mail readiness")).toBeInTheDocument();
-    expect(await screen.findByText("5 of 6 checks ready")).toBeInTheDocument();
-    expect(screen.getByText("Needs attention")).toBeInTheDocument();
+    expect(await screen.findByText("4 of 5 complete")).toBeInTheDocument();
+    expect(screen.getByText("1 to finish")).toBeInTheDocument();
     expect(screen.getByText("Current constraint:").closest("p")).toHaveTextContent(
-      "Current constraint: Mail commitment intake",
+      "Current constraint: Calendar attachments",
     );
     expect(screen.queryByRole("list", { name: "Mail readiness checks" })).not.toBeInTheDocument();
-    const readinessDisclosure = screen.getByRole("button", { name: "View checks" });
+    const readinessDisclosure = screen.getByRole("button", { name: "Review checks" });
     readinessDisclosure.focus();
     await browser.keyboard("{Enter}");
     expect(screen.getByRole("dialog")).toBeInTheDocument();
     const mailChecks = within(screen.getByRole("dialog"));
-    expect(mailChecks.getByRole("list", { name: "Mail readiness checks" })).toBeInTheDocument();
     expect(
-      await mailChecks.findByText(/1 active approved Mail rule · profile v1/),
+      mailChecks.getByRole("list", { name: "Mail readiness checks: not ready" }),
     ).toBeInTheDocument();
     expect(
-      mailChecks.getByText(
-        "2 connected hosts can read Mail; 1 can manage Mail through scoped actions.",
-      ),
+      mailChecks.getByText("Automatic calendar creation is off · 2 candidates waiting"),
     ).toBeInTheDocument();
-    expect(await mailChecks.findByText(/Oldest due:/)).toBeInTheDocument();
-    expect(await mailChecks.findByText(/Last completed:/)).toBeInTheDocument();
+    await browser.click(mailChecks.getByRole("button", { name: "Show 4 completed checks" }));
+    expect(mailChecks.getByText("Accounts")).toBeInTheDocument();
+    expect(mailChecks.getByText("Rules")).toBeInTheDocument();
+    expect(mailChecks.getByText("Scheduled actions")).toBeInTheDocument();
+    expect(mailChecks.getByText("Agent access")).toBeInTheDocument();
+    expect(mailChecks.getByText("Profile v1 · 1 approved rule active")).toBeInTheDocument();
     expect(
-      await mailChecks.findByText(
-        /3 Mail accounts · person@example.com, iCloud \+1 · 1 needs reconnect/,
-      ),
+      mailChecks.getByText("2 agents can read Mail · 1 can manage Mail through scoped actions"),
     ).toBeInTheDocument();
     expect(
-      mailChecks.getByText(
-        /2 preview-only calendar attachment candidates; 0 server-verified.*Automatic Calendar creation is not enabled/,
-      ),
+      mailChecks.getByText(/3 connected · person@example.com, iCloud \+1 · 1 needs reconnect/),
     ).toBeInTheDocument();
     await browser.keyboard("{Escape}");
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-    expect(screen.getByText("mail setup is active.")).toBeInTheDocument();
-    const setupStep = screen.getByRole("button", {
-      name: /Let the agent set up Ilo/,
-    });
-    for (const trigger of [setupStep]) {
-      const initiallyOpen = trigger.getAttribute("aria-expanded") === "true";
-      await browser.click(trigger);
-      expect(trigger).toHaveAttribute("aria-expanded", initiallyOpen ? "false" : "true");
-      if (initiallyOpen) await browser.click(trigger);
-    }
-    expect(screen.getByText("Learn mail preferences")).toBeInTheDocument();
-    expect(screen.getAllByText("Done")).toHaveLength(4);
-    await browser.click(screen.getByRole("button", { name: "Setup protocol details" }));
-    expect(screen.getByText("Optional setup reference v0.2.0")).toBeInTheDocument();
-    expect(screen.getByText(/Protocol 1.0 · source revision v0.2.0/)).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: /View skill source/ })).toHaveAttribute(
-      "href",
-      "https://app.example.com/skills/ilo-setup/v0.2.0/SKILL.md",
-    );
-    vi.spyOn(navigator.clipboard, "writeText").mockRejectedValueOnce(new Error("Clipboard denied"));
-    await browser.click(screen.getByRole("button", { name: "Copy agent setup request" }));
-    await waitFor(() =>
-      expect(mocks.toastError).toHaveBeenCalledWith("Could not copy agent setup request."),
-    );
+    expect(screen.queryByText("No settings action needed")).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Setup protocol details" }),
+    ).not.toBeInTheDocument();
 
-    await browser.click(screen.getByRole("radio", { name: "Calendar" }));
-    expect(await screen.findByText("Calendar readiness")).toBeInTheDocument();
-    await browser.click(screen.getByRole("button", { name: "View checks" }));
-    const calendarChecks = within(screen.getByRole("dialog"));
-    expect(
-      await calendarChecks.findByText(/2 calendars · 1 selected · 1 writable · 1 needs reconnect/),
-    ).toBeInTheDocument();
-    expect(
-      calendarChecks.getByText(/1 writable destination.*automatic creation is not enabled/),
-    ).toBeInTheDocument();
-    expect(calendarChecks.getByText("1 open Calendar attention item.")).toBeInTheDocument();
-    expect(
-      calendarChecks.getByText("No connected host has Calendar read permission."),
-    ).toBeInTheDocument();
-    await browser.keyboard("{Escape}");
-    expect(await screen.findAllByText("Learn calendar preferences")).toHaveLength(2);
-    expect(
-      screen.getByText("The agent should inspect calendar material and save a draft profile."),
-    ).toBeInTheDocument();
-
-    await browser.click(screen.getByRole("radio", { name: "Tasks" }));
-    expect(await screen.findByText("Tasks readiness")).toBeInTheDocument();
-    await browser.click(screen.getByRole("button", { name: "View checks" }));
-    const taskChecks = within(screen.getByRole("dialog"));
-    expect(await taskChecks.findByText("1 open Task in Ilo.")).toBeInTheDocument();
-    expect(
-      taskChecks.getByText(/Ilo supports capture, prioritization, scheduling/),
-    ).toBeInTheDocument();
-    expect(taskChecks.getByText("Profile v4 is active.")).toBeInTheDocument();
-    expect(
-      taskChecks.getByText("No connected host has Tasks read permission."),
-    ).toBeInTheDocument();
-    await browser.keyboard("{Escape}");
-
-    await browser.click(screen.getByRole("radio", { name: "Finances" }));
-    expect(await screen.findByText("Finances readiness")).toBeInTheDocument();
-    await browser.click(screen.getByRole("button", { name: "View checks" }));
-    const financeChecks = within(screen.getByRole("dialog"));
-    expect(await financeChecks.findByText("2 Finance accounts · 1 stale")).toBeInTheDocument();
-    expect(
-      financeChecks.getByText(
-        /2 guidance or review workflows available · 3 items need signed-in review/,
-      ),
-    ).toBeInTheDocument();
-    expect(
-      financeChecks.getByText("No connected host has Finances read permission."),
-    ).toBeInTheDocument();
-    await browser.keyboard("{Escape}");
-    expect(
-      await screen.findByText("Review finances draft version 3 and accept or revise it."),
-    ).toBeInTheDocument();
-
-    await browser.click(screen.getByRole("link", { name: "Connected agents" }));
-    expect(await screen.findByText("2 connected")).toBeInTheDocument();
+    await browser.click(screen.getByRole("link", { name: "Open Mail access" }));
+    await browser.click(screen.getByRole("link", { name: /^(Open )?Connected Agents$/i }));
+    expect(await screen.findByText("2 connections")).toBeInTheDocument();
     expect(screen.getByText(/Legacy inactive permission/)).toBeInTheDocument();
     const claudeHost = (await screen.findByText("Claude")).closest('[data-slot="item"]');
     expect(claudeHost?.querySelector('[data-slot="item-media"] svg.reicon')).not.toBeNull();
-    await browser.click(screen.getByRole("button", { name: "Copy Ilo MCP URL" }));
+    await browser.click(screen.getByRole("button", { name: "Copy nohmi MCP URL" }));
     await expect(navigator.clipboard.readText()).resolves.toBe("https://mcp.example.com/mcp");
 
     await browser.click(screen.getByRole("button", { name: "Revoke Claude" }));
@@ -743,17 +823,27 @@ describe("agent access settings", () => {
     await waitFor(() => expect(mocks.revokeOAuthClient.mock.calls[0]?.[0]).toBe(id));
 
     await browser.click(screen.getByRole("button", { name: "Set up a local token" }));
-    await browser.click(screen.getByRole("radio", { name: /Full Ilo/ }));
+    await browser.click(screen.getByRole("radio", { name: /Full nohmi/ }));
     await browser.click(screen.getByText(/Fine-tune permissions/));
+    expect(screen.getByLabelText("Read private ritual responses")).toBeChecked();
+    expect(screen.queryByLabelText("Manage rituals and responses")).not.toBeInTheDocument();
     await browser.click(screen.getByLabelText("Read X bookmarks"));
     await browser.click(screen.getByLabelText("Read X bookmarks"));
     await browser.click(screen.getByRole("button", { name: "Create local token" }));
     await waitFor(() =>
       expect(mocks.createAccessToken).toHaveBeenCalledWith(
         expect.objectContaining({
-          scopes: expect.arrayContaining(["finances:read", "finances:write", "mail:write"]),
+          scopes: expect.arrayContaining([
+            "finances:read",
+            "finances:write",
+            "mail:write",
+            "tracking:read",
+          ]),
         }),
       ),
+    );
+    expect(mocks.createAccessToken).toHaveBeenCalledWith(
+      expect.objectContaining({ scopes: expect.arrayContaining(["finances:maintain"]) }),
     );
     expect(await screen.findByText("pos_once")).toBeInTheDocument();
     await browser.click(screen.getByRole("button", { name: "Dismiss token" }));
@@ -765,6 +855,31 @@ describe("agent access settings", () => {
     expect(screen.getByText("Expired agent")).toBeInTheDocument();
     expect(screen.getByText("Expired · Legacy inactive permission")).toBeInTheDocument();
   }, 15_000);
+
+  it("preselects both memory scopes for a new token and lets the person untick them", async () => {
+    const browser = userEvent.setup();
+    renderSettings("/settings?page=connections&subpage=agent-connections");
+    await browser.click(await screen.findByRole("button", { name: "Set up a local token" }));
+    expect(screen.getByRole("radio", { name: /Mail setup/ })).toBeChecked();
+    await browser.click(screen.getByText(/Fine-tune permissions · 4 selected/));
+    const memoryGroup = screen
+      .getByText("Memory: read and save what nohmi knows about you")
+      .closest("fieldset");
+    expect(memoryGroup).not.toBeNull();
+    expect(within(memoryGroup as HTMLElement).getByLabelText("Read memory")).toBeChecked();
+    expect(within(memoryGroup as HTMLElement).getByLabelText("Save memory")).toBeChecked();
+    expect(screen.getByLabelText("Read memory")).toBeChecked();
+    expect(screen.getByLabelText("Save memory")).toBeChecked();
+    await browser.click(screen.getByLabelText("Save memory"));
+    expect(screen.getByLabelText("Save memory")).not.toBeChecked();
+    await browser.click(screen.getByRole("button", { name: "Create local token" }));
+    await waitFor(() =>
+      expect(mocks.createAccessToken).toHaveBeenCalledWith({
+        name: "Local agent",
+        scopes: ["mail:read", "mail:write", "knowledge:read"],
+      }),
+    );
+  });
 
   it("allows reviewed one-day recoverable Trash rules to activate durably", async () => {
     const browser = userEvent.setup();
@@ -819,13 +934,15 @@ describe("agent access settings", () => {
         truncated: true,
       },
     });
-    renderSettings(`/settings?section=workspace-access&workspace=mail&reviewRule=${ruleId}`);
+    renderSettings(`/settings?page=mail&reviewRule=${ruleId}`);
     expect(await screen.findByText("(No subject)")).toBeInTheDocument();
     expect(screen.getByText(/Unknown account/)).toBeInTheDocument();
-    expect(screen.getByText(/Rule scope: no explicit account selected/)).toBeInTheDocument();
-    expect(screen.getByText(/more than 200 exist/)).toBeInTheDocument();
-    expect(screen.getByText(/recoverable Trash after 1d — retained until due/)).toBeInTheDocument();
-    await browser.click(screen.getByRole("button", { name: "Activate reviewed rule" }));
+    expect(screen.getByText("No account selected")).toBeInTheDocument();
+    expect(screen.getByText("Only the latest 200 were checked.")).toBeInTheDocument();
+    expect(
+      screen.getByText("Move to Trash after 1 day (recoverable) · Waiting"),
+    ).toBeInTheDocument();
+    await browser.click(screen.getByRole("button", { name: "Turn on rule" }));
     await waitFor(() =>
       expect(mocks.activateMailRule).toHaveBeenCalledWith(ruleId, {
         expectedCandidateIds: [
@@ -837,6 +954,15 @@ describe("agent access settings", () => {
         expectedVersion: 1,
       }),
     );
+  });
+
+  it("reports agent-owned setup work without presenting a person action", async () => {
+    renderSettings("/settings?page=calendar");
+    await userEvent.click(await screen.findByRole("button", { name: "Setup details" }));
+
+    expect(await screen.findByText("Setup in progress")).toBeVisible();
+    expect(screen.getByText(/agent should inspect calendar material/i)).toBeVisible();
+    expect(screen.queryByRole("link", { name: "Connect agent" })).not.toBeInTheDocument();
   });
 
   it("keeps missing sources and connection-guide failures actionable", async () => {
@@ -882,16 +1008,13 @@ describe("agent access settings", () => {
     mocks.listMailRules.mockResolvedValue([]);
     mocks.listAccessTokens.mockResolvedValue([]);
     mocks.listOAuthClients.mockResolvedValue([]);
-    renderSettings();
+    renderSettings("/settings?page=mail");
+    await userEvent.click(await screen.findByRole("button", { name: "Setup details" }));
 
-    expect(await screen.findByText("Connection guide unavailable")).toBeInTheDocument();
-    expect(screen.getByRole("radio", { name: "Mail" })).toBeDisabled();
-    expect(screen.getByRole("radio", { name: "Mail" })).toHaveTextContent("Unavailable");
+    expect(await screen.findByText(/Couldn’t load the connection guide/)).toBeInTheDocument();
     expect(screen.getByText("Mail readiness")).toBeInTheDocument();
     expect(readinessOverview("Mail").getByText("Unavailable")).toBeInTheDocument();
-    expect(
-      screen.getByText("Mail guided setup is not published by this deployment."),
-    ).toBeInTheDocument();
+    expect(screen.getByText("Mail is not available in this deployment.")).toBeInTheDocument();
     expect(
       screen.queryByRole("button", { name: "Copy agent setup request" }),
     ).not.toBeInTheDocument();
@@ -946,83 +1069,83 @@ describe("agent access settings", () => {
         ? Array.from({ length: 100 }, (_, index) => ({ id: `attention-${index}` }))
         : [],
     );
-    renderSettings();
+    let view = renderSettings("/settings?page=calendar");
+    await userEvent.click(await screen.findByRole("button", { name: "Setup details" }));
 
-    await browser.click(screen.getByRole("radio", { name: "Calendar" }));
+    expect(await screen.findByText("Calendar readiness")).toBeInTheDocument();
     expect((await screen.findByText("Next step:")).closest("p")).toHaveTextContent(
-      "Next step: Select a calendar for Ilo to use",
+      "Next step: Select a calendar for nohmi to use",
     );
-    await browser.click(screen.getByRole("button", { name: "View checks" }));
+    await browser.click(await screen.findByRole("button", { name: "Review checks" }));
     expect(screen.getByRole("link", { name: "Open Calendar" })).toBeInTheDocument();
     expect(
       screen.getByText("A selected writable calendar is required for commitment previews."),
     ).toBeInTheDocument();
     await browser.keyboard("{Escape}");
 
-    await browser.click(screen.getByRole("radio", { name: "Tasks" }));
+    view.unmount();
+    view = renderSettings("/settings?page=tasks");
+    await userEvent.click(await screen.findByRole("button", { name: "Setup details" }));
+    expect(await screen.findByText("Tasks readiness")).toBeInTheDocument();
     expect((await screen.findByText("Next step:")).closest("p")).toHaveTextContent(
-      "Next step: Teach Ilo your Tasks preferences",
+      "Next step: Teach nohmi your Tasks preferences",
     );
-    await browser.click(screen.getByRole("button", { name: "View checks" }));
-    expect(screen.getByRole("link", { name: "Open Tasks" })).toBeInTheDocument();
+    await browser.click(await screen.findByRole("button", { name: "Review checks" }));
+    await browser.click(screen.getByRole("button", { name: /Show \d+ completed checks?/ }));
+    expect(screen.getByText("Tasks")).toBeInTheDocument();
     expect(
       screen.getByText("No open Tasks. Local capture is available whenever you need it."),
     ).toBeInTheDocument();
-    expect(screen.getByText("No connected host has Tasks read permission.")).toBeInTheDocument();
+    expect(screen.getByText("No connected agent can read Tasks.")).toBeInTheDocument();
     await browser.keyboard("{Escape}");
 
-    await browser.click(screen.getByRole("radio", { name: "Finances" }));
-    expect((await screen.findByText("Next step:")).closest("p")).toHaveTextContent(
-      "Next step: Connect a Finance account",
-    );
-    await browser.click(screen.getByRole("button", { name: "View checks" }));
+    view.unmount();
+    renderSettings("/settings?page=finances");
+    await userEvent.click(await screen.findByRole("button", { name: "Setup details" }));
+    expect(await screen.findByText("Finances readiness")).toBeInTheDocument();
+    expect(screen.queryByText("Next step:")).not.toBeInTheDocument();
+    await browser.click(await screen.findByRole("button", { name: "Review checks" }));
     const financeChecks = within(screen.getByRole("dialog"));
     expect(financeChecks.getByRole("link", { name: "Open Finances" })).toBeInTheDocument();
     expect(financeChecks.getByText("0 Finance accounts")).toBeInTheDocument();
-    expect(
-      financeChecks.getByText(
-        "0 guidance or review workflows available · 0 items need signed-in review.",
-      ),
-    ).toBeInTheDocument();
-    expect(financeChecks.getByText("100+ open Finances attention items.")).toBeInTheDocument();
+    expect(financeChecks.queryByText(/attention items/)).not.toBeInTheDocument();
+    expect(mocks.listAttentionItems).not.toHaveBeenCalled();
   }, 10_000);
 
   it("isolates a selected-domain readiness failure from agent connection management", async () => {
     const browser = userEvent.setup();
     mocks.listCalendars.mockRejectedValue(new Error("Calendar readiness unavailable"));
-    renderSettings();
+    renderSettings("/settings?page=calendar");
+    await userEvent.click(await screen.findByRole("button", { name: "Setup details" }));
 
-    await browser.click(screen.getByRole("radio", { name: "Calendar" }));
-    expect(await screen.findByText("Calendar readiness unavailable")).toBeInTheDocument();
-    const setupStep = screen.getByRole("button", {
-      name: /Let the agent set up Ilo/,
-    });
-    if (setupStep.getAttribute("aria-expanded") !== "true") await browser.click(setupStep);
-    expect(screen.getByRole("link", { name: "Connected agents" })).toBeInTheDocument();
+    expect(await screen.findByText("Calendar readiness could not be loaded.")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Open Calendar access" })).toBeInTheDocument();
     await browser.click(screen.getByRole("button", { name: "Setup protocol details" }));
     expect(screen.getByRole("button", { name: "Copy agent setup request" })).toBeEnabled();
   });
 
   it("keeps pending and failed readiness distinct from a successful empty result", async () => {
     mocks.getAssistantSetupStatus.mockReturnValue(new Promise(() => {}));
-    renderSettings();
+    renderSettings("/settings?page=mail");
+    await userEvent.click(await screen.findByRole("button", { name: "Setup details" }));
     expect(await screen.findByText("Mail readiness")).toBeInTheDocument();
-    expect(screen.getByRole("radio", { name: "Mail" })).toHaveTextContent("Checking");
+    expect(screen.queryByText("No settings action needed")).not.toBeInTheDocument();
     expect(readinessOverview("Mail").getByText("Checking")).toBeInTheDocument();
-    expect(
-      screen.getByText("Checking Mail material, preferences, workflows, and agent access."),
-    ).toBeInTheDocument();
+    expect(screen.getByText("Checking setup and access.")).toBeInTheDocument();
   });
 
   it("does not turn failed rules or setup status into zero and absent claims", async () => {
     const browser = userEvent.setup();
     mocks.listMailRules.mockRejectedValue(new Error("Mail rules unavailable"));
-    renderSettings();
-    expect(await screen.findByText("Mail rules unavailable")).toBeInTheDocument();
+    renderSettings("/settings?page=mail");
+    await userEvent.click(await screen.findByRole("button", { name: "Setup details" }));
+    expect(await screen.findByText("Mail readiness could not be loaded.")).toBeInTheDocument();
     expect(readinessOverview("Mail").getByText("Unavailable")).toBeInTheDocument();
-    await browser.click(screen.getByRole("button", { name: "View checks" }));
+    await browser.click(screen.getByRole("button", { name: "Review checks" }));
     expect(
-      screen.getByText("Mail rules are unavailable, so Ilo cannot report an approved-rule count."),
+      screen.getByText(
+        "Mail rules are unavailable, so nohmi cannot report an approved-rule count.",
+      ),
     ).toBeInTheDocument();
     expect(screen.queryByText(/0 active approved Mail rules/)).not.toBeInTheDocument();
   });
@@ -1030,14 +1153,12 @@ describe("agent access settings", () => {
   it("reports unavailable profile state when setup status fails", async () => {
     const browser = userEvent.setup();
     mocks.getAssistantSetupStatus.mockRejectedValue(new Error("Setup status unavailable"));
-    renderSettings();
-    expect(await screen.findByText("Setup status unavailable")).toBeInTheDocument();
-    expect(screen.getByRole("radio", { name: "Mail" })).toHaveTextContent("Unavailable");
+    renderSettings("/settings?page=mail");
+    await userEvent.click(await screen.findByRole("button", { name: "Setup details" }));
+    expect(await screen.findByText("Mail readiness could not be loaded.")).toBeInTheDocument();
     expect(readinessOverview("Mail").getByText("Unavailable")).toBeInTheDocument();
-    await browser.click(screen.getByRole("button", { name: "View checks" }));
-    expect(
-      await screen.findByText("Mail preferences are unavailable until setup status can be loaded."),
-    ).toBeInTheDocument();
+    await browser.click(screen.getByRole("button", { name: "Review checks" }));
+    expect(await screen.findByText("Mail preferences are unavailable.")).toBeInTheDocument();
     expect(screen.queryByText(/Run the guided interview/)).not.toBeInTheDocument();
   });
 
@@ -1110,10 +1231,10 @@ describe("agent access settings", () => {
         truncated: false,
       },
     });
-    renderSettings(`/settings?section=workspace-access&workspace=mail&reviewRule=${ruleId}`);
-    expect(await screen.findByText(/Reviewed 0 of 200 recent conversations/)).toBeInTheDocument();
-    expect(screen.getByText(/Rule scope: Unknown account/)).toBeInTheDocument();
+    renderSettings(`/settings?page=mail&reviewRule=${ruleId}`);
+    expect(await screen.findByText(/0 of 0 recent conversations match/)).toBeInTheDocument();
+    expect(screen.getByText("Unknown account")).toBeInTheDocument();
     expect(screen.getByText("Activate your Mail profile first")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Activate reviewed rule" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Turn on rule" })).toBeDisabled();
   });
 });

@@ -595,6 +595,27 @@ describe.sequential("Finance accounts found in Mail", () => {
     ).toBe(true);
   });
 
+  it("marks a final page capped when an otherwise eligible body exceeded its limit", async () => {
+    const f = await fixture();
+    f.script(f.gmail.id, (request) => {
+      for (let i = 0; i < 20; i++) expect(request.open(header("alerts@chase.com"))).toBe(true);
+      expect(request.open(header("alerts@chase.com"))).toBe(false);
+      return page(
+        Array.from({ length: 20 }, (_, i) =>
+          message(i + 1, "alerts@chase.com", "Payment due", "Card ending 1234"),
+        ),
+        null,
+        21,
+        21,
+      );
+    });
+    await f.service.scanFinanceMailAccounts(f.context);
+    await f.drain();
+    expect((await f.service.getFinanceMailAccounts(f.owner.id)).scan).toMatchObject({
+      state: "done",
+      mailboxes: [{ state: "done", capped: true, examined: 21 }],
+    });
+  });
   it("opens at most twenty bodies per bank, so the budget reaches every sender", async () => {
     const f = await fixture();
     const chase = Array.from({ length: 20 }, (_, n) =>
@@ -621,7 +642,7 @@ describe.sequential("Finance accounts found in Mail", () => {
     expect(f.requests).toHaveLength(2);
     expect((await f.service.getFinanceMailAccounts(f.owner.id)).scan).toMatchObject({
       state: "done",
-      mailboxes: [{ state: "done", examined: 200, total: 200, capped: false }],
+      mailboxes: [{ state: "done", examined: 200, total: 1200, capped: true }],
     });
   });
 

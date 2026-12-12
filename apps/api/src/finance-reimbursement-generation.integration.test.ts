@@ -325,6 +325,24 @@ describe.sequential("Database-owned reimbursement relationship generations", () 
     const answer = JSON.stringify({
       answer: { kind: "match", matches: [{ amount: 50, reimbursementId: f.claim.id }] },
     });
+    const [shown] = await actions.listQuestions(f.owner.id, 1, question.id);
+    expect(shown?.reimbursement).toMatchObject({
+      kind: "credit",
+      availableCents: 5000,
+      currencyCode: "EUR",
+      claims: [{ id: f.claim.id, remainingCents: 10000 }],
+    });
+    expect(shown?.reimbursement?.claims[0]?.description).toContain("Shared meal");
+    await database.db
+      .update(financeReimbursements)
+      .set({ revision: 2, payer: "Updated payer" })
+      .where(eq(financeReimbursements.id, f.claim.id));
+    await expect(
+      actions.answerQuestion(question.id, answer, {
+        ...context,
+        expectedQuestionRevision: required(shown?.revision),
+      }),
+    ).rejects.toMatchObject({ code: "conflict" });
     const result = await actions.answerQuestion(question.id, answer, context);
     expect(result).toMatchObject({ status: "applied", result: { disposition: "match" } });
     expect(await generations(f.credit.id)).toEqual({

@@ -7510,6 +7510,43 @@ describe.sequential("finance service", () => {
     await expect(service.getForecast(userId)).resolves.toMatchObject({ upcomingIncome: null });
   });
 
+  it("keeps payroll edit tokens distinct for two saves during one clock tick", async () => {
+    const userId = crypto.randomUUID();
+    await database.db.insert(users).values({
+      id: userId,
+      displayName: "Salary revision",
+      email: `salary-${userId}@example.com`,
+      passwordHash: "hash",
+      planningTimezone: "UTC",
+    });
+    const service = createFinanceService({ db: database.db, now: () => now });
+    const context = { principal: financePrincipal(userId), requestId: "salary-revision" };
+    const input = {
+      effectiveDate: "2026-01-01",
+      employer: "Employer",
+      employmentType: "full_time" as const,
+      expectedNetPay: null,
+      grossAnnualIncome: 130000,
+      nextPayday: null,
+      payAccountId: null,
+      payFrequency: null,
+      role: null,
+    };
+    const initial = await service.updateProfile({ ...input, expectedUpdatedAt: null }, context);
+    const revised = await service.updateProfile(
+      { ...input, expectedUpdatedAt: initial.updatedAt, grossAnnualIncome: 145000 },
+      context,
+    );
+    expect(revised.updatedAt > initial.updatedAt).toBe(true);
+    await expect(
+      service.updateProfile({ ...input, expectedUpdatedAt: initial.updatedAt }, context),
+    ).rejects.toMatchObject({ code: "conflict" });
+    expect(await service.getProfile(userId)).toMatchObject({
+      grossAnnualIncome: 145000,
+      expectedNetPay: null,
+    });
+  });
+
   it("builds an individual cash-flow profile, conservative paycheck stream, and high-confidence subscription", async () => {
     const userId = crypto.randomUUID();
     await database.db.insert(users).values({

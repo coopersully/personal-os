@@ -1,4 +1,8 @@
-import { type FinanceBudgetStatus, financeBudgetStatusNotes } from "@personal-os/domain";
+import {
+  type FinanceBudgetStatus,
+  financeBudgetStatusNotes,
+  hasFinanceBudgetRoom,
+} from "@personal-os/domain";
 import { router } from "expo-router";
 import { Pressable, Text, View } from "react-native";
 import Svg, { Circle } from "react-native-svg";
@@ -17,16 +21,21 @@ function CategoryProgress({ item }: { item: FinanceBudgetStatus }) {
   const t = useTheme();
   const room = item.budget.limit + carried;
   const remaining = item.remaining;
-  const valid = Number.isFinite(item.spent) && Number.isFinite(room) && room > 0;
+  const qualified = hasFinanceBudgetRoom(item);
+  const notes = financeBudgetStatusNotes(item, (amount) => formatMoney(amount, "USD"));
+  const valid = qualified && Number.isFinite(item.spent) && Number.isFinite(room) && room > 0;
   const percent = valid ? Math.max(0, (item.spent / room) * 100) : 0;
   const { timezone } = useFinance();
-  const pace = budgetPace(item.spent, room, timezone);
-  const over = pace === "over";
+  const pace = valid ? budgetPace(item.spent, room, timezone) : "unknown";
+  const over = qualified && remaining < 0;
+  const roomLabel = qualified
+    ? `${formatMoney(Math.abs(remaining), "USD")} ${over ? "over" : "left"}`
+    : "Room unavailable";
   const color = over ? t.destructive : pace === "high" ? t.warning : workspaceColor(t, "finances");
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={`${categoryLabel(label)}, ${formatMoney(item.spent, "USD")} spent. View transactions and edit limit`}
+      accessibilityLabel={`${categoryLabel(label)}, ${formatMoney(item.spent, "USD")} ${qualified ? "spent" : "observed"}. ${roomLabel}. ${notes.join(" ")} View transactions and edit limit`}
       onPress={() =>
         router.push({
           pathname: "/finance-budget-category",
@@ -58,32 +67,35 @@ function CategoryProgress({ item }: { item: FinanceBudgetStatus }) {
             fontVariant: ["tabular-nums"],
           }}
         >
-          {formatMoney(Math.abs(remaining), "USD")} {over ? "over" : "left"}
+          {roomLabel}
         </Text>
       </View>
-      <View
-        accessibilityRole="progressbar"
-        accessibilityLabel={`${categoryLabel(label)} spending`}
-        accessibilityValue={{
-          min: 0,
-          max: 100,
-          now: Math.min(100, Math.round(percent)),
-          text: valid
-            ? `${formatMoney(item.spent, "USD")} of ${formatMoney(room, "USD")}; ${Math.round(percent)}% used${over ? "; over limit" : pace === "high" ? "; pacing high" : ""}`
-            : "Spending unavailable",
-        }}
-        style={{ height: 10, borderRadius: 5, backgroundColor: t.line, overflow: "hidden" }}
-      >
+      {valid && (
         <View
-          style={{
-            height: "100%",
-            width: `${Math.min(100, percent)}%`,
-            borderRadius: 5,
-            backgroundColor: color,
+          accessibilityRole="progressbar"
+          accessibilityLabel={`${categoryLabel(label)} spending`}
+          accessibilityValue={{
+            min: 0,
+            max: 100,
+            now: Math.min(100, Math.round(percent)),
+            text: valid
+              ? `${formatMoney(item.spent, "USD")} of ${formatMoney(room, "USD")}; ${Math.round(percent)}% used${over ? "; over limit" : pace === "high" ? "; pacing high" : ""}`
+              : "Spending unavailable",
           }}
-        />
-      </View>
+          style={{ height: 10, borderRadius: 5, backgroundColor: t.line, overflow: "hidden" }}
+        >
+          <View
+            style={{
+              height: "100%",
+              width: `${Math.min(100, percent)}%`,
+              borderRadius: 5,
+              backgroundColor: color,
+            }}
+          />
+        </View>
+      )}
       <Text style={{ color: t.secondary, fontSize: 14, fontVariant: ["tabular-nums"] }}>
+        {qualified ? "" : "Observed · "}
         {formatMoney(item.spent, "USD")} of {formatMoney(room, "USD")}
         {pace === "high" ? " · Pacing high" : ""}
       </Text>
@@ -92,7 +104,7 @@ function CategoryProgress({ item }: { item: FinanceBudgetStatus }) {
           Includes {formatMoney(carried, "USD")} carried over
         </Text>
       ) : null}
-      {financeBudgetStatusNotes(item, (amount) => formatMoney(amount, "USD")).map((note) => (
+      {notes.map((note) => (
         <Text key={note} style={{ color: t.secondary, fontSize: 13 }}>
           {note}
         </Text>

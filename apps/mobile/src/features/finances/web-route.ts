@@ -1,5 +1,6 @@
 import { financeActionTarget } from "@personal-os/client-features/navigation";
 import { idSchema } from "@personal-os/domain";
+import { readSpendingOrigin } from "./spending-origin";
 
 /**
  * Accepted values per query key: a fixed list, any single value (`true`), or a record id (`"id"`).
@@ -12,7 +13,11 @@ const views: Record<string, View> = {
   "/finances": { fields: {} },
   "/finances/accounts": { fields: { accountSearch: true } },
   "/finances/spending": {
-    fields: { period: ["today", "week", "month", "custom"], mode: ["Summary", "Transactions"] },
+    fields: {
+      origin: true,
+      period: ["today", "week", "month", "custom"],
+      mode: ["Summary", "Transactions"],
+    },
   },
   "/finances/plan": { fields: { view: ["Budget", "Cash flow", "Wealth"] } },
   // `transactionId` attaches a transaction to the next message (a transaction's "Message nohmi").
@@ -34,6 +39,7 @@ export function isExpoFinanceRoute(path: string, search: string) {
   const view = views[path];
   if (!view) return false;
   const params = new URLSearchParams(search);
+  if (params.has("origin") && !readSpendingOrigin(params.get("origin"))) return false;
   if (params.has("review") && !financeActionTarget(params.get("review") ?? undefined)) return false;
   return (
     (view.required ?? []).every((field) => params.has(field)) &&

@@ -1,8 +1,4 @@
-import {
-  type FinanceSpendingQuery,
-  financeSpendingQuerySchema,
-  getDefaultWorkspacePreferences,
-} from "@personal-os/domain";
+import { type FinanceSpendingQuery, getDefaultWorkspacePreferences } from "@personal-os/domain";
 import { useFinanceRead } from "./data";
 import type { SpendingPeriod, WeekStart } from "./spending-math";
 
@@ -14,15 +10,7 @@ export function monthNavigation(request: FinanceSpendingQuery | null) {
   };
 }
 
-export function readSpendingOrigin(value: unknown): FinanceSpendingQuery | null {
-  if (typeof value !== "string") return null;
-  try {
-    return financeSpendingQuerySchema.parse(JSON.parse(value));
-  } catch {
-    return null;
-  }
-}
-
+export { readSpendingOrigin } from "./spending-origin";
 export type SpendingPreferences = {
   accountIds: string[] | null;
   grouping: FinanceSpendingQuery["grouping"];

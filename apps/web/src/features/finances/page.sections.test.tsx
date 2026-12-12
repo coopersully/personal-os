@@ -598,12 +598,14 @@ describe("Finance section states", () => {
     api.getFinanceBudgetStatus.mockResolvedValue([
       {
         budget: overview.budgets[0],
+        evidence: { through: "2026-08-23", coverage: "complete", unsupportedCurrencies: [] },
         remaining: 20.5,
         spent: 84.5,
         carry: { confirmed: 5, provisional: 0, state: "confirmed" },
       },
       {
         budget: overview.budgets[1],
+        evidence: { through: "2026-08-23", coverage: "complete", unsupportedCurrencies: [] },
         remaining: -25,
         spent: 75,
         carry: {
@@ -613,7 +615,12 @@ describe("Finance section states", () => {
           provisionalMonths: ["2026-07"],
         },
       },
-      { budget: overview.budgets[2], remaining: 0, spent: 0 },
+      {
+        budget: overview.budgets[2],
+        evidence: { through: "2026-08-23", coverage: "complete", unsupportedCurrencies: [] },
+        remaining: 0,
+        spent: 0,
+      },
     ]);
     api.getFinanceForecast.mockResolvedValue({
       asOf: "2026-08-23T12:00:00.000Z",

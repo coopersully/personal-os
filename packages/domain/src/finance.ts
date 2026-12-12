@@ -1516,6 +1516,16 @@ export const financeBudgetStatusSchema = z.object({
 });
 export type FinanceBudgetStatus = z.infer<typeof financeBudgetStatusSchema>;
 
+/** The observed subtotal remains useful when the period is only partly covered. */
+export function hasFinanceBudgetRoom(status: FinanceBudgetStatus) {
+  const evidence = status.evidence;
+  return (
+    !!evidence?.through &&
+    evidence.coverage === "complete" &&
+    !evidence.unsupportedCurrencies.length
+  );
+}
+
 /** Shared disclosure for observed room, independent of any cashflow estimate. */
 export function financeBudgetStatusNotes(
   status: FinanceBudgetStatus,

@@ -20,8 +20,12 @@ The [December 7 plan](https://claude.ai/artifact/AvLfEv8Jzboqd5cLGRu2ii) also co
 - [x] Preserve today-first ordering, task-only prior-day late labels, three visible rows,
   “N left”, “N more”, “clear for today” and the nearest deadline within three days on medium.
 - [x] Check calendar rollover including both daylight-saving transitions.
-- [ ] Verify guarded one-tap completion for both kinds, row and Today links and in-app recovery.
-- [ ] Test, review, document limitations and publish the existing draft. Verify GitHub checks.
+- [x] Verify both completion request bodies, generated row links and app routing in tests.
+- [ ] Place both sizes on an iPhone and exercise sign-out, locking an existing timeline, check-off,
+  row and header links, History recovery and refresh alongside Mail, Calendar and Rituals.
+- [x] Self-review and publish the existing draft against main. Confirm the head, diff and checks.
+- [ ] Obtain independent review, required CI and full candidate verification before merge.
+  The Markdown exception does not change the repository’s metadata gate.
 
 ## Decisions
 
@@ -43,8 +47,23 @@ The corrected tests reject the switch and yield +15 minutes on both dates.
 - `swift test --package-path apps/desktop/macos --jobs 1 --filter TodayChecklist` passed all
   22 tests, including stale button replay, both completion bodies, refusal and timeout.
 - Swift format lint and Biome passed for the changed Swift, JavaScript and TypeScript files.
-
-Widget placement, device privacy, API integration and final delivery gates remain open.
+- Compiled and linked all extension sources for the arm64 iOS 17 simulator with
+  `xcrun --sdk iphonesimulator swiftc -application-extension -emit-library`. This does not
+  verify app embedding, signing, App Group access or placed-widget behavior.
+- Inspected small, medium, signed-out, count and redacted states in offline macOS SwiftUI
+  renders with injected family, substitute accent and plain labels in place of links.
+- `bash .codex/scripts/check.sh` passed. A one-worker Vitest run passed 169 tests in six
+  mobile suites for session handoff, extension groups, routing, editors and completion.
+- The shared verification runner returned exit 75 before starting the PostgreSQL test or API
+  type check. Both remain unverified.
+  - [ ] Run `pnpm exec vitest run --maxWorkers=1 apps/api/src/sharing-service.integration.test.ts`
+    and `pnpm --filter @personal-os/api typecheck` under shared admission when available.
+- The published implementation at `3cf5a746` matched the local 14-file diff against
+  `409f1dad`. GitGuardian passed. The [CI run](https://github.com/coopersully/personal-os/actions/runs/48999508922)
+  and [metadata run](https://github.com/coopersully/personal-os/actions/runs/48999554882) were
+  queued at first inspection. Check the linked draft for the latest revision and required gates.
+- No full `pnpm verify`, production access or live account tests. Outstanding device and
+  verification checks above remain release blockers.
 
 ## Follow-ups not built
 

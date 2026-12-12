@@ -564,9 +564,10 @@ export function FinancesPage() {
     onMutate: () => toast.loading("Importing transactions…"),
     retry: false,
     onError: (_error, _variables, id) => {
-      toast.error("Couldn’t confirm the import. Check the account and preview the file again.", {
-        id,
-      });
+      toast.error(
+        "Couldn’t confirm the import. Check the account and preview the file again.",
+        id === undefined ? {} : { id },
+      );
       setPreviewFile((current) => current + 1);
     },
     mutationFn: () =>

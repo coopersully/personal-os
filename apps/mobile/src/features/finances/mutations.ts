@@ -180,14 +180,12 @@ export function revisionConflict(error: unknown): boolean {
 export const revokedAccess =
   "You no longer have permission to change finances. Nothing was changed.";
 
-/**
- * Run a Finance Undo write and classify its result for `confirmWithUndo`: a conflict, of any guard,
- * means the record moved on and nothing was restored.
- */
+/** A 409 may be a policy guard. Only a revision receipt proves a later edit. */
 export async function financeUndo(write: () => Promise<boolean>): Promise<UndoOutcome> {
   try {
     return (await write()) ? "undone" : "failed";
   } catch (error) {
-    return financeWriteFailure(error) === "conflict" ? "changed" : "failed";
+    if (revisionConflict(error)) return "changed";
+    return confirmedRejection(error) ? "refused" : "failed";
   }
 }

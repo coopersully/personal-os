@@ -3,7 +3,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { router } from "expo-router";
 import { useEffect, useRef, useState } from "react";
 import { Pressable, View } from "react-native";
-import { actionToast, confirmWithUndo, dismissToast } from "../../components/action-toast";
+import { actionToast, dismissToast } from "../../components/action-toast";
 import { EntityPicker } from "../../components/forms/entity-picker";
 import { Icon } from "../../components/icons";
 import { spacing, useTheme } from "../../theme";
@@ -12,7 +12,6 @@ import { useFinance, useFinanceRead } from "./data";
 import { confirmChoice } from "./goal-confirm";
 import {
   appliedTransaction,
-  financeUndo,
   financeWriteFailure,
   rejectionReason,
   revisionConflict,
@@ -94,33 +93,10 @@ export function TransactionCategory({
           client.setQueryData<FinanceReviewCase[]>(["finances", owner, "reviews"], (rows) =>
             rows?.filter((entry) => entry.id !== review.id),
           );
-        const previous = item.category;
-        // Only a plain recategorization has a faithful inverse: a resolved review stays resolved,
-        // and a category chosen over splits replaced their parts.
-        if (!review && previous && !split) {
-          const restored = saved;
-          confirmWithUndo(
-            "Category updated",
-            { id: toastId },
-            {
-              current: () => active.current === owner,
-              revert: () =>
-                financeUndo(async () => {
-                  const back = appliedTransaction<FinanceTransaction>(
-                    await api.updateFinanceTransaction(item.id, {
-                      category: previous,
-                      expectedTransactionUpdatedAt: restored.updatedAt,
-                    }),
-                  );
-                  void client.invalidateQueries({ queryKey: ["finances", owner] });
-                  return !!back;
-                }),
-            },
-          );
-        } else
-          actionToast(split && !categoryId ? "Splits approved" : "Category updated").success({
-            id: toastId,
-          });
+        // Even a single category write can settle a deferred review outside this screen.
+        actionToast(split && !categoryId ? "Splits approved" : "Category updated").success({
+          id: toastId,
+        });
       } else actionToast("Still needs review").info({ id: toastId });
       void client.invalidateQueries({ queryKey: ["finances", owner] });
     } catch (error) {

@@ -597,14 +597,19 @@ it("creates a category from the editor and selects it for the transaction", asyn
   );
   expect(h.api.createFinanceCategory).toHaveBeenCalledWith({ name: "Pet care" });
   expect(screen.getByRole("button", { name: /Category.*Pet care/ })).toBeTruthy();
+  type("Notes", "Vet");
   // Creating a category does not save the transaction; Save does, with the original revision.
   expect(h.api.updateFinanceTransaction).not.toHaveBeenCalled();
   press("Save changes");
   await waitFor(() => expect(h.api.updateFinanceTransaction).toHaveBeenCalled());
   expect(h.api.updateFinanceTransaction).toHaveBeenCalledWith(transaction.id, {
     category: "Pet care",
+    notes: "Vet",
     expectedTransactionUpdatedAt: transaction.updatedAt,
   });
+  await waitFor(() =>
+    expect(h.success).toHaveBeenLastCalledWith("Transaction updated", { id: "feedback" }),
+  );
   expectNoInlineResult();
 });
 
@@ -675,7 +680,11 @@ const synced = { ...transaction, accountId: linked.id };
 
 it("corrects the date of a manual transaction against the revision it was opened with", async () => {
   h.params = { id: transaction.id };
-  h.api.updateFinanceTransaction.mockResolvedValue({ ...transaction, date: "2026-11-02" });
+  h.api.updateFinanceTransaction.mockResolvedValue({
+    ...transaction,
+    date: "2026-11-02",
+    updatedAt: "2026-11-12T09:00:00.000Z",
+  });
   mount(<FinanceTransactionEditor />);
   expect(await screen.findByLabelText(dateLabel)).toHaveProperty("value", "2026-11-10");
   expect(screen.getByRole("button", { name: "Save changes" })).toHaveProperty("disabled", true);
@@ -707,15 +716,15 @@ it("undoes a date correction once, against the revision the save produced", asyn
   type(dateLabel, "2026-11-02");
   press("Save changes");
   await waitFor(() => expect(h.success).toHaveBeenCalledOnce());
-  const { action } = h.success.mock.calls[0]![1] as { action: { onClick(): void } };
+  const { action } = h.success.mock.calls[0]?.[1] as { action: { onClick(): void } };
   action.onClick();
   action.onClick();
-  // Someone changed the transaction again in the meantime: nothing is restored over it.
+  // A bare conflict does not establish which guard refused the write.
   await waitFor(() =>
     expect(h.error).toHaveBeenCalledWith("Undo", {
       id: "feedback",
       action: undefined,
-      description: "It changed again since. Nothing was undone.",
+      description: "This change couldn’t be undone. Nothing was changed.",
     }),
   );
   expect(h.api.updateFinanceTransaction).toHaveBeenCalledTimes(2);
@@ -723,6 +732,39 @@ it("undoes a date correction once, against the revision the save produced", asyn
     date: "2026-11-10",
     expectedTransactionUpdatedAt: saved.updatedAt,
   });
+  expectNoInlineResult();
+  expect(screen.queryByText("This change couldn’t be undone. Nothing was changed.")).toBeNull();
+});
+
+it("restores the date and note together after closing the editor", async () => {
+  h.params = { id: transaction.id };
+  const saved = {
+    ...transaction,
+    date: "2026-11-02",
+    notes: "Lunch",
+    updatedAt: "2026-11-12T09:00:00.000Z",
+  };
+  h.api.updateFinanceTransaction.mockResolvedValueOnce(saved).mockResolvedValueOnce(transaction);
+  const view = mount(<FinanceTransactionEditor />);
+  await screen.findByLabelText(dateLabel);
+  type(dateLabel, saved.date);
+  type("Notes", saved.notes);
+  press("Save changes");
+  await waitFor(() => expect(h.success).toHaveBeenCalledOnce());
+  expectNoInlineResult();
+  const { action } = h.success.mock.calls[0]?.[1] as { action: { onClick(): void } };
+  view.unmount();
+  await act(async () => action.onClick());
+  expect(h.api.updateFinanceTransaction).toHaveBeenCalledTimes(2);
+  expect(h.api.updateFinanceTransaction).toHaveBeenLastCalledWith(transaction.id, {
+    notes: null,
+    date: transaction.date,
+    expectedTransactionUpdatedAt: saved.updatedAt,
+  });
+  expect(h.success).toHaveBeenLastCalledWith(
+    "Undo",
+    expect.objectContaining({ id: "feedback", description: "Change undone." }),
+  );
 });
 
 it("keeps the date of a synced transaction read-only", async () => {

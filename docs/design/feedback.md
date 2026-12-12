@@ -224,26 +224,21 @@ uncertain disconnect, refresh its state before offering another action.
 
 ## Undo
 
-AGENTS.md requires a ten-second Undo on an Expo Sonner result whenever the confirmed change has a
-faithful inverse. In Expo, `confirmWithUndo` in `apps/mobile/src/components/action-toast.ts` owns
-the action and these rules:
+In Expo, `confirmWithUndo` in `apps/mobile/src/components/action-toast.ts` offers ten seconds
+to reverse a confirmed save when one write restores every field the person changed.
 
-- **Faithful inverse only.** Offer Undo only when one write restores exactly the prior state: the
-  previous note, category, date, morning time or account preference. Do not offer it when the
-  change resolved a review, replaced split parts, chose a value over an empty original the API
-  cannot write back, or overrode an automatic Today placement. Those results confirm with a plain
-  success toast.
-- **Revision.** Capture the prior values before the save and write them against the revision the
-  save returned (`expectedTransactionUpdatedAt`, `expectedUpdatedAt` or the Today `revision`).
-  If the record moved on, the server refuses with a conflict: say “It changed again since.
-  Nothing was undone.” and never overwrite the newer edit.
-- **Session.** Undo runs only for the signed-in owner and session epoch that made the change.
-  After a sign-out or account switch the action does nothing, and a result that arrives afterwards
-  only dismisses the toast.
-- **Batch.** One Undo restores the whole save it confirms: every field one editor save changed,
-  in one write. It runs at most once; a second tap does nothing.
-- **Feedback.** The Undo action updates the same toast: “Restoring the previous version…”, then
-  “Change undone.” only after the write is confirmed, or an error that says whether anything changed.
+- **Whole save.** Restore the prior note, manual date or both in one edit. Restore ownership type
+  and share together, or the previous planning preference. A category change can resolve a deferred
+  review, replace allocations or clear a merchant rule. Writing back the old name cannot restore
+  those effects. Show plain success for category changes, including edits that also changed notes
+  or dates. Never offer Undo for a pending review.
+- **Revision.** Send the revision returned by the save as `expectedTransactionUpdatedAt` or
+  `expectedUpdatedAt`. Only a confirmed revision mismatch warrants “It changed again since.”
+  Other definitive refusals say nothing changed. A lost response leaves the outcome uncertain.
+- **Session.** Leaving the editor keeps Undo available. Signing out or switching sessions
+  invalidates it, even for the same account. Dismiss late results from a previous session.
+- **Feedback.** Consume the action once and clear its button. Update the same toast while restoring
+  and report “Change undone.” only after confirmation. Do not repeat feedback inline.
 
 Undo for task completion predates this helper and follows the same rules in
 `apps/mobile/src/features/tasks/task-completion.ts`.

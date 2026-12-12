@@ -58,7 +58,7 @@ export function dismissToast(id?: ToastId) {
  * How an Undo attempt ended. `changed` means a newer revision exists, so restoring the captured
  * state would overwrite someone else's edit; nothing is written.
  */
-export type UndoOutcome = "undone" | "changed" | "failed";
+export type UndoOutcome = "undone" | "changed" | "refused" | "failed";
 
 /**
  * Confirm a reversible change and run its inverse at most once from the ten-second Undo action
@@ -89,7 +89,9 @@ export function confirmWithUndo(
             description:
               outcome === "changed"
                 ? "It changed again since. Nothing was undone."
-                : "Couldn’t confirm the undo. Check it before trying again.",
+                : outcome === "refused"
+                  ? "This change couldn’t be undone. Nothing was changed."
+                  : "Couldn’t confirm the undo. Check it before trying again.",
           });
       });
   });

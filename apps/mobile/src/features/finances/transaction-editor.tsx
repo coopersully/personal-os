@@ -35,7 +35,7 @@ function TransactionForm({
   /** The read that says which kind of account this is; until it answers, the date is unknown. */
   accounts: ComponentProps<typeof ReadState>["query"];
 }) {
-  const { api, owner } = useFinance();
+  const { api, owner, currentSession } = useFinance();
   const client = useQueryClient();
   const t = useTheme();
   const keyboardOffset = useFormKeyboardOffset();
@@ -90,7 +90,7 @@ function TransactionForm({
         ...(changedDate ? { date } : {}),
         expectedTransactionUpdatedAt: snapshot.updatedAt,
       });
-      if (!active.current || currentOwner.current !== owner) {
+      if (!currentSession() || !active.current || currentOwner.current !== owner) {
         dismissToast(id);
         return;
       }
@@ -105,40 +105,50 @@ function TransactionForm({
         return;
       }
       await client.invalidateQueries({ queryKey: ["finances", owner] });
-      if (!active.current || currentOwner.current !== owner) {
+      if (!currentSession() || !active.current || currentOwner.current !== owner) {
         dismissToast(id);
         return;
       }
-      // Restore exactly the fields this save changed; an uncategorized original has no inverse.
+      // A category write can close reviews or remove a merchant rule. Never undo only part of a save.
       const inverse = {
-        ...(changedCategory ? { category: snapshot.category } : {}),
         ...(changedNotes ? { notes: snapshot.notes } : {}),
         ...(changedDate ? { date: snapshot.date } : {}),
       };
-      if (changedCategory && !snapshot.category) actionToast("Transaction updated").success({ id });
+      if (
+        changedCategory ||
+        !saved.updatedAt ||
+        saved.id !== snapshot.id ||
+        saved.updatedAt === snapshot.updatedAt ||
+        (changedNotes && snapshot.notes !== null && snapshot.notes.trim() !== snapshot.notes)
+      )
+        actionToast("Transaction updated").success({ id });
       else
         confirmWithUndo(
           "Transaction updated",
           { id },
           {
-            current: () => currentOwner.current === owner,
+            current: currentSession,
             revert: () =>
               financeUndo(async () => {
-                const back = appliedTransaction(
+                const back = appliedTransaction<FinanceTransaction>(
                   await api.updateFinanceTransaction(snapshot.id, {
                     ...inverse,
-                    category: inverse.category ?? undefined,
                     expectedTransactionUpdatedAt: saved.updatedAt,
                   }),
                 );
+                if (!currentSession()) return false;
                 void client.invalidateQueries({ queryKey: ["finances", owner] });
-                return !!back;
+                return (
+                  back?.id === snapshot.id &&
+                  (!changedNotes || back.notes === snapshot.notes) &&
+                  (!changedDate || back.date === snapshot.date)
+                );
               }),
           },
         );
       router.back();
     } catch (error) {
-      if (!active.current || currentOwner.current !== owner) {
+      if (!currentSession() || !active.current || currentOwner.current !== owner) {
         dismissToast(id);
         return;
       }

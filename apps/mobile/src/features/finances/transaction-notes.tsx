@@ -11,7 +11,7 @@ import { appliedTransaction, financeUndo } from "./mutations";
 import { FinanceRow } from "./ui";
 
 export function TransactionNotes({ item }: { item: FinanceTransaction }) {
-  const { api, owner } = useFinance();
+  const { api, owner, currentSession } = useFinance();
   const client = useQueryClient();
   const t = useTheme();
   const [draft, setDraft] = useState<{
@@ -48,7 +48,7 @@ export function TransactionNotes({ item }: { item: FinanceTransaction }) {
         notes: draft.notes.trim() || null,
         expectedTransactionUpdatedAt: draft.revision,
       });
-      if (active.current !== owner) {
+      if (!currentSession() || active.current !== owner) {
         dismissToast(id);
         return;
       }
@@ -57,28 +57,37 @@ export function TransactionNotes({ item }: { item: FinanceTransaction }) {
         client.setQueryData(["finances", owner, "transaction", item.id], { data: saved });
         setDraft(null);
         const previous = draft.baseNotes;
-        confirmWithUndo(
-          "Note updated",
-          { id },
-          {
-            current: () => active.current === owner,
-            revert: () =>
-              financeUndo(async () => {
-                const restored = appliedTransaction<FinanceTransaction>(
-                  await api.updateFinanceTransaction(item.id, {
-                    notes: previous,
-                    expectedTransactionUpdatedAt: saved.updatedAt,
-                  }),
-                );
-                void client.invalidateQueries({ queryKey: ["finances", owner] });
-                if (restored)
-                  client.setQueryData(["finances", owner, "transaction", item.id], {
-                    data: restored,
-                  });
-                return !!restored;
-              }),
-          },
-        );
+        if (
+          !saved.updatedAt ||
+          saved.updatedAt === draft.revision ||
+          saved.id !== item.id ||
+          (previous !== null && previous.trim() !== previous)
+        )
+          actionToast("Note updated").success({ id });
+        else
+          confirmWithUndo(
+            "Note updated",
+            { id },
+            {
+              current: currentSession,
+              revert: () =>
+                financeUndo(async () => {
+                  const restored = appliedTransaction<FinanceTransaction>(
+                    await api.updateFinanceTransaction(item.id, {
+                      notes: previous,
+                      expectedTransactionUpdatedAt: saved.updatedAt,
+                    }),
+                  );
+                  if (!currentSession()) return false;
+                  void client.invalidateQueries({ queryKey: ["finances", owner] });
+                  if (restored?.id === item.id)
+                    client.setQueryData(["finances", owner, "transaction", item.id], {
+                      data: restored,
+                    });
+                  return restored?.id === item.id && restored.notes === previous;
+                }),
+            },
+          );
         void client.invalidateQueries({ queryKey: ["finances", owner] });
       } else {
         setSubmitted(true);
@@ -88,7 +97,7 @@ export function TransactionNotes({ item }: { item: FinanceTransaction }) {
         });
       }
     } catch {
-      if (active.current === owner) {
+      if (currentSession() && active.current === owner) {
         void client.invalidateQueries({ queryKey: ["finances", owner, "transaction", item.id] });
         actionToast("Couldn’t save note").error({
           id,

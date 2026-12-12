@@ -71,6 +71,7 @@ const h = vi.hoisted(() => ({
   focus: undefined as undefined | (() => (() => void) | undefined),
   foreground: undefined as undefined | ((state: string) => void),
   removeListener: vi.fn(),
+  epoch: 1,
   owner: "owner-a",
   timezone: "America/New_York" as string | undefined,
   params: { id: "transaction-1" } as Record<string, string>,
@@ -292,7 +293,7 @@ vi.mock("../auth/context", () => ({
   useOptionalAuth: () => null,
   useAuth: () => ({
     state: { user: { id: h.owner, planningTimezone: h.timezone } },
-    session: { api: () => h.api, epoch: () => h.owner },
+    session: { api: () => h.api, epoch: () => h.owner + h.epoch },
   }),
 }));
 vi.mock("sonner-native", () => ({ toast: h }));
@@ -320,6 +321,7 @@ vi.mock("expo-router", () => ({
 }));
 const account = {
   id: "account-1",
+  updatedAt: "2026-11-01T12:00:00.000Z",
   name: "Everyday checking",
   institution: "Example bank",
   currencyCode: "USD",
@@ -369,6 +371,7 @@ beforeEach(() => {
   h.api.listTaskWorkspace.mockReset().mockResolvedValue({ items: [], total: 0, nextCursor: null });
   h.api.getFinanceBudgetStatus.mockResolvedValue([]);
   h.api.getFinanceBudgetRollover.mockResolvedValue(rolloverRead("2026-11", []));
+  h.epoch = 1;
   h.owner = "owner-a";
   h.timezone = "America/New_York";
   h.params = { id: "transaction-1" };
@@ -517,6 +520,11 @@ it("shows the existing conversation and recorded activity without creating new r
   await screen.findByText("No recorded activity yet.");
 });
 it("saves explicit edits with the original revision and only reports confirmed saves", async () => {
+  h.api.updateFinanceTransaction.mockResolvedValueOnce({
+    ...transaction,
+    notes: "Dinner with Maya.",
+    updatedAt: "2026-11-12T09:00:00.000Z",
+  });
   mount(<FinanceTransactionEditor />);
   await screen.findByLabelText("Notes");
   expect(screen.getByLabelText("Save changes")).toBeDisabled();
@@ -2612,8 +2620,41 @@ it("saves an inline transaction note with its original revision and no category 
     }),
   );
   expect(h.push).not.toHaveBeenCalled();
-  expect(h.success).toHaveBeenCalledWith("Note updated", expect.anything());
+  expect(h.success).toHaveBeenCalledWith("Note updated", { id: "save" });
+  expect(screen.queryByText("Note updated")).toBeNull();
 });
+it.each([
+  true,
+  false,
+])("checks session after navigating away from a saved note (same session %s)", async (same) => {
+  const saved = { ...transaction, notes: "New", updatedAt: "2026-11-12T09:00:00.000Z" };
+  h.api.updateFinanceTransaction.mockResolvedValueOnce(saved).mockResolvedValueOnce(transaction);
+  const view = mount(<FinanceTransactionScreen />);
+  fireEvent.click(await screen.findByRole("button", { name: /Notes.*Add a note/ }));
+  fireEvent.change(screen.getByLabelText("Transaction note"), { target: { value: "New" } });
+  fireEvent.click(screen.getByRole("button", { name: "Save note" }));
+  await waitFor(() =>
+    expect(h.success).toHaveBeenCalledWith(
+      "Note updated",
+      expect.objectContaining({ duration: 10000 }),
+    ),
+  );
+  expect(screen.queryByText("Note updated")).toBeNull();
+  const undo = h.success.mock.calls.at(-1)?.[1].action;
+  view.unmount();
+  if (!same) h.epoch++;
+  await act(async () => {
+    undo.onClick();
+    undo.onClick();
+  });
+  expect(h.api.updateFinanceTransaction).toHaveBeenCalledTimes(same ? 2 : 1);
+  if (same)
+    expect(h.api.updateFinanceTransaction).toHaveBeenLastCalledWith(transaction.id, {
+      notes: null,
+      expectedTransactionUpdatedAt: saved.updatedAt,
+    });
+});
+
 it("retains the inline note on a failed save", async () => {
   h.params = { id: transaction.id };
   h.api.updateFinanceTransaction.mockRejectedValue(new Error("offline"));
@@ -2627,9 +2668,10 @@ it("retains the inline note on a failed save", async () => {
 it("updates planning directly with an idempotent account mutation", async () => {
   const { FinanceAccountScreen } = await import("./details");
   h.params = { id: account.id };
+  const savedRevision = "2026-11-12T09:00:00.000Z";
   h.api.updateFinanceAccount.mockResolvedValue({
     outcome: "completed",
-    data: { ...account, includeInPlanning: false },
+    data: { ...account, updatedAt: savedRevision, includeInPlanning: false },
   });
   mount(<FinanceAccountScreen />);
   fireEvent.click(await screen.findByRole("button", { name: /Planning.*Included/ }));
@@ -2640,7 +2682,24 @@ it("updates planning directly with an idempotent account mutation", async () => 
       expect.objectContaining({ includeInPlanning: false, idempotencyKey: expect.any(String) }),
     ),
   );
-  expect(h.success).toHaveBeenCalledWith("Account updated", expect.anything());
+  expect(h.success).toHaveBeenCalledWith(
+    "Account updated",
+    expect.objectContaining({ duration: 10000 }),
+  );
+  expect(screen.queryByText("Account updated")).toBeNull();
+  const undo = h.success.mock.calls.at(-1)?.[1].action;
+  h.api.updateFinanceAccount.mockResolvedValueOnce({ outcome: "completed", data: account });
+  await act(async () => undo.onClick());
+  expect(h.api.updateFinanceAccount).toHaveBeenLastCalledWith(account.id, {
+    includeInPlanning: true,
+    expectedUpdatedAt: savedRevision,
+    idempotencyKey: expect.any(String),
+  });
+  expect(h.success).toHaveBeenLastCalledWith(
+    "Undo",
+    expect.objectContaining({ description: "Change undone." }),
+  );
+  expect(screen.queryByText("Change undone.")).toBeNull();
 });
 it("requires an explicit valid joint ownership share and reports failed outcomes honestly", async () => {
   const { FinanceAccountScreen } = await import("./details");
@@ -3728,6 +3787,8 @@ it("preserves a typed note and rebases its revision after saving a category on t
   await waitFor(() =>
     expect(h.success).toHaveBeenCalledWith("Category updated", expect.anything()),
   );
+  expect(h.success.mock.calls.at(-1)?.[1]).not.toHaveProperty("action");
+  expect(screen.queryByText("Category updated")).toBeNull();
   await screen.findByRole("button", { name: /^Category.*Travel/ });
   expect(screen.getByLabelText("Transaction note")).toHaveProperty("value", "Expense for the trip");
   fireEvent.click(screen.getByRole("button", { name: "Save note" }));

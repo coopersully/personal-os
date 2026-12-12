@@ -57,6 +57,7 @@ it("offers Undo for ten seconds and returns the toast it updated", () => {
 
 it.each([
   ["undone", "success", { description: "Change undone." }],
+  ["refused", "error", { description: "This change couldn’t be undone. Nothing was changed." }],
   ["changed", "error", { description: "It changed again since. Nothing was undone." }],
   ["failed", "error", { description: "Couldn’t confirm the undo. Check it before trying again." }],
 ] as const)("reports an Undo that ended %s on the same toast", async (outcome, kind, detail) => {

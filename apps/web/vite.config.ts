@@ -24,6 +24,17 @@ const agentSkillSourceDirectory = fileURLToPath(
 );
 const agentSkillPublicDirectory = dirname(agentSkillRelease.sourcePath).replace(/^\/+/, "");
 
+/**
+ * Directory pages the public generator wrote, from `.public-site/directories.json`. Research
+ * essays come and go with content/public/research.json, so the fixed list is only a fallback.
+ */
+async function generatedDirectories(): Promise<string[]> {
+  const written = await readFile(resolve(".public-site", "directories.json"), "utf8").catch(
+    () => null,
+  );
+  return written ? (JSON.parse(written) as string[]) : [...publicDirectoryPaths];
+}
+
 function agentSkillSitePlugin(): Plugin {
   return {
     name: "publish-personal-os-agent-skill",
@@ -146,7 +157,7 @@ export default defineConfig(({ mode }) => {
           if (index?.type !== "asset") throw new Error("Missing web HTML for public styles.");
           const stylesheet = String(index.source).match(/<link[^>]+href="([^"]+\.css)"/);
           if (!stylesheet?.[1]) throw new Error("Missing compiled public stylesheet.");
-          for (const slug of publicDirectoryPaths) {
+          for (const slug of await generatedDirectories()) {
             const document = await readFile(resolve("public", slug, "index.html"), "utf8");
             this.emitFile({
               type: "asset",
@@ -159,7 +170,7 @@ export default defineConfig(({ mode }) => {
           // nginx resolves directory indexes in production; Vite's public middleware does not.
           server.middlewares.use(async (request, response, next) => {
             const pathname = new URL(request.url ?? "/", "http://localhost").pathname;
-            if (!publicDirectoryPaths.includes(pathname.replace(/^\/|\/$/g, ""))) {
+            if (!(await generatedDirectories()).includes(pathname.replace(/^\/|\/$/g, ""))) {
               next();
               return;
             }

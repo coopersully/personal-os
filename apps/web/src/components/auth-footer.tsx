@@ -10,7 +10,7 @@ import {
 
 const helpLinks = [
   { href: "/about/", label: "About" },
-  { href: "/docs/", label: "Guide" },
+  { href: "/docs/", label: "Docs" },
   { href: "/support/", label: "Support" },
 ];
 const legalLinks = [

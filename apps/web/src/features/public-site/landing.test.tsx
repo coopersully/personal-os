@@ -16,10 +16,10 @@ it("renders four working guide links before JavaScript loads", () => {
   const doc = new DOMParser().parseFromString(html, "text/html");
   const links = doc.querySelectorAll('nav[aria-label="Workspace guides"] a');
   expect(Array.from(links, (a) => a.getAttribute("href"))).toEqual([
-    "/docs/#tasks",
-    "/docs/#mail",
-    "/docs/#calendar",
-    "/docs/#finances",
+    "/docs/guide/#tasks",
+    "/docs/guide/#mail",
+    "/docs/guide/#calendar",
+    "/docs/guide/#finances",
   ]);
 });
 
@@ -34,7 +34,10 @@ it("switches the visible screen, guide link and named example with the keyboard"
   await user.keyboard("{ArrowRight}");
   const panel = within(screen.getByRole("tabpanel", { name: "mail" }));
   expect(panel.getByText("Sorted before you look.")).toBeVisible();
-  expect(panel.getByRole("link", { name: "mail guide" })).toHaveAttribute("href", "/docs/#mail");
+  expect(panel.getByRole("link", { name: "mail guide" })).toHaveAttribute(
+    "href",
+    "/docs/guide/#mail",
+  );
 });
 
 it("opens the native workspace and answers the sample ask with undo beside the result", async () => {

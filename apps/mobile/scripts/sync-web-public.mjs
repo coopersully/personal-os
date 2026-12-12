@@ -21,6 +21,7 @@ const webOnly = new Set([
   "data-use",
   "sms",
   "support",
+  "sitemap.xml",
 ]);
 
 export async function webPublicEntries(directory = join(webRoot, "public")) {

@@ -16,7 +16,7 @@ export function PublicDocument({
   eyebrow: string;
   content: string;
 }) {
-  const guide = slug === "docs";
+  const guide = slug === "docs/guide";
   const chapters = guide ? guideChapters(content) : [];
   const manifesto = slug === "manifesto";
   const editorial = guide || manifesto || ["about", "support"].includes(slug);

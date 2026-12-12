@@ -80,7 +80,7 @@
     "cacheControl": "no-cache",
     "location": null,
     "permissionsPolicy": "camera=(), microphone=(), geolocation=()",
-    "meaning": "The nohmi guide · nohmi | The nohmi guide. | https://nohmi.coopersully.me/docs/ | "
+    "meaning": "The nohmi docs · nohmi | The nohmi docs. | https://nohmi.coopersully.me/docs/ | "
   },
   "/docs/agents": {
     "status": 301,
@@ -95,7 +95,7 @@
     "cacheControl": "no-cache",
     "location": null,
     "permissionsPolicy": "camera=(), microphone=(), geolocation=()",
-    "meaning": "The nohmi guide · nohmi |  | https://nohmi.coopersully.me/docs/ | refresh"
+    "meaning": "The nohmi guide · nohmi |  | https://nohmi.coopersully.me/docs/guide/ | refresh"
   },
   "/docs/calendar": {
     "status": 301,
@@ -110,7 +110,7 @@
     "cacheControl": "no-cache",
     "location": null,
     "permissionsPolicy": "camera=(), microphone=(), geolocation=()",
-    "meaning": "The nohmi guide · nohmi |  | https://nohmi.coopersully.me/docs/ | refresh"
+    "meaning": "The nohmi guide · nohmi |  | https://nohmi.coopersully.me/docs/guide/ | refresh"
   },
   "/docs/finances": {
     "status": 301,
@@ -125,7 +125,22 @@
     "cacheControl": "no-cache",
     "location": null,
     "permissionsPolicy": "camera=(), microphone=(), geolocation=()",
-    "meaning": "The nohmi guide · nohmi |  | https://nohmi.coopersully.me/docs/ | refresh"
+    "meaning": "The nohmi guide · nohmi |  | https://nohmi.coopersully.me/docs/guide/ | refresh"
+  },
+  "/docs/guide": {
+    "status": 301,
+    "contentType": null,
+    "cacheControl": null,
+    "location": "/docs/guide/",
+    "permissionsPolicy": "camera=(), microphone=(), geolocation=()"
+  },
+  "/docs/guide/": {
+    "status": 200,
+    "contentType": "text/html",
+    "cacheControl": "no-cache",
+    "location": null,
+    "permissionsPolicy": "camera=(), microphone=(), geolocation=()",
+    "meaning": "The nohmi guide · nohmi | The nohmi guide. | https://nohmi.coopersully.me/docs/guide/ | "
   },
   "/docs/mail": {
     "status": 301,
@@ -140,7 +155,7 @@
     "cacheControl": "no-cache",
     "location": null,
     "permissionsPolicy": "camera=(), microphone=(), geolocation=()",
-    "meaning": "The nohmi guide · nohmi |  | https://nohmi.coopersully.me/docs/ | refresh"
+    "meaning": "The nohmi guide · nohmi |  | https://nohmi.coopersully.me/docs/guide/ | refresh"
   },
   "/docs/tasks": {
     "status": 301,
@@ -155,7 +170,7 @@
     "cacheControl": "no-cache",
     "location": null,
     "permissionsPolicy": "camera=(), microphone=(), geolocation=()",
-    "meaning": "The nohmi guide · nohmi |  | https://nohmi.coopersully.me/docs/ | refresh"
+    "meaning": "The nohmi guide · nohmi |  | https://nohmi.coopersully.me/docs/guide/ | refresh"
   },
   "/docs/today": {
     "status": 301,
@@ -170,7 +185,7 @@
     "cacheControl": "no-cache",
     "location": null,
     "permissionsPolicy": "camera=(), microphone=(), geolocation=()",
-    "meaning": "The nohmi guide · nohmi |  | https://nohmi.coopersully.me/docs/ | refresh"
+    "meaning": "The nohmi guide · nohmi |  | https://nohmi.coopersully.me/docs/guide/ | refresh"
   },
   "/favicon-32.png": {
     "status": 200,

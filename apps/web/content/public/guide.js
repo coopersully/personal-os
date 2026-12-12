@@ -1,4 +1,4 @@
-// Guide search and contents highlighting. Inlined into /docs/ by the public document generator.
+// Guide search and contents highlighting. Inlined into /docs/guide/ by the public document generator.
 (() => {
   const form = document.querySelector(".guide-search");
   const input = document.getElementById("guide-search-input");

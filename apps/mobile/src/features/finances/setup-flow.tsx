@@ -1167,6 +1167,8 @@ function Verdict({ draft }: { draft: FinanceSetupDraft }) {
     unsupported_currency: "Setup needs accounts and charges with confirmed US dollar amounts.",
     stale_source: "Waiting for your bank to update all included accounts.",
     missing_source: "Check the account and ownership for each payment.",
+    balance_review:
+      "Check which pending and settled payments your balance already includes in Cash Flow.",
     incomplete_history: "Review missing statement dates before using this estimate.",
     unconfirmed_schedule: "Check your payment dates and amounts before using this estimate.",
   };

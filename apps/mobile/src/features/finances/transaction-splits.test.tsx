@@ -617,7 +617,8 @@ it("does not offer splitting while a transaction is pending", async () => {
   h.api.getFinanceTransaction.mockResolvedValue({ data: { ...transaction, pending: true } });
   mount(<FinanceTransactionScreen />);
   await screen.findByText("Pending");
-  await openActions();
+  expect(screen.getByRole("button", { name: "Edit transaction" })).toBeDefined();
+  expect(screen.queryByRole("button", { name: "Transaction actions" })).toBeNull();
   expect(screen.queryByRole("button", { name: /Split transaction|Edit splits/ })).toBeNull();
 });
 

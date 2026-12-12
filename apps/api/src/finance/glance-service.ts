@@ -96,9 +96,11 @@ export function createFinanceGlanceService({
             basis.accounts.map((account) => [account.id, account.currencyCode]),
           );
           const billCurrencies = new Map(
-            facts.obligationRecords.map((bill) => [
+            facts.obligations.map((bill) => [
               bill.id,
-              bill.accountId ? (accountCurrencies.get(bill.accountId) ?? null) : null,
+              bill.accountId && accountCurrencies.get(bill.accountId) === bill.currencyCode
+                ? bill.currencyCode
+                : null,
             ]),
           );
           const verdict = projectFinanceGlanceVerdict({

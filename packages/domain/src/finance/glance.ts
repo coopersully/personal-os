@@ -32,6 +32,7 @@ export const financeGlanceReasonCodeSchema = z.enum([
   "missing_source",
   "unconfirmed_schedule",
   "incomplete_history",
+  "balance_review",
   "reconnect_needed",
   "syncing",
   "not_set_up",
@@ -113,6 +114,7 @@ const unknownReasons: Record<Extract<FinanceSetupVerdict, { state: "unknown" }>[
     missing_source: "Check your accounts and ownership",
     unconfirmed_schedule: "Confirm your payment schedule",
     incomplete_history: "Review missing statement dates",
+    balance_review: "Check which payments your balance includes",
   };
 
 const dayNumber = (value: string) => Date.parse(`${value}T00:00:00Z`) / 86_400_000;

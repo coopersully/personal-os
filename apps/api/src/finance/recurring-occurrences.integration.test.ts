@@ -1411,7 +1411,7 @@ describe.sequential("recurring schedule actual matching and explicit balance bas
     await f.service.manageFinanceOccurrenceMatch({ ...f.match, amountCents }, f.context);
     await expect(f.service.getForecast(f.user.id)).resolves.toMatchObject({
       safeToSpend: null,
-      unavailableReason: "incomplete_history",
+      unavailableReason: "balance_review",
     });
     await f.service.confirmFinanceBalanceBasis(
       {

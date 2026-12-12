@@ -8,7 +8,10 @@ import Foundation
 
 struct TodayGlanceVerdict: Codable, Equatable {
   enum Kind: String, Codable {
-    case needsYou = "needs_you", clear, stale, notSetUp = "not_set_up", noAccess = "no_access"
+    case needsYou = "needs_you"
+    case clear, stale
+    case notSetUp = "not_set_up"
+    case noAccess = "no_access"
     /// A kind this build does not know. It shows as stale rather than failing the whole glance.
     case unknown
     init(from decoder: Decoder) throws {
@@ -134,7 +137,8 @@ struct TodayGlance: Codable, Equatable {
     var copy = self
     func clip(_ value: String) -> String { String(value.prefix(240)) }
     copy.needsYou = needsYou.filter {
-      $0.kind != "event" && workspaces.contains(Self.privacyWorkspace(kind: $0.kind, workspace: $0.workspace))
+      $0.kind != "event"
+        && workspaces.contains(Self.privacyWorkspace(kind: $0.kind, workspace: $0.workspace))
     }.prefix(5).map {
       var item = $0
       item.title = clip(item.title)
@@ -151,7 +155,9 @@ struct TodayGlance: Codable, Equatable {
     }
     // Widget entries reconstruct the next commitment from Calendar's redacted answer.
     copy.nextEvent = nil
-    copy.money = workspaces.contains("finances") ? money.map { TodayGlanceMoney(text: clip($0.text), path: $0.path) } : nil
+    copy.money =
+      workspaces.contains("finances")
+      ? money.map { TodayGlanceMoney(text: clip($0.text), path: $0.path) } : nil
     return copy
   }
 }
@@ -197,7 +203,8 @@ enum TodayGlanceText {
     -> String
   {
     switch verdict.kind {
-    case .needsYou: return verdict.count == 1 ? "1 thing needs you" : "\(verdict.count) things need you"
+    case .needsYou:
+      return verdict.count == 1 ? "1 thing needs you" : "\(verdict.count) things need you"
     case .clear: return "You're clear"
     case .notSetUp: return "Set up a workspace to start your briefing"
     case .noAccess: return "nohmi can't see your workspaces from here"
@@ -251,7 +258,8 @@ enum TodayGlanceText {
     let checked = time(source.checkedAt, timeZone: timeZone)
     switch source.coverage {
     case "covered": return "\(name) · checked \(checked ?? "recently")"
-    case "stale": return checked.map { "\(name) · last checked \($0)" } ?? "\(name) · not checked yet"
+    case "stale":
+      return checked.map { "\(name) · last checked \($0)" } ?? "\(name) · not checked yet"
     case "failed": return "\(name) · check failed, open nohmi to repair"
     case "not_connected": return "\(name) · not connected"
     default: return nil
@@ -264,7 +272,8 @@ enum TodayGlanceText {
     if !lagging.isEmpty {
       let failed = lagging.filter { $0.coverage == "failed" }.map { workspaceName($0.workspace) }
       if !failed.isEmpty { return "\(failed.joined(separator: ", ")) needs attention" }
-      return "\(lagging.map { workspaceName($0.workspace) }.joined(separator: ", ")) not checked recently"
+      return
+        "\(lagging.map { workspaceName($0.workspace) }.joined(separator: ", ")) not checked recently"
     }
     return effective.kind == .stale ? "May be outdated · Open nohmi" : nil
   }
@@ -285,7 +294,9 @@ struct TodayMenuModel: Codable, Equatable {
     var path: String?
     static let separator = Item(kind: "separator", text: "", path: nil)
     static func text(_ text: String) -> Item { Item(kind: "text", text: text, path: nil) }
-    static func link(_ text: String, _ path: String) -> Item { Item(kind: "link", text: text, path: path) }
+    static func link(_ text: String, _ path: String) -> Item {
+      Item(kind: "link", text: text, path: path)
+    }
   }
   /// The count beside the icon: a number when things need you, a dash when stale, else empty.
   var title: String
@@ -297,7 +308,8 @@ struct TodayMenuModel: Codable, Equatable {
   /// Money, handled count, per-source last checks and Open Today.
   var bottom: [Item]
 
-  static let signedOut = TodayMenuModel(title: "", tooltip: "nohmi", top: [], nextEvent: nil, bottom: [])
+  static let signedOut = TodayMenuModel(
+    title: "", tooltip: "nohmi", top: [], nextEvent: nil, bottom: [])
   static let staleMark = "–"
   static let rowLimit = 72
 
@@ -332,11 +344,14 @@ struct TodayMenuModel: Codable, Equatable {
       top.append(.link(TodayGlanceText.clipped(text, to: rowLimit), row.path))
     }
     let hidden = verdict.count - min(glance.needsYou.count, 5)
-    if !verdict.kind.isSetupState, hidden > 0 { top.append(.link("\(hidden) more in nohmi", "/today")) }
+    if !verdict.kind.isSetupState, hidden > 0 {
+      top.append(.link("\(hidden) more in nohmi", "/today"))
+    }
     var next: Item?
     if let event = glance.nextEvent, (parseDate(event.endsAt) ?? .distantFuture) > now {
       let when = TodayGlanceText.nextEventWhen(event, timeZone: zone)
-      next = .link(TodayGlanceText.clipped("Next: \(event.title) · \(when)", to: rowLimit), event.path)
+      next = .link(
+        TodayGlanceText.clipped("Next: \(event.title) · \(when)", to: rowLimit), event.path)
     }
     var bottom: [Item] = []
     if let money = glance.money {

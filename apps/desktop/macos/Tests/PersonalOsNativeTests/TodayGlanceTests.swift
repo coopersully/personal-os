@@ -10,9 +10,9 @@ final class TodayGlanceTests: XCTestCase {
     lastCheckedAt: String = "\"2026-12-07T14:55:00Z\"", leaveBy: String = "null",
     extra: String = "", generatedAt: String = "2026-12-07T14:58:00Z",
     sources: String = """
-      [{"workspace":"tasks","coverage":"covered","checkedAt":"2026-12-07T14:55:00Z"},
-       {"workspace":"mail","coverage":"not_connected","checkedAt":null}]
-      """
+    [{"workspace":"tasks","coverage":"covered","checkedAt":"2026-12-07T14:55:00Z"},
+     {"workspace":"mail","coverage":"not_connected","checkedAt":null}]
+    """
   ) -> Data {
     Data(
       """
@@ -45,7 +45,9 @@ final class TodayGlanceTests: XCTestCase {
 
   func testDecodesVersionOneWithUnknownFieldsAndNullLeaveBy() throws {
     let g = try glance(payload(extra: "\"newTopLevel\":[1,2],"))
-    XCTAssertEqual(g.verdict, TodayGlanceVerdict(kind: .needsYou, count: 2, lastCheckedAt: "2026-12-07T14:55:00Z"))
+    XCTAssertEqual(
+      g.verdict,
+      TodayGlanceVerdict(kind: .needsYou, count: 2, lastCheckedAt: "2026-12-07T14:55:00Z"))
     XCTAssertEqual(g.needsYou.map(\.id), ["task:t1", "reminder:r1", "mail:m1"])
     XCTAssertNil(g.nextEvent?.leaveBy)
     XCTAssertNil(g.needsYou[1].context)
@@ -105,8 +107,10 @@ final class TodayGlanceTests: XCTestCase {
     let dec8 = parseDate("2026-12-08T12:00:00Z")!
     XCTAssertEqual(line(.stale, 0, "2026-12-08T05:05:00Z", now: dec8), "Last checked 12:05")
     // Earlier days are named in the person's zone: 01:10Z on Dec 8 is still Dec 7 in New York.
-    XCTAssertEqual(line(.stale, 0, "2026-12-08T01:10:00Z", now: dec8), "Last checked yesterday 8:10")
-    XCTAssertEqual(line(.stale, 0, "2026-12-07T11:10:00Z", now: dec8), "Last checked yesterday 6:10")
+    XCTAssertEqual(
+      line(.stale, 0, "2026-12-08T01:10:00Z", now: dec8), "Last checked yesterday 8:10")
+    XCTAssertEqual(
+      line(.stale, 0, "2026-12-07T11:10:00Z", now: dec8), "Last checked yesterday 6:10")
     XCTAssertEqual(
       line(.stale, 0, "2026-12-07T11:10:00Z", now: parseDate("2026-12-09T15:00:00Z")!),
       "Last checked Dec 7 6:10")
@@ -151,21 +155,26 @@ final class TodayGlanceTests: XCTestCase {
     XCTAssertEqual(future.verdict.kind, .unknown)
     let shown = future.effectiveVerdict(now: now, hostStale: false)
     XCTAssertEqual(shown.kind, .stale)
-    XCTAssertEqual(TodayGlanceText.verdictLine(shown, timeZone: future.timeZone, now: now), "Last checked 9:55")
-    XCTAssertEqual(TodayMenuModel.make(glance: future, hostStale: false, now: now).title, TodayMenuModel.staleMark)
+    XCTAssertEqual(
+      TodayGlanceText.verdictLine(shown, timeZone: future.timeZone, now: now), "Last checked 9:55")
+    XCTAssertEqual(
+      TodayMenuModel.make(glance: future, hostStale: false, now: now).title,
+      TodayMenuModel.staleMark)
   }
 
   func testOutdatedOrHostStaleGlanceIsNeverClear() throws {
     let clear = try glance(payload(kind: "clear", count: 0))
     XCTAssertEqual(clear.effectiveVerdict(now: now, hostStale: false).kind, .clear)
     let late = clear.effectiveVerdict(now: now.addingTimeInterval(900), hostStale: false)
-    XCTAssertEqual(late, TodayGlanceVerdict(kind: .stale, count: 0, lastCheckedAt: "2026-12-07T14:58:00Z"))
+    XCTAssertEqual(
+      late, TodayGlanceVerdict(kind: .stale, count: 0, lastCheckedAt: "2026-12-07T14:58:00Z"))
     XCTAssertEqual(clear.effectiveVerdict(now: now, hostStale: true).kind, .stale)
     let setup = try glance(payload(kind: "not_set_up", count: 0, lastCheckedAt: "null"))
     XCTAssertEqual(setup.effectiveVerdict(now: now, hostStale: true).kind, .notSetUp)
     let serverStale = try glance(payload(kind: "stale", lastCheckedAt: "\"2026-12-07T11:10:00Z\""))
     XCTAssertEqual(
-      serverStale.effectiveVerdict(now: now.addingTimeInterval(3600), hostStale: true).lastCheckedAt,
+      serverStale.effectiveVerdict(now: now.addingTimeInterval(3600), hostStale: true)
+        .lastCheckedAt,
       "2026-12-07T11:10:00Z")
   }
 
@@ -205,7 +214,8 @@ final class TodayGlanceTests: XCTestCase {
       events: [
         CalendarItem(
           id: "e1", title: "Private visit", startsAt: "2026-12-07T16:00:00Z",
-          endsAt: "2026-12-07T16:30:00Z", allDay: false, conferenceUrl: "https://example.test/secret",
+          endsAt: "2026-12-07T16:30:00Z", allDay: false,
+          conferenceUrl: "https://example.test/secret",
           calendarId: "c", status: "confirmed")
       ], financeSummary: nil, stale: false, todayGlance: LenientTodayGlance(g))
     XCTAssertNil(snapshot.briefing(at: now)?.nextEvent)
@@ -247,7 +257,8 @@ final class TodayGlanceTests: XCTestCase {
     XCTAssertEqual(snapshot.widgetDates(from: now).prefix(2), [now, deadline])
     XCTAssertEqual(g.expiresAt, deadline)
     XCTAssertEqual(g.nextUpdate(after: now), deadline)
-    XCTAssertEqual(g.effectiveVerdict(now: deadline.addingTimeInterval(-1), hostStale: false).kind, .clear)
+    XCTAssertEqual(
+      g.effectiveVerdict(now: deadline.addingTimeInterval(-1), hostStale: false).kind, .clear)
     XCTAssertEqual(g.effectiveVerdict(now: deadline, hostStale: false).kind, .stale)
     let menu = TodayMenuModel.make(glance: g, hostStale: false, now: deadline)
     XCTAssertEqual(menu.title, "–")
@@ -277,7 +288,8 @@ final class TodayGlanceTests: XCTestCase {
       hostStale: false, now: now)
     XCTAssertEqual(setup.title, "")
     XCTAssertFalse(setup.items.contains { $0.text.hasSuffix("more in nohmi") })
-    let many = TodayMenuModel.make(glance: try glance(payload(count: 140)), hostStale: false, now: now)
+    let many = TodayMenuModel.make(
+      glance: try glance(payload(count: 140)), hostStale: false, now: now)
     XCTAssertEqual(many.title, "99+")
   }
 
@@ -306,10 +318,11 @@ final class TodayGlanceTests: XCTestCase {
     // A finished event drops out; failed sources say how to repair.
     let later = TodayMenuModel.make(
       glance: try glance(
-        payload(sources: """
-          [{"workspace":"finances","coverage":"failed","checkedAt":null},
-           {"workspace":"calendar","coverage":"no_access","checkedAt":null}]
-          """)),
+        payload(
+          sources: """
+            [{"workspace":"finances","coverage":"failed","checkedAt":null},
+             {"workspace":"calendar","coverage":"no_access","checkedAt":null}]
+            """)),
       hostStale: false, now: parseDate("2026-12-07T17:00:00Z")!)
     XCTAssertFalse(later.items.contains { $0.text.hasPrefix("Next:") })
     XCTAssertTrue(later.items.contains(.text("Finances · check failed, open nohmi to repair")))
@@ -317,7 +330,8 @@ final class TodayGlanceTests: XCTestCase {
     XCTAssertEqual(model.json["title"] as? String, "7")
     // Sections for a shared builder: Calendar's events go between top and bottom.
     XCTAssertEqual(model.top.count, 5)
-    XCTAssertEqual(model.nextEvent, .link("Next: Standup · Leave by 10:40 AM", "/calendar?event=e1"))
+    XCTAssertEqual(
+      model.nextEvent, .link("Next: Standup · Leave by 10:40 AM", "/calendar?event=e1"))
     XCTAssertEqual(model.bottom.first, .link("$420 left to spend this month", "/finances"))
     XCTAssertEqual(model.bottom.last, .link("Open Today", "/today"))
     XCTAssertEqual((model.json["top"] as? [Any])?.count, 5)
@@ -338,7 +352,8 @@ final class TodayGlanceTests: XCTestCase {
     }
     let fresh = try snapshot("")
     XCTAssertFalse(fresh.glanceStale)
-    XCTAssertEqual(fresh.glance?.effectiveVerdict(now: now, hostStale: fresh.glanceStale).kind, .needsYou)
+    XCTAssertEqual(
+      fresh.glance?.effectiveVerdict(now: now, hostStale: fresh.glanceStale).kind, .needsYou)
     let reused = try snapshot(",\"todayGlanceStale\":true")
     XCTAssertFalse(reused.stale)
     XCTAssertTrue(reused.glanceStale)
@@ -347,7 +362,8 @@ final class TodayGlanceTests: XCTestCase {
     XCTAssertEqual(menu.top.first, .text("Last checked 9:58"))
     // The flag survives the App Group round trip and the workspace filter.
     let stored = try JSONDecoder().decode(
-      NativeSnapshot.self, from: JSONEncoder().encode(reused.filtered(workspaces: ["tasks"], now: now)))
+      NativeSnapshot.self,
+      from: JSONEncoder().encode(reused.filtered(workspaces: ["tasks"], now: now)))
     XCTAssertTrue(stored.glanceStale)
     XCTAssertFalse(try snapshot(",\"todayGlanceStale\":false").glanceStale)
   }
@@ -380,7 +396,8 @@ final class TodayGlanceTests: XCTestCase {
            {"workspace":"calendar","coverage":"stale","checkedAt":null}]
           """))
     let verdict = g.effectiveVerdict(now: now, hostStale: false)
-    XCTAssertEqual(TodayGlanceText.coverageHint(g, effective: verdict), "Mail, Calendar not checked recently")
+    XCTAssertEqual(
+      TodayGlanceText.coverageHint(g, effective: verdict), "Mail, Calendar not checked recently")
     let failed = try glance(
       payload(sources: "[{\"workspace\":\"mail\",\"coverage\":\"failed\",\"checkedAt\":null}]"))
     XCTAssertEqual(
@@ -388,7 +405,8 @@ final class TodayGlanceTests: XCTestCase {
     let fine = try glance(payload())
     XCTAssertNil(TodayGlanceText.coverageHint(fine, effective: fine.verdict))
     XCTAssertEqual(
-      TodayGlanceText.coverageHint(fine, effective: fine.effectiveVerdict(now: now, hostStale: true)),
+      TodayGlanceText.coverageHint(
+        fine, effective: fine.effectiveVerdict(now: now, hostStale: true)),
       "May be outdated · Open nohmi")
     XCTAssertEqual(TodayGlanceText.clipped("abcdef", to: 4), "abc…")
   }

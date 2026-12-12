@@ -44,7 +44,8 @@ export async function activeCoordinator(
         activeHostConnectionGrant(now),
         coordinatorGrantScopes,
         sql`${automationHostSchedules.schedule}->>'state' = 'active'`,
-        sql`${automationHostSchedules.schedule}->'effectiveScopes' = ${expected}::jsonb`,
+        sql`${automationHostSchedules.schedule}->'effectiveScopes' @> ${expected}::jsonb`,
+        sql`${automationHostSchedules.schedule}->'effectiveScopes' <@ ${expected}::jsonb`,
       ),
     )
     .limit(1)

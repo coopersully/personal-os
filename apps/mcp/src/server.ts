@@ -100,7 +100,7 @@ export function createPersonalOsMcpServer(options: ServerOptions): McpServer {
   registerFinancePolicyManagementTools(tools, options.api);
   registerMailManagementTools(tools, options.api);
   registerManagedMailTools(tools, options.api);
-  registerWorkspaceAgentTools(tools, options.api);
+  registerWorkspaceAgentTools(tools, options.api, scopes);
   registerFinanceStewardshipTools(tools, options.api);
   registerXBookmarkTools(tools, options.api);
   registerTextingTools(tools, options.api, options.timeZone);

@@ -1,34 +1,43 @@
 import type { McpServer } from "@modelcontextprotocol/server";
 import type { PersonalOsApiClient } from "@personal-os/api-client";
 import {
+  type AccessScope,
+  isCoordinatorHostScopeSet,
   loadWorkspaceAgentInstructionsSchema,
+  registerManagedMailHostSchema,
   registerWorkspaceAgentHostSchema,
 } from "@personal-os/domain";
 import { z } from "zod";
 import { apiResult } from "../tool-result.js";
 
-/**
- * Generic registration and instruction loading for nohmi's agents. The coordinator is the first
- * agent served here; workspace agents join as their slices land (docs/specs/workspace-agents.md).
- */
-const workspace = z.literal("coordinator");
-const [codex, claude] = registerWorkspaceAgentHostSchema.options;
-const registerSchema = z.discriminatedUnion("hostSurface", [
-  codex.extend({ workspace }),
-  claude.extend({ workspace }),
-]);
-
-export function registerWorkspaceAgentTools(server: McpServer, api: PersonalOsApiClient) {
+/** Select the adapter from the authenticated grant. A payload cannot switch hosts. */
+export function registerWorkspaceAgentTools(
+  server: McpServer,
+  api: PersonalOsApiClient,
+  scopes: ReadonlySet<AccessScope>,
+) {
+  const coordinator = isCoordinatorHostScopeSet([...scopes]);
+  const workspace = z.literal(coordinator ? "coordinator" : "mail");
+  const [codex, claude] = (
+    coordinator ? registerWorkspaceAgentHostSchema : registerManagedMailHostSchema
+  ).options;
+  const registerSchema = z.discriminatedUnion("hostSurface", [
+    codex.extend({ workspace }),
+    claude.extend({ workspace }),
+  ]);
   server.registerTool(
     "register_workspace_agent",
     {
       title: "Register a nohmi agent",
-      description:
-        "Register the calling connection's actual external automation ID and cadence as a nohmi agent. Workspace coordinator is nohmi itself: it ranks Today and passes requests to workspace agents. Returns the server-issued bootstrap to save as the automation's prompt. Registration grants no new authority.",
+      description: coordinator
+        ? "Register the hourly coordinator on this exact connection. Pass workspace coordinator and the actual automation ID and cadence. Save the returned bootstrap as its prompt. Registration grants no new authority."
+        : "Register an existing Mail automation on the calling connection. Pass workspace mail, the actual external automation ID and its cadence. Returns the bootstrap without granting execution or sending authority.",
       inputSchema: registerSchema,
     },
     async ({ workspace: _workspace, ...input }) =>
-      apiResult(() => api.registerCoordinatorHost(input)),
+      coordinator
+        ? apiResult(() => api.registerCoordinatorHost(input))
+        : apiResult(() => api.registerManagedMailHost(input)),
   );
   server.registerTool(
     "load_workspace_instructions",
@@ -39,6 +48,8 @@ export function registerWorkspaceAgentTools(server: McpServer, api: PersonalOsAp
       inputSchema: loadWorkspaceAgentInstructionsSchema.extend({ workspace }),
     },
     async ({ workspace: _workspace, ...input }) =>
-      apiResult(() => api.loadCoordinatorInstructions(input)),
+      coordinator
+        ? apiResult(() => api.loadCoordinatorInstructions(input))
+        : apiResult(() => api.loadManagedMailHostInstructions(input)),
   );
 }

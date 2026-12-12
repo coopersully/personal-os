@@ -138,14 +138,14 @@
     {
       "idx": 19,
       "version": "7",
-      "when": 1796968302560,
+      "when": 1797061833187,
       "tag": "0187_workspace_chat_authors",
       "breakpoints": true
     },
     {
       "idx": 20,
       "version": "7",
-      "when": 1796968302561,
+      "when": 1797061833188,
       "tag": "0188_finance_channel_copy",
       "breakpoints": true
     }

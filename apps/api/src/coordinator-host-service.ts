@@ -27,9 +27,11 @@ export const coordinatorHostConfig: WorkspaceAgentHostConfig = {
   bootstrap: coordinatorBootstrap,
   instructions: () => coordinatorWorkflow,
   // Read the shared projection without claiming deliveries. Content stays outside the prompt.
-  readChannels: (tx, userId) =>
-    Promise.all(
-      specialistWorkspaceSchema.options.map(async (workspace) => ({
+  readChannels: async (tx, userId) => {
+    const channels = [];
+    // The transaction shares a single PostgreSQL client.
+    for (const workspace of specialistWorkspaceSchema.options) {
+      channels.push({
         workspace,
         messages: (await workspaceChat(tx, userId, workspace).recent()).map(
           ({ id, authorKind, text }) => ({
@@ -39,8 +41,10 @@ export const coordinatorHostConfig: WorkspaceAgentHostConfig = {
             truncated: text.length > 500,
           }),
         ),
-      })),
-    ),
+      });
+    }
+    return channels;
+  },
 };
 
 export function createCoordinatorHostService(db: Database, now: () => Date) {

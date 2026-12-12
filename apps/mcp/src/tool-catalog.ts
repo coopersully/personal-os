@@ -3,6 +3,7 @@ import {
   accessScopeSchema,
   coordinatorHostScopes,
   type FinancePresentationKind,
+  isCoordinatorHostScopeSet,
 } from "@personal-os/domain";
 
 export const personalOsToolStages = [
@@ -24,6 +25,7 @@ export const personalOsToolPolicies = [
 export type PersonalOsToolPolicy = (typeof personalOsToolPolicies)[number];
 
 export type PersonalOsToolDefinition = {
+  coordinatorVariant?: PersonalOsToolDefinition;
   compatibility?: boolean;
   destructive?: boolean;
   domain: string;
@@ -104,6 +106,20 @@ function write(
     ...(options.openWorld === undefined ? {} : { openWorld: options.openWorld }),
     ...(options.presentation === undefined ? {} : { presentation: options.presentation }),
   };
+}
+
+const workspaceHostTool = {
+  ...write("mail", ["mail:read", "mail:write"]),
+  coordinatorVariant: write("today", coordinatorHostScopes),
+};
+
+export function toolForScopes(
+  definition: PersonalOsToolDefinition,
+  scopes: ReadonlySet<AccessScope>,
+) {
+  return definition.coordinatorVariant && isCoordinatorHostScopeSet([...scopes])
+    ? definition.coordinatorVariant
+    : definition;
 }
 
 /**
@@ -496,11 +512,11 @@ export const personalOsToolCatalog = {
   list_mail_inbox_statuses: read("mail", ["mail:read"]),
   get_managed_mail_state: read("mail", ["mail:read"]),
   get_managed_mail_host_setup: read("mail", ["mail:read"]),
+  register_workspace_agent: workspaceHostTool,
+  load_workspace_instructions: workspaceHostTool,
   register_managed_mail_host: write("mail", ["mail:read", "mail:write"]),
   process_mail_chat: write("mail", ["mail:read", "mail:write"]),
   load_mail_host_instructions: write("mail", ["mail:read", "mail:write"]),
-  register_workspace_agent: write("today", [...coordinatorHostScopes]),
-  load_workspace_instructions: write("today", [...coordinatorHostScopes]),
   publish_mail_inbox_status: write("mail", ["mail:read", "mail:write"], {
     policy: "approved_rule",
     idempotent: true,
@@ -901,6 +917,7 @@ export function canDiscoverTool(
   readOnly: boolean,
   includeCompatibility = false,
 ): boolean {
+  definition = toolForScopes(definition, scopes);
   if (definition.compatibility && !includeCompatibility) return false;
   if (readOnly && !definition.readOnly) return false;
   if (definition.requiredScopes.length === 0) return true;

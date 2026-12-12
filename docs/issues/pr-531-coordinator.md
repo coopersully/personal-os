@@ -42,3 +42,16 @@ Use the existing daily JSON composition for ranking. Glance resolves live worksp
 ## Draft publication
 
 [PR #531 — Coordinator](https://github.com/coopersully/personal-os/pull/531) remains open as a draft. Verified implementation commit `d72a576d` against Finance chat `d331ce7e`. The 33 paths from `gh pr diff 531 --name-only` matched the local comparison. No review findings were posted. GitGuardian passed on that commit. Classification and required CI were queued at readback. Check [current results](https://github.com/coopersully/personal-os/pull/531/checks) before review. No merge or deployment is authorized here.
+
+## Finance parent refresh
+
+- [x] Merge the 23 new parent commits through `b73a72c1` and verify the ledger remains identical.
+- [x] Preserve Mail and Coordinator discovery, grant checks, typed schedules and the generated dictionary.
+- [x] Exercise cross-host denial, reordered stored grants, fresh and upgrade paths.
+
+Both branches added the same two MCP names. A single registration now selects the schema and adapter from authenticated scopes. Only the exact Coordinator grant receives the hourly variant. Mail retains its own cadence, authorization and existing adapter responses. Reordered stored grants match, but additional permissions disqualify a Coordinator schedule. Channel reads run sequentially on the transaction client.
+
+- `pnpm exec tsx scripts/workspace-agent-dictionary.ts` regenerated both discovery variants.
+- `pnpm exec vitest run --maxWorkers=1 integration/workspace-agent/{coordinator.integration,mail.integration,operation-cases,workspace-chat.integration}.test.ts apps/api/src/finance-channel-copy.integration.test.ts packages/domain/src/{workspace-agents,agent-operation-definitions,automation-host-continuation}.test.ts apps/mcp/src/tool-catalog.test.ts packages/database/src/baseline-migrations.integration.test.ts` passed 110/110 across ten files, including six PostgreSQL baseline tests.
+- `pnpm exec tsc --noEmit -p integration/tsconfig.json`, `pnpm lint:imports`, `GOMAXPROCS=2 pnpm --filter @personal-os/mcp build` and the equivalent API build passed. `pnpm exec biome check` passed on all 35 changed TypeScript and TSX files with ten informational suggestions.
+- The refreshed comparison against [PR #530 — Finance chat](https://github.com/coopersully/personal-os/pull/530) at `b73a72c1` covers 38 files. `git diff --cached --exit-code b73a72c1 -- packages/database` and `git diff --cached --check b73a72c1` passed. The [Coordinator draft](https://github.com/coopersully/personal-os/pull/531) retains the Markdown task link. The Work map check still rejects it. Full verification, hosted checks and independent review remain merge gates.

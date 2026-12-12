@@ -108,9 +108,13 @@ export function resolveAgentPermission(
   ) => ({ allowed: false, confirmationRequired: false, reason, missingCapabilities });
   if (!connection.active) return deny("inactive_connection");
   if (connection.ownerId !== action.ownerId) return deny("different_owner");
-  const definition = isRegisteredAgentOperation(action.operation)
+  const registered = isRegisteredAgentOperation(action.operation)
     ? agentOperationDefinitions[action.operation]
     : undefined;
+  const definition =
+    registered && "coordinatorVariant" in registered && action.workspace === null
+      ? registered.coordinatorVariant
+      : registered;
   if (!policy.fullAccess) {
     if (policy.adoption === "legacy") return deny("legacy_policy");
     if (definition) {

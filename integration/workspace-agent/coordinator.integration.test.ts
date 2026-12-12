@@ -1,5 +1,6 @@
-import { reminders, workspaceChatMessages } from "@personal-os/database";
+import { automationHostSchedules, reminders, workspaceChatMessages } from "@personal-os/database";
 import { coordinatorHostScopes, specialistWorkspaceSchema } from "@personal-os/domain";
+import { eq, sql } from "drizzle-orm";
 import { createCoordinatorHostService } from "../../apps/api/src/coordinator-host-service.js";
 import { createMcpWorkspaceFixture, type WorkspaceFixture } from "./fixture.js";
 
@@ -88,7 +89,21 @@ describe("Coordinator host", () => {
       hostAutomationId: "coordinator-hourly",
       trigger: { type: "scheduled", timeZone: "UTC", localTimes },
     } as const;
-    const { api } = await f.connectAgent([...coordinatorHostScopes].reverse());
+    const { api, client } = await f.connectAgent([...coordinatorHostScopes].reverse());
+    const tools = (await client.listTools()).tools;
+    for (const name of ["register_workspace_agent", "load_workspace_instructions"]) {
+      const matches = tools.filter((tool) => tool.name === name);
+      expect(matches).toHaveLength(1);
+      expect(JSON.stringify(matches[0]?.inputSchema)).toContain("coordinator");
+    }
+    expect(
+      (
+        await client.callTool({
+          name: "register_workspace_agent",
+          arguments: { ...input, workspace: "mail" },
+        })
+      ).isError,
+    ).toBe(true);
     const broader = await f.connectAgent([...coordinatorHostScopes, "mail:write"]);
     await expect(broader.api.registerCoordinatorHost(input)).rejects.toMatchObject({ status: 403 });
     await expect(
@@ -101,6 +116,18 @@ describe("Coordinator host", () => {
       api.askSpecialist("tasks", crypto.randomUUID(), "Check the deadline"),
     ).rejects.toMatchObject({ status: 403 });
     const { schedule } = await api.registerCoordinatorHost(input);
+    const stored = async (scopes: string[]) =>
+      f.db
+        .update(automationHostSchedules)
+        .set({
+          schedule: sql`jsonb_set(schedule, '{effectiveScopes}', ${JSON.stringify(scopes)}::jsonb)`,
+        })
+        .where(eq(automationHostSchedules.id, schedule.id));
+    await stored([...coordinatorHostScopes, "mail:write"]);
+    await expect(
+      api.askSpecialist("tasks", crypto.randomUUID(), "Check the deadline"),
+    ).rejects.toMatchObject({ status: 403 });
+    await stored([...coordinatorHostScopes].reverse());
     expect((await api.registerCoordinatorHost(input)).schedule.id).toBe(schedule.id);
     const load = { scheduleId: schedule.id, expectedVersion: schedule.version };
     for (let i = 0; i < 2; i++)

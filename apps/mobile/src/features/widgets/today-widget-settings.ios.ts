@@ -30,6 +30,7 @@ export function setShowTitlesOnLockScreen(show: boolean): boolean {
   try {
     if (show) shared.set(showTitlesKey, "1");
     else shared.remove(showTitlesKey);
+    if ((shared.get(showTitlesKey) === "1") !== show) return false;
     ExtensionStorage.reloadWidget();
     return true;
   } catch {

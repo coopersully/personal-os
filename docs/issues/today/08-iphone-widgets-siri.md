@@ -1,41 +1,57 @@
-# 08: iPhone Today widgets, Siri and Shortcuts
+# 08 · iPhone briefing
 
-- **Status:** in review (#517). Waits for Mail's widget target stack (#497 → #498 → #500).
-- **Pull request:** #517, base Mail's #500 (`cooper/mail-iphone-widget`); merges #505 for the glance API
-- **Decisions:** 11, 12, 13, 14, 18, 19, 20
+[PR #517 — iPhone briefing](https://github.com/coopersully/personal-os/pull/517) is a draft against main.
+This Markdown record tracks the work by request. Sources include
+[Today decisions 11–14 and 17–20](../../design/pages/today.md),
+[the briefing contract](../../product/master-design.md#62-today-the-daily-operating-surface)
+and the [shared payload](02-glance-payload.md).
 
-## Scope
+## Acceptance and work
 
-- **Widgets.** Lock screen inline and rectangular, home small and medium, on the one shared widget
-  target. The medium widget checks off a task or reminder, or answers a yes/no, without opening the
-  app.
-- **Locked phone.** Counts only, with an opt-in "Show titles on lock screen" setting on a new
-  "Widgets & Siri" settings screen.
-- **Siri.** Three phrases: "What needs me today in nohmi?", "Play my nohmi briefing" and "Add to
-  nohmi". Add to nohmi asks what to add and saves it to the Tasks inbox. With Mail's two phrases the
-  app has five.
-- **Shortcuts.** Get Today briefing, Get needs-you count and Start check-in. Siri reads only.
-- **Shared code.** The Today glance reads Mail through Mail's own glance, so there is one
-  need-a-reply rule. `TodayGlance.swift` is byte-identical to #513's; the iPhone-only code is in
-  `TodayGlanceWidget.swift`.
+- [x] Preserve Mail, Calendar, Focus and the ritual Live Activity in one target. Four Today families,
+  one shortcut provider, seven branded phrases including three for Today.
+- [x] Bind reads, cached responses, writes and rendered controls to the active session generation.
+  Exercise switches, withdrawal, return to the same account, unavailable Keychain and expiry.
+- [x] Keep locked surfaces private by default, allow title opt-in and require unlock for writes.
+- [x] Match the shared Mac decoder, fail closed on unknown verdicts and expire fresh entries.
+- [x] Open the correct task, reminder, Mail and Calendar records. Keep checklist work separate.
+- [x] Check off tasks and reminders, answer schedule decisions, capture to Tasks, speak a short
+  briefing and expose briefing, count and check-in actions. Document manual alarm and CarPlay setup.
+- [x] Run focused native, API, routing, mounted settings, formatting and type checks.
+- [x] Extract the seven phrase templates, three actions and widget intents in an isolated native build.
+- [ ] Confirm the updated draft head and inspect hosted checks.
+- [ ] Verify a provisioned app and extension on iPhone. Place all four families, switch accounts
+  and sign out while offline, exercise title opt-in, complete and answer while unlocked, check
+  Start check-in and time the spoken briefing. Confirm the same cases when locked.
+- [ ] Obtain full verification and independent review before merge.
 
-## Acceptance
+## Dependencies and risks
 
-- A cached or stale glance never reads as clear. An unknown verdict kind never reads as clear.
-- Each phrase contains "nohmi", and there is exactly one shortcut provider.
-- Check-off, yes/no and Add to nohmi require an unlocked phone.
+Main includes Mail's session and Today's endpoint. The shared decoder matches commit `73b7cc9f` of
+[PR #513 — Mac briefing](https://github.com/coopersully/personal-os/pull/513).
+WidgetKit controls redraw timing. Device signing, lock behavior and Siri discovery require native
+acceptance. Large and circular families are deferred.
 
-## Verification
+## Decisions and verification
 
-- `swift test` for the Today and Mail glance tests passed.
-- The iOS 17 simulator type-check is clean for the widget and app-shortcut sources.
-- Mobile vitest passed, including the phrase list, the widget bundle, settings and links.
-- `tsc` for apps/mobile and apps/api and biome pass.
-- Not run: an Xcode build, so the App Intents phrase metadata is not checked. No simulator, device or
-  TestFlight.
+The audit reproduced private speech on unavailable credentials and a failed refresh after an
+account switch. The reader now verifies Mail’s Keychain marker and a generation before publishing.
+A confirmed lock or failed refresh may reuse an unexpired same-generation cache. Expire
+private rows at 15 minutes even if WidgetKit delays a refresh. A dispatched request can still finish
+under its original credentials. The server enforces record ownership. No checklist API changes.
 
-## Follow-ups
-
-- iOS does not let an app create the alarm or CarPlay automations (decision 20). The settings screen
-  explains how to add each one with "Play my nohmi briefing".
-- Large and circular widgets come later (decision 12).
+- `swift test --package-path apps/desktop/macos --jobs 1 --filter 'TodayGlanceWidgetTests|MailGlanceTests'`
+  passed 34/34, including A → B → A, sign-out, failed and successful responses, unknown access,
+  expired fallback, stale wording and version-one verdicts.
+- `xcodebuild -alltargets -configuration Debug -sdk iphonesimulator -jobs 1 ARCHS=arm64 build`
+  passed in a temporary unsigned two-target fixture compiling the repository’s shared, shortcut
+  and widget Swift sources. App Intents metadata contained all seven named phrases and both widget
+  controls. The fixture warned about manual target order. It excludes Expo generation, signing and
+  actual device behavior.
+- `node_modules/.bin/vitest run --maxWorkers=1 apps/mobile/src/features/{links,widgets} apps/mobile/src/features/settings/{widgets-mounted,home-mounted,navigation}.test.tsx native-intent.test.ts apps/api/src/today-glance-service.test.ts packages/domain/src/today-glance.test.ts`
+  passed 131/131 in 14 files. This includes mounted Settings and Sonner failure behavior.
+- `swift format lint --strict` passed for the six authored Swift files. The Mac decoder remains
+  byte-identical to the shared source. `node_modules/.bin/biome check` passed on all 18 changed
+  JS and TypeScript files after removing an extra blank line.
+- `node_modules/.bin/tsc --noEmit -p apps/mobile`, `git diff --cached --check origin/main` and
+  `.codex/scripts/check-pr-body.sh` passed. The Work map retains the existing historical reference.

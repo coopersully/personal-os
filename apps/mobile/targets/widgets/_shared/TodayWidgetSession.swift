@@ -25,26 +25,45 @@ enum TodayWidgetSettings {
 /// Calls the nohmi API with the session the app shared. Only while the iPhone is unlocked: the
 /// Keychain does not release the token otherwise.
 enum NohmiWidgetAPI {
-  enum Failure: Error {
-    case signedOut
-    case locked
-    case unavailable(String)
+  typealias Failure = TodayReadFailure
+
+  static var defaults: UserDefaults? {
+    MailWidgetSession.appGroup.flatMap { UserDefaults(suiteName: $0) }
   }
 
-  static func credentials() throws -> MailWidgetSession.Credentials {
-    switch MailWidgetSession.read() {
-    case .signedIn(let value): return value
+  static var current: TodaySession? {
+    guard let defaults, let generation = defaults.string(forKey: "todaySessionGeneration"),
+      UUID(uuidString: generation) != nil, let identity = MailWidgetSession.identity,
+      generation == defaults.string(forKey: "todaySessionGeneration"),
+      generation != defaults.string(forKey: "todayRejectedGeneration")
+    else { return nil }
+    return TodaySession(identity: identity, generation: generation)
+  }
+
+  static func write(_ path: String, body: [String: Any], rendered: String? = nil) async throws
+    -> TodaySession
+  {
+    guard let session = current else { throw Failure.signedOut }
+    try session.requireCurrent(current, rendered: rendered)
+    if rendered != nil {
+      guard let glance = TodayWidgetSettings.cache?.read(identity: session.cacheKey),
+        glance.isCurrent(at: Date())
+      else { throw Failure.unavailable }
+    }
+    switch MailWidgetSession.read(expecting: session.identity) {
+    case .signedIn(let credentials):
+      _ = try await send("POST", path, body: body, owner: session, credentials: credentials)
+      return session
     case .signedOut: throw Failure.signedOut
     case .locked: throw Failure.locked
-    case .unavailable: throw Failure.unavailable("Open nohmi to finish setting up widgets.")
+    case .unavailable: throw Failure.unavailable
     }
   }
 
   static func send(
     _ method: String, _ path: String, body: [String: Any]? = nil,
-    credentials: MailWidgetSession.Credentials? = nil
+    owner: TodaySession, credentials: MailWidgetSession.Credentials
   ) async throws -> Data {
-    let credentials = try credentials ?? Self.credentials()
     guard path.hasPrefix("/v1/"), let url = URL(string: credentials.origin + path) else {
       throw NativeError.message("Invalid nohmi server")
     }
@@ -64,11 +83,17 @@ enum NohmiWidgetAPI {
     let session = URLSession(
       configuration: configuration, delegate: RefuseRedirects(), delegateQueue: nil)
     defer { session.invalidateAndCancel() }
+    try owner.requireCurrent(current)
     let (data, response) = try await session.data(for: request)
+    try owner.requireCurrent(current)
     guard let response = response as? HTTPURLResponse else {
       throw NativeError.message("nohmi did not respond")
     }
-    if response.statusCode == 401 { throw Failure.signedOut }
+    if response.statusCode == 401 || (method == "GET" && response.statusCode == 403) {
+      defaults?.set(owner.generation, forKey: "todayRejectedGeneration")
+      WidgetCenter.shared.reloadAllTimelines()
+      throw Failure.signedOut
+    }
     guard (200..<300).contains(response.statusCode), data.count <= 1024 * 1024 else {
       throw NativeError.message("nohmi could not finish that (\(response.statusCode))")
     }
@@ -87,53 +112,28 @@ enum NohmiWidgetAPI {
 /// Reads the Today glance for widgets and Siri, falling back to the last glance this person read
 /// when the request fails or the iPhone is locked.
 enum TodayGlanceLoader {
-  struct Result {
-    var glance: TodayGlance
-    /// True when this is a cached glance because a fresh one could not be read.
-    var stale: Bool
-    /// True when the iPhone is locked: titles stay hidden unless the person opted in.
-    var locked: Bool
-    var showTitles: Bool { !locked || TodayWidgetSettings.showTitlesWhenLocked }
-  }
-
-  static func load() async throws -> Result {
-    guard let identity = MailWidgetSession.identity else {
-      // Signed out: forget what the last person's widgets showed.
+  static func load() async throws -> TodaySessionReader.Result {
+    if MailWidgetSession.identity == nil {
       TodayWidgetSettings.cache?.clear()
-      throw NohmiWidgetAPI.Failure.signedOut
+      throw TodayReadFailure.signedOut
     }
-    let cache = TodayWidgetSettings.cache
-    let cached = cache?.read(identity: identity)
-    let credentials: MailWidgetSession.Credentials
-    do {
-      credentials = try NohmiWidgetAPI.credentials()
-    } catch NohmiWidgetAPI.Failure.locked {
-      if let cached { return Result(glance: cached.asCached(now: Date()), stale: true, locked: true) }
-      throw NohmiWidgetAPI.Failure.locked
-    } catch NohmiWidgetAPI.Failure.unavailable(let message) {
-      if let cached { return Result(glance: cached.asCached(now: Date()), stale: true, locked: false) }
-      throw NohmiWidgetAPI.Failure.unavailable(message)
-    }
-    do {
-      let data = try await NohmiWidgetAPI.send("GET", "/v1/today/glance", credentials: credentials)
-      let glance = try TodayGlance.decodeResponse(data)
-      // A sign-out or switch while the request ran must not publish this glance.
-      guard MailWidgetSession.identity == identity else { throw NohmiWidgetAPI.Failure.signedOut }
-      try? cache?.write(glance, identity: identity)
-      return Result(glance: glance, stale: false, locked: false)
-    } catch NohmiWidgetAPI.Failure.signedOut {
-      throw NohmiWidgetAPI.Failure.signedOut
-    } catch {
-      if let cached { return Result(glance: cached.asCached(now: Date()), stale: true, locked: false) }
-      throw NohmiWidgetAPI.Failure.unavailable(error.localizedDescription)
-    }
+    let result = try await TodaySessionReader(
+      current: { NohmiWidgetAPI.current },
+      access: { MailWidgetSession.read(expecting: $0) },
+      cache: TodayWidgetSettings.cache, now: Date.init,
+      fetch: { owner, credentials in
+        let data = try await NohmiWidgetAPI.send(
+          "GET", "/v1/today/glance", owner: owner, credentials: credentials)
+        return try TodayGlance.decodeResponse(data)
+      }
+    ).load()
+    try result.session.requireCurrent(NohmiWidgetAPI.current)
+    return result
   }
 
-  /// After acting on a row: hide it from the cache and ask every widget to refresh.
-  static func acted(on recordId: String) {
-    if let identity = MailWidgetSession.identity {
-      TodayWidgetSettings.cache?.remove(recordId: recordId, identity: identity)
-    }
+  static func acted(on recordId: String, session: TodaySession) throws {
+    try session.requireCurrent(NohmiWidgetAPI.current)
+    TodayWidgetSettings.cache?.remove(recordId: recordId, identity: session.cacheKey)
     WidgetCenter.shared.reloadAllTimelines()
   }
 }
@@ -158,21 +158,26 @@ struct CompleteTodayItemIntent: AppIntent {
   static var authenticationPolicy: IntentAuthenticationPolicy = .requiresAuthentication
   @Parameter(title: "Kind") var kind: String
   @Parameter(title: "Record") var recordId: String
+  @Parameter(title: "Session") var generation: String
   init() {}
-  init(kind: String, recordId: String) {
+  init(generation: String, kind: String, recordId: String) {
     self.kind = kind
+    self.generation = generation
     self.recordId = recordId
   }
   func perform() async throws -> some IntentResult {
     let id = try NohmiWidgetAPI.segment(recordId)
+    let session: TodaySession
     switch kind {
-    case "task": _ = try await NohmiWidgetAPI.send("POST", "/v1/tasks/\(id)/complete", body: [:])
+    case "task":
+      session = try await NohmiWidgetAPI.write(
+        "/v1/tasks/\(id)/complete", body: [:], rendered: generation)
     case "reminder":
-      _ = try await NohmiWidgetAPI.send(
-        "POST", "/v1/reminders/\(id)/complete", body: ["completed": true])
+      session = try await NohmiWidgetAPI.write(
+        "/v1/reminders/\(id)/complete", body: ["completed": true], rendered: generation)
     default: throw NativeError.message("Open nohmi to finish this one.")
     }
-    TodayGlanceLoader.acted(on: recordId)
+    try TodayGlanceLoader.acted(on: recordId, session: session)
     return .result()
   }
 }
@@ -186,9 +191,11 @@ struct AnswerTodayDecisionIntent: AppIntent {
   @Parameter(title: "Workspace") var workspace: String
   @Parameter(title: "Decision") var recordId: String
   @Parameter(title: "Yes") var accept: Bool
+  @Parameter(title: "Session") var generation: String
   init() {}
-  init(workspace: String, recordId: String, accept: Bool) {
+  init(generation: String, workspace: String, recordId: String, accept: Bool) {
     self.workspace = workspace
+    self.generation = generation
     self.recordId = recordId
     self.accept = accept
   }
@@ -197,10 +204,10 @@ struct AnswerTodayDecisionIntent: AppIntent {
       throw NativeError.message("Open nohmi to answer this one.")
     }
     let id = try NohmiWidgetAPI.segment(recordId)
-    _ = try await NohmiWidgetAPI.send(
-      "POST", "/v1/decisions/schedule/\(workspace)/\(id)/answer",
-      body: ["choice": accept ? "accept" : "decline"])
-    TodayGlanceLoader.acted(on: recordId)
+    let session = try await NohmiWidgetAPI.write(
+      "/v1/decisions/schedule/\(workspace)/\(id)/answer",
+      body: ["choice": accept ? "accept" : "decline"], rendered: generation)
+    try TodayGlanceLoader.acted(on: recordId, session: session)
     return .result()
   }
 }

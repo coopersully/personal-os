@@ -7,10 +7,21 @@ import Foundation
 // rejected as a whole, so an older Mac never renders a payload it does not understand.
 
 struct TodayGlanceVerdict: Codable, Equatable {
-  enum Kind: String, Codable { case needsYou = "needs_you", clear, stale, notSetUp = "not_set_up" }
+  enum Kind: String, Codable {
+    case needsYou = "needs_you", clear, stale, notSetUp = "not_set_up", noAccess = "no_access"
+    /// A kind this build does not know. It shows as stale rather than failing the whole glance.
+    case unknown
+    init(from decoder: Decoder) throws {
+      self = Kind(rawValue: try decoder.singleValueContainer().decode(String.self)) ?? .unknown
+    }
+    /// Kinds that are not about freshness: aging never turns them into "Last checked".
+    var isSetupState: Bool { self == .notSetUp || self == .noAccess }
+  }
   var kind: Kind
   var count: Int
   var lastCheckedAt: String?
+  /// When stale with no time to name: the lagging workspace with no successful check.
+  var uncheckedWorkspace: String? = nil
 }
 struct TodayGlanceItem: Codable, Equatable, Identifiable {
   var id: String
@@ -81,7 +92,12 @@ struct TodayGlance: Codable, Equatable {
   /// The verdict this surface may show at `now`. A glance the host could not refresh, or one older
   /// than fifteen minutes, is stale as of when it was generated: missing data never reads as clear.
   func effectiveVerdict(now: Date, hostStale: Bool) -> TodayGlanceVerdict {
-    if verdict.kind == .notSetUp || verdict.kind == .stale { return verdict }
+    if verdict.kind.isSetupState || verdict.kind == .stale { return verdict }
+    if verdict.kind == .unknown {
+      return TodayGlanceVerdict(
+        kind: .stale, count: verdict.count, lastCheckedAt: verdict.lastCheckedAt ?? generatedAt,
+        uncheckedWorkspace: verdict.uncheckedWorkspace)
+    }
     let generated = parseDate(generatedAt)
     guard hostStale || generated.map({ now.timeIntervalSince($0) > Self.freshFor }) ?? true else {
       return verdict
@@ -138,6 +154,18 @@ struct TodayGlance: Codable, Equatable {
   }
 }
 
+extension TodayGlance {
+  /// The menu bar shows finance rows and the money line only when `NativeSnapshot.financesVisible`
+  /// holds for this Mac's ambient (widget) workspaces, the same gate the Finance widgets use.
+  /// Hidden rows still count toward the verdict.
+  func hidingFinances() -> TodayGlance {
+    var copy = self
+    copy.needsYou = needsYou.filter { $0.workspace != "finances" }
+    copy.money = nil
+    return copy
+  }
+}
+
 /// Embeds an optional glance in the host snapshot. A malformed or unsupported glance decodes to an
 /// empty value instead of failing the whole snapshot, which also feeds notifications and the pet.
 struct LenientTodayGlance: Codable, Equatable {
@@ -163,15 +191,35 @@ enum TodayGlanceText {
   }
 
   /// Mirrors `todayGlanceVerdictLine`: the one line every surface shows or speaks.
-  static func verdictLine(_ verdict: TodayGlanceVerdict, timeZone: String) -> String {
+  static func verdictLine(_ verdict: TodayGlanceVerdict, timeZone: String, now: Date = Date())
+    -> String
+  {
     switch verdict.kind {
     case .needsYou: return verdict.count == 1 ? "1 thing needs you" : "\(verdict.count) things need you"
     case .clear: return "You're clear"
     case .notSetUp: return "Set up a workspace to start your briefing"
-    case .stale:
-      guard let checked = parseDate(verdict.lastCheckedAt) else { return "Not checked yet" }
-      return "Last checked \(formatter("h:mm", timeZone: timeZone).string(from: checked))"
+    case .noAccess: return "nohmi can't see your workspaces from here"
+    case .stale, .unknown:
+      guard let checked = parseDate(verdict.lastCheckedAt) else {
+        return verdict.uncheckedWorkspace.map { "Couldn't check \(workspaceName($0))" }
+          ?? "Not checked yet"
+      }
+      let time = formatter("h:mm", timeZone: timeZone).string(from: checked)
+      return "Last checked \(dayWords(checked, now: now, timeZone: timeZone))\(time)"
     }
+  }
+
+  /// "" for today, "yesterday " for the day before, otherwise "Dec 5 ", in the person's zone.
+  static func dayWords(_ checked: Date, now: Date, timeZone: String) -> String {
+    var calendar = Calendar(identifier: .gregorian)
+    calendar.timeZone = TimeZone(identifier: timeZone) ?? .current
+    if calendar.isDate(checked, inSameDayAs: now) { return "" }
+    if let yesterday = calendar.date(byAdding: .day, value: -1, to: now),
+      calendar.isDate(checked, inSameDayAs: yesterday)
+    {
+      return "yesterday "
+    }
+    return formatter("MMM d", timeZone: timeZone).string(from: checked) + " "
   }
 
   /// "9:40 AM" in the person's time zone, matching the server's context lines.
@@ -251,7 +299,8 @@ struct TodayMenuModel: Codable, Equatable {
   static let staleMark = "–"
   static let rowLimit = 72
 
-  /// The whole briefing as Today renders it alone, with Today's next-event row.
+  /// Test helper: the dropdown as the Rust composer lays it out with no Calendar rows
+  /// (`today_menu::compose_menu`). Production renders the sections in Rust, not this list.
   var items: [Item] {
     guard !top.isEmpty || !bottom.isEmpty else { return [] }
     var result: [Item] = []
@@ -267,12 +316,12 @@ struct TodayMenuModel: Codable, Equatable {
     guard let glance else { return signedOut }
     let zone = glance.timeZone
     let verdict = glance.effectiveVerdict(now: now, hostStale: hostStale)
-    let line = TodayGlanceText.verdictLine(verdict, timeZone: zone)
+    let line = TodayGlanceText.verdictLine(verdict, timeZone: zone, now: now)
     let title: String
     switch verdict.kind {
     case .needsYou: title = verdict.count > 99 ? "99+" : "\(verdict.count)"
-    case .stale: title = staleMark
-    case .clear, .notSetUp: title = ""
+    case .stale, .unknown: title = staleMark
+    case .clear, .notSetUp, .noAccess: title = ""
     }
     var top: [Item] = [.text(line)]
     for row in glance.needsYou.prefix(5) {
@@ -281,7 +330,7 @@ struct TodayMenuModel: Codable, Equatable {
       top.append(.link(TodayGlanceText.clipped(text, to: rowLimit), row.path))
     }
     let hidden = verdict.count - min(glance.needsYou.count, 5)
-    if verdict.kind != .notSetUp, hidden > 0 { top.append(.link("\(hidden) more in Today", "/today")) }
+    if !verdict.kind.isSetupState, hidden > 0 { top.append(.link("\(hidden) more in nohmi", "/today")) }
     var next: Item?
     if let event = glance.nextEvent, (parseDate(event.endsAt) ?? .distantFuture) > now {
       let when = TodayGlanceText.nextEventWhen(event, timeZone: zone)

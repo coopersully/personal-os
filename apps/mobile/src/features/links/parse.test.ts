@@ -138,6 +138,15 @@ describe("redirectLink", () => {
     expect(isHandoffLink(`${origin}/plaid/return/extra`, origin)).toBe(false);
     expect(isHandoffLink("https://", origin)).toBe(false);
   });
+  it.each([true, false])("routes a Today reminder to its editor (initial=%s)", (initial) => {
+    expect(redirectLink(`personal-os://tasks?reminder=${id}`, initial, origin)).toBe(
+      initial ? "/" : null,
+    );
+    expect(takeLink()).toEqual({
+      kind: "screen",
+      href: { pathname: "/task-editor", params: { id, kind: "reminder" } },
+    });
+  });
   it("opens a widget's custom-scheme record link through the record table", () => {
     expect(redirectLink(`personal-os://tasks?task=${id}`, true, origin)).toBe("/");
     expect(takeLink()).toEqual({

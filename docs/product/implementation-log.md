@@ -131,31 +131,19 @@ decisions ([spec](../design/redesigns/rituals/spec.md)) adjusted the first draft
   Not verified on a Mac running the installed app, on multiple displays or Spaces, or with
   VoiceOver.
 
-## 2026-12-07 — iPhone Today widgets and three Today Siri phrases
+## 2026-12-07 — iPhone briefing (reconciled December 12, draft)
 
-The shared iPhone widget target gains a Today widget: Lock Screen inline ("2 need you · next 3:00")
-and rectangular, Home Screen small and medium. It reads `GET /v1/today/glance` with the session the
-app already shares with Mail's widget, caches the last glance per signed-in identity in the App
-Group and refuses other glance versions. A stale verdict shows "Last checked 6:10"; the widget never
-overrides the server's coverage. A locked iPhone shows counts only unless "Show titles on lock
-screen" (Settings › Widgets & Siri, stored in the App Group) is on; Home Screen titles are
-privacy-sensitive under the same setting. The medium widget checks off a task or reminder and
-answers a yes/no schedule decision in place (iOS 17 interactive widgets), then reloads. Taps open
-`personal-os://<path>`; the app maps record paths through the same table as web record links.
+The [iPhone briefing](../issues/today/08-iphone-widgets-siri.md) adds four Today families to the
+shared widget target. The medium widget offers unlocked task and reminder completion and schedule
+decisions. Record links use the mobile parser, translating Today’s reminder path for the editor.
+The app adds three phrases to Mail and Calendar’s four, plus briefing, count and check-in actions.
+Capture goes to the Tasks inbox. Settings explains manual alarm and CarPlay setup.
 
-The app registers three more App Shortcuts, for seven in all: "What needs me today in nohmi?",
-"Play my nohmi briefing" and "Add to nohmi" (Siri asks what to add; it lands in the Tasks inbox).
-Shortcuts also gets Get Today briefing, Get needs-you count and Start check-in, which opens
-`personal-os://today?ritual=due` for the due ritual card. Siri reads only.
-iOS cannot create personal automations for an app, so the alarm and CarPlay briefing automations
-are explained in Settings, not created.
-
-- The widget decodes with the Mac's shared `TodayGlance.swift`; iPhone wording, links and the
-  cache are in `TodayGlanceWidget.swift`. A cached glance always reads as stale, never clear.
-- Verified by Swift unit tests for envelope decoding, lock-screen redaction, spoken answers and the
-  cache (Mac package), iOS 17 simulator type-checks of the widget and app-shortcut sources, and focused
-  mobile tests for the phrase list, the App Group setting, the settings screen and link routing.
-  Not built with Xcode, not run on a simulator or device, not on TestFlight.
+The shared decoder reads version-one coverage, including a failed workspace with no timestamp.
+Each Today read uses the Keychain credentials for the captured session marker. A separate generation
+binds cache fallback and widget controls across account switches. Cached verdicts cannot say clear.
+The widget schedules expiry after 15 minutes. Locked titles default off and locked speech excludes
+money. See the issue for verification and remaining on-device acceptance.
 
 ## 2026-12-07 — Today glance: server endpoint and MCP tool
 

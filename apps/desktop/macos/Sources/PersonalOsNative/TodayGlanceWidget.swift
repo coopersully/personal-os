@@ -63,7 +63,7 @@ extension TodayGlanceText {
     case .needsYou:
       return glance.verdict.count == 1 ? "1 needs you" : "\(glance.verdict.count) need you"
     case .notSetUp: return "Set up nohmi"
-    case .clear, .stale: return verdictLine(glance)
+    case .clear, .stale, .noAccess, .unknown: return verdictLine(glance)
     }
   }
 
@@ -126,7 +126,7 @@ extension TodayGlanceText {
           ? "1 thing needs you so far." : "\(glance.verdict.count) things need you so far.")
     }
     guard showTitles, !glance.needsYou.isEmpty else { return sentences.joined(separator: " ") }
-    let spoken = glance.needsYou.prefix(3).map(\.title)
+    let spoken = glance.needsYou.prefix(3).map { clipped($0.title, to: 48) }
     sentences.append(listSentence(Array(spoken)))
     let more = glance.verdict.count - spoken.count
     if more > 0 { sentences.append("And \(more) more.") }
@@ -141,7 +141,8 @@ extension TodayGlanceText {
       let leave = time(event.leaveBy, timeZone: glance.timeZone).map { ", leave by \($0)" } ?? ""
       sentences.append(
         showTitles
-          ? "Next, \(event.title) at \(start)\(leave)." : "Your next event is at \(start)\(leave).")
+          ? "Next, \(clipped(event.title, to: 48)) at \(start)\(leave)."
+          : "Your next event is at \(start)\(leave).")
     }
     if showTitles, let money = glance.money {
       let line = money.text.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -150,7 +151,8 @@ extension TodayGlanceText {
     if glance.handledCount > 0 {
       sentences.append(
         glance.handledCount == 1
-          ? "nohmi handled 1 thing for you." : "nohmi handled \(glance.handledCount) things for you.")
+          ? "nohmi handled 1 thing for you."
+          : "nohmi handled \(glance.handledCount) things for you.")
     }
     return sentences.joined(separator: " ")
   }
@@ -184,7 +186,8 @@ struct TodayGlanceCache {
   }
   func write(_ glance: TodayGlance, identity: String) throws {
     let data = try JSONEncoder().encode(Entry(identity: identity, glance: glance))
-    try data.write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+    try data.write(
+      to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
   }
   /// Drops one row after the person acted on it from a widget, so the next render never shows
   /// it again while the server catches up.
@@ -205,4 +208,89 @@ struct TodayGlanceCache {
     try? write(glance, identity: identity)
   }
   func clear() { try? FileManager.default.removeItem(at: url) }
+}
+
+/// The marker verifies Keychain ownership. The generation also changes on A → B → A.
+struct TodaySession: Equatable {
+  let identity: String
+  let generation: String
+  var cacheKey: String { identity + "|" + generation }
+
+  func requireCurrent(_ current: TodaySession?, rendered: String? = nil) throws {
+    guard current == self, rendered == nil || rendered == generation else {
+      throw TodayReadFailure.signedOut
+    }
+  }
+}
+
+enum TodayReadFailure: Error {
+  case signedOut
+  case locked
+  case unavailable
+}
+
+extension TodayGlance {
+  var expiresAt: Date? {
+    parseDate(generatedAt)?.addingTimeInterval(Self.freshFor)
+  }
+
+  func isCurrent(at now: Date) -> Bool {
+    guard let expiresAt else { return false }
+    return now < expiresAt && expiresAt.timeIntervalSince(now) <= Self.freshFor + 60
+  }
+}
+
+/// Keep the same generation through the credential lookup, network request and cache fallback.
+/// Unavailable credentials cannot prove either identity or unlock, so never use them as fallback.
+struct TodaySessionReader {
+  struct Result {
+    let session: TodaySession
+    let glance: TodayGlance
+    let stale: Bool
+    let locked: Bool
+  }
+
+  let current: () -> TodaySession?
+  let access: (String) -> MailWidgetAccess<MailWidgetCredentials>
+  let cache: TodayGlanceCache?
+  let now: () -> Date
+  let fetch: (TodaySession, MailWidgetCredentials) async throws -> TodayGlance
+
+  func load() async throws -> Result {
+    guard let session = current() else { throw TodayReadFailure.signedOut }
+    var fresh: TodayGlance?
+    switch access(session.identity) {
+    case .signedOut: throw TodayReadFailure.signedOut
+    case .unavailable: throw TodayReadFailure.unavailable
+    case .locked: break
+    case .signedIn(let credentials):
+      try session.requireCurrent(current())
+      do {
+        fresh = try await fetch(session, credentials)
+      } catch let failure as TodayReadFailure {
+        throw failure
+      } catch {
+        // A transport failure may use this generation's unexpired cache only.
+      }
+    }
+    try session.requireCurrent(current())
+    let locked: Bool
+    switch access(session.identity) {
+    case .signedIn: locked = false
+    case .locked: locked = true
+    case .signedOut: throw TodayReadFailure.signedOut
+    case .unavailable: throw TodayReadFailure.unavailable
+    }
+    try session.requireCurrent(current())
+    let time = now()
+    guard var glance = fresh ?? cache?.read(identity: session.cacheKey),
+      glance.isCurrent(at: time)
+    else { throw locked ? TodayReadFailure.locked : TodayReadFailure.unavailable }
+    glance.verdict = glance.effectiveVerdict(now: time, hostStale: fresh == nil)
+    if fresh != nil {
+      try? cache?.write(glance, identity: session.cacheKey)
+    }
+    try session.requireCurrent(current())
+    return Result(session: session, glance: glance, stale: fresh == nil, locked: locked)
+  }
 }

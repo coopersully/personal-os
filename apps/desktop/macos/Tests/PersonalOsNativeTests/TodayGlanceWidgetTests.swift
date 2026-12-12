@@ -5,6 +5,11 @@ import XCTest
 // The iPhone additions in TodayGlanceWidget.swift. Shared decoding and the verdict line are
 // covered by TodayGlanceTests (the Mac glance PR).
 final class TodayGlanceWidgetTests: XCTestCase {
+  private var day: String {
+    TodayGlanceText.dayWords(
+      parseDate("2026-12-07T11:10:00Z")!, now: Date(), timeZone: "America/New_York")
+  }
+
   func item(
     _ n: Int, _ title: String, kind: String = "task", action: String = "complete"
   ) -> TodayGlanceItem {
@@ -55,7 +60,7 @@ final class TodayGlanceWidgetTests: XCTestCase {
   func testACachedGlanceIsNeverClear() {
     let cached = glance(kind: .clear, count: 0).asCached(now: parseDate("2026-12-07T15:01:00Z")!)
     XCTAssertEqual(cached.verdict.kind, .stale)
-    XCTAssertEqual(TodayGlanceText.verdictLine(cached), "Last checked 10:00")
+    XCTAssertEqual(TodayGlanceText.verdictLine(cached), "Last checked \(day)10:00")
   }
 
   func testLockScreenShowsCountsOnlyUnlessTitlesAreOn() {
@@ -66,7 +71,7 @@ final class TodayGlanceWidgetTests: XCTestCase {
     XCTAssertEqual(TodayGlanceText.lockLine(glance(count: 1), showTitles: false), "1 needs you")
     XCTAssertEqual(
       TodayGlanceText.lockLine(glance(kind: .stale, count: 4), showTitles: false),
-      "Last checked 6:10")
+      "Last checked \(day)6:10")
     var leave = standup
     leave.leaveBy = "2026-12-07T19:40:00Z"
     XCTAssertEqual(
@@ -99,7 +104,7 @@ final class TodayGlanceWidgetTests: XCTestCase {
     )
     XCTAssertEqual(
       TodayGlanceText.needsYouSpoken(glance(kind: .stale, count: 1), showTitles: false),
-      "Last checked 6:10. 1 thing needs you so far.")
+      "Last checked \(day)6:10. 1 thing needs you so far.")
   }
 
   func testRowsAppendOpenChecklistItemsWithoutDuplicates() {
@@ -134,8 +139,112 @@ final class TodayGlanceWidgetTests: XCTestCase {
     let after = cache.read(identity: "me")
     XCTAssertEqual(after?.needsYou, [])
     // An emptied cache shows when it was last checked, never "You're clear".
-    XCTAssertEqual(after.map(TodayGlanceText.verdictLine), "Last checked 6:10")
+    XCTAssertEqual(after.map(TodayGlanceText.verdictLine), "Last checked \(day)6:10")
     cache.clear()
     XCTAssertNil(cache.read(identity: "me"))
+  }
+}
+
+extension TodayGlanceWidgetTests {
+  func testCurrentContractAndExpiry() throws {
+    let g = glance(kind: .clear)
+    let now = try XCTUnwrap(parseDate(g.generatedAt))
+    XCTAssertTrue(g.isCurrent(at: now.addingTimeInterval(899)))
+    XCTAssertFalse(g.isCurrent(at: now.addingTimeInterval(900)))
+    let json = String(decoding: try JSONEncoder().encode(g), as: UTF8.self)
+    func decoded(_ kind: String) throws -> TodayGlance {
+      try TodayGlance.decodeResponse(Data(json.replacingOccurrences(of: "clear", with: kind).utf8))
+    }
+    XCTAssertEqual(try decoded("no_access").verdict.kind, .noAccess)
+    XCTAssertEqual(try decoded("future").effectiveVerdict(now: now, hostStale: false).kind, .stale)
+    var stale = glance(kind: .stale, lastCheckedAt: nil)
+    stale.verdict.uncheckedWorkspace = "mail"
+    XCTAssertEqual(TodayGlanceText.verdictLine(stale), "Couldn't check Mail")
+  }
+
+  func testSwitchSignOutAndReturnRejectBothSuccessAndFailure() async throws {
+    let a = TodaySession(identity: "a", generation: "1")
+    let b = TodaySession(identity: "b", generation: "2")
+    let again = TodaySession(identity: "a", generation: "3")
+    XCTAssertThrowsError(try again.requireCurrent(again, rendered: a.generation))
+    let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let cache = TodayGlanceCache(container: dir)
+    let g = glance(money: TodayGlanceMoney(text: "Private balance", path: "/finances"))
+    try cache.write(g, identity: a.cacheKey)
+    XCTAssertNil(cache.read(identity: again.cacheKey))
+    let time = try XCTUnwrap(parseDate(g.generatedAt))
+    for destination in [b, nil, again] {
+      for offline in [true, false] {
+        var active: TodaySession? = a
+        let reader = TodaySessionReader(
+          current: { active },
+          access: { expected in
+            XCTAssertEqual(expected, a.identity)
+            return .signedIn(
+              MailWidgetCredentials(origin: "https://example.test", token: "fixture"))
+          },
+          cache: cache, now: { time },
+          fetch: { owner, _ in
+            XCTAssertEqual(owner, a)
+            active = b
+            active = destination
+            if offline { throw URLError(.notConnectedToInternet) }
+            return g
+          })
+        do {
+          _ = try await reader.load()
+          XCTFail("Returned the previous generation")
+        } catch TodayReadFailure.signedOut {}
+      }
+    }
+  }
+
+  func testFallbackRequiresCurrentAccessAndUnexpiredCache() async throws {
+    let a = TodaySession(identity: "a", generation: "1")
+    let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let cache = TodayGlanceCache(container: dir)
+    let g = glance(
+      kind: .clear, money: TodayGlanceMoney(text: "Private balance", path: "/finances"))
+    try cache.write(g, identity: a.cacheKey)
+    var time = try XCTUnwrap(parseDate(g.generatedAt))
+    let unlocked = MailWidgetAccess.signedIn(
+      MailWidgetCredentials(origin: "https://example.test", token: "fixture"))
+    var access = unlocked
+    var failure: Error = URLError(.timedOut)
+    var active: TodaySession? = a
+    let reader = TodaySessionReader(
+      current: { active }, access: { _ in access }, cache: cache, now: { time },
+      fetch: { _, _ in throw failure })
+    let offline = try await reader.load()
+    XCTAssertEqual(offline.glance.verdict.kind, .stale)
+    failure = TodayReadFailure.signedOut
+    do {
+      _ = try await reader.load()
+      XCTFail("Rejected session used cache")
+    } catch TodayReadFailure.signedOut {}
+    access = .unavailable
+    do {
+      _ = try await reader.load()
+      XCTFail("Unknown lock state used cache")
+    } catch TodayReadFailure.unavailable {}
+    access = .locked
+    let locked = try await reader.load()
+    XCTAssertTrue(locked.locked)
+    XCTAssertFalse(
+      TodayGlanceText.briefingSpoken(locked.glance, showTitles: false).contains("Private"))
+    time.addTimeInterval(900)
+    do {
+      _ = try await reader.load()
+      XCTFail("Expired cache")
+    } catch TodayReadFailure.locked {}
+    active = nil
+    do {
+      _ = try await reader.load()
+      XCTFail("Signed out")
+    } catch TodayReadFailure.signedOut {}
   }
 }

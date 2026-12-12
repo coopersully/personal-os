@@ -17,6 +17,7 @@ struct TodayEntry: TimelineEntry {
   let date: Date
   let state: State
   var showTitlesWhenLocked = false
+  var generation: String?
 }
 
 struct TodayProvider: TimelineProvider {
@@ -30,15 +31,24 @@ struct TodayProvider: TimelineProvider {
   func getTimeline(in context: Context, completion: @escaping (Timeline<TodayEntry>) -> Void) {
     Task {
       let first = await entry()
-      // The verdict changes with the day; WidgetKit decides the actual refresh budget.
-      completion(Timeline(entries: [first], policy: .after(first.date.addingTimeInterval(15 * 60))))
+      // WidgetKit may defer our reload. Expire private rows and the verdict independently.
+      if case .ready(let glance, _) = first.state, let expiry = glance.expiresAt {
+        let expired = TodayEntry(date: expiry, state: .unavailable)
+        completion(Timeline(entries: [first, expired], policy: .after(expiry)))
+      } else {
+        completion(Timeline(entries: [first], policy: .after(first.date.addingTimeInterval(900))))
+      }
     }
   }
   private func entry() async -> TodayEntry {
     let state: TodayEntry.State
     do {
       let result = try await TodayGlanceLoader.load()
-      state = .ready(result.glance, stale: result.stale)
+      try result.session.requireCurrent(NohmiWidgetAPI.current)
+      return TodayEntry(
+        date: Date(), state: .ready(result.glance, stale: result.stale),
+        showTitlesWhenLocked: TodayWidgetSettings.showTitlesWhenLocked,
+        generation: result.session.generation)
     } catch NohmiWidgetAPI.Failure.signedOut {
       state = .signedOut
     } catch NohmiWidgetAPI.Failure.locked {
@@ -72,7 +82,13 @@ struct TodayWidgetView: View {
   let entry: TodayEntry
   @Environment(\.widgetFamily) private var family
   var body: some View {
-    content.containerBackground(.background, for: .widget).widgetURL(todayURL)
+    Group {
+      if let generation = entry.generation, generation != NohmiWidgetAPI.current?.generation {
+        Text("Open nohmi to refresh")
+      } else {
+        content
+      }
+    }.containerBackground(.background, for: .widget).widgetURL(todayURL)
   }
   @ViewBuilder private var content: some View {
     switch family {
@@ -161,7 +177,9 @@ struct TodayHome: View {
 
   @ViewBuilder private func medium(_ glance: TodayGlance) -> some View {
     ForEach(TodayGlanceText.rows(glance).prefix(3)) { item in
-      TodayRow(item: item, showTitlesWhenLocked: entry.showTitlesWhenLocked)
+      TodayRow(
+        item: item, generation: entry.generation ?? "",
+        showTitlesWhenLocked: entry.showTitlesWhenLocked)
     }
   }
 
@@ -183,11 +201,15 @@ struct TodayHome: View {
 /// One medium-widget row: the title opens its record; a check or Yes/No acts in place.
 struct TodayRow: View {
   let item: TodayGlanceItem
+  let generation: String
   let showTitlesWhenLocked: Bool
   var body: some View {
     HStack(alignment: .center, spacing: 6) {
       if item.action == "complete", item.kind == "task" || item.kind == "reminder" {
-        Button(intent: CompleteTodayItemIntent(kind: item.kind, recordId: item.recordId)) {
+        Button(
+          intent: CompleteTodayItemIntent(
+            generation: generation, kind: item.kind, recordId: item.recordId)
+        ) {
           Image(systemName: "circle").font(.body).foregroundStyle(.secondary)
         }
         .buttonStyle(.plain)
@@ -207,12 +229,14 @@ struct TodayRow: View {
       if item.action == "yes_no" {
         Button(
           intent: AnswerTodayDecisionIntent(
-            workspace: item.workspace, recordId: item.recordId, accept: true)
+            generation: generation, workspace: item.workspace, recordId: item.recordId, accept: true
+          )
         ) { Text("Yes").font(.caption2.weight(.semibold)) }
         .buttonStyle(.bordered).tint(todayAccent)
         Button(
           intent: AnswerTodayDecisionIntent(
-            workspace: item.workspace, recordId: item.recordId, accept: false)
+            generation: generation, workspace: item.workspace, recordId: item.recordId,
+            accept: false)
         ) { Text("No").font(.caption2.weight(.semibold)) }
         .buttonStyle(.bordered)
       }

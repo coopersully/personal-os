@@ -8,6 +8,7 @@ const h = vi.hoisted(() => ({
   groups: [] as string[],
   reloadWidget: vi.fn(),
   fail: false,
+  ignoreRemoval: false,
 }));
 vi.mock("@bacons/apple-targets", () => ({
   ExtensionStorage: class {
@@ -24,7 +25,7 @@ vi.mock("@bacons/apple-targets", () => ({
       h.values.set(key, value);
     }
     remove(key: string) {
-      h.values.delete(key);
+      if (!h.ignoreRemoval) h.values.delete(key);
     }
   },
 }));
@@ -42,6 +43,7 @@ beforeEach(() => {
   h.groups = [];
   h.reloadWidget.mockClear();
   h.fail = false;
+  h.ignoreRemoval = false;
 });
 
 it("keeps titles off a locked iPhone until the person turns them on", () => {
@@ -69,4 +71,11 @@ it("reports a change that could not be saved and reads off without the App Group
 it("keeps nothing on platforms without widgets", () => {
   expect(elsewhere.showTitlesOnLockScreen()).toBe(false);
   expect(elsewhere.setShowTitlesOnLockScreen(true)).toBe(false);
+});
+
+it("does not confirm disabling titles if the shared preference is still enabled", () => {
+  h.values.set("todayShowTitlesOnLockScreen", "1");
+  h.ignoreRemoval = true;
+  expect(setShowTitlesOnLockScreen(false)).toBe(false);
+  expect(h.reloadWidget).not.toHaveBeenCalled();
 });

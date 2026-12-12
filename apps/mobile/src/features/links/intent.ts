@@ -10,7 +10,11 @@ const appScheme = /^personal-os:\/\/\/?/i;
  */
 export function schemeRecordLink(path: string, appOrigin: string) {
   if (!appScheme.test(path)) return null;
-  return nativeLink(`${appOrigin}${path.replace(appScheme, "/")}`, appOrigin);
+  // Today emits /tasks?reminder=<id>. Keep the web association and its strict parser unchanged.
+  const route = path
+    .replace(appScheme, "/")
+    .replace(/^\/tasks\?reminder=([^&#]+)$/, "/reminders?reminder=$1");
+  return nativeLink(`${appOrigin}${route}`, appOrigin);
 }
 
 /**

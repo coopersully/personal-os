@@ -78,6 +78,18 @@ describe.sequential("Finances glance", () => {
     userId: string,
     values: Partial<typeof financeAccounts.$inferInsert> = {},
   ) {
+    const providerItemId = `item-${crypto.randomUUID()}`;
+    const [item] = await database.db
+      .insert(financeProviderItems)
+      .values({
+        userId,
+        provider: "plaid",
+        providerItemId,
+        syncState: "current",
+        lastSyncedAt: lastSynced,
+        encryptedCredentials: { ciphertext: "fixture", iv: "fixture", tag: "fixture", version: 1 },
+      })
+      .returning();
     return required(
       (
         await database.db
@@ -91,7 +103,8 @@ describe.sequential("Finances glance", () => {
             kind: "cash",
             providerType: "depository",
             providerSubtype: "checking",
-            providerItemId: `item-${crypto.randomUUID()}`,
+            providerItemId,
+            providerItemRecordId: values.status === "needs_reauth" ? null : required(item).id,
             providerAccountId: crypto.randomUUID(),
             balance: 250_000,
             currencyCode: "USD",

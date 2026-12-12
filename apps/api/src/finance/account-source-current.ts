@@ -1,5 +1,137 @@
 import type { financeAccounts, financeProviderItems } from "@personal-os/database";
-import { effectiveSynchronization } from "../finance-status-service.js";
+import { type FinanceAccount, projectFinanceInstitutionBranding } from "@personal-os/domain";
+
+function iso(value: Date | null): string | null {
+  return value?.toISOString() ?? null;
+}
+
+type SynchronizationSource = Pick<
+  typeof financeAccounts.$inferSelect,
+  | "lastSyncedAt"
+  | "lastSyncAttemptAt"
+  | "nextSyncAt"
+  | "syncError"
+  | "syncErrorCode"
+  | "syncFailureCount"
+  | "syncRecovery"
+  | "syncState"
+>;
+
+const migrationBlockedSynchronization = {
+  failureCode: "finance_provider_item_migration_required",
+  failureCount: 1,
+  lastAttemptAt: null,
+  lastSuccessAt: null,
+  message: "This Plaid account must be linked to an authoritative Provider Item.",
+  nextRetryAt: null,
+  recovery: "operator" as const,
+  state: "blocked" as const,
+};
+
+export function synchronization(source: SynchronizationSource) {
+  return {
+    failureCode: source.syncErrorCode,
+    failureCount: source.syncFailureCount,
+    lastAttemptAt: iso(source.lastSyncAttemptAt),
+    lastSuccessAt: iso(source.lastSyncedAt),
+    message: source.syncError,
+    nextRetryAt: source.syncFailureCount > 0 ? iso(source.nextSyncAt) : null,
+    recovery: source.syncRecovery,
+    state: source.syncState,
+  };
+}
+
+export function effectiveSynchronization(
+  source: SynchronizationSource,
+  asOf: Date,
+  manual = false,
+) {
+  const value = synchronization(source);
+  if (
+    !manual &&
+    value.state === "current" &&
+    (source.lastSyncedAt === null ||
+      source.lastSyncedAt > asOf ||
+      asOf.getTime() - source.lastSyncedAt.getTime() > 24 * 60 * 60 * 1_000)
+  ) {
+    return { ...value, state: "stale" as const };
+  }
+  return value;
+}
+
+export function effectiveFinanceAccountSync(
+  row: typeof financeAccounts.$inferSelect,
+  item: typeof financeProviderItems.$inferSelect | undefined,
+  at: Date,
+) {
+  const own = effectiveSynchronization(row, at, row.provider === "manual");
+  if (row.provider !== "plaid") return own;
+  if (
+    !row.providerItemRecordId &&
+    (row.syncErrorCode === "finance_account_disconnected" ||
+      row.syncErrorCode === "finance_account_legacy_disconnected")
+  )
+    return { ...own, state: "blocked" as const };
+  if (
+    !item ||
+    item.id !== row.providerItemRecordId ||
+    item.userId !== row.userId ||
+    item.provider !== "plaid" ||
+    !row.providerAccountId ||
+    item.providerItemId !== row.providerItemId
+  )
+    return migrationBlockedSynchronization;
+  const parent = effectiveSynchronization(item, at);
+  if (parent.state === "blocked") return parent;
+  if (own.state === "blocked") return own;
+  if (row.status !== "connected")
+    return { ...own, state: "blocked" as const, recovery: "reconnect" as const };
+  if (parent.state !== "current") return parent;
+  if (own.state !== "current") return own;
+  // An Item can have a newer snapshot than a particular account.
+  return row.lastSyncedAt && item.lastSyncedAt && row.lastSyncedAt < item.lastSyncedAt
+    ? own
+    : parent;
+}
+
+export function serializeFinanceAccount(
+  row: typeof financeAccounts.$inferSelect,
+  item: typeof financeProviderItems.$inferSelect | undefined,
+  at: Date,
+  includeArtwork = false,
+): FinanceAccount {
+  const synchronization = effectiveFinanceAccountSync(row, item, at);
+  return {
+    balance: row.balance === null ? null : row.balance / 100,
+    createdAt: row.createdAt.toISOString(),
+    currencyCode: row.currencyCode,
+    id: row.id,
+    includeInPlanning: row.includeInPlanning,
+    institution: row.institution,
+    accountMask: row.providerAccountMask,
+    institutionBranding: projectFinanceInstitutionBranding(
+      item?.institutionBranding,
+      includeArtwork,
+    ),
+    kind: row.kind,
+    kindSource: row.kindSource,
+    lastSyncedAt: synchronization.lastSuccessAt,
+    name: row.name,
+    ownershipShare: row.ownershipShareBps === null ? null : row.ownershipShareBps / 10_000,
+    ownershipType: row.ownershipType,
+    confirmedRole: row.confirmedRole,
+    parentAccountId: row.parentAccountId,
+    purposeCategoryId: row.purposeCategoryId,
+    notes: row.notes,
+    provider: row.provider,
+    providerSubtype: row.providerSubtype,
+    providerType: row.providerType,
+    providerConnectionId: row.providerItemRecordId ?? row.providerItemId ?? null,
+    status: synchronization.recovery === "reconnect" ? "needs_reauth" : row.status,
+    synchronization,
+    updatedAt: row.updatedAt.toISOString(),
+  };
+}
 
 /** Qualification requires the account and its exact provider source to agree. */
 export function isFinanceAccountSourceIdentified(
@@ -30,14 +162,5 @@ export function isFinanceAccountSourceCurrent(
   at: Date,
 ): boolean {
   if (!isFinanceAccountSourceIdentified(account, item)) return false;
-  if (account.provider === "manual") return true;
-  return (
-    !!item &&
-    !!account.lastSyncedAt &&
-    account.lastSyncedAt <= at &&
-    !!item.lastSyncedAt &&
-    item.lastSyncedAt <= at &&
-    effectiveSynchronization(account, at).state === "current" &&
-    effectiveSynchronization(item, at).state === "current"
-  );
+  return effectiveFinanceAccountSync(account, item, at).state === "current";
 }

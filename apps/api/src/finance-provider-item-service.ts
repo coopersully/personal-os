@@ -603,6 +603,7 @@ export function createFinanceProviderItemService({ db, encryptionKey, now, plaid
       return serializeFinanceAccountRows(
         executor ?? db,
         rows,
+        now(),
         input.context.principal.actorType === "user",
       );
     },

@@ -140,6 +140,7 @@ import { financeProviderDuplicateGroups } from "./finance/account-duplicate-serv
 import { summarizeFinanceAccounts } from "./finance/account-semantics.js";
 import {
   createFinanceAccountService,
+  pruneFinanceConnectionMembership,
   serializeFinanceAccountRows,
 } from "./finance/account-service.js";
 import { activeAllocationEvidence } from "./finance/allocation-evidence.js";
@@ -1065,7 +1066,7 @@ export function createFinanceService({
     rows: Array<typeof financeAccounts.$inferSelect>,
     includeArtwork = false,
   ) {
-    return serializeFinanceAccountRows(db, rows, includeArtwork);
+    return serializeFinanceAccountRows(db, rows, now(), includeArtwork);
   }
   async function reimbursementProjection(
     userId: string,
@@ -9748,6 +9749,7 @@ export function createFinanceService({
           }
         }
         await tx.delete(financeAccounts).where(eq(financeAccounts.id, before.id));
+        await pruneFinanceConnectionMembership(tx, before, now());
         if (providerItem && linkedAccounts.length === 1) {
           await tx.delete(financeProviderItems).where(eq(financeProviderItems.id, providerItem.id));
         }

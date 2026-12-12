@@ -20,6 +20,7 @@ import {
 } from "@personal-os/domain";
 import { eq, sql } from "drizzle-orm";
 import type { createFinanceService } from "../finance-service.js";
+import { effectiveFinanceAccountSync } from "./account-source-current.js";
 import { readFinanceAttentionSnapshot } from "./attention-read.js";
 import { readBudgetPlanContext } from "./budget-plan-projection.js";
 import { readFinanceLeftToSpendRows, readFinancePlanningDate } from "./setup-draft-service.js";
@@ -120,7 +121,12 @@ export function createFinanceGlanceService({
             spendingAccounts: spendingAccounts.map((account) => ({
               balanceCents: account.balance,
               currencyCode: account.currencyCode,
-              syncCurrent: account.provider === "manual" || account.syncState === "current",
+              syncCurrent:
+                effectiveFinanceAccountSync(
+                  account,
+                  itemsById.get(account.providerItemRecordId ?? ""),
+                  at,
+                ).state === "current",
             })),
             cashAccountCount: basis.accounts.filter(
               (account) => account.kind === "cash" && account.includeInPlanning,

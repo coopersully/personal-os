@@ -8,6 +8,7 @@ import {
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { AppError } from "../errors.js";
 import { plaidAccountsHaveSameIdentity } from "../finance-provider-item-service.js";
+import { isFinanceAccountSourceCurrent } from "./account-source-current.js";
 import type { FinanceTransaction } from "./context.js";
 
 const normalized = (value: string) => value.normalize("NFKC").trim().toLocaleLowerCase("en-US");
@@ -59,7 +60,8 @@ export async function inspectFinanceAccountDuplicate(
   userId: string,
   redundantId: string,
   keepId: string,
-  lock = false,
+  lock: boolean,
+  now: () => Date,
 ) {
   if (redundantId === keepId)
     throw new AppError("invalid_request", "Choose two different accounts.");
@@ -93,12 +95,7 @@ export async function inspectFinanceAccountDuplicate(
           .limit(1)
       )[0]
     : undefined;
-  if (
-    kept.status !== "connected" ||
-    kept.syncState !== "current" ||
-    !item ||
-    item.syncState !== "current"
-  )
+  if (!item || !isFinanceAccountSourceCurrent(kept, item, now()))
     throw new AppError("conflict", "Choose a connected, current account to keep.");
   const identity = (row: typeof kept) => ({
     institutionId: row.providerInstitutionId,
@@ -151,14 +148,14 @@ export async function inspectFinanceAccountDuplicate(
   const stats = await db.execute<{ account_id: string; count: number; fingerprint: string }>(sql`
     SELECT account_id, count(*)::int AS count,
       coalesce(sum(hashtextextended(to_jsonb(t)::text, 0)::numeric), 0)::text AS fingerprint
-    FROM finance_transactions t WHERE user_id = ${userId} AND account_id IN (${redundantId}, ${keepId}) GROUP BY account_id
+    FROM finance_active_transactions t WHERE user_id = ${userId} AND account_id IN (${redundantId}, ${keepId}) GROUP BY account_id
   `);
   const overlap = await db.execute<{ count: number }>(sql`
     WITH grouped AS (
       SELECT transaction_date, amount_cents, currency_code, direction, merchant, pending,
         count(*) FILTER (WHERE account_id = ${redundantId}) AS redundant_count,
         count(*) FILTER (WHERE account_id = ${keepId}) AS kept_count
-      FROM finance_transactions WHERE user_id = ${userId} AND account_id IN (${redundantId}, ${keepId})
+      FROM finance_active_transactions WHERE user_id = ${userId} AND account_id IN (${redundantId}, ${keepId})
       GROUP BY transaction_date, amount_cents, currency_code, direction, merchant, pending
     ) SELECT coalesce(sum(least(redundant_count, kept_count)), 0)::int AS count FROM grouped
   `);
@@ -166,6 +163,9 @@ export async function inspectFinanceAccountDuplicate(
     stats.rows.find((row) => row.account_id === redundantId)?.count ?? 0;
   const keptTransactionCount = stats.rows.find((row) => row.account_id === keepId)?.count ?? 0;
   const overlappingTransactionCount = overlap.rows[0]?.count ?? 0;
+  // Read time after the last row lock and comparison query, not at transaction start.
+  if (lock && !isFinanceAccountSourceCurrent(kept, item, now()))
+    throw new AppError("conflict", "Choose a connected, current account to keep.");
   const revision = createHash("sha256")
     .update(
       JSON.stringify({

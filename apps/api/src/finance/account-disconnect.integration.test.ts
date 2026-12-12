@@ -386,6 +386,64 @@ describe.sequential("Finance account disconnection", () => {
     ).toEqual(result);
   });
 
+  it("rejects a keeper crossing the freshness threshold between comparison and confirmation", async () => {
+    const f = await duplicateFixture();
+    const { data } = await f.service.previewDuplicate(f.target.id, f.keep.id, f.context);
+    const service = createFinanceAccountService({
+      db: database.db,
+      now: () => new Date(now().getTime() + 86400001),
+    });
+    expect(
+      (await service.list(f.context.userId, {})).accounts.find((row) => row.id === f.keep.id)
+        ?.synchronization.state,
+    ).toBe("stale");
+    await expect(
+      service.resolveDuplicate(
+        f.target.id,
+        { keepAccountId: f.keep.id, revision: data.revision, idempotencyKey: "aged" },
+        f.context,
+      ),
+    ).rejects.toThrow("current account");
+  });
+
+  it("rejects a live lease acquired by a different keeper Item after preview", async () => {
+    const f = await duplicateFixture();
+    const [item] = await database.db
+      .insert(financeProviderItems)
+      .values({
+        userId: f.context.userId,
+        provider: "plaid",
+        providerItemId: crypto.randomUUID(),
+        syncState: "current",
+        lastSyncedAt: now(),
+        encryptedCredentials: { ciphertext: "synthetic", iv: "iv", tag: "tag", version: 1 },
+      })
+      .returning();
+    if (!item) throw new Error("Missing second Item");
+    await database.db
+      .update(financeAccounts)
+      .set({ providerItemId: item.providerItemId, providerItemRecordId: item.id })
+      .where(eq(financeAccounts.id, f.keep.id));
+    const { data } = await f.service.previewDuplicate(f.target.id, f.keep.id, f.context);
+    await database.db
+      .update(financeProviderItems)
+      .set({
+        syncClaimId: crypto.randomUUID(),
+        syncClaimStartedAt: new Date(),
+        syncClaimOwner: "fixture",
+        syncClaimGeneration: 1,
+        syncClaimExpiresAt: new Date(Date.now() + 60000),
+      })
+      .where(eq(financeProviderItems.id, item.id));
+    await expect(
+      f.service.resolveDuplicate(
+        f.target.id,
+        { keepAccountId: f.keep.id, revision: data.revision, idempotencyKey: "claimed" },
+        f.context,
+      ),
+    ).rejects.toThrow("synchronizing");
+  });
+
   it("rejects stale previews when ledger evidence changes", async () => {
     const f = await duplicateFixture();
     const preview = await f.service.previewDuplicate(f.target.id, f.keep.id, f.context);

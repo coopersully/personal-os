@@ -98,6 +98,7 @@ import {
   jsonb,
   type PgTableExtraConfigValue,
   pgTable,
+  pgView,
   primaryKey,
   text,
   timestamp,
@@ -2989,6 +2990,31 @@ export const financeAccounts = pgTable(
   ],
 );
 
+/** A fresh balance ends an omission. It does not certify the omitted ledger interval. */
+export const financeAccountGaps = pgTable(
+  "finance_account_gaps",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    userId: uuid("user_id").notNull(),
+    accountId: uuid("account_id").notNull(),
+    itemRecordId: uuid("item_record_id").notNull(),
+    previousCursor: text("previous_cursor"),
+    lastObservedAt: timestamp("last_observed_at", { withTimezone: true }),
+    missingAt: timestamp("missing_at", { withTimezone: true }).notNull(),
+    restoredAt: timestamp("restored_at", { withTimezone: true }),
+  },
+  (table) => [
+    foreignKey({
+      name: "finance_account_gaps_owner_fk",
+      columns: [table.userId, table.accountId],
+      foreignColumns: [financeAccounts.userId, financeAccounts.id],
+    }).onDelete("cascade"),
+    uniqueIndex("finance_account_gaps_open_idx")
+      .on(table.userId, table.accountId)
+      .where(sql`${table.restoredAt} IS NULL`),
+  ],
+);
+
 export const financeCategories = pgTable(
   "finance_categories",
   {
@@ -3135,55 +3161,65 @@ export const financeMerchantAliases = pgTable(
   ],
 );
 
+export const financeTransactionColumns = () => ({
+  contextualRevision: bigint("contextual_revision", { mode: "bigint" }).notNull().default(sql`1`),
+  reimbursementRelationshipRevision: bigint("reimbursement_relationship_revision", {
+    mode: "bigint",
+  })
+    .notNull()
+    .default(sql`1`),
+  reimbursementRelationshipState: jsonb("reimbursement_relationship_state")
+    .$type<unknown[]>()
+    .notNull()
+    .default([]),
+  id: uuid("id").primaryKey().defaultRandom(),
+  userId: uuid("user_id")
+    .notNull()
+    .references(() => users.id, { onDelete: "cascade" }),
+  accountId: uuid("account_id")
+    .notNull()
+    .references(() => financeAccounts.id, { onDelete: "cascade" }),
+  merchantId: uuid("merchant_id").references(() => financeMerchants.id, { onDelete: "set null" }),
+  categoryId: uuid("category_id").references(() => financeCategories.id, {
+    onDelete: "set null",
+  }),
+  providerTransactionId: text("provider_transaction_id"),
+  pendingTransactionId: text("pending_transaction_id"),
+  providerCategory: text("provider_category"),
+  providerCategoryDetailed: text("provider_category_detailed"),
+  providerCategoryConfidence: text("provider_category_confidence"),
+  providerDirection: text("provider_direction").$type<"expense" | "income">(),
+  merchant: text("merchant").notNull(),
+  amount: integer("amount_cents").notNull(),
+  currencyCode: text("currency_code"),
+  direction: text("direction").$type<TransactionDirection>().notNull(),
+  transactionDate: text("transaction_date").notNull(),
+  category: text("category"),
+  categoryConfidence: integer("category_confidence_basis_points"),
+  categorySource: text("category_source").$type<"agent" | "provider" | "rule" | "user">(),
+  categoryRationale: text("category_rationale"),
+  categoryDecidedAt: timestamp("category_decided_at", { withTimezone: true }),
+  needsReview: boolean("needs_review").notNull().default(true),
+  pending: boolean("pending").notNull().default(false),
+  reconciliationStatus: text("reconciliation_status")
+    .$type<"candidate" | "confirmed" | "matched" | "not_applicable">()
+    .notNull()
+    .default("not_applicable"),
+  transferGroupId: uuid("transfer_group_id"),
+  notes: text("notes"),
+  ...timestamps,
+});
+
 export const financeTransactions = pgTable(
   "finance_transactions",
   {
-    contextualRevision: bigint("contextual_revision", { mode: "bigint" }).notNull().default(sql`1`),
-    reimbursementRelationshipRevision: bigint("reimbursement_relationship_revision", {
-      mode: "bigint",
-    })
-      .notNull()
-      .default(sql`1`),
-    reimbursementRelationshipState: jsonb("reimbursement_relationship_state")
-      .$type<unknown[]>()
-      .notNull()
-      .default([]),
-    id: uuid("id").primaryKey().defaultRandom(),
-    userId: uuid("user_id")
-      .notNull()
-      .references(() => users.id, { onDelete: "cascade" }),
-    accountId: uuid("account_id")
-      .notNull()
-      .references(() => financeAccounts.id, { onDelete: "cascade" }),
-    merchantId: uuid("merchant_id").references(() => financeMerchants.id, { onDelete: "set null" }),
-    categoryId: uuid("category_id").references(() => financeCategories.id, {
-      onDelete: "set null",
-    }),
-    providerTransactionId: text("provider_transaction_id"),
-    pendingTransactionId: text("pending_transaction_id"),
-    providerCategory: text("provider_category"),
-    providerCategoryDetailed: text("provider_category_detailed"),
-    providerCategoryConfidence: text("provider_category_confidence"),
-    providerDirection: text("provider_direction").$type<"expense" | "income">(),
-    merchant: text("merchant").notNull(),
-    amount: integer("amount_cents").notNull(),
-    currencyCode: text("currency_code"),
-    direction: text("direction").$type<TransactionDirection>().notNull(),
-    transactionDate: text("transaction_date").notNull(),
-    category: text("category"),
-    categoryConfidence: integer("category_confidence_basis_points"),
-    categorySource: text("category_source").$type<"agent" | "provider" | "rule" | "user">(),
-    categoryRationale: text("category_rationale"),
-    categoryDecidedAt: timestamp("category_decided_at", { withTimezone: true }),
-    needsReview: boolean("needs_review").notNull().default(true),
-    pending: boolean("pending").notNull().default(false),
-    reconciliationStatus: text("reconciliation_status")
-      .$type<"candidate" | "confirmed" | "matched" | "not_applicable">()
-      .notNull()
-      .default("not_applicable"),
-    transferGroupId: uuid("transfer_group_id"),
-    notes: text("notes"),
-    ...timestamps,
+    ...financeTransactionColumns(),
+    // Removed provider evidence remains a stable parent for immutable match events.
+    providerRemoval: jsonb("provider_removal").$type<{
+      removedAt: string;
+      providerTransactionId: string;
+      receipts: unknown[];
+    }>(),
   },
   (table) => [
     uniqueIndex("finance_transactions_contextual_parent_unique").on(
@@ -3214,6 +3250,12 @@ export const financeTransactions = pgTable(
       sql`${table.currencyCode} IS NULL OR ${table.currencyCode} ~ '^[A-Z]{3}$'`,
     ),
   ],
+);
+
+// A simple, automatically updatable PostgreSQL view. Existing rows and FKs stay in
+// the base table. Only the bank removal writer needs the private tombstone payload.
+export const financeActiveTransactions = pgView("finance_active_transactions").as((qb) =>
+  qb.select().from(financeTransactions).where(sql`${financeTransactions.providerRemoval} is null`),
 );
 
 export const financeTransactionAllocations = pgTable(

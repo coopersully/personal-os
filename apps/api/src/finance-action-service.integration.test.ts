@@ -733,7 +733,15 @@ describe.sequential("finance action service", () => {
         updatedAt: now,
       })
       .where(eq(workspaceMaintenanceRuns.id, run.id));
-    return { actions, candidate: challenged, category, ownerId, run, transactions };
+    return {
+      actions,
+      candidate: challenged,
+      categorization: categorizationInput(firstTransaction),
+      category,
+      ownerId,
+      run,
+      transactions,
+    };
   }
 
   it("serializes every prepared action variant as a strict maintenance candidate draft", async () => {
@@ -970,6 +978,93 @@ describe.sequential("finance action service", () => {
       ),
     ).resolves.toMatchObject({ actionKind: "budget_plan", disposition: "prepared" });
   });
+
+  it.each([
+    ["direct", "transaction"],
+    ["direct", "categorization"],
+    ["direct", "transaction_breakdown"],
+    ["approval", "transaction_breakdown"],
+    ["maintenance", "maintenance_turn"],
+  ] as const)(
+    "locks ledger topology before policy and posting rows during %s %s settlement",
+    async (path, kind) => {
+      const f = await createSettlementFixture({
+        bypass: path !== "approval",
+        label: `Ledger ordering ${path} ${kind}`,
+      });
+      const principal = await executionAgent(f.ownerId);
+      const context = { principal, requestId: crypto.randomUUID() };
+      let start: () => Promise<unknown>;
+      if (path === "maintenance") {
+        start = () =>
+          f.actions.settleFinanceMaintenanceCandidate(
+            f.candidate.id,
+            f.candidate.revision,
+            context,
+          );
+      } else if (kind === "categorization") {
+        start = () => f.actions.performDirect(kind, f.categorization, context);
+      } else {
+        const action = (await seedActionCases(database, f.ownerId, crypto.randomUUID())).find(
+          (item) => item.actionKind === kind,
+        );
+        if (!action) throw new Error(`Missing ${kind} fixture`);
+        const submit = () => f.actions.performDirect(action.actionKind, action.input, context);
+        if (path === "approval") {
+          const queued = await submit();
+          if (queued.status !== "pending_review") throw new Error("Missing pending review");
+          start = () =>
+            f.actions.approve(queued.review.id, {
+              principal: user(f.ownerId),
+              requestId: crypto.randomUUID(),
+            });
+        } else start = submit;
+      }
+      // A sync or manual split owns topology and is about to lock its target.
+      // NOWAIT detects a reverse-order writer without relying on PostgreSQL's
+      // deadlock victim choice or racing a sleep against the second connection.
+      const blocker = await database.pool.connect();
+      let result: Promise<unknown> | undefined;
+      try {
+        await blocker.query("BEGIN");
+        await blocker.query("select pg_advisory_xact_lock(hashtextextended($1,0))", [
+          `finance-reimbursement-topology:${f.ownerId}`,
+        ]);
+        result = start();
+        await Promise.race([
+          waitForAdvisoryLockWaiters(database.pool),
+          result.then(() => {
+            throw new Error("Writer completed without waiting for topology.");
+          }),
+        ]);
+        await blocker.query(
+          "select id from finance_accounts where user_id = $1 for update nowait",
+          [f.ownerId],
+        );
+        await blocker.query(
+          "select id from finance_transactions where user_id = $1 for update nowait",
+          [f.ownerId],
+        );
+        await blocker.query(
+          "select id from finance_agent_action_reviews where user_id = $1 for update nowait",
+          [f.ownerId],
+        );
+        await blocker.query(
+          "select user_id from execution_policy_settings where user_id = $1 for update nowait",
+          [f.ownerId],
+        );
+        await blocker.query("COMMIT");
+        await expect(result).resolves.toMatchObject({
+          status: path === "maintenance" ? "committed" : "applied",
+        });
+      } finally {
+        await blocker.query("ROLLBACK");
+        blocker.release();
+        await result?.catch(() => undefined);
+      }
+    },
+    30000,
+  );
 
   it("queues one bounded maintenance review without semantic writes and retains all private fingerprints", async () => {
     // Removing the 100-row public projection cap or applying before human
@@ -2474,7 +2569,13 @@ describe.sequential("finance action service", () => {
         principal: user(userId),
         requestId: "delete-lock-order-approve",
       });
-      await waitForLockWaiter(database.pool, "finance_accounts");
+      // Deletion holds topology while blocked on the profile. Approval must
+      // wait on that earlier lock and leave its review available to deletion.
+      await waitForAdvisoryLockWaiters(database.pool);
+      await profileBlocker.query(
+        "SELECT id FROM finance_agent_action_reviews WHERE id = $1 FOR UPDATE NOWAIT",
+        [queued.review.id],
+      );
 
       await profileBlocker.query("COMMIT");
       const outcomes = await Promise.race([

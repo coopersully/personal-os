@@ -25,7 +25,6 @@ import {
 } from "@personal-os/domain";
 import { and, asc, desc, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
 import { AppError } from "../errors.js";
-import { lockReimbursementTopology } from "../finance-reimbursement-locks.js";
 import { decimalToCents } from "./amounts.js";
 import { executeFinanceIdempotently, type FinanceMutationContext } from "./context.js";
 import { classifyOwnedTransaction } from "./ledger-allocations.js";
@@ -558,6 +557,7 @@ export function createInboxService({ db, now }: Options) {
         context,
         {
           idempotencyKey: input.idempotencyKey,
+          lockLedgerTopology: true,
           operation: "answer_finance_review",
           executionOwnerPlan: {
             hostSchedules: true,
@@ -571,7 +571,6 @@ export function createInboxService({ db, now }: Options) {
         },
         async (tx) => {
           const change = await (async () => {
-            await lockReimbursementTopology(tx, context.userId);
             const [review] = await tx
               .select()
               .from(financeReviewCases)

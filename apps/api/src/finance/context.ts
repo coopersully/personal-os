@@ -7,6 +7,7 @@ import {
 } from "@personal-os/database";
 import { and, eq, sql } from "drizzle-orm";
 import { AppError, isUniqueViolation } from "../errors.js";
+import { lockReimbursementTopology } from "../finance-reimbursement-locks.js";
 import type { Principal } from "../types.js";
 import { requireWorkspaceExecution } from "../workspace-execution.js";
 import {
@@ -84,6 +85,8 @@ type IdempotentOperation = {
   executionOwnerPlan?: FinanceTokenLockPlan;
   idempotencyKey: string;
   lockIdentities?: string[];
+  /** Ledger writers must serialize before policy, semantic keys and mutation receipts. */
+  lockLedgerTopology?: true;
   operation: string;
   payload: unknown;
   /** Acquire owner deletion/key-change admission before every receipt or child lock. */
@@ -271,11 +274,12 @@ export async function executeFinanceIdempotently<T extends Record<string, unknow
   );
 
   const execute = async (tx: FinanceTransaction, markClaimed: () => void) => {
-    if (context.actorType === "agent" && context.requiresApprovalBypass)
-      await requireFinanceExecution(tx, context, new Date());
     if (operation.requireUserAdmission && !(await admitFinanceUser(tx, context.userId))) {
       throw new AppError("not_found", "Account not found.");
     }
+    if (operation.lockLedgerTopology) await lockReimbursementTopology(tx, context.userId);
+    if (context.actorType === "agent" && context.requiresApprovalBypass)
+      await requireFinanceExecution(tx, context, new Date());
     // Agent actions acquire semantic locks while revalidating. Direct writers
     // must take those same locks before their idempotency lock so the two paths
     // cannot form a reversed-order advisory-lock cycle.

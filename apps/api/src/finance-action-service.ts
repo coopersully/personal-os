@@ -138,6 +138,22 @@ export type SupportedActionKind = Extract<
   | "transaction_breakdown"
 >;
 
+// The execution owner/token guard, when required, comes first. Ledger writers
+// then serialize on the owner's topology before policy rows, review rows,
+// semantic keys or any account/transaction locks. Maintenance can mix action
+// kinds, so it must take the same lock before it reads the first item.
+async function lockActionLedger(executor: FinanceExecutor, userId: string, kind: unknown) {
+  if (
+    kind === "transaction" ||
+    kind === "transaction_breakdown" ||
+    kind === "categorization" ||
+    kind === "reimbursement" ||
+    kind === "alert" ||
+    kind === "maintenance_turn"
+  )
+    await lockReimbursementTopology(executor, userId);
+}
+
 type PreparedAction = {
   actionKind: SupportedActionKind;
   expectedRevision: string | null;
@@ -2770,7 +2786,6 @@ export function createFinanceActionService({
     actorType: Principal["actorType"] = "agent",
     staleBudget: "conflict" | "needs_input" = "needs_input",
   ) {
-    if (prepared.actionKind === "reimbursement") await lockReimbursementTopology(executor, userId);
     // There is no row lock for an absent target. The target-key advisory lock
     // covers that case and gives queueing, approval, and bypass commits the
     // same deterministic serialization point.
@@ -2816,8 +2831,6 @@ export function createFinanceActionService({
     context: MutationContext,
     executor: FinanceExecutor,
   ) {
-    if (prepared.actionKind === "reimbursement")
-      await lockReimbursementTopology(executor, context.principal.userId);
     for (const key of [...prepared.semanticTargetKeys].sort()) {
       await executor.execute(sql`select pg_advisory_xact_lock(hashtextextended(${key}, 0))`);
     }
@@ -3348,6 +3361,7 @@ export function createFinanceActionService({
       executor?: FinanceExecutor,
       actorType: Principal["actorType"] = "agent",
     ): Promise<FinanceMaintenanceCandidateItemDraft> {
+      if (executor) await lockActionLedger(executor, userId, actionKind);
       const result = await prepare(
         actionKind,
         input,
@@ -3396,6 +3410,7 @@ export function createFinanceActionService({
         await tx.execute(
           sql`select pg_advisory_xact_lock(hashtextextended(${`finance-maintenance:${userId}`}, 0))`,
         );
+        await lockReimbursementTopology(tx, userId);
         const bypass = await readBypass(tx, userId, true);
         const [run] = await tx
           .select()
@@ -3626,6 +3641,7 @@ export function createFinanceActionService({
           actorIds: context.principal.actorType === "agent" ? [context.principal.actorId] : [],
         });
         await lockFinanceEffectOwner(tx, context.principal.userId);
+        await lockReimbursementTopology(tx, context.principal.userId);
         const bypass = await readBypass(tx, context.principal.userId, true);
         const outcome = await settleMaintenanceCandidateInTransaction({
           candidateId,
@@ -3777,11 +3793,7 @@ export function createFinanceActionService({
         isActiveBudgetAction(prepared.actionKind, prepared.input)
       ) {
         return db.transaction(async (tx) => {
-          // Reimbursement terminal paths hold topology before every semantic
-          // lock, including the bypass-setting row. A new proposal must take
-          // the same order while it revalidates or queues beside them.
-          if (prepared.actionKind === "reimbursement")
-            await lockReimbursementTopology(tx, context.principal.userId);
+          await lockActionLedger(tx, context.principal.userId, prepared.actionKind);
           if (!(await readBypass(tx, context.principal.userId, true))) {
             const current = await revalidate(
               prepared,
@@ -3873,7 +3885,6 @@ export function createFinanceActionService({
       await requireWorkspaceExecution(executor ?? db, context.principal, "finances", now());
       const approval = await actionTransaction(executor, context, id, async (tx) => {
         await lockFinanceEffectOwner(tx, context.principal.userId);
-        await requireWorkspaceExecution(tx, context.principal, "finances", now());
         const [preview] = await tx
           .select()
           .from(financeAgentActionReviews)
@@ -3885,8 +3896,8 @@ export function createFinanceActionService({
           )
           .limit(1);
         if (!preview) throw new AppError("not_found", "The Finance action review was not found.");
-        if (preview.actionKind === "reimbursement")
-          await lockReimbursementTopology(tx, context.principal.userId);
+        await lockActionLedger(tx, context.principal.userId, preview.actionKind);
+        await requireWorkspaceExecution(tx, context.principal, "finances", now());
         const [review] = await tx
           .select()
           .from(financeAgentActionReviews)
@@ -4186,8 +4197,7 @@ export function createFinanceActionService({
           .limit(1);
         if (!preview) throw new AppError("not_found", "The Finance question was not found.");
         const previewPayload = preview.privatePayload as { original?: { actionKind?: unknown } };
-        if (previewPayload.original?.actionKind === "reimbursement")
-          await lockReimbursementTopology(tx, context.principal.userId);
+        await lockActionLedger(tx, context.principal.userId, previewPayload.original?.actionKind);
         const [review] = await tx
           .select()
           .from(financeAgentActionReviews)

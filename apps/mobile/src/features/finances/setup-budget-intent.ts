@@ -1,29 +1,46 @@
-import type { FinanceBudgetVersion } from "@personal-os/domain";
+import { type FinanceSetupBudgetIntent, financeSetupBudgetIntentSchema } from "@personal-os/domain";
 import { CryptoDigestAlgorithm, digestStringAsync, randomUUID } from "expo-crypto";
-import * as SecureStore from "expo-secure-store";
+import * as storage from "./setup-budget-storage";
 
-export type SetupVersion = Pick<FinanceBudgetVersion, "id" | "version" | "profileVersionId">;
-type Intent = { create: string; approve: string; proposal?: SetupVersion };
+/** Reconfirming bills changes the review revision. Find unfinished work by
+ * owner before setup can send that confirmation again. */
+async function ownerKey(owner: string) {
+  return `finance-setup-v2.${await digestStringAsync(CryptoDigestAlgorithm.SHA256, owner)}`;
+}
+export async function readSetupBudgetIntent(owner: string) {
+  const key = await ownerKey(owner);
+  const raw = await storage.read(key);
+  if (!raw) return null;
+  try {
+    return financeSetupBudgetIntentSchema.parse(JSON.parse(raw));
+  } catch {
+    // A malformed local marker cannot select or approve any server budget.
+    // Fall back to the normal existing-budget check in setup.
+    await storage.remove(key);
+    return null;
+  }
+}
 
-/** Store only opaque IDs. A lost response can occur either side of saving the
- * proposal, so write both retry keys before sending the first request. */
-export async function setupBudgetIntent(owner: string, request: unknown) {
-  const digest = await digestStringAsync(
-    CryptoDigestAlgorithm.SHA256,
-    JSON.stringify([owner, request]),
-  );
-  const key = `finance-setup-v1.${digest}`;
-  const save = (value: Intent) =>
-    SecureStore.setItemAsync(key, JSON.stringify(value), {
-      keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY,
-    });
-  const raw = await SecureStore.getItemAsync(key);
-  const intent: Intent = raw ? JSON.parse(raw) : { create: randomUUID(), approve: randomUUID() };
-  if (!raw) await save(intent);
-  return {
-    ...intent,
-    remember: ({ id, version, profileVersionId }: SetupVersion) =>
-      save({ ...intent, proposal: { id, version, profileVersionId } }),
-    finish: () => SecureStore.deleteItemAsync(key).catch(() => undefined),
-  };
+/** Persist before the first network call. Device storage cannot authorize a
+ * write. A prior attempt must be resolved against the server before a new one. */
+export async function beginSetupBudgetIntent(
+  owner: string,
+  agentVersionId?: string,
+): Promise<FinanceSetupBudgetIntent> {
+  const key = await ownerKey(owner);
+  if (await storage.read(key)) throw new Error("Review the previous budget attempt first.");
+  const intent = agentVersionId
+    ? { agentVersionId, approve: randomUUID() }
+    : { create: randomUUID(), approve: randomUUID() };
+  await storage.write(key, JSON.stringify(intent));
+  return intent;
+}
+export async function finishSetupBudgetIntent(owner: string, intent: FinanceSetupBudgetIntent) {
+  try {
+    const key = await ownerKey(owner);
+    const raw = await storage.read(key);
+    if (raw && JSON.parse(raw).approve === intent.approve) await storage.remove(key);
+  } catch {
+    // A terminal response remains authoritative. Reconcile again on restart.
+  }
 }

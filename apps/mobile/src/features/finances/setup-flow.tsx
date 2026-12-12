@@ -5,6 +5,7 @@ import {
   type FinanceProfile,
   type FinanceProfileVersion,
   type FinanceSetupBill,
+  type FinanceSetupBudgetIntent,
   type FinanceSetupDraft,
   type FinanceSetupPay,
   financeSetupBudgetStart,
@@ -13,7 +14,7 @@ import {
   setupPaySources,
   splitPayComponents,
 } from "@personal-os/domain";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { randomUUID } from "expo-crypto";
 import { router } from "expo-router";
 import { useEffect, useRef, useState } from "react";
@@ -24,7 +25,7 @@ import { spacing, useTheme } from "../../theme";
 import { useFinancePush } from "../notifications/finance-push-provider";
 import { Field } from "../tasks/ui";
 import { accountStructure, accountsInOrder } from "./account-kind";
-import { amountCents, useCurrentSession } from "./budget-write";
+import { amountCents, monthName, useCurrentSession, writeFailure } from "./budget-write";
 import { useFinance, useFinanceRead } from "./data";
 import { confirmedRejection, rejectionReason } from "./mutations";
 import { formatLocalDate, formatMoney } from "./presentation";
@@ -44,7 +45,11 @@ import {
   TrackStep,
   versionLines,
 } from "./setup-budget";
-import { type SetupVersion, setupBudgetIntent } from "./setup-budget-intent";
+import {
+  beginSetupBudgetIntent,
+  finishSetupBudgetIntent,
+  readSetupBudgetIntent,
+} from "./setup-budget-intent";
 import { FinanceSetupFinished, type FinishedSummary } from "./setup-finished";
 import { MailAccountsStep } from "./setup-mail-accounts";
 import { leaveFinanceSetup as leave } from "./setup-navigation";
@@ -119,6 +124,30 @@ export function FinanceSetupFlow({ payOnly = false }: { payOnly?: boolean } = {}
   const client = useQueryClient();
   const current = useCurrentSession();
   const push = useFinancePush();
+  const [resolvedAttempt, setResolvedAttempt] = useState<string | null>(null);
+  const [staleVersion, setStaleVersion] = useState<string | null>(null);
+  // Read once on entry, before any setup edits. Ordinary Finance cache
+  // invalidations must not interrupt an approval that is still being sent.
+  const recovery = useQuery({
+    queryKey: ["setup-budget-recovery", owner],
+    enabled: !!owner && !payOnly,
+    retry: false,
+    gcTime: 0,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
+    refetchOnMount: "always",
+    queryFn: async () => {
+      if (!owner) return null;
+      const intent = await readSetupBudgetIntent(owner);
+      if (!intent) return null;
+      const result = await api.recoverFinanceSetupBudget(intent);
+      if (result.state === "missing") {
+        await finishSetupBudgetIntent(owner, intent);
+        return null;
+      }
+      return { intent, result };
+    },
+  });
   const draftQuery = useFinanceRead(["setup-draft"], async (api) => {
     try {
       return await api.getFinanceSetupDraft();
@@ -239,12 +268,18 @@ export function FinanceSetupFlow({ payOnly = false }: { payOnly?: boolean } = {}
   const [showPay, setShowPay] = useState(payOnly);
 
   if (finished) return <FinanceSetupFinished summary={finished} />;
-  if (draftQuery.data === null && onboarding.data) {
+  const checking =
+    !!owner && !payOnly && (recovery.isFetching || recovery.isError || recovery.isPending);
+  if (!checking && draftQuery.data === null && onboarding.data) {
     return <SetupReview key={owner} initial={onboarding.data} refetch={onboarding.refetch} />;
   }
   // Waits for the Mail check too, so its page doesn't appear ahead of one already shown.
-  if (!draft || !onboarding.data || !accounts.data || !asks || mail.isPending) {
-    const failed = draftQuery.isError || onboarding.isError || accounts.isError;
+  if (checking || !draft || !onboarding.data || !accounts.data || !asks || mail.isPending) {
+    const failed =
+      draftQuery.isError ||
+      onboarding.isError ||
+      accounts.isError ||
+      (checking && recovery.isError);
     return (
       <Page
         step={0}
@@ -254,6 +289,7 @@ export function FinanceSetupFlow({ payOnly = false }: { payOnly?: boolean } = {}
         secondary={leave}
         secondaryLabel="Finish later"
         next={() => {
+          if (checking) void recovery.refetch();
           void draftQuery.refetch();
           void onboarding.refetch();
           void accounts.refetch();
@@ -478,6 +514,66 @@ export function FinanceSetupFlow({ payOnly = false }: { payOnly?: boolean } = {}
     disabled: pending,
   };
 
+  if (owner && !payOnly && recovery.data && resolvedAttempt !== recovery.data.intent.approve) {
+    const { intent, result } = recovery.data;
+    const resolve = async () => {
+      if (result.state !== "proposal") await finishSetupBudgetIntent(owner, intent);
+      if (!current()) return;
+      setResolvedAttempt(intent.approve);
+      if (result.state === "changed") {
+        reviewChangedBudget(result.versionId);
+      } else {
+        setApproved(true);
+        void budget.refetch();
+        setStep("does");
+      }
+    };
+    return (
+      <Page
+        {...common}
+        step={0}
+        back={leave}
+        backLabel="Later"
+        title="Your budget"
+        nextLabel={
+          result.state === "proposal"
+            ? "Approve budget"
+            : result.state === "active"
+              ? "Continue"
+              : "Review setup"
+        }
+        next={() =>
+          void run(async () => {
+            if (
+              result.state === "proposal" &&
+              !(await approveVersion(
+                result.budget,
+                toast.loading("Approving your budget…"),
+                intent,
+              ))
+            )
+              return;
+            await resolve();
+          })
+        }
+      >
+        {result.state === "proposal" ? (
+          <>
+            <Lead>{`Review your saved budget for ${monthName(result.budget.effectiveFrom)}`}</Lead>
+            <Hint>Check the amounts before approving. Your pay and bills are already saved.</Hint>
+            <BudgetGroups {...versionLines(result.budget)} currency="USD" />
+            {[...new Set(result.budget.assumptions)].map((note) => (
+              <Hint key={note}>{note}</Hint>
+            ))}
+          </>
+        ) : result.state === "active" ? (
+          <Lead>{`Your budget for ${monthName(result.month)} is active.`}</Lead>
+        ) : (
+          <Lead>This budget changed. Review your setup before making a new plan.</Lead>
+        )}
+      </Page>
+    );
+  }
   if (active === "connect") return <ConnectAccountsStep common={common} />;
 
   if (active === "found")
@@ -737,7 +833,11 @@ export function FinanceSetupFlow({ payOnly = false }: { payOnly?: boolean } = {}
   const numbers = planNumbers(draft, flexibleCents);
   const drafted = numbers ? budgetLines(draft, numbers, goalList, options) : null;
   const goalNotes = goalExclusions(goalRead, draft.asOf, drafted?.lines ?? []);
-  const saved = budget.data?.data ?? null;
+  const latestBudget = budget.data?.data;
+  const saved =
+    latestBudget?.id === staleVersion && latestBudget.status === "proposed"
+      ? null
+      : (latestBudget ?? null);
   // Only an agent's proposal for this setup month resumes here; an older or later month's
   // proposal is not the budget this setup is about. (Budget versions don't say which agent
   // proposed them, so any agent's proposal for the month qualifies.)
@@ -906,18 +1006,18 @@ export function FinanceSetupFlow({ payOnly = false }: { payOnly?: boolean } = {}
       return false;
     }
     const id = toast.loading("Approving your budget…");
-    let intent: Awaited<ReturnType<typeof setupBudgetIntent>> | undefined;
+    let intent: FinanceSetupBudgetIntent | undefined;
     try {
       if (!owner) throw new Error("Session unavailable");
-      intent = await setupBudgetIntent(owner, input);
+      intent = await beginSetupBudgetIntent(owner);
       if (!current()) {
         toast.dismiss(id);
         return false;
       }
-      if (intent.proposal) return await approveVersion(intent.proposal, id, intent);
+      if (!("create" in intent)) throw new Error("Expected a setup creation key.");
       const created = await api.createFinanceBudget({ ...input, idempotencyKey: intent.create });
       if (created.outcome !== "completed" || !created.data) {
-        if (created.outcome === "failed") await intent.finish();
+        if (created.outcome === "failed") await finishSetupBudgetIntent(owner, intent);
         if (!current()) {
           toast.dismiss(id);
           return false;
@@ -925,18 +1025,16 @@ export function FinanceSetupFlow({ payOnly = false }: { payOnly?: boolean } = {}
         toast.error(created.communication.headline || "Your budget wasn’t saved.", { id });
         return false;
       }
-      await intent.remember(created.data);
       return await approveVersion(created.data, id, intent);
     } catch (error) {
-      if (confirmedRejection(error)) await intent?.finish();
-      return failedApproval(error, id);
+      return failedApproval(error, id, intent);
     }
   }
 
   async function approveVersion(
-    version: SetupVersion,
+    version: FinanceBudgetVersion,
     id: string | number,
-    intent?: Awaited<ReturnType<typeof setupBudgetIntent>>,
+    intent?: FinanceSetupBudgetIntent,
   ) {
     try {
       const approval = {
@@ -946,7 +1044,7 @@ export function FinanceSetupFlow({ payOnly = false }: { payOnly?: boolean } = {}
         approvalSource: "user_instruction" as const,
       };
       if (!owner) throw new Error("Session unavailable");
-      intent ??= await setupBudgetIntent(owner, approval);
+      intent ??= await beginSetupBudgetIntent(owner, version.id);
       if (!current()) {
         toast.dismiss(id);
         return false;
@@ -955,7 +1053,8 @@ export function FinanceSetupFlow({ payOnly = false }: { payOnly?: boolean } = {}
         ...approval,
         idempotencyKey: intent.approve,
       });
-      if (result.outcome === "completed" || result.outcome === "failed") await intent.finish();
+      if (result.outcome === "completed" || result.outcome === "failed")
+        await finishSetupBudgetIntent(owner, intent);
       if (!current()) {
         toast.dismiss(id);
         return false;
@@ -968,31 +1067,43 @@ export function FinanceSetupFlow({ payOnly = false }: { payOnly?: boolean } = {}
       toast.success("Your budget is approved", { id });
       return true;
     } catch (error) {
-      if (confirmedRejection(error)) await intent?.finish();
-      return failedApproval(error, id);
+      return failedApproval(error, id, intent, version.id);
     }
   }
 
-  function failedApproval(error: unknown, id: string | number) {
+  function reviewChangedBudget(versionId?: string) {
+    if (versionId) setStaleVersion(versionId);
+    setStep("draft");
+    setEditing(null);
+    setConfirmed(null);
+    setConfirmedOmission(null);
+    setReviewedGoals(null);
+    setBillLimit(50);
+    setPay({});
+    setBills({});
+    void draftQuery.refetch();
+    void budget.refetch();
+    void goals.refetch();
+  }
+  async function failedApproval(
+    error: unknown,
+    id: string | number,
+    intent?: FinanceSetupBudgetIntent,
+    versionId?: string,
+  ) {
+    const uncertain = ["unknown", "in_progress"].includes(writeFailure(error));
+    if (owner && intent && !uncertain) await finishSetupBudgetIntent(owner, intent);
     if (!current()) {
       toast.dismiss(id);
       return false;
     }
-    if (error instanceof ApiClientError && error.status === 409) {
-      setStep("draft");
-      setEditing(null);
-      setConfirmed(null);
-      setConfirmedOmission(null);
-      setReviewedGoals(null);
-      setBillLimit(50);
-      setPay({});
-      setBills({});
-      void draftQuery.refetch();
-      void budget.refetch();
-      void goals.refetch();
+    if (uncertain) void recovery.refetch();
+    else {
+      if (intent) setResolvedAttempt(intent.approve);
+      if (error instanceof ApiClientError && error.status === 409) reviewChangedBudget(versionId);
     }
     toast.error(
-      confirmedRejection(error)
+      !uncertain && confirmedRejection(error)
         ? `Budget not approved.${rejectionReason(error)}`
         : "Couldn’t confirm your budget was approved. Check Plan before trying again.",
       { id },

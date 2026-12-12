@@ -15,6 +15,7 @@ import { financePositionEvidenceSchema } from "@personal-os/domain";
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import { eq } from "drizzle-orm";
 import { createFinancePositionService } from "./position-service.js";
+import { createFinanceSpendingService } from "./spending-service.js";
 
 const dates = { from: "2026-09-01", through: "2026-09-18" };
 function required<T>(value: T | undefined): T {
@@ -393,9 +394,68 @@ describe.sequential("Finance position persistence boundary", () => {
       ownershipType: "individual",
       ownershipShareBps: 10_000,
     });
+    const spending = async () =>
+      (
+        await createFinanceSpendingService({ db: database.db, now: () => timestamp }).readSpending(
+          owner.id,
+          {
+            scope: {
+              ...dates,
+              timezone: owner.planningTimezone,
+              accountIds: [linked.id],
+              categoryIds: null,
+              basis: "personal_cost",
+              subtractRefunds: true,
+              includePending: true,
+            },
+            grouping: "auto",
+            includeUncategorized: true,
+          },
+        )
+      ).source;
+    const expectUnverified = async (unavailable: boolean) => {
+      const observed = await service.readPosition(owner.id, dates);
+      const reasons = unavailable ? ["source_unavailable", "stale_evidence"] : ["stale_evidence"];
+      expect(observed.cash).toMatchObject({ quality: "qualified", reasons });
+      expect(observed.netWorth).toMatchObject({ quality: "qualified", reasons });
+      expect(observed.debt.quality).toBe("verified");
+      expect((await spending()).freshness).toBe(unavailable ? "unavailable" : "stale");
+    };
+    // A fresh Item cannot stand in for an unidentified or missing account.
+    await expectUnverified(true);
+    const identity = { providerAccountId: "linked-cash", providerItemId: item.providerItemId };
+    const healthyRow = { ...identity, syncState: "current" as const, lastSyncedAt: timestamp };
+    for (const missing of [{ providerItemId: "another-item" }, { providerAccountId: null }]) {
+      await database.db
+        .update(financeAccounts)
+        .set({ ...healthyRow, ...missing })
+        .where(eq(financeAccounts.id, linked.id));
+      await expectUnverified(true);
+    }
+    for (const stale of [
+      { syncState: "stale" as const },
+      { lastSyncedAt: null },
+      { lastSyncedAt: new Date(timestamp.getTime() - 86_400_001) },
+      { lastSyncedAt: new Date(timestamp.getTime() + 1) },
+    ]) {
+      await database.db
+        .update(financeAccounts)
+        .set({ ...healthyRow, ...stale })
+        .where(eq(financeAccounts.id, linked.id));
+      await expectUnverified(false);
+    }
+    const oldest = new Date(timestamp.getTime() - 86_400_000);
+    await database.db
+      .update(financeAccounts)
+      .set({ ...healthyRow, lastSyncedAt: oldest })
+      .where(eq(financeAccounts.id, linked.id));
     const healthy = await service.readPosition(owner.id, dates);
-    // The authoritative healthy Item wins over a stale account shadow.
     expect(healthy.cash).toMatchObject({ cents: 10_000, quality: "verified", reasons: [] });
+    expect(healthy.netWorth.quality).toBe("verified");
+    expect(await spending()).toMatchObject({
+      freshness: "current",
+      lastSyncedAt: oldest.toISOString(),
+    });
     for (const syncState of ["retrying", "blocked"] as const) {
       await database.db
         .update(financeProviderItems)
@@ -417,7 +477,11 @@ describe.sequential("Finance position persistence boundary", () => {
       expect(failed.revision).not.toBe(healthy.revision);
       expect(failed.spendable.cents).toBeNull();
     }
-    for (const lastSyncedAt of [null, new Date(timestamp.getTime() - 86_400_001)]) {
+    for (const lastSyncedAt of [
+      null,
+      new Date(timestamp.getTime() - 86_400_001),
+      new Date(timestamp.getTime() + 1),
+    ]) {
       await database.db
         .update(financeProviderItems)
         .set({
@@ -430,10 +494,7 @@ describe.sequential("Finance position persistence boundary", () => {
           syncRecovery: null,
         })
         .where(eq(financeProviderItems.id, item.id));
-      expect((await service.readPosition(owner.id, dates)).cash).toMatchObject({
-        quality: "qualified",
-        reasons: ["stale_evidence"],
-      });
+      await expectUnverified(false);
     }
     // The exact 24-hour cutoff is current; reauthorization still independently blocks the source.
     await database.db
@@ -444,9 +505,7 @@ describe.sequential("Finance position persistence boundary", () => {
       .update(financeAccounts)
       .set({ status: "needs_reauth" })
       .where(eq(financeAccounts.id, linked.id));
-    expect((await service.readPosition(owner.id, dates)).cash.reasons).toEqual([
-      "source_unavailable",
-    ]);
+    await expectUnverified(true);
     // An account failure must not borrow a healthy sibling Item's freshness.
     for (const syncState of ["retrying", "blocked"] as const) {
       await database.db

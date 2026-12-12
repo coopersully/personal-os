@@ -23,7 +23,10 @@ import {
 } from "@personal-os/domain";
 import { eq } from "drizzle-orm";
 import { AppError } from "../errors.js";
-import { isFinanceAccountSourceIdentified } from "./account-source-current.js";
+import {
+  effectiveFinanceAccountSync,
+  isFinanceAccountSourceIdentified,
+} from "./account-source-current.js";
 import type { FinanceTransaction } from "./context.js";
 import { requireScopedLedgerScope, type ScopedFinanceLedger } from "./scoped-ledger-reader.js";
 import { projectFinanceSpendingMonthlyBudget } from "./spending-budget.js";
@@ -319,7 +322,8 @@ export function createFinanceSpendingService(input: {
             .select()
             .from(financeProviderItems)
             .where(eq(financeProviderItems.userId, userId));
-          const asOf = input.now().toISOString();
+          const at = input.now();
+          const asOf = at.toISOString();
           const evidence = await loadFinanceSpendingEvidence(tx, userId, asOf, query.scope, {
             accounts,
             ledger,
@@ -379,31 +383,19 @@ export function createFinanceSpendingService(input: {
           );
           const selectedSources = selected
             .filter((row) => row.includeInPlanning && row.provider === "plaid")
-            .map((row) => {
-              const item = row.providerItemRecordId
-                ? itemById.get(row.providerItemRecordId)
-                : undefined;
-              return {
-                status: row.status,
-                syncState:
-                  row.syncState !== "current" ? row.syncState : (item?.syncState ?? row.syncState),
-                lastSyncedAt: item?.lastSyncedAt ?? row.lastSyncedAt,
-              };
-            });
+            .map((row) =>
+              effectiveFinanceAccountSync(
+                row,
+                row.providerItemRecordId ? itemById.get(row.providerItemRecordId) : undefined,
+                at,
+              ),
+            );
           const unavailable = selectedSources.some(
-            (row) =>
-              row.status === "needs_reauth" ||
-              row.syncState === "blocked" ||
-              row.syncState === "retrying",
+            ({ state }) => state === "blocked" || state === "retrying",
           );
-          const stale = selectedSources.some(
-            (row) =>
-              row.syncState !== "current" ||
-              !row.lastSyncedAt ||
-              row.lastSyncedAt.getTime() < Date.parse(asOf) - 86_400_000,
-          );
-          const syncDates = selectedSources.flatMap((row) =>
-            row.lastSyncedAt ? [row.lastSyncedAt.getTime()] : [],
+          const stale = selectedSources.some(({ state }) => state !== "current");
+          const syncDates = selectedSources.flatMap(({ lastSuccessAt }) =>
+            lastSuccessAt && lastSuccessAt <= asOf ? [Date.parse(lastSuccessAt)] : [],
           );
           const activeTaxonomy = taxonomies.find((row) => row.isActive);
           const dashboard = buildFinanceSpendingDashboard(

@@ -20,6 +20,7 @@ import {
 } from "@personal-os/domain";
 import { and, eq, gte, inArray, lte } from "drizzle-orm";
 import { AppError } from "../errors.js";
+import { effectiveFinanceAccountSync } from "./account-source-current.js";
 import { budgetPlanningDate } from "./budget-plan-projection.js";
 import type { FinanceTransaction } from "./context.js";
 import { buildFinancePosition, type PositionAccount, positionRevision } from "./position.js";
@@ -36,7 +37,8 @@ export function createFinancePositionService(input: { db: Database; now: () => D
     ledger?: ScopedFinanceLedger,
     capture?: (input: RecognitionInput) => void,
   ) {
-    const asOf = input.now().toISOString();
+    const at = input.now();
+    const asOf = at.toISOString();
     const scopeResult = financePositionEvidenceSchema.shape.scope.safeParse({
       ...requestedScope,
       accountIds: requestedScope.accountIds ?? [],
@@ -127,7 +129,7 @@ export function createFinancePositionService(input: { db: Database; now: () => D
           .from(users)
           .where(eq(users.id, userId));
         if (!owner) throw new AppError("not_found", "The position owner was not found.");
-        const today = budgetPlanningDate(new Date(asOf), owner.timezone);
+        const today = budgetPlanningDate(at, owner.timezone);
         const observedThrough = scope.through < today ? scope.through : today;
         const coverageRows = await tx
           .select()
@@ -145,25 +147,15 @@ export function createFinancePositionService(input: { db: Database; now: () => D
           const item = row.providerItemRecordId
             ? itemById.get(row.providerItemRecordId)
             : undefined;
-          const sync =
-            item?.syncState === "current" &&
-            (row.syncState === "blocked" || row.syncState === "retrying")
-              ? row
-              : (item ?? row);
+          const sync = effectiveFinanceAccountSync(row, item, at);
           const reasons: PositionAccount["reasons"] = [];
           if (
-            (!isFinanceExportProvider(row.provider) && row.status === "needs_reauth") ||
-            sync.syncState === "blocked" ||
-            sync.syncState === "retrying"
+            sync.state === "blocked" ||
+            sync.state === "retrying" ||
+            (row.provider === "manual" && row.status === "needs_reauth")
           )
             reasons.push("source_unavailable");
-          if (
-            row.provider === "plaid" &&
-            (!sync.lastSyncedAt ||
-              sync.lastSyncedAt.getTime() < new Date(asOf).getTime() - 86_400_000 ||
-              sync.syncState !== "current")
-          )
-            reasons.push("stale_evidence");
+          if (row.provider === "plaid" && sync.state !== "current") reasons.push("stale_evidence");
           const projection = {
             balance: row.balance,
             connectionId: row.providerItemRecordId ?? row.providerItemId ?? null,
@@ -189,7 +181,7 @@ export function createFinancePositionService(input: { db: Database; now: () => D
                 ...projection,
                 updatedAt: row.updatedAt,
                 itemUpdatedAt: item?.updatedAt,
-                lastSyncedAt: sync.lastSyncedAt,
+                lastSyncedAt: sync.lastSuccessAt,
               }),
             },
           };

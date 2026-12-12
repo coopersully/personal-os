@@ -93,7 +93,12 @@ where
             let id = item["id"].as_str().ok_or("Invalid source ID")?.to_string();
             // Reuse action identity validation before ever constructing a source path.
             completion_request(item)?;
-            let read = fetch(format!("/v1/{kind}s/{id}"));
+            let purpose = if kind == "task" {
+                "?purpose=due-alert"
+            } else {
+                ""
+            };
+            let read = fetch(format!("/v1/{kind}s/{id}{purpose}"));
             reads.spawn(async move { (kind, id, read.await) });
         }
         while let Some(read) = reads.join_next().await {
@@ -308,6 +313,10 @@ mod tests {
             {"kind":"reminder","id":"22222222-2222-4222-8222-222222222222","dueAt":"2026-10-22T12:00:00Z","updatedAt":"2026-10-22T11:00:00Z"}]});
         let next = json!({"items":[]});
         let ordinary = resolve_removed(&old, &next, |path| {
+            assert_eq!(
+                path.ends_with("?purpose=due-alert"),
+                path.contains("/tasks/")
+            );
             std::future::ready(Ok(if path.contains("/tasks/") {
                 (
                     200,

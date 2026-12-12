@@ -537,7 +537,8 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
     listEvents: calendar.listEvents,
     listReminders: async (userId) =>
       (await reminders.list(userId, { completed: false, limit: 100 })).items,
-    listTasks: (userId, query) => tasks.list(userId, query),
+    // Desktop notification planning consumes the daily brief.
+    listTasks: (userId, query) => tasks.list(userId, query, true),
     now,
   });
   const calendarToday = createCalendarTodayService({

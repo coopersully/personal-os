@@ -17,6 +17,7 @@ import { z } from "zod";
 import { readActiveReminderPreferences } from "./active-reminder-preferences.js";
 import { auditValues } from "./audit.js";
 import { AppError } from "./errors.js";
+import { receivesDueAlert } from "./task-sharing-access.js";
 import type { Principal } from "./types.js";
 
 const cursorSchema = z
@@ -143,7 +144,7 @@ export function createActiveReminderService({
         .from(reminders)
         .where(
           and(
-            eq(reminders.userId, userId),
+            receivesDueAlert(userId),
             eq(reminders.activeReminder, true),
             isNull(reminders.completedAt),
             isNull(reminders.deletedAt),

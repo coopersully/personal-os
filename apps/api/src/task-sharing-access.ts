@@ -1,4 +1,4 @@
-import { type Database, projectMembers, taskProjects } from "@personal-os/database";
+import { type Database, projectMembers, reminders, taskProjects } from "@personal-os/database";
 import { and, eq, isNull, type SQL, sql } from "drizzle-orm";
 
 type Reader = Pick<Database, "select">;
@@ -48,4 +48,28 @@ export async function projectIsShared(db: Reader, projectId: string): Promise<bo
 export function memberProjectIds(userId: string): SQL {
   return sql`(SELECT ${projectMembers.projectId} FROM ${projectMembers}
     WHERE ${projectMembers.memberUserId} = ${userId} AND ${projectMembers.state} = 'active')`;
+}
+
+/** Shared due alerts follow the assignee, even while the former recipient can still edit. */
+export function receivesDueAlert(userId: string): SQL {
+  return sql`(
+    (${reminders.userId} = ${userId} AND (
+      ${reminders.assigneeUserId} = ${userId} OR
+      (${reminders.assigneeUserId} IS NULL AND NOT EXISTS (
+        SELECT 1 FROM ${projectMembers}
+        WHERE ${projectMembers.projectId} = ${reminders.taskProjectId}
+          AND ${projectMembers.state} = 'active'
+      ))
+    )) OR (
+      ${reminders.kind} = 'task' AND ${reminders.assigneeUserId} = ${userId}
+      AND EXISTS (
+        SELECT 1 FROM ${projectMembers}
+        JOIN ${taskProjects} ON ${taskProjects.id} = ${projectMembers.projectId}
+        WHERE ${projectMembers.projectId} = ${reminders.taskProjectId}
+          AND ${projectMembers.ownerUserId} = ${reminders.userId}
+          AND ${projectMembers.memberUserId} = ${userId}
+          AND ${projectMembers.state} = 'active' AND ${taskProjects.deletedAt} IS NULL
+      )
+    )
+  )`;
 }

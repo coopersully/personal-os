@@ -34,7 +34,7 @@ describe.sequential("active reminder API persistence", () => {
     const priorMigrations = await migrationsWithout(
       resolve("packages/database/migrations"),
       "active-reminder-migration-",
-      ["0132_active_reminder_creation_defaults"],
+      ["0188_active_reminder_creation_defaults"],
     );
     try {
       await migrateDatabase(database.db, priorMigrations);

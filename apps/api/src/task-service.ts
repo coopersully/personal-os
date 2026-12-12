@@ -47,7 +47,12 @@ import { requireDatabaseRecord } from "./database.js";
 import { AppError, isUniqueViolation } from "./errors.js";
 import { decodeCursor, encodeCursor } from "./pagination.js";
 import { auditSnapshot, serializeTask } from "./serialization.js";
-import { memberProjectIds, projectIsShared, sharedProjectOwner } from "./task-sharing-access.js";
+import {
+  memberProjectIds,
+  projectIsShared,
+  receivesDueAlert,
+  sharedProjectOwner,
+} from "./task-sharing-access.js";
 import type { Principal } from "./types.js";
 
 type MutationContext = {
@@ -214,7 +219,12 @@ export function createTaskService({ db, movePreviewSecret, now }: TaskServiceOpt
    * A Task the person owns, or one in a Project shared with them. Every later lock and write
    * uses the row's own `userId`, so a shared Task stays in its owner's account.
    */
-  async function findTask(userId: string, id: string, deleted: boolean): Promise<TaskRow> {
+  async function findTask(
+    userId: string,
+    id: string,
+    deleted: boolean,
+    dueAlert = false,
+  ): Promise<TaskRow> {
     const found = (
       await db
         .select()
@@ -223,6 +233,7 @@ export function createTaskService({ db, movePreviewSecret, now }: TaskServiceOpt
           and(
             eq(reminders.id, id),
             eq(reminders.kind, "task"),
+            dueAlert ? receivesDueAlert(userId) : undefined,
             deleted ? isNotNull(reminders.deletedAt) : isNull(reminders.deletedAt),
           ),
         )
@@ -709,13 +720,14 @@ export function createTaskService({ db, movePreviewSecret, now }: TaskServiceOpt
       }
     },
 
-    async get(id: string, userId: string): Promise<Task> {
-      return serializeTask(await findTask(userId, id, false));
+    async get(id: string, userId: string, dueAlert = false): Promise<Task> {
+      return serializeTask(await findTask(userId, id, false, dueAlert));
     },
 
     async list(
       userId: string,
       query: TaskListQuery,
+      dueAlerts = false,
     ): Promise<{ items: Task[]; nextCursor: string | null }> {
       // A shared Project's Tasks are read from its owner's account; personal planning views
       // show your own Tasks not handed to someone else, plus shared Tasks handed to you.
@@ -747,15 +759,17 @@ export function createTaskService({ db, movePreviewSecret, now }: TaskServiceOpt
         sql`${reminders.taskProjectId} IN ${memberProjectIds(userId)}`,
       );
       const conditions = [
-        personal
-          ? (or(
-              and(
-                eq(reminders.userId, userId),
-                or(isNull(reminders.assigneeUserId), eq(reminders.assigneeUserId, userId)),
-              ),
-              assignedToMeElsewhere,
-            ) as SQL)
-          : eq(reminders.userId, tenantUserId),
+        dueAlerts
+          ? receivesDueAlert(userId)
+          : personal
+            ? (or(
+                and(
+                  eq(reminders.userId, userId),
+                  or(isNull(reminders.assigneeUserId), eq(reminders.assigneeUserId, userId)),
+                ),
+                assignedToMeElsewhere,
+              ) as SQL)
+            : eq(reminders.userId, tenantUserId),
         eq(reminders.kind, "task"),
       ];
       conditions.push(
@@ -763,7 +777,9 @@ export function createTaskService({ db, movePreviewSecret, now }: TaskServiceOpt
       );
       if (query.view !== "trash" && query.listId === undefined) {
         conditions.push(
-          personal ? (or(activeOwnLists, assignedToMeElsewhere) as SQL) : activeOwnLists,
+          personal || dueAlerts
+            ? (or(activeOwnLists, assignedToMeElsewhere) as SQL)
+            : activeOwnLists,
         );
       }
       if (query.lifecycle) conditions.push(eq(reminders.taskLifecycle, query.lifecycle));

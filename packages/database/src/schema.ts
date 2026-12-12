@@ -4309,6 +4309,7 @@ export const financeIncomeStreams = pgTable(
       .$type<"active" | "needs_review" | "paused">()
       .notNull()
       .default("needs_review"),
+    scheduleCarry: jsonb("schedule_carry").$type<{ from: number; through: number }>(),
     revision: integer("revision").notNull().default(1),
     ...timestamps,
   },
@@ -4345,6 +4346,7 @@ export const financeRecurringObligations = pgTable(
       .$type<"active" | "cancelled" | "needs_review" | "paused">()
       .notNull()
       .default("needs_review"),
+    scheduleCarry: jsonb("schedule_carry").$type<{ from: number; through: number }>(),
     revision: integer("revision").notNull().default(1),
     ...timestamps,
   },

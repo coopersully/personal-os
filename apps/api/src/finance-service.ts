@@ -188,6 +188,7 @@ import { createFinanceProviderTransactionEvidenceService } from "./finance/provi
 import { createFinanceRecurringOccurrenceService } from "./finance/recurring-occurrence-service.js";
 import { createFinanceRecurringScheduleService } from "./finance/recurring-schedule-service.js";
 import { issueMaintenanceReviewQuestion } from "./finance/review-action-service.js";
+import { carrySchedule } from "./finance/schedule-revision.js";
 import { createSetupService } from "./finance/setup-service.js";
 import { readTransferPairEvidence } from "./finance/transfer-pair-evidence.js";
 import {
@@ -4042,6 +4043,11 @@ export function createFinanceService({
           .set({
             lastObservedDate: last.transactionDate,
             nextExpectedDate: nextDate,
+            scheduleCarry: carrySchedule(
+              reviewed,
+              { lastObservedDate: last.transactionDate, nextExpectedDate: nextDate },
+              true,
+            ),
             revision: sql`${financeIncomeStreams.revision} + 1`,
             updatedAt: now(),
           })
@@ -4096,6 +4102,7 @@ export function createFinanceService({
                 .update(financeIncomeStreams)
                 .set({
                   ...values,
+                  scheduleCarry: carrySchedule(existing[0], values, true),
                   revision: sql`${financeIncomeStreams.revision} + 1`,
                   updatedAt: now(),
                 })
@@ -4291,10 +4298,17 @@ export function createFinanceService({
                 .update(financeRecurringObligations)
                 .set({
                   ...values,
+                  scheduleCarry: carrySchedule(existing[0], values, true),
                   revision: sql`${financeRecurringObligations.revision} + 1`,
                   updatedAt: now(),
                 })
-                .where(eq(financeRecurringObligations.id, existing[0].id))
+                .where(
+                  and(
+                    eq(financeRecurringObligations.id, existing[0].id),
+                    eq(financeRecurringObligations.revision, existing[0].revision),
+                    eq(financeRecurringObligations.source, "inferred"),
+                  ),
+                )
                 .returning()
           : await executor
               .insert(financeRecurringObligations)
@@ -5515,14 +5529,19 @@ export function createFinanceService({
         .set({
           source: "user",
           status: input.status,
+          scheduleCarry: carrySchedule(before, { status: input.status }),
           ...(context.principal.actorType === "user" && input.status === "active"
             ? { setupPayReviewedAt: now(), payrollJobId: before.payrollJobId ?? before.id }
             : {}),
           revision: sql`${financeIncomeStreams.revision} + 1`,
           updatedAt: now(),
         })
-        .where(eq(financeIncomeStreams.id, id))
+        .where(
+          and(eq(financeIncomeStreams.id, id), eq(financeIncomeStreams.revision, before.revision)),
+        )
         .returning();
+      if (!row)
+        throw new AppError("conflict", "The recurring source changed. Refresh and try again.");
       const value = incomeStreamValue(
         requireDatabaseRecord(row, "The income stream could not be updated."),
       );
@@ -5580,8 +5599,15 @@ export function createFinanceService({
           revision: sql`${financeRecurringObligations.revision} + 1`,
           updatedAt: now(),
         })
-        .where(eq(financeRecurringObligations.id, id))
+        .where(
+          and(
+            eq(financeRecurringObligations.id, id),
+            eq(financeRecurringObligations.revision, before.revision),
+          ),
+        )
         .returning();
+      if (!row)
+        throw new AppError("conflict", "The recurring source changed. Refresh and try again.");
       const value = recurringValue(
         requireDatabaseRecord(row, "The recurring payment could not be updated."),
       );

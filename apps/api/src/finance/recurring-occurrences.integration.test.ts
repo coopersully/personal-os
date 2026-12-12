@@ -28,6 +28,7 @@ import { createFinanceService } from "../finance-service.js";
 import { createFinanceBalanceBasisService } from "./balance-basis-service.js";
 import { type FinanceMutationContext, loadFinanceAuthorization } from "./context.js";
 import { createFinanceRecurringOccurrenceService } from "./recurring-occurrence-service.js";
+import { createFinanceSetupDraftService } from "./setup-draft-service.js";
 
 describe.sequential("recurring schedule actual matching and explicit balance basis", () => {
   let container: StartedPostgreSqlContainer;
@@ -203,6 +204,36 @@ describe.sequential("recurring schedule actual matching and explicit balance bas
       match,
     };
   }
+  it("preserves unchanged pay and bill schedules across repeated confirmations, rejects stale edits and invalidates a real amount change", async () => {
+    const f = await fixture();
+    const scope = { from: "2026-03-01", to: "2026-04-06" };
+    const read = () => f.service.listFinanceRecurringOccurrences(f.user.id, scope);
+    const before = await read();
+    expect(new Set(before.occurrences.map((row) => row.source.id))).toEqual(
+      new Set([f.income.id, f.obligation.id]),
+    );
+    const setup = createFinanceSetupDraftService({ db: database.db, now });
+    const confirm = (revision: number, amountCents = 300000) =>
+      setup.confirmFinanceSetupDraft(
+        {
+          pay: [{ id: f.income.id, revision, keep: true, amountCents }],
+          bills: [{ id: f.obligation.id, revision, keep: true }],
+          idempotencyKey: randomUUID(),
+        },
+        f.context,
+      );
+    await confirm(2);
+    await expect(confirm(2)).rejects.toMatchObject({ code: "conflict" });
+    await confirm(3);
+    expect(await read()).toEqual(before);
+    await confirm(4, 310000);
+    const changed = await read();
+    expect(changed.unavailableSources).toContainEqual({
+      source: { kind: "income", id: f.income.id },
+      reason: "source_changed",
+    });
+    expect(changed.occurrences.every((row) => row.source.id === f.obligation.id)).toBe(true);
+  });
   async function statement(f: Awaited<ReturnType<typeof fixture>>) {
     const sources = await f.service.listFinanceBalanceBasisSources(f.user.id, {
       accountIds: [f.account.id],

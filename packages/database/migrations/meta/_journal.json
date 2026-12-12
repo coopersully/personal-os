@@ -141,6 +141,13 @@
       "when": 1797048194763,
       "tag": "0187_finance_payroll_review",
       "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "7",
+      "when": 1797052431678,
+      "tag": "0188_finance_schedule_continuity",
+      "breakpoints": true
     }
   ]
 }

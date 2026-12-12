@@ -645,6 +645,11 @@ Each phase is its own PR and keeps Vite working until the cutover phase.
   the shared screens on web. Trim unused chunks when remaining routes have moved.
 - The web UI runs on the Expo project's React version (19.3) in this target and on the web app's
   (19.2) under Vite until the cutover aligns them.
+- Both clients declare TanStack Query `^5.101.2` and resolve 5.101.2. Keep Expo on React
+  19.3.0 and TypeScript 6.0.3 for its native toolchain. Vite still resolves React 19.2.7 and
+  uses TypeScript 5.9.3. Changing the production renderer or moving the API and desktop tools
+  to TypeScript 6 needs separate validation. When Vite retires, verify those consumers and
+  consolidate React and TypeScript at the root.
 - A browser Expo export includes the shared installation manifest, content-versioned static assets and an offline page with a retry link. OAuth callbacks and API requests use the network. Metro skips registration and removes an earlier Expo worker on the same origin. The opt-in Tauri build excludes the worker.
 - Run `pnpm --filter @personal-os/mobile export:web` followed by `pnpm test:expo-pwa` to verify installation, offline navigation, reconnection and private API isolation against the local export in Chromium.
 - Run `node e2e/check-pwa-upgrade.mjs` (no build needed) to rehearse the Vite `/sw.js` handoff: stuck-shell control, interrupted handoff, offline and reconnect, preserved Web Storage, IndexedDB and app caches, private API isolation, an interrupted Expo install, and an open Vite tab beside an Expo tab whose Expo worker is already waiting.

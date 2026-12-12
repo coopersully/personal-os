@@ -126,22 +126,29 @@ export function useTodayData() {
     }, [owner]),
   );
 
-  // Pull to refresh: the native spinner shows progress; a failure throws so the page's refresh
-  // control raises its one Sonner error. No loading or success toast.
-  const pullFailure = useRef(0);
-  const pull = async () => {
+  // A pull or command reports its own failure. When React Query publishes
+  // that same error over cached data, leave the background notice silent.
+  // The query-local count distinguishes failures in the same millisecond.
+  const reported = useRef<{ owner: typeof owner; count: number } | null>(null);
+  const explicitRefresh = async () => {
     const result = await latest.current.refetch();
-    if (result.isError) {
-      pullFailure.current = result.errorUpdatedAt;
-      throw result.error;
-    }
+    if (scope.current === owner)
+      reported.current = result.isError ? { owner, count: result.errorUpdateCount } : null;
+    return result;
+  };
+  const pull = async () => {
+    const result = await explicitRefresh();
+    if (result.isError) throw result.error;
   };
 
   // A background reread that fails while cached data is on screen keeps that data and raises one
   // deduplicated, retryable Sonner error; recovery dismisses it silently.
   const feedbackId = `today-glance-${owner}`;
   const shown = useRef(false);
-  const failed = glance.isError && !!glance.data && glance.errorUpdatedAt !== pullFailure.current;
+  const failed =
+    glance.isError &&
+    !!glance.data &&
+    !(reported.current?.owner === owner && reported.current?.count === glance.errorUpdateCount);
   useEffect(() => {
     if (failed && !shown.current) {
       shown.current = true;
@@ -209,7 +216,8 @@ export function useTodayData() {
     const name = workspaceName[workspace];
     const id = toast.loading(`Checking ${name}…`);
     const { reconnect } = await syncWorkspace(workspace);
-    const result = await latest.current.refetch();
+    if (scope.current !== started) return void toast.dismiss(id);
+    const result = await explicitRefresh();
     if (scope.current !== started) return void toast.dismiss(id);
     const source = result.data?.sources.find((entry) => entry.workspace === workspace);
     if (result.isError)
@@ -237,7 +245,7 @@ export function useTodayData() {
   const retryLoad = async () => {
     const started = owner;
     const id = toast.loading("Checking your day…");
-    const result = await latest.current.refetch();
+    const result = await explicitRefresh();
     if (scope.current !== started) return void toast.dismiss(id);
     if (result.isError)
       toast.error("Today still couldn’t load", { id, description: errorMessage(result.error) });

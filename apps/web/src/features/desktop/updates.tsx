@@ -7,6 +7,7 @@ import {
   ResponsiveDialogFooter as DialogFooter,
   ResponsiveDialogHeader as DialogHeader,
   ResponsiveDialogTitle as DialogTitle,
+  ResponsiveDialogTrigger as DialogTrigger,
 } from "@/components/responsive-dialog";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -127,17 +128,11 @@ export function DesktopStartupGate({ children }: { children: ReactNode }) {
 export function DesktopUpdates() {
   const status = useDesktopUpdateStatus();
   const cache = useQueryClient();
-  const [confirm, setConfirm] = useState(false);
   const refresh = () => cache.invalidateQueries({ queryKey: updateKey });
   const check = useFeedbackMutation({
     mutationFn: checkForUpdate,
     onSettled: refresh,
     feedback: { action: "check for updates", safeToRetry: true },
-  });
-  const restart = useFeedbackMutation({
-    mutationFn: restartForUpdate,
-    onSettled: refresh,
-    feedback: { action: "restart to update" },
   });
   useSettingsError(status.error, "Couldn’t read desktop update status.", () => status.refetch());
   useSettingsError(
@@ -168,7 +163,9 @@ export function DesktopUpdates() {
       </CardContent>
       <CardFooter className="flex flex-wrap gap-2">
         {status.data?.phase === "ready" ? (
-          <Button onClick={() => setConfirm(true)}>Restart to update</Button>
+          <RestartUpdateDialog>
+            <Button>Restart to update</Button>
+          </RestartUpdateDialog>
         ) : (
           <Button
             variant="secondary"
@@ -187,36 +184,49 @@ export function DesktopUpdates() {
           <a href="/downloads">Downloads and release notes</a>
         </Button>
       </CardFooter>
-      <Dialog
-        open={confirm}
-        onOpenChange={(value) => {
-          if (!restart.isPending) setConfirm(value);
+    </Card>
+  );
+}
+
+export function RestartUpdateDialog({ children }: { children: ReactNode }) {
+  const cache = useQueryClient();
+  const [confirm, setConfirm] = useState(false);
+  const restart = useFeedbackMutation({
+    mutationFn: restartForUpdate,
+    onSettled: () => cache.invalidateQueries({ queryKey: updateKey }),
+    feedback: { action: "restart to update" },
+  });
+  return (
+    <Dialog
+      open={confirm}
+      onOpenChange={(value) => {
+        if (!restart.isPending) setConfirm(value);
+      }}
+    >
+      <DialogTrigger asChild>{children}</DialogTrigger>
+      <DialogContent
+        onEscapeKeyDown={(event) => {
+          if (restart.isPending) event.preventDefault();
+        }}
+        onPointerDownOutside={(event) => {
+          if (restart.isPending) event.preventDefault();
         }}
       >
-        <DialogContent
-          onEscapeKeyDown={(event) => {
-            if (restart.isPending) event.preventDefault();
-          }}
-          onPointerDownOutside={(event) => {
-            if (restart.isPending) event.preventDefault();
-          }}
-        >
-          <DialogHeader>
-            <DialogTitle>Restart to update?</DialogTitle>
-            <DialogDescription>
-              Save your work before restarting. Your account and saved data will stay in place.
-            </DialogDescription>
-          </DialogHeader>
-          <DialogFooter>
-            <Button variant="ghost" disabled={restart.isPending} onClick={() => setConfirm(false)}>
-              Not now
-            </Button>
-            <Button disabled={restart.isPending} onClick={() => restart.mutate()}>
-              {restart.isPending ? "Installing update" : "Restart to update"}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-    </Card>
+        <DialogHeader>
+          <DialogTitle>Restart to update?</DialogTitle>
+          <DialogDescription>
+            Save your work before restarting. Your account and saved data will stay in place.
+          </DialogDescription>
+        </DialogHeader>
+        <DialogFooter>
+          <Button variant="ghost" disabled={restart.isPending} onClick={() => setConfirm(false)}>
+            Not now
+          </Button>
+          <Button disabled={restart.isPending} onClick={() => restart.mutate()}>
+            {restart.isPending ? "Installing update" : "Restart to update"}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   );
 }

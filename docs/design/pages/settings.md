@@ -956,3 +956,14 @@ Sonner and preserve the existing web/native session reset behavior.
 Mobile account navigation uses Account, Personal, Workspaces, and App section landing pages. Each reuses the sidebar permission rules, attention indicators, and destination rows; the active child keeps its owning app-bar section selected. There is no generic More drawer.
 
 Provider account records reuse `ConnectedAccount` for the profile picture, service badge, name and email in connection settings, calendar groups and recovery surfaces. Keep health, capability toggles and repair actions beside the shared identity.
+
+### Desktop rail shortcuts
+
+In the installed app, show a shortcut to Desktop Pet above Settings only when the pet is
+enabled. Use the selected pet color. Changes confirmed in Settings update the shortcut.
+An unavailable portrait leaves the shell usable with a Sonner retry. Keep account data
+out of the installation-level portrait cache.
+
+While an update downloads or installs, show its disabled control above the pet. A ready
+update opens the same restart confirmation as Desktop App settings. Canceling or pressing
+Escape before confirmation leaves work open.

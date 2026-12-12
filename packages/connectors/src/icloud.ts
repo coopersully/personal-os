@@ -1,12 +1,5 @@
 import { randomUUID } from "node:crypto";
-import {
-  type CreateEventInput,
-  localDateAt,
-  localDateToIso,
-  type MailAddress,
-  normalizeProviderAllDayRange,
-  type UpdateEventInput,
-} from "@personal-os/domain";
+import type { CreateEventInput, MailAddress, UpdateEventInput } from "@personal-os/domain";
 import ICAL from "ical.js";
 import { ImapFlow, type SearchObject } from "imapflow";
 import { type AddressObject, simpleParser } from "mailparser";
@@ -1113,7 +1106,7 @@ export function createICloudConnector(options: ICloudConnectorOptions = {}): ICl
           status: 404,
         });
       }
-      const data = updateEventDocument(String(existing.data), input, calendar.timezone ?? "UTC");
+      const data = updateEventDocument(String(existing.data), input);
       const response = await client.updateCalendarObject({
         calendarObject: {
           data,
@@ -1254,10 +1247,6 @@ function normalizeCalendarObject(
     });
   }
   const eventTimezone = eventZone.tzid;
-  const timezone = eventTimezone === "floating" ? fallbackTimezone : eventTimezone;
-  const allDayRange = event.startDate.isDate
-    ? normalizeProviderAllDayRange(event.startDate.toString(), event.endDate.toString(), timezone)
-    : null;
   const status = String(component.getFirstPropertyValue("status") ?? "confirmed").toLowerCase();
   const recurrence = component.getAllProperties("rrule").map((property) => {
     const value = property.getFirstValue();
@@ -1296,16 +1285,16 @@ function normalizeCalendarObject(
     allDay: event.startDate.isDate,
     attendees,
     conferenceUrl: extractConferenceUrl(event.description) ?? extractConferenceUrl(event.location),
-    endsAt: allDayRange?.endsAt ?? event.endDate.toJSDate(),
+    endsAt: event.endDate.toJSDate(),
     etag: object.etag ?? null,
     location: event.location || null,
     notes: event.description || null,
     raw: { data: object.data, url: object.url },
     recurrence,
     remoteEventId: object.url,
-    startsAt: allDayRange?.startsAt ?? event.startDate.toJSDate(),
+    startsAt: event.startDate.toJSDate(),
     status: status === "cancelled" || status === "tentative" ? status : "confirmed",
-    timezone,
+    timezone: eventTimezone === "floating" ? fallbackTimezone : eventTimezone,
     title: event.summary || "Untitled event",
   };
 }
@@ -1323,11 +1312,7 @@ function eventDocument(uid: string, input: CreateEventInput): string {
   return root.toString();
 }
 
-function updateEventDocument(
-  data: string,
-  input: UpdateEventInput,
-  fallbackTimezone: string,
-): string {
+function updateEventDocument(data: string, input: UpdateEventInput): string {
   const root = new ICAL.Component(ICAL.parse(data));
   const component = root.getFirstSubcomponent("vevent");
   if (!component) {
@@ -1339,20 +1324,11 @@ function updateEventDocument(
       status: 502,
     });
   }
-  applyEvent(new ICAL.Event(component), input, fallbackTimezone);
+  applyEvent(new ICAL.Event(component), input);
   return root.toString();
 }
 
-function applyEvent(
-  event: ICAL.Event,
-  input: CreateEventInput | UpdateEventInput,
-  fallbackTimezone = "UTC",
-): void {
-  const allDay = input.allDay ?? event.startDate?.isDate ?? false;
-  const timezone =
-    input.timezone ??
-    (event.startDate?.zone?.tzid !== "floating" ? event.startDate?.zone?.tzid : undefined) ??
-    fallbackTimezone;
+function applyEvent(event: ICAL.Event, input: CreateEventInput | UpdateEventInput): void {
   const conferenceUrl = "conferenceUrl" in input ? input.conferenceUrl : undefined;
   if (input.title !== undefined) event.summary = input.title;
   if (input.notes !== undefined || conferenceUrl !== undefined) {
@@ -1364,17 +1340,17 @@ function applyEvent(
   }
   if (input.location !== undefined) event.location = input.location ?? "";
   if (input.startsAt !== undefined) {
-    event.startDate = eventTime(input.startsAt, allDay, timezone);
+    event.startDate = eventTime(input.startsAt, input.allDay ?? false);
   }
   if (input.endsAt !== undefined) {
-    event.endDate = eventTime(input.endsAt, allDay, timezone);
+    event.endDate = eventTime(input.endsAt, input.allDay ?? false);
   }
 }
 
-function eventTime(value: string, allDay: boolean, timezone: string): ICAL.Time {
-  if (allDay)
-    return ICAL.Time.fromDateString(localDateToIso(localDateAt(new Date(value), timezone)));
-  return ICAL.Time.fromJSDate(new Date(value), true);
+function eventTime(value: string, allDay: boolean): ICAL.Time {
+  const time = ICAL.Time.fromJSDate(new Date(value), true);
+  time.isDate = allDay;
+  return time;
 }
 
 function imapMailboxRole(specialUse: string | undefined, path: string): RemoteMailbox["role"] {

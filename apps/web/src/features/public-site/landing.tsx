@@ -78,7 +78,7 @@ export function ProductLanding({ playIntro = false }: { playIntro?: boolean } = 
             ))}
             <h1 id="product-heading">a little less to keep in your head.</h1>
           </div>
-          <p>Mail, tasks, calendar and money in one place. Agents do the upkeep.</p>
+          <p>Mail, tasks, calendar and money in one place. Choose an agent to help with upkeep.</p>
           <Button asChild size="lg">
             <a href="#waitlist">join the waitlist</a>
           </Button>
@@ -86,7 +86,7 @@ export function ProductLanding({ playIntro = false }: { playIntro?: boolean } = 
         <LandingGrid>
           <section key="Product overview" className="site-tile site-stage">
             <div className="site-heading site-stage__copy">
-              <h2>Every device, every agent.</h2>
+              <h2>Bring your own agent.</h2>
               <p>
                 Open nohmi on your phone, tablet, or computer. Connect your agent over MCP and
                 choose which workspaces it can access.
@@ -234,7 +234,7 @@ export function ProductLanding({ playIntro = false }: { playIntro?: boolean } = 
           </section>
           <section key="No hooks" className="site-tile site-policy" aria-labelledby="hooks-heading">
             <h2 id="hooks-heading">No hooks.</h2>
-            <p>No streaks, no red badges, no guilt. Skipping a day costs you nothing.</p>
+            <p>Skip a day without a warning or a guilt trip. Come back when you’re ready.</p>
             <a className="site-link" href="/manifesto/">
               read the manifesto
             </a>

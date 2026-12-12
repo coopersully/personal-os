@@ -203,6 +203,4 @@ native calm.
 | A walnut portrait per agent account | One workspace identity per workspace; figures are page art only |
 | Plus Jakarta Sans named in foundations | Geist on the web, system face on native |
 
-Follow-ups: draw the new n tile master and regenerate icons; remove Stone from
-`brand-assets/shadcn-themes.css` and the kit page; update the walnut sections of
-[brand-kit.html](brand-kit.html) to page-only use.
+Follow-up: draw the new n tile master and regenerate icons.

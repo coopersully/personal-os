@@ -1,5 +1,4 @@
 import catalog from "./catalog.json";
-import { AgentFigureExamples } from "./stories/agent-figures";
 import * as calendar from "./stories/calendar.stories";
 import * as finances from "./stories/finances.stories";
 import { StoryHost } from "./stories/host";
@@ -643,14 +642,6 @@ if (document.body.hasAttribute("data-brand-kit")) {
   const root = createRoot(document.getElementById("root"));
   function renderExample() {
     const id = location.hash.slice(1);
-    if (id === "workspace-agents-portraits") {
-      root.render(
-        <StoryHost workspace="settings">
-          <AgentFigureExamples />
-        </StoryHost>,
-      );
-      return;
-    }
     const workspace = id.split("-")[1];
     if (id.endsWith("-preview") && workspaceStories[workspace]) {
       root.render(

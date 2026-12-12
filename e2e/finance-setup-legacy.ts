@@ -1,7 +1,7 @@
 import { readFile, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { type DatabaseClient, migrateDatabase } from "@personal-os/database";
-import { hashPassword } from "../apps/api/src/security.js";
+import { createAuthService } from "../apps/api/src/auth-service.js";
 import { migrationsWithout } from "../apps/api/src/test-migrations.js";
 
 const legacyMigrationTag = "0118_finance_preferences_legacy_access";
@@ -48,23 +48,31 @@ export async function prepareFinanceLegacyMigrationFixture(
   );
   try {
     await migrateDatabase(database.db, prefix);
+    const now = () => new Date();
+    const auth = createAuthService({
+      db: database.db,
+      now,
+      sessionTtlDays: 30,
+      registrationMode: "open",
+    });
     for (const persona of financeLegacyBrowserAccounts) {
       for (const [kind, account] of Object.entries({
         legacy: persona.legacy,
         generalSetupOnly: persona.generalSetupOnly,
       })) {
-        // This connection deliberately stops before current account columns and tables exist.
-        const {
-          rows: [owner],
-        } = await database.pool.query<{ id: string }>(
-          `insert into users
-             (email, password_hash, display_name, planning_timezone, setup_status,
-              setup_current_step, setup_selected_workspaces, setup_completed_at)
-           values ($1, $2, $3, 'America/New_York', 'complete', 'ready', '["tasks"]'::jsonb, now())
-           returning id`,
-          [account.email, await hashPassword(account.password), `Disposable ${kind} browser owner`],
+        const registered = await auth.register(
+          {
+            displayName: `Disposable ${kind} browser owner`,
+            ...account,
+            planningTimezone: "America/New_York",
+          },
+          { ipAddress: "127.0.0.1", userAgent: "pre-migration-browser-fixture" },
         );
-        if (!owner) throw new Error("Historical fixture owner was not created");
+        await auth.updateAccountSetup(registered.user.id, {
+          action: "preferences",
+          selectedWorkspaces: ["tasks"],
+        });
+        await auth.updateAccountSetup(registered.user.id, { action: "complete" });
         if (kind === "legacy") {
           // Pin the historical row shape: today's ORM/writer can reference columns
           // introduced after this journal prefix. The real migration, rather than
@@ -75,7 +83,7 @@ export async function prepareFinanceLegacyMigrationFixture(
                ownership_type, ownership_share_bps, balance_cents, status, sync_state)
              values ($1, 'manual', 'Historical fixture bank', 'Legacy checking',
                      'cash', 'user', 'individual', 10000, 70000, 'manual', 'current')`,
-            [owner.id],
+            [registered.user.id],
           );
         }
       }

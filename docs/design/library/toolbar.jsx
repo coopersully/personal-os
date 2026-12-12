@@ -6,7 +6,7 @@ import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 
 import { workspaceIdentities, workspaceIds } from "@/components/workspace-identity";
 
-const themes = { light: "Paper", mid: "Stone", dark: "Graphite" };
+const themes = { light: "Paper", mid: "Stone (legacy)", dark: "Graphite" };
 const collections = ["shared", ...workspaceIds, "today"];
 
 function expand(entry) {

@@ -1,6 +1,6 @@
 # Component library
 
-Open [the design kit](../design-kit.html#components) to select a workspace and theme. Expand a component to try it beside its usage rules. The [brand kit](../brand-kit.html#themes) compares the same workspace across Paper, Stone and Graphite.
+Open [the design kit](../design-kit.html#components) to select a workspace and theme. Expand a component to try it beside its usage rules. The [brand kit](../brand-kit.html#themes) compares the same workspace across Paper and Graphite. The design kit retains Stone only for comparisons with legacy designs.
 
 ## Find a component
 
@@ -15,6 +15,6 @@ Use the app’s shared shadcn component wherever it supports the interaction, in
 3. In the workspace’s `.stories.jsx`, import the production component. Use named story objects with `render` and optional `args`. Add variations when they change what someone sees or can do. Keep fictional data beside the stories.
 4. Rebuild with `node docs/design/library/build.mjs`. Run `node docs/design/library/verify-workspaces.mjs` and inspect the changed stories at desktop and phone widths.
 
-The kit runs from a local file. Stories share an isolated router, query cache and in-memory API. Reloading resets each example. Provider handoffs, real message delivery and persistent changes require the connected app. Themes are defined once in [shadcn-themes.css](../brand-assets/shadcn-themes.css).
+The kit runs from a local file. Stories share an isolated router, query cache and in-memory API. Reloading resets each example. Provider handoffs, real message delivery and persistent changes require the connected app. Stone is isolated in [legacy-stone.css](legacy-stone.css). Current themes are defined in [shadcn-themes.css](../brand-assets/shadcn-themes.css).
 
 The story files follow the named-export convention in [Storybook Component Story Format](https://storybook.js.org/docs/writing-stories/csf). The offline viewer supplies the providers in [host.jsx](stories/host.jsx).

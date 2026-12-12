@@ -25,7 +25,7 @@ export function Waitlist() {
     const id = toast.loading("Confirming your email…");
     try {
       const response = await confirmWaitlist(apiBase(), token);
-      if (!response.ok) {
+      if (response.status !== 204) {
         if (response.status === 400) {
           setToken("");
           window.history.replaceState(null, "", "#waitlist");
@@ -54,7 +54,7 @@ export function Waitlist() {
       if (response.status !== 204) {
         toast.error(
           response.status === 429
-            ? "Too many requests. Try again shortly."
+            ? "Too many requests. Try again in 15 minutes."
             : response.status === 400
               ? "Check your email address and required fields."
               : "Couldn’t send your confirmation. Try again.",
@@ -78,7 +78,7 @@ export function Waitlist() {
     >
       <div className="site-waitlist__copy">
         <h2 id="waitlist-heading">Join the waitlist.</h2>
-        <p>Request early access to nohmi.</p>
+        <p>nohmi is in alpha. Request early access.</p>
       </div>
       {token ? (
         <Button onClick={confirm} disabled={pending}>
@@ -89,7 +89,6 @@ export function Waitlist() {
           <FieldGroup className="gap-4">
             <div className="grid gap-3 min-[360px]:grid-cols-2">
               <TextField
-                className="h-8"
                 label="First name"
                 name="firstName"
                 autoComplete="given-name"
@@ -97,7 +96,6 @@ export function Waitlist() {
                 maxLength={100}
               />
               <TextField
-                className="h-8"
                 label="Last name"
                 name="lastName"
                 autoComplete="family-name"
@@ -105,13 +103,7 @@ export function Waitlist() {
                 maxLength={100}
               />
             </div>
-            <EmailField
-              className="h-8"
-              name="email"
-              autoComplete="email"
-              required
-              maxLength={254}
-            />
+            <EmailField name="email" autoComplete="email" required maxLength={254} />
             <Field>
               <FieldLabel htmlFor="waitlist-use">How will you use nohmi?</FieldLabel>
               <Textarea id="waitlist-use" name="intendedUse" required maxLength={2000} rows={2} />

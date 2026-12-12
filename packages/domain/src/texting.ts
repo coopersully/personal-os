@@ -271,23 +271,6 @@ export const sendTextMessageInputSchema = z.object({
   seriesTotal: z.int().min(2).max(3).optional(),
 });
 
-/** National input defaults to the US; an explicit calling code selects the numbering plan. */
-export const waitlistPhoneSchema = z
-  .string()
-  .trim()
-  .max(40)
-  .transform((input, ctx) => {
-    const parsed = parsePhoneNumberFromString(input, { defaultCountry: "US", extract: false });
-    if (!parsed?.isValid() || parsed.ext || !/^\+?[0-9 ().-]+$/.test(input)) {
-      ctx.addIssue({
-        code: "custom",
-        message: "Enter a valid phone number, including the country code outside the US.",
-      });
-      return z.NEVER;
-    }
-    return parsed.number;
-  });
-
 export function normalizeTextingPhoneNumber(input: {
   country: TextingCountry;
   phoneNumber: string;

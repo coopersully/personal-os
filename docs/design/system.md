@@ -243,7 +243,7 @@ Review with the longest content and a narrow viewport. Can someone decide from t
 - Keep the record, decision, consequence and next action visible. Place optional reference beside the object it explains. A familiar info button can inspect a palette. Give it a subject-specific accessible name, a 44 px hit area and visible keyboard focus. Keep navigation labeled.
 - Show the property someone needs to judge. Pair a color swatch with its role and selectable value, a crop with its source image, or a copy edit with its original wording. Use the actual asset or theme token.
 - Group details by the question they answer. Put values people compare together. Start with the most common use and reveal rare detail only when it would interrupt that comparison.
-- Review the entire path. Identify the subject, open its reference with a keyboard or touch, compare two examples, read their exact values and close back to the trigger. Check mobile and desktop in Paper, Stone and Graphite.
+- Review the entire path. Identify the subject, open its reference with a keyboard or touch, compare two examples, read their exact values and close back to the trigger. Check mobile and desktop in Paper and Graphite.
 
 ### Responsive modal disclosure
 
@@ -654,7 +654,7 @@ Measure row padding from the highlighted surface. Give the label and trailing
 chevron equal inline insets and align the group heading with the label. Use the
 theme ring for keyboard focus. In a choice group, keep the selected border or
 indicator visible when a different control takes hover or focus. Check those two
-controls together in Paper, Stone, and Graphite.
+controls together in Paper and Graphite.
 
 Radius is a length in rem, not a percentage of an element. With the 0.75rem base,
 small details use 4px (`sm`), compact controls/menu items 6px (`md`), regular
@@ -1510,7 +1510,7 @@ positioning. Command columns are omitted from CSV exports. Accounts is the initi
 with direct Edit, Transactions, and applicable reconnect/sync actions.
 
 
-For a user-created agent’s default portrait, use the [agent figure assets and placement rules](brand-kit.md#agent-figures). Portraits are identity artwork in image slots. Commands continue to use the shared icon registry.
+Use the workspace icon and name for product activity. Reserve [agent figures](brand-kit.md#workspaces-and-agents) for editorial illustrations.
 
 Institution artwork from authenticated provider metadata is rendered by `BrandMark` through its
 validated PNG image source and shared fallback. Approved bundled marks cover Chase, American

@@ -28,13 +28,11 @@ import {
   updatePinterestWallpaperSettingsInputSchema,
   updateUserInputSchema,
   validateInvitationInputSchema,
-  waitlistPhoneSchema,
   weatherLocationSearchQuerySchema,
   weatherQuerySchema,
 } from "@personal-os/domain";
 import { and, eq, isNull, sql } from "drizzle-orm";
 import { type Context, Hono, type MiddlewareHandler } from "hono";
-import { bodyLimit } from "hono/body-limit";
 import { getCookie, setCookie } from "hono/cookie";
 import { cors } from "hono/cors";
 import { secureHeaders } from "hono/secure-headers";
@@ -105,7 +103,6 @@ import { createFinanceSmsAcknowledgementDispatcher } from "./finance-sms-acknowl
 import { createFinanceStatusService } from "./finance-status-service.js";
 import { createGoalsService } from "./goals-service.js";
 import { createGooglePubSubAuth, GooglePubSubAuthError } from "./google-pubsub-auth.js";
-import { invitationPhoneVerification } from "./invitation-phone.js";
 import { createKnowledgeContextService } from "./knowledge/context-service.js";
 import { createKnowledgeCoreService } from "./knowledge/core-service.js";
 import { createKnowledgeExportService } from "./knowledge/export-service.js";
@@ -198,7 +195,6 @@ import { createSmsAdmission, createSmsApprovalAdmission } from "./texting-sms-ad
 import { createDashboardNotices } from "./today-dashboard-notices.js";
 import { createTodayGlanceWiring } from "./today-glance-wiring.js";
 import type { AppDependencies, AppEnv, Principal } from "./types.js";
-import { createWaitlist, waitlistInput } from "./waitlist.js";
 import { createWeatherService } from "./weather-service.js";
 import { requireWorkspaceSourceExecution } from "./workspace-execution.js";
 import { createWorkspaceMaintenanceService } from "./workspace-maintenance-service.js";
@@ -846,7 +842,6 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
           verifyServiceSid: textingConfig.verifyServiceSid,
         })
       : undefined);
-  const invitePhone = invitationPhoneVerification(twilio, dependencies.config.encryptionKey, now);
   const texting = createTextingService({
     apiBaseUrl: dependencies.config.apiBaseUrl,
     db: dependencies.db,
@@ -1059,7 +1054,6 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
     throw new AppError("not_found", "The requested endpoint does not exist.");
   });
 
-  const waitlist = createWaitlist(dependencies, email, now);
   const rateLimitAuth: MiddlewareHandler<AppEnv> = async (context, next) => {
     const source = requestIp(context, dependencies.config.trustProxy) ?? "direct";
     const result = authRateLimiter.check(`${context.req.path}:${source}`);
@@ -1069,11 +1063,8 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
     }
     await next();
   };
-  app.use("/v1/waitlist", rateLimitAuth);
-  app.use("/v1/waitlist/confirm", rateLimitAuth);
   app.use("/v1/auth/register", rateLimitAuth);
   app.use("/v1/auth/invitations/validate", rateLimitAuth);
-  app.use("/v1/auth/invitations/phone", rateLimitAuth);
   app.use("/v1/auth/login", rateLimitAuth);
   app.use("/v1/auth/recovery", rateLimitAuth);
   app.use("/v1/auth/password-reset", rateLimitAuth);
@@ -1096,59 +1087,18 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
     context.json(createOpenApiDocument(dependencies.config.apiBaseUrl)),
   );
 
-  app.post("/v1/waitlist", bodyLimit({ maxSize: 32 * 1024 }), async (context) => {
-    const formPost = context.req
-      .header("content-type")
-      ?.startsWith("application/x-www-form-urlencoded");
-    const entry = formPost
-      ? waitlistInput.parse(await context.req.parseBody())
-      : await parseBody(context, waitlistInput);
-    await waitlist.request(entry);
-    return formPost
-      ? context.text("Check your email to confirm your waitlist request.")
-      : context.body(null, 204);
-  });
-  app.post("/v1/waitlist/confirm", bodyLimit({ maxSize: 1024 }), async (context) => {
-    const { token } = await parseBody(context, z.object({ token: z.string().min(1).max(128) }));
-    await waitlist.confirm(token);
-    return context.body(null, 204);
-  });
   app.post("/v1/auth/register", async (context) => {
-    const input = await parseBody(context, registerInputSchema);
-    const details = input.inviteCode ? await auth.invitationDetails(input.inviteCode) : undefined;
-    let verified: { phone: string; key: string } | undefined;
-    if (details?.waitlist && input.inviteCode) {
-      if (details.waitlist.email !== input.email || !input.phoneCode || !input.phoneChallenge)
-        throw new AppError("forbidden", "Verify your phone to redeem this invitation.");
-      verified = {
-        phone: await invitePhone.confirm(input.inviteCode, input.phoneChallenge, input.phoneCode),
-        key: dependencies.config.encryptionKey,
-      };
-    }
     const result = await auth.register(
-      input,
+      await parseBody(context, registerInputSchema),
       metadata(context, dependencies.config.trustProxy),
-      verified,
     );
-    if (!result.user.emailVerified) await sendEmailVerification(result.user.email, result.user.id);
+    await sendEmailVerification(result.user.email, result.user.id);
     setSessionCookie(context, dependencies, result.token, result.expiresAt);
     return context.json({ sessionToken: result.token, user: result.user }, 201);
   });
   app.post("/v1/auth/invitations/validate", async (context) => {
     const { inviteCode } = await parseBody(context, validateInvitationInputSchema);
-    context.header("Cache-Control", "no-store");
-    return context.json(await auth.invitationDetails(inviteCode));
-  });
-  app.post("/v1/auth/invitations/phone", async (context) => {
-    const { inviteCode, phone } = await parseBody(
-      context,
-      validateInvitationInputSchema.extend({ phone: waitlistPhoneSchema }),
-    );
-    const invite = await auth.invitationDetails(inviteCode);
-    if (!invite.waitlist)
-      throw new AppError("forbidden", "A current waitlist invitation is required.");
-    context.header("Cache-Control", "no-store");
-    return context.json({ challenge: await invitePhone.start(inviteCode, phone) });
+    return context.json({ valid: await auth.validateInvitationCode(inviteCode) });
   });
   app.post("/v1/auth/login", async (context) => {
     const result = await auth.login(
@@ -1584,33 +1534,17 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
   app.get("/v1/invitations", requireOwner, async (context) =>
     context.json({ invitations: await auth.listInvitations() }),
   );
-  app.post("/v1/invitations", requireOwner, async (context) => {
-    const invitation = await auth.createInvitation(
-      context.get("principal").userId,
-      await parseBody(context, createInvitationInputSchema),
-    );
-    try {
-      if (invitation.email && (await auth.invitationDetails(invitation.code)).waitlist) {
-        if (
-          !dependencies.email &&
-          !(dependencies.config.emailFrom && dependencies.config.resendApiKey)
-        )
-          throw new AppError("service_unavailable", "Invitation email is unavailable.");
-        const url = new URL("/signup", dependencies.config.appBaseUrl);
-        url.hash = new URLSearchParams({ inviteCode: invitation.code }).toString();
-        await email.send({
-          to: invitation.email,
-          subject: "Your nohmi invitation",
-          text: `Create your nohmi account: ${url.href}`,
-          html: `<p><a href="${url.href}">Create your nohmi account</a></p>`,
-        });
-      }
-    } catch (error) {
-      await auth.revokeUndeliveredInvitation(invitation.id);
-      throw error;
-    }
-    return context.json({ invitation }, 201);
-  });
+  app.post("/v1/invitations", requireOwner, async (context) =>
+    context.json(
+      {
+        invitation: await auth.createInvitation(
+          context.get("principal").userId,
+          await parseBody(context, createInvitationInputSchema),
+        ),
+      },
+      201,
+    ),
+  );
 
   app.get("/v1/sessions", async (context) => {
     const authorization = context.req.header("authorization");

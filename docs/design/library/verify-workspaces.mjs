@@ -69,6 +69,8 @@ try {
   await page.locator('[data-slot="reminder-item"]').waitFor();
   assert.equal(await page.locator('[data-slot="task-item"]').count(), 0);
   await page.goto(brand.href + "#themes");
+  await expect(page.locator(".palette h3")).toHaveText(["Paper", "Graphite"]);
+  await expect(page.locator("#agents iframe")).toHaveCount(0);
   for (const width of [390, 958]) {
     await page.setViewportSize({ width, height: 881 });
     for (const card of await page.locator(".palette").all()) {
@@ -103,7 +105,7 @@ try {
   await assertCenteredIndicator(workspacePicker);
   for (const workspace of ["mail", "calendar", "finances"]) {
     await workspacePicker.selectOption(workspace + "-preview");
-    for (const theme of ["light", "mid", "dark"]) {
+    for (const theme of ["light", "dark"]) {
       const frame = page.frameLocator('.palette[data-nohmi-theme="' + theme + '"] iframe');
       await frame.locator('.workspace-icon[data-workspace="' + workspace + '"]').waitFor();
       if (workspace === "mail") {
@@ -141,6 +143,7 @@ try {
       ]) {
         const url = new URL(documentUrl);
         url.hash = hash;
+        if (documentUrl === brand && theme === "mid") continue;
         url.search = new URLSearchParams({ theme });
         await page.goto(url.href);
         const trigger = page.locator(triggerSelector).first();

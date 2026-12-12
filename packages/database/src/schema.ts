@@ -111,46 +111,12 @@ const timestamps = {
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 };
 
-export const waitlistEntries = pgTable(
-  "waitlist_entries",
-  {
-    email: text("email").primaryKey(),
-    firstName: text("first_name").notNull(),
-    lastName: text("last_name").notNull(),
-    phone: text("phone").unique(),
-    verifiedAt: timestamp("verified_at", { withTimezone: true }),
-    intendedUse: text("intended_use").notNull(),
-    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
-  },
-  (table) => [
-    check("waitlist_phone_e164", sql`${table.phone} ~ '^[+][1-9][0-9]{1,14}$'`),
-    check("waitlist_email_normalized", sql`${table.email} = lower(btrim(${table.email}))`),
-  ],
-);
-
-export const waitlistEmailChallenges = pgTable(
-  "waitlist_email_challenges",
-  {
-    tokenHash: text("token_hash").primaryKey(),
-    email: text("email").notNull(),
-    firstName: text("first_name").notNull(),
-    lastName: text("last_name").notNull(),
-    intendedUse: text("intended_use").notNull(),
-    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
-  },
-  (table) => [index("waitlist_email_challenges_expiry").on(table.expiresAt)],
-);
-
 export const users = pgTable("users", {
   accentColor: text("accent_color").notNull().default("#c7d23c"),
   theme: text("theme").$type<Theme>().notNull().default("system"),
   id: uuid("id").primaryKey().defaultRandom(),
   email: text("email").notNull().unique(),
   emailVerifiedAt: timestamp("email_verified_at", { withTimezone: true }),
-  // Transitional source for accounts created with migration 0186. Startup seals and clears it.
-  verifiedPhone: text("verified_phone").unique(),
-  encryptedVerifiedPhone: jsonb("encrypted_verified_phone").$type<EncryptedCredentials>(),
-  verifiedPhoneFingerprint: text("verified_phone_fingerprint").unique(),
   passwordHash: text("password_hash").notNull(),
   displayName: text("display_name").notNull(),
   setupStatus: text("setup_status").$type<AccountSetupStatus>().notNull().default("dismissed"),

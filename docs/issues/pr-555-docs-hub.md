@@ -13,7 +13,9 @@ This Markdown checklist tracks the December 12 follow-up. Sources include the PR
 - [x] Check unique contents anchors, navigation, generated HTML, SEO, sitemap and static routes.
 - [x] Check desktop and mobile behavior, focused tests, formatting and lint.
 - [x] Prepare the existing open PR for in-place publication with Markdown tracking.
-- [ ] Confirm full application builds, type checks and required CI on the published head.
+- [x] Confirm hosted type checks, builds, Node quality and public documentation browser cases on `56b8d545`.
+- [x] Verify the separate Web briefing weather fix and retained recovery coverage by source inspection.
+- [ ] Confirm required CI on a candidate that includes the Web briefing dependency.
 - [ ] Obtain independent review and full candidate verification before merge.
 
 ## Verification and dependencies
@@ -36,10 +38,31 @@ fragment forwarding needs JavaScript. Direct guide links and directory redirects
   shell passed 24 hub and guide cases and 16 essay cases across desktop Chromium and
   iPhone 13 emulation. The essay cases ran the same spec with the isolated list. Spot checks
   covered desktop hub and phone article layout. This does not establish production delivery.
-- Local shared admission returned 75 while another verifier owned the slot. Check hosted
-  types, builds, nginx and complete browser acceptance on the updated branch. The previous
-  hosted database shard expected 212 tables and observed 215. Integrated main expects 215.
-  No database changes belong to this PR.
+- Local shared admission returned 75. [Hosted verification on 56b8d545](https://github.com/coopersully/personal-os/actions/runs/48999341223)
+  passed `pnpm typecheck`, `pnpm build`, Node quality and the web release candidate.
+  Public documentation passed [29 desktop cases](https://github.com/coopersully/personal-os/actions/runs/48999341223/job/150763698316)
+  and [28 mobile cases](https://github.com/coopersully/personal-os/actions/runs/48999341223/job/150763698299)
+  with the pointer-only hover case skipped on mobile.
+
+## December 12 browser failure
+
+[Desktop shard 4](https://github.com/coopersully/personal-os/actions/runs/48999341223/job/150763698290)
+failed at `e2e/release-host-journey.spec.ts:46`. Both Playwright traces reached Today after login,
+made no docs requests and recorded a weather 503. The reconnect dialog was open and the
+“up next” heading existed under an aria-hidden card, so the role check timed out after 30 seconds.
+The traces cannot establish the upstream cause of the 503.
+
+The same case [passed on main](https://github.com/coopersully/personal-os/actions/runs/48904031394/job/150413803127)
+at `409f1dad`. The journey, Today, recovery and weather sources are unchanged from that base.
+
+[PR #520 — Web briefing](https://github.com/coopersully/personal-os/pull/520) owns this dependency.
+[Commit a02e3db7](https://github.com/coopersully/personal-os/commit/a02e3db736d80b89fb53a6fa93596c4797c3a77c)
+installs the weather snapshot fixture only for Vite sign-in. Authentication and Today still run.
+The [weather recovery case](https://github.com/coopersully/personal-os/blob/a02e3db736d80b89fb53a6fa93596c4797c3a77c/e2e/weather-recovery.spec.ts)
+separately checks that a failed 503 retry keeps the gate open until a successful retry.
+The [owner’s verification record](https://github.com/coopersully/personal-os/blob/a02e3db736d80b89fb53a6fa93596c4797c3a77c/docs/issues/today/05-web-today.md)
+reports 91 focused tests passed. This does not establish browser acceptance on the docs head.
+The dependency is still open and separate from the docs branch.
 
 Scope and focused evidence cover AC-01, AC-02 and part of AC-04, including public naming
 (CS-15). Independent review, full verification, protected merge and production acceptance

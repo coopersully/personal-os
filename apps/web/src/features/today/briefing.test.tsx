@@ -298,13 +298,13 @@ describe("needs you", () => {
   });
 });
 
-describe("needs you focus", () => {
-  function controlled<T>() {
-    let release: (value: T) => void = () => {};
-    const promise = new Promise<T>((done) => (release = done));
-    return { promise, release };
-  }
+function controlled<T>() {
+  let release: (value: T) => void = () => {};
+  const promise = new Promise<T>((done) => (release = done));
+  return { promise, release };
+}
 
+describe("needs you focus", () => {
   it("abandons completion if the account changes during the task read", async () => {
     const read = controlled<{ id: string; revision: number; lifecycle: string }>();
     h.api.getTask = vi.fn(() => read.promise);
@@ -316,6 +316,19 @@ describe("needs you focus", () => {
     await act(async () => read.release({ id: uuid(1), revision: 3, lifecycle: "open" }));
     expect(h.api.completeTask).not.toHaveBeenCalled();
     expect(h.toast.loading).not.toHaveBeenCalled();
+  });
+
+  it("keeps a failed task read from showing an error in the next account", async () => {
+    h.api.getTask = vi.fn(async () => {
+      queryClient.setQueryData(["me"], { id: "user-b" });
+      throw new Error("Old account failed");
+    });
+    h.api.completeTask = vi.fn();
+    show(glance());
+    await userEvent.click(screen.getByRole("checkbox", { name: "Complete Task 1" }));
+    expect(h.api.getTask).toHaveBeenCalledOnce();
+    expect(h.api.completeTask).not.toHaveBeenCalled();
+    expect(h.toast.error).not.toHaveBeenCalled();
   });
 
   it("keeps a pending control focusable and moves focus to the next row when the row leaves", async () => {
@@ -360,6 +373,17 @@ describe("needs you focus", () => {
       />,
     );
     expect(screen.getByRole("heading", { level: 2 })).toHaveFocus();
+  });
+
+  it("does not steal focus back from Activity when a task disappears", () => {
+    const { rerender } = show(glance({ handledCount: 2 }));
+    screen.getByRole("checkbox", { name: "Complete Task 1" }).focus();
+    const activity = screen.getByRole("link", { name: "2 things handled today" });
+    activity.focus();
+    rerender(
+      <TodayBriefing now={today} glance={glance({ handledCount: 2, needsYou: [row(2)] })} />,
+    );
+    expect(activity).toHaveFocus();
   });
 
   it("leaves focus alone when it already moved elsewhere", async () => {
@@ -558,6 +582,67 @@ describe("handled and coverage", () => {
     expect(within(coverage).queryByText(/clear/i)).not.toBeInTheDocument();
   });
 
+  it("does not invent times or reconnect advice for sources without a last check", () => {
+    show(
+      glance({
+        needsYou: [row(1, { context: null })],
+        sources: [
+          { workspace: "tasks", coverage: "not_connected", checkedAt: null },
+          { workspace: "mail", coverage: "stale", checkedAt: null },
+          { workspace: "calendar", coverage: "covered", checkedAt: null },
+        ],
+      }),
+    );
+    expect(screen.getByRole("link", { name: "Task 1" })).toBeVisible();
+    expect(screen.queryByText("Due 3:00 PM")).toBeNull();
+    expect(screen.getByRole("link", { name: "Add Tasks" })).toHaveAttribute("href", "/tasks");
+    expect(screen.getByText("Still syncing · not checked yet")).toBeVisible();
+    expect(screen.getByText("Checked")).toBeVisible();
+    expect(screen.queryByText(/Reconnect/)).toBeNull();
+  });
+
+  it("rereads after discovery fails and never claims success for an omitted source", async () => {
+    h.api.listConnectors = vi.fn().mockRejectedValue(new Error("Unavailable"));
+    h.api.getTodayGlance = vi.fn(async () => glance({ sources: [covered("tasks")] }));
+    show(glance({ sources: [{ workspace: "mail", coverage: "stale", checkedAt: null }] }));
+    await userEvent.click(screen.getByRole("button", { name: "Retry Mail" }));
+    expect(h.api.listConnectors).toHaveBeenCalledOnce();
+    expect(h.api.getTodayGlance).toHaveBeenCalledOnce();
+    expect(h.toast.error).toHaveBeenCalledWith(
+      "Mail still couldn’t be checked.",
+      expect.objectContaining({ id: "toast-1" }),
+    );
+    expect(h.toast.success).not.toHaveBeenCalled();
+  });
+
+  it("abandons a finance retry if the account changes while discovering bank links", async () => {
+    h.api.listFinanceAccounts = vi.fn(async () => {
+      queryClient.setQueryData(["me"], { id: "user-b" });
+      return { accounts: [{ id: "checking", provider: "plaid", status: "connected" }] };
+    });
+    h.api.syncFinanceAccount = vi.fn();
+    h.api.getTodayGlance = vi.fn();
+    show(glance({ sources: [{ workspace: "finances", coverage: "stale", checkedAt: null }] }));
+    await userEvent.click(screen.getByRole("button", { name: "Retry Finances" }));
+    expect(h.api.listFinanceAccounts).toHaveBeenCalledOnce();
+    expect(h.api.syncFinanceAccount).not.toHaveBeenCalled();
+    expect(h.api.getTodayGlance).not.toHaveBeenCalled();
+    expect(h.toast.dismiss).toHaveBeenCalledWith("toast-1");
+  });
+
+  it("discards a retry failure after switching accounts during the glance read", async () => {
+    h.api.getTodayGlance = vi.fn(async () => {
+      queryClient.setQueryData(["me"], { id: "user-b" });
+      throw new Error("Previous account");
+    });
+    show(glance({ sources: [{ workspace: "tasks", coverage: "failed", checkedAt: null }] }));
+    await userEvent.click(screen.getByRole("button", { name: "Retry Tasks" }));
+    expect(h.api.getTodayGlance).toHaveBeenCalledOnce();
+    expect(h.toast.dismiss).toHaveBeenCalledWith("toast-1");
+    expect(h.toast.error).not.toHaveBeenCalled();
+    expect(h.toast.success).not.toHaveBeenCalled();
+  });
+
   it("names the day on a coverage line checked before today", () => {
     show(
       glance({
@@ -686,6 +771,7 @@ describe("handled and coverage", () => {
         { id: "checking", provider: "plaid", status: "connected", providerConnectionId: "link" },
         { id: "savings", provider: "plaid", status: "connected", providerConnectionId: "link" },
         { id: "cash", provider: "manual", status: "manual", providerConnectionId: null },
+        { id: "other", provider: "plaid", status: "connected", providerConnectionId: null },
       ],
     }));
     h.api.syncFinanceAccount = vi.fn(async () => 0);
@@ -698,7 +784,9 @@ describe("handled and coverage", () => {
     await waitFor(() =>
       expect(h.toast.success).toHaveBeenCalledWith("Finances checked.", { id: "toast-1" }),
     );
-    expect(h.api.syncFinanceAccount).toHaveBeenCalledExactlyOnceWith("savings");
+    expect(h.api.syncFinanceAccount).toHaveBeenCalledTimes(2);
+    expect(h.api.syncFinanceAccount).toHaveBeenCalledWith("savings");
+    expect(h.api.syncFinanceAccount).toHaveBeenCalledWith("other");
   });
 
   it("ignores a second Retry tap while the same source is still being checked", async () => {
@@ -969,6 +1057,28 @@ describe("agent-only parts", () => {
     expect(h.toast.success).not.toHaveBeenCalled();
   });
 
+  it.each([
+    "rejection",
+    "refresh",
+  ])("discards a proposal result when the session ends during %s", async (phase) => {
+    const switchAccount = () => queryClient.setQueryData(["me"], { id: "user-b" });
+    h.api.answerScheduleProposal = vi.fn(async () => {
+      if (phase === "rejection") {
+        switchAccount();
+        throw new Error("Previous account");
+      }
+    });
+    vi.spyOn(queryClient, "invalidateQueries").mockImplementationOnce(async () => {
+      switchAccount();
+    });
+    show(glance({ agentConnected: true, needsYou: [decision] }));
+    await userEvent.click(screen.getByRole("button", { name: "Yes, Move focus block" }));
+    expect(h.api.answerScheduleProposal).toHaveBeenCalledOnce();
+    expect(h.toast.dismiss).toHaveBeenCalledWith("toast-1");
+    expect(h.toast.success).not.toHaveBeenCalled();
+    expect(h.toast.error).not.toHaveBeenCalled();
+  });
+
   it("shows reasons and answers a decision yes/no through schedule proposals", async () => {
     h.api.answerScheduleProposal = vi.fn(async () => ({}));
     show(glance({ agentConnected: true, needsYou: [reasoned, decision] }));
@@ -986,6 +1096,78 @@ describe("agent-only parts", () => {
 });
 
 describe("TodayPage", () => {
+  it("waits for an account before fetching either the ritual or the briefing", async () => {
+    queryClient.removeQueries({ queryKey: ["me"] });
+    const account = controlled<{ id: string }>();
+    h.api.getMe = vi.fn(() => account.promise);
+    h.api.getTodayGlance = vi.fn(async () => glance());
+    h.api.getCurrentRitual = vi.fn(async () => ({ current: null }));
+    render(<TodayPage />, { wrapper: Wrapper });
+    expect(h.api.getMe).toHaveBeenCalled();
+    expect(h.api.getTodayGlance).not.toHaveBeenCalled();
+    expect(h.api.getCurrentRitual).not.toHaveBeenCalled();
+    await act(async () => account.release({ id: "user-b" }));
+    expect(await screen.findByRole("region", { name: "Today briefing" })).toBeVisible();
+    expect(h.api.getCurrentRitual).toHaveBeenCalledOnce();
+  });
+
+  it.each(["ready", "failed"])("returns focus after Skip when the glance is %s", async (status) => {
+    const now = Date.now();
+    const current = {
+      id: "today",
+      revision: 1,
+      status: "pending",
+      dueAt: new Date(now - 1000).toISOString(),
+      expiresAt: new Date(now + 3600000).toISOString(),
+      responses: [],
+      actions: [],
+      definition: {
+        title: "Morning check-in",
+        owner: "today",
+        template: "morning",
+        steps: [{ id: "water", label: "Drink water", kind: "checkbox" }],
+      },
+    };
+    const state = {
+      current,
+      serverNow: new Date(now).toISOString(),
+      streakCount: 0,
+      syncStatus: "saved",
+    };
+    h.api.getCurrentRitual = vi.fn(async () => state);
+    h.api.recordRitualAction = vi.fn(async () => ({
+      outcome: "applied",
+      state: { ...state, current: { ...current, status: "skipped", revision: 2 } },
+    }));
+    const read = vi.fn(async () => glance());
+    if (status === "failed") read.mockRejectedValueOnce(new Error("Glance unavailable"));
+    h.api.getTodayGlance = read;
+    render(
+      <main id="main-content">
+        <TodayPage />
+      </main>,
+      { wrapper: Wrapper },
+    );
+    const main = screen.getByRole("main");
+    const target =
+      status === "ready" ? await screen.findByRole("heading", { name: "2 things need you" }) : main;
+    if (status === "failed")
+      expect(await screen.findByRole("button", { name: "Try again" })).toBeVisible();
+    await userEvent.click(await screen.findByRole("button", { name: "Skip" }));
+    await waitFor(() => expect(target).toHaveFocus());
+    expect(screen.queryByRole("button", { name: "Skip" })).toBeNull();
+    expect(h.api.recordRitualAction).toHaveBeenCalledWith(
+      "today",
+      expect.objectContaining({ kind: "skip", expectedRevision: 1 }),
+    );
+    if (status === "failed") {
+      await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+      expect(main).not.toHaveAttribute("tabindex");
+      expect(await screen.findByRole("region", { name: "Today briefing" })).toBeVisible();
+      expect(read).toHaveBeenCalledTimes(2);
+    }
+  });
+
   it("clears the old briefing immediately while another account loads", async () => {
     queryClient = createAppQueryClient(
       { queries: { retry: false, staleTime: Infinity } },

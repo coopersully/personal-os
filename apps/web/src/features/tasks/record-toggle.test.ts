@@ -4,6 +4,7 @@ import { useTaskOrReminderToggle } from "./record-toggle";
 
 const h = vi.hoisted(() => ({
   getTask: vi.fn(),
+  isCurrent: vi.fn(() => true),
   complete: vi.fn(),
   reopen: vi.fn(),
   setCompleted: vi.fn(),
@@ -15,7 +16,7 @@ vi.mock("../../api", () => ({ api: { getTask: h.getTask } }));
 vi.mock("./task-completion", () => ({
   useTaskCompletion: (options: unknown) => {
     h.completionOptions.push(options);
-    return { isCurrent: () => true, complete: h.complete, reopen: h.reopen, pending: false };
+    return { isCurrent: h.isCurrent, complete: h.complete, reopen: h.reopen, pending: false };
   },
 }));
 vi.mock("../reminders/reminder-completion", () => ({
@@ -112,4 +113,16 @@ it("ignores a second toggle while the first is in flight, then accepts the next 
     expect(await result.current.toggle({ kind: "reminder", recordId, done: true })).toBe(true);
   });
   expect(h.setCompleted).toHaveBeenCalledOnce();
+});
+
+it("ignores a retained toggle after sign-out before reading the task", async () => {
+  const { result } = renderHook(() => useTaskOrReminderToggle());
+  h.isCurrent.mockReturnValueOnce(false);
+  await act(async () => {
+    expect(await result.current.toggle({ kind: "task", recordId, done: true })).toBe(false);
+  });
+  expect(h.getTask).not.toHaveBeenCalled();
+  expect(h.complete).not.toHaveBeenCalled();
+  expect(h.toast.error).not.toHaveBeenCalled();
+  expect(result.current.pending).toBe(false);
 });

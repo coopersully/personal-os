@@ -3,7 +3,8 @@ import "@testing-library/jest-dom/vitest";
 import type { WeatherSnapshot } from "@personal-os/domain";
 import { render } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
-import { TodayWorkspaceIcon, todayWeatherKind } from "./today-workspace-icon.js";
+import { CloudRainIcon, MoonIcon } from "@/components/icons";
+import { TodayWorkspaceIcon, todayWeatherIcon, todayWeatherKind } from "./today-workspace-icon.js";
 
 const weather: WeatherSnapshot = {
   alerts: [],
@@ -29,6 +30,15 @@ describe("TodayWorkspaceIcon", () => {
     const frame = view.container.querySelector('[data-workspace="today"]');
     expect(frame).toHaveClass("workspace-icon");
     expect(frame).toHaveAttribute("data-weather", "clear-day");
+  });
+
+  it("shows the rain and local nighttime glyphs in navigation", () => {
+    expect(todayWeatherIcon({ ...weather, condition: "Showers" }, "America/New_York")).toBe(
+      CloudRainIcon,
+    );
+    expect(
+      todayWeatherIcon({ ...weather, observedAt: "2026-08-31T06:00:00.000Z" }, "America/New_York"),
+    ).toBe(MoonIcon);
   });
 
   it("distinguishes rain, clear nights, and unavailable conditions", () => {

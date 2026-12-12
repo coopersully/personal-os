@@ -90,3 +90,42 @@ it("suppresses success and Undo when the account changes during refresh", async 
   expect(h.toast.dismiss).toHaveBeenCalledWith("toast-1");
   expect(h.toast.success).not.toHaveBeenCalled();
 });
+
+it.each([
+  "resolved",
+  "rejected",
+])("drops a %s reminder read from the previous account", async (outcome) => {
+  h.api.getReminder = vi.fn(async () => {
+    queryClient.setQueryData(["me"], { id: "user-b" });
+    if (outcome === "rejected") throw new Error("offline");
+    return { id, updatedAt: at(1) };
+  });
+  h.api.completeReminder = vi.fn();
+  const { result } = renderHook(() => useReminderCompletion(), { wrapper });
+  await act(async () => {
+    expect(await result.current.setCompleted(id, true)).toBe(false);
+  });
+  expect(h.api.getReminder).toHaveBeenCalledOnce();
+  expect(h.api.completeReminder).not.toHaveBeenCalled();
+  expect(h.toast.dismiss).toHaveBeenCalledWith("toast-1");
+  expect(h.toast.error).not.toHaveBeenCalled();
+  expect(h.toast.success).not.toHaveBeenCalled();
+});
+
+it("ignores competing taps and reports a rejected reopen on the original toast", async () => {
+  h.api.completeReminder = vi.fn().mockRejectedValue(new Error("offline"));
+  const { result } = renderHook(() => useReminderCompletion(), { wrapper });
+  await act(async () => {
+    const first = result.current.setCompleted(id, false, { expectedUpdatedAt: at(1) });
+    expect(await result.current.setCompleted(id, true)).toBe(false);
+    expect(await first).toBe(false);
+  });
+  expect(h.api.completeReminder).toHaveBeenCalledExactlyOnceWith(id, false, at(1));
+  expect(h.toast.loading).toHaveBeenCalledOnce();
+  expect(h.toast.error).toHaveBeenCalledExactlyOnceWith(
+    expect.stringContaining("reopen this reminder"),
+    { id: "toast-1" },
+  );
+  expect(h.toast.success).not.toHaveBeenCalled();
+  expect(result.current.pending).toBe(false);
+});

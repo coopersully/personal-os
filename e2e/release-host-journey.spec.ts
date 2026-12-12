@@ -2,6 +2,7 @@ import { expect, type Page, test } from "@playwright/test";
 import { qaFixtureAccounts } from "../apps/api/src/qa-fixtures.js";
 import { immutableCacheControl } from "./export-host.js";
 import { renderer } from "./renderer.js";
+import { fixtureWeather } from "./weather-fixtures.js";
 
 // Runs under every renderer: PERSONAL_OS_E2E_RENDERER=vite (default) or expo-export.
 const fixture = qaFixtureAccounts.find((candidate) => candidate.key === "demo-full");
@@ -32,6 +33,8 @@ async function expectToday(page: Page) {
 }
 
 async function signIn(page: Page) {
+  // The Vite shell reads weather on sign-in. weather-recovery.spec.ts exercises its 503 gate.
+  if (renderer === "vite") await fixtureWeather(page);
   await expect(page.getByLabel("Email", { exact: true })).toBeVisible({ timeout: 60_000 });
   await page.getByLabel("Email", { exact: true }).fill(account.email);
   await page.getByLabel("Password", { exact: true }).fill(account.password);

@@ -7,6 +7,7 @@ import { QueryClient, QueryClientProvider, useQuery } from "@tanstack/react-quer
 import { act, renderHook, waitFor } from "@testing-library/react";
 import type { PropsWithChildren } from "react";
 import { MemoryRouter } from "react-router-dom";
+import { createAppQueryClient } from "@/lib/query-client";
 import { useTaskCompletion } from "./task-completion";
 
 type ToastOptions = {
@@ -189,7 +190,10 @@ it("rereads a conflict and keeps the current record instead of completing it", a
   });
 });
 
-it("rereads an unknown completion before writing again", async () => {
+it.each([
+  "task",
+  "toast",
+])("rereads an unknown completion from the %s before writing again", async (source) => {
   const state = server();
   state.offline = true;
   const { result } = completion();
@@ -198,12 +202,26 @@ it("rereads an unknown completion before writing again", async () => {
       kind: "unknown",
     });
   });
-  expect(h.toast.error.mock.calls[0]?.[1]?.action?.label).toBe("Check again");
+  const offlineCheck = h.toast.error.mock.lastCall?.[1]?.action;
+  expect(offlineCheck?.label).toBe("Check again");
+  await act(async () => {
+    offlineCheck?.onClick?.();
+    offlineCheck?.onClick?.();
+  });
+  // A second tap while rechecking cannot start another read or write.
+  expect(h.api.getTask).toHaveBeenCalledTimes(2);
+  expect(h.api.completeTask).toHaveBeenCalledOnce();
+  expect(h.toast.error).toHaveBeenCalledTimes(2);
+  const check = h.toast.error.mock.lastCall?.[1]?.action;
+  expect(check?.label).toBe("Check again");
   state.offline = false;
   await act(async () => {
-    expect(await result.current.complete({ id: ids[0] as string, revision: 3 })).toMatchObject({
-      kind: "not_applied",
-    });
+    if (source === "toast") check?.onClick?.();
+    else {
+      expect(await result.current.complete({ id: ids[0] as string, revision: 3 })).toMatchObject({
+        kind: "not_applied",
+      });
+    }
   });
   expect(h.api.completeTask).toHaveBeenCalledOnce();
   expect(h.toast.loading).toHaveBeenLastCalledWith("Checking this task…");
@@ -211,6 +229,12 @@ it("rereads an unknown completion before writing again", async () => {
     "Couldn’t complete this task.",
     expect.objectContaining({ description: "Nothing changed. Try again." }),
   );
+  const retry = h.toast.error.mock.lastCall?.[1]?.action;
+  expect(retry?.label).toBe("Retry");
+  await act(async () => retry?.onClick?.());
+  expect(h.api.completeTask).toHaveBeenCalledTimes(2);
+  expect(h.api.completeTask).toHaveBeenLastCalledWith(ids[0], { expectedRevision: 3 });
+  expect(state.audits).toEqual(["task.completed"]);
 });
 
 it("drops a completion that resolves after the account was replaced", async () => {
@@ -388,8 +412,16 @@ it("drops a reopen (including Undo) that resolves after the account was replaced
   expect(h.toast.error).not.toHaveBeenCalled();
 });
 
-it("rejects a retained Undo after the account changes before dispatch", async () => {
+it.each([
+  "user-a",
+  "user-b",
+])("rejects a retained Undo when the session is replaced by a session for %s", async (id) => {
   server();
+  queryClient = createAppQueryClient(
+    { queries: { retry: false, staleTime: Infinity } },
+    { origin: () => origin },
+  );
+  queryClient.setQueryData(["me"], h.me);
   h.api.reopenTask = vi.fn();
   const { result } = renderHook(() => useTaskCompletion({ offerUndo: true }), {
     wrapper: wrapper(queryClient),
@@ -399,8 +431,71 @@ it("rejects a retained Undo after the account changes before dispatch", async ()
   });
   const undo = h.toast.success.mock.calls[0]?.[1]?.action;
   expect(undo?.label).toBe("Undo");
-  act(() => queryClient.setQueryData(["me"], { id: "user-b" }));
+  act(() => {
+    if (id === h.me.id) queryClient.removeQueries({ queryKey: ["me"] });
+    queryClient.setQueryData(["me"], { id });
+  });
   await act(async () => undo?.onClick?.());
   expect(h.api.reopenTask).not.toHaveBeenCalled();
   expect(h.toast.loading).toHaveBeenCalledOnce();
+});
+
+it("shows a definitive access denial once without reconciliation or Retry", async () => {
+  server();
+  h.api.completeTask = vi
+    .fn()
+    .mockRejectedValue(new ApiClientError({ status: 403, code: "forbidden", message: "Denied" }));
+  const { result } = completion();
+  await act(async () => {
+    expect(await result.current.complete({ id: ids[0] as string, revision: 3 })).toMatchObject({
+      kind: "rejected",
+    });
+  });
+  expect(h.api.getTask).not.toHaveBeenCalled();
+  expect(h.toast.error).toHaveBeenCalledExactlyOnceWith(
+    expect.stringContaining("access to complete this task"),
+    { id: "toast-1", duration: Infinity },
+  );
+  expect(h.toast.success).not.toHaveBeenCalled();
+});
+
+it("does not retry a stale reopen or offer Undo for a failed write", async () => {
+  server();
+  h.api.reopenTask = vi
+    .fn()
+    .mockRejectedValue(new ApiClientError({ status: 409, code: "conflict", message: "Changed" }));
+  const { result } = completion();
+  await act(async () => {
+    expect(
+      await result.current.reopen({ id: ids[0] as string, revision: 4 }, { offerUndo: true }),
+    ).toBe(false);
+  });
+  expect(h.api.reopenTask).toHaveBeenCalledOnce();
+  expect(h.toast.error).toHaveBeenCalledExactlyOnceWith(
+    expect.stringContaining("changed or is no longer available"),
+    { id: "toast-1", duration: Infinity },
+  );
+  expect(h.toast.success).not.toHaveBeenCalled();
+  expect(result.current.pending).toBe(false);
+});
+
+it.each([
+  "complete",
+  "reopen",
+] as const)("drops %s feedback when the account changes during cache refresh", async (kind) => {
+  server();
+  h.api.reopenTask = vi.fn(async () => ({ id: ids[0], revision: 5, lifecycle: "open" }));
+  const { result } = completion();
+  vi.spyOn(queryClient, "invalidateQueries").mockImplementationOnce(async () => {
+    queryClient.setQueryData(["me"], { id: "user-b" });
+  });
+  await act(async () => {
+    const target = { id: ids[0] as string, revision: 3 };
+    if (kind === "complete")
+      expect(await result.current.complete(target)).toEqual({ kind: "abandoned" });
+    else expect(await result.current.reopen(target, { offerUndo: true })).toBe(false);
+  });
+  expect(h.toast.dismiss).toHaveBeenCalledWith("toast-1");
+  expect(h.toast.success).not.toHaveBeenCalled();
+  expect(h.toast.error).not.toHaveBeenCalled();
 });

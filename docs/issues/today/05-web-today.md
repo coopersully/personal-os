@@ -15,10 +15,37 @@ the iPhone briefing and the acceptance cases below. This Markdown record owns tr
 - [x] Match iPhone's single pending decision, pending lock, failure recovery and focus.
 - [x] Exercise the three audit races, date changes, multiple actions and account replacement in Chromium and focused tests.
 - [x] Review the integrated diff, check formatting, lint and affected types.
-- [ ] Verify production build and hosted results.
+- [x] Verify hosted build, six Node shards and all twelve Chromium shards on `9937efdb`.
 - [x] Update the existing [Web briefing PR](https://github.com/coopersully/personal-os/pull/520) against main.
-- [ ] Before merge, confirm browser and coverage gates. The previous head missed branch coverage
-  (93.98% vs 94%) and Knowledge login waited for the removed heading.
+- [x] Exercise missed branches in briefing focus, ritual loading and recovery, coverage retries,
+  proposal feedback, record toggles, Task and Reminder completion and session replacement.
+  Preserve the shared occasion card and weather glyph checks displaced by removing the timeline.
+- [x] Use the existing weather fixture for Vite release sign-in. The shell requests weather
+  for the fixture user's saved location. Keep real auth, Today and Expo checks and the separate
+  [503 and retry journey](../../../e2e/weather-recovery.spec.ts).
+- [ ] Confirm the next hosted coverage merge and release journeys. The separate
+  [Markdown tracking change](https://github.com/coopersully/personal-os/pull/575) owns metadata checks.
+
+### Coverage investigation
+
+[Node quality on `9937efdb`](https://github.com/coopersully/personal-os/actions/runs/48999931595/job/150772854169)
+counted 78,729 of 83,774 branches (93.97%), 19 short of the 94% floor. [Main at `409f1dad`](https://github.com/coopersully/personal-os/actions/runs/48904031394)
+covered 78,858 of 83,873 (94.02%). All six test shards passed. Only the aggregate coverage step
+failed in Node quality. Among the misses were nine branches each in `briefing.tsx`,
+`coverage.tsx` and `task-completion.ts`, four in `reminder-completion.ts` and two in
+`record-toggle.ts`. The removed timeline tests also reduced `occasion-card.tsx` from 100% to 20%.
+
+A diagnostic `CI=true vitest run --maxWorkers=1 --coverage` on the six changed unit test
+files passed 90 tests before the final retry refinements. Comparing exact V8 source ranges
+with the hosted artifact found 29 previously missed branches exercised across eight files.
+The focused command failed global thresholds as expected with other suites omitted (51.12%
+branches). No measurement or enforcement changes. The full hosted merge is authoritative.
+
+Final focused checks for this follow-up passed 91/91 tests in six files with
+`CI=true vitest run --maxWorkers=1`, both `tsc --noEmit -p apps/web` and
+`tsc --noEmit -p e2e`, `biome check` on seven changed TypeScript files and
+`git diff --check`. Playwright `--list` discovered eight desktop/mobile cases across
+the release host and weather recovery specs. No local browser stack was started for this pass.
 
 Dependencies: the shared glance currently derives open checklist records and returns no travel
 estimate. Keep the versioned uncheck and leave-by paths covered with fixtures. The dedicated Tasks
@@ -76,8 +103,8 @@ timeline, all-day strip, weather popover and card dashboard are deleted.
   Changed-file `biome check` on 40 TS/TSX files passed with 48 warnings and two infos.
   `pnpm lint:imports`, `node scripts/check-icon-contract.mjs`,
   `node scripts/check-frontend-theme-contract.mjs`, `git diff --check` and the PR Work map check passed.
-- The shared runner returned 75 (busy) for `pnpm --filter @personal-os/web build` through bounded retries. Full `pnpm verify`, live service behavior, installed clients, hosted coverage
-  and full browser journeys remain unverified for this revision. Review current checks before merge.
+- The shared runner returned 75 (busy) for `pnpm --filter @personal-os/web build` through bounded retries. The hosted build and Chromium results for `9937efdb` are recorded above. Full local
+  `pnpm verify`, live service behavior and installed clients remain unverified.
 
 ## Earlier verification
 

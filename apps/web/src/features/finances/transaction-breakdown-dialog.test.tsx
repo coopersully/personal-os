@@ -1,20 +1,24 @@
 import { renderWithFeedback as render } from "@/test-utils/feedback";
 // @vitest-environment jsdom
 import "@testing-library/jest-dom/vitest";
+import { ApiClientError } from "@personal-os/api-client";
 import type { FinanceCategory, FinanceTransaction } from "@personal-os/domain";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { vi } from "vitest";
+import { RecoveryQueue } from "@/components/recovery-request";
 import { TransactionBreakdownDialog } from "./transaction-breakdown-dialog.js";
 
-const { setFinanceTransactionBreakdown } = vi.hoisted(() => ({
+const { getFinanceTransaction, setFinanceTransactionBreakdown } = vi.hoisted(() => ({
+  getFinanceTransaction: vi.fn(),
   setFinanceTransactionBreakdown: vi.fn(),
 }));
 vi.mock("../../api.js", () => ({
   api: {
     setFinanceTransactionBreakdown,
+    getFinanceTransaction,
     previewFinanceRule: vi.fn().mockResolvedValue({
       merchant: "cvs",
       matches: 1,
@@ -444,4 +448,79 @@ it("does not round sub-cent amounts into a saveable split", async () => {
   await user.clear(amounts[0] as HTMLInputElement);
   await user.type(amounts[0] as HTMLInputElement, "310.001");
   expect(screen.getByRole("button", { name: "Save breakdown" })).toBeDisabled();
+});
+
+it("keeps split rows across a revision conflict and reconciles the reviewed total before resaving", async () => {
+  const onOpenChange = vi.fn();
+  const initial = { ...transaction, editRevision: "a".repeat(64) };
+  const latest = {
+    ...initial,
+    date: "2026-08-21",
+    amount: 320,
+    editRevision: "b".repeat(64),
+    updatedAt: "2026-08-22T12:00:00.000Z",
+    allocations: [
+      {
+        id: "other",
+        categoryId: categories[1]?.id,
+        amount: 320,
+        treatment: "personal",
+        state: "active",
+      },
+    ],
+  };
+  setFinanceTransactionBreakdown
+    .mockReset()
+    .mockRejectedValueOnce(
+      new ApiClientError({ code: "conflict", message: "changed", status: 409 }),
+    )
+    .mockResolvedValueOnce(latest);
+  getFinanceTransaction.mockResolvedValue({ data: latest });
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <RecoveryQueue>
+        <TransactionBreakdownDialog
+          categories={categories}
+          onOpenChange={onOpenChange}
+          open
+          transaction={initial}
+        />
+      </RecoveryQueue>
+    </QueryClientProvider>,
+  );
+  const [first, second] = screen.getAllByLabelText("Amount") as [
+    HTMLInputElement,
+    HTMLInputElement,
+  ];
+  fireEvent.change(first, { target: { value: "90" } });
+  fireEvent.change(second, { target: { value: "220" } });
+  const save = screen.getByRole("button", { name: "Save breakdown" });
+  await userEvent.click(save);
+  expect(await screen.findByText("Medical · 320.00 · Mine")).toBeVisible();
+  expect(screen.getByText(/Shopping · 220.00 · Reimbursable/)).toBeVisible();
+  expect(save).toBeDisabled();
+  await userEvent.click(screen.getByRole("button", { name: "Keep my edits on this version" }));
+  expect(onOpenChange).not.toHaveBeenCalled();
+  expect(setFinanceTransactionBreakdown).toHaveBeenCalledOnce();
+  expect(first).toHaveValue("90.00");
+  expect(second).toHaveValue("220.00");
+  expect(save).toBeDisabled();
+  expect(screen.getByText("$10.00 left to assign")).toBeVisible();
+  fireEvent.change(first, { target: { value: "100" } });
+  await userEvent.click(save);
+  await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
+  const success = await screen.findByText("Breakdown saved");
+  expect(success.closest("[data-sonner-toast]")).not.toBeNull();
+  expect(within(screen.getByRole("dialog")).queryByText("Breakdown saved")).not.toBeInTheDocument();
+  expect(setFinanceTransactionBreakdown).toHaveBeenLastCalledWith(
+    id,
+    expect.objectContaining({
+      allocations: [
+        expect.objectContaining({ categoryId, amount: 100, treatment: "personal" }),
+        expect.objectContaining({ categoryId, amount: 220, treatment: "reimbursable" }),
+      ],
+      expectedEditRevision: latest.editRevision,
+      expectedTransactionUpdatedAt: latest.updatedAt,
+    }),
+  );
 });

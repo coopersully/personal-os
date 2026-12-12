@@ -13,6 +13,7 @@ import { FormSave, useFormKeyboardOffset } from "../../components/forms/form-sav
 import { SettingsAccentProvider } from "../../components/settings-accent";
 import { TextRow } from "./account-editor";
 import { categoryIcon, categoryLabel } from "./category-presentation";
+import { CurrentTransaction } from "./current-transaction";
 import { useFinance, useFinanceRead } from "./data";
 import { appliedTransaction, confirmedRejection, parseAmount } from "./mutations";
 import { formatMoney } from "./presentation";
@@ -36,12 +37,21 @@ const treatments = [
  * Divides one posted transaction across categories. The parts are a draft until the server
  * confirms them: the transaction itself is only ever shown from what the server returned.
  */
-export function TransactionSplitForm({ record }: { record: FinanceTransaction }) {
+export function TransactionSplitForm({
+  record,
+  readFailed,
+}: {
+  record: FinanceTransaction;
+  readFailed: boolean;
+}) {
   const { api, owner } = useFinance();
   const client = useQueryClient();
   const keyboardOffset = useFormKeyboardOffset();
   // Keep the revision the draft was made from; a background refresh never rewrites the parts.
-  const [snapshot] = useState(record);
+  const [snapshot, setSnapshot] = useState(record);
+  const newer =
+    record.editRevision !== snapshot.editRevision || record.updatedAt !== snapshot.updatedAt;
+  const needsReview = newer || readFailed;
   const [parts, setParts] = useState<SplitPart[]>(() => initialSplitParts(record));
   const [choosing, setChoosing] = useState<string | null>(null);
   const [edited, setEdited] = useState(false);
@@ -121,7 +131,7 @@ export function TransactionSplitForm({ record }: { record: FinanceTransaction })
   };
 
   async function save() {
-    if (lock.current || !edited || submitted || !balance.balanced) return;
+    if (lock.current || !edited || submitted || needsReview || !balance.balanced) return;
     const allocations = parts.flatMap((part) => {
       const amount = parseAmount(part.amount);
       return amount === undefined || !part.categoryId
@@ -161,12 +171,15 @@ export function TransactionSplitForm({ record }: { record: FinanceTransaction })
     } catch (error) {
       if (!current()) return void toast.dismiss(id);
       if (error instanceof ApiClientError && error.status === 409) {
+        await refresh();
+        if (!current()) return void toast.dismiss(id);
         toast.error(
           unconfirmed
-            ? "This transaction has changed, and your earlier save may be why. Close and reopen it to check its splits; your draft is still here."
-            : "Nothing was saved. This transaction changed, or a reimbursement depends on its splits. Close and reopen it to see the latest; your draft is still here.",
+            ? "This transaction has changed, and your earlier save may be why. Check the saved splits before trying again."
+            : "Nothing was saved. Check the latest transaction and any linked reimbursements before trying again.",
           { id },
         );
+        return;
       } else if (confirmedRejection(error)) {
         toast.error("Couldn’t save these splits. Nothing was changed; your draft is still here.", {
           id,
@@ -219,6 +232,14 @@ export function TransactionSplitForm({ record }: { record: FinanceTransaction })
       />
       <SettingsAccentProvider workspace="finances">
         <FinanceScreen title={record.merchant}>
+          {newer && !submitted && (
+            <CurrentTransaction
+              record={record}
+              splitCategories={names}
+              pending={pending || readFailed || !!record.pending || !record.editRevision}
+              accept={() => setSnapshot(record)}
+            />
+          )}
           <Metric
             label={balance.remainingCents < 0 ? "Over-assigned" : "Left to assign"}
             value={money(balance.remainingCents)}
@@ -332,7 +353,7 @@ export function TransactionSplitForm({ record }: { record: FinanceTransaction })
         workspace="finances"
         keyboardOffset={keyboardOffset}
         label="Save splits"
-        disabled={!edited || locked || !balance.balanced}
+        disabled={!edited || locked || needsReview || !balance.balanced}
         onPress={() => void save()}
       />
     </View>

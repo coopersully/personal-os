@@ -310,7 +310,11 @@ export function FinanceTransactionEditor() {
         <ReadState query={query}>
           {query.data?.data ? (
             field === "splits" ? (
-              <TransactionSplitForm key={id} record={query.data.data} />
+              <TransactionSplitForm
+                key={id}
+                record={query.data.data}
+                readFailed={query.isError || query.isPaused}
+              />
             ) : (
               <TransactionForm
                 key={`${id}:${query.data.data.accountId}`}

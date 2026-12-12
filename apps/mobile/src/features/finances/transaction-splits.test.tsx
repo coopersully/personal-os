@@ -813,3 +813,79 @@ it("keeps a pending split transaction's Category row read-only in the edit form"
   expect(await screen.findByText("Split in 2 parts")).toBeTruthy();
   expect(screen.queryByRole("button", { name: /Category/ })).toBeNull();
 });
+
+it("compares a changed breakdown and keeps the draft until Save uses the reviewed revision", async () => {
+  const initial = { ...split, editRevision: "a".repeat(64) };
+  const latest = {
+    ...initial,
+    editRevision: "b".repeat(64),
+    amount: 70,
+    notes: "Shared booking",
+    allocations: [
+      allocation("b-1", "c-travel", 50, 0),
+      allocation("b-2", "c-groceries", 20, 1, "reimbursable"),
+    ],
+  };
+  await openSplits(initial);
+  type("Part 1 amount", "30");
+  type("Part 2 amount", "30");
+  h.api.getFinanceTransaction.mockResolvedValue({ data: latest });
+  h.api.setFinanceTransactionBreakdown
+    .mockRejectedValueOnce(rejection(409))
+    .mockResolvedValueOnce(latest);
+  press("Save splits");
+  expect(await screen.findByText("Latest saved transaction")).toBeTruthy();
+  expect(screen.getByText("Travel · $50.00 · Mine")).toBeTruthy();
+  expect(screen.getByText("Groceries · $20.00 · Reimbursable")).toBeTruthy();
+  expect(screen.getByText("Saved note · Shared booking")).toBeTruthy();
+  expect(screen.queryByText(/will stay in place/)).toBeNull();
+  expect(save()).toHaveProperty("disabled", true);
+  expect(h.error).toHaveBeenCalledOnce();
+  expectNoInlineResult();
+  press("Keep my edits on this version");
+  expect(h.api.setFinanceTransactionBreakdown).toHaveBeenCalledOnce();
+  expect(amount(1)).toBe("30");
+  expect(amount(2)).toBe("30");
+  expect(screen.getByText("$10.00")).toBeTruthy();
+  expect(save()).toHaveProperty("disabled", true);
+  type("Part 1 amount", "40");
+  press("Save splits");
+  await waitFor(() => expect(h.back).toHaveBeenCalledOnce());
+  expect(h.api.setFinanceTransactionBreakdown).toHaveBeenLastCalledWith(
+    split.id,
+    expect.objectContaining({
+      expectedEditRevision: latest.editRevision,
+      expectedTransactionUpdatedAt: latest.updatedAt,
+      allocations: [
+        expect.objectContaining({ categoryId: "c-groceries", amount: 40, treatment: "personal" }),
+        expect.objectContaining({ categoryId: "c-travel", amount: 30, treatment: "reimbursable" }),
+      ],
+    }),
+  );
+  expect(h.success).toHaveBeenCalledWith("Splits saved", { id: "feedback" });
+  expectNoInlineResult();
+});
+
+it("keeps the draft and waits for a successful read if the conflict refresh fails", async () => {
+  await editedSplit();
+  h.api.getFinanceTransaction.mockRejectedValueOnce(new Error("offline")).mockResolvedValueOnce({
+    data: { ...split, editRevision: "c".repeat(64) },
+  });
+  h.api.setFinanceTransactionBreakdown.mockRejectedValueOnce(rejection(409));
+  press("Save splits");
+  await waitFor(() =>
+    expect(h.error).toHaveBeenCalledWith("Couldn’t load finance data", expect.anything()),
+  );
+  expect(amount(1)).toBe("30");
+  expect(save()).toHaveProperty("disabled", true);
+  const retry = h.error.mock.calls.find(
+    ([message]) => message === "Couldn’t load finance data",
+  )?.[1].action;
+  await act(async () => retry.onClick());
+  expect(await screen.findByText("Latest saved transaction")).toBeTruthy();
+  expect(save()).toHaveProperty("disabled", true);
+  press("Keep my edits on this version");
+  expect(save()).toHaveProperty("disabled", false);
+  expect(h.api.setFinanceTransactionBreakdown).toHaveBeenCalledOnce();
+  expectNoInlineResult();
+});

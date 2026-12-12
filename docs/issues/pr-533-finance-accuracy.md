@@ -2,12 +2,12 @@
 
 [PR #533 — Finance accuracy](https://github.com/coopersully/personal-os/pull/533) · [Rethink audit, section 6](../product/plans/finance-rethink-audit.md#6-sequenced-plan) · [Finance contract](../product/finance-workspace-plan.md)
 
-December 12 assignment. Markdown is the task record. Preserve the original draft history and split independent changes against main. Each checkbox requires tests and review before release.
+December 12 assignment. Markdown is the task record. Preserve the original draft history and split independent changes against main. Checked items indicate the scoped draft work or ownership decision. Every draft still requires release review.
 
 - [x] 1. Leave account identity, relinking and history with [PR #464 — Bank account copies](https://github.com/coopersully/personal-os/pull/464). [PR #455 — Plaid synchronization](https://github.com/coopersully/personal-os/pull/455) owns refresh scheduling and webhooks.
 - [ ] 2–3. Coordinate account blockers, durable upkeep repair and stalled indicators with the current Today contract.
 - [ ] 4–5. Separate client capability gates, retry behavior and deployed compatibility checks from financial calculations.
-- [ ] 6, 9, 14. Require sufficient balance evidence within one cent, preserve manual inputs, withhold uncertain amounts, score observed periods only and test clean and upgrade migrations. Track forecast replay separately.
+- [x] 6, 9, 14. Require sufficient balance evidence within one cent, preserve manual inputs, withhold uncertain amounts, score observed periods only and test clean and upgrade migrations. Track forecast replay separately.
 - [x] 7–8. Exclude unresolved transfers, match only unambiguous evidence, keep preview and execution consistent and test conflicting legs.
 - [x] 10. Enforce the three-merchant bound on visible questions and counts, preserve the backlog and test promotion. Track assumptions, expiry and answer handling separately.
 - [ ] 11–12. Preserve mobile redesign history for separate review of unified decisions, setup and navigation.
@@ -25,8 +25,8 @@ December 12 assignment. Markdown is the task record. Preserve the original draft
 
 ## Integration order and risks
 
-All drafts target main. Review owner approval and question reads independently. Integrate balance
-evidence before transfer preview and reconcile shared Finance service and ledger schema edits.
+All drafts target main. Review owner approval and question reads independently. Balance evidence and transfer preview share the Finance service and ledger schema.
+Local merge-tree checks against each split are clean. Recheck after each merge.
 Recheck the bank work against the current account projection. Main at `409f1dad` ends at 0186.
 Append 0187 and 0188 only if still available. The December 9 SQL is preserved byte for byte for
 these two changes. Journal timestamps and snapshot parents differ from the original draft.
@@ -42,3 +42,14 @@ Never rewrite deployed receipts. No other branch's migration is changed.
   first owners. Clarification history and approvals are distinct from new merchant questions.
 - [ ] Recheck CI and metadata, independent review, full verification and protection before merge.
   Markdown replaces tracker writes for this assignment. A tracker-only check may still block merge.
+
+## Balance verification
+
+Serial Vitest with a 60-second test timeout passed 58 tests in eight files (195 outside the
+selection). Coverage includes fresh concurrent PostgreSQL initialization, upgrading from 0186
+without changing balances or existing receipts, repeat migration, archived ledger adoption,
+mismatch rejection, sync capture, owner-bound reads, stale and missing evidence, one-cent limits,
+missing forecast days and the mounted web unknown-amount state. The first upgrade fixture used
+the wrong SQL column name and the wallet test expected a number for missing cash. Both were
+corrected before rerun. Biome checked 20 changed TypeScript files. Drizzle generation against
+a copy of the final snapshots reported no schema changes. No production access or release.

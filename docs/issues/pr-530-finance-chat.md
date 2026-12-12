@@ -103,8 +103,21 @@ CI=1 pnpm exec vitest run --maxWorkers=1 --minWorkers=1 apps/api/src/finance-cha
   `CI=1 GOMAXPROCS=1 pnpm exec vitest run --maxWorkers=1 --minWorkers=1 apps/api/src/finance-channel-copy.integration.test.ts integration/workspace-agent/workspace-chat.integration.test.ts`
   passed 7/7. `pnpm exec biome check apps/api/src/finance-channel-copy.integration.test.ts`
   passed. Targeted TypeScript syntactic and semantic diagnostics returned zero.
-- [ ] [PR #529 — Agent channels](https://github.com/coopersully/personal-os/pull/529) advanced to
-  `a9792d1b` with tests and documentation only. Its test delta passed `git apply --check`.
-  Run the combined cases when the stack is next integrated. No merge, live backfill or
-  transcript cutover in this pass. Tracking policy remains with
-  [PR #575 — Markdown tracking](https://github.com/coopersully/personal-os/pull/575).
+- [x] Integrated [PR #529 — Agent channels](https://github.com/coopersully/personal-os/pull/529)
+  at `3ef23d970879e5a0807b56e2f84d901e71418eac` into `3d87c38e`. The host service is
+  byte-identical to the parent. The journal still appends only Finance 0188 after authors 0187.
+- [x] The combined stack passed 31/31 focused cases with the standard PostgreSQL 17.5
+  Testcontainers fixtures. The first command passed 3 Finance copy, 8 Mail, 13 registry
+  and 6 channel tests. The second passed the authenticated Finance conversation case.
+  The third passed both files.
+
+```bash
+CI=1 GOMAXPROCS=1 pnpm exec vitest run --maxWorkers=1 --minWorkers=1 apps/api/src/finance-channel-copy.integration.test.ts integration/workspace-agent/mail.integration.test.ts packages/domain/src/workspace-agents.test.ts integration/workspace-agent/workspace-chat.integration.test.ts
+CI=1 GOMAXPROCS=1 pnpm exec vitest run --maxWorkers=1 --minWorkers=1 integration/workspace-agent/conversation.integration.test.ts
+pnpm exec biome check apps/api/src/finance-channel-copy.integration.test.ts integration/workspace-agent/workspace-chat.integration.test.ts
+```
+
+The host rejected mismatched grants. Incompatible stored schedules stayed out of setup and
+returned 404 for turns and instructions. Reconnect, replay, cross-owner cursor rejection and
+Finance transcript isolation passed with these guards. No live backfill or reader cutover.
+Tracking policy remains with [PR #575 — Markdown tracking](https://github.com/coopersully/personal-os/pull/575).

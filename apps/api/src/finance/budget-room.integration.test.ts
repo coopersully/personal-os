@@ -1195,16 +1195,18 @@ describe.sequential("Canonical budget status category room", () => {
       observedRemainingCents: 9000,
       estimatedUsableCents: null,
     });
-    await database.db.insert(financeTransactionCoverage).values({
-      userId: f.owner.id,
-      accountId: f.account.id,
-      fromDate: "2026-10-01",
-      throughDate: "2026-10-31",
-      timezone: "America/New_York",
-      currencyCode: "USD",
-      evidenceRef: "verified-october",
-      recordedAt: now,
-    });
+    const certify = async (evidenceRef: string) =>
+      database.db.insert(financeTransactionCoverage).values({
+        userId: f.owner.id,
+        accountId: f.account.id,
+        fromDate: "2026-10-01",
+        throughDate: "2026-10-31",
+        timezone: "America/New_York",
+        currencyCode: "USD",
+        evidenceRef,
+        recordedAt: now,
+      });
+    await certify("verified-october");
     const carried = await service.getFinanceBudgetRollover(f.owner.id, "2026-10");
     expect(carried.close?.close).toMatchObject({
       carryOutCents: 3500,
@@ -1227,9 +1229,21 @@ describe.sequential("Canonical budget status category room", () => {
       .set({ allocationKey: "Groceries" })
       .where(eq(financeBudgetAllocations.budgetVersionId, f.budget.id));
     const changed = await transaction(f, { amount: 500, transactionDate: "2026-10-16" });
+    // A correction changes the statement it was reconciled against. Carry
+    // remains provisional until fresh coverage is confirmed, even after ABA.
+    expect(await service.getFinanceBudgetRollover(f.owner.id)).toMatchObject({
+      carriedIntoCurrent: { lines: [] },
+      provisionalCarry: { lines: [{ key: "Groceries", cents: 3000 }] },
+    });
+    await certify("corrected-october");
     const corrected = await service.getFinanceBudgetRollover(f.owner.id);
     expect(corrected.carriedIntoCurrent.lines).toMatchObject([{ key: "Groceries", cents: 3000 }]);
     await database.db.delete(financeTransactions).where(eq(financeTransactions.id, changed.id));
+    expect(await service.getFinanceBudgetRollover(f.owner.id)).toMatchObject({
+      carriedIntoCurrent: { lines: [] },
+      provisionalCarry: { lines: [{ key: "Groceries", cents: 3500 }] },
+    });
+    await certify("restored-october");
     expect(
       (await service.getFinanceBudgetRollover(f.owner.id)).carriedIntoCurrent.lines,
     ).toMatchObject([{ key: "Groceries", cents: 3500 }]);

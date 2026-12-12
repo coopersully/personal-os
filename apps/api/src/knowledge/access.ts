@@ -734,7 +734,7 @@ export type KnowledgeEffectiveDisclosure = {
 type ReferenceState = { revision: KnowledgeRevision; projection: DisclosureProjection };
 /**
  * Disclosure results one caller may reuse within one transaction, for example across every
- * candidate of a core or search pass. Entries are keyed by record and by the options that
+ * candidate of a core or search pass. Entries are keyed by revision and by the options that
  * change the result, so a cached answer is always the one a fresh call would compute.
  */
 export type KnowledgeDisclosureCache = Map<string, DisclosureProjection>;
@@ -980,6 +980,7 @@ export function createKnowledgeAccess(now: () => Date) {
     // Ordinary links change only the listed links; retrieval changes how support is dated.
     const cacheKey = [
       snapshot.id.toLowerCase(),
+      snapshot.revision,
       options.includeOrdinaryLinks === false ? "sources" : "links",
       options.retrieval ? "retrieval" : "read",
     ].join("|");

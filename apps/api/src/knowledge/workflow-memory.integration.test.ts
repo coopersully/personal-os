@@ -34,6 +34,12 @@ import { registerFinanceRoutes } from "../routes/finances.js";
 import { registerMailStewardshipRoutes } from "../routes/mail-stewardship.js";
 import { hashToken } from "../security.js";
 import type { AppEnv, Principal } from "../types.js";
+import {
+  createKnowledgeAccess,
+  createKnowledgeDisclosureCache,
+  ownedUsageRevisions,
+  projectKnowledgeRevision,
+} from "./access.js";
 import { createKnowledgeContextService } from "./context-service.js";
 import { createKnowledgeLifecycleService } from "./lifecycle-service.js";
 import { createKnowledgeRecordService } from "./record-service.js";
@@ -398,6 +404,61 @@ describe("workspace workflow memory", () => {
       .set({ scopes: ["knowledge:read"] })
       .where(eq(accessTokens.id, next.actorId));
     await expect(f.context.recordUse(next, report)).rejects.toMatchObject({ code: "forbidden" });
+  });
+
+  it("keeps disclosure specific to each revision in a shared Dream pass", async () => {
+    const f = await setUp();
+    const host = await f.agent(["knowledge:read"]);
+    const saved = await f.save(fact("Preference"));
+    const lifecycle = createKnowledgeLifecycleService(config());
+    for (const [revision, sensitivity] of [
+      [1, "sensitive"],
+      [2, "standard"],
+    ] as const) {
+      await lifecycle.mutate(f.owner, {
+        action: "set_sensitivity",
+        sensitivity,
+        recordId: saved.id,
+        expectedRevision: revision,
+        mutationKey: randomUUID(),
+      });
+    }
+    await database.db.transaction(async (tx) => {
+      const access = createKnowledgeAccess(now);
+      await access.admit(tx, host, ["knowledge:read"], "read");
+      const checked = createKnowledgeDisclosureCache();
+      const rows = await ownedUsageRevisions(
+        tx,
+        host.userId,
+        [1, 2].map((revision) => ({ id: saved.id, revision })),
+      );
+      expect(rows).toHaveLength(2);
+      for (const row of rows) {
+        const result = await access.retrievalDisclosure(
+          tx,
+          host,
+          projectKnowledgeRevision(row),
+          checked,
+        );
+        expect(result).toMatchObject({
+          state: "available",
+          projection: { effectiveSensitivity: row.revision === 1 ? "standard" : "sensitive" },
+        });
+      }
+    });
+  });
+
+  it("limits workflow usage signals to readers with the workspace grant", async () => {
+    const f = await setUp();
+    await f.save(fact("Shared"));
+    const host = await f.agent(["knowledge:read", "mail:read"]);
+    const limited = await f.agent(["knowledge:read"]);
+    await f.context.workflowSection(host, { workspace: "mail", purpose: "communication" });
+    await f.context.context(host, { workspace: "mail", purpose: "communication" });
+    expect((await f.context.dream(limited, {})).items).toMatchObject([
+      { usage: { surfaced30d: 0 } },
+    ]);
+    expect((await f.context.dream(host, {})).items).toMatchObject([{ usage: { surfaced30d: 2 } }]);
   });
 
   it("finance_start_includes_workspace_memory", async () => {

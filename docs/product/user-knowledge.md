@@ -173,7 +173,7 @@ For other outcomes, call `record_memory_use` with the consulted revisions, purpo
 stable outcome UUID. The same authorization connection can retry an outcome across token
 refresh without increasing counts. Separate connections have independent outcome IDs. Every
 attempt must still have access to all referenced revisions. Attaching references to Finance cards
-also requires `knowledge:read` and `knowledge:write`. Reusing it with different references
+also requires `knowledge:read` and `knowledge:write`. Reusing the outcome UUID with different references
 or purpose is a conflict. A stale application means a newer revision already existed when the
 report arrived. Reports are account-scoped and Dream checks historical disclosure before showing
 usage across revisions. Purging the underlying revisions also purges their receipts.

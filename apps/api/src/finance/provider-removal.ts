@@ -10,6 +10,7 @@ import {
   financeTransactions,
 } from "@personal-os/database";
 import { and, eq, inArray, isNull, or, sql } from "drizzle-orm";
+import { reimbursementTimezone } from "../finance-reimbursement-eligibility.js";
 import { deriveReimbursementStatus } from "../finance-reimbursement-service.js";
 import { activeLinks, retireLedgerEvents } from "./ledger-relationships.js";
 
@@ -46,27 +47,102 @@ export async function retireBankTransactions(
     .returning({ id: evidence.id, group: evidence.transferGroupId });
   if (!archived.length) return 0;
   const removed = archived.map((row) => row.id);
+  const retired = await retireBankLinks(tx, userId, archived, at, "provider_removed");
+  // Preserve the same review snapshot as a physical source deletion.
+  await tx.execute(sql`select public.finance_archive_transaction_reviews(t.user_id, t.id)
+    from finance_transactions t where t.user_id = ${userId} and t.id in ${removed}
+    and exists (select 1 from finance_review_cases r where r.user_id=t.user_id and r.transaction_id=t.id)`);
+  await tx
+    .delete(financeReviewCases)
+    .where(
+      and(
+        eq(financeReviewCases.userId, userId),
+        inArray(financeReviewCases.transactionId, removed),
+      ),
+    );
+  const allocations = await tx
+    .update(financeTransactionAllocations)
+    .set({ state: "invalidated", invalidatedAt: at, updatedAt: at })
+    .where(
+      and(
+        eq(financeTransactionAllocations.userId, userId),
+        inArray(financeTransactionAllocations.transactionId, removed),
+        eq(financeTransactionAllocations.state, "active"),
+      ),
+    )
+    .returning({ id: financeTransactionAllocations.id });
+  const allocationIds = allocations.map((row) => row.id);
+  const settlements = await releaseBankReceipts(tx, userId, removed, allocationIds, at, "removal");
+  await tx
+    .update(attentionItems)
+    .set({
+      status: "resolved",
+      source: null,
+      relatedEntityType: null,
+      relatedEntityId: null,
+      version: sql`${attentionItems.version}+1`,
+      updatedAt: at,
+    })
+    .where(
+      and(
+        eq(attentionItems.userId, userId),
+        eq(attentionItems.domain, "finances"),
+        eq(attentionItems.relatedEntityType, "finance_transaction"),
+        inArray(attentionItems.relatedEntityId, removed),
+      ),
+    );
+  // A disappeared transaction invalidates an occurrence or reflected balance
+  // through the live reader. Notify only for sources with dependent evidence.
+  const linked = await tx.execute(sql`select 1 from finance_balance_inclusions
+    where user_id = ${userId} and transaction_id in ${removed}
+    union all select 1 from finance_occurrence_match_events m
+    left join finance_transaction_allocations a on a.id=m.allocation_id and a.user_id=m.user_id
+    where m.user_id = ${userId} and (m.income_transaction_id in ${removed} or a.transaction_id in ${removed})
+    limit 1`);
+  if (retired || settlements.affected || linked.rows.length)
+    await tx.insert(attentionItems).values({
+      userId,
+      domain: "finances",
+      kind: "follow_up",
+      importance: "high",
+      title: "Review a bank correction",
+      summary:
+        "Your bank removed activity used in linked transactions, a reimbursement or Cash Flow. Check the affected records before relying on the previous amounts.",
+    });
+  return archived.length;
+}
+
+type BankWriter = Pick<Database, "select" | "update" | "insert" | "delete" | "execute">;
+
+// The legacy split children are synthetic postings. Retiring only their link
+// would count the children alongside the new posting or outlive a removal.
+// Roll back the whole provider page so repair can still verify that history.
+export class UnrepairedBankSplitError extends Error {}
+
+async function retireBankLinks(
+  tx: BankWriter,
+  userId: string,
+  archived: { id: string; group: string | null }[],
+  at: Date,
+  reason: "provider_removed" | "provider_corrected",
+) {
+  const removed = archived.map((row) => row.id);
   // Archive every version of an affected current event together. Leaving old
   // versions live would resurrect a superseded decision in "latest" readers.
   // A historical pointer to a removed leg never retires an unrelated new pair.
   const affected = await activeLinks(tx, userId, removed);
+  if (affected.some((link) => link.relationship === "split")) throw new UnrepairedBankSplitError();
   const events = affected.map((item) => item.economicEventId);
   const groups = archived.flatMap((item) => (item.group ? [item.group] : []));
   if (events.length) {
-    const { history, memberships } = await retireLedgerEvents(
-      tx,
-      userId,
-      events,
-      at,
-      "provider_removed",
-    );
+    const { history, memberships } = await retireLedgerEvents(tx, userId, events, at, reason);
     await tx.insert(auditEvents).values(
       events.map((eventId) => ({
         userId,
         actorId: "finance-provider-sync",
         actorType: "system" as const,
         action: "finance.relationship_retired",
-        requestId: "provider-removal:" + eventId,
+        requestId: `${reason === "provider_removed" ? "provider-removal" : "provider-correction"}:${eventId}`,
         entityType: "finance_economic_event",
         entityId: eventId,
         before: {
@@ -79,8 +155,8 @@ export async function retireBankTransactions(
         },
         after: {
           state: "retired",
-          reason: "provider_removed",
-          removed: affected
+          reason,
+          [reason === "provider_removed" ? "removed" : "corrected"]: affected
             .find((item) => item.economicEventId === eventId)
             ?.transactionIds.filter((id) => removed.includes(id)),
         },
@@ -118,113 +194,136 @@ export async function retireBankTransactions(
         })
         .where(and(eq(t.userId, userId), inArray(t.transferGroupId, groups)));
   }
-  // Preserve the same review snapshot as a physical source deletion.
-  await tx.execute(sql`select public.finance_archive_transaction_reviews(t.user_id, t.id)
-    from finance_transactions t where t.user_id = ${userId} and t.id in ${removed}
-    and exists (select 1 from finance_review_cases r where r.user_id=t.user_id and r.transaction_id=t.id)`);
-  await tx
-    .delete(financeReviewCases)
-    .where(
-      and(
-        eq(financeReviewCases.userId, userId),
-        inArray(financeReviewCases.transactionId, removed),
-      ),
-    );
+  return events.length > 0 || groups.length > 0;
+}
+
+/** Keep the bank row and unrelated owner choices. Undo only the settlements
+ * that relied on the old amount, denomination, sign or posted state. The
+ * provider page holds the same topology lock as the link and receipt writers. */
+export async function invalidateBankSettlements(
+  tx: BankWriter,
+  before: typeof financeTransactions.$inferSelect,
+  allocationIds: string[],
+  at: Date,
+) {
+  const { userId } = before;
+  const linked = await retireBankLinks(
+    tx,
+    userId,
+    [{ id: before.id, group: before.transferGroupId }],
+    at,
+    "provider_corrected",
+  );
+  const settlements = await releaseBankReceipts(
+    tx,
+    userId,
+    [before.id],
+    allocationIds,
+    at,
+    "correction",
+  );
+  if (!linked && !settlements.affected) return null;
+  await tx.insert(attentionItems).values({
+    userId,
+    domain: "finances",
+    kind: "follow_up",
+    importance: "high",
+    title: "Review a bank correction",
+    summary:
+      "Your bank changed a transaction used in a reimbursement or a linked payment. Check the corrected amount and related records.",
+    relatedEntityType: "finance_transaction",
+    relatedEntityId: before.id,
+  });
+  return settlements;
+}
+
+// A removed expense is no longer available to manual unmatch. Release its
+// credits in the same transaction, preserving the match evidence in the audit.
+async function releaseBankReceipts(
+  tx: BankWriter,
+  userId: string,
+  transactionIds: string[],
+  allocationIds: string[],
+  at: Date,
+  reason: "correction" | "removal",
+) {
+  const sources = allocationIds.length
+    ? await tx
+        .select({ id: financeReimbursements.id })
+        .from(financeReimbursements)
+        .where(
+          and(
+            eq(financeReimbursements.userId, userId),
+            inArray(financeReimbursements.allocationId, allocationIds),
+            sql`(${financeReimbursements.cancelledAt} is null or ${financeReimbursements.receivedAmount}>0)`,
+          ),
+        )
+    : [];
+  const sourceIds = sources.map((row) => row.id);
+  // Release a changed credit only from its own claims. A changed expense
+  // invalidates every receipt attached to that old allocation.
   const released = await tx
     .delete(financeReimbursementMatches)
     .where(
       and(
         eq(financeReimbursementMatches.userId, userId),
-        inArray(financeReimbursementMatches.creditTransactionId, removed),
-      ),
-    )
-    .returning({
-      id: financeReimbursementMatches.reimbursementId,
-      amount: financeReimbursementMatches.amount,
-    });
-  const releasedByClaim = new Map<string, number>();
-  for (const row of released)
-    releasedByClaim.set(row.id, (releasedByClaim.get(row.id) ?? 0) + row.amount);
-  const allocations = await tx
-    .update(financeTransactionAllocations)
-    .set({ state: "invalidated", invalidatedAt: at, updatedAt: at })
-    .where(
-      and(
-        eq(financeTransactionAllocations.userId, userId),
-        inArray(financeTransactionAllocations.transactionId, removed),
-        eq(financeTransactionAllocations.state, "active"),
-      ),
-    )
-    .returning({ id: financeTransactionAllocations.id });
-  const allocationIds = allocations.map((row) => row.id);
-  const claims = await tx
-    .select()
-    .from(financeReimbursements)
-    .where(
-      and(
-        eq(financeReimbursements.userId, userId),
         or(
-          inArray(financeReimbursements.id, [...releasedByClaim.keys()]),
-          inArray(financeReimbursements.allocationId, allocationIds),
+          inArray(financeReimbursementMatches.creditTransactionId, transactionIds),
+          inArray(financeReimbursementMatches.reimbursementId, sourceIds),
         ),
       ),
     )
-    .orderBy(financeReimbursements.id)
-    .for("update");
-  for (const claim of claims) {
-    const remainder = claim.receivedAmount - (releasedByClaim.get(claim.id) ?? 0);
-    const receivedAmount = Math.max(0, remainder);
-    const status =
-      !claim.cancelledAt && (remainder < 0 || allocationIds.includes(claim.allocationId))
-        ? ("needs_input" as const)
-        : deriveReimbursementStatus({
-            now: at,
-            expectedCents: claim.expectedAmount,
-            receivedCents: receivedAmount,
-            cancelledAt: claim.cancelledAt,
-            dueDate: claim.dueDate,
-            status: claim.status,
-          });
-    await tx
-      .update(financeReimbursements)
-      .set({ receivedAmount, status, revision: claim.revision + 1, updatedAt: at })
-      .where(and(eq(financeReimbursements.userId, userId), eq(financeReimbursements.id, claim.id)));
+    .returning();
+  const claimIds = [...new Set([...sourceIds, ...released.map((row) => row.reimbursementId)])];
+  const claims = claimIds.length
+    ? await tx
+        .select()
+        .from(financeReimbursements)
+        .where(
+          and(
+            eq(financeReimbursements.userId, userId),
+            inArray(financeReimbursements.id, claimIds),
+          ),
+        )
+        .orderBy(financeReimbursements.id)
+        .for("update")
+    : [];
+  if (claims.length) {
+    const timezone = await reimbursementTimezone(tx, userId);
+    for (const claim of claims) {
+      const receipts = released.filter((row) => row.reimbursementId === claim.id);
+      const remaining = claim.receivedAmount - receipts.reduce((sum, row) => sum + row.amount, 0);
+      const receivedAmount = Math.max(0, remaining);
+      const status =
+        !claim.cancelledAt && (remaining < 0 || sourceIds.includes(claim.id))
+          ? ("needs_input" as const)
+          : deriveReimbursementStatus({
+              now: at,
+              timezone,
+              expectedCents: claim.expectedAmount,
+              receivedCents: receivedAmount,
+              cancelledAt: claim.cancelledAt,
+              dueDate: claim.dueDate,
+              status: claim.status,
+            });
+      await tx
+        .update(financeReimbursements)
+        .set({ receivedAmount, status, revision: claim.revision + 1, updatedAt: at })
+        .where(
+          and(eq(financeReimbursements.userId, userId), eq(financeReimbursements.id, claim.id)),
+        );
+      await tx.insert(auditEvents).values({
+        userId,
+        actorId: "finance-provider-sync",
+        actorType: "system",
+        action: `finance.reimbursement_bank_${reason}`,
+        requestId: `provider-${reason}:${claim.id}:${claim.revision}`,
+        entityType: "finance_reimbursement",
+        entityId: claim.id,
+        before: { receivedAmount: claim.receivedAmount, status: claim.status, receipts },
+        after: { receivedAmount, status, allocationId: claim.allocationId },
+      });
+    }
   }
-  await tx
-    .update(attentionItems)
-    .set({
-      status: "resolved",
-      source: null,
-      relatedEntityType: null,
-      relatedEntityId: null,
-      version: sql`${attentionItems.version}+1`,
-      updatedAt: at,
-    })
-    .where(
-      and(
-        eq(attentionItems.userId, userId),
-        eq(attentionItems.domain, "finances"),
-        eq(attentionItems.relatedEntityType, "finance_transaction"),
-        inArray(attentionItems.relatedEntityId, removed),
-      ),
-    );
-  // A disappeared transaction invalidates an occurrence or reflected balance
-  // through the live reader. Notify only for sources with dependent evidence.
-  const linked = await tx.execute(sql`select 1 from finance_balance_inclusions
-    where user_id = ${userId} and transaction_id in ${removed}
-    union all select 1 from finance_occurrence_match_events m
-    left join finance_transaction_allocations a on a.id=m.allocation_id and a.user_id=m.user_id
-    where m.user_id = ${userId} and (m.income_transaction_id in ${removed} or a.transaction_id in ${removed})
-    limit 1`);
-  if (events.length || groups.length || claims.length || linked.rows.length)
-    await tx.insert(attentionItems).values({
-      userId,
-      domain: "finances",
-      kind: "follow_up",
-      importance: "high",
-      title: "Review a bank correction",
-      summary:
-        "Your bank removed activity used in linked transactions, a reimbursement or Cash Flow. Check the affected records before relying on the previous amounts.",
-    });
-  return archived.length;
+  return { affected: claims.length > 0, invalidateAllocation: sourceIds.length > 0 };
 }

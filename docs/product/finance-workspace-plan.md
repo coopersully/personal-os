@@ -1,5 +1,7 @@
 # Finance MVP specification
 
+The [Finance reliability specification](../implementation/specs/2026-12-11-finance-reliability.md) defines the target for the [workspace audit](finance-workspace-audit.md). Its [verification plan](../implementation/plans/2026-12-11-finance-reliability.md) covers the rollout and recovery tests.
+
 > October 18 Finance experience revision: the consolidated [design](../implementation/specs/2026-10-18-finance-experience-design.md)
 > and [implementation plan](../implementation/plans/2026-10-18-finance-experience.md) define the target for setup,
 > Spending, Chat, Automations, Activity, and manual workflow coverage. They supersede conflicting

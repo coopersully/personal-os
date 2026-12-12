@@ -1,4 +1,8 @@
-import { idSchema } from "@personal-os/domain";
+import {
+  automationHostRegistrationInputSchema,
+  financeAnswerBindingInputSchema,
+  idSchema,
+} from "@personal-os/domain";
 import type { Hono } from "hono";
 import { z } from "zod";
 import type { createAutomationHostService } from "../automation-host-service.js";
@@ -95,10 +99,8 @@ export function registerAutomationHostRoutes({
     ),
   );
   app.post("/v1/automation-hosts/answers/:id/bind", async (c) => {
-    const input = await parseBody(c, z.object({ scheduleId: idSchema }).strict());
-    return c.json(
-      await hosts.bindAnswer(c.get("principal"), id(c.req.param("id")), input.scheduleId),
-    );
+    const input = await parseBody(c, financeAnswerBindingInputSchema);
+    return c.json(await hosts.bindAnswer(c.get("principal"), id(c.req.param("id")), input));
   });
   app.get("/v1/automation-hosts/runs", async (c) =>
     c.json(await hosts.hostRuns(c.get("principal"))),
@@ -127,7 +129,11 @@ export function registerAutomationHostRoutes({
   app.get("/v1/automation-hosts", async (c) => c.json(await hosts.list(c.get("principal"))));
   app.post("/v1/automation-hosts", async (c) =>
     c.json(
-      await hosts.create(c.get("principal"), await parseBody(c, z.unknown()), c.get("requestId")),
+      await hosts.create(
+        c.get("principal"),
+        await parseBody(c, automationHostRegistrationInputSchema),
+        c.get("requestId"),
+      ),
     ),
   );
   app.post("/v1/automation-hosts/:id/bind", async (c) =>

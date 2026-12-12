@@ -218,12 +218,13 @@ Maintenance reconciles sources, applies authorized bookkeeping, evaluates the pl
 questions, and verifies its result. It can cover outstanding work, a bounded period or an exact
 owned target. Repeated invocation resumes compatible work; it never duplicates economic effects.
 
-Budget activation and changes to the active budget always require the person's explicit approval
-of the exact proposal. This October 18 decision supersedes the earlier optional automatic budget
-revision allowance. Agents may prepare proposals, but confidence, global bypass, or a previously
-approved adjustment policy cannot substitute for approval of this change. Preserve the baseline
-and do not silently normalize overspending by changing it. Existing policy records remain history;
-the runtime enforcement of this revised target must be verified before claiming it is shipped.
+Budget activation and changes apply only to the exact prepared version. The current
+[Finance approval policy](../design/pages/finances.md#accepted-direction-approvals-and-finance-activity)
+supersedes the October 18 human-only rule. Without standing approval the owner must approve the
+exact change. With persisted review bypass enabled, an agent with current `finances:write`
+and `finances:execute` grants can approve that change under the same evidence checks.
+Record the actual approver. Preserve the baseline and never silently normalize overspending.
+Earlier policy records and already issued host prompts remain immutable history.
 
 A monthly comparison additionally needs an explicit currency, complete account universe, calendar
 month and timezone, and stable allocation identity and amounts. Present this review only when that
@@ -252,7 +253,7 @@ policy limits and previews do not authorize automatic budget changes.
 A rule stays inactive until an exact preview exposes matches, non-matches, consequences, conflicts,
 authority and disable/recovery. A factual answer, setup completion or global bypass never activates
 it. Read-only agents may explain/propose; mutation execution follows the same domain authority
-through every channel. Budget changes require per-proposal human approval through every channel.
+through every channel. The exact budget approval policy above applies through every channel.
 
 ### F5 — Resolve outstanding work once
 

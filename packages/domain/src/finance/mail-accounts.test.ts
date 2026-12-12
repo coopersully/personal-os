@@ -294,13 +294,20 @@ describe("matching a find against linked accounts", () => {
     expect(financeMailAccountIsLinked({ institutionKey: "chase", last4: "0001" }, linked)).toBe(
       false,
     );
-    expect(financeMailAccountIsLinked({ institutionKey: "chase", last4: null }, linked)).toBe(true);
+    expect(financeMailAccountIsLinked({ institutionKey: "chase", last4: null }, linked)).toBe(
+      false,
+    );
     expect(financeMailAccountIsLinked({ institutionKey: "citi", last4: null }, linked)).toBe(false);
     expect(
       financeMailAccountIsLinked({ institutionKey: "chase", last4: "0001" }, [
         { institution: "Chase", mask: null },
       ]),
-    ).toBe(true);
+    ).toBe(false);
+    expect(
+      financeMailAccountIsLinked({ institutionKey: "chase", last4: "4821", kind: "savings" }, [
+        { ...linked[0], institution: "Chase", mask: "4821", kind: "credit_card" },
+      ]),
+    ).toBe(false);
     // A bank known only by its website is matched by the key its domain gave it.
     const own = [
       {

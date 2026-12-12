@@ -1263,3 +1263,36 @@ it("creates categories only for the authenticated human with write access", asyn
   expect((await send({ name: "Hobbies" })).status).toBe(403);
   expect(createCategory).toHaveBeenCalledTimes(1);
 });
+
+it("permits Finance read without Mail and demands separate scope on receipt search", async () => {
+  const app = new Hono<AppEnv>();
+  const scopes = new Set<AccessScope>(["finances:read"]);
+  app.use("*", async (c, next) => {
+    c.set("principal", { actorId: id, actorType: "user", userId: id, scopes });
+    await next();
+  });
+  app.onError(errorResponse);
+  const reviewReceipt = vi.fn(async () => ({}));
+  registerFinanceRoutes({
+    app,
+    finances: { reviewReceipt } as unknown as ReturnType<typeof createFinanceService>,
+    financeMaintenance: {} as FinanceMaintenanceService,
+    financeStatus: {} as FinanceStatusService,
+    mutationContext: (c) => ({ principal: c.get("principal"), requestId: "receipt" }),
+  });
+  const call = (searchMail: boolean) =>
+    app.request(`/v1/finances/transactions/${id}/receipt-review`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ searchMail, mailAccountIds: [id] }),
+    });
+  const response = await call(false);
+  expect(response.status).toBe(200);
+  expect(response.headers.get("cache-control")).toBe("no-store");
+  expect((await call(true)).status).toBe(403);
+  scopes.add("mail:read");
+  expect((await call(true)).status).toBe(200);
+  scopes.delete("finances:read");
+  expect((await call(false)).status).toBe(403);
+  expect(reviewReceipt).toHaveBeenCalledTimes(2);
+});

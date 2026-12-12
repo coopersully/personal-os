@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { idSchema, isoDateTimeSchema } from "../common.js";
+import { financePlanningEvidenceCurrencySchema } from "./planning-evidence.js";
 import {
   type FinanceLeftToSpend,
   type FinanceSetupVerdict,
@@ -58,6 +59,7 @@ export const financeGlanceSchema = z.object({
       name: z.string(),
       amountCents: centsSchema,
       dueDate: isoDateSchema,
+      currencyCode: z.string().optional(),
       coveredBeforePayday: z.boolean().nullable(),
     })
     .nullable(),
@@ -195,6 +197,8 @@ export function projectFinanceGlanceVerdict(
     return cantTell("syncing", "nohmi is still syncing your accounts");
   const verdict = input.leftToSpend.verdict;
   if (verdict.state === "unknown") return cantTell(verdict.reason, unknownReasons[verdict.reason]);
+  if (!financePlanningEvidenceCurrencySchema.safeParse(currencyCode).success)
+    return cantTell("mixed_currency", unknownReasons.mixed_currency);
   const when = financeGlanceDayWords(verdict.untilDate, input.asOf);
   const leftToSpend = { amountCents: verdict.amountCents, untilDate: verdict.untilDate };
   if (verdict.amountCents >= 0)
@@ -262,11 +266,14 @@ export function projectFinanceGlanceLeftToSpend(
       ? "ready"
       : "syncing";
   const currencies = new Set(
-    accounts.map((account) => account.currencyCode).filter((code): code is string => !!code),
+    accounts.map(
+      (account) =>
+        financePlanningEvidenceCurrencySchema.safeParse(account.currencyCode).data ?? null,
+    ),
   );
   const currencyCode = currencies.size === 1 ? ([...currencies][0] ?? null) : null;
   let verdict: FinanceSetupVerdict;
-  if (currencies.size > 1) verdict = { state: "unknown", reason: "mixed_currency" };
+  if (accounts.length && !currencyCode) verdict = { state: "unknown", reason: "mixed_currency" };
   else if (!input.horizon || input.horizon < input.asOf)
     verdict = { state: "unknown", reason: "no_payday" };
   else if (!accounts.length)
@@ -346,8 +353,9 @@ export function selectFinanceGlanceCategories(
  */
 export function selectFinanceGlanceNextBill(
   leftToSpend: Pick<FinanceLeftToSpend, "bills">,
-  verdict: Pick<FinanceGlanceVerdict, "leftToSpend">,
+  verdict: Pick<FinanceGlanceVerdict, "leftToSpend"> & { currencyCode?: string | null },
   asOf: string,
+  billCurrencies: ReadonlyMap<string, string | null>,
 ): FinanceGlance["nextBill"] {
   const horizon = new Date((dayNumber(asOf) + 400) * 86_400_000).toISOString().slice(0, 10);
   const next = leftToSpend.bills
@@ -360,8 +368,13 @@ export function selectFinanceGlanceNextBill(
       (a, b) => a.dueDate.localeCompare(b.dueDate) || a.bill.name.localeCompare(b.bill.name),
     )[0];
   if (!next) return null;
-  const left = verdict.leftToSpend;
+  const currencyCode = financePlanningEvidenceCurrencySchema.safeParse(
+    billCurrencies.get(next.bill.id),
+  ).data;
+  if (!currencyCode) return null;
+  const left = verdict.currencyCode === currencyCode ? verdict.leftToSpend : null;
   return {
+    currencyCode,
     name: next.bill.name,
     amountCents: next.bill.amountCents,
     dueDate: next.dueDate,

@@ -1789,17 +1789,21 @@ it("looks in Mail for missed accounts, links one and marks another with an Undo"
   let finish: (value: unknown) => void = () => {};
   h.api.scanFinanceMailAccounts.mockReturnValue(new Promise((resolve) => (finish = resolve)));
   mount();
+  await screen.findByText("Check Mail");
+  screen.getByText(/sender, mailbox, date, a thread reference/);
+  expect(h.api.scanFinanceMailAccounts).not.toHaveBeenCalled();
+  press("Check Mail");
   await screen.findByText("Looking in Mail…");
   expect(button("Continue").disabled).toBe(true);
   finish({ mailConnected: true, finds: [card, savings] });
-  await screen.findByText("Your Mail has 2 accounts that aren’t linked.");
+  await screen.findByText("2 possible accounts to check.");
   screen.getByText("Chase ••9911");
   screen.getByText("Credit card · from alerts@chase.com on Nov 9");
 
   // Linking a bank answers its own find: the list is read again after Plaid.
   h.api.getFinanceMailAccounts.mockResolvedValueOnce({ mailConnected: true, finds: [savings] });
   fireEvent.click(screen.getAllByRole("button", { name: "Link it" })[0] as HTMLElement);
-  await screen.findByText("Your Mail has 1 account that isn’t linked.");
+  await screen.findByText("1 possible account to check.");
   expect(h.link).toHaveBeenCalledWith();
   expect(h.api.answerFinanceMailAccount).not.toHaveBeenCalled();
 
@@ -1807,7 +1811,7 @@ it("looks in Mail for missed accounts, links one and marks another with an Undo"
     find: { ...savings, revision: 2, answer: "closed" },
   });
   press("Closed");
-  await screen.findByText("Nothing missing.");
+  await screen.findByText("No more accounts found in the mail we checked.");
   expect(h.api.answerFinanceMailAccount).toHaveBeenCalledWith(id(81), {
     revision: 1,
     answer: "closed",
@@ -1826,7 +1830,7 @@ it("looks in Mail for missed accounts, links one and marks another with an Undo"
   });
   options.action.onClick();
   options.action.onClick();
-  await screen.findByText("Your Mail has 1 account that isn’t linked.");
+  await screen.findByText("1 possible account to check.");
   expect(h.api.answerFinanceMailAccount).toHaveBeenLastCalledWith(id(81), {
     revision: 2,
     answer: null,
@@ -1848,12 +1852,14 @@ it("offers a retry or a skip when Mail can't be searched, and skips the page wit
     .mockRejectedValueOnce(rejection(503, "Couldn’t search Mail right now."))
     .mockResolvedValueOnce({ mailConnected: true, finds: [] });
   mount();
+  await screen.findByText("Check Mail");
+  press("Check Mail");
   await screen.findByText("Look in Mail for accounts you haven’t linked?");
   expect(h.error).toHaveBeenCalledWith(
     "Couldn’t look in Mail. Check your connection and try again.",
   );
   press("Try again");
-  await screen.findByText("Nothing missing.");
+  await screen.findByText("No more accounts found in the mail we checked.");
   press("Continue");
   await screen.findByText("Draft");
   expectNoInlineResult();
@@ -1865,6 +1871,8 @@ it("offers a retry or a skip when Mail can't be searched, and skips the page wit
   });
   h.api.scanFinanceMailAccounts.mockRejectedValueOnce(rejection(409, "Busy."));
   mount();
+  await screen.findByText("Check Mail");
+  press("Check Mail");
   await screen.findByText("Look in Mail for accounts you haven’t linked?");
   expect(h.error).toHaveBeenLastCalledWith("Couldn’t look in Mail. Busy.");
   press("Skip");
@@ -1885,6 +1893,8 @@ it("keeps a find whose answer wasn't confirmed and re-reads after a conflict", a
     .mockRejectedValueOnce(new TypeError("Network request failed"))
     .mockRejectedValueOnce(rejection(409, "This changed since it was shown. Check again."));
   mount();
+  await screen.findByText("Check Mail");
+  press("Check Mail");
   await screen.findByText("Chase ••9911");
   press("Not mine");
   await waitFor(() =>
@@ -1971,6 +1981,8 @@ it("shows a running look's progress, adds finds as they arrive and names a faile
       ]),
     });
     mount();
+    await screen.findByText("Check Mail");
+    press("Check Mail");
     await screen.findByText("Looked through 340 of about 1,200 emails in iCloud Mail");
     screen.getByText("Looking in Mail…");
     screen.getByText("Starting on Gmail…");
@@ -1984,7 +1996,7 @@ it("shows a running look's progress, adds finds as they arrive and names a faile
       scan: look("running", [failed, mailbox(91, "icloud", { examined: 700, total: 1_200 })], 1),
     });
     await held.poll();
-    await screen.findByText("Your Mail has 1 account that isn’t linked.");
+    await screen.findByText("1 possible account to check.");
     screen.getByText("Chase ••9911");
     screen.getByText("Looked through 700 of about 1,200 emails in iCloud Mail");
     expect(screen.queryByText(/emails in Gmail/)).toBeNull();
@@ -2001,6 +2013,8 @@ it("shows a running look's progress, adds finds as they arrive and names a faile
     });
     await held.poll();
     await screen.findByText("Leave one for now and nohmi asks again next time.");
+    screen.getByText("Gmail · Reconnect in Settings");
+    screen.getByText("Check Mail again");
     expect(screen.queryByText(/Looked through/)).toBeNull();
     expect(h.error).toHaveBeenCalledTimes(1);
     // A finished look isn't read again.
@@ -2027,6 +2041,8 @@ it("tells a lone mailbox's failure once, not again when the whole look then fail
       scan: look("running", [mailbox(90, "google")]),
     });
     mount();
+    await screen.findByText("Check Mail");
+    press("Check Mail");
     await screen.findByText("Starting on Gmail…");
     const failed = mailbox(90, "google", { state: "failed", failure: "reconnect" });
     h.api.getFinanceMailAccounts.mockResolvedValueOnce({
@@ -2067,6 +2083,8 @@ it("lets setup continue while the look runs and offers Try again when every mail
       scan: look("running", both),
     });
     mount();
+    await screen.findByText("Check Mail");
+    press("Check Mail");
     // Two of the same kind are told apart by address.
     await screen.findByText("Starting on Gmail (me@gmail.com)…");
     screen.getByText("Starting on Gmail (work@gmail.com)…");

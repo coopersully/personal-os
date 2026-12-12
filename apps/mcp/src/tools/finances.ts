@@ -214,7 +214,7 @@ export function registerFinanceTools(server: McpServer, api: PersonalOsApiClient
     {
       annotations: { openWorldHint: false, readOnlyHint: true },
       description:
-        "Review one ambiguous transaction with an explicit, bounded Mail receipt lookup. This never categorizes or creates a merchant rule; missing or conflicting evidence becomes a question for the person.",
+        "Read one ambiguous transaction. Only set searchMail=true with mail:read and explicit mailAccountIds selected by the person. This never categorizes or creates a merchant rule; missing or conflicting evidence becomes a question for the person.",
       inputSchema: { id, ...financeReceiptReviewInputSchema.shape },
       title: "Review Finance receipt evidence",
     },

@@ -267,6 +267,8 @@ export function registerFinanceRoutes({
     if (
       (context.req.method === "GET" && context.req.path === "/v1/finances/position") ||
       (context.req.method === "POST" &&
+        /^\/v1\/finances\/transactions\/[^/]+\/receipt-review$/.test(context.req.path)) ||
+      (context.req.method === "POST" &&
         [
           "/v1/finances/spending/transactions",
           "/v1/finances/categorizations/propose",
@@ -911,15 +913,16 @@ export function registerFinanceRoutes({
       ),
     ),
   );
-  app.post("/v1/finances/transactions/:id/receipt-review", async (context) =>
-    context.json({
-      review: await finances.reviewReceipt(
-        context.get("principal").userId,
-        context.req.param("id"),
-        await parseBody(context, financeReceiptReviewInputSchema),
-      ),
-    }),
-  );
+  app.post("/v1/finances/transactions/:id/receipt-review", async (context) => {
+    context.header("Cache-Control", "no-store");
+    const principal = context.get("principal");
+    const input = await parseBody(context, financeReceiptReviewInputSchema);
+    if (input.searchMail && !principal.scopes.has("mail:read"))
+      throw new AppError("forbidden", "Mail read access is required.");
+    return context.json({
+      review: await finances.reviewReceipt(principal, routeId(context), input),
+    });
+  });
   app.post("/v1/finances/transactions/:id/remove", async (context) => {
     const input = await parseBody(
       context,

@@ -5,6 +5,7 @@ import {
   accessTokens,
   attentionItems,
   auditEvents,
+  calendarAccounts,
   createDatabaseClient,
   type DatabaseClient,
   domainProfileApprovals,
@@ -35,6 +36,7 @@ import {
   financeTransactionRevisions,
   financeTransactions,
   goals,
+  mailThreads,
   migrateDatabase,
   sessions,
   users,
@@ -54,6 +56,7 @@ import { createFinanceActionService } from "./finance-action-service.js";
 import { createFinanceProviderItemService } from "./finance-provider-item-service.js";
 import { createFinanceService, financeCsvImportErrorMessage } from "./finance-service.js";
 import { createFinanceStatusService } from "./finance-status-service.js";
+import { createMailService } from "./mail-service.js";
 import { decryptJson, hashToken } from "./security.js";
 import { migrationsWithout } from "./test-migrations.js";
 import type { Principal } from "./types.js";
@@ -1031,7 +1034,8 @@ describe.sequential("finance service", () => {
       .insert(financeTransactions)
       .values({
         accountId: account.id,
-        amount: 4250,
+        amount: 1234,
+        currencyCode: "USD",
         direction: "expense",
         merchant: "Amazon",
         transactionDate: "2026-07-19",
@@ -1039,6 +1043,29 @@ describe.sequential("finance service", () => {
       })
       .returning();
     if (!transaction) throw new Error("Receipt failure transaction was not created.");
+    const userId = receiptOwner.id;
+    const db = database.db;
+    const [session] = await db
+      .insert(sessions)
+      .values({
+        userId,
+        tokenHash: crypto.randomUUID(),
+        expiresAt: new Date(now.getTime() + 3600000),
+      })
+      .returning();
+    const [mailbox] = await db
+      .insert(calendarAccounts)
+      .values({ userId, provider: "google", mailEnabled: true, label: "Receipts" })
+      .returning();
+    if (!mailbox || !session) throw new Error("Missing receipt fixture");
+    const principal: Principal = {
+      userId,
+      actorType: "user",
+      actorId: userId,
+      sessionId: session.id,
+      scopes: new Set(["mail:read", "finances:read"]),
+    };
+    const input = { searchMail: true, mailAccountIds: [mailbox.id], windowDays: 7 };
     const logs = vi.fn();
     const service = createFinanceService({
       db: database.db,
@@ -1049,9 +1076,9 @@ describe.sequential("finance service", () => {
       },
     });
 
-    await expect(
-      service.reviewReceipt(receiptOwner.id, transaction.id, { searchMail: true, windowDays: 7 }),
-    ).resolves.toMatchObject({ evidence: { status: "mail_disabled" } });
+    await expect(service.reviewReceipt(principal, transaction.id, input)).resolves.toMatchObject({
+      evidence: { status: "unavailable" },
+    });
     expect(logs).toHaveBeenCalledWith(
       expect.objectContaining({
         event: "finance_receipt_mail_search_failed",
@@ -1061,8 +1088,83 @@ describe.sequential("finance service", () => {
       }),
     );
     expect(JSON.stringify(logs.mock.calls)).not.toContain("private connector failure");
-  });
 
+    const mail = createMailService({
+      db,
+      now: () => now,
+      gateway: {} as never,
+      reviewSigningKey: "unused",
+    });
+    const search = vi.fn(mail.searchReceiptCandidates);
+    const review = createFinanceService({
+      db,
+      now: () => now,
+      searchReceiptCandidates: search,
+    }).reviewReceipt;
+    expect(
+      (await review(principal, transaction.id, { ...input, searchMail: false })).evidence.status,
+    ).toBe("not_requested");
+    await expect(
+      review({ ...principal, scopes: new Set(["finances:read"]) }, transaction.id, input),
+    ).rejects.toMatchObject({ code: "forbidden" });
+    await expect(
+      review(principal, transaction.id, { ...input, mailAccountIds: [] }),
+    ).rejects.toMatchObject({ code: "invalid_request" });
+    expect(search).not.toHaveBeenCalled();
+    const thread = (amount: string, age: number) => ({
+      userId,
+      accountId: mailbox.id,
+      provider: "google" as const,
+      remoteThreadId: crypto.randomUUID(),
+      subject: "Private",
+      snippet: "Secret",
+      bodyText: `Private Amazon receipt ${amount}`,
+      from: { name: null, address: "sender@example.org" },
+      receivedAt: new Date(now.getTime() - age),
+    });
+    await db
+      .insert(mailThreads)
+      .values(
+        Array.from({ length: 20 }, (_, i) =>
+          thread(["USD 12x34", "USD 1234", "EUR 12.34", "12.34", "USD 112.34"][i % 5] ?? "", i),
+        ),
+      );
+    expect((await review(principal, transaction.id, input)).evidence.status).toBe("no_match");
+    await db.insert(mailThreads).values(thread("USD 12.34", 1000));
+    const one = await review(principal, transaction.id, input);
+    expect(one.evidence).toMatchObject({
+      status: "matched",
+      nextAction: "review_evidence",
+      confidence: 0,
+    });
+    expect(JSON.stringify(one.evidence)).not.toMatch(/Private|Secret|sender/);
+    await db.insert(mailThreads).values(thread("12.34 USD", 2000));
+    expect((await review(principal, transaction.id, input)).evidence.status).toBe("conflicting");
+    search.mockImplementationOnce(async (...args) => {
+      const result = await mail.searchReceiptCandidates(...args);
+      await db
+        .update(calendarAccounts)
+        .set({ mailEnabled: false })
+        .where(eq(calendarAccounts.id, mailbox.id));
+      return result;
+    });
+    expect((await review(principal, transaction.id, input)).evidence).toMatchObject({
+      status: "mail_disabled",
+      matches: [],
+    });
+    await db
+      .update(calendarAccounts)
+      .set({ mailEnabled: true })
+      .where(eq(calendarAccounts.id, mailbox.id));
+    search.mockImplementationOnce(async (...args) => {
+      const result = await mail.searchReceiptCandidates(...args);
+      await db.delete(sessions).where(eq(sessions.id, session.id));
+      return result;
+    });
+    await expect(review(principal, transaction.id, input)).rejects.toMatchObject({
+      code: "forbidden",
+    });
+  });
   it("forecasts safe to spend from spending accounts, not savings or vaults", async () => {
     const [owner] = await database.db
       .insert(users)

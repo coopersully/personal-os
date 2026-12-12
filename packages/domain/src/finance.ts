@@ -794,6 +794,7 @@ export type FinanceTransaction = z.infer<typeof financeTransactionSchema>;
 
 export const financeReceiptReviewInputSchema = z.object({
   searchMail: z.boolean().default(false),
+  mailAccountIds: z.array(idSchema).min(1).max(20).optional(),
   windowDays: z.number().int().min(1).max(30).default(7),
 });
 export type FinanceReceiptReviewInput = z.infer<typeof financeReceiptReviewInputSchema>;
@@ -809,7 +810,14 @@ export const financeReceiptEvidenceSchema = z.object({
     )
     .max(20),
   nextAction: z.enum(["ask_person", "review_evidence", "safe_to_review"]),
-  status: z.enum(["conflicting", "mail_disabled", "not_requested", "no_match", "matched"]),
+  status: z.enum([
+    "conflicting",
+    "mail_disabled",
+    "unavailable",
+    "not_requested",
+    "no_match",
+    "matched",
+  ]),
   question: z.string().max(300),
 });
 export type FinanceReceiptEvidence = z.infer<typeof financeReceiptEvidenceSchema>;

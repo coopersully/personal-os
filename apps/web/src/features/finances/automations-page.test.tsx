@@ -149,6 +149,12 @@ it("registers only existing authorized connections and retains a failed draft wi
   await waitFor(() =>
     expect(toast.error).toHaveBeenCalledWith("Registration unavailable", { id: "notice" }),
   );
+  const first = api.createAutomationHostSchedule.mock.calls[0]?.[0].registrationId;
+  expect(first).toBeTruthy();
+  await user.click(screen.getByRole("button", { name: "Register expected schedule" }));
+  await waitFor(() =>
+    expect(api.createAutomationHostSchedule.mock.calls[1]?.[0]?.registrationId).toBe(first),
+  );
   expect(screen.getByLabelText("Name")).toHaveValue("My saved draft");
   expect(screen.queryByText("Registration unavailable")).not.toBeInTheDocument();
   expect(api.createAutomationHostSchedule).toHaveBeenCalledWith(

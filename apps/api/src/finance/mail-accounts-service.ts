@@ -70,8 +70,14 @@ export const financeMailScanTiming = {
   reuseFinishedMs: 60 * 60_000,
 } as const;
 
-const findKey = (find: Pick<Found, "institutionKey" | "last4">) =>
-  `${find.institutionKey}:${find.last4 ?? "-"}`;
+// The last four alone cannot identify a product. Without a suffix the strongest
+// source available is one provider thread in one of the owner's mailboxes.
+const findKey = (find: Found) =>
+  JSON.stringify([
+    find.institutionKey,
+    find.kind,
+    find.last4 ?? [find.mailAccountId, find.remoteThreadId],
+  ]);
 
 function value(row: Row): FinanceMailAccountFind {
   return {
@@ -110,23 +116,14 @@ function scanValue(run: RunRow): FinanceMailScan {
 /** The sender's address alone, without a display name. */
 const address = (from: string) => (financeMailSenderAddress(from) ?? "").slice(0, 320);
 
-/**
- * One find per institution and last four, newest email first. A find without digits is dropped
- * when the same bank has one with digits, since it's most likely the same account.
- */
+/** Only collapse equivalent evidence. A different thread without digits stays visible. */
 export function collapseFinds(found: readonly Found[]): Found[] {
   const byKey = new Map<string, Found>();
   for (const find of [...found].sort((a, b) => b.receivedAt.getTime() - a.receivedAt.getTime())) {
     const key = findKey(find);
-    const known = byKey.get(key);
-    if (!known) byKey.set(key, find);
-    else if (known.kind === "account" && find.kind !== "account")
-      byKey.set(key, { ...known, kind: find.kind });
+    if (!byKey.has(key)) byKey.set(key, find);
   }
-  const withDigits = new Set(
-    [...byKey.values()].filter((find) => find.last4).map((find) => find.institutionKey),
-  );
-  return [...byKey.values()].filter((find) => find.last4 || !withDigits.has(find.institutionKey));
+  return [...byKey.values()];
 }
 
 const finished = (mailbox: Mailbox) => mailbox.state === "done" || mailbox.state === "failed";
@@ -158,6 +155,8 @@ export function createFinanceMailAccountsService({
       .select({
         institution: financeAccounts.institution,
         mask: financeAccounts.providerAccountMask,
+        providerType: financeAccounts.providerType,
+        subtype: financeAccounts.providerSubtype,
         url: sql<string | null>`${financeProviderItems.institutionBranding}->>'url'`,
       })
       .from(financeAccounts)
@@ -168,7 +167,13 @@ export function createFinanceMailAccountsService({
           eq(financeProviderItems.userId, financeAccounts.userId),
         ),
       )
-      .where(and(eq(financeAccounts.userId, userId), ne(financeAccounts.provider, "manual")));
+      .where(
+        and(
+          eq(financeAccounts.userId, userId),
+          ne(financeAccounts.provider, "manual"),
+          eq(financeAccounts.status, "connected"),
+        ),
+      );
     const own = financeMailLinkedInstitutions(
       rows.map((row) => ({ institution: row.institution, url: row.url ?? null })),
     );
@@ -180,6 +185,7 @@ export function createFinanceMailAccountsService({
       return {
         institution: row.institution,
         mask: row.mask ?? null,
+        kind: row.providerType === "credit" ? "credit_card" : (row.subtype ?? row.providerType),
         institutionKey: financeMailInstitutionFor(row.institution) ?? byDomain,
       };
     });
@@ -197,10 +203,16 @@ export function createFinanceMailAccountsService({
   }
 
   async function list(userId: string): Promise<FinanceMailAccounts> {
-    const [mail] = await db
-      .select({ count: sql<number>`count(*)::int` })
+    const enabled = await db
+      .select({ id: calendarAccounts.id, address: calendarAccounts.email })
       .from(calendarAccounts)
-      .where(and(eq(calendarAccounts.userId, userId), eq(calendarAccounts.mailEnabled, true)));
+      .where(
+        and(
+          eq(calendarAccounts.userId, userId),
+          eq(calendarAccounts.mailEnabled, true),
+          ne(calendarAccounts.provider, "local"),
+        ),
+      );
     const { linked } = await linkedContext(userId);
     const rows = await db
       .select()
@@ -209,18 +221,27 @@ export function createFinanceMailAccountsService({
         and(eq(financeMailAccountFinds.userId, userId), isNull(financeMailAccountFinds.answer)),
       )
       .orderBy(desc(financeMailAccountFinds.receivedAt), desc(financeMailAccountFinds.id));
-    // Pages arrive one at a time, so a bank's find without digits is left out here once the
-    // same bank has one with digits, as collapsing does within a page.
-    const withDigits = new Set(rows.filter((row) => row.last4).map((row) => row.institutionKey));
+    const enabledIds = new Set(enabled.map((row) => row.id));
     const run = await latestRun(userId);
+    const unchecked = enabled.filter(
+      (row) => !run?.mailboxes.some((mailbox) => mailbox.mailAccountId === row.id),
+    );
     return {
-      mailConnected: (mail?.count ?? 0) > 0,
+      mailConnected: enabled.length > 0,
+      ...(unchecked.length
+        ? { uncheckedMailboxes: unchecked.map((row) => (row.address || "Mailbox").slice(0, 320)) }
+        : {}),
       // A bank linked since the scan answers its own find.
       finds: rows
-        .filter((row) => row.last4 || !withDigits.has(row.institutionKey))
+        .filter((row) => enabledIds.has(row.mailAccountId))
         .filter((row) => !financeMailAccountIsLinked(row, linked))
         .map(value),
-      scan: run ? scanValue(run) : null,
+      scan: run
+        ? scanValue({
+            ...run,
+            mailboxes: run.mailboxes.filter((row) => enabledIds.has(row.mailAccountId)),
+          })
+        : null,
     };
   }
 
@@ -228,7 +249,7 @@ export function createFinanceMailAccountsService({
   async function start(userId: string) {
     if (!gateway.listScannableMailboxes || !gateway.scanMailboxPage)
       throw new AppError("service_unavailable", "Mail search isn't available right now.");
-    const mailboxes = (await gateway.listScannableMailboxes(userId)).slice(0, 20);
+    const available = await gateway.listScannableMailboxes(userId);
     const stamp = now();
     return db.transaction(async (tx) => {
       // One look at a time per person, even when two requests start one together.
@@ -243,6 +264,11 @@ export function createFinanceMailAccountsService({
         .limit(1);
       if (latest && (latest.status === "queued" || latest.status === "running"))
         return { created: false };
+      // Rotate the bounded batch on retry so the same first 20 never starve a later source.
+      const last = latest?.mailboxes.at(-1)?.mailAccountId;
+      const offset =
+        available.length > 20 ? available.findIndex((row) => row.mailAccountId === last) + 1 : 0;
+      const mailboxes = [...available.slice(offset), ...available.slice(0, offset)].slice(0, 20);
       const sameMailboxes =
         latest?.mailboxes.length === mailboxes.length &&
         latest.mailboxes.every((row) =>
@@ -252,7 +278,7 @@ export function createFinanceMailAccountsService({
       if (
         latest?.status === "done" &&
         sameMailboxes &&
-        latest.mailboxes.every((row) => row.state !== "failed") &&
+        latest.mailboxes.every((row) => row.state !== "failed" && !row.capped) &&
         latest.finishedAt &&
         stamp.getTime() - latest.finishedAt.getTime() < financeMailScanTiming.reuseFinishedMs
       )
@@ -327,6 +353,7 @@ export function createFinanceMailAccountsService({
     claimId: string,
     mailboxes: Mailbox[],
     finds: readonly Found[],
+    mailboxIndex: number,
   ) {
     const stamp = now();
     return db.transaction(async (tx) => {
@@ -336,14 +363,56 @@ export function createFinanceMailAccountsService({
         .where(fenced(run.id, claimId, stamp))
         .for("update");
       if (!held) throw lostLease();
+      const source = mailboxes[mailboxIndex];
+      if (!source) throw lostLease();
+      const [consent] = await tx
+        .select({ id: calendarAccounts.id })
+        .from(calendarAccounts)
+        .where(
+          and(
+            eq(calendarAccounts.id, source.mailAccountId),
+            eq(calendarAccounts.userId, run.userId),
+            eq(calendarAccounts.mailEnabled, true),
+          ),
+        )
+        .for("share");
+      if (!consent)
+        mailboxes[mailboxIndex] = {
+          ...source,
+          state: "failed",
+          failure: "unavailable",
+          cursor: null,
+          notBefore: null,
+        };
       let inserted = 0;
-      for (const find of finds) {
+      for (const find of consent ? finds : []) {
+        const key = findKey(find);
+        // Upgrade an old key only if the evidence is equivalent, preserving its id and decision.
+        // This run's lease serializes all scan writers for this owner.
+        const table = financeMailAccountFinds;
+        await tx
+          .update(table)
+          .set({ findKey: key })
+          .where(
+            and(
+              eq(table.userId, run.userId),
+              eq(table.findKey, [find.institutionKey, find.last4 ?? "-"].join(":")),
+              eq(table.kind, find.kind),
+              find.last4
+                ? eq(table.last4, find.last4)
+                : and(
+                    isNull(table.last4),
+                    eq(table.mailAccountId, find.mailAccountId),
+                    eq(table.remoteThreadId, find.remoteThreadId),
+                  ),
+            ),
+          );
         const [row] = await tx
           .insert(financeMailAccountFinds)
           .values({
             userId: run.userId,
             mailAccountId: find.mailAccountId,
-            findKey: findKey(find),
+            findKey: key,
             institutionKey: find.institutionKey,
             institution: find.institution,
             kind: find.kind,
@@ -355,6 +424,8 @@ export function createFinanceMailAccountsService({
           .onConflictDoUpdate({
             target: [financeMailAccountFinds.userId, financeMailAccountFinds.findKey],
             set: {
+              revision: sql`${table.revision} + 1`,
+              institution: find.institution,
               mailAccountId: find.mailAccountId,
               kind: find.kind,
               sender: find.sender,
@@ -362,11 +433,33 @@ export function createFinanceMailAccountsService({
               receivedAt: find.receivedAt,
               updatedAt: stamp,
             },
-            // Only a newer email replaces the reference; the answer is never touched.
-            setWhere: sql`${financeMailAccountFinds.receivedAt} < ${find.receivedAt}`,
+            // Keep accepted evidence immutable so its original answer and Undo still agree.
+            setWhere: sql`${table.answer} IS NULL AND ${table.receivedAt} < ${find.receivedAt}`,
           })
           .returning({ inserted: sql<boolean>`(xmax = 0)` });
-        if (row?.inserted) inserted += 1;
+        if (row?.inserted) {
+          inserted += 1;
+          // A newly conflicting product warrants another look at an already open sibling,
+          // not an answer carried over from a card rendered before this evidence arrived.
+          await tx
+            .update(table)
+            .set({ revision: sql`${table.revision} + 1`, updatedAt: stamp })
+            .where(
+              and(
+                eq(table.userId, run.userId),
+                isNull(table.answer),
+                eq(table.institutionKey, find.institutionKey),
+                ne(table.kind, find.kind),
+                find.last4
+                  ? eq(table.last4, find.last4)
+                  : and(
+                      isNull(table.last4),
+                      eq(table.mailAccountId, find.mailAccountId),
+                      eq(table.remoteThreadId, find.remoteThreadId),
+                    ),
+              ),
+            );
+        }
       }
       const [updated] = await tx
         .update(financeMailScanRuns)
@@ -596,6 +689,7 @@ export function createFinanceMailAccountsService({
           const opened = mailbox.opened + outcome.page.opened.length;
           // A page that read nothing and points where it started would never finish.
           const stalled =
+            outcome.page.cursor !== null &&
             outcome.page.examined === 0 &&
             JSON.stringify(outcome.page.cursor) === JSON.stringify(mailbox.cursor);
           const over =
@@ -606,9 +700,9 @@ export function createFinanceMailAccountsService({
           found = readFinds(mailbox, outcome.page.opened, context);
           // Stopped at a limit with mail left: the provider's estimate stays as the total.
           const capped =
-            !stalled &&
-            outcome.page.cursor !== null &&
-            (examined >= limits.messagesPerMailbox || opened >= limits.bodiesPerMailbox);
+            stalled ||
+            (outcome.page.cursor !== null &&
+              (examined >= limits.messagesPerMailbox || opened >= limits.bodiesPerMailbox));
           const estimate =
             outcome.page.total === null
               ? mailbox.total
@@ -636,7 +730,8 @@ export function createFinanceMailAccountsService({
           };
         }
         mailboxes[index] = mailbox;
-        run = await commitPage(run, claimId, mailboxes, found);
+        run = await commitPage(run, claimId, mailboxes, found, index);
+        mailbox = mailboxes[index] ?? mailbox;
         if (finished(mailbox) || !outcome.ok) break;
       }
     }
@@ -714,6 +809,18 @@ export function createFinanceMailAccountsService({
           )
           .for("update");
         if (!before) throw new AppError("not_found", "That account was not found.");
+        const [enabled] = await tx
+          .select({ id: calendarAccounts.id })
+          .from(calendarAccounts)
+          .where(
+            and(
+              eq(calendarAccounts.id, before.mailAccountId),
+              eq(calendarAccounts.userId, context.userId),
+              eq(calendarAccounts.mailEnabled, true),
+            ),
+          )
+          .for("share");
+        if (!enabled) throw new AppError("not_found", "That account was not found.");
         if (before.revision !== input.revision)
           throw new AppError("conflict", "This changed since it was shown. Check again.");
         const stamp = now();

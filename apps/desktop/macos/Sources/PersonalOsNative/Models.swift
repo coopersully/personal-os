@@ -132,6 +132,12 @@ struct NativeSnapshot: Codable {
   /// only through `filtered(workspaces:)`, so an App Group snapshot without it (written by an
   /// earlier build, or never filtered) keeps Finance widgets closed rather than guessing.
   var financesVisible: Bool? = nil
+  /// Issued by the App Group store for one uninterrupted period of opt-in.
+  var financeGeneration: UUID? = nil
+  var financeIdentity: String? {
+    guard financesVisible == true, let financeGeneration else { return nil }
+    return "\(identity)|\(financeGeneration)"
+  }
   var identity: String { "\(serverUrl)|\(accountId)" }
   var calendar: Calendar {
     var c = Calendar(identifier: .gregorian)

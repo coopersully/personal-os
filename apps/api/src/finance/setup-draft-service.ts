@@ -7,7 +7,6 @@ import {
   financeIncomeStreams,
   financeProfileVersions,
   financeRecurringObligations,
-  financeTransactionRelationships,
   financeTransactions,
   users,
 } from "@personal-os/database";
@@ -40,16 +39,15 @@ import {
 
 export { readFinanceLeftToSpendRows, readFinancePlanningDate } from "./payday-read.js";
 
-import {
-  isCreditCardPaymentMovement,
-  observesCardPurchases,
-  settledCardPaymentIds,
-} from "./card-payment.js";
+import { isCreditCardPaymentMovement } from "./card-payment.js";
 import { executeFinanceIdempotently, type FinanceMutationContext } from "./context.js";
 import { normalizedMerchant, titleCaseMerchant } from "./merchant-identity.js";
 import { resolvePayrollLinks } from "./payroll-links.js";
 import { appendFinanceProfile } from "./profile-writer.js";
+import { resolveFinanceSpendingEvidence } from "./recognition.js";
 import { carrySchedule } from "./schedule-revision.js";
+import { financeSpendingLocalDate, projectFinanceSpending } from "./spending-contributions.js";
+import { loadFinanceSpendingEvidence } from "./spending-evidence.js";
 
 type Reader = Pick<Database, "select">;
 
@@ -74,7 +72,7 @@ export async function lockSetupSources(tx: Reader, userId: string) {
     .orderBy(financeRecurringObligations.id)
     .for("update");
 }
-const spendingWindowDays = 130;
+
 /** How far back a quarterly or yearly bill's category is looked for. */
 const setAsideHistoryDays = 730;
 const notSpendingWindowDays = 60;
@@ -170,8 +168,14 @@ export function createFinanceSetupDraftService({ db, now }: { db: Database; now:
     tx: Reader,
     userId: string,
   ): Promise<{ draft: FinanceSetupDraft; reserveCents: number | null }> {
-    const asOf = await today(tx, userId);
-    const facts = await readFinanceLeftToSpendRows(tx, userId, now());
+    const at = now();
+    const [owner] = await tx
+      .select({ timezone: users.planningTimezone })
+      .from(users)
+      .where(eq(users.id, userId));
+    if (!owner) throw new AppError("not_found", "Finance owner unavailable.");
+    const asOf = financeSpendingLocalDate(at.toISOString(), owner.timezone);
+    const facts = await readFinanceLeftToSpendRows(tx, userId, at);
     const synced = facts.synced;
     const historyCategories = await setAsideHistoryCategories(
       tx,
@@ -182,71 +186,49 @@ export function createFinanceSetupDraftService({ db, now }: { db: Database; now:
     const connectedIds = synced
       .filter((account) => account.status === "connected" && account.includeInPlanning)
       .map((account) => account.id);
-    const rows = connectedIds.length
-      ? await tx
-          .select({
-            id: financeTransactions.id,
-            accountId: financeTransactions.accountId,
-            amount: financeTransactions.amount,
-            currencyCode: financeTransactions.currencyCode,
-            category: financeTransactions.category,
-            categoryId: financeTransactions.categoryId,
-            categorySource: financeTransactions.categorySource,
-            direction: financeTransactions.direction,
-            merchant: financeTransactions.merchant,
-            merchantId: financeTransactions.merchantId,
-            pending: financeTransactions.pending,
-            providerCategoryDetailed: financeTransactions.providerCategoryDetailed,
-            transactionDate: financeTransactions.transactionDate,
-            transferGroupId: financeTransactions.transferGroupId,
-          })
-          .from(financeTransactions)
-          .where(
-            and(
-              eq(financeTransactions.userId, userId),
-              inArray(financeTransactions.accountId, connectedIds),
-              lte(financeTransactions.transactionDate, asOf),
-              gte(financeTransactions.transactionDate, isoDaysBefore(asOf, spendingWindowDays)),
-            ),
-          )
-          .orderBy(desc(financeTransactions.transactionDate))
-          .limit(5_000)
-      : [];
-    const [earliest] = connectedIds.length
-      ? await tx
-          .select({ date: sql<string | null>`min(${financeTransactions.transactionDate})` })
-          .from(financeTransactions)
-          .where(
-            and(
-              eq(financeTransactions.userId, userId),
-              inArray(financeTransactions.accountId, connectedIds),
-            ),
-          )
-      : [];
-    const cards = new Set(
-      synced.filter((account) => observesCardPurchases(account)).map((account) => account.id),
+    // The first posting tells us nothing about quiet days. Only complete
+    // account/date evidence may enter the rolling average or the history label.
+    const monthStart = (monthsAgo: number) =>
+      new Date(Date.UTC(Number(asOf.slice(0, 4)), Number(asOf.slice(5, 7)) - 1 - monthsAgo, 1))
+        .toISOString()
+        .slice(0, 10);
+    const scope = {
+      from: monthStart(12),
+      through: asOf,
+      timezone: owner.timezone,
+      accountIds: connectedIds,
+      categoryIds: null,
+      basis: "personal_cost" as const,
+      includePending: false,
+      subtractRefunds: true,
+    };
+    const load = () => loadFinanceSpendingEvidence(tx, userId, at.toISOString(), scope);
+    const ledger = await load().catch((error: unknown) => {
+      if (!(error instanceof AppError) || error.code !== "conflict") throw error;
+      // Retain an exact three-month projection when a full year exceeds the
+      // bounded history read. A second incomplete read must never certify zero.
+      scope.from = monthStart(3);
+      return load();
+    });
+    const snapshot = projectFinanceSpending(ledger, scope);
+    const { evidence: recognized } = resolveFinanceSpendingEvidence(ledger);
+    const byId = new Map(ledger.transactions.map((row) => [row.id, row]));
+    const missingMonths = new Set(
+      snapshot.bins.filter((bin) => bin.coverage !== "complete").map((bin) => bin.date.slice(0, 7)),
     );
-    const currencyByAccount = new Map(synced.map((account) => [account.id, account.currencyCode]));
-    const cardPayments = settledCardPaymentIds(
-      rows.map((row) => ({
+    const coveredMonths = [...new Set(snapshot.bins.map((bin) => bin.date.slice(0, 7)))].filter(
+      (month) => !missingMonths.has(month) && month < asOf.slice(0, 7),
+    );
+    const selected = new Set(connectedIds);
+    const rows = ledger.transactions
+      .filter((row) => selected.has(row.accountId))
+      .map((row) => ({
         ...row,
-        currencyCode: row.currencyCode ?? currencyByAccount.get(row.accountId) ?? null,
-      })),
-      cards,
-    );
-    const refundIds = new Set(
-      (
-        await tx
-          .select({ ids: financeTransactionRelationships.transactionIds })
-          .from(financeTransactionRelationships)
-          .where(
-            and(
-              eq(financeTransactionRelationships.userId, userId),
-              eq(financeTransactionRelationships.relationship, "refund"),
-            ),
-          )
-      ).flatMap((row) => row.ids),
-    );
+        transactionDate: financeSpendingLocalDate(row.transactionDate, owner.timezone),
+      }))
+      .filter((row) => row.transactionDate >= monthStart(3) && row.transactionDate <= asOf);
+    const cardPayments = recognized.cardPayments;
+    const refundIds = recognized.refundTransactionIds;
     const recentFrom = isoDaysBefore(asOf, notSpendingWindowDays);
     const notSpending: FinanceSetupNotSpending[] = [];
     const seenGroups = new Set<string>();
@@ -254,7 +236,7 @@ export function createFinanceSetupDraftService({ db, now }: { db: Database; now:
       if (row.pending || row.transactionDate < recentFrom) continue;
       const kind = cardPayments.has(row.id)
         ? "card_payment"
-        : row.direction === "transfer"
+        : recognized.transferTransactionIds.has(row.id)
           ? "transfer"
           : row.direction === "income" && refundIds.has(row.id)
             ? "refund"
@@ -289,22 +271,36 @@ export function createFinanceSetupDraftService({ db, now }: { db: Database; now:
         historyCategoryId: historyCategories.get(row.id) ?? null,
       })),
       accounts: setupAccounts,
-      expenses: rows
-        .filter((row) => row.direction === "expense" && !row.pending)
-        .map((row) => ({
-          id: row.id,
-          date: row.transactionDate,
-          accountId: row.accountId,
-          currencyCode: row.currencyCode,
-          amountCents: row.amount,
-          merchant: row.merchant,
-          merchantId: row.merchantId,
-          categoryId: row.categoryId,
-          categoryName: row.categoryId ? (categoryNames.get(row.categoryId) ?? null) : null,
-          notSpending: cardPayments.has(row.id),
-        })),
+      expenses: snapshot.contributions
+        .filter((c) => c.date >= monthStart(3))
+        .map((c) => {
+          const row = byId.get(c.transactionId);
+          if (!row) throw new AppError("conflict", "A spending source changed. Reopen setup.");
+          return {
+            id: c.id,
+            date: c.date,
+            accountId: c.accountId,
+            currencyCode: c.currencyCode,
+            amountCents: c.netCents,
+            sourceAmountCents: c.netCents < 0 ? c.netCents : row.amount,
+            merchant: row.merchant,
+            merchantId: row.merchantId,
+            categoryId: c.categoryId,
+            categoryName: c.categoryId ? (categoryNames.get(c.categoryId) ?? null) : null,
+            notSpending: false,
+          };
+        }),
+      spendingBlocker: rows.some(
+        (row) =>
+          !row.pending &&
+          row.direction === "expense" &&
+          row.currencyCode &&
+          row.currencyCode !== "USD",
+      )
+        ? "mixed_currency"
+        : undefined,
       notSpending,
-      earliestTransactionDate: earliest?.date ?? null,
+      coveredMonths,
     });
     const projection = await qualifyPayday(db, tx, userId, now(), asOf, facts, true);
     draft.verdict = projection.left.verdict;
@@ -318,6 +314,9 @@ export function createFinanceSetupDraftService({ db, now }: { db: Database; now:
           [...facts.obligations].sort((a, b) => a.id.localeCompare(b.id)),
           draft.verdict,
           draft.plan,
+          coveredMonths,
+          ledger.coverageIntervals.map((row) => [row.id, row.recordedAt]),
+          snapshot.contributions,
           draft.unavailableReason,
         ]),
       )

@@ -35,12 +35,32 @@ export function createStatementCoverageService({ db, now }: { db: Database; now:
           .from(users)
           .where(eq(users.id, userId))
           .for("share");
+        // Provider writes lock the Item before its ledger accounts. Revalidate
+        // this unlocked hint under the same order to avoid opposing lock waits.
+        const [hint] = await tx
+          .select({ itemId: financeAccounts.providerItemRecordId })
+          .from(financeAccounts)
+          .where(and(eq(financeAccounts.userId, userId), eq(financeAccounts.id, input.accountId)));
+        const [item] = hint?.itemId
+          ? await tx
+              .select()
+              .from(financeProviderItems)
+              .where(
+                and(
+                  eq(financeProviderItems.id, hint?.itemId),
+                  eq(financeProviderItems.userId, userId),
+                ),
+              )
+              .for("share")
+          : [];
         const [account] = await tx
           .select()
           .from(financeAccounts)
           .where(and(eq(financeAccounts.userId, userId), eq(financeAccounts.id, input.accountId)))
           .for("share");
         if (!account || !owner) throw new AppError("not_found", "Account unavailable.");
+        if (account.providerItemRecordId !== hint?.itemId)
+          throw new AppError("conflict", "This connection changed. Open the account again.");
         const c = financeTransactionCoverage;
         const list = async (before?: string): Promise<FinanceStatementResult> => {
           const rows = await tx
@@ -113,18 +133,6 @@ export function createStatementCoverageService({ db, now }: { db: Database; now:
           Date.parse(input.through) - Date.parse(input.from) >= 366 * 86400000
         )
           throw new AppError("invalid_request", "Choose up to a year of elapsed statement dates.");
-        const [item] = account.providerItemRecordId
-          ? await tx
-              .select()
-              .from(financeProviderItems)
-              .where(
-                and(
-                  eq(financeProviderItems.id, account.providerItemRecordId),
-                  eq(financeProviderItems.userId, userId),
-                ),
-              )
-              .for("share")
-          : [];
         if (account.providerItemRecordId && (!item || account.provider !== item.provider))
           throw new AppError("conflict", "Reconnect this account before checking a statement.");
         // Use a fresh READ COMMITTED snapshot *after* acquiring the lock. A posting

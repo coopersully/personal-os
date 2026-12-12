@@ -9,6 +9,7 @@ import {
   financeProfileVersions,
   financeProviderItems,
   financeRecurringObligations,
+  financeTransactionCoverage,
   financeTransactions,
   migrateDatabase,
   users,
@@ -182,16 +183,33 @@ describe.sequential("Finance setup draft", () => {
         transactionDate: "2026-11-20",
         direction: "transfer",
         merchant: "To savings",
+        providerDirection: "expense",
+        reconciliationStatus: "matched",
         transferGroupId,
       }),
       tx({
         transactionDate: "2026-11-20",
         direction: "transfer",
         merchant: "From checking",
+        accountId: vault.id,
+        providerDirection: "income",
+        reconciliationStatus: "matched",
         transferGroupId,
       }),
       tx({ accountId: manual.id, transactionDate: "2026-11-15", amount: 99_000 }),
     ]);
+    await db.insert(financeTransactionCoverage).values(
+      [checking, vault].map((account) => ({
+        userId: owner.id,
+        accountId: account.id,
+        fromDate: "2026-09-01",
+        throughDate: "2026-11-30",
+        timezone: "America/New_York",
+        currencyCode: "USD",
+        recordedAt: now,
+        evidenceRef: "Complete three months",
+      })),
+    );
     const context = await loadFinanceAuthorization({
       db,
       principal: {
@@ -206,12 +224,35 @@ describe.sequential("Finance setup draft", () => {
     return { owner, checking, manual, stream, rent, gym, vault, context, service };
   }
 
+  it("uses the owned share of flexible charges but compares bills at the full posted amount", async () => {
+    const f = await fixture();
+    await database.db
+      .update(financeAccounts)
+      .set({ ownershipType: "joint", ownershipShareBps: 5000 })
+      .where(eq(financeAccounts.id, f.checking.id));
+    const partial = await f.service.getFinanceSetupDraft(f.owner.id);
+    expect(partial.history.months).toBe(0);
+    await database.db.insert(financeTransactionCoverage).values({
+      userId: f.owner.id,
+      accountId: f.checking.id,
+      fromDate: "2026-09-01",
+      throughDate: "2026-11-30",
+      timezone: "America/New_York",
+      currencyCode: "USD",
+      recordedAt: now,
+      evidenceRef: "Verified joint account",
+    });
+    const reviewed = await f.service.getFinanceSetupDraft(f.owner.id);
+    expect(reviewed.plan).toMatchObject({ basisMonths: 3, flexibleMonthlyCents: 15000 });
+    expect(reviewed.reviewRevision).not.toBe(partial.reviewRevision);
+  });
+
   it("reads synced facts and withholds payday until explicit pay review", async () => {
     const f = await fixture();
     const draft = await f.service.getFinanceSetupDraft(f.owner.id);
     expect(draft.source).toBe("ready");
     expect(draft.asOf).toBe("2026-12-06");
-    // From September 1, the earliest synced charge; manual rows don't count.
+    // Both synced accounts have certified periods. Manual rows do not count.
     expect(draft.history).toEqual({ months: 3 });
     expect(draft.verdict).toEqual({ state: "unknown", reason: "no_payday" });
     expect(draft.pay).toEqual([
@@ -588,6 +629,18 @@ describe.sequential("Finance setup draft", () => {
     await charge({ merchant: "CITY POWER #8812", transactionDate: "2026-10-05", amount: 9_000 });
     const tapped = await charge({});
     await charge({ transactionDate: "2026-12-05", pending: true, amount: 9_900 });
+    // Late postings revoke the prior comparison. Verify the revised statement.
+    expect((await f.service.getFinanceSetupDraft(f.owner.id)).plan.basisMonths).toBe(0);
+    await db.insert(financeTransactionCoverage).values({
+      userId: f.owner.id,
+      accountId: f.checking.id,
+      fromDate: "2026-09-01",
+      throughDate: "2026-11-30",
+      timezone: "America/New_York",
+      currencyCode: "USD",
+      recordedAt: now,
+      evidenceRef: "Reconciled after new bills",
+    });
     const input = {
       idempotencyKey: `add-${crypto.randomUUID()}`,
       transactionId: tapped.id,

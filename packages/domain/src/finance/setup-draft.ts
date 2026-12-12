@@ -199,8 +199,7 @@ export const financeSetupDraftSchema = z.object({
     ])
     .optional(),
   /**
-   * How much of the last year nohmi has read: whole months between the earliest synced
-   * transaction and today, at most 12. Zero before any transaction arrives.
+   * Consecutive fully covered months immediately before the current month.
    */
   history: z.object({ months: z.number().int().min(0).max(financeSetupHistoryMonths) }),
   verdict: financeSetupVerdictSchema,
@@ -507,6 +506,7 @@ export interface FinanceSetupDraftInput {
     id: string;
     date: string;
     amountCents: number;
+    sourceAmountCents?: number;
     merchant: string;
     merchantId: string | null;
     categoryId?: string | null;
@@ -514,8 +514,9 @@ export interface FinanceSetupDraftInput {
     notSpending: boolean;
   }[];
   notSpending: readonly z.infer<typeof financeSetupNotSpendingSchema>[];
-  /** The earliest transaction date on a synced, planning-included account, if any. */
-  earliestTransactionDate?: string | null;
+  /** Explicit complete calendar months (YYYY-MM), including verified zero months. */
+  coveredMonths?: readonly string[];
+  spendingBlocker?: FinanceSetupDraft["unavailableReason"];
 }
 
 /** Whole calendar months from `from` to `to` (ISO dates), counting a month once its day passes. */
@@ -616,6 +617,7 @@ export function financeSetupChargeIsBill(
     merchant: string;
     merchantId: string | null;
     amountCents: number;
+    sourceAmountCents?: number;
     accountId?: string | null;
     currencyCode?: string | null;
     date?: string;
@@ -635,7 +637,8 @@ export function financeSetupChargeIsBill(
     merchantKey(charge.merchant) === merchantKey(bill.merchant);
   return (
     sameMerchant &&
-    Math.abs(charge.amountCents - bill.expectedAmountCents) <= financeSetupBillTolerance(bill)
+    Math.abs((charge.sourceAmountCents ?? charge.amountCents) - bill.expectedAmountCents) <=
+      financeSetupBillTolerance(bill)
   );
 }
 
@@ -897,7 +900,7 @@ export function financeSetupBlocker(
 /** Projects the setup draft from synced facts. Pure; the caller supplies every row. */
 export function projectFinanceSetupDraft(input: FinanceSetupDraftInput): FinanceSetupDraft {
   const { source, currencyCode, pay, pastPay, bills, verdict } = projectFinanceLeftToSpend(input);
-  const unavailableReason = financeSetupBlocker(input);
+  const unavailableReason = financeSetupBlocker(input) ?? input.spendingBlocker;
   const { split } = classifySetupDeposits(input.accounts);
   const fundingAccounts = input.accounts
     .filter(
@@ -939,14 +942,14 @@ export function projectFinanceSetupDraft(input: FinanceSetupDraftInput): Finance
     }
   }
   const currentMonth = monthStart(input.asOf);
-  const earliest = input.expenses.map((row) => row.date).sort()[0];
-  const fullMonths: string[] = [];
-  if (earliest)
-    for (let offset = 1; offset <= 3; offset += 1) {
-      const start = addMonths(currentMonth, -offset);
-      if (start < earliest) break;
-      fullMonths.push(start);
-    }
+  const covered = new Set(input.coveredMonths);
+  const history: string[] = [];
+  for (let offset = 1; offset <= financeSetupHistoryMonths; offset++) {
+    const start = addMonths(currentMonth, -offset);
+    if (!covered.has(start.slice(0, 7))) break;
+    history.push(start);
+  }
+  const fullMonths = history.slice(0, 3);
   const isBill = (row: FinanceSetupDraftInput["expenses"][number]) =>
     [
       ...(row.merchantId ? (billAmounts.get(`id:${row.merchantId}`) ?? []) : []),
@@ -1005,8 +1008,8 @@ export function projectFinanceSetupDraft(input: FinanceSetupDraftInput): Finance
         .map(([categoryId, entry]) => ({
           categoryId,
           name: entry.name,
-          billsMonthlyCents: Math.round(entry.bills / fullMonths.length),
-          flexibleMonthlyCents: Math.round(entry.flexible / fullMonths.length),
+          billsMonthlyCents: Math.max(0, Math.round(entry.bills / fullMonths.length)),
+          flexibleMonthlyCents: Math.max(0, Math.round(entry.flexible / fullMonths.length)),
         }))
         .filter((row) => row.billsMonthlyCents + row.flexibleMonthlyCents > 0)
         .sort(
@@ -1030,12 +1033,7 @@ export function projectFinanceSetupDraft(input: FinanceSetupDraftInput): Finance
     currencyCode,
     source,
     history: {
-      months: input.earliestTransactionDate
-        ? Math.min(
-            financeSetupHistoryMonths,
-            wholeMonthsBetween(input.earliestTransactionDate, input.asOf),
-          )
-        : 0,
+      months: history.length,
     },
     verdict,
     pay,
@@ -1064,7 +1062,7 @@ export function projectFinanceSetupDraft(input: FinanceSetupDraftInput): Finance
             : null,
           billsMonthlyCents,
           flexibleMonthlyCents: fullMonths.length
-            ? Math.round(flexibleTotal / fullMonths.length)
+            ? Math.max(0, Math.round(flexibleTotal / fullMonths.length))
             : null,
           basisMonths: fullMonths.length,
           categories,

@@ -3965,6 +3965,7 @@ export const financePlaidLinkIntents = pgTable(
     linkTokenDigest: text("link_token_digest").notNull(),
     encryptedLinkToken: jsonb("encrypted_link_token").$type<EncryptedCredentials>(),
     publicTokenDigest: text("public_token_digest"),
+    duplicateAccounts: boolean("duplicate_accounts").notNull().default(false),
     claimedAt: timestamp("claimed_at", { withTimezone: true }),
     retainedAt: timestamp("retained_at", { withTimezone: true }),
     failedAt: timestamp("failed_at", { withTimezone: true }),
@@ -3978,6 +3979,7 @@ export const financePlaidLinkIntents = pgTable(
       sql`
       (${t.encryptedLinkToken} is null) = (${t.claimedAt} is not null)
       and (${t.publicTokenDigest} is null) = (${t.claimedAt} is null)
+      and (not ${t.duplicateAccounts} or ${t.failedAt} is not null)
       and (${t.retainedAt} is null or (${t.claimedAt} is not null and ${t.failedAt} is null))
       and (${t.failedAt} is null or ${t.claimedAt} is not null)
     `,

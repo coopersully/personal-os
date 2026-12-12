@@ -6,12 +6,14 @@ CREATE TABLE "finance_plaid_link_intents" (
 	"link_token_digest" text NOT NULL,
 	"encrypted_link_token" jsonb,
 	"public_token_digest" text,
+	"duplicate_accounts" boolean DEFAULT false NOT NULL,
 	"claimed_at" timestamp with time zone,
 	"retained_at" timestamp with time zone,
 	"failed_at" timestamp with time zone,
 	CONSTRAINT "finance_plaid_link_claim_shape" CHECK (
       ("finance_plaid_link_intents"."encrypted_link_token" is null) = ("finance_plaid_link_intents"."claimed_at" is not null)
       and ("finance_plaid_link_intents"."public_token_digest" is null) = ("finance_plaid_link_intents"."claimed_at" is null)
+      and (not "finance_plaid_link_intents"."duplicate_accounts" or "finance_plaid_link_intents"."failed_at" is not null)
       and ("finance_plaid_link_intents"."retained_at" is null or ("finance_plaid_link_intents"."claimed_at" is not null and "finance_plaid_link_intents"."failed_at" is null))
       and ("finance_plaid_link_intents"."failed_at" is null or "finance_plaid_link_intents"."claimed_at" is not null)
     )

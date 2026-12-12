@@ -5262,9 +5262,15 @@ export function createFinanceService({
           "Your payroll details changed. Reload before saving your edit.",
         );
       }
+      // This millisecond-resolution token also decides which profile a client
+      // displays after saving. Advance it even for a same-tick correction.
+      const updatedAt = new Date(
+        Math.max(now().getTime(), before ? Date.parse(before.updatedAt) + 1 : 0),
+      );
       const [row] = await executor
         .insert(financeProfiles)
         .values({
+          updatedAt,
           effectiveDate: input.effectiveDate,
           dependents: input.dependents ?? null,
           employer: input.employer,
@@ -5308,7 +5314,7 @@ export function createFinanceService({
             payFrequency: input.payFrequency,
             role: input.role,
             reserveTargetMonths: input.reserveTargetMonths ?? null,
-            updatedAt: now(),
+            updatedAt: sql`greatest(${financeProfiles.updatedAt} + interval '1 millisecond', excluded.updated_at)`,
           },
           target: [financeProfiles.userId, financeProfiles.effectiveDate],
         })

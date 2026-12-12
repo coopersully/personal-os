@@ -1900,7 +1900,15 @@ describe.sequential("finance service", () => {
       throw new Error("Provider Item deletion fixture was incomplete.");
     }
 
+    const membership = () =>
+      database.db
+        .select()
+        .from(financeAccountConnections)
+        .where(eq(financeAccountConnections.userId, owner.id));
     await service.deleteAccount(connected[0].id, context);
+    expect(await membership()).toMatchObject([
+      { accountIds: [connected[1].id], status: "connected" },
+    ]);
     await expect(
       database.db
         .select({ id: financeProviderItems.id })
@@ -1909,6 +1917,12 @@ describe.sequential("finance service", () => {
     ).resolves.toEqual([{ id: itemBefore.id }]);
 
     await service.deleteAccount(connected[1].id, context);
+    const completed = await membership();
+    expect(completed).toMatchObject([{ accountIds: [], status: "disconnected" }]);
+    await expect(service.deleteAccount(connected[1].id, context)).rejects.toMatchObject({
+      code: "not_found",
+    });
+    expect(await membership()).toEqual(completed);
     await expect(
       database.db
         .select({

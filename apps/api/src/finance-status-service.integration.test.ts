@@ -1167,7 +1167,7 @@ describe.sequential("Finance status service", () => {
     if (!item) throw new Error("Provider item was not created.");
     await database.db
       .update(financeAccounts)
-      .set({ providerItemRecordId: item.id })
+      .set({ providerItemRecordId: item.id, providerItemId: item.providerItemId })
       .where(eq(financeAccounts.id, plaid.id));
     await database.db.insert(financeTransactions).values([
       {
@@ -1291,6 +1291,56 @@ describe.sequential("Finance status service", () => {
     );
   });
 
+  it("separates an absent sibling and retains retired account warnings without gating the keeper", async () => {
+    const userId = await makeUser("Finance partial sibling");
+    const kept = await account(userId, "current", "plaid");
+    const absent = await account(userId, "blocked", "plaid");
+    const [item] = await database.db
+      .insert(financeProviderItems)
+      .values({
+        userId,
+        provider: "plaid",
+        providerItemId: crypto.randomUUID(),
+        syncState: "current",
+        lastSyncedAt: now,
+        encryptedCredentials: { ciphertext: "synthetic", iv: "iv", tag: "tag", version: 1 },
+      })
+      .returning();
+    if (!item) throw new Error("Missing Item");
+    await database.db
+      .update(financeAccounts)
+      .set({
+        providerItemId: item.providerItemId,
+        providerItemRecordId: item.id,
+        ownershipType: "individual",
+        ownershipShareBps: 10000,
+      })
+      .where(eq(financeAccounts.userId, userId));
+    const read = () => service().getFinanceStatus(userId, { type: "all_outstanding" });
+    const mixed = await read();
+    expect(mixed.details.accounts).toMatchObject({ current: 1, blocked: 1 });
+    expect(
+      mixed.details.accounts.items.find((row) => row.id === kept.id)?.synchronization.state,
+    ).toBe("current");
+    expect(mixed.details.wealth.cash).toBeNull();
+    await database.db
+      .update(financeAccounts)
+      .set({
+        providerItemId: null,
+        providerItemRecordId: null,
+        includeInPlanning: false,
+        syncErrorCode: "finance_account_disconnected",
+      })
+      .where(eq(financeAccounts.id, absent.id));
+    const retired = await read();
+    expect(retired.freshness).toMatchObject({ state: "current", blockers: [] });
+    expect(retired.details.wealth.cash).toBe(5000);
+    expect(
+      retired.details.accounts.items.find((row) => row.id === absent.id)?.synchronization
+        .failureCode,
+    ).toBe("finance_account_disconnected");
+  });
+
   it("projects one authoritative Provider Item across sibling accounts without trusting account shadows", async () => {
     const userId = await makeUser("Authoritative Provider Item Finance");
     const first = await account(userId, "current", "plaid");
@@ -1309,7 +1359,7 @@ describe.sequential("Finance status service", () => {
     if (!item) throw new Error("Fixture Provider Item was not created.");
     await database.db
       .update(financeAccounts)
-      .set({ providerItemRecordId: item.id })
+      .set({ providerItemRecordId: item.id, providerItemId: item.providerItemId })
       .where(inArray(financeAccounts.id, [first.id, second.id]));
 
     const status = await service().getFinanceStatus(userId, { type: "all_outstanding" });
@@ -1476,7 +1526,7 @@ describe.sequential("Finance status service", () => {
     if (!item) throw new Error("Blocked fixture Provider Item was not created.");
     await database.db
       .update(financeAccounts)
-      .set({ providerItemRecordId: item.id })
+      .set({ providerItemRecordId: item.id, providerItemId: item.providerItemId })
       .where(inArray(financeAccounts.id, [first.id, second.id]));
 
     const status = await service().getFinanceStatus(userId, { type: "all_outstanding" });

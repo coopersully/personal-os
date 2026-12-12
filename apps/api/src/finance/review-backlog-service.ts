@@ -257,13 +257,13 @@ export function createFinanceReviewBacklogService(
             SELECT 'transaction_flag:' || t.id::text AS key,
               (to_jsonb(t) || jsonb_build_object('contextual_revision', t.contextual_revision::text))::text AS transaction,
               NULL::text AS review
-            FROM finance_transactions t WHERE t.user_id = ${userId}::uuid AND t.needs_review
+            FROM finance_active_transactions t WHERE t.user_id = ${userId}::uuid AND t.needs_review
             UNION ALL
             SELECT 'review_case:' || r.id::text AS key,
               CASE WHEN t.id IS NULL THEN NULL ELSE
                 (to_jsonb(t) || jsonb_build_object('contextual_revision', t.contextual_revision::text))::text END AS transaction,
               (to_jsonb(r) || jsonb_build_object('contextual_revision', r.contextual_revision::text, 'action_revision', r.action_revision::text))::text AS review
-            FROM finance_review_cases r LEFT JOIN finance_transactions t
+            FROM finance_review_cases r LEFT JOIN finance_active_transactions t
               ON t.id = r.transaction_id AND t.user_id = ${userId}::uuid
             WHERE r.user_id = ${userId}::uuid AND r.status IN ('open', 'deferred')
           ) SELECT key, transaction, review FROM backlog

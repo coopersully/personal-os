@@ -9,6 +9,7 @@ import {
   auditEvents,
   type Database,
   type EncryptedCredentials,
+  financeAccountGaps,
   financeAccounts,
   financeProviderItems,
   financeReviewCases,
@@ -49,6 +50,7 @@ import {
 } from "./finance/evidence-refresh-dispatch.js";
 import { guardFinanceExecutionTransaction } from "./finance/execution-owner-guard.js";
 import { refreshInstitutionBranding } from "./finance/institution-branding.js";
+import { retireBankTransactions } from "./finance/provider-removal.js";
 import { lockReimbursementTopology } from "./finance-reimbursement-locks.js";
 import { decryptJson } from "./security.js";
 import type { Principal, RequestLog } from "./types.js";
@@ -125,6 +127,7 @@ const missingAccountMessage = "Plaid no longer reports this account for the conn
 const maxSyncPages = 500;
 
 type ActiveClaim = {
+  attached: ReadonlyMap<string, string | null>;
   generation: number;
   id: string;
   owner: string;
@@ -265,6 +268,11 @@ export function createFinanceProviderItemSyncService(options: Options) {
       );
     }
     const accounts = await lockLinkedAccounts(executor, itemId, userId);
+    if (
+      accounts.length !== claim.attached.size ||
+      accounts.some((account) => claim.attached.get(account.id) !== account.providerAccountId)
+    )
+      throw new AppError("conflict", "The attached bank accounts changed during sync.");
     const activeBridges =
       accounts.length === 0
         ? []
@@ -509,7 +517,12 @@ export function createFinanceProviderItemSyncService(options: Options) {
         await requireWorkspaceExecution(tx, context.principal, "finances", now());
       return {
         accounts,
-        claim: { generation: claimed.syncClaimGeneration, id: claimId, owner: claimOwner },
+        claim: {
+          attached: new Map(accounts.map((row) => [row.id, row.providerAccountId])),
+          generation: claimed.syncClaimGeneration,
+          id: claimId,
+          owner: claimOwner,
+        },
         item: claimed,
       };
     });
@@ -625,7 +638,7 @@ export function createFinanceProviderItemSyncService(options: Options) {
         !transaction.pending &&
         transaction.providerTransactionId &&
         !replacements.has(transaction.providerTransactionId)
-          ? [transaction.providerTransactionId]
+          ? [transaction.id]
           : [],
       );
       for (const transaction of removedRows) {
@@ -639,22 +652,12 @@ export function createFinanceProviderItemSyncService(options: Options) {
           .where(eq(financeTransactions.id, transaction.id));
       }
       for (let offset = 0; offset < deletable.length; offset += 1_000) {
-        const deleted = await tx
-          .delete(financeTransactions)
-          .where(
-            and(
-              inArray(
-                financeTransactions.accountId,
-                accounts.map((account) => account.id),
-              ),
-              inArray(
-                financeTransactions.providerTransactionId,
-                deletable.slice(offset, offset + 1_000),
-              ),
-            ),
-          )
-          .returning({ id: financeTransactions.id });
-        changed += deleted.length;
+        changed += await retireBankTransactions(
+          tx,
+          input.context.principal.userId,
+          deletable.slice(offset, offset + 1000),
+          now(),
+        );
       }
 
       for (const prepared of [...preparedForLinkedAccounts].sort((left, right) =>
@@ -888,8 +891,9 @@ export function createFinanceProviderItemSyncService(options: Options) {
       }
 
       if (!input.page.hasMore) {
-        const deletedDeferred = await tx
-          .delete(financeTransactions)
+        const deferred = await tx
+          .select({ id: financeTransactions.id })
+          .from(financeTransactions)
           .where(
             and(
               inArray(
@@ -900,8 +904,15 @@ export function createFinanceProviderItemSyncService(options: Options) {
               sql`${financeTransactions.pendingTransactionId} = ${financeTransactions.providerTransactionId}`,
             ),
           )
-          .returning({ id: financeTransactions.id });
-        changed += deletedDeferred.length;
+          .orderBy(financeTransactions.id)
+          .for("update");
+        for (let offset = 0; offset < deferred.length; offset += 1000)
+          changed += await retireBankTransactions(
+            tx,
+            input.context.principal.userId,
+            deferred.slice(offset, offset + 1000).map((row) => row.id),
+            now(),
+          );
       }
 
       // Charges on a card with a purpose are asked about, never re-sorted.
@@ -952,7 +963,7 @@ export function createFinanceProviderItemSyncService(options: Options) {
   }): Promise<{ currentAccountIds: string[] }> {
     return db.transaction(async (tx) => {
       await assertMaintenanceClaim(tx, input.context);
-      const { accounts: linkedAccounts } = await lockClaimAggregate(
+      const { accounts: linkedAccounts, item } = await lockClaimAggregate(
         tx,
         input.itemId,
         input.claim,
@@ -987,6 +998,7 @@ export function createFinanceProviderItemSyncService(options: Options) {
             kind: sql`CASE WHEN ${financeAccounts.kindSource} = 'user' THEN ${financeAccounts.kind} ELSE ${financeAccountKindFromProviderType(snapshot.type)} END`,
             kindSource: sql`CASE WHEN ${financeAccounts.kindSource} = 'user' THEN 'user' ELSE 'provider' END`,
             name: snapshot.officialName ?? snapshot.name,
+            providerItemId: item.providerItemId,
             providerInstitutionId: snapshot.institutionId ?? null,
             providerAccountMask: snapshot.mask ?? null,
             providerPersistentAccountId: snapshot.persistentAccountId ?? null,
@@ -999,6 +1011,25 @@ export function createFinanceProviderItemSyncService(options: Options) {
         projected += 1;
         currentAccountIds.push(linkedAccount.id);
       }
+      // Keep the earliest safe point across repeated omissions and partial runs.
+      // A legacy omission may already have advanced the cursor past missing data.
+      const gaps = linkedAccounts.filter(
+        (row) => missingAccountIds.includes(row.id) || row.syncErrorCode === missingAccountCode,
+      );
+      if (gaps.length)
+        await tx
+          .insert(financeAccountGaps)
+          .values(
+            gaps.map((row) => ({
+              userId: row.userId,
+              accountId: row.id,
+              itemRecordId: item.id,
+              previousCursor: row.syncErrorCode === missingAccountCode ? null : item.syncCursor,
+              lastObservedAt: row.lastSyncedAt,
+              missingAt: now(),
+            })),
+          )
+          .onConflictDoNothing();
       if (missingAccountIds.length > 0) {
         await tx
           .update(financeAccounts)
@@ -1006,6 +1037,7 @@ export function createFinanceProviderItemSyncService(options: Options) {
             balance: null,
             nextSyncAt: null,
             status: "needs_reauth",
+            providerItemId: item.providerItemId,
             syncError: missingAccountMessage,
             syncErrorCategory: "not_found",
             syncErrorCode: missingAccountCode,
@@ -1065,6 +1097,16 @@ export function createFinanceProviderItemSyncService(options: Options) {
         })
         .where(eq(financeProviderItems.id, input.itemId));
       if (input.currentAccountIds.length > 0) {
+        await tx
+          .update(financeAccountGaps)
+          .set({ restoredAt: completedAt })
+          .where(
+            and(
+              eq(financeAccountGaps.userId, input.context.principal.userId),
+              inArray(financeAccountGaps.accountId, input.currentAccountIds),
+              isNull(financeAccountGaps.restoredAt),
+            ),
+          );
         await tx
           .update(financeAccounts)
           .set({
@@ -1285,11 +1327,8 @@ export function createFinanceProviderItemSyncService(options: Options) {
         itemId,
       });
       currentAccountIds = accountProjection.currentAccountIds;
-      const currentProviderAccountIds = new Set(
-        accountSnapshots.flatMap((account) =>
-          linkedProviderAccountIds.has(account.accountId) ? [account.accountId] : [],
-        ),
-      );
+      // The account snapshot governs balance freshness, not authorization. The
+      // Item cursor covers every attached sibling, even those missing a balance.
       let cursor = claimed.item.syncCursor;
       let hasMore = true;
       let changed = 0;
@@ -1330,10 +1369,10 @@ export function createFinanceProviderItemSyncService(options: Options) {
         const page = {
           ...providerPage,
           added: providerPage.added.filter((remote) =>
-            currentProviderAccountIds.has(remote.accountId),
+            linkedProviderAccountIds.has(remote.accountId),
           ),
           modified: providerPage.modified.filter((remote) =>
-            currentProviderAccountIds.has(remote.accountId),
+            linkedProviderAccountIds.has(remote.accountId),
           ),
         };
         const prepared = await Promise.all(

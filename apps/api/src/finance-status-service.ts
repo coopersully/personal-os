@@ -24,18 +24,23 @@ import {
   workspaceMaintenanceRuns,
 } from "@personal-os/database";
 import {
-  type FinanceAccount,
   type FinanceStatus,
   financeDomainProfileSchema,
   financeGuidedPreferencesSchema,
   financeQuestionSchema,
   financeStatusSchema,
   type MaintenanceScope,
-  projectFinanceInstitutionBranding,
 } from "@personal-os/domain";
 import { and, desc, eq, gte, inArray, or } from "drizzle-orm";
 import type { createAssistantService } from "./assistant-service.js";
 import { AppError } from "./errors.js";
+import {
+  effectiveSynchronization,
+  serializeFinanceAccount,
+} from "./finance/account-source-current.js";
+
+export { effectiveSynchronization, synchronization } from "./finance/account-source-current.js";
+
 import { summarizeFinanceAccounts } from "./finance/account-semantics.js";
 import { projectFinanceActionQuestion } from "./finance/action-question-projection.js";
 import { readFinanceAttentionSnapshot } from "./finance/attention-read.js";
@@ -98,98 +103,6 @@ export function stableJson(value: unknown): string {
     }
     return nested;
   });
-}
-
-function iso(value: Date | null): string | null {
-  return value?.toISOString() ?? null;
-}
-
-type SynchronizationSource = Pick<
-  typeof financeAccounts.$inferSelect,
-  | "lastSyncedAt"
-  | "lastSyncAttemptAt"
-  | "nextSyncAt"
-  | "syncError"
-  | "syncErrorCode"
-  | "syncFailureCount"
-  | "syncRecovery"
-  | "syncState"
->;
-
-const migrationBlockedSynchronization = {
-  failureCode: "finance_provider_item_migration_required",
-  failureCount: 1,
-  lastAttemptAt: null,
-  lastSuccessAt: null,
-  message: "This Plaid account must be linked to an authoritative Provider Item.",
-  nextRetryAt: null,
-  recovery: "operator" as const,
-  state: "blocked" as const,
-};
-
-export function synchronization(source: SynchronizationSource) {
-  return {
-    failureCode: source.syncErrorCode,
-    failureCount: source.syncFailureCount,
-    lastAttemptAt: iso(source.lastSyncAttemptAt),
-    lastSuccessAt: iso(source.lastSyncedAt),
-    message: source.syncError,
-    nextRetryAt: source.syncFailureCount > 0 ? iso(source.nextSyncAt) : null,
-    recovery: source.syncRecovery,
-    state: source.syncState,
-  };
-}
-
-export function effectiveSynchronization(
-  source: SynchronizationSource,
-  asOf: Date,
-  manual = false,
-) {
-  const value = synchronization(source);
-  if (
-    !manual &&
-    value.state === "current" &&
-    (source.lastSyncedAt === null ||
-      asOf.getTime() - source.lastSyncedAt.getTime() > 24 * 60 * 60 * 1_000)
-  ) {
-    return { ...value, state: "stale" as const };
-  }
-  return value;
-}
-
-function serializeAccount(
-  row: typeof financeAccounts.$inferSelect,
-  source?: SynchronizationSource,
-  sourceSynchronization?: ReturnType<typeof synchronization>,
-  branding?: FinanceAccount["institutionBranding"],
-  includeArtwork = false,
-): FinanceAccount {
-  const synchronizationSource = source ?? row;
-  const legacyPlaid = row.provider === "plaid" && row.providerItemRecordId === null;
-  return {
-    balance: row.balance === null ? null : row.balance / 100,
-    createdAt: row.createdAt.toISOString(),
-    currencyCode: row.currencyCode,
-    id: row.id,
-    includeInPlanning: row.includeInPlanning,
-    institution: row.institution,
-    accountMask: row.providerAccountMask,
-    institutionBranding: projectFinanceInstitutionBranding(branding, includeArtwork),
-    kind: row.kind,
-    kindSource: row.kindSource,
-    lastSyncedAt: legacyPlaid ? null : iso(synchronizationSource.lastSyncedAt),
-    name: row.name,
-    ownershipShare: row.ownershipShareBps === null ? null : row.ownershipShareBps / 10_000,
-    ownershipType: row.ownershipType,
-    provider: row.provider,
-    providerSubtype: row.providerSubtype,
-    providerType: row.providerType,
-    status: row.status,
-    synchronization: legacyPlaid
-      ? migrationBlockedSynchronization
-      : (sourceSynchronization ?? synchronization(synchronizationSource)),
-    updatedAt: row.updatedAt.toISOString(),
-  };
 }
 
 export function nextMonth(month: string): string {
@@ -655,17 +568,10 @@ export function createFinanceStatusService({ db, now }: Options) {
           return value;
         };
         const serializedAccounts = accounts.map((account) =>
-          serializeAccount(
+          serializeFinanceAccount(
             account,
-            account.providerItemRecordId
-              ? providerItemById.get(account.providerItemRecordId)
-              : undefined,
-            account.providerItemRecordId
-              ? providerItemSynchronizationById.get(account.providerItemRecordId)
-              : effectiveSynchronization(account, asOfDate, account.provider === "manual"),
-            account.providerItemRecordId
-              ? providerItemById.get(account.providerItemRecordId)?.institutionBranding
-              : null,
+            providerItemById.get(account.providerItemRecordId ?? ""),
+            asOfDate,
             includeArtwork,
           ),
         );
@@ -673,30 +579,48 @@ export function createFinanceStatusService({ db, now }: Options) {
         const planningDebtAccounts = serializedAccounts.filter(
           (account) => account.includeInPlanning && account.kind === "debt",
         );
-        const sourceSynchronizations = [
-          ...providerItems.map((item) => ({
-            accountIds: accountIdsByItem.get(item.id) ?? [],
-            synchronization: providerItemSynchronization(item.id),
-          })),
-          ...accounts
-            .filter((account) => account.provider !== "plaid")
-            .map((account) => ({
-              accountIds: [account.id],
-              synchronization: effectiveSynchronization(
-                account,
-                asOfDate,
-                account.provider === "manual",
-              ),
-            })),
-          ...accounts
-            .filter(
-              (account) => account.provider === "plaid" && account.providerItemRecordId === null,
+        // Count a shared failure once, but split a missing sibling from healthy
+        // members. Retired records remain inspectable without gating planning.
+        const grouped = new Map<
+          string,
+          {
+            accountIds: string[];
+            synchronization: FinanceStatus["details"]["accounts"]["items"][number]["synchronization"];
+          }
+        >();
+        for (const account of serializedAccounts) {
+          const { synchronization } = account;
+          if (
+            !account.includeInPlanning &&
+            synchronization.failureCode !== "finance_provider_item_migration_required"
+          )
+            continue;
+          const key = JSON.stringify([
+            account.providerConnectionId ?? account.id,
+            synchronization.state,
+            synchronization.failureCode,
+          ]);
+          const group = grouped.get(key);
+          if (!group) grouped.set(key, { accountIds: [account.id], synchronization });
+          else {
+            group.accountIds.push(account.id);
+            if (
+              synchronization.lastSuccessAt &&
+              (!group.synchronization.lastSuccessAt ||
+                synchronization.lastSuccessAt < group.synchronization.lastSuccessAt)
             )
-            .map((account) => ({
-              accountIds: [account.id],
-              synchronization: migrationBlockedSynchronization,
-            })),
-        ];
+              group.synchronization = synchronization;
+          }
+        }
+        const sourceSynchronizations = [...grouped.values()].sort(
+          (left, right) =>
+            Number(
+              left.synchronization.failureCode === "finance_provider_item_migration_required",
+            ) -
+            Number(
+              right.synchronization.failureCode === "finance_provider_item_migration_required",
+            ),
+        );
         const evidenceCutoff =
           sourceSynchronizations
             .filter((source) => source.synchronization.state === "current")
@@ -720,13 +644,15 @@ export function createFinanceStatusService({ db, now }: Options) {
             .at(0) ?? null;
         const health = assessFinanceHealth(
           {
-            accounts: serializedAccounts.map((account) => ({
-              balance: account.balance,
-              kind: account.kind,
-              lastSuccessAt: account.synchronization.lastSuccessAt,
-              provider: account.provider,
-              synchronizationState: account.synchronization.state,
-            })),
+            accounts: serializedAccounts
+              .filter((account) => account.includeInPlanning)
+              .map((account) => ({
+                balance: account.balance,
+                kind: account.kind,
+                lastSuccessAt: account.synchronization.lastSuccessAt,
+                provider: account.provider,
+                synchronizationState: account.synchronization.state,
+              })),
             activeGoalCount: goals.length,
             approvedBudget: budgetTotal,
             forecastSpending: forecast,
@@ -982,9 +908,17 @@ export function createFinanceStatusService({ db, now }: Options) {
                   health.month.rating === "off_track"
                 ? "needs_work"
                 : "clean";
-        const cash = evidenceCurrent ? planningAccountTotals.cash : null;
-        const debt = evidenceCurrent ? planningAccountTotals.debt : null;
-        const investments = evidenceCurrent ? planningAccountTotals.investments : null;
+        const metricCurrent = (kind: (typeof serializedAccounts)[number]["kind"]) => {
+          const sources = serializedAccounts.filter(
+            (account) => account.includeInPlanning && account.kind === kind,
+          );
+          return sources.length
+            ? sources.every((account) => account.synchronization.state === "current")
+            : evidenceCurrent;
+        };
+        const cash = metricCurrent("cash") ? planningAccountTotals.cash : null;
+        const debt = metricCurrent("debt") ? planningAccountTotals.debt : null;
+        const investments = metricCurrent("investment") ? planningAccountTotals.investments : null;
         const cashflowProjection =
           evidenceCurrent && cash !== null
             ? forecastCashflow({
@@ -1237,10 +1171,10 @@ export function createFinanceStatusService({ db, now }: Options) {
               debt,
               investments,
               netWorth:
-                cash === null || debt === null || investments === null
+                cash === null || debt === null || investments === null || !metricCurrent("other")
                   ? null
                   : planningAccountTotals.netWorth,
-              otherAssets: evidenceCurrent ? planningAccountTotals.otherAssets : null,
+              otherAssets: metricCurrent("other") ? planningAccountTotals.otherAssets : null,
             },
           },
           domain: "finances",

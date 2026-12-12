@@ -9,9 +9,9 @@
 - [x] Preserve history in either order, reject unsafe overlap and retain confirmed account structure.
 - [x] Exercise replay, rollback, claims, concurrent links, owner isolation and fair scheduled progress.
 - [x] Verify fresh and populated upgrades, including journal and snapshot continuity.
-- [ ] Review projections, document behavior, run focused checks, type checking and build.
-- [ ] Refine the draft and inspect the published head, diff and CI.
-- [ ] Before merge, recheck migration order, full verification and independent review.
+- [x] Review projections, document behavior, check changed TypeScript files and build the API.
+- [x] Refine the draft and inspect the published head, diff and CI.
+- [ ] Before merge, resolve metadata validation, recheck migration order, complete package and full verification, and obtain independent review.
 
 ## Sources and dependencies
 
@@ -36,4 +36,29 @@ first, coordinate a fresh reconciliation against main before merge. Preserve app
   rolls back independently and the scheduled task reports failure. No production data tested.
 - A composite identity can collide and late provider backfill may change ledger coverage.
   Weakly identified legacy copies may still require attended review. Existing approval and
-  verification gates remain in force. A Markdown-only Work map may fail the metadata gate.
+  verification gates remain in force. The metadata gate requires a Linear issue.
+
+## Publication evidence
+
+- Candidate a06c2b45. Changed-file Biome check passed on 18 TypeScript files.
+  `node scripts/check-import-boundaries.mjs` and `git diff --check` passed.
+  Compared the journal with main and verified that snapshot 0019 links to 0018 and
+  changes only the finance accounts table.
+- Single-worker Vitest across 12 Finance suites passed 194 of 196 before the size guard.
+  The busy-prefix backfill and attended large-ledger tests timed out at 10 s and 5 s.
+  Rerunning both suites and the three account-copy suites with a 60 s default passed
+  72 of 73, including all 28 account-copy tests and the attended limit. The backfill test
+  has its own 10 s timeout. It passed alone in 9.736 s with its original limit.
+  No repository timeout changed. These runs do not establish full-suite acceptance.
+- Synthetic database fixtures only. Both UUID orders, oversized groups, conflicting
+  provider evidence, ambiguous matches, overlap, exclusions, retry and audit rollback
+  are covered. No browser changes or live bank actions.
+- The Work map validator rejected the Markdown Task row because it requires a Linear
+  issue URL. Preserve the requested Markdown record. Resolve the policy mismatch before
+  merge. No tracker changes or bypass.
+- After publication, focused TypeScript compiler diagnostics on the 18 changed files
+  returned zero errors in two bounded groups (7 and 11). The single-entry API build
+  with tsup passed. The shared runner declined full API and database package checks
+  with exit 75 while occupied. Full package checks and `pnpm verify` remain outstanding.
+- Verified the existing draft targets main and all 24 published paths match the local
+  diff. Hosted checks were queued at handoff. No merge, deployment or live cleanup.

@@ -3579,6 +3579,92 @@ describe.sequential("finance action service", () => {
     );
   });
 
+  it.each([
+    0, 1,
+  ])("holds agent categorization evidence steady when decision %i learns the same merchant", async (ruleIndex) => {
+    await database.db
+      .insert(executionPolicySettings)
+      .values({ userId, reviewBypassEnabled: true })
+      .onConflictDoUpdate({
+        target: executionPolicySettings.userId,
+        set: { reviewBypassEnabled: true, updatedAt: now },
+      });
+    const [account] = await database.db
+      .insert(financeAccounts)
+      .values({
+        institution: "Bank",
+        name: "Checking",
+        provider: "manual",
+        status: "manual",
+        userId,
+      })
+      .returning();
+    const name = `Regular merchant ${ruleIndex}`;
+    const [category] = await database.db
+      .insert(financeCategories)
+      .values({
+        group: "Fixtures",
+        name: `Regular shopping ${ruleIndex}`,
+        slug: `regular-${ruleIndex}`,
+        userId,
+      })
+      .returning();
+    const [merchant] = await database.db
+      .insert(financeMerchants)
+      .values({ displayName: name, normalizedName: name.toLowerCase(), userId })
+      .returning();
+    if (!merchant || !account || !category) throw new Error("Missing categorization fixture");
+    const rows = await database.db
+      .insert(financeTransactions)
+      .values(
+        [101, 202, 303, 404].map((amount) => ({
+          userId,
+          accountId: account.id,
+          merchant: name,
+          merchantId: merchant.id,
+          amount,
+          direction: "expense" as const,
+          transactionDate: "2026-07-05",
+        })),
+      )
+      .returning();
+    await database.db.insert(financeClassificationDecisions).values(
+      rows.slice(0, 2).map((row) => ({
+        userId,
+        categoryId: category.id,
+        categoryName: category.name,
+        confidence: 10000,
+        merchantId: merchant.id,
+        outcome: "confirmed" as const,
+        source: "user" as const,
+        transactionId: row.id,
+      })),
+    );
+    const finances = createFinanceService({ db: database.db, now: () => now });
+    const service = createFinanceActionService({ db: database.db, finances, now: () => now });
+    const rule = { operation: "create" as const, merchant: name, category: category.name };
+    const preview = await finances.previewFinanceRule(userId, rule);
+    const result = await service.performDirect(
+      "categorization",
+      {
+        decisions: rows.slice(2).map((row, index) => ({
+          transactionId: row.id,
+          expectedTransactionUpdatedAt: row.updatedAt.toISOString(),
+          confidence: 0.965,
+          categoryId: category.id,
+          learnMerchant: index === ruleIndex ? "always" : "suggest",
+          rulePreviewRevision: preview.revision,
+          rationale: "Two confirmations support this category.",
+        })),
+      },
+      { principal: agent(userId), requestId: `same-merchant-${ruleIndex}` },
+    );
+    expect(result).toMatchObject({
+      status: "applied",
+      result: [{ applied: true }, { applied: true }],
+    });
+    expect((await finances.previewFinanceRule(userId, rule)).prior?.category).toBe(category.name);
+  });
   it("keeps bypass out of categorization evidence while allowing prepared permanent rules", async () => {
     await database.db
       .insert(executionPolicySettings)

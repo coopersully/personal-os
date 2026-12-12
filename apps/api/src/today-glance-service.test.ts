@@ -791,6 +791,22 @@ describe("workspaceSetUp", () => {
     expect((await glance()).verdict.kind).not.toBe("not_set_up");
   });
 
+  it("does not activate setup or alerts for disconnected or unfinished accounts", async () => {
+    expect(
+      await setUp({
+        listFinanceAccounts: async () => [
+          financeAccount("needs_reauth", null),
+          financeAccount(
+            "needs_reauth",
+            "2026-12-01T00:00:00.000Z",
+            "blocked",
+            "finance_account_disconnected",
+          ),
+        ],
+      }),
+    ).toBe(false);
+  });
+
   it("is true once any one workspace is set up", async () => {
     expect(await setUp({ hasCommitmentRecords: async () => true })).toBe(true);
     expect(

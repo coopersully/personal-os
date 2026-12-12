@@ -363,7 +363,7 @@ export function createTodayGlanceService(options: TodayGlanceServiceOptions) {
       options
         .listCalendars(userId)
         .then((calendars) => calendars.some((calendar) => calendar.provider !== "local")),
-      options.listFinanceAccounts(userId).then((accounts) => accounts.length > 0),
+      readFinances(userId).then((accounts) => accounts.length > 0),
     ]);
     if (checks.some((check) => check.status === "fulfilled" && check.value)) return true;
     const failure = checks.find((check) => check.status === "rejected");

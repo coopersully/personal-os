@@ -47,7 +47,7 @@ export function createNativePushRuntime(options: {
    * account's local morning time has arrived and commits one event per user per local date.
    *
    * The query returns candidates in the wall-clock window or near a clock transition
-   * and have no event for that date yet, so a pass does no per-user work for anyone else. A zone
+   * that have no event for that date yet. A zone
    * PostgreSQL does not know is skipped there rather than failing the query for everyone. The
    * unique event key still makes a race or a repeated fall-back hour a no-op.
    */

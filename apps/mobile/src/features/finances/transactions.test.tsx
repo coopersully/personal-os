@@ -716,7 +716,7 @@ it("undoes a date correction once, against the revision the save produced", asyn
   type(dateLabel, "2026-11-02");
   press("Save changes");
   await waitFor(() => expect(h.success).toHaveBeenCalledOnce());
-  const { action } = h.success.mock.calls[0]?.[1] as { action: { onClick(): void } };
+  const action = h.success.mock.calls[0]?.[1].action;
   action.onClick();
   action.onClick();
   // A bare conflict does not establish which guard refused the write.
@@ -752,7 +752,7 @@ it("restores the date and note together after closing the editor", async () => {
   press("Save changes");
   await waitFor(() => expect(h.success).toHaveBeenCalledOnce());
   expectNoInlineResult();
-  const { action } = h.success.mock.calls[0]?.[1] as { action: { onClick(): void } };
+  const action = h.success.mock.calls[0]?.[1].action;
   view.unmount();
   await act(async () => action.onClick());
   expect(h.api.updateFinanceTransaction).toHaveBeenCalledTimes(2);

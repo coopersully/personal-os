@@ -2701,6 +2701,52 @@ it("updates planning directly with an idempotent account mutation", async () => 
   );
   expect(screen.queryByText("Change undone.")).toBeNull();
 });
+it.each([
+  true,
+  false,
+])("confirms ownership Undo only when both fields match (restored %s)", async (restored) => {
+  const { FinanceAccountScreen } = await import("./details");
+  h.params = { id: account.id };
+  const saved = {
+    ...account,
+    ownershipType: "joint",
+    ownershipShare: 0.5,
+    updatedAt: "2026-11-12T09:00:00.000Z",
+  };
+  h.api.updateFinanceAccount
+    .mockResolvedValueOnce({ outcome: "completed", data: saved })
+    .mockResolvedValueOnce({ outcome: "completed", data: restored ? account : saved });
+  mount(<FinanceAccountScreen />);
+  fireEvent.click(await screen.findByRole("button", { name: /Ownership/ }));
+  fireEvent.click(screen.getByRole("button", { name: "Joint" }));
+  fireEvent.change(screen.getByLabelText("Ownership percentage"), { target: { value: "50" } });
+  fireEvent.click(screen.getByRole("button", { name: "Save ownership" }));
+  await waitFor(() =>
+    expect(h.success).toHaveBeenCalledWith(
+      "Account updated",
+      expect.objectContaining({ duration: 10_000 }),
+    ),
+  );
+  await act(async () => h.success.mock.calls.at(-1)?.[1].action.onClick());
+  expect(h.api.updateFinanceAccount).toHaveBeenLastCalledWith(account.id, {
+    ownershipType: "individual",
+    ownershipShare: 1,
+    expectedUpdatedAt: saved.updatedAt,
+    idempotencyKey: expect.any(String),
+  });
+  expect(h.api.updateFinanceAccount.mock.calls[1]?.[1].idempotencyKey).not.toBe(
+    h.api.updateFinanceAccount.mock.calls[0]?.[1].idempotencyKey,
+  );
+  const message = restored
+    ? "Change undone."
+    : "Couldn’t confirm the undo. Check it before trying again.";
+  expect(restored ? h.success : h.error).toHaveBeenLastCalledWith(
+    "Undo",
+    expect.objectContaining({ id: "save", description: message }),
+  );
+  expect(screen.queryByText(message)).toBeNull();
+});
+
 it("requires an explicit valid joint ownership share and reports failed outcomes honestly", async () => {
   const { FinanceAccountScreen } = await import("./details");
   h.params = { id: account.id };

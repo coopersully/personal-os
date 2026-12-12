@@ -8,6 +8,7 @@ import type {
   CreateMailRuleInput,
   Mailbox,
   MailDraft,
+  MailGlance,
   MailHandledKind,
   MailLearning,
   MailListQuery,
@@ -47,6 +48,8 @@ export type MailApiClient = {
   /** Keeps a conversation out of the plain rules, or lets them file it again. */
   keepMailInInbox(id: string, kept: boolean): Promise<{ kept: boolean }>;
   /** What was handled without the person since local midnight, each with its Undo key. */
+  /** The widget and voice glance; `accountIds` narrows it to those Mail accounts. */
+  getMailGlance(accountIds?: string[]): Promise<MailGlance>;
   getMailRecap(): Promise<MailRecap>;
   undoMailRecapItem(
     kind: MailHandledKind,
@@ -216,6 +219,13 @@ export function createMailApiClient(
     async getMailRuleSummary() {
       const response = await request<{ summary: MailRuleSummary }>("/v1/mail/inbox-summary");
       return response.summary;
+    },
+    async getMailGlance(accountIds) {
+      const query = accountIds?.length
+        ? `?${new URLSearchParams({ accountIds: accountIds.join(",") })}`
+        : "";
+      const response = await request<{ glance: MailGlance }>(`/v1/mail/glance${query}`);
+      return response.glance;
     },
     async getMailRecap() {
       const response = await request<{ recap: MailRecap }>("/v1/mail/recap");

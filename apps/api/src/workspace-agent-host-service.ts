@@ -9,11 +9,13 @@ import {
 } from "@personal-os/database";
 import {
   type AccessScope,
+  automationHostOwner,
   automationHostScheduleSchema,
   type LoadWorkspaceAgentInstructionsInput,
   type MaintenanceScope,
   nextScheduledAutomationHostSlot,
   type RegisterWorkspaceAgentHostInput,
+  registerWorkspaceAgentHostSchema,
   type SpecialistWorkspace,
 } from "@personal-os/domain";
 import { and, eq, gt, inArray, isNull, or, sql } from "drizzle-orm";
@@ -60,10 +62,23 @@ export function createWorkspaceAgentHostService(
   now: () => Date,
   config: WorkspaceAgentHostConfig,
 ) {
+  // Check the configured owner once, then match only the surface/trigger pairs this
+  // registration path accepts. Stored JSON is not parsed before a channel claim.
+  const routes = registerWorkspaceAgentHostSchema.options.map(({ shape }) => {
+    const route = {
+      hostSurface: shape.hostSurface.value,
+      trigger: { type: shape.trigger.shape.type.value },
+    };
+    if (automationHostOwner({ ...route, effectiveScopes: config.scopes }) !== config.key) {
+      throw new Error("Workspace host configuration does not match the agent registry.");
+    }
+    return sql`${automationHostSchedules.schedule} @> ${JSON.stringify(route)}::jsonb`;
+  });
   // The registry recognizes exact sets. JSONB array equality would miss reordered grants.
   const storedScopes = sql`${automationHostSchedules.schedule}->'effectiveScopes'`;
   const requiredScopes = sql`${JSON.stringify(config.scopes)}::jsonb`;
   const agentSchedules = and(
+    or(...routes),
     sql`${storedScopes} @> ${requiredScopes}`,
     sql`${storedScopes} <@ ${requiredScopes}`,
   );

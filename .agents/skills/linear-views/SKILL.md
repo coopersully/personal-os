@@ -1,31 +1,48 @@
 ---
 name: linear-views
-description: Shows read-only views of Nohmi Linear work - open bugs, issues assigned to the current user, or the active cycle - as sorted tables with structured PR links. Use when Cooper asks about Nohmi bugs or defects, "my tasks" or current work, or sprint and cycle progress.
-argument-hint: "bugs | mine | cycle [status]"
+description: Shows read-only Nohmi Linear tables with status counts and PR links. Use for open defects or bug triage, my tasks or assigned backlog, and active sprint or cycle progress, including status-filtered requests.
+argument-hint: "(bugs | mine | cycle) [status]"
 ---
 
 # Nohmi Linear views
 
-Read [linear-context](../linear-context/SKILL.md) and its workspace conventions first. Resolve the
-unique live `Nohmi` Project, teams, statuses, labels and users from live Linear, fetch only that
-Project's issues, and paginate to completion. If the Project is missing or ambiguous, report the gap
-instead of falling back to a workspace-wide view. These views are read-only.
+Choose `bugs`, `mine` or `cycle` from `$ARGUMENTS` or the request. Ask which view if unclear.
+Keep these views read-only. Route explicit issue changes to `linear-work-sync` and multi-issue
+hygiene audits to `linear-janitor`.
 
-Pick the view from `$ARGUMENTS` or the request. A trailing argument is a live status name or
-category; if it is invalid, list the valid values. Without one, exclude completed, canceled and
-duplicate issues.
+Follow [linear-context](../linear-context/SKILL.md) and its workspace conventions. Verify the
+nohmi workspace, NOH team and unique live Nohmi Project before reading issues. Stop on missing
+or ambiguous scope. Restrict every issue query to that project ID and verify membership.
+Resolve live statuses, labels and the current user. Treat the entire trailing argument as one
+status name or category. For an invalid filter, list live choices and stop.
 
-| View | Selection | Columns | Order |
-| --- | --- | --- | --- |
-| `bugs` | Live `Bug` label; title/description evidence only as a labelled fallback for unlabelled issues | Issue, Status, Priority, Assignee, PR | Priority (`Urgent` → `No priority`), then oldest |
-| `mine` | Assigned to the current user | Issue, Status, Priority, Labels, Cycle, PR | Grouped by status |
-| `cycle` | Issues in the team's active cycle | Assignee, Issue, Status, Priority, Estimate, PR | Started, unstarted, then completed |
+Fetch every page, including completed work when needed. Count each issue ID once. Retrieve
+missing details and structured PR attachments before reporting. If a page or required field cannot
+be retrieved, identify the gap and withhold affected totals. Never treat a failed lookup as empty.
 
-For `cycle`, Nohmi usually has no active cycle: report `No current Linear cycle exists` and stop
-rather than substituting stale data. When a cycle exists, lead with its name, dates and progress
-(completed / total, `N/A` for zero).
+## Views
 
-Show each structured PR link inline. When only a source URL exists, label it as a fallback; it is
-not a Linear backlink. Use `—` for unset fields, give counts by status, and say clearly when nothing
-matches. Changing an issue from these views needs an explicit request and goes through
-`linear-work-sync`; never create labels or statuses.
+For `bugs` and `mine` only, exclude completed, canceled and duplicate issues unless a status
+was requested. An explicit status replaces that default.
+
+- **bugs** — Scan all eligible project issues, including those without the live Bug label.
+  Check full descriptions when titles and labels are insufficient. Include Bug issues and,
+  only when no type label exists, clearly marked fallback matches based on title or description.
+  Area labels alone still qualify for fallback. Sort by native priority (Urgent first, No priority
+  last), then oldest first. Show issue, status, priority and assignee.
+- **mine** — Match the current user's assignee ID. Group by status and show issue, priority,
+  labels and cycle.
+- **cycle** — Resolve the team's active cycle. If none exists, report `No current Linear cycle exists`
+  and stop. Report ambiguous cycles without choosing one. Never substitute a past cycle.
+  For the full project cycle **before any status filter**,
+  report team, cycle name, dates, completed / total, percentage (`N/A` for zero issues), started
+  count and sum of known estimates (— if all are missing). Count zero estimates and flag missing ones.
+  Use the live completed category. Include all rows by default, started first, then unstarted, then
+  completed, retaining any remaining statuses. Show assignee, issue, status, priority and estimate.
+  A status request narrows only the table and its counts.
+
+Name the project, give the displayed total and counts by status, and say when no rows match.
+Link each issue by key and title. Include every structured PR link with its purpose in a PR column.
+Only if none exists, mark a source URL as a fallback. Use `—` for unset fields.
+
+Use the [local scenarios](references/scenarios.md) to check changes to these rules.

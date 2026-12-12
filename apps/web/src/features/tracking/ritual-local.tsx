@@ -107,7 +107,7 @@ export function RitualLocal({ recoveryOnly = false }: { recoveryOnly?: boolean }
         </p>
       ) : !recoveryOnly ? (
         <p className="text-muted-foreground">
-          Automatic rituals on this Mac:{" "}
+          Due rituals on the desktop:{" "}
           {local.isError
             ? "unavailable"
             : local.isPending

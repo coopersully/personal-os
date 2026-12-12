@@ -1,6 +1,6 @@
 # Rituals
 
-- **Status:** Draft, December 8, 2026. Cooper answered the questions on December 8; question 4 waits on a mockup.
+- **Status:** Approved, December 9, 2026. Cooper answered every question.
 - **Owner:** Cooper
 - **Related:** Today decisions (draft PR 502), ritual resting card (draft PR 509), iPhone Today
   (draft PR 515), ritual Live Activity (draft PR 518), Sunday plan (draft PR 473), workspace
@@ -348,14 +348,10 @@ Calendar and Tasks pieces follow the standing rule: stacked drafts, not merged u
 | 1 | Can people make their own rituals? | **Yes** |
 | 2 | Cap rituals at 7 steps? | **No cap.** Show a suggestion from the 8th step; any number is allowed |
 | 3 | Show and Decide steps, not just questions? | **Yes** |
-| 4 | Sunday plan and payday become rituals? | **Leaning yes.** Rituals get their own card, and Decide uses the Finances decision card with edit links and chat. Mockup v2: [Sunday plan and payday as rituals](https://claude.ai/artifact/CCwyYojUERb7vzFX4L9Sco) |
+| 4 | Sunday plan and payday become rituals? | **Yes** (December 9). Each gets the ritual card, steps, streak, Live Activity and editing; Decide uses the shared decision card. Mockup: [Sunday plan and payday as rituals](https://claude.ai/artifact/CCwyYojUERb7vzFX4L9Sco) |
 | 5 | Ritual finishes itself after the last step? | **Yes, unless an optional step is unanswered.** Then it waits for Done so optional steps aren't skipped by accident |
 | 6 | Skip is one tap with Undo, no dialog? | **Yes** |
 | 7 | Drop the streak number, keep 7-day dots? | **No.** Keep the streak number (no warnings); the dots go |
-
-Keeping the streak conflicts with the brand kit, which bans streaks outright
-(`docs/design/brand-kit.md`, "No hooks"). The brand kit needs the same change: streaks are allowed
-as a quiet number, and streak warnings stay banned.
 | 8 | Remove snooze from the API too? | **Yes** |
 | 9 | Remove the sky background? | **No, simplify it** to match the iPhone app |
 | 10 | Mac floating card off by default, menu bar dot as the signal? | **Yes** |
@@ -364,6 +360,9 @@ as a quiet number, and streak warnings stay banned.
 | 13 | Agents can draft a ritual from chat as a yes/no card? | **Yes** |
 | 14 | Agents see past answers only if you allow it? | **On by default**, with a switch to turn it off |
 | 15 | Notify only via the morning briefing and Live Activity unless turned on per ritual? | **Changed.** Every ritual notifies by default, with a switch per ritual. Live Activity is on by default only for morning, evening, Sunday plan and payday; others can turn it on |
+
+Answer 7 keeps the streak. The brand kit (`docs/design/brand-kit.md`, "No hooks") used to ban
+streaks outright. It now allows a quiet streak number and still bans streak warnings.
 
 ## Tracking
 

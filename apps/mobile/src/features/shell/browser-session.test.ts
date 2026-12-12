@@ -1,0 +1,143 @@
+import type { User } from "@personal-os/domain";
+import { describe, expect, it, vi } from "vitest";
+import type { SessionState } from "../auth/session";
+import { browserApiOrigin, createBrowserSession } from "./browser-session";
+
+const origin = "https://nohmi.test";
+const account = { id: "owner", theme: "system" } as User;
+const json = (status: number, body?: unknown) =>
+  new Response(body === undefined ? null : JSON.stringify(body), {
+    status,
+    headers: { "content-type": "application/json" },
+  });
+
+function harness(routes: Record<string, () => Response | Promise<Response>>) {
+  const states: SessionState[] = [];
+  const fetch = vi.fn(async (input: RequestInfo | URL, _init?: RequestInit) => {
+    const url = new URL(
+      typeof input === "string" ? input : input instanceof URL ? input : input.url,
+    );
+    const route = routes[url.pathname];
+    if (!route) throw new Error(`Unexpected request ${url.pathname}`);
+    return route();
+  });
+  const session = createBrowserSession({ origin, fetch, onChange: (s) => states.push(s) });
+  return { session, states, fetch };
+}
+
+describe("browserApiOrigin", () => {
+  it("uses the configured base or, when proxied, the page's origin", () => {
+    expect(browserApiOrigin("https://api.example.test/", "https://app.example.test")).toBe(
+      "https://api.example.test",
+    );
+    expect(browserApiOrigin("", "https://app.example.test")).toBe("https://app.example.test");
+    expect(browserApiOrigin("/", "https://app.example.test/today")).toBe(
+      "https://app.example.test",
+    );
+  });
+});
+
+describe("createBrowserSession", () => {
+  it("restores a cookie session, signs out on 401 and reports an outage as unavailable", async () => {
+    let me = () => json(200, { user: account });
+    const { session, states } = harness({ "/v1/me": () => me() });
+    expect(() => session.api()).toThrow("Sign in to continue.");
+    await session.restore();
+    expect(states.map((state) => state.status)).toEqual(["checking", "signedIn"]);
+    expect(session.transport()).toMatchObject({ kind: "browser-cookie", origin });
+    me = () => json(401, { error: { code: "unauthorized", message: "No" } });
+    await session.restore();
+    expect(states.at(-1)).toEqual({ status: "signedOut", user: null });
+    me = () => json(503, { error: { code: "unavailable", message: "Down" } });
+    await expect(session.restore()).rejects.toThrow();
+    expect(states.at(-1)).toEqual({ status: "unavailable", user: null });
+  });
+
+  it("revalidates silently, throwing on an outage without leaving the account", async () => {
+    let me = () => json(200, { user: account });
+    const { session, states } = harness({ "/v1/me": () => me() });
+    await session.revalidate();
+    expect(states).toEqual([]);
+    await session.restore();
+    me = () => json(503, { error: { code: "unavailable", message: "Down" } });
+    await expect(session.revalidate()).rejects.toThrow();
+    expect(states.at(-1)?.status).toBe("signedIn");
+    me = () => json(401, { error: { code: "unauthorized", message: "No" } });
+    await session.revalidate();
+    expect(states.at(-1)?.status).toBe("signedOut");
+  });
+
+  it("ends the session when an owned request is rejected, and refuses requests from an older epoch", async () => {
+    let tasks = () => json(401, { error: { code: "unauthorized", message: "No" } });
+    const { session, states } = harness({
+      "/v1/me": () => json(200, { user: account }),
+      "/v1/auth/logout": () => json(204),
+      "/v1/tasks": () => tasks(),
+    });
+    await session.restore();
+    const stale = session.transport();
+    const epoch = session.epoch();
+    await stale.fetch(`${origin}/v1/tasks`);
+    expect(states.at(-1)?.status).toBe("signedOut");
+    expect(session.epoch()).toBe(epoch + 1);
+    await session.restore();
+    tasks = () => json(200, []);
+    await expect(stale.fetch(`${origin}/v1/tasks`)).rejects.toThrow("Your session changed");
+    await expect(session.transport().fetch(`${origin}/v1/tasks`)).resolves.toHaveProperty(
+      "status",
+      200,
+    );
+  });
+
+  it("signs in, accepts only its own account updates, signs out and tolerates an already ended session", async () => {
+    let logout = () => json(204);
+    const { session, states } = harness({
+      "/v1/auth/login": () => json(200, { sessionToken: "cookie-only", user: account }),
+      "/v1/auth/logout": () => logout(),
+      "/v1/auth/recovery": () => json(204),
+    });
+    await session.login({ email: "person@example.test", password: "secret" });
+    expect(states.at(-1)).toEqual({ status: "signedIn", user: account });
+    const renamed = { ...account, displayName: "Renamed" } as User;
+    expect(session.acceptUserUpdate(renamed, session.epoch() - 1)).toBe(false);
+    expect(session.acceptUserUpdate(renamed, session.epoch())).toBe(true);
+    expect(states.at(-1)).toEqual({ status: "signedIn", user: renamed });
+    await session.logout();
+    expect(states.at(-1)?.status).toBe("signedOut");
+    expect(session.acceptUserUpdate(renamed, session.epoch())).toBe(false);
+    logout = () => json(401, { error: { code: "unauthorized", message: "No" } });
+    await session.logout();
+    logout = () => json(500, { error: { code: "internal", message: "Down" } });
+    await expect(session.logout()).rejects.toThrow();
+    await session.recover("person@example.test");
+  });
+
+  it("confirms an email as its account and ends the session on a password reset", async () => {
+    const { session, states } = harness({
+      "/v1/auth/email-verification/confirm": () => json(200, { user: account }),
+      "/v1/auth/password-reset": () => json(204),
+    });
+    await session.confirmEmail("verify-token");
+    expect(states.at(-1)).toEqual({ status: "signedIn", user: account });
+    await session.resetPassword("reset-token", "N3w-password!");
+    expect(states.at(-1)?.status).toBe("signedOut");
+    await session.resetPassword("reset-token", "N3w-password!");
+    expect(states.filter((state) => state.status === "signedOut")).toHaveLength(1);
+  });
+
+  it("runs one session operation at a time", async () => {
+    let release = () => {};
+    const { session } = harness({
+      "/v1/me": () =>
+        new Promise((resolve) => {
+          release = () => resolve(json(200, { user: account }));
+        }),
+      "/v1/auth/logout": () => json(204),
+    });
+    const restoring = session.restore();
+    await expect(session.restore()).resolves.toBeUndefined();
+    await expect(session.logout()).rejects.toThrow("already in progress");
+    release();
+    await restoring;
+  });
+});

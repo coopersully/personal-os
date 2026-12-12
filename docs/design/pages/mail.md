@@ -4,34 +4,404 @@
 
 Read and act on one unified mailbox while retaining clear source-account and provider authority.
 
+The combined Inbox is the default and visually primary destination. Individual provider accounts
+remain available as an app-bar visibility filter for troubleshooting and deliberate single-source
+review, not as sidebar destinations or the normal way to use Mail.
+
+Signed-in people may compose, reply, forward, and send plain-text messages. Every message is an
+nohmi-owned durable draft, autosaved before an explicit final confirmation. Explicitly authorized
+MCP callers may send an exact saved draft under the execution boundary below; autonomous
+Mail maintenance has no send capability.
+
+The current draft and provider-delivery contracts do not preserve rich text or outbound
+attachments. Mail does not expose formatting or attachment controls until those capabilities are
+durable from draft creation through provider acceptance.
+
 ## Connection health
 
 - Mail uses the shared connected-account health contract; it does not interpret provider errors.
 - A Mail-enabled account in `reconnect` produces one warning that names the affected account and
   links directly to Settings → Connections.
-- Automatic retry and ilo-owned service attention keep the last synchronized material available.
+- Automatic retry and nohmi-owned service attention keep the last synchronized material available.
   They do not claim the password is wrong and do not display raw provider responses.
 - Connector health refreshes every 30 seconds while Mail is visible. Provider synchronization is
   owned by the server's five-minute scheduler, not browser polling.
+
+## Persistent expert steward
+
+Mail’s default objective is to keep known obligations explicit, current, and reviewable. An
+approved user profile may replace that objective; otherwise nohmi does not invent goals from message
+prose. The durable ledger contains owner-scoped obligations, versioned thread dispositions,
+deduplicated questions, explicit rule proposals, review feedback, and immutable reviews. Provider
+messages remain source material rather than becoming another mutable ledger.
+
+The `mail-playbook-v1` release combines six bounded professional perspectives:
+
+- chief of staff for explicit goals, commitments, dependencies, deadlines, and opportunity cost;
+- correspondence triager for materiality, routing, ownership, urgency, and follow-up candidates;
+- executive assistant for candidate dates, commitments, and waiting-for relationships;
+- records clerk for provenance, retrieval, attachments, and approved retention meaning;
+- security reviewer for observed suspicious signals and unsafe requests; and
+- communications adviser for a private response checklist that is always `transmittable: false`.
+
+Its research registry records review dates and renewal intervals for UK correspondence guidance,
+NARA electronic-message records guidance, NIST email-security guidance, CISA phishing guidance,
+and Gmail label semantics. Those sources bound the rubric; they do not override the user’s goals or
+grant nohmi legal, security, relationship, retention, or transmission authority.
+
+## Maintenance turn and status
+
+One server-owned maintenance turn executes a fixed, checkpointed sequence: refresh sources,
+capture a repeatable-read snapshot, assess it, reconcile the nohmi ledger, dispatch only already
+approved exact rule work, publish an immutable review, and verify the result. Durable leases,
+idempotent step records, retry timing, and honest failure states allow recovery without replaying a
+completed snapshot. The in-app server scheduler may resume work; there is no external client
+automation.
+
+The API owns the four display states:
+
+- **Clean:** current evidence, a current review fingerprint, and no material question or unsettled
+  provider effect.
+- **Needs work:** known obligations/effects remain or a current review must be published.
+- **Needs your input:** material ambiguity is preserved as an open bounded question.
+- **Blocked:** stale, partial, unavailable, failed, or indeterminate evidence prevents settlement.
+
+`/mail/review` redirects to the unified Mail review dialog. Mail run blockers embed the
+workspace stewardship controls, including recovery when there is no open question, with freshness cutoff, objective/profile version,
+ledger counts, health dimensions, questions, effects, active maintenance, and the latest immutable
+review. “Maintain Mail” makes one request and refreshes status and the shared review queue after
+a confirmed mutation; the browser does not
+poll, sequence steps, retry effects, or decide completion.
+
+## Authority and learning
+
+| Boundary | Authority |
+| --- | --- |
+| Automatic | Inspect; refresh/snapshot; reconcile nohmi-owned state; deduplicate questions; calculate status; publish reviews |
+| Approved rule | Mark read/unread, star/unstar, archive, or move only through an active exact rule |
+| Individual approval | Trash and rule activation |
+| Signed-in person | Compose, edit drafts, reply, forward, explicitly confirm send, and reconcile uncertain delivery |
+| Explicit agent execution | Exact-draft send, uncertain-delivery reconciliation, and rule activation require `mail:write`, opt-in `mail:execute`, and owner-enabled review bypass |
+| Unavailable | Email composition or transmission by autonomous Mail maintenance; response briefs remain non-transmittable |
+
+The [workspace execution contract](../../engineering/workspace-agent-capabilities.md) supersedes
+the earlier blanket MCP no-send restriction. Existing grants are not widened. Explicit agent
+operations preserve owner isolation, exact draft revisions or rule previews, provider capability,
+and audit attribution; bypass cannot supply missing scopes or evidence. Uncertain delivery must
+be reconciled from provider evidence before any resend.
+
+One-off question answers resolve only the exact record. Reusable learning requires an explicit
+generalization proposal with examples, counterexamples, and exceptions, followed by separate rule
+approval. Correct, incorrect, outdated, and exception feedback remains durable evidence; it never
+silently widens authority. Revision conflicts refresh the owning read model before retry.
+
+## Review artifact and integration boundaries
+
+Every published review records its evidence cutoff, ledger fingerprint, playbook/rulebook/profile
+versions, source freshness, obligation/question/effect counts, multidimensional health, settlement
+state, and next maintenance time. Reviews retain IDs, revisions, counts, and bounded source
+references—not credentials, raw provider payloads, complete message bodies, addresses, or private
+chain-of-thought. Changed evidence produces a successor; a published review is never edited.
+
+Mail owns all judgments and mutations in its domain/API. Shared Integration changes are limited to
+owner-fenced connector work dispatch, application composition and routing, deterministic QA data,
+and privacy-minimized projection of open Mail questions or a represented blocked run into the
+[workspace Reviews flow](reviews.md), opened from Mail’s attention alert, Settings header, or
+workspace search.
+The flow composes Mail-owned APIs and retains their exact question/rule revisions and approval
+bindings; it never duplicates or bypasses domain mutation authority.
+
+MCP exposes only `get_mail_status` and `maintain_mail` for complete-workspace stewardship. It is a
+stateless intent surface: it validates input, makes one authenticated API call, and returns the API
+result. It owns no playbook, memory, batching, confidence threshold, sequencing, retry, polling,
+approval, learning, status inference, or completion decision. Existing surgical read/update and
+approved-rule preview tools remain typed API adapters.
+
+In v1, nohmi does not infer intent from prose and does not use model judgment for assessment. It asks
+a bounded question when explicit evidence is absent. Maintenance does not initiate delivery;
+the signed-in Mail surface and separately authorized exact-draft MCP calls use the delivery service.
+
+### Agent setup
+
+Copy calls the external automation “your agent” or “your Mail agent”. The inbox menu, the
+Mail chat notice and the Expo chat queue offer **Add an agent** when none is registered.
+Disconnecting reads “Disconnect this agent”. “Manage Mail”, “inbox upkeep” and “host” are
+internal names only; `copy-contract.test.ts` fails if one appears in Mail screen text.
+
+Setup is connect, check, one question:
+
+1. **Add an agent.** Explains what the agent does and shares its setup instructions. The step
+   polls for the agent's registration and advances by itself with a Sonner confirmation. Its
+   primary button reads “Waiting for your agent” and stays disabled until then; there is no
+   connection-check button.
+2. **Check its calls.** Up to ten cards from the person's inbox of the last two weeks, one per
+   sender, mostly ones the plain rules would flag and a few they would let wait. Each asks “I
+   would have flagged this. Right?” or “I would have let this wait. Right?” with Yes and No.
+   Back undoes the last answer. “Skip the rest” leaves the step early.
+3. **Interruptions.** One radio question, “How often should I interrupt you?”: Only when it
+   can't wait (default), Once a day, As it happens.
+
+Finish saves the interrupt setting and the answers, marks setup complete and opens Decisions.
+Mail settings keep the interrupt question, inbox goal, instructions, list switches and learned
+preferences. The calibration read is owner-only (`GET /v1/mail/managed/calibration`); agents
+read the saved answers in `get_managed_mail_state` and cannot answer on the person's behalf.
+
+### Plain inbox rules
+
+The main inbox is sorted by rules that need no agent, so a new account is already calmer:
+
+- **Filed.** Mail from a machine-style sender or a Gmail Promotions/Updates category leaves the
+  main list. The Filed chip, beside All and the person's lists, shows only what was filed.
+- **Returned.** A conversation the person answered last comes back to the inbox three days after
+  their message if nobody replied, until fourteen days have passed.
+- **Status line.** One secondary line under the inbox heading: “3 need a reply, 2 waiting, 41 filed
+  today”, leaving out zero parts. With nothing outstanding it reads “Nothing needs you right now”.
+  It is hidden in a list, the Filed view and search results.
+- **Move to inbox.** In the Filed view each conversation offers Move to inbox. The result is one
+  Sonner toast with a ten-second Undo; the rules never file that conversation again.
+
+Rules change only nohmi's view. The provider's labels and folders, search, other mailboxes and
+clients that do not ask for rules see the provider inbox unchanged.
+
+### New-sender card
+
+- **When.** The newest inbox conversation from a person (not a machine-style address) whose first
+  message arrived in the last fourteen days, whom the person has never written to from any
+  connected account, and who has not been answered. One card at a time, at the top of the sorted
+  inbox; hidden in lists, the Filed view, search and selection.
+- **Card.** “New sender” (or “New sender · 3 waiting”), the sender's name and address, the subject,
+  then “Let them into your inbox?” with No and Yes. Swipe right lets them in; swipe left screens
+  them out.
+- **Feedback.** One Sonner toast with a ten-second Undo that clears the answer and brings the card
+  back. Screening out says the mail stays out of the inbox; nothing is deleted.
+- **Settings.** Settings → Mail → New senders lists every answer with the opposite action (Let in
+  or Screen out), each with Undo.
+
+### Handled for you
+
+- **Status line.** “3 need a reply, 2 waiting, 45 handled today · Checked 9:40 AM”. Handled counts
+  what the rules filed plus what an agent archived, snoozed or drafted since local midnight, less
+  anything undone. Checked is the latest finished sync of any connected inbox.
+- **Recap.** With anything handled, the line is a button that opens “Handled for you”: one count
+  line (“41 filed, 2 archived”), then Filed, Archived, Snoozed and Drafted groups. A row opens its
+  conversation; Undo moves a filed or archived conversation back to the inbox, ends a snooze or
+  deletes an unsent draft. Each undo is one Sonner toast; an item already undone reads “Undone”.
+- **Empty day.** With nothing handled the line is plain text and there is no recap.
+
+### What needs you
+
+- **Learned silently.** Mail counts, per sender over 180 days, replies and reply speed, stars,
+  setup and decision-card answers, conversations opened then archived without a reply, and mail
+  left unread for three days. Two replies, or three signs of engagement, make a sender one who
+  usually needs you; five ignored conversations or two “no” answers with no engagement make one who
+  usually doesn't. These habits change the status line's “need a reply” count with no question.
+- **Learned from your mail.** Mail settings list each habit as “Remove: Mail from … usually needs
+  you.” Removing is one Sonner toast with a ten-second Undo.
+- **Asked first.** When three senders at one company share the “doesn't need you” habit, Mail
+  settings ask once: “Mail from anyone at shop.example usually doesn't need you.” with **Yes, use
+  this rule** and **No**. Only a yes applies it, and either answer has Undo. Shared mail domains
+  such as gmail.com are never suggested.
+- **Not this kind.** On a decision card, the left-swipe menu's **Not this kind** dismisses the card
+  and keeps that kind of decision from that sender out. The toast says where to change it: Mail
+  settings, Learned preferences.
+- Learning never sends mail or changes anything at the provider, and calls no model.
+
+### Widgets and Siri
+
+- **Needs you** (Mac small, medium and large; iPhone Home Screen and Lock Screen). Names first, then
+  subject, then how long. The longest-waiting person is listed first. There is no unread count and
+  no red. The footer reads "2 waiting · 45 handled today · Checked 9:40". An empty widget says
+  "Nothing needs you.", which is the success state. Each row opens its conversation. Lock Screen
+  widgets show names only unless **Show subjects on the Lock Screen** is on. An account filter is a
+  widget setting.
+- **New sender** (Mac and iPhone medium). The inbox card's question on the widget: "New sender" (or
+  "New sender · 3 waiting"), the name and address, the subject, then "Let them into your inbox?"
+  with No and Yes. After an answer, the widget shows "Let Jacob in" or "Screened out Jacob" with
+  Undo for ten minutes. Screening out deletes nothing. With nobody waiting it says
+  "No new senders."
+- **Waiting on** (Mac and iPhone small and medium). People the person wrote to and is waiting to
+  hear back from, longest wait first: name, subject, how long. Tapping a row opens that
+  conversation with a reply started, so a nudge is one tap away. Nothing is sent from the widget.
+  An empty widget says "You're not waiting on anyone."
+- **Siri.** "What needs me in nohmi?" answers with names and how long, without opening the app.
+  "Draft a reply to … in nohmi" is Mail's only other phrase. It saves a nohmi draft on that
+  conversation, reusing an unsent one if there is one, and opens it for review. When an agent can
+  write drafts, it fills this one in. Siri never sends mail. Before Mail's first sync, Siri never
+  says that nothing needs the person.
+- **Focus.** On iPhone, a Mail Focus filter can choose which accounts Mail's widgets and Siri show
+  and how often Mail may interrupt during that Focus, using the same three answers as the interrupt
+  setting. Only when it can't wait holds back "You have new mail"; Once a day also holds back agent
+  replies and keeps only the inbox summary; As it happens holds nothing back. iOS applies this on
+  the device, and Finance notifications are never held back. A widget's own account choice wins
+  over the Focus. The account choice follows the Focus even while nohmi isn't running.
+- **Shortcuts actions.** Get mail that needs me, Check mail now and Snooze thread are plain
+  actions for people's own shortcuts. They have no Siri phrase of their own. Check mail now reads
+  nohmi's latest Mail state and refreshes the widgets; it does not make the mail provider sync.
+- **Not for now.** No Spotlight or Siri indexing of mail, no "watch this thread" Live Activity and
+  no unread-count widget. A Mac menu bar item comes later.
+
+### Recurring Manage Mail
+
+The owner shares setup instructions with their external agent. Codex registers its actual routine ID,
+interval, timezone and next slot. Claude registers its actual routine ID and local scheduled times.
+The authenticated API binds that registration to its owner and durable connection. It uses the
+existing Mail read/write HTTPS API and MCP transport. The scheduler runs outside nohmi.
+
+At each invocation the original connection loads fresh instructions, including the saved schedule
+ID and version. nohmi records the load time. Codex supplies its next slot and nohmi calculates
+Claude's next slot from the declared local cadence. These observations describe host activity.
+The durable Mail run provides evidence of maintenance progress, pending effects and settlement.
+
+The host passes its binding to `maintain_mail` on start and resume. A retry can supply the exact
+run ID and scope. A blocked retry retains the binding in its successor. Unfinished bound runs wait
+for the host's next invocation. An authorized replacement can retire an abandoned run when its
+original grant becomes unavailable and its lease has expired. Completed steps and provider-effect
+records remain available for reconciliation. The owner can disconnect a deleted external schedule
+in Mail settings, which revokes its nohmi registration and retires its abandoned work. The external
+scheduler owns changes to the routine itself.
+
+Mail read and write access permit filing and preparing reply choices. The owner reviews the exact
+reply and recipients before sending. The host receives suggestions from repeated dismissals, and
+the person can adopt or remove those preferences.
 
 ## Acceptance
 
 - Mail uses the full workspace body: the conversation list and reader fill the
   available shell height like Calendar, rather than sitting in a capped card or
   narrow page column.
-- Connected-account headers are disclosure categories, not mailbox selections:
-  they stay visually flat while their indented child destinations carry the
-  active state.
-- Unified inbox is a disclosure category in the contextual sidebar. Its All
-  mail, Unread, Starred, and Snoozed children govern the cross-account
-  conversation list; account headers use the same category pattern.
-- Mail keeps the global app bar for its identity, search, Sync, and Compose.
-  It composes the same shared secondary app bar as Calendar only for a selected
-  conversation: Reply and Archive retain labels; Snooze, Star, and read state
-  are icon controls; Delete stays in the More menu. The bar uses the shared
-  neutral surface rather than a Mail-specific color. At narrow widths, the
-  compact controls move into More rather than overflowing horizontally.
-- Unified and account mailbox navigation remains usable with stale synchronized material.
+- Inbox, Unread, Starred, Snoozed, Sent, and Drafts are direct unified destinations.
+- The sidebar contains destinations only. A compact shared app-bar account icon/count control filters the unified view
+  by source account, defaults to every account, preserves at least one visible account, and exposes
+  account health plus a direct Settings repair path.
+- Mail keeps workspace identity, search, and Sync together at the start of the primary app bar.
+  Search remains available while reading and changing it returns to the conversation list. The
+  account filter occupies the far edge of the same bar.
+- On desktop, the Mail sidebar and the conversation-list/reader boundary are independently
+  resizable by pointer or keyboard. Reader width persists in account-owned Mail settings; sidebar
+  width remains device-local. The navigation rail
+  also collapses into a standard icon-only rail with accessible tooltips; double-clicking its
+  boundary restores the default width.
+- Mail layout preferences are now account-owned workspace settings. Earlier browser-only density
+  and pane-width values are not imported automatically because they contain no account identity
+  and survive logout. Untouched account settings start from defaults; subsequent edits persist
+  across devices without assigning unowned browser values to the current account.
+- Conversation count, list density, and reader actions share one full-workspace
+  `WorkspaceSecondaryAppBar`: Archive retains its label; Snooze, Star, and read state are icon
+  controls; Delete stays in the More menu. List density is a stable icon action with a standard
+  radio menu rather than a labelled control that competes with message actions. The bar uses the
+  shared neutral surface rather than a Mail-specific color.
+- The conversation list defaults to Comfortable and offers Compact and Expanded account-owned
+  layouts. Comfortable and Expanded show a sender avatar before the sender name; Compact minimizes
+  vertical detail without removing the sender, subject, or received time.
+- At narrow widths, Mail presents one focused surface at a time. Selecting a
+  conversation opens the reader, Back to inbox restores the list, and compact
+  actions move into More rather than overflowing horizontally.
+- Unified navigation and account visibility filters remain usable with stale synchronized material.
 - A reconnect warning is scoped only to Mail-enabled accounts.
+- The reconnect warning is visible on the account control and beside its affected account so cached
+  mail stays visible and useful.
+- The end-justified floating plus opens a top-level modal composer with From, To, optional Cc,
+  Subject, and Message. Only accounts with current send capability appear as senders; when none are
+  eligible, the composer shows a direct Connections recovery action instead of an unusable field.
+  Drafts autosave and expose an explicit Save draft action, Escape restores focus, and the final
+  send confirmation names the sender and recipients.
+- Reply and Forward live with the reader controls. Drafts exposes editable drafts and explicit
+  reconciliation for delivery whose provider acceptance is uncertain.
+- Each message header toggles that message between its expanded and collapsed state. Sender and
+  recipient names expose their available identity details on hover or keyboard focus; the reader
+  does not duplicate From, To, or Date metadata in a separate disclosure.
 - Manual sync gives transient toast feedback and refreshes durable health after success or failure.
 - No provider response body, token-shaped value, socket message, or exception reaches the Mail UI.
+- The exact-thread stewardship panel exposes disposition, obligation state, question answers,
+  explicit feedback, Calendar evidence handoff, and a private non-transmittable response brief.
+- Autonomous Mail maintenance never composes or sends. Separately invoked MCP draft/send tools
+  follow the explicit execution boundary above; they do not turn a response brief into a message.
+
+Floating action sizing, colors, and labels use the shared
+[floating workspace actions contract](../system.md#floating-workspace-actions).
+Workspace placement and opened-workflow behavior remain owned by this page.
+
+
+## Received attachments
+
+Message attachment tiles expose filename, MIME type, size, and a labelled Download action.
+Raster images (PNG, JPEG, GIF, WebP) and plain text, CSV, and calendar files also expose
+Preview using the shared responsive dialog/drawer. Text is rendered literally using its declared
+charset (UTF-8 when omitted); unsupported charset labels fall back to download. HTML, SVG,
+PDFs, documents, archives, and other file types are download-only. Show loading per file,
+disable duplicate requests, and keep an inline error with Retry when retrieval fails.
+Release preview object URLs when closed and never persist attachment bodies in browser storage.
+Downloads are user-initiated; never auto-fetch every attachment while reading a thread.
+
+The Mail API verifies message ownership and attachment membership before asking the connected
+account's provider for bytes. Gmail uses the attachment endpoint or inline MIME-part data;
+iCloud verifies mailbox UIDVALIDITY, retrieves a bounded source message by UID, and selects the
+stored attachment index. This read uses existing Gmail/IMAP authority and network paths, with
+no background handoff or provider mutation. The interactive gateway deadline is 20 seconds;
+iCloud rejects the request and closes its socket after 15 seconds or caller cancellation. Downloads cap decoded files at 10 MiB; Gmail JSON is
+bounded to 15 MiB and iCloud raw source to 10 MiB before MIME parsing. Responses are private
+`no-store` JSON; file bytes are not logged. Provider failures expose retry/connection recovery,
+not credentials or raw provider errors. Missing files return 404, provider throttling returns 429,
+and reconnection requirements return 403 with a Connections recovery message. Redacted boundary
+events identify the account and failure category. Admission allows two active downloads per
+process, one per user, and 30 per user per minute before provider I/O. No download success is
+claimed before retrieval succeeds.
+
+Local adapter, authorization, and UI tests do not prove live-provider access. Revoked scopes,
+moved/deleted messages, expired credentials, provider throttling, and disconnected accounts can
+still prevent retrieval. Demo fixtures contain attachment metadata, not live provider bytes;
+exercise downloads with a connected account or explicit mocked file bytes in browser tests.
+
+Provider reference: [Gmail attachment retrieval](https://developers.google.com/workspace/gmail/api/reference/rest/v1/users.messages.attachments/get).
+
+Mail guidance exposes the typed inbox style, important-email handling, low-priority disposition,
+and retention period beside the existing objective and instructions. Saving preserves the profile
+version guard and unrelated preference keys. Changing these preferences does not activate rules;
+existing previews and approval remain required. Review-only disposition clears the retention period.
+
+### Shared workspace header
+
+Mail uses the shared title row for its mailbox view selector, preserving account and search filters when changing views. Search and accounts stay in the mobile utility row; sync and list layout are under View options. The conversation toolbar appears only when a conversation is selected. See [shared header rows](../system.md#shared-workspace-header-rows) for sizing and responsive placement.
+
+Header Sync is an icon action after layout options; mobile keeps it last inside
+the shared View options surface. Search yields width before icon actions clip.
+
+
+All mailbox destinations display complete conversation totals via the owner-scoped
+Mail navigation-count read, including zero. Counts follow Inbox/Unread/Starred/Snoozed/
+Sent filters and selected accounts; Drafts mirrors the owner-wide unsent draft view.
+The counts use shared sidebar metadata and refresh with conversation/draft changes.
+
+Mobile Mail uses a Mailboxes section landing page for Inbox, Unread, Starred, Snoozed, Sent, and Drafts, reusing sidebar rows/counts and preserving selected accounts. Compose stays in a bottom-right floating action above the section app bar.
+
+On iPhone, a compact pair of menus selects the conversation folder and which accounts it includes. All Conversations across All Inboxes opens by default. Each account has its own checkmark and provider profile photo when available. The folder menu includes Snoozed, Starred, Sent, Scheduled, Drafts, Spam, Trash, and Archive. Scheduled displays the provider's synchronized scheduled folders. Drafts includes editable nohmi drafts and synchronized provider conversations.
+
+The dock groups Inbox and Decisions on the left with a separate compose button on the right. Decisions opens the swipeable Mail cards, review lists and agent chat. Swipe right on an inbox row to toggle its read status or left to archive it. A trailing star updates the conversation. Pulling down refreshes Mail with a pulsing nohmi mark. The composer offers recipients from known correspondents and keeps explicit review before send. On iPhone the reader displays the original email layout in an ephemeral WebKit view. Sender styles, tables and HTTPS images render inside the message. Page scripts and automatic navigation are disabled. The HTML canvas has 12-point continuous corners. Back, conversation actions, Reply and Forward float above the scrollable conversation on Liquid Glass. Opening a linked message from a review list or decision brings that message into view beneath the toolbar.
+
+iPhone conversation avatars use the connected account photo when the sender address matches.
+Organization senders can use a cached site icon. The lookup sends only the public registrable
+domain to DuckDuckGo, excluding personal mailbox providers. An unavailable image falls back to
+the sender’s initial. The iPhone status overlay samples the scrolling inbox through a native
+blur with a feathered lower edge and a light Mail tint.
+
+When a server still exposes Mail stewardship but lacks managed reply cards, Decisions shows
+available rules or stewardship questions and offers manual inbox review. Keeping a conversation
+advances locally. Archiving requires an explicit action on the conversation.
+
+On iPhone, the Inbox badge counts unread mail in the selected inboxes. Each conversation with an
+open decision has a white hand on a Mail-colored badge beside its timestamp. The Inbox summary
+floats under search. Its backdrop blurs the entire paragraph and feathers below the text. Closing
+it restores the Inbox options menu in the same position. The menu opens the summary, starts
+selection, or opens Mail settings. Holding a row also selects it. The selection bar provides
+select all, read, unread, archive, snooze, and cancel.
+
+Mail settings store left and right swipe actions independently. A new account starts with archive
+on the left and read or unread on the right. Either gesture can also star, snooze, or do nothing.
+The Decisions empty state shows the latest recorded review or summary publication as the agent’s
+check-in. Opening or refreshing Mail never advances that timestamp.
+
+Mail push is opt-in on each iPhone. New inbox messages, agent replies (Mail chat or a confirmed
+decision reply), and published summaries each have their own account preference, initially off.
+Mail uses the native APNs delivery queue and global notification quiet hours. Lock-screen copy
+omits senders, subjects, bodies, and summary text. A tap resolves the event against the signed-in
+session and opens the conversation, chat, or summary history.

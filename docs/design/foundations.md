@@ -1,14 +1,14 @@
-# ilo brand and experience foundations
+# nohmi brand and experience foundations
 
 - Status: Working foundation
-- Audience: Product, design, engineering, and agents contributing to ilo
+- Audience: Product, design, engineering, and agents contributing to nohmi
 - Scope: The product experience and its expression; not company or campaign branding
 
 ## Brand idea
 
-**Calm agency.** ilo makes a person's real commitments tangible and gives them
-clear control over what happens next, including work proposed or performed by an
-agent.
+**Calm agency.** nohmi is an autonomous exoskeleton that makes a person's real
+commitments, communication, time, money, and priorities tangible while keeping
+the person in clear control of work they perform or delegate.
 
 This is a working articulation of the existing product promise, not a claim
 validated by brand research. Keep it only while it continues to explain the
@@ -16,11 +16,11 @@ product better than the alternatives.
 
 ## Product promise
 
-At any moment, ilo shows what matters next, what is actively happening, what is
+At any moment, nohmi shows what matters next, what is actively happening, what is
 realistically possible, and what a person or authorized agent changed or
 proposes to change.
 
-The promise has four parts:
+The promise has five parts:
 
 | Part | Experience consequence |
 | --- | --- |
@@ -28,13 +28,14 @@ The promise has four parts:
 | Judgment | The interface distinguishes what matters now from what can wait. |
 | Agency | Direct actions remain available and automation boundaries are visible. |
 | Accountability | Proposals, changes, failures, and recovery retain evidence. |
+| Ownership | The person's data, workflows, knowledge, and agent authority remain portable and controllable. |
 
 ## Character
 
 Use these traits as paired constraints. The second term names the failure mode,
 not an opposite style to be eliminated at any cost.
 
-| ilo is | ilo is not | What this changes |
+| nohmi is | nohmi is not | What this changes |
 | --- | --- | --- |
 | Calm | Passive | Reduce competition while keeping consequential state visible. |
 | Direct | Abrupt | Name the action and consequence without filler or blame. |
@@ -64,15 +65,23 @@ not an opposite style to be eliminated at any cost.
 7. **Accessibility is product quality.** Keyboard, screen-reader, zoom,
    contrast, reduced-motion, touch, narrow layout, and cognitive clarity are
    normal acceptance conditions.
+8. **Begin with a familiar instrument.** Mail should work like a great mail
+   client, Tasks like a great task manager, Calendar like a great calendar, and
+   Finances like a great budgeting and net-worth application. Intelligence
+   should simplify those models rather than replacing them with a generic chat
+   or dashboard.
+9. **Remember transparently.** Show what nohmi learned, whether the person said
+   it or nohmi inferred it, where it came from, and which purposes may use it.
+   Correction and restriction must be easier than inspecting an internal trace.
 
 ## Voice and language
 
-ilo speaks like a clear, observant collaborator. It does not impersonate a
+nohmi speaks like a clear, observant collaborator. It does not impersonate a
 person, hide uncertainty, or narrate ordinary interface mechanics.
 
 ### Voice rules
 
-- Use sentence case, direct verbs, concrete nouns, and short clauses.
+- Lead with the decision, action or confirmed result. Cut words that repeat the screen. Preserve the spelling of user content and editable values.
 - Address the person as “you” only when it makes the consequence clearer. Avoid
   repeated second-person phrasing in labels and navigation.
 - Name the object and outcome: **Save budget**, **Reconnect calendar**, **Move 3
@@ -115,6 +124,9 @@ unrelated tools.
   or interaction feedback. A border must communicate a control, ordered row,
   modal/sheet edge, or semantic state boundary; adjoining regions do not earn
   a border merely because they meet.
+- Empty states use the shared centered icon and concise copy on a transparent,
+  borderless surface. Absence never needs a dashed box nested inside a card;
+  loading and failed reads remain distinct states.
 - Icons come from one pack, reicon, reached through the shared registry. Its
   Outline and Filled weights are the vocabulary for active state; a second pack
   is never the answer to a glyph that is missing or reads wrong.
@@ -124,16 +136,16 @@ unrelated tools.
 - Light and dark themes carry the same roles and reading hierarchy. A feature
   consumes semantic roles and never chooses a raw color for one theme.
 - Calendar, Tasks, Mail, and Finances are first-class workspaces with clear,
-  high-chroma identity palettes. Their color is confined to the shared framed workspace
+  high-chroma identity palettes. Their color is confined to the shared solid workspace
   icon and related identity marks; it does not recolor a page, replace status,
   or compete with content hierarchy. Other features do not invent accents.
 
 ### Workspace identity
 
-- Treat Calendar, Tasks, Mail, and Finances as sub-apps inside ilo. Each has one
+- Treat Calendar, Tasks, Mail, and Finances as sub-apps inside nohmi. Each has one
   established glyph, label, route, and light/dark palette in the shared
   workspace identity registry.
-- Use the framed `WorkspaceIcon` whenever the whole workspace is represented:
+- Use the solid `WorkspaceIcon` whenever the whole workspace is represented:
   the workspace switcher, primary navigation, onboarding workspace choice, and
   Agent Access product setup. Use ordinary unframed icons for actions, views,
   records, providers, and destinations inside a workspace.
@@ -142,17 +154,21 @@ unrelated tools.
   never communicates readiness, selection, warning, or completion. Each accent
   must remain immediately distinguishable at peripheral glance in both themes;
   muddy, gray-shifted variants are not a calmer substitute for workspace identity.
-- Today is ilo's neutral personal pseudo-workspace: it owns Today, Goals,
-  Motives, and Activity while summarizing the other workspaces. Reminders
-  belong within Tasks and do not receive a separate workspace palette.
+- Today is nohmi's neutral daily workspace. It owns only the current-day operating
+  surface while summarizing the other workspaces. Goals, Motives, and Activity are personal
+  account utilities in Settings. [Reviews](pages/reviews.md) is a workspace-scoped dialog/drawer,
+  reached from workspace alerts, Settings headers, or workspace search. Reminders belong within
+  Tasks and do not receive a separate workspace palette.
 - The only workspace identities are Today, Calendar, Tasks, Mail, and Finances.
   Account utilities (profile, setup, connections, security, connected agents, and workspace
-  access) are full-page utilities, never a sixth workspace. Reviews belongs to Today.
+  access, goals, motives, and activity) are full-page utilities, never a sixth workspace.
 
 ### Typography
 
-- Plus Jakarta Sans is the interface voice. Its approachable geometry should
-  remain readable and quiet at application density.
+- The platform system face is the interface voice on native screens, and Geist is
+  the interface voice on the web. Both remain readable and quiet at application
+  density. Serif display type belongs to the website and campaigns only; see the
+  [brand kit](brand-kit.md).
 - DM Mono is functional notation for compact time, date, count, identifier, or
   source metadata. It is not a decorative display face.
 - Hierarchy comes from role, size, weight, line height, and space together. Do
@@ -183,23 +199,13 @@ unrelated tools.
 
 ### Product mark and name
 
-- Write the product name as lower-case **ilo** in product prose and the wordmark.
-- The application mark is the reicon `SideProfile` glyph, filled, inside a
-  rounded-square frame. A person in profile suits a workspace built around one
-  person's commitments. Treat it as a provisional implementation asset, not an
-  approved brand system. Do not derive illustrations, campaign graphics, or new
-  marks from it until the mark, clear space, minimum size, and accessible
-  variants are deliberately approved.
-- The mark uses the Filled weight at every size; the Outline variant is not an
-  approved substitute. At the smallest raster targets, inspect the generated
-  Filled mark for legibility and raise the minimum supported size if its shape
-  breaks down rather than switching weights.
-- `apps/web/public/icon.svg` and `icon-maskable.svg` are the authored masters.
-  Every raster form — web, PWA, and the desktop `.icns`/`.ico` sets — is
-  regenerated from them by `node scripts/generate-app-mark.mjs`. Never hand-edit
-  a generated PNG.
-- In-product, compose `LogoMark` rather than repeating the frame markup; the
-  `.logo-mark` class owns the frame.
+- Write the product name as lower-case **nohmi** in product prose and the wordmark.
+- The lowercase wordmark is primary. The compact app mark is a white Baskervville Italic n on a gently shaded graphite tile.
+  Follow the [brand kit](brand-kit.md) for artwork and placement.
+- `apps/web/public/icon.svg` is the rounded master and `icon-maskable.svg` is its full-bleed
+  counterpart for platform masking. Regenerate the web, PWA, Expo and Tauri raster assets with
+  `node scripts/generate-app-mark.mjs`.
+- In-product, use the shared brand components to display the same SVG at the appropriate size.
 - No illustration or photography language is established yet. Add one only
   from a real communication need and document its relationship to the quiet,
   material product character.
@@ -231,6 +237,10 @@ Before approving a visible change, ask:
   requires us to label stakeholder opinions and untested design claims as
   assumptions until research supports them.
 - The [Design Tokens Format Module](https://www.w3.org/community/reports/design-tokens/CG-FINAL-format-20251028/)
-  supports platform-agnostic, named design decisions and aliases. ilo currently
+  supports platform-agnostic, named design decisions and aliases. nohmi currently
   implements semantic CSS variables; adopting a token interchange file is a
   future tooling decision, not a prerequisite for sound token ownership.
+
+Workspace identity icons use white glyphs on fully saturated solid fills, without a border or extra frame. Selection remains owned by the surrounding control.
+
+Solid workspace icons use dedicated fill tokens and a stable near-white foreground. Keep the existing per-theme accent tokens for unframed glyphs on neutral surfaces. Both foreground/background roles retain 4.5:1 minimum contrast in light and dark modes; a fill palette does not replace readable inline accents.

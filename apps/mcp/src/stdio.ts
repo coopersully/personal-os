@@ -11,12 +11,12 @@ const appBaseUrl = resolveAppBaseUrl(process.env, {
 const token = process.env.PERSONAL_OS_TOKEN;
 
 if (!token) {
-  process.stderr.write("PERSONAL_OS_TOKEN is required. Create one in ilo settings.\n");
+  process.stderr.write("PERSONAL_OS_TOKEN is required. Create one in nohmi settings.\n");
   process.exit(1);
 }
 
 const api = createApiClient({ baseUrl: apiUrl, token });
-const context = await api.getIloContext();
+const context = await api.getPersonalOsContext();
 
 serveStdio(() =>
   createPersonalOsMcpServer({

@@ -1,0 +1,4 @@
+interface:
+  display_name: "nohmi Rituals"
+  short_description: "Design rituals, Today and daily planning"
+  default_prompt: "Use $nohmi-rituals to design or review this nohmi ritual or Today experience."

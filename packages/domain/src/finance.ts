@@ -1,10 +1,24 @@
+export * from "./finance/configuration.js";
+
 import { z } from "zod";
+import { financeAccountBalancesSchema } from "./finance/account-balances.js";
+import { financeAccountRoleSchema } from "./finance/account-role.js";
+import { financeObligationPlanningEvidenceSchema } from "./finance/planning-evidence.js";
+
+export * from "./finance/account-role.js";
+export * from "./finance/glance.js";
+export * from "./finance/mail-accounts.js";
+export * from "./finance/setup-draft.js";
+export * from "./finance/setup-planning.js";
+
 import {
   attentionItemImportanceSchema,
   attentionItemKindSchema,
   domainProfileSchema,
+  profileApprovalProvenanceSchema,
 } from "./assistant.js";
 import { idSchema, isoDateTimeSchema } from "./common.js";
+import { connectorSyncRecoverySchema } from "./connection.js";
 import { agentMutationPolicies, materialSourceReferenceSchema } from "./feature-contracts.js";
 
 export const financeProviderSchema = z.enum(["plaid", "paypal", "venmo", "zelle", "manual"]);
@@ -13,9 +27,232 @@ export const transactionDirectionSchema = z.enum(["income", "expense", "transfer
 export type TransactionDirection = z.infer<typeof transactionDirectionSchema>;
 export const financeAccountKindSchema = z.enum(["cash", "investment", "debt", "other"]);
 export type FinanceAccountKind = z.infer<typeof financeAccountKindSchema>;
+export const financeProviderAccountTypeSchema = z.enum([
+  "depository",
+  "investment",
+  "brokerage",
+  "credit",
+  "loan",
+  "other",
+]);
+export type FinanceProviderAccountType = z.infer<typeof financeProviderAccountTypeSchema>;
+export const financeAccountKindSourceSchema = z.enum(["provider", "user", "default"]);
+export type FinanceAccountKindSource = z.infer<typeof financeAccountKindSourceSchema>;
+export const financeAccountOwnershipTypeSchema = z.enum(["individual", "joint", "unknown"]);
+export type FinanceAccountOwnershipType = z.infer<typeof financeAccountOwnershipTypeSchema>;
 
-const moneySchema = z.number().finite().nonnegative().max(100_000_000);
+export const financeSynchronizationSchema = z.object({
+  failureCode: z.string().max(120).nullable(),
+  failureCount: z.number().int().nonnegative(),
+  lastAttemptAt: isoDateTimeSchema.nullable(),
+  lastSuccessAt: isoDateTimeSchema.nullable(),
+  message: z.string().max(300).nullable(),
+  nextRetryAt: isoDateTimeSchema.nullable(),
+  recovery: connectorSyncRecoverySchema.nullable(),
+  state: z.enum(["current", "stale", "retrying", "blocked"]),
+});
+export type FinanceSynchronization = z.infer<typeof financeSynchronizationSchema>;
+
+/**
+ * Public, local-only synchronization health for the authoritative Plaid Item.
+ * Remote Item identity, credentials, cursors, claims, and legacy grouping
+ * values remain storage and service implementation details.
+ */
+export const financeProviderItemHealthSchema = z.object({
+  accountIds: z.array(idSchema),
+  id: idSchema,
+  provider: z.literal("plaid"),
+  synchronization: financeSynchronizationSchema,
+});
+export type FinanceProviderItemHealth = z.infer<typeof financeProviderItemHealthSchema>;
+
+const maxFinanceAmount = 100_000_000;
+
+/** Converts a user-facing USD amount to integer cents without floating-point drift. */
+export function toCents(value: number): number {
+  if (!Number.isFinite(value) || Math.abs(value) > maxFinanceAmount) {
+    throw new RangeError("Amount is outside the safe Finance range.");
+  }
+  const cents = Math.round(value * 100);
+  if (!Number.isSafeInteger(cents) || Math.abs(value - cents / 100) > 1e-9) {
+    throw new RangeError("Amounts must be expressed in exact cents.");
+  }
+  return cents;
+}
+
+const moneySchema = z.number().finite().nonnegative().max(maxFinanceAmount);
+const moneyInputSchema = moneySchema.superRefine((value, context) => {
+  try {
+    toCents(value);
+  } catch (error) {
+    context.addIssue({
+      code: "custom",
+      message: error instanceof Error ? error.message : "Amounts must be expressed in exact cents.",
+    });
+  }
+});
 const categorySchema = z.string().trim().min(1).max(80);
+const financeMonthSchema = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/u);
+
+export const financeFactBasisSchema = z.enum([
+  "user_stated",
+  "ledger_observed",
+  "calculated",
+  "estimated",
+  "missing",
+]);
+export type FinanceFactBasis = z.infer<typeof financeFactBasisSchema>;
+
+export const financeFactConfidenceSchema = z.enum(["high", "medium", "low"]);
+export type FinanceFactConfidence = z.infer<typeof financeFactConfidenceSchema>;
+
+/** Provenance for a material fact used to make a Finance decision. */
+export const financeFactEvidenceSchema = <T extends z.ZodType>(valueSchema: T) =>
+  z
+    .object({
+      asOf: isoDateTimeSchema.nullable(),
+      basis: financeFactBasisSchema,
+      confidence: financeFactConfidenceSchema.nullable(),
+      sourceRefs: z.array(materialSourceReferenceSchema).max(100),
+      value: valueSchema.nullable(),
+    })
+    .strict();
+export type FinanceFactEvidence<T> = {
+  asOf: string | null;
+  basis: FinanceFactBasis;
+  confidence: FinanceFactConfidence | null;
+  sourceRefs: z.infer<typeof materialSourceReferenceSchema>[];
+  value: T | null;
+};
+
+export const financeActionKindSchema = z.enum([
+  "categorization",
+  "question",
+  "recurring_obligation",
+  "alert",
+  "merchant",
+  "budget_plan",
+  "transaction",
+  "income_stream",
+  "profile",
+  "transaction_breakdown",
+  "reimbursement",
+  "maintenance_turn",
+]);
+export type FinanceActionKind = z.infer<typeof financeActionKindSchema>;
+
+const financeSafeChangeSchema = z
+  .object({
+    entityId: idSchema.nullable().default(null),
+    entityType: z.string().trim().min(1).max(100),
+    summary: z.string().trim().min(1).max(500),
+  })
+  .strict();
+export type FinanceSafeChange = z.infer<typeof financeSafeChangeSchema>;
+
+export const financeQuestionSchema = z
+  .object({
+    actionKind: financeActionKindSchema,
+    choices: z
+      .array(
+        z
+          .object({
+            label: z.string().trim().min(1).max(240),
+            value: z.string().trim().min(1).max(240),
+          })
+          .strict(),
+      )
+      .max(10)
+      .default([]),
+    id: idSchema,
+    expectedAnswer: z
+      .array(
+        z
+          .object({
+            choices: z.array(z.string().trim().min(1).max(120)).max(10).optional(),
+            example: z.string().trim().max(240).optional(),
+            name: z.string().trim().min(1).max(80),
+            nullable: z.boolean().default(false),
+            required: z.boolean(),
+            type: z.enum(["boolean", "number", "object", "object_array", "string", "string_array"]),
+          })
+          .strict(),
+      )
+      .max(20)
+      .default([]),
+    prompt: z.string().trim().min(1).max(1_000),
+    sourceRefs: z.array(materialSourceReferenceSchema).max(100).default([]),
+    why: z.string().trim().min(1).max(1_000),
+  })
+  .strict();
+export type FinanceQuestion = z.infer<typeof financeQuestionSchema>;
+
+export const financeActionReviewStatusSchema = z.enum([
+  "pending",
+  "applied",
+  "dismissed",
+  "superseded",
+]);
+export type FinanceActionReviewStatus = z.infer<typeof financeActionReviewStatusSchema>;
+
+/**
+ * The human-safe projection of a prepared Finance action. Private payloads
+ * remain in Finance storage and are deliberately absent from this schema.
+ */
+export const financeActionReviewSchema = z
+  .object({
+    actionKind: financeActionKindSchema,
+    assumptions: z.array(z.string().trim().min(1).max(500)).max(25).default([]),
+    changes: z.array(financeSafeChangeSchema).min(1).max(100),
+    expectedRevision: z.string().trim().min(1).max(128).nullable().default(null),
+    fingerprint: z.string().trim().min(1).max(128),
+    id: idSchema,
+    rationale: z.string().trim().min(1).max(4_000),
+    requestedAt: isoDateTimeSchema,
+    requestingAgentId: z.string().trim().min(1).max(160),
+    runId: idSchema.nullable().default(null),
+    sourceRefs: z.array(materialSourceReferenceSchema).max(100),
+    status: financeActionReviewStatusSchema,
+  })
+  .strict();
+export type FinanceActionReview = z.infer<typeof financeActionReviewSchema>;
+
+/** Only an unresolved review may be returned as a pending action outcome. */
+export const financePendingActionReviewSchema = financeActionReviewSchema.extend({
+  status: z.literal("pending"),
+});
+export type FinancePendingActionReview = Omit<FinanceActionReview, "status"> & {
+  status: "pending";
+};
+
+/** Internal prepared action; unlike a review it intentionally contains the private payload. */
+export const financeAgentActionPayloadSchema = z
+  .object({
+    actionKind: financeActionKindSchema,
+    expectedRevision: z.string().trim().min(1).max(128).nullable().default(null),
+    fingerprint: z.string().trim().min(1).max(128),
+    privatePayload: z.record(z.string(), z.unknown()),
+    rationale: z.string().trim().min(1).max(4_000),
+    requestingAgentId: z.string().trim().min(1).max(160),
+    runId: idSchema.nullable().default(null),
+    safeChanges: z.array(financeSafeChangeSchema).min(1).max(100),
+    sourceRefs: z.array(materialSourceReferenceSchema).max(100),
+  })
+  .strict();
+export type FinanceAgentActionPayload = z.infer<typeof financeAgentActionPayloadSchema>;
+
+export const financeActionOutcomeSchema = <T extends z.ZodType>(resultSchema: T) =>
+  z.discriminatedUnion("status", [
+    z.object({ result: resultSchema, status: z.literal("applied") }).strict(),
+    z
+      .object({ review: financePendingActionReviewSchema, status: z.literal("pending_review") })
+      .strict(),
+    z.object({ question: financeQuestionSchema, status: z.literal("needs_input") }).strict(),
+  ]);
+export type FinanceActionOutcome<T> =
+  | { result: T; status: "applied" }
+  | { review: FinancePendingActionReview; status: "pending_review" }
+  | { question: FinanceQuestion; status: "needs_input" };
 
 /**
  * Stable preference keys used by the Finance guided interview. Unknown
@@ -25,9 +262,12 @@ const categorySchema = z.string().trim().min(1).max(80);
 export const financeGuidedPreferencesSchema = z
   .object({
     billReviewLeadDays: z.number().int().min(0).max(90).optional(),
+    budgetOffTrackForecastRatio: z.number().finite().gt(1).max(10).default(1.15),
     budgetStyle: z
       .enum(["category", "envelope", "flexible", "unspecified", "zero_based"])
       .optional(),
+    budgetWatchForecastRatio: z.number().finite().gt(1).max(10).default(1.05),
+    emergencyReserveTargetMonths: z.number().finite().positive().max(60).default(3),
     largeExpenseAlertAmount: moneySchema.positive().optional(),
     lowBalanceAlertAmount: moneySchema.optional(),
     planningCurrency: z.literal("USD").optional(),
@@ -49,6 +289,13 @@ export const financeGuidedPreferencesSchema = z
     ]),
   )
   .superRefine((value, context) => {
+    if (value.budgetWatchForecastRatio >= value.budgetOffTrackForecastRatio) {
+      context.addIssue({
+        code: "custom",
+        message: "The Finance budget watch ratio must be lower than the off-track ratio.",
+        path: ["budgetWatchForecastRatio"],
+      });
+    }
     if (
       (value.largeExpenseAlertAmount !== undefined || value.lowBalanceAlertAmount !== undefined) &&
       value.planningCurrency !== "USD"
@@ -62,21 +309,155 @@ export const financeGuidedPreferencesSchema = z
   });
 export type FinanceGuidedPreferences = z.infer<typeof financeGuidedPreferencesSchema>;
 
-export const financeAccountSchema = z.object({
-  balance: z.number().finite().nullable(),
-  createdAt: isoDateTimeSchema,
-  id: idSchema,
-  institution: z.string().min(1).max(160),
-  kind: financeAccountKindSchema,
-  lastSyncedAt: isoDateTimeSchema.nullable(),
-  name: z.string().min(1).max(160),
-  provider: financeProviderSchema,
-  status: z.enum(["connected", "needs_reauth", "manual"]),
-  updatedAt: isoDateTimeSchema,
+/** Display-only institution branding, never a payment credential or exact card artwork. */
+export const financeInstitutionBrandingSchema = z.object({
+  institutionId: z.string().min(1).max(160),
+  logo: z
+    .string()
+    .max(44_000)
+    .regex(/^data:image\/png;base64,iVBORw0KGgo[A-Za-z0-9+/]*={0,2}$/u)
+    .nullable(),
+  primaryColor: z
+    .string()
+    .regex(/^#[0-9a-fA-F]{6}$/u)
+    .nullable(),
+  url: z
+    .string()
+    .max(2048)
+    .url()
+    .refine((value) => value.startsWith("https://"), "HTTPS required")
+    .nullable(),
 });
+export type FinanceInstitutionBranding = z.infer<typeof financeInstitutionBrandingSchema>;
+
+/** Keep decorative bitmap payloads out of agent/context reads unless a human UI explicitly needs them. */
+export function projectFinanceInstitutionBranding(
+  branding: FinanceInstitutionBranding | null | undefined,
+  includeArtwork = false,
+): FinanceInstitutionBranding | null {
+  return branding ? { ...branding, logo: includeArtwork ? branding.logo : null } : null;
+}
+
+export const financeAccountSchema = z
+  .object({
+    accountMask: z.string().max(32).nullable().optional(),
+    balance: z.number().finite().nullable(),
+    createdAt: isoDateTimeSchema,
+    currencyCode: z
+      .string()
+      .regex(/^[A-Z]{3}$/u)
+      .nullable()
+      .default(null),
+    id: idSchema,
+    includeInPlanning: z.boolean(),
+    institutionBranding: financeInstitutionBrandingSchema.nullable().optional(),
+    institution: z.string().min(1).max(160),
+    kind: financeAccountKindSchema,
+    kindSource: financeAccountKindSourceSchema,
+    lastSyncedAt: isoDateTimeSchema.nullable(),
+    name: z.string().min(1).max(160),
+    ownershipShare: z.number().finite().gt(0).max(1).nullable(),
+    ownershipType: financeAccountOwnershipTypeSchema,
+    /** What the person confirmed this account is; null while nohmi infers it. */
+    confirmedRole: financeAccountRoleSchema.nullable().optional(),
+    /** The account a vault lives inside. */
+    parentAccountId: idSchema.nullable().optional(),
+    /** A card's one purpose, as a category. */
+    purposeCategoryId: idSchema.nullable().optional(),
+    notes: z.string().min(1).max(2000).nullable().optional(),
+    provider: financeProviderSchema,
+    providerSubtype: z.string().trim().min(1).max(120).nullable(),
+    providerType: financeProviderAccountTypeSchema.nullable(),
+    /** The bank connection the account arrived through; accounts on one link share it. */
+    providerConnectionId: z.string().max(200).nullable().optional(),
+    status: z.enum(["connected", "needs_reauth", "manual"]),
+    synchronization: financeSynchronizationSchema,
+    updatedAt: isoDateTimeSchema,
+  })
+  .superRefine((account, context) => {
+    if (account.ownershipType === "individual" && account.ownershipShare !== 1) {
+      context.addIssue({
+        code: "custom",
+        message: "Individual accounts must use a 100% ownership share.",
+        path: ["ownershipShare"],
+      });
+    }
+    if (account.ownershipType === "joint" && account.ownershipShare === null) {
+      context.addIssue({
+        code: "custom",
+        message: "Joint accounts require an ownership share.",
+        path: ["ownershipShare"],
+      });
+    }
+    if (account.ownershipType === "unknown" && account.ownershipShare !== null) {
+      context.addIssue({
+        code: "custom",
+        message: "Unknown ownership cannot claim a known ownership share.",
+        path: ["ownershipShare"],
+      });
+    }
+  });
 export type FinanceAccount = z.infer<typeof financeAccountSchema>;
 
+export const financeAccountDuplicatePreviewSchema = z.object({
+  keptAccount: financeAccountSchema,
+  redundantAccount: financeAccountSchema,
+  keptTransactionCount: z.number().int().nonnegative(),
+  redundantTransactionCount: z.number().int().nonnegative(),
+  overlappingTransactionCount: z.number().int().nonnegative(),
+  uniqueRedundantTransactionCount: z.number().int().nonnegative(),
+  match: z.enum(["provider_identity", "possible"]),
+  revision: z.string().regex(/^[a-f0-9]{64}$/u),
+});
+export type FinanceAccountDuplicatePreview = z.infer<typeof financeAccountDuplicatePreviewSchema>;
+export const resolveFinanceAccountDuplicateInputSchema = z.object({
+  keepAccountId: idSchema,
+  revision: z.string().regex(/^[a-f0-9]{64}$/u),
+  idempotencyKey: z.string().trim().min(1).max(200),
+});
+export type ResolveFinanceAccountDuplicateInput = z.infer<
+  typeof resolveFinanceAccountDuplicateInputSchema
+>;
+
+const financeQueryBooleanSchema = z.preprocess(
+  (value) => (value === "true" ? true : value === "false" ? false : value),
+  z.boolean(),
+);
+export const financeAccountQuerySchema = z.object({
+  includeExcluded: financeQueryBooleanSchema.default(true),
+  kind: financeAccountKindSchema.optional(),
+  query: z.string().trim().min(1).max(160).optional(),
+  status: z.enum(["connected", "needs_reauth", "manual"]).optional(),
+});
+export type FinanceAccountQuery = z.infer<typeof financeAccountQuerySchema>;
+
+export const financeAccountSemanticsSchema = z.object({
+  excludedAccountIds: z.array(idSchema),
+  possibleDuplicateGroups: z.array(z.object({ accountIds: z.array(idSchema).min(2) })),
+  trustworthy: z.boolean(),
+  unresolvedOwnershipAccountIds: z.array(idSchema),
+});
+export type FinanceAccountSemantics = z.infer<typeof financeAccountSemanticsSchema>;
+
+export const financeAccountTotalsSchema = z.object({
+  cash: z.number().finite(),
+  debt: z.number().finite(),
+  investments: z.number().finite(),
+  netWorth: z.number().finite(),
+  otherAssets: z.number().finite(),
+});
+export type FinanceAccountTotals = z.infer<typeof financeAccountTotalsSchema>;
+
+export const financeAccountListSchema = z.object({
+  balances: financeAccountBalancesSchema.optional(),
+  accounts: z.array(financeAccountSchema),
+  accountSemantics: financeAccountSemanticsSchema,
+  totals: financeAccountTotalsSchema,
+});
+export type FinanceAccountList = z.infer<typeof financeAccountListSchema>;
+
 export const financeWealthSummarySchema = z.object({
+  accountSemantics: financeAccountSemanticsSchema,
   /** Planning baseline: the effective stated income when available, otherwise observed trailing income. */
   annualIncome: moneySchema,
   cash: z.number().finite(),
@@ -100,7 +481,20 @@ export const financePayFrequencySchema = z.enum([
   "semimonthly",
   "weekly",
 ]);
+export const financeHousingStatusSchema = z.enum(["owning", "renting", "shared", "other"]);
+export type FinanceHousingStatus = z.infer<typeof financeHousingStatusSchema>;
+export const financeInvestmentRiskWillingnessSchema = z.enum([
+  "conservative",
+  "balanced",
+  "growth",
+]);
+export type FinanceInvestmentRiskWillingness = z.infer<
+  typeof financeInvestmentRiskWillingnessSchema
+>;
+export const financeInvestmentRiskCapacitySchema = z.enum(["low", "moderate", "high"]);
+export type FinanceInvestmentRiskCapacity = z.infer<typeof financeInvestmentRiskCapacitySchema>;
 export const financeProfileSchema = z.object({
+  dependents: z.number().int().min(0).max(20).nullable().optional(),
   effectiveDate: z.iso.date(),
   employer: z.string().max(160).nullable(),
   employmentType: z
@@ -108,29 +502,137 @@ export const financeProfileSchema = z.object({
     .nullable(),
   expectedNetPay: moneySchema.nullable(),
   grossAnnualIncome: moneySchema.nullable(),
+  householdSize: z.number().int().min(1).max(50).nullable().optional(),
+  housingStatus: financeHousingStatusSchema.nullable().optional(),
+  investmentRiskCapacity: financeInvestmentRiskCapacitySchema.nullable().optional(),
+  investmentRiskWillingness: financeInvestmentRiskWillingnessSchema.nullable().optional(),
+  monthlyHousingCost: moneySchema.nullable().optional(),
   nextPayday: z.iso.date().nullable(),
   payAccountId: idSchema.nullable(),
   payFrequency: financePayFrequencySchema.nullable(),
+  reserveTargetMonths: z.number().finite().positive().max(60).nullable().optional(),
   role: z.string().max(160).nullable(),
   updatedAt: isoDateTimeSchema,
 });
 export type FinanceProfile = z.infer<typeof financeProfileSchema>;
 
 export const updateFinanceProfileInputSchema = z.object({
+  expectedUpdatedAt: isoDateTimeSchema.nullable().optional(),
+  dependents: z.number().int().min(0).max(20).nullable().optional(),
   effectiveDate: z.iso.date().default(() => new Date().toISOString().slice(0, 10)),
   employer: z.string().trim().max(160).nullable().default(null),
   employmentType: z
     .enum(["contract", "full_time", "part_time", "self_employed", "unemployed"])
     .nullable()
     .default(null),
-  expectedNetPay: moneySchema.nullable().default(null),
-  grossAnnualIncome: moneySchema.nullable().default(null),
+  expectedNetPay: moneyInputSchema.nullable().default(null),
+  grossAnnualIncome: moneyInputSchema.nullable().default(null),
+  householdSize: z.number().int().min(1).max(50).nullable().optional(),
+  housingStatus: financeHousingStatusSchema.nullable().optional(),
+  investmentRiskCapacity: financeInvestmentRiskCapacitySchema.nullable().optional(),
+  investmentRiskWillingness: financeInvestmentRiskWillingnessSchema.nullable().optional(),
+  monthlyHousingCost: moneyInputSchema.nullable().optional(),
   nextPayday: z.iso.date().nullable().default(null),
   payAccountId: idSchema.nullable().default(null),
   payFrequency: financePayFrequencySchema.nullable().default(null),
+  reserveTargetMonths: z.number().finite().positive().max(60).nullable().optional(),
   role: z.string().trim().max(160).nullable().default(null),
 });
 export type UpdateFinanceProfileInput = z.infer<typeof updateFinanceProfileInputSchema>;
+
+const financeBudgetPlanAllocationSchema = z.object({
+  categoryId: idSchema,
+  limit: moneyInputSchema.positive(),
+});
+const noDuplicateIds = (values: string[]) => new Set(values).size === values.length;
+
+export const setFinanceBudgetPlanInputSchema = z
+  .object({
+    allocations: z.array(financeBudgetPlanAllocationSchema).min(1).max(100),
+    assumptions: z.array(z.string().trim().min(1).max(500)).max(25).default([]),
+    goalIds: z.array(idSchema).max(25).default([]),
+    month: financeMonthSchema,
+    acknowledgeOverAllocation: z.boolean().default(false),
+    rationale: z.string().trim().min(1).max(4_000),
+    replace: z.boolean().default(true),
+    scenarioFingerprint: z.string().max(128).nullable().default(null),
+  })
+  .superRefine((value, context) => {
+    const categoryIds = value.allocations.map((allocation) => allocation.categoryId);
+    if (!noDuplicateIds(categoryIds)) {
+      context.addIssue({
+        code: "custom",
+        message: "Include each category only once in a Finance budget plan.",
+        path: ["allocations"],
+      });
+    }
+    if (!noDuplicateIds(value.goalIds)) {
+      context.addIssue({
+        code: "custom",
+        message: "Include each goal only once in a Finance budget plan.",
+        path: ["goalIds"],
+      });
+    }
+  });
+export type SetFinanceBudgetPlanInput = z.infer<typeof setFinanceBudgetPlanInputSchema>;
+
+/** The accepted budget-plan shape is also the durable semantic action result. */
+export const financeBudgetPlanSchema = setFinanceBudgetPlanInputSchema;
+export type FinanceBudgetPlan = z.infer<typeof financeBudgetPlanSchema>;
+
+const financeScenarioPlanSchema = z
+  .object({
+    assumptions: z.array(z.string().trim().min(1).max(500)).max(25).default([]),
+    budgetAllocations: z.array(financeBudgetPlanAllocationSchema).max(100).default([]),
+    label: z.string().trim().min(1).max(160),
+    monthlyDebtPayment: moneySchema.default(0),
+    monthlyHousingCost: moneySchema.default(0),
+    monthlyIncome: moneySchema,
+    monthlyReserveContribution: moneySchema.default(0),
+    debtBalance: moneySchema.optional(),
+    goalTarget: moneySchema.optional(),
+    goalCurrent: moneySchema.optional(),
+    startingCash: z.number().finite().min(-100_000_000).max(100_000_000),
+  })
+  .superRefine((value, context) => {
+    if (!noDuplicateIds(value.budgetAllocations.map((allocation) => allocation.categoryId))) {
+      context.addIssue({
+        code: "custom",
+        message: "Include each category only once in a Finance scenario budget.",
+        path: ["budgetAllocations"],
+      });
+    }
+  });
+
+export const financeScenarioInputSchema = z.object({
+  alternatives: z.array(financeScenarioPlanSchema).max(5),
+  asOf: z.iso.date(),
+  baseline: financeScenarioPlanSchema,
+  horizonMonths: z.number().int().min(1).max(120),
+});
+export type FinanceScenarioInput = z.infer<typeof financeScenarioInputSchema>;
+
+export const financeScenarioProjectionSchema = z.object({
+  debtPayoffMonths: z.number().int().positive().nullable(),
+  goalDateEffects: z.array(z.string().trim().min(1).max(500)).max(25),
+  label: z.string().trim().min(1).max(160),
+  monthlyCashFlow: z.number().finite(),
+  projectedLowestBalance: z.number().finite(),
+  reserveRunwayMonths: z.number().finite().nonnegative().nullable(),
+});
+export type FinanceScenarioProjection = z.infer<typeof financeScenarioProjectionSchema>;
+
+export const financeScenarioResultSchema = z.object({
+  alternatives: z.array(financeScenarioProjectionSchema).max(5),
+  asOf: z.iso.date(),
+  assumptions: z.array(z.string().trim().min(1).max(500)).max(150),
+  baseline: financeScenarioProjectionSchema,
+  fingerprint: z.string().trim().min(1).max(128),
+  goalConflicts: z.array(z.string().trim().min(1).max(500)).max(25),
+  missingInputs: z.array(z.string().trim().min(1).max(500)).max(25),
+  sensitivityWarnings: z.array(z.string().trim().min(1).max(500)).max(25),
+});
+export type FinanceScenarioResult = z.infer<typeof financeScenarioResultSchema>;
 
 const financeCadenceSchema = z.enum([
   "biweekly",
@@ -142,6 +644,7 @@ const financeCadenceSchema = z.enum([
   "yearly",
 ]);
 export const financeIncomeStreamSchema = z.object({
+  revision: z.number().int().positive().optional(),
   accountId: idSchema.nullable(),
   cadence: financePayFrequencySchema,
   confidence: z.number().min(0).max(1),
@@ -156,6 +659,8 @@ export const financeIncomeStreamSchema = z.object({
 });
 export type FinanceIncomeStream = z.infer<typeof financeIncomeStreamSchema>;
 export const financeRecurringObligationSchema = z.object({
+  revision: z.number().int().positive().optional(),
+  planningEvidence: financeObligationPlanningEvidenceSchema.nullable().optional(),
   accountId: idSchema.nullable(),
   cadence: financeCadenceSchema,
   confidence: z.number().min(0).max(1),
@@ -196,6 +701,8 @@ export const financeForecastSchema = z.object({
   safeToSpend: z.number().finite(),
   upcomingIncome: moneySchema,
   upcomingObligations: moneySchema,
+  /** Guesses about which cash accounts are money to spend, as plain sentences. */
+  spendingAssumptions: z.array(z.string().max(500)).max(50).optional(),
 });
 export type FinanceForecast = z.infer<typeof financeForecastSchema>;
 export const resolveFinanceAlertInputSchema = z.object({
@@ -215,13 +722,18 @@ export type UpdateFinanceRecurringObligationInput = z.infer<
 >;
 
 export const financeTransactionSchema = z.object({
-  amount: moneySchema,
+  amount: moneyInputSchema,
   category: categorySchema.nullable(),
   categoryConfidence: z.number().min(0).max(1).nullable(),
   categoryId: idSchema.nullable().optional(),
   categoryRationale: z.string().max(1_000).nullable().optional(),
   categorySource: z.enum(["agent", "provider", "rule", "user"]).nullable().optional(),
   createdAt: isoDateTimeSchema,
+  currencyCode: z
+    .string()
+    .regex(/^[A-Z]{3}$/u)
+    .nullable()
+    .default(null),
   date: z.iso.date(),
   direction: transactionDirectionSchema,
   id: idSchema,
@@ -239,9 +751,255 @@ export const financeTransactionSchema = z.object({
   rawMerchant: z.string().min(1).max(240).optional(),
   reconciliationStatus: z.enum(["candidate", "confirmed", "matched", "not_applicable"]).optional(),
   accountId: idSchema,
+  allocations: z
+    .array(
+      z
+        .object({
+          allocationOrder: z.number().int().nonnegative(),
+          amount: moneySchema.positive(),
+          categoryId: idSchema,
+          id: idSchema,
+          invalidatedAt: isoDateTimeSchema.nullable(),
+          rationale: z.string().max(1_000).nullable(),
+          revision: z.number().int().positive(),
+          state: z.enum(["active", "invalidated"]),
+          treatment: z.enum(["personal", "reimbursable"]),
+        })
+        .strict(),
+    )
+    .optional(),
   updatedAt: isoDateTimeSchema,
 });
 export type FinanceTransaction = z.infer<typeof financeTransactionSchema>;
+
+export const financeReceiptReviewInputSchema = z.object({
+  searchMail: z.boolean().default(false),
+  windowDays: z.number().int().min(1).max(30).default(7),
+});
+export type FinanceReceiptReviewInput = z.infer<typeof financeReceiptReviewInputSchema>;
+export const financeReceiptEvidenceSchema = z.object({
+  confidence: z.number().min(0).max(1),
+  matches: z
+    .array(
+      z.object({
+        date: z.iso.date(),
+        fields: z.array(z.enum(["merchant", "amount", "date"])).min(1),
+        sourceId: idSchema,
+      }),
+    )
+    .max(20),
+  nextAction: z.enum(["ask_person", "review_evidence", "safe_to_review"]),
+  status: z.enum(["conflicting", "mail_disabled", "not_requested", "no_match", "matched"]),
+  question: z.string().max(300),
+});
+export type FinanceReceiptEvidence = z.infer<typeof financeReceiptEvidenceSchema>;
+export const financeReceiptReviewSchema = z.object({
+  evidence: financeReceiptEvidenceSchema,
+  transaction: financeTransactionSchema,
+});
+export type FinanceReceiptReview = z.infer<typeof financeReceiptReviewSchema>;
+
+export type FinanceTransactionAllocation = NonNullable<FinanceTransaction["allocations"]>[number];
+
+export const financeReimbursementStatusSchema = z.enum([
+  "expected",
+  "partially_received",
+  "received",
+  "overdue",
+  "cancelled",
+  "needs_input",
+]);
+export type FinanceReimbursementStatus = z.infer<typeof financeReimbursementStatusSchema>;
+
+export const financeReimbursementEvidenceSchema = z
+  .object({
+    sourceRefs: z.array(materialSourceReferenceSchema).min(1).max(20),
+    summary: z.string().trim().min(1).max(1_000),
+  })
+  .strict();
+export type FinanceReimbursementEvidence = z.infer<typeof financeReimbursementEvidenceSchema>;
+
+const reimbursementTransactionEvidenceSchema = z
+  .object({
+    amount: moneySchema,
+    currency: z.string().length(3).nullable(),
+    date: z.iso.date(),
+    merchant: z.string(),
+    pending: z.boolean(),
+    transactionId: idSchema,
+  })
+  .strict();
+
+export const financeReimbursementMatchSchema = z
+  .object({
+    amount: moneySchema.positive(),
+    creditTransactionId: idSchema,
+    creditTransaction: reimbursementTransactionEvidenceSchema.nullable().optional(),
+    createdAt: isoDateTimeSchema,
+    evidence: financeReimbursementEvidenceSchema,
+    id: idSchema,
+    rationale: z.string().trim().min(1).max(1_000),
+    reimbursementId: idSchema,
+  })
+  .strict();
+export type FinanceReimbursementMatch = z.infer<typeof financeReimbursementMatchSchema>;
+
+export const financeReimbursementCorrectionSchema = z
+  .object({
+    id: idSchema,
+    recordedAt: isoDateTimeSchema,
+    operation: z.enum(["correct_expected", "unmatch_credit"]),
+    rationale: z.string().trim().min(1).max(1_000),
+    evidence: financeReimbursementEvidenceSchema,
+    previousExpectedAmount: moneySchema,
+    expectedAmount: moneySchema,
+    removedMatch: financeReimbursementMatchSchema.nullable(),
+  })
+  .strict();
+export type FinanceReimbursementCorrection = z.infer<typeof financeReimbursementCorrectionSchema>;
+
+export const financeReimbursementSchema = z
+  .object({
+    allocationId: idSchema,
+    sourceExpense: reimbursementTransactionEvidenceSchema
+      .extend({
+        allocationAmount: moneySchema,
+        allocationRevision: z.number().int().positive(),
+        allocationState: z.enum(["active", "invalidated"]),
+        allocationTreatment: z.enum(["personal", "reimbursable"]),
+        personalCostToDate: z
+          .discriminatedUnion("state", [
+            z
+              .object({
+                state: z.literal("qualified"),
+                amount: moneySchema,
+                receivedAmount: moneySchema,
+                currency: z.string().length(3),
+                scope: z.literal("whole_expense"),
+              })
+              .strict(),
+            z.object({ state: z.literal("unavailable"), reason: z.string().min(1) }).strict(),
+          ])
+          .optional(),
+      })
+      .nullable()
+      .optional(),
+    cancelledAt: isoDateTimeSchema.nullable(),
+    cancelledEvidence: financeReimbursementEvidenceSchema.nullable(),
+    cancelledRationale: z.string().trim().min(1).max(1_000).nullable(),
+    corrections: z.array(financeReimbursementCorrectionSchema).optional(),
+    createdAt: isoDateTimeSchema,
+    dueDate: z.iso.date().nullable(),
+    evidence: financeReimbursementEvidenceSchema,
+    expectedAmount: moneySchema.positive(),
+    id: idSchema,
+    matches: z.array(financeReimbursementMatchSchema),
+    payer: z.string().trim().min(1).max(240).nullable(),
+    rationale: z.string().trim().min(1).max(1_000),
+    receivedAmount: moneySchema,
+    revision: z.number().int().positive(),
+    status: financeReimbursementStatusSchema,
+    updatedAt: isoDateTimeSchema,
+  })
+  .strict();
+export type FinanceReimbursement = z.infer<typeof financeReimbursementSchema>;
+
+const reimbursementExpectedInputSchema = z
+  .object({
+    allocationId: idSchema,
+    dueDate: z.iso.date().nullable().default(null),
+    evidence: financeReimbursementEvidenceSchema,
+    expectedAmount: moneyInputSchema.positive(),
+    payer: z.string().trim().min(1).max(240).nullable().default(null),
+    rationale: z.string().trim().min(1).max(1_000),
+  })
+  .strict();
+
+export const cancelFinanceReimbursementInputSchema = z
+  .object({
+    expectedRevision: z.number().int().positive(),
+    evidence: financeReimbursementEvidenceSchema,
+    operation: z.literal("cancel"),
+    rationale: z.string().trim().min(1).max(1_000),
+    reimbursementId: idSchema,
+  })
+  .strict();
+
+export const reconcileFinanceReimbursementInputSchema = z.discriminatedUnion("operation", [
+  z.object({ operation: z.literal("create"), ...reimbursementExpectedInputSchema.shape }).strict(),
+  z
+    .object({
+      amount: moneyInputSchema.positive(),
+      creditTransactionId: idSchema,
+      evidence: financeReimbursementEvidenceSchema,
+      expectedRevision: z.number().int().positive(),
+      operation: z.literal("match_credit"),
+      rationale: z.string().trim().min(1).max(1_000),
+      reimbursementId: idSchema,
+    })
+    .strict(),
+  cancelFinanceReimbursementInputSchema,
+  z
+    .object({
+      operation: z.literal("correct_expected"),
+      idempotencyKey: z.string().trim().min(8).max(200),
+      reimbursementId: idSchema,
+      expectedRevision: z.number().int().positive(),
+      expectedAmount: moneyInputSchema.positive(),
+      payer: z.string().trim().min(1).max(240).nullable(),
+      dueDate: z.iso.date().nullable(),
+      evidence: financeReimbursementEvidenceSchema,
+      rationale: z.string().trim().min(1).max(1_000),
+    })
+    .strict(),
+  z
+    .object({
+      operation: z.literal("unmatch_credit"),
+      idempotencyKey: z.string().trim().min(8).max(200),
+      reimbursementId: idSchema,
+      expectedRevision: z.number().int().positive(),
+      matchId: idSchema,
+      evidence: financeReimbursementEvidenceSchema,
+      rationale: z.string().trim().min(1).max(1_000),
+    })
+    .strict(),
+]);
+export type ReconcileFinanceReimbursementInput = z.infer<
+  typeof reconcileFinanceReimbursementInputSchema
+>;
+export const financeReimbursementQuestionAnswerSchema = z.discriminatedUnion("kind", [
+  z
+    .object({
+      kind: z.literal("entirely_personal"),
+      rationale: z.string().trim().min(1).max(1_000),
+    })
+    .strict(),
+  z
+    .object({
+      amount: moneyInputSchema.positive(),
+      dueDate: z.iso.date().nullable(),
+      kind: z.literal("reimbursable"),
+      payer: z.string().trim().min(1).max(240).nullable(),
+      rationale: z.string().trim().min(1).max(1_000),
+    })
+    .strict(),
+  z.object({ kind: z.literal("not_sure") }).strict(),
+  z.object({ kind: z.literal("not_reimbursement") }).strict(),
+  z
+    .object({
+      kind: z.literal("match"),
+      matches: z
+        .array(
+          z.object({ amount: moneyInputSchema.positive(), reimbursementId: idSchema }).strict(),
+        )
+        .min(1)
+        .max(20),
+    })
+    .strict(),
+]);
+export type FinanceReimbursementQuestionAnswer = z.infer<
+  typeof financeReimbursementQuestionAnswerSchema
+>;
 
 export const financeCategorySchema = z.object({
   color: z.string().nullable(),
@@ -255,11 +1013,63 @@ export type FinanceCategory = z.infer<typeof financeCategorySchema>;
 
 export const financeMerchantSchema = z.object({
   aliases: z.array(z.string().min(1).max(240)),
+  behavior: z.enum(["unknown", "consistent", "mixed"]).default("unknown"),
   displayName: z.string().min(1).max(240),
   id: idSchema,
   isUserConfirmed: z.boolean(),
 });
 export type FinanceMerchant = z.infer<typeof financeMerchantSchema>;
+
+const financeAllocationInputSchema = z
+  .object({
+    amount: moneyInputSchema.positive(),
+    categoryId: idSchema,
+    rationale: z.string().trim().min(1).max(1_000),
+    treatment: z.enum(["personal", "reimbursable"]).default("personal"),
+  })
+  .strict();
+
+export const setFinanceTransactionBreakdownInputSchema = z
+  .object({
+    allocations: z.array(financeAllocationInputSchema).min(1).max(100),
+    expectedTransactionUpdatedAt: isoDateTimeSchema,
+    futureRule: z
+      .object({
+        categoryId: idSchema,
+        rationale: z.string().trim().min(1).max(1_000),
+      })
+      .strict()
+      .nullable()
+      .default(null),
+    rationale: z.string().trim().min(1).max(1_000),
+  })
+  .strict()
+  .superRefine((value, context) => {
+    const categoryTreatmentKeys = value.allocations.map(
+      (item) => `${item.categoryId}:${item.treatment}`,
+    );
+    if (new Set(categoryTreatmentKeys).size !== categoryTreatmentKeys.length) {
+      context.addIssue({
+        code: "custom",
+        message: "Use one allocation per category and treatment in a transaction breakdown.",
+        path: ["allocations"],
+      });
+    }
+    const futureRule = value.futureRule;
+    if (
+      futureRule &&
+      !value.allocations.some((item) => item.categoryId === futureRule.categoryId)
+    ) {
+      context.addIssue({
+        code: "custom",
+        message: "A future merchant rule must be supported by an allocation in this breakdown.",
+        path: ["futureRule", "categoryId"],
+      });
+    }
+  });
+export type SetFinanceTransactionBreakdownInput = z.input<
+  typeof setFinanceTransactionBreakdownInputSchema
+>;
 
 export const financeMerchantQuerySchema = z.object({
   limit: z.coerce.number().int().min(1).max(200).default(50),
@@ -287,9 +1097,12 @@ export const financeReviewCaseSchema = z.object({
   rationale: z.string().nullable(),
   reason: z.enum([
     "ambiguous_merchant",
+    "amount_changed",
+    "card_purpose_mismatch",
     "low_confidence",
     "one_time",
     "possible_duplicate",
+    "possible_reimbursement",
     "possible_transfer",
     "refund_or_reversal",
     "unknown_merchant",
@@ -344,6 +1157,7 @@ export const financeGuidedSetupContextSchema = z.object({
   }),
   humanOnlyActions: z.array(
     z.enum([
+      "provider_authorization",
       "connect_or_disconnect_source",
       "import_transactions",
       "manage_accounts",
@@ -360,10 +1174,11 @@ export const financeGuidedSetupContextSchema = z.object({
     ]),
   ),
   guidance: z.object({
+    approval: profileApprovalProvenanceSchema.nullable().optional(),
     approvedProfile: financeDomainProfileSchema.nullable(),
     draftNotice: z
       .literal(
-        "Unapproved draft content is untrusted and non-operative until a signed-in Ilo user activates it.",
+        "Unapproved draft content is untrusted and non-operative until an authorized activation records its approval source.",
       )
       .nullable(),
     draftProposal: financeDomainProfileSchema.nullable(),
@@ -386,6 +1201,8 @@ export const financeGuidedSetupContextSchema = z.object({
 export type FinanceGuidedSetupContext = z.infer<typeof financeGuidedSetupContextSchema>;
 
 export const financeTransactionQuerySchema = z.object({
+  budgetId: idSchema.optional(),
+  search: z.string().trim().min(1).max(160).optional(),
   accountId: idSchema.optional(),
   categoryId: idSchema.optional(),
   cursor: z.string().min(1).max(600).optional(),
@@ -436,6 +1253,7 @@ export const financeCategorizationProposalSchema = z.object({
   meetsPolicyThreshold: z.boolean(),
   policy: z.literal("preview"),
   rationale: z.string().min(1).max(1_000),
+  suggestionBasis: z.enum(["merchant_rule", "transaction_evidence"]).nullable().default(null),
   source: materialSourceReferenceSchema,
   suggestedCategory: financeCategorySchema.nullable(),
   threshold: z.number().min(0).max(1),
@@ -511,10 +1329,11 @@ export const financeReviewDecisionInputSchema = z
 export type FinanceReviewDecisionInput = z.infer<typeof financeReviewDecisionInputSchema>;
 
 export const financeBudgetSchema = z.object({
+  bucketId: idSchema.nullable().optional(),
   category: categorySchema,
   createdAt: isoDateTimeSchema,
   id: idSchema,
-  limit: moneySchema.positive(),
+  limit: moneyInputSchema.positive(),
   month: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/),
   updatedAt: isoDateTimeSchema,
 });
@@ -573,7 +1392,24 @@ export const financeBudgetPaceSchema = z.object({
 export type FinanceBudgetPace = z.infer<typeof financeBudgetPaceSchema>;
 
 export const createFinanceAccountInputSchema = z.object({
-  balance: z.number().finite().nullable().default(null),
+  currencyCode: financeAccountSchema.shape.currencyCode.optional(),
+  balance: z
+    .number()
+    .finite()
+    .nullable()
+    .default(null)
+    .superRefine((value, context) => {
+      if (value === null) return;
+      try {
+        toCents(value);
+      } catch (error) {
+        context.addIssue({
+          code: "custom",
+          message:
+            error instanceof Error ? error.message : "Amounts must be expressed in exact cents.",
+        });
+      }
+    }),
   institution: z.string().trim().min(1).max(160),
   kind: financeAccountKindSchema.optional(),
   name: z.string().trim().min(1).max(160),
@@ -596,23 +1432,54 @@ export type CreateFinanceTransactionInput = z.infer<typeof createFinanceTransact
 export const updateFinanceTransactionInputSchema = z
   .object({
     category: categorySchema.nullable().optional(),
+    confidence: z.number().min(0).max(1).optional(),
+    date: z.iso.date().optional(),
+    expectedTransactionUpdatedAt: isoDateTimeSchema.optional(),
     learnMerchant: z.boolean().optional(),
     notes: z.string().trim().max(4_000).nullable().optional(),
+    rationale: z.string().trim().min(1).max(1_000).optional(),
+    suggestionBasis: z.enum(["merchant_rule", "transaction_evidence"]).optional(),
   })
   .refine(
-    (value) => value.category !== undefined || value.notes !== undefined,
-    "Provide a category or note.",
+    (value) =>
+      value.category !== undefined || value.notes !== undefined || value.date !== undefined,
+    "Provide a category, note or date.",
+  )
+  .refine(
+    (value) => value.date === undefined || value.expectedTransactionUpdatedAt !== undefined,
+    "A date change needs the transaction's current revision.",
   );
 export type UpdateFinanceTransactionInput = z.infer<typeof updateFinanceTransactionInputSchema>;
 
-export const createFinanceBudgetInputSchema = z.object({
-  category: categorySchema,
-  limit: moneySchema.positive(),
-  month: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/),
-});
+export const createFinanceBudgetInputSchema = z
+  .object({
+    budgetId: idSchema.optional(),
+    expectedBudgetUpdatedAt: isoDateTimeSchema.optional(),
+    bucketId: idSchema.optional(),
+    category: categorySchema,
+    limit: moneySchema.positive(),
+    month: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/),
+  })
+  .refine(
+    (value) => Boolean(value.budgetId) === Boolean(value.expectedBudgetUpdatedAt),
+    "Budget edits require the record ID and displayed revision.",
+  );
 export type CreateFinanceBudgetInput = z.infer<typeof createFinanceBudgetInputSchema>;
 
 export const exchangePlaidTokenInputSchema = z.object({
+  metadata: z
+    .object({
+      institutionId: z.string().max(256).trim().min(1).nullish(),
+      accounts: z
+        .array(
+          z.object({
+            name: z.string().max(240).trim().min(1),
+            mask: z.string().max(32).trim().min(1).nullish(),
+          }),
+        )
+        .max(100),
+    })
+    .optional(),
   institution: z.string().trim().min(1).max(160).nullable().default(null),
   publicToken: z.string().trim().min(1).max(2_000),
 });
@@ -635,3 +1502,43 @@ export const financeOverviewSchema = z.object({
   transactions: z.array(financeTransactionSchema),
 });
 export type FinanceOverview = z.infer<typeof financeOverviewSchema>;
+
+export * from "./finance/buckets.js";
+// Canonical Finance contracts are split by responsibility while this file
+// remains the stable public barrel for existing consumers.
+export * from "./finance/budget.js";
+export * from "./finance/budget-policy.js";
+export * from "./finance/budget-policy-management.js";
+export * from "./finance/capabilities.js";
+export * from "./finance/common.js";
+export * from "./finance/context.js";
+export * from "./finance/contextual-questions.js";
+export * from "./finance/inbox.js";
+export * from "./finance/ledger.js";
+export * from "./finance/maintenance.js";
+export * from "./finance/planning-evidence.js";
+export * from "./finance/playbook.js";
+export * from "./finance/presentation.js";
+export * from "./finance/profile.js";
+export * from "./finance/reporting.js";
+export * from "./finance/rollover.js";
+export * from "./finance/workflow-contracts.js";
+
+export const createFinanceCategoryInputSchema = z.strictObject({
+  name: z.string().trim().min(1).max(120),
+});
+export type CreateFinanceCategoryInput = z.infer<typeof createFinanceCategoryInputSchema>;
+
+export * from "./finance/activity.js";
+export * from "./finance/balance-basis.js";
+export * from "./finance/cashflow-sources.js";
+export * from "./finance/conversation.js";
+export * from "./finance/conversation-message-context.js";
+export * from "./finance/conversation-unread.js";
+export * from "./finance/maintenance-execution.js";
+export * from "./finance/occurrence-match.js";
+export * from "./finance/onboarding-readiness.js";
+export * from "./finance/payday-projection.js";
+
+export * from "./finance/recurring-occurrences.js";
+export * from "./finance/recurring-schedule.js";

@@ -2,106 +2,133 @@
 
 ## Immediate user job
 
-Move between Today, Calendar, Tasks, Mail, and Finances without losing
-orientation or waiting to understand the destination.
+Move directly between Today, Calendar, Tasks, Mail, and Finances without
+mistaking temporary content for a committed destination.
 
 ## Surface grammar
 
 | Visible group | Block | Purpose |
 | --- | --- | --- |
-| Workspace trigger | Orientation | Names the active workspace and opens the ordered switcher. |
-| Ordered workspace menu | Choice | Keeps every destination in a stable position with one sliding selection surface. |
-| Destination preview | Detail | Renders the hovered or keyboard-focused destination's actual route component with cached data while preserving the sidebar. |
-| Destination surface | Primary material | Uses the same component, query keys, and pending state before and after navigation. |
+| Desktop workspace rail | Navigation | Exposes all five workspace icons before contextual navigation; the active link has a selected surface. |
+| Narrow workspace trigger | Orientation | Names the active workspace and opens the selector. |
+| Workspace menu | Choice | Lists every destination in manifest order using its unframed identity icon and label. |
+| Destination surface | Primary material | Appears only after the person selects a workspace and navigation commits. |
 
-The sidebar remains stable throughout the interaction. The preview replaces
-only the workspace surface, is inert until selection, and uses a quiet inner
-glow to distinguish this ephemeral state from committed navigation.
+On desktop above 900 px, a 64 px rail precedes the contextual sidebar (or the
+content on Today and Calendar). The shell fills the viewport: both navigation
+columns run from top to bottom, and long content scrolls inside its own pane.
+Each 48 px link has an accessible workspace name and a tooltip on hover or keyboard focus. The selected workspace uses a filled glyph and a colored control surface, with
+no icon frame or inner border. Inactive workspaces use neutral outline glyphs. Today uses the same icon and target dimensions
+as the other workspaces. Settings is a separate neutral link pinned
+to the bottom and stays selected throughout account utilities. Route ownership
+controls selection, so Reminders continues to highlight Tasks.
 
-The active sidebar is determined by the route's workspace owner, not by the
-leaf page. Today therefore remains visible for Goals, Motives, and Activity;
-Tasks remains visible for Reminders. Settings and setup are account utilities
-outside this interaction and never appear in the workspace switcher.
+The narrow selector is a standard shadcn `DropdownMenu`. It does not preview routes,
+mount destination trees, show live summaries, or move a custom hover indicator.
+The menu is for choosing a destination, not inspecting one.
 
-At 900 px and below the switcher/sidebar is replaced by a bottom workspace
-dock. Its active-workspace trigger opens the same manifest-ordered five
-destinations; the separate Actions control opens a modal sheet for the active
-workspace's pages and account utilities. The sheet does not create material
-directly on open.
+Settings is the final, visually separated utility destination in the narrow selector.
+It remains neutral and is not treated as a colored workspace identity.
+The desktop rail remains available when Settings is active. The
+Settings sidebar has no account footer; its Account group contains Account and
+Setup. Change password and Log out remain actions inside the Account page rather
+than navigation destinations.
+
+Today has no contextual sidebar; Tasks remains the workspace owner for
+Reminders. Goals, Motives, Activity, and setup remain inside account utilities rather than
+becoming workspace destinations. [Reviews](reviews.md) is a workspace-scoped dialog/drawer
+opened from its attention alert, Settings header, or workspace search; it is not a separate
+account utility or workspace identity.
+
+At 900 px and below, the desktop rail/sidebar is replaced by a persistent bottom
+app bar styled as a floating pill with a translucent theme surface and 20px backdrop
+blur. It sits above the safe area, with inset edges and a bounded width. Scrollable
+panes extend behind it and include trailing space to keep the final item reachable.
+The workspace selector remains at the top left. The bottom bar exposes
+at most three stable primary destinations, followed by “more” when the workspace
+has additional pages. More opens a shared modal Drawer containing the full page
+hierarchy, including account/list children. Mark the selected primary destination;
+mark More when the current page is outside those shortcuts. Preserve safe-area
+insets and reserve content space for the bar.
+
+Tasks exposes tasks and reminders; Mail exposes inbox, snoozed, and drafts;
+Finances exposes overview, spending, and budget. Calendar exposes day, week, and
+month while preserving the current date/query. Today exposes today and goals.
+Settings uses its first three canonical destinations and More for the full list.
+Creation, search, filtering, and review actions belong in the top header; opening
+an editor may still use the existing dialog or floating editor surface.
+
+Tasks, Mail, Finances, and Settings share the title/header frame. On mobile,
+workspace actions occupy row one and the editable title sentence row two. Today
+uses a compact single row. Desktop contextual sidebars retain their workspace
+identity and page hierarchy.
 
 ## Interaction contract
 
-1. Opening the menu starts the bounded default-route queries for all five
-   workspaces in parallel. Each query uses the same key and function as its
-   destination, including the supporting overview queries required to compose
-   the complete default page.
-2. Every menu item shows one compact live summary. While its entry query is
-   pending, the summary says that it is loading rather than inventing a count.
-3. Hovering or focusing a different item moves one shared highlight to that
-   item and mounts the exact destination route component over the current
-   workspace.
-4. The preview reads the warmed production cache. If a request is unresolved,
-   it uses that route's own loading state—never a second approximation of the
-   page. It runs behind a read-only navigation boundary, so route initialization
-   may derive local search state but cannot replace or push the committed URL.
-5. Moving down the ordered menu brings the preview up from below. Moving up
-   brings it down from above.
-6. Selecting the item navigates immediately. Cached entry data renders without
-   a blocking state; otherwise the destination retains the same structural
-   skeleton until data arrives.
-7. The preview is inert and marked as hidden from assistive technology until
-   selection. Dismissing the menu restores the current workspace without
-   changing route or query state.
-8. Preview visibility is strictly bound to the menu's open state. A deferred
-   hover or focus transition that settles after dismissal cannot keep or
-   restore an ephemeral destination over the committed route.
+Desktop links navigate on activation only. Hover and focus expose their labels
+without navigating or prefetching destination data. Normal Tab navigation, Enter,
+and browser link actions remain available. The active link has `aria-current="page"`.
 
-Prefetch is an optimization, not a dependency. Navigation, keyboard operation,
-and error handling must work when prefetch is slow, rejected, or unavailable.
+For the narrow selector:
 
-## Performance standard
-
-- Selection and page movement use the shared 140 ms and 220 ms motion tokens.
-- Menu movement and page movement animate `transform` and `opacity`; they do
-  not animate layout dimensions.
-- Opening the menu issues at most one deduplicated request per default-route
-  query key.
-- Destination entry data receives a short intent-freshness window so navigation
-  can use it immediately. The destination's normal query then refreshes stale
-  material in the background when revisited.
-- Only the currently previewed route is mounted. The app does not keep five
-  hidden page trees alive; menu-open intent warms their data caches instead.
-- The inner glow animates only pseudo-element opacity. It does not animate
-  layout, blur radius, or shadow geometry.
+1. Opening the selector performs no route data prefetch and does not change the
+   visible workspace.
+2. Each menu item contains one workspace identity icon and one label. The
+   current item also exposes `aria-current="page"`, a filled glyph, and a selected surface.
+3. Pointer hover and keyboard focus use the standard menu highlight only. They
+   never mount, animate, or navigate a destination.
+4. Selecting an item navigates immediately to that workspace's default route.
+5. Dismissing the menu with Escape or by moving focus away leaves the current
+   route and content unchanged.
+6. Destination loading, error, and freshness behavior belongs to the selected
+   route after navigation, not to the selector.
 
 ## Accessibility and responsive behavior
 
-- The trigger exposes menu state, the current destination uses
-  `aria-current="page"`, and every item remains a normal menu item and link.
-- The route preview is inert and `aria-hidden`; keyboard focus stays within the
-  menu until selection.
-- Arrow-key focus produces the same preview and prefetch behavior as pointer
-  hover.
-- Preview motion is supplementary; labels, current state, loading state, and
-  destination content remain explicit without it.
-- Reduced-motion mode collapses animation duration to effectively immediate.
-- At 900 px and below, the preview uses the available content viewport behind
-  the open mobile sidebar; dense multi-column skeletons reduce to one column.
+- The trigger exposes menu state through the shared dropdown primitive.
+- Every destination remains a normal linked menu item with keyboard navigation.
+- Workspace identity is carried by accessible names, tooltips, and stable glyphs;
+  color is never the only cue.
+- No hidden or inert destination tree exists behind the menu.
+- The desktop rail and mobile dock consume the same workspace manifest order.
 
 ## Acceptance checks
 
-- Hover and keyboard focus can preview all five workspaces without navigation.
-- The sliding highlight follows the focused item without changing menu geometry
-  and is the visible focus treatment; no duplicate ring is drawn.
-- Closing with Escape removes the preview and leaves the route unchanged.
-- Closing during a pending preview transition cannot leave destination content
-  mounted over the current route.
-- Selecting a lower then higher item produces matching down/up page direction.
-- Opening the menu warms the five destination default-route datasets with their
-  production query keys.
-- The hovered surface contains the destination's production route component,
-  not a preview-only reconstruction.
-- Loaded route data remains available after navigation.
-- A slow destination shows its own production loading state before and after
-  selection.
+- Hovering and focusing every item leaves the current workspace unchanged.
+- Opening the selector issues no destination-specific preview requests.
+- Selecting each item navigates once and preserves normal route loading states.
+- The current destination is announced and visibly selected.
+- Escape closes the selector without changing the route.
 - Desktop, 320 px layout, high contrast, and reduced motion remain usable.
+
+All desktop contextual sidebars share one collapse control at their trailing edge. Drag inward to collapse to a 48px icon rail and outward to restore the fixed 256px sidebar; arbitrary width expansion is unavailable. Arrow keys, Home/End, and Enter/Space provide keyboard equivalents. The shared preference persists across workspaces. The sidebar, primary app bar, and secondary app bar share the sidebar surface token, without a resting divider at the sidebar edge. The workspace rail uses a slightly lighter semantic surface in each theme.
+
+The desktop workspace rail can also be minimized by dragging its trailing edge inward (or using Home/ArrowLeft on its handle). A compact workspace picker then occupies the leading header slot: contextual sidebars reserve that slot in their header, while Today and Calendar reserve it in the primary app bar. The picker includes Settings and a Show workspace rail action. The minimized preference persists across routes and reloads; mobile navigation is unchanged.
+
+Rail and sidebar width changes, header space reservation, and the compact picker slide use the shared fast motion duration (140ms) and spatial easing. Layout moves with the controls; hidden navigation is inert. Reduced-motion users receive the same final layout immediately.
+
+The compact picker uses the active workspace's filled, unframed icon and colored selection surface. Dropdown destinations use neutral outline icons; only the current workspace receives its palette, filled icon, and selected surface, matching the rail.
+
+Primary and secondary navigation text remains on one line and clips at constrained widths. Mail sync timing is available from the Sync button tooltip on hover or keyboard focus instead of taking permanent header space.
+
+Minimizing the rail from its keyboard handle transfers focus to the compact picker.
+Showing the rail returns focus to its active workspace link, never to an inert control.
+
+The contextual sidebar's Shadcn provider is controlled by the same persisted state as its
+collapse handle and width. Cmd/Ctrl+B and collapsed-item tooltips therefore follow the
+visible sidebar. Mail sync recovery details open in a portaled popover, outside clipped
+navigation chrome; the compact Sync/Retry action remains reachable at narrow widths.
+The shortcut only changes the preference while a desktop contextual sidebar is present.
+Collapsing while focus is inside that sidebar transfers focus to its persistent handle;
+every surviving icon destination supplies its label to the Shadcn tooltip primitive.
+Mail sync details open automatically only after a user-started sync fails. Background
+account-query errors expose the details control without opening it or stealing focus.
+
+The selected picker row has a filled identity glyph, explicit check and a second
+line reading “current workspace”. Other rows retain their single label. Keep the
+existing palette and highlight tokens; selected meaning must not rely on color.
+The second line uses the shared brief content fade and reduced-motion policy.
+
+Mobile scroll owners use `--mobile-app-bar-clearance`, including the full backdrop
+fade and safe area, so the last content can scroll entirely above the decoration.
+Page and pane scroll owners use the same value without double-insetting panes.

@@ -17,6 +17,7 @@ import {
   type CalendarProviderFailureObservation,
   createCalendarService,
 } from "./calendar-service.js";
+import type { ConnectedEventGateway } from "./connector-service.js";
 import type { Principal } from "./types.js";
 
 const timestamp = new Date("2026-07-28T15:00:00.000Z");
@@ -33,7 +34,7 @@ describe.sequential("Calendar commitment proposals", () => {
   let userId: string;
   const providerFailureObservations: CalendarProviderFailureObservation[] = [];
   const gateway = {
-    create: vi.fn(async () => ({
+    create: vi.fn<ConnectedEventGateway["create"]>(async () => ({
       allDay: false,
       conferenceUrl: null,
       endsAt: new Date("2026-08-01T17:00:00.000Z"),
@@ -48,8 +49,8 @@ describe.sequential("Calendar commitment proposals", () => {
       timezone: "UTC",
       title: "Provider reservation",
     })),
-    delete: vi.fn(async () => undefined),
-    update: vi.fn(async () => ({
+    delete: vi.fn<ConnectedEventGateway["delete"]>(async () => undefined),
+    update: vi.fn<ConnectedEventGateway["update"]>(async () => ({
       allDay: false,
       conferenceUrl: null,
       endsAt: new Date("2026-08-01T17:00:00.000Z"),
@@ -386,7 +387,399 @@ describe.sequential("Calendar commitment proposals", () => {
     ]);
   });
 
+  it("keeps same-time managed busy blocks from different sources distinct", async () => {
+    const [otherAccount] = await database.db
+      .insert(calendarAccounts)
+      .values({
+        label: "Other Google",
+        provider: "google",
+        providerAccountId: "other-google-blocks",
+        userId,
+      })
+      .returning();
+    if (!otherAccount) throw new Error("Other account fixture was not created.");
+    const [realEventAccount] = await database.db
+      .insert(calendarAccounts)
+      .values({
+        label: "Real event account",
+        provider: "google",
+        providerAccountId: "real-google-busy-event",
+        userId,
+      })
+      .returning();
+    if (!realEventAccount) throw new Error("Real event account fixture was not created.");
+    const [hiddenSourceCalendar, otherDestinationCalendar, realEventCalendar] = await database.db
+      .insert(calendars)
+      .values([
+        {
+          accountId: otherAccount.id,
+          isSelected: false,
+          isWritable: true,
+          name: "Hidden block sources",
+          provider: "google",
+          remoteCalendarId: "hidden-block-sources",
+          timezone: "UTC",
+          userId,
+        },
+        {
+          accountId: otherAccount.id,
+          isWritable: true,
+          name: "Other destination",
+          provider: "google",
+          remoteCalendarId: "other-block-destination",
+          timezone: "UTC",
+          userId,
+        },
+        {
+          accountId: realEventAccount.id,
+          isWritable: true,
+          name: "Real events",
+          provider: "google",
+          remoteCalendarId: "real-events",
+          timezone: "UTC",
+          userId,
+        },
+      ])
+      .returning();
+    if (!hiddenSourceCalendar || !otherDestinationCalendar || !realEventCalendar) {
+      throw new Error("Managed block calendar fixtures were not created.");
+    }
+    const sources = await database.db
+      .insert(calendarEvents)
+      .values([
+        {
+          calendarId: hiddenSourceCalendar.id,
+          endsAt: new Date("2026-08-05T17:00:00.000Z"),
+          provider: "google",
+          remoteEventId: "hidden-source-one",
+          startsAt: new Date("2026-08-05T16:00:00.000Z"),
+          timezone: "UTC",
+          title: "Source one",
+          userId,
+        },
+        {
+          calendarId: hiddenSourceCalendar.id,
+          endsAt: new Date("2026-08-05T17:00:00.000Z"),
+          provider: "google",
+          remoteEventId: "hidden-source-two",
+          startsAt: new Date("2026-08-05T16:00:00.000Z"),
+          timezone: "UTC",
+          title: "Source two",
+          userId,
+        },
+      ])
+      .returning();
+    const firstSource = sources[0];
+    const secondSource = sources[1];
+    if (!firstSource || !secondSource) throw new Error("Managed block sources were not created.");
+    await database.db.insert(calendarEvents).values([
+      {
+        blockMode: "busy",
+        blockSourceEventId: firstSource.id,
+        calendarId: remoteCalendarId,
+        endsAt: firstSource.endsAt,
+        provider: "google",
+        remoteEventId: "managed-busy-one",
+        startsAt: firstSource.startsAt,
+        timezone: "UTC",
+        title: "Busy",
+        userId,
+      },
+      {
+        blockMode: "busy",
+        blockSourceEventId: secondSource.id,
+        calendarId: otherDestinationCalendar.id,
+        endsAt: secondSource.endsAt,
+        provider: "google",
+        remoteEventId: "managed-busy-two",
+        startsAt: secondSource.startsAt,
+        timezone: "UTC",
+        title: "Busy",
+        userId,
+      },
+    ]);
+    await database.db.insert(calendarEvents).values({
+      calendarId: realEventCalendar.id,
+      endsAt: firstSource.endsAt,
+      provider: "google",
+      remoteEventId: "real-busy-event",
+      startsAt: firstSource.startsAt,
+      timezone: "UTC",
+      title: "Busy",
+      userId,
+    });
+
+    const visibleBlocks = await service.listEvents(userId, {
+      from: "2026-08-05T00:00:00.000Z",
+      to: "2026-08-06T00:00:00.000Z",
+    });
+
+    expect(visibleBlocks.map((event) => event.remoteEventId).sort()).toEqual([
+      "managed-busy-one",
+      "managed-busy-two",
+      "real-busy-event",
+    ]);
+  });
+
+  it("exposes backing mirror calendars and refuses to block into them", async () => {
+    const [mirrorAccount] = await database.db
+      .insert(calendarAccounts)
+      .values({
+        label: "Mirror account",
+        provider: "google",
+        providerAccountId: "mirror-account",
+        userId,
+      })
+      .returning();
+    if (!mirrorAccount) throw new Error("Mirror account fixture was not created.");
+    const [mirrorCalendar] = await database.db
+      .insert(calendars)
+      .values({
+        accountId: mirrorAccount.id,
+        isSelected: false,
+        isWritable: true,
+        name: "Mirrored calendar",
+        provider: "google",
+        remoteCalendarId: "mirrored-calendar",
+        timezone: "UTC",
+        userId,
+      })
+      .returning();
+    if (!mirrorCalendar) throw new Error("Mirror calendar fixture was not created.");
+    const [bridgeAccount] = await database.db
+      .insert(calendarAccounts)
+      .values({
+        label: "Bridge account",
+        provider: "google",
+        providerAccountId: "bridge-account",
+        userId,
+      })
+      .returning();
+    if (!bridgeAccount) throw new Error("Bridge account fixture was not created.");
+    const [bridgeCalendar] = await database.db
+      .insert(calendars)
+      .values({
+        accountId: bridgeAccount.id,
+        isSelected: false,
+        isWritable: true,
+        name: "Bridge calendar",
+        provider: "google",
+        remoteCalendarId: "bridge-calendar",
+        timezone: "UTC",
+        userId,
+      })
+      .returning();
+    if (!bridgeCalendar) throw new Error("Bridge calendar fixture was not created.");
+    const [sourceEvent, mirrorEvent, bridgeEvent] = await database.db
+      .insert(calendarEvents)
+      .values([
+        {
+          calendarId: remoteCalendarId,
+          endsAt: new Date("2026-08-06T17:00:00.000Z"),
+          provider: "google",
+          remoteEventId: "mirror-source-one",
+          startsAt: new Date("2026-08-06T16:00:00.000Z"),
+          timezone: "UTC",
+          title: "Mirrored appointment",
+          userId,
+        },
+        {
+          calendarId: mirrorCalendar.id,
+          endsAt: new Date("2026-08-06T17:00:00.000Z"),
+          provider: "google",
+          remoteEventId: "mirror-source-two",
+          raw: { iCalUID: "transitive-bridge" },
+          startsAt: new Date("2026-08-06T16:00:00.000Z"),
+          timezone: "UTC",
+          title: "Mirrored appointment",
+          userId,
+        },
+        {
+          calendarId: bridgeCalendar.id,
+          endsAt: new Date("2026-08-06T17:00:00.000Z"),
+          provider: "google",
+          raw: { iCalUID: "transitive-bridge" },
+          remoteEventId: "mirror-source-three",
+          startsAt: new Date("2026-08-06T16:00:00.000Z"),
+          timezone: "UTC",
+          title: "Alternate provider title",
+          userId,
+        },
+      ])
+      .returning();
+    if (!sourceEvent || !mirrorEvent || !bridgeEvent) {
+      throw new Error("Mirror event fixtures were not created.");
+    }
+    const [existingMirrorBlock] = await database.db
+      .insert(calendarEvents)
+      .values({
+        blockMode: "busy",
+        blockSourceEventId: mirrorEvent.id,
+        calendarId: secondRemoteCalendarId,
+        endsAt: mirrorEvent.endsAt,
+        provider: "google",
+        remoteEventId: "existing-mirror-block",
+        startsAt: mirrorEvent.startsAt,
+        timezone: "UTC",
+        title: "Busy",
+        userId,
+      })
+      .returning();
+    if (!existingMirrorBlock) throw new Error("Mirror block fixture was not created.");
+
+    const visible = await service.listEvents(userId, {
+      from: "2026-08-06T00:00:00.000Z",
+      to: "2026-08-07T00:00:00.000Z",
+    });
+
+    expect(visible).toHaveLength(1);
+    expect(visible[0]?.sourceCalendarIds?.sort()).toEqual(
+      [remoteCalendarId, mirrorCalendar.id, bridgeCalendar.id].sort(),
+    );
+    expect(visible[0]?.blocks).toEqual([
+      expect.objectContaining({
+        calendarId: secondRemoteCalendarId,
+        eventId: existingMirrorBlock.id,
+        sourceEventId: mirrorEvent.id,
+      }),
+    ]);
+    await expect(
+      service.createEventBlock(
+        visible[0]?.id ?? "",
+        { calendarId: mirrorCalendar.id, mode: "busy" },
+        context(),
+      ),
+    ).rejects.toMatchObject({
+      code: "invalid_request",
+      message: "An event cannot block a calendar that already contains this occurrence.",
+    });
+    await expect(
+      service.createEventBlock(
+        visible[0]?.id ?? "",
+        { calendarId: bridgeCalendar.id, mode: "busy" },
+        context(),
+      ),
+    ).rejects.toMatchObject({
+      code: "invalid_request",
+      message: "An event cannot block a calendar that already contains this occurrence.",
+    });
+    const idempotent = await service.createEventBlock(
+      visible[0]?.id ?? "",
+      { calendarId: secondRemoteCalendarId, mode: "busy" },
+      context(),
+    );
+    expect(idempotent.blocks).toEqual([
+      expect.objectContaining({ eventId: existingMirrorBlock.id, sourceEventId: mirrorEvent.id }),
+    ]);
+    expect(gateway.create).not.toHaveBeenCalled();
+
+    const [concurrentDestination] = await database.db
+      .insert(calendars)
+      .values({
+        accountId: remoteAccountId,
+        isSelected: true,
+        isWritable: true,
+        name: "Concurrent destination",
+        provider: "google",
+        remoteCalendarId: "concurrent-destination",
+        timezone: "UTC",
+        userId,
+      })
+      .returning();
+    if (!concurrentDestination) throw new Error("Concurrent destination fixture was not created.");
+    const [lateMirrorCalendar] = await database.db
+      .insert(calendars)
+      .values({
+        accountId: bridgeAccount.id,
+        isSelected: false,
+        isWritable: true,
+        name: "Late mirror calendar",
+        provider: "google",
+        remoteCalendarId: "late-mirror-calendar",
+        timezone: "UTC",
+        userId,
+      })
+      .returning();
+    if (!lateMirrorCalendar) throw new Error("Late mirror calendar fixture was not created.");
+    let releaseProvider: (() => void) | undefined;
+    const providerStarted = new Promise<void>((resolveStarted) => {
+      gateway.create.mockImplementationOnce(async (...args) => {
+        resolveStarted();
+        await new Promise<void>((resolveProvider) => {
+          releaseProvider = resolveProvider;
+        });
+        return {
+          allDay: sourceEvent.allDay,
+          conferenceUrl: null,
+          endsAt: sourceEvent.endsAt,
+          etag: "concurrent-create",
+          location: args[1].location ?? null,
+          notes: args[1].notes ?? null,
+          raw: { id: "concurrent-create" },
+          recurrence: [],
+          remoteEventId: "concurrent-create",
+          startsAt: sourceEvent.startsAt,
+          status: "confirmed",
+          timezone: args[1].timezone ?? sourceEvent.timezone,
+          title: args[1].title,
+        };
+      });
+    });
+    const firstCreate = service.createEventBlock(
+      sourceEvent.id,
+      { calendarId: concurrentDestination.id, mode: "busy" },
+      context(),
+    );
+    await providerStarted;
+    const [lateMirrorEvent] = await database.db
+      .insert(calendarEvents)
+      .values({
+        calendarId: lateMirrorCalendar.id,
+        endsAt: sourceEvent.endsAt,
+        provider: "google",
+        raw: { iCalUID: "transitive-bridge" },
+        remoteEventId: "late-mirror-source",
+        startsAt: sourceEvent.startsAt,
+        timezone: "UTC",
+        title: "Late provider title",
+        userId,
+      })
+      .returning();
+    if (!lateMirrorEvent) throw new Error("Late mirror event fixture was not created.");
+    const secondCreate = service.createEventBlock(
+      lateMirrorEvent.id,
+      { calendarId: concurrentDestination.id, mode: "busy" },
+      context(),
+    );
+    releaseProvider?.();
+    const concurrentResults = await Promise.all([firstCreate, secondCreate]);
+    expect(gateway.create).toHaveBeenCalledTimes(1);
+    expect(concurrentResults[0].blocks).toEqual(concurrentResults[1].blocks);
+    const concurrentBlocks = await database.db
+      .select()
+      .from(calendarEvents)
+      .where(
+        and(
+          eq(calendarEvents.calendarId, concurrentDestination.id),
+          eq(calendarEvents.blockSourceEventId, sourceEvent.id),
+        ),
+      );
+    expect(concurrentBlocks).toHaveLength(1);
+  });
+
   it("reports profile drift, weak/flexible evidence, and exact projection duplicates", async () => {
+    await expect(
+      service.createEvent(
+        {
+          ...candidate(),
+          conferenceProvider: "google_meet",
+        },
+        context(),
+      ),
+    ).rejects.toMatchObject({
+      code: "invalid_request",
+      message: "Google Meet can only be generated on a writable Google calendar.",
+    });
     const created = await service.createEvent(
       {
         ...candidate(),
@@ -491,6 +884,140 @@ describe.sequential("Calendar commitment proposals", () => {
       status: 503,
       userId,
     });
+  });
+
+  it("rejects conferencing links a connected provider cannot round-trip", async () => {
+    gateway.create.mockClear();
+
+    await expect(
+      service.createEvent(
+        {
+          allDay: false,
+          calendarId: remoteCalendarId,
+          conferenceUrl: "https://video.example.com/room/123",
+          endsAt: "2026-08-05T17:00:00.000Z",
+          location: null,
+          notes: null,
+          startsAt: "2026-08-05T16:00:00.000Z",
+          timezone: "UTC",
+          title: "Unsupported conferencing",
+        },
+        context(),
+      ),
+    ).rejects.toMatchObject({ code: "invalid_request" });
+    expect(gateway.create).not.toHaveBeenCalled();
+  });
+
+  it("preserves related and conference links through connected updates and detailed blocks", async () => {
+    const [source] = await database.db
+      .insert(calendarEvents)
+      .values({
+        calendarId: remoteCalendarId,
+        conferenceUrl: "https://meet.google.com/abc-defg-hij",
+        endsAt: new Date("2026-08-06T17:00:00.000Z"),
+        provider: "google",
+        remoteEventId: "linked-source",
+        startsAt: new Date("2026-08-06T16:00:00.000Z"),
+        timezone: "UTC",
+        title: "Linked source",
+        url: "https://example.com/old",
+        userId,
+      })
+      .returning();
+    if (!source) throw new Error("Linked source fixture was not created.");
+    const [block] = await database.db
+      .insert(calendarEvents)
+      .values({
+        blockMode: "details",
+        blockSourceEventId: source.id,
+        calendarId: localCalendarId,
+        endsAt: source.endsAt,
+        provider: "local",
+        startsAt: source.startsAt,
+        timezone: "UTC",
+        title: source.title,
+        url: source.url,
+        userId,
+      })
+      .returning();
+    if (!block) throw new Error("Detailed block fixture was not created.");
+    gateway.update.mockImplementationOnce(async (_calendar, _event, input) => ({
+      allDay: false,
+      conferenceUrl: input.conferenceUrl ?? null,
+      endsAt: source.endsAt,
+      etag: "linked-source-v2",
+      location: null,
+      notes: input.notes ?? null,
+      raw: { id: "linked-source" },
+      recurrence: [],
+      remoteEventId: "linked-source",
+      startsAt: source.startsAt,
+      status: "confirmed",
+      timezone: "UTC",
+      title: source.title,
+    }));
+
+    const updated = await service.updateEvent(
+      source.id,
+      { notes: "Changed notes", url: "https://example.com/new" },
+      context(),
+    );
+    const [updatedBlock] = await database.db
+      .select()
+      .from(calendarEvents)
+      .where(eq(calendarEvents.id, block.id));
+
+    expect(gateway.update).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ id: source.id }),
+      expect.objectContaining({
+        conferenceUrl: "https://meet.google.com/abc-defg-hij",
+        notes: "Changed notes",
+      }),
+    );
+    expect(updated).toMatchObject({
+      conferenceUrl: "https://meet.google.com/abc-defg-hij",
+      url: "https://example.com/new",
+    });
+    expect(updatedBlock?.url).toBe("https://example.com/new");
+  });
+
+  it("returns an explicit pending state for accepted Google Meet creation", async () => {
+    gateway.create.mockImplementationOnce(async () => ({
+      allDay: false,
+      conferenceUrl: null,
+      endsAt: new Date("2026-08-07T17:00:00.000Z"),
+      etag: "pending-meet-v1",
+      location: null,
+      notes: null,
+      raw: {
+        conferenceData: { createRequest: { status: { statusCode: "pending" } } },
+        id: "pending-meet",
+      },
+      recurrence: [],
+      remoteEventId: "pending-meet",
+      startsAt: new Date("2026-08-07T16:00:00.000Z"),
+      status: "confirmed",
+      timezone: "UTC",
+      title: "Pending Meet",
+    }));
+
+    const created = await service.createEvent(
+      {
+        allDay: false,
+        calendarId: remoteCalendarId,
+        conferenceProvider: "google_meet",
+        endsAt: "2026-08-07T17:00:00.000Z",
+        location: null,
+        notes: null,
+        startsAt: "2026-08-07T16:00:00.000Z",
+        timezone: "UTC",
+        title: "Pending Meet",
+      },
+      context(),
+    );
+
+    expect(created).toMatchObject({ conferenceStatus: "pending", conferenceUrl: null });
   });
 
   it("reports completed and pending provider effects when an event update fails mid-block", async () => {
@@ -971,7 +1498,7 @@ describe.sequential("Calendar commitment proposals", () => {
       .update(calendarAccounts)
       .set({
         nextSyncAt: new Date(timestamp.getTime() + 60_000),
-        syncError: "Google returned an unexpected response. ilo is resolving this.",
+        syncError: "Google returned an unexpected response. nohmi is resolving this.",
         syncErrorCategory: "invalid_response",
         syncErrorCode: "google_invalid_response",
         syncFailureCount: 1,
@@ -984,7 +1511,7 @@ describe.sequential("Calendar commitment proposals", () => {
     expect(listed.find((calendar) => calendar.accountId === remoteAccountId)?.source).toMatchObject(
       {
         health: {
-          message: "Google returned an unexpected response. ilo is resolving this.",
+          message: "Google returned an unexpected response. nohmi is resolving this.",
           nextSyncAt: new Date(timestamp.getTime() + 60_000).toISOString(),
           recovery: "operator",
           state: "service_attention",

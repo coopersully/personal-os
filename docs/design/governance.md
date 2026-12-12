@@ -1,4 +1,4 @@
-# ilo design governance
+# nohmi design governance
 
 - Status: Active working agreement
 - Purpose: Turn observations into durable improvements without turning taste
@@ -82,7 +82,7 @@ description. Established rules may omit the label in normative documents.
 | State | Meaning | Required evidence |
 | --- | --- | --- |
 | `required` | External standard or hard safety/accessibility/product invariant | Link to the authority and a conformance check |
-| `established` | Reusable ilo contract implemented on reference surfaces | Rationale, shared owner, states, and regression evidence |
+| `established` | Reusable nohmi contract implemented on reference surfaces | Rationale, shared owner, states, and regression evidence |
 | `trial` | Plausible approach being evaluated in bounded contexts | Hypothesis, intended learning, owner, and review point |
 | `exception` | Deliberate divergence for a specific context | Scope, reason the shared rule fails, and containment |
 | `deprecated` | Rule or pattern being removed | Replacement and migration boundary |
@@ -113,11 +113,11 @@ a pattern, or cannot name a user/system cost.
 
 Before adding or materially expanding a shared pattern, show that it is:
 
-| Criterion | ilo requirement |
+| Criterion | nohmi requirement |
 | --- | --- |
 | Needed | A named user job or recurring failure requires it. |
 | Distinct | Existing primitives and patterns cannot express the need without distortion. |
-| Coherent | It follows ilo foundations, tokens, copy, and interaction grammar. |
+| Coherent | It follows nohmi foundations, tokens, copy, and interaction grammar. |
 | Accessible | It meets WCAG 2.2 AA and follows native/APG keyboard conventions. |
 | Stateful | Loading, empty, error, disabled, permission, pending, and success behavior is defined as applicable. |
 | Versatile | It works across its intended content lengths, themes, widths, input methods, and data density. |
@@ -147,7 +147,7 @@ registry name states the meaning rather than repeating reicon's vendor name.
   the reason for divergence.
 - Preserve logical DOM, reading, and focus order. Responsive layout must not
   create a different or surprising sequence.
-- Focus must be visible, unobscured, and at least as clear as hover. ilo may use
+- Focus must be visible, unobscured, and at least as clear as hover. nohmi may use
   flat semantic surface, border, text, or underline treatment; “no ring” never
   means “no focus indication.”
 - Provide a non-drag and non-pointer path for every action. Do not use keyboard
@@ -159,6 +159,31 @@ registry name states the meaning rather than repeating reicon's vendor name.
   [no tool alone can determine accessibility](https://www.w3.org/WAI/test-evaluate/).
 
 ## Design review evidence
+
+**Identity and component checks — October 21 target**
+
+For product planning, identify the context, tool, or control strengthened by the
+change; use the personal harness lens in `docs/product/master-design.md`. Public
+pages explain that category with concrete capabilities and honest availability.
+
+Apply the accepted direction in `foundations.md` and control contracts in
+`system.md` to new and revised surfaces:
+
+- Product identity uses the monochrome n tile. Workspace, content and semantic colors retain their meanings.
+- The visible label and accessible name identify the same action. User content and external names retain their spelling.
+- Text, icon, chevron, and hit-area bounds are checked separately. Glyphs stay
+  14–16px, chevrons 12px, with real text clearance and stable control padding.
+- Row collections have one padding owner. Repeated parts share proportions;
+  long labels and touch targets fit without clipping or stretching glyphs.
+- Related actions sit side by side where they fit, with the recommended action
+  on the right. A lone action in a bounded surface has a visible button shape.
+- Copy expresses each idea once. Every secondary text block has a distinct job.
+- Shared row boundaries use a single quiet divider; unrelated controls are not
+  presented as one workflow merely to fill a specimen row.
+- Any glass surface has a documented transient purpose, neutral tint, readable
+  labels, and inspected fallback. Ordinary material remains flat and opaque.
+
+These are target review criteria, not evidence of completed app-wide migration.
 
 Review the actual product, not only a clean screenshot. For a bounded change,
 collect evidence proportional to risk:
@@ -205,3 +230,30 @@ Docs/skill updates:
 Do not create a permanent repository document for every observation. The
 template is a reasoning and review tool; only durable rules graduate into the
 design book.
+
+## Ritual presentation exception
+
+Morning and evening ritual presentations use solid sky colors: pastel blue for morning and near-black
+blue for evening. Browser delivery, previews, and native backdrops share these colors with a
+transparent dithered cloud layer. A scoped radial sun/moon glow behind the card fades in over
+30 seconds; all other decorative gradients remain prohibited. Standard cards remain
+flat and shadow-free. This is a ritual presentation treatment, not a shared component default.
+
+The browser has no ritual attention layer: a due ritual is an ordinary card at the top of Today
+that opens in place (NOH-59). Blur utilities and glass cards remain prohibited; the only ritual
+blur is the decorative sky inside the macOS resting card's own window.
+
+
+Ritual skies also permit a transparent procedural cloud canvas behind the content. Ordered
+dithering replaces blur, remains static with no animation loop, and uses lower opacity at night.
+This exception is confined to the shared ritual presentation; ordinary cards remain opaque.
+
+## Research-backed refinement
+
+For design-system reviews and cross-workspace UX refinements, consult current
+primary design/accessibility sources alongside the installed shadcn primitives
+and actual rendered app. Use research to inform a coherent nohmi standard rather
+than copy another system's appearance. Record the accepted rule, rationale,
+source links, component owner, and relevant verification in the nearest canonical
+design document in the same change. Preserve intentional workspace differences
+(such as floating-action placement) while standardizing shared behavior and style.

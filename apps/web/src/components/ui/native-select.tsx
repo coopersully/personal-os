@@ -1,16 +1,22 @@
 import { ChevronDownIcon } from "@/components/icons";
 import type * as React from "react";
+import { useContext } from "react";
+import { SettingsControlsContext } from "../settings-controls-context";
+import { SettingsSelect } from "../settings-select";
 import { cn } from "@/lib/utils";
 
 type NativeSelectProps = Omit<React.ComponentProps<"select">, "size"> & {
   size?: "sm" | "default";
+  showIndicator?: boolean;
 };
 
-function NativeSelect({ className, size = "default", ...props }: NativeSelectProps) {
+function NativeSelect({ className, size = "default", showIndicator = true, ...props }: NativeSelectProps) {
+  const settings = useContext(SettingsControlsContext);
+  if (settings && !props.multiple) return <SettingsSelect {...props} className={className}>{props.children}</SettingsSelect>;
   return (
     <div
       className={cn(
-        "group/native-select relative w-fit has-[select:disabled]:opacity-50",
+        "group/native-select relative min-w-0 max-w-full w-fit has-[select:disabled]:opacity-50",
         className,
       )}
       data-slot="native-select-wrapper"
@@ -19,14 +25,14 @@ function NativeSelect({ className, size = "default", ...props }: NativeSelectPro
       <select
         data-slot="native-select"
         data-size={size}
-        className="h-8 w-full min-w-0 appearance-none rounded-lg border border-input bg-transparent py-1 pr-8 pl-2.5 text-sm transition-colors outline-none select-none selection:bg-primary selection:text-primary-foreground placeholder:text-muted-foreground focus-visible:border-foreground/50 focus-visible:bg-selection disabled:pointer-events-none disabled:cursor-not-allowed aria-invalid:border-destructive data-[size=sm]:h-7 data-[size=sm]:rounded-[min(var(--radius-md),10px)] data-[size=sm]:py-0.5 dark:bg-input/30 dark:hover:bg-input/50 dark:aria-invalid:border-destructive/50"
+        className="h-8 w-full min-w-0 truncate appearance-none rounded-lg border border-transparent bg-input/60 py-1 pr-8 pl-2.5 text-sm transition-colors outline-none select-none selection:bg-primary selection:text-primary-foreground placeholder:text-muted-foreground hover:bg-input/80 focus-visible:border-foreground/50 focus-visible:bg-selection disabled:pointer-events-none disabled:cursor-not-allowed aria-invalid:border-destructive data-[size=sm]:h-7 data-[size=sm]:rounded-md data-[size=sm]:py-0.5 dark:aria-invalid:border-destructive/50"
         {...props}
       />
-      <ChevronDownIcon
+      {showIndicator ? <ChevronDownIcon
         className="pointer-events-none absolute top-1/2 right-2.5 size-4 -translate-y-1/2 text-muted-foreground select-none"
         aria-hidden="true"
         data-slot="native-select-icon"
-      />
+      /> : null}
     </div>
   );
 }

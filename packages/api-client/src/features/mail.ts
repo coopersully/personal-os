@@ -1,49 +1,102 @@
 import type {
   ActivateMailRuleInput,
+  AnswerMailLearningInput,
   AttentionItem,
   BulkUpdateMailInput,
   BulkUpdateMailResult,
+  CreateMailDraftInput,
   CreateMailRuleInput,
   Mailbox,
   MailDraft,
-  MailDraftInput,
+  MailGlance,
+  MailHandledKind,
+  MailLearning,
   MailListQuery,
   MailMessage,
+  MailNavigationCounts,
+  MailRecap,
   MailRule,
   MailRulePreview,
+  MailRuleSummary,
+  MailScreenedSender,
+  MailSenderDecision,
+  MailSenderScreening,
   MailSetupContext,
+  MailSummaryQuery,
   MailThread,
+  MailThreadSummary,
   PreviewMailRuleInput,
   ReconcileMailDraftInput,
-  SendMailInput,
+  SendMailDraftInput,
+  UpdateMailDraftInput,
   UpdateMailRuleInput,
   UpdateMailThreadInput,
   UpsertMailAttentionItemInput,
 } from "@personal-os/domain";
 
+export type MailAttachmentContent = {
+  filename: string;
+  contentType: string;
+  data: string;
+  size: number;
+};
+
 export type MailApiClient = {
+  getMailNavigationCounts(accountIds?: string[]): Promise<MailNavigationCounts>;
+  /** Counts behind the inbox status line, computed by plain rules. */
+  getMailRuleSummary(): Promise<MailRuleSummary>;
+  /** Keeps a conversation out of the plain rules, or lets them file it again. */
+  keepMailInInbox(id: string, kept: boolean): Promise<{ kept: boolean }>;
+  /** What was handled without the person since local midnight, each with its Undo key. */
+  /** The widget and voice glance; `accountIds` narrows it to those Mail accounts. */
+  getMailGlance(accountIds?: string[]): Promise<MailGlance>;
+  getMailRecap(): Promise<MailRecap>;
+  undoMailRecapItem(
+    kind: MailHandledKind,
+    id: string,
+  ): Promise<{ id: string; kind: MailHandledKind; undone: true }>;
+  /** The newest new sender waiting for the yes/no card, and how many are waiting. */
+  getMailLearning(): Promise<MailLearning>;
+  /** Accepts or declines a suggestion, removes a habit or rule, or (restore) undoes an answer. */
+  answerMailLearning(input: AnswerMailLearningInput): Promise<MailLearning>;
+  getMailSenderScreening(): Promise<MailSenderScreening>;
+  listScreenedMailSenders(): Promise<MailScreenedSender[]>;
+  /** Lets a sender in, screens them out, or (null) clears the answer. */
+  screenMailSender(
+    address: string,
+    decision: MailSenderDecision | null,
+  ): Promise<{ address: string; decision: MailSenderDecision | null }>;
+  downloadMailAttachment(
+    messageId: string,
+    attachmentId: string,
+    signal?: AbortSignal,
+  ): Promise<MailAttachmentContent>;
+  declineMailRule(id: string, expectedVersion: number): Promise<MailRule>;
   activateMailRule(
     id: string,
     input: ActivateMailRuleInput,
   ): Promise<{ preview: MailRulePreview; rule: MailRule }>;
   bulkUpdateMail(input: BulkUpdateMailInput): Promise<BulkUpdateMailResult>;
-  createMailDraft(input: MailDraftInput): Promise<{ id: string }>;
+  createMailDraft(input: CreateMailDraftInput): Promise<MailDraft>;
   createMailRule(input: CreateMailRuleInput): Promise<MailRule>;
+  deleteMailDraft(id: string): Promise<void>;
   getMailThread(id: string): Promise<MailThread>;
-  listMailMessages(threadId: string): Promise<MailMessage[]>;
+  listMailMessages(threadId: string, format?: "rich"): Promise<MailMessage[]>;
   listMailDrafts(): Promise<MailDraft[]>;
   listMailRules(): Promise<MailRule[]>;
   getMailSetupContext(): Promise<MailSetupContext>;
   listMailboxes(): Promise<Mailbox[]>;
+  /** Body-free list rows; the only Mail thread read a client may cache. */
+  listMailThreadSummaries(query?: Partial<MailSummaryQuery>): Promise<MailThreadSummary[]>;
   listMailThreads(query?: Partial<MailListQuery>): Promise<MailThread[]>;
   snoozeMailThread(id: string, until: string): Promise<void>;
-  sendMail(input: SendMailInput): Promise<void>;
+  /** Ends a snooze; a conversation that is not snoozed is left as it is. */
+  unsnoozeMailThread(id: string): Promise<void>;
   previewMailRule(input: PreviewMailRuleInput): Promise<MailRulePreview>;
   previewSavedMailRule(id: string): Promise<MailRulePreview>;
-  reconcileMailDraft(
-    id: string,
-    input: ReconcileMailDraftInput,
-  ): Promise<Pick<MailDraft, "id" | "sendStatus">>;
+  reconcileMailDraft(id: string, input: ReconcileMailDraftInput): Promise<MailDraft>;
+  sendMailDraft(input: SendMailDraftInput): Promise<void>;
+  updateMailDraft(id: string, input: UpdateMailDraftInput): Promise<MailDraft>;
   updateMailRule(id: string, input: UpdateMailRuleInput): Promise<MailRule>;
   updateMailThread(id: string, input: UpdateMailThreadInput): Promise<MailThread>;
   upsertMailAttentionItem(
@@ -60,6 +113,27 @@ export function createMailApiClient(
   toQuery: (query: object) => string,
 ): MailApiClient {
   return {
+    async getMailNavigationCounts(accountIds) {
+      const result = await request<{ counts: MailNavigationCounts }>(
+        `/v1/mail/counts?${toQuery(accountIds?.length ? { accountIds: accountIds.join(",") } : {})}`,
+      );
+      return result.counts;
+    },
+    async downloadMailAttachment(messageId, attachmentId, signal) {
+      const result = await request<{ attachment: MailAttachmentContent }>(
+        `/v1/mail/messages/${encodeURIComponent(messageId)}/attachments/${encodeURIComponent(attachmentId)}`,
+        signal ? { signal } : {},
+      );
+      return result.attachment;
+    },
+    async declineMailRule(id, expectedVersion) {
+      return (
+        await request<{ rule: MailRule }>(`/v1/mail/rules/${encodeURIComponent(id)}/decline`, {
+          method: "POST",
+          body: JSON.stringify({ expectedVersion }),
+        })
+      ).rule;
+    },
     async activateMailRule(id, input) {
       return request<{ preview: MailRulePreview; rule: MailRule }>(
         `/v1/mail/rules/${id}/activate`,
@@ -74,7 +148,7 @@ export function createMailApiClient(
       return response.result;
     },
     async createMailDraft(input) {
-      const response = await request<{ draft: { id: string } }>("/v1/mail/drafts", {
+      const response = await request<{ draft: MailDraft }>("/v1/mail/drafts", {
         body: JSON.stringify(input),
         method: "POST",
       });
@@ -87,17 +161,22 @@ export function createMailApiClient(
       });
       return response.rule;
     },
+    async deleteMailDraft(id) {
+      await request<void>(`/v1/mail/drafts/${id}`, { method: "DELETE" });
+    },
     async getMailThread(id) {
-      const response = await request<{ thread: MailThread }>(`/v1/mail/threads/${id}`);
+      const response = await request<{ thread: MailThread }>(
+        `/v1/mail/threads/${encodeURIComponent(id)}`,
+      );
       return response.thread;
     },
     async getMailSetupContext() {
       const response = await request<{ setup: MailSetupContext }>("/v1/mail/setup-context");
       return response.setup;
     },
-    async listMailMessages(threadId) {
+    async listMailMessages(threadId, format) {
       const response = await request<{ messages: MailMessage[] }>(
-        `/v1/mail/threads/${threadId}/messages`,
+        `/v1/mail/threads/${encodeURIComponent(threadId)}/messages${format === "rich" ? "?format=rich" : ""}`,
       );
       return response.messages;
     },
@@ -125,13 +204,83 @@ export function createMailApiClient(
       return response.preview;
     },
     async reconcileMailDraft(id, input) {
-      const response = await request<{
-        draft: Pick<MailDraft, "id" | "sendStatus">;
-      }>(`/v1/mail/drafts/${id}/reconcile`, {
+      const response = await request<{ draft: MailDraft }>(`/v1/mail/drafts/${id}/reconcile`, {
         body: JSON.stringify(input),
         method: "POST",
       });
       return response.draft;
+    },
+    async sendMailDraft(input) {
+      await request<void>("/v1/mail/send", {
+        body: JSON.stringify(input),
+        method: "POST",
+      });
+    },
+    async getMailRuleSummary() {
+      const response = await request<{ summary: MailRuleSummary }>("/v1/mail/inbox-summary");
+      return response.summary;
+    },
+    async getMailGlance(accountIds) {
+      const query = accountIds?.length
+        ? `?${new URLSearchParams({ accountIds: accountIds.join(",") })}`
+        : "";
+      const response = await request<{ glance: MailGlance }>(`/v1/mail/glance${query}`);
+      return response.glance;
+    },
+    async getMailRecap() {
+      const response = await request<{ recap: MailRecap }>("/v1/mail/recap");
+      return response.recap;
+    },
+    async undoMailRecapItem(kind, id) {
+      const response = await request<{
+        result: { id: string; kind: MailHandledKind; undone: true };
+      }>("/v1/mail/recap/undo", { body: JSON.stringify({ id, kind }), method: "POST" });
+      return response.result;
+    },
+    async getMailLearning() {
+      const response = await request<{ learning: MailLearning }>("/v1/mail/learning");
+      return response.learning;
+    },
+    async answerMailLearning(input) {
+      const response = await request<{ learning: MailLearning }>("/v1/mail/learning/answer", {
+        body: JSON.stringify(input),
+        method: "POST",
+      });
+      return response.learning;
+    },
+    async getMailSenderScreening() {
+      const response = await request<{ screening: MailSenderScreening }>(
+        "/v1/mail/senders/screening",
+      );
+      return response.screening;
+    },
+    async listScreenedMailSenders() {
+      const response = await request<{ senders: MailScreenedSender[] }>(
+        "/v1/mail/senders/screened",
+      );
+      return response.senders;
+    },
+    async screenMailSender(address, decision) {
+      const response = await request<{
+        result: { address: string; decision: MailSenderDecision | null };
+      }>("/v1/mail/senders/screen", {
+        body: JSON.stringify({ address, decision }),
+        method: "PUT",
+      });
+      return response.result;
+    },
+    async keepMailInInbox(id, kept) {
+      const response = await request<{ result: { kept: boolean } }>(
+        `/v1/mail/threads/${encodeURIComponent(id)}/keep-in-inbox`,
+        { body: JSON.stringify({ kept }), method: "POST" },
+      );
+      return response.result;
+    },
+    async listMailThreadSummaries(query = {}) {
+      const response = await request<{ threads: MailThreadSummary[] }>(
+        `/v1/mail/thread-summaries?${toQuery(query)}`,
+      );
+      return response.threads;
     },
     async listMailThreads(query = {}) {
       const response = await request<{ threads: MailThread[] }>(
@@ -145,6 +294,13 @@ export function createMailApiClient(
         method: "PATCH",
       });
       return response.thread;
+    },
+    async updateMailDraft(id, input) {
+      const response = await request<{ draft: MailDraft }>(`/v1/mail/drafts/${id}`, {
+        body: JSON.stringify(input),
+        method: "PATCH",
+      });
+      return response.draft;
     },
     async updateMailRule(id, input) {
       const response = await request<{ rule: MailRule }>(`/v1/mail/rules/${id}`, {
@@ -166,8 +322,10 @@ export function createMailApiClient(
         method: "POST",
       });
     },
-    async sendMail(input) {
-      await request<void>("/v1/mail/send", { body: JSON.stringify(input), method: "POST" });
+    async unsnoozeMailThread(id) {
+      await request<void>(`/v1/mail/threads/${encodeURIComponent(id)}/snooze`, {
+        method: "DELETE",
+      });
     },
   };
 }

@@ -1,8 +1,14 @@
+import { financeInstitutionBrandingSchema } from "@personal-os/domain";
+import { useState } from "react";
 import {
+  siAmericanexpress,
   siAnthropic,
   siApple,
+  siBankofamerica,
+  siChase,
   siClaude,
   siClaudecode,
+  siDiscover,
   siGithubcopilot,
   siGooglegemini,
   siIcloud,
@@ -11,15 +17,20 @@ import {
   siPaypal,
   siPerplexity,
   siVenmo,
+  siWellsfargo,
   siX,
   siZelle,
 } from "simple-icons";
+import { BRAND_NAME, BRAND_PROMISE } from "../brand.js";
+
+const ORBIT_PROMISE = BRAND_PROMISE.replace(/[.!?]+$/, "");
+const ORBIT_COPY = `✦\u00A0\u00A0${ORBIT_PROMISE}\u00A0\u00A0✦\u00A0\u00A0${ORBIT_PROMISE}\u00A0\u00A0`;
 
 /**
  * Third-party brand marks.
  *
  * Brand marks are deliberately NOT icons and never enter the reicon registry. An icon is a glyph
- * ilo chooses to express a meaning; a brand mark is someone else's trademark, whose artwork we may
+ * nohmi chooses to express a meaning; a brand mark is someone else's trademark, whose artwork we may
  * reproduce but not redesign. They therefore differ on every axis the icon contract governs: their
  * shape is fixed by the owner, some may not be recoloured, and none may be substituted for a
  * similar-looking glyph. This module is the only place in the application allowed to contain inline
@@ -87,6 +98,14 @@ const googleMark: BrandMark = {
  * entitled to ship.
  */
 const brandMarks: Record<string, BrandMark> = {
+  // Institution fallbacks from the installed simple-icons release. Provider PNGs take precedence.
+  "american express": monochrome(siAmericanexpress),
+  amex: monochrome(siAmericanexpress),
+  "bank of america": monochrome(siBankofamerica),
+  chase: monochrome(siChase),
+  "jpmorgan chase": monochrome(siChase),
+  discover: monochrome(siDiscover),
+  "wells fargo": monochrome(siWellsfargo),
   anthropic: monochrome(siAnthropic),
   apple: monochrome(siApple),
   claude: monochrome(siClaude),
@@ -108,11 +127,16 @@ const brandMarks: Record<string, BrandMark> = {
 };
 
 export function hasBrandMark(brand: string) {
-  return normalize(brand) in brandMarks;
+  return lookupBrandMark(brand) !== undefined;
 }
 
 export function brandTitle(brand: string) {
-  return brandMarks[normalize(brand)]?.title;
+  return lookupBrandMark(brand)?.title;
+}
+
+function lookupBrandMark(brand: string) {
+  const key = normalize(brand);
+  return Object.hasOwn(brandMarks, key) ? brandMarks[key] : undefined;
 }
 
 function normalize(brand: string) {
@@ -131,16 +155,32 @@ export function BrandMark({
   className,
   decorative = false,
   label,
+  imageUrl,
 }: {
+  imageUrl?: string | null;
   brand: string;
   className?: string;
   decorative?: boolean;
   label?: string;
 }) {
-  const mark = brandMarks[normalize(brand)];
+  const [failedImage, setFailedImage] = useState<string | null>(null);
+  const validImage = financeInstitutionBrandingSchema.shape.logo.safeParse(imageUrl);
+  const mark = lookupBrandMark(brand);
   const name = label ?? mark?.title ?? brand;
   const monogram = brand.trim().slice(0, 1).toUpperCase() || "?";
 
+  if (validImage.success && validImage.data && failedImage !== validImage.data) {
+    const source = validImage.data;
+    return (
+      <img
+        src={source}
+        alt={decorative ? "" : name}
+        aria-hidden={decorative || undefined}
+        className={className}
+        onError={() => setFailedImage(source)}
+      />
+    );
+  }
   if (!mark) {
     return decorative ? (
       <span aria-hidden="true" className={className} data-brand-monogram="">
@@ -174,4 +214,49 @@ export function BrandMark({
       {mark.render()}
     </svg>
   );
+}
+
+export function PersonalOsBrandMark({
+  auth = false,
+  compact = false,
+  symbol = false,
+}: {
+  auth?: boolean;
+  compact?: boolean;
+  symbol?: boolean;
+}) {
+  if (symbol) {
+    return <img alt={BRAND_NAME} className="brand-symbol" src="/icon.svg" />;
+  }
+
+  if (auth) {
+    return (
+      <span aria-label={BRAND_NAME} className="auth-brand-graphic" role="img">
+        <svg aria-hidden="true" className="auth-brand-graphic__orbit" viewBox="0 0 100 100">
+          <defs>
+            <path
+              d="M 5,50 A 45,45 0 0,1 95,50 A 45,45 0 0,1 5,50"
+              id="auth-brand-graphic-orbit-circle"
+            />
+          </defs>
+          <text className="auth-brand-graphic__orbit-text">
+            <textPath
+              href="#auth-brand-graphic-orbit-circle"
+              lengthAdjust="spacing"
+              textLength="282.743"
+            >
+              {ORBIT_COPY}
+            </textPath>
+          </text>
+        </svg>
+        <img alt="" className="auth-brand-graphic__frame" src="/icon.svg" />
+      </span>
+    );
+  }
+
+  if (compact) {
+    return <img alt={BRAND_NAME} className="brand-mark--compact" src="/icon.svg" />;
+  }
+
+  return <span className="brand-wordmark" role="img" aria-label={BRAND_NAME} />;
 }

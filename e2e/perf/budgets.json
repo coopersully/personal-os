@@ -1,0 +1,92 @@
+{
+  "status": "PROPOSED — needs Cooper's agreement before it gates promotion (NOH-144). Derived by e2e/perf/derive-budgets.ts.",
+  "baselineSha": "903244fe7f795f32eca3dea46a2577eaefa96c99",
+  "minimumSamples": 5,
+  "parity": {
+    "gate": "promotion",
+    "enforce": true,
+    "metrics": ["usableMs"],
+    "minTolerance": 0.1,
+    "cvMultiplier": 2
+  },
+  "byteParity": {
+    "gate": "promotion",
+    "enforce": true,
+    "metrics": ["jsTransferBytes"],
+    "tolerance": 0.1
+  },
+  "expoUsableRatioCaps": {
+    "gate": "regression",
+    "enforce": true,
+    "caps": {
+      "desktop/today/cold": 4.11,
+      "desktop/today/warm": 2.55,
+      "desktop/mail/cold": 8.86,
+      "desktop/mail/warm": 2.89,
+      "desktop/finance/cold": 4.5,
+      "desktop/finance/warm": 2.68,
+      "desktop/calendar/cold": 3.53,
+      "desktop/calendar/warm": 2.8,
+      "mobile/today/cold": 3.19,
+      "mobile/today/warm": 2.21,
+      "mobile/mail/cold": 3.05,
+      "mobile/mail/warm": 2.06,
+      "mobile/calendar/cold": 3.65,
+      "mobile/calendar/warm": 1.6,
+      "mobile/finance/cold": 2.38,
+      "mobile/finance/warm": 1.31
+    }
+  },
+  "expoByteCaps": {
+    "gate": "regression",
+    "enforce": true,
+    "caps": {
+      "desktop/today/cold": {
+        "jsTransferBytes": 4871370,
+        "transferBytes": 4983179
+      },
+      "desktop/mail/cold": {
+        "jsTransferBytes": 4870307,
+        "transferBytes": 4976656
+      },
+      "desktop/finance/cold": {
+        "jsTransferBytes": 5193491,
+        "transferBytes": 5295422
+      },
+      "desktop/calendar/cold": {
+        "jsTransferBytes": 4867534,
+        "transferBytes": 4975651
+      },
+      "mobile/today/cold": {
+        "jsTransferBytes": 4871370,
+        "transferBytes": 4980714
+      },
+      "mobile/mail/cold": {
+        "jsTransferBytes": 4870307,
+        "transferBytes": 4975718
+      },
+      "mobile/calendar/cold": {
+        "jsTransferBytes": 4867534,
+        "transferBytes": 4969466
+      },
+      "mobile/finance/cold": {
+        "jsTransferBytes": 5193491,
+        "transferBytes": 5295422
+      }
+    }
+  },
+  "swInstallCaps": [
+    {
+      "gate": "regression",
+      "enforce": true,
+      "transferBytes": 21994962,
+      "requests": 605
+    },
+    {
+      "gate": "promotion",
+      "enforce": true,
+      "transferBytes": 1840268,
+      "requests": 78
+    }
+  ]
+}

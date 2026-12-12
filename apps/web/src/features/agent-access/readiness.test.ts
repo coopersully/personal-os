@@ -229,11 +229,63 @@ describe("agent access readiness adapters", () => {
     });
     expect(rows[3]?.description).toBe("Automatic calendar creation is off · 2 candidates waiting");
 
-    expect(mailAgentAccessCapability("unsupported", "$ilo-setup").setupPrompt).toBeNull();
-    expect(mailAgentAccessCapability("profile_and_attention", "$ilo-setup").title).toContain(
+    const compactRows = mailAgentAccessReadiness({
+      ...base,
+      profile: ready(activeProfile),
+      rules: ready([]),
+      setup: ready({
+        ...emptySetup,
+        accounts: [
+          { email: "one@example.com", label: "One", syncStatus: "error" },
+          { email: null, label: "Two", syncStatus: "idle" },
+        ],
+        commitmentIntake: {
+          automaticCreationEnabled: true,
+          previewOnlyCount: 0,
+          serverVerifiedCount: 3,
+        },
+      } as unknown as MailSetupContext),
+    });
+    expect(compactRows[0]?.description).toBe(
+      "2 connected · one@example.com and Two · 1 needs reconnect",
+    );
+    expect(compactRows[1]?.description).toBe("Profile v1 · 0 approved rules active");
+    expect(compactRows[3]?.description).toBe("Automatic calendar creation is on · 3 verified");
+
+    const reconnectRows = mailAgentAccessReadiness({
+      ...base,
+      setup: ready({
+        ...emptySetup,
+        accounts: [
+          { email: "one@example.com", label: "One", syncStatus: "error" },
+          { email: "two@example.com", label: "Two", syncStatus: "error" },
+        ],
+      } as MailSetupContext),
+    });
+    expect(reconnectRows[0]?.description).toBe(
+      "2 connected · one@example.com and two@example.com · 2 need reconnect",
+    );
+
+    const oneCandidateRows = mailAgentAccessReadiness({
+      ...base,
+      setup: ready({
+        ...emptySetup,
+        commitmentIntake: {
+          automaticCreationEnabled: false,
+          previewOnlyCount: 1,
+          serverVerifiedCount: 0,
+        },
+      } as MailSetupContext),
+    });
+    expect(oneCandidateRows[3]?.description).toBe(
+      "Automatic calendar creation is off · 1 candidate waiting",
+    );
+
+    expect(mailAgentAccessCapability("unsupported", "$nohmi-setup").setupPrompt).toBeNull();
+    expect(mailAgentAccessCapability("profile_and_attention", "$nohmi-setup").title).toContain(
       "preferences",
     );
-    expect(mailAgentAccessCapability("executable_rules", "$ilo-setup").title).toContain("rules");
+    expect(mailAgentAccessCapability("executable_rules", "$nohmi-setup").title).toContain("rules");
   });
 
   it("covers Calendar, Finance, Reminder, and Task domain-owned variants", () => {
@@ -264,8 +316,8 @@ describe("agent access readiness adapters", () => {
     expect(calendarRows.map((row) => row.title)).not.toContain("Calendar attention");
     expect(calendarRows[0]?.description).toContain("1 needs reconnect");
     expect(calendarRows[2]?.description).toContain("required");
-    expect(calendarAgentAccessCapability("unsupported", "$ilo-setup").setupPrompt).toBeNull();
-    expect(calendarAgentAccessCapability("executable_rules", "$ilo-setup").title).toContain(
+    expect(calendarAgentAccessCapability("unsupported", "$nohmi-setup").setupPrompt).toBeNull();
+    expect(calendarAgentAccessCapability("executable_rules", "$nohmi-setup").title).toContain(
       "rules",
     );
 
@@ -288,8 +340,10 @@ describe("agent access readiness adapters", () => {
     expect(financeRows.map((row) => row.title)).not.toContain("Finances attention");
     expect(financeRows[0]).toMatchObject({ complete: false });
     expect(financeRows[2]?.description).toBe("1 guidance or review workflow ready");
-    expect(financeAgentAccessCapability("unsupported", "$ilo-setup").setupPrompt).toBeNull();
-    expect(financeAgentAccessCapability("executable_rules", "$ilo-setup").title).toContain("rules");
+    expect(financeAgentAccessCapability("unsupported", "$nohmi-setup").setupPrompt).toBeNull();
+    expect(financeAgentAccessCapability("executable_rules", "$nohmi-setup").title).toContain(
+      "rules",
+    );
 
     expect(
       reminderAgentAccessReadiness({ ...shared, reminders: loading })[0]?.description,
@@ -309,10 +363,22 @@ describe("agent access readiness adapters", () => {
         reminders: ready({ items: [{ id: "one" } as Reminder], nextCursor: "next" }),
       })[0]?.description,
     ).toContain("1+ open Reminder");
-    expect(reminderAgentAccessCapability("unsupported", "$ilo-setup").setupPrompt).toBeNull();
-    expect(reminderAgentAccessCapability("executable_rules", "$ilo-setup").title).toContain(
+    expect(
+      reminderAgentAccessReadiness({
+        ...shared,
+        reminders: ready({
+          items: [{ id: "one" } as Reminder, { id: "two" } as Reminder],
+          nextCursor: null,
+        }),
+      })[0]?.description,
+    ).toContain("2 open Reminders");
+    expect(reminderAgentAccessCapability("unsupported", "$nohmi-setup").setupPrompt).toBeNull();
+    expect(reminderAgentAccessCapability("executable_rules", "$nohmi-setup").title).toContain(
       "rules",
     );
+    expect(reminderAgentAccessCapability("profile_and_attention", "$nohmi-setup")).toMatchObject({
+      title: "Reminder preferences, actions, and previews",
+    });
 
     expect(taskAgentAccessReadiness({ ...shared, tasks: loading })[0]?.description).toContain(
       "loading",
@@ -340,18 +406,18 @@ describe("agent access readiness adapters", () => {
         ...shared,
         tasks: ready({ items: [{ id: "one" } as Task], nextCursor: "next" }),
       })[0]?.description,
-    ).toContain("1+ open Task in Ilo");
+    ).toContain("1+ open Task in nohmi");
     expect(
       taskAgentAccessReadiness({
         ...shared,
         tasks: ready({ items: [{ id: "one" } as Task, { id: "two" } as Task], nextCursor: null }),
       })[0]?.description,
-    ).toContain("2 open Tasks in Ilo");
-    expect(taskAgentAccessCapability("unsupported", "$ilo-setup").setupPrompt).toBeNull();
-    expect(taskAgentAccessCapability("profile_and_attention", "$ilo-setup").title).toContain(
+    ).toContain("2 open Tasks in nohmi");
+    expect(taskAgentAccessCapability("unsupported", "$nohmi-setup").setupPrompt).toBeNull();
+    expect(taskAgentAccessCapability("profile_and_attention", "$nohmi-setup").title).toContain(
       "bounded actions",
     );
-    const taskRules = taskAgentAccessCapability("executable_rules", "$ilo-setup");
+    const taskRules = taskAgentAccessCapability("executable_rules", "$nohmi-setup");
     expect(taskRules.title).toContain("rules");
     expect(taskRules.description).toContain("executable rules");
     expect(taskRules.setupPrompt).toContain("Task-owned rules");

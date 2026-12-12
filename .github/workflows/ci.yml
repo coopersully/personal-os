@@ -2,30 +2,113 @@ name: CI
 
 on:
   pull_request:
+    types: [opened, ready_for_review, reopened, synchronize]
   push:
     branches: [main, "feature/**"]
 
 permissions:
   contents: read
 
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
-  infrastructure:
-    name: Terraform
+  changes:
+    name: Classify changes
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      required_jobs: ${{ steps.scope.outputs.required_jobs }}
+      lane: ${{ steps.scope.outputs.lane }}
+      full: ${{ steps.scope.outputs.full }}
+      repo: ${{ steps.scope.outputs.repo }}
+      node: ${{ steps.scope.outputs.node }}
+      database: ${{ steps.scope.outputs.database }}
+      browser: ${{ steps.scope.outputs.browser }}
+      desktop: ${{ steps.scope.outputs.desktop }}
+      containers: ${{ steps.scope.outputs.containers }}
+      dependencies: ${{ steps.scope.outputs.dependencies }}
+      changed_packages: ${{ steps.scope.outputs.changed_packages }}
+      scope_json: ${{ steps.scope.outputs.scope_json }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - id: scope
+        name: Classify affected validation scopes
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          EVENT_NAME: ${{ github.event_name }}
+          CI_FULL: ${{ github.event_name == 'pull_request' && contains(github.event.pull_request.labels.*.name, 'ci:full') }}
+          # A draft runs the fast lane: the classifier omits the browser and desktop
+          # matrices from required_jobs and the aggregate below reports nothing.
+          CI_DRAFT: ${{ github.event_name == 'pull_request' && github.event.pull_request.draft == true }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          scope_json="$RUNNER_TEMP/ci-scope.json"
+          scope_args=(--base "$BASE_SHA" --head "$HEAD_SHA")
+          if [[ "$EVENT_NAME" == "push" ]]; then
+            scope_args=(--github-push)
+          fi
+          node .github/scripts/ci-scope.mjs \
+            "${scope_args[@]}" \
+            --json --github-output "$GITHUB_OUTPUT" | tee "$scope_json"
+          {
+            echo "## CI scope"
+            echo '```json'
+            cat "$scope_json"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Record source event and canonical scope
+        if: github.event_name == 'pull_request'
+        run: node .github/scripts/source-receipt.mjs "$RUNNER_TEMP/source-candidate.json"
+      - name: Retain attempt-specific source receipt
+        if: github.event_name == 'pull_request'
+        uses: actions/upload-artifact@v7
+        with:
+          name: source-candidate-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/source-candidate.json
+          if-no-files-found: error
+          retention-days: 7
+      # The gate at the end of this run rejects an invalid Work map, and only a complete
+      # rerun or a new push clears that. Say so now, without hiding source results.
+      - name: Warn early about an invalid Work map
+        if: github.event_name == 'pull_request'
+        env:
+          PR_BODY: ${{ github.event.pull_request.body }}
+        run: |
+          bash .codex/scripts/check-pr-body.sh || echo "::warning title=Work map::CI required will fail for this run. Fix the pull request description, then rerun the whole workflow or push."
+      - name: Explain the draft fast lane
+        if: steps.scope.outputs.lane == 'fast'
+        run: |
+          echo "::notice title=Draft fast lane::Browser and desktop acceptance are deferred and Source verification is not reported. Mark the pull request ready for review, or add the ci:full label and push, to run complete verification."
+
+  repository:
+    name: Repository contracts
+    needs: changes
+    if: ${{ contains(fromJSON(needs.changes.outputs.required_jobs || '[]'), 'repository') }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
-      - uses: hashicorp/setup-terraform@v3
         with:
-          terraform_version: 1.14.9
-      - run: terraform fmt -check -recursive infra
-      - run: terraform -chdir=infra/bootstrap init -backend=false -input=false
-      - run: terraform -chdir=infra/bootstrap validate
-      - run: terraform -chdir=infra init -backend=false -input=false
-      - run: terraform -chdir=infra validate
+          # The historical Mac restore repair test verifies the immutable Git archive.
+          fetch-depth: 0
+      - uses: pnpm/action-setup@v6
+        with:
+          version: 11.1.2
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - run: pnpm check:repo
 
   lint-and-format:
     name: Lint and format
+    needs: changes
+    if: ${{ contains(fromJSON(needs.changes.outputs.required_jobs || '[]'), 'lint-and-format') }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -40,8 +123,243 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm lint
 
+  # Node quality is the canonical result for types, tests, coverage and builds. The
+  # two jobs below are its inputs: it needs both, so their failure, cancellation or
+  # absence skips it and fails the required gate.
+  tests:
+    name: Node tests (${{ matrix.shard }}/6)
+    needs: changes
+    if: ${{ contains(fromJSON(needs.changes.outputs.required_jobs || '[]'), 'quality') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5, 6]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # Historical migration fixtures are read at their immutable commit.
+          fetch-depth: 0
+      - uses: pnpm/action-setup@v6
+        with:
+          version: 11.1.2
+      - uses: actions/setup-node@v7
+        with:
+          cache: pnpm
+          node-version: 22
+      - id: install
+        run: pnpm install --frozen-lockfile
+      # Each shard runs its share of the suite and exports raw V8 coverage without
+      # converting it or checking coverage floors; Node quality merges every shard.
+      - id: node
+        env:
+          NOHMI_COVERAGE_SHARD_DIR: ${{ runner.temp }}/coverage-shards/${{ matrix.shard }}
+        run: pnpm test:coverage:shard --shard=${{ matrix.shard }}/6
+        timeout-minutes: 15
+      - name: Retain raw shard coverage for the merge
+        uses: actions/upload-artifact@v7
+        with:
+          name: coverage-shard-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.shard }}
+          path: ${{ runner.temp }}/coverage-shards/${{ matrix.shard }}/
+          if-no-files-found: error
+          retention-days: 1
+
+  build:
+    name: Node build
+    needs: changes
+    if: ${{ contains(fromJSON(needs.changes.outputs.required_jobs || '[]'), 'quality') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+        with:
+          version: 11.1.2
+      - uses: actions/setup-node@v7
+        with:
+          cache: pnpm
+          node-version: 22
+      - id: install
+        run: pnpm install --frozen-lockfile
+      - id: audit
+        run: pnpm audit --prod
+      - id: typecheck
+        run: pnpm typecheck
+        timeout-minutes: 5
+        env:
+          # The integration and API type checks already need about 2.3 and 2.9 GB, above the
+          # runner's default ~2 GB heap (NOH-247). Cutting that type load is the lasting fix.
+          NODE_OPTIONS: --max-old-space-size=4096
+      - id: build
+        run: pnpm build
+        timeout-minutes: 10
+      - id: built-naming
+        name: Check built product naming
+        run: node scripts/check-public-brand-contract.mjs --build-output
+
   quality:
-    name: Quality and browser acceptance
+    name: Node quality
+    needs: [changes, tests, build]
+    if: ${{ contains(fromJSON(needs.changes.outputs.required_jobs || '[]'), 'quality') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+        with:
+          version: 11.1.2
+      - uses: actions/setup-node@v7
+        with:
+          cache: pnpm
+          node-version: 22
+      - id: coverage-prepare
+        name: Prepare attempt-bound coverage diagnostics
+        env:
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: node .github/scripts/collect-node-coverage.mjs prepare "$RUNNER_TEMP/node-coverage"
+      - id: install
+        run: pnpm install --frozen-lockfile
+      - id: shards
+        name: Collect raw coverage from every shard of this attempt
+        uses: actions/download-artifact@v8
+        with:
+          pattern: coverage-shard-${{ github.run_id }}-${{ github.run_attempt }}-*
+          path: ${{ runner.temp }}/coverage-shards
+      # Merges raw V8 results before conversion, as a single run does, then writes the
+      # reports and enforces the coverage floors for the whole suite.
+      - id: node
+        env:
+          NOHMI_COVERAGE_SHARD_DIR: ${{ runner.temp }}/coverage-shards
+        run: pnpm test:coverage:merge
+        timeout-minutes: 10
+      - id: coverage
+        name: Collect bounded coverage diagnostics
+        if: always()
+        timeout-minutes: 1
+        env:
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          INSTALL_OUTCOME: ${{ steps.install.outcome }}
+          # This job runs only after Node build succeeded as a whole.
+          AUDIT_OUTCOME: ${{ needs.build.result }}
+          TYPECHECK_OUTCOME: ${{ needs.build.result }}
+          COVERAGE_OUTCOME: ${{ steps.node.outcome }}
+          BUILD_OUTCOME: ${{ needs.build.result }}
+        run: node .github/scripts/collect-node-coverage.mjs collect "$RUNNER_TEMP/node-coverage"
+      - name: Retain attempt-bound Node coverage diagnostics
+        if: ${{ always() && steps.coverage.outputs.artifact_ready == 'true' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: node-coverage-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.job }}
+          path: |
+            ${{ runner.temp }}/node-coverage/manifest.json
+            ${{ runner.temp }}/node-coverage/coverage-summary.json
+            ${{ runner.temp }}/node-coverage/coverage-final.json
+          if-no-files-found: error
+          retention-days: 7
+
+  browser:
+    name: Browser acceptance (${{ matrix.project }}, ${{ matrix.shard }}/6)
+    needs: [changes, web-release]
+    if: ${{ contains(fromJSON(needs.changes.outputs.required_jobs || '[]'), 'browser') }}
+    runs-on: ubuntu-latest
+    # Leave setup/download headroom outside the bounded test execution.
+    timeout-minutes: 50
+    env:
+      BROWSER_PROJECT: ${{ matrix.project }}
+      BROWSER_SHARD: ${{ matrix.shard }}
+      BROWSER_DIAGNOSTIC_CONTEXT: local-e2e-fixtures
+      PR_NUMBER: ${{ github.event.pull_request.number }}
+      PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+      PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+    strategy:
+      fail-fast: false
+      matrix:
+        project: [desktop-chromium, mobile-chromium]
+        shard: [1, 2, 3, 4, 5, 6]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # Browser finance fixtures replay migrations at their archived commit.
+          fetch-depth: 0
+      - uses: pnpm/action-setup@v6
+        with:
+          version: 11.1.2
+      - uses: actions/setup-node@v7
+        with:
+          cache: pnpm
+          node-version: 22
+      - name: Prepare attempt-bound browser diagnostics
+        run: node .github/scripts/collect-browser-diagnostics.mjs prepare "$RUNNER_TEMP/browser-diagnostics"
+      - run: pnpm install --frozen-lockfile
+      - name: Install Playwright browser
+        run: |
+          grep -rl "dl.google.com/linux/chrome" /etc/apt/sources.list.d 2>/dev/null \
+            | xargs -r sudo rm -f
+          pnpm exec playwright install --with-deps chromium
+      - id: browser_tests
+        run: pnpm test:e2e --project=${{ matrix.project }} --shard=${{ matrix.shard }}/6
+        timeout-minutes: 30
+      - name: Download the web release candidate
+        if: matrix.shard == 1
+        uses: actions/download-artifact@v8
+        with:
+          name: web-release-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/web-release
+      # The release journeys run on the candidate behind the export host, which applies the
+      # same delivery contract nginx was checked against.
+      - id: export_tests
+        name: Browser acceptance on the web release candidate
+        if: matrix.shard == 1
+        env:
+          PERSONAL_OS_E2E_RENDERER: expo-export
+          PERSONAL_OS_E2E_EXPORT_DIR: ${{ runner.temp }}/web-release
+        run: pnpm exec playwright test e2e/release-host-journey.spec.ts e2e/public-documentation.spec.ts --project=${{ matrix.project }}
+        timeout-minutes: 15
+      - id: browser_diagnostics
+        name: Collect bounded browser diagnostics
+        if: always()
+        timeout-minutes: 1
+        env:
+          BROWSER_TEST_OUTCOME: ${{ steps.browser_tests.outcome }}
+        run: node .github/scripts/collect-browser-diagnostics.mjs collect "$RUNNER_TEMP/browser-diagnostics"
+      - name: Retain attempt-bound browser diagnostics
+        if: ${{ always() && steps.browser_diagnostics.outputs.artifact_ready == 'true' }}
+        timeout-minutes: 2
+        uses: actions/upload-artifact@v7
+        with:
+          name: browser-diagnostics-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.project }}-${{ matrix.shard }}
+          path: ${{ runner.temp }}/browser-diagnostics/artifact/
+          if-no-files-found: error
+          include-hidden-files: false
+          retention-days: 7
+
+      - name: Retain synthetic duplicate review evidence
+        if: ${{ always() && hashFiles('test-results/**/duplicate-counts.png', 'test-results/**/duplicate-comparison.png', 'test-results/**/duplicate-layout.json') != '' }}
+        timeout-minutes: 2
+        uses: actions/upload-artifact@v7
+        with:
+          name: duplicate-review-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.project }}-${{ matrix.shard }}
+          path: |
+            test-results/**/duplicate-counts.png
+            test-results/**/duplicate-comparison.png
+            test-results/**/duplicate-layout.json
+          if-no-files-found: error
+          include-hidden-files: false
+          retention-days: 7
+
+  # One web release candidate per run: the Expo web export, stamped with this run's source
+  # revision and checked for private configuration and wrong-platform modules. Browser
+  # acceptance, the nginx delivery check, the web image and the unsigned macOS package all use
+  # these exact bytes. Its failure skips Browser acceptance, which fails the required gate.
+  web-release:
+    name: Web release candidate
+    needs: changes
+    if: ${{ contains(fromJSON(needs.changes.outputs.required_jobs || '[]'), 'browser') }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -54,24 +372,37 @@ jobs:
           cache: pnpm
           node-version: 22
       - run: pnpm install --frozen-lockfile
-      - run: pnpm check
-      - run: pnpm audit --prod
-      - run: pnpm exec playwright install --with-deps chromium
-      - run: pnpm test:e2e
-      - if: failure()
+      - name: Build, stamp and check the candidate export
+        run: pnpm build:web-release --target e2e --output "$RUNNER_TEMP/web-release" --max-workers 2
+        timeout-minutes: 20
+        env:
+          # The web export also outgrows the runner's default ~2 GB heap (NOH-247).
+          NODE_OPTIONS: --max-old-space-size=4096
+      - name: Check production nginx against the candidate's delivery contract
+        run: node deploy/check-static-output.mjs "$RUNNER_TEMP/web-release"
+      - name: Build the web image from the candidate
+        run: |
+          docker buildx build --target web --build-context web-export="$RUNNER_TEMP/web-release" \
+            --tag personal-os-web:candidate --load .
+          docker run --rm --entrypoint cat personal-os-web:candidate /usr/share/nginx/html/release.json \
+            | cmp - "$RUNNER_TEMP/web-release/release.json"
+      - name: Retain the candidate for this run
         uses: actions/upload-artifact@v7
         with:
-          name: playwright-report
-          path: |
-            playwright-report
-            test-results
+          name: web-release-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/web-release/
+          if-no-files-found: error
+          include-hidden-files: true
+          retention-days: 3
 
   desktop:
     name: Desktop (${{ matrix.os }})
+    needs: changes
+    if: ${{ contains(fromJSON(needs.changes.outputs.required_jobs || '[]'), 'desktop') }}
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-14, windows-latest]
+        os: [macos-15, windows-latest]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     steps:
@@ -83,9 +414,183 @@ jobs:
         with:
           cache: pnpm
           node-version: 22
-      - uses: dtolnay/rust-toolchain@stable
+      - id: rust
+        uses: dtolnay/rust-toolchain@stable
+      # Compiled dependencies come from the most recent main build with the same
+      # compiler and operating system. Only main writes this cache, so a pull request
+      # can read it but never change what another run restores.
+      - id: rust-cache
+        name: Restore Rust dependencies compiled on main
+        uses: actions/cache/restore@v6
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            apps/desktop/src-tauri/target
+          key: rust-${{ matrix.os }}-${{ steps.rust.outputs.cachekey }}-${{ hashFiles('apps/desktop/src-tauri/Cargo.lock') }}
+          restore-keys: |
+            rust-${{ matrix.os }}-${{ steps.rust.outputs.cachekey }}-
       - run: pnpm install --frozen-lockfile
       - run: pnpm --filter @personal-os/web build
       - name: Compile native overlay
         working-directory: apps/desktop
         run: pnpm exec tauri build --debug --no-bundle
+      - name: Test native desktop contracts
+        working-directory: apps/desktop
+        run: |
+          cargo test --manifest-path src-tauri/Cargo.toml
+          cargo test --manifest-path src-tauri/Cargo.toml -p tauri-plugin-updater --lib
+      - name: Test macOS companion and compile WidgetKit extension
+        if: runner.os == 'macOS'
+        working-directory: apps/desktop
+        run: |
+          swift test --package-path macos
+          bash macos/scripts/build-widgets.sh
+          python3 -m unittest discover -s macos/scripts -p 'test_*.py'
+      - name: Save Rust dependencies for later runs
+        if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.rust-cache.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@v6
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            apps/desktop/src-tauri/target
+          key: ${{ steps.rust-cache.outputs.cache-primary-key }}
+
+  # Unsigned macOS packaging of the web release candidate on the GitHub-hosted Intel runner.
+  # Distribution signing and notarization stay in release.yml. Reported, not yet a required
+  # context: see "Release wiring" in docs/engineering/expo-web-migration.md.
+  desktop-package:
+    name: macOS package (Intel, unsigned)
+    needs: [changes, web-release]
+    if: ${{ contains(fromJSON(needs.changes.outputs.required_jobs || '[]'), 'desktop') }}
+    runs-on: macos-15-intel
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+        with:
+          version: 11.1.2
+      - uses: actions/setup-node@v7
+        with:
+          cache: pnpm
+          node-version: 22
+      - id: rust
+        uses: dtolnay/rust-toolchain@stable
+      - name: Restore Rust dependencies compiled on main
+        uses: actions/cache/restore@v6
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            apps/desktop/src-tauri/target
+          key: rust-macos-15-intel-${{ steps.rust.outputs.cachekey }}-${{ hashFiles('apps/desktop/src-tauri/Cargo.lock') }}
+          restore-keys: |
+            rust-macos-15-intel-${{ steps.rust.outputs.cachekey }}-
+      - run: pnpm install --frozen-lockfile
+      - name: Download the web release candidate
+        uses: actions/download-artifact@v8
+        with:
+          name: web-release-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/web-release
+      - name: Package the candidate as an unsigned app bundle
+        working-directory: apps/desktop
+        env:
+          CANDIDATE: ${{ runner.temp }}/web-release
+        run: |
+          node ../../scripts/check-web-release.mjs "$CANDIDATE"
+          config=$(node -e 'console.log(JSON.stringify({build:{beforeBuildCommand:"",frontendDist:process.argv[1]}}))' "$CANDIDATE")
+          pnpm exec tauri build --bundles app --no-sign --ci --config "$config"
+          test -d src-tauri/target/release/bundle/macos/nohmi.app
+          # An artifact upload drops executable bits and symlinks; ditto keeps the bundle intact.
+          ditto -c -k --keepParent src-tauri/target/release/bundle/macos/nohmi.app \
+            "$RUNNER_TEMP/nohmi-x86_64.app.zip"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: macos-package-x86_64-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/nohmi-x86_64.app.zip
+          if-no-files-found: error
+          retention-days: 3
+
+  required:
+    name: Source verification
+    needs:
+      - changes
+      - repository
+      - lint-and-format
+      - quality
+      - browser
+      - desktop
+    # A fast-lane draft run reports no aggregate. A classification that failed before
+    # choosing a lane still does, and fails.
+    if: ${{ !cancelled() && needs.changes.outputs.lane != 'fast' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - name: Verify required CI results
+        env:
+          NEEDS_JSON: ${{ toJSON(needs) }}
+        run: |
+          node --input-type=module <<'NODE'
+          import { appendFileSync } from "node:fs";
+          import { requiredGate } from "./.github/scripts/ci-scope.mjs";
+
+          const needs = JSON.parse(process.env.NEEDS_JSON);
+          const results = Object.fromEntries(
+            Object.entries(needs).map(([name, job]) => [name, job.result]),
+          );
+          const scope = needs.changes?.outputs?.scope_json ?? "{}";
+          appendFileSync(
+            process.env.GITHUB_STEP_SUMMARY,
+            [
+              "## Required CI result",
+              "",
+              "### Scope",
+              "```json",
+              scope,
+              "```",
+              "",
+              "### Jobs",
+              "```json",
+              JSON.stringify(results, null, 2),
+              "```",
+              "",
+            ].join("\n"),
+          );
+          if (!requiredGate(results, JSON.parse(scope))) {
+            console.error("One or more required CI dependencies are missing or did not satisfy the selected scope.", results);
+            process.exit(1);
+          }
+          NODE
+
+  # The protected context. A pull request event is one whose job checks branch
+  # protection accepts, and reporting here means no runner waits for the run to end.
+  # `always()` is deliberate: this job must fail, never skip, when the run was
+  # cancelled, failed or took the draft fast lane, because a skipped required job
+  # counts as passing. Every decision is made inside the script.
+  gate:
+    name: CI required
+    needs: [changes, required]
+    if: ${{ always() && github.event_name == 'pull_request' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - name: Require source verification from this run and a valid live Work map
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_BASE_REF: ${{ github.event.pull_request.base.ref }}
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          SOURCE_RESULT: ${{ needs.required.result }}
+          SOURCE_LANE: ${{ needs.changes.outputs.lane }}
+        run: node .github/scripts/wait-source-ci.mjs --gate

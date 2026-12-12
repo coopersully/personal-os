@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  finalDayOfMonth,
   formatDateWithOrdinal,
   localDateToIso,
   parseLocalDate,
@@ -41,4 +42,12 @@ describe("local calendar date helpers", () => {
       year: 2026,
     });
   });
+});
+
+it.each([
+  ["2024-02", "2024-02-29"],
+  ["2025-02", "2025-02-28"],
+  ["2026-12", "2026-12-31"],
+])("ends %s on %s", (month, expected) => {
+  expect(finalDayOfMonth(month)).toBe(expected);
 });

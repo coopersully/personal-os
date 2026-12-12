@@ -13,7 +13,7 @@ import type { AgentMutationPolicy } from "./feature-contracts.js";
 
 export const MAIL_RULE_EXECUTION_LIMIT_PER_RUN = 6;
 
-export const mailProviderSchema = z.enum(["google", "icloud"]);
+export const mailProviderSchema = z.enum(["google", "icloud", "imap"]);
 export type MailProvider = z.infer<typeof mailProviderSchema>;
 
 export const mailboxRoleSchema = z.enum([
@@ -55,6 +55,7 @@ export const mailSetupAccountSchema = z.object({
   lastSyncedAt: isoDateTimeSchema.nullable(),
   mailboxes: z.array(mailboxSchema),
   provider: mailProviderSchema,
+  sendCapability: z.enum(["available", "reconnect", "unavailable"]),
   nextSyncAt: isoDateTimeSchema.nullable(),
   syncError: z.string().nullable(),
   syncStatus: connectorSyncStatusSchema,
@@ -115,6 +116,7 @@ export const mailRecipientInputSchema = z.object({
 export type MailRecipientInput = z.infer<typeof mailRecipientInputSchema>;
 
 export const mailThreadSchema = z.object({
+  agentDiscussedAt: isoDateTimeSchema.optional(),
   accountId: idSchema,
   bodyText: z.string(),
   from: mailAddressSchema,
@@ -125,6 +127,13 @@ export const mailThreadSchema = z.object({
   receivedAt: isoDateTimeSchema,
   remoteThreadId: z.string(),
   snippet: z.string(),
+  /** When nohmi's snooze ends. Present only on conversations listed as snoozed. */
+  snoozedUntil: isoDateTimeSchema.optional(),
+  /**
+   * Present on the rule-sorted inbox when the plain rules brought the conversation back because
+   * nobody answered the person. Archiving cannot dismiss it, so clients offer Snooze instead.
+   */
+  ruleReturned: z.literal(true).optional(),
   starred: z.boolean(),
   subject: z.string(),
   to: z.array(mailAddressSchema),
@@ -133,7 +142,19 @@ export const mailThreadSchema = z.object({
 });
 export type MailThread = z.infer<typeof mailThreadSchema>;
 
+/**
+ * List projection for clients that may cache it. It never carries body text, recipient lists or
+ * the provider's thread identifier; those stay on authenticated detail reads.
+ */
+export const mailThreadSummarySchema = mailThreadSchema.omit({
+  bodyText: true,
+  remoteThreadId: true,
+  to: true,
+});
+export type MailThreadSummary = z.infer<typeof mailThreadSummarySchema>;
+
 export const mailAttachmentSchema = z.object({
+  contentId: z.string().max(1024).optional(),
   contentType: z.string(),
   filename: z.string(),
   id: z.string(),
@@ -151,7 +172,7 @@ export const MAX_MAIL_CALENDAR_PARTS_PER_MESSAGE = 16;
 
 export function calendarAttachmentProjectionOverflow(providerPartId: string): MailAttachment {
   return {
-    contentType: "application/x-ilo-calendar-projection-overflow",
+    contentType: "application/x-personal-os-calendar-projection-overflow",
     filename: "",
     id: providerPartId,
     projectionIssue: MAIL_CALENDAR_PROJECTION_OVERFLOW,
@@ -163,11 +184,15 @@ export function calendarAttachmentProjectionOverflow(providerPartId: string): Ma
 
 export const mailMessageSchema = z.object({
   attachments: z.array(mailAttachmentSchema),
+  bodyHtml: z.string().optional(),
   bodyText: z.string(),
   cc: z.array(mailAddressSchema),
   from: mailAddressSchema,
   id: idSchema,
+  messageId: z.string().nullable(),
   receivedAt: isoDateTimeSchema,
+  references: z.array(z.string()),
+  replyTo: z.array(mailAddressSchema),
   threadId: idSchema,
   to: z.array(mailAddressSchema),
 });
@@ -208,12 +233,14 @@ export const mailCalendarCommitmentIntakeSchema = z
 export type MailCalendarCommitmentIntake = z.infer<typeof mailCalendarCommitmentIntakeSchema>;
 
 export const mailListQuerySchema = z.object({
+  listId: idSchema.optional(),
   accountIds: z
     .string()
     .transform((value) => value.split(",").filter(Boolean))
     .pipe(z.array(idSchema))
     .optional(),
   mailboxId: idSchema.optional(),
+  mailboxRole: mailboxRoleSchema.optional(),
   query: z.string().trim().min(1).max(200).optional(),
   snoozed: z
     .enum(["true", "false"])
@@ -227,9 +254,27 @@ export const mailListQuerySchema = z.object({
     .enum(["true", "false"])
     .transform((value) => value === "true")
     .optional(),
+  /**
+   * Applies the plain Mail rules to the inbox: `sorted` hides receipts and newsletters and brings
+   * back unanswered threads; `filed` lists only what the rules filed. Clients that omit both see
+   * the provider inbox unchanged.
+   */
+  rules: z.enum(["sorted", "filed"]).optional(),
   limit: z.coerce.number().int().min(1).max(200).default(100),
 });
 export type MailListQuery = z.infer<typeof mailListQuerySchema>;
+
+/** Summary pages continue after the last row's (receivedAt, id), matching the list order. */
+export const mailSummaryQuerySchema = mailListQuerySchema
+  .extend({
+    beforeId: idSchema.optional(),
+    beforeReceivedAt: isoDateTimeSchema.optional(),
+  })
+  .refine((value) => Boolean(value.beforeReceivedAt) === Boolean(value.beforeId), {
+    message: "Both cursor fields are required.",
+  });
+export type MailSummaryQuery = z.infer<typeof mailSummaryQuerySchema>;
+export type MailSummaryCursor = Pick<MailSummaryQuery, "beforeId" | "beforeReceivedAt">;
 
 /** A provider-backed change to a conversation. Fields are intentionally optional
  * so a single keyboard/bulk action can update one or more attributes. */
@@ -291,33 +336,60 @@ export const bulkUpdateMailResultSchema = z.object({
 });
 export type BulkUpdateMailResult = z.infer<typeof bulkUpdateMailResultSchema>;
 
-export const mailDraftInputSchema = z.object({
+const mailDraftFields = {
   accountId: idSchema,
   body: z.string().max(100_000),
   cc: z.array(mailRecipientInputSchema).max(100).default([]),
   subject: mailHeaderTextSchema(998, true),
-  threadId: idSchema.optional(),
-  to: z.array(mailRecipientInputSchema).min(1).max(100),
-});
-export type MailDraftInput = z.infer<typeof mailDraftInputSchema>;
+  threadId: idSchema.nullable().optional(),
+  to: z.array(mailRecipientInputSchema).max(100).default([]),
+};
 
-export const sendMailInputSchema = mailDraftInputSchema.extend({ draftId: idSchema.optional() });
-export type SendMailInput = z.infer<typeof sendMailInputSchema>;
+/**
+ * `clientRequestId` is an optional create identity chosen by the client. A retry
+ * with the same identity, account and content returns the draft the first
+ * request created instead of a second draft; reuse for different content is a
+ * conflict. Clients without it keep the previous create-per-request behavior.
+ */
+/** `GET /v1/mail/drafts` filters. `threadId` lists only the drafts on that conversation. */
+export const mailDraftListQuerySchema = z.object({ threadId: idSchema.optional() });
+export type MailDraftListQuery = z.infer<typeof mailDraftListQuerySchema>;
+
+export const createMailDraftInputSchema = z.object(mailDraftFields).extend({
+  clientRequestId: idSchema.optional(),
+});
+export type CreateMailDraftInput = z.infer<typeof createMailDraftInputSchema>;
+
+export const updateMailDraftInputSchema = z.object(mailDraftFields).extend({
+  expectedUpdatedAt: isoDateTimeSchema,
+});
+export type UpdateMailDraftInput = z.infer<typeof updateMailDraftInputSchema>;
+
+export const sendMailDraftInputSchema = z.object({
+  confirmedUpdatedAt: isoDateTimeSchema,
+  draftId: idSchema,
+});
+export type SendMailDraftInput = z.infer<typeof sendMailDraftInputSchema>;
 
 export const reconcileMailDraftInputSchema = z.object({
   outcome: z.enum(["not_sent", "sent"]),
 });
 export type ReconcileMailDraftInput = z.infer<typeof reconcileMailDraftInputSchema>;
 
-export const mailDraftSchema = mailDraftInputSchema.extend({
+export const mailDraftSchema = z.object(mailDraftFields).extend({
   createdAt: isoDateTimeSchema,
   id: idSchema,
   reconciliationState: z.enum(["in_progress", "none", "sent_mail_review_required"]),
   sendClaimedAt: isoDateTimeSchema.nullable(),
-  sendStatus: z.enum(["draft", "sending", "sent", "reconcile"]),
+  sendStatus: z.enum(["draft", "sending", "reconcile", "sent"]),
   sentAt: isoDateTimeSchema.nullable(),
   threadId: idSchema.nullable(),
   updatedAt: isoDateTimeSchema,
+  /**
+   * Present and true only in the drafts list, for a reply a managed Mail decision owns. It is
+   * edited from that decision; an ordinary composer's save is refused.
+   */
+  managedDecision: z.literal(true).optional(),
 });
 export type MailDraft = z.infer<typeof mailDraftSchema>;
 
@@ -412,6 +484,7 @@ export function resolveStoredMailRule(input: {
 }
 
 export const mailRuleSchema = configuredRuleBaseSchema.extend({
+  declinedVersion: z.int().positive().nullable().optional(),
   actions: z.array(mailRuleActionSchema).min(1).max(10),
   condition: mailRuleConditionSchema,
   domain: z.literal("mail"),
@@ -633,3 +706,103 @@ export const connectICloudInputSchema = z
     message: "Select at least one iCloud service",
   });
 export type ConnectICloudInput = z.infer<typeof connectICloudInputSchema>;
+
+/**
+ * Mail server transport. `tls` opens an encrypted socket (IMAP 993, SMTP 465); `starttls`
+ * upgrades before authentication and refuses a server that cannot (IMAP 143, SMTP 587).
+ * Plaintext authentication is never offered.
+ */
+export const mailServerSecuritySchema = z.enum(["tls", "starttls"]);
+export type MailServerSecurity = z.infer<typeof mailServerSecuritySchema>;
+
+/** Standard IMAP and SMTP submission ports; others are refused so a host cannot be probed. */
+export const IMAP_PORTS = [993, 143] as const;
+export const SMTP_PORTS = [465, 587] as const;
+
+const mailServerHostSchema = z
+  .string()
+  .trim()
+  .toLowerCase()
+  .min(1)
+  .max(253)
+  .refine(
+    (value) =>
+      /^(?=.{1,253}$)(?!-)[a-z0-9-]{1,63}(?<!-)(\.(?!-)[a-z0-9-]{1,63}(?<!-))+$/.test(value) &&
+      !/^[0-9.]+$/.test(value) &&
+      !/\.(local|localhost|internal|home|lan|test|invalid|example)$/.test(value) &&
+      value !== "localhost",
+    { message: "Enter the mail server's public host name." },
+  );
+
+export const mailServerEndpointSchema = z.object({
+  host: mailServerHostSchema,
+  port: z.number().int(),
+  security: mailServerSecuritySchema,
+});
+export type MailServerEndpoint = z.infer<typeof mailServerEndpointSchema>;
+
+export const mailServerPresetIdSchema = z.enum(["fastmail", "yahoo", "custom"]);
+export type MailServerPresetId = z.infer<typeof mailServerPresetIdSchema>;
+
+export type MailServerPreset = {
+  id: Exclude<MailServerPresetId, "custom">;
+  label: string;
+  imap: MailServerEndpoint;
+  smtp: MailServerEndpoint;
+  /** Where the person creates the app password the server requires. */
+  appPasswordHelpUrl: string;
+};
+
+export const MAIL_SERVER_PRESETS: readonly MailServerPreset[] = [
+  {
+    appPasswordHelpUrl: "https://www.fastmail.help/hc/en-us/articles/360058752854",
+    id: "fastmail",
+    imap: { host: "imap.fastmail.com", port: 993, security: "tls" },
+    label: "Fastmail",
+    smtp: { host: "smtp.fastmail.com", port: 465, security: "tls" },
+  },
+  {
+    appPasswordHelpUrl: "https://help.yahoo.com/kb/SLN15241.html",
+    id: "yahoo",
+    imap: { host: "imap.mail.yahoo.com", port: 993, security: "tls" },
+    label: "Yahoo Mail",
+    smtp: { host: "smtp.mail.yahoo.com", port: 465, security: "tls" },
+  },
+];
+
+export function mailServerPreset(id: MailServerPresetId): MailServerPreset | null {
+  return MAIL_SERVER_PRESETS.find((preset) => preset.id === id) ?? null;
+}
+
+export const connectImapInputSchema = z
+  .object({
+    appPassword: z.string().min(1).max(256),
+    email: z.email().transform((value) => value.toLowerCase()),
+    imap: mailServerEndpointSchema,
+    label: z.string().trim().min(1).max(80).optional(),
+    preset: mailServerPresetIdSchema.default("custom"),
+    smtp: mailServerEndpointSchema,
+    /** Login name when it differs from the address. */
+    username: z.string().trim().min(1).max(320).optional(),
+  })
+  .superRefine((value, context) => {
+    if (!(IMAP_PORTS as readonly number[]).includes(value.imap.port))
+      context.addIssue({
+        code: "custom",
+        message: "Use IMAP port 993 (TLS) or 143 (STARTTLS).",
+        path: ["imap", "port"],
+      });
+    if (!(SMTP_PORTS as readonly number[]).includes(value.smtp.port))
+      context.addIssue({
+        code: "custom",
+        message: "Use SMTP port 465 (TLS) or 587 (STARTTLS).",
+        path: ["smtp", "port"],
+      });
+  });
+export type ConnectImapInput = z.infer<typeof connectImapInputSchema>;
+
+/** Full destination totals, independent of the bounded conversation page. */
+export type MailNavigationCounts = Record<
+  "all" | "unread" | "starred" | "snoozed" | "sent" | "drafts",
+  number
+>;

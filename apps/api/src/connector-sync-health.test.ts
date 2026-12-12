@@ -1,4 +1,4 @@
-import { ConnectorError } from "@personal-os/connectors";
+import { ConnectorError, classifyICloudError } from "@personal-os/connectors";
 import {
   classifyConnectorSyncFailure,
   connectionHealthForAccount,
@@ -51,6 +51,25 @@ describe("connector sync health policy", () => {
   });
 
   it.each([
+    "google",
+    "plaid",
+  ] as const)("settles %s recovery classification when diagnostic access throws", (provider) => {
+    const error = Object.defineProperty({}, "code", {
+      get() {
+        throw new Error("PRIVATE_CANARY");
+      },
+    });
+    const failure = classifyConnectorSyncFailure(error, provider);
+    expect(failure).toMatchObject({
+      category: "unknown",
+      recovery: "automatic",
+      code: "connector_unknown_failure",
+    });
+    expect(failure.transportCode).toBeUndefined();
+    expect(JSON.stringify(failure)).not.toContain("PRIVATE_CANARY");
+  });
+
+  it.each([
     ["reconnect", "authorization", "reconnect"],
     ["operator", "configuration", "operator"],
     ["retry", "temporary", "automatic"],
@@ -79,11 +98,104 @@ describe("connector sync health policy", () => {
     expect(
       connectionHealthForAccount({
         nextSyncAt: syncRecovery === "reconnect" ? null : now,
-        syncError: syncRecovery ? "Safe ilo message" : null,
+        syncError: syncRecovery ? "Safe nohmi message" : null,
         syncRecovery,
         syncStatus,
       }),
     ).toMatchObject({ state });
+  });
+
+  it("exposes durable Mail continuation as aggregate syncing while preserving recovery and active-lease priority", () => {
+    const pending = {
+      lastAttemptAt: now.toISOString(),
+      lastSyncedAt: null,
+      failureCount: 0,
+      errorCode: null,
+      errorCategory: null,
+      status: null,
+      health: {
+        state: "syncing" as const,
+        recovery: null,
+        message: "Mail synchronization continues in batches.",
+        nextSyncAt: now.toISOString(),
+      },
+    };
+    const account = {
+      syncCapabilities: { mail: pending },
+      nextSyncAt: now,
+      syncError: null,
+      syncRecovery: null,
+      syncStatus: "idle" as const,
+    };
+    expect(connectionHealthForAccount(account)).toEqual(pending.health);
+    expect(connectionHealthForAccount(account, "mail")).toEqual(pending.health);
+    expect(connectionHealthForAccount({ ...account, mailEnabled: false }).state).toBe("ready");
+    const reconnect = {
+      ...pending,
+      health: { ...pending.health, state: "reconnect" as const, recovery: "reconnect" as const },
+    };
+    expect(
+      connectionHealthForAccount({
+        ...account,
+        syncCapabilities: { mail: pending, calendar: reconnect },
+      }).state,
+    ).toBe("reconnect");
+    expect(
+      connectionHealthForAccount({
+        ...account,
+        calendarEnabled: false,
+        syncCapabilities: { mail: pending, calendar: reconnect },
+      }).state,
+    ).toBe("syncing");
+    expect(
+      connectionHealthForAccount({ ...account, syncStatus: "syncing", syncRecovery: "reconnect" })
+        .state,
+    ).toBe("syncing");
+    for (const [syncRecovery, state] of [
+      ["automatic", "retrying"],
+      ["operator", "service_attention"],
+      ["reconnect", "reconnect"],
+    ] as const) {
+      expect(
+        connectionHealthForAccount({ ...account, syncRecovery, syncStatus: "error" }).state,
+      ).toBe(state);
+    }
+  });
+
+  it.each([
+    [
+      "This connection was interrupted. PreviousBrand will retry automatically.",
+      "This connection was interrupted. nohmi will retry automatically.",
+    ],
+    [
+      "Google is temporarily rate-limiting PreviousBrand. PreviousBrand will retry automatically.",
+      "Google is temporarily rate-limiting nohmi. nohmi will retry automatically.",
+    ],
+    [
+      "Google returned an unexpected response. PreviousBrand is resolving this.",
+      "Google returned an unexpected response. nohmi is resolving this.",
+    ],
+    ["Contact PreviousBrand for access.", "Contact PreviousBrand for access."],
+  ])("normalizes only application-authored health templates", (syncError, expected) => {
+    expect(
+      connectionHealthForAccount({
+        nextSyncAt: now,
+        syncError,
+        syncRecovery: "automatic",
+        syncStatus: "error",
+      }).message,
+    ).toBe(expected);
+  });
+
+  it("keeps an unavailable retry message empty when no safe message was stored", () => {
+    expect(
+      connectionHealthForAccount({
+        nextSyncAt: null,
+        syncError: null,
+        syncRecovery: "automatic",
+        syncStatus: "error",
+      }).message,
+    ).toBeNull();
   });
 
   it("creates a safe structured application error", () => {
@@ -113,7 +225,7 @@ describe("connector sync health policy", () => {
       "icloud",
     );
     expect(notFound.message).toBe(
-      "iCloud could not find a connected resource. ilo is resolving this.",
+      "iCloud could not find a connected resource. nohmi is resolving this.",
     );
 
     const rejected = classifyConnectorSyncFailure(
@@ -125,7 +237,9 @@ describe("connector sync health policy", () => {
       }),
       "google",
     );
-    expect(rejected.message).toBe("Google returned an unexpected response. ilo is resolving this.");
+    expect(rejected.message).toBe(
+      "Google returned an unexpected response. nohmi is resolving this.",
+    );
 
     const rateLimited = classifyConnectorSyncFailure(
       new ConnectorError({
@@ -142,4 +256,62 @@ describe("connector sync health policy", () => {
       details: { nextSyncAt: null },
     });
   });
+
+  it("classifies Plaid configuration and rate-limit failures without provider text", () => {
+    const configuration = classifyConnectorSyncFailure(
+      new ConnectorError({
+        category: "configuration",
+        code: "plaid_configuration_invalid",
+        disposition: "operator",
+        message: "raw-plaid-configuration-canary",
+        status: 400,
+      }),
+      "plaid",
+    );
+    expect(configuration).toEqual({
+      category: "configuration",
+      code: "plaid_configuration_invalid",
+      message: "Plaid is not configured correctly. nohmi is resolving this.",
+      recovery: "operator",
+      retryAfterMs: null,
+      status: 400,
+    });
+
+    const rateLimited = classifyConnectorSyncFailure(
+      new ConnectorError({
+        category: "rate_limited",
+        code: "plaid_rate_limited",
+        disposition: "retry",
+        message: "raw-plaid-rate-limit-canary",
+        retryAfterMs: 120_000,
+        status: 429,
+      }),
+      "plaid",
+    );
+    expect(rateLimited).toMatchObject({
+      category: "rate_limited",
+      message: "Plaid is temporarily rate-limiting nohmi. nohmi will retry automatically.",
+      recovery: "automatic",
+      retryAfterMs: 120_000,
+    });
+    expect(JSON.stringify([configuration, rateLimited])).not.toContain("raw-plaid");
+  });
+});
+
+it("preserves safe transport evidence through sync policy without leaking exception context", () => {
+  const error = new Error("PRIVATE_CANARY", {
+    cause: { code: "ENOTFOUND", hostname: "PRIVATE_CANARY" },
+  });
+  for (const input of [error, classifyICloudError("calendar", error)]) {
+    const failure = classifyConnectorSyncFailure(input, "icloud");
+    expect(failure).toMatchObject({
+      transportCode: "ENOTFOUND",
+      transportPhase: "dns",
+      recovery: "automatic",
+    });
+    expect(JSON.stringify(failure)).not.toContain("PRIVATE_CANARY");
+    expect(JSON.stringify(connectorSyncAppError(failure, accountId, "icloud", null))).not.toContain(
+      "transportCode",
+    );
+  }
 });

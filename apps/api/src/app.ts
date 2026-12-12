@@ -2,21 +2,28 @@ import { randomUUID } from "node:crypto";
 import {
   createGoogleConnector,
   createICloudConnector,
+  createPlaidConnector,
+  createTwilioConnector,
   createXConnector,
 } from "@personal-os/connectors";
+import { financeOnboardingLegacyAccess, mailThreads } from "@personal-os/database";
 import {
   type AgentConnectionGuide,
   assistantDomains,
   confirmEmailVerificationInputSchema,
   connectICloudInputSchema,
+  connectImapInputSchema,
   createAccessTokenInputSchema,
   createInvitationInputSchema,
+  desktopActivityQuerySchema,
   featureAccessPolicies,
   loginInputSchema,
+  pinterestPinsQuerySchema,
   registerInputSchema,
   requestPasswordResetInputSchema,
   resetPasswordInputSchema,
   startGoogleAuthorizationInputSchema,
+  textingAgentScopes,
   updateAccountSetupInputSchema,
   updatePinterestWallpaperSettingsInputSchema,
   updateUserInputSchema,
@@ -24,38 +31,136 @@ import {
   weatherLocationSearchQuerySchema,
   weatherQuerySchema,
 } from "@personal-os/domain";
-import { sql } from "drizzle-orm";
+import { and, eq, isNull, sql } from "drizzle-orm";
 import { type Context, Hono, type MiddlewareHandler } from "hono";
 import { getCookie, setCookie } from "hono/cookie";
 import { cors } from "hono/cors";
 import { secureHeaders } from "hono/secure-headers";
 import { z } from "zod";
 import { createAgentAccessWorkItemService } from "./agent-access-work-items.js";
+import { createAgentAccountService } from "./agent-account-service.js";
 import { createAssistantService } from "./assistant-service.js";
 import { createAuditService } from "./audit.js";
 import { createAuthService } from "./auth-service.js";
+import { createAutomationHostService } from "./automation-host-service.js";
 import { calendarProviderReconciliationLog } from "./calendar-provider-log.js";
 import { createCalendarService } from "./calendar-service.js";
+import { createCalendarStewardshipService } from "./calendar-stewardship-service.js";
+import { createCalendarTodayService } from "./calendar-today-service.js";
 import { officialAgentSkill } from "./config.js";
 import { createConnectorService } from "./connector-service.js";
 import { createDailyBriefService } from "./daily-brief-service.js";
+import { createDesktopActivityService } from "./desktop-activity-service.js";
+import { createDesktopReleaseService } from "./desktop-release-service.js";
 import { createEmailDelivery } from "./email-delivery.js";
 import { AppError, errorResponse } from "./errors.js";
+import { createExecutionPolicyService } from "./execution-policy-service.js";
+import { createFinanceActivityService } from "./finance/activity-service.js";
+import { createFinanceAttentionService } from "./finance/attention-service.js";
+import { createFinanceBudgetBaselineQualificationService } from "./finance/baseline-qualification-service.js";
+import { createFinanceBudgetPolicyService } from "./finance/budget-policy-service.js";
+import { loadFinanceAuthorization } from "./finance/context.js";
+import { createFinanceContextualQuestionService } from "./finance/contextual-question-service.js";
+import {
+  type ContextualPrincipal,
+  contextualTransaction,
+} from "./finance/contextual-question-store.js";
+import { createFinanceConversationEvidenceService } from "./finance/conversation-evidence-service.js";
+import { createFinanceConversationService } from "./finance/conversation-persistence.js";
+import { createFinanceConversationUnreadService } from "./finance/conversation-unread-service.js";
+import { createFinanceEvidenceRefreshService } from "./finance/evidence-refresh-service.js";
+import { createFinanceGlanceService } from "./finance/glance-service.js";
+import { createFinanceMailAccountsService } from "./finance/mail-accounts-service.js";
+import { createFinanceMaintenanceExecutionService } from "./finance/maintenance-execution-service.js";
+import { createFinanceMaintenanceIntentService } from "./finance/maintenance-intent-service.js";
+import { runFinanceMaintenanceTick } from "./finance/maintenance-tick.js";
+import { createFinanceOnboardingEvidenceLoader } from "./finance/onboarding-evidence.js";
+import { createFinanceOnboardingRepository } from "./finance/onboarding-repository.js";
+import { createFinanceOpeningPositionService } from "./finance/opening-position-service.js";
+import { createFinancePositionService } from "./finance/position-service.js";
+import { createFinanceReviewBacklogService } from "./finance/review-backlog-service.js";
+import { createFinanceReviewBatchService } from "./finance/review-batch-service.js";
+import { createFinanceSetupDraftService } from "./finance/setup-draft-service.js";
+import { createFinanceSmsPort } from "./finance/sms-answer-port.js";
+import { createFinanceSmsApprovalService } from "./finance/sms-approval-service.js";
+import { createFinanceSmsContextDispatcher } from "./finance/sms-context-dispatcher.js";
+import { createFinanceSpendingService } from "./finance/spending-service.js";
+import { resolveFinanceWorks } from "./finance/work-resolver.js";
+import { createFinanceActionService } from "./finance-action-service.js";
+import { createFinanceChallengeService } from "./finance-challenge-service.js";
+import { createFinanceHostDispatcher } from "./finance-host-dispatcher.js";
+import { createFinanceMaintenanceService } from "./finance-maintenance-service.js";
+import {
+  createFinanceNotificationDispatcher,
+  runFinanceReconciliationStages,
+} from "./finance-notification-runtime.js";
+import { createFinanceOnboardingService } from "./finance-onboarding-service.js";
+import { createFinancePeriodReviewService } from "./finance-period-review-service.js";
+import { createFinancePlaybookService } from "./finance-playbook-service.js";
+import { createFinanceProviderItemService } from "./finance-provider-item-service.js";
 import { createFinanceService } from "./finance-service.js";
+import { createFinanceSmsAcknowledgementDispatcher } from "./finance-sms-acknowledgement.js";
+import { createFinanceStatusService } from "./finance-status-service.js";
 import { createGoalsService } from "./goals-service.js";
 import { createGooglePubSubAuth, GooglePubSubAuthError } from "./google-pubsub-auth.js";
+import { createKnowledgeContextService } from "./knowledge/context-service.js";
+import { createKnowledgeCoreService } from "./knowledge/core-service.js";
+import { createKnowledgeExportService } from "./knowledge/export-service.js";
+import { createKnowledgeLifecycleService } from "./knowledge/lifecycle-service.js";
+import { createKnowledgePurgeService } from "./knowledge/purge-service.js";
+import { createKnowledgeRecordService } from "./knowledge/record-service.js";
+import { createKnowledgeSearchService } from "./knowledge/search-service.js";
+import { createKnowledgeTagService } from "./knowledge/tag-service.js";
+import { createKnowledgeWorkflowMemory } from "./knowledge/workflow-memory.js";
+import { createLocalManagerDemo } from "./local-manager-demo.js";
+import { createManagedMailHostService } from "./mail-host-service.js";
+import { drainMailIngestOutbox, type MailIngestDrainResult } from "./mail-ingest-outbox.js";
+import { createMailMaintenanceService } from "./mail-maintenance-service.js";
+import { createManagedMailNoticeDispatcher } from "./mail-managed-notices.js";
 import { createMailService } from "./mail-service.js";
+import { createMailStewardshipService } from "./mail-stewardship-service.js";
+import { createNativePushRuntime } from "./native-push-runtime.js";
+import { createNativePushService } from "./native-push-service.js";
+import { createApnsTransport } from "./native-push-transport.js";
+import { createNotificationService } from "./notification-service.js";
 import { createOAuthService } from "./oauth-service.js";
 import { createOpenApiDocument } from "./openapi.js";
 import { createPinterestService } from "./pinterest-service.js";
+import { qaFixtureClockEnabled } from "./qa-fixture-clock.js";
 import { createFixedWindowRateLimiter } from "./rate-limit.js";
+import { readinessPayload } from "./release-revision.js";
 import { createReminderService } from "./reminder-service.js";
+import { readBoundedRequestBody } from "./request-body.js";
+import { createRitualService } from "./ritual-service.js";
+import { registerAgentAccountRoutes } from "./routes/agent-accounts.js";
 import { registerAssistantRoutes } from "./routes/assistant.js";
+import { registerAutomationHostRoutes } from "./routes/automation-hosts.js";
 import { registerCalendarRoutes } from "./routes/calendar.js";
+import { registerDecisionDeferrals } from "./routes/decision-deferrals.js";
+import { registerFinanceActivityRoutes } from "./routes/finance-activity.js";
+import { registerFinanceAttentionRoutes } from "./routes/finance-attention.js";
+import { registerFinanceConversationRoutes } from "./routes/finance-conversation.js";
+import { registerFinanceConversationEvidenceRoutes } from "./routes/finance-conversation-evidence.js";
+import { registerFinanceConversationUnreadRoutes } from "./routes/finance-conversation-unread.js";
+import { registerFinanceGlanceRoutes } from "./routes/finance-glance.js";
+import { registerFinanceMaintenanceExecutionRoutes } from "./routes/finance-maintenance-execution.js";
+import { registerFinanceOnboardingRoutes } from "./routes/finance-onboarding.js";
+import { registerFinanceSetupDraftRoutes } from "./routes/finance-setup-draft.js";
+import { registerFinanceSetupMailAccountRoutes } from "./routes/finance-setup-mail-accounts.js";
 import { registerFinanceRoutes } from "./routes/finances.js";
 import { registerGoalsRoutes } from "./routes/goals.js";
+import { registerKnowledgeRoutes } from "./routes/knowledge.js";
 import { registerMailRoutes } from "./routes/mail.js";
+import { registerManagedMailHostRoutes } from "./routes/mail-hosts.js";
+import { registerMailStewardshipRoutes } from "./routes/mail-stewardship.js";
+import { registerManagerConversationRoutes } from "./routes/manager-conversation.js";
+import { registerNativePushRoutes } from "./routes/native-push.js";
+import { registerNotificationRoutes } from "./routes/notifications.js";
 import { registerReminderRoutes } from "./routes/reminders.js";
+import { registerRitualRoutes } from "./routes/rituals.js";
+import { registerScheduleProposals } from "./routes/schedule-proposals.js";
+import { registerSharingRoutes } from "./routes/sharing.js";
+import { registerSpecialistRequests } from "./routes/specialist-requests.js";
 import {
   requestMetadata as metadata,
   parseBody,
@@ -63,13 +168,46 @@ import {
   requireHuman,
   requireScope,
 } from "./routes/support.js";
+import { registerTaskListRoutes } from "./routes/task-lists.js";
+import { registerTaskProjectRoutes } from "./routes/task-projects.js";
+import { registerTaskWorkspaceRoutes } from "./routes/task-workspace.js";
 import { registerTaskRoutes } from "./routes/tasks.js";
+import { registerTextingRoutes } from "./routes/texting.js";
+import { registerTextingAgentRoutes } from "./routes/texting-agent.js";
+import { registerTextingRecoveryRoutes } from "./routes/texting-recovery.js";
+import { registerTodayDashboard } from "./routes/today-dashboard.js";
+import { registerTodayGlance } from "./routes/today-glance.js";
+import { registerWeeklyReview } from "./routes/weekly-review.js";
+import { registerWorkspaceSearchRoutes } from "./routes/workspace-search.js";
+import { createSharingService } from "./sharing-service.js";
+import { createTaskListService } from "./task-list-service.js";
+import { createTaskProjectService } from "./task-project-service.js";
 import { createTaskService } from "./task-service.js";
+import { createTaskWorkspaceService } from "./task-workspace-service.js";
+import { createTextingAgentDispatcher } from "./texting-agent-dispatcher.js";
+import { createTextingAgentNotices } from "./texting-agent-notices.js";
+import { createTextingAgentService } from "./texting-agent-service.js";
+import { createTextingRecoveryDispatcher } from "./texting-recovery-dispatcher.js";
+import { createTextingRecoveryRuntime } from "./texting-recovery-runtime.js";
+import { createTextingRecoveryService } from "./texting-recovery-service.js";
+import { createTextingService } from "./texting-service.js";
+import { createSmsAdmission, createSmsApprovalAdmission } from "./texting-sms-admission.js";
+import { createDashboardNotices } from "./today-dashboard-notices.js";
+import { createTodayGlanceWiring } from "./today-glance-wiring.js";
 import type { AppDependencies, AppEnv, Principal } from "./types.js";
 import { createWeatherService } from "./weather-service.js";
+import { requireWorkspaceSourceExecution } from "./workspace-execution.js";
+import { createWorkspaceMaintenanceService } from "./workspace-maintenance-service.js";
 import { createXBookmarksService } from "./x-bookmarks-service.js";
 
 export type PersonalOsApp = Hono<AppEnv> & {
+  backfillFinanceProviderItems: () => Promise<{
+    blocked: number;
+    complete: boolean;
+    created: number;
+    linked: number;
+    replayDue: number;
+  }>;
   backfillFinanceCashflowInsights: () => Promise<{ processed: number }>;
   backfillFinanceLedgerIntegrity: () => Promise<{
     confirmedMovements: number;
@@ -88,6 +226,16 @@ export type PersonalOsApp = Hono<AppEnv> & {
     userRowsScanned: number;
   }>;
   dispatchDueMailRuleWork: () => Promise<void>;
+  dispatchMailIngestOutbox: () => Promise<MailIngestDrainResult>;
+  dispatchDueMailMaintenance: () => Promise<void>;
+  dispatchDueFinanceMaintenance: () => Promise<void>;
+  runTextingRecovery: () => Promise<void> | null;
+  runFinanceNotifications: () => Promise<void> | null;
+  runKnowledgePurge: () => Promise<void>;
+  dispatchNativePush: () => Promise<void> | null;
+  /** One pass over due looks through Mail for missed accounts; `null` while quiescing. */
+  runFinanceMailScans: () => Promise<{ claimed: number }> | null;
+  quiesceTextingRecovery: () => void;
   superviseICloudMail: () => Promise<void>;
   syncDueConnectors: () => Promise<{
     attempted: number;
@@ -96,9 +244,18 @@ export type PersonalOsApp = Hono<AppEnv> & {
     skipped: number;
     succeeded: number;
   }>;
-  syncDueFinances: () => Promise<{ failed: number; reasons: string[]; synced: number }>;
+  syncDueFinances: () => Promise<{
+    attempted: number;
+    failed: number;
+    recovered: number;
+    skipped: number;
+    succeeded: number;
+  }>;
 };
 
+// The purge runs well inside the daily guarantee for Trash retention.
+const knowledgePurgeIntervalMs = 6 * 60 * 60 * 1000;
+const knowledgePurgeBatchSize = 100;
 const auditQuerySchema = z.object({ limit: z.coerce.number().int().min(1).max(100).default(50) });
 const googleCallbackSchema = z.object({
   code: z.string().min(1).optional(),
@@ -126,28 +283,6 @@ const calendarNotificationHeadersSchema = z.object({
 });
 const GMAIL_PUSH_BODY_LIMIT_BYTES = 32_768;
 
-async function readBoundedRequestBody(request: Request, limit: number): Promise<string | null> {
-  if (!request.body) return "";
-  const reader = request.body.getReader();
-  const decoder = new TextDecoder();
-  let size = 0;
-  let value = "";
-  try {
-    while (true) {
-      const chunk = await reader.read();
-      if (chunk.done) break;
-      size += chunk.value.byteLength;
-      if (size > limit) {
-        await reader.cancel();
-        return null;
-      }
-      value += decoder.decode(chunk.value, { stream: true });
-    }
-    return value + decoder.decode();
-  } finally {
-    reader.releaseLock();
-  }
-}
 const oauthAuthorizeSchema = z.object({
   client_id: z.string().min(1),
   code_challenge: z.string().min(43).max(128),
@@ -166,9 +301,6 @@ const xBookmarkListQuerySchema = z.object({
   limit: z.coerce.number().int().min(1).max(100).default(50),
 });
 const xFolderInputSchema = z.object({ folderId: z.string().min(1).max(100) });
-const pinterestPinsQuerySchema = z.object({
-  limit: z.coerce.number().int().min(4).max(20).default(12),
-});
 const agentDomainSupport = {
   calendar: "profile_and_attention",
   finances: "profile_and_attention",
@@ -183,6 +315,14 @@ const agentDomainSupport = {
 export function createApp(dependencies: AppDependencies): PersonalOsApp {
   const app = new Hono<AppEnv>();
   const now = dependencies.now ?? (() => new Date());
+  const textingConfig = dependencies.config.texting ?? {
+    accountSid: "",
+    authToken: "",
+    enabled: false,
+    messagingServiceSid: "",
+    senderPhoneNumber: "",
+    verifyServiceSid: "",
+  };
   const observeRejectedNotification = (
     requestId: string,
     status: number,
@@ -204,6 +344,12 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
     now: () => now().getTime(),
     windowMs: (dependencies.config.authRateLimitWindowSeconds ?? 300) * 1_000,
   });
+  // Each IMAP test or connect dials a person-supplied server; bound how often one owner can.
+  const mailServerRateLimiter = createFixedWindowRateLimiter({
+    maxRequests: 10,
+    now: () => now().getTime(),
+    windowMs: 5 * 60_000,
+  });
   const auth = createAuthService({
     db: dependencies.db,
     now,
@@ -212,11 +358,25 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
       dependencies.config.registrationMode ?? (dependencies.config.production ? "invite" : "open"),
     sessionTtlDays: dependencies.config.sessionTtlDays,
   });
-  const oauth = createOAuthService({
+  const resource = dependencies.config.mcpResourceUrl ?? `${dependencies.config.apiBaseUrl}/mcp`;
+  // Preserve the exact stored audience of existing grants. Canonicalize the new URL for MCP discovery.
+  const textingResource = new URL(`${resource.replace(/\/$/, "")}/texting`).href;
+  const oauth = createOAuthService({ db: dependencies.db, now, resource });
+  const textingOAuth = createOAuthService({
     db: dependencies.db,
     now,
-    resource: dependencies.config.mcpResourceUrl ?? `${dependencies.config.apiBaseUrl}/mcp`,
+    resource: textingResource,
+    supportedScopes: textingAgentScopes,
+    tokenName: "nohmi Texting",
   });
+  function oauthForResource(requested: unknown) {
+    if (requested === resource) return oauth;
+    if (requested === textingResource) return textingOAuth;
+    throw new AppError(
+      "invalid_request",
+      "This authorization server only issues tokens for the nohmi MCP resource.",
+    );
+  }
   const email =
     dependencies.email ??
     createEmailDelivery({
@@ -224,7 +384,23 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
       resendApiKey: dependencies.config.resendApiKey,
     });
   const reminders = createReminderService({ db: dependencies.db, now });
-  const tasks = createTaskService({ db: dependencies.db, now });
+  const taskWorkspace = createTaskWorkspaceService({
+    db: dependencies.db,
+    now,
+    cursorSecret: dependencies.config.encryptionKey,
+  });
+  const taskLists = createTaskListService({ db: dependencies.db, now });
+  const taskProjects = createTaskProjectService({
+    db: dependencies.db,
+    movePreviewSecret: dependencies.config.encryptionKey,
+    now,
+  });
+  const tasks = createTaskService({
+    db: dependencies.db,
+    movePreviewSecret: dependencies.config.encryptionKey,
+    now,
+  });
+  const sharing = createSharingService({ db: dependencies.db, now });
   const google =
     dependencies.google ??
     createGoogleConnector({
@@ -347,35 +523,97 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
         status: entry.status,
       }),
   });
+  const calendarStewardship = createCalendarStewardshipService({ db: dependencies.db, now });
   const dailyBrief = createDailyBriefService({
     db: dependencies.db,
     listEvents: calendar.listEvents,
     listReminders: async (userId) =>
       (await reminders.list(userId, { completed: false, limit: 100 })).items,
-    listTasks: async (userId, completed) =>
-      (await tasks.list(userId, { completed, limit: 100 })).items,
+    listTasks: (userId, query) => tasks.list(userId, query),
+    now,
+  });
+  const calendarToday = createCalendarTodayService({
+    db: dependencies.db,
+    listCalendars: calendar.list,
+    listEvents: calendar.listEvents,
+    listTasks: (userId, query) => tasks.list(userId, query),
     now,
   });
   const audit = createAuditService(dependencies.db);
+  const executionPolicy = createExecutionPolicyService({ db: dependencies.db, now });
   const mail = createMailService({
     db: dependencies.db,
     gateway: connectors.mailGateway,
     now,
     reviewSigningKey: dependencies.config.encryptionKey,
   });
+  const mailStewardship = createMailStewardshipService({ db: dependencies.db, now });
+  const plaid =
+    dependencies.plaid ??
+    (dependencies.config.plaidClientId && dependencies.config.plaidSecret
+      ? createPlaidConnector({
+          clientId: dependencies.config.plaidClientId,
+          environment: dependencies.config.plaidEnvironment,
+          ...(dependencies.fetch ? { fetch: dependencies.fetch } : {}),
+          secret: dependencies.config.plaidSecret,
+        })
+      : undefined);
+  const financeProviderItems = createFinanceProviderItemService({
+    db: dependencies.db,
+    encryptionKey: dependencies.config.encryptionKey,
+    now,
+  });
   const finances = createFinanceService({
     db: dependencies.db,
+    plaidEnvironment: dependencies.config.plaidEnvironment,
+    ...(dependencies.config.plaidIosRedirectUri
+      ? { plaidIosRedirectUri: dependencies.config.plaidIosRedirectUri }
+      : {}),
+    encryptionKey: dependencies.config.encryptionKey,
+    ...(dependencies.log ? { log: dependencies.log } : {}),
     now,
-    plaid: {
-      clientId: dependencies.config.plaidClientId,
-      encryptionKey: dependencies.config.encryptionKey,
-      environment: dependencies.config.plaidEnvironment,
-      secret: dependencies.config.plaidSecret,
-    },
+    searchReceiptCandidates: mail.searchReceiptCandidates,
+    ...(plaid ? { plaid } : {}),
+    providerItems: financeProviderItems,
   });
+  const baselineQualification = createFinanceBudgetBaselineQualificationService({
+    db: dependencies.db,
+    now,
+  });
+  const financeBudgetPolicies = createFinanceBudgetPolicyService({ db: dependencies.db, now });
+  const financeContextualQuestions = createFinanceContextualQuestionService({
+    db: dependencies.db,
+    now,
+  });
+  const financeEvidenceRefresh = createFinanceEvidenceRefreshService({ db: dependencies.db, now });
+  const financeReviewBatches = createFinanceReviewBatchService({
+    db: dependencies.db,
+    now,
+    finance: finances,
+  });
+  const financeActions = createFinanceActionService({ db: dependencies.db, finances, now });
+  const financeSms = createFinanceSmsPort({
+    decideSmsApproval: createFinanceSmsApprovalService({
+      db: dependencies.db,
+      actions: financeActions,
+      admit: createSmsApprovalAdmission({
+        enabled: () => textingConfig.enabled && textingConfig.financeSmsEnabled === true,
+      }),
+      now,
+    }),
+    admitSmsAnswer: createSmsAdmission({
+      enabled: () => textingConfig.enabled && textingConfig.financeSmsEnabled === true,
+    }),
+    db: dependencies.db,
+    now,
+  });
+  const financePlaybook = createFinancePlaybookService({ finances, now });
+  const knowledgeTags = createKnowledgeTagService({ db: dependencies.db, now });
   const assistant = createAssistantService({
     appBaseUrl: dependencies.config.appBaseUrl,
     db: dependencies.db,
+    knowledgeCore: createKnowledgeCoreService({ db: dependencies.db, now, tags: knowledgeTags }),
+    log: dependencies.log,
     now,
     profileRequiresApproval: (domain) => domain === "finances",
     validateProfileSources: async (
@@ -386,6 +624,7 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
       status,
       actorType,
       preferences,
+      principal,
     ) => {
       if (domain === "mail") {
         await mail.validateProfileSources(transaction, userId, sourceIds);
@@ -403,7 +642,14 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
         );
       }
       if (domain === "finances") {
-        await finances.validateProfileSources(transaction, userId, sourceIds, status, actorType);
+        await finances.validateProfileSources(
+          transaction,
+          userId,
+          sourceIds,
+          status,
+          actorType,
+          principal,
+        );
       }
     },
   });
@@ -411,6 +657,7 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
     cursorSigningKey: dependencies.config.encryptionKey,
     db: dependencies.db,
     now,
+    ...(dependencies.log ? { log: dependencies.log } : {}),
   });
   const agentSkillRevision = dependencies.config.agentSkillRevision ?? officialAgentSkill.revision;
   const agentSkillSourceUrl =
@@ -424,15 +671,16 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
       support: agentDomainSupport[domain],
       writeScope: featureAccessPolicies[domain].writeScope,
     })),
-    mcpUrl: dependencies.config.mcpResourceUrl ?? `${dependencies.config.apiBaseUrl}/mcp`,
+    mcpUrl: resource,
+    textingMcpUrl: textingResource,
     skill: {
-      displayName: "Ilo Guided Setup",
-      installPrompt: `Install the ilo-setup skill from ${agentSkillSourceUrl}.`,
-      invocation: "$ilo-setup",
-      name: "ilo-setup",
+      displayName: "nohmi Guided Setup",
+      installPrompt: `Install the nohmi-setup skill from ${agentSkillSourceUrl}.`,
+      invocation: "$nohmi-setup",
+      name: "nohmi-setup",
       revision: agentSkillRevision,
       setupPrompt:
-        "Set up Ilo for me. Start with get_ilo_context, then call get_ilo_setup and do the work it assigns before asking me for input.",
+        "Set up nohmi for me. Start with get_nohmi_context, then call get_nohmi_setup and do the work it assigns before asking me for input.",
       sourceUrl: agentSkillSourceUrl,
       version: agentSkillVersion,
     },
@@ -441,8 +689,319 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
     ...(dependencies.fetch ? { fetch: dependencies.fetch } : {}),
     now,
   });
+  const knowledgePersistence = { db: dependencies.db, now };
+  const knowledgeRetrieval = {
+    db: dependencies.db,
+    now,
+    encryptionKey: dependencies.config.encryptionKey,
+  };
+  const knowledgePurge = createKnowledgePurgeService(knowledgePersistence);
+  let knowledgePurgedAt = Number.NEGATIVE_INFINITY;
+  let knowledgePurgeRunning = false;
   const goalService = createGoalsService({ db: dependencies.db, now });
+  const maintenance = createWorkspaceMaintenanceService({ db: dependencies.db, now });
+  const managedMailHosts = createManagedMailHostService(dependencies.db, now);
+  const mailMaintenance = createMailMaintenanceService({
+    beginHostRun: managedMailHosts.beginRun,
+    refreshManagedMail: mail.managed.state,
+    dispatchApprovedRules: async (userId, threadIds) => {
+      const result = await connectors.dispatchDueMailRuleWork(userId, threadIds);
+      return {
+        dispatched: result.claimed,
+        failed: result.failed,
+        pending: result.pending,
+        reconcile: result.reconciliation,
+      };
+    },
+    now,
+    refreshSources: async (userId, scope) => {
+      let scopedAccountIds: Set<string> | null = null;
+      if (scope.type === "target") {
+        const scopeConditions = [
+          eq(mailThreads.userId, userId),
+          isNull(mailThreads.deletedAt),
+          eq(mailThreads.id, scope.id),
+        ];
+        scopedAccountIds = new Set(
+          (
+            await dependencies.db
+              .selectDistinct({ accountId: mailThreads.accountId })
+              .from(mailThreads)
+              .where(and(...scopeConditions))
+          ).map((row) => row.accountId),
+        );
+      }
+      const accounts = (await connectors.listAccounts(userId))
+        .filter((account) => account.mailEnabled)
+        .filter((account) => scopedAccountIds === null || scopedAccountIds.has(account.id));
+      for (const account of accounts) {
+        await connectors.enqueueSyncTrigger(account.id, "reconciliation");
+      }
+      return {
+        enqueued: accounts.length,
+        readiness: accounts.length === 0 ? ("unavailable" as const) : ("pending" as const),
+      };
+    },
+    stewardship: mailStewardship,
+    workspace: maintenance,
+  });
+  const financeStatus = createFinanceStatusService({
+    assistant,
+    db: dependencies.db,
+    finances,
+    goals: goalService,
+    maintenance,
+    now,
+  });
+  const financeSpending = createFinanceSpendingService({
+    db: dependencies.db,
+    now,
+    readBudgetQualification: baselineQualification.getQualification,
+  });
+  const financeActivity = createFinanceActivityService({
+    db: dependencies.db,
+    cursorSecret: dependencies.config.encryptionKey,
+  });
+  const financeConversationEvidence = createFinanceConversationEvidenceService({
+    db: dependencies.db,
+    cursorSecret: dependencies.config.encryptionKey,
+    now,
+  });
+  const financeMaintenanceExecution = createFinanceMaintenanceExecutionService({
+    db: dependencies.db,
+  });
+  const financeConversationUnread = createFinanceConversationUnreadService({ db: dependencies.db });
+  const financeConversation = createFinanceConversationService({ db: dependencies.db, now });
+  const loadFinanceOnboardingEvidence = createFinanceOnboardingEvidenceLoader({
+    now,
+    onChatFailure: ({ category, durationMs }) =>
+      dependencies.log?.({
+        event: "finance_onboarding_chat_unavailable",
+        category,
+        durationMs,
+        method: "INTERNAL",
+        path: "finance/onboarding/chat-readiness",
+        requestId: randomUUID(),
+        status: 503,
+      }),
+    hasLegacyAccess: async (executor, userId) => {
+      const [grant] = await executor
+        .select({ userId: financeOnboardingLegacyAccess.userId })
+        .from(financeOnboardingLegacyAccess)
+        .where(eq(financeOnboardingLegacyAccess.userId, userId))
+        .limit(1);
+      return grant !== undefined;
+    },
+  });
+  const financeOnboarding = createFinanceOnboardingService({
+    now,
+    repository: createFinanceOnboardingRepository({
+      db: dependencies.db,
+      now,
+      loadEvidence: loadFinanceOnboardingEvidence,
+    }),
+  });
+  const financePosition = createFinancePositionService({ db: dependencies.db, now });
+  const financeChallenges = createFinanceChallengeService({
+    actions: financeActions,
+    db: dependencies.db,
+    finances,
+    now,
+  });
+  const financePeriodReviews = createFinancePeriodReviewService({
+    db: dependencies.db,
+    finances,
+    status: financeStatus,
+  });
+  const financeMaintenance = createFinanceMaintenanceService({
+    actions: financeActions,
+    budget: financeBudgetPolicies,
+    challenge: financeChallenges,
+    finances,
+    maintenance,
+    now,
+    periodReviews: financePeriodReviews,
+    position: financePosition,
+    status: financeStatus,
+  });
+  const canonicalFinanceMaintenance = createFinanceMaintenanceIntentService({
+    db: dependencies.db,
+    maintenance: financeMaintenance,
+    status: financeStatus,
+    recoverHandoff: financeActions.recoverFinanceMaintenanceHandoff,
+    now,
+  });
   const pinterest = createPinterestService({ db: dependencies.db, now });
+  const twilio =
+    dependencies.twilio ??
+    (textingConfig.accountSid && textingConfig.authToken
+      ? createTwilioConnector({
+          accountSid: textingConfig.accountSid,
+          authToken: textingConfig.authToken,
+          messagingServiceSid: textingConfig.messagingServiceSid,
+          verifyServiceSid: textingConfig.verifyServiceSid,
+        })
+      : undefined);
+  const texting = createTextingService({
+    apiBaseUrl: dependencies.config.apiBaseUrl,
+    db: dependencies.db,
+    enabled: textingConfig.enabled,
+    encryptionKey: dependencies.config.encryptionKey,
+    senderPhoneNumber: textingConfig.senderPhoneNumber,
+    ...(twilio ? { twilio } : {}),
+    now,
+  });
+  const textingAgent = createTextingAgentService({
+    encryptionKey: dependencies.config.encryptionKey,
+    db: dependencies.db,
+    enabled: () => textingConfig.enabled,
+    now,
+    texting,
+  });
+  const dispatchTextingAgent = createTextingAgentDispatcher({
+    db: dependencies.db,
+    enabled: () => textingConfig.enabled,
+    now,
+    encryptionKey: dependencies.config.encryptionKey,
+    fetch: dependencies.fetch ?? globalThis.fetch,
+  });
+  const dispatchTextingAgentNotices = createTextingAgentNotices({
+    db: dependencies.db,
+    enabled: () => textingConfig.enabled,
+    now,
+    texting,
+  });
+  const textingRecovery = createTextingRecoveryService({
+    db: dependencies.db,
+    enabled: () => textingConfig.enabled,
+    finance: {
+      inspectSmsReceipt: financeSms.inspectSmsReceipt,
+      executeAnswer: (userId, command) => {
+        const context: ContextualPrincipal = {
+          principal: {
+            actorId: userId,
+            actorType: "user",
+            scopes: new Set(["finances:write"]),
+            userId,
+          },
+          requestId: command.operationId,
+        };
+        return contextualTransaction(dependencies.db, undefined, (tx) =>
+          financeSms.answerSmsWork(command, context, tx),
+        );
+      },
+    },
+    now,
+  });
+  const textingRecoveryDispatcher = createTextingRecoveryDispatcher({
+    db: dependencies.db,
+    recovery: textingRecovery,
+  });
+  const localManagerDemo =
+    qaFixtureClockEnabled(process.env, dependencies.config.databaseUrl) &&
+    ["localhost", "127.0.0.1", "[::1]"].includes(new URL(dependencies.config.appBaseUrl).hostname)
+      ? createLocalManagerDemo(dependencies.db, dependencies.config.encryptionKey, now)
+      : undefined;
+  const dashboardNotices = createDashboardNotices({
+    db: dependencies.db,
+    now,
+    enabled: () => !localManagerDemo && textingConfig.enabled,
+    texting,
+  });
+  const dispatchManagedMailNotices = createManagedMailNoticeDispatcher({
+    db: dependencies.db,
+    now,
+    enabled: () => !localManagerDemo && textingConfig.enabled,
+    origin: dependencies.config.appBaseUrl,
+    texting,
+  });
+  // Looks through Mail run as durable, leased jobs; the 30-second scheduler is authoritative and
+  // a newly queued look only wakes the same single-flight runtime sooner.
+  let financeMailScanRuntime: ReturnType<typeof createTextingRecoveryRuntime<{ claimed: number }>>;
+  const financeMailAccounts = createFinanceMailAccountsService({
+    db: dependencies.db,
+    now,
+    gateway: connectors.mailGateway,
+    wake: () => {
+      dependencies.runtimeLifecycle?.startBackgroundTask("finance-mail-scan", async () => {
+        await financeMailScanRuntime.run();
+      });
+    },
+  });
+  financeMailScanRuntime = createTextingRecoveryRuntime((shouldContinue) =>
+    financeMailAccounts.runDueScans({ continuing: shouldContinue }),
+  );
+  const textingRecoveryRuntime = createTextingRecoveryRuntime(async (shouldContinue) => {
+    await dispatchTextingAgent(shouldContinue);
+    await dispatchTextingAgentNotices(shouldContinue);
+    await dashboardNotices.dispatch(shouldContinue);
+    await dispatchManagedMailNotices(shouldContinue);
+    const result = await textingRecoveryDispatcher.runPass({ shouldContinue });
+    if (result.failed) {
+      throw new Error(`Texting recovery failed for ${result.failed} claims.`);
+    }
+  });
+  const notifications = createNotificationService({
+    db: dependencies.db,
+    resolveWork: resolveFinanceWorks,
+    deliveryEnabled: () => textingConfig.enabled && textingConfig.financeSmsEnabled === true,
+    origin: dependencies.config.appBaseUrl,
+    transport: texting,
+    now,
+  });
+  const pushConfig = dependencies.config.nativePush ?? {
+    enabled: false,
+    teamId: "",
+    keyId: "",
+    privateKey: "",
+    topic: "app.personal-os.mobile",
+    environment: "production" as const,
+  };
+  const nativePush = createNativePushService({
+    appBaseUrl: dependencies.config.appBaseUrl,
+    db: dependencies.db,
+    encryptionKey: dependencies.config.encryptionKey,
+    config: pushConfig,
+    transport: createApnsTransport(pushConfig),
+    ...(dependencies.now ? { now: dependencies.now } : {}),
+  });
+  const nativePushRuntime = createNativePushRuntime({
+    db: dependencies.db,
+    enabled: () => pushConfig.enabled,
+    dispatch: nativePush.dispatch,
+  });
+  const dispatchFinanceNotifications = createFinanceNotificationDispatcher({
+    db: dependencies.db,
+    notifications,
+    enabled: () => textingConfig.enabled && textingConfig.financeSmsEnabled === true,
+  });
+  const dispatchFinanceHosts = createFinanceHostDispatcher({
+    db: dependencies.db,
+    now,
+    encryptionKey: dependencies.config.encryptionKey,
+    fetch: dependencies.fetch ?? globalThis.fetch,
+    ...(dependencies.log ? { log: dependencies.log } : {}),
+  });
+  const dispatchFinanceSmsContext = createFinanceSmsContextDispatcher({
+    db: dependencies.db,
+    enabled: () => textingConfig.enabled && textingConfig.financeSmsEnabled === true,
+    now,
+  });
+  const dispatchFinanceAcknowledgements = createFinanceSmsAcknowledgementDispatcher({
+    db: dependencies.db,
+    recovery: textingRecovery,
+    texting,
+    enabled: () => textingConfig.enabled && textingConfig.financeSmsEnabled === true,
+    now,
+  });
+  const financeNotificationRuntime = createTextingRecoveryRuntime(async (shouldContinue) => {
+    await runFinanceReconciliationStages([
+      { name: "context", run: () => dispatchFinanceSmsContext(shouldContinue) },
+      { name: "acknowledgement", run: () => dispatchFinanceAcknowledgements(shouldContinue) },
+      { name: "host", run: () => dispatchFinanceHosts(shouldContinue) },
+      { name: "notification", run: () => dispatchFinanceNotifications(shouldContinue) },
+    ]);
+  });
 
   app.use("*", async (context, next) => {
     const requestId = context.req.header("x-request-id") ?? randomUUID();
@@ -486,6 +1045,7 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
       allowHeaders: ["Content-Type", "Authorization", "X-Request-Id"],
       allowMethods: ["DELETE", "GET", "OPTIONS", "PATCH", "POST", "PUT"],
       credentials: true,
+      exposeHeaders: ["X-Knowledge-Receipt-Version"],
       origin: dependencies.config.allowedOrigins,
     }),
   );
@@ -510,13 +1070,18 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
   app.use("/v1/auth/password-reset", rateLimitAuth);
   app.use("/v1/auth/email-verification/confirm", rateLimitAuth);
 
+  const desktopRelease = createDesktopReleaseService(
+    dependencies.config.apiBaseUrl,
+    undefined,
+    dependencies.log,
+  );
+  app.get("/v1/desktop-release", async (context) => context.json(await desktopRelease()));
+
   app.get("/health/live", (context) => context.json({ status: "ok" }));
   app.get("/health/ready", async (context) => {
     await dependencies.db.execute(sql`select 1`);
-    if (dependencies.runtimeLifecycle) {
-      context.header("X-Ilo-Drain-Protocol", "quiesce-v1");
-    }
-    return context.json({ status: "ready" });
+    context.header("Cache-Control", "no-store");
+    return context.json(readinessPayload());
   });
   app.get("/openapi.json", (context) =>
     context.json(createOpenApiDocument(dependencies.config.apiBaseUrl)),
@@ -685,7 +1250,7 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
       ? authorization.slice(8)
       : getCookie(context, dependencies.config.sessionCookieName);
     if (!token)
-      throw new AppError("unauthorized", "Sign in to ilo before authorizing an MCP client.");
+      throw new AppError("unauthorized", "Sign in to nohmi before authorizing an MCP client.");
     const principal = await auth.authenticateSession(token);
     if (!(await auth.getUser(principal.userId)).emailVerified)
       throw new AppError("forbidden", "Verify your email before authorizing an MCP client.");
@@ -708,35 +1273,21 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
   });
   app.get("/oauth/authorize", async (context) => {
     const query = oauthAuthorizeSchema.parse(context.req.query());
-    if (
-      query.resource !==
-      (dependencies.config.mcpResourceUrl ?? `${dependencies.config.apiBaseUrl}/mcp`)
-    )
-      throw new AppError(
-        "invalid_request",
-        "This authorization server only issues tokens for the ilo MCP resource.",
-      );
+    const grant = oauthForResource(query.resource);
     await oauthSession(context);
-    const client = await oauth.getAuthorizationClient(query.client_id, query.redirect_uri);
-    const scopes = oauth.parseScopes(query.scope);
+    const client = await grant.getAuthorizationClient(query.client_id, query.redirect_uri);
+    const scopes = grant.parseScopes(query.scope);
     return context.html(oauthConsentPage({ clientName: client.name, query, scopes }));
   });
   app.post("/oauth/authorize", async (context) => {
     const input = oauthAuthorizeSchema.parse(await context.req.parseBody());
-    if (
-      input.resource !==
-      (dependencies.config.mcpResourceUrl ?? `${dependencies.config.apiBaseUrl}/mcp`)
-    )
-      throw new AppError(
-        "invalid_request",
-        "This authorization server only issues tokens for the ilo MCP resource.",
-      );
+    const grant = oauthForResource(input.resource);
     const principal = await oauthSession(context);
-    const code = await oauth.authorize({
+    const code = await grant.authorize({
       clientId: input.client_id,
       codeChallenge: input.code_challenge,
       redirectUri: input.redirect_uri,
-      scopes: oauth.parseScopes(input.scope),
+      scopes: grant.parseScopes(input.scope),
       userId: principal.userId,
     });
     const redirect = new URL(input.redirect_uri);
@@ -749,7 +1300,7 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
     const grant = String(input.grant_type ?? "");
     if (grant === "authorization_code")
       return context.json(
-        await oauth.exchangeCode({
+        await oauthForResource(input.resource).exchangeCode({
           clientId: String(input.client_id),
           code: String(input.code),
           codeVerifier: String(input.code_verifier),
@@ -759,7 +1310,7 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
       );
     if (grant === "refresh_token")
       return context.json(
-        await oauth.refresh({
+        await oauthForResource(input.resource).refresh({
           clientId: String(input.client_id),
           refreshToken: String(input.refresh_token),
           resource: String(input.resource),
@@ -774,9 +1325,19 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
     if (authorization?.startsWith("Bearer ")) {
       const audience = context.req.header("x-personal-os-mcp-resource");
       const internalKey = context.req.header("x-personal-os-mcp-key");
+      if (
+        audience === textingResource &&
+        (!internalKey || internalKey !== dependencies.config.mcpInternalSecret)
+      ) {
+        throw new AppError("unauthorized", "The texting connector could not be authenticated.");
+      }
       principal = await auth.authenticateAccessToken(
         authorization.slice(7),
-        audience && internalKey === dependencies.config.mcpInternalSecret ? audience : undefined,
+        audience && internalKey && internalKey === dependencies.config.mcpInternalSecret
+          ? audience
+          : undefined,
+        context.get("requestId"),
+        audience === textingResource,
       );
     } else if (authorization?.startsWith("Session ")) {
       principal = await auth.authenticateSession(authorization.slice(8));
@@ -803,8 +1364,39 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
   app.use("/v1/invitations", authenticate, requireHuman);
   app.use("/v1/reminders/*", authenticate);
   app.use("/v1/reminders", authenticate);
+  app.use("/v1/task-lists/*", authenticate);
+  app.use("/v1/task-lists", authenticate);
+  app.use("/v1/task-projects/*", authenticate);
+  app.use("/v1/task-projects", authenticate);
   app.use("/v1/tasks/*", authenticate);
   app.use("/v1/tasks", authenticate);
+  app.use("/v1/task-workspace", authenticate);
+  for (const path of [
+    "/v1/shared-projects",
+    "/v1/shared-projects/*",
+    "/v1/shared-tasks/*",
+    "/v1/project-invites",
+    "/v1/project-invites/*",
+    "/v1/friends",
+    "/v1/friends/*",
+  ]) {
+    app.use(path, authenticate);
+  }
+  app.use("/v1/workspaces/*", authenticate);
+  // A client cache must never serve another session's private dashboard, decisions or chat.
+  for (const prefix of ["/v1/manager/*", "/v1/today/*", "/v1/decisions/*"]) {
+    app.use(
+      prefix,
+      async (c, next) => {
+        c.header("Cache-Control", "no-store");
+        await next();
+      },
+      authenticate,
+    );
+  }
+
+  app.use("/v1/texting/*", authenticate);
+  app.use("/v1/texting", authenticate);
   app.use("/v1/calendars/*", authenticate);
   app.use("/v1/calendars", authenticate);
   app.use("/v1/events/*", authenticate);
@@ -812,10 +1404,24 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
   app.use("/v1/mail/*", authenticate);
   app.use("/v1/goals/*", authenticate);
   app.use("/v1/goals", authenticate);
+  const authenticateKnowledge: MiddlewareHandler<AppEnv> = async (context, next) => {
+    context.header("Cache-Control", "no-store");
+    return authenticate(context, next);
+  };
+  // Hono's `/v1/knowledge/*` also matches the collection itself; one registration authenticates
+  // each request once.
+  app.use("/v1/knowledge/*", authenticateKnowledge);
+  app.use("/v1/rituals", authenticate);
+  app.use("/v1/rituals/*", authenticate);
   app.use("/v1/motives/*", authenticate);
   app.use("/v1/motives", authenticate);
+  app.use("/v1/agent-accounts", authenticate);
+  app.use("/v1/agent-accounts/*", authenticate);
+  app.use("/v1/automation-hosts", authenticate);
+  app.use("/v1/automation-hosts/*", authenticate);
   app.use("/v1/finances/*", authenticate);
   app.use("/v1/finances", authenticate);
+  app.use("/v1/native-push/*", authenticate, requireHuman);
   app.use("/v1/mailboxes", authenticate);
   app.use("/v1/audit", authenticate, requireScope("audit:read"));
   app.use("/v1/daily-brief", authenticate, requireScope("automations:read"));
@@ -827,12 +1433,55 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
       throw new AppError("forbidden", "Verify your email before connecting an account.");
     await next();
   };
-  app.use("/v1/connectors", authenticate, requireHuman);
-  app.use("/v1/connectors/*", authenticate, requireHuman);
+  app.use("/v1/connectors", authenticate, async (context, next) => {
+    if (context.get("principal").actorType === "agent")
+      for (const scope of ["mail:read", "calendar:read", "reminders:read"] as const)
+        await requireScope(scope)(context, async () => {});
+    await next();
+  });
+  app.use("/v1/connectors/*", authenticate, async (context, next) => {
+    if (context.req.method === "GET" && context.req.path === "/v1/connectors") {
+      await next();
+      return;
+    }
+    const sharedMutation =
+      (context.req.method === "DELETE" && /^\/v1\/connectors\/[^/]+$/.test(context.req.path)) ||
+      (context.req.method === "POST" && /^\/v1\/connectors\/[^/]+\/sync$/.test(context.req.path));
+    if (sharedMutation) {
+      await requireWorkspaceSourceExecution(dependencies.db, context.get("principal"), now());
+      await next();
+    } else await requireHuman(context, next);
+  });
   app.use("/v1/connectors/google/start", requireVerifiedEmail);
   app.use("/v1/connectors/icloud", requireVerifiedEmail);
+  const rateLimitMailServer: MiddlewareHandler<AppEnv> = async (context, next) => {
+    const result = mailServerRateLimiter.check(context.get("principal").userId);
+    if (!result.allowed) {
+      context.header("retry-after", String(result.retryAfterSeconds));
+      throw new AppError(
+        "rate_limited",
+        "Too many mail server checks. Try again in a few minutes.",
+      );
+    }
+    await next();
+  };
+  for (const path of ["/v1/connectors/imap", "/v1/connectors/imap/test"]) {
+    app.use(path, requireVerifiedEmail);
+    app.use(path, rateLimitMailServer);
+  }
   app.use("/v1/x-bookmarks", authenticate);
   app.use("/v1/x-bookmarks/*", authenticate);
+  app.use("/v1/desktop/activity", authenticate, requireHuman);
+  app.get("/v1/desktop/activity", async (context) => {
+    const query = desktopActivityQuerySchema.parse(context.req.query());
+    return context.json(
+      await createDesktopActivityService(dependencies.db).list(
+        context.get("principal").userId,
+        query.cursor,
+        query.limit,
+      ),
+    );
+  });
   app.use("/v1/pinterest", authenticate, requireHuman);
   app.use("/v1/pinterest/*", authenticate, requireHuman);
 
@@ -897,9 +1546,15 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
     ),
   );
 
-  app.get("/v1/sessions", async (context) =>
-    context.json({ sessions: await auth.listSessions(context.get("principal").userId) }),
-  );
+  app.get("/v1/sessions", async (context) => {
+    const authorization = context.req.header("authorization");
+    const token = authorization?.startsWith("Session ")
+      ? authorization.slice(8)
+      : getCookie(context, dependencies.config.sessionCookieName);
+    return context.json({
+      sessions: await auth.listSessions(context.get("principal").userId, token),
+    });
+  });
   app.delete("/v1/sessions/:id", async (context) => {
     await auth.revokeSession(context.get("principal").userId, context.req.param("id"));
     return context.body(null, 204);
@@ -918,11 +1573,30 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
     await auth.revokeAccessToken(context.get("principal").userId, context.req.param("id"));
     return context.body(null, 204);
   });
-  app.get("/v1/oauth/clients", async (context) =>
-    context.json({ clients: await oauth.listAuthorizedClients(context.get("principal").userId) }),
-  );
+  app.get("/v1/oauth/clients", async (context) => {
+    const owner = context.get("principal").userId;
+    const [general, texting] = await Promise.all([
+      oauth.listAuthorizedClients(owner),
+      textingOAuth.listAuthorizedClients(owner),
+    ]);
+    return context.json({
+      clients: [
+        ...general,
+        ...texting.map((client) => ({
+          ...client,
+          id: `texting:${client.id}`,
+          name: `${client.name} · nohmi Texting`,
+        })),
+      ],
+    });
+  });
   app.delete("/v1/oauth/clients/:id", async (context) => {
-    await oauth.revokeAuthorizedClient(context.get("principal").userId, context.req.param("id"));
+    const id = context.req.param("id");
+    const dedicated = id.startsWith("texting:");
+    await (dedicated ? textingOAuth : oauth).revokeAuthorizedClient(
+      context.get("principal").userId,
+      dedicated ? id.slice("texting:".length) : id,
+    );
     return context.body(null, 204);
   });
 
@@ -957,11 +1631,23 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
     );
     return context.json({ account: { accountId: result.accountId, email: result.email } }, 201);
   });
+  app.post("/v1/connectors/imap/test", async (context) => {
+    await connectors.testImap(await parseBody(context, connectImapInputSchema));
+    return context.json({ ok: true });
+  });
+  app.post("/v1/connectors/imap", async (context) => {
+    const result = await connectors.connectImap(
+      context.get("principal").userId,
+      await parseBody(context, connectImapInputSchema),
+    );
+    return context.json({ account: { accountId: result.accountId, email: result.email } }, 201);
+  });
   app.post("/v1/connectors/:id/sync", async (context) =>
     context.json({
       result: await connectors.syncAccount(
         context.get("principal").userId,
         context.req.param("id"),
+        { context: mutationContext(context) },
       ),
     }),
   );
@@ -970,6 +1656,7 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
       context.get("principal").userId,
       context.req.param("id"),
       context.get("requestId"),
+      context.get("principal"),
     );
     return context.body(null, 204);
   });
@@ -1013,7 +1700,7 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
   app.get("/v1/pinterest/pins", async (context) => {
     const query = pinterestPinsQuerySchema.parse(context.req.query());
     return context.json({
-      pins: await pinterest.pins(context.get("principal").userId, query.limit),
+      pins: await pinterest.pins(context.get("principal").userId, query.limit, query.planningDate),
     });
   });
   app.patch("/v1/pinterest", async (context) =>
@@ -1061,38 +1748,209 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
     });
   });
 
-  registerMailRoutes({ app, mail, mutationContext });
+  registerSpecialistRequests(app, dependencies.db, now);
+  registerWeeklyReview(app, dependencies.db, now, tasks);
+  registerScheduleProposals(app, { db: dependencies.db, calendar, tasks, now });
+  registerDecisionDeferrals(app, dependencies.db, now);
+  registerTodayDashboard(
+    app,
+    dependencies.db,
+    now,
+    localManagerDemo?.notifyDashboard ?? dashboardNotices.enqueue,
+  );
+  const agentAccounts = createAgentAccountService({ db: dependencies.db, now });
+  const financeGlance = createFinanceGlanceService({ db: dependencies.db, now, budgets: finances });
+  registerTodayGlance(app, {
+    getTimeZone: async (userId) => (await auth.getUser(userId)).planningTimezone,
+    glance: createTodayGlanceWiring({
+      agentAccounts,
+      calendar,
+      db: dependencies.db,
+      financeGlance,
+      finances,
+      log: dependencies.log,
+      mail,
+      now,
+      reminders,
+      tasks,
+    }),
+  });
+  registerWorkspaceSearchRoutes({
+    app,
+    now,
+    db: dependencies.db,
+    mutationContext,
+    workItems: agentAccessWorkItems,
+  });
+  const knowledgeContext = createKnowledgeContextService(knowledgeRetrieval);
+  // A memory failure never fails maintenance: the section reads as null and is logged.
+  const workflowMemory = createKnowledgeWorkflowMemory({
+    context: knowledgeContext,
+    log: dependencies.log,
+  });
+  registerMailRoutes({ app, db: dependencies.db, mail, mutationContext });
+  registerManagedMailHostRoutes(app, managedMailHosts);
+  registerMailStewardshipRoutes({
+    app,
+    db: dependencies.db,
+    maintenance: mailMaintenance,
+    mutationContext,
+    stewardship: mailStewardship,
+    workflowMemory,
+  });
 
   registerAssistantRoutes({
     workItems: agentAccessWorkItems,
     app,
     assistant,
     connectionGuide: agentConnectionGuide,
+    executionPolicy,
     mutationContext,
   });
 
+  registerKnowledgeRoutes({
+    app,
+    knowledge: createKnowledgeRecordService(knowledgePersistence),
+    lifecycle: createKnowledgeLifecycleService(knowledgePersistence),
+    search: createKnowledgeSearchService(knowledgeRetrieval),
+    context: knowledgeContext,
+    export: createKnowledgeExportService(knowledgeRetrieval),
+    tags: knowledgeTags,
+  });
   registerGoalsRoutes({ app, goals: goalService, mutationContext });
+  registerRitualRoutes({
+    app,
+    rituals: createRitualService({ db: dependencies.db, now }),
+    mutationContext,
+  });
 
-  registerFinanceRoutes({ app, finances, mutationContext });
+  registerFinanceAttentionRoutes({
+    app,
+    attention: createFinanceAttentionService({ db: dependencies.db, now }),
+    opening: createFinanceOpeningPositionService({ db: dependencies.db, now }),
+    refresh: financeEvidenceRefresh,
+  });
+  registerFinanceRoutes({
+    reviewBacklog: createFinanceReviewBacklogService(dependencies.db, { now }),
+    reviewBatches: financeReviewBatches,
+    actions: financeActions,
+    app,
+    db: dependencies.db,
+    financeChallenges,
+    financeBudgetPolicies,
+    baselineQualification,
+    contextualQuestions: financeContextualQuestions,
+    canonicalFinanceMaintenance,
+    financeMaintenance,
+    financePeriodReviews,
+    financePlaybook,
+    financePosition,
+    financeSpending,
+    financeStatus,
+    finances,
+    mutationContext,
+    workflowMemory,
+  });
+
+  registerFinanceConversationRoutes({ app, conversation: financeConversation });
+  registerFinanceMaintenanceExecutionRoutes({ app, execution: financeMaintenanceExecution });
+  registerFinanceConversationUnreadRoutes({ app, unread: financeConversationUnread });
+  registerFinanceConversationEvidenceRoutes({ app, evidence: financeConversationEvidence });
+  registerFinanceOnboardingRoutes({
+    app,
+    onboarding: financeOnboarding,
+    authorize: (context) =>
+      loadFinanceAuthorization({
+        db: dependencies.db,
+        principal: context.get("principal"),
+        requestId: context.get("requestId"),
+      }),
+  });
+  registerFinanceSetupDraftRoutes({
+    app,
+    setup: createFinanceSetupDraftService({ db: dependencies.db, now }),
+    authorize: (context) =>
+      loadFinanceAuthorization({
+        db: dependencies.db,
+        principal: context.get("principal"),
+        requestId: context.get("requestId"),
+      }),
+  });
+  registerFinanceGlanceRoutes({
+    app,
+    glance: financeGlance,
+  });
+  registerFinanceSetupMailAccountRoutes({
+    app,
+    mailAccounts: financeMailAccounts,
+    authorize: (context) =>
+      loadFinanceAuthorization({
+        db: dependencies.db,
+        principal: context.get("principal"),
+        requestId: context.get("requestId"),
+      }),
+  });
+  registerFinanceActivityRoutes({ app, activity: financeActivity });
 
   registerReminderRoutes({ app, mutationContext, reminders });
 
-  registerTaskRoutes({ app, mutationContext, tasks });
+  registerTaskListRoutes({ app, mutationContext, taskLists });
 
-  registerCalendarRoutes({ app, calendar, mutationContext });
+  registerTaskProjectRoutes({ app, mutationContext, taskProjects });
+
+  registerTaskRoutes({ app, mutationContext, tasks });
+  registerSharingRoutes({ app, mutationContext, sharing });
+  registerTaskWorkspaceRoutes({ app, taskWorkspace });
+
+  registerCalendarRoutes({
+    app,
+    calendar,
+    mutationContext,
+    stewardship: calendarStewardship,
+    today: calendarToday,
+  });
+
+  registerTextingRoutes({
+    app,
+    apiBaseUrl: dependencies.config.apiBaseUrl,
+    texting,
+    ...(twilio ? { validateWebhook: twilio.validateWebhook } : {}),
+  });
+  registerTextingRecoveryRoutes({ app, recovery: textingRecovery });
+  registerTextingAgentRoutes(app, textingAgent);
+  registerManagerConversationRoutes(app, {
+    mail: managedMailHosts,
+    texting,
+    agent: textingAgent,
+    ...(localManagerDemo ? { local: localManagerDemo } : {}),
+  });
+  registerAgentAccountRoutes({
+    app,
+    accounts: agentAccounts,
+  });
+  registerAutomationHostRoutes({
+    app,
+    hosts: createAutomationHostService({
+      db: dependencies.db,
+      now,
+      encryptionKey: dependencies.config.encryptionKey,
+    }),
+  });
+  registerNotificationRoutes({ app, notifications });
+  registerNativePushRoutes(app, nativePush);
 
   app.get("/v1/audit", async (context) => {
     const query = auditQuerySchema.parse(context.req.query());
-    return context.json({ events: await audit.list(context.get("principal").userId, query.limit) });
+    return context.json({ events: await audit.list(context.get("principal"), query.limit) });
   });
 
   async function sendEmailVerification(emailAddress: string, userId: string): Promise<void> {
     const token = await auth.createEmailVerificationToken(userId);
     const url = `${dependencies.config.appBaseUrl}/?verifyEmail=${encodeURIComponent(token)}`;
     await email.send({
-      html: `<p>Confirm your email address for ilo:</p><p><a href="${url}">Confirm email</a></p>`,
-      subject: "Confirm your ilo email",
-      text: `Confirm your ilo email: ${url}`,
+      html: `<p>Confirm your email address for nohmi:</p><p><a href="${url}">Confirm email</a></p>`,
+      subject: "Confirm your nohmi email",
+      text: `Confirm your nohmi email: ${url}`,
       to: emailAddress,
     });
   }
@@ -1100,14 +1958,59 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
   async function sendPasswordReset(emailAddress: string, token: string): Promise<void> {
     const url = `${dependencies.config.appBaseUrl}/?resetPassword=${encodeURIComponent(token)}`;
     await email.send({
-      html: `<p>Reset your ilo password:</p><p><a href="${url}">Reset password</a></p>`,
-      subject: "Reset your ilo password",
-      text: `Reset your ilo password: ${url}`,
+      html: `<p>Reset your nohmi password:</p><p><a href="${url}">Reset password</a></p>`,
+      subject: "Reset your nohmi password",
+      text: `Reset your nohmi password: ${url}`,
       to: emailAddress,
     });
   }
 
   return Object.assign(app, {
+    runTextingRecovery() {
+      return textingRecoveryRuntime.run();
+    },
+    runFinanceNotifications() {
+      return financeNotificationRuntime.run();
+    },
+    /** Purges memory past its Trash retention at most every six hours. A failed pass retries
+     * on the next scheduler tick. */
+    async runKnowledgePurge() {
+      const startedAt = now().getTime();
+      // One pass at a time: a tick that arrives while the previous pass runs leaves it alone.
+      if (knowledgePurgeRunning || startedAt - knowledgePurgedAt < knowledgePurgeIntervalMs) return;
+      knowledgePurgeRunning = true;
+      try {
+        const signal = dependencies.runtimeLifecycle?.signal;
+        for (let batch = 0; batch < 10 && !signal?.aborted; batch++) {
+          const { selected } = await knowledgePurge.purgeExpired({
+            limit: knowledgePurgeBatchSize,
+            ...(signal ? { signal } : {}),
+          });
+          // A short selection means nothing past retention remained when this batch began.
+          if (selected < knowledgePurgeBatchSize && !signal?.aborted) {
+            knowledgePurgedAt = startedAt;
+            break;
+          }
+        }
+      } finally {
+        knowledgePurgeRunning = false;
+      }
+    },
+    dispatchNativePush() {
+      return nativePushRuntime.run();
+    },
+    runFinanceMailScans() {
+      return financeMailScanRuntime.run();
+    },
+    quiesceTextingRecovery() {
+      financeMailScanRuntime.quiesce();
+      nativePushRuntime.quiesce();
+      financeNotificationRuntime.quiesce();
+      textingRecoveryRuntime.quiesce();
+    },
+    async backfillFinanceProviderItems() {
+      return financeProviderItems.backfillLegacyItems();
+    },
     async backfillFinanceCashflowInsights() {
       return finances.backfillCashflowInsights();
     },
@@ -1133,6 +2036,28 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
         });
         throw error;
       });
+    },
+    async dispatchMailIngestOutbox() {
+      const signal = dependencies.runtimeLifecycle?.signal;
+      return drainMailIngestOutbox({
+        consumers: dependencies.mailIngestConsumers ?? [],
+        db: dependencies.db,
+        log: (entry) =>
+          dependencies.log?.({
+            code: entry.code,
+            durationMs: 0,
+            event: entry.code,
+            method: "SCHEDULER",
+            path: "/internal/mail/ingest-outbox/dispatch",
+            requestId: randomUUID(),
+            status: 500,
+          }),
+        now,
+        ...(signal ? { signal } : {}),
+      });
+    },
+    async dispatchDueMailMaintenance() {
+      await mailMaintenance.dispatchDue(5);
     },
     async syncDueConnectors() {
       const observeFreshness = async () => {
@@ -1207,7 +2132,34 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
       }
     },
     async syncDueFinances() {
-      return finances.syncDuePlaidAccounts();
+      const startedAt = Date.now();
+      try {
+        try {
+          return await finances.syncDuePlaidAccounts();
+        } finally {
+          await financeEvidenceRefresh.reconcilePending();
+        }
+      } catch {
+        dependencies.log?.({
+          code: "finance_sync_scheduler_failed",
+          durationMs: Date.now() - startedAt,
+          event: "connector_sync_failed",
+          method: "SCHEDULER",
+          path: "/internal/finances/sync",
+          provider: "plaid",
+          requestId: randomUUID(),
+          status: 500,
+        });
+        throw new Error("Scheduled Finance synchronization failed.");
+      }
+    },
+    async dispatchDueFinanceMaintenance() {
+      await runFinanceMaintenanceTick({
+        recoverAcceptedWork: () => canonicalFinanceMaintenance.recoverAcceptedWork(),
+        dispatchDue: () => financeMaintenance.dispatchDue(5),
+        processApprovedBatches: () => financeReviewBatches.processApproved(),
+        log: dependencies.log,
+      });
     },
   });
 }
@@ -1241,16 +2193,37 @@ function escapeHtml(value: string): string {
 }
 
 const oauthScopeLabels: Record<string, string> = {
-  "audit:read": "Read Ilo activity history",
+  "knowledge:read": "Read memory",
+  "knowledge:write": "Save memory",
+  "mail:execute":
+    "With review bypass enabled, send exact saved drafts, activate reviewed rules, reconcile delivery, and manage Mail stewardship and preferences. Combined Mail, Calendar, and Tasks execution grants also permit source sync and disconnection. Sending cannot be undone.",
+  "finances:execute":
+    "With review bypass enabled, activate inspected budgets and guidance, manage policies, accounts, reviews, bank sync, host recovery and Finance preferences.",
+  "calendar:execute":
+    "With review bypass enabled, manage Calendar workspace preferences and, with Mail and Tasks execution grants, sync or disconnect shared sources.",
+  "tasks:execute":
+    "With review bypass enabled, manage Tasks workspace preferences and, with Mail and Calendar execution grants, sync or disconnect shared sources.",
+  "texting:read": "Read Texting and notification status",
+  "texting:write": "Manage Texting messages",
+  "texting:execute":
+    "With review bypass enabled, manage notification preferences and disconnect the verified Texting destination, without widening the global disclosure ceiling.",
+  "audit:read": "Read nohmi activity history",
+  "today:read": "Read your daily dashboard and manager summaries",
+  "today:delegate": "Exchange prompts and replies with workspace specialists",
+  "today:publish": "Publish your daily dashboard and manager summaries",
   "automations:read": "Read the generated daily brief",
   "automations:write": "Legacy automation access (inactive)",
   "bookmarks:read": "Read synchronized bookmarks",
   "calendar:read": "Read calendars and events",
   "calendar:write": "Create and manage events",
   "finances:read": "Read sensitive financial accounts, balances, and activity",
-  "finances:write": "Save Finance setup guidance drafts",
+  "finances:write": "Update Finance ledger records, financial profile, and monthly budget plans",
+  "finances:maintain":
+    "Maintain Finances: create a durable Finance maintenance run that can use provider synchronization and rule-approved categorization and reconciliation; questions and approvals stay pending rather than guessed.",
   "goals:read": "Read goals and motives",
   "goals:write": "Manage goals and motives",
+  "tracking:read": "Read private ritual responses",
+  "tracking:write": "Manage rituals and responses",
   "mail:read": "Read connected mail",
   "mail:write": "Manage mail and approved Mail rules",
   "reminders:read": "Read reminders",
@@ -1258,6 +2231,17 @@ const oauthScopeLabels: Record<string, string> = {
   "tasks:read": "Read tasks",
   "tasks:write": "Create and manage tasks",
 };
+
+/** One consent line per scope, except that both memory scopes share one line. */
+function oauthConsentLines(scopes: string[]): string[] {
+  const bothMemory = scopes.includes("knowledge:read") && scopes.includes("knowledge:write");
+  return scopes.flatMap((scope) => {
+    if (bothMemory && scope === "knowledge:write") return [];
+    if (bothMemory && scope === "knowledge:read")
+      return ["Memory: read and save what nohmi knows about you"];
+    return [oauthScopeLabels[scope] ?? scope];
+  });
+}
 
 function oauthConsentPage({
   clientName,
@@ -1285,7 +2269,7 @@ function oauthConsentPage({
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Authorize ${escapeHtml(clientName)} · Ilo</title>
+  <title>Authorize ${escapeHtml(clientName)} · nohmi</title>
   <style>
     :root {
       color: #252524;
@@ -1474,16 +2458,18 @@ function oauthConsentPage({
 </head>
 <body>
   <main class="oauth-page">
-    <p class="oauth-brand"><span aria-hidden="true" class="oauth-brand__mark"></span>ilo</p>
+    <p class="oauth-brand"><span aria-hidden="true" class="oauth-brand__mark"></span>nohmi</p>
     <section aria-labelledby="consent-title" class="oauth-card">
       <header class="oauth-header">
         <p class="oauth-eyebrow">Agent access</p>
         <h1 id="consent-title">Connect ${escapeHtml(clientName)}</h1>
-        <p class="oauth-intro">This agent host is requesting access to your Ilo account. Connected provider credentials remain inside Ilo.</p>
+        <p class="oauth-intro">This agent host is requesting access to your nohmi account. Connected provider credentials remain inside nohmi.</p>
       </header>
       <section aria-labelledby="permissions-title" class="oauth-permissions">
         <h2 id="permissions-title">Requested access</h2>
-        <ul>${scopes.map((scope) => `<li>${escapeHtml(oauthScopeLabels[scope] ?? scope)}</li>`).join("")}</ul>
+        <ul>${oauthConsentLines(scopes)
+          .map((line) => `<li>${escapeHtml(line)}</li>`)
+          .join("")}</ul>
       </section>
       <form class="oauth-actions" method="post">
         ${Object.entries(fields)

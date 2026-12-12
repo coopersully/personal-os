@@ -13,6 +13,7 @@ import {
   financeCategories,
   financeCategoryRules,
   financeClassificationDecisions,
+  financeEconomicEvents,
   financeIncomeStreams,
   financeMaintenanceCandidateItems,
   financeMaintenanceCandidates,
@@ -23,6 +24,7 @@ import {
   financeReimbursementMatches,
   financeReimbursements,
   financeTransactionAllocations,
+  financeTransactionRelationships,
   financeTransactions,
   goals,
   migrateDatabase,
@@ -36,6 +38,7 @@ import {
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import { and, desc, eq, inArray } from "drizzle-orm";
 import { financeCandidateEffectKey } from "./finance/candidate-effect-receipt.js";
+import { reimbursementAnswerContext } from "./finance/reimbursement-question.js";
 import { previewRule } from "./finance/rule-preview.js";
 import { financeCandidateActionFingerprint } from "./finance-action-identity.js";
 import type { SupportedActionKind } from "./finance-action-service.js";
@@ -6423,6 +6426,150 @@ describe.sequential("finance action service", () => {
     ).resolves.toHaveLength(1);
   });
 
+  it.each([
+    "received",
+    "partially_cancelled",
+    "replaced",
+    "linked",
+  ] as const)("keeps an expense question from replacing a reserved purchase (%s)", async (kind) => {
+    const db = database.db;
+    const [account] = await db
+      .insert(financeAccounts)
+      .values({
+        institution: "Bank",
+        name: "Checking",
+        provider: "manual",
+        status: "manual",
+        currencyCode: "USD",
+        userId,
+      })
+      .returning();
+    const [category] = await db
+      .insert(financeCategories)
+      .values({
+        name: `Shared ${kind}`,
+        group: "Spending",
+        slug: `shared-${crypto.randomUUID()}`,
+        userId,
+      })
+      .returning();
+    if (!account || !category) throw new Error("Account unavailable.");
+    const posting = {
+      userId,
+      accountId: account.id,
+      categoryId: category.id,
+      amount: 10000,
+      merchant: "Train",
+      transactionDate: "2026-08-17",
+      currencyCode: "USD",
+    };
+    const [expense, credit] = await db
+      .insert(financeTransactions)
+      .values([
+        { ...posting, direction: "expense" },
+        { ...posting, direction: "income" },
+      ])
+      .returning();
+    if (!expense || !credit) throw new Error("Source unavailable.");
+    const allocationInput = {
+      amount: 10000,
+      userId,
+      categoryId: category.id,
+      allocationOrder: 0,
+      transactionId: expense.id,
+      treatment: "reimbursable" as const,
+    };
+    const [original] = await db
+      .insert(financeTransactionAllocations)
+      .values(allocationInput)
+      .returning();
+    if (!original) throw new Error("No allocation.");
+    let selected = original;
+    if (kind === "linked") {
+      const [event] = await db
+        .insert(financeEconomicEvents)
+        .values({ userId, kind: "refund", stableKey: expense.id })
+        .returning();
+      if (!event) throw new Error("No event.");
+      await db.insert(financeTransactionRelationships).values({
+        userId,
+        economicEventId: event.id,
+        relationship: "refund",
+        transactionIds: [expense.id, credit.id],
+        rationale: "Returned ticket",
+        provenance: { actorId: userId, actorType: "user", requestId: crypto.randomUUID() },
+      });
+    } else {
+      const partial = kind === "partially_cancelled";
+      const receivedAmount = partial ? 5000 : 10000;
+      const [claim] = await db
+        .insert(financeReimbursements)
+        .values({
+          userId,
+          allocationId: original.id,
+          expectedAmount: 10000,
+          receivedAmount,
+          status: partial ? "cancelled" : "received",
+          cancelledAt: partial ? now : null,
+          rationale: "Refunded",
+        })
+        .returning();
+      if (!claim) throw new Error("No reimbursement.");
+      await db.insert(financeReimbursementMatches).values({
+        userId,
+        reimbursementId: claim.id,
+        creditTransactionId: credit.id,
+        amount: receivedAmount,
+        rationale: "Returned",
+      });
+      if (kind === "replaced") {
+        await db
+          .update(financeTransactionAllocations)
+          .set({ state: "invalidated", invalidatedAt: now })
+          .where(eq(financeTransactionAllocations.id, original.id));
+        const [next] = await db
+          .insert(financeTransactionAllocations)
+          .values(allocationInput)
+          .returning();
+        if (!next) throw new Error("No replacement.");
+        selected = next;
+      }
+    }
+    const candidate = { allocationIds: [selected.id], transactionId: expense.id };
+    const question = await storeReimbursementQuestion(database, {
+      userId,
+      accountId: account.id,
+      transaction: expense,
+      candidate,
+    });
+    const service = createFinanceActionService({
+      db,
+      finances: createFinanceService({ db, now: () => now }),
+      now: () => now,
+    });
+    await expect(reimbursementAnswerContext(db, userId, candidate)).resolves.toBeUndefined();
+    await expect(
+      service.answerQuestion(
+        question.id,
+        JSON.stringify({
+          answer: {
+            kind: "reimbursable",
+            amount: 100,
+            payer: "Alex",
+            dueDate: null,
+            rationale: "Shared ride",
+          },
+        }),
+        { principal: user(userId), requestId: crypto.randomUUID() },
+      ),
+    ).resolves.toMatchObject({ status: "needs_input" });
+    expect(
+      await db.query.financeTransactionAllocations.findFirst({
+        where: eq(financeTransactionAllocations.id, selected.id),
+      }),
+    ).toMatchObject({ state: "active" });
+  });
+
   it("keeps stale and contradictory maintenance reimbursement evidence recoverable", async () => {
     await database.db
       .insert(executionPolicySettings)
@@ -7008,6 +7155,25 @@ describe.sequential("finance action service", () => {
       { receivedAmount: 3_000, status: "partially_received" },
       { receivedAmount: 4_000, status: "partially_received" },
     ]);
+    const repeatedCandidate = { reimbursementIds: [first.id, second.id], transactionId: credit.id };
+    const repeated = await storeReimbursementQuestion(database, {
+      accountId: account.id,
+      candidate: repeatedCandidate,
+      transaction: credit,
+      userId,
+    });
+    await expect(
+      reimbursementAnswerContext(database.db, userId, repeatedCandidate),
+    ).resolves.toMatchObject({ claims: [] });
+    await expect(
+      service.answerQuestion(
+        repeated.id,
+        JSON.stringify({
+          answer: { kind: "match", matches: [{ amount: 10, reimbursementId: first.id }] },
+        }),
+        { principal: agent(userId, "maintenance-answerer"), requestId: "repeated-credit-pair" },
+      ),
+    ).resolves.toMatchObject({ status: "needs_input" });
     const [unrelated] = await database.db
       .insert(financeTransactions)
       .values({

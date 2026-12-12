@@ -9,6 +9,8 @@ import {
 import { type FinanceQuestion, idSchema } from "@personal-os/domain";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { z } from "zod";
+import { receiptEligibility } from "../finance-reimbursement-eligibility.js";
+import { reservedLedgerTransactions } from "./ledger-relationships.js";
 
 const candidateSchema = z.object({
   transactionId: idSchema,
@@ -67,11 +69,28 @@ export async function reimbursementAnswerContext(
     currencyCode: source.currency,
     availableCents: source.amount - source.used,
   };
-  if (allocationIds?.length === 1) return { ...common, kind: "expense", claims: [] };
+  if (allocationIds?.length === 1) {
+    if ((await reservedLedgerTransactions(db, userId, [transactionId])).size) return undefined;
+    const [current] = await db
+      .select({ id: l.id })
+      .from(l)
+      .where(
+        and(
+          eq(l.transactionId, transactionId),
+          eq(l.userId, userId),
+          eq(l.state, "active"),
+          eq(l.amount, source.amount),
+        ),
+      );
+    return current?.id === allocationIds[0]
+      ? { ...common, kind: "expense", claims: [] }
+      : undefined;
+  }
   if (!reimbursementIds) return undefined;
   const claims = await db
     .select({
       id: r.id,
+      allocationId: r.allocationId,
       revision: r.revision,
       payer: r.payer,
       merchant: t.merchant,
@@ -90,16 +109,23 @@ export async function reimbursementAnswerContext(
       and(
         eq(r.userId, userId),
         inArray(r.id, reimbursementIds),
+        sql`not exists (select 1 from ${m} where ${m.userId}=${userId} and ${m.reimbursementId}=${r.id} and ${m.creditTransactionId}=${transactionId})`,
         inArray(r.status, ["expected", "partially_received", "overdue", "needs_input"]),
         sql`coalesce(${t.currencyCode},${a.currencyCode})=${source.currency}`,
       ),
     )
     .orderBy(t.transactionDate, t.merchant, r.id);
+  const { compatible } = await receiptEligibility(
+    db,
+    userId,
+    claims.map((row) => row.allocationId),
+    [transactionId],
+  );
   return {
     ...common,
     kind: "credit",
     claims: claims
-      .filter((row) => row.remainingCents > 0)
+      .filter((row) => row.remainingCents > 0 && compatible(row.allocationId, transactionId))
       .map((row) => ({
         id: row.id,
         revision: row.revision,

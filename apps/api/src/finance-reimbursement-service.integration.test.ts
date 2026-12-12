@@ -398,6 +398,84 @@ describe.sequential("reimbursement lifecycle", () => {
       );
     return { service, context, allocation, create, refund };
   }
+  it.each([
+    true,
+    false,
+  ])("keeps a create retry bound to the same claim after repeated corrections (legacy receipt %s)", async (legacy) => {
+    const { context, service, create } = await claimAndRefund();
+    const claim = await create();
+    if (legacy)
+      await database.db
+        .update(auditEvents)
+        .set({ after: { status: "expected", revision: 1, matchCount: 0 } })
+        .where(eq(auditEvents.entityId, claim.id));
+    let current = claim;
+    for (const expectedAmount of [80, 60]) {
+      current = await service.reconcile(
+        {
+          operation: "correct_expected",
+          reimbursementId: claim.id,
+          expectedRevision: current.revision,
+          expectedAmount,
+          payer: "Corrected payer",
+          dueDate: null,
+          evidence: evidence("Corrected evidence"),
+          rationale: "Corrected share",
+          idempotencyKey: crypto.randomUUID(),
+        },
+        context,
+      );
+    }
+    const retries = await Promise.all([create(), create()]);
+    expect(retries).toEqual([current, current]);
+    expect((await service.list(context.principal.userId)).reimbursements).toHaveLength(1);
+  });
+  it("requires a previously reserved allocation to be resolved before creating on a later generation", async () => {
+    const { context, service, create, allocation } = await claimAndRefund();
+    const claim = await create();
+    await database.db
+      .update(financeTransactionAllocations)
+      .set({ state: "invalidated", invalidatedAt: now })
+      .where(eq(financeTransactionAllocations.id, allocation.id));
+    const [next] = await database.db
+      .insert(financeTransactionAllocations)
+      .values({
+        userId: allocation.userId,
+        transactionId: allocation.transactionId,
+        categoryId: allocation.categoryId,
+        amount: allocation.amount,
+        allocationOrder: 0,
+        treatment: "reimbursable",
+      })
+      .returning();
+    if (!next) throw new Error("Next generation missing.");
+    const reserve = () =>
+      service.reconcile(
+        {
+          operation: "create",
+          allocationId: next.id,
+          payer: "Avery",
+          dueDate: null,
+          rationale: "Rebuilt",
+          expectedAmount: 150,
+          evidence: evidence(),
+        },
+        context,
+      );
+    await expect(reserve()).rejects.toMatchObject({ code: "conflict" });
+    await service.reconcile(
+      {
+        operation: "cancel",
+        reimbursementId: claim.id,
+        expectedRevision: claim.revision,
+        rationale: "Rebuilt",
+        evidence: evidence(),
+      },
+      context,
+    );
+    await expect(reserve()).resolves.toMatchObject({ allocationId: next.id });
+  });
+
   it("rejects a new reimbursement after a refund and the reverse order", async () => {
     const first = await claimAndRefund();
     await first.refund();

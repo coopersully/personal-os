@@ -8135,22 +8135,6 @@ export function createFinanceService({
         items.push(allocation);
         allocationsByTransaction.set(allocation.transactionId, items);
       }
-      const reimbursementByAllocation = new Map<string, number>();
-      const coveredReimbursementAllocationIds = new Set<string>();
-      for (const reimbursement of reimbursementRows) {
-        if (
-          ["expected", "partially_received", "overdue", "needs_input"].includes(
-            reimbursement.status,
-          )
-        )
-          coveredReimbursementAllocationIds.add(reimbursement.allocationId);
-        if (reimbursement.status === "cancelled" || reimbursement.status === "received") continue;
-        reimbursementByAllocation.set(
-          reimbursement.allocationId,
-          (reimbursementByAllocation.get(reimbursement.allocationId) ?? 0) +
-            Math.max(0, reimbursement.expectedAmount - reimbursement.receivedAmount),
-        );
-      }
       const currentMonth = now().toISOString().slice(0, 7);
       const budgetByCategory = new Map(
         budgets
@@ -8167,18 +8151,24 @@ export function createFinanceService({
           item.direction === "expense" &&
           item.transactionDate <= now().toISOString().slice(0, 10),
       );
+      const reservedExpenses = await reservedLedgerTransactions(
+        db,
+        userId,
+        postedExpenses.map((row) => row.id),
+      );
       for (const row of postedExpenses) {
         if (openByTransaction.has(row.id)) continue;
         const activeAllocations = (allocationsByTransaction.get(row.id) ?? []).filter(
           (allocation) => allocation.state === "active",
         );
-        // A recorded case already owns the reimbursement decision for its
-        // allocation. Its adjustment/cancellation is an explicit ledger
-        // operation, never another anomaly question that could duplicate it.
+        // Include settled, partially paid cancelled and older-generation
+        // claims as well as active ledger links. An answer replaces the entire
+        // allocation, so only ask when one exact allocation can be replaced.
         if (
-          activeAllocations.some((allocation) =>
-            coveredReimbursementAllocationIds.has(allocation.id),
-          )
+          reservedExpenses.has(row.id) ||
+          row.transferGroupId ||
+          activeAllocations.length !== 1 ||
+          activeAllocations[0]?.amount !== row.amount
         )
           continue;
         const source = sourceFor(row);
@@ -8186,10 +8176,6 @@ export function createFinanceService({
         const recurring = obligations.find(
           (obligation) =>
             normalizedMerchant(obligation.merchant) === normalizedMerchant(row.merchant),
-        );
-        const reimbursementExpectedCents = (allocationsByTransaction.get(row.id) ?? []).reduce(
-          (sum, allocation) => sum + (reimbursementByAllocation.get(allocation.id) ?? 0),
-          0,
         );
         const anomaly = detectFinanceAnomalies({
           budgetMaterialityCents: Math.round(
@@ -8228,7 +8214,7 @@ export function createFinanceService({
                   ]
                 : [];
             }),
-          reimbursementExpectedCents,
+          reimbursementExpectedCents: 0,
           transaction: {
             amountCents: row.amount,
             category: row.category,
@@ -8252,7 +8238,7 @@ export function createFinanceService({
           context,
         );
       }
-      const matchedByCredit = matchedReimbursementCentsByCredit(reimbursementMatches);
+
       const outstanding = reimbursementRows.filter(
         (reimbursement) =>
           reimbursement.status !== "cancelled" &&
@@ -8265,7 +8251,7 @@ export function createFinanceService({
         outstanding.map((item) => item.allocationId),
         rows.filter((item) => item.direction === "income").map((item) => item.id),
       );
-      const plausibleCreditIds = new Set(
+      const plausibleCredits = new Map(
         selectPlausibleReimbursementCredits({
           compatible,
           credits: rows
@@ -8280,45 +8266,19 @@ export function createFinanceService({
             })),
           matches: reimbursementMatches,
           reimbursements: reimbursementRows,
-        }).map((candidate) => candidate.transactionId),
+        }).map((candidate) => [candidate.transactionId, candidate]),
       );
-      for (const credit of rows.filter(
-        (item) =>
-          item.direction === "income" &&
-          !openByTransaction.has(item.id) &&
-          plausibleCreditIds.has(item.id),
-      )) {
-        const unmatchedAmount = credit.amount - (matchedByCredit.get(credit.id) ?? 0);
+      for (const credit of rows) {
+        const candidate = plausibleCredits.get(credit.id);
         if (
-          unmatchedAmount <= 0 ||
+          !candidate ||
+          openByTransaction.has(credit.id) ||
           isProviderTransfer(credit.category) ||
-          /\b(?:salary|payroll|paycheck)\b/i.test(credit.merchant) ||
           isIncomeCategory(credit.category) ||
           isRefundOrReversal(credit)
         )
           continue;
-        const descriptor = /\b(?:venmo|paypal|zelle|cash ?app|reimburs|repay|split)\b/i.test(
-          credit.merchant,
-        );
-        if (!descriptor) continue;
-        const plausible = outstanding.filter((reimbursement) => {
-          if (!compatible(reimbursement.allocationId, credit.id)) return false;
-          const anchor =
-            reimbursement.dueDate ?? reimbursement.createdAt.toISOString().slice(0, 10);
-          const distance = Math.abs(
-            new Date(`${credit.transactionDate}T00:00:00Z`).getTime() -
-              new Date(`${anchor}T00:00:00Z`).getTime(),
-          );
-          const payerEvidence = reimbursement.payer
-            ? credit.merchant.toLocaleLowerCase().includes(reimbursement.payer.toLocaleLowerCase())
-            : false;
-          return (
-            distance <= 45 * 86_400_000 &&
-            (payerEvidence ||
-              unmatchedAmount <= reimbursement.expectedAmount - reimbursement.receivedAmount)
-          );
-        });
-        if (plausible.length === 0) continue;
+        const { reimbursementIds, remainingAmount: unmatchedAmount } = candidate;
         const source = sourceFor(credit);
         if (!source) continue;
         await putReimbursementQuestion(
@@ -8326,9 +8286,9 @@ export function createFinanceService({
           userId,
           "credit_match",
           source,
-          `This incoming payment has ${plausible.length} plausible outstanding reimbursement candidate${plausible.length === 1 ? "" : "s"}. Match only supported cents; combined credits may settle more than one case.`,
+          `This incoming payment has ${reimbursementIds.length} plausible outstanding reimbursement candidate${reimbursementIds.length === 1 ? "" : "s"}. Match only supported cents; combined credits may settle more than one case.`,
           {
-            reimbursementIds: plausible.map((item) => item.id),
+            reimbursementIds,
             transactionId: credit.id,
             unmatchedAmount,
           },

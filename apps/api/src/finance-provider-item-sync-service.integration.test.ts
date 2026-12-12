@@ -472,7 +472,10 @@ describe.sequential("Finance Provider Item synchronization", () => {
     ).toMatchObject([{ syncCursor: "cursor-4" }]);
   });
 
-  it("requires statement evidence for legacy omissions even after an empty successful sync", async () => {
+  it.each([
+    false,
+    true,
+  ])("requires statements for legacy omissions after an empty sync (prior snapshot failure %s)", async (failedSnapshot) => {
     const { accounts, userId } = await fixture({ cursor: "already-advanced" });
     const [present, legacy] = accounts;
     if (!present?.providerAccountId || !legacy?.providerAccountId)
@@ -495,6 +498,26 @@ describe.sequential("Finance Provider Item synchronization", () => {
         lastSyncedAt,
       })
       .where(eq(financeAccounts.id, legacy.id));
+    if (failedSnapshot) {
+      const interrupted = service(
+        plaid({
+          getAccounts: async () => {
+            throw new ConnectorError({
+              category: "temporary",
+              code: "plaid_temporary_failure",
+              disposition: "retry",
+              message: "temporary",
+            });
+          },
+        }),
+      );
+      await expect(
+        interrupted.syncAccount(present.id, {
+          principal: principal(userId),
+          requestId: crypto.randomUUID(),
+        }),
+      ).rejects.toMatchObject({ code: "service_unavailable" });
+    }
     const cursors: Array<string | null> = [];
     const provider = service(
       plaid({

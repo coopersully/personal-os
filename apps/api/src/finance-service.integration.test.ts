@@ -3676,6 +3676,50 @@ describe.sequential("finance service", () => {
     ).resolves.toEqual([{ updatedAt: synced.updatedAt }]);
   });
 
+  it("reuses anonymous rows when another export supplies a UTC timestamp for the same posting", async () => {
+    const { service, context, userId } = await manualFinanceFixture("incoming-utc");
+    await database.db
+      .update(users)
+      .set({ planningTimezone: "America/New_York" })
+      .where(eq(users.id, userId));
+    const wallet = await service.createAccount(
+      {
+        balance: null,
+        currencyCode: "USD",
+        name: "Venmo transfers",
+        institution: "Venmo",
+        provider: "venmo",
+      },
+      context,
+    );
+    const input = {
+      accountId: wallet.id,
+      provider: "venmo" as const,
+      csv: "Date,Type,Amount (total),ID\n2026-11-30,Standard Transfer,-20,",
+    };
+    await service.importCsv(input, context);
+    const utc = { ...input, csv: input.csv.replace("2026-11-30", "2026-12-01T04:59:00Z") };
+    const summary = await service.previewCsv(userId, utc);
+    expect(summary).toMatchObject({ duplicates: 1, importable: 0, ambiguous: 0 });
+    await expect(
+      service.importCsv({ ...utc, previewRevision: summary.revision }, context),
+    ).resolves.toMatchObject({ imported: 0, skipped: 1 });
+    const midnight = { ...utc, csv: utc.csv.replace("04:59", "05:00") };
+    await expect(service.importCsv(midnight, context)).resolves.toMatchObject({
+      imported: 1,
+      skipped: 0,
+    });
+    expect(
+      (
+        await database.db
+          .select()
+          .from(financeTransactions)
+          .where(eq(financeTransactions.accountId, wallet.id))
+      )
+        .map((row) => row.transactionDate)
+        .sort(),
+    ).toEqual(["2026-11-30", "2026-12-01"]);
+  });
   it("matches timestamped imports by the owner's posting day across a UTC month boundary", async () => {
     const { service, context, userId } = await manualFinanceFixture("import-calendar");
     await database.db
@@ -3717,6 +3761,12 @@ describe.sequential("finance service", () => {
     expect(summary).toMatchObject({ duplicates: 1, importable: 0, ambiguous: 0 });
     await expect(
       service.importCsv({ ...input, previewRevision: summary.revision }, context),
+    ).resolves.toMatchObject({ imported: 0, skipped: 1 });
+    const timestamped = { ...input, csv: input.csv.replace("2026-11-30", posted) };
+    const duplicate = await service.previewCsv(userId, timestamped);
+    expect(duplicate).toMatchObject({ duplicates: 1, importable: 0 });
+    await expect(
+      service.importCsv({ ...timestamped, previewRevision: duplicate.revision }, context),
     ).resolves.toMatchObject({ imported: 0, skipped: 1 });
     const anonymous = { ...input, csv: input.csv.replace("payout", "") };
     await expect(service.previewCsv(userId, anonymous)).resolves.toMatchObject({

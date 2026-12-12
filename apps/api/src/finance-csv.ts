@@ -44,7 +44,7 @@ export async function prepareFinanceImport(
       "invalid_request",
       `Choose a ${input.provider} account before importing that export.`,
     );
-  const parsed = previewFinanceCsv(input.provider, input.csv, destination.currencyCode);
+  const parsed = previewFinanceCsv(input.provider, input.csv, destination.currencyCode, timezone);
   if ("problem" in parsed) throw new AppError("invalid_request", parsed.problem);
   // A bank timestamp and a CSV calendar date can be the same posting.
   // Normalize both the query bounds and the subsequent identity comparison.

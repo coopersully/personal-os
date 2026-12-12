@@ -61,7 +61,7 @@ answer arrive with less.
   nohmi and its agents, not the person.
 - Lead with the recommended answer, already filled in. The person confirms or corrects.
 - Use swipe cards as the default review pattern for a stack of yes/no decisions: one decision
-  per card, right to accept, left to skip, with undo.
+  per card, right to accept, left to skip. Offer Undo only for actions the app can reverse.
 - When a true multi-way choice is unavoidable, show two to four options with one marked as
   recommended. More options means nohmi has not done its job yet.
 - Never turn a reversible choice into a confirmation dialog. Act, then offer undo.

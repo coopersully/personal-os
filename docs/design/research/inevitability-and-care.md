@@ -132,10 +132,19 @@ Check the moments a person is likely to remember when deciding whether to delega
 expand “Handled for you.” I’d use each row to answer three questions. What changed? Why?
 What can I do now?
 
-- **Archive.** Show which rule moved the message. Offer Undo while the provider can restore
-  it. If restoration fails, keep the real state visible and offer a safe retry where possible.
-- **Send.** Show the recipient and content before requesting approval. Once delivered, show
-  the send record and offer to draft a correction. Removing a local copy cannot recall mail.
+The mobile Mail inbox illustrates the limit. After a confirmed Gmail archive, the app offers
+Undo for ten seconds. It can restore the previous labels. The same action on iCloud moves
+the message to another mailbox, and the app can’t move it back. In a mixed selection, only
+the Gmail conversations qualify. A single “Undo all” would promise too much.
+
+The same distinction should guide two decisions in Today.
+
+- **Archive.** Show which rule moved the message. Offer Undo only for the items the app can
+  restore, and say which ones. If restoration fails, keep the actual state visible.
+- **Send.** Show the recipient and content before requesting approval. If the outcome is
+  uncertain, check the existing send without sending again. A confirmed send is evidence of
+  submission. It cannot establish delivery. Show the send record and offer to draft a correction.
+  Removing a local copy cannot recall mail.
 
 Apply the same limits to [people and agents](../principles.md#7-built-for-people-and-agents-alike).
 [Undo is a permission](agents-in-the-loop.md) explores how reversibility affects delegation.

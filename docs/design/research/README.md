@@ -38,7 +38,7 @@ through to concrete nohmi rules.
 - Read the essay that matches the decision in front of you, then go back to the
   [inevitability test](../principles.md#the-inevitability-test).
 - Cite an essay in a page specification or pull request when it settled a choice, for example
-  "Offer Undo while an archive can be reversed. Show the send record after delivery."
+  "Offer Undo only for messages the app can restore. Check an uncertain send without sending again."
 - When an essay and a canonical document disagree, the canonical document wins and the
   disagreement is raised, the same as [principles](../principles.md) and foundations.
 

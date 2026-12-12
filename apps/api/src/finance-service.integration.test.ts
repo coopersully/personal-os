@@ -6131,7 +6131,7 @@ describe.sequential("finance service", () => {
     });
   });
 
-  it("questions unpaired vault moves, matches card payments, and preserves rent spending", async () => {
+  it("questions vault moves and card payments, and preserves rent spending", async () => {
     let reconciliationNow = now;
     const service = createFinanceService({ db: database.db, now: () => reconciliationNow });
     const context = { principal: financePrincipal(userId), requestId: "transfer-reconciliation" };
@@ -6204,7 +6204,7 @@ describe.sequential("finance service", () => {
       .set({ currencyCode: "USD" })
       .where(inArray(financeTransactions.id, [payment.id, cardPayment.id]));
 
-    await expect(service.reconcileTransfers(userId)).resolves.toEqual({ paired: 1, transfers: 2 });
+    await expect(service.reconcileTransfers(userId)).resolves.toEqual({ paired: 0, transfers: 0 });
     const transactions = await service.listTransactions(userId, { limit: 200, review: "all" });
     expect(transactions.items.find((item) => item.id === vault.id)).toMatchObject({
       direction: "expense",
@@ -6212,12 +6212,16 @@ describe.sequential("finance service", () => {
       reconciliationStatus: "candidate",
     });
     expect(transactions.items.find((item) => item.id === payment.id)).toMatchObject({
-      category: "Transfers",
-      direction: "transfer",
+      category: "LOAN_PAYMENTS",
+      needsReview: true,
+      reconciliationStatus: "candidate",
+      direction: "expense",
     });
     expect(transactions.items.find((item) => item.id === cardPayment.id)).toMatchObject({
-      category: "Transfers",
-      direction: "transfer",
+      category: "LOAN_PAYMENTS",
+      needsReview: true,
+      reconciliationStatus: "candidate",
+      direction: "income",
     });
     const categorizedRent = transactions.items.find((item) => item.id === rent.id);
     expect(categorizedRent).toMatchObject({
@@ -6269,18 +6273,20 @@ describe.sequential("finance service", () => {
       service.reconcileTransfers(userId),
       service.reconcileTransfers(userId),
     ]);
-    expect(concurrentReconciliations.reduce((sum, result) => sum + result.paired, 0)).toBe(1);
-    const concurrentlyMatched = await database.db
+    expect(concurrentReconciliations.reduce((sum, result) => sum + result.paired, 0)).toBe(0);
+    const concurrentlyQueued = await database.db
       .select({
         reconciliationStatus: financeTransactions.reconciliationStatus,
         transferGroupId: financeTransactions.transferGroupId,
       })
       .from(financeTransactions)
       .where(inArray(financeTransactions.id, [secondPayment.id, secondCardPayment.id]));
-    expect(concurrentlyMatched).toHaveLength(2);
-    expect(concurrentlyMatched[0]?.transferGroupId).toBeTruthy();
-    expect(concurrentlyMatched[1]?.transferGroupId).toBe(concurrentlyMatched[0]?.transferGroupId);
-    expect(concurrentlyMatched.every((item) => item.reconciliationStatus === "matched")).toBe(true);
+    expect(concurrentlyQueued).toHaveLength(2);
+    expect(concurrentlyQueued[0]?.transferGroupId).toBeNull();
+    expect(concurrentlyQueued[1]?.transferGroupId).toBe(concurrentlyQueued[0]?.transferGroupId);
+    expect(concurrentlyQueued.every((item) => item.reconciliationStatus === "candidate")).toBe(
+      true,
+    );
     const currencyOut = await service.createTransaction(
       {
         accountId: cash.id,
@@ -11250,32 +11256,30 @@ describe.sequential("finance service", () => {
         { type: "all_outstanding" },
         agentContext,
       ),
-    ).resolves.toEqual({ paired: 1, transfers: 2 });
+    ).resolves.toEqual({ paired: 0, transfers: 0 });
     const matched = await database.db
       .select({ transferGroupId: financeTransactions.transferGroupId })
       .from(financeTransactions)
       .where(inArray(financeTransactions.id, [outgoing.id, incomingOne.id]));
-    expect(matched[0]?.transferGroupId).toBeTruthy();
+    expect(matched[0]?.transferGroupId).toBeNull();
     expect(matched[1]?.transferGroupId).toBe(matched[0]?.transferGroupId);
     await expect(
       service.applyApprovedRules({ decisions: [protectedTransferDecision] }, agentContext),
-    ).resolves.toEqual([
-      expect.objectContaining({ applied: false, status: "failed", transactionId: outgoing.id }),
-    ]);
+    ).rejects.toMatchObject({ code: "forbidden" });
     await expect(
       service.proposeOutstandingCategorizations(maintenanceUser.id, {
         type: "target",
         entityType: "finance_transaction",
         id: outgoing.id,
       }),
-    ).resolves.toEqual({ items: [], nextCursor: null });
+    ).resolves.toMatchObject({ items: [{ transaction: { id: outgoing.id } }] });
     await expect(
       service.proposeOutstandingCategorizations(maintenanceUser.id, {
         type: "target",
         entityType: "finance_review_case",
         id: transferReview.id,
       }),
-    ).resolves.toEqual({ items: [], nextCursor: null });
+    ).resolves.toMatchObject({ items: [{ transaction: { id: outgoing.id } }] });
     await expect(
       service.proposeOutstandingCategorizations(maintenanceUser.id, {
         type: "target",
@@ -11302,9 +11306,7 @@ describe.sequential("finance service", () => {
         .select({ entityId: auditEvents.entityId })
         .from(auditEvents)
         .where(eq(auditEvents.action, "finance.transfer_reconciled")),
-    ).resolves.toEqual(
-      expect.arrayContaining([{ entityId: outgoing.id }, { entityId: incomingOne.id }]),
-    );
+    ).resolves.toEqual([]);
     await expect(
       database.db
         .select({ id: financeReviewCases.id })
@@ -11315,7 +11317,7 @@ describe.sequential("finance service", () => {
             eq(financeReviewCases.status, "open"),
           ),
         ),
-    ).resolves.toEqual([]);
+    ).resolves.toHaveLength(2);
 
     const duplicateOne = await service.createTransaction(
       {
@@ -11408,11 +11410,7 @@ describe.sequential("finance service", () => {
       false,
     );
     expect(attributedAudits.map((audit) => audit.action)).toEqual(
-      expect.arrayContaining([
-        "finance.review_queued",
-        "finance.transfer_candidate_queued",
-        "finance.transfer_reconciled",
-      ]),
+      expect.arrayContaining(["finance.review_queued", "finance.transfer_candidate_queued"]),
     );
     for (const audit of attributedAudits) {
       expect(audit.after).toMatchObject({
@@ -11434,7 +11432,7 @@ describe.sequential("finance service", () => {
       heuristicTransfersRepaired: 0,
       questionStepCreations: 0,
       questions: attributedQuestionCount,
-      transfers: 2,
+      transfers: 0,
     });
     for (const action of ["finance.review_queued", "finance.transfer_candidate_queued"]) {
       const original = attributedAudits.find((audit) => audit.action === action);
@@ -11467,7 +11465,7 @@ describe.sequential("finance service", () => {
       heuristicTransfersRepaired: 0,
       questionStepCreations: 0,
       questions: attributedQuestionCount,
-      transfers: 2,
+      transfers: 0,
     });
   });
 

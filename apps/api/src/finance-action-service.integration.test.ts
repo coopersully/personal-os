@@ -1014,6 +1014,66 @@ describe.sequential("finance action service", () => {
     ).resolves.toHaveLength(1);
   });
 
+  it("requires the whole maintenance manifest before a 101-change approval", async () => {
+    // A duplicate item loop, review terminalization omission, or wrong-run
+    // requeue makes one of these durable state assertions fail.
+    const fixture = await createSettlementFixture({
+      bypass: false,
+      itemCount: 101,
+      label: "Human settlement",
+    });
+    const queued = await fixture.actions.settleFinanceMaintenanceCandidate(
+      fixture.candidate.id,
+      fixture.candidate.revision,
+      { principal: agent(fixture.ownerId), requestId: "settlement-human-queue" },
+    );
+    if (queued.status !== "pending_review") throw new Error("Expected a maintenance review.");
+
+    expect(queued.review.changes).toHaveLength(100);
+    expect(fixture.transactions).toHaveLength(101);
+    const actor = user(fixture.ownerId);
+    const page = await fixture.actions.readReviewManifest(queued.review.id, actor);
+    expect(page).toMatchObject({ changeCount: 101, approvalProof: null });
+    expect(page.changes).toHaveLength(100);
+    if (!page.nextCursor) throw new Error("Missing continuation");
+    await expect(
+      fixture.actions.readReviewManifest(queued.review.id, user(crypto.randomUUID())),
+    ).rejects.toMatchObject({ code: "not_found" });
+    await expect(
+      fixture.actions.readReviewManifest(queued.review.id, actor, page.nextCursor + "x"),
+    ).rejects.toMatchObject({ code: "conflict" });
+    for (const proof of [undefined, page.nextCursor]) {
+      await expect(
+        fixture.actions.approve(queued.review.id, {
+          principal: actor,
+          requestId: "no-preview",
+          manifestProof: proof,
+        }),
+      ).rejects.toMatchObject({ code: "conflict" });
+    }
+    const end = await fixture.actions.readReviewManifest(queued.review.id, actor, page.nextCursor);
+    expect(end.changes).toHaveLength(1);
+    expect(end.nextCursor).toBeNull();
+    if (!end.approvalProof) throw new Error("Missing proof");
+    expect(JSON.stringify(end)).not.toContain("privatePayload");
+    await expect(
+      fixture.actions.approve(queued.review.id, {
+        manifestProof: end.approvalProof,
+        principal: user(fixture.ownerId),
+        requestId: "audit-human-approve",
+      }),
+    ).resolves.toMatchObject({ result: { status: "committed" } });
+    const applied = await database.db
+      .select({ categoryId: financeTransactions.categoryId })
+      .from(financeTransactions)
+      .where(
+        inArray(
+          financeTransactions.id,
+          fixture.transactions.map((t) => t.id),
+        ),
+      );
+    expect(applied.filter((t) => t.categoryId !== null)).toHaveLength(101);
+  }, 60000);
   it("commits a human-approved maintenance turn once and requeues the same run", async () => {
     // A duplicate item loop, review terminalization omission, or wrong-run
     // requeue makes one of these durable state assertions fail.

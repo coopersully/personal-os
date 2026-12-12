@@ -104,7 +104,13 @@ import { requireWorkspaceExecutionRoute } from "../workspace-execution.js";
 import { registerFinanceBaselineQualificationRoutes } from "./finance-baseline-qualification.js";
 import { registerFinanceReviewBacklogRoutes } from "./finance-review-backlog.js";
 import { registerFinanceSpendingRoute } from "./finance-spending.js";
-import { parseBody, requireFeatureAccess, requireHuman, requireScope } from "./support.js";
+import {
+  parseBody,
+  parseOptionalBody,
+  requireFeatureAccess,
+  requireHuman,
+  requireScope,
+} from "./support.js";
 
 type MutationContext = {
   principal: Principal;
@@ -1044,12 +1050,27 @@ export function registerFinanceRoutes({
       ),
     }),
   );
+  app.get("/v1/finances/action-reviews/:id/manifest", async (context) =>
+    context.json(
+      await requireActions().readReviewManifest(
+        routeId(context),
+        context.get("principal"),
+        z.string().max(256).optional().parse(context.req.query("cursor")),
+      ),
+    ),
+  );
   app.post(
     "/v1/finances/action-reviews/:id/approve",
     requireWorkspaceExecutionRoute(db, "finances"),
     async (context) =>
       context.json({
-        outcome: await requireActions().approve(routeId(context), financeMutationContext(context)),
+        outcome: await requireActions().approve(routeId(context), {
+          ...financeMutationContext(context),
+          ...(await parseOptionalBody(
+            context,
+            z.object({ manifestProof: z.string().max(256).optional() }).strict(),
+          )),
+        }),
       }),
   );
   app.post(

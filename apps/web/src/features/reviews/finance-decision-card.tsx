@@ -1,4 +1,9 @@
 import {
+  approveCompleteFinanceReview,
+  financeEvidenceLabels,
+  loadCompleteFinanceReview,
+} from "@personal-os/api-client";
+import {
   type AgentAccessWorkItem,
   type FinanceReviewResolution,
   financeReviewResolutionSchema,
@@ -40,9 +45,17 @@ type Decision = {
 
 async function transactions(ids: (string | null | undefined)[]) {
   const valid = [...new Set(ids.filter((id): id is string => idSchema.safeParse(id).success))];
-  return Promise.all(
-    valid.map(async (id) => requireFinanceResult(await api.getFinanceTransaction(id)).data),
-  );
+  const result: Transaction[] = [];
+  for (let i = 0; i < valid.length; i += 6) {
+    result.push(
+      ...(await Promise.all(
+        valid
+          .slice(i, i + 6)
+          .map(async (id) => requireFinanceResult(await api.getFinanceTransaction(id)).data),
+      )),
+    );
+  }
+  return result;
 }
 
 async function answerCase(
@@ -88,10 +101,11 @@ async function loadDecision(item: AgentAccessWorkItem): Promise<Decision> {
         ),
       };
     }
-    const review = (await api.listFinanceActionReviews(50, id)).find(
+    const summary = (await api.listFinanceActionReviews(50, id)).find(
       (r) => r.id === id && r.status === "pending",
     );
-    if (!review) throw Error("This proposal is no longer open.");
+    if (!summary) throw Error("This proposal is no longer open.");
+    const review = await loadCompleteFinanceReview(api, summary);
     return {
       title: "Apply this change?",
       transactions: await transactions([
@@ -102,9 +116,9 @@ async function loadDecision(item: AgentAccessWorkItem): Promise<Decision> {
           .filter((r) => r.sourceType === "finance_transaction")
           .map((r) => r.remoteId),
       ]),
-      proposal: review.changes.map((c) => c.summary),
+      proposal: [...review.changes.map((c) => c.summary), ...financeEvidenceLabels(review)],
       reason: [review.rationale, ...review.assumptions].filter(Boolean).join(" "),
-      accept: () => api.approveFinanceActionReview(id),
+      accept: () => approveCompleteFinanceReview(api, review),
       decline: () => api.dismissFinanceActionReview(id),
     };
   }
@@ -302,8 +316,9 @@ export function FinanceDecisionCard({ item, userId, onChanged, ...card }: Props)
                   </ItemMedia>
                   <ItemContent>
                     <ItemTitle>Proposed change</ItemTitle>
-                    {decision.proposal.map((line) => (
-                      <p className="text-sm" key={line}>
+                    {decision.proposal.map((line, index) => (
+                      // biome-ignore lint/suspicious/noArrayIndexKey: fixed proposal order can include identical summaries
+                      <p className="text-sm" key={index}>
                         {line}
                       </p>
                     ))}

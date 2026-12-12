@@ -217,6 +217,20 @@ export const financeActionReviewSchema = z
   .strict();
 export type FinanceActionReview = z.infer<typeof financeActionReviewSchema>;
 
+export const financeReviewManifestPageSchema = z
+  .object({
+    reviewId: idSchema,
+    fingerprint: financeActionReviewSchema.shape.fingerprint,
+    changeCount: z.number().int().positive(),
+    sourceCount: z.number().int().nonnegative(),
+    changes: z.array(financeSafeChangeSchema).max(100),
+    sourceRefs: z.array(materialSourceReferenceSchema).max(100),
+    nextCursor: z.string().min(1).max(256).nullable(),
+    approvalProof: z.string().min(1).max(256).nullable(),
+  })
+  .strict();
+export type FinanceReviewManifestPage = z.infer<typeof financeReviewManifestPageSchema>;
+
 /** Only an unresolved review may be returned as a pending action outcome. */
 export const financePendingActionReviewSchema = financeActionReviewSchema.extend({
   status: z.literal("pending"),

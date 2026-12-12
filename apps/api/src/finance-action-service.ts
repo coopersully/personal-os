@@ -77,6 +77,7 @@ import {
   withFinanceExecutionOwner,
 } from "./finance/execution-owner-guard.js";
 import { createFinanceMaintenanceControlRecovery } from "./finance/maintenance-control-recovery.js";
+import { reviewManifest, reviewManifestDigest } from "./finance/review-manifest.js";
 import {
   financeActionFingerprint,
   financeCandidateActionFingerprint,
@@ -140,6 +141,7 @@ type StoredPayload = {
 };
 
 type FinanceActionServiceOptions = {
+  reviewSigningKey?: string;
   db: Database;
   finances: ReturnType<typeof createFinanceService>;
   now: () => Date;
@@ -477,7 +479,12 @@ function reviewFromRow(row: typeof financeAgentActionReviews.$inferSelect): Fina
  * Separates Finance semantic preparation from its eventual disposition. The
  * only source of bypass authority is the persisted Finance settings row.
  */
-export function createFinanceActionService({ db, finances, now }: FinanceActionServiceOptions) {
+export function createFinanceActionService({
+  db,
+  finances,
+  now,
+  reviewSigningKey = randomUUID(),
+}: FinanceActionServiceOptions) {
   const controlRecovery = createFinanceMaintenanceControlRecovery({ db });
   type ActionTransaction = Parameters<Parameters<Database["transaction"]>[0]>[0];
   function actionTransaction<T>(
@@ -2944,6 +2951,11 @@ export function createFinanceActionService({ db, finances, now }: FinanceActionS
   async function settleMaintenanceCandidateInTransaction(input: {
     candidateId: string;
     context: MutationContext;
+    manifest?: {
+      review: typeof financeAgentActionReviews.$inferSelect;
+      principal: Principal;
+      proof?: string | undefined;
+    };
     expectedItemFingerprints?: string[];
     expectedRevision: string;
     expectedRunId?: string;
@@ -3139,6 +3151,7 @@ export function createFinanceActionService({ db, finances, now }: FinanceActionS
             candidateId,
             expectedRevision,
             itemFingerprints: preparedFingerprints,
+            manifestDigest: reviewManifestDigest(preparedItems),
             rationale: "Review one prepared Finance maintenance turn.",
             runId: candidate.runId,
           },
@@ -3186,6 +3199,12 @@ export function createFinanceActionService({ db, finances, now }: FinanceActionS
         .where(eq(workspaceMaintenanceRuns.id, candidate.runId));
       return { review: reviewFromRow(review), status: "pending_review" as const };
     }
+    if (input.manifest) {
+      const { review, principal, proof } = input.manifest;
+      reviewManifest(review, preparedItems, principal, reviewSigningKey, now()).requireComplete(
+        proof,
+      );
+    }
     const currentItems: Array<{ item: (typeof items)[number]; prepared: PreparedAction }> = [];
     for (const item of preparedItems) {
       const payload = item.privatePayload as {
@@ -3217,7 +3236,15 @@ export function createFinanceActionService({ db, finances, now }: FinanceActionS
         executor,
         context.principal.actorType,
       );
-      if ("status" in current) return supersedeAndRebuild();
+      if (
+        "status" in current ||
+        (input.manifest &&
+          (stableFinanceActionInput(current.safeChanges) !==
+            stableFinanceActionInput(item.safeChanges) ||
+            stableFinanceActionInput(current.sourceRefs) !==
+              stableFinanceActionInput(item.sourceRefs)))
+      )
+        return supersedeAndRebuild();
       currentItems.push({ item, prepared: current });
     }
     const currentSnapshot = await finances.maintenanceCandidateSnapshot(
@@ -3786,6 +3813,42 @@ export function createFinanceActionService({ db, finances, now }: FinanceActionS
       }
       return { result: (await applyPrepared(prepared, context)) as T, status: "applied" };
     },
+    async readReviewManifest(id: string, principal: Principal, cursor?: string) {
+      const [review] = await db
+        .select()
+        .from(financeAgentActionReviews)
+        .where(
+          and(
+            eq(financeAgentActionReviews.userId, principal.userId),
+            eq(financeAgentActionReviews.id, id),
+          ),
+        );
+      const candidateId = review?.privatePayload.candidateId;
+      if (!review || review.actionKind !== "maintenance_turn" || typeof candidateId !== "string")
+        throw new AppError("not_found", "Finance maintenance review not found.");
+      const items = await db
+        .select({
+          ordinal: financeMaintenanceCandidateItems.ordinal,
+          fingerprint: financeMaintenanceCandidateItems.fingerprint,
+          safeChanges: financeMaintenanceCandidateItems.safeChanges,
+          sourceRefs: financeMaintenanceCandidateItems.sourceRefs,
+        })
+        .from(financeMaintenanceCandidateItems)
+        .innerJoin(
+          financeMaintenanceCandidates,
+          eq(financeMaintenanceCandidates.id, financeMaintenanceCandidateItems.candidateId),
+        )
+        .where(
+          and(
+            eq(financeMaintenanceCandidates.id, candidateId),
+            eq(financeMaintenanceCandidates.userId, principal.userId),
+            eq(financeMaintenanceCandidates.state, "awaiting_approval"),
+            eq(financeMaintenanceCandidateItems.disposition, "prepared"),
+          ),
+        )
+        .orderBy(asc(financeMaintenanceCandidateItems.ordinal));
+      return reviewManifest(review, items, principal, reviewSigningKey, now()).page(cursor);
+    },
     async listReviews(userId: string, limit = 50, id?: string) {
       const rows = await db
         .select()
@@ -3819,7 +3882,7 @@ export function createFinanceActionService({ db, finances, now }: FinanceActionS
     },
     async approve<T>(
       id: string,
-      context: MutationContext,
+      context: MutationContext & { manifestProof?: string | undefined },
       executor?: ActionTransaction,
     ): Promise<FinanceActionOutcome<T>> {
       if (executor) requireFinanceExecutionGuard(executor, context.principal.userId);
@@ -3876,6 +3939,7 @@ export function createFinanceActionService({ db, finances, now }: FinanceActionS
             throw new AppError("conflict", "The Finance maintenance review payload is incomplete.");
           const settlement = await settleMaintenanceCandidateInTransaction({
             candidateId: payload.candidateId,
+            manifest: { review, principal: context.principal, proof: context.manifestProof },
             context: requestingAgentContext(context, review.requestingAgentId),
             ...(payload.itemFingerprints
               ? { expectedItemFingerprints: payload.itemFingerprints }

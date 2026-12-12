@@ -601,6 +601,8 @@ const mocks = vi.hoisted(() => ({
   listFinanceQuestions: vi.fn(),
   listFinanceReimbursements: vi.fn(),
   listFinanceTransactions: vi.fn(),
+  listRecoverableFinanceConnections: vi.fn(async () => []),
+  previewFinanceImport: vi.fn(),
   importFinanceCsv: vi.fn(),
   getPlaidLinkToken: vi.fn(),
   getPlaidStatus: vi.fn(),
@@ -1840,6 +1842,13 @@ function configureFinanceWorkspace() {
   mocks.getFinanceOverviewForMonth.mockImplementation(() => mocks.getFinanceOverview());
   mocks.getPlaidStatus.mockResolvedValue({ available: true });
   mocks.getPlaidLinkToken.mockResolvedValue("link-token");
+  mocks.previewFinanceImport.mockResolvedValue({
+    importable: 1,
+    duplicates: 0,
+    unsupported: 0,
+    ambiguous: 0,
+    revision: "a".repeat(64),
+  });
   mocks.importFinanceCsv.mockResolvedValue({ imported: 1, skipped: 0 });
   mocks.syncFinanceAccount.mockResolvedValue(1);
   mocks.plaidLink.ready = true;
@@ -6052,21 +6061,28 @@ describe("Personal OS web app", () => {
     });
     Object.defineProperty(csvFile, "text", { value: async () => "Date,Amount\n2026-07-13,10" });
     fireEvent.change(screen.getByLabelText("CSV export"), { target: { files: [csvFile] } });
-    await screen.findByText("paypal-history.csv ready to import");
+    await screen.findByText("paypal-history.csv");
+    await screen.findByText(/1 new · 0 duplicates/);
     await browser.click(screen.getByRole("button", { name: "Import CSV" }));
     await waitFor(() =>
       expect(mocks.importFinanceCsv).toHaveBeenCalledWith({
         accountId: secondId,
         csv: "Date,Amount\n2026-07-13,10",
+        previewRevision: "a".repeat(64),
         provider: "paypal",
       }),
     );
-    expect(await screen.findByText("Imported 1; skipped 0 duplicates.")).toBeInTheDocument();
+    expect(await screen.findByText("Imported 1 transactions. Skipped 0.")).toBeInTheDocument();
     view.unmount();
   }, 10_000);
 
   it("retains manual Finance transaction entry from the ledger", async () => {
     configureFinanceWorkspace();
+    const overview = await mocks.getFinanceOverview();
+    mocks.getFinanceOverview.mockResolvedValue({
+      ...overview,
+      accounts: [{ ...overview.accounts[0], provider: "manual", status: "manual" }],
+    });
     const browser = userEvent.setup();
     const view = setup("/finances/transactions");
     await screen.findByRole("table", { name: "Transactions" }, { timeout: 5_000 });

@@ -767,7 +767,9 @@ export function createFinanceSetupDraftService({ db, now }: { db: Database; now:
                 ...review,
                 status: decision.keep ? "active" : "paused",
                 scheduleCarry: carrySchedule(before, {
-                  payCalendarDays: review.payCalendarDays ?? before.payCalendarDays,
+                  payCalendarDays:
+                    ("payCalendarDays" in review ? review.payCalendarDays : null) ??
+                    before.payCalendarDays,
                   status: decision.keep ? "active" : "paused",
                   expectedAmount: decision.amountCents ?? before.expectedAmount,
                   nextExpectedDate: decision.nextDate ?? before.nextExpectedDate,

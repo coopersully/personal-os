@@ -190,3 +190,48 @@ it("revalidates exact references for authenticated owner and rejects concurrent 
   expect((await request()).status).toBe(403);
   expect(readSpending).toHaveBeenCalledTimes(2);
 });
+
+it("requires a human with both scopes and keeps statement authority on the authenticated owner", async () => {
+  const app = new Hono<AppEnv>();
+  const scopes = new Set<AccessScope>(["finances:read"]);
+  let asAgent = false;
+  const manageStatement = vi.fn(async () => ({ statements: [], next: null, preview: null }));
+  app.use("*", async (c, next) => {
+    c.set("principal", {
+      actorId: "caller",
+      actorType: asAgent ? "agent" : "user",
+      userId: "owner",
+      scopes,
+    });
+    c.set("requestId", "statement-test");
+    await next();
+  });
+  app.onError(errorResponse);
+  registerFinanceSpendingRoute({ app, spending: { manageStatement } as never });
+  const accountId = crypto.randomUUID();
+  const call = (other: Record<string, unknown> = {}) =>
+    app.request("/v1/finances/spending/statements?userId=someone-else", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "list", accountId, ...other }),
+    });
+  expect((await call()).status).toBe(403);
+  scopes.add("finances:write");
+  asAgent = true;
+  expect((await call()).status).toBe(403);
+  asAgent = false;
+  scopes.delete("finances:read");
+  expect((await call()).status).toBe(403);
+  scopes.add("finances:read");
+  expect((await call({ userId: "someone-else" })).status).toBe(400);
+  expect((await call({ action: "confirm", allPostingsMatch: false })).status).toBe(400);
+  expect(manageStatement).not.toHaveBeenCalled();
+  const result = await call();
+  expect(result.status).toBe(200);
+  expect(result.headers.get("cache-control")).toBe("no-store");
+  expect(manageStatement).toHaveBeenCalledWith(
+    "owner",
+    { action: "list", accountId },
+    "statement-test",
+  );
+});

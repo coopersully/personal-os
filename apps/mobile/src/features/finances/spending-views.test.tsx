@@ -53,6 +53,8 @@ const h = vi.hoisted(() => ({
   api: {
     getWorkspaceSettings: vi.fn(),
     getFinanceSpending: vi.fn(),
+    listFinanceAccounts: vi.fn(),
+    manageFinanceStatementCoverage: vi.fn(),
     listFinanceSpendingTransactions: vi.fn(),
     listFinanceTransactions: vi.fn(),
     getFinanceCategories: vi.fn(),
@@ -1562,4 +1564,46 @@ it("marks the loaded page when it reaches the read mark, and tries again after a
     await client.refetchQueries({ queryKey: ["finances", "owner-a", "conversation"] });
   });
   await waitFor(() => expect(h.api.markFinanceConversationRendered).toHaveBeenLastCalledWith("43"));
+});
+
+it("requires the displayed comparison to confirm a bank statement", async () => {
+  h.api.listFinanceAccounts.mockResolvedValue({
+    accounts: [{ id: "checking", name: "My account", institution: "Bank" }],
+  });
+  h.api.manageFinanceStatementCoverage.mockImplementation(async (input: { action: string }) => ({
+    statements: [],
+    next: null,
+    preview:
+      input.action === "preview"
+        ? {
+            id: "new",
+            reviewRevision: "digest",
+            postedCount: 1,
+            debitsCents: 1000,
+            creditsCents: 0,
+          }
+        : null,
+  }));
+  mount(<FinanceSpendingScreen />);
+  fireEvent.click(await screen.findByRole("button", { name: /Check a bank statement/ }));
+  fireEvent.click(await screen.findByRole("button", { name: /My account/ }));
+  fireEvent.change(await screen.findByLabelText("Statement label"), {
+    target: { value: "Test receipt" },
+  });
+  press("Compare statement");
+  fireEvent.click(await screen.findByRole("button", { name: /All posted transactions match/ }));
+  await waitFor(() =>
+    expect(h.success).toHaveBeenCalledWith("Statement confirmed", { id: "feedback" }),
+  );
+  expect(h.api.manageFinanceStatementCoverage).toHaveBeenCalledWith(
+    expect.objectContaining({
+      action: "confirm",
+      accountId: "checking",
+      id: "new",
+      evidenceRef: "Test receipt",
+      reviewRevision: "digest",
+      allPostingsMatch: true,
+    }),
+  );
+  expect(screen.queryByText("Statement confirmed")).toBeNull();
 });

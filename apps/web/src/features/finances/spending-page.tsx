@@ -56,6 +56,7 @@ import { parseSpendingRecovery, spendingRecoveryControls } from "./spending-refe
 import { FinanceSpendingRhythm } from "./spending-rhythm";
 import { SpendingSummary, SpendingSummaryBreakdown } from "./spending-summary";
 import { FinanceSpendingTrends, spendingComparisonScopes } from "./spending-trends";
+import { StatementCoverage } from "./statement-coverage";
 
 const qualificationCopy: Record<string, string> = {
   historical_coverage_not_certified: "Historical coverage has not been verified.",
@@ -897,6 +898,13 @@ export function FinanceSpendingPage() {
           />
         </>
       ) : null}
+      {user.data?.planningTimezone && (
+        <StatementCoverage
+          key={JSON.stringify([user.data.id, user.data.planningTimezone])}
+          owner={user.data.id}
+          timezone={user.data.planningTimezone}
+        />
+      )}
     </div>
   );
 }

@@ -10,6 +10,7 @@ import {
   financeTransactions,
 } from "@personal-os/database";
 import { and, eq, inArray, isNull, or, sql } from "drizzle-orm";
+import { AppError } from "../errors.js";
 import { reimbursementTimezone } from "../finance-reimbursement-eligibility.js";
 import { deriveReimbursementStatus } from "../finance-reimbursement-service.js";
 import { activeLinks, retireLedgerEvents } from "./ledger-relationships.js";
@@ -47,7 +48,7 @@ export async function retireBankTransactions(
     .returning({ id: evidence.id, group: evidence.transferGroupId });
   if (!archived.length) return 0;
   const removed = archived.map((row) => row.id);
-  const retired = await retireBankLinks(tx, userId, archived, at, "provider_removed");
+  const retired = await retireSettlementLinks(tx, userId, archived, at, "provider_removed");
   // Preserve the same review snapshot as a physical source deletion.
   await tx.execute(sql`select public.finance_archive_transaction_reviews(t.user_id, t.id)
     from finance_transactions t where t.user_id = ${userId} and t.id in ${removed}
@@ -119,19 +120,41 @@ type BankWriter = Pick<Database, "select" | "update" | "insert" | "delete" | "ex
 // Roll back the whole provider page so repair can still verify that history.
 export class UnrepairedBankSplitError extends Error {}
 
-async function retireBankLinks(
+export async function retireSettlementLinks(
   tx: BankWriter,
   userId: string,
   archived: { id: string; group: string | null }[],
   at: Date,
-  reason: "provider_removed" | "provider_corrected",
+  source:
+    | "provider_removed"
+    | "provider_corrected"
+    | {
+        actorId: string;
+        actorType: "agent" | "user";
+        requestId: string;
+        deleting: ReadonlySet<string>;
+      },
 ) {
+  if (!archived.length) return false;
+  const deletion = typeof source === "string" ? null : source;
+  const reason = typeof source === "string" ? source : "account_deleted";
   const removed = archived.map((row) => row.id);
+  const removedIds = deletion?.deleting ?? new Set(removed);
   // Archive every version of an affected current event together. Leaving old
   // versions live would resurrect a superseded decision in "latest" readers.
   // A historical pointer to a removed leg never retires an unrelated new pair.
   const affected = await activeLinks(tx, userId, removed);
-  if (affected.some((link) => link.relationship === "split")) throw new UnrepairedBankSplitError();
+  for (const link of affected) {
+    if (link.relationship !== "split") continue;
+    if (!deletion) throw new UnrepairedBankSplitError();
+    // A legacy split may be removed as a unit. Releasing a surviving
+    // synthetic child as a real posting would count it twice.
+    if (link.transactionIds.some((id) => !removedIds.has(id)))
+      throw new AppError(
+        "conflict",
+        "Repair this account’s split transactions before deleting it.",
+      );
+  }
   const events = affected.map((item) => item.economicEventId);
   const groups = archived.flatMap((item) => (item.group ? [item.group] : []));
   if (events.length) {
@@ -139,10 +162,12 @@ async function retireBankLinks(
     await tx.insert(auditEvents).values(
       events.map((eventId) => ({
         userId,
-        actorId: "finance-provider-sync",
-        actorType: "system" as const,
+        actorId: deletion?.actorId ?? "finance-provider-sync",
+        actorType: deletion?.actorType ?? ("system" as const),
         action: "finance.relationship_retired",
-        requestId: `${reason === "provider_removed" ? "provider-removal" : "provider-correction"}:${eventId}`,
+        requestId:
+          deletion?.requestId ??
+          `${reason === "provider_removed" ? "provider-removal" : "provider-correction"}:${eventId}`,
         entityType: "finance_economic_event",
         entityId: eventId,
         before: {
@@ -156,16 +181,16 @@ async function retireBankLinks(
         after: {
           state: "retired",
           reason,
-          [reason === "provider_removed" ? "removed" : "corrected"]: affected
+          [reason === "provider_corrected" ? "corrected" : "removed"]: affected
             .find((item) => item.economicEventId === eventId)
-            ?.transactionIds.filter((id) => removed.includes(id)),
+            ?.transactionIds.filter((id) => removedIds.has(id)),
         },
       })),
     );
   }
   if (events.length || groups.length) {
     const survivors = [...new Set(affected.flatMap((item) => item.transactionIds))].filter(
-      (id) => !removed.includes(id) && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/iu.test(id),
+      (id) => !removedIds.has(id) && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/iu.test(id),
     );
     // Explicit links preserve the original signed direction. Automatic transfer
     // pairing can mask it, so restore only the provider's own signed direction.
@@ -207,7 +232,7 @@ export async function invalidateBankSettlements(
   at: Date,
 ) {
   const { userId } = before;
-  const linked = await retireBankLinks(
+  const linked = await retireSettlementLinks(
     tx,
     userId,
     [{ id: before.id, group: before.transferGroupId }],

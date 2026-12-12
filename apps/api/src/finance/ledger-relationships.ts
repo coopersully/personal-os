@@ -64,7 +64,7 @@ export async function retireLedgerEvents(
   userId: string,
   eventIds: string[],
   at: Date,
-  reason: "provider_removed" | "provider_corrected" | "converted_split",
+  reason: "provider_removed" | "provider_corrected" | "account_deleted" | "converted_split",
 ) {
   const disposition = { retiredAt: at, retirementReason: reason };
   const history = await tx

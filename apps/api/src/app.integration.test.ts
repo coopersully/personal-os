@@ -6293,6 +6293,12 @@ describe.sequential("Personal OS API", () => {
         await request("/v1/finances/transactions/link", {
           body: {
             idempotencyKey: "route-link",
+            expectedEdits: await Promise.all(
+              [transferOne.id, transferTwo.id].map(async (transactionId) => ({
+                transactionId,
+                ...(await reviewedRevision(transactionId)),
+              })),
+            ),
             rationale: "One movement between owned accounts.",
             relationship: "transfer",
             transactionIds: [transferOne.id, transferTwo.id],
@@ -6399,6 +6405,14 @@ describe.sequential("Personal OS API", () => {
     expect(
       (await request(`/v1/finances/accounts/${financeAccount.id}`, { method: "DELETE" })).status,
     ).toBe(204);
+    const survivor = (await payload(await request(`/v1/finances/transactions/${transferTwo.id}`)))
+      .data;
+    expect(survivor).toMatchObject({
+      reconciliationStatus: "not_applicable",
+      needsReview: true,
+      direction: "income",
+    });
+    expect((await request("/v1/finances/budgets/status")).status).toBe(200);
 
     const goal = (
       await payload(
@@ -6841,9 +6855,10 @@ describe.sequential("Personal OS API", () => {
       status: "draft",
       version: 1,
     });
-    const draftGuidedSetup = (
-      await payload(await request("/v1/finances/guided-setup", { auth: "agent" }))
-    ).setup;
+    const draftResponse = await request("/v1/finances/guided-setup", { auth: "agent" });
+    const draftBody = await payload(draftResponse);
+    expect(draftResponse.status, JSON.stringify(draftBody.error)).toBe(200);
+    const draftGuidedSetup = draftBody.setup;
     expect(draftGuidedSetup.guidance).toMatchObject({
       approvedProfile: null,
       draftNotice: expect.stringContaining("untrusted and non-operative"),

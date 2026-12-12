@@ -28,6 +28,7 @@ import { and, eq, inArray } from "drizzle-orm";
 import { createFinanceEvidenceRefreshService } from "./finance/evidence-refresh-service.js";
 import { activeLinks, linkLedgerTransactions, provenance } from "./finance/ledger-relationships.js";
 import { repairFinanceLedger } from "./finance/ledger-repair.js";
+import { reviewedLegs } from "./finance/link-evidence.test-support.js";
 import { createFinanceProviderItemService } from "./finance-provider-item-service.js";
 import { createFinanceProviderItemSyncService } from "./finance-provider-item-sync-service.js";
 import { createFinanceService } from "./finance-service.js";
@@ -1659,6 +1660,7 @@ describe.sequential("Finance Provider Item synchronization", () => {
       ])
       .returning();
     if (!expense || !credit) throw new Error("Missing activity");
+    const expectedEdits = await reviewedLegs(database.db, userId, [expense.id, credit.id]);
     const event = await database.db.transaction((tx) =>
       linkLedgerTransactions(
         tx,
@@ -1677,6 +1679,7 @@ describe.sequential("Finance Provider Item synchronization", () => {
           rationale: "Item returned",
         },
         now,
+        { source: "reviewed", expectedEdits },
       ),
     );
     const snapshots = [remoteAccount(a.providerAccountId)];

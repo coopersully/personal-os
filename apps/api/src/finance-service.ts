@@ -203,6 +203,7 @@ import {
 } from "./finance/planning-evidence-service.js";
 import { createProfileBudgetService } from "./finance/profile-budget-service.js";
 import { appendFinanceProfile } from "./finance/profile-writer.js";
+import { retireSettlementLinks } from "./finance/provider-removal.js";
 import { createFinanceProviderTransactionEvidenceService } from "./finance/provider-transaction-evidence-service.js";
 import { receiptAccess } from "./finance/receipt-access.js";
 import {
@@ -5030,7 +5031,12 @@ export function createFinanceService({
         this.listRecurringObligations(userId),
         this.listAlerts(userId),
         this.getLedgerHealth(userId),
-        this.getBudgetStatus(userId, month),
+        // Guidance describes saved limits only. Unavailable spending evidence
+        // must still block actuals, without blocking access to source recovery.
+        db
+          .select({ limit: financeBudgets.limit })
+          .from(financeBudgets)
+          .where(and(eq(financeBudgets.userId, userId), eq(financeBudgets.month, month))),
         db
           .select({ reason: financeReviewCases.reason })
           .from(financeReviewCases)
@@ -5116,7 +5122,7 @@ export function createFinanceService({
         budgetSummary: {
           count: budgets.length,
           month,
-          planned: budgets.reduce((sum, item) => sum + item.budget.limit, 0),
+          planned: budgets.reduce((sum, item) => sum + item.limit, 0) / 100,
         },
         cashflowSummary: {
           financialProfileConfigured: profile !== null,
@@ -9555,7 +9561,7 @@ export function createFinanceService({
           );
         }
         const ownedTransactions = await tx
-          .select({ id: financeTransactions.id })
+          .select({ id: financeTransactions.id, group: financeTransactions.transferGroupId })
           .from(financeTransactions)
           .where(
             and(
@@ -9567,10 +9573,19 @@ export function createFinanceService({
           .for("update");
         await assertCashflowAccountMayBeDeleted(tx, context.principal.userId, before.id);
         await assertAccountMayBeDeleted(tx, context.principal.userId, before.id);
+        const deleting = new Set(ownedTransactions.map((row) => row.id));
+        const deletedAt = now();
         for (let offset = 0; offset < ownedTransactions.length; offset += 1_000) {
-          const transactionIds = ownedTransactions
-            .slice(offset, offset + 1_000)
-            .map((item) => item.id);
+          const chunk = ownedTransactions.slice(offset, offset + 1_000);
+          const transactionIds = chunk.map((item) => item.id);
+          // A cascading account delete cannot follow JSON relationship legs.
+          // Retire the full event and release survivors before removing the rows.
+          await retireSettlementLinks(tx, context.principal.userId, chunk, deletedAt, {
+            deleting,
+            actorId: context.principal.actorId,
+            actorType: context.principal.actorType,
+            requestId: context.requestId,
+          });
           const linkedAttention = await tx
             .select()
             .from(attentionItems)

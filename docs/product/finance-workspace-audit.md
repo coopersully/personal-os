@@ -4,7 +4,7 @@ December 11, 2026 · [Source at 409f1dad](https://github.com/coopersully/persona
 
 This document records the original findings. Follow the [reliability specification](../implementation/specs/2026-12-11-finance-reliability.md) and [implementation and regression map](../implementation/plans/2026-12-11-finance-reliability.md#implementation-and-regression-map) for the branch changes, later counterexamples and recovery procedure.
 
-**[December 12 follow-up](#december-12-follow-up)** · The implementation at `8987ce67` still has nine reproducible failure cases and seven additional risks from code review. See [test users](#what-the-ten-test-users-cover) and [local verification](#local-finance-verification) for the gaps in test coverage. The 64 findings below are the original baseline.
+**[December 12 implementation and checks](#december-12-implementation-and-checks)** · The branch addresses the [16 follow-up findings](#december-12-follow-up) and expands the local catalog from 10 to 20 test users. The original 64 entries and the December 12 observations at `8987ce67` below are historical evidence. The branch checks record local behavior only.
 
 ## Where I would start
 
@@ -648,7 +648,7 @@ Direct function probes also covered currency, sync states, payroll dates, the co
 
 Rechecked the implementation on `cooper/finance-workspace-audit` at `8987ce67` on December 12, 2026. These are open findings against that version. The original 64 entries and their implementation map remain intact. The numbering below is local to this follow-up.
 
-**Hold release of the payday estimate until the first two cases pass.** An unpaid bill can disappear overnight. A deposit to savings can also end the checking forecast early. Both failures can make a shortfall look safe. Fix the shared calculation first, then protect what a person actually agreed to in setup, review and import. P1 means a misleading amount, loss of evidence or a write without informed consent. P2 means a narrower calculation, recovery or display defect.
+**Release criterion at the time of review — reproduce and fix cases 1 and 2.** An unpaid bill can disappear overnight. A deposit to savings can also end the checking forecast early. Both failures can make a shortfall look safe. Fix the shared calculation first, then protect what a person actually agreed to in setup, review and import. P1 means a misleading amount, loss of evidence or a write without informed consent. P2 means a narrower calculation, recovery or display defect.
 
 ### Nine reproduced failures
 
@@ -683,6 +683,8 @@ These paths need the following executable checks. Their severity is provisional 
 | 16 · P2 | **The Mac widget can be a day ahead.** In `apps/desktop/macos/`, `Widgets/FinanceWidgets.swift` lines 182, 200 and 213 and `Sources/PersonalOsNative/FinanceGlance.swift` lines 183–214 and 309–314 use the device calendar for a planning date. | Carry the owner’s time zone through the snapshot. At 01:00 UTC on Dec 8, 2026 a New York owner with a Tokyo device should see a Dec 8 payday as tomorrow. Test cache reload and daylight saving boundaries. |
 
 ### What the ten test users cover
+
+The table captures the catalog **before** remediation. See [the current fixture catalog](../engineering/qa-fixtures.md) for the current personas and behavior.
 
 **All ten users are accessible. None provides a healthy confirmed payday out of the box.** In a clean, isolated Compose environment, each login returned the expected owner. The identity endpoint and twelve Finance reads per user succeeded. They covered onboarding, Glance, setup draft, health, accounts, position, snapshot, forecast, income streams, recurring items, profile and budget status. A second load produced the same 105 nonempty table and user counts. That check measures repeatability of counts only.
 
@@ -743,7 +745,7 @@ pnpm exec vitest run packages/domain/src/finance/ \
 pnpm test:e2e e2e/finance
 ```
 
-The standalone `finance-qa.ts` diagnostic supplied with this audit is outside the repository. Run `pnpm exec tsx /path/to/finance-qa.ts --quick --calendar` for the combined check. Omit `--quick` for the fixture check alone. Add `--strict` to fail on missing cases. It migrates a disposable local PostgreSQL database, uses real setup, Forecast and Glance reads and checks basic persona invariants. Presence of a row or amount does not establish the correct outcome. It does not run the separate HTTP, browser or nine failure probes.
+The initial audit used a standalone `finance-qa.ts` diagnostic. The [checked-in replacement](#reproduce-locally) now covers the full catalog. Run `pnpm qa:finance --quick --calendar --strict` for the combined check. Omit `--quick` for the fixture check alone. Strict mode fails on missing cases. It migrates a disposable local PostgreSQL database, uses real setup, Forecast and Glance reads and checks basic persona invariants. Presence of a row or amount does not establish the correct outcome. It does not run the separate HTTP, browser or nine failure probes.
 
 **Local startup issue.** The existing worktree failed at `pnpm fixtures:load` after 163 seconds with an unhealthy API. Logs reported a migration history mismatch. The applied checksum for `0189_finance_source_recovery` matched the older branch version at `3ef6a7bf`. The file changed in `7a1894dc`. A fresh detached worktree at `8987ce67` loaded in 35.63 seconds and reloaded in 22.76 seconds. This isolates a local upgrade hazard. It does not establish a production mismatch. The original database was preserved. Only the disposable QA worktree and its own synthetic environment were removed.
 
@@ -761,3 +763,42 @@ pnpm env:stop
 **Recommended verification changes.** Make the first nine cases permanent regression tests. Package the fast suite and date matrix as a repository command, then add a separate signed-in smoke suite for every named user and both web widths. Gate the smoke suite on semantic amounts, ownership, transition identity and review outcomes. Report the first migration mismatch and a safe isolated setup path immediately on startup. Compare applied checksums before promotion and use forward migrations for any shared history. Never rewrite an applied checksum to silence the guard.
 
 **Limits.** This was a local synthetic-data audit. It did not exercise live financial providers, production migrations, physical device keyboards, native widget rendering or every signed-in screen on every device. The browser checks cover selected routes for the full demo. The four dates exercise fresh loads. Provider replay, midnight rollover with user edits, keyboard focus under rotation and assistive technology still need live checks.
+
+## December 12 implementation and checks
+
+The follow-up numbers in this section refer to the December 12 review above. The migration journal still begins with every entry from `origin/main` at `409f1dad`. All ten additional snapshots point to the preceding snapshot. No applied database history was rewritten.
+
+| Findings | What changed | Regression evidence |
+| --- | --- | --- |
+| 1, 2, 7 | Reserve outstanding bills across midnight. Only income funding spending accounts sets the checking horizon. Keep the original due-day anchor through short months. | PostgreSQL tests exercise overdue rent, deposits to savings, partial settlement and a Jan 31 schedule through March. |
+| 3, 4, 11, 13, 14 | Validate the visible pay fields, show the actual bills before acceptance, retain ownership decisions and require a valid destination and next date. | Native setup tests cover clearing the last digit, six accounts, indistinguishable labels, removal, resuming paused income and over 50 bills. |
+| 5, 8 | Keep correction and reimbursement evidence independent of categorization. Honor adjudicated duplicate links when maintenance runs again. | Service tests replay maintenance and verify the remaining open cases and ledger health. |
+| 6, 9 | Match imports using the original posting evidence and direction. | CSV regression tests vary edited notes, newly supplied provider IDs and the order of opposite transfers. |
+| 10 | Use the recorded account currency throughout entry, splits, balances, details and lists. Keep missing units explicit. | EUR save and reopen tests and narrow browser checks cover the date, amount, category and unknown currency caption. |
+| 12, 15 | Expose role corrections with revision checks. Validate proposed vault parents under the same lock. Apply manual-creation preferences at each native entry point. | Tests include a role change that would turn a chosen parent into an inferred child, an invalid debt parent, hidden manual actions and direct links. |
+| 16 | Use the owner's calendar for current and cached Mac widget dates. | Swift tests compare New York and Tokyo dates and exercise daylight saving and cache reload. The extension compiled locally. |
+
+### Findings from the next review
+
+- **Overlapping pay labels.** Ordinary refresh used to create a new active source from a differently capitalized saved label. Match the normalized label and account, preserve provider reference numbers, and keep ambiguous historical matches out of the active total. The same deposits can represent a new employer or a new processor. Only a person's answer distinguishes them.
+- **A premature balance on Today.** Before bill review the setup draft reserved $1,650 of rent while Today showed $8,425. The direct pay review now opens the marked draft when an outstanding candidate is due. Today waits for bill review. In the iOS simulator the confirmed result was $6,775.34, with a single current payroll provider on reopening. Concurrent reads also exposed a serialization failure. Six simultaneous reads now return the same result and change history. A second simulator run reached the correct Today balance directly after bill review, without relaunching.
+- **Older schedules.** A single 366-day query stopped returning estimates once a bill had been scheduled for a year. Read adjacent windows within one snapshot, recheck reversals and withhold a verdict when evidence is incomplete. The internal bound is ten windows, 5,000 occurrences and 10,000 match events. The public range limit stays at 366 calendar dates.
+- **Several paydays.** An approved later payday can have another deposit before it. Compute the lowest balance, with payments first on a shared date. The regression case yields $1,000 available instead of a spurious $300 shortfall. Genuine shortfalls retain their amount on setup completion.
+- **Stale bill decisions.** Adding a bill, undoing an edit or revisiting pay can change the revision behind a checkbox. Retain only still-current edits. Recheck changed pages and require a new read if refresh failed. Tests include 51, then 52, then 51 bills.
+- **Web layout.** At 390 px the original Accounts recording had two visible headings, a separate action row and 36 px gutters. The shared header now owns the title and Detailed view. The first control moved from 225 to 116 px down the page and the gutters measure 20 px. The standalone Expo host still supplies its own title. At 320 px account names, search, range controls, amount labels and the chat composer must remain usable. The simulator recording also covers typing in a low field with the system keyboard open.
+- **Fixture recovery.** Live refresh exposed duplicate inference during seeding and a PostgreSQL deadlock during replacement. Finance creation and the review answers now commit together. Retries recreate generated inbox references after a confirmed rollback. A retained schema without an applicable migration history gets an early diagnostic and a [safe worktree recovery path](../local-development.md).
+
+### Reproduce locally
+
+| Check | Command |
+| --- | --- |
+| Validate real service reads for every fixture in a disposable database | `pnpm qa:finance --strict` |
+| Include the focused regression suite | `pnpm qa:finance --quick --strict` |
+| Exercise December 12, New Year, the US spring clock change and leap day | `pnpm qa:finance --calendar --strict` |
+| Verify route ownership and the Expo shell | `pnpm test:expo-routes` and `pnpm test:e2e:expo` |
+| Sign in with each named user in Chromium at desktop and phone widths | `pnpm test:e2e:finance` |
+| Exercise the full repository verification policy | `pnpm verify` |
+
+The 20-user matrix passed at all four dates. In a separate worktree-backed environment every login returned the expected owner and all 260 authenticated reads succeeded. Empty and early onboarding users intentionally keep their empty state. The catalog includes distinct scenarios for an undecided payroll transition, a processor switch, a new job, concurrent jobs, split pay, matched bills and partial reimbursement, CSV import, currencies, missing coverage and reconnect. See the [QA catalog](../engineering/qa-fixtures.md) for expected values and selection guidance.
+
+The iOS walkthrough uses the local Expo build on an iPhone 17 Pro simulator with synthetic data. The browser walkthrough uses Chromium and the Expo compatibility host. These checks do not establish live provider behavior, physical keyboard behavior on every phone, production deployment or a migration on a shared database.

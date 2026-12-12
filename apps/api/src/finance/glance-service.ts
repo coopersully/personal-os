@@ -167,18 +167,25 @@ export function createFinanceGlanceService({
       // Spent this month counts pending charges and subtracts refunds; no approved budget, no lines.
       const lines: FinanceGlanceBudgetLine[] = [];
       if (read.planContext.state === "approved") {
-        const byName = new Map(read.categories.map((row) => [row.name.toLowerCase(), row]));
+        const byId = new Map(read.categories.map((row) => [row.id, row]));
         for (const status of await budgets.getBudgetStatus(userId, read.planContext.month, {
           includePending: true,
         })) {
-          const category = byName.get(status.budget.category.toLowerCase());
+          const legacy = status.budget.categoryId
+            ? []
+            : read.categories.filter((row) => row.name === status.budget.category);
+          const category = status.budget.categoryId
+            ? byId.get(status.budget.categoryId)
+            : legacy.length === 1
+              ? legacy[0]
+              : undefined;
           if (!category) continue;
           lines.push({
             categoryId: category.id,
             name: category.name,
             group: category.group,
             slug: category.slug,
-            budgetCents: toCents(status.budget.limit),
+            budgetCents: toCents(status.budget.limit) + toCents(status.carry?.confirmed ?? 0),
             spentCents: toCents(status.spent),
           });
         }

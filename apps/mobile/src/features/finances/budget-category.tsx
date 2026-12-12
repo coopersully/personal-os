@@ -1,4 +1,4 @@
-import type { FinanceBudget } from "@personal-os/domain";
+import { type FinanceBudget, financeBudgetStatusNotes } from "@personal-os/domain";
 import { useQueryClient } from "@tanstack/react-query";
 import { router, Stack, useLocalSearchParams } from "expo-router";
 import { useEffect, useRef, useState } from "react";
@@ -12,7 +12,6 @@ import { Icon } from "../../components/icons";
 import { SettingsAccentProvider } from "../../components/settings-accent";
 import { SettingLabel } from "../../components/settings-row-content";
 import { useTheme, workspaceColor } from "../../theme";
-import { carriedRemaining, combineReads, useBudgetCarry } from "./budget-carry";
 import { categoryIcon, categoryLabel } from "./category-presentation";
 import { useFinance, useFinanceRead } from "./data";
 import { formatMoney } from "./presentation";
@@ -28,7 +27,7 @@ function monthLabel(month: string) {
 }
 
 /** The editor only needs the limit; the category page also states carried-over room. */
-function useBudgetCategory(withCarry = true) {
+function useBudgetCategory() {
   const { id, month } = useLocalSearchParams<{ id: string; month: string }>();
   const valid =
     typeof month === "string" &&
@@ -40,18 +39,16 @@ function useBudgetCategory(withCarry = true) {
     (api) => api.getFinanceBudgetStatus(month),
     valid,
   );
-  const carry = useBudgetCarry(valid && withCarry ? month : undefined);
   return {
-    query: combineReads(query, carry.reads),
+    query,
     item: query.data?.find((item) => item.budget.id === id),
-    carry,
     valid,
   };
 }
 export function FinanceBudgetCategoryScreen() {
-  const { query, item, carry, valid } = useBudgetCategory();
-  const carried = item ? carry.carriedFor(item.budget.category) : 0;
-  const remaining = item ? carriedRemaining(item.budget.limit, carried, item.spent) : 0;
+  const { query, item, valid } = useBudgetCategory();
+  const carried = item?.carry?.confirmed ?? 0;
+  const remaining = item?.remaining ?? 0;
   const [editing, setEditing] = useState(false);
   if (!valid)
     return (
@@ -60,7 +57,13 @@ export function FinanceBudgetCategoryScreen() {
       </FinanceScreen>
     );
   return (
-    <FinanceScreen title={item ? categoryLabel(item.budget.category) : "Category budget"}>
+    <FinanceScreen
+      title={
+        item
+          ? categoryLabel(item.evidence?.categoryLabel ?? item.budget.category)
+          : "Category budget"
+      }
+    >
       <ReadState query={query}>
         {item ? (
           <>
@@ -90,6 +93,13 @@ export function FinanceBudgetCategoryScreen() {
                   includes {formatMoney(carried, "USD")} carried over
                 </Copy>
               ) : null}
+              {financeBudgetStatusNotes(item, (amount) => formatMoney(amount, "USD")).map(
+                (note) => (
+                  <Copy key={note} secondary>
+                    {note}
+                  </Copy>
+                ),
+              )}
               <Copy secondary>
                 Posted transactions only. Amounts show the full transaction; splits and refunds
                 affect this category’s total.
@@ -296,7 +306,7 @@ function LimitForm({ record, onDone }: { record: FinanceBudget; onDone?: () => v
   );
 }
 export function FinanceBudgetEditor() {
-  const { query, item, valid } = useBudgetCategory(false);
+  const { query, item, valid } = useBudgetCategory();
   if (!valid)
     return (
       <FinanceScreen title="Category budget">

@@ -596,8 +596,23 @@ describe("Finance section states", () => {
       unresolvedReviews: 0,
     });
     api.getFinanceBudgetStatus.mockResolvedValue([
-      { budget: overview.budgets[0], remaining: 15.5, spent: 84.5 },
-      { budget: overview.budgets[1], remaining: -25, spent: 75 },
+      {
+        budget: overview.budgets[0],
+        remaining: 20.5,
+        spent: 84.5,
+        carry: { confirmed: 5, provisional: 0, state: "confirmed" },
+      },
+      {
+        budget: overview.budgets[1],
+        remaining: -25,
+        spent: 75,
+        carry: {
+          confirmed: 0,
+          provisional: 30,
+          state: "provisional",
+          provisionalMonths: ["2026-07"],
+        },
+      },
       { budget: overview.budgets[2], remaining: 0, spent: 0 },
     ]);
     api.getFinanceForecast.mockResolvedValue({
@@ -706,6 +721,8 @@ describe("Finance section states", () => {
     if (section === "budgets") {
       renderPage("/finances/budgets");
       expect(await screen.findByRole("button", { name: "Edit budget" })).toBeVisible();
+      expect(await screen.findByText("Includes $5.00 carried over")).toBeVisible();
+      expect(screen.getByText("$30.00 provisional carry excluded. Check 2026-07.")).toBeVisible();
       expect(screen.getByText("Travel")).toBeVisible();
       expect(screen.getByText("Misc")).toBeVisible();
       fireEvent.click(
@@ -1413,10 +1430,9 @@ describe("Finance section states", () => {
     const budgets = renderPage("/finances/budgets");
     expect(await screen.findByText("Dining")).toBeVisible();
     fireEvent.click(
-      screen.getByRole("button", { name: "Over plan: view contributing transactions" }),
+      screen.getByRole("button", { name: "Remaining: view contributing transactions" }),
     );
-    expect(await screen.findByText("No categories are over plan.")).toBeVisible();
-    expect(screen.getByText("No expense transactions match this view yet.")).toBeVisible();
+    expect(await screen.findByText("Spending this month")).toBeVisible();
     fireEvent.click(screen.getByRole("button", { name: "Close" }));
     fireEvent.click(screen.getByRole("button", { name: "Spent: view contributing transactions" }));
     expect((await screen.findAllByText("Unknown shop")).length).toBeGreaterThan(0);

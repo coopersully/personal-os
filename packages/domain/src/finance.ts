@@ -1447,6 +1447,7 @@ export const financeReviewDecisionInputSchema = z
 export type FinanceReviewDecisionInput = z.infer<typeof financeReviewDecisionInputSchema>;
 
 export const financeBudgetSchema = z.object({
+  categoryId: idSchema.nullable().optional(),
   bucketId: idSchema.nullable().optional(),
   category: categorySchema,
   createdAt: isoDateTimeSchema,
@@ -1471,11 +1472,58 @@ export const financeExportSchema = z.object({
 export type FinanceExport = z.infer<typeof financeExportSchema>;
 
 export const financeBudgetStatusSchema = z.object({
+  carry: z
+    .object({
+      confirmed: z.number().finite().nonnegative(),
+      provisional: z.number().finite().nonnegative(),
+      state: z.enum(["confirmed", "provisional", "unavailable"]),
+      provisionalMonths: z.array(z.string()),
+    })
+    .optional(),
+  evidence: z
+    .object({
+      categoryLabel: z.string(),
+      asOf: isoDateTimeSchema,
+      through: z.iso.date().nullable(),
+      accountIds: z.array(idSchema).nullable(),
+      timezone: z.string(),
+      includePending: z.boolean(),
+      coverage: z.enum(["complete", "partial", "unknown"]),
+      unsupportedCurrencies: z.array(z.string()),
+    })
+    .optional(),
   budget: financeBudgetSchema,
   remaining: z.number().finite(),
   spent: z.number().finite(),
 });
 export type FinanceBudgetStatus = z.infer<typeof financeBudgetStatusSchema>;
+
+/** Shared disclosure for observed room, independent of any cashflow estimate. */
+export function financeBudgetStatusNotes(
+  status: FinanceBudgetStatus,
+  money: (amount: number) => string,
+): string[] {
+  const { carry, evidence } = status;
+  const notes: string[] = [];
+  if (carry?.state === "unavailable")
+    notes.push("Earlier carry could not be verified and is excluded.");
+  else if (carry?.provisional)
+    notes.push(
+      `${money(carry.provisional)} provisional carry excluded. Check ${carry.provisionalMonths.join(", ") || "earlier months"}.`,
+    );
+  if (carry?.confirmed || carry?.provisional)
+    notes.push("Carry is recalculated when earlier spending or coverage changes.");
+  if (evidence) {
+    if (!evidence.through) notes.push("This period has not started.");
+    else
+      notes.push(
+        `${evidence.coverage === "complete" ? "Spent" : "Partial spending"} through ${evidence.through}.`,
+      );
+    if (evidence.unsupportedCurrencies.length)
+      notes.push(`Excluded currencies: ${evidence.unsupportedCurrencies.join(", ")}.`);
+  }
+  return notes;
+}
 
 export const financeBudgetStatusQuerySchema = z.object({
   month: z

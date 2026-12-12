@@ -372,6 +372,7 @@ beforeEach(() => {
   h.api.listDecisionDeferrals.mockImplementation(async () => ({ date: date(), deferred: [] }));
   h.api.listTaskWorkspace.mockReset().mockResolvedValue({ items: [], total: 0, nextCursor: null });
   h.api.getFinanceBudgetStatus.mockResolvedValue([]);
+  h.api.listRecoverableFinanceConnections.mockResolvedValue([]);
   h.api.getFinanceBudgetRollover.mockResolvedValue(rolloverRead("2026-11", []));
   h.owner = "owner-a";
   h.timezone = "America/New_York";
@@ -3338,7 +3339,12 @@ it("adds carried-over money to a carried line and leaves a reset line at its lim
       { id: "cat-dining", name: "Dining" },
     ]);
     h.api.getFinanceBudgetStatus.mockResolvedValue([
-      { budget: categoryBudget, spent: 100, remaining: 500 },
+      {
+        budget: categoryBudget,
+        spent: 100,
+        remaining: 525,
+        carry: { confirmed: 25, provisional: 0, state: "confirmed" },
+      },
       {
         budget: { ...categoryBudget, id: "dining", category: "Dining", limit: 200 },
         spent: 50,
@@ -3352,6 +3358,8 @@ it("adds carried-over money to a carried line and leaves a reset line at its lim
     expect(screen.getByText("$150.00 left")).toBeTruthy();
     expect(screen.getByText("$50.00 of $200.00")).toBeTruthy();
     expect(screen.getAllByText(/carried over/)).toHaveLength(1);
+    expect(h.api.getFinanceBudgetRollover).not.toHaveBeenCalled();
+    expect(screen.getByText(/Carry is recalculated/)).toBeTruthy();
   } finally {
     vi.useRealTimers();
   }
@@ -3366,10 +3374,44 @@ it("states a category's carried-over room on its budget page", async () => {
   );
   h.api.getFinanceCategories.mockResolvedValue([{ id: "cat-groceries", name: "Groceries" }]);
   h.api.getFinanceBudgetStatus.mockResolvedValue([
-    { budget: categoryBudget, spent: 42, remaining: 558 },
+    {
+      budget: categoryBudget,
+      spent: 42,
+      remaining: 583,
+      carry: { confirmed: 25, provisional: 0, state: "confirmed" },
+    },
   ]);
   mount(<BudgetCategoryRoute />);
   expect(await screen.findByText("$583.00 left · includes $25.00 carried over")).toBeTruthy();
+});
+
+it("excludes provisional room and explains incomplete coverage", async () => {
+  h.params = { id: categoryBudget.id, month: categoryBudget.month };
+  h.api.getFinanceBudgetStatus.mockResolvedValue([
+    {
+      budget: categoryBudget,
+      spent: 42,
+      remaining: 558,
+      carry: {
+        confirmed: 0,
+        provisional: 25,
+        state: "provisional",
+        provisionalMonths: ["2026-10"],
+      },
+      evidence: {
+        categoryLabel: "Food",
+        through: "2026-11-10",
+        coverage: "partial",
+        unsupportedCurrencies: ["EUR"],
+      },
+    },
+  ]);
+  mount(<BudgetCategoryRoute />);
+  expect(await screen.findByText("$25.00 provisional carry excluded. Check 2026-10.")).toBeTruthy();
+  expect(screen.getByText("Partial spending through 2026-11-10.")).toBeTruthy();
+  expect(screen.getByText("Excluded currencies: EUR.")).toBeTruthy();
+  expect(screen.queryByText(/583.00/)).toBeNull();
+  expect(h.api.getFinanceBudgetRollover).not.toHaveBeenCalled();
 });
 
 it("shows no carry on a budget page for a category that reset", async () => {

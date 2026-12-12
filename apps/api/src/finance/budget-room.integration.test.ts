@@ -5,6 +5,7 @@ import {
   financeBudgetAllocations,
   financeBudgetBaselineQualifications,
   financeBudgetPlans,
+  financeBudgets,
   financeBudgetVersions,
   financeCategories,
   financeEconomicEvents,
@@ -21,6 +22,7 @@ import {
 } from "@personal-os/database";
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import { eq } from "drizzle-orm";
+import { createFinanceService } from "../finance-service.js";
 import { readCashflowActuals } from "./balance-basis-service.js";
 import { createFinanceBudgetBaselineQualificationService } from "./baseline-qualification-service.js";
 import { readFinanceBudgetRoom } from "./budget-room-service.js";
@@ -1006,6 +1008,150 @@ describe.sequential("Canonical budget status category room", () => {
     await transaction(f, { amount: 1000, transactionDate: "2026-11-01" });
     return october;
   }
+  it("uses one personal category basis for the limit, eligible shares and drilldown", async () => {
+    const f = await qualifiedFixture();
+    const accounts = await database.db
+      .insert(financeAccounts)
+      .values([
+        {
+          userId: f.owner.id,
+          provider: "manual",
+          kind: "cash",
+          currencyCode: "USD",
+          name: "Joint",
+          ownershipShareBps: 5000,
+          ownershipType: "joint",
+          institution: "Test",
+        },
+        {
+          userId: f.owner.id,
+          provider: "manual",
+          kind: "cash",
+          currencyCode: "USD",
+          name: "Ignored",
+          includeInPlanning: false,
+          ownershipShareBps: 10000,
+          ownershipType: "individual",
+          institution: "Test",
+        },
+        {
+          userId: f.owner.id,
+          provider: "manual",
+          kind: "cash",
+          currencyCode: "EUR",
+          name: "Euro",
+          ownershipShareBps: 10000,
+          ownershipType: "individual",
+          institution: "Test",
+        },
+      ])
+      .returning();
+    // October predates November's qualified account selection.
+    const limit = required(
+      (
+        await database.db
+          .insert(financeBudgets)
+          .values({
+            userId: f.owner.id,
+            categoryId: f.category.id,
+            category: "Food",
+            month: "2026-10",
+            limit: 50000,
+          })
+          .returning()
+      )[0],
+    );
+    const put = async (index: number, amount: number) =>
+      transaction(f, {
+        transactionDate: "2026-10-08",
+        accountId: required(accounts[index]).id,
+        currencyCode: required(accounts[index]).currencyCode,
+        amount,
+      });
+    const shared = await put(0, 10000);
+    await put(1, 8000);
+    await put(2, 2000);
+    await database.db
+      .update(financeCategories)
+      .set({ name: "Meals" })
+      .where(eq(financeCategories.id, f.category.id));
+    const service = createFinanceService({ db: database.db, now: () => now });
+    await expect(service.getBudgetStatus(f.owner.id, "2026-10")).resolves.toMatchObject([
+      {
+        spent: 50,
+        remaining: 450,
+        evidence: { categoryLabel: "Meals", unsupportedCurrencies: ["EUR"], through: "2026-10-31" },
+        budget: { id: limit.id, categoryId: f.category.id },
+      },
+    ]);
+    const activity = await service.listTransactions(f.owner.id, {
+      budgetId: limit.id,
+      limit: 50,
+      review: "all",
+    });
+    expect(activity.items).toMatchObject([
+      { id: shared.id, amount: 100, matchingCategoryAmount: 50 },
+    ]);
+  });
+  it("does not fund zero observed purchases without certified history", async () => {
+    const f = await qualifiedFixture();
+    const prior = await closedOctober(f);
+    await database.db.delete(financeTransactions).where(eq(financeTransactions.userId, f.owner.id));
+    await database.db
+      .update(financeBudgetAllocations)
+      .set({ allocationKey: "Food before rename" })
+      .where(eq(financeBudgetAllocations.categoryId, f.category.id));
+    await database.db
+      .insert(financesWorkspaceSettings)
+      .values({ userId: f.owner.id, revision: 1, financeRolloverFlexible: "carry_over" });
+    await database.db.insert(financeBudgets).values({
+      userId: f.owner.id,
+      categoryId: f.category.id,
+      category: "Food",
+      month: "2026-11",
+      limit: 10000,
+    });
+    const service = createFinanceService({ db: database.db, now: () => now });
+    await expect(service.getBudgetStatus(f.owner.id, "2026-11")).resolves.toMatchObject([
+      {
+        spent: 0,
+        remaining: 100,
+        carry: {
+          state: "provisional",
+          confirmed: 0,
+          provisional: 60,
+          provisionalMonths: ["2026-10"],
+        },
+      },
+    ]);
+    await database.db.insert(financeTransactionCoverage).values({
+      userId: f.owner.id,
+      accountId: f.account.id,
+      fromDate: "2026-10-01",
+      throughDate: "2026-10-31",
+      timezone: "America/New_York",
+      currencyCode: "USD",
+      evidenceRef: "verified-october",
+      recordedAt: now,
+    });
+    await expect(service.getBudgetStatus(f.owner.id, "2026-11")).resolves.toMatchObject([
+      {
+        spent: 0,
+        remaining: 160,
+        carry: { state: "confirmed", confirmed: 60, provisional: 0 },
+      },
+    ]);
+    await database.db
+      .update(financeBudgetVersions)
+      .set({ effectiveFrom: "2026-09" })
+      .where(eq(financeBudgetVersions.id, prior.id));
+    await expect(service.getBudgetStatus(f.owner.id, "2026-11")).resolves.toMatchObject([
+      {
+        remaining: 100,
+        carry: { confirmed: 0, provisional: 0 },
+      },
+    ]);
+  });
   it("closes last month by the owner's rollover settings and carries into this month's room", async () => {
     const f = await qualifiedFixture();
     const october = await closedOctober(f);

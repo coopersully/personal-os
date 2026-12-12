@@ -189,7 +189,7 @@ import {
 } from "./finance/ledger-allocations.js";
 import {
   assertTransferLegsAvailable,
-  reservedTransferLegs,
+  reservedLedgerTransactions,
 } from "./finance/ledger-relationships.js";
 import { createFinanceLedgerService } from "./finance/ledger-service.js";
 import { supersedeFinanceMaintenanceLineage } from "./finance/maintenance-rebuild.js";
@@ -2095,7 +2095,7 @@ export function createFinanceService({
       const movementCandidates = transactions.filter(
         (item) => !item.pending && !hasExplicitDecision(item) && isMovementCandidate(item),
       );
-      const reserved = await reservedTransferLegs(
+      const reserved = await reservedLedgerTransactions(
         tx,
         userId,
         movementCandidates.map((row) => row.id),
@@ -2261,7 +2261,7 @@ export function createFinanceService({
         .orderBy(financeTransactions.id)
         .for("update")
         .limit(sliceLimit);
-      const reserved = await reservedTransferLegs(
+      const reserved = await reservedLedgerTransactions(
         tx,
         userId,
         rows.map((row) => row.id),
@@ -3644,9 +3644,14 @@ export function createFinanceService({
   }
   async function refreshCashflowIntelligence(
     userId: string,
-    executor: FinanceWriteExecutor = db,
+    executor: FinanceActionWriteExecutor = db,
     context?: MutationContext,
-  ) {
+  ): Promise<void> {
+    // Keep eligibility, credit reservations and the resulting schedule in one
+    // transaction, including standalone sync, backfill and refresh requests.
+    if (executor === db)
+      return db.transaction((tx) => refreshCashflowIntelligence(userId, tx, context));
+    await lockReimbursementTopology(executor, userId);
     const transactions = await executor
       .select()
       .from(financeTransactions)
@@ -3654,6 +3659,77 @@ export function createFinanceService({
       .orderBy(asc(financeTransactions.transactionDate));
     const today = await planningDate(userId, executor);
     const incomeByPayer = new Map<string, Array<typeof financeTransactions.$inferSelect>>();
+    const payrollAccounts = new Set(
+      (
+        await executor
+          .select({ id: financeAccounts.id })
+          .from(financeAccounts)
+          .where(
+            and(
+              eq(financeAccounts.userId, userId),
+              eq(financeAccounts.currencyCode, "USD"),
+              eq(financeAccounts.kind, "cash"),
+              eq(financeAccounts.includeInPlanning, true),
+              inArray(financeAccounts.status, ["connected", "manual"]),
+            ),
+          )
+      ).map((row) => row.id),
+    );
+    const reservedCredits = await reservedLedgerTransactions(
+      executor,
+      userId,
+      transactions.filter((row) => row.direction === "income").map((row) => row.id),
+    );
+    type PaySource = typeof financeIncomeStreams.$inferSelect;
+    const knownPay = await executor
+      .select()
+      .from(financeIncomeStreams)
+      .where(eq(financeIncomeStreams.userId, userId));
+    const sourceKey = (row: PaySource) => {
+      if (!row.accountId) return row.payer;
+      if (row.payer.startsWith("manual:"))
+        return `${normalizedMerchant(row.displayName)}:${row.accountId}`;
+      return row.payer.endsWith(`:${row.accountId}`) ? row.payer : `${row.payer}:${row.accountId}`;
+    };
+    const bySource = new Map<string, PaySource[]>();
+    for (const stream of knownPay) {
+      const key = sourceKey(stream);
+      bySource.set(key, [...(bySource.get(key) ?? []), stream]);
+    }
+    const needsPayReview = async (row: PaySource) => {
+      if (row.status !== "active") return;
+      const [saved] = await executor
+        .update(financeIncomeStreams)
+        .set({
+          status: "needs_review",
+          scheduleCarry: null,
+          revision: sql`${financeIncomeStreams.revision}+1`,
+          updatedAt: now(),
+        })
+        .where(
+          and(
+            eq(financeIncomeStreams.userId, userId),
+            eq(financeIncomeStreams.id, row.id),
+            eq(financeIncomeStreams.revision, row.revision),
+          ),
+        )
+        .returning();
+      if (saved && context?.maintenance)
+        await executor.insert(auditEvents).values(
+          auditValues({
+            action: "finance.income_stream_refreshed",
+            before: { status: row.status },
+            after: {
+              status: saved.status,
+              ...maintenanceAuditAttribution(context, financeIncomeStreamSourceValue(row)),
+            },
+            entityId: row.id,
+            entityType: "finance_income_stream",
+            ...context,
+          }),
+        );
+    };
+    const disqualified = new Map<string, Set<string>>();
     const billKey = (merchant: string, accountId: string | null) =>
       JSON.stringify([normalizedMerchant(merchant), accountId]);
     const expensesByMerchant = new Map<string, Array<typeof financeTransactions.$inferSelect>>();
@@ -3661,57 +3737,92 @@ export function createFinanceService({
       if (item.transactionDate > today) continue;
       if (
         item.direction === "income" &&
+        payrollAccounts.has(item.accountId) &&
+        item.currencyCode === "USD" &&
+        !reservedCredits.has(item.id) &&
+        item.reconciliationStatus === "not_applicable" &&
+        item.providerDirection !== "expense" &&
+        ![item.providerCategory, item.providerCategoryDetailed].some((value) =>
+          /^(?:TRANSFER|REFUND|REVERSAL|LOAN_PAYMENTS)(?:_|$)/.test(value ?? ""),
+        ) &&
+        normalizedMerchant(item.merchant) &&
         item.amount > 0 &&
-        item.category !== "OTHER" &&
+        !/^(?:OTHER|TRANSFERS?|REFUNDS?|REVERSALS?)$/i.test(item.category ?? "") &&
         !item.transferGroupId &&
-        !isProviderTransfer(item.providerCategory) &&
-        !isProviderTransfer(item.providerCategoryDetailed) &&
-        item.providerCategory !== "LOAN_PAYMENTS" &&
         !isCardPayment(item.merchant) &&
         !/\b(?:refund|reimbursement|bonus)\b/i.test(item.merchant)
       ) {
         // Split deposits and identical processor labels on different accounts must each
         // reach review. A bank description alone cannot identify the person's job.
         const key = `${normalizedMerchant(item.merchant)}:${item.accountId}`;
-        incomeByPayer.set(key, [...(incomeByPayer.get(key) ?? []), item]);
+        const deposits = incomeByPayer.get(key) ?? [];
+        deposits.push(item);
+        incomeByPayer.set(key, deposits);
+      } else if (item.direction === "income" || item.providerDirection === "income") {
+        const key = `${normalizedMerchant(item.merchant)}:${item.accountId}`;
+        const dates = disqualified.get(key) ?? new Set<string>();
+        dates.add(item.transactionDate);
+        disqualified.set(key, dates);
       }
       if (item.direction === "expense") {
         const key = billKey(item.merchant, item.accountId);
         expensesByMerchant.set(key, [...(expensesByMerchant.get(key) ?? []), item]);
       }
     }
-    const latestForStream = (stream: { payer: string; accountId: string | null }) =>
-      (
-        incomeByPayer.get(stream.payer) ?? incomeByPayer.get(`${stream.payer}:${stream.accountId}`)
-      )?.at(-1);
-    for (const [payer, history] of incomeByPayer) {
+    // The bill matcher removes processor suffixes such as #123. Manual
+    // payroll requires the exact normalized label, including those digits.
+    const exactName = (name: string) =>
+      name.normalize("NFKC").toLowerCase().trim().replace(/\s+/gu, " ");
+    const depositsForStream = (row: PaySource) => {
+      const deposits = incomeByPayer.get(sourceKey(row)) ?? [];
+      if (!row.payer.startsWith("manual:")) return deposits;
+      const name = exactName(row.displayName);
+      return deposits.filter((deposit) => exactName(deposit.merchant) === name);
+    };
+    // A later receipt match or correction may disqualify the deposit that
+    // advanced an existing source. Do not keep using its successor silently.
+    const disputed = new Set<string>();
+    for (const row of knownPay) {
+      const key = sourceKey(row);
+      const eligible = depositsForStream(row);
+      if (
+        row.status === "active" &&
+        row.lastObservedDate &&
+        disqualified.has(key) &&
+        ((disqualified.get(key)?.has(row.lastObservedDate) &&
+          !eligible.some((item) => item.transactionDate === row.lastObservedDate)) ||
+          (row.source === "inferred" &&
+            new Set(eligible.map((item) => item.transactionDate)).size < 3))
+      ) {
+        await needsPayReview(row);
+        disputed.add(key);
+      }
+    }
+    const latestForStream = (stream: PaySource) => depositsForStream(stream).at(-1);
+    for (const [payer, deposits] of incomeByPayer) {
+      if (disputed.has(payer)) continue;
+      const matches = bySource.get(payer) ?? [];
+      const existing = matches.filter((row) => row.status !== "paused");
+      // Two user-confirmed jobs with the same descriptor are not proof that
+      // either one received this deposit. Never advance both, pick the newest
+      // arbitrarily, or create a third inferred payer.
+      if (existing.length > 1) {
+        for (const row of existing) await needsPayReview(row);
+        continue;
+      }
+      if (matches.length && !existing.length) continue;
+      const reviewed = existing[0];
+      const history = reviewed ? depositsForStream(reviewed) : deposits;
       const last = history.at(-1);
       if (!last) continue;
-      const existing = await executor
-        .select()
-        .from(financeIncomeStreams)
-        .where(
-          and(
-            eq(financeIncomeStreams.userId, userId),
-            or(
-              eq(financeIncomeStreams.payer, payer),
-              and(
-                eq(financeIncomeStreams.payer, normalizedMerchant(last.merchant)),
-                eq(financeIncomeStreams.accountId, last.accountId),
-              ),
-            ),
-          ),
-        )
-        .orderBy(
-          sql`${financeIncomeStreams.setupPayReviewedAt} DESC NULLS LAST`,
-          desc(financeIncomeStreams.updatedAt),
-        )
-        .limit(1);
-      const reviewed = existing[0];
       const advancement =
         reviewed?.setupPayReviewedAt && reviewed.accountId === last.accountId
           ? observedPayAdvance(reviewed, history)
           : null;
+      if (reviewed && advancement?.state === "ambiguous") {
+        await needsPayReview(reviewed);
+        continue;
+      }
       if (reviewed && advancement) {
         const [saved] = await executor
           .update(financeIncomeStreams)
@@ -5414,7 +5525,7 @@ export function createFinanceService({
     async refreshCashflowInsights(
       userId: string,
       context?: MutationContext,
-      executor: FinanceWriteExecutor = db,
+      executor: FinanceActionWriteExecutor = db,
     ) {
       await refreshCashflowIntelligence(userId, executor);
       if (context) {
@@ -9038,6 +9149,7 @@ export function createFinanceService({
       executor?: FinanceActionWriteExecutor,
     ) {
       const write = async (tx: FinanceActionWriteExecutor) => {
+        await lockReimbursementTopology(tx, context.principal.userId);
         const target = await ownedAccount(context.principal.userId, input.accountId, tx);
         if (target.provider !== "manual")
           throw new AppError("invalid_request", "Choose a manual account for this entry.");
@@ -9146,6 +9258,7 @@ export function createFinanceService({
       executor?: FinanceActionWriteExecutor,
     ) {
       const write = async (tx: FinanceActionWriteExecutor) => {
+        await lockReimbursementTopology(tx, context.principal.userId);
         const { destination, records, summary } = await prepareFinanceImport(
           tx,
           context.principal.userId,

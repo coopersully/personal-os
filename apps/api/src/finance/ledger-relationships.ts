@@ -129,7 +129,7 @@ async function reimbursementReservations(
   return new Set([...matches, ...claims].map((row) => row.id));
 }
 
-export async function reservedTransferLegs(
+export async function reservedLedgerTransactions(
   tx: Pick<Database, "select">,
   userId: string,
   ids: string[],
@@ -149,7 +149,7 @@ export async function assertTransferLegsAvailable(
   userId: string,
   ids: string[],
 ) {
-  if ((await reservedTransferLegs(tx, userId, ids)).size)
+  if ((await reservedLedgerTransactions(tx, userId, ids)).size)
     throw new AppError(
       "conflict",
       "A transfer leg is already linked or reserved for reimbursement. Correct it before confirming a transfer.",

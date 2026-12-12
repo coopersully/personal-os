@@ -68,11 +68,9 @@ export function observedPayAdvance<
   let expected = source.nextExpectedDate;
   let last = source.lastObservedDate;
   let receipt: T | undefined;
-  if (!expected || source.status !== "active") return null;
+  if (!expected || source.status !== "active" || source.sourceCurrencyCode !== "USD") return null;
   const byDate = history.filter(
-    (row) =>
-      row.amount === source.expectedAmount &&
-      (!source.sourceCurrencyCode || row.currencyCode === source.sourceCurrencyCode),
+    (row) => row.amount === source.expectedAmount && row.currencyCode === source.sourceCurrencyCode,
   );
   for (let i = 0; i < byDate.length; i++) {
     const due = Date.parse(expected);
@@ -81,7 +79,8 @@ export function observedPayAdvance<
         (!last || row.transactionDate > last) &&
         Math.abs(Date.parse(row.transactionDate) - due) <= 3 * 86400000,
     );
-    if (matches.length !== 1 || !matches[0]) break;
+    if (matches.length > 1) return { state: "ambiguous" as const, receipt: matches[0] as T };
+    if (!matches[0]) break;
     const next = nextPayCalendarDate(expected, source.cadence, source.payCalendarDays ?? null);
     if (!next) break;
     receipt = matches[0];
@@ -90,6 +89,7 @@ export function observedPayAdvance<
   }
   if (!receipt) return null;
   return {
+    state: "advanced" as const,
     receipt,
     values: {
       nextExpectedDate: expected,

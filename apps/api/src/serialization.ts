@@ -106,9 +106,12 @@ export function serializeTask(row: ReminderRow): Task {
   }
   return {
     activeReminder: row.activeReminder,
+    assigneeUserId: row.assigneeUserId,
     cancelledAt: row.taskCancelledAt?.toISOString() ?? null,
     completedAt: row.completedAt?.toISOString() ?? null,
+    completedByUserId: row.completedByUserId,
     createdAt: row.createdAt.toISOString(),
+    createdByUserId: row.createdByUserId,
     deletedAt: row.deletedAt?.toISOString() ?? null,
     dueAt: row.dueAt?.toISOString() ?? null,
     estimateMinutes: row.estimateMinutes,
@@ -279,6 +282,7 @@ export function serializeMailThread(
   return {
     accountId: row.accountId,
     bodyText: row.bodyText,
+    ...(row.agentDiscussedAt && { agentDiscussedAt: row.agentDiscussedAt.toISOString() }),
     from: row.from,
     id: row.id,
     mailboxIds: row.remoteMailboxIds.flatMap((remoteId) => {

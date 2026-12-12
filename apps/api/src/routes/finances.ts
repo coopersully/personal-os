@@ -26,6 +26,7 @@ import {
   financeBudgetPaceQuerySchema,
   financeBudgetPolicyLifecycleSchema,
   financeBudgetPolicyListSchema,
+  financeBudgetRolloverQuerySchema,
   financeBudgetStatusQuerySchema,
   financeCashflowProjectionQuerySchema,
   financeCsvImportInputSchema,
@@ -33,6 +34,7 @@ import {
   financeMaintenanceInputSchema,
   financeMerchantQuerySchema,
   financePositionReadScopeSchema,
+  financeProviderSourceAdmissionInputSchema,
   financeProviderTransactionEvidenceInputSchema,
   financeReceiptReviewInputSchema,
   financeRecurringOccurrencesQuerySchema,
@@ -95,6 +97,7 @@ import type { createFinancePlaybookService } from "../finance-playbook-service.j
 import { compareFinanceScenarios } from "../finance-scenario-service.js";
 import type { createFinanceService } from "../finance-service.js";
 import type { FinanceStatusService } from "../finance-status-service.js";
+import type { KnowledgeWorkflowMemory } from "../knowledge/workflow-memory.js";
 import { hashToken } from "../security.js";
 import type { AppEnv, Principal } from "../types.js";
 import { requireWorkspaceExecutionRoute } from "../workspace-execution.js";
@@ -127,6 +130,8 @@ type FinanceRouteOptions = {
   financeStatus: FinanceStatusService;
   finances: ReturnType<typeof createFinanceService>;
   mutationContext: (context: Context<AppEnv>) => MutationContext;
+  /** Loads Finance memory into `start` responses; absent, the section reads as null. */
+  workflowMemory?: KnowledgeWorkflowMemory;
 };
 
 /** Register the Finance-owned HTTP surface without constructing shared services. */
@@ -148,6 +153,7 @@ export function registerFinanceRoutes({
   financeStatus,
   finances,
   mutationContext,
+  workflowMemory,
 }: FinanceRouteOptions) {
   const canonicalMaintenance = () => {
     if (!canonicalFinanceMaintenance)
@@ -174,6 +180,40 @@ export function registerFinanceRoutes({
       await finances.readFinanceProviderTransactionEvidence(principal, input, sessionTokenHash),
     );
   });
+
+  // This explicit effect route precedes the generic POST feature guard; execution remains API-owned.
+  app.post(
+    "/v1/finances/provider-transaction-evidence/admit",
+    requireFinanceRead,
+    requireScope("finances:write"),
+    async (context) => {
+      context.header("Cache-Control", "no-store");
+      if (!actions) throw new AppError("conflict", "Finance action service is unavailable.");
+      const principal = context.get("principal");
+      const authorization = context.req.header("authorization");
+      if (
+        principal.actorType === "user" &&
+        (!authorization?.startsWith("Session ") || authorization.length <= 8)
+      )
+        throw new AppError(
+          "forbidden",
+          "Source admission requires the authenticated Session header.",
+        );
+      const input = await parseBody(context, financeProviderSourceAdmissionInputSchema);
+      return context.json(
+        await actions.performDirect(
+          "transaction",
+          { ...input, operation: "admit_source_facts" },
+          {
+            ...mutationContext(context),
+            ...(principal.actorType === "user" && authorization?.startsWith("Session ")
+              ? { sourceFactsSessionHash: hashToken(authorization.slice(8)) }
+              : {}),
+          },
+        ),
+      );
+    },
+  );
 
   const requireFinanceMaintenance = requireScope("finances:maintain");
   const requireActions = () => {
@@ -420,14 +460,21 @@ export function registerFinanceRoutes({
       ),
     }),
   );
-  app.post("/v1/finances/maintenance", async (context) =>
-    context.json(
-      await canonicalMaintenance().maintainFinances(
-        await parseBody(context, financeMaintenanceInputSchema),
-        context.get("principal"),
-      ),
-    ),
-  );
+  app.post("/v1/finances/maintenance", async (context) => {
+    const input = await parseBody(context, financeMaintenanceInputSchema);
+    const principal = context.get("principal");
+    const result = await canonicalMaintenance().maintainFinances(input, principal);
+    // Only a start loads memory; resume and continue keep their established responses.
+    if (input.operation !== "start") return context.json(result);
+    const memory =
+      (await workflowMemory?.(principal, "finances", {
+        requestId: context.get("requestId"),
+        method: context.req.method,
+        path: context.req.path,
+        status: 200,
+      })) ?? null;
+    return context.json({ ...result, data: { ...result.data, memory } });
+  });
   app.get("/v1/finances/maintenance/:id", async (context) =>
     context.json(
       await canonicalMaintenance().getRun(
@@ -1171,6 +1218,13 @@ export function registerFinanceRoutes({
   app.get("/v1/finances/budget-status", async (context) =>
     context.json(await finances.getFinanceBudgetStatus(context.get("principal").userId)),
   );
+  app.get("/v1/finances/budget/rollover", async (context) => {
+    context.header("Cache-Control", "no-store");
+    const query = financeBudgetRolloverQuerySchema.parse(context.req.query());
+    return context.json(
+      await finances.getFinanceBudgetRollover(context.get("principal").userId, query.month),
+    );
+  });
   app.get("/v1/finances/goals", async (context) =>
     context.json(await finances.listFinanceGoals(context.get("principal").userId)),
   );
@@ -1300,12 +1354,16 @@ export function registerFinanceRoutes({
   );
   app.post("/v1/finances/plaid/link-token", requireHuman, async (context) => {
     const input = context.req.header("content-type")?.includes("application/json")
-      ? await parseBody(context, z.object({ accountId: idSchema.optional() }))
+      ? await parseBody(
+          context,
+          z.object({ accountId: idSchema.optional(), client: z.literal("ios").optional() }),
+        )
       : {};
     return context.json({
       linkToken: await finances.createPlaidLinkToken(
         context.get("principal").userId,
         input.accountId,
+        input.client,
       ),
     });
   });

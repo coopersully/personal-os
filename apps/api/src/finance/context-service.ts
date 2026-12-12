@@ -187,6 +187,7 @@ export function createFinanceContextService(options: {
           !claim ||
           !message ||
           message.direction !== "inbound" ||
+          message.occurredAtSource !== "provider" ||
           claim.messageId !== message.id ||
           claim.connectionId !== connection.id ||
           message.connectionId !== connection.id ||

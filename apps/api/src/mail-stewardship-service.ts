@@ -610,6 +610,7 @@ export function createMailStewardshipService({ db, now }: Options) {
           .orderBy(asc(mailStewardshipQuestions.createdAt)),
       ]);
       return {
+        ...(thread.agentSeenAt && { agentSeenAt: thread.agentSeenAt.toISOString() }),
         disposition: dispositions[0] ? serializeDisposition(dispositions[0]) : null,
         obligations: obligations.map(serializeObligation),
         questions: questions.map(serializeQuestion),

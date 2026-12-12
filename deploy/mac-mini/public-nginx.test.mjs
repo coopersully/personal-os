@@ -15,6 +15,7 @@ test("production nginx keeps public directory redirects on the visitor's HTTPS o
   t.after(() => rmSync(directory, { recursive: true, force: true }));
   const paths = [
     "about",
+    "manifesto",
     "docs",
     "privacy",
     "terms",
@@ -28,13 +29,22 @@ test("production nginx keeps public directory redirects on the visitor's HTTPS o
     mkdirSync(join(directory, path), { recursive: true });
     writeFileSync(join(directory, path, "index.html"), `<h1>${path}</h1>`);
   }
+  // The built web app carries the association file; nginx must serve it as JSON, unredirected.
+  const association = readFileSync(
+    new URL("../../apps/web/public/.well-known/apple-app-site-association", import.meta.url),
+    "utf8",
+  );
+  mkdirSync(join(directory, ".well-known"));
+  writeFileSync(join(directory, ".well-known/apple-app-site-association"), association);
   const dockerfile = readFileSync(new URL("../../Dockerfile", import.meta.url), "utf8");
   const image = dockerfile.match(/^FROM (\S+) AS web$/m)?.[1];
   assert.ok(image, "Use the same nginx image as the production web container");
   const { stdout } = await execute("docker", [
     "run",
     "--detach",
-    "--rm",
+    "--read-only",
+    "--tmpfs",
+    "/tmp:rw,noexec,nosuid,size=64m",
     "--publish",
     "127.0.0.1::8080",
     "--volume",
@@ -47,22 +57,56 @@ test("production nginx keeps public directory redirects on the visitor's HTTPS o
   t.after(async () => {
     await execute("docker", ["rm", "--force", container]);
   });
-  const { stdout: port } = await execute("docker", ["port", container, "8080/tcp"]);
-  const origin = `http://${port.trim()}`;
+  let origin;
   const request = (path) =>
     fetch(`${origin}${path}`, {
       redirect: "manual",
       headers: { Host: "nohmi.coopersully.me", "X-Forwarded-Proto": "https" },
       signal: AbortSignal.timeout(2000),
     });
-  let ready = false;
-  for (let attempt = 0; attempt < 50 && !ready; attempt++) {
-    try {
-      ready = (await request("/health/live")).ok;
-    } catch {}
-    if (!ready) await new Promise((resolve) => setTimeout(resolve, 100));
+  let lastFailure;
+  try {
+    const { stdout: port } = await execute("docker", ["port", container, "8080/tcp"]);
+    assert.ok(port.trim(), "Docker did not publish the nginx port");
+    origin = `http://${port.trim()}`;
+    for (let attempt = 0; attempt < 50; attempt++) {
+      try {
+        const response = await request("/health/live");
+        if (response.ok) {
+          lastFailure = undefined;
+          break;
+        }
+        lastFailure = `HTTP ${response.status}`;
+      } catch (error) {
+        lastFailure = String(error.cause ?? error);
+      }
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+  } catch (error) {
+    lastFailure = error.message;
   }
-  assert.ok(ready, "Production nginx starts within five seconds");
+  if (lastFailure) {
+    const diagnostic = async (args) => {
+      try {
+        const { stdout, stderr } = await execute("docker", [...args, container]);
+        return (stdout + stderr).trim();
+      } catch (error) {
+        return error.message;
+      }
+    };
+    const state = await diagnostic(["inspect", "--format", "{{json .State}}"]);
+    const logs = await diagnostic(["logs", "--tail", "20"]);
+    assert.fail(
+      `nginx readiness failed: ${lastFailure}\nContainer state: ${state}\nRecent logs:\n${logs}`,
+    );
+  }
+  const served = await request("/.well-known/apple-app-site-association");
+  assert.equal(served.status, 200);
+  assert.equal(served.headers.get("content-type"), "application/json");
+  assert.deepEqual(await served.json(), JSON.parse(association));
+  // A missing association file is a 404, never the app shell: iOS must not parse HTML.
+  rmSync(join(directory, ".well-known"), { recursive: true });
+  assert.equal((await request("/.well-known/apple-app-site-association")).status, 404);
   for (const path of paths) {
     const response = await request(`/${path}?source=policy`);
     assert.equal(response.status, 301);

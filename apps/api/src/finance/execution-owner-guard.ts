@@ -6,11 +6,12 @@ import {
   financeLedgerChallenges,
   financeMaintenanceCandidates,
   financeMaintenanceExecutionBindings,
+  financeReviewBatchRuns,
   users,
   workspaceMaintenanceRuns,
 } from "@personal-os/database";
 import { and, asc, eq, inArray, or, type SQL, sql } from "drizzle-orm";
-import { activeHostConnectionGrant } from "../automation-host-grant.js";
+import { activeHostConnectionGrant, financeHostSchedule } from "../automation-host-grant.js";
 import { AppError } from "../errors.js";
 
 type Transaction = Parameters<Parameters<Database["transaction"]>[0]>[0];
@@ -19,6 +20,7 @@ const guards = new WeakMap<
   { ownerId: string; tokenIds: Set<string> | null; connectionIds: Set<string> }
 >();
 export type FinanceTokenLockPlan = {
+  batchIds?: readonly string[];
   actorIds?: readonly string[];
   connectionIds?: readonly string[];
   runIds?: readonly string[];
@@ -57,6 +59,25 @@ export async function lockFinanceExecutionTokens(
     (plan.actorIds ?? []).filter((id) => /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id)),
   );
   const runs = new Set(plan.runIds ?? []);
+  if (plan.batchIds?.length) {
+    const rows = await tx
+      .select({
+        actorId: financeReviewBatchRuns.actorId,
+        actorType: financeReviewBatchRuns.actorType,
+        connectionId: financeReviewBatchRuns.authorizationConnectionId,
+      })
+      .from(financeReviewBatchRuns)
+      .where(
+        and(
+          eq(financeReviewBatchRuns.userId, ownerId),
+          inArray(financeReviewBatchRuns.id, [...plan.batchIds]),
+        ),
+      );
+    for (const row of rows) {
+      if (row.actorType === "agent") actors.add(row.actorId);
+      if (row.connectionId) connections.add(row.connectionId);
+    }
+  }
   if (plan.candidateIds?.length) {
     const rows = await tx
       .select({ runId: financeMaintenanceCandidates.runId })
@@ -137,6 +158,7 @@ export async function lockFinanceExecutionTokens(
       .where(
         and(
           eq(workspaceMaintenanceRuns.userId, ownerId),
+          eq(workspaceMaintenanceRuns.domain, "finances"),
           inArray(workspaceMaintenanceRuns.id, [...runs]),
         ),
       );
@@ -146,7 +168,7 @@ export async function lockFinanceExecutionTokens(
     const rows = await tx
       .select({ connectionId: automationHostSchedules.authorizationConnectionId })
       .from(automationHostSchedules)
-      .where(eq(automationHostSchedules.userId, ownerId));
+      .where(and(financeHostSchedule, eq(automationHostSchedules.userId, ownerId)));
     for (const row of rows) connections.add(row.connectionId);
   }
   if (guard.tokenIds) {

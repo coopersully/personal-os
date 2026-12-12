@@ -15,6 +15,7 @@ import {
   currentRitualWindow,
   localDateAt,
   localDateTimeToUtc,
+  normalizeRitualDefinitionInput,
   type RitualAction,
   type RitualActionInput,
   type RitualActionResult,
@@ -24,11 +25,13 @@ import {
   type RitualResponse,
   type RitualResponseInput,
   type RitualState,
-  requiresSnoozeConfirmation,
   ritualAnswerIsValid,
-  ritualCompletionWeek,
   ritualDefinitionForDate,
   ritualIsAnswered,
+  ritualIsFullyAnswered,
+  ritualMaximumEnabled,
+  ritualSkipUndoMs,
+  ritualStepType,
   ritualStreakCount,
   unfinishedOptionalRitualSteps,
   upcomingRitualWindows,
@@ -235,7 +238,6 @@ export function createRitualService({ db, now }: { db: Database; now: () => Date
         definition,
         status: definition.steps.length ? "pending" : "completed",
         revision: 1,
-        snoozedUntil: null,
         settledAt: definition.steps.length ? null : window.dueAt,
         responses: [],
         actions: [],
@@ -278,7 +280,6 @@ export function createRitualService({ db, now }: { db: Database; now: () => Date
           definition,
           status: definition.steps.length ? ("pending" as const) : ("completed" as const),
           revision: 1,
-          snoozedUntil: null,
           settledAt: definition.steps.length ? null : window.dueAt,
           responses: [],
           actions: [],
@@ -286,8 +287,6 @@ export function createRitualService({ db, now }: { db: Database; now: () => Date
       }),
       current,
       serverNow: instant,
-      snoozeCount: current ? countActions(occurrences, current.ritualId, instant) : 0,
-      skipCount: current ? countActions(occurrences, current.ritualId, instant, "skip_applied") : 0,
       streakCount: current
         ? ritualStreakCount(
             defs.find((d) => d.id === current.ritualId) ?? current.definition,
@@ -295,13 +294,6 @@ export function createRitualService({ db, now }: { db: Database; now: () => Date
             history,
           )
         : 0,
-      completionWeek: current
-        ? ritualCompletionWeek(
-            defs.find((d) => d.id === current.ritualId) ?? current.definition,
-            current.scheduledLocalDate,
-            history,
-          )
-        : [],
       syncStatus: "saved",
     };
     return { state, occurrences };
@@ -309,30 +301,6 @@ export function createRitualService({ db, now }: { db: Database; now: () => Date
   function occurrenceId(userId: string, ritualId: string, date: string) {
     const hash = createHash("sha256").update(`${userId}/${ritualId}/${date}`).digest("hex");
     return `${hash.slice(0, 8)}-${hash.slice(8, 12)}-5${hash.slice(13, 16)}-a${hash.slice(17, 20)}-${hash.slice(20, 32)}`;
-  }
-  function countActions(
-    occurrences: RitualOccurrence[],
-    ritualId: string,
-    at: string,
-    kind: "snooze_confirmed" | "skip_applied" = "snooze_confirmed",
-  ) {
-    const end = Date.parse(at),
-      start = end - 72 * 3600000;
-    return occurrences
-      .filter((o) => o.ritualId === ritualId)
-      .flatMap((o) =>
-        o.actions.map((action) => ({
-          action,
-          at: Math.min(
-            Math.max(Date.parse(action.observedAt), Date.parse(o.dueAt)),
-            Date.parse(action.recordedAt),
-          ),
-        })),
-      )
-      .filter(
-        ({ action, at }) =>
-          action.kind === kind && action.outcome === "applied" && at >= start && at <= end,
-      ).length;
   }
   async function previous<T>(
     tx: Tx,
@@ -443,17 +411,15 @@ export function createRitualService({ db, now }: { db: Database; now: () => Date
       return locked(context, (tx) => definitions(tx, context));
     },
     async saveDefinition(
-      kind: string,
+      id: string,
       input: RitualDefinitionInput,
       context: Context,
     ): Promise<RitualDefinition> {
       return locked(context, async (tx) => {
-        if (kind !== input.kind)
-          throw new AppError("invalid_request", "Ritual kind must match its address.");
         const replay = await previous<RitualDefinition>(tx, context, input.requestId, input);
         if (replay) return replay;
         const defs = await definitions(tx, context),
-          before = defs.find((d) => d.kind === kind);
+          before = defs.find((d) => d.id === id);
         const [owner] = await tx
           .select({ timeZone: users.planningTimezone })
           .from(users)
@@ -465,27 +431,43 @@ export function createRitualService({ db, now }: { db: Database; now: () => Date
           );
         if (input.expectedRevision !== (before?.revision ?? 0))
           throw new AppError("conflict", "Ritual settings changed. Refresh before saving.");
+        const settings = normalizeRitualDefinitionInput(input);
+        const others = defs.filter((d) => d.id !== id);
+        if (settings.template && others.some((d) => d.template === settings.template))
+          throw new AppError("conflict", "You already have this ritual. Refresh before saving.");
+        if (settings.enabled && others.filter((d) => d.enabled).length >= ritualMaximumEnabled)
+          throw new AppError(
+            "invalid_request",
+            `Up to ${ritualMaximumEnabled} rituals can be on at once. Turn one off first.`,
+          );
         if (
-          defs.some((d) => d.kind !== kind && d.enabled && input.enabled && d.time === input.time)
+          settings.enabled &&
+          settings.trigger === "schedule" &&
+          others.some((d) => d.enabled && d.trigger === "schedule" && d.time === settings.time)
         )
-          throw new AppError("invalid_request", "Morning and evening need different times.");
-        const zoneChanges = defs
-          .filter((d) => d.kind !== kind && d.timeZone !== input.timeZone)
+          throw new AppError(
+            "invalid_request",
+            "Another ritual is due at this time. Choose a different minute.",
+          );
+        const zoneChanges = others
+          .filter((d) => d.timeZone !== input.timeZone)
           .map((d) => ({
             ...d,
             timeZone: input.timeZone,
             revision: d.revision + 1,
             enabledAt: new Date(now().getTime() + 1).toISOString(),
           }));
-        const { requestId, deviceId: _device, expectedRevision: _revision, ...settings } = input;
+        const { requestId } = input;
         let enabledAt =
           before?.enabledAt ??
           localDateTimeToUtc(localDateAt(now(), input.timeZone), 0, input.timeZone).toISOString();
         const scheduleChanged =
           before !== undefined &&
-          (before.time !== input.time ||
-            before.timeZone !== input.timeZone ||
-            before.enabled !== input.enabled);
+          (before.time !== settings.time ||
+            before.timeZone !== settings.timeZone ||
+            before.enabled !== settings.enabled ||
+            before.trigger !== settings.trigger ||
+            before.windowEnds !== settings.windowEnds);
         // Reconcile the old schedule first so changing a time cannot rewrite the
         // occurrence already open, even when no client loaded it yet today.
         const open = defs.length ? (await reconcile(tx, context)).state.current : null;
@@ -494,14 +476,23 @@ export function createRitualService({ db, now }: { db: Database; now: () => Date
           enabledAt = new Date(now().getTime() + 1).toISOString();
         const definition: RitualDefinition = {
           ...settings,
-          id: before?.id ?? randomUUID(),
+          id,
           revision: (before?.revision ?? 0) + 1,
           enabledAt,
+        };
+        const columns = {
+          owner: definition.owner,
+          template: definition.template,
+          trigger: definition.trigger,
+          eventKind: definition.eventKind,
+          windowEnds: definition.windowEnds,
+          notify: definition.notify,
+          liveActivity: definition.liveActivity,
         };
         if (before)
           await tx
             .update(ritualDefinitions)
-            .set({ data: definition })
+            .set({ ...columns, data: definition })
             .where(
               and(
                 eq(ritualDefinitions.id, before.id),
@@ -512,7 +503,7 @@ export function createRitualService({ db, now }: { db: Database; now: () => Date
           await tx.insert(ritualDefinitions).values({
             id: definition.id,
             userId: context.principal.userId,
-            kind,
+            ...columns,
             data: definition,
           });
         await tx.insert(ritualDefinitionRevisions).values({
@@ -617,6 +608,8 @@ export function createRitualService({ db, now }: { db: Database; now: () => Date
         fresh(occurrence, input.expectedRevision);
         const step = occurrence.definition.steps.find((s) => s.id === stepId);
         if (!step) throw new AppError("invalid_request", "This step is not part of the ritual.");
+        if (ritualStepType(step) === "show")
+          throw new AppError("invalid_request", "A Show step takes no answer.");
         if (
           step.kind === "checkbox"
             ? typeof input.value !== "boolean"
@@ -646,18 +639,45 @@ export function createRitualService({ db, now }: { db: Database; now: () => Date
           requestId: input.requestId,
           data: response,
         });
+        // A ritual finishes by itself once every step, optional ones included, is answered.
+        const finished = input.submitted && ritualIsFullyAnswered(occurrence);
+        if (finished) {
+          const action: RitualAction = {
+            id: randomUUID(),
+            requestId: input.requestId,
+            deviceId: input.deviceId,
+            kind: "complete_applied",
+            observedAt: input.observedAt,
+            recordedAt: now().toISOString(),
+            count: 0,
+            outcome: "applied",
+          };
+          occurrence.actions.push(action);
+          await tx.insert(ritualActions).values({
+            id: action.id,
+            userId: context.principal.userId,
+            occurrenceId: id,
+            requestId: input.requestId,
+            kind: action.kind,
+            data: action,
+          });
+          occurrence.status = "completed";
+          occurrence.settledAt = action.recordedAt;
+          occurrence.revision++;
+        }
         await persist(tx, occurrence, context.principal.userId);
+        const result = finished ? (await reconcile(tx, context)).state : state;
         await remember(
           tx,
           context,
           occurrence.ritualId,
           input.requestId,
           payload,
-          state,
-          "response_saved",
+          result,
+          finished ? "completed_by_answers" : "response_saved",
           id,
         );
-        return state;
+        return result;
       });
     },
     async act(id: string, input: RitualActionInput, context: Context): Promise<RitualActionResult> {
@@ -668,19 +688,7 @@ export function createRitualService({ db, now }: { db: Database; now: () => Date
         const { state, occurrences } = await reconcile(tx, context);
         const occurrence = findOccurrence(occurrences, id);
         const instant = now().toISOString();
-        const count = countActions(
-          occurrences,
-          occurrence.ritualId,
-          instant,
-          input.kind === "skip" ? "skip_applied" : "snooze_confirmed",
-        );
-        const valid =
-          occurrence.status === "pending" && occurrence.revision === input.expectedRevision;
-        async function event(
-          kind: RitualAction["kind"],
-          outcome: RitualAction["outcome"],
-          challengeId?: string,
-        ) {
+        async function event(kind: RitualAction["kind"], outcome: RitualAction["outcome"]) {
           const action: RitualAction = {
             id: randomUUID(),
             requestId: input.requestId,
@@ -688,9 +696,8 @@ export function createRitualService({ db, now }: { db: Database; now: () => Date
             kind,
             observedAt: input.observedAt,
             recordedAt: instant,
-            count,
+            count: 0,
             outcome,
-            ...(challengeId ? { challengeId } : {}),
           };
           occurrence.actions.push(action);
           await tx.insert(ritualActions).values({
@@ -702,161 +709,93 @@ export function createRitualService({ db, now }: { db: Database; now: () => Date
             data: action,
           });
         }
-        let result: RitualActionResult = { outcome: "conflict", state };
-        if (input.kind === "snooze" || input.kind === "skip")
-          await event(
-            input.kind === "snooze" ? "snooze_pressed" : "skip_pressed",
-            valid ? "pending" : "rejected",
-          );
-        if (valid) {
-          if (input.kind === "complete" && ritualIsAnswered(occurrence)) {
-            const optional = unfinishedOptionalRitualSteps(occurrence);
-            if (input.optionalReminderAt && optional.length) {
-              const requestedAt = Date.parse(input.optionalReminderAt);
-              const observedAt = Date.parse(input.observedAt);
-              if (
-                !Number.isFinite(requestedAt) ||
-                requestedAt <= observedAt ||
-                requestedAt > observedAt + 26 * 3600000
-              ) {
-                throw new AppError(
-                  "invalid_request",
-                  "Choose a reminder time within the next day.",
-                );
-              }
-              // A queued completion may synchronize after the chosen time. Preserve
-              // the follow-up by making it due shortly after acceptance, never in the past.
-              const dueAt = new Date(Math.max(requestedAt, now().getTime() + 60000));
-              const reminderIds: string[] = [];
-              const activeReminder = (
-                await readActiveReminderPreferences(tx, context.principal.userId)
-              ).defaultReminderActiveReminder;
-              for (const step of optional) {
-                const reminderId = randomUUID();
-                await tx.insert(reminders).values({
-                  id: reminderId,
-                  activeReminder,
-                  userId: context.principal.userId,
-                  title: step.label,
-                  kind: "reminder",
-                  dueAt,
-                  timezone: occurrence.timeZone,
-                  notes: `${occurrence.definition.kind === "morning" ? "Morning" : "Evening"} ritual · ${occurrence.scheduledLocalDate}`,
-                });
-                await tx.insert(auditEvents).values(
-                  auditValues({
-                    ...context,
-                    action: "reminder.created",
-                    entityType: "reminder",
-                    entityId: reminderId,
-                    before: null,
-                    after: {
-                      occurrenceId: occurrence.id,
-                      activeReminder,
-                      dueAt: dueAt.toISOString(),
-                      source: "ritual",
-                    },
-                  }),
-                );
-                reminderIds.push(reminderId);
-              }
-              occurrence.optionalFollowUp = {
-                dueAt: dueAt.toISOString(),
-                stepIds: optional.map((step) => step.id),
-                reminderIds,
-              };
+        const current = occurrence.revision === input.expectedRevision;
+        const pending = current && occurrence.status === "pending";
+        let applied = false;
+        if (input.kind === "skip") await event("skip_pressed", pending ? "pending" : "rejected");
+        if (pending && input.kind === "complete" && ritualIsAnswered(occurrence)) {
+          const optional = unfinishedOptionalRitualSteps(occurrence);
+          if (input.optionalReminderAt && optional.length) {
+            const requestedAt = Date.parse(input.optionalReminderAt);
+            const observedAt = Date.parse(input.observedAt);
+            if (
+              !Number.isFinite(requestedAt) ||
+              requestedAt <= observedAt ||
+              requestedAt > observedAt + 26 * 3600000
+            ) {
+              throw new AppError("invalid_request", "Choose a reminder time within the next day.");
             }
-            await event("complete_applied", "applied");
-            occurrence.status = "completed";
-            occurrence.settledAt = instant;
-            result = { outcome: "applied", state };
-          } else if (input.kind === "skip") {
-            await event("skip_applied", "applied");
-            occurrence.status = "skipped";
-            occurrence.settledAt = instant;
-            result = { outcome: "applied", state };
-          } else if (
-            input.kind === "snooze" &&
-            (input.requireConfirmation || requiresSnoozeConfirmation(count))
-          ) {
-            const challengeId = input.requestId;
-            const press = occurrence.actions.at(-1)!;
-            press.challengeId = challengeId;
-            await tx
-              .update(ritualActions)
-              .set({ data: press })
-              .where(eq(ritualActions.id, press.id));
-            result = { outcome: "confirmation_required", count, challengeId, state };
-          } else if (input.kind === "snooze") {
-            await event("snooze_confirmed", "applied");
-            occurrence.snoozedUntil = new Date(
-              Math.min(
-                Math.min(
-                  now().getTime(),
-                  Math.max(Date.parse(occurrence.dueAt), Date.parse(input.observedAt)),
-                ) + 600000,
-                Date.parse(occurrence.expiresAt),
-              ),
-            ).toISOString();
-            result = { outcome: "applied", state };
-          } else if (
-            (input.kind === "confirm_snooze" || input.kind === "cancel_snooze") &&
-            input.challengeId
-          ) {
-            const press = occurrence.actions.find(
-              (a) =>
-                a.kind === "snooze_pressed" &&
-                a.challengeId === input.challengeId &&
-                a.deviceId === input.deviceId,
-            );
-            const used = occurrence.actions.some(
-              (a) => a.kind !== "snooze_pressed" && a.challengeId === input.challengeId,
-            );
-            if (press && !used) {
-              if (input.kind === "cancel_snooze") {
-                await event("snooze_cancelled", "applied", press.challengeId);
-                result = { outcome: "applied", state };
-              } else if (!input.historyUnavailable && input.displayedCount !== count) {
-                result = {
-                  outcome: "confirmation_required",
-                  count,
-                  challengeId: press.challengeId!,
-                  state,
-                };
-              } else {
-                await event("snooze_confirmed", "applied", press.challengeId);
-                occurrence.snoozedUntil = new Date(
-                  Math.min(
-                    Math.min(
-                      now().getTime(),
-                      Math.max(Date.parse(occurrence.dueAt), Date.parse(input.observedAt)),
-                    ) + 600000,
-                    Date.parse(occurrence.expiresAt),
-                  ),
-                ).toISOString();
-                result = { outcome: "applied", state };
-              }
+            // A queued completion may synchronize after the chosen time. Preserve
+            // the follow-up by making it due shortly after acceptance, never in the past.
+            const dueAt = new Date(Math.max(requestedAt, now().getTime() + 60000));
+            const reminderIds: string[] = [];
+            const activeReminder = (
+              await readActiveReminderPreferences(tx, context.principal.userId)
+            ).defaultReminderActiveReminder;
+            for (const step of optional) {
+              const reminderId = randomUUID();
+              await tx.insert(reminders).values({
+                id: reminderId,
+                activeReminder,
+                userId: context.principal.userId,
+                title: step.label,
+                kind: "reminder",
+                dueAt,
+                timezone: occurrence.timeZone,
+                notes: `${occurrence.definition.title} · ${occurrence.scheduledLocalDate}`,
+              });
+              await tx.insert(auditEvents).values(
+                auditValues({
+                  ...context,
+                  action: "reminder.created",
+                  entityType: "reminder",
+                  entityId: reminderId,
+                  before: null,
+                  after: {
+                    occurrenceId: occurrence.id,
+                    dueAt: dueAt.toISOString(),
+                    source: "ritual",
+                    activeReminder,
+                  },
+                }),
+              );
+              reminderIds.push(reminderId);
             }
+            occurrence.optionalFollowUp = {
+              dueAt: dueAt.toISOString(),
+              stepIds: optional.map((step) => step.id),
+              reminderIds,
+            };
           }
+          await event("complete_applied", "applied");
+          occurrence.status = "completed";
+          occurrence.settledAt = instant;
+          applied = true;
+        } else if (pending && input.kind === "skip") {
+          await event("skip_applied", "applied");
+          occurrence.status = "skipped";
+          occurrence.settledAt = instant;
+          applied = true;
+        } else if (
+          current &&
+          input.kind === "undo_skip" &&
+          occurrence.status === "skipped" &&
+          Date.parse(occurrence.expiresAt) > Date.parse(instant) &&
+          occurrence.settledAt !== null &&
+          // Undo follows the toast; allow for a slow network after its ten seconds.
+          Date.parse(instant) - Date.parse(occurrence.settledAt) <= ritualSkipUndoMs + 50_000
+        ) {
+          await event("skip_undone", "applied");
+          occurrence.status = "pending";
+          occurrence.settledAt = null;
+          applied = true;
         }
         occurrence.revision++;
         await persist(tx, occurrence, context.principal.userId);
-        state.snoozeCount = countActions(
-          occurrences,
-          occurrence.ritualId,
-          new Date(now().getTime() + 1).toISOString(),
-        );
-        state.skipCount = countActions(occurrences, occurrence.ritualId, instant, "skip_applied");
-        if (result.outcome === "applied" && input.kind === "complete")
-          state.streakCount = (state.streakCount ?? 0) + 1;
-        if (result.outcome === "applied" && input.kind === "skip") state.streakCount = 0;
-        if (result.outcome === "applied" && (input.kind === "complete" || input.kind === "skip")) {
-          state.completionWeek = (state.completionWeek ?? []).map((day) =>
-            day.date === occurrence.scheduledLocalDate
-              ? { ...day, status: input.kind === "complete" ? "completed" : "skipped" }
-              : day,
-          );
-        }
+        const result: RitualActionResult = {
+          outcome: applied ? "applied" : "conflict",
+          state: applied ? (await reconcile(tx, context)).state : state,
+        };
         await remember(
           tx,
           context,
@@ -875,7 +814,7 @@ export function createRitualService({ db, now }: { db: Database; now: () => Date
       query: {
         limit: number;
         cursor?: string | undefined;
-        kind?: string | undefined;
+        ritualId?: string | undefined;
         dateFrom?: string | undefined;
         dateTo?: string | undefined;
         status?: RitualOccurrence["status"] | undefined;
@@ -893,9 +832,7 @@ export function createRitualService({ db, now }: { db: Database; now: () => Date
         const pattern = `%${term}%`;
         const scope = and(
           eq(ritualOccurrences.userId, context.principal.userId),
-          query.kind
-            ? sql`${ritualOccurrences.data}->'definition'->>'kind' = ${query.kind}`
-            : undefined,
+          query.ritualId ? eq(ritualOccurrences.ritualId, query.ritualId) : undefined,
           query.dateFrom ? gte(ritualOccurrences.localDate, query.dateFrom) : undefined,
           query.dateTo ? lte(ritualOccurrences.localDate, query.dateTo) : undefined,
           query.status ? sql`${ritualOccurrences.data}->>'status' = ${query.status}` : undefined,
@@ -985,10 +922,10 @@ export function createRitualService({ db, now }: { db: Database; now: () => Date
         };
       });
     },
-    async deleteData(kind: string, context: Context) {
+    async deleteData(id: string, context: Context) {
       await locked(context, async (tx) => {
         const defs = await definitions(tx, context);
-        const def = defs.find((d) => d.id === kind || d.kind === kind);
+        const def = defs.find((d) => d.id === id);
         if (!def) throw new AppError("not_found", "Ritual was not found.");
         const { occurrences } = await reconcile(tx, context);
         const latest = occurrences.toSorted((a, b) => Date.parse(b.dueAt) - Date.parse(a.dueAt))[0];

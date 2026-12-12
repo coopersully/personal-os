@@ -6,7 +6,6 @@ particular host. The
 [implementation log](../../docs/product/implementation-log.md#2026-10-12--connector-capability-recovery-and-monitoring-merged)
 records a Cloud Free stack created on October 12. Confirm collector installation, live ingestion
 and alert delivery for the target host, and recheck ingestion after configuration changes.
-Existing AWS CloudWatch definitions do not prove monitoring of this runtime.
 
 ## What it covers
 

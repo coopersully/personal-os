@@ -208,7 +208,7 @@ export const settingsFields: SettingsField[] = [
     ["Guided setup experience", "View setup experience", "onboarding welcome tour"],
   ]),
   ...fields("appearance", [["Color mode", "Color mode", "theme light dark system appearance"]]),
-  ...["morning", "night"].flatMap((kind) => {
+  ...["morning", "evening"].flatMap((kind) => {
     const title = kind === "morning" ? "Morning" : "Evening";
     return [
       ...fields("rituals", [

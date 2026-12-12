@@ -15,7 +15,14 @@ struct PetSavedPlacement: Codable {
 final class PetPlacementStore {
   private let defaults: UserDefaults
   private let key = "nohmi.pet.placements.v1"
-  init(defaults: UserDefaults = .standard) { self.defaults = defaults }
+  private let preferencesDomain: String
+  init(
+    defaults: UserDefaults = .standard,
+    preferencesDomain: String = Bundle.main.bundleIdentifier ?? "app.personal-os.desktop"
+  ) {
+    self.defaults = defaults
+    self.preferencesDomain = preferencesDomain
+  }
   var activeDisplay: String? {
     get { defaults.string(forKey: "nohmi.pet.activeDisplay") }
     set { defaults.set(newValue, forKey: "nohmi.pet.activeDisplay") }
@@ -39,13 +46,25 @@ final class PetPlacementStore {
     if let data = try? JSONEncoder().encode(values) { defaults.set(data, forKey: key) }
     activeDisplay = display
   }
-  // Hard-cutover migration from the shipped single-display position record.
-  private let legacyKey = "ilo.pet.position"
+  // The single-display record can be identified by its schema in this app's preferences.
+  private var previousPosition: (key: String, value: [String: Any])? {
+    let values = defaults.persistentDomain(forName: preferencesDomain) ?? [:]
+    let positions: [(String, [String: Any])] = values.compactMap { entry in
+      let parts = entry.key.split(separator: ".", maxSplits: 1)
+      guard parts.count == 2, parts[1] == "pet.position",
+        let position = entry.value as? [String: Any],
+        position["display"] is String, position["x"] is Double, position["y"] is Double
+      else { return nil }
+      return (entry.key, position)
+    }
+    // Preserve all ambiguous records until there is a unique source to adopt.
+    return positions.count == 1 ? positions.first : nil
+  }
   var legacyDisplay: String? {
-    defaults.dictionary(forKey: legacyKey)?["display"] as? String
+    previousPosition?.value["display"] as? String
   }
   func migrateLegacy(display: String, visible: CGRect, geometry: PetGeometry, size: CGSize) {
-    guard let legacy = defaults.dictionary(forKey: legacyKey) else { return }
+    guard let (legacyKey, legacy) = previousPosition else { return }
     if load(display) == nil, activeDisplay == nil,
       let x = legacy["x"] as? Double, let y = legacy["y"] as? Double,
       x.isFinite, y.isFinite
@@ -68,7 +87,7 @@ final class PetPlacementStore {
     }
   }
   func reset() {
-    defaults.removeObject(forKey: legacyKey)
+    if let previousPosition { defaults.removeObject(forKey: previousPosition.key) }
     defaults.removeObject(forKey: key)
     activeDisplay = nil
   }

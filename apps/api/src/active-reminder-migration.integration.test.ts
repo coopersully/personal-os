@@ -5,38 +5,18 @@ import { createDatabaseClient, migrateDatabase } from "@personal-os/database";
 import { PostgreSqlContainer } from "@testcontainers/postgresql";
 import { migrationsWithout } from "./test-migrations.js";
 
-const mainHistory = [
-  "0124_finance_transaction_coverage",
-  "0125_finance_bypass_confirmation_provenance",
-  "0126_finance_spending_list_default",
-  "0127_finance_spending_week_default",
-  "0128_shared_agent_accounts",
-  "0129_finance_review_batches",
-  "0130_finance_provider_account_identity",
-  "0131_finance_institution_branding",
-];
-
 it.each([
   "main",
   "feature",
   "active-settings",
-])("preserves historical material when upgrading the %s migration history", async (history) => {
+])("preserves material when replaying the %s migration history", async (history) => {
   const folder = resolve("packages/database/migrations");
-  const previous = await migrationsWithout(
-    folder,
-    "nohmi-active-reminders-",
+  const previous =
     history === "active-settings"
-      ? ["0131_finance_institution_branding", "0133_finance_branding_reconcile"]
-      : [
-          ...(history === "main" ? ["0124_active_reminders"] : mainHistory),
-          "0131_active_reminders_reconcile",
-        ],
-    history === "active-settings"
-      ? ["0131_active_reminders_reconcile", "0132_active_reminder_creation_defaults"]
-      : history === "main"
-        ? mainHistory
-        : [],
-  );
+      ? folder
+      : await migrationsWithout(folder, "nohmi-active-reminders-", [
+          history === "main" ? "0187_active_reminders" : "0188_active_reminder_creation_defaults",
+        ]);
   const container = await new PostgreSqlContainer("postgres:17.5-alpine").start();
   const database = createDatabaseClient(container.getConnectionUri());
   try {
@@ -119,6 +99,6 @@ it.each([
   } finally {
     await database.close();
     await container.stop();
-    await rm(previous, { recursive: true, force: true });
+    if (previous !== folder) await rm(previous, { recursive: true, force: true });
   }
 }, 120_000);

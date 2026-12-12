@@ -40,10 +40,10 @@ FULL_COVERAGE = {
     "repository": ["Repository contracts"],
     "lint": ["Lint and format"],
     "types-tests-coverage-builds": ["Node quality"],
-    "browser": [f"Browser acceptance ({project}, {shard}/4)"
-                for project in ("desktop-chromium", "mobile-chromium") for shard in range(1, 5)],
+    "browser": [f"Browser acceptance ({project}, {shard}/6)"
+                for project in ("desktop-chromium", "mobile-chromium") for shard in range(1, 7)],
 }
-FULL_SOURCE_JOBS = ["Classify changes", "Terraform", "Source verification",
+FULL_SOURCE_JOBS = ["Classify changes", "Source verification",
                     "Desktop (macos-15)", "Desktop (windows-latest)",
                     *(name for group in FULL_COVERAGE.values() for name in group)]
 
@@ -96,7 +96,7 @@ def source_observation_matches(observation, pr, verification):
     scope = receipt.get("scope") or {}
     if not isinstance(scope, dict):
         return False
-    bools = "prose_only full repo terraform node database browser desktop containers dependencies".split()
+    bools = "prose_only full repo node database browser desktop containers dependencies".split()
     if (set(scope) != set(bools + ["changed_packages"])
             or any(type(scope.get(key)) is not bool for key in bools)
             or scope.get("changed_packages") != []):
@@ -204,6 +204,25 @@ def current_attempts(checks):
         latest = max(c.get("runAttempt", 0) for c in group)
         selected.extend(c for c in group if c.get("runAttempt", 0) == latest)
     return selected
+
+
+def one_result_per_workflow(group):
+    """Accept one result, or one proven current result from each distinct workflow.
+
+    Branch protection may require a context that several workflows report (for
+    example the source CI run and a metadata revalidation run); GitHub then needs
+    the latest result from each workflow to pass. Unproven or same-workflow
+    duplicates stay ambiguous. Success of every member is checked separately.
+    """
+    if len(group) == 1:
+        return True
+    if not group:
+        return False
+    fields = ("workflowId", "runId", "runAttempt")
+    if not all(all(type(c.get(k)) is int and c[k] > 0 for k in fields) and c.get("event")
+               for c in group):
+        return False
+    return len({c["workflowId"] for c in group}) == len(group)
 
 
 def evaluate(state):
@@ -455,7 +474,8 @@ def evaluate(state):
     by_name = {}
     for check in checks:
         by_name.setdefault(check.get("name"), []).append(check)
-    missing = [name for name in expected if len(by_name.get(name, [])) != 1]
+    missing = [name for name in expected
+               if not one_result_per_workflow(by_name.get(name, []))]
     if missing:
         remediation_codes.append("required_checks_missing")
         remediation_reasons.append(

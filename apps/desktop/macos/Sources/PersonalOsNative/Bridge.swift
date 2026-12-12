@@ -32,7 +32,7 @@ public func personalOsNativeDispatch(_ request: UnsafePointer<CChar>) -> UnsafeM
 }
 final class NativeCompanion {
   static let shared = NativeCompanion()
-  private let notifications = NotificationController()
+  private let notifications: NotificationController
   private let pet = PetController()
   private let macActivity = MacActivityMonitor()
   private let activePanel = ActiveReminderPanelController()
@@ -40,8 +40,8 @@ final class NativeCompanion {
     activity: { [weak self] in self?.macActivity.sample() ?? MacActivityState(isActive: false, isAvailable: false, shouldHide: true) },
     makeStore: { identity in
       let root = try FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
-        .appendingPathComponent("nohmi/active-reminders", isDirectory: true)
-      return try ActiveReminderStore(url: root.appendingPathComponent("\(stableID(identity)).json"), identity: identity)
+        .appendingPathComponent("personal-os/active-reminders", isDirectory: true)
+      return try ActiveReminderStore(url: root.appendingPathComponent("\(nativeFingerprint(identity)).json"), identity: identity)
     })
   private var settings: NativeSettings?
   private var snapshot: NativeSnapshot?
@@ -53,6 +53,8 @@ final class NativeCompanion {
     .paramDescriptor(forKeyword: keyAEPropData)?.enumCodeValue == keyAELaunchedAsLogInItem
   private var wakeObservers: [NSObjectProtocol] = []
   init() {
+    NativePreference.migrate(in: .standard)
+    notifications = NotificationController()
     notifications.onAction = Self.emit
     activeReminders.action = Self.emit
     notifications.onActiveComplete = { [weak self] info in self?.activeReminders.notificationComplete(info) }
@@ -64,7 +66,6 @@ final class NativeCompanion {
           Self.emit(["action": "refresh"])
         })
     }
-    if launchedAtLogin { DispatchQueue.main.async { Self.emit(["action": "hide"]) } }
   }
   static func emit(_ action: [String: Any]) {
     guard let data = try? JSONSerialization.data(withJSONObject: action),
@@ -123,7 +124,7 @@ final class NativeCompanion {
     Self.emit(["action": "pet_clear"])
     notifications.clear(preservingColdResponses: preservingColdResponses)
     SharedSnapshotStore.clear()
-    UserDefaults.standard.removeObject(forKey: "ilo.native.identityFingerprint")
+    UserDefaults.standard.removeObject(forKey: NativePreference.identityFingerprint.key)
     if let settings { pet.configure(settings) }
   }
   func dispatch(_ object: [String: Any]) throws -> [String: Any] {
@@ -135,6 +136,8 @@ final class NativeCompanion {
       return value
     }
     switch op {
+    case "startup_launch_mode":
+      return ["ok": true, "launchedAtLogin": launchedAtLogin]
     case "ritual_bind_account":
       let server = try string("serverUrl")
       guard let token = try SessionKeychain.get(server) else { throw NativeError.message("Sign in to use rituals.") }
@@ -150,11 +153,7 @@ final class NativeCompanion {
       guard let value=object["value"] as? [String:Any] else {throw NativeError.message("Missing ritual storage")}
       try RitualStore.write(string("identity"),value);return ["ok":true]
     case "ritual_style_checklist":
-      let prepared = RitualBackdrop.shared.styleChecklist(windowAddress: (object["windowAddress"] as? NSNumber)?.uint64Value, prepare: object["prepare"] as? Bool == true, animate: object["animate"] as? Bool == true, kind: object["kind"] as? String ?? "morning"); return ["ok":true,"prepared":prepared]
-    case "ritual_background_frame":
-      guard let width = object["width"] as? Int, let height = object["height"] as? Int,
-        let pixels = object["pixels"] as? String, let dark = object["dark"] as? Bool else { throw NativeError.message("Invalid ritual sky frame") }
-      return ["ok": true, "accepted": RitualBackdrop.shared.updateSky(width: width, height: height, pixels: pixels, dark: dark)]
+      let prepared = RitualBackdrop.shared.styleChecklist(windowAddress: (object["windowAddress"] as? NSNumber)?.uint64Value, prepare: object["prepare"] as? Bool == true, animate: object["animate"] as? Bool == true, kind: object["kind"] as? String ?? "morning", expand: object["expanded"] as? Bool); return ["ok":true,"prepared":prepared,"expanded":RitualBackdrop.shared.expanded]
     case "ritual_fade_out":
       return ["ok":true,"durationMs":RitualBackdrop.shared.fadeOut()]
     case "ritual_backdrop":
@@ -194,11 +193,11 @@ final class NativeCompanion {
       var s = try JSONDecoder().decode(
         NativeSettings.self, from: JSONSerialization.data(withJSONObject: raw))
       s.serverUrl = try canonicalOrigin(s.serverUrl)
-      let serverFingerprint = stableID(s.serverUrl)
-      if UserDefaults.standard.string(forKey: "ilo.native.serverFingerprint") != serverFingerprint {
+      let serverFingerprint = nativeFingerprint(s.serverUrl)
+      if UserDefaults.standard.string(forKey: NativePreference.serverFingerprint.key) != serverFingerprint {
         clear(preservingColdResponses: settings == nil && snapshot == nil)
       }
-      UserDefaults.standard.set(serverFingerprint, forKey: "ilo.native.serverFingerprint")
+      UserDefaults.standard.set(serverFingerprint, forKey: NativePreference.serverFingerprint.key)
       let enablingNotifications = s.notifications.enabled && settings?.notifications.enabled == false
       settings = s
       if enablingNotifications { notifications.requestPermission() }
@@ -249,13 +248,13 @@ final class NativeCompanion {
       guard s.schemaVersion == 1, s.serverUrl == settings.serverUrl, !s.accountId.isEmpty,
         TimeZone(identifier: s.timeZone) != nil
       else { throw NativeError.message("Invalid snapshot identity, version or timezone") }
-      let identityFingerprint = stableID(s.identity)
-      if UserDefaults.standard.string(forKey: "ilo.native.identityFingerprint")
+      let identityFingerprint = nativeFingerprint(s.identity)
+      if UserDefaults.standard.string(forKey: NativePreference.identityFingerprint.key)
         != identityFingerprint
       {
         clear(preservingColdResponses: snapshot == nil)
       }
-      UserDefaults.standard.set(identityFingerprint, forKey: "ilo.native.identityFingerprint")
+      UserDefaults.standard.set(identityFingerprint, forKey: NativePreference.identityFingerprint.key)
       snapshot = s
       pet.configure(settings, preserveAppearance: appearance.active)
       publish(s)

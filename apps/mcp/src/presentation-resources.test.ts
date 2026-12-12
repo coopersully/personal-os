@@ -65,7 +65,7 @@ function openPresentation(kind: FinancePresentationKind): OpenPresentation {
         method: "ui/notifications/tool-result",
         params: {
           structuredContent: {
-            _ilo: {
+            _nohmi: {
               links: {
                 approvals: "https://app.example.com/reviews",
               },

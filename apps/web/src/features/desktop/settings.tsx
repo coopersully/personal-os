@@ -191,7 +191,7 @@ function DesktopSettingsContent({
       resetDesktopConnection();
       if (switched) {
         setDraft(value.settings);
-        await resetDesktopSession(cache);
+        await resetDesktopSession(cache, "origin_changed");
         return;
       }
       setDraft(value.settings);
@@ -449,6 +449,11 @@ function DesktopSettingsContent({
                     label="Open at login"
                     value={draft.launchAtLogin}
                     onChange={(launchAtLogin) => update({ launchAtLogin })}
+                  />
+                  <Toggle
+                    label="Show due rituals on the desktop"
+                    value={draft.showDueRituals ?? false}
+                    onChange={(showDueRituals) => update({ showDueRituals })}
                   />
                   {background}
                 </SettingsSection>

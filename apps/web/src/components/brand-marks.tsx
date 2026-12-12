@@ -25,8 +25,6 @@ import { BRAND_NAME, BRAND_PROMISE } from "../brand.js";
 
 const ORBIT_PROMISE = BRAND_PROMISE.replace(/[.!?]+$/, "");
 const ORBIT_COPY = `✦\u00A0\u00A0${ORBIT_PROMISE}\u00A0\u00A0✦\u00A0\u00A0${ORBIT_PROMISE}\u00A0\u00A0`;
-const PERSONAL_OS_SYMBOL_PATH =
-  "M145 368V144h55v42c18-31 47-48 83-48 57 0 84 37 84 103v127h-55V254c0-38-13-61-48-61-39 0-64 27-64 73v102h-55Z";
 
 /**
  * Third-party brand marks.
@@ -228,11 +226,7 @@ export function PersonalOsBrandMark({
   symbol?: boolean;
 }) {
   if (symbol) {
-    return (
-      <svg aria-label={BRAND_NAME} role="img" className="brand-symbol" viewBox="0 0 512 512">
-        <path d={PERSONAL_OS_SYMBOL_PATH} />
-      </svg>
-    );
+    return <img alt={BRAND_NAME} className="brand-symbol" src="/icon.svg" />;
   }
 
   if (auth) {
@@ -255,22 +249,14 @@ export function PersonalOsBrandMark({
             </textPath>
           </text>
         </svg>
-        <span className="auth-brand-graphic__frame">
-          <svg aria-hidden="true" className="auth-brand-graphic__mark" viewBox="0 0 512 512">
-            <path d={PERSONAL_OS_SYMBOL_PATH} />
-          </svg>
-        </span>
+        <img alt="" className="auth-brand-graphic__frame" src="/icon.svg" />
       </span>
     );
   }
 
   if (compact) {
-    return (
-      <span aria-label={BRAND_NAME} className="brand-mark brand-mark--compact" role="img">
-        n
-      </span>
-    );
+    return <img alt={BRAND_NAME} className="brand-mark--compact" src="/icon.svg" />;
   }
 
-  return <span className="brand-wordmark">{BRAND_NAME}</span>;
+  return <span className="brand-wordmark" role="img" aria-label={BRAND_NAME} />;
 }

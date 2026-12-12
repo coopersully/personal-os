@@ -1,10 +1,11 @@
 import { access, rm } from "node:fs/promises";
 import { resolve } from "node:path";
 import { createDatabaseClient, migrateDatabase } from "@personal-os/database";
+import { historicalMigrations } from "@personal-os/database/historical-migrations.fixture";
 import { PostgreSqlContainer } from "@testcontainers/postgresql";
 import { migrationsWithout } from "./test-migrations.js";
 
-const migrationsFolder = resolve(process.cwd(), "packages/database/migrations");
+const migrationsFolder = historicalMigrations();
 const migrationTag = "0081_finance_legacy_disconnect_repair";
 const migrationPath = resolve(migrationsFolder, `${migrationTag}.sql`);
 

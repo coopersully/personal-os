@@ -78,3 +78,46 @@ describe("exact Finance SMS reply status MCP catalog", () => {
     expect(availableToolNames(both, false)).not.toContain("get_texting_status");
   });
 });
+
+it("exposes SMS work only with all Texting grants and removes it in read-only mode", () => {
+  for (const name of [
+    "claim_texting_agent_run",
+    "checkpoint_texting_agent_run",
+    "reply_to_texting_agent_run",
+  ]) {
+    expect(
+      availableToolNames(new Set(["texting:read", "texting:write", "texting:execute"]), false),
+    ).toContain(name);
+    expect(availableToolNames(new Set(["texting:read", "texting:write"]), false)).not.toContain(
+      name,
+    );
+    expect(
+      availableToolNames(new Set(["texting:read", "texting:write", "texting:execute"]), true),
+    ).not.toContain(name);
+  }
+});
+
+describe("knowledge scope discovery", () => {
+  it("requires both write grants and makes only reads visible in read-only sessions", () => {
+    const reads = ["get_context_for_intent", "get_knowledge", "search_user_knowledge"];
+    const writes = ["merge_knowledge_tags", "save_knowledge", "update_knowledge"];
+    const knowledgeTools = (scopes: Parameters<typeof availableToolNames>[0], readOnly: boolean) =>
+      availableToolNames(scopes, readOnly)
+        .filter((name) => personalOsToolCatalog[name].domain === "knowledge")
+        .sort();
+    for (const scopes of [[], ["knowledge:read"], ["knowledge:write"], ["tasks:write"]] as const) {
+      expect(knowledgeTools(new Set(scopes), false)).toEqual(
+        scopes.some((scope) => scope === "knowledge:read") ? reads : [],
+      );
+    }
+    const both = new Set(["knowledge:read", "knowledge:write"] as const);
+    expect(knowledgeTools(both, false)).toEqual([...reads, ...writes].sort());
+    expect(knowledgeTools(both, true)).toEqual(reads);
+    expect(personalOsToolCatalog.update_knowledge).toMatchObject({
+      requiredScopes: ["knowledge:read", "knowledge:write"],
+      policy: "approved_rule",
+      destructive: true,
+      readOnly: false,
+    });
+  });
+});

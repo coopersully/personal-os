@@ -65,6 +65,8 @@ export type DesktopSettings = {
     countdown: "minutes" | "seconds";
   };
   notifications: NotificationSettings;
+  /** Lets a due ritual float as a small card on the desktop; off by default. */
+  showDueRituals?: boolean;
 };
 export type DesktopStatus = {
   accountId?: string | null;
@@ -123,8 +125,14 @@ export const testDesktopServer = (serverUrl: string) =>
   invoke<{ ok: boolean }>("desktop_test_connection", { serverUrl });
 export const nativeAction = (action: string) => invoke("desktop_native_action", { action });
 let selectedServer: Promise<string> | undefined;
+let selectedOrigin: string | null = null;
 export function resetDesktopConnection() {
   selectedServer = undefined;
+  selectedOrigin = null;
+}
+/** The server origin the native host last selected for this renderer, once known. */
+export function desktopServerOrigin() {
+  return selectedOrigin;
 }
 function cancelledRequest(): DOMException {
   return new DOMException("Request cancelled", "AbortError");
@@ -151,6 +159,7 @@ export const desktopFetch: typeof fetch = async (input, init) => {
       throw error;
     });
   const serverUrl = await selectedServer;
+  selectedOrigin = new URL(serverUrl).origin;
   const request = new Request(input, init);
   const url = new URL(request.url);
   if (request.signal.aborted) throw cancelledRequest();

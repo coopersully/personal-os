@@ -38,7 +38,9 @@ import {
 import { useWorkspacePreferences } from "../workspace-settings/preferences";
 import { taskCaptureList } from "./capture-default";
 import { TaskCreationProgress } from "./creation-progress";
+import { restoreTaskFocusReturn } from "./focus-return";
 import { listAllTaskLists, listAllTaskProjects } from "./page.js";
+import { useTaskCompletion } from "./task-completion";
 
 type TaskFields = {
   activeReminder?: boolean;
@@ -85,6 +87,19 @@ export function TaskDialog({
   const [listId, setListId] = useState(task?.listId ?? placement?.listId ?? "");
   const [projectId, setProjectId] = useState(task?.projectId ?? placement?.projectId ?? "");
   const [pendingMove, setPendingMove] = useState<PendingMove | null>(null);
+  const shownTask = currentTask ?? task;
+  // The dialog edits an in-memory record, so a task that disappeared surfaces at completion:
+  // the shared `missing` outcome closes it with the destination notice.
+  const completion = useTaskCompletion();
+  const completeTask = async () => {
+    if (!shownTask) return;
+    const result = await completion.complete(shownTask);
+    if (!result) return;
+    if (result.kind === "completed" || result.kind === "missing") close();
+    // Show the authoritative record; its lifecycle actions follow the current state.
+    else if (result.kind === "conflict" || result.kind === "not_applied")
+      setCurrentTask(result.task);
+  };
   const unscoped = !task && !placement && !searchParams.has("list") && !searchParams.has("project");
   const captureList = taskCaptureList(
     lists.data?.items ?? [],
@@ -207,11 +222,11 @@ export function TaskDialog({
 
   const transition = useFeedbackMutation({
     feedback: { action: "update this task", safeToRetry: false, form: false },
-    mutationFn: async (action: "cancel" | "complete" | "reopen" | "restore" | "trash") => {
+    // Completion goes through useTaskCompletion, which reconciles an unacknowledged write.
+    mutationFn: async (action: "cancel" | "reopen" | "restore" | "trash") => {
       const persistedTask = currentTask ?? task;
       if (!persistedTask) throw new Error("Save the Task before changing its lifecycle.");
       const input = { expectedRevision: persistedTask.revision };
-      if (action === "complete") return api.completeTask(persistedTask.id, input);
       if (action === "cancel") return api.cancelTask(persistedTask.id, input);
       if (action === "restore") return api.restoreTask(persistedTask.id, input);
       if (action === "trash") return api.trashTask(persistedTask.id, input);
@@ -245,7 +260,8 @@ export function TaskDialog({
     });
   };
 
-  const pending = save.isPending || confirmMove.isPending || transition.isPending;
+  const pending =
+    save.isPending || confirmMove.isPending || transition.isPending || completion.pending;
   const EditorRoot = ResponsiveDialog;
   const EditorContent = ResponsiveDialogContent;
   const EditorHeader = ResponsiveDialogHeader;
@@ -256,6 +272,10 @@ export function TaskDialog({
     <>
       <EditorRoot open={!pendingMove} onOpenChange={(open) => !open && !pendingMove && close()}>
         <EditorContent
+          onCloseAutoFocus={(event) => {
+            // Return keyboard focus to the row that opened this editor, when one did.
+            if (restoreTaskFocusReturn()) event.preventDefault();
+          }}
           className={
             task
               ? "max-sm:px-4 w-full overflow-y-auto sm:max-w-lg"
@@ -458,7 +478,7 @@ export function TaskDialog({
                   </dl>
                 </details>
                 <fieldset aria-label="Task lifecycle actions" className="flex flex-wrap gap-2">
-                  {task.deletedAt ? (
+                  {(shownTask ?? task).deletedAt ? (
                     <Button
                       disabled={pending}
                       onClick={() => transition.mutate("restore")}
@@ -468,9 +488,9 @@ export function TaskDialog({
                     </Button>
                   ) : (
                     <>
-                      {task.lifecycle === "open" ? (
+                      {(shownTask ?? task).lifecycle === "open" ? (
                         <>
-                          <Button disabled={pending} onClick={() => transition.mutate("complete")}>
+                          <Button disabled={pending} onClick={() => void completeTask()}>
                             Complete task
                           </Button>
                           <Button
@@ -591,10 +611,9 @@ function dateTimeLocalToIso(value: string, timeZone: string): string {
   ).toISOString();
 }
 
-function taskActionResult(action: "cancel" | "complete" | "reopen" | "restore" | "trash") {
+function taskActionResult(action: "cancel" | "reopen" | "restore" | "trash") {
   return {
     cancel: "Task cancelled.",
-    complete: "Task completed.",
     reopen: "Task reopened.",
     restore: "Task restored.",
     trash: "Task moved to Trash.",

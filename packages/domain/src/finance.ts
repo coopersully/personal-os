@@ -1,8 +1,14 @@
 export * from "./finance/configuration.js";
 
 import { z } from "zod";
+import { financeAccountBalancesSchema } from "./finance/account-balances.js";
+import { financeAccountRoleSchema } from "./finance/account-role.js";
 import { financeObligationPlanningEvidenceSchema } from "./finance/planning-evidence.js";
 
+export * from "./finance/account-role.js";
+export * from "./finance/glance.js";
+export * from "./finance/mail-accounts.js";
+export * from "./finance/setup-draft.js";
 export * from "./finance/setup-planning.js";
 
 import {
@@ -352,9 +358,18 @@ export const financeAccountSchema = z
     name: z.string().min(1).max(160),
     ownershipShare: z.number().finite().gt(0).max(1).nullable(),
     ownershipType: financeAccountOwnershipTypeSchema,
+    /** What the person confirmed this account is; null while nohmi infers it. */
+    confirmedRole: financeAccountRoleSchema.nullable().optional(),
+    /** The account a vault lives inside. */
+    parentAccountId: idSchema.nullable().optional(),
+    /** A card's one purpose, as a category. */
+    purposeCategoryId: idSchema.nullable().optional(),
+    notes: z.string().min(1).max(2000).nullable().optional(),
     provider: financeProviderSchema,
     providerSubtype: z.string().trim().min(1).max(120).nullable(),
     providerType: financeProviderAccountTypeSchema.nullable(),
+    /** The bank connection the account arrived through; accounts on one link share it. */
+    providerConnectionId: z.string().max(200).nullable().optional(),
     status: z.enum(["connected", "needs_reauth", "manual"]),
     synchronization: financeSynchronizationSchema,
     updatedAt: isoDateTimeSchema,
@@ -434,6 +449,7 @@ export const financeAccountTotalsSchema = z.object({
 export type FinanceAccountTotals = z.infer<typeof financeAccountTotalsSchema>;
 
 export const financeAccountListSchema = z.object({
+  balances: financeAccountBalancesSchema.optional(),
   accounts: z.array(financeAccountSchema),
   accountSemantics: financeAccountSemanticsSchema,
   totals: financeAccountTotalsSchema,
@@ -685,6 +701,8 @@ export const financeForecastSchema = z.object({
   safeToSpend: z.number().finite(),
   upcomingIncome: moneySchema,
   upcomingObligations: moneySchema,
+  /** Guesses about which cash accounts are money to spend, as plain sentences. */
+  spendingAssumptions: z.array(z.string().max(500)).max(50).optional(),
 });
 export type FinanceForecast = z.infer<typeof financeForecastSchema>;
 export const resolveFinanceAlertInputSchema = z.object({
@@ -1080,6 +1098,7 @@ export const financeReviewCaseSchema = z.object({
   reason: z.enum([
     "ambiguous_merchant",
     "amount_changed",
+    "card_purpose_mismatch",
     "low_confidence",
     "one_time",
     "possible_duplicate",
@@ -1182,6 +1201,7 @@ export const financeGuidedSetupContextSchema = z.object({
 export type FinanceGuidedSetupContext = z.infer<typeof financeGuidedSetupContextSchema>;
 
 export const financeTransactionQuerySchema = z.object({
+  budgetId: idSchema.optional(),
   search: z.string().trim().min(1).max(160).optional(),
   accountId: idSchema.optional(),
   categoryId: idSchema.optional(),
@@ -1413,6 +1433,7 @@ export const updateFinanceTransactionInputSchema = z
   .object({
     category: categorySchema.nullable().optional(),
     confidence: z.number().min(0).max(1).optional(),
+    date: z.iso.date().optional(),
     expectedTransactionUpdatedAt: isoDateTimeSchema.optional(),
     learnMerchant: z.boolean().optional(),
     notes: z.string().trim().max(4_000).nullable().optional(),
@@ -1420,17 +1441,29 @@ export const updateFinanceTransactionInputSchema = z
     suggestionBasis: z.enum(["merchant_rule", "transaction_evidence"]).optional(),
   })
   .refine(
-    (value) => value.category !== undefined || value.notes !== undefined,
-    "Provide a category or note.",
+    (value) =>
+      value.category !== undefined || value.notes !== undefined || value.date !== undefined,
+    "Provide a category, note or date.",
+  )
+  .refine(
+    (value) => value.date === undefined || value.expectedTransactionUpdatedAt !== undefined,
+    "A date change needs the transaction's current revision.",
   );
 export type UpdateFinanceTransactionInput = z.infer<typeof updateFinanceTransactionInputSchema>;
 
-export const createFinanceBudgetInputSchema = z.object({
-  bucketId: idSchema.optional(),
-  category: categorySchema,
-  limit: moneySchema.positive(),
-  month: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/),
-});
+export const createFinanceBudgetInputSchema = z
+  .object({
+    budgetId: idSchema.optional(),
+    expectedBudgetUpdatedAt: isoDateTimeSchema.optional(),
+    bucketId: idSchema.optional(),
+    category: categorySchema,
+    limit: moneySchema.positive(),
+    month: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/),
+  })
+  .refine(
+    (value) => Boolean(value.budgetId) === Boolean(value.expectedBudgetUpdatedAt),
+    "Budget edits require the record ID and displayed revision.",
+  );
 export type CreateFinanceBudgetInput = z.infer<typeof createFinanceBudgetInputSchema>;
 
 export const exchangePlaidTokenInputSchema = z.object({
@@ -1488,6 +1521,7 @@ export * from "./finance/playbook.js";
 export * from "./finance/presentation.js";
 export * from "./finance/profile.js";
 export * from "./finance/reporting.js";
+export * from "./finance/rollover.js";
 export * from "./finance/workflow-contracts.js";
 
 export const createFinanceCategoryInputSchema = z.strictObject({

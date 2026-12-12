@@ -19,7 +19,12 @@ import { lockOAuthGrant } from "./oauth-grant-lock.js";
 import { generateToken, hashToken } from "./security.js";
 
 const allScopes = new Set<AccessScope>([
+  "knowledge:read",
+  "knowledge:write",
   "audit:read",
+  "today:read",
+  "today:delegate",
+  "today:publish",
   "automations:read",
   "bookmarks:read",
   "calendar:read",
@@ -43,12 +48,28 @@ const allScopes = new Set<AccessScope>([
   "tasks:write",
   "tasks:execute",
 ]);
+/** Memory is on by default (spec §5.11); maintenance and execution stay explicit. */
 const defaultScopes = new Set<AccessScope>(
-  [...allScopes].filter((scope) => scope !== "finances:maintain" && !scope.endsWith(":execute")),
+  [...allScopes].filter(
+    (scope) =>
+      scope !== "today:delegate" &&
+      scope !== "today:publish" &&
+      scope !== "today:read" &&
+      scope !== "finances:maintain" &&
+      !scope.endsWith(":execute"),
+  ),
 );
 
-export function createOAuthService(options: { db: Database; now: () => Date; resource: string }) {
+export function createOAuthService(options: {
+  db: Database;
+  now: () => Date;
+  resource: string;
+  supportedScopes?: readonly AccessScope[];
+  tokenName?: string;
+}) {
   const { db, now, resource } = options;
+  const allowedScopes = options.supportedScopes ? new Set(options.supportedScopes) : allScopes;
+  const fallbackScopes = options.supportedScopes ?? defaultScopes;
   const getAuthorizationClient = async (clientId: string, redirectUri: string) => {
     const [client] = await db
       .select()
@@ -89,7 +110,7 @@ export function createOAuthService(options: { db: Database; now: () => Date; res
         ...(authorizationConnectionId ? { authorizationConnectionId } : {}),
         clientId,
         expiresAt,
-        name: `MCP OAuth (${clientId})`,
+        name: options.tokenName ?? `MCP OAuth (${clientId})`,
         scopes,
         tokenHash: hashToken(token),
         userId,
@@ -235,6 +256,8 @@ export function createOAuthService(options: { db: Database; now: () => Date; res
       scopes: AccessScope[];
       userId: string;
     }) {
+      if (input.scopes.some((scope) => !allowedScopes.has(scope)))
+        throw new AppError("invalid_request", "One or more requested scopes are not supported.");
       await getAuthorizationClient(input.clientId, input.redirectUri);
       const code = generateToken("oauth_code");
       await db.insert(oauthAuthorizationCodes).values({
@@ -356,9 +379,12 @@ export function createOAuthService(options: { db: Database; now: () => Date; res
       });
     },
     parseScopes(value: string | undefined): AccessScope[] {
-      const scopes = value?.split(" ").filter(Boolean) ?? [...defaultScopes];
-      if (!scopes.length || scopes.some((scope) => !allScopes.has(scope as AccessScope)))
+      const scopes = value?.split(" ").filter(Boolean) ?? [...fallbackScopes];
+      if (!scopes.length || scopes.some((scope) => !allowedScopes.has(scope as AccessScope)))
         throw new AppError("invalid_request", "One or more requested scopes are not supported.");
+      // Matches the personal access token rule: memory an agent cannot read, it cannot save.
+      if (scopes.includes("knowledge:write") && !scopes.includes("knowledge:read"))
+        throw new AppError("invalid_request", "The knowledge:write scope requires knowledge:read.");
       return [...new Set(scopes)] as AccessScope[];
     },
   };

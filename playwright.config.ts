@@ -1,7 +1,6 @@
 import { defineConfig, devices } from "@playwright/test";
 
-const e2eWebPort = process.env.ILO_E2E_WEB_PORT ?? "5174";
-const e2eWebUrl = `http://127.0.0.1:${e2eWebPort}`;
+import { renderer, webUrl } from "./e2e/renderer.js";
 
 export default defineConfig({
   expect: { timeout: 10_000 },
@@ -15,20 +14,22 @@ export default defineConfig({
       use: { ...devices["iPhone 13"], browserName: "chromium" },
     },
   ],
-  reporter: process.env.CI ? [["github"], ["html", { open: "never" }]] : "list",
+  // The list reporter records each test's duration in the hosted job log.
+  reporter: process.env.CI ? [["github"], ["list"], ["html", { open: "never" }]] : "list",
   retries: process.env.CI ? 1 : 0,
   testDir: "e2e",
+  testIgnore: renderer === "vite" ? "**/expo-workstation.spec.ts" : [],
   timeout: 45_000,
   use: {
-    baseURL: e2eWebUrl,
+    baseURL: webUrl,
     screenshot: "only-on-failure",
     trace: "retain-on-failure",
   },
   webServer: {
     command: "pnpm exec tsx e2e/serve.ts",
     reuseExistingServer: false,
-    timeout: 120_000,
-    url: e2eWebUrl,
+    timeout: renderer !== "vite" ? 240_000 : 120_000,
+    url: webUrl,
   },
   workers: 1,
 });

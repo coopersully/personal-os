@@ -1,0 +1,4 @@
+interface:
+  display_name: "nohmi Brainstorm"
+  short_description: "Brainstorm nohmi ideas and narrow them to one"
+  default_prompt: "Use $nohmi-brainstorm to brainstorm this nohmi idea with me."

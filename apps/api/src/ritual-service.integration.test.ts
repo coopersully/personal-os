@@ -10,10 +10,19 @@ import {
   ritualRequests,
   users,
 } from "@personal-os/database";
+import type { RitualDefinitionInput, RitualTemplate } from "@personal-os/domain";
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import { eq } from "drizzle-orm";
 import { createRitualService } from "./ritual-service.js";
 import type { Principal } from "./types.js";
+
+type Context = {
+  principal: Principal;
+  requestId: string;
+};
+/** Definition fields without the identity the `save` helper supplies. */
+type Settings = Omit<RitualDefinitionInput, "owner" | "template"> &
+  Partial<Pick<RitualDefinitionInput, "owner" | "template">>;
 
 describe.sequential("ritual account lifecycle", () => {
   let container: StartedPostgreSqlContainer;
@@ -21,7 +30,7 @@ describe.sequential("ritual account lifecycle", () => {
   let userId: string;
   let service: ReturnType<typeof createRitualService>;
   let clock = new Date("2026-09-29T12:00:00Z");
-  const context = () => ({
+  const context = (): Context => ({
     principal: {
       actorId: userId,
       actorType: "user",
@@ -36,6 +45,30 @@ describe.sequential("ritual account lifecycle", () => {
     expectedRevision: revision,
     observedAt: clock.toISOString(),
   });
+  /** The stored ID of a template ritual, when the account has one. */
+  async function idOf(template: RitualTemplate, ctx: Context = context()) {
+    const definitions = await service.list({ ...ctx, requestId: crypto.randomUUID() });
+    return definitions.find((definition) => definition.template === template)?.id;
+  }
+  /** Save a Today template ritual at its existing ID, or a new one. */
+  async function save(template: RitualTemplate, input: Settings, ctx: Context = context()) {
+    const id = (await idOf(template, ctx)) ?? crypto.randomUUID();
+    return service.saveDefinition(id, { ...input, owner: "today", template }, ctx);
+  }
+  async function clear(ctx: Context = context()) {
+    for (const definition of await service.list(ctx)) await service.deleteData(definition.id, ctx);
+  }
+  async function account(email: string, planningTimezone = "America/New_York") {
+    const [owner] = await database.db
+      .insert(users)
+      .values({ planningTimezone, displayName: "Ritual", email, passwordHash: "unused" })
+      .returning();
+    const base = context();
+    return {
+      ...base,
+      principal: { ...base.principal, userId: owner!.id, actorId: owner!.id },
+    } satisfies Context;
+  }
   beforeAll(async () => {
     container = await new PostgreSqlContainer("postgres:17.5-alpine").start();
     database = createDatabaseClient(container.getConnectionUri());
@@ -56,24 +89,28 @@ describe.sequential("ritual account lifecycle", () => {
     await database?.close();
     await container?.stop();
   });
-  it("saves definitions, records every escape, enforces confirmation and preserves partial history", async () => {
-    const morning = await service.saveDefinition(
-      "morning",
-      {
-        ...mutation(0),
-        kind: "morning",
-        title: "Good morning",
-        enabled: true,
-        time: "06:00",
-        timeZone: "America/New_York",
-        steps: [
-          { id: "teeth", label: "Teeth", kind: "checkbox" },
-          { id: "journal", label: "Journal", kind: "short_text" },
-        ],
-      },
-      context(),
-    );
-    expect(morning.revision).toBe(1);
+  it("saves definitions, completes on the last answer and preserves partial history", async () => {
+    const morning = await save("morning", {
+      ...mutation(0),
+      title: "Good morning",
+      enabled: true,
+      time: "06:00",
+      timeZone: "America/New_York",
+      steps: [
+        { id: "teeth", label: "Teeth", kind: "checkbox" },
+        { id: "journal", label: "Journal", kind: "short_text" },
+      ],
+    });
+    expect(morning).toMatchObject({
+      revision: 1,
+      owner: "today",
+      template: "morning",
+      trigger: "schedule",
+      eventKind: null,
+      windowEnds: "next_ritual",
+      notify: true,
+      liveActivity: true,
+    });
     let state = await service.current(context());
     expect(state.current?.definition.title).toBe("Good morning");
     const id = state.current!.id;
@@ -83,36 +120,11 @@ describe.sequential("ritual account lifecycle", () => {
       { ...mutation(state.current!.revision), value: true, submitted: true },
       context(),
     );
-    for (let count = 0; count < 2; count++) {
-      const result = await service.act(
-        id,
-        { ...mutation(state.current!.revision), kind: "snooze" },
-        context(),
-      );
-      expect(result.outcome).toBe("applied");
-      state = result.state;
-      clock = new Date(clock.getTime() + 600001);
-    }
-    const attempt = { ...mutation(state.current!.revision), kind: "snooze" as const };
-    const challenge = await service.act(id, attempt, context());
-    expect(challenge.outcome).toBe("confirmation_required");
-    if (challenge.outcome !== "confirmation_required") throw new Error("missing challenge");
-    expect(challenge.count).toBe(2);
-    expect(await service.act(id, attempt, context())).toEqual(challenge);
-    const cancelled = await service.act(
-      id,
-      {
-        ...mutation(challenge.state.current!.revision),
-        kind: "cancel_snooze",
-        challengeId: challenge.challengeId,
-      },
-      context(),
-    );
-    expect(cancelled.state.snoozeCount).toBe(2);
+    expect(state.current?.status).toBe("pending");
     state = await service.saveResponse(
       id,
       "journal",
-      { ...mutation(cancelled.state.current!.revision), value: "Private draft", submitted: false },
+      { ...mutation(state.current!.revision), value: "Private draft", submitted: false },
       context(),
     );
     expect(state.current?.status).toBe("pending");
@@ -122,14 +134,15 @@ describe.sequential("ritual account lifecycle", () => {
       { ...mutation(state.current!.revision), value: "Private answer", submitted: true },
       context(),
     );
-    expect(state.current?.status).toBe("pending");
-    const completed = await service.act(
+    expect(state.current?.status).toBe("completed");
+    expect(state.current?.settledAt).toBe(clock.toISOString());
+    const late = await service.act(
       id,
       { ...mutation(state.current!.revision), kind: "complete" },
       context(),
     );
-    expect(completed).toMatchObject({
-      outcome: "applied",
+    expect(late).toMatchObject({
+      outcome: "conflict",
       state: { current: { status: "completed" } },
     });
     const foreign = {
@@ -145,24 +158,19 @@ describe.sequential("ritual account lifecycle", () => {
       expect.arrayContaining([
         "ritual.definition_saved",
         "ritual.response_saved",
-        "ritual.snooze",
+        "ritual.completed_by_answers",
         "ritual.complete",
       ]),
     );
+    expect(logs.find((log) => log.action === "ritual.completed_by_answers")?.after).toMatchObject({
+      occurrenceId: id,
+    });
     expect(logs.find((log) => log.action === "ritual.complete")?.after).toMatchObject({
       occurrenceId: id,
-      outcome: "applied",
+      outcome: "conflict",
     });
     const history = await service.history(context(), { limit: 50 });
-    expect(history.items[0]?.actions.map((a) => a.kind)).toEqual([
-      "snooze_pressed",
-      "snooze_confirmed",
-      "snooze_pressed",
-      "snooze_confirmed",
-      "snooze_pressed",
-      "snooze_cancelled",
-      "complete_applied",
-    ]);
+    expect(history.items[0]?.actions.map((a) => a.kind)).toEqual(["complete_applied"]);
   });
   it("expires unfinished work and skips only the current occurrence", async () => {
     clock = new Date("2026-09-30T12:00:00Z");
@@ -179,93 +187,53 @@ describe.sequential("ritual account lifecycle", () => {
       context(),
     );
     expect(result.state.current?.status).toBe("skipped");
-    await service.deleteData("morning", context());
+    await service.deleteData((await idOf("morning"))!, context());
     expect((await service.history(context(), { limit: 50 })).items).toEqual([]);
   });
-  it("keeps an open snapshot after rescheduling and counts earlier same-millisecond actions", async () => {
+  it("keeps an open snapshot after rescheduling", async () => {
     clock = new Date("2026-10-03T12:00:00Z");
-    const def = await service.saveDefinition(
-      "morning",
-      {
-        ...mutation(0),
-        kind: "morning",
-        title: "Start",
-        enabled: true,
-        time: "06:00",
-        timeZone: "America/New_York",
-        steps: [{ id: "teeth", label: "Teeth", kind: "checkbox" }],
-      },
-      context(),
-    );
+    const def = await save("morning", {
+      ...mutation(0),
+      title: "Start",
+      enabled: true,
+      time: "06:00",
+      timeZone: "America/New_York",
+      steps: [{ id: "teeth", label: "Teeth", kind: "checkbox" }],
+    });
     const original = (await service.current(context())).current;
-    await service.saveDefinition(
-      "morning",
-      {
-        ...mutation(def.revision),
-        kind: "morning",
-        title: "Later",
-        enabled: true,
-        time: "18:00",
-        timeZone: "America/New_York",
-        steps: [{ id: "new", label: "New step", kind: "checkbox" }],
-      },
-      context(),
-    );
-    let state = await service.current(context());
+    await save("morning", {
+      ...mutation(def.revision),
+      title: "Later",
+      enabled: true,
+      time: "18:00",
+      timeZone: "America/New_York",
+      steps: [{ id: "new", label: "New step", kind: "checkbox" }],
+    });
+    const state = await service.current(context());
     expect(state.current?.id).toBe(original?.id);
     expect(state.current?.definition.title).toBe("Start");
-    for (let n = 0; n < 2; n++) {
-      const result = await service.act(
-        state.current!.id,
-        { ...mutation(state.current!.revision), kind: "snooze" },
-        context(),
-      );
-      state = result.state;
-    }
-    const result = await service.act(
-      state.current!.id,
-      { ...mutation(state.current!.revision), kind: "snooze" },
-      context(),
-    );
-    expect(result.outcome).toBe("confirmation_required");
-  });
-  it("replays a durable snooze challenge and cancellation without applying a snooze", async () => {
-    const state = await service.current(context());
-    const input = {
-      ...mutation(state.current!.revision),
-      kind: "snooze" as const,
-      requireConfirmation: true,
-    };
-    const result = await service.act(state.current!.id, input, context());
-    expect(result.outcome).toBe("confirmation_required");
-    if (result.outcome !== "confirmation_required") throw new Error("missing challenge");
-    expect(result.challengeId).toBe(input.requestId);
-    const cancel = await service.act(
-      state.current!.id,
-      {
-        ...mutation(result.state.current!.revision),
-        kind: "cancel_snooze",
-        challengeId: input.requestId,
-      },
-      context(),
-    );
-    expect(cancel.outcome).toBe("applied");
-    expect(cancel.state.snoozeCount).toBe(state.snoozeCount);
+    expect(state.current?.status).toBe("pending");
   });
   it("filters history by ritual and local dates", async () => {
-    expect((await service.history(context(), { limit: 10, kind: "night" })).items).toEqual([]);
+    expect(
+      (await service.history(context(), { limit: 10, ritualId: crypto.randomUUID() })).items,
+    ).toEqual([]);
     expect((await service.history(context(), { limit: 10, dateFrom: "2027-01-01" })).items).toEqual(
       [],
     );
+    const morningId = (await idOf("morning"))!;
     const page = await service.history(context(), {
       limit: 10,
-      kind: "morning",
+      ritualId: morningId,
       dateTo: "2026-10-03",
     });
     expect(page.items.length).toBeGreaterThan(0);
     expect(
       page.items.every(
-        (o) => o.definition.kind === "morning" && o.scheduledLocalDate <= "2026-10-03",
+        (o) =>
+          o.ritualId === morningId &&
+          o.definition.template === "morning" &&
+          o.scheduledLocalDate <= "2026-10-03",
       ),
     ).toBe(true);
   });
@@ -313,11 +281,7 @@ describe.sequential("ritual account lifecycle", () => {
   it("keeps today's open occurrence when its edited time is also already past", async () => {
     const current = (await service.current(context())).current!;
     const def = (await service.list(context()))[0]!;
-    await service.saveDefinition(
-      "morning",
-      { ...def, ...mutation(def.revision), time: "07:00" },
-      context(),
-    );
+    await save("morning", { ...def, ...mutation(def.revision), time: "07:00" });
     const after = (await service.current(context())).current!;
     expect(after.id).toBe(current.id);
     expect(after.status).toBe("pending");
@@ -325,28 +289,24 @@ describe.sequential("ritual account lifecycle", () => {
   });
   it("deletion removes legacy private snapshots while preserving compact retries for the other ritual", async () => {
     const morning = (await service.list(context()))[0]!;
-    await service.saveDefinition(
-      "morning",
-      { ...morning, ...mutation(morning.revision), title: "Private morning detail" },
-      context(),
-    );
-    await service.saveDefinition(
-      "night",
-      {
-        ...mutation(0),
-        kind: "night",
-        title: "Night",
-        time: "21:00",
-        enabled: true,
-        timeZone: "America/New_York",
-        steps: [{ id: "sleep", label: "Sleep", kind: "checkbox" }],
-      },
-      context(),
-    );
+    await save("morning", {
+      ...morning,
+      ...mutation(morning.revision),
+      title: "Private morning detail",
+    });
+    await save("evening", {
+      ...mutation(0),
+      title: "Evening",
+      time: "21:00",
+      enabled: true,
+      timeZone: "America/New_York",
+      steps: [{ id: "sleep", label: "Sleep", kind: "checkbox" }],
+    });
     clock = new Date("2026-10-04T02:00:00Z");
     const state = await service.current(context());
-    const input = { ...mutation(state.current!.revision), kind: "snooze" as const };
-    await service.act(state.current!.id, input, context());
+    expect(state.current?.definition.template).toBe("evening");
+    const input = { ...mutation(state.current!.revision), kind: "skip" as const };
+    expect((await service.act(state.current!.id, input, context())).outcome).toBe("applied");
     await database.db.insert(ritualRequests).values({
       userId,
       ritualId: state.current!.ritualId,
@@ -354,7 +314,7 @@ describe.sequential("ritual account lifecycle", () => {
       fingerprint: "legacy",
       result: state,
     });
-    await service.deleteData("morning", context());
+    await service.deleteData(morning.id, context());
     const saved = await database.db
       .select()
       .from(ritualRequests)
@@ -362,28 +322,23 @@ describe.sequential("ritual account lifecycle", () => {
     expect(JSON.stringify(saved)).not.toContain("Private morning detail");
     const replay = await service.act(state.current!.id, input, context());
     expect(replay.outcome).toBe("applied");
-    expect(replay.state.definitions.some((d) => d.kind === "morning")).toBe(false);
-    expect(replay.state.current?.actions.filter((a) => a.kind === "snooze_pressed")).toHaveLength(
-      1,
-    );
+    expect(replay.state.definitions.some((d) => d.template === "morning")).toBe(false);
+    expect(replay.state.current?.status).toBe("skipped");
+    expect(replay.state.current?.actions.filter((a) => a.kind === "skip_pressed")).toHaveLength(1);
   });
   it("serializes competing completion and skip without reopening terminal history", async () => {
-    for (const definition of await service.list(context())) {
-      await service.deleteData(definition.kind, context());
-    }
-    await service.saveDefinition(
-      "morning",
-      {
-        ...mutation(0),
-        kind: "morning",
-        title: "Concurrent ritual",
-        enabled: true,
-        time: "06:00",
-        timeZone: "America/New_York",
-        steps: [{ id: "one", label: "One", kind: "checkbox" }],
-      },
-      context(),
-    );
+    await clear();
+    await save("morning", {
+      ...mutation(0),
+      title: "Concurrent ritual",
+      enabled: true,
+      time: "06:00",
+      timeZone: "America/New_York",
+      steps: [
+        { id: "one", label: "One", kind: "checkbox" },
+        { id: "two", label: "Two", kind: "checkbox", optional: true },
+      ],
+    });
     let current = (await service.current(context())).current!;
     const saved = await service.saveResponse(
       current.id,
@@ -419,12 +374,54 @@ describe.sequential("ritual account lifecycle", () => {
       ),
     ).rejects.toThrow(/changed/);
   });
+  it("takes no answer for a Show step and finishes once the Decide step is done", async () => {
+    await clear();
+    clock = new Date("2026-10-07T12:00:00Z");
+    await save("morning", {
+      ...mutation(0),
+      title: "Morning check-in",
+      enabled: true,
+      time: "06:00",
+      timeZone: "America/New_York",
+      steps: [
+        {
+          id: "glance",
+          label: "Today at a glance",
+          kind: "checkbox" as const,
+          type: "show" as const,
+          source: "today.glance" as const,
+        },
+        {
+          id: "needs",
+          label: "What needs you",
+          kind: "checkbox" as const,
+          type: "decide" as const,
+          source: "today.needs_you" as const,
+        },
+      ],
+    });
+    const current = (await service.current(context())).current!;
+    await expect(
+      service.saveResponse(
+        current.id,
+        "glance",
+        { ...mutation(current.revision), value: true, submitted: true },
+        context(),
+      ),
+    ).rejects.toThrow(/Show step takes no answer/);
+    const done = await service.saveResponse(
+      current.id,
+      "needs",
+      { ...mutation(current.revision), value: true, submitted: true },
+      context(),
+    );
+    expect(done.current?.status).toBe("completed");
+  });
   it("rejects incompatible settings and invalid responses without changing the snapshot", async () => {
-    for (const d of await service.list(context())) await service.deleteData(d.kind, context());
+    await clear();
     clock = new Date("2026-10-07T12:00:00Z");
     const input = {
       ...mutation(0),
-      kind: "morning" as const,
       title: "Validate",
       enabled: true,
       time: "06:00",
@@ -438,22 +435,15 @@ describe.sequential("ritual account lifecycle", () => {
         { id: "mood", label: "Mood", kind: "multiple_choice" as const, options: ["Good", "Okay"] },
       ],
     };
-    await expect(service.saveDefinition("night", input, context())).rejects.toThrow(/match/);
-    const definition = await service.saveDefinition("morning", input, context());
-    expect(await service.saveDefinition("morning", input, context())).toEqual(definition);
-    await expect(
-      service.saveDefinition("morning", { ...input, title: "Changed payload" }, context()),
-    ).rejects.toThrow();
-    await expect(
-      service.saveDefinition("morning", { ...input, requestId: crypto.randomUUID() }, context()),
-    ).rejects.toThrow(/changed/);
-    await expect(
-      service.saveDefinition(
-        "night",
-        { ...input, requestId: crypto.randomUUID(), kind: "night" },
-        context(),
-      ),
-    ).rejects.toThrow(/different times/);
+    const definition = await save("morning", input);
+    expect(await save("morning", input)).toEqual(definition);
+    await expect(save("morning", { ...input, title: "Changed payload" })).rejects.toThrow();
+    await expect(save("morning", { ...input, requestId: crypto.randomUUID() })).rejects.toThrow(
+      /changed/,
+    );
+    await expect(save("evening", { ...input, requestId: crypto.randomUUID() })).rejects.toThrow(
+      /Another ritual is due at this time/,
+    );
     const current = (await service.current(context())).current!;
     for (const [stepId, value, submitted] of [
       ["absent", true, true],
@@ -485,13 +475,13 @@ describe.sequential("ritual account lifecycle", () => {
       state: { current: { status: "pending" } },
     });
     let answered = incomplete.state;
+    // Every answer but the last keeps the ritual open.
     for (const [stepId, value] of [
       ["check", true],
       ["text", "Reflection"],
       ["time", "06:30"],
       ["date", "2026-10-07"],
       ["number", "15.5"],
-      ["mood", "Good"],
     ] as const) {
       answered = await service.saveResponse(
         current.id,
@@ -501,102 +491,14 @@ describe.sequential("ritual account lifecycle", () => {
       );
       expect(answered.current?.status).toBe("pending");
     }
-    expect(answered.current?.responses).toHaveLength(6);
+    expect(answered.current?.responses).toHaveLength(5);
     expect((await service.export(context())).definitions).toHaveLength(1);
-    await service.saveDefinition(
-      "morning",
-      { ...input, ...mutation(definition.revision), enabled: false },
-      context(),
-    );
+    await save("morning", { ...input, ...mutation(definition.revision), enabled: false });
     expect((await service.history(context(), { limit: 1 })).items[0]?.status).toBe(
       "cancelled_configuration",
     );
-    await service.saveDefinition(
-      "morning",
-      { ...input, ...mutation(definition.revision + 1), enabled: true },
-      context(),
-    );
+    await save("morning", { ...input, ...mutation(definition.revision + 1), enabled: true });
     expect((await service.list(context()))[0]?.enabledAt).toBe(clock.toISOString());
-  });
-
-  it("refreshes changed snooze counts and rejects another device or a reused challenge", async () => {
-    clock = new Date("2026-10-08T12:00:00Z");
-    let current = (await service.current(context())).current!;
-    const challenge = await service.act(
-      current.id,
-      { ...mutation(current.revision), kind: "snooze", requireConfirmation: true },
-      context(),
-    );
-    if (challenge.outcome !== "confirmation_required") throw Error("Expected challenge");
-    const other = await service.act(
-      current.id,
-      { ...mutation(challenge.state.current!.revision), deviceId: "other", kind: "snooze" },
-      context(),
-    );
-    const refresh = await service.act(
-      current.id,
-      {
-        ...mutation(other.state.current!.revision),
-        kind: "confirm_snooze",
-        challengeId: challenge.challengeId,
-        displayedCount: 0,
-      },
-      context(),
-    );
-    expect(refresh).toMatchObject({ outcome: "confirmation_required", count: 1 });
-    const wrong = await service.act(
-      current.id,
-      {
-        ...mutation(refresh.state.current!.revision),
-        deviceId: "other",
-        kind: "confirm_snooze",
-        challengeId: challenge.challengeId,
-        displayedCount: 1,
-      },
-      context(),
-    );
-    expect(wrong.outcome).toBe("conflict");
-    const confirmed = await service.act(
-      current.id,
-      {
-        ...mutation(wrong.state.current!.revision),
-        kind: "confirm_snooze",
-        challengeId: challenge.challengeId,
-        displayedCount: 1,
-      },
-      context(),
-    );
-    expect(confirmed).toMatchObject({ outcome: "applied", state: { snoozeCount: 2 } });
-    const reused = await service.act(
-      current.id,
-      {
-        ...mutation(confirmed.state.current!.revision),
-        kind: "confirm_snooze",
-        challengeId: challenge.challengeId,
-        displayedCount: 2,
-      },
-      context(),
-    );
-    expect(reused).toMatchObject({ outcome: "conflict", state: { snoozeCount: 2 } });
-    current = reused.state.current!;
-    const offline = await service.act(
-      current.id,
-      { ...mutation(current.revision), kind: "snooze", requireConfirmation: true },
-      context(),
-    );
-    if (offline.outcome !== "confirmation_required") throw Error("Expected offline challenge");
-    const result = await service.act(
-      current.id,
-      {
-        ...mutation(offline.state.current!.revision),
-        kind: "confirm_snooze",
-        challengeId: offline.challengeId,
-        displayedCount: 0,
-        historyUnavailable: true,
-      },
-      context(),
-    );
-    expect(result).toMatchObject({ outcome: "applied", state: { snoozeCount: 3 } });
   });
   it("settles expired occurrences when history or export is the only reader", async () => {
     for (const read of [
@@ -654,15 +556,14 @@ describe.sequential("ritual account lifecycle", () => {
       ...definition,
       ...mutation(definition.revision),
       title: "Original receipt title",
-      steps: [{ id: "receipt", label: "Receipt", kind: "checkbox" as const }],
+      steps: [
+        { id: "receipt", label: "Receipt", kind: "checkbox" as const },
+        { id: "extra", label: "Extra", kind: "checkbox" as const, optional: true },
+      ],
     };
-    const saved = await service.saveDefinition(definition.kind, input, context());
-    await service.saveDefinition(
-      definition.kind,
-      { ...saved, ...mutation(saved.revision), title: "Latest title" },
-      context(),
-    );
-    expect(await service.saveDefinition(definition.kind, input, context())).toEqual(saved);
+    const saved = await save("morning", input);
+    await save("morning", { ...saved, ...mutation(saved.revision), title: "Latest title" });
+    expect(await save("morning", input)).toEqual(saved);
     expect((await service.list(context())).find((d) => d.id === definition.id)?.title).toBe(
       "Latest title",
     );
@@ -670,6 +571,7 @@ describe.sequential("ritual account lifecycle", () => {
     const current = (await service.current(context())).current!;
     const answer = { ...mutation(current.revision), value: true, submitted: true };
     const answered = await service.saveResponse(current.id, "receipt", answer, context());
+    expect(answered.current?.status).toBe("pending");
     const corrected = await service.saveResponse(
       current.id,
       "receipt",
@@ -681,93 +583,32 @@ describe.sequential("ritual account lifecycle", () => {
     expect(replay.current?.responses).toHaveLength(1);
     expect(replay.current?.responses.at(-1)?.value).toBe(false);
   });
-  it("ages accepted delayed snoozes from observation rather than replay time", async () => {
-    const [owner] = await database.db
-      .insert(users)
-      .values({
-        displayName: "Delayed",
-        email: "delayed-ritual@example.com",
-        passwordHash: "unused",
-      })
-      .returning();
-    const ownerContext = {
-      ...context(),
-      principal: { ...context().principal, userId: owner!.id, actorId: owner!.id },
-    };
-    clock = new Date("2026-11-01T12:00:00Z");
-    await service.saveDefinition(
-      "morning",
-      {
-        ...mutation(0),
-        kind: "morning",
-        enabled: true,
-        title: "Morning",
-        time: "06:00",
-        timeZone: "UTC",
-        steps: [{ id: "one", label: "One", kind: "checkbox" }],
-      },
-      ownerContext,
-    );
-    let state = await service.current(ownerContext);
-    for (const observedAt of ["2026-11-01T08:00:00Z", "2026-11-01T08:20:00Z"]) {
-      const result = await service.act(
-        state.current!.id,
-        { ...mutation(state.current!.revision), observedAt, kind: "snooze" },
-        ownerContext,
-      );
-      expect(result.outcome).toBe("applied");
-      state = result.state;
-      clock = new Date(clock.getTime() + 60000);
-    }
-    clock = new Date("2026-11-04T09:00:00Z");
-    state = await service.current(ownerContext);
-    expect(state.snoozeCount).toBe(0);
-    expect(
-      (
-        await service.act(
-          state.current!.id,
-          { ...mutation(state.current!.revision), kind: "snooze" },
-          ownerContext,
-        )
-      ).outcome,
-    ).toBe("applied");
-  });
   it.each([
     "11:00",
     "12:00",
     "23:00",
   ])("rescheduling evening to %s only affects future boundaries", async (time) => {
-    for (const definition of await service.list(context()))
-      await service.deleteData(definition.kind, context());
+    await clear();
     clock = new Date("2026-11-10T17:00:00Z"); // noon New York
-    for (const kind of ["morning", "night"] as const) {
-      await service.saveDefinition(
-        kind,
-        {
-          ...mutation(0),
-          kind,
-          title: kind,
-          time: kind === "morning" ? "06:00" : "21:00",
-          timeZone: "America/New_York",
-          enabled: true,
-          steps: [{ id: "one", label: "Original step", kind: "checkbox" }],
-        },
-        context(),
-      );
+    for (const template of ["morning", "evening"] as const) {
+      await save(template, {
+        ...mutation(0),
+        title: template,
+        time: template === "morning" ? "06:00" : "21:00",
+        timeZone: "America/New_York",
+        enabled: true,
+        steps: [{ id: "one", label: "Original step", kind: "checkbox" }],
+      });
     }
     let state = await service.current(context());
     const original = state.current!;
-    const evening = state.definitions.find((definition) => definition.kind === "night")!;
-    await service.saveDefinition(
-      "night",
-      {
-        ...evening,
-        ...mutation(evening.revision),
-        time,
-        steps: [{ id: "changed", label: "Changed future step", kind: "checkbox" }],
-      },
-      context(),
-    );
+    const evening = state.definitions.find((definition) => definition.template === "evening")!;
+    await save("evening", {
+      ...evening,
+      ...mutation(evening.revision),
+      time,
+      steps: [{ id: "changed", label: "Changed future step", kind: "checkbox" }],
+    });
     state = await service.current(context());
     expect(state.current?.id).toBe(original.id);
     expect(state.current?.status).toBe("pending");
@@ -780,31 +621,30 @@ describe.sequential("ritual account lifecycle", () => {
     clock = new Date(next);
     const after = (await service.current(context())).current!;
     expect(after.id).not.toBe(original.id);
-    expect(after.definition.kind).toBe(time !== "23:00" ? "morning" : "night");
+    expect(after.definition.template).toBe(time !== "23:00" ? "morning" : "evening");
     const history = await service.history(context(), { limit: 100 });
     expect(
       history.items.filter(
-        (entry) => entry.definition.kind === "night" && entry.scheduledLocalDate === "2026-11-10",
+        (entry) =>
+          entry.definition.template === "evening" && entry.scheduledLocalDate === "2026-11-10",
       ),
     ).toHaveLength(time !== "23:00" ? 0 : 1);
   });
   it("keeps repeated long autosaves bounded while exporting every correction", async () => {
-    for (const definition of await service.list(context()))
-      await service.deleteData(definition.kind, context());
+    await clear();
     clock = new Date("2026-11-12T17:00:00Z");
-    await service.saveDefinition(
-      "morning",
-      {
-        ...mutation(0),
-        kind: "morning",
-        title: "Morning",
-        time: "06:00",
-        timeZone: "America/New_York",
-        enabled: true,
-        steps: [{ id: "journal", label: "Journal", kind: "short_text" }],
-      },
-      context(),
-    );
+    await save("morning", {
+      ...mutation(0),
+      title: "Morning",
+      time: "06:00",
+      timeZone: "America/New_York",
+      enabled: true,
+      steps: [
+        { id: "journal", label: "Journal", kind: "short_text" },
+        // An unanswered optional step keeps the ritual open across submitted autosaves.
+        { id: "extra", label: "Extra", kind: "checkbox", optional: true },
+      ],
+    });
     let state = await service.current(context());
     const values: string[] = [];
     for (let index = 0; index < 160; index++) {
@@ -847,73 +687,57 @@ describe.sequential("ritual account lifecycle", () => {
     "disable",
     "delete",
   ])("does not resurrect yesterday's evening after %s of today's morning", async (operation) => {
-    for (const definition of await service.list(context()))
-      await service.deleteData(definition.kind, context());
+    await clear();
     clock = new Date("2026-11-14T17:00:00Z");
-    for (const kind of ["morning", "night"] as const) {
-      await service.saveDefinition(
-        kind,
-        {
-          ...mutation(0),
-          kind,
-          title: kind,
-          enabled: true,
-          time: kind === "morning" ? "06:00" : "21:00",
-          timeZone: "America/New_York",
-          steps: [{ id: "one", label: "One", kind: "checkbox" }],
-        },
-        context(),
-      );
+    for (const template of ["morning", "evening"] as const) {
+      await save(template, {
+        ...mutation(0),
+        title: template,
+        enabled: true,
+        time: template === "morning" ? "06:00" : "21:00",
+        timeZone: "America/New_York",
+        steps: [{ id: "one", label: "One", kind: "checkbox" }],
+      });
     }
     const morning = (await service.list(context())).find(
-      (definition) => definition.kind === "morning",
+      (definition) => definition.template === "morning",
     )!;
-    expect((await service.current(context())).current?.definition.kind).toBe("morning");
+    expect((await service.current(context())).current?.definition.template).toBe("morning");
     if (operation === "disable") {
-      await service.saveDefinition(
-        "morning",
-        { ...morning, ...mutation(morning.revision), enabled: false },
-        context(),
-      );
-    } else await service.deleteData("morning", context());
+      await save("morning", { ...morning, ...mutation(morning.revision), enabled: false });
+    } else await service.deleteData(morning.id, context());
     expect((await service.current(context())).current).toBeNull();
     expect(
       (await service.history(context(), { limit: 100 })).items.some(
-        (entry) => entry.definition.kind === "night",
+        (entry) => entry.definition.template === "evening",
       ),
     ).toBe(false);
     clock = new Date("2026-11-15T02:00:00Z");
     const evening = (await service.current(context())).current!;
-    expect(evening.definition.kind).toBe("night");
+    expect(evening.definition.template).toBe("evening");
     expect(evening.scheduledLocalDate).toBe("2026-11-14");
     expect(evening.status).toBe("pending");
   });
   it.each([
-    { kind: "morning" as const, instant: "2026-11-10T10:00:00Z", time: "06:00", due: false },
-    { kind: "night" as const, instant: "2026-11-10T17:00:00Z", time: "21:00", due: false },
-    { kind: "morning" as const, instant: "2026-11-10T17:00:00Z", time: "06:00", due: true },
-  ])("initial $kind enablement at $instant never backfills yesterday", async ({
-    kind,
+    { template: "morning" as const, instant: "2026-11-10T10:00:00Z", time: "06:00", due: false },
+    { template: "evening" as const, instant: "2026-11-10T17:00:00Z", time: "21:00", due: false },
+    { template: "morning" as const, instant: "2026-11-10T17:00:00Z", time: "06:00", due: true },
+  ])("initial $template enablement at $instant never backfills yesterday", async ({
+    template,
     instant,
     time,
     due,
   }) => {
-    for (const definition of await service.list(context()))
-      await service.deleteData(definition.kind, context());
+    await clear();
     clock = new Date(instant);
-    await service.saveDefinition(
-      kind,
-      {
-        ...mutation(0),
-        kind,
-        title: kind,
-        enabled: true,
-        time,
-        timeZone: "America/New_York",
-        steps: [{ id: "one", label: "One", kind: "checkbox" }],
-      },
-      context(),
-    );
+    await save(template, {
+      ...mutation(0),
+      title: template,
+      enabled: true,
+      time,
+      timeZone: "America/New_York",
+      steps: [{ id: "one", label: "One", kind: "checkbox" }],
+    });
     const state = await service.current(context());
     if (due) expect(state.current?.scheduledLocalDate).toBe("2026-11-10");
     else expect(state.current).toBeNull();
@@ -923,105 +747,23 @@ describe.sequential("ritual account lifecycle", () => {
       ),
     ).toBe(true);
   });
-  async function freshMorningForSnooze() {
-    for (const definition of await service.list(context()))
-      await service.deleteData(definition.kind, context());
-    clock = new Date("2026-11-10T17:00:00Z");
-    await service.saveDefinition(
-      "morning",
-      {
-        ...mutation(0),
-        kind: "morning",
-        title: "Morning",
-        enabled: true,
-        time: "06:00",
-        timeZone: "America/New_York",
-        steps: [{ id: "one", label: "One", kind: "checkbox" }],
-      },
-      context(),
-    );
-    return service.current(context());
-  }
-  it("counts backdated snoozes no earlier than their occurrence boundary", async () => {
-    let state = await freshMorningForSnooze();
-    for (let index = 0; index < 2; index++) {
-      const result = await service.act(
-        state.current!.id,
-        {
-          ...mutation(state.current!.revision),
-          kind: "snooze",
-          observedAt: "2000-01-01T00:00:00Z",
-        },
-        context(),
-      );
-      expect(result.outcome).toBe("applied");
-      state = result.state;
-    }
-    expect(state.snoozeCount).toBe(2);
-    expect(
-      (
-        await service.act(
-          state.current!.id,
-          {
-            ...mutation(state.current!.revision),
-            kind: "snooze",
-          },
-          context(),
-        )
-      ).outcome,
-    ).toBe("confirmation_required");
-  });
-  it.each([
-    "confirm_snooze",
-    "cancel_snooze",
-  ] as const)("rejects %s without a server challenge", async (kind) => {
-    let state = await freshMorningForSnooze();
-    state = (
-      await service.act(
-        state.current!.id,
-        {
-          ...mutation(0),
-          kind: "snooze",
-        },
-        context(),
-      )
-    ).state;
-    const result = await service.act(
-      state.current!.id,
-      {
-        ...mutation(state.current!.revision),
-        kind,
-        historyUnavailable: true,
-      },
-      context(),
-    );
-    expect(result.outcome).toBe("conflict");
-    expect(result.state.current!.actions.some((action) => action.outcome === "applied")).toBe(
-      false,
-    );
-  });
   it("changes both enabled ritual zones atomically while preserving the open occurrence", async () => {
-    for (const d of await service.list(context())) await service.deleteData(d.kind, context());
+    await clear();
     clock = new Date("2026-11-05T12:00:00Z");
-    for (const kind of ["morning", "night"] as const) {
-      await service.saveDefinition(
-        kind,
-        {
-          ...mutation(0),
-          kind,
-          title: kind,
-          enabled: true,
-          time: kind === "morning" ? "06:00" : "21:00",
-          timeZone: "America/New_York",
-          steps: [{ id: "check", label: "Check", kind: "checkbox" }],
-        },
-        context(),
-      );
+    for (const template of ["morning", "evening"] as const) {
+      await save(template, {
+        ...mutation(0),
+        title: template,
+        enabled: true,
+        time: template === "morning" ? "06:00" : "21:00",
+        timeZone: "America/New_York",
+        steps: [{ id: "check", label: "Check", kind: "checkbox" }],
+      });
     }
     const open = (await service.current(context())).current!;
     const definitions = await service.list(context());
-    const morning = definitions.find((d) => d.kind === "morning")!;
-    const evening = definitions.find((d) => d.kind === "night")!;
+    const morning = definitions.find((d) => d.template === "morning")!;
+    const evening = definitions.find((d) => d.template === "evening")!;
     await database.db
       .update(users)
       .set({ planningTimezone: "Europe/London" })
@@ -1053,8 +795,8 @@ describe.sequential("ritual account lifecycle", () => {
         .where(eq(auditEvents.requestId, zoneContext.requestId)),
     ).toHaveLength(auditedCount);
     expect(updated.map((d) => d.timeZone)).toEqual(["Europe/London", "Europe/London"]);
-    expect(updated.find((d) => d.kind === "night")?.revision).toBe(evening.revision + 1);
-    expect(updated.find((d) => d.kind === "morning")?.revision).toBe(morning.revision + 1);
+    expect(updated.find((d) => d.template === "evening")?.revision).toBe(evening.revision + 1);
+    expect(updated.find((d) => d.template === "morning")?.revision).toBe(morning.revision + 1);
     const preserved = (await service.current(context())).current!;
     expect(preserved.id).toBe(open.id);
     expect(preserved.timeZone).toBe("America/New_York");
@@ -1062,15 +804,11 @@ describe.sequential("ritual account lifecycle", () => {
     expect(preserved.expiresAt).toBe("2026-11-05T21:00:00.000Z");
     expect(await service.list(context())).toEqual(updated);
     await expect(
-      service.saveDefinition(
-        "morning",
-        {
-          ...updated.find((d) => d.kind === "morning")!,
-          ...mutation(morning.revision + 1),
-          timeZone: "America/New_York",
-        },
-        context(),
-      ),
+      save("morning", {
+        ...updated.find((d) => d.template === "morning")!,
+        ...mutation(morning.revision + 1),
+        timeZone: "America/New_York",
+      }),
     ).rejects.toThrow(/profile time zone/);
     clock = new Date("2026-11-05T21:00:00Z");
     expect((await service.current(context())).current?.timeZone).toBe("Europe/London");
@@ -1083,32 +821,19 @@ describe.sequential("ritual account lifecycle", () => {
     true,
     false,
   ])("inherits Reminder default %s and creates opted-in optional reminders only once", async (activeReminder) => {
-    const [owner] = await database.db
-      .insert(users)
-      .values({
-        planningTimezone: "America/New_York",
-        displayName: "Optional",
-        email: `optional-${activeReminder}@example.com`,
-        passwordHash: "unused",
-      })
-      .returning();
-    const ctx = {
-      ...context(),
-      principal: { ...context().principal, userId: owner!.id, actorId: owner!.id },
-    };
+    const ctx = await account(`optional-${activeReminder}@example.com`);
     await database.db.insert(activeReminderPreferences).values({
-      userId: owner!.id,
+      userId: ctx.principal.userId,
       defaultActiveReminder: false,
       defaultTaskActiveReminder: !activeReminder,
       defaultReminderActiveReminder: activeReminder,
       revision: 1,
     });
     clock = new Date("2026-10-16T12:00:00Z"); // Friday, 08:00 New York
-    await service.saveDefinition(
+    await save(
       "morning",
       {
         ...mutation(0),
-        kind: "morning",
         title: "Morning",
         enabled: true,
         time: "06:00",
@@ -1146,13 +871,16 @@ describe.sequential("ritual account lifecycle", () => {
         .outcome,
     ).toBe("conflict");
     state = await service.current(ctx);
-    for (const step of ["required", "done"])
+    for (const step of ["required", "done"]) {
       state = await service.saveResponse(
         id,
         step,
         { ...mutation(state.current!.revision), value: true, submitted: true },
         ctx,
       );
+      // The unanswered optional journal keeps the ritual open for an explicit completion.
+      expect(state.current?.status).toBe("pending");
+    }
     const action = {
       ...mutation(state.current!.revision),
       kind: "complete" as const,
@@ -1174,15 +902,19 @@ describe.sequential("ritual account lifecycle", () => {
     await database.db
       .update(activeReminderPreferences)
       .set({ defaultReminderActiveReminder: !activeReminder, revision: 2 })
-      .where(eq(activeReminderPreferences.userId, owner!.id));
+      .where(eq(activeReminderPreferences.userId, ctx.principal.userId));
     expect(await service.act(id, action, ctx)).toEqual(result);
-    const rows = await database.db.select().from(reminders).where(eq(reminders.userId, owner!.id));
+    const rows = await database.db
+      .select()
+      .from(reminders)
+      .where(eq(reminders.userId, ctx.principal.userId));
     expect(rows).toHaveLength(1);
     expect(rows[0]).toMatchObject({
       title: "Optional journal",
       activeReminder,
       timezone: "America/New_York",
       dueAt: new Date(action.optionalReminderAt),
+      notes: "Morning · 2026-10-16",
     });
     clock = new Date("2026-10-17T12:00:00Z");
     state = await service.current(ctx);
@@ -1201,29 +933,16 @@ describe.sequential("ritual account lifecycle", () => {
     expect(skippedOptional.outcome).toBe("applied");
     expect(skippedOptional.state.current!.optionalFollowUp).toBeUndefined();
     expect(
-      await database.db.select().from(reminders).where(eq(reminders.userId, owner!.id)),
+      await database.db.select().from(reminders).where(eq(reminders.userId, ctx.principal.userId)),
     ).toHaveLength(1);
   });
   it("keeps invalid reminder completion atomic, recovers a late sync, and settles empty days", async () => {
-    const [owner] = await database.db
-      .insert(users)
-      .values({
-        planningTimezone: "America/New_York",
-        displayName: "Later",
-        email: "later@example.com",
-        passwordHash: "unused",
-      })
-      .returning();
-    const ctx = {
-      ...context(),
-      principal: { ...context().principal, userId: owner!.id, actorId: owner!.id },
-    };
+    const ctx = await account("later@example.com");
     clock = new Date("2026-10-16T12:00:00Z");
-    const definition = await service.saveDefinition(
+    const definition = await save(
       "morning",
       {
         ...mutation(0),
-        kind: "morning",
         title: "Morning",
         enabled: true,
         time: "06:00",
@@ -1243,11 +962,14 @@ describe.sequential("ritual account lifecycle", () => {
       ).rejects.toThrow("Choose a reminder time");
       expect((await service.current(ctx)).current!.status).toBe("pending");
       expect(
-        await database.db.select().from(reminders).where(eq(reminders.userId, owner!.id)),
+        await database.db
+          .select()
+          .from(reminders)
+          .where(eq(reminders.userId, ctx.principal.userId)),
       ).toHaveLength(0);
     }
     // Changes apply to future occurrences, preserving today's original step schedule.
-    await service.saveDefinition(
+    await save(
       "morning",
       {
         ...definition,
@@ -1271,21 +993,13 @@ describe.sequential("ritual account lifecycle", () => {
     expect(empty.status).toBe("completed");
     expect(empty.settledAt).toBe(empty.dueAt);
   });
-  it("counts separate streaks from retained history and recent applied skips", async () => {
-    const [owner] = await database.db
-      .insert(users)
-      .values({ displayName: "Streak", email: "streak@example.com", passwordHash: "unused" })
-      .returning();
-    const ctx = {
-      ...context(),
-      principal: { ...context().principal, userId: owner!.id, actorId: owner!.id },
-    };
+  it("counts separate streaks from retained history and applied skips", async () => {
+    const ctx = await account("streak@example.com", "UTC");
     clock = new Date("2026-11-01T05:00:00Z");
-    await service.saveDefinition(
+    await save(
       "morning",
       {
         ...mutation(0),
-        kind: "morning",
         title: "Morning",
         enabled: true,
         time: "06:00",
@@ -1298,15 +1012,12 @@ describe.sequential("ritual account lifecycle", () => {
       clock = new Date(`2026-11-${String(day).padStart(2, "0")}T12:00:00Z`);
       const state = await service.current(ctx);
       expect(state.streakCount).toBe(day - 1);
-      expect(state.completionWeek).toHaveLength(7);
-      expect(state.completionWeek?.at(-1)?.status).toBe("pending");
       const completed = await service.act(
         state.current!.id,
         { ...mutation(state.current!.revision), kind: "complete" },
         ctx,
       );
       expect(completed.state.streakCount).toBe(day);
-      expect(completed.state.completionWeek?.at(-1)?.status).toBe("completed");
     }
     clock = new Date("2026-11-11T12:00:00Z");
     let state = await service.current(ctx);
@@ -1316,24 +1027,15 @@ describe.sequential("ritual account lifecycle", () => {
       { ...mutation(state.current!.revision), kind: "skip" },
       ctx,
     );
-    expect(skipped.state.skipCount).toBe(1);
     expect(skipped.state.streakCount).toBe(0);
-    expect(skipped.state.completionWeek?.filter((day) => day.status === "completed")).toHaveLength(
-      6,
-    );
-    expect(skipped.state.completionWeek?.at(-1)?.status).toBe("skipped");
     clock = new Date("2026-11-12T12:00:00Z");
     state = await service.current(ctx);
     expect(state.streakCount).toBe(0);
-    expect(state.skipCount).toBe(1);
     clock = new Date("2026-11-15T12:00:00Z");
-    expect((await service.current(ctx)).skipCount).toBe(0);
-    expect((await service.current(context())).skipCount).toBe(0);
-    await service.saveDefinition(
-      "night",
+    await save(
+      "evening",
       {
         ...mutation(0),
-        kind: "night",
         title: "Evening",
         enabled: true,
         time: "18:00",
@@ -1344,20 +1046,427 @@ describe.sequential("ritual account lifecycle", () => {
     );
     clock = new Date("2026-11-15T19:00:00Z");
     state = await service.current(ctx);
-    expect(state.current!.definition.kind).toBe("night");
+    expect(state.current!.definition.template).toBe("evening");
     expect(state.streakCount).toBe(0);
-    expect(state.skipCount).toBe(0);
-    const night = await service.act(
+    const evening = await service.act(
       state.current!.id,
       { ...mutation(state.current!.revision), kind: "complete" },
       ctx,
     );
-    expect(night.state.streakCount).toBe(1);
-    expect(night.state.completionWeek?.filter((day) => day.status === "completed")).toHaveLength(1);
-    expect(night.state.completionWeek?.at(-1)?.status).toBe("completed");
+    expect(evening.state.streakCount).toBe(1);
     clock = new Date("2026-11-16T12:00:00Z");
     state = await service.current(ctx);
-    expect(state.current!.definition.kind).toBe("morning");
+    expect(state.current!.definition.template).toBe("morning");
     expect(state.streakCount).toBe(0);
+  });
+  it("completes by itself only when every step, optional ones included, is answered", async () => {
+    const ctx = await account("auto-complete@example.com", "UTC");
+    clock = new Date("2026-11-20T12:00:00Z");
+    await save(
+      "morning",
+      {
+        ...mutation(0),
+        title: "Morning",
+        enabled: true,
+        time: "06:00",
+        timeZone: "UTC",
+        steps: [
+          { id: "water", label: "Water", kind: "checkbox" },
+          { id: "focus", label: "Focus", kind: "short_text" },
+          { id: "stretch", label: "Stretch", kind: "checkbox", optional: true },
+        ],
+      },
+      ctx,
+    );
+    let state = await service.current(ctx);
+    const id = state.current!.id;
+    for (const [stepId, value] of [
+      ["water", true],
+      ["focus", "Ship the release"],
+    ] as const) {
+      state = await service.saveResponse(
+        id,
+        stepId,
+        { ...mutation(state.current!.revision), value, submitted: true },
+        ctx,
+      );
+      expect(state.current?.status).toBe("pending");
+    }
+    // A draft of the last step does not finish the ritual.
+    state = await service.saveResponse(
+      id,
+      "stretch",
+      { ...mutation(state.current!.revision), value: false, submitted: false },
+      ctx,
+    );
+    expect(state.current?.status).toBe("pending");
+    const last = { ...mutation(state.current!.revision), value: true, submitted: true };
+    state = await service.saveResponse(id, "stretch", last, ctx);
+    expect(state.current).toMatchObject({ status: "completed", settledAt: clock.toISOString() });
+    expect(state.current?.actions.map((action) => action.kind)).toEqual(["complete_applied"]);
+    expect(state.current?.actions[0]).toMatchObject({
+      requestId: last.requestId,
+      outcome: "applied",
+    });
+    expect(state.streakCount).toBe(1);
+    // The finishing answer replays as the same completed state without a second action.
+    const replay = await service.saveResponse(id, "stretch", last, ctx);
+    expect(replay.current).toEqual(state.current);
+    const explicit = await service.act(
+      id,
+      { ...mutation(state.current!.revision), kind: "complete" },
+      ctx,
+    );
+    expect(explicit.outcome).toBe("conflict");
+    expect(explicit.state.current?.actions.map((action) => action.kind)).toEqual([
+      "complete_applied",
+    ]);
+    await expect(
+      service.saveResponse(
+        id,
+        "focus",
+        { ...mutation(state.current!.revision), value: "Changed", submitted: true },
+        ctx,
+      ),
+    ).rejects.toThrow(/changed/);
+    const audit = await database.db
+      .select()
+      .from(auditEvents)
+      .where(eq(auditEvents.userId, ctx.principal.userId));
+    expect(audit.filter((event) => event.action === "ritual.completed_by_answers")).toHaveLength(1);
+    expect(audit.filter((event) => event.action === "ritual.response_saved")).toHaveLength(3);
+
+    // Leaving the optional step keeps the explicit completion and its follow-up reminder.
+    clock = new Date("2026-11-21T12:00:00Z");
+    state = await service.current(ctx);
+    const next = state.current!.id;
+    for (const [stepId, value] of [
+      ["water", true],
+      ["focus", "Rest"],
+    ] as const)
+      state = await service.saveResponse(
+        next,
+        stepId,
+        { ...mutation(state.current!.revision), value, submitted: true },
+        ctx,
+      );
+    expect(state.current?.status).toBe("pending");
+    const completed = await service.act(
+      next,
+      {
+        ...mutation(state.current!.revision),
+        kind: "complete",
+        optionalReminderAt: "2026-11-21T15:00:00Z",
+      },
+      ctx,
+    );
+    expect(completed.outcome).toBe("applied");
+    expect(completed.state.current).toMatchObject({
+      status: "completed",
+      optionalFollowUp: { stepIds: ["stretch"], dueAt: "2026-11-21T15:00:00.000Z" },
+    });
+    expect(completed.state.streakCount).toBe(2);
+    expect(
+      await database.db.select().from(reminders).where(eq(reminders.userId, ctx.principal.userId)),
+    ).toEqual([expect.objectContaining({ title: "Stretch", notes: "Morning · 2026-11-21" })]);
+  });
+  it("undoes a recent skip while its window is open and recomputes the streak", async () => {
+    const ctx = await account("undo-skip@example.com", "UTC");
+    clock = new Date("2026-11-20T12:00:00Z");
+    await save(
+      "morning",
+      {
+        ...mutation(0),
+        title: "Morning",
+        enabled: true,
+        time: "06:00",
+        timeZone: "UTC",
+        steps: [{ id: "water", label: "Water", kind: "checkbox" }],
+      },
+      ctx,
+    );
+    let state = await service.current(ctx);
+    state = await service.saveResponse(
+      state.current!.id,
+      "water",
+      { ...mutation(state.current!.revision), value: true, submitted: true },
+      ctx,
+    );
+    expect(state.current?.status).toBe("completed");
+    expect(state.streakCount).toBe(1);
+
+    clock = new Date("2026-11-21T12:00:00Z");
+    state = await service.current(ctx);
+    expect(state.streakCount).toBe(1);
+    const id = state.current!.id;
+    const skipped = await service.act(
+      id,
+      { ...mutation(state.current!.revision), kind: "skip" },
+      ctx,
+    );
+    expect(skipped.outcome).toBe("applied");
+    expect(skipped.state.current?.status).toBe("skipped");
+    expect(skipped.state.streakCount).toBe(0);
+    // Undo needs the skipped revision, like every other action.
+    const stale = await service.act(
+      id,
+      { ...mutation(state.current!.revision), kind: "undo_skip" },
+      ctx,
+    );
+    expect(stale.outcome).toBe("conflict");
+    clock = new Date(clock.getTime() + 5000);
+    const undo = { ...mutation(stale.state.current!.revision), kind: "undo_skip" as const };
+    const undone = await service.act(id, undo, ctx);
+    expect(undone.outcome).toBe("applied");
+    expect(undone.state.current).toMatchObject({ id, status: "pending", settledAt: null });
+    expect(undone.state.current?.actions.map((action) => action.kind)).toEqual([
+      "skip_pressed",
+      "skip_applied",
+      "skip_undone",
+    ]);
+    expect(undone.state.streakCount).toBe(1);
+    expect(await service.act(id, undo, ctx)).toMatchObject({ outcome: "applied" });
+    // Undo applies only to a skip; a pending ritual has nothing to reopen.
+    const pending = await service.act(
+      id,
+      { ...mutation(undone.state.current!.revision), kind: "undo_skip" },
+      ctx,
+    );
+    expect(pending.outcome).toBe("conflict");
+    const answered = await service.saveResponse(
+      id,
+      "water",
+      { ...mutation(pending.state.current!.revision), value: true, submitted: true },
+      ctx,
+    );
+    expect(answered.current?.status).toBe("completed");
+    expect(answered.streakCount).toBe(2);
+    const audit = await database.db
+      .select()
+      .from(auditEvents)
+      .where(eq(auditEvents.userId, ctx.principal.userId));
+    expect(audit.some((event) => event.action === "ritual.undo_skip")).toBe(true);
+
+    // A minute after the skip, it stays skipped.
+    clock = new Date("2026-11-22T12:00:00Z");
+    state = await service.current(ctx);
+    const late = await service.act(
+      state.current!.id,
+      { ...mutation(state.current!.revision), kind: "skip" },
+      ctx,
+    );
+    clock = new Date(clock.getTime() + 61_000);
+    const tooLate = await service.act(
+      state.current!.id,
+      { ...mutation(late.state.current!.revision), kind: "undo_skip" },
+      ctx,
+    );
+    expect(tooLate.outcome).toBe("conflict");
+    expect((await service.current(ctx)).current?.status).toBe("skipped");
+
+    // A skip moments before the window closes cannot reopen it afterward.
+    clock = new Date("2026-11-24T05:59:55Z");
+    state = await service.current(ctx);
+    expect(state.current?.scheduledLocalDate).toBe("2026-11-23");
+    const closing = await service.act(
+      state.current!.id,
+      { ...mutation(state.current!.revision), kind: "skip" },
+      ctx,
+    );
+    expect(closing.outcome).toBe("applied");
+    clock = new Date(Date.parse(state.current!.expiresAt) + 1000);
+    const closed = await service.act(
+      state.current!.id,
+      { ...mutation(closing.state.current!.revision), kind: "undo_skip" },
+      ctx,
+    );
+    expect(closed.outcome).toBe("conflict");
+    const history = await service.history(ctx, { limit: 10, dateFrom: "2026-11-23" });
+    expect(history.items.find((item) => item.id === state.current!.id)?.status).toBe("skipped");
+  });
+  it("keeps a custom workspace ritual beside morning and evening and enforces identity rules", async () => {
+    const ctx = await account("custom@example.com");
+    clock = new Date("2026-11-20T10:00:00Z"); // 05:00 New York, before any ritual is due
+    const base = {
+      enabled: true,
+      timeZone: "America/New_York",
+      steps: [{ id: "one", label: "One", kind: "checkbox" as const }],
+    };
+    const morning = await save(
+      "morning",
+      { ...mutation(0), ...base, title: "Morning", time: "06:00" },
+      ctx,
+    );
+    await save("evening", { ...mutation(0), ...base, title: "Evening", time: "21:00" }, ctx);
+    const customId = crypto.randomUUID();
+    const custom = await service.saveDefinition(
+      customId,
+      {
+        ...mutation(0),
+        ...base,
+        owner: "finances",
+        template: null,
+        title: "Money check",
+        time: "12:00",
+        windowEnds: "end_of_day",
+        steps: [{ id: "balance", label: "Check balances", kind: "checkbox" }],
+      },
+      ctx,
+    );
+    expect(custom).toMatchObject({
+      id: customId,
+      revision: 1,
+      owner: "finances",
+      template: null,
+      trigger: "schedule",
+      eventKind: null,
+      windowEnds: "end_of_day",
+      notify: true,
+      liveActivity: false,
+    });
+    const definitions = await service.list(ctx);
+    expect(definitions.map((d) => d.template).sort()).toEqual(["evening", "morning", null].sort());
+    clock = new Date("2026-11-20T17:30:00Z"); // 12:30 New York
+    let state = await service.current(ctx);
+    expect(state.current).toMatchObject({ ritualId: customId, scheduledLocalDate: "2026-11-20" });
+    expect(state.current?.expiresAt).toBe("2026-11-21T02:00:00.000Z"); // 21:00, before midnight
+    const finances = await service.history(ctx, { limit: 10, ritualId: customId });
+    expect(finances.items.map((item) => item.definition.owner)).toEqual(["finances"]);
+    // A second custom ritual is allowed; templates stay unique.
+    const second = await service.saveDefinition(
+      crypto.randomUUID(),
+      {
+        ...mutation(0),
+        ...base,
+        owner: "tasks",
+        template: null,
+        title: "Plan tasks",
+        time: "15:00",
+        notify: false,
+        liveActivity: true,
+      },
+      ctx,
+    );
+    expect(second).toMatchObject({ owner: "tasks", notify: false, liveActivity: true });
+    await expect(
+      service.saveDefinition(
+        crypto.randomUUID(),
+        {
+          ...mutation(0),
+          ...base,
+          owner: "today",
+          template: "morning",
+          title: "Another morning",
+          time: "07:00",
+        },
+        ctx,
+      ),
+    ).rejects.toThrow(/You already have this ritual/);
+    // Updating an existing template ritual keeps its identity.
+    expect(
+      (
+        await save(
+          "morning",
+          { ...morning, ...mutation(morning.revision), title: "Rise", time: "07:00" },
+          ctx,
+        )
+      ).id,
+    ).toBe(morning.id);
+    // Two enabled scheduled rituals cannot share a minute.
+    await expect(
+      service.saveDefinition(
+        crypto.randomUUID(),
+        {
+          ...mutation(0),
+          ...base,
+          owner: "mail",
+          template: null,
+          title: "Inbox",
+          time: "12:00",
+        },
+        ctx,
+      ),
+    ).rejects.toThrow(/Another ritual is due at this time/);
+    await expect(
+      service.saveDefinition(
+        customId,
+        { ...custom, ...mutation(custom.revision), time: "21:00" },
+        ctx,
+      ),
+    ).rejects.toThrow(/Another ritual is due at this time/);
+    // A disabled ritual, or one started by an event, does not claim the minute.
+    const disabled = await service.saveDefinition(
+      crypto.randomUUID(),
+      {
+        ...mutation(0),
+        ...base,
+        enabled: false,
+        owner: "mail",
+        template: null,
+        title: "Inbox",
+        time: "12:00",
+      },
+      ctx,
+    );
+    expect(disabled.enabled).toBe(false);
+    const payday = await service.saveDefinition(
+      crypto.randomUUID(),
+      {
+        ...mutation(0),
+        ...base,
+        owner: "finances",
+        template: "payday",
+        title: "Payday",
+        trigger: "event",
+        eventKind: "paycheck_received",
+        time: "12:00",
+      },
+      ctx,
+    );
+    expect(payday).toMatchObject({
+      trigger: "event",
+      eventKind: "paycheck_received",
+      liveActivity: true,
+    });
+    state = await service.current(ctx);
+    expect(state.current?.ritualId).toBe(customId);
+    expect(state.upcoming?.some((window) => window.ritualId === payday.id)).toBe(false);
+    expect(await service.list(ctx)).toHaveLength(6);
+  });
+  it("limits how many rituals are on at once", async () => {
+    const ctx = await account("limit@example.com", "UTC");
+    clock = new Date("2026-11-20T12:00:00Z");
+    for (let index = 0; index < 10; index++)
+      await service.saveDefinition(
+        crypto.randomUUID(),
+        {
+          ...mutation(0),
+          owner: "today",
+          template: null,
+          title: `Ritual ${index}`,
+          enabled: true,
+          time: `${String(index + 8).padStart(2, "0")}:00`,
+          timeZone: "UTC",
+          steps: [{ id: "one", label: "One", kind: "checkbox" }],
+        },
+        ctx,
+      );
+    const eleventh = {
+      ...mutation(0),
+      owner: "today" as const,
+      template: null,
+      title: "Ritual 10",
+      enabled: true,
+      time: "20:00",
+      timeZone: "UTC",
+      steps: [{ id: "one", label: "One", kind: "checkbox" as const }],
+    };
+    await expect(service.saveDefinition(crypto.randomUUID(), eleventh, ctx)).rejects.toThrow(
+      /Up to 10 rituals/,
+    );
+    expect(
+      (await service.saveDefinition(crypto.randomUUID(), { ...eleventh, enabled: false }, ctx))
+        .enabled,
+    ).toBe(false);
   });
 });

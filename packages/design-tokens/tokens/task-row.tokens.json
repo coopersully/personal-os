@@ -1,0 +1,26 @@
+{
+  "task-row": {
+    "$type": "color",
+    "$description": "Task and reminder row roles shared by every renderer. Reminders use the same open, completed and overdue roles; a reminder is identified by its label, never by a separate color.",
+    "label": {
+      "secondary": {
+        "$value": "{role.foreground-secondary}",
+        "$description": "Supporting row metadata needed to act: due time, list or project, estimate and notes."
+      }
+    },
+    "status": {
+      "open": {
+        "$value": "{role.foreground-secondary}",
+        "$description": "Resting completion control of an open task or reminder."
+      },
+      "completed": {
+        "$value": "{role.workspace.tasks}",
+        "$description": "Filled completion control of a completed (or selected) task or reminder. The checked state and label carry the meaning."
+      },
+      "overdue": {
+        "$value": "{role.destructive}",
+        "$description": "Due time of an overdue task or reminder, always paired with an Overdue label."
+      }
+    }
+  }
+}

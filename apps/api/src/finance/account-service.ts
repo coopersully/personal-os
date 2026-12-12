@@ -3,6 +3,7 @@ import {
   type Database,
   financeAccountConnections,
   financeAccounts,
+  financeCategories,
   financeProviderItems,
 } from "@personal-os/database";
 import type {
@@ -11,10 +12,16 @@ import type {
   FinanceAccountDuplicatePreview,
   FinanceAccountList,
   FinanceAccountQuery,
+  FinanceAccountRole,
   FinanceToolResult,
   ResolveFinanceAccountDuplicateInput,
 } from "@personal-os/domain";
-import { projectFinanceInstitutionBranding } from "@personal-os/domain";
+import {
+  financeAccountBalances,
+  financeAccountRoleKind,
+  projectFinanceInstitutionBranding,
+  suggestFinanceAccountStructure,
+} from "@personal-os/domain";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { AppError } from "../errors.js";
 import {
@@ -22,6 +29,7 @@ import {
   inspectFinanceAccountDuplicate,
 } from "./account-duplicate-service.js";
 import { accountMatchesQuery, summarizeFinanceAccounts } from "./account-semantics.js";
+import { reconcileCardPurposeReviews } from "./card-purpose-review.js";
 import {
   executeFinanceIdempotently,
   type FinanceMutationContext,
@@ -37,6 +45,10 @@ type AccountChange = {
   name?: string | undefined;
   ownershipShare?: number | null | undefined;
   ownershipType?: "individual" | "joint" | "unknown" | undefined;
+  role?: FinanceAccountRole | null | undefined;
+  parentAccountId?: string | null | undefined;
+  purposeCategoryId?: string | null | undefined;
+  notes?: string | null | undefined;
 };
 
 function result<T>(
@@ -81,9 +93,14 @@ function account(
     name: row.name,
     ownershipShare: row.ownershipShareBps === null ? null : row.ownershipShareBps / 10_000,
     ownershipType: row.ownershipType,
+    confirmedRole: row.confirmedRole,
+    parentAccountId: row.parentAccountId,
+    purposeCategoryId: row.purposeCategoryId,
+    notes: row.notes,
     provider: row.provider,
     providerSubtype: row.providerSubtype,
     providerType: row.providerType,
+    providerConnectionId: row.providerItemRecordId ?? row.providerItemId ?? null,
     status:
       synchronization === row
         ? row.status
@@ -113,6 +130,10 @@ function accountAudit(row: typeof financeAccounts.$inferSelect) {
     kind: row.kind,
     includeInPlanning: row.includeInPlanning,
     kindSource: row.kindSource,
+    confirmedRole: row.confirmedRole,
+    parentAccountId: row.parentAccountId,
+    purposeCategoryId: row.purposeCategoryId,
+    hasNotes: row.notes !== null,
     ownershipShareBps: row.ownershipShareBps,
     ownershipType: row.ownershipType,
     provider: row.provider,
@@ -212,6 +233,95 @@ function connection(
 
 export function createFinanceAccountService(input: { db: Database; now: () => Date }) {
   const { db, now } = input;
+
+  /**
+   * Validates a role, parent, purpose or notes change. A confirmed role sets the account's kind
+   * to match; a parent is only for a vault, must be another of the person's accounts and can't be
+   * a vault itself. Clearing the role (null) returns the account to nohmi's guess.
+   */
+  async function accountStructure(
+    executor: Pick<Database, "select">,
+    userId: string,
+    before: typeof financeAccounts.$inferSelect,
+    change: AccountChange,
+  ) {
+    const role = change.role === undefined ? before.confirmedRole : change.role;
+    if (role && change.kind !== undefined && change.kind !== financeAccountRoleKind(role))
+      throw new AppError("invalid_request", "The account kind doesn’t match what it is.");
+    let parentAccountId =
+      change.parentAccountId === undefined ? before.parentAccountId : change.parentAccountId;
+    if (role !== "vault") {
+      if (change.parentAccountId)
+        throw new AppError("invalid_request", "Only a vault can sit inside another account.");
+      parentAccountId = null;
+    }
+    if (parentAccountId && parentAccountId !== before.parentAccountId) {
+      if (parentAccountId === before.id)
+        throw new AppError("invalid_request", "An account can’t sit inside itself.");
+      // A vault the person confirmed, or one nohmi guesses (as the setup screen shows it), can't
+      // hold another vault.
+      const owned = await executor
+        .select({
+          id: financeAccounts.id,
+          providerType: financeAccounts.providerType,
+          providerSubtype: financeAccounts.providerSubtype,
+          providerItemRecordId: financeAccounts.providerItemRecordId,
+          providerItemId: financeAccounts.providerItemId,
+          confirmedRole: financeAccounts.confirmedRole,
+          parentAccountId: financeAccounts.parentAccountId,
+        })
+        .from(financeAccounts)
+        .where(eq(financeAccounts.userId, userId));
+      if (!owned.some((account) => account.id === parentAccountId))
+        throw new AppError("not_found", "That account was not found.");
+      const structure = suggestFinanceAccountStructure(
+        owned.map((account) => ({
+          id: account.id,
+          providerType: account.providerType ?? null,
+          providerSubtype: account.providerSubtype ?? null,
+          connectionId: account.providerItemRecordId ?? account.providerItemId ?? null,
+          confirmedRole: account.confirmedRole,
+          parentAccountId: account.parentAccountId,
+        })),
+      );
+      if (structure.get(parentAccountId)?.role === "vault")
+        throw new AppError("invalid_request", "A vault can’t sit inside another vault.");
+    }
+    if (role === "vault" && before.confirmedRole !== "vault") {
+      const [child] = await executor
+        .select({ id: financeAccounts.id })
+        .from(financeAccounts)
+        .where(
+          and(eq(financeAccounts.userId, userId), eq(financeAccounts.parentAccountId, before.id)),
+        )
+        .limit(1);
+      if (child)
+        throw new AppError(
+          "invalid_request",
+          "Other vaults sit inside this account, so it can’t be a vault.",
+        );
+    }
+    if (change.purposeCategoryId) {
+      const [category] = await executor
+        .select({ id: financeCategories.id })
+        .from(financeCategories)
+        .where(
+          and(
+            eq(financeCategories.id, change.purposeCategoryId),
+            eq(financeCategories.userId, userId),
+          ),
+        )
+        .limit(1);
+      if (!category) throw new AppError("not_found", "That category was not found.");
+    }
+    return {
+      confirmedRole: change.role,
+      kind: change.role ? financeAccountRoleKind(change.role) : undefined,
+      parentAccountId: parentAccountId === before.parentAccountId ? undefined : parentAccountId,
+      purposeCategoryId: change.purposeCategoryId,
+      notes: change.notes === undefined ? undefined : change.notes?.trim() || null,
+    };
+  }
 
   async function owned(executor: Pick<Database, "select">, userId: string, id: string) {
     const [row] = await executor
@@ -420,6 +530,7 @@ export function createFinanceAccountService(input: { db: Database; now: () => Da
           ? matching
           : matching.filter((item) => item.includeInPlanning),
         accountSemantics,
+        balances: financeAccountBalances(matching, accountSemantics),
         totals,
       };
     },
@@ -479,6 +590,7 @@ export function createFinanceAccountService(input: { db: Database; now: () => Da
           ) {
             throw new AppError("invalid_request", "The account ownership type and share conflict.");
           }
+          const structure = await accountStructure(tx, context.userId, before, change);
           const [updated] = await tx
             .update(financeAccounts)
             .set({
@@ -489,8 +601,9 @@ export function createFinanceAccountService(input: { db: Database; now: () => Da
                     ? null
                     : Math.round(change.balance * 100),
               institution: change.institution,
-              kind: change.kind,
-              kindSource: change.kind === undefined ? undefined : "user",
+              ...structure,
+              kind: structure.kind ?? change.kind,
+              kindSource: (structure.kind ?? change.kind) === undefined ? undefined : "user",
               includeInPlanning: change.includeInPlanning,
               name: change.name,
               ownershipShareBps,
@@ -504,6 +617,17 @@ export function createFinanceAccountService(input: { db: Database; now: () => Da
               "conflict",
               "This account changed. Reload it before saving your changes.",
             );
+          // A new, changed or cleared purpose (or role) reconciles the card's questions: charges
+          // that don't fit are asked about, and questions that no longer apply are withdrawn.
+          if (
+            updated.purposeCategoryId !== before.purposeCategoryId ||
+            updated.confirmedRole !== before.confirmedRole
+          )
+            await reconcileCardPurposeReviews(tx, {
+              accountIds: [updated.id],
+              now: now(),
+              userId: context.userId,
+            });
           const [serialized] = await serializeFinanceAccountRows(
             tx,
             [updated],

@@ -37,6 +37,15 @@ independent authorized work; oversight's kickoff gate still blocks new dependent
 merge may proceed until traceability is restored. Use `linear-context` and `linear-work-sync` for
 live lookup, sanitized audit and readback mechanics.
 
+### Scoped exception: Today issues 01–09
+
+For the Today issues 01–09 only, Cooper replaced Linear issue creation with Markdown records in
+[`docs/issues/today/`](../issues/today/README.md) on 2026-12-09, because the Linear workspace is at
+its issue limit. Each record is added and kept current by the pull request that delivers it.
+Those pull requests still carry the Work map with the `Nohmi` Project row and an existing NOH issue
+(NOH-59 or the slice's own issue), so the CI Work map gate passes. This exception covers no other
+work.
+
 ## Ownership model
 
 | Information | Durable owner |
@@ -60,7 +69,7 @@ Every repository PR body contains:
 ## Work map
 - Project: [Nohmi](<live-project-url>) — <how this PR advances it>
 - Milestone: [<milestone>](<live-milestone-url>) — <contribution> <!-- omit when absent -->
-- Task: [COO-123](<live-issue-url>) — <how this PR advances the issue>
+- Task: [NOH-123](<live-issue-url>) — <how this PR advances the issue>
 - Reference: [<current source of truth>](<repository URL or path>)
 ```
 
@@ -83,7 +92,6 @@ Every repository PR body contains:
 3. Re-read the PR and direct issues. The Work map, structured backlinks, status, milestone, and
    branch identity must agree. Append the sanitized Linear audit record before handoff.
 
-The current workspace has no review-specific status. An open or draft PR therefore leaves direct
-issues `In Progress`. PR-backed work moves to `Done` only after required PRs merge and the full
+Keep drafts `In Progress`. When ready for review, use the live `In Review` status if available. PR-backed work moves to `Done` only after required PRs merge and the full
 issue acceptance is evidenced, including required release/adoption criteria. Work with no required
 PR may complete on its full issue-specific acceptance evidence; no artificial merge is required.

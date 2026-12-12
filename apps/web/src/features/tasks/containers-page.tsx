@@ -1,10 +1,11 @@
-import type { TaskList, TaskProject } from "@personal-os/domain";
+import type { TaskList } from "@personal-os/domain";
+import { containerSort, selectTaskContainers, taskDirectoryRecordPath } from "@personal-os/domain";
 import { useQuery } from "@tanstack/react-query";
 import { Link, useSearchParams } from "react-router-dom";
 import { ActionButton as Button } from "@/components/action-button";
 import { PageLoading, QueryFeedback } from "@/components/async-state";
 import { FilterTrigger, SortOptionIcon, SortTrigger } from "@/components/data-view-controls";
-import { ListTodoIcon, ProjectIcon, SliderHorizontalIcon, SortIcon } from "@/components/icons";
+import { ListTodoIcon, ProjectIcon } from "@/components/icons";
 import { Badge } from "@/components/ui/badge";
 import {
   DropdownMenu,
@@ -30,7 +31,7 @@ import { TaskContainerPin } from "./container-pins";
 import { listAllTaskLists, listAllTaskProjects } from "./page";
 import { useSaveTaskPresentation, useTaskPresentationParams } from "./presentation-preferences";
 import { getTaskListIcon } from "./task-list-icons";
-import { TaskContainerActions, taskPath } from "./task-navigation";
+import { TaskContainerActions } from "./task-navigation";
 
 type ContainerKind = "lists" | "projects" | "archive";
 const sorts = [
@@ -40,59 +41,7 @@ const sorts = [
   ["target", "Target date"],
 ] as const;
 
-function containerSort(kind: ContainerKind, params: URLSearchParams) {
-  const requested = params.get("containerSort") ?? "updated";
-  return kind === "lists" && requested === "target" ? "updated" : requested;
-}
-
-export function selectTaskContainers(
-  kind: ContainerKind,
-  lists: TaskList[],
-  projects: TaskProject[],
-  params: URLSearchParams,
-) {
-  const query = (params.get("q") ?? "").trim().toLocaleLowerCase();
-  const state = params.get("containerStatus") ?? (kind === "archive" ? "all" : "active");
-  const records: Array<TaskList | TaskProject> =
-    kind === "archive" ? [...lists, ...projects] : kind === "lists" ? lists : projects;
-  return records
-    .filter((record) => {
-      if (record.deletedAt) return false;
-      const project = "listId" in record ? record : undefined;
-      const owner = project ? lists.find((list) => list.id === project.listId) : undefined;
-      const archived = record.availability === "archived" || owner?.availability === "archived";
-      if (owner?.deletedAt) return false;
-      if (kind === "archive" && !archived && (!project || project.lifecycle === "open"))
-        return false;
-      if (state === "active" && (archived || (project && project.lifecycle !== "open")))
-        return false;
-      if (state === "archived" && !archived) return false;
-      if (
-        (state === "completed" || state === "cancelled") &&
-        (!project || project.lifecycle !== state)
-      )
-        return false;
-      const text = project
-        ? [project.name, project.why, project.notes, owner?.name]
-        : [record.name, "description" in record ? record.description : ""];
-      return text.join(" ").toLocaleLowerCase().includes(query);
-    })
-    .sort((a, b) => {
-      const sort = containerSort(kind, params);
-      const order =
-        sort === "updated"
-          ? b.updatedAt.localeCompare(a.updatedAt)
-          : sort === "newest"
-            ? b.createdAt.localeCompare(a.createdAt)
-            : sort === "target"
-              ? (("targetDate" in a ? a.targetDate : null) ?? "9999").localeCompare(
-                  ("targetDate" in b ? b.targetDate : null) ?? "9999",
-                )
-              : a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: "base" });
-      return order || a.name.localeCompare(b.name) || a.id.localeCompare(b.id);
-    });
-}
-
+export { selectTaskContainers } from "@personal-os/domain";
 export function TaskContainerControls({ kind }: { kind: ContainerKind }) {
   const [, setParams] = useSearchParams();
   const params = useTaskPresentationParams();
@@ -254,18 +203,7 @@ export function TaskContainersPage({ kind }: { kind: ContainerKind }) {
               const Icon = project ? ProjectIcon : getTaskListIcon(list?.icon);
               const archived =
                 record.availability === "archived" || list?.availability === "archived";
-              const href = archived
-                ? `/tasks?archive=${project ? "project" : "list"}&${project ? "project" : "list"}=${record.id}`
-                : project && project.lifecycle !== "open"
-                  ? `/tasks?view=history&project=${project.id}&status=${project.lifecycle}`
-                  : taskPath(
-                      new URLSearchParams(),
-                      project
-                        ? { list: project.listId, project: project.id }
-                        : list?.kind === "inbox"
-                          ? {}
-                          : { list: record.id },
-                    );
+              const href = taskDirectoryRecordPath(record, list);
               const description = project ? project.why : list?.description;
               return (
                 <Item

@@ -75,24 +75,25 @@ async function getContext(rootArgument) {
 
 // Refuse an implicit database cutover, including when only the old volume survives.
 export async function assertNoLegacyRuntime(context, exec = command) {
-  const legacyProject = `ilo-${context.runtimeId}`;
-  const containers = await exec("docker", [
-    "ps",
-    "-a",
-    "-q",
+  const projectLabel = "com.docker.compose.project";
+  const projectFormat = [
     "--filter",
-    `label=com.docker.compose.project=${legacyProject}`,
+    `label=${projectLabel}`,
+    "--format",
+    `{{.Label "${projectLabel}"}}`,
+  ];
+  const [containers, volumes] = await Promise.all([
+    exec("docker", ["ps", "-a", ...projectFormat]),
+    exec("docker", ["volume", "ls", ...projectFormat]),
   ]);
-  const volumes = await exec("docker", [
-    "volume",
-    "ls",
-    "-q",
-    "--filter",
-    `label=com.docker.compose.project=${legacyProject}`,
-  ]);
-  if (containers.stdout.trim() || volumes.stdout.trim()) {
+  const previousProject = [containers.stdout, volumes.stdout]
+    .flatMap((output) => output.split(/\r?\n/))
+    .find(
+      (project) => project !== context.composeProject && project.endsWith(`-${context.runtimeId}`),
+    );
+  if (previousProject) {
     throw new Error(
-      `Legacy runtime ${legacyProject} still exists. Follow the runtime-name cutover in docs/local-development.md before using personal-os actions; existing data has not been changed.`,
+      `Legacy runtime ${previousProject} still exists. Follow the runtime-name cutover in docs/local-development.md before using personal-os actions; existing data has not been changed.`,
     );
   }
 }

@@ -1,10 +1,11 @@
+import { taskDetailQueryOptions } from "@personal-os/client-features/tasks";
 import type { Reminder, Task, TaskWorkspaceItem } from "@personal-os/domain";
-import { EmptyState } from "@personal-os/ui";
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { Link, Navigate, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
 import { ListChecksIcon } from "@/components/icons";
+import { MaterialEmpty } from "@/components/material-state";
 import { RecoveryRequest } from "@/components/recovery-request";
 import {
   ResponsiveDialog,
@@ -25,8 +26,11 @@ import { formatMaterialDateTime } from "../../lib/date-format";
 import { invalidateMaterial } from "../../lib/material-queries";
 import { useFeedbackMutation } from "../../lib/use-feedback-mutation.js";
 import { TaskContainersPage } from "./containers-page";
+import { rememberTaskFocusReturn } from "./focus-return";
 import { TasksPage as LegacyTasksPage, listAllTaskLists, listAllTaskProjects } from "./page";
 import { useTaskPresentationParams } from "./presentation-preferences";
+import { useTaskCompletion } from "./task-completion";
+import { useTaskQueryScope } from "./task-query";
 import {
   availableActions,
   itemKey,
@@ -157,7 +161,34 @@ function WorkspaceContent({ onEdit, onEditReminder, timeZone }: WorkspacePagePro
       await invalidateMaterial(queryClient);
     },
   });
+  // One task's completion follows the shared contract from the container it is listed in;
+  // reminders, other actions and multi-select keep the bounded batch.
+  const completion = useTaskCompletion({
+    origin: global
+      ? { view: "tasks" }
+      : query.projectId
+        ? {
+            view: "project",
+            projectId: query.projectId,
+            ...(query.listId ? { listId: query.listId } : {}),
+          }
+        : query.listId
+          ? { view: "list", listId: query.listId }
+          : { view: "tasks" },
+  });
   const act = (selected: TaskWorkspaceItem[], action: WorkspaceAction) => {
+    const [single] = selected;
+    if (action === "complete" && selected.length === 1 && single?.kind === "task") {
+      setResult(null);
+      void completion.complete(single.record).then((outcome) => {
+        if (outcome?.kind === "completed")
+          setSelection((old) => ({
+            ...old,
+            keys: old.keys.filter((key) => key !== itemKey(single)),
+          }));
+      });
+      return;
+    }
     if (action === "trash") {
       setConfirmation(selected);
       return;
@@ -180,10 +211,16 @@ function WorkspaceContent({ onEdit, onEditReminder, timeZone }: WorkspacePagePro
   const requestedItem = items.find(
     (item) => item.record.id === (item.kind === "task" ? requestedTaskId : requestedReminderId),
   );
+  const taskScope = useTaskQueryScope();
+  const requestedTaskOptions = taskDetailQueryOptions({
+    client: api,
+    currentScope: taskScope.currentScope,
+    scope: taskScope.scope,
+    taskId: requestedTaskId,
+  });
   const requestedTask = useQuery({
-    queryKey: ["tasks", "inspect", requestedTaskId],
-    queryFn: () => api.getTask(requestedTaskId as string),
-    enabled: Boolean(requestedTaskId && itemsQuery.isSuccess && !requestedItem),
+    ...requestedTaskOptions,
+    enabled: requestedTaskOptions.enabled && itemsQuery.isSuccess && !requestedItem,
   });
   const requestedReminder = useQuery({
     queryKey: ["reminders", "inspect", requestedReminderId],
@@ -245,6 +282,7 @@ function WorkspaceContent({ onEdit, onEditReminder, timeZone }: WorkspacePagePro
   ]);
   const open = (item: TaskWorkspaceItem) => {
     opened.current = itemKey(item);
+    rememberTaskFocusReturn(itemKey(item));
     if (item.deletedAt || item.readOnly) {
       setPreview(item);
       return;
@@ -483,7 +521,7 @@ function WorkspaceContent({ onEdit, onEditReminder, timeZone }: WorkspacePagePro
                     details={details}
                     selectionMode={selecting}
                     selected={selectedKeys.includes(itemKey(item))}
-                    disabled={batch.isPending}
+                    disabled={batch.isPending || completion.pending}
                     onOpen={() => open(item)}
                     onSelect={() => select(item)}
                     onAction={(action) => act([item], action)}
@@ -507,7 +545,7 @@ function WorkspaceContent({ onEdit, onEditReminder, timeZone }: WorkspacePagePro
             ) : null}
           </>
         ) : itemsQuery.isSuccess ? (
-          <EmptyState
+          <MaterialEmpty
             icon={<ListChecksIcon />}
             title={filtered ? "No matching items" : "Nothing here yet"}
           >
@@ -516,11 +554,11 @@ function WorkspaceContent({ onEdit, onEditReminder, timeZone }: WorkspacePagePro
               : scopeName === "Today"
                 ? "Nothing is due or reserved for today."
                 : scopeName === "History"
-                  ? "Completed items and archived context will appear here."
+                  ? "Completed and cancelled items will appear here."
                   : scopeName === "Trash"
                     ? "Removed items stay here until you restore them."
                     : "Capture something worth keeping."}
-          </EmptyState>
+          </MaterialEmpty>
         ) : null}
       </div>
       <ResponsiveDialog

@@ -1,12 +1,15 @@
-import type { AgentAccessWorkItem } from "@personal-os/domain";
+import type { AgentAccessWorkItem, MailRuleAction, MailRulePreview } from "@personal-os/domain";
 import { useQuery } from "@tanstack/react-query";
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 import { Link } from "react-router-dom";
 import { QueryFeedback } from "@/components/async-state";
+import { ArrowRightIcon, FilterIcon } from "@/components/icons";
 import { MutationFeedback } from "@/components/mutation-feedback";
 import { SearchableSelect } from "@/components/searchable-select";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Item, ItemContent, ItemGroup, ItemMedia, ItemTitle } from "@/components/ui/item";
+import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { api } from "../../api.js";
 import { useFeedbackMutation } from "../../lib/use-feedback-mutation.js";
 import { FinanceContextualQuestionPage } from "../finances/contextual-question.js";
@@ -18,7 +21,11 @@ import { TransactionSummary } from "../finances/transaction-summary.js";
 import { MailStewardshipPage } from "../mail/stewardship-page.js";
 
 type ActionsProps = { item: AgentAccessWorkItem; onChanged: () => Promise<void> };
-export function ReviewActions({ item, onChanged }: ActionsProps) {
+export function ReviewActions({
+  item,
+  onChanged,
+  editor,
+}: ActionsProps & { editor?: "category" | "answer" | undefined }) {
   const id = item.id.split(":")[1] as string;
   if (item.id.startsWith("attention:"))
     return <AttentionActions item={item} onChanged={onChanged} />;
@@ -38,9 +45,9 @@ export function ReviewActions({ item, onChanged }: ActionsProps) {
     );
   if (item.id.startsWith("finance-review:"))
     return item.action?.to.includes("/legacy") ? (
-      <LegacyFinanceActions id={id} onChanged={onChanged} />
+      <LegacyFinanceActions categoryOnly={editor === "category"} id={id} onChanged={onChanged} />
     ) : (
-      <FinanceInboxActions id={id} onChanged={onChanged} />
+      <FinanceInboxActions categoryOnly={editor === "category"} id={id} onChanged={onChanged} />
     );
   return (
     <div className="grid gap-2">
@@ -53,7 +60,13 @@ export function ReviewActions({ item, onChanged }: ActionsProps) {
   );
 }
 
-function AttentionActions({ item, onChanged }: ActionsProps) {
+export function AttentionActions({
+  item,
+  onChanged,
+  renderChoices,
+}: ActionsProps & {
+  renderChoices?: (resolve: () => void, dismiss: () => void, disabled: boolean) => ReactNode;
+}) {
   const query = useQuery({
     queryKey: ["review-attention", item.domain, item.id],
     queryFn: () =>
@@ -80,21 +93,29 @@ function AttentionActions({ item, onChanged }: ActionsProps) {
     <div className="grid gap-3">
       <QueryFeedback query={query} title="Couldn’t load the current item." />
       <MutationFeedback feedback={mutation.feedback} />
-      <div className="flex flex-wrap gap-2">
-        <Button
-          disabled={!current || mutation.isPending || query.isError}
-          onClick={() => mutation.mutate("resolved")}
-        >
-          Mark resolved
-        </Button>
-        <Button
-          disabled={!current || mutation.isPending || query.isError}
-          variant="outline"
-          onClick={() => mutation.mutate("dismissed")}
-        >
-          Dismiss
-        </Button>
-      </div>
+      {renderChoices ? (
+        renderChoices(
+          () => mutation.mutate("resolved"),
+          () => mutation.mutate("dismissed"),
+          !current || mutation.isPending || query.isError,
+        )
+      ) : (
+        <div className="flex flex-wrap gap-2">
+          <Button
+            disabled={!current || mutation.isPending || query.isError}
+            onClick={() => mutation.mutate("resolved")}
+          >
+            Mark resolved
+          </Button>
+          <Button
+            disabled={!current || mutation.isPending || query.isError}
+            variant="outline"
+            onClick={() => mutation.mutate("dismissed")}
+          >
+            Dismiss
+          </Button>
+        </div>
+      )}
       {!current && !query.isPending && !query.isError ? (
         <p>This item is no longer available. Check its status to continue.</p>
       ) : null}
@@ -102,7 +123,34 @@ function AttentionActions({ item, onChanged }: ActionsProps) {
   );
 }
 
-function MailRuleActions({ id, onChanged }: { id: string; onChanged: ActionsProps["onChanged"] }) {
+function ruleActionText(action: MailRuleAction, labels: Map<string, string>) {
+  const verbs = {
+    mark_read: "Mark as read",
+    archive: "Archive",
+    star: "Star",
+    trash: "Move to Trash",
+    add_label: `Apply “${labels.get(action.mailboxId ?? "") ?? "Unknown label"}”`,
+  };
+  const timing = action.afterDays
+    ? `after ${action.afterDays} ${action.afterDays === 1 ? "day" : "days"}`
+    : "right away";
+  return `${verbs[action.type]} ${timing}${action.type === "trash" ? " (recoverable)" : ""}`;
+}
+
+export function MailRuleActions({
+  id,
+  onChanged,
+  renderCard,
+}: {
+  id: string;
+  onChanged: ActionsProps["onChanged"];
+  renderCard?: (
+    name: string,
+    evidence: ReactNode,
+    activate: () => void,
+    activationDisabled: boolean,
+  ) => ReactNode;
+}) {
   const preview = useQuery({
     queryKey: ["mail-rule-preview", id],
     queryFn: () => api.previewSavedMailRule(id),
@@ -117,13 +165,17 @@ function MailRuleActions({ id, onChanged }: { id: string; onChanged: ActionsProp
     accounts.data?.accounts.map((account) => [account.accountId, account.email ?? account.label]) ??
       [],
   );
+  const labels = new Map(
+    accounts.data?.accounts.flatMap((account) =>
+      (account.mailboxes ?? []).map((box) => [box.id, box.name] as const),
+    ),
+  );
   const rule = rules.data?.find((rule) => rule.id === id);
   const activeProfile =
     profile.data?.domains.find((entry) => entry.domain === "mail")?.profileStatus === "active";
   const mutation = useFeedbackMutation({
     feedback: { action: "activate this mail rule", safeToRetry: false, form: false },
-    mutationFn: () => {
-      const value = preview.data;
+    mutationFn: (value: MailRulePreview | undefined) => {
       if (!value || value.ruleVersion === null)
         throw new Error("Refresh the preview before activating.");
       return api.activateMailRule(id, {
@@ -135,7 +187,7 @@ function MailRuleActions({ id, onChanged }: { id: string; onChanged: ActionsProp
     },
     onSuccess: onChanged,
   });
-  return (
+  const evidence = (
     <div className="grid gap-3">
       <QueryFeedback query={preview} title="Couldn’t load current rule matches." />
       <QueryFeedback query={profile} title="Couldn’t verify Mail’s profile." />
@@ -144,75 +196,111 @@ function MailRuleActions({ id, onChanged }: { id: string; onChanged: ActionsProp
       <MutationFeedback feedback={mutation.feedback} />
       {preview.data ? (
         <>
-          <h3 className="font-medium">{rule?.name ?? "Activate this mail rule?"}</h3>
-          <p className="text-sm">
-            {preview.data.matchedCount} current matches in a bounded recent sample. This rule also
-            applies to future matching mail.
-            {` Reviewed ${preview.data.scannedCount} of ${preview.data.window.limit} recent conversations.`}
-            {preview.data.window.truncated ? ` (more than ${preview.data.window.limit} exist)` : ""}
-            {rule
-              ? ` Rule scope: ${rule.sourceIds.length ? rule.sourceIds.map((source) => accountNames.get(source) ?? "Unknown account").join(", ") : "no explicit account selected"}.`
-              : ""}
-          </p>
-          {rule ? (
-            <dl className="grid gap-2 text-sm">
-              <div>
-                <dt className="text-muted-foreground">When</dt>
-                <dd>
-                  {rule.condition.field} {rule.condition.operator.replaceAll("_", " ")} “
-                  {rule.condition.value}”
-                </dd>
-              </div>
-              <div>
-                <dt className="text-muted-foreground">Future actions</dt>
-                <dd>
-                  {rule.actions
-                    .map(
-                      (action) =>
-                        `${action.type === "trash" ? "recoverable Trash" : action.type.replaceAll("_", " ")}${action.afterDays ? ` after ${action.afterDays} days` : " immediately"}`,
-                    )
-                    .join("; ")}
-                </dd>
-              </div>
-            </dl>
-          ) : null}
-          <ul className="grid gap-2 text-sm">
-            {preview.data.candidates.map((candidate) => (
-              <li key={candidate.id} className="rounded-lg bg-secondary p-3">
-                <span>{candidate.subject || "(No subject)"}</span> · {candidate.from.address} ·{" "}
-                {accountNames.get(candidate.accountId) ?? "Unknown account"}
-                <span className="block text-muted-foreground">
-                  {candidate.actions
-                    .map(
-                      (action) =>
-                        `${action.type === "trash" ? "recoverable Trash" : action.type.replaceAll("_", " ")}${action.afterDays ? ` after ${action.afterDays}d` : ""} — ${action.due ? "due now" : "retained until due"}`,
-                    )
-                    .join(", ")}
-                </span>
-              </li>
-            ))}
-          </ul>
+          {!renderCard && <h3 className="font-medium">{rule?.name ?? "Mail rule"}</h3>}
+          {rule && (
+            <ItemGroup aria-label="Rule logic">
+              <Item size="xs" variant="muted" role="listitem">
+                <ItemMedia variant="icon" aria-hidden>
+                  <FilterIcon />
+                </ItemMedia>
+                <ItemContent>
+                  <ItemTitle>If</ItemTitle>
+                  <p className="text-sm [overflow-wrap:anywhere]">
+                    {
+                      {
+                        any: "Sender, subject or preview",
+                        sender: "Sender",
+                        subject: "Subject",
+                        snippet: "Message preview",
+                      }[rule.condition.field]
+                    }{" "}
+                    {rule.condition.operator.replaceAll("_", " ")} “{rule.condition.value}”
+                  </p>
+                </ItemContent>
+              </Item>
+              <Item size="xs" variant="muted" role="listitem">
+                <ItemMedia variant="icon" aria-hidden>
+                  <ArrowRightIcon />
+                </ItemMedia>
+                <ItemContent>
+                  <ItemTitle>Then</ItemTitle>
+                  {rule.actions.map((action) => (
+                    <p className="text-sm [overflow-wrap:anywhere]" key={JSON.stringify(action)}>
+                      {ruleActionText(action, labels)}
+                    </p>
+                  ))}
+                </ItemContent>
+              </Item>
+            </ItemGroup>
+          )}
+          <div className="grid gap-1 text-xs text-muted-foreground [overflow-wrap:anywhere]">
+            {rule && (
+              <p>
+                {rule.sourceIds.length
+                  ? rule.sourceIds.map((id) => accountNames.get(id) ?? "Unknown account").join(", ")
+                  : "No account selected"}
+              </p>
+            )}
+            <p>
+              {preview.data.matchedCount} of {preview.data.scannedCount} recent conversations match
+              {preview.data.matchedCount === 1 ? "es" : ""}. Applies to future mail too.
+            </p>
+            {preview.data.window.truncated && (
+              <p>Only the latest {preview.data.window.limit} were checked.</p>
+            )}
+          </div>
+          {preview.data.candidates.length > 0 && (
+            <details open={renderCard ? undefined : true}>
+              <summary className="cursor-pointer text-sm">
+                See matches ({preview.data.candidates.length})
+              </summary>
+              <ul className="grid gap-2 text-sm">
+                {preview.data.candidates.map((candidate) => (
+                  <li key={candidate.id} className="rounded-lg bg-secondary p-3">
+                    <strong className="block">{candidate.subject || "(No subject)"}</strong>
+                    {candidate.from.address} ·{" "}
+                    {accountNames.get(candidate.accountId) ?? "Unknown account"}
+                    <span className="block text-muted-foreground">
+                      {candidate.actions.map((action) => (
+                        <span className="block" key={JSON.stringify(action)}>
+                          {ruleActionText(action, labels)} · {action.due ? "Due now" : "Waiting"}
+                        </span>
+                      ))}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </details>
+          )}
         </>
       ) : (
         <p role="status">Checking current matches…</p>
       )}
-      {!activeProfile ? <p className="text-sm">Activate your Mail profile first</p> : null}
-      <Button
-        disabled={
-          !preview.data ||
-          preview.isError ||
-          !rule ||
-          rules.isError ||
-          accounts.isError ||
-          accounts.isPending ||
-          profile.isError ||
-          !activeProfile ||
-          preview.data.ruleVersion === null ||
-          mutation.isPending
-        }
-        onClick={() => mutation.mutate()}
-      >
-        Activate reviewed rule
+      {profile.isSuccess && !activeProfile ? (
+        <p className="text-sm">Activate your Mail profile first</p>
+      ) : null}
+    </div>
+  );
+  const activationDisabled =
+    !preview.data ||
+    preview.isError ||
+    !rule ||
+    rule.version !== preview.data.ruleVersion ||
+    rules.isError ||
+    accounts.isError ||
+    accounts.isPending ||
+    profile.isError ||
+    !activeProfile ||
+    preview.data.ruleVersion === null ||
+    mutation.isPending;
+  const activate = () => mutation.mutate(preview.data);
+  if (renderCard)
+    return renderCard(rule?.name ?? "mail rule", evidence, activate, activationDisabled);
+  return (
+    <div className="grid gap-3">
+      {evidence}
+      <Button disabled={activationDisabled} onClick={activate}>
+        Turn on rule
       </Button>
     </div>
   );
@@ -294,9 +382,11 @@ function MailQuestionActions({
 }
 
 function FinanceInboxActions({
+  categoryOnly,
   id,
   onChanged,
 }: {
+  categoryOnly: boolean;
   id: string;
   onChanged: ActionsProps["onChanged"];
 }) {
@@ -310,6 +400,7 @@ function FinanceInboxActions({
       <QueryFeedback query={query} title="Couldn’t load the financial decision." />
       {review ? (
         <ReviewQuestion
+          initialResolution={categoryOnly ? "classify_transaction" : "clarify"}
           review={review}
           prompt={
             review.prompt ??
@@ -335,9 +426,11 @@ function FinanceInboxActions({
 }
 
 function LegacyFinanceActions({
+  categoryOnly,
   id,
   onChanged,
 }: {
+  categoryOnly: boolean;
   id: string;
   onChanged: ActionsProps["onChanged"];
 }) {
@@ -350,7 +443,10 @@ function LegacyFinanceActions({
     queryFn: api.getFinanceCategories,
   });
   const [category, setCategory] = useState("");
+  const [direction, setDirection] = useState<"income" | "expense" | "">("");
   const review = query.data?.find((item) => item.id === id);
+  const needsDirection =
+    review?.reason === "possible_transfer" && !review.transaction.providerDirection;
   const mutation = useFeedbackMutation({
     feedback: { action: "resolve this transaction review", safeToRetry: false, form: false },
     mutationFn: (action: "approve" | "confirm_transfer" | "recategorize") => {
@@ -358,6 +454,7 @@ function LegacyFinanceActions({
       return api.resolveFinanceReview(id, {
         action,
         ...(action === "recategorize" ? { categoryId: category } : {}),
+        ...(action === "recategorize" && direction ? { nonTransferDirection: direction } : {}),
         expectedTransactionUpdatedAt: review.transaction.updatedAt,
         learnMerchant: "never",
         rationale: null,
@@ -396,16 +493,33 @@ function LegacyFinanceActions({
                 disabled={mutation.isPending || categories.isPending || categories.isError}
                 placeholder="Choose a category"
               />
+              {needsDirection && (
+                <NativeSelect
+                  aria-label="Money direction"
+                  value={direction}
+                  onChange={(event) => setDirection(event.target.value as typeof direction)}
+                >
+                  <NativeSelectOption value="">Choose direction</NativeSelectOption>
+                  <NativeSelectOption value="income">Money in</NativeSelectOption>
+                  <NativeSelectOption value="expense">Money out</NativeSelectOption>
+                </NativeSelect>
+              )}
             </div>
           </div>
           <div className="flex flex-wrap gap-2">
             <Button
-              disabled={!category || mutation.isPending || query.isError || categories.isError}
+              disabled={
+                !category ||
+                (needsDirection && !direction) ||
+                mutation.isPending ||
+                query.isError ||
+                categories.isError
+              }
               onClick={() => mutation.mutate("recategorize")}
             >
               Save category
             </Button>
-            {review.reason === "possible_transfer" ? (
+            {categoryOnly ? null : review.reason === "possible_transfer" ? (
               <Button
                 disabled={mutation.isPending || query.isError}
                 onClick={() => mutation.mutate("confirm_transfer")}

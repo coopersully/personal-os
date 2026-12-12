@@ -6,6 +6,7 @@ import { localDateAt, localDateToIso } from "@personal-os/domain";
 import { createApp, type PersonalOsApp } from "./app.js";
 import { loadConfig } from "./config.js";
 import { financeReconciliationDiagnostic } from "./finance-reconciliation-errors.js";
+import { knowledgePurgeFailureLine } from "./knowledge/purge-service.js";
 import { qaFixtureClockEnabled, refreshQaFinanceFixtures } from "./qa-fixture-clock.js";
 import {
   closeNodeHttpServer,
@@ -50,8 +51,12 @@ const app = createApp({
   runtimeLifecycle,
 });
 const server = serve({ fetch: app.fetch, port: config.port });
+runtimeLifecycle.startBackgroundTask("startup-native-push", async () => {
+  await app.dispatchNativePush();
+});
 const scheduler = setInterval(() => {
   runtimeLifecycle.startBackgroundTask("local-demo-fixtures", refreshLocalDemo);
+  runtimeLifecycle.startBackgroundTask("knowledge-purge", dispatchKnowledgePurge);
   runtimeLifecycle.startBackgroundTask("scheduled-connector-sync", async () => {
     await app.syncDueConnectors().catch(() => {
       process.stderr.write("[personal-os] scheduled connector sync failed\n");
@@ -65,6 +70,7 @@ const scheduler = setInterval(() => {
     });
   });
   runtimeLifecycle.startBackgroundTask("scheduled-mail-maintenance", dispatchMailMaintenance);
+  runtimeLifecycle.startBackgroundTask("scheduled-mail-ingest-outbox", dispatchMailIngestOutbox);
   runtimeLifecycle.startBackgroundTask("scheduled-finance-sync", dispatchFinanceSync);
   runtimeLifecycle.startBackgroundTask("scheduled-finance-maintenance", dispatchFinanceMaintenance);
   runtimeLifecycle.startBackgroundTask("scheduled-finance-backfill", dispatchFinanceBackfill);
@@ -74,7 +80,11 @@ const scheduler = setInterval(() => {
   );
 }, 60_000);
 const textingScheduler = setInterval(() => {
+  runtimeLifecycle.startBackgroundTask("scheduled-native-push", async () => {
+    await app.dispatchNativePush();
+  });
   runtimeLifecycle.startBackgroundTask("scheduled-texting-recovery", dispatchTextingRecovery);
+  runtimeLifecycle.startBackgroundTask("scheduled-finance-mail-scan", dispatchFinanceMailScans);
   runtimeLifecycle.startBackgroundTask(
     "scheduled-finance-notifications",
     dispatchFinanceNotifications,
@@ -100,7 +110,9 @@ runtimeLifecycle.startBackgroundTask("startup-finance-sync", dispatchFinanceSync
 runtimeLifecycle.startBackgroundTask("startup-finance-maintenance", dispatchFinanceMaintenance);
 runtimeLifecycle.startBackgroundTask("startup-finance-backfill", dispatchFinanceBackfill);
 runtimeLifecycle.startBackgroundTask("startup-texting-recovery", dispatchTextingRecovery);
+runtimeLifecycle.startBackgroundTask("startup-finance-mail-scan", dispatchFinanceMailScans);
 runtimeLifecycle.startBackgroundTask("startup-finance-notifications", dispatchFinanceNotifications);
+runtimeLifecycle.startBackgroundTask("knowledge-purge", dispatchKnowledgePurge);
 runtimeLifecycle.startBackgroundTask(
   "startup-finance-setup-integrity",
   dispatchFinanceSetupIntegrity,
@@ -134,6 +146,13 @@ async function dispatchFinanceMaintenance(): Promise<void> {
   await app.dispatchDueFinanceMaintenance();
 }
 
+async function dispatchMailIngestOutbox(): Promise<void> {
+  await app.dispatchMailIngestOutbox().catch((error: unknown) => {
+    process.stderr.write(`[personal-os] Mail ingest outbox dispatch failed: ${String(error)}\n`);
+    throw new Error("Mail ingest outbox dispatch failed.");
+  });
+}
+
 async function dispatchMailMaintenance(): Promise<void> {
   await app.dispatchDueMailMaintenance();
 }
@@ -165,6 +184,24 @@ async function dispatchTextingRecovery(): Promise<void> {
       process.stderr.write(`[personal-os] Texting recovery failed: ${String(error)}\n`);
       throw error;
     });
+}
+
+async function dispatchFinanceMailScans(): Promise<void> {
+  const pass = app.runFinanceMailScans();
+  if (pass)
+    await pass.catch((error: unknown) => {
+      process.stderr.write(
+        `[personal-os] Finance Mail account look failed; its lease expires and it resumes: ${error instanceof Error ? error.name : "unknown"}\n`,
+      );
+      throw new Error("Finance Mail account look failed.");
+    });
+}
+
+async function dispatchKnowledgePurge(): Promise<void> {
+  await app.runKnowledgePurge().catch((error: unknown) => {
+    process.stderr.write(knowledgePurgeFailureLine(error));
+    throw new Error("Memory Trash purge pass failed.");
+  });
 }
 
 async function dispatchFinanceSetupIntegrity(): Promise<void> {

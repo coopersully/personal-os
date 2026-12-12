@@ -1,0 +1,125 @@
+import type { CalendarEvent } from "@personal-os/domain";
+import { expect, it } from "vitest";
+import {
+  clockParam,
+  gridTitle,
+  localDaysBetween,
+  minLaneWidth,
+  overflowChipWidth,
+  placeTimelineEvents,
+  shiftedEventTimes,
+  withPendingMove,
+} from "./grid-logic";
+import type { DayEventLayout } from "./logic";
+
+const d = (year: number, month: number, day: number) => ({ year, month, day });
+
+it("titles a week inside a month, across months and across years, and a month", () => {
+  expect(gridTitle("Week", [d(2026, 11, 15), d(2026, 11, 21)], d(2026, 11, 17))).toBe(
+    "November 15 – 21, 2026",
+  );
+  expect(gridTitle("Week", [d(2026, 11, 29), d(2026, 12, 5)], d(2026, 12, 1))).toBe(
+    "November 29 – December 5, 2026",
+  );
+  expect(gridTitle("Week", [d(2026, 12, 27), d(2027, 1, 2)], d(2026, 12, 30))).toBe(
+    "December 27, 2026 – January 2, 2027",
+  );
+  expect(gridTitle("Month", [], d(2027, 2, 1))).toBe("February 2027");
+});
+
+it("draws a pending move until the calendar is read again after it settles", () => {
+  const event = { id: "a", startsAt: "s", endsAt: "e" } as CalendarEvent;
+  const pending = { id: "a", startsAt: "S", endsAt: "E" };
+  expect(withPendingMove([event], pending, 5)[0]?.startsAt).toBe("S");
+  expect(withPendingMove([event], { ...pending, settledAt: 10 }, 5)[0]?.startsAt).toBe("S");
+  expect(withPendingMove([event], { ...pending, settledAt: 10 }, 11)[0]?.startsAt).toBe("s");
+  expect(withPendingMove([event], null, 11)).toEqual([event]);
+});
+
+it("writes the editor's start time", () => {
+  expect(clockParam(0)).toBe("00:00");
+  expect(clockParam(14 * 60 + 30)).toBe("14:30");
+});
+
+const lane = (id: string, column: number, columns: number, start: number, end: number) =>
+  ({
+    event: { id } as CalendarEvent,
+    column,
+    columns,
+    startMinute: start,
+    endMinute: end,
+  }) satisfies DayEventLayout;
+// The demo account's five-way overlap: 10:30 to 11:45, every event in its own lane.
+const five = [
+  lane("critique", 0, 5, 630, 690),
+  lane("roadmap", 1, 5, 635, 680),
+  lane("partner", 2, 5, 640, 675),
+  lane("research", 3, 5, 645, 705),
+  lane("hiring", 4, 5, 650, 685),
+];
+
+it("caps a five-way overlap at the lanes that fit and hides the rest behind one chip", () => {
+  const { placed, chips } = placeTimelineEvents(five, 115);
+  // 115 px leaves room for one readable lane beside the chip.
+  expect(placed.map((layout) => layout.event.id)).toEqual(["critique"]);
+  expect(placed[0]).toMatchObject({ left: 0, width: 115 - overflowChipWidth });
+  expect(chips).toEqual([
+    {
+      startMinute: 630,
+      left: 115 - overflowChipWidth,
+      width: overflowChipWidth,
+      events: ["roadmap", "partner", "research", "hiring"].map((id) => ({ id })),
+    },
+  ]);
+});
+
+it("overlaps the lanes it shows with an offset and never draws one under the minimum", () => {
+  const { placed, chips } = placeTimelineEvents(five, 200);
+  expect(placed.map((layout) => layout.event.id)).toEqual(["critique", "roadmap", "partner"]);
+  for (const layout of placed) expect(layout.width).toBeGreaterThanOrEqual(minLaneWidth);
+  const [first, second] = placed;
+  // Each lane but the last reaches under the next.
+  expect((first?.left ?? 0) + (first?.width ?? 0)).toBeGreaterThan(second?.left ?? 0);
+  expect(chips[0]?.events).toHaveLength(2);
+});
+
+it("keeps equal side-by-side lanes when every lane fits, as on the web grid and iPhone", () => {
+  const { placed, chips } = placeTimelineEvents(five, 400);
+  expect(chips).toEqual([]);
+  expect(placed.map((layout) => [layout.left, layout.width])).toEqual([
+    [0, 80],
+    [80, 80],
+    [160, 80],
+    [240, 80],
+    [320, 80],
+  ]);
+  // Separate groups are placed independently.
+  const apart = placeTimelineEvents([lane("a", 0, 1, 60, 120), ...five], 115);
+  expect(apart.placed[0]).toMatchObject({ left: 0, width: 115 });
+  expect(apart.chips).toHaveLength(1);
+});
+
+it("moves an event from 11 PM Monday to 1 AM Tuesday from its real start, across midnight", () => {
+  // Monday, November 16, 11 PM to Tuesday 1 AM in Chicago (UTC-6).
+  const late = { startsAt: "2026-11-17T05:00:00.000Z", endsAt: "2026-11-17T07:00:00.000Z" };
+  const zone = "America/Chicago";
+  expect(shiftedEventTimes(late, zone, 0, 15)).toEqual({
+    startsAt: "2026-11-17T05:15:00.000Z",
+    endsAt: "2026-11-17T07:15:00.000Z",
+  });
+  expect(shiftedEventTimes(late, zone, 1, 0)).toEqual({
+    startsAt: "2026-11-18T05:00:00.000Z",
+    endsAt: "2026-11-18T07:00:00.000Z",
+  });
+  // An hour and a quarter later starts it after midnight, on Tuesday.
+  expect(shiftedEventTimes(late, zone, 0, 75)).toEqual({
+    startsAt: "2026-11-17T06:15:00.000Z",
+    endsAt: "2026-11-17T08:15:00.000Z",
+  });
+  expect(shiftedEventTimes(late, zone, 0, -15 * 93)).toEqual({
+    startsAt: "2026-11-16T05:45:00.000Z",
+    endsAt: "2026-11-16T07:45:00.000Z",
+  });
+  expect(localDaysBetween(d(2026, 11, 30), d(2026, 12, 2))).toBe(2);
+  expect(localDaysBetween(d(2026, 11, 17), d(2026, 11, 16))).toBe(-1);
+});

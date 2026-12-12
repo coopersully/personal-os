@@ -58,6 +58,14 @@ fn dispatch(value: Value) -> Result<Value, String> {
     }
     Ok(result)
 }
+#[cfg(target_os = "macos")]
+pub fn launched_at_login() -> Option<bool> {
+    dispatch(serde_json::json!({"op":"startup_launch_mode"}))
+        .ok()?
+        .get("launchedAtLogin")?
+        .as_bool()
+}
+
 pub async fn call(app: &tauri::AppHandle, value: Value) -> Result<Value, String> {
     if value["op"] == "quick_access" {
         crate::updates::external_intent(app, "capture");

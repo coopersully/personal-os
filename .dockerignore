@@ -10,9 +10,9 @@
 **/.terraform
 **/*.tfstate
 **/*.tfstate.*
-infra/backend.hcl
-infra/bootstrap/terraform.tfvars
-infra/terraform.tfvars
+**/backend.hcl
+**/*.tfvars
+**/*.tfvars.json
 .DS_Store
 
 **/.build
@@ -21,3 +21,8 @@ infra/terraform.tfvars
 
 # Local audio-authoring environments are not runtime inputs.
 .tools
+# Native development/build artifacts are not inputs to the web/API runtime.
+apps/mobile/ios
+apps/mobile/build
+apps/mobile/.expo
+**/.turbo

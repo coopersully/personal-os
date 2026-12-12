@@ -1,6 +1,62 @@
 import CryptoKit
 import Foundation
 
+private let nativePrefix = "personal-os."
+
+enum NativePreference: String, CaseIterable {
+  case serverFingerprint = "native.serverFingerprint"
+  case identityFingerprint = "native.identityFingerprint"
+  case notificationLedger = "notificationLedger.v1"
+
+  var key: String { nativePrefix + rawValue }
+
+  static func loadNotificationLedger(in defaults: UserDefaults) -> [String: Double] {
+    let saved = (defaults.dictionary(forKey: notificationLedger.key) as? [String: Double]) ?? [:]
+    return Dictionary(saved.map { (canonicalNotificationID($0.key), $0.value) }, uniquingKeysWith: max)
+  }
+
+  static func saveNotificationLedger(_ entries: [String: Double], in defaults: UserDefaults) {
+    defaults.set(entries, forKey: notificationLedger.key)
+  }
+
+  static func migrate(
+    in defaults: UserDefaults,
+    domain: String = Bundle.main.bundleIdentifier ?? "app.personal-os.desktop"
+  ) {
+    let values = defaults.persistentDomain(forName: domain) ?? [:]
+    for preference in allCases {
+      let candidates = values.keys.filter { key in
+        let parts = key.split(separator: ".", maxSplits: 1)
+        return key != preference.key && parts.count == 2 && parts[1] == preference.rawValue
+      }
+      // A single previous notification ledger remains authoritative, even after a logout.
+      if candidates.count == 1, let previousKey = candidates.first, let previous = values[previousKey] {
+        if preference == .notificationLedger {
+          if let ledger = previous as? [String: Double] {
+            saveNotificationLedger(ledger, in: defaults)
+            defaults.removeObject(forKey: previousKey)
+          }
+        } else if let fingerprint = previous as? String {
+          if defaults.object(forKey: preference.key) == nil {
+            defaults.set(fingerprint, forKey: preference.key)
+          }
+          defaults.removeObject(forKey: previousKey)
+        }
+      }
+      if preference != .notificationLedger,
+        let fingerprint = defaults.string(forKey: preference.key), !fingerprint.hasPrefix(nativePrefix)
+      {
+        let parts = fingerprint.split(separator: ".", maxSplits: 1)
+        if parts.count == 2, parts[1].count == 64,
+          parts[1].allSatisfy({ "0123456789abcdef".contains($0) })
+        {
+          defaults.set(nativePrefix + parts[1], forKey: preference.key)
+        }
+      }
+    }
+  }
+}
+
 struct NotificationPreferences: Codable, Equatable {
   var enabled = false
   var tasks = true
@@ -127,6 +183,12 @@ struct NativeSnapshot: Codable {
   var events: [CalendarItem]
   var financeSummary: String?
   var stale: Bool
+  /// The calendar today answer for the Calendar now widget; nil when it could not be read.
+  var calendarToday: CalendarNow? = nil
+  /// Whether the workspace filter that produced this copy includes Finances. The host sets it
+  /// only through `filtered(workspaces:)`, so an App Group snapshot without it (written by an
+  /// earlier build, or never filtered) keeps Finance widgets closed rather than guessing.
+  var financesVisible: Bool? = nil
   var identity: String { "\(serverUrl)|\(accountId)" }
   var calendar: Calendar {
     var c = Calendar(identifier: .gregorian)
@@ -156,8 +218,12 @@ struct NativeSnapshot: Codable {
     var copy = self
     if !workspaces.contains("tasks") { copy.tasks = [] }
     if !workspaces.contains("reminders") { copy.reminders = [] }
-    if !workspaces.contains("calendar") { copy.events = [] }
+    if !workspaces.contains("calendar") {
+      copy.events = []
+      copy.calendarToday = nil
+    }
     if !workspaces.contains("finances") { copy.financeSummary = nil }
+    copy.financesVisible = workspaces.contains("finances")
     // Ambient storage is bounded, even if the API accidentally returns its entire history.
     let today = calendar.startOfDay(for: now)
     let tomorrow = calendar.date(byAdding: .day, value: 1, to: today)!
@@ -195,6 +261,119 @@ struct NativeSnapshot: Codable {
     return copy
   }
 }
+/// The API's calendar today answer as the desktop app stored it (redacted, so a private event
+/// is titled "Busy"). Next, free time and day checks come from the API; `at(_:)` only picks
+/// what is current at a timeline entry's date, so the widget stays right between refreshes.
+/// The iPhone widget extension mirrors this model and `at(_:)` in
+/// `apps/mobile/targets/widgets/_shared/CalendarToday.swift`; change both together.
+struct CalendarNow: Codable, Equatable {
+  struct Event: Codable, Equatable, Identifiable {
+    var id: String
+    var title: String
+    var startsAt: String
+    var endsAt: String
+    var joinUrl: String? = nil
+    /// The API's mark for an event that can be the next commitment (busy, own calendar, not
+    /// cancelled); absent in answers saved before it existed.
+    var countsAsNext: Bool? = nil
+    var canBeNext: Bool { countsAsNext ?? true }
+    var start: Date? { parseDate(startsAt) }
+    var end: Date? { parseDate(endsAt) }
+  }
+  struct Span: Codable, Equatable {
+    var startsAt: String
+    var endsAt: String
+    var minutes: Int
+    var start: Date? { parseDate(startsAt) }
+    var end: Date? { parseDate(endsAt) }
+  }
+  struct Meal: Codable, Equatable {
+    var meal: String
+    var endsAt: String
+    var hasRoom: Bool
+  }
+  enum Row: Equatable, Identifiable {
+    case event(Event)
+    /// A free block; `minutes` is what is left of it at the entry date.
+    case free(until: Date, minutes: Int)
+    var id: String {
+      switch self {
+      case .event(let e): return "event:\(e.id)"
+      case .free(let until, _): return "free:\(until.timeIntervalSince1970)"
+      }
+    }
+  }
+  enum Flag: Equatable {
+    case noMealRoom(String)
+    case noBreak(minutes: Int, until: Date)
+  }
+  struct Moment: Equatable {
+    var now: [Event]
+    var next: Event?
+    var rows: [Row]
+    var flag: Flag?
+    var nothingLeft: Bool { now.isEmpty && next == nil }
+    /// The running event the headline names: the person's own, never someone else's.
+    var current: Event? { now.last { $0.canBeNext } }
+  }
+  var generatedAt: String
+  var timeZone: String
+  var date: String
+  var next: Event?
+  var happeningNow: [Event]
+  var later: [Event]
+  var freeBlocks: [Span]
+  var meals: [Meal]
+  var overload: Span?
+  var nothingLeft: Bool
+
+  /// Event starts and ends, free block edges and check deadlines still ahead of `now`.
+  func boundaries(after now: Date) -> [Date] {
+    let events = happeningNow + (next.map { [$0] } ?? []) + later
+    let dates =
+      events.flatMap { [$0.start, $0.end] } + freeBlocks.flatMap { [$0.start, $0.end] }
+      + meals.map { parseDate($0.endsAt) } + [overload?.end]
+    return Array(Set(dates.compactMap { $0 }.filter { $0 > now })).sorted()
+  }
+
+  func at(_ date: Date) -> Moment {
+    var seen = Set<String>()
+    let events = (happeningNow + (next.map { [$0] } ?? []) + later).filter {
+      seen.insert($0.id).inserted
+    }.sorted { ($0.start ?? .distantFuture) < ($1.start ?? .distantFuture) }
+    let now = events.filter {
+      guard let start = $0.start, let end = $0.end else { return false }
+      return start <= date && end > date
+    }
+    let upcoming = events.filter { ($0.start ?? .distantPast) > date }
+    // Someone else's, free or cancelled events are listed but never become next.
+    let first = upcoming.first { $0.canBeNext }
+    // Rows follow the next event; with nothing next they are the free time left today.
+    let after = first?.start ?? .distantPast
+    var rows: [(Date, Row)] = upcoming.filter { $0.id != first?.id }.compactMap { e in
+      e.start.map { ($0, .event(e)) }
+    }
+    for block in freeBlocks {
+      guard let start = block.start, let end = block.end, end > date, start >= after else { continue }
+      let minutes = start > date ? block.minutes : Int(end.timeIntervalSince(date) / 60)
+      if minutes > 0 { rows.append((start, .free(until: end, minutes: minutes))) }
+    }
+    let meal = meals.first { !$0.hasRoom && (parseDate($0.endsAt) ?? .distantPast) > date }
+    var flag: Flag? = meal.map { .noMealRoom($0.meal) }
+    if flag == nil, let overload, let end = overload.end, end > date {
+      flag = .noBreak(minutes: overload.minutes, until: end)
+    }
+    return Moment(
+      now: now, next: first, rows: rows.sorted { $0.0 < $1.0 }.map(\.1), flag: flag)
+  }
+}
+/// "45 min", "2 h", "1 h 30 min".
+func durationText(minutes: Int) -> String {
+  let h = minutes / 60
+  let m = minutes % 60
+  if h == 0 { return "\(m) min" }
+  return m == 0 ? "\(h) h" : "\(h) h \(m) min"
+}
 func parseDate(_ raw: String?) -> Date? {
   guard let raw else { return nil }
   let f = ISO8601DateFormatter()
@@ -218,11 +397,29 @@ func canonicalOrigin(_ raw: String) throws -> String {
   }
   return "\(scheme)://\(normalizedHost)\(port.map { ":\($0)" } ?? "")"
 }
-func stableID(_ parts: String...) -> String {
-  "ilo."
-    + SHA256.hash(data: Data(parts.joined(separator: "\u{0}").utf8)).map {
-      String(format: "%02x", $0)
-    }.joined()
+private func nativeDigest(_ parts: [String]) -> String {
+  SHA256.hash(data: Data(parts.joined(separator: "\u{0}").utf8)).map {
+    String(format: "%02x", $0)
+  }.joined()
+}
+
+func nativeFingerprint(_ value: String) -> String { nativePrefix + nativeDigest([value]) }
+
+func notificationID(_ parts: String...) -> String { nativePrefix + nativeDigest(parts) }
+
+func canonicalNotificationID(_ identifier: String) -> String {
+  let parts = identifier.split(separator: ".", omittingEmptySubsequences: false)
+  guard parts.count >= 2, let digest = parts.dropFirst().first, digest.count == 64,
+    digest.allSatisfy({ "0123456789abcdef".contains($0) }),
+    parts.dropFirst(2).allSatisfy({ $0 == "snooze" })
+  else { return identifier }
+  return nativePrefix + parts.dropFirst().joined(separator: ".")
+}
+
+/// A join link the Calendar widget may open: https only, as the API, iPhone and menu bar require.
+func secureJoinURL(_ raw: String?) -> URL? {
+  guard let url = validMeetingURL(raw), url.scheme?.lowercased() == "https" else { return nil }
+  return url
 }
 func validMeetingURL(_ raw: String?) -> URL? {
   guard let raw, let u = URL(string: raw),
@@ -271,7 +468,7 @@ struct AlertPlanner {
           max(due, now.addingTimeInterval(1)), preferences: p, calendar: s.calendar)
         alerts.append(
           PlannedAlert(
-            identifier: stableID(s.identity, kind, item.id, item.dueAt!), kind: kind,
+            identifier: notificationID(s.identity, kind, item.id, item.dueAt!), kind: kind,
             materialID: item.id, title: p.preview ? item.title : "\(kind.capitalized) due",
             body: p.preview ? "Due now" : "Open nohmi to view details", fireAt: fire,
             path: kind == "task" ? "/tasks" : "/reminders", conferenceURL: nil))
@@ -281,7 +478,7 @@ struct AlertPlanner {
       let day = s.calendar.startOfDay(for: now).timeIntervalSince1970.description
       alerts.append(
         PlannedAlert(
-          identifier: stableID(s.identity, "catchup", day), kind: "summary", materialID: "",
+          identifier: notificationID(s.identity, "catchup", day), kind: "summary", materialID: "",
           title: "Work to catch up on", body: "\(missed.count) incomplete due items in nohmi",
           fireAt: afterQuietHours(now.addingTimeInterval(2), preferences: p, calendar: s.calendar),
           path: "/today", conferenceURL: nil))
@@ -300,7 +497,7 @@ struct AlertPlanner {
         guard fire < end else { continue }
         alerts.append(
           PlannedAlert(
-            identifier: stableID(s.identity, "event", event.id, event.startsAt), kind: "event",
+            identifier: notificationID(s.identity, "event", event.id, event.startsAt), kind: "event",
             materialID: event.id, title: p.preview ? event.title : "Upcoming event",
             body: "Open nohmi for event details", fireAt: fire, path: "/calendar",
             conferenceURL: validMeetingURL(event.conferenceUrl)?.absoluteString))

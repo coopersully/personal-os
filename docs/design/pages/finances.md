@@ -1,7 +1,7 @@
 # Finances specification
 
-> October 18 Finance experience revision: the consolidated [design](../../superpowers/specs/2026-10-18-finance-experience-design.md)
-> and [implementation plan](../../superpowers/plans/2026-10-18-finance-experience.md) define the target for setup,
+> October 18 Finance experience revision: the consolidated [design](../../implementation/specs/2026-10-18-finance-experience-design.md)
+> and [implementation plan](../../implementation/plans/2026-10-18-finance-experience.md) define the target for setup,
 > Spending, Chat, Automations, Activity, and manual workflow coverage. They supersede conflicting
 > earlier setup targets below. The review-bypass policy below supersedes their budget approval exception. This is not a
 > declaration that the redesigned experience has shipped.
@@ -225,6 +225,28 @@ Approval names the displayed budget version ID and its expected version, with
 failed request, or pending request keeps an explicit recovery state. Proposals
 remain visible before approval; a category-only budget view is not a substitute
 for the complete plan shared with MCP.
+
+## Saved transaction breakdowns
+
+The transaction breakdown editor loads supplied active allocations in their saved order,
+including category and personal/reimbursable treatment. Reopening loads the latest supplied
+breakdown; background refreshes preserve an open draft and its original revision guard.
+Cancel and Close release the editor even when the viewport changes during dismissal.
+Saving refreshes the linked transaction as well as transaction lists. Single-transaction reads
+return active native allocations and the parent version from one database snapshot.
+
+A complete, posted, non-transfer allocation set supplies categorization evidence even when a
+multi-category transaction has no parent category. Learning backfill does not replace its existing
+review reasons with a missing-category finding. Incomplete, invalidated, pending or transfer
+evidence remains subject to review.
+
+An interactive owner may approve the exact categorization/provenance case against the displayed
+transaction revision while retaining allocation IDs, amounts, categories, treatment and history.
+Other open review reasons remain open and keep the transaction flagged. This approval does not
+create a merchant rule or grant an agent authority to approve a multi-category breakdown through
+a single-category proposal. A one-category agent approval must still match the current server
+transaction-evidence proposal and confidence under the category locks; below-threshold evidence
+leaves the review open without replacing its allocation.
 
 ## Transaction context questions
 
@@ -640,7 +662,7 @@ are incomplete or no active approved plan exists.
 
 Split allocations use the card surface inside the background-toned dialog so each allocation is distinct. The Transactions Add menu can save a reusable category without creating a transaction; the authenticated endpoint enforces current execution policy, validates the name, scopes storage to the owner, and records an audit event.
 
-KPI amounts use compact currency notation (for example, $23.6k), with exact values available on hover and to assistive technology. Overview labels monthly spending **Spent this month**, explicitly described as posted personal expenses with no pending transactions or transfers, and links to Spending for the current month with pending excluded. Compact Overview metrics link Cash to Accounts and Net worth to Wealth; smaller icons and values keep context close to each total. Their descriptions state recorded planning-account balances and ownership share, or posted personal expenses excluding pending/transfers. Adjacent context explains that Spending can differ through date/account filters, pending inclusion, and refund adjustments. Four-metric sets use four columns when space permits and otherwise a balanced 2×2 grid, never three plus one.
+KPI amounts use compact currency notation (for example, $23.6k), with exact values available on hover and to assistive technology. Overview labels monthly spending **Spent this month**: your share of the account timezone's current calendar month, including pending transactions and subtracting refunds (Cooper's decision, 2026-12-07). Web and iPhone read the same `/v1/finances/spending` request (personal-cost basis, all accounts and categories, uncategorized included) through the shared api-client helper and state the same basis, “Your share · includes pending · refunds subtracted”, adding “Partial total” or “Needs update” when coverage or freshness is incomplete. Saved Spending preferences never change this figure. It links to Spending for the current month on that same basis. Compact Overview metrics link Cash to Accounts and Net worth to Wealth; smaller icons and values keep context close to each total. Their descriptions state recorded planning-account balances and ownership share, or the spending basis above. Adjacent context explains that Spending's total changes when account, category or date filters are adjusted. Four-metric sets use four columns when space permits and otherwise a balanced 2×2 grid, never three plus one.
 
 Transaction cards place the large signed amount at the inline end, with matching status and category badges inline beside the small date below the merchant. A compact merchant icon spans the title and metadata rows. The Tasks-standard Display menu offers grouping by date, category, merchant, direction, or posting state in card view only; group/view choices preserve filters in the URL and save to Finance workspace settings using revision-checked writes, as in Tasks. Opening Transactions without explicit URL choices restores these defaults; explicit links override them without resaving. Table view retains the saved card grouping without applying it. Grouping applies to the loaded page and is explicitly labelled when pagination is present.
 
@@ -911,3 +933,31 @@ keep original image colors and a neutral readable corner glyph. Default desktop 
 field order puts Balance before Type; saved custom desktop column ordering remains user-owned.
 
 Accounts begins with Cards and the inventory; the frame owns the page title. Do not repeat an Accounts heading or aggregate balance-only notice in the body. The absence of recorded transactions does not establish provider history availability; retain account-specific transaction navigation and genuine connection recovery without inferring missing provider capability. Mobile account records put Balance across the row, followed by adjacent self-describing Type and Status badges whose field labels remain available to assistive technology. Icon actions retain their named footer.
+
+### Active inbox and starting-month review
+
+The active inbox consumes the API's canonical attention snapshot. Show owner decisions,
+processing work, and technical recovery separately; never add raw transaction flags and review
+cases to produce a question count. An incomplete read is not inbox zero. Budget qualification
+(starting evidence) and budget approval are independent states, and neither is implied by zero
+questions. Today, Finance overview, Assistant, and backlog summaries use that same projection.
+
+Historical cleanup is a separate, optional destination with preserved record counts. Explain
+that older dependencies can remain active; do not describe historical records as deleted,
+resolved, or harmless merely because they predate the selected month. A starting-month card
+shows its exact before/after impact and approves only that frozen policy preview. It does not
+approve a budget or change a transaction.
+
+Finance Chat owns the shared grouped-decision reviewer. Other entry points link to it rather
+than implementing another approval loop. Owner approval saves a bounded server continuation;
+closing the screen does not cancel accepted work. Display saved progress, offer explicit Stop
+remaining decisions, and reconcile uncertain responses before retry. Cancellation preserves
+already committed changes. Correction review shows the original decisions, requires a separate
+confirmation, and preserves subsequent edits. Action outcomes use Sonner; saved processing,
+exception, and correction records remain inspectable as durable domain state.
+
+Opening-statement editors start blank unless an actual statement exists for the selected month.
+Show USD with a dollar prefix, accept signed amounts, keep the account and statement revisions
+with the draft, and distinguish a statement from the current account balance. Missing evidence
+uses value-only attention styling. The mobile editor uses the shared floating checkmark action,
+Close before edits, Cancel with discard confirmation afterward, and an accessible keyboard.

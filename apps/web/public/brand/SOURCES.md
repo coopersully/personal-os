@@ -19,11 +19,12 @@ the top/left edges. The web exports use the clean rectangle `(120, 64, 3712, 208
 3840 × 2160 source, preserving 16:9 proportions. No content was generated or retouched.
 `cwebp -q 78 -m 6` produces 1920 × 1080 and 960 × 540 variants under `brand/scenery/`.
 Together the nine large exports are 1,121,920 bytes and the small exports 488,238 bytes.
-The hero remains full-bleed with proportional cover sizing, a half-second scene cadence,
-a pause control, and a still first frame for reduced motion.
+These assets belonged to the earlier animated landing hero.
 
-`nohmi-open-arms.webp` reuses the original generated arms-outstretched transparent figure from this design conversation, compressed from `nohmi-figure-transparent.png` (1310 × 1200) at WebP quality 85 with full-quality alpha.
+## Landing photograph
 
-- `nohmi-seated-tablet.webp`: generated for nohmi with the built-in image generation tool, October 23, 2026. Transparent seated mannequin holding a blank square tablet. Master retained in `Documents/Codex/nohmi-brand-assets/nohmi-seated-tablet.png`; WebP quality 88, alpha quality 100. The actual app mark is overlaid separately from `/icon.svg`.
+`pottery.webp` is the brand kit’s “At the wheel” photograph by Quang Nguyen Vinh. [Original photograph on Pexels](https://www.pexels.com/photo/person-molding-pot-2156063/).
 
-- `nohmi-standing-icon.webp`: built-in image-generation edit of the seated figure, October 23, 2026. Upright transparent upper body; master in `Documents/Codex/nohmi-brand-assets/nohmi-standing-icon.png`. CSS masks the blank tile and preserves foreground fingers around the exact `/icon.svg` overlay.
+## Social card
+
+`og.jpg` (1200 × 630) is a capture of the landing hero with its navigation and button hidden. Retake it from the running landing page when the hero changes.

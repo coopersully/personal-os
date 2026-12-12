@@ -18,9 +18,12 @@ import {
   classifyChanges,
   classifyGitChanges,
   classifyPushChanges,
+  deferredDraftJobs,
   expectedJobs,
   jobIds,
+  laneJobs,
   requiredGate,
+  sourceLane,
 } from "./ci-scope.mjs";
 
 const scriptDirectory = dirname(fileURLToPath(import.meta.url));
@@ -29,7 +32,6 @@ const emptyScope = {
   prose_only: false,
   full: false,
   repo: false,
-  terraform: false,
   node: false,
   database: false,
   browser: false,
@@ -45,8 +47,6 @@ function scope(overrides = {}) {
 
 const cases = [
   ["docs only", ["docs/engineering/ci.md", "README.md"], scope({ repo: true })],
-  ["Terraform root", ["infra/main.tf"], scope({ terraform: true })],
-  ["bootstrap Terraform", ["infra/bootstrap/state.tf"], scope({ terraform: true })],
   [
     "domain and all transitive dependents",
     ["packages/domain/src/calendar.ts"],
@@ -58,10 +58,12 @@ const cases = [
       changed_packages: [
         "@personal-os/api",
         "@personal-os/api-client",
+        "@personal-os/client-features",
         "@personal-os/connectors",
         "@personal-os/database",
         "@personal-os/domain",
         "@personal-os/mcp",
+        "@personal-os/mobile",
         "@personal-os/web",
       ],
     }),
@@ -95,18 +97,13 @@ const cases = [
       browser: true,
       desktop: true,
       containers: true,
-      changed_packages: ["@personal-os/api-client", "@personal-os/mcp", "@personal-os/web"],
-    }),
-  ],
-  [
-    "UI package",
-    ["packages/ui/src/index.tsx"],
-    scope({
-      node: true,
-      browser: true,
-      desktop: true,
-      containers: true,
-      changed_packages: ["@personal-os/ui", "@personal-os/web"],
+      changed_packages: [
+        "@personal-os/api-client",
+        "@personal-os/client-features",
+        "@personal-os/mcp",
+        "@personal-os/mobile",
+        "@personal-os/web",
+      ],
     }),
   ],
   [
@@ -117,7 +114,7 @@ const cases = [
       browser: true,
       desktop: true,
       containers: true,
-      changed_packages: ["@personal-os/web"],
+      changed_packages: ["@personal-os/mobile", "@personal-os/web"],
     }),
   ],
   [
@@ -147,7 +144,7 @@ const cases = [
   ["container definition", ["Dockerfile"], scope({ node: true, containers: true })],
   [
     "repository contract script",
-    ["scripts/check-deployment-drain-contract.mjs"],
+    ["scripts/check-provider-network-contract.mjs"],
     scope({ repo: true, node: true }),
   ],
   ["lockfile", ["pnpm-lock.yaml"], scope({ full: true, dependencies: true })],
@@ -164,6 +161,24 @@ for (const [name, paths, expected] of cases) {
     assert.deepEqual(classifyChanges(paths, options), expected);
   });
 }
+
+test("ignores a package folder left behind without a manifest", () => {
+  const root = mkdtempSync(resolve(tmpdir(), "ci-scope-stale-"));
+  try {
+    mkdirSync(resolve(root, "apps/api"), { recursive: true });
+    writeFileSync(
+      resolve(root, "apps/api/package.json"),
+      JSON.stringify({ name: "@personal-os/api" }),
+    );
+    // A removed package whose ignored node_modules survived in the checkout.
+    mkdirSync(resolve(root, "packages/removed/node_modules"), { recursive: true });
+    const scope = classifyChanges(["apps/api/src/app.ts"], { root });
+    assert.equal(scope.full, false);
+    assert.deepEqual(scope.changed_packages, ["@personal-os/api"]);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
 
 test("rejects absolute paths and traversal fail closed", () => {
   assert.equal(classifyChanges(["/tmp/file.ts"]).full, true);
@@ -206,8 +221,7 @@ test("required gate rejects absent, skipped and failed selected jobs", () => {
 });
 
 const fixtureCases = [
-  ["docs", { full: false, node: false, terraform: false }],
-  ["terraform", { full: false, node: false, terraform: true }],
+  ["docs", { full: false, node: false }],
   ["mcp", { full: false, node: true, containers: true }],
   ["web", { full: false, node: true, browser: true, desktop: true }],
   ["database", { full: false, node: true, database: true }],
@@ -255,14 +269,7 @@ test("CLI honors only the exact full-verification flag", () => {
   }
 });
 
-const fullScopeJobs = [
-  "infrastructure",
-  "repository",
-  "lint-and-format",
-  "quality",
-  "browser",
-  "desktop",
-];
+const fullScopeJobs = ["repository", "lint-and-format", "quality", "browser", "desktop"];
 
 function workflowJobBlocks(workflow) {
   return workflow.split(/(?=^ {2}[a-z][a-z0-9-]*:\r?$)/m);
@@ -286,7 +293,7 @@ function assertFullScopeJobGates(workflow) {
 
 test("full opt-in preserves PR events, provenance and all existing job gates", () => {
   const workflow = readFileSync(resolve(scriptDirectory, "../workflows/ci.yml"), "utf8");
-  assert.match(workflow, /types: \[opened, reopened, synchronize\]/);
+  assert.match(workflow, /types: \[opened, ready_for_review, reopened, synchronize\]/);
   assert.doesNotMatch(
     workflow,
     /workflow_dispatch|pull_request_target|labeled|issues: write|contents: write/,
@@ -320,18 +327,33 @@ test("full opt-in rejects a missing gate even when later jobs retain theirs", ()
   }
 });
 
-test("browser shards retain both complete matrices and the original coverage command", () => {
+test("browser shards retain both complete matrices and coverage is merged before conversion", () => {
   const workflow = readFileSync(resolve(scriptDirectory, "../workflows/ci.yml"), "utf8");
   const blocks = workflowJobBlocks(workflow);
   const quality = blocks.find((block) => block.startsWith("  quality:\n"));
+  const tests = blocks.find((block) => block.startsWith("  tests:\n"));
+  const build = blocks.find((block) => block.startsWith("  build:\n"));
   const browser = blocks.find((block) => block.startsWith("  browser:\n"));
   const required = blocks.find((block) => block.startsWith("  required:\n"));
-  assert.match(quality, /pnpm check:node/);
-  assert.match(quality, /pnpm audit --prod/);
-  assert.doesNotMatch(quality, /merge-reports|shard|thresholds|continue-on-error/);
+  assert.match(quality, /run: pnpm test:coverage:merge\n/);
+  assert.match(build, /pnpm audit --prod/);
+  // Vitest's own report merge runs after conversion and can credit uncovered
+  // branches. No job may use it, weaken thresholds or tolerate a failure.
+  for (const job of [quality, tests, build])
+    assert.doesNotMatch(job, /merge-reports|reporter=blob|thresholds|continue-on-error/);
+  assert.match(tests, /shard: \[1, 2, 3, 4, 5, 6\]/);
+  assert.match(tests, /run: pnpm test:coverage:shard --shard=\$\{\{ matrix.shard \}\}\/6\n/);
+  assert.match(tests, /fail-fast: false/);
+  const scripts = JSON.parse(
+    readFileSync(resolve(scriptDirectory, "../../package.json"), "utf8"),
+  ).scripts;
+  assert.equal(scripts["test:coverage"], "vitest run --coverage");
+  assert.equal(scripts["test:coverage:shard"], "NOHMI_COVERAGE_MODE=shard vitest run --coverage");
+  assert.equal(scripts["test:coverage:merge"], "node scripts/merge-coverage-shards.mjs");
   assert.match(browser, /project: \[desktop-chromium, mobile-chromium\]/);
-  assert.match(browser, /shard: \[1, 2, 3, 4\]/);
-  assert.match(browser, /--project=\$\{\{ matrix.project \}\} --shard=\$\{\{ matrix.shard \}\}\/4/);
+  assert.match(browser, /shard: \[1, 2, 3, 4, 5, 6\]/);
+  assert.match(browser, /--project=\$\{\{ matrix.project \}\} --shard=\$\{\{ matrix.shard \}\}\/6/);
+
   assert.match(
     browser,
     /name: browser-diagnostics-\$\{\{ github.run_id \}\}-\$\{\{ github.run_attempt \}\}-\$\{\{ matrix.project \}\}-\$\{\{ matrix.shard \}\}/,
@@ -365,26 +387,101 @@ function workflowSteps(job) {
   });
 }
 
+// Node quality is the canonical result. Node tests and Node build are its inputs:
+// it needs both, so neither can fail, be cancelled or go missing without Node
+// quality being skipped, which the required gate rejects.
 function assertNodeFailureContract(workflow) {
   const jobs = workflowJobBlocks(workflow);
-  const quality = jobs.find((block) => block.startsWith("  quality:\n"));
-  assert.ok(quality);
-  // Neither the job nor any step may turn a failure into a successful job result.
-  assert.doesNotMatch(quality, /continue-on-error/);
-  const steps = workflowSteps(quality);
-  const source = steps.filter(({ fields }) => ["install", "audit", "node"].includes(fields.id));
+  const job = (id) => jobs.find((block) => block.startsWith(`  ${id}:\n`));
+  const [quality, tests, build] = ["quality", "tests", "build"].map(job);
+  assert.ok(quality && tests && build);
+  const gate =
+    /^ {4}if: \$\{\{ contains\(fromJSON\(needs.changes.outputs.required_jobs \|\| '\[\]'\), 'quality'\) \}\}$/m;
+  const sourceSteps = (block, ids) =>
+    workflowSteps(block).filter(({ fields }) => ids.includes(fields.id));
+  for (const block of [quality, tests, build]) {
+    // Neither a job nor any step may turn a failure into a successful job result.
+    assert.doesNotMatch(block, /continue-on-error/);
+    assert.match(block, gate, "Inputs are selected exactly when Node quality is.");
+  }
+  assert.match(quality, /^ {4}needs: \[changes, tests, build\]$/m);
+  assert.match(tests, /^ {4}needs: changes$/m);
+  assert.match(build, /^ {4}needs: changes$/m);
+
+  const builtNaming = "node scripts/check-public-brand-contract.mjs --build-output";
+  const buildSource = sourceSteps(build, [
+    "install",
+    "audit",
+    "typecheck",
+    "build",
+    "built-naming",
+  ]);
   assert.deepEqual(
-    source.map(({ fields }) => [fields.id, fields.run]),
+    buildSource.map(({ fields }) => [fields.id, fields.run, fields["timeout-minutes"]]),
     [
-      ["install", "pnpm install --frozen-lockfile"],
-      ["audit", "pnpm audit --prod"],
-      ["node", "pnpm check:node"],
+      ["install", "pnpm install --frozen-lockfile", undefined],
+      ["audit", "pnpm audit --prod", undefined],
+      ["typecheck", "pnpm typecheck", "5"],
+      ["build", "pnpm build", "10"],
+      ["built-naming", builtNaming, undefined],
     ],
   );
-  for (const { fields } of source) {
+  assert.match(build, /^ {4}timeout-minutes: 20$/m);
+
+  const testSource = sourceSteps(tests, ["install", "node"]);
+  assert.deepEqual(
+    testSource.map(({ fields }) => [fields.id, fields.run, fields["timeout-minutes"]]),
+    [
+      ["install", "pnpm install --frozen-lockfile", undefined],
+      ["node", "pnpm test:coverage:shard --shard=${{ matrix.shard }}/6", "15"],
+    ],
+  );
+  assert.match(tests, /^ {4}timeout-minutes: 20$/m);
+  assert.match(tests, /^ {8}shard: \[1, 2, 3, 4, 5, 6\]$/m);
+  // A shard that exported nothing must fail rather than leave the merge short.
+  const shardUpload = workflowSteps(tests).filter(({ fields }) =>
+    fields.uses?.startsWith("actions/upload-artifact@"),
+  );
+  assert.equal(shardUpload.length, 1);
+  assert.match(shardUpload[0].block, /if-no-files-found: error/);
+  assert.match(
+    shardUpload[0].block,
+    /name: coverage-shard-\$\{\{ github.run_id \}\}-\$\{\{ github.run_attempt \}\}-\$\{\{ matrix.shard \}\}/,
+  );
+
+  const steps = workflowSteps(quality);
+  const source = sourceSteps(quality, ["install", "shards", "node"]);
+  assert.deepEqual(
+    source.map(({ fields }) => [fields.id, fields.run, fields["timeout-minutes"]]),
+    [
+      ["install", "pnpm install --frozen-lockfile", undefined],
+      ["shards", undefined, undefined],
+      ["node", "pnpm test:coverage:merge", "10"],
+    ],
+  );
+  // Only this attempt's shards are merged; the merge itself checks all six are present.
+  assert.match(
+    source[1].block,
+    /pattern: coverage-shard-\$\{\{ github.run_id \}\}-\$\{\{ github.run_attempt \}\}-\*/,
+  );
+  assert.match(quality, /^ {4}timeout-minutes: 15$/m);
+  const packageJson = JSON.parse(
+    readFileSync(resolve(scriptDirectory, "../../package.json"), "utf8"),
+  );
+  assert.equal(
+    packageJson.scripts["check:node"],
+    `pnpm typecheck && pnpm test:coverage && pnpm build && ${builtNaming}`,
+  );
+  for (const { fields } of [...buildSource, ...testSource, ...source]) {
     // Omitted conditions retain GitHub's default success() blocking semantics.
     assert.equal(fields.if, undefined, `${fields.id} must stop after an earlier failure.`);
   }
+  for (const block of [tests, build])
+    assert.deepEqual(
+      workflowSteps(block).filter(({ fields }) => fields.if !== undefined),
+      [],
+      "Input jobs have no step that runs after a failure.",
+    );
   const collector = steps.filter(({ fields }) => fields.id === "coverage");
   const uploads = steps.filter(({ fields }) => fields.uses?.startsWith("actions/upload-artifact@"));
   assert.equal(collector.length, 1);
@@ -393,6 +490,11 @@ function assertNodeFailureContract(workflow) {
     collector[0].fields.run,
     /^node \.github\/scripts\/collect-node-coverage\.mjs collect /,
   );
+  // Types, audit and builds are reported from the build job this job waited for.
+  for (const name of ["AUDIT", "TYPECHECK", "BUILD"])
+    assert.ok(collector[0].block.includes(`${name}_OUTCOME: \${{ needs.build.result }}`));
+  assert.ok(collector[0].block.includes("COVERAGE_OUTCOME: ${{ steps.node.outcome }}"));
+  assert.ok(collector[0].block.includes("INSTALL_OUTCOME: ${{ steps.install.outcome }}"));
   assert.equal(collector[0].fields.if, "always()");
   assert.equal(
     uploads[0].fields.if,
@@ -403,7 +505,7 @@ function assertNodeFailureContract(workflow) {
     [collector[0], uploads[0]],
     "Only diagnostic collection and upload may run after source failure.",
   );
-  assert.ok(steps.indexOf(source[2]) < steps.indexOf(collector[0]));
+  assert.ok(steps.indexOf(source.at(-1)) < steps.indexOf(collector[0]));
   assert.ok(steps.indexOf(collector[0]) < steps.indexOf(uploads[0]));
   const required = jobs.find((block) => block.startsWith("  required:\n"));
   assert.ok(required);
@@ -430,7 +532,7 @@ test("production audit remains blocking while diagnostics retain failed source e
 test("Node failure contract accepts named steps with reordered properties", () => {
   const workflow = readFileSync(resolve(scriptDirectory, "../workflows/ci.yml"), "utf8");
   const named = workflow.replace(
-    /^( {6})- id: (install|audit|node)\n {8}run: (.+)$/gm,
+    /^( {6})- id: (install|audit|typecheck|node|build)\n {8}run: (.+)$/gm,
     "$1- name: Source $2\n        run: $3\n        id: $2",
   );
   assert.notEqual(named, workflow);
@@ -445,13 +547,30 @@ test("Node failure contract rejects source bypasses and diagnostic masking", () 
       (text) => text.replace("run: pnpm audit --prod", "run: pnpm audit --prod || true"),
     ],
     [
+      "merge command",
+      (text) =>
+        text.replace("run: pnpm test:coverage:merge", "run: pnpm test:coverage:merge || true"),
+    ],
+    ["built naming bypass", (text) => text.replace("--build-output", "--build-output || true")],
+    [
+      "shard command",
+      (text) =>
+        text.replace(
+          "run: pnpm test:coverage:shard --shard=${{ matrix.shard }}/6",
+          "run: pnpm test:coverage:shard --shard=${{ matrix.shard }}/6 --passWithNoTests",
+        ),
+    ],
+    [
       "source order",
       (text) =>
         text
-          .replace("id: install", "id: audit")
-          .replace("id: audit\n        run: pnpm audit", "id: install\n        run: pnpm audit"),
+          .replace("id: audit\n        run: pnpm audit", "id: typecheck\n        run: pnpm audit")
+          .replace(
+            "id: typecheck\n        run: pnpm typecheck",
+            "id: audit\n        run: pnpm typecheck",
+          ),
     ],
-    ...["install", "audit", "node"].flatMap((id) => [
+    ...["install", "audit", "typecheck", "node", "build"].flatMap((id) => [
       [
         `${id} unconditional`,
         (text) => text.replace(`- id: ${id}\n`, `- id: ${id}\n        if: always()\n`),
@@ -479,9 +598,63 @@ test("Node failure contract rejects source bypasses and diagnostic masking", () 
       (text) =>
         text.replace("always() && steps.coverage.outputs.artifact_ready == 'true'", "always()"),
     ],
+    ...["quality", "tests", "build"].map((id) => [
+      `${id} job ignored failure`,
+      (text) => text.replace(`  ${id}:\n`, `  ${id}:\n    continue-on-error: true\n`),
+    ]),
+    ...[
+      ["typecheck", "pnpm typecheck", 5],
+      ["build", "pnpm build", 10],
+      ["node", "pnpm test:coverage:merge", 10],
+    ].map(([id, run, minutes]) => [
+      `${id} execution budget`,
+      (text) =>
+        text.replace(
+          `run: ${run}\n        timeout-minutes: ${minutes}`,
+          `run: ${run}\n        timeout-minutes: 99`,
+        ),
+    ]),
+    // Node quality must wait for, and so depend on, both of its inputs.
     [
-      "job ignored failure",
-      (text) => text.replace("  quality:\n", "  quality:\n    continue-on-error: true\n"),
+      "merge without the build",
+      (text) => text.replace("needs: [changes, tests, build]", "needs: [changes, tests]"),
+    ],
+    [
+      "merge without the shards",
+      (text) => text.replace("needs: [changes, tests, build]", "needs: [changes, build]"),
+    ],
+    [
+      "input selected independently",
+      (text) =>
+        text.replace(
+          "  build:\n    name: Node build\n    needs: changes\n    if: ${{ contains(fromJSON(needs.changes.outputs.required_jobs || '[]'), 'quality') }}",
+          "  build:\n    name: Node build\n    needs: changes\n    if: ${{ false }}",
+        ),
+    ],
+    ["fewer shards", (text) => text.replace("shard: [1, 2, 3, 4, 5, 6]", "shard: [1, 2, 3, 4, 5]")],
+    [
+      "tolerated empty shard export",
+      (text) =>
+        text.replace(
+          "/coverage-shards/${{ matrix.shard }}/\n          if-no-files-found: error",
+          "/coverage-shards/${{ matrix.shard }}/\n          if-no-files-found: warn",
+        ),
+    ],
+    [
+      "shards from another attempt",
+      (text) =>
+        text.replace(
+          "pattern: coverage-shard-${{ github.run_id }}-${{ github.run_attempt }}-*",
+          "pattern: coverage-shard-${{ github.run_id }}-*",
+        ),
+    ],
+    [
+      "build diagnostic",
+      (text) =>
+        text.replace(
+          `BUILD_OUTCOME: \${{ needs.build.result }}`,
+          `BUILD_OUTCOME: \${{ steps.node.outcome }}`,
+        ),
     ],
     ["aggregate dependency", (text) => text.replace("      - quality\n", "")],
     ["aggregate result", (text) => text.replace("[name, job.result]", "[name, 'success']")],
@@ -805,9 +978,30 @@ test("readiness full-source inventory matches workflow names and both complete m
   for (const block of workflowJobBlocks(workflow)) {
     const match = block.match(/^ {4}name: (.+)$/m);
     if (!match) continue;
+    // Node tests and Node build are inputs that Node quality needs; the readiness
+    // inventory names the canonical job that cannot succeed without them.
+    // The gate reports the protected context, which the evaluator tracks separately.
+    if (/^ {2}gate:\n/.test(block)) {
+      assert.equal(match[1], "CI required");
+      continue;
+    }
+    if (/^ {2}(tests|build):\n/.test(block)) {
+      assert.match(workflow, /^ {4}needs: \[changes, tests, build\]$/m);
+      continue;
+    }
+    // The web release candidate is an input of Browser acceptance, which needs it, and the
+    // unsigned macOS package is reported but not yet a required context.
+    if (/^ {2}web-release:\n/.test(block)) {
+      assert.match(workflow, /^ {2}browser:\n(?: {4}.*\n)*? {4}needs: \[changes, web-release\]$/m);
+      continue;
+    }
+    if (/^ {2}desktop-package:\n/.test(block)) {
+      assert.doesNotMatch(workflow, /^ {6}- desktop-package$/m);
+      continue;
+    }
     if (block.startsWith("  browser:\n")) {
       for (const project of ["desktop-chromium", "mobile-chromium"])
-        for (const shard of [1, 2, 3, 4])
+        for (const shard of [1, 2, 3, 4, 5, 6])
           names.push(
             match[1]
               .replace(/\$\{\{ matrix\.project \}\}/u, project)
@@ -830,4 +1024,95 @@ test("readiness full-source inventory matches workflow names and both complete m
     ),
   );
   assert.deepEqual(inventory.sort(), names.sort());
+});
+
+test("only a draft without the full opt-in defers the acceptance matrices", () => {
+  const full = scope({ full: true });
+  const prose = scope({ prose_only: true, repo: true });
+  assert.deepEqual(deferredDraftJobs, ["browser", "desktop"]);
+  assert.equal(sourceLane(full, { draft: true }), "fast");
+  assert.equal(sourceLane(full, { draft: true, forceFull: true }), "full");
+  assert.equal(sourceLane(full, { draft: false }), "full");
+  assert.equal(sourceLane(full), "full");
+  // Only the exact boolean selects the fast lane.
+  for (const draft of ["true", 1, null, undefined])
+    assert.equal(sourceLane(full, { draft }), "full");
+  // Prose-only scope selects neither matrix, so a draft has nothing to defer.
+  assert.equal(sourceLane(prose, { draft: true }), "full");
+  assert.equal(sourceLane({ ...full, repo: true }, { draft: true }), "full");
+  assert.deepEqual(
+    laneJobs(full, "fast"),
+    jobIds.filter((job) => !["browser", "desktop"].includes(job)),
+  );
+  assert.deepEqual(laneJobs(full, "full"), jobIds);
+  assert.deepEqual(laneJobs(prose, "fast"), ["changes", "repository"]);
+  assert.equal(laneJobs({ ...full, repo: true }, "fast"), null);
+});
+
+test("a fast-lane selection can never satisfy the required gate", () => {
+  const full = scope({ full: true });
+  const fast = laneJobs(full, "fast");
+  // The canonical scope is unchanged, so the deferred matrices remain required.
+  assert.deepEqual(expectedJobs(full), jobIds);
+  assert.equal(requiredGate(resultsFor(fast), full), false);
+});
+
+test("CLI emits the lane and its selection from the exact draft flag", (t) => {
+  const root = mkdtempSync(resolve(tmpdir(), "nohmi-lane-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const emit = (env) => {
+    const outputFile = resolve(root, `out-${Object.values(env).join("-")}`);
+    execFileSync(
+      process.execPath,
+      [
+        resolve(scriptDirectory, "ci-scope.mjs"),
+        "--base",
+        "",
+        "--head",
+        "",
+        "--github-output",
+        outputFile,
+      ],
+      { encoding: "utf8", env: { ...process.env, CI_FULL: "", CI_DRAFT: "", ...env } },
+    );
+    return readFileSync(outputFile, "utf8");
+  };
+  const fastJobs = JSON.stringify(jobIds.filter((job) => !deferredDraftJobs.includes(job)));
+  const fast = emit({ CI_DRAFT: "true" });
+  assert.ok(fast.includes("lane=fast\n"));
+  assert.ok(fast.includes(`required_jobs=${fastJobs}\n`));
+  // The receipt-bound scope stays canonical in either lane.
+  assert.ok(fast.includes(`scope_json=${JSON.stringify(scope({ full: true }))}\n`));
+  for (const env of [
+    { CI_DRAFT: "false" },
+    { CI_DRAFT: "TRUE" },
+    { CI_DRAFT: "" },
+    { CI_DRAFT: "true", CI_FULL: "true" },
+  ]) {
+    const output = emit(env);
+    assert.ok(output.includes("lane=full\n"));
+    assert.ok(output.includes(`required_jobs=${JSON.stringify(jobIds)}\n`));
+  }
+});
+
+test("workflow defers draft matrices in the classifier and keeps read-only permissions", () => {
+  const workflow = readFileSync(resolve(scriptDirectory, "../workflows/ci.yml"), "utf8");
+  const blocks = workflowJobBlocks(workflow);
+  const block = (job) => blocks.find((candidate) => candidate.startsWith(`  ${job}:\n`));
+  assert.match(
+    block("changes"),
+    /CI_DRAFT: \$\{\{ github.event_name == 'pull_request' && github.event.pull_request.draft == true \}\}/,
+  );
+  assert.match(block("changes"), /lane: \$\{\{ steps.scope.outputs.lane \}\}/);
+  // Selection stays in the tested classifier; no job grows its own draft condition.
+  for (const job of fullScopeJobs) assert.doesNotMatch(block(job), /draft/);
+  const required = block("required");
+  // A failed classification has no lane and must still report a failing aggregate.
+  assert.match(
+    required,
+    /^ {4}if: \$\{\{ !cancelled\(\) && needs.changes.outputs.lane != 'fast' \}\}$/m,
+  );
+  // No job can start workflows or write anything; the workflow default is read-only.
+  assert.doesNotMatch(workflow, /actions: write|statuses: write|checks: write/);
+  assert.match(workflow, /^permissions:\n {2}contents: read\n\nconcurrency:/m);
 });

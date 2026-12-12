@@ -1,5 +1,19 @@
 export const financeCapabilityManifest = [
   {
+    apiOperation: "admitFinanceProviderSourceFacts",
+    capability: "ledger.provider_source_fact_admission",
+    mcpTool: "admit_finance_provider_source_facts",
+    mode: "write",
+    requiredScope: "finances:write",
+  },
+  {
+    apiOperation: "readFinanceProviderTransactionEvidence",
+    capability: "ledger.provider_transaction_evidence",
+    mcpTool: "read_finance_provider_transaction_evidence",
+    mode: "read",
+    requiredScope: "finances:read",
+  },
+  {
     apiOperation: "getFinanceMaintenanceExecutionAuthorization",
     capability: "workflow.execution_authorization_observation",
     mcpTool: "get_finance_maintenance_execution_authorization",
@@ -70,6 +84,48 @@ export const financeCapabilityManifest = [
     requiredScope: "finances:write",
   },
 
+  {
+    apiOperation: "beginFinanceConversationTurn",
+    capability: "workflow.conversation_turn_delivery",
+    mcpTool: "begin_finance_conversation_turn",
+    mode: "write",
+    requiredScope: "finances:execute",
+  },
+  {
+    apiOperation: "acknowledgeFinanceConversationTurn",
+    capability: "workflow.conversation_turn_acknowledgment",
+    mcpTool: "acknowledge_finance_conversation_turn",
+    mode: "write",
+    requiredScope: "finances:execute",
+  },
+  {
+    apiOperation: "replyToFinanceConversationTurn",
+    capability: "workflow.conversation_turn_reply",
+    mcpTool: "reply_to_finance_conversation_turn",
+    mode: "write",
+    requiredScope: "finances:execute",
+  },
+  {
+    apiOperation: "loadFinanceHostInstructions",
+    capability: "workflow.host_instructions_delivery",
+    mcpTool: "load_finance_host_instructions",
+    mode: "write",
+    requiredScope: "finances:execute",
+  },
+  {
+    apiOperation: "acknowledgeFinanceHostInstructions",
+    capability: "workflow.host_instructions_acknowledgment",
+    mcpTool: "acknowledge_finance_host_instructions",
+    mode: "write",
+    requiredScope: "finances:execute",
+  },
+  {
+    apiOperation: "getFinanceHostInstructionHistory",
+    capability: "workflow.host_instructions_history",
+    mcpTool: "get_finance_host_instruction_history",
+    mode: "read",
+    requiredScope: "finances:execute",
+  },
   {
     apiOperation: "getFinanceConversationBatch",
     capability: "workflow.conversation_batch_delivery",
@@ -287,13 +343,6 @@ export const financeCapabilityManifest = [
     mcpTool: "update_finance_account",
     mode: "write",
     requiredScope: "finances:write",
-  },
-  {
-    apiOperation: "readFinanceProviderTransactionEvidence",
-    capability: "ledger.provider_transaction_evidence",
-    mcpTool: "read_finance_provider_transaction_evidence",
-    mode: "read",
-    requiredScope: "finances:read",
   },
   {
     apiOperation: "listFinanceTransactions",

@@ -16,7 +16,7 @@ struct ActiveReminderCandidate: Codable, Equatable, Identifiable {
   }
   var cardID: String { "\(kind):\(id)" }
   var sourceRevision: String { kind == "task" ? String(revision ?? 0) : (updatedAt ?? "") }
-  func occurrenceID(identity: String) -> String { stableID(identity, kind, id, dueAt) }
+  func occurrenceID(identity: String) -> String { notificationID(identity, kind, id, dueAt) }
 }
 struct ActiveReminderInventory: Codable {
   var serverUrl: String

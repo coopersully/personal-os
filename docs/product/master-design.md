@@ -39,7 +39,7 @@ or dashboard is not valuable by itself. Preserve the canonical workspace and pol
 
 The public category and brand line are **“a personal harness.”** Describe current capabilities
 from implementation evidence; use this framing for the target without implying that every part
-has shipped. Light blue belongs to the external brand; signed-in product chrome remains neutral.
+has shipped. The [brand kit](../design/brand-kit.md) pairs the lowercase wordmark with the original white n on charcoal. Signed-in chrome uses neutral surfaces.
 
 ## 2. Product promise
 
@@ -63,6 +63,9 @@ cleanup, and one or more external agent hosts. The current implementation may be
 but product, storage, authorization, retrieval, notification, and audit contracts must always be
 designed and tested for many mutually isolated users. Shared household or delegated access requires
 an explicit future sharing and consent model; it must never arise from weak tenant boundaries.
+The first such model shipped on December 10, 2026: a person may invite friends into one Tasks
+Project, which stays in its owner's tenant and grants members access only to that Project, with
+social actions kept human-only ([friends and shared projects](../specs/friends-and-shared-projects.md)).
 
 | Job | Success outcome |
 | --- | --- |
@@ -196,13 +199,128 @@ Every object has `id`, owner, origin/provider, creator/actor, timestamps, access
 5. iCloud connection prefers Apple Account authorization when the platform supports it and otherwise accepts an app-specific password through an encrypted credential flow. Mail and CalDAV calendar are independently enabled, discovered, health-checked, and designed for revocation when an Apple password reset invalidates app passwords.
 6. Plaid uses Link, explains read-only access and data freshness, lets the user select institutions/accounts, and requires a finance-specific consent screen before the first sync.
 7. Source selection lets the user include/exclude individual calendars, mailboxes, and financial accounts; it also defines busy-mirror destinations and notification privacy.
-8. The finishing screen offers full-width Today at a Glance and Connect an Agent actions; no floating Next control is shown. It clearly states that an agent requires an explicit connection and consent.
+8. The finishing screen offers full-width **open today** and **connect an agent** actions; no floating Next control is shown. It clearly states that an agent requires an explicit connection and consent.
 
 Failure UX: expired OAuth, app-password rejection, partial capability grant, unsupported provider, stale sync, duplicate account, and connector reconnection each retain progress, explain consequence, and provide one retry/reconnect action.
 
 ### 6.2 Today: the daily operating surface
 
-Today is intentionally minimal. It is ordered by time and decision urgency, not source app.
+#### Today briefing contract (decided December 7, 2026)
+
+Cooper settled Today's target on December 7, 2026. This contract supersedes the
+manager-composed card dashboard, card catalog and schedule timeline described later in
+this section wherever they conflict; those passages remain as background until the
+briefing replaces them. This is target scope. The [implementation log](implementation-log.md)
+records what has shipped.
+
+- **Question.** Today answers “what needs me today, and is everything else fine?”
+- **Ownership.** Today is a home screen that owns no records. It owns only the briefing
+  order, the morning and evening rituals and the morning notification. Every row links
+  to its workspace record; checking a task in place writes to Tasks.
+- **Shape.** Today opens on a one-line verdict (“2 things need you” or “You're clear”),
+  then **needs you**, **coming up** and **handled for you**. “Needs you” shows at most five
+  items across workspaces. Up to three Tasks daily-checklist items appear and can be
+  checked in place. A due ritual's card sits at the top of Today, above needs you (see
+  the ritual part of 6.6).
+- **No timeline.** Today shows only the next event with its leave-by time and links to
+  Calendar. Web Today is rebuilt to match the iPhone briefing.
+- **Honest coverage.** Every source shows when it was last checked. An unconnected or
+  failed source is never counted as clear. When a result is stale, Today shows
+  “Last checked 6:10” instead of a verdict.
+  A source is stale when its owning workspace says so, or after 2h Mail / 6h Calendar /
+  24h Finances without a successful check.
+- **Ordering without an agent.** Fixed rules: overdue, then timed today, then due today.
+  Mail rows use Mail's plain rules. Cross-workspace ranking with a reason per row, the
+  single yes/no decision stack and ritual pre-fill appear only after an agent is added
+  and stay hidden before.
+- **Morning notification.** One notification every day, including quiet days
+  (“You're clear”), with an off switch and a time. The default is 7:30, prefilled from
+  wake time when nohmi knows it.
+- **One glance payload.** A single shared payload feeds widgets, the morning
+  notification, the Mac menu bar and Siri: verdict, top five items, next event with
+  leave-by, money line, handled count, and per-source checked-at time and coverage
+  state. It is built before any of those surfaces.
+- **Widgets.** First iPhone widgets: lock screen inline and rectangular, home screen
+  small and medium. Large and circular come later. The medium widget can check off a
+  task or answer a yes/no without opening the app. A locked phone (widgets, Siri and Live
+  Activity) shows counts only; titles are an opt-in setting. On Mac, the existing “Today at a
+  Glance” desktop widget (not the earlier manager board below) becomes verdict-first and
+  a menu bar count drops down the briefing. The “Tasks & Reminders Today” widget is
+  unchanged.
+- **Siri.** Three phrases, each containing “nohmi”: “What needs me today in nohmi?”
+  (speaks the verdict and up to three items without opening the app; on a locked phone it
+  says counts only unless the person has opted in to titles), “Play my nohmi
+  briefing” (about 20 seconds) and “Add to nohmi: …” (app-wide capture, which lands in
+  the Tasks inbox when there is no agent). Shortcuts actions: Get Today briefing, Get
+  needs-you count and Start check-in. Siri reads only; there is no yes/no by voice yet.
+  Setup offers two one-tap automations: speak the briefing when the morning alarm
+  stops, and when CarPlay connects on a weekday morning. Siri speaks item titles only when
+  the phone is unlocked or titles are opted in.
+- **Setup.** Setup happens on the real briefing the first time the person lands on
+  Today after any one workspace is set up: (a) “Here's your day”, with unconnected
+  workspaces as one-tap rows such as “Add Mail” at the bottom; (b) “Send your morning
+  briefing at 7:30?” with yes or change time; (c) “Want a one-minute morning check-in?”
+  with default steps, yes or no, then the same for evening; (d) a “You're set up”
+  finish screen like Finances, offering the widget walkthrough and “add an agent”. No
+  typing. If abandoned, the briefing stays at 7:30 and rituals stay off. After an agent
+  is added: connect the agent first, then ask “Is this the right order for today?” on
+  the real briefing. Skip the interrupt question if another workspace already asked it.
+
+#### Earlier manager-composed dashboard (superseded where it conflicts)
+
+In this earlier target, the manager composes a Today board (then called “Today at a
+Glance”, not the Mac widget of that name) each morning. Through
+MCP it can inspect available card types and their current contents, select and order
+cards, and leave notes explaining what matters across workspaces. Cards include the
+day’s tasks and reminders, schedule, weather, and plans or requests found in email.
+Cards link to the underlying records so people can inspect and act on the evidence.
+
+Publishing the morning dashboard triggers one daily notification, including on quiet
+days. Later findings update that dashboard silently unless they need the person’s
+decision, are time-sensitive, or materially change today’s plans. Card order reflects
+the day’s timing and decision urgency. The manager may rearrange the whole dashboard each
+morning. A person can pin a card in place or drag it to a new slot to pin it there across days. Existing pins reserve their slots even while hidden. When composing
+or revising Today, the manager fills the remaining positions around those pins.
+Unpinning returns the card to the manager’s ordering on the next revision.
+
+During the day, a material change to the plan can reorder unpinned cards. A small
+update refreshes the affected card in place. Pin positions survive both kinds of update.
+
+Sunday’s morning brief also reviews the previous completed Sunday through Saturday in the
+person’s planning time zone. Show completions against the commitments due in that week and
+separately report work completed during the week. Date personal and financial goal measurements
+at observation. Use the grants for each source. Keep a dated check-in, let the person revisit
+past weeks, and create a carry-forward only when they accept it. A missed Sunday check-in
+belongs to its original period and appears in the next eligible brief.
+
+#### Proposed Today card catalog
+
+| Card | What it helps the person do |
+| --- | --- |
+| Manager note | Understand why the day’s priorities changed and follow links to the evidence. |
+| Schedule | See meetings, reserved blocks, travel and gaps on the day’s timeline. |
+| Tasks & reminders | Act on due commitments, see estimates and mark work complete. |
+| Available time | Identify a usable opening and a task that fits before the next commitment. |
+| Mail highlights | See requests, changed plans, deadlines and threads that need a reply. |
+| Weather | See conditions and expected changes during an outing or commute. |
+| Decisions | Answer questions raised by specialists and inspect the underlying proposals. |
+| Money | Review a consequential spending change, upcoming bill or financial goal. |
+| Goal progress | Connect an active personal goal to a realistic action today. |
+| Day in review | See completed commitments and choose what to carry forward. |
+
+**Dashboard controls (proposed).** Keep a **Cards** button in the Today header on
+desktop and mobile, including when every card is hidden. Its menu lists the whole
+catalog, including hidden cards. **Show today** adds a card immediately. The default
+hide action, **Hide for today**, keeps it off the dashboard for the rest of the
+person’s local day. Tomorrow the manager can include it again if it matters.
+Each card also has an **Always hide** option in the Cards menu. While it is on,
+the manager must omit that card from every morning dashboard and intraday update.
+Turning it off makes the card eligible again. Hiding affects only the dashboard;
+underlying decisions and notification preferences are preserved. Pin and unpin are
+available from each visible card, and pins persist across days. Opening manager chat moves the visible decision queue into chat until the pane closes. The dashboard keeps the saved card arrangement. Manager notes and goals expand downward from a footer disclosure. Supporting agent notes open from the note icon beside the drag handle, in a desktop dialog or mobile drawer. Empty cards use the page canvas with a dotted outline.
+A later manager update must preserve the latest user
+choices, including edits made after the manager began composing its revision.
+
 
 ```
 Now
@@ -325,27 +443,57 @@ Knowledge rather than a separate top-level workspace.
 
 #### Morning and evening rituals
 
-Enabled rituals also present automatically inside the signed-in browser application. A due,
-unexpired, unsnoozed occurrence opens the shared checklist in a full-viewport ritual surface on
-desktop and mobile. Full previews use the same screen-filling presentation. The illustrated sky
-fills the surface behind a centered, readable checklist card; snooze and skip confirmations share
-that card treatment. Active rituals keep Snooze and Skip for Today as visible secondary buttons
-beneath Done in the card footer, disabled while answers are saving or unsaved. Preview keeps its
-explicit close action instead of these account actions. Keep the underlying page mounted and restore
-its focus when the ritual is completed, snoozed, skipped, or settled by another client. Escape and outside clicks do not bypass
-a scheduled ritual; previews retain their explicit close action. Authentication and standalone
-setup flows remain unobstructed; the desktop shell keeps its native presentation without a
-duplicate browser ritual. On macOS, the checklist fills the system primary display and adapts in
-place to display changes. Secondary displays share only the decorative weather background and
-brief guidance to continue on the main display; the sun and moon appear only on the main display.
+**Target (decided December 7, 2026, refined by Cooper on December 8, 2026).** This is target
+scope, not shipped behavior. The December 8 answers are recorded in the
+[rituals spec](../design/redesigns/rituals/spec.md#decisions-cooper-december-8) and win where
+they differ from December 7.
 
-The browser and desktop use the same account occurrence, revisions, answers, streaks, weekly
-progress, optional follow-ups, and snooze/skip policy. Browser writes require API acceptance and
-never claim to be queued offline. Refresh while visible and on focus/reconnection; recheck snooze
-and expiry using server time plus elapsed monotonic time. Read access denials and session expiry clear private state;
-read outages use deduplicated Sonner feedback and retry. Browser presentation covers only the
-open nohmi tab, with no screen capture or control over other tabs/apps. Use the shared browser
-interface for rapid visual iteration, then smoke-test native presentation on macOS.
+- **Resting card.** A due ritual rests as a card. It never covers the screen and never opens by
+  itself; the person opens it when ready. Remove the full-screen takeover and the 30-second
+  skip hold.
+- **Where it shows.** On iPhone and the web, a due ritual is a card at the top of Today, above
+  needs you, and in the workspace that owns it. Nothing floats on the web. On the Mac, a
+  floating card is opt-in and off by default; the menu bar dot is the signal.
+- **Skip.** One tap with Undo. No confirmation dialog, no hold and no skip count.
+- **Snooze.** Removed, from the API too.
+- **Streak.** The card shows a quiet streak number. It never warns that a streak will end; a
+  skipped or missed day resets it quietly. The 7-day dots strip goes away.
+- **Ownership.** People can make their own rituals. Each ritual is owned by Today or by one
+  workspace. Today owns morning and evening, Tasks owns the Sunday plan and Finances owns the
+  payday stack.
+- **Notifications.** Every ritual sends one notification when it becomes due, never a
+  follow-up, with a switch per ritual. The morning check-in rides on the morning briefing
+  notification instead of sending a second one.
+- **Live Activity.** On by default on iPhone only for morning, evening, Sunday plan and payday.
+  Any other ritual can turn one on. When it is on, the ritual's notification still sends once.
+
+**Current implementation (NOH-59, PR #509).** It replaces the earlier full-viewport takeover and
+implements part of December 8 decisions 6, 7, 10 and 11
+([rituals spec](../design/redesigns/rituals/spec.md#decisions-cooper-december-8)). This describes
+the code, not production; release status lives in the [implementation log](implementation-log.md).
+
+- **Web:** nothing floats. A due morning or evening ritual is a resting card at the top of the existing
+  Today page; Open shows the steps in place inside the card and Close returns to it. It never
+  opens by itself, never traps focus, and other pages show no ritual. After the card's own skip or
+  completion, focus moves to the Today content. The explicit ritual preview in Settings keeps its
+  full-viewport dialog as a non-recording interim; it is the only full-viewport ritual surface left
+  on the web.
+- **Mac:** the small floating card in the lower-right corner of the primary display is opt-in
+  through the desktop setting `showDueRituals` ("Show due rituals on the desktop"), off by default
+  and saved with the other desktop settings. It does not take focus and grows into the checklist
+  only when opened. When the setting is off, nothing floats on its own; the same Today card shows
+  in the app. The menu bar dot is not part of this change.
+- **Skip:** one tap with no dialog. One Sonner toast goes from loading to the confirmed result.
+  There is no Undo yet, because the ritual API has no un-skip action.
+- **Streak:** the streak number stays, with no warnings. The 7-day dots strip is removed.
+- Snooze, the 30-second skip hold and the 72-hour snooze/skip counts are gone from these screens.
+  Snooze code paths remain in the server and offline sync until the API removes them.
+
+The browser and desktop use the same account occurrence, revisions, answers, streaks, optional
+follow-ups and skip policy. Browser writes require API acceptance and never claim to be queued
+offline. Refresh while visible and on focus/reconnection; recheck expiry using server time plus
+elapsed monotonic time. Read access denials and session expiry clear private state; read outages
+use deduplicated Sonner feedback and retry.
 
 Ritual steps support required or optional participation and everyday, weekday, weekend, or custom
 weekday inclusion. Existing steps remain required every day. Resolve inclusion using the ritual's
@@ -375,24 +523,6 @@ streak intact; skipped or missed scheduled days break it. Optional answers never
 and days with no scheduled steps neither add to nor break it. Streaks use retained history;
 an unrecorded scheduled day interrupts continuity. For unrecorded dates, use the current weekday
 schedule; recorded daily snapshots remain authoritative. Deleting history can reduce a streak.
-
-Keep the streak alongside a compact rolling seven-day completion strip at the top of the main
-ritual. Each morning/evening strip ends on that occurrence's scheduled local date, including
-night rituals that continue after midnight. Preserve visible completed days across streak breaks;
-show a completion count, dated days, and accessible completed, skipped, missed, pending,
-not-scheduled, and no-record states. Unscheduled days are neutral, and absent/deleted records
-must not be presented as verified misses or completions. Preview has no personal progress strip.
-Queued local completions update the current day and remain labeled as waiting to sync; clear
-cached weekly progress when offline advancement changes the current occurrence.
-
-
-“Skip for Today” first shows this ritual's applied skip count over the last 72 hours and warns
-when a streak will end. Require a continuous 30-second pointer or keyboard hold, with a visible
-countdown and progress fill, before submitting the skip. Release, pointer exit/cancellation,
-focus loss, tab visibility changes, or leaving confirmation resets the hold. The hold is an
-interaction safeguard in the shared web/desktop checklist, not an API authorization boundary.
-Offline skip history is explicitly unavailable; cached streaks are labeled as last synchronized
-and are cleared when advancing to another occurrence.
 
 ### 6.7 Finances
 
@@ -500,6 +630,15 @@ The Activity view filters by material, actor, source, result, date, and reversib
 
 ### 6.9 Texting: the general nohmi inbox
 
+Agent Chat is the first-party conversation with the configured orchestrator. Connecting the routine and enabling replies unlocks chat in the app. Owners can optionally verify a phone number to use SMS. Messages sent in the app receive replies in the app, independently of carrier setup, consent and availability.
+
+Target decided December 4, 2026: each workspace has one agent channel. Every automation, manual
+run and chat about that workspace posts there as one identity, such as "Finances", with a small
+label showing which run or connection sent each message. Several automations never appear as
+several voices. Still open: whether the shared main Agent Chat stays alongside the workspace
+channels, and whether channels are separate places or filtered views of one conversation. Current
+Messages offers All plus per-workspace filters of one conversation.
+
 Texting is a shared conversational channel rather than a fifth workspace. One durable conversation
 accepts free-form requests, exact answers, and reversible reviews; its coordinator routes work to
 Mail, Tasks, Calendar, Finances, or shared services and combines linked child results into one
@@ -602,8 +741,12 @@ individual items inactive. Quit, sleep and native-process lifecycle limits below
 
 This describes source implementation, not a production release or signed-app certification. See
 [Desktop background](../design/pages/desktop-background.md) and
-[native evidence](../superpowers/specs/2026-10-22-active-reminders-native-evidence.md) for delivery
+[native evidence](../implementation/specs/2026-10-22-active-reminders-native-evidence.md) for delivery
 safeguards and the remaining release-equivalence/hardware checks.
+The mobile direction is a universal Expo/React Native application with a web target. Shared
+screens and domain/API contracts preserve parity; platform-specific presentation is permitted
+when needed. The first iOS installation preview precedes authentication and workspace UI migration.
+This direction is a target, not a claim of shipped mobile feature parity.
 
 Closing the main desktop window keeps enabled pet, routine presentation, and notification
 refresh active in the menu-bar process. Explicit **Quit nohmi** stops that process until the next

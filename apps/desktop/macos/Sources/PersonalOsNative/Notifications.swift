@@ -188,6 +188,32 @@ final class MailDeliveryOutbox {
   }
 }
 
+enum NotificationCategories {
+  static func identifier(_ kind: String) -> String { "personal-os." + kind }
+
+  static func registration(
+    existing: Set<UNNotificationCategory>, requests: [UNNotificationRequest]
+  ) -> Set<UNNotificationCategory> {
+    let open = UNNotificationAction(identifier: "open", title: "Open nohmi", options: .foreground)
+    let complete = UNNotificationAction(identifier: "complete", title: "Complete", options: [])
+    let snooze = UNNotificationAction(identifier: "snooze", title: "Snooze 10 minutes", options: [])
+    let join = UNNotificationAction(identifier: "join", title: "Join meeting", options: .foreground)
+    let definitions = [
+      ("active-reminder", [open, complete]),
+      ("task", [open, complete, snooze]), ("reminder", [open, complete, snooze]),
+      ("event", [open]), ("meeting", [open, join]), ("mail", [open]), ("summary", [open]),
+    ]
+    let current = Set(definitions.map { kind, actions in
+      UNNotificationCategory(identifier: identifier(kind), actions: actions, intentIdentifiers: [])
+    })
+    let currentIDs = Set(current.map(\.identifier))
+    let inUse = Set(requests.map { $0.content.categoryIdentifier })
+    return current.union(existing.filter {
+      inUse.contains($0.identifier) && !currentIDs.contains($0.identifier)
+    })
+  }
+}
+
 enum PendingNotificationPolicy {
   static func refreshed(
     _ request: UNNotificationRequest, snapshot s: NativeSnapshot,
@@ -223,6 +249,8 @@ enum PendingNotificationPolicy {
     {
       return nil
     }
+    c.categoryIdentifier = NotificationCategories.identifier(
+      validMeetingURL(info["conferenceUrl"] as? String) == nil ? kind : "meeting")
     c.userInfo["fireAt"] = fire.timeIntervalSince1970
     c.sound = p.sound ? NotificationSound.softClick : nil
     if !p.preview {
@@ -256,8 +284,19 @@ final class NotificationController: NSObject, UNUserNotificationCenterDelegate, 
   var onActiveComplete: (([AnyHashable: Any]) -> Void)?
   private let center = UNUserNotificationCenter.current()
   private var revision = 0
+  private lazy var categoryRegistration = Task<Void, Never> { [center] in
+    let existing = await center.notificationCategories()
+    let pending = await center.pendingNotificationRequests()
+    let delivered = await center.deliveredNotifications()
+    center.setNotificationCategories(
+      NotificationCategories.registration(
+        existing: existing, requests: pending + delivered.map(\.request)))
+  }
   private lazy var deliveryQueue = NotificationDeliveryQueue(
-    submit: { [center] request in try await center.add(request) },
+    submit: { [center, categoryRegistration] request in
+      await categoryRegistration.value
+      try await center.add(request)
+    },
     remove: { [center] ids in center.removePendingNotificationRequests(withIdentifiers: ids) })
   // Manual tests survive routine snapshot reconciliation; account clearing still fences them.
   private lazy var testDeliveryQueue = NotificationDeliveryQueue(
@@ -277,9 +316,7 @@ final class NotificationController: NSObject, UNUserNotificationCenterDelegate, 
     outbox = loaded
     return loaded
   }
-  private var ledger: [String: Double] =
-    UserDefaults.standard.dictionary(forKey: "ilo.notificationLedger.v1") as? [String: Double]
-    ?? [:]
+  private var ledger = NativePreference.loadNotificationLedger(in: .standard)
   var permission = "notDetermined"
   var permissionPending = false
   var alertAvailable = false
@@ -292,23 +329,7 @@ final class NotificationController: NSObject, UNUserNotificationCenterDelegate, 
     super.init()
     center.delegate = self
     do { try NotificationSound.install() } catch { lastError = error.localizedDescription }
-    let open = UNNotificationAction(identifier: "open", title: "Open nohmi", options: .foreground)
-    let complete = UNNotificationAction(identifier: "complete", title: "Complete", options: [])
-    let snooze = UNNotificationAction(identifier: "snooze", title: "Snooze 10 minutes", options: [])
-    let join = UNNotificationAction(identifier: "join", title: "Join meeting", options: .foreground)
-    center.setNotificationCategories(
-      Set([
-        UNNotificationCategory(identifier: "nohmi.active-reminder", actions: [open, complete], intentIdentifiers: []),
-        UNNotificationCategory(
-          identifier: "ilo.task", actions: [open, complete, snooze], intentIdentifiers: []),
-        UNNotificationCategory(
-          identifier: "ilo.reminder", actions: [open, complete, snooze], intentIdentifiers: []),
-        UNNotificationCategory(identifier: "ilo.event", actions: [open], intentIdentifiers: []),
-        UNNotificationCategory(
-          identifier: "ilo.meeting", actions: [open, join], intentIdentifiers: []),
-        UNNotificationCategory(identifier: "ilo.mail", actions: [open], intentIdentifiers: []),
-        UNNotificationCategory(identifier: "ilo.summary", actions: [open], intentIdentifiers: []),
-      ]))
+    _ = categoryRegistration
     refreshPermission()
   }
   func refreshPermission(completion: (() -> Void)? = nil) {
@@ -360,7 +381,7 @@ final class NotificationController: NSObject, UNUserNotificationCenterDelegate, 
           ($0.key, $0.value)
         })
     }
-    UserDefaults.standard.set(ledger, forKey: "ilo.notificationLedger.v1")
+    NativePreference.saveNotificationLedger(ledger, in: .standard)
   }
   func clear(preservingColdResponses: Bool = false, preservingTest: Bool = false) {
     activeEpoch += 1
@@ -428,20 +449,25 @@ final class NotificationController: NSObject, UNUserNotificationCenterDelegate, 
       return
     }
     var planningSnapshot = s
-    planningSnapshot.tasks.removeAll { activeOwnershipIDs.contains(stableID(s.identity, "task", $0.id, $0.dueAt ?? "")) }
-    planningSnapshot.reminders.removeAll { activeOwnershipIDs.contains(stableID(s.identity, "reminder", $0.id, $0.dueAt ?? "")) }
+    planningSnapshot.tasks.removeAll { activeOwnershipIDs.contains(notificationID(s.identity, "task", $0.id, $0.dueAt ?? "")) }
+    planningSnapshot.reminders.removeAll { activeOwnershipIDs.contains(notificationID(s.identity, "reminder", $0.id, $0.dueAt ?? "")) }
     let plan = AlertPlanner.plan(snapshot: planningSnapshot, preferences: p, now: Date())
     center.getPendingNotificationRequests { pending in
       self.center.getDeliveredNotifications { delivered in
         DispatchQueue.main.async {
           guard expected == self.revision else { return }
           let desired = Set(plan.map(\.identifier)).union(self.activeManagedIDs)
+          let pendingByID = Dictionary(
+            pending.map { (canonicalNotificationID($0.identifier), $0) },
+            uniquingKeysWith: { existing, other in
+              canonicalNotificationID(other.identifier) == other.identifier ? other : existing
+            })
           let preserved = Dictionary(
             uniqueKeysWithValues: pending.compactMap {
               request -> (String, UNNotificationRequest)? in
               guard
                 s.stale || request.content.userInfo["snoozed"] as? Bool == true
-                  || request.content.categoryIdentifier == "ilo.mail",
+                  || request.content.userInfo["kind"] as? String == "mail",
                 let refreshed = PendingNotificationPolicy.refreshed(
                   request, snapshot: s, preferences: p, now: Date(), managedIDs: self.activeManagedIDs)
               else { return nil }
@@ -450,11 +476,12 @@ final class NotificationController: NSObject, UNUserNotificationCenterDelegate, 
           let obsolete = NotificationMaintenance.removableIdentifiers(pending) { request in
             if self.activeManagedIDs.contains(request.identifier) { return true }
             if s.stale || request.content.userInfo["snoozed"] as? Bool == true
-              || request.content.categoryIdentifier == "ilo.mail"
+              || request.content.userInfo["kind"] as? String == "mail"
             {
               return preserved[request.identifier] != nil
             }
-            return desired.contains(request.identifier)
+            let canonical = canonicalNotificationID(request.identifier)
+            return desired.contains(canonical) && pendingByID[canonical]?.identifier == request.identifier
           }
           self.center.removePendingNotificationRequests(withIdentifiers: obsolete)
           for request in preserved.values { self.enqueue(request) }
@@ -463,9 +490,8 @@ final class NotificationController: NSObject, UNUserNotificationCenterDelegate, 
               self.isCurrent($0.content.userInfo)
             })
           for notification in delivered {
-            self.ledger[notification.request.identifier] = notification.date.timeIntervalSince1970
+            self.ledger[canonicalNotificationID(notification.request.identifier)] = notification.date.timeIntervalSince1970
           }
-          let pendingByID = Dictionary(uniqueKeysWithValues: pending.map { ($0.identifier, $0) })
           for alert in plan where !self.activeManagedIDs.contains(alert.identifier) {
             // Replacing an existing pending identifier updates content/sound and scheduling; the ledger only suppresses requests absent from the OS after their due time.
             if pendingByID[alert.identifier] == nil, let fire = self.ledger[alert.identifier],
@@ -473,22 +499,26 @@ final class NotificationController: NSObject, UNUserNotificationCenterDelegate, 
             {
               continue
             }
-            self.add(alert, snapshot: s, preferences: p)
+            self.add(
+              alert, snapshot: s, preferences: p,
+              replacing: pendingByID[alert.identifier]?.identifier)
           }
           self.persist()
           self.retryMail(
-            knownIDs: Set(pending.map(\.identifier) + delivered.map { $0.request.identifier }))
+            knownIDs: Set((pending.map(\.identifier) + delivered.map { $0.request.identifier }).map(canonicalNotificationID)))
         }
       }
     }
   }
   func add(
-    _ alert: PlannedAlert, snapshot s: NativeSnapshot, preferences p: NotificationPreferences
+    _ alert: PlannedAlert, snapshot s: NativeSnapshot, preferences p: NotificationPreferences,
+    replacing identifier: String? = nil
   ) {
     let content = UNMutableNotificationContent()
     content.title = alert.title
     content.body = alert.body
-    content.categoryIdentifier = alert.conferenceURL == nil ? "ilo.\(alert.kind)" : "ilo.meeting"
+    content.categoryIdentifier = NotificationCategories.identifier(
+      alert.conferenceURL == nil ? alert.kind : "meeting")
     if p.sound { content.sound = NotificationSound.softClick }
     let occurrence =
       alert.kind == "event"
@@ -500,7 +530,7 @@ final class NotificationController: NSObject, UNUserNotificationCenterDelegate, 
       "occurrence": occurrence ?? "", "fireAt": alert.fireAt.timeIntervalSince1970,
     ]
     let request = UNNotificationRequest(
-      identifier: alert.identifier, content: content,
+      identifier: identifier ?? alert.identifier, content: content,
       trigger: UNTimeIntervalNotificationTrigger(
         timeInterval: max(1, alert.fireAt.timeIntervalSinceNow), repeats: false))
     enqueue(request, ledgerID: alert.identifier, fireAt: alert.fireAt)
@@ -526,16 +556,23 @@ final class NotificationController: NSObject, UNUserNotificationCenterDelegate, 
     guard let s = snapshot, s.serverUrl == server, s.accountId == userID, preferences.enabled,
       preferences.mail, preferences.mailAccountIds.contains(accountID)
     else { return }
-    let identifier = stableID(s.identity, "mail", id)
+    let identifier = notificationID(s.identity, "mail", id)
     guard ledger[identifier] == nil else { return }
     let fire = AlertPlanner.afterQuietHours(
       Date().addingTimeInterval(1), preferences: preferences, calendar: s.calendar)
     let summary = fire.timeIntervalSinceNow > 60
-    try mailOutbox().accept(
+    let outbox = try mailOutbox()
+    if outbox.receipts.values.contains(where: {
+      $0.identity == s.identity && canonicalNotificationID($0.arrivalID) == identifier
+    }) {
+      refreshMailDelivery()
+      return
+    }
+    try outbox.accept(
       PendingMailDelivery(
         arrivalID: identifier,
         requestID: summary
-          ? stableID(s.identity, "mail-summary", accountID, fire.timeIntervalSince1970.description)
+          ? notificationID(s.identity, "mail-summary", accountID, fire.timeIntervalSince1970.description)
           : identifier,
         server: server, userID: userID, mailAccountID: accountID,
         title: summary
@@ -551,7 +588,7 @@ final class NotificationController: NSObject, UNUserNotificationCenterDelegate, 
         DispatchQueue.main.async {
           guard expected == self.revision else { return }
           self.retryMail(
-            knownIDs: Set(pending.map(\.identifier) + delivered.map { $0.request.identifier }))
+            knownIDs: Set((pending.map(\.identifier) + delivered.map { $0.request.identifier }).map(canonicalNotificationID)))
         }
       }
     }
@@ -563,7 +600,8 @@ final class NotificationController: NSObject, UNUserNotificationCenterDelegate, 
       try outbox.prune(
         identity: s.identity, accountIDs: preferences.mailAccountIds, preview: preferences.preview)
       let groups = Dictionary(
-        grouping: outbox.receipts.values.filter { $0.scheduledAt == nil }, by: \.requestID)
+        grouping: outbox.receipts.values.filter { $0.scheduledAt == nil },
+        by: { canonicalNotificationID($0.requestID) })
       for (requestID, arrivals) in groups.sorted(by: { $0.key < $1.key }).prefix(16) {
         guard !mailSubmissions.contains(requestID), let first = arrivals.first else { continue }
         let ids = arrivals.map(\.arrivalID)
@@ -575,7 +613,7 @@ final class NotificationController: NSObject, UNUserNotificationCenterDelegate, 
         let c = UNMutableNotificationContent()
         c.title = preferences.preview ? first.title : "New mail"
         c.body = "Open nohmi to view your inbox"
-        c.categoryIdentifier = "ilo.mail"
+        c.categoryIdentifier = NotificationCategories.identifier("mail")
         if preferences.sound { c.sound = NotificationSound.softClick }
         c.userInfo = [
           "kind": "mail", "id": first.mailAccountID, "path": first.path,
@@ -626,7 +664,7 @@ final class NotificationController: NSObject, UNUserNotificationCenterDelegate, 
     if info["activeReminder"] as? Bool == true {
       guard preferences.enabled, let server = info["serverUrl"] as? String, let account = info["accountId"] as? String,
         let kind = info["kind"] as? String, let id = info["id"] as? String, let due = info["occurrence"] as? String else { return false }
-      let key = stableID("\(server)|\(account)", kind, id, due)
+      let key = notificationID("\(server)|\(account)", kind, id, due)
       if !activeManagedIDs.contains(key) {
         guard let snapshot else { return false }
         return NotificationEligibility.isCurrent(info, snapshot: snapshot, preferences: preferences, now: Date())
@@ -677,6 +715,7 @@ final class NotificationController: NSObject, UNUserNotificationCenterDelegate, 
           let c = response.notification.request.content.mutableCopy()
             as? UNMutableNotificationContent
         else { return }
+        c.categoryIdentifier = NotificationCategories.identifier(kind)
         c.userInfo["snoozed"] = true
         let fire = AlertPlanner.afterQuietHours(
           Date().addingTimeInterval(600), preferences: self.preferences, calendar: s.calendar)
@@ -709,7 +748,7 @@ extension NotificationController {
     inventory: ActiveReminderInventory, preferences p: NotificationPreferences, fire: Date) -> UNNotificationRequest {
     let content = UNMutableNotificationContent()
     content.title = alert.title; content.body = alert.body
-    content.categoryIdentifier = "nohmi.active-reminder"
+    content.categoryIdentifier = NotificationCategories.identifier("active-reminder")
     if p.sound { content.sound = NotificationSound.softClick }
     content.userInfo = ["kind": item.kind, "id": item.id, "path": alert.path, "serverUrl": inventory.serverUrl,
       "accountId": inventory.accountId, "occurrence": item.dueAt, "fireAt": fire.timeIntervalSince1970,
@@ -778,7 +817,7 @@ extension NotificationController {
           guard alert.fireAt > Date() || (!wasShown && !delivered.contains { $0.request.identifier == id }) else { return }
           let request = self.activeRequest(alert, item: item, inventory: inventory, preferences: p, fire: max(Date(), alert.fireAt))
           guard let content = request.content.mutableCopy() as? UNMutableNotificationContent else { return }
-          content.categoryIdentifier = "ilo.\(item.kind)"
+          content.categoryIdentifier = NotificationCategories.identifier(item.kind)
           content.userInfo.removeValue(forKey: "activeReminder")
           content.userInfo.removeValue(forKey: "activeSourceRevision")
           self.deliveryQueue.enqueue(UNNotificationRequest(identifier: id, content: content, trigger: request.trigger),

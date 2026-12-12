@@ -9,6 +9,7 @@ import {
   financeAccountGaps,
   financeAccounts,
   financeCategories,
+  financeEconomicEvents,
   financeMerchants,
   financeProviderItems,
   financeReimbursementMatches,
@@ -16,6 +17,8 @@ import {
   financeReviewCases,
   financeTransactionAllocations,
   financeTransactionCoverage,
+  financeTransactionRelationships,
+  financeTransactionRevisions,
   financeTransactions,
   migrateDatabase,
   users,
@@ -23,6 +26,8 @@ import {
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import { and, eq, inArray } from "drizzle-orm";
 import { createFinanceEvidenceRefreshService } from "./finance/evidence-refresh-service.js";
+import { activeLinks, linkLedgerTransactions, provenance } from "./finance/ledger-relationships.js";
+import { repairFinanceLedger } from "./finance/ledger-repair.js";
 import { createFinanceProviderItemService } from "./finance-provider-item-service.js";
 import { createFinanceProviderItemSyncService } from "./finance-provider-item-sync-service.js";
 import { createFinanceService } from "./finance-service.js";
@@ -169,6 +174,7 @@ describe.sequential("Finance Provider Item synchronization", () => {
     provider?: PlaidConnector,
     log?: (entry: RequestLog) => void,
     includeEncryptionKey = true,
+    needsReview = true,
   ) {
     return createFinanceProviderItemSyncService({
       db: database.db,
@@ -182,7 +188,7 @@ describe.sequential("Finance Provider Item synchronization", () => {
         categorySource: remote.personalFinanceCategory ? ("provider" as const) : null,
         isTransfer: false,
         merchant: remote.merchantName ?? remote.name,
-        needsReview: true,
+        needsReview,
         remote,
       }),
       resolveProjectionLookups: async () => ({ categoryId: null, merchantId: null }),
@@ -1352,7 +1358,138 @@ describe.sequential("Finance Provider Item synchronization", () => {
     ).toHaveLength(1);
   });
 
-  it("retires a matched bank credit once while importing a sibling purchase and preserving its evidence", async () => {
+  it.each([
+    "modified",
+    "removed",
+  ] as const)("holds the cursor on a %s historical split until operator repair", async (change) => {
+    const { accounts, item, userId } = await fixture({ accountCount: 1, cursor: "before" });
+    const a = accounts[0];
+    if (!a?.providerAccountId) throw new Error("Missing account");
+    const db = database.db;
+    const parent = crypto.randomUUID();
+    const economicEventId = crypto.randomUUID();
+    const common = {
+      userId,
+      accountId: a.id,
+      merchant: "Split",
+      transactionDate: "2026-08-01",
+      currencyCode: "USD",
+    };
+    const info = provenance(
+      {
+        userId,
+        actorId: userId,
+        actorType: "user",
+        requestId: parent,
+        canMutate: true,
+        canSelfApprove: false,
+        bypassEnabled: false,
+      },
+      now,
+    );
+    await db.transaction(async (tx) => {
+      await tx.insert(financeTransactions).values({
+        ...common,
+        id: parent,
+        amount: 900,
+        category: "Split",
+        categoryRationale: "Replaced by linked split parts.",
+        direction: "transfer",
+        providerDirection: "expense",
+        providerTransactionId: "purchase",
+      });
+      const categories = await tx
+        .insert(financeCategories)
+        .values(
+          ["Travel", "Meals"].map((name) => ({
+            userId,
+            group: "other",
+            name,
+            slug: name.toLowerCase(),
+          })),
+        )
+        .returning();
+      const parts = await tx
+        .insert(financeTransactions)
+        .values(
+          categories.map((c) => ({
+            ...common,
+            amount: 450,
+            direction: "expense" as const,
+            category: c.name,
+            categoryId: c.id,
+            categorySource: "user" as const,
+            reconciliationStatus: "matched" as const,
+          })),
+        )
+        .returning();
+      const splitPartIds = parts.map((part) => part.id);
+      await tx
+        .insert(financeEconomicEvents)
+        .values({ userId, id: economicEventId, kind: "split", stableKey: `split:${parent}` });
+      await tx.insert(financeTransactionRelationships).values({
+        userId,
+        economicEventId,
+        relationship: "split",
+        transactionIds: [parent, ...splitPartIds],
+        provenance: info,
+        rationale: "Historical split",
+      });
+      await tx.insert(financeTransactionRevisions).values({
+        userId,
+        transactionId: parent,
+        version: 2,
+        changes: { splitPartIds },
+        provenance: info,
+      });
+    });
+    const remote = {
+      accountId: a.providerAccountId,
+      transactionId: "purchase",
+      amount: 15,
+      date: common.transactionDate,
+      merchantName: common.merchant,
+      name: common.merchant,
+      pending: false,
+      pendingTransactionId: null,
+      currencyCode: "USD",
+      personalFinanceCategory: null,
+    };
+    const provider = service(
+      plaid({
+        getAccounts: async () => [remoteAccount(remote.accountId)],
+        syncTransactions: async () => ({
+          ...emptyPage("after"),
+          modified: change === "modified" ? [remote] : [],
+          removed: change === "removed" ? [{ transactionId: remote.transactionId }] : [],
+        }),
+      }),
+    );
+    const sync = () =>
+      provider.syncAccount(a.id, { principal: principal(userId), requestId: crypto.randomUUID() });
+    const readItem = () =>
+      db.query.financeProviderItems.findFirst({ where: eq(financeProviderItems.id, item.id) });
+    const rows = () =>
+      db.query.financeTransactions.findMany({ where: eq(financeTransactions.accountId, a.id) });
+    await expect(sync()).rejects.toMatchObject({ details: { recovery: "operator" } });
+    expect(await readItem()).toMatchObject({
+      syncState: "blocked",
+      syncCursor: "before",
+      syncErrorCode: "finance_unrepaired_split",
+    });
+    expect(await rows()).toHaveLength(3);
+    expect(await activeLinks(db, userId, [parent])).toHaveLength(1);
+    const preview = await repairFinanceLedger(db, userId);
+    expect(preview.converted).toBe(1);
+    await repairFinanceLedger(db, userId, { revision: preview.revision });
+    await sync();
+    expect(await readItem()).toMatchObject({ syncCursor: "after", syncErrorCode: null });
+    expect(await rows()).toMatchObject(
+      change === "modified" ? [{ id: parent, amount: 1500, needsReview: true }] : [],
+    );
+  });
+
+  async function matchedBankReceipt() {
     const { accounts, item, userId } = await fixture();
     const [a, b] = accounts;
     if (!a?.providerAccountId || !b?.providerAccountId) throw new Error("Missing accounts");
@@ -1368,6 +1505,7 @@ describe.sequential("Finance Provider Item synchronization", () => {
           accountId: a.id,
           direction: "expense",
           merchant: "Train",
+          providerTransactionId: "source-expense",
           amount: 900,
           transactionDate: "2026-08-12",
           currencyCode: "USD",
@@ -1416,6 +1554,225 @@ describe.sequential("Finance Provider Item synchronization", () => {
       creditTransactionId: credit.id,
       rationale: "Repaid",
     });
+    return { a, b, userId, item, credit, expense, claim, allocation };
+  }
+  it.each([
+    "amount",
+    "pending",
+    "currency",
+    "direction",
+    "expense",
+  ] as const)("releases a reimbursement once when the bank corrects its %s", async (change) => {
+    const { a, b, userId, credit, expense, claim, allocation } = await matchedBankReceipt();
+    if (!a.providerAccountId || !b.providerAccountId) throw new Error("Missing accounts");
+    const snapshots = [remoteAccount(a.providerAccountId), remoteAccount(b.providerAccountId)];
+    const corrected = change === "expense" ? expense : credit;
+    const row = {
+      accountId: a.providerAccountId,
+      amount: change === "expense" || change === "direction" ? 9 : change === "amount" ? -1 : -9,
+      currencyCode: change === "currency" ? "EUR" : "USD",
+      date: corrected.transactionDate,
+      merchantName: corrected.merchant,
+      name: corrected.merchant,
+      pending: change === "pending",
+      pendingTransactionId: null,
+      personalFinanceCategory: null,
+      transactionId: change === "expense" ? "source-expense" : "credit",
+    };
+    if (change === "expense") row.amount = 2;
+    for (const step of [1, 2]) {
+      const provider = service(
+        plaid({
+          getAccounts: async () => snapshots,
+          syncTransactions: async () => ({ ...emptyPage(`page-${step}`), modified: [row] }),
+        }),
+        undefined,
+        true,
+        false,
+      );
+      await provider.syncAccount(a.id, {
+        principal: principal(userId),
+        requestId: `correct-${step}`,
+      });
+    }
+    const db = database.db;
+    expect(
+      await db.query.financeTransactions.findFirst({
+        where: eq(financeTransactions.id, corrected.id),
+      }),
+    ).toMatchObject({
+      amount: Math.abs(row.amount) * 100,
+      providerTransactionId: row.transactionId,
+      needsReview: true,
+    });
+    expect(
+      await db.query.financeReimbursements.findFirst({
+        where: eq(financeReimbursements.id, claim.id),
+      }),
+    ).toMatchObject({
+      receivedAmount: 0,
+      status: change === "expense" ? "needs_input" : "expected",
+      revision: 2,
+    });
+    expect(
+      await db.query.financeTransactionAllocations.findFirst({
+        where: eq(financeTransactionAllocations.id, allocation.id),
+      }),
+    ).toMatchObject({ state: change === "expense" ? "invalidated" : "active" });
+    expect(
+      await db.query.financeReimbursementMatches.findMany({
+        where: eq(financeReimbursementMatches.userId, userId),
+      }),
+    ).toEqual([]);
+    expect(
+      await db.query.financeReviewCases.findMany({
+        where: eq(financeReviewCases.transactionId, corrected.id),
+      }),
+    ).toMatchObject([{ status: "open", reason: "amount_changed" }]);
+    expect(
+      await db.query.attentionItems.findMany({ where: eq(attentionItems.userId, userId) }),
+    ).toHaveLength(1);
+    expect(
+      await db.query.auditEvents.findMany({ where: eq(auditEvents.entityId, claim.id) }),
+    ).toMatchObject([
+      { action: "finance.reimbursement_bank_correction", before: { receipts: [{ amount: 900 }] } },
+    ]);
+  });
+
+  it("retires the refund when a modified credit exceeds the purchase, retaining both original IDs", async () => {
+    const { accounts, userId } = await fixture({ accountCount: 1 });
+    const a = accounts[0];
+    if (!a?.providerAccountId) throw new Error("Missing account");
+    const shared = {
+      userId,
+      accountId: a.id,
+      merchant: "Vendor",
+      transactionDate: "2026-08-13",
+      currencyCode: "USD",
+      amount: 900,
+    };
+    const [expense, credit] = await database.db
+      .insert(financeTransactions)
+      .values([
+        { ...shared, direction: "expense", providerTransactionId: "purchase" },
+        { ...shared, direction: "income", providerTransactionId: "refund" },
+      ])
+      .returning();
+    if (!expense || !credit) throw new Error("Missing activity");
+    const event = await database.db.transaction((tx) =>
+      linkLedgerTransactions(
+        tx,
+        {
+          userId,
+          actorId: userId,
+          actorType: "user",
+          requestId: crypto.randomUUID(),
+          canMutate: true,
+          canSelfApprove: false,
+          bypassEnabled: false,
+        },
+        {
+          transactionIds: [expense.id, credit.id],
+          relationship: "refund",
+          rationale: "Item returned",
+        },
+        now,
+      ),
+    );
+    const snapshots = [remoteAccount(a.providerAccountId)];
+    const row = {
+      accountId: a.providerAccountId,
+      amount: -30,
+      currencyCode: "USD",
+      date: shared.transactionDate,
+      merchantName: "Vendor",
+      name: "Vendor",
+      pending: false,
+      pendingTransactionId: null,
+      personalFinanceCategory: null,
+      transactionId: "refund",
+    };
+    for (const step of [1, 2]) {
+      await service(
+        plaid({
+          getAccounts: async () => snapshots,
+          syncTransactions: async () => ({ ...emptyPage(`refund-${step}`), modified: [row] }),
+        }),
+      ).syncAccount(a.id, { principal: principal(userId), requestId: `refund-${step}` });
+    }
+    expect(await activeLinks(database.db, userId, [expense.id, credit.id])).toEqual([]);
+    expect(
+      await database.db.query.financeTransactions.findFirst({
+        where: eq(financeTransactions.id, expense.id),
+      }),
+    ).toMatchObject({ needsReview: true, reconciliationStatus: "not_applicable" });
+    expect(
+      await database.db.query.financeTransactions.findFirst({
+        where: eq(financeTransactions.id, credit.id),
+      }),
+    ).toMatchObject({ amount: 3000, needsReview: true, reconciliationStatus: "not_applicable" });
+    expect(
+      await database.db.query.auditEvents.findMany({
+        where: eq(auditEvents.entityId, event.economicEventId),
+      }),
+    ).toMatchObject([
+      {
+        action: "finance.relationship_retired",
+        after: { reason: "provider_corrected", corrected: [credit.id] },
+      },
+    ]);
+  });
+  it.each([
+    "expense_first",
+    "credit_first",
+    "same_page",
+  ] as const)("releases each receipt once when both sides disappear (%s)", async (order) => {
+    const { a, b, userId, claim } = await matchedBankReceipt();
+    if (!a.providerAccountId || !b.providerAccountId) throw new Error("Missing accounts");
+    const accounts = [remoteAccount(a.providerAccountId), remoteAccount(b.providerAccountId)];
+    const expense = { transactionId: "source-expense" },
+      credit = { transactionId: "credit" };
+    const pages =
+      order === "same_page"
+        ? [[expense, credit]]
+        : order === "expense_first"
+          ? [[expense], [credit]]
+          : [[credit], [expense]];
+    for (const [index, removed] of pages.entries()) {
+      for (const retry of [1, 2]) {
+        await service(
+          plaid({
+            getAccounts: async () => accounts,
+            syncTransactions: async () => ({ ...emptyPage(`removed-${index}-${retry}`), removed }),
+          }),
+        ).syncAccount(a.id, { principal: principal(userId), requestId: crypto.randomUUID() });
+        expect(
+          await database.db.query.financeReimbursementMatches.findMany({
+            where: eq(financeReimbursementMatches.userId, userId),
+          }),
+        ).toEqual([]);
+      }
+    }
+    expect(
+      await database.db.query.financeReimbursements.findFirst({
+        where: eq(financeReimbursements.id, claim.id),
+      }),
+    ).toMatchObject({
+      receivedAmount: 0,
+      status: "needs_input",
+      revision: order === "credit_first" ? 3 : 2,
+    });
+    const changes = await database.db.query.auditEvents.findMany({
+      where: eq(auditEvents.entityId, claim.id),
+    });
+    expect(changes.filter((row) => row.before?.receivedAmount === 900)).toMatchObject([
+      { action: "finance.reimbursement_bank_removal", before: { receipts: [{ amount: 900 }] } },
+    ]);
+  });
+
+  it("retires a matched bank credit once while importing a sibling purchase and preserving its evidence", async () => {
+    const { a, b, userId, item, credit, claim } = await matchedBankReceipt();
+    if (!a.providerAccountId || !b.providerAccountId) throw new Error("Missing accounts");
     const snapshots = [remoteAccount(a.providerAccountId), remoteAccount(b.providerAccountId)];
     const purchase = {
       accountId: b.providerAccountId,

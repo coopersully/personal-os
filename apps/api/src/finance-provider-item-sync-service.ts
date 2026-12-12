@@ -39,10 +39,7 @@ import {
 } from "./connector-sync-health.js";
 import { AppError } from "./errors.js";
 import { financeAccountKindFromProviderType } from "./finance/account-semantics.js";
-import {
-  cardPurposeReviewReason,
-  reconcileCardPurposeReviews,
-} from "./finance/card-purpose-review.js";
+import { reconcileCardPurposeReviews } from "./finance/card-purpose-review.js";
 import {
   type FinanceRefreshDispatch,
   pendingFinanceRefreshSql,
@@ -51,7 +48,11 @@ import {
 import { guardFinanceExecutionTransaction } from "./finance/execution-owner-guard.js";
 import { refreshInstitutionBranding } from "./finance/institution-branding.js";
 import { providerHistoryGaps } from "./finance/provider-history-gaps.js";
-import { retireBankTransactions } from "./finance/provider-removal.js";
+import {
+  invalidateBankSettlements,
+  retireBankTransactions,
+  UnrepairedBankSplitError,
+} from "./finance/provider-removal.js";
 import { lockReimbursementTopology } from "./finance-reimbursement-locks.js";
 import { decryptJson } from "./security.js";
 import type { Principal, RequestLog } from "./types.js";
@@ -750,14 +751,31 @@ export function createFinanceProviderItemSyncService(options: Options) {
           : [];
         const allocationAmountChanged =
           existing !== undefined && existing.amount !== projectedAmount;
-        const invalidateBreakdown = allocationAmountChanged && activeAllocations.length > 1;
+        const direction = providerDirection(remote);
+        const settlementChanged =
+          existing &&
+          (allocationAmountChanged ||
+            existing.pending !== remote.pending ||
+            existing.currencyCode !== normalizedCurrencyCode(remote.currencyCode) ||
+            (existing.providerDirection ?? existing.direction) !== direction);
+        const correction =
+          existing && settlementChanged
+            ? await invalidateBankSettlements(
+                tx,
+                existing,
+                activeAllocations.map((row) => row.id),
+                now(),
+              )
+            : null;
+        const invalidateBreakdown =
+          correction?.invalidateAllocation ||
+          (allocationAmountChanged && activeAllocations.length > 1);
         const protectedTransaction =
           existing &&
           existing.categoryDecidedAt !== null &&
           (existing.categorySource === "user" || existing.categorySource === "agent")
             ? existing
             : null;
-        const direction = providerDirection(remote);
         const previousDirection =
           protectedTransaction?.providerDirection ??
           (protectedTransaction?.direction === "expense" ||
@@ -768,6 +786,20 @@ export function createFinanceProviderItemSyncService(options: Options) {
           protectedTransaction !== null &&
           previousDirection !== null &&
           previousDirection !== direction;
+        // Replaying a high-confidence category must not silently hide
+        // a correction (or another review) the owner hasn't resolved.
+        const needsReview =
+          !!correction ||
+          invalidateBreakdown ||
+          (protectedTransaction
+            ? signChanged || protectedTransaction.needsReview
+            : prepared.isTransfer || prepared.needsReview) ||
+          (existing?.needsReview
+            ? sql<boolean>`exists (select 1 from ${financeReviewCases}
+                where ${financeReviewCases.userId} = ${existing.userId}
+                and ${financeReviewCases.transactionId} = ${existing.id}
+                and ${financeReviewCases.status} in ('open', 'deferred'))`
+            : false);
         const [projected] = await tx
           .insert(financeTransactions)
           .values({
@@ -813,38 +845,37 @@ export function createFinanceProviderItemSyncService(options: Options) {
                 ? protectedTransaction.categorySource
                 : prepared.categorySource,
               currencyCode: normalizedCurrencyCode(remote.currencyCode),
-              direction: protectedTransaction
-                ? signChanged && protectedTransaction.direction !== "transfer"
-                  ? direction
-                  : protectedTransaction.direction
-                : direction,
+              direction:
+                protectedTransaction && !correction
+                  ? signChanged && protectedTransaction.direction !== "transfer"
+                    ? direction
+                    : protectedTransaction.direction
+                  : direction,
               merchant: prepared.merchant,
               merchantId: lookups.merchantId,
-              needsReview:
-                invalidateBreakdown ||
-                (protectedTransaction
-                  ? signChanged || protectedTransaction.needsReview
-                  : prepared.isTransfer || prepared.needsReview),
+              needsReview,
               pending: remote.pending,
               pendingTransactionId: remote.pendingTransactionId,
               providerCategory: remote.personalFinanceCategory?.primary ?? null,
               providerCategoryConfidence: remote.personalFinanceCategory?.confidenceLevel ?? null,
               providerCategoryDetailed: remote.personalFinanceCategory?.detailed ?? null,
               providerDirection: direction,
-              reconciliationStatus: protectedTransaction
-                ? protectedTransaction.reconciliationStatus
-                : prepared.isTransfer
-                  ? "candidate"
-                  : "not_applicable",
+              reconciliationStatus:
+                protectedTransaction && !correction
+                  ? protectedTransaction.reconciliationStatus
+                  : prepared.isTransfer
+                    ? "candidate"
+                    : "not_applicable",
               transactionDate: remote.date,
-              transferGroupId: protectedTransaction ? protectedTransaction.transferGroupId : null,
+              transferGroupId:
+                protectedTransaction && !correction ? protectedTransaction.transferGroupId : null,
               updatedAt: now(),
             },
             target: [financeTransactions.accountId, financeTransactions.providerTransactionId],
           })
           .returning({ id: financeTransactions.id });
         if (!projected) throw new AppError("conflict", "The provider transaction was not saved.");
-        if (allocationAmountChanged && activeAllocations.length === 1) {
+        if (!invalidateBreakdown && allocationAmountChanged && activeAllocations.length === 1) {
           await tx
             .update(financeTransactionAllocations)
             .set({
@@ -863,22 +894,25 @@ export function createFinanceProviderItemSyncService(options: Options) {
                 eq(financeTransactionAllocations.state, "active"),
               ),
             );
+        }
+        if (invalidateBreakdown || correction) {
           const [openReview] = await tx
             .select({ id: financeReviewCases.id })
             .from(financeReviewCases)
             .where(
               and(
                 eq(financeReviewCases.transactionId, projected.id),
-                eq(financeReviewCases.status, "open"),
-                ne(financeReviewCases.reason, cardPurposeReviewReason),
+                inArray(financeReviewCases.status, ["open", "deferred"]),
+                eq(financeReviewCases.reason, "amount_changed"),
               ),
             )
             .for("update")
             .limit(1);
           if (!openReview) {
             await tx.insert(financeReviewCases).values({
-              rationale:
-                "The provider changed a split transaction amount. Review the archived allocation evidence and set a new exact breakdown.",
+              rationale: correction
+                ? "The bank changed a transaction used in a payment or reimbursement. Check its amount, direction and linked records."
+                : "The provider changed a split transaction amount. Review the archived allocation evidence and set a new exact breakdown.",
               reason: "amount_changed",
               status: "open",
               transactionId: projected.id,
@@ -886,7 +920,7 @@ export function createFinanceProviderItemSyncService(options: Options) {
             });
           }
         }
-        if (signChanged && existing) {
+        if (signChanged && existing && !correction) {
           const [review] = await tx
             .select()
             .from(financeReviewCases)
@@ -894,7 +928,7 @@ export function createFinanceProviderItemSyncService(options: Options) {
               and(
                 eq(financeReviewCases.transactionId, existing.id),
                 inArray(financeReviewCases.status, ["deferred", "open"]),
-                ne(financeReviewCases.reason, cardPurposeReviewReason),
+                eq(financeReviewCases.reason, "refund_or_reversal"),
               ),
             )
             .orderBy(desc(financeReviewCases.updatedAt))
@@ -1195,6 +1229,17 @@ export function createFinanceProviderItemSyncService(options: Options) {
     const failedAt = now();
     const invalidCursorReported = failureIsInvalidCursor(input.error);
     let failure = classifyConnectorSyncFailure(input.error, "plaid");
+    // Preserve the cursor and use normal operator backoff. The next retry
+    // applies this page after scripts/finance-ledger-repair.ts converts it.
+    if (input.error instanceof UnrepairedBankSplitError)
+      failure = {
+        ...failure,
+        category: "rejected",
+        code: "finance_unrepaired_split",
+        message:
+          "A previous split needs review before bank updates can continue. Contact support to check the split.",
+        recovery: "operator",
+      };
     let nextSyncAt: Date | null = null;
     await db.transaction(async (tx) => {
       await assertMaintenanceClaim(tx, input.context);

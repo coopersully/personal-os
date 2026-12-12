@@ -11,6 +11,7 @@ vi.mock("react", async () => {
 const h = vi.hoisted(() => ({
   props: {} as Record<string, unknown>,
   platform: { OS: "ios" },
+  descendant: false,
   keyboardTop: 500,
   viewportBottom: 700,
   inputTop: 480,
@@ -51,6 +52,7 @@ vi.mock("react-native", async () => {
       h.props = props;
       useImperativeHandle(ref, () => ({
         getNativeScrollRef: () => ({
+          contains: () => h.descendant,
           measureInWindow: measure(viewportTop, h.viewportBottom - viewportTop),
         }),
         scrollTo: h.scrollTo,
@@ -66,6 +68,7 @@ const dispatch = (name: string, event = {}) => {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  h.descendant = false;
   h.platform.OS = "ios";
   h.keyboardTop = 500;
   h.viewportBottom = 700;
@@ -130,4 +133,28 @@ it("keeps the Android numeric field above the resized footer and rechecks the ne
   dispatch("onBlur");
   dispatch("onContentSizeChange");
   expect(h.scrollTo).toHaveBeenCalledTimes(2);
+});
+
+it("rechecks the focused descendant after the native layout settles and respects manual scrolling", () => {
+  vi.useFakeTimers();
+  try {
+    render(<KeyboardScrollView />);
+    h.reveal?.();
+    vi.advanceTimersByTime(200);
+    expect(h.scrollTo).not.toHaveBeenCalled();
+    h.descendant = true;
+    h.inputTop = 396;
+    h.reveal?.();
+    expect(h.scrollTo).not.toHaveBeenCalled();
+    h.viewportBottom = 420;
+    vi.advanceTimersByTime(200);
+    expect(h.scrollTo).toHaveBeenCalledWith({ y: 44, animated: true });
+    h.reveal?.();
+    dispatch("onScrollBeginDrag");
+    vi.advanceTimersByTime(200);
+    expect(h.scrollTo).toHaveBeenCalledTimes(2);
+  } finally {
+    cleanup();
+    vi.useRealTimers();
+  }
 });

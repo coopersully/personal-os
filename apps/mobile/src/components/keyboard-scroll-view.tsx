@@ -15,6 +15,7 @@ export function KeyboardScrollView({
   const focused = useRef<ReturnType<typeof TextInput.State.currentlyFocusedInput>>(null);
   const offset = useRef(0);
   const measured = useRef(0);
+  const settle = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const revealFocusedInput = useCallback(() => {
     const request = ++measured.current;
@@ -48,13 +49,32 @@ export function KeyboardScrollView({
     });
   }, []);
 
+  const afterResize = useCallback(() => {
+    if (!Keyboard.metrics()) return;
+    // On iOS the native text selection can scroll again after the parent has
+    // laid out its footer. Re-read the focused descendant after that animation.
+    const native = scroll.current?.getNativeScrollRef();
+    const input = TextInput.State.currentlyFocusedInput();
+    if (
+      input &&
+      native &&
+      "contains" in native &&
+      typeof native.contains === "function" &&
+      native.contains(input)
+    )
+      focused.current = input;
+    revealFocusedInput();
+    if (settle.current) clearTimeout(settle.current);
+    settle.current = setTimeout(revealFocusedInput, 180);
+  }, [revealFocusedInput]);
   useEffect(() => {
-    // A keyboard-avoiding parent provides the inset for pages with a fixed footer.
-    if (Platform.OS !== "android" && (Platform.OS !== "ios" || automaticallyAdjustKeyboardInsets))
-      return;
-    const show = Keyboard.addListener("keyboardDidShow", revealFocusedInput);
-    return () => show.remove();
-  }, [automaticallyAdjustKeyboardInsets, revealFocusedInput]);
+    if (Platform.OS !== "ios" && Platform.OS !== "android") return;
+    const show = Keyboard.addListener("keyboardDidShow", afterResize);
+    return () => {
+      show.remove();
+      if (settle.current) clearTimeout(settle.current);
+    };
+  }, [afterResize]);
 
   return (
     <ScrollView
@@ -62,6 +82,11 @@ export function KeyboardScrollView({
       keyboardShouldPersistTaps="handled"
       scrollEventThrottle={16}
       {...props}
+      onScrollBeginDrag={(event) => {
+        if (settle.current) clearTimeout(settle.current);
+        measured.current++;
+        props.onScrollBeginDrag?.(event);
+      }}
       ref={scroll}
       automaticallyAdjustKeyboardInsets={automaticallyAdjustKeyboardInsets}
       onScroll={(event) => {
@@ -73,7 +98,7 @@ export function KeyboardScrollView({
         onContentSizeChange?.(width, height);
       }}
       onLayout={(event) => {
-        revealFocusedInput();
+        if (Platform.OS === "ios" || Platform.OS === "android") afterResize();
         onLayout?.(event);
       }}
       onFocus={(event) => {
@@ -85,6 +110,8 @@ export function KeyboardScrollView({
         onFocus?.(event);
       }}
       onBlur={(event) => {
+        if (settle.current) clearTimeout(settle.current);
+        measured.current++;
         focused.current = null;
         onBlur?.(event);
       }}

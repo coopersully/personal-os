@@ -11,6 +11,7 @@ const h = vi.hoisted(() => ({
     listScheduleProposals: vi.fn(),
     listDecisionDeferrals: vi.fn(),
     answerScheduleProposal: vi.fn(),
+    getScheduleProposal: vi.fn(),
     undoScheduleProposal: vi.fn(),
     listTaskWorkspace: vi.fn(),
     updateTask: vi.fn(),
@@ -31,6 +32,7 @@ function mount() {
 }
 beforeEach(() => {
   vi.clearAllMocks();
+  h.api.getScheduleProposal.mockResolvedValue({ status: "declined" });
   h.api.getTasksHostSetup.mockResolvedValue({ schedules: [{ state: "active" }] });
   h.api.listDecisionDeferrals.mockResolvedValue({
     deferred: [{ id: "later", workspace: "tasks", revision: "1" }],
@@ -62,6 +64,7 @@ it("shows one non-deferred schedule at a time and offers Undo on Skip", async ()
   await waitFor(() => expect(h.api.undoScheduleProposal).toHaveBeenCalledWith("tasks", "first"));
 });
 it("keeps a rejected schedule visible and reports a single error", async () => {
+  h.api.getScheduleProposal.mockResolvedValue({ status: "pending" });
   h.api.answerScheduleProposal.mockRejectedValueOnce(new Error("busy"));
   mount();
   await screen.findByText("first");

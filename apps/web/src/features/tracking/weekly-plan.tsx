@@ -1,4 +1,9 @@
-import { addLocalDays, localDateAt, localDateTimeToUtc, type Task } from "@personal-os/domain";
+import {
+  applyScheduleDecision,
+  planningMornings,
+  readManualPlan,
+} from "@personal-os/api-client/decisions";
+import type { Task } from "@personal-os/domain";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRef, useState } from "react";
 import { Link } from "react-router-dom";
@@ -20,10 +25,7 @@ export function WeeklyPlan({
   const client = useQueryClient();
   const [pending, setPending] = useState(false);
   const lock = useRef(false);
-  const now = new Date();
-  const today = localDateAt(now, timeZone);
-  const first = localDateTimeToUtc(today, 540, timeZone) <= now ? addLocalDays(today, 1) : today;
-  const until = localDateTimeToUtc(addLocalDays(first, 7), 0, timeZone).toISOString();
+  const { days, until } = planningMornings(new Date(), timeZone);
   const key = ["weekly-plan", occurrenceId, until];
   const plan = useQuery({
     queryKey: key,
@@ -46,21 +48,7 @@ export function WeeklyPlan({
           ),
         };
       }
-      const page = await api.listTaskWorkspace({
-        view: "all",
-        kind: "task",
-        status: "open",
-        reserved: "none",
-        sort: "auto",
-        limit: 50,
-        dueBefore: until,
-      });
-      return {
-        agent: false as const,
-        tasks: page.items.flatMap((item) =>
-          item.kind === "task" && !item.readOnly ? [item.record] : [],
-        ),
-      };
+      return { agent: false as const, tasks: await readManualPlan(api, until) };
     },
   });
   type Undo = () => Promise<unknown>;
@@ -112,7 +100,11 @@ export function WeeklyPlan({
     if (!card) return <p>Nothing left to plan.</p>;
     const answer = (choice: "accept" | "decline") =>
       void run(choice === "accept" ? "Task scheduled" : "Skipped", async () => {
-        await api.answerScheduleProposal("tasks", card.id, choice);
+        if (
+          (await applyScheduleDecision(api, { workspace: "tasks", id: card.id }, choice)) !==
+          "applied"
+        )
+          throw Error("Unconfirmed schedule");
         return () => api.undoScheduleProposal("tasks", card.id);
       });
     const format = new Intl.DateTimeFormat(undefined, {
@@ -159,8 +151,7 @@ export function WeeklyPlan({
       {plan.data.tasks.map((task) => (
         <fieldset key={task.id} disabled={busy} className="flex flex-wrap gap-2">
           <legend>{task.title}</legend>
-          {Array.from({ length: 7 }, (_, index) => {
-            const date = localDateTimeToUtc(addLocalDays(first, index), 540, timeZone);
+          {days.map((date) => {
             return (
               <Button
                 type="button"

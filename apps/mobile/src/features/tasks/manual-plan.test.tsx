@@ -63,7 +63,7 @@ it("lists this week's unreserved tasks with the next seven days to tap", async (
   expect(screen.queryByText("Shared")).toBeNull();
   expect(h.list).toHaveBeenCalledWith(
     expect.objectContaining({
-      dueBefore: "2026-12-14T06:00:00.000Z",
+      dueBefore: "2026-12-14T05:59:59.999Z",
       status: "open",
       kind: "task",
       reserved: "none",
@@ -99,4 +99,11 @@ it("stays plain when nothing is left to plan or the read fails", async () => {
   h.list.mockRejectedValue(Error("offline"));
   view();
   await waitFor(() => expect(screen.getByText("Tasks are unavailable right now.")).toBeVisible());
+});
+
+it("continues past read-only pages to find a reservable task", async () => {
+  h.list.mockResolvedValueOnce({ items: [task("b", "Shared", true)], nextCursor: "next" });
+  view();
+  expect(await screen.findByText("Book dentist")).toBeVisible();
+  expect(h.list).toHaveBeenLastCalledWith(expect.objectContaining({ cursor: "next" }));
 });

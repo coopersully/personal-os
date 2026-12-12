@@ -158,6 +158,7 @@ describe.sequential("private native Finance delivery", () => {
     await service().dispatch();
     const payload = transport.mock.calls[0]?.[0].payload;
     if (!payload) throw new Error("Expected a Mail reply notification");
+    expect(payload.aps["filter-criteria"]).toBe("mail.agent");
     expect(JSON.stringify(payload)).not.toContain("Private reply");
     expect(await service().resolve(principal, payload.eventId, input.installationId)).toMatchObject(
       { destination: "mail_chat" },
@@ -193,7 +194,7 @@ describe.sequential("private native Finance delivery", () => {
     expect(payload).toMatchObject({
       kind: "mail",
       audience: registered.audience,
-      aps: { alert: { body: "Your inbox summary is ready." } },
+      aps: { alert: { body: "Your inbox summary is ready." }, "filter-criteria": "mail.summary" },
     });
     expect(JSON.stringify(payload)).not.toContain("private summary");
     if (!payload) throw new Error("Expected a Mail notification");
@@ -230,7 +231,7 @@ describe.sequential("private native Finance delivery", () => {
     expect(JSON.stringify(stored)).not.toContain(input.token);
     await service().dispatch();
     expect(transport).toHaveBeenCalledTimes(1);
-    expect(transport.mock.calls[0]).toBeDefined();
+    expect(transport.mock.calls[0]?.[0].payload.aps["filter-criteria"]).toBe("finance");
     expect(await service().resolve(principal, source.id, input.installationId)).toMatchObject({
       audience: first.audience,
       destination: "finance_attention",

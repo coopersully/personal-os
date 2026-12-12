@@ -292,7 +292,9 @@ distinguishes runtime execution evidence, provider simulations, semantic equival
 
 The canonical Inbox (`get_finance_inbox`, `answer_finance_review`) and complete budget
 (`get_finance_budget`, `create_finance_budget`, `revise_finance_budget`, `approve_finance_budget`)
-are shared with **Finances → Review** and **Plan**. Canonical results report their outcome,
+are shared with **Finances → Review** and **Plan**. Each `create_finance_budget` line may carry a
+plain-words `description` (its reason) and a `group` (`fixed`, `flexible` or `saving`); iPhone setup
+shows a proposed budget an agent made during onboarding and offers to continue it. Canonical results report their outcome,
 changes, remaining work, disclosures, and next question or action. Older stewardship action
 APIs retain `applied`, `pending_review`, and `needs_input` dispositions; their queued
 approval/dismissal controls remain in the portal's **Older questions and approvals** disclosure.

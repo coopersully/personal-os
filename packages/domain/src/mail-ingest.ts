@@ -59,6 +59,29 @@ export type MailMessageIngestedConsumer = {
   onMailMessageIngested(event: MailMessageIngestedEvent): Promise<void>;
 };
 
+/**
+ * The authserv-ids each provider stamps on the Authentication-Results it adds at delivery. Only
+ * these are believed. Generic IMAP and Microsoft have no fixed name, so their verdicts stay
+ * `unknown` unless the account's own server name is supplied.
+ */
+export const MAIL_TRUSTED_AUTHSERV_IDS: Readonly<
+  Partial<Record<MailIngestProvider, readonly string[]>>
+> = {
+  google: ["mx.google.com"],
+  icloud: ["icloud.com"],
+};
+
+/** A message's DKIM, SPF and DMARC verdicts, believing only its provider's own stamp. */
+export function mailProviderAuthentication(
+  provider: MailIngestProvider,
+  headers: readonly string[] | undefined,
+  authservIds?: readonly string[],
+): MailMessageAuthentication {
+  return parseMailAuthenticationResults(headers ?? [], {
+    authservIds: MAIL_TRUSTED_AUTHSERV_IDS[provider] ?? authservIds ?? [],
+  });
+}
+
 const UNKNOWN_AUTHENTICATION: MailMessageAuthentication = {
   dkim: "unknown",
   dmarc: "unknown",
@@ -68,23 +91,24 @@ const UNKNOWN_AUTHENTICATION: MailMessageAuthentication = {
 type Method = "dkim" | "spf" | "dmarc";
 
 /**
- * Reads DKIM, SPF and DMARC verdicts from `Authentication-Results` headers (RFC 8601).
+ * Reads DKIM, SPF and DMARC verdicts from `Authentication-Results` headers (RFC 8601), given in
+ * message order (topmost first).
  *
  * Only headers stamped by the receiving provider are trusted, because a sender can forge its own
- * Authentication-Results. With `authservIds`, a header naming another authentication service
- * (or not a subdomain of one) is ignored. Without them, only headers sharing the topmost
- * header's authserv-id are trusted: the receiving server prepends its own result last, so it is
- * listed first. Without any trusted header every verdict is `unknown`. Several
- * results for one method resolve to `pass` when any passes; otherwise the first observed verdict
- * wins. `alignedDomain` is the DMARC `header.from` domain when DMARC passes.
+ * Authentication-Results lower in the message, even with the provider's authserv-id. A header
+ * counts only when its authserv-id is one of `authservIds` (or a subdomain of one); with none
+ * configured every verdict is `unknown`, so a server whose stamp nohmi can't recognize is never
+ * believed. For each method only the topmost trusted header that reports it is read, and a later
+ * header never upgrades it. Several results for one method in that header (one per DKIM
+ * signature) resolve to `pass` when any passes; otherwise the first verdict wins.
+ * `alignedDomain` is the DMARC `header.from` domain when that DMARC result passes.
  */
 export function parseMailAuthenticationResults(
   headers: readonly string[],
   options: { authservIds?: readonly string[] } = {},
 ): MailMessageAuthentication {
-  const trusted = (options.authservIds ?? headers.slice(0, 1).map(authservIdOf)).map((id) =>
-    (id ?? "").toLowerCase(),
-  );
+  const trusted = (options.authservIds ?? []).map((id) => id.trim().toLowerCase()).filter(Boolean);
+  if (!trusted.length) return { ...UNKNOWN_AUTHENTICATION };
   const verdicts: Partial<Record<Method, MailAuthenticationVerdict>> = {};
   let alignedDomain: string | undefined;
   let sawHeader = false;
@@ -96,13 +120,16 @@ export function parseMailAuthenticationResults(
     const separator = header.indexOf(";");
     const authservId = authservIdOf(header);
     if (!authservId) continue;
-    if (!trusted.some((id) => id && (authservId === id || authservId.endsWith(`.${id}`)))) continue;
+    if (!trusted.some((id) => authservId === id || authservId.endsWith(`.${id}`))) continue;
     sawHeader = true;
     if (separator === -1) continue;
+    // Methods an earlier trusted header already settled stay as that header said.
+    const settled = new Set(Object.keys(verdicts) as Method[]);
     for (const clause of header.slice(separator + 1).split(";")) {
       const match = /^\s*(dkim|spf|dmarc)\s*=\s*([a-z]+)/i.exec(clause);
       if (!match) continue;
       const method = match[1]?.toLowerCase() as Method;
+      if (settled.has(method)) continue;
       const verdict = normalizeVerdict(match[2] ?? "");
       const current = verdicts[method];
       if (current === undefined || (verdict === "pass" && current !== "pass")) {

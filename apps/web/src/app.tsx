@@ -399,6 +399,7 @@ import {
   type WorkspaceSettingsActions,
 } from "./features/settings/agent-access.js";
 import { ImapConnectDialog } from "./features/settings/imap-connect-dialog.js";
+import { memorySettingsSection } from "./features/settings/manifest.js";
 import { ProfileChoice } from "./features/settings/profile-choice.js";
 import { ProfileInlineField } from "./features/settings/profile-inline-field.js";
 import { ProfileRow, ProfileSection } from "./features/settings/profile-rows.js";
@@ -422,7 +423,7 @@ import {
   commitmentRange,
   scopedCommitments,
 } from "./features/today/commitment-scope";
-import { BrowserRitual } from "./features/tracking/browser-ritual.js";
+import { DueRitualCard } from "./features/tracking/due-ritual-card.js";
 import type { SearchAction } from "./features/workspace-search/catalog.js";
 import { WorkspaceFinder } from "./features/workspace-search/search.js";
 import { useWorkspacePreferences } from "./features/workspace-settings/preferences.js";
@@ -504,6 +505,9 @@ const DesktopDownloads = lazyPage(() =>
 );
 const FinanceSettings = lazyPage(() =>
   import("./features/finances/settings.js").then((module) => module.FinanceSettings),
+);
+const MemoryPage = lazyPage(() =>
+  import("./features/knowledge/page.js").then((module) => module.MemoryPage),
 );
 const TasksWorkspacePage = lazyPage(() =>
   import("./features/tasks/workspace-page.js").then((module) => module.TasksWorkspacePage),
@@ -767,12 +771,7 @@ function AuthenticatedExperience({ user }: { user: User }) {
   if (user.setup.status === "not_started" || user.setup.status === "in_progress") {
     return <Navigate replace to="/setup" />;
   }
-  const content = (
-    <>
-      <AuthenticatedApp user={user} />
-      {!isTauri() ? <BrowserRitual key={user.id} userId={user.id} /> : null}
-    </>
-  );
+  const content = <AuthenticatedApp user={user} />;
   return expo ? expo.wrap(user, content) : content;
 }
 
@@ -2600,6 +2599,16 @@ function WorkspaceMenuItem({
   );
 }
 
+/** After the Today ritual card leaves, focus returns to the page content, never the body. */
+function focusTodayContent() {
+  const main = document.getElementById("main-content");
+  if (!main) return;
+  // Focusable only while focus is placed here, so a mouse click never focuses <main>.
+  main.tabIndex = -1;
+  main.addEventListener("blur", () => main.removeAttribute("tabindex"), { once: true });
+  main.focus({ preventScroll: true });
+}
+
 function TodayPage({
   brief,
   calendars,
@@ -2815,6 +2824,7 @@ function TodayPage({
     return (
       <>
         {feedback}
+        <DueRitualCard key={user.id} userId={user.id} onSettled={focusTodayContent} />
         <DemoCardDashboard
           key={user.id}
           userId={user.id}
@@ -2829,6 +2839,7 @@ function TodayPage({
   return (
     <div className="today-layout" data-page="today">
       {feedback}
+      <DueRitualCard key={user.id} userId={user.id} onSettled={focusTodayContent} />
       {schedule}
       {tasks}
     </div>
@@ -6076,6 +6087,7 @@ type SettingsSectionId =
   | "invitations"
   | "mail"
   | "motives"
+  | "memory"
   | "profile"
   | "reviews"
   | "sessions"
@@ -6120,6 +6132,7 @@ const settingsNavigation: Array<{
   {
     label: "Personal",
     items: [
+      memorySettingsSection,
       { icon: TargetIcon, id: "goals", label: "Goals & Motives" },
       { icon: SparklesIcon, id: "rituals", label: "Rituals" },
     ],
@@ -6371,6 +6384,7 @@ function SettingsPageContent({
       }
     >
       <FinanceRecoveryReturn />
+      {section === "memory" ? <MemoryPage ownerId={user.id} /> : null}
       {section === "mail" ? (
         <div className="settings-stack">
           <WorkspacePreferencesSection workspace="mail" />
@@ -6461,7 +6475,7 @@ function SettingsPageContent({
         <RitualSettings view="morning" content="checklist" timeZone={user.planningTimezone} />
       ) : null}
       {section === "ritual-evening" ? (
-        <RitualSettings view="night" content="checklist" timeZone={user.planningTimezone} />
+        <RitualSettings view="evening" content="checklist" timeZone={user.planningTimezone} />
       ) : null}
       {section === "ritual-history" ? (
         <RitualSettings view="history" timeZone={user.planningTimezone} />

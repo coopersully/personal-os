@@ -9,7 +9,7 @@ import {
   type MailMessageIngestedEvent,
   mailIngestTextBody,
   mailMessageIngestedEventSchema,
-  parseMailAuthenticationResults,
+  mailProviderAuthentication,
 } from "@personal-os/domain";
 import { and, eq, inArray, lt, sql } from "drizzle-orm";
 
@@ -20,17 +20,10 @@ export const MAIL_INGEST_OUTBOX_RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
 export const MAIL_INGEST_CLAIM_LEASE_MS = 5 * 60 * 1000;
 export const MAIL_INGEST_CONSUMER_TIMEOUT_MS = 30_000;
 export const MAIL_INGEST_MAX_ATTEMPTS = 10;
+/** Lease time kept back so the last row's fenced write lands before the claim can expire. */
+export const MAIL_INGEST_CLAIM_MARGIN_MS = 30_000;
 const RETRY_DELAYS_MS = [60_000, 5 * 60_000, 15 * 60_000, 60 * 60_000] as const;
 const PRUNE_BATCH = 1_000;
-
-/**
- * Only authentication results stamped by the receiving provider are trusted. Generic IMAP has no
- * fixed service name, so the parser trusts the topmost header's authserv-id.
- */
-const TRUSTED_AUTHSERV_IDS: Partial<Record<MailIngestProvider, readonly string[]>> = {
-  google: ["mx.google.com"],
-  icloud: ["icloud.com"],
-};
 
 const NON_INBOUND_ROLES = new Set<MailboxRole>(["sent", "drafts", "spam", "trash"]);
 
@@ -72,6 +65,8 @@ export function isInboundMailMessage(input: {
 export function buildMailMessageIngestedEvent(input: {
   accountAddress: string | null;
   accountId: string;
+  /** The receiving server's authserv-id(s), for a provider nohmi has no fixed name for. */
+  authservIds?: readonly string[];
   message: IngestCandidateMessage;
   messageId: string;
   ownerId: string;
@@ -90,12 +85,12 @@ export function buildMailMessageIngestedEvent(input: {
     .trim()
     .toLowerCase();
   const name = input.message.from.name?.trim();
-  const trusted = TRUSTED_AUTHSERV_IDS[input.provider];
   return mailMessageIngestedEventSchema.parse({
     accountId: input.accountId,
-    authentication: parseMailAuthenticationResults(
-      input.message.authenticationResults ?? [],
-      trusted ? { authservIds: trusted } : {},
+    authentication: mailProviderAuthentication(
+      input.provider,
+      input.message.authenticationResults,
+      input.authservIds,
     ),
     ...(deliveredTo ? { deliveredTo: deliveredTo.slice(0, 512) } : {}),
     from: {
@@ -190,9 +185,21 @@ export async function drainMailIngestOutbox(input: {
   result.pruned = await pruneMailIngestOutbox(input.db, now());
   if (input.consumers.length === 0 || input.signal?.aborted) return result;
 
+  // Every claimed row must finish inside the lease, or another drain could claim it and deliver
+  // it twice. Each row can take every consumer's full timeout, so the batch is sized to fit.
+  const budgetMs = MAIL_INGEST_CLAIM_LEASE_MS - MAIL_INGEST_CLAIM_MARGIN_MS;
+  const consumerTimeoutMs = Math.max(
+    1,
+    Math.min(
+      input.consumerTimeoutMs ?? MAIL_INGEST_CONSUMER_TIMEOUT_MS,
+      Math.floor(budgetMs / input.consumers.length),
+    ),
+  );
+  const rowBudgetMs = consumerTimeoutMs * input.consumers.length;
   const claimId = randomUUID();
   const claimedAt = now();
-  const limit = Math.max(1, Math.min(input.limit ?? 50, 200));
+  const deadline = claimedAt.getTime() + budgetMs;
+  const limit = Math.max(1, Math.min(input.limit ?? 50, 200, Math.floor(budgetMs / rowBudgetMs)));
   const claimed = await input.db
     .update(mailIngestOutbox)
     .set({
@@ -218,7 +225,8 @@ export async function drainMailIngestOutbox(input: {
   result.claimed = claimed.length;
 
   for (const row of claimed) {
-    if (input.signal?.aborted) {
+    // A row that might not finish before the lease ends goes back for the next drain.
+    if (input.signal?.aborted || now().getTime() + rowBudgetMs > deadline) {
       await releaseClaim(input.db, row.id, claimId, now());
       continue;
     }
@@ -228,10 +236,7 @@ export async function drainMailIngestOutbox(input: {
     if (parsed.success) {
       for (const consumer of input.consumers) {
         try {
-          await withTimeout(
-            consumer.onMailMessageIngested(parsed.data),
-            input.consumerTimeoutMs ?? MAIL_INGEST_CONSUMER_TIMEOUT_MS,
-          );
+          await withTimeout(consumer.onMailMessageIngested(parsed.data), consumerTimeoutMs);
         } catch {
           failureCode = "consumer_failed";
           failedConsumer = consumer.name;
@@ -241,8 +246,10 @@ export async function drainMailIngestOutbox(input: {
     }
     const finishedAt = now();
     const fence = and(eq(mailIngestOutbox.id, row.id), eq(mailIngestOutbox.claimId, claimId));
+    // Counts and logs only what this drain's claim actually wrote; a row whose claim was lost
+    // belongs to whichever drain holds it now.
     if (!failureCode) {
-      await input.db
+      const written = await input.db
         .update(mailIngestOutbox)
         .set({
           attemptCount: row.attemptCount + 1,
@@ -253,8 +260,9 @@ export async function drainMailIngestOutbox(input: {
           status: "delivered",
           updatedAt: finishedAt,
         })
-        .where(fence);
-      result.delivered += 1;
+        .where(fence)
+        .returning({ id: mailIngestOutbox.id });
+      if (written.length) result.delivered += 1;
       continue;
     }
     const attempts = row.attemptCount + 1;
@@ -262,7 +270,7 @@ export async function drainMailIngestOutbox(input: {
     const errorCode = failedConsumer
       ? `${failureCode}:${failedConsumer}`.slice(0, 200)
       : failureCode;
-    await input.db
+    const written = await input.db
       .update(mailIngestOutbox)
       .set({
         attemptCount: attempts,
@@ -273,7 +281,9 @@ export async function drainMailIngestOutbox(input: {
         status: terminal ? "failed" : "pending",
         updatedAt: finishedAt,
       })
-      .where(fence);
+      .where(fence)
+      .returning({ id: mailIngestOutbox.id });
+    if (!written.length) continue;
     input.log?.({
       code: terminal ? "mail_ingest_delivery_failed" : "mail_ingest_delivery_retry",
       ...(failedConsumer ? { consumer: failedConsumer } : {}),

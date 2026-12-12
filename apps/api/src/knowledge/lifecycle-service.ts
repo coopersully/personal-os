@@ -347,6 +347,15 @@ export function createKnowledgeLifecycleService({ db, now }: { db: Database; now
             const [kept] = originalIds;
             if (!kept)
               throw new AppError("conflict", "This memory is not a pending proposal to resolve.");
+            // The person decided against the revision they compared; a later one is undecided.
+            // Locked here, so it cannot change before this resolution commits.
+            for (const id of originalIds) {
+              const original = await ownedKnowledgeRevision(tx, principal, id, true);
+              if (original.snapshot.revision !== input.expectedTargetRevision)
+                throw new AppError("conflict", "The memory this proposal changes has changed.", {
+                  current: await access.present(tx, principal, original),
+                });
+            }
             // Resolved, the proposal no longer derives from the record it proposed to change:
             // accepted it stands alone, linked by supersession; rejected it is superseded.
             write.derivations = write.derivations.filter(

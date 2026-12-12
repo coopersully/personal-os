@@ -1,5 +1,5 @@
 {
-  "id": "d2a486e6-40e3-4c44-8a2f-5cd76beff3d5",
+  "id": "ae605a99-f8a6-41d1-ab0e-f4f7392b6897",
   "prevId": "a164d00e-9f3d-4ac0-8ada-147468f52a69",
   "version": "7",
   "dialect": "postgresql",
@@ -3897,6 +3897,30 @@
           "primaryKey": false,
           "notNull": false
         },
+        "confirmed_role": {
+          "name": "confirmed_role",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "parent_account_id": {
+          "name": "parent_account_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "purpose_category_id": {
+          "name": "purpose_category_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "notes": {
+          "name": "notes",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "include_in_planning": {
           "name": "include_in_planning",
           "type": "boolean",
@@ -4205,6 +4229,22 @@
           "concurrently": false,
           "method": "btree",
           "with": {}
+        },
+        "finance_accounts_parent_account_id_idx": {
+          "name": "finance_accounts_parent_account_id_idx",
+          "columns": [
+            {
+              "expression": "parent_account_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"finance_accounts\".\"parent_account_id\" IS NOT NULL",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
         }
       },
       "foreignKeys": {
@@ -4219,6 +4259,32 @@
             "id"
           ],
           "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "finance_accounts_parent_account_id_finance_accounts_id_fk": {
+          "name": "finance_accounts_parent_account_id_finance_accounts_id_fk",
+          "tableFrom": "finance_accounts",
+          "tableTo": "finance_accounts",
+          "columnsFrom": [
+            "parent_account_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        },
+        "finance_accounts_purpose_category_id_finance_categories_id_fk": {
+          "name": "finance_accounts_purpose_category_id_finance_categories_id_fk",
+          "tableFrom": "finance_accounts",
+          "tableTo": "finance_categories",
+          "columnsFrom": [
+            "purpose_category_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
           "onUpdate": "no action"
         },
         "finance_accounts_provider_item_record_id_finance_provider_items_id_fk": {
@@ -4250,6 +4316,18 @@
         "finance_accounts_currency_code_check": {
           "name": "finance_accounts_currency_code_check",
           "value": "\"finance_accounts\".\"currency_code\" IS NULL OR \"finance_accounts\".\"currency_code\" ~ '^[A-Z]{3}$'"
+        },
+        "finance_accounts_confirmed_role_check": {
+          "name": "finance_accounts_confirmed_role_check",
+          "value": "\"finance_accounts\".\"confirmed_role\" IS NULL OR \"finance_accounts\".\"confirmed_role\" IN ('checking', 'savings', 'credit_card', 'retirement', 'investment', 'loan', 'vault', 'other')"
+        },
+        "finance_accounts_parent_account_check": {
+          "name": "finance_accounts_parent_account_check",
+          "value": "\"finance_accounts\".\"parent_account_id\" IS NULL OR (\"finance_accounts\".\"confirmed_role\" = 'vault' AND \"finance_accounts\".\"parent_account_id\" <> \"finance_accounts\".\"id\")"
+        },
+        "finance_accounts_notes_check": {
+          "name": "finance_accounts_notes_check",
+          "value": "\"finance_accounts\".\"notes\" IS NULL OR char_length(\"finance_accounts\".\"notes\") BETWEEN 1 AND 2000"
         },
         "finance_accounts_kind_source_check": {
           "name": "finance_accounts_kind_source_check",
@@ -21749,190 +21827,6 @@
           ]
         }
       },
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.knowledge_usage_events": {
-      "name": "knowledge_usage_events",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "gen_random_uuid()"
-        },
-        "user_id": {
-          "name": "user_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "record_id": {
-          "name": "record_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "revision": {
-          "name": "revision",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "actor_id": {
-          "name": "actor_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "kind": {
-          "name": "kind",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "surface": {
-          "name": "surface",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "purpose": {
-          "name": "purpose",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "outcome_key": {
-          "name": "outcome_key",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "request_hash": {
-          "name": "request_hash",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "stale": {
-          "name": "stale",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": false
-        },
-        "required_scopes": {
-          "name": "required_scopes",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "sensitive": {
-          "name": "sensitive",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "occurred_at": {
-          "name": "occurred_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true
-        }
-      },
-      "indexes": {
-        "knowledge_usage_owner_record_time_idx": {
-          "name": "knowledge_usage_owner_record_time_idx",
-          "columns": [
-            {
-              "expression": "user_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "record_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "occurred_at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "knowledge_usage_outcome_record_idx": {
-          "name": "knowledge_usage_outcome_record_idx",
-          "columns": [
-            {
-              "expression": "user_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "actor_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "surface",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "outcome_key",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "record_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "knowledge_usage_revision_fk": {
-          "name": "knowledge_usage_revision_fk",
-          "tableFrom": "knowledge_usage_events",
-          "tableTo": "knowledge_revisions",
-          "columnsFrom": [
-            "user_id",
-            "record_id",
-            "revision"
-          ],
-          "columnsTo": [
-            "user_id",
-            "record_id",
-            "revision"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
       "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {},

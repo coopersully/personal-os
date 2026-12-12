@@ -515,7 +515,7 @@ describe("Manage Mail host binding", () => {
       name: "load_mail_host_instructions",
       arguments: load,
     });
-    expect(current.structuredContent?.result).toEqual(loaded.structuredContent?.result);
+    expect(current.structuredContent).toEqual(loaded.structuredContent);
     const events = await f.db
       .select({ action: auditEvents.action })
       .from(auditEvents)

@@ -66,24 +66,6 @@ export function localToday(timezone: string, now = new Date()): string {
   }).format(now);
 }
 
-export interface TransactionAttempt {
-  accountId: string;
-  amount: number;
-  date: string;
-  direction: string;
-  merchant: string;
-}
-/** A record that an earlier, unconfirmed add of the same transaction would have produced. */
-export function matchesAttempt(item: TransactionAttempt, attempt: TransactionAttempt): boolean {
-  return (
-    item.accountId === attempt.accountId &&
-    item.date === attempt.date &&
-    item.direction === attempt.direction &&
-    Math.round(item.amount * 100) === Math.round(attempt.amount * 100) &&
-    item.merchant.trim().toLowerCase() === attempt.merchant.trim().toLowerCase()
-  );
-}
-
 export interface CategorizationTally {
   applied: number;
   review: number;

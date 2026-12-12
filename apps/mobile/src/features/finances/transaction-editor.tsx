@@ -288,6 +288,7 @@ function TransactionForm({
   );
 }
 export function FinanceTransactionEditor() {
+  const { owner } = useFinance();
   const { id, field, accountId } = useLocalSearchParams<{
     id?: string;
     field?: string;
@@ -327,7 +328,7 @@ export function FinanceTransactionEditor() {
           ) : null}
         </ReadState>
       ) : (
-        <TransactionCreateForm accountId={accountId} />
+        <TransactionCreateForm key={owner} accountId={accountId} />
       )}
       <AppToaster editor />
     </View>

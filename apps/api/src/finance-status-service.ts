@@ -33,9 +33,10 @@ import {
   type MaintenanceScope,
   projectFinanceInstitutionBranding,
 } from "@personal-os/domain";
-import { and, desc, eq, gte, inArray, isNull, or } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, or } from "drizzle-orm";
 import type { createAssistantService } from "./assistant-service.js";
 import { AppError } from "./errors.js";
+import { currentFinanceAccounts } from "./finance/account-scope.js";
 import { summarizeFinanceAccounts } from "./finance/account-semantics.js";
 import { projectFinanceActionQuestion } from "./finance/action-question-projection.js";
 import { readFinanceAttentionSnapshot } from "./finance/attention-read.js";
@@ -257,9 +258,7 @@ export function createFinanceStatusService({ db, now }: Options) {
         const accounts = await tx
           .select()
           .from(financeAccounts)
-          .where(
-            and(eq(financeAccounts.userId, userId), isNull(financeAccounts.mergedIntoAccountId)),
-          )
+          .where(currentFinanceAccounts(userId))
           .orderBy(financeAccounts.id);
         const providerItems = await tx
           .select()

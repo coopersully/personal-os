@@ -149,7 +149,7 @@ async function dispatchFinanceSync(): Promise<void> {
   }
   if (copies.merged)
     process.stdout.write(
-      `[personal-os] Finance account copies: ${copies.merged} merged into live accounts for ${copies.owners} owners, ${copies.skipped} left for review.\n`,
+      `[personal-os] Finance account copies: ${copies.merged} merged into live accounts for ${copies.owners} owners, ${copies.skipped} skipped.\n`,
     );
 }
 

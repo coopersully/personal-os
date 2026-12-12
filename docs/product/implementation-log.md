@@ -1,5 +1,14 @@
 # nohmi — Implementation Log
 
+## 2026-12-12 — Account duplicates (draft)
+
+[Account duplicates](../issues/pr-464-account-duplicates.md) narrows automatic consolidation
+to provider-identified copies with compatible ownership, structure and disjoint posted history.
+The resolver checks the entire group before moving any history. Unsafe groups remain available
+for attended review. Each successful transfer, retirement and audit write shares one transaction.
+The scheduled worker rotates through owners after sync and retries from stored account state.
+This candidate changes no provider consent or external billing.
+
 ## 2026-12-11 — Ritual Show and Decide steps (NOH-59)
 
 Steps 4 and 5 of the [rituals spec](../design/redesigns/rituals/spec.md) build order, first slice.
@@ -335,22 +344,6 @@ cancelled events.
 
 - Focused API, route and service tests cover it. Not yet run against a real Google or iCloud
   calendar.
-
-## 2026-12-06 — Stale account copies fold into the live connection (PR candidate)
-
-[NOH-227](https://linear.app/nohmi/issue/NOH-227/the-same-bank-account-can-be-linked-more-than-once)
-tracks this candidate. Cooper's Discover card was listed four times: three rows created before the
-October 29 link-time guard, or skipped by it because they were legacy or disconnected. On Dec 6
-Cooper replaced NOH-47's never-auto-merge rule for this case.
-
-- A stale Plaid row no longer blocks linking; only a healthy connected account does.
-- After scheduled sync, and at startup, a resolver folds each stale copy into the one connected,
-  synced account it matches. Posted charges dated before the live ledger begins move; later and
-  pending charges stay on the retired copy, which keeps its history, is excluded from planning and is no
-  longer listed. Recurring bills and income streams follow the account. Confirmed ownership and
-  kind carry over. Unsure matches stay in the existing duplicate review.
-- The live account is the one kept, not the oldest row: a new Plaid link carries new transaction
-  IDs, so reusing an old row before its first sync would count every charge twice.
 
 ## 2026-12-06 — Calendar day checks: meals, overload and must-dos (merged December 10)
 

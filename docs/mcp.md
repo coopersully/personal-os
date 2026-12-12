@@ -461,6 +461,16 @@ remains visible but excluded from planning, which may change past spending total
 are merged, provider access revoked, or billing cancelled. Retain the same key for uncertain retries;
 refresh the preview after a conflict. Preview requires only `finances:read` and remains available in
 read-only discovery; resolution does not.
+
+Startup and scheduled sync also check stale Plaid copies. Automatic consolidation requires
+one current, included account with a synced Item, matching provider name, currency and kind,
+and either a shared persistent ID or matching institution ID and four-digit mask. Contradictions,
+uncertain ownership, pending or overlapping history and protected references leave copies in
+place for review. A name alone never authorizes a transfer. Only disjoint posted history before
+the live ledger moves. An excluded copy with financial activity stays excluded. Safe consolidation
+retains the retired row for audit and omits it from current account lists. Relinking can proceed
+past disconnected or expired accounts. A retired provider ID cannot reactivate a copy.
+
 `create_finance_attention_item` is the bounded transaction-linked attention operation: it locks one owned transaction, derives provider/account/remote/revision attribution
 server-side, deduplicates the same open transaction/kind item, and writes a redacted audit in the
 same transaction. The audit carries `approved_rule` policy and privacy-safe source attribution
@@ -468,14 +478,6 @@ without merchant, amount, title, or summary content. Categorization proposals ca
 derived transaction source reference from a consistent snapshot. Provider-backed CSV accounts
 retain PayPal, Venmo, or Zelle attribution rather than being mislabeled as local.
 Generic attention cannot claim Finance transaction provenance.
-Stale copies are also folded automatically, with no tool call. When a Plaid account that no longer
-syncs (written before masks were stored, disconnected, or waiting on reconnect) matches exactly one
-connected account that has finished a sync, nohmi moves the copy's posted charges dated before the
-live ledger begins onto it, keeps later and pending charges on the retired copy, carries confirmed
-ownership and kind, and hides the copy from account lists. A copy that fits two live accounts, or a
-mask-less copy beside a same-named card with another mask, stays for this duplicate review. A
-stale row never blocks a new link; only a healthy connected account does.
-
 Mixed purchases use `set_finance_transaction_breakdown`; allocations must equal
 the transaction's exact cents and explicitly distinguish personal and
 reimbursable treatment. Reimbursement tools track expected money and posted

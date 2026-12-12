@@ -85,6 +85,8 @@ describe.sequential("Finance account copy resolver", () => {
         kind: "debt",
         name: "Discover it chrome Card",
         provider: "plaid",
+        providerAccountMask: "5136",
+        providerInstitutionId: "ins_33",
         providerAccountId: `legacy-${crypto.randomUUID()}`,
         providerAccountName: "Discover it chrome Card",
         status: "needs_reauth",
@@ -139,6 +141,7 @@ describe.sequential("Finance account copy resolver", () => {
     const [user] = await database.db
       .insert(users)
       .values({
+        id: "ffffffff-ffff-4fff-8fff-ffffffffffff",
         displayName: "Copy Resolver",
         email: "copy-resolver@example.com",
         passwordHash: "unused",
@@ -162,24 +165,30 @@ describe.sequential("Finance account copy resolver", () => {
     await database.db.delete(financeProviderItems);
   });
 
-  it("folds legacy, disconnected and excluded copies into the live card once, without double counting", async () => {
+  it.each([
+    true,
+    false,
+  ])("moves all disjoint posted history once (July first %s)", async (julyFirst) => {
+    const first = "00000000-0000-4000-8000-000000000001";
+    const second = "00000000-0000-4000-8000-000000000002";
     const legacy = await stale({
+      id: julyFirst ? first : second,
       createdAt: new Date("2026-07-28T20:37:25.711Z"),
       kindSource: "user",
       ownershipShareBps: 10_000,
       ownershipType: "individual",
       syncErrorCode: "plaid_authorization_failed",
     });
-    const disconnected = await stale({ createdAt: new Date("2026-08-23T17:43:10.061Z") });
+    const disconnected = await stale({
+      id: julyFirst ? second : first,
+      createdAt: new Date("2026-08-23T17:43:10.061Z"),
+    });
     const excluded = await stale({
       includeInPlanning: false,
       providerAccountMask: "5136",
       providerInstitutionId: "ins_33",
     });
     const julyOnly = await charge(legacy, "2026-07-30", 1200);
-    const overlapOld = await charge(disconnected, "2026-10-01", 999);
-    const renamedOld = await charge(disconnected, "2026-10-05", 2500);
-    const pendingOld = await charge(disconnected, "2026-10-27", 500, true);
     const septemberOnly = await charge(disconnected, "2026-09-02", 450);
     await database.db.insert(financeRecurringObligations).values({
       accountId: disconnected,
@@ -211,15 +220,7 @@ describe.sequential("Finance account copy resolver", () => {
     expect(await accountOf(julyOnly)).toBe(live);
     expect(await accountOf(septemberOnly)).toBe(live);
     expect(await accountOf(overlapLive)).toBe(live);
-    expect(await accountOf(overlapOld), "an equivalent charge stays on the retired copy").toBe(
-      disconnected,
-    );
-    expect(
-      await accountOf(renamedOld),
-      "the live feed is authoritative from its first charge on, whatever the merchant text",
-    ).toBe(disconnected);
-    expect(await accountOf(pendingOld)).toBe(disconnected);
-    expect(await database.db.$count(financeTransactions)).toBe(6);
+    expect(await database.db.$count(financeTransactions)).toBe(3);
 
     const rows = await database.db
       .select()
@@ -263,6 +264,145 @@ describe.sequential("Finance account copy resolver", () => {
       owners: 0,
       skipped: 0,
     });
+  });
+
+  it.each([
+    "pending",
+    "overlap",
+    "later",
+    "empty",
+    "another copy",
+    "same provider ID",
+  ])("preserves the whole group with %s history", async (scenario) => {
+    const live = await link("history");
+    await markSynced(live);
+    const old = await stale({});
+    const other = await stale({});
+    const date =
+      scenario === "overlap" ? "2026-10-01" : scenario === "later" ? "2026-10-05" : "2026-09-02";
+    const chargeId = await charge(old, date, 450, scenario === "pending");
+    if (scenario !== "empty") await charge(live, "2026-10-01", 999);
+    if (scenario === "another copy") await charge(other, date, 450);
+    if (scenario === "same provider ID")
+      await database.db.update(financeTransactions).set({ providerTransactionId: "same" });
+    expect(await service().resolveStaleAccountCopies()).toMatchObject({ merged: 0, skipped: 2 });
+    expect(await accountOf(chargeId)).toBe(old);
+    const list = await createFinanceAccountService({ db: database.db, now: () => now }).list(
+      userId,
+      { includeExcluded: true },
+    );
+    expect(list.accounts.map((a) => a.id).sort()).toEqual([live, old, other].sort());
+  });
+
+  it("does not reintroduce excluded transactions or infer identity from a display name", async () => {
+    const live = await link("excluded");
+    await markSynced(live);
+    await charge(live, "2026-10-01", 999);
+    const old = await stale({ includeInPlanning: false });
+    const id = await charge(old, "2026-09-01", 450);
+    const ambiguous = await stale({ providerInstitutionId: null, providerAccountMask: null });
+    expect(await service().resolveStaleAccountCopies()).toMatchObject({ merged: 0, skipped: 2 });
+    expect(await accountOf(id)).toBe(old);
+    expect(
+      (await database.db.select().from(financeAccounts).where(eq(financeAccounts.id, ambiguous)))[0]
+        ?.mergedIntoAccountId,
+    ).toBeNull();
+  });
+
+  it("retains conflicting ownership, a vault parent and personal notes", async () => {
+    const live = await link("facts");
+    await markSynced(live);
+    const old = await stale({ ownershipType: "individual", ownershipShareBps: 10000 });
+    const other = await stale({ ownershipType: "joint", ownershipShareBps: 5000 });
+    expect(await service().resolveStaleAccountCopies()).toMatchObject({ merged: 0, skipped: 2 });
+    await database.db
+      .update(financeAccounts)
+      .set({ ownershipType: "unknown", ownershipShareBps: null, notes: "Keep me" })
+      .where(eq(financeAccounts.id, other));
+    expect(await service().resolveStaleAccountCopies()).toMatchObject({ merged: 0, skipped: 2 });
+    await database.db
+      .update(financeAccounts)
+      .set({ notes: null })
+      .where(eq(financeAccounts.id, other));
+    await stale({ confirmedRole: "vault", parentAccountId: old, providerAccountMask: "8888" });
+    expect(await service().resolveStaleAccountCopies()).toMatchObject({ merged: 0, skipped: 2 });
+  });
+
+  it("rolls back the transfer and retirement when audit fails, then retries once", async () => {
+    const live = await link("rollback");
+    await markSynced(live);
+    await charge(live, "2026-10-01", 999);
+    const old = await stale({});
+    const id = await charge(old, "2026-09-01", 450);
+    await database.pool.query(
+      "ALTER TABLE audit_events ADD CONSTRAINT reject_merge CHECK (action <> 'finance.account_copy_merged')",
+    );
+    try {
+      await expect(service().resolveStaleAccountCopies()).rejects.toThrow(/resolution failed/);
+      expect(await accountOf(id)).toBe(old);
+      expect(
+        (await database.db.select().from(financeAccounts).where(eq(financeAccounts.id, old)))[0]
+          ?.mergedIntoAccountId,
+      ).toBeNull();
+    } finally {
+      await database.pool.query("ALTER TABLE audit_events DROP CONSTRAINT reject_merge");
+    }
+    expect(await service().resolveStaleAccountCopies()).toMatchObject({ merged: 1 });
+    expect(await accountOf(id)).toBe(live);
+    expect(await service().resolveStaleAccountCopies()).toMatchObject({ merged: 0 });
+  });
+
+  it("advances past an unmatched owner and never moves another owner's account", async () => {
+    const earlier = "00000000-0000-4000-8000-000000000001";
+    await database.db.insert(users).values({
+      id: earlier,
+      displayName: "Earlier",
+      email: "earlier@example.test",
+      passwordHash: "unused",
+      planningTimezone: "UTC",
+    });
+    const [account] = await service().upsertConnection({
+      accessToken: "synthetic",
+      accounts: [discover("earlier")],
+      context: { principal: principal(earlier), requestId: "earlier" },
+      institution: "Discover",
+      itemId: "earlier",
+    });
+    if (!account) throw new Error("Missing owner fixture");
+    await markSynced(account.id);
+    const other = await stale({ userId: earlier, providerAccountMask: "2222" });
+    const live = await link("later");
+    await markSynced(live);
+    const old = await stale({});
+    const worker = service();
+    expect(await worker.resolveStaleAccountCopies({ limit: 1 })).toMatchObject({
+      owners: 1,
+      merged: 0,
+    });
+    expect(await worker.resolveStaleAccountCopies({ limit: 1 })).toMatchObject({
+      owners: 1,
+      merged: 1,
+    });
+    const rows = await database.db.select().from(financeAccounts);
+    expect(rows.find((row) => row.id === other)?.mergedIntoAccountId).toBeNull();
+    expect(rows.find((row) => row.id === old)?.mergedIntoAccountId).toBe(live);
+  });
+
+  it("defers active claims and rejects a retired ID on replay", async () => {
+    const live = await link("claimed");
+    await markSynced(live);
+    const old = await stale({
+      providerAccountId: "retired",
+      syncClaimId: crypto.randomUUID(),
+      syncClaimExpiresAt: new Date(now.getTime() + 60000),
+    });
+    expect(await service().resolveStaleAccountCopies()).toMatchObject({ merged: 0, skipped: 1 });
+    await database.db
+      .update(financeAccounts)
+      .set({ syncClaimId: null, syncClaimExpiresAt: null })
+      .where(eq(financeAccounts.id, old));
+    expect(await service().resolveStaleAccountCopies()).toMatchObject({ merged: 1 });
+    await expect(link("retired")).rejects.toMatchObject({ code: "conflict" });
   });
 
   it("re-links after an expired login without blocking, then retires the old row after sync", async () => {
@@ -324,7 +464,7 @@ describe.sequential("Finance account copy resolver", () => {
     });
     if (!second) throw new Error("Second card missing.");
     await markSynced(second.id);
-    const unsure = await stale({});
+    const unsure = await stale({ providerAccountMask: null });
     const otherClosed = await stale({ providerAccountMask: "9999" });
     expect(await service().resolveStaleAccountCopies({ userId })).toEqual({
       merged: 0,

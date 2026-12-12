@@ -8,6 +8,7 @@ import {
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { AppError } from "../errors.js";
 import { plaidAccountsHaveSameIdentity } from "../finance-provider-item-service.js";
+import { currentFinanceAccounts } from "./account-scope.js";
 import type { FinanceTransaction } from "./context.js";
 
 const normalized = (value: string) => value.normalize("NFKC").trim().toLocaleLowerCase("en-US");
@@ -66,9 +67,7 @@ export async function inspectFinanceAccountDuplicate(
   const query = db
     .select()
     .from(financeAccounts)
-    .where(
-      and(eq(financeAccounts.userId, userId), inArray(financeAccounts.id, [redundantId, keepId])),
-    )
+    .where(and(currentFinanceAccounts(userId), inArray(financeAccounts.id, [redundantId, keepId])))
     .orderBy(financeAccounts.id);
   const rows = await (lock ? query.for("update") : query);
   const redundant = rows.find((row) => row.id === redundantId);

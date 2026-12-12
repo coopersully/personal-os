@@ -19,6 +19,7 @@ import {
 } from "@personal-os/domain";
 import { and, eq, gte, inArray, lte } from "drizzle-orm";
 import { AppError } from "../errors.js";
+import { currentFinanceAccounts } from "./account-scope.js";
 import { budgetPlanningDate } from "./budget-plan-projection.js";
 import type { FinanceTransaction } from "./context.js";
 import { buildFinancePosition, type PositionAccount, positionRevision } from "./position.js";
@@ -62,7 +63,7 @@ export function createFinancePositionService(input: { db: Database; now: () => D
         const accountRows = await tx
           .select()
           .from(financeAccounts)
-          .where(eq(financeAccounts.userId, userId));
+          .where(currentFinanceAccounts(userId));
         const items = await tx
           .select()
           .from(financeProviderItems)

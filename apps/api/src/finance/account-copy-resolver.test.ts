@@ -35,9 +35,9 @@ function row(id: string, overrides: Partial<Row> = {}): Row {
     parentAccountId: null,
     provider: "plaid",
     providerAccountId: `remote-${id}`,
-    providerAccountMask: null,
+    providerAccountMask: "5136",
     providerAccountName: "Discover it chrome Card",
-    providerInstitutionId: null,
+    providerInstitutionId: "ins_33",
     providerItemId: null,
     providerItemRecordId: null,
     providerPersistentAccountId: null,
@@ -72,7 +72,7 @@ const live = (id: string, overrides: Partial<Row> = {}) =>
   });
 
 describe("Finance account copy resolver planning", () => {
-  it("folds Cooper's legacy, disconnected and excluded Discover copies into the live card", () => {
+  it("folds provider-identified legacy, disconnected and excluded copies into the live card", () => {
     const keeper = live("live");
     const rows = [
       keeper,
@@ -112,7 +112,11 @@ describe("Finance account copy resolver planning", () => {
   });
 
   it("asks when a mask-less copy sits beside another same-named card", () => {
-    const rows = [live("live"), row("other-card", { providerAccountMask: "1111" }), row("old")];
+    const rows = [
+      live("live"),
+      row("other-card", { providerAccountMask: "1111" }),
+      row("old", { providerAccountMask: null }),
+    ];
     const plan = planFinanceAccountCopyMerges(rows);
     expect(plan.ambiguousCopyIds).toEqual(["old"]);
     expect(plan.merges).toEqual([]);
@@ -149,6 +153,29 @@ describe("Finance account copy resolver planning", () => {
     ).toBe(false);
     expect(financeAccountCopyMatches(row("u", { userId: "someone-else" }), plain)).toBe(false);
     expect(financeAccountCopyMatches(plain, plain)).toBe(false);
+  });
+
+  it("requires provider evidence even with only one keeper", () => {
+    const keeper = live("live", { providerPersistentAccountId: "same" });
+    for (const overrides of [
+      { providerAccountMask: null },
+      { providerInstitutionId: null },
+      { providerAccountName: null },
+      { providerPersistentAccountId: "same", providerAccountMask: "0000" },
+      { providerPersistentAccountId: "same", providerInstitutionId: "another" },
+      { providerPersistentAccountId: "same", providerAccountName: "another" },
+    ])
+      expect(financeAccountCopyMatches(row("old", overrides), keeper)).toBe(false);
+    expect(
+      planFinanceAccountCopyMerges([keeper, live("pending", { syncState: "stale" }), row("old")])
+        .merges,
+    ).toEqual([]);
+  });
+
+  it("never moves visible history to an excluded keeper", () => {
+    expect(
+      planFinanceAccountCopyMerges([live("live", { includeInPlanning: false }), row("old")]).merges,
+    ).toEqual([]);
   });
 
   it("leaves manual and already merged rows alone", () => {

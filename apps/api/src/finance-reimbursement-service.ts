@@ -21,6 +21,7 @@ import { auditValues } from "./audit.js";
 import { AppError } from "./errors.js";
 import { executeFinanceIdempotently, loadFinanceAuthorization } from "./finance/context.js";
 import { activeLinks } from "./finance/ledger-relationships.js";
+import { ownerPostingDay } from "./finance/posting-day.js";
 import { createClaimFingerprint, findClaimReplay } from "./finance/reimbursement-create-replay.js";
 import { stableFinanceActionInput } from "./finance-action-identity.js";
 import { selectPlausibleReimbursementCredits } from "./finance-reimbursement-candidates.js";
@@ -173,7 +174,7 @@ export function createFinanceReimbursementService({ db, now }: { db: Database; n
                   currency: sql<
                     string | null
                   >`coalesce(${financeTransactions.currencyCode},${financeAccounts.currencyCode})`,
-                  date: financeTransactions.transactionDate,
+                  date: ownerPostingDay(userId),
                   merchant: financeTransactions.merchant,
                   pending: financeTransactions.pending,
                 })
@@ -211,7 +212,7 @@ export function createFinanceReimbursementService({ db, now }: { db: Database; n
                   currency: sql<
                     string | null
                   >`coalesce(${financeTransactions.currencyCode},${financeAccounts.currencyCode})`,
-                  date: financeTransactions.transactionDate,
+                  date: ownerPostingDay(userId),
                   merchant: financeTransactions.merchant,
                   pending: financeTransactions.pending,
                 })
@@ -313,7 +314,7 @@ export function createFinanceReimbursementService({ db, now }: { db: Database; n
           const openTransactionIds = openAllocations.map((row) => row.transactionId);
           const openExpenseDates = openTransactionIds.length
             ? await snapshot
-                .select({ date: financeTransactions.transactionDate })
+                .select({ date: ownerPostingDay(userId) })
                 .from(financeTransactions)
                 .where(
                   and(
@@ -328,7 +329,7 @@ export function createFinanceReimbursementService({ db, now }: { db: Database; n
               category: financeTransactions.category,
               id: financeTransactions.id,
               amount: financeTransactions.amount,
-              date: financeTransactions.transactionDate,
+              date: ownerPostingDay(userId),
               merchant: financeTransactions.merchant,
               pending: financeTransactions.pending,
             })
@@ -337,12 +338,10 @@ export function createFinanceReimbursementService({ db, now }: { db: Database; n
               and(
                 eq(financeTransactions.userId, userId),
                 eq(financeTransactions.direction, "income"),
-                oldestOpenAnchor
-                  ? gte(financeTransactions.transactionDate, oldestOpenAnchor)
-                  : undefined,
+                oldestOpenAnchor ? gte(ownerPostingDay(userId), oldestOpenAnchor) : undefined,
               ),
             )
-            .orderBy(desc(financeTransactions.transactionDate), desc(financeTransactions.id))
+            .orderBy(desc(ownerPostingDay(userId)), desc(financeTransactions.id))
             .limit(500);
           const timezone = await reimbursementTimezone(snapshot, userId);
           const { compatible } = await receiptEligibility(

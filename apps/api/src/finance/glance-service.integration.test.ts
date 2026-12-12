@@ -26,6 +26,13 @@ import type { Principal } from "../types.js";
 import { createWorkspaceSettingsService } from "../workspace-settings/service.js";
 import { createFinanceGlanceService } from "./glance-service.js";
 
+import {
+  qualifyPayday,
+  readFinanceLeftToSpendRows,
+  readFinancePlanningDate,
+  readPaydayBasis,
+} from "./payday-read.js";
+
 // Monday, December 7, 2026 in New York; the next payday is Friday the 11th.
 const firstRead = new Date("2026-12-07T16:00:00Z");
 // The checking balance behind every verdict was last synced half an hour earlier.
@@ -173,6 +180,109 @@ describe.sequential("Finances glance", () => {
     const rentBill = await bill(person.id, account.id, "Rent", rent, "2026-12-08");
     return { person, account, rentBill };
   }
+  it("reserves only unreflected debits and reflected credits through local payday", async () => {
+    const { person, account } = await ready();
+    const db = database.db;
+    const read = async () => (await readPaydayBasis(db, db, person.id, firstRead)).left.verdict;
+    const pending = {
+      userId: person.id,
+      accountId: account.id,
+      merchant: "Pending",
+      amount: 2000,
+      direction: "expense" as const,
+      category: "Groceries",
+      pending: true,
+      transactionDate: "2026-12-12T05:00:00Z",
+    };
+    await db.insert(financeTransactions).values(pending);
+    expect(await read()).toMatchObject({ amountCents: 130000, pendingCents: 0 });
+    const rows = await db
+      .insert(financeTransactions)
+      .values(
+        (["expense", "income", "expense", "income"] as const).map((direction, i) => ({
+          ...pending,
+          direction,
+          amount: (i + 1) * 1000,
+          transactionDate: "2026-12-12T04:59:00Z",
+        })),
+      )
+      .returning();
+    expect(await read()).toEqual({ state: "unknown", reason: "balance_review" });
+    const [basis] = await db
+      .insert(financeCashBalanceBases)
+      .values({
+        userId: person.id,
+        actorUserId: person.id,
+        accountId: account.id,
+        basisRevision: 1,
+        accountContextualRevision: account.contextualRevision,
+        amountCents: 250000,
+        kind: "current",
+        currencyCode: "USD",
+        asOf: lastSynced,
+        recordedAt: lastSynced,
+        validUntil: new Date(firstRead.getTime() + 3600000),
+      })
+      .returning();
+    await db.insert(financeBalanceInclusions).values(
+      rows.map((row) => ({
+        userId: person.id,
+        basisId: required(basis).id,
+        transactionId: row.id,
+        transactionContextualRevision: row.contextualRevision,
+        reimbursementRelationshipRevision: row.reimbursementRelationshipRevision,
+        reflection: row.amount <= 2000 ? ("not_included" as const) : ("included" as const),
+        recordedAt: lastSynced,
+      })),
+    );
+    expect(await read()).toMatchObject({ amountCents: 125000, pendingCents: 5000 });
+    await db
+      .insert(financeTransactions)
+      .values({ ...pending, currencyCode: "CAD", transactionDate: "2026-12-10" });
+    expect(await read()).toEqual({ state: "unknown", reason: "missing_source" });
+    for (let i = 0; i < 5; i++)
+      await db
+        .insert(financeTransactions)
+        .values(Array.from({ length: 200 }, () => ({ ...pending, transactionDate: "2026-12-10" })));
+    expect(await read()).toEqual({ state: "unknown", reason: "balance_review" });
+  });
+  it("refuses missing, changed and incomplete projection inputs and sorts same-day bills", async () => {
+    const db = database.db;
+    await expect(readFinancePlanningDate(db, crypto.randomUUID(), firstRead)).rejects.toThrow(
+      "Account not found",
+    );
+    const { person, account } = await ready();
+    await bill(person.id, account.id, "Auto", 1000, "2026-12-08");
+    const facts = await readFinanceLeftToSpendRows(db, person.id, firstRead, true);
+    const read = async (overrides: Partial<typeof facts>) =>
+      (
+        await qualifyPayday(
+          db,
+          db,
+          person.id,
+          firstRead,
+          "2026-12-07",
+          { ...facts, ...overrides },
+          false,
+        )
+      ).left.verdict;
+    expect(await read({})).toMatchObject({ remainingBills: [{ name: "Auto" }, { name: "Rent" }] });
+    expect(await read({ rawAccounts: [] })).toMatchObject({ reason: "no_spending_account" });
+    expect(
+      await read({ rawAccounts: facts.rawAccounts.map((a) => ({ ...a, balance: 100 })) }),
+    ).toMatchObject({ reason: "missing_source" });
+    expect(
+      await read({
+        obligations: Array.from({ length: 1001 }, () => required(facts.obligations[0])),
+      }),
+    ).toMatchObject({ reason: "unconfirmed_schedule" });
+    expect(
+      await read({
+        incomeStreams: facts.incomeStreams.map((s) => ({ ...s, nextExpectedDate: "2028-01-01" })),
+      }),
+    ).toMatchObject({ reason: "no_payday" });
+  });
+
   async function categories(userId: string) {
     const rows = await database.db
       .insert(financeCategories)

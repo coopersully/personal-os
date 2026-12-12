@@ -10,6 +10,8 @@ import {
   financeSetupNextDateAfter,
   financeSetupOccurrencesBetween,
   financeSetupReserveCents,
+  matchesFinanceBillDate,
+  nextPayCalendarDate,
   projectFinanceSetupDraft,
   wholeMonthsBetween,
 } from "./setup-draft.js";
@@ -759,4 +761,95 @@ it("keeps each annual bill identity beyond 200", () => {
   expect(draft.plan.setAsides.reduce((sum, row) => sum + row.monthlyCents, 0)).toBe(
     draft.plan.billsMonthlyCents,
   );
+});
+
+describe("reviewed pay contract", () => {
+  const source = { id: payroll.id, revision: 1, keep: true };
+  const other = { ...source, id: id(11) };
+  const review = {
+    idempotencyKey: "setup-approval",
+    reviewRevision: "b".repeat(64),
+    pay: [source, other],
+    bills: [],
+    payReview: {},
+  };
+  const transition = { previousId: source.id, currentId: other.id, kind: "payroll_switch" };
+  it("requires a reviewed pair with choices consistent with the type of change", () => {
+    const valid = (payReview: unknown, pay: unknown = review.pay) =>
+      confirmFinanceSetupDraftInputSchema.safeParse({ ...review, payReview, pay }).success;
+    expect(valid({ transition })).toBe(false);
+    expect(valid({ transition }, [{ ...source, keep: false }, other])).toBe(true);
+    expect(valid({ transition: { ...transition, kind: "concurrent" } })).toBe(true);
+    expect(valid({ transition: { ...transition, kind: "split_deposit" } }, [other])).toBe(false);
+    expect(valid({ transition: { ...transition, kind: "concurrent", currentId: source.id } })).toBe(
+      false,
+    );
+    expect(valid({ transition, unlinkId: other.id })).toBe(false);
+    expect(valid({ unlinkId: id(100) })).toBe(false);
+    expect(valid({ unlinkId: source.id })).toBe(true);
+    const deferred = { ...source, keep: null };
+    expect(valid({}, [deferred])).toBe(true);
+    expect(valid({ unlinkId: source.id }, [deferred])).toBe(false);
+    expect(valid({}, [{ ...deferred, semimonthlyDays: [15, 30] }])).toBe(false);
+    expect(
+      confirmFinanceSetupDraftInputSchema.safeParse({
+        ...review,
+        reviewRevision: undefined,
+        pay: [deferred],
+      }).success,
+    ).toBe(false);
+  });
+  it("validates both calendar anchors before accepting a manual twice-monthly source", () => {
+    const manual = {
+      name: "Regular",
+      amountCents: 120000,
+      nextDate: "2028-02-29",
+      cadence: "semimonthly",
+    };
+    const valid = (fields: object) =>
+      confirmFinanceSetupDraftInputSchema.safeParse({
+        ...review,
+        payReview: { manual: { ...manual, ...fields } },
+      }).success;
+    expect(valid({})).toBe(false);
+    expect(valid({ semimonthlyDays: [15, 31] })).toBe(true);
+    expect(valid({ semimonthlyDays: [15, 28] })).toBe(false);
+    expect(valid({ semimonthlyDays: [15, 31], cadence: "weekly" })).toBe(false);
+    expect(valid({ cadence: "monthly" })).toBe(true);
+    expect(nextPayCalendarDate("2028-02-29", "irregular", null)).toBeNull();
+  });
+  it.each([
+    ["weekly", "2026-12-10", true],
+    ["weekly", "2026-12-11", false],
+    ["biweekly", "2026-12-18", true],
+    ["quarterly", "2027-03-02", true],
+    ["yearly", "2027-12-04", true],
+    ["yearly", "2027-09-01", false],
+    ["irregular", "2026-12-08", false],
+  ] as const)("respects a %s series anchored to December 1 for %s", (cadence, date, match) => {
+    expect(matchesFinanceBillDate("2026-12-01", cadence, date)).toBe(match);
+  });
+  it("rejects the same amount and merchant in a different currency", () => {
+    expect(
+      financeSetupChargeIsBill(
+        { ...rent, currencyCode: "USD" },
+        {
+          merchant: rent.merchant,
+          merchantId: rent.merchantId,
+          amountCents: rent.expectedAmountCents,
+          currencyCode: "CAD",
+        },
+      ),
+    ).toBe(false);
+    const project = (currencyCode: string | null) =>
+      projectFinanceSetupDraft(
+        base({ incomeStreams: [{ ...payroll, accountId: checking.id, currencyCode }] }),
+      );
+    expect(project("CAD").unavailableReason).toBe("mixed_currency");
+    expect(project(null).unavailableReason).toBe("unsupported_currency");
+    expect(
+      projectFinanceSetupDraft(base({ accounts: [{ ...checking, ownershipKnown: false }] }))
+        .unavailableReason,
+    ).toBe("missing_source");
+  });
 });

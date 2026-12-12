@@ -209,7 +209,7 @@ import {
   createFinancePlanningEvidenceService,
   requirePlanningConfirmation,
 } from "./finance/planning-evidence-service.js";
-import { financePostingDay } from "./finance/posting-day.js";
+import { financePostingDay, ownerPostingDay } from "./finance/posting-day.js";
 import { createProfileBudgetService } from "./finance/profile-budget-service.js";
 import { appendFinanceProfile } from "./finance/profile-writer.js";
 import { rememberLegacyGaps } from "./finance/provider-history-gaps.js";
@@ -2603,8 +2603,8 @@ export function createFinanceService({
       );
       if (match) conditions.push(match);
     }
-    if (query.from) conditions.push(gte(financeTransactions.transactionDate, query.from));
-    if (query.to) conditions.push(lte(financeTransactions.transactionDate, query.to));
+    if (query.from) conditions.push(gte(ownerPostingDay(userId), query.from));
+    if (query.to) conditions.push(lte(ownerPostingDay(userId), query.to));
     if (query.pending !== undefined)
       conditions.push(eq(financeTransactions.pending, query.pending));
     if (query.review === "needs_review") conditions.push(eq(financeTransactions.needsReview, true));
@@ -8096,7 +8096,7 @@ export function createFinanceService({
         scope.type === "target" && scope.entityType === "finance_review_case"
           ? (reviewsBefore.find((review) => review.id === scope.id)?.transactionId ?? null)
           : null;
-      const timezone = scope.type === "window" ? await planningTimezone(userId) : undefined;
+      const timezone = await planningTimezone(userId);
       const inScope = (row: typeof financeTransactions.$inferSelect) => {
         if (scope.type === "window" && timezone) {
           const day = financeSpendingLocalDate(row.transactionDate, timezone);
@@ -8200,7 +8200,8 @@ export function createFinanceService({
             );
         openByTransaction.set(row.id, review);
       }
-      const trailingHistoryStart = new Date(now());
+      const today = financeSpendingLocalDate(now().toISOString(), timezone);
+      const trailingHistoryStart = new Date(today);
       trailingHistoryStart.setUTCFullYear(trailingHistoryStart.getUTCFullYear() - 1);
       const [
         accounts,
@@ -8239,11 +8240,8 @@ export function createFinanceService({
               eq(financeTransactions.userId, userId),
               eq(financeTransactions.direction, "expense"),
               eq(financeTransactions.pending, false),
-              gte(
-                financeTransactions.transactionDate,
-                trailingHistoryStart.toISOString().slice(0, 10),
-              ),
-              lte(financeTransactions.transactionDate, now().toISOString().slice(0, 10)),
+              gte(financePostingDay(timezone), trailingHistoryStart.toISOString().slice(0, 10)),
+              lte(financePostingDay(timezone), today),
             ),
           )
           .orderBy(desc(financeTransactions.transactionDate), desc(financeTransactions.id))
@@ -8256,7 +8254,7 @@ export function createFinanceService({
         items.push(allocation);
         allocationsByTransaction.set(allocation.transactionId, items);
       }
-      const currentMonth = now().toISOString().slice(0, 7);
+      const currentMonth = today.slice(0, 7);
       const budgetByCategory = new Map(
         budgets
           .filter((budget) => budget.month === currentMonth)
@@ -8270,7 +8268,7 @@ export function createFinanceService({
         (item) =>
           !item.pending &&
           item.direction === "expense" &&
-          item.transactionDate <= now().toISOString().slice(0, 10),
+          financeSpendingLocalDate(item.transactionDate, timezone) <= today,
       );
       const reservedExpenses = await reservedLedgerTransactions(
         db,
@@ -8318,7 +8316,8 @@ export function createFinanceService({
               (item) =>
                 item.accountId === row.accountId &&
                 item.id !== row.id &&
-                item.transactionDate < row.transactionDate,
+                financeSpendingLocalDate(item.transactionDate, timezone) <
+                  financeSpendingLocalDate(row.transactionDate, timezone),
             )
             .flatMap((item) => {
               const historySource = sourceFor(item);
@@ -8327,7 +8326,7 @@ export function createFinanceService({
                     {
                       amountCents: item.amount,
                       category: item.category,
-                      date: item.transactionDate,
+                      date: financeSpendingLocalDate(item.transactionDate, timezone),
                       id: item.id,
                       merchant: item.merchant,
                       sourceRef: historySource,
@@ -8339,7 +8338,7 @@ export function createFinanceService({
           transaction: {
             amountCents: row.amount,
             category: row.category,
-            date: row.transactionDate,
+            date: financeSpendingLocalDate(row.transactionDate, timezone),
             id: row.id,
             merchant: row.merchant,
             sourceRef: source,
@@ -8380,7 +8379,7 @@ export function createFinanceService({
             .map((item) => ({
               amount: item.amount,
               category: item.category,
-              date: item.transactionDate,
+              date: financeSpendingLocalDate(item.transactionDate, timezone),
               id: item.id,
               merchant: item.merchant,
               pending: item.pending,
@@ -9917,8 +9916,8 @@ export function createFinanceService({
             .where(
               and(
                 eq(financeTransactions.userId, userId),
-                gt(financeTransactions.transactionDate, trailingStart.toISOString().slice(0, 10)),
-                lte(financeTransactions.transactionDate, through),
+                gt(ownerPostingDay(userId), trailingStart.toISOString().slice(0, 10)),
+                lte(ownerPostingDay(userId), through),
                 eq(financeTransactions.pending, false),
                 eq(financeTransactions.direction, "income"),
               ),

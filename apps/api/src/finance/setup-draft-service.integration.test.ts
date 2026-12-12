@@ -537,6 +537,130 @@ describe.sequential("Finance setup draft", () => {
       .where(eq(financeIncomeStreams.id, f.stream.id));
     expect(current?.scheduleCarry).toBeNull();
   });
+  it("rejects invalid or stale salary edits without moving the monthly calendar", async () => {
+    const f = await fixture();
+    const db = database.db;
+    await db
+      .update(financeIncomeStreams)
+      .set({ cadence: "monthly" })
+      .where(eq(financeIncomeStreams.id, f.stream.id));
+    const draft = await f.service.getFinanceSetupDraft(f.owner.id);
+    const decision = {
+      id: f.stream.id,
+      revision: f.stream.revision,
+      keep: true,
+      nextDate: "2026-12-31",
+    };
+    const input = {
+      idempotencyKey: crypto.randomUUID(),
+      pay: [decision],
+      bills: [],
+      payReview: {},
+    };
+    const confirm = f.service.confirmFinanceSetupDraft;
+    await expect(confirm(input, { ...f.context, actorType: "agent" })).rejects.toThrow(
+      /owner must/,
+    );
+    await expect(
+      confirm(
+        {
+          ...input,
+          payReview: {
+            transition: {
+              previousId: f.stream.id,
+              currentId: crypto.randomUUID(),
+              kind: "job_change",
+              effectiveDate: "2027-01-01",
+            },
+          },
+        },
+        f.context,
+      ),
+    ).rejects.toThrow(/took effect/);
+    const past = { ...decision, nextDate: "2026-12-01" };
+    await expect(
+      confirm({ ...input, idempotencyKey: crypto.randomUUID(), pay: [past] }, f.context),
+    ).rejects.toThrow(/upcoming payday/);
+    await expect(
+      confirm(
+        {
+          ...input,
+          idempotencyKey: crypto.randomUUID(),
+          pay: [past],
+          reviewRevision: draft.reviewRevision,
+        },
+        f.context,
+      ),
+    ).rejects.toThrow(/upcoming date/);
+    const { draft: result } = await confirm(
+      { ...input, idempotencyKey: crypto.randomUUID(), reviewRevision: draft.reviewRevision },
+      f.context,
+    );
+    expect(result.pay[0]).toMatchObject({
+      nextDate: "2026-12-31",
+      payCalendarDays: [31],
+      reviewed: true,
+    });
+    const edited = { ...decision, revision: required(result.pay[0]).revision };
+    await expect(
+      confirm(
+        {
+          ...input,
+          idempotencyKey: crypto.randomUUID(),
+          pay: [{ ...edited, keep: null }],
+          reviewRevision: result.reviewRevision,
+        },
+        f.context,
+      ),
+    ).rejects.toThrow(/unconfirmed pay/);
+    await expect(
+      confirm(
+        { ...input, idempotencyKey: crypto.randomUUID(), pay: [edited], payReview: undefined },
+        f.context,
+      ),
+    ).rejects.toThrow(/current version/);
+  });
+  it("only defaults a manual monthly deposit to the sole eligible funding account", async () => {
+    const f = await fixture();
+    const manual = {
+      name: "Salary",
+      amountCents: 400000,
+      cadence: "monthly" as const,
+      nextDate: "2026-12-31",
+    };
+    const confirm = (change: Partial<typeof manual & { accountId: string }>) =>
+      f.service.confirmFinanceSetupDraft(
+        {
+          idempotencyKey: crypto.randomUUID(),
+          pay: [{ id: f.stream.id, revision: f.stream.revision, keep: false }],
+          bills: [],
+          payReview: { manual: { ...manual, ...change } },
+        },
+        f.context,
+      );
+    await expect(confirm({ nextDate: "2026-12-01" })).rejects.toThrow(/upcoming payday/);
+    await expect(confirm({ accountId: crypto.randomUUID() })).rejects.toMatchObject({
+      code: "invalid_request",
+    });
+    const { draft } = await confirm({});
+    expect(draft.pay[0]).toMatchObject({
+      name: "Salary",
+      payCalendarDays: [31],
+      accountId: f.checking.id,
+    });
+    const corrected = await f.service.confirmFinanceSetupDraft(
+      {
+        idempotencyKey: crypto.randomUUID(),
+        pay: [],
+        bills: [{ id: f.rent.id, revision: f.rent.revision, keep: true, amountCents: 132000 }],
+      },
+      f.context,
+    );
+    expect(corrected.draft.bills.find((row) => row.id === f.rent.id)).toMatchObject({
+      amountCents: 132000,
+    });
+  });
+
   it("adds manually confirmed pay once and does not revive an excluded bank candidate", async () => {
     const f = await fixture();
     const input = {
@@ -716,6 +840,44 @@ describe.sequential("Finance setup draft", () => {
     expect(stream?.status).toBe("needs_review");
   });
 
+  it("anchors the final local day, shows the category, and distinguishes a paused bill from a duplicate", async () => {
+    const f = await fixture();
+    const db = database.db;
+    const [category] = await db
+      .insert(financeCategories)
+      .values({ userId: f.owner.id, name: "Cloud", slug: "cloud", group: "bills" })
+      .returning();
+    const [charge] = await db
+      .insert(financeTransactions)
+      .values({
+        userId: f.owner.id,
+        accountId: f.checking.id,
+        merchant: "Cloud",
+        currencyCode: "USD",
+        categoryId: required(category).id,
+        category: "Cloud",
+        amount: 1250,
+        direction: "expense",
+        transactionDate: "2026-12-07T04:59:00Z",
+      })
+      .returning();
+    const add = () =>
+      f.service.addFinanceSetupBill(
+        {
+          transactionId: required(charge).id,
+          cadence: "yearly",
+          idempotencyKey: crypto.randomUUID(),
+        },
+        f.context,
+      );
+    const added = await add();
+    expect(added).toMatchObject({ categoryName: "Cloud", bill: { nextDate: "2027-12-06" } });
+    await db
+      .update(financeRecurringObligations)
+      .set({ status: "paused" })
+      .where(eq(financeRecurringObligations.id, added.bill.id));
+    await expect(add()).rejects.toThrow(/paused/i);
+  });
   it("adds a missed bill from a charge, links earlier charges and refuses duplicates", async () => {
     const f = await fixture();
     const db = database.db;
@@ -735,7 +897,8 @@ describe.sequential("Finance setup draft", () => {
         .returning()
         .then((rows) => required(rows[0]));
     await charge({ merchant: "CITY POWER #8812", transactionDate: "2026-10-05", amount: 9_000 });
-    const tapped = await charge({});
+    // A bank timestamp near midnight is still November 5 on the owner's calendar.
+    const tapped = await charge({ transactionDate: "2026-11-06T04:57:00Z" });
     await charge({ transactionDate: "2026-12-05", pending: true, amount: 9_900 });
     // Late postings revoke the prior comparison. Verify the revised statement.
     expect((await f.service.getFinanceSetupDraft(f.owner.id)).plan.basisMonths).toBe(0);

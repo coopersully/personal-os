@@ -8,7 +8,6 @@ import {
   financeRecurringObligations,
   financeTransactionAllocations,
   financeTransactions,
-  users,
 } from "@personal-os/database";
 import {
   classifyFinanceSpendingAccounts,
@@ -18,32 +17,21 @@ import {
   financeOwnedBalanceCents,
   financeSetupOccurrencesBetween,
   financeSpendingAccount,
-  localDateAt,
-  localDateToIso,
   nextPayCalendarDate,
   projectFinanceLeftToSpend,
   selectedBudgetPayday,
 } from "@personal-os/domain";
 import { and, eq, inArray, lte, sql } from "drizzle-orm";
-import { AppError } from "../errors.js";
 import { forecastCashflow } from "../finance-cashflow.js";
 import { financeProviderDuplicateGroups } from "./account-duplicate-service.js";
 import { effectiveFinanceAccountSync } from "./account-source-current.js";
 import { selectApplicableBudgetVersion } from "./applicable-budget.js";
+import { ownerPostingDay, readFinancePlanningDate } from "./posting-day.js";
 import { createFinanceRecurringOccurrenceService } from "./recurring-occurrence-service.js";
 
 type Reader = Pick<Database, "select">;
-/** The owner's planning-timezone date at `at`. */
-export async function readFinancePlanningDate(tx: Reader, userId: string, at: Date) {
-  const [user] = await tx
-    .select({ timezone: users.planningTimezone })
-    .from(users)
-    .where(eq(users.id, userId))
-    .limit(1);
-  if (!user) throw new AppError("not_found", "Account not found.");
-  return localDateToIso(localDateAt(at, user.timezone));
-}
 
+export { readFinancePlanningDate } from "./posting-day.js";
 /**
  * The owner's pay, bills and synced accounts in the shape the shared left-to-spend projection
  * reads. Setup uses connected accounts. A completed workspace also honors manual balances.
@@ -331,7 +319,7 @@ export async function qualifyPayday(
         eq(financeTransactions.userId, userId),
         inArray(financeTransactions.accountId, ids),
         eq(financeTransactions.pending, true),
-        lte(financeTransactions.transactionDate, horizon),
+        lte(sql<string>`coalesce(${ownerPostingDay(userId)},'')`, horizon),
       ),
     )
     .limit(1001);

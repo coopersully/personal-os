@@ -37,6 +37,7 @@ import {
   readFinanceLeftToSpendRows,
   readFinancePlanningDate,
 } from "./payday-read.js";
+import { ownerPostingDay } from "./posting-day.js";
 
 export { readFinanceLeftToSpendRows, readFinancePlanningDate } from "./payday-read.js";
 
@@ -125,7 +126,7 @@ export function createFinanceSetupDraftService({ db, now }: { db: Database; now:
     const charges = await tx
       .select({
         amount: financeTransactions.amount,
-        date: financeTransactions.transactionDate,
+        date: ownerPostingDay(userId),
         accountId: financeTransactions.accountId,
         currencyCode: financeTransactions.currencyCode,
         categoryId: financeTransactions.categoryId,
@@ -138,13 +139,13 @@ export function createFinanceSetupDraftService({ db, now }: { db: Database; now:
           eq(financeTransactions.userId, userId),
           eq(financeTransactions.direction, "expense"),
           eq(financeTransactions.pending, false),
-          lte(financeTransactions.transactionDate, asOf),
+          lte(ownerPostingDay(userId), asOf),
           isNotNull(financeTransactions.categoryId),
-          gte(financeTransactions.transactionDate, isoDaysBefore(asOf, setAsideHistoryDays)),
+          gte(ownerPostingDay(userId), isoDaysBefore(asOf, setAsideHistoryDays)),
           or(...ranges),
         ),
       )
-      .orderBy(desc(financeTransactions.transactionDate), desc(financeTransactions.id))
+      .orderBy(desc(ownerPostingDay(userId)), desc(financeTransactions.id))
       .limit(2_000);
     for (const bill of bills) {
       const latest = charges.find((charge) =>
@@ -374,7 +375,7 @@ export function createFinanceSetupDraftService({ db, now }: { db: Database; now:
               accountCurrency: financeAccounts.currencyCode,
               amount: financeTransactions.amount,
               currencyCode: financeTransactions.currencyCode,
-              date: financeTransactions.transactionDate,
+              date: ownerPostingDay(userId),
               included: financeAccounts.includeInPlanning,
               accountStatus: financeAccounts.status,
               providerCategoryDetailed: financeTransactions.providerCategoryDetailed,
@@ -394,6 +395,7 @@ export function createFinanceSetupDraftService({ db, now }: { db: Database; now:
             throw new AppError("not_found", "That charge was not found in your linked accounts.");
           if (
             charge.pending ||
+            !charge.date ||
             charge.date > asOf ||
             !charge.included ||
             charge.accountStatus !== "connected" ||
@@ -457,7 +459,7 @@ export function createFinanceSetupDraftService({ db, now }: { db: Database; now:
             await tx
               .select({
                 id: financeTransactions.id,
-                date: financeTransactions.transactionDate,
+                date: ownerPostingDay(userId),
                 merchant: financeTransactions.merchant,
                 merchantId: financeTransactions.merchantId,
               })
@@ -471,11 +473,8 @@ export function createFinanceSetupDraftService({ db, now }: { db: Database; now:
                   eq(financeTransactions.pending, false),
                   gte(financeTransactions.amount, charge.amount - tolerance),
                   lte(financeTransactions.amount, charge.amount + tolerance),
-                  gte(
-                    financeTransactions.transactionDate,
-                    isoDaysBefore(asOf, addedBillWindowDays),
-                  ),
-                  lte(financeTransactions.transactionDate, asOf),
+                  gte(ownerPostingDay(userId), isoDaysBefore(asOf, addedBillWindowDays)),
+                  lte(ownerPostingDay(userId), asOf),
                 ),
               )
           ).filter(

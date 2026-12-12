@@ -13,6 +13,7 @@ import {
 import type { MaintenanceScope } from "@personal-os/domain";
 import { and, asc, eq, gte, inArray, isNull, lte, sql } from "drizzle-orm";
 import { AppError } from "../errors.js";
+import { ownerPostingDay } from "./posting-day.js";
 import { readProjectionRows } from "./search-projection-bounds.js";
 
 type ReadExecutor = Pick<Database, "select">;
@@ -118,10 +119,8 @@ export async function findUnverifiedLegacyFinanceEffects(
           scope.type === "target" && scope.entityType === "finance_account"
             ? eq(financeTransactions.accountId, scope.id)
             : undefined,
-          scope.type === "window"
-            ? gte(financeTransactions.transactionDate, scope.start)
-            : undefined,
-          scope.type === "window" ? lte(financeTransactions.transactionDate, scope.end) : undefined,
+          scope.type === "window" ? gte(ownerPostingDay(userId), scope.start) : undefined,
+          scope.type === "window" ? lte(ownerPostingDay(userId), scope.end) : undefined,
         ),
       ),
     searchLimit,

@@ -51,6 +51,11 @@ Coverage
 | Web | Same briefing and order as iPhone. Nothing floats; a due ritual is the card at the top of Today and in its owning workspace (Dec 8 decision 11). |
 | Mac | The floating ritual card is opt-in and off by default; the menu bar dot is the signal (Dec 8 decision 10). |
 
+**Current ritual implementation.** On the web, a due ritual rests above the briefing.
+Start opens its steps in place. Skip offers a ten-second Undo while the window is open.
+On the Mac, the floating card remains opt-in through the `showDueRituals` desktop setting.
+See the [implementation log](../../product/implementation-log.md) for release status.
+
 **Web implementation (branch, stacked on the glance endpoint).** Web Today renders this
 briefing from the shared glance: verdict, needs you, checklist, coming up (next event and the money
 line), handled count and coverage. Completing a needs-you row keeps focus on the page: the next
@@ -59,7 +64,7 @@ yesterday 6:10”). A couldn’t-check or still-syncing source offers Retry, rep
 toast from loading to outcome and disabled until the signed-in account is known; Reconnect appears
 only when that source's own connection health says so, pointing to Settings › Connections for Mail
 and Calendar or Finances accounts for a bank. The schedule timeline, all-day strip and “up next” queue
-are removed from web Today. Not yet on web: the due ritual card, the expandable handled list, and
+are removed from web Today. Not yet on web: the expandable handled list and
 setup on the real briefing.
 The sections below describe the removed schedule-first layout until they are rewritten.
 

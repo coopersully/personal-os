@@ -60,31 +60,13 @@ timeline, all-day strip, weather popover and card dashboard are deleted.
   clean on changed files. Playwright (product, installed-task-journey): 13 passed, 1 skipped
   (desktop-only test on mobile), 0 failed.
 
-## Catch-up with #509
+## Local integration with the resting ritual card
 
-#509 (`cooper/noh-59-ritual-resting-card`) merges to main on its own and brings the web
-`DueRitualCard`. This PR does not integrate it yet. When #509 lands, the catch-up merge into this
-branch does the following:
-
-- Render `<DueRitualCard key={userId} userId={userId} onSettled={focusTodayContent} />` from
-  `TodayPage` in `features/today/briefing.tsx`, above the loading, error and briefing states, so a
-  due ritual still shows while the glance is loading or after it failed. `TodayPage` reads
-  `userId` from the `me` query (`useQuery({ queryKey: ["me"], queryFn: api.getMe })`) and renders
-  the card only once `me` has resolved. The card stays first, before the verdict `h2`.
-- Move #509's `focusTodayContent` out of `app.tsx` into `features/today/briefing.tsx` beside
-  `TodayPage`. When the card leaves it focuses the verdict `h2` (`.today-briefing__verdict`,
-  which already has `tabIndex={-1}`), and falls back to `#main-content` with #509's temporary
-  `tabindex` when no verdict is rendered (loading or error).
-- Keep #509's removal of `BrowserRitual`. Keep the `DueRitualCard` import and drop the
-  commitment-scope imports.
-- Move #509's "card first in the real Today layout" `app.test` into `briefing.test.tsx` or a
-  Today route test, asserting the card comes before the verdict.
-- In `e2e/rituals.spec.ts`, keep #509's ritual flows but switch every "up next" / "Today's
-  calendar" anchor to the region "Today briefing".
-- Update `docs/design/pages/today.md` and remove "Not yet on web: the due ritual card".
+The audit merge includes main's due ritual card above the briefing, including while the glance
+loads or fails. Focus returns to the verdict or, if unavailable, the main content. The route test
+checks card order. Browser confirmation remains outstanding.
 
 ## Follow-ups
 
-- The ritual card is not on web Today; it arrives with #509 (see "Catch-up with #509").
 - Web setup and the morning briefing setting.
 - Handled for you is a count only.

@@ -33,6 +33,11 @@ describe("browser Calendar round trip", () => {
     expect(agenda).toBe("/calendar?view=agenda&date=2026-11-17&follow=0&weekends=0");
     expect(owner(agenda)).toBe("expo");
 
+    const next = browserCalendarHref(day, { view: "next" });
+    expect(next).toBe("/calendar?view=next&date=2026-11-17&follow=0&weekends=0");
+    expect(owner(next)).toBe("expo");
+    expect(browserCalendarView(browserCalendarDestination(search(next)))).toBe("Next");
+
     const week = browserCalendarHref(browserCalendarDestination(search(agenda)), { view: "week" });
     expect(week).toBe("/calendar?view=week&date=2026-11-17&follow=0&weekends=0");
     // The grids moved to Expo (inventory I-4): every view stays in one renderer.

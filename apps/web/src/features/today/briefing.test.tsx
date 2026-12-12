@@ -903,6 +903,7 @@ describe("agent-only parts", () => {
 
 describe("TodayPage", () => {
   it("loads the glance from the API", async () => {
+    h.api.getCurrentRitual = vi.fn(async () => ({ current: null }));
     h.api.getTodayGlance = vi.fn(async () => glance({ handledCount: 1 }));
     render(<TodayPage />, { wrapper: Wrapper });
     expect(await screen.findByRole("heading", { level: 2 })).toHaveTextContent("2 things need you");

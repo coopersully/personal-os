@@ -1,5 +1,5 @@
 import { expect } from "@playwright/test";
-import { cleanupRitual, test } from "./recovery-fixtures.js";
+import { cleanupRitual, deleteTemplateRitualData, test } from "./recovery-fixtures.js";
 
 test.describe("ritual cleanup isolation", () => {
   test.describe.configure({ mode: "serial" });
@@ -13,17 +13,18 @@ test.describe("ritual cleanup isolation", () => {
     await page.getByLabel("Password", { exact: true }).fill("#%YxqD2Kz%8S#3");
     await page.getByRole("button", { name: "Log in", exact: true }).click();
     await expect(page).toHaveURL(/\/today/);
-    const cleared = await page.request.delete("/v1/rituals/night/data");
-    expect([204, 404]).toContain(cleared.status());
+    await deleteTemplateRitualData(page.request, "evening");
     const profile = await (await page.request.get("/v1/me")).json();
-    await cleanupRitual(page, cleanup, "night");
+    await cleanupRitual(page, cleanup, "evening");
     {
-      const saved = await page.request.put("/v1/rituals/night", {
+      // A new ritual is saved under a fresh UUID; the template names its identity.
+      const saved = await page.request.put(`/v1/rituals/${crypto.randomUUID()}`, {
         data: {
           requestId: crypto.randomUUID(),
           deviceId: "cleanup-regression",
           expectedRevision: 0,
-          kind: "night",
+          owner: "today",
+          template: "evening",
           title: "Cleanup regression",
           enabled: true,
           time: "00:01",
@@ -49,7 +50,9 @@ test.describe("ritual cleanup isolation", () => {
     expect(response.ok()).toBe(true);
     const state = await response.json();
     expect(
-      state.definitions.some((definition: { kind: string }) => definition.kind === "night"),
+      state.definitions.some(
+        (definition: { template: string | null }) => definition.template === "evening",
+      ),
     ).toBe(false);
     await expect(page.getByRole("region", { name: "Today briefing" })).toBeVisible();
     await page.goto("/settings?page=calendar");

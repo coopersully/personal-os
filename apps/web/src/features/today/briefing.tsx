@@ -28,6 +28,7 @@ import {
 } from "@/components/ui/item";
 import { WorkspaceIcon } from "@/components/workspace-identity";
 import { useTaskOrReminderToggle } from "@/features/tasks/record-toggle";
+import { DueRitualCard } from "@/features/tracking/due-ritual-card";
 import { classifyMutationError } from "@/lib/feedback";
 import { invalidateMaterial } from "@/lib/material-queries";
 import { CoverageSection } from "./coverage";
@@ -41,14 +42,28 @@ import { todayGlanceQuery } from "./glance-query";
  */
 export { todayGlanceQuery, todayGlanceQueryKey } from "./glance-query";
 
+function focusTodayContent() {
+  const verdict = document.querySelector<HTMLElement>(".today-briefing__verdict");
+  if (verdict) return verdict.focus({ preventScroll: true });
+  const main = document.getElementById("main-content");
+  if (!main) return;
+  main.tabIndex = -1;
+  main.addEventListener("blur", () => main.removeAttribute("tabindex"), { once: true });
+  main.focus({ preventScroll: true });
+}
+
 export function TodayPage() {
+  const userId = useQuery({ queryKey: ["me"], queryFn: api.getMe }).data?.id;
+  return (
+    <div className="today-briefing" data-page="today">
+      {userId ? <DueRitualCard key={userId} userId={userId} onSettled={focusTodayContent} /> : null}
+      <BriefingContent />
+    </div>
+  );
+}
+
+function BriefingContent() {
   const glance = useQuery(todayGlanceQuery);
-  /*
-   * Due ritual card seam. A due ritual rests first on Today, above the verdict and Needs you
-   * (docs/design/pages/today.md). The web card arrives with #509 and renders here, above the
-   * loading, error and briefing states, so it shows even while the glance loads or after it
-   * failed; see "Catch-up with #509" in docs/issues/today/05-web-today.md.
-   */
   if (glance.isError && !glance.data)
     return (
       <InlineError
@@ -84,7 +99,7 @@ export function TodayBriefing({
   const verdictRef = useRef<HTMLHeadingElement>(null);
   const needsYouFocus = useRowFocusHandoff(needsYou, verdictRef);
   return (
-    <section aria-label="Today briefing" className="today-briefing" data-page="today">
+    <section aria-label="Today briefing" className="today-briefing">
       <h2
         className="today-briefing__verdict"
         data-verdict={glance.verdict.kind}

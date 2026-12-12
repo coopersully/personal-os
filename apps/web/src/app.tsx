@@ -387,7 +387,6 @@ import { TaskDialog } from "./features/tasks/task-dialog.js";
 import { TasksAppBarControls } from "./features/tasks/workspace-header.js";
 import { textingSettingsNavigationItem } from "./features/texting/manifest.js";
 import { TodayPage, todayGlanceQuery } from "./features/today/briefing.js";
-import { BrowserRitual } from "./features/tracking/browser-ritual.js";
 import type { SearchAction } from "./features/workspace-search/catalog.js";
 import { WorkspaceFinder } from "./features/workspace-search/search.js";
 import { useWorkspacePreferences } from "./features/workspace-settings/preferences.js";
@@ -709,12 +708,7 @@ function AuthenticatedExperience({ user }: { user: User }) {
   if (user.setup.status === "not_started" || user.setup.status === "in_progress") {
     return <Navigate replace to="/setup" />;
   }
-  const content = (
-    <>
-      <AuthenticatedApp user={user} />
-      {!isTauri() ? <BrowserRitual key={user.id} userId={user.id} /> : null}
-    </>
-  );
+  const content = <AuthenticatedApp user={user} />;
   return expo ? expo.wrap(user, content) : content;
 }
 
@@ -5773,7 +5767,7 @@ function SettingsPageContent({
         <RitualSettings view="morning" content="checklist" timeZone={user.planningTimezone} />
       ) : null}
       {section === "ritual-evening" ? (
-        <RitualSettings view="night" content="checklist" timeZone={user.planningTimezone} />
+        <RitualSettings view="evening" content="checklist" timeZone={user.planningTimezone} />
       ) : null}
       {section === "ritual-history" ? (
         <RitualSettings view="history" timeZone={user.planningTimezone} />

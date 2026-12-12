@@ -42,14 +42,27 @@ function reader(page: Page): JourneyRead {
   };
 }
 
+/**
+ * The Expo briefing's "Needs you" section. A record shows in one section only (Needs you wins
+ * over the daily checklist), so scoping here keeps strict mode to a single match.
+ */
+function needsYou(page: Page) {
+  return page
+    .locator(".expo-workspace-content")
+    .getByRole("heading", { name: "Needs you", exact: true })
+    .locator("..");
+}
+
 /** Today's open row for the journey task, in whichever renderer is under test. */
 function todayRow(page: Page, title: string) {
   return renderer === "vite"
     ? page.getByRole("list", { name: "Needs you" }).getByRole("link", { name: title, exact: true })
-    : page
-        .locator(".expo-workspace-content")
-        .getByRole("button", { name: `Open task: ${title}`, exact: true });
+    : needsYou(page).getByRole("button", { name: new RegExp(`^${escapeRegExp(title)}(, |$)`) });
 }
+const escapeRegExp = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+/** The Expo briefing's one-line verdict, whichever state the account is in. */
+const verdict =
+  /things? needs? you|You're clear|Last checked|Not checked yet|Couldn't check|Set up a workspace|can't see your workspaces/;
 
 // The Vite briefing completes the row in place from Today; the Expo renderer opens the record.
 const journeyName =
@@ -96,7 +109,9 @@ test(journeyName, async ({ page, browser, viewport, isMobile }) => {
       });
       await page.goBack();
       await expect(page).toHaveURL(/\/today$/);
-      await workspace.getByRole("checkbox", { name: `Complete ${title}`, exact: true }).click();
+      await needsYou(page)
+        .getByRole("checkbox", { name: `Complete ${title}`, exact: true })
+        .click();
     }
   }
   // One Sonner toast reports the confirmed outcome.
@@ -123,9 +138,9 @@ test(journeyName, async ({ page, browser, viewport, isMobile }) => {
     const reread = await assertSingleCompletion(reader(peer), before);
     expect(reread.task).toEqual(final.task);
     await expect(
-      peer.getByRole(renderer === "vite" ? "region" : "button", {
-        name: renderer === "vite" ? "Today briefing" : "Refresh Today",
-      }),
+      renderer === "vite"
+        ? peer.getByRole("region", { name: "Today briefing" })
+        : peer.getByRole("heading", { name: verdict }),
     ).toBeVisible({ timeout: 30_000 });
     await expect(todayRow(peer, title)).toHaveCount(0);
   } finally {

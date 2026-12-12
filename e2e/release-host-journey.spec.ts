@@ -18,11 +18,16 @@ async function signedIn(page: Page): Promise<boolean> {
 
 async function expectToday(page: Page) {
   await expect(page).toHaveURL(/\/today$/);
-  // Vite renders the web Today; both Expo builds render the shared Expo Today route.
+  // Vite renders the web Today; both Expo builds render the shared Expo Today route, which
+  // opens on the briefing's one-line verdict read from the shared glance (today.md).
   await expect(
     renderer === "vite"
       ? page.getByRole("region", { name: "Today briefing" })
-      : page.getByRole("button", { name: "Cards", exact: true }).first(),
+      : page
+          .getByRole("heading", {
+            name: /things? needs? you|You're clear|Last checked|Not checked yet|Couldn't check|Set up a workspace|can't see your workspaces/,
+          })
+          .first(),
   ).toBeVisible({ timeout: 30_000 });
 }
 

@@ -3405,6 +3405,8 @@ function FinanceTransactionsTable({
                   hideActions
                 />
                 <TransactionDateEditor
+                  categories={categories}
+                  onReviewed={setSelectedTransaction}
                   key={selectedTransaction.id}
                   transaction={selectedTransaction}
                   manual={
@@ -3452,6 +3454,8 @@ function FinanceTransactionsTable({
       ) : null}
       {contextTransaction ? (
         <TransactionContextEditor
+          key={contextTransaction.id}
+          categories={categories}
           transaction={contextTransaction}
           onClose={() => setContextTransaction(null)}
         />

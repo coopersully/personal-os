@@ -272,6 +272,7 @@ it.each([
     data: {
       id: "source",
       merchant: "Canonical source",
+      currencyCode: "EUR",
       amount: 24,
       date: "2026-09-03",
       categoryId: "food",
@@ -302,7 +303,7 @@ it.each([
   );
   expect(await screen.findByText("Meals & groceries")).toBeVisible();
   expect(screen.queryByText("Shopping")).not.toBeInTheDocument();
-  expect(screen.getByText(/\$24.00/)).toBeVisible();
+  expect(screen.getByText(/€24.00/)).toBeVisible();
 });
 it("keeps a linked source with loading taxonomy distinct from uncategorized", async () => {
   api.getFinanceTransaction.mockResolvedValue({

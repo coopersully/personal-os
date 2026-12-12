@@ -53,7 +53,7 @@ import { WorkspaceHeaderOptions } from "@/components/workspace-header-options";
 import { useMediaQuery } from "@/hooks/use-media-query";
 import { api } from "../../api.js";
 import { InlineError } from "../../components/async-state.js";
-import { formatMoney } from "./format.js";
+import { formatAccountMoney } from "./format.js";
 import { requireFinanceResult } from "./position-material.js";
 import {
   useFinancePresentationParams,
@@ -494,7 +494,7 @@ export function FinanceLinkedTransaction({
           <p className="text-sm text-muted-foreground">Source transaction</p>
           <h2 className="font-medium">{item.merchant}</h2>
           <p>
-            {formatMoney(item.amount)} · {item.date}
+            {formatAccountMoney(item.amount, item.currencyCode)} · {item.date}
           </p>
         </div>
         <Badge variant="secondary">{item.pending ? "Pending" : "Posted"}</Badge>

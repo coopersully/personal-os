@@ -262,6 +262,7 @@ describe("Finance section states", () => {
   it("renders budget and transaction detail alternatives conservatively", () => {
     const transaction = {
       accountId: "checking",
+      currencyCode: "USD",
       amount: 25,
       category: null,
       categoryConfidence: null,
@@ -1927,6 +1928,7 @@ it.each([
 ] as const)("shows purchases and refund credits in the %s budget detail", (kind) => {
   const base = {
     accountId: "checking",
+    currencyCode: "USD",
     amount: 50,
     category: "Dining",
     categoryConfidence: 1,
@@ -2436,6 +2438,7 @@ const canonicalCategories = [
   },
 ];
 const canonicalTransaction = {
+  currencyCode: "USD",
   id: "canonical-meal",
   accountId: "checking",
   amount: 18.5,
@@ -2892,4 +2895,108 @@ it.each([
   );
   expect(retry).toEqual({ ...first, amount: 8.75, date: "2026-09-01" });
   expect(restored).toEqual(retry);
+});
+
+it("keeps a €50 transaction in the selected currency through save, table, cards and detail", async () => {
+  const accounts = [
+    { id: "cash", provider: "manual", name: "Cash", currencyCode: null },
+    { id: "foreign", provider: "manual", name: "Travel", currencyCode: "EUR" },
+    { id: "local", provider: "manual", name: "Checking", currencyCode: "USD" },
+  ];
+  api.getFinanceOverview.mockResolvedValue({ ...(await api.getFinanceOverview()), accounts });
+  const saved = {
+    ...canonicalTransaction,
+    accountId: "foreign",
+    merchant: "Bistro",
+    amount: 50,
+    currencyCode: "EUR",
+  };
+  api.createFinanceTransaction.mockImplementationOnce(async () => {
+    api.listFinanceTransactions.mockResolvedValue({ items: [saved], nextCursor: null });
+    return saved;
+  });
+  const entry = renderPage("/finances/transactions#finance-add-transaction");
+  const form = within(await screen.findByRole("dialog", { name: "Add a transaction" }));
+  const account = form.getByLabelText("Account");
+  fireEvent.change(account, { target: { value: "local" } });
+  expect(form.getByText("$")).toBeVisible();
+  fireEvent.change(account, { target: { value: "cash" } });
+  expect(form.getByText("Currency unknown")).toBeVisible();
+  fireEvent.change(account, { target: { value: "foreign" } });
+  expect(form.getByText("€")).toBeVisible();
+  expect(form.queryByText("$")).toBeNull();
+  fireEvent.change(form.getByLabelText("Merchant"), { target: { value: "Bistro" } });
+  fireEvent.click(await screen.findByRole("option", { name: "Add “Bistro”" }));
+  fireEvent.change(form.getByLabelText("Amount"), { target: { value: "50" } });
+  fireEvent.click(form.getByRole("button", { name: "Add transaction" }));
+  await screen.findByText("Transaction added");
+  expect(api.createFinanceTransaction).toHaveBeenCalledWith(
+    expect.objectContaining({ accountId: "foreign", amount: 50 }),
+  );
+  entry.unmount();
+
+  for (const view of ["table", "cards"]) {
+    const list = renderPage(`/finances/transactions?view=${view}`);
+    expect(await screen.findByText("−€50.00")).toBeVisible();
+    expect(screen.queryByText(/\$50\.00/)).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Open Bistro transaction" }));
+    const detail = await screen.findByRole("dialog", { name: "Bistro" });
+    expect(within(detail).getByText("−€50.00")).toBeVisible();
+    expect(detail.textContent).not.toContain("$");
+    list.unmount();
+  }
+}, 15_000);
+
+it("keeps unknown and EUR amounts out of the USD category total without hiding the postings", () => {
+  const transaction = { ...canonicalTransaction, category: "Dining", date: "2026-09-01" };
+  render(
+    <FinanceBudgetDetailDialog
+      budgets={[{ category: "Dining", limit: 100, month: "2026-09" }]}
+      detail={{ kind: "category", category: "Dining" }}
+      month="2026-09"
+      onOpenChange={vi.fn()}
+      transactions={
+        [
+          { ...transaction, id: "first", amount: 25, currencyCode: "USD" },
+          { ...transaction, id: "second", amount: 50, currencyCode: "EUR" },
+          { ...transaction, id: "third", amount: 75, currencyCode: null },
+        ] as never
+      }
+    />,
+  );
+  expect(screen.getByText(/\$25.00 spent against a \$100.00 limit/)).toBeVisible();
+  expect(screen.getByText("−€50.00")).toBeVisible();
+  expect(screen.getByText(/−75.00 · Currency unknown/)).toBeVisible();
+  expect(screen.queryByText(/\$150.00/)).toBeNull();
+});
+
+it.each([
+  320, 390,
+])("gives categories a full row below the date and amount on a %ipx phone", async (width) => {
+  vi.stubGlobal("innerWidth", width);
+  try {
+    api.getFinanceCategories.mockResolvedValue(canonicalCategories);
+    api.listFinanceTransactions.mockResolvedValue({
+      items: [
+        { ...canonicalTransaction, currencyCode: width === 320 ? "EUR" : null, amount: 4764.81 },
+      ],
+      nextCursor: null,
+    });
+    renderPage("/finances/transactions?view=table");
+    const category = await screen.findByText("Meals & groceries");
+    const row = category.closest("dl");
+    if (!row) throw new Error("Expected a mobile transaction row");
+    expect(Array.from(row.querySelectorAll("dt"), (label) => label.textContent)).toEqual([
+      "Merchant",
+      "Date",
+      "Amount",
+      "Category",
+      "Status",
+    ]);
+    expect(category.closest("dd")?.parentElement).toHaveClass("col-span-full");
+    expect(within(row).getByText(width === 320 ? "−€4,764.81" : "−4,764.81")).toBeVisible();
+    if (width === 390) expect(within(row).getByText("Currency unknown")).toBeVisible();
+  } finally {
+    vi.unstubAllGlobals();
+  }
 });

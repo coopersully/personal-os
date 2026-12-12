@@ -37,6 +37,7 @@ const id = "11111111-1111-4111-8111-111111111111";
 const categoryId = "22222222-2222-4222-8222-222222222222";
 const now = "2026-08-21T12:00:00.000Z";
 const transaction = {
+  currencyCode: "USD",
   amount: 310,
   category: "Shopping",
   categoryId,
@@ -589,4 +590,25 @@ it("requires a renewed rule preview after a conflict even when the transaction i
       futureRule: expect.objectContaining({ categoryId, rulePreviewRevision: "b".repeat(64) }),
     }),
   );
+});
+
+it("labels both allocations, the remainder and overage in the posting's currency", async () => {
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <TransactionBreakdownDialog
+        categories={categories}
+        onOpenChange={vi.fn()}
+        open
+        transaction={{ ...transaction, currencyCode: "EUR", amount: 50 }}
+      />
+    </QueryClientProvider>,
+  );
+  const [first] = screen.getAllByLabelText("Amount");
+  if (!first) throw new Error("Missing allocation");
+  expect(screen.getAllByText("€")).toHaveLength(2);
+  fireEvent.change(first, { target: { value: "30" } });
+  expect(screen.getByText("€20.00 left to assign")).toBeVisible();
+  fireEvent.change(first, { target: { value: "60" } });
+  expect(screen.getByText("€10.00 over-assigned")).toBeVisible();
+  expect(screen.getByRole("dialog").textContent).not.toContain("$");
 });

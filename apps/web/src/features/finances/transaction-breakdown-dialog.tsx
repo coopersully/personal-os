@@ -20,7 +20,7 @@ import { Switch } from "@/components/ui/switch";
 import { api } from "../../api.js";
 import { MutationFeedback } from "../../components/mutation-feedback.js";
 import { useFeedbackMutation } from "../../lib/use-feedback-mutation.js";
-import { formatMoney } from "./format.js";
+import { formatAccountMoney } from "./format.js";
 import { useRulePreview } from "./rule-preview.js";
 import { splitDescription, useTransactionConflict } from "./transaction-conflict.js";
 
@@ -177,7 +177,10 @@ function BreakdownEditor({
       onOpenChange(false);
     },
   });
-  const remaining = useMemo(() => formatMoney(Math.abs(remainingCents) / 100), [remainingCents]);
+  const remaining = useMemo(
+    () => formatAccountMoney(Math.abs(remainingCents) / 100, transaction.currencyCode),
+    [remainingCents, transaction.currencyCode],
+  );
   const { blocked, comparison } = useTransactionConflict(
     transaction,
     mutation,
@@ -248,6 +251,7 @@ function BreakdownEditor({
                     <FieldLabel htmlFor={`breakdown-amount-${index}`}>Amount</FieldLabel>
                     <CurrencyInput
                       id={`breakdown-amount-${index}`}
+                      currencyCode={transaction.currencyCode}
                       inputMode="decimal"
                       onValueChange={(value) =>
                         setRows((current) =>

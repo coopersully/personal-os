@@ -2826,6 +2826,64 @@ describe.sequential("finance service", () => {
     ).toBe("venmo");
   });
 
+  it("keeps EUR and unknown currency on manual entries through save, split and reopen", async () => {
+    const { userId, service, context, shopping } = await manualFinanceFixture("entry-currency");
+    const other = (await service.listCategories(userId)).find((item) => item.slug === "groceries");
+    if (!other) throw new Error("Groceries category missing");
+    for (const currencyCode of ["EUR", null]) {
+      const account = await service.createAccount(
+        {
+          balance: 100,
+          currencyCode,
+          institution: "Travel",
+          name: currencyCode ?? "No currency",
+          provider: "manual",
+        },
+        context,
+      );
+      const saved = await service.createTransaction(
+        {
+          accountId: account.id,
+          amount: 50,
+          category: null,
+          categoryConfidence: null,
+          date: "2026-07-19",
+          direction: "expense",
+          merchant: "Bistro",
+          notes: null,
+        },
+        context,
+      );
+      const identity = { id: saved.id, accountId: account.id, amount: 50, currencyCode };
+      expect(saved).toMatchObject(identity);
+      const updated = await service.setTransactionBreakdown(
+        saved.id,
+        {
+          allocations: [
+            { amount: 20, categoryId: shopping.id, rationale: "Supplies" },
+            { amount: 30, categoryId: other.id, rationale: "Groceries" },
+          ],
+          expectedEditRevision: saved.editRevision,
+          expectedTransactionUpdatedAt: saved.updatedAt,
+          rationale: "Split a receipt.",
+        },
+        context,
+      );
+      expect(updated).toMatchObject(identity);
+      const reopened = (await service.getFinanceTransaction(userId, saved.id)).data;
+      expect(reopened).toMatchObject(identity);
+      const posts = await service.listTransactions(userId, {
+        limit: 10,
+        review: "all",
+        categoryId: shopping.id,
+      });
+      expect(posts.items.find((post) => post.id === saved.id)).toMatchObject({
+        ...identity,
+        matchingCategoryAmount: 20,
+      });
+    }
+  });
+
   it("keeps manual account availability and wealth independent of other scenarios", async () => {
     const { service, context, userId } = await manualFinanceFixture("accounts");
     await expect(service.listMerchants("00000000-0000-4000-8000-000000000000")).resolves.toEqual(

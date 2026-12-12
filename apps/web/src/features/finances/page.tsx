@@ -156,13 +156,14 @@ import {
   TransactionContextMenu,
   TransactionDateEditor,
 } from "./transaction-interactions";
-import { FinanceTransactionItem } from "./transaction-item";
+import { FinanceTransactionItem, TransactionAmountValue } from "./transaction-item";
 
 export { FinanceBudgetBucketManager } from "./bucket-manager.js";
 
+import { financeAccountBalance } from "./account-type";
 import { BudgetPaceGraph } from "./budget-pace-graph.js";
 import { financeSetupTask } from "./finance-workspace-access";
-import { formatMoney } from "./format.js";
+import { formatAccountMoney, formatMoney, formatTransactionAmount } from "./format.js";
 import { useManualCreation } from "./manual-creation";
 import { financeSectionFromPath } from "./navigation.js";
 import { PlaidConnectButton } from "./plaid-connect.js";
@@ -1367,7 +1368,9 @@ function FinancePageContent() {
                         </ShadcnItemDescription>
                       </ShadcnItemContent>
                       <ShadcnItemActions>
-                        <span className="text-sm font-medium">{formatMoney(item.amount)}</span>
+                        <span className="text-sm font-medium">
+                          {formatAccountMoney(item.amount, item.currencyCode)}
+                        </span>
                         {item.needsReview ? (
                           <ShadcnButton
                             disabled={categorize.isPending}
@@ -1493,7 +1496,7 @@ function FinancePageContent() {
                         </ShadcnItemDescription>
                       </ShadcnItemContent>
                       <ShadcnItemActions>
-                        {item.balance === null ? "—" : formatMoney(item.balance)}
+                        {financeAccountBalance(item)}
                         {item.provider === "plaid" ? (
                           <ShadcnButton
                             disabled={syncAccount.isPending}
@@ -1594,6 +1597,7 @@ function FinancePageContent() {
                     </ShadcnField>
                     <FinanceTextField
                       id="finance-balance"
+                      currencyCode={accountCurrency || null}
                       inputMode="decimal"
                       label="Current balance"
                       onChange={setBalance}
@@ -1667,6 +1671,10 @@ function FinancePageContent() {
                         </ShadcnField>
                         <FinanceTextField
                           id="finance-amount"
+                          currencyCode={
+                            finance.accounts.find((item) => item.id === accountId)?.currencyCode ??
+                            null
+                          }
                           inputMode="decimal"
                           label="Amount"
                           onChange={setAmount}
@@ -2546,20 +2554,28 @@ export function FinanceBudgetDetailDialog({
           item.category?.toUpperCase() !== "INCOME" &&
           item.category !== "OTHER")),
   );
-  const spentByCategory = new Map<string, number>();
+  // This budget is USD-only. Keep other postings visible without converting their values.
+  const usdContributionCents = (item: FinanceTransaction) => {
+    if (item.currencyCode !== "USD") return 0;
+    const cents = Math.round((item.matchingCategoryAmount ?? item.amount) * 100);
+    return item.direction === "expense" ? cents : item.direction === "income" ? -cents : 0;
+  };
+  const spentCentsByCategory = new Map<string, number>();
   for (const item of expenses) {
     if (item.category) {
-      spentByCategory.set(item.category, (spentByCategory.get(item.category) ?? 0) + item.amount);
+      spentCentsByCategory.set(
+        item.category,
+        (spentCentsByCategory.get(item.category) ?? 0) + usdContributionCents(item),
+      );
     }
   }
-  const authoritativeSpent = new Map(
-    (statuses ?? []).map((status) => [status.budget.category, status.spent]),
-  );
   const byCategory = new Map((statuses ?? []).map((row) => [row.budget.category, row]));
+  const spentForCategory = (category: string) =>
+    byCategory.get(category)?.spent ?? (spentCentsByCategory.get(category) ?? 0) / 100;
   const overBudgetCategories = monthlyBudgets
     .filter(
       (item) =>
-        (authoritativeSpent.get(item.category) ?? spentByCategory.get(item.category) ?? 0) >
+        spentForCategory(item.category) >
         item.limit + (byCategory.get(item.category)?.carry?.confirmed ?? 0),
     )
     .map((item) => item.category);
@@ -2573,16 +2589,12 @@ export function FinanceBudgetDetailDialog({
           : expenses;
   const selectedBudget = detail.category ? budgetsByCategory.get(detail.category) : undefined;
   const selectedStatus = detail.category ? byCategory.get(detail.category) : undefined;
-  const selectedSpent = detail.category
-    ? (authoritativeSpent.get(detail.category) ??
-      detailTransactions.reduce(
-        (sum, item) => sum + (item.direction === "expense" ? item.amount : -item.amount),
-        0,
-      ))
-    : detailTransactions.reduce(
-        (sum, item) => sum + (item.direction === "expense" ? item.amount : -item.amount),
-        0,
-      );
+  const selectedSpent =
+    selectedStatus?.spent ??
+    detailTransactions.reduce((sum, item) => sum + usdContributionCents(item), 0) / 100;
+  const currencyNote = detailTransactions.some((item) => item.currencyCode !== "USD")
+    ? " Only USD transactions count toward this budget."
+    : "";
   const allocationSignals = expenses.filter(
     (item) => item.needsReview || !item.category || !budgetsByCategory.has(item.category),
   );
@@ -2596,7 +2608,7 @@ export function FinanceBudgetDetailDialog({
           : "Spending this month";
   const description =
     detail.kind === "category" && selectedBudget
-      ? `${formatMonth(month)} · ${formatMoney(selectedSpent)} spent against a ${formatMoney(selectedBudget.limit)} limit.`
+      ? `${formatMonth(month)} · ${formatMoney(selectedSpent)} spent against a ${formatMoney(selectedBudget.limit)} limit.${currencyNote}`
       : detail.kind === "overages"
         ? `${formatMonth(month)} · transactions in the categories currently over their monthly limits.`
         : detail.kind === "planned"
@@ -2641,7 +2653,7 @@ export function FinanceBudgetDetailDialog({
                     overBudgetCategories.map((category) => {
                       const budget = budgetsByCategory.get(category);
                       const overage =
-                        (authoritativeSpent.get(category) ?? spentByCategory.get(category) ?? 0) -
+                        spentForCategory(category) -
                         (budget?.limit ?? 0) -
                         (byCategory.get(category)?.carry?.confirmed ?? 0);
                       return (
@@ -2710,7 +2722,10 @@ export function FinanceBudgetDetailDialog({
                               }
                             >
                               {item.direction === "income" ? "+" : "−"}
-                              {formatMoney(item.matchingCategoryAmount ?? item.amount)}
+                              {formatAccountMoney(
+                                item.matchingCategoryAmount ?? item.amount,
+                                item.currencyCode,
+                              )}
                             </ShadcnTableCell>
                           </ShadcnTableRow>
                         ))}
@@ -2749,7 +2764,9 @@ export function FinanceBudgetDetailDialog({
                                   : "Uncategorized"}
                             </ShadcnItemDescription>
                           </ShadcnItemContent>
-                          <ShadcnItemActions>{formatMoney(item.amount)}</ShadcnItemActions>
+                          <ShadcnItemActions>
+                            {formatAccountMoney(item.amount, item.currencyCode)}
+                          </ShadcnItemActions>
                         </ShadcnItem>
                       ))}
                     </ShadcnItemGroup>
@@ -3198,6 +3215,7 @@ function FinanceTransactionsTable({
       {
         id: "date",
         label: "Date",
+        mobileOrder: 1,
         width: 140,
         value: (item) => item.date,
         cell: (item) => <DateDisplay value={item.date} />,
@@ -3242,7 +3260,10 @@ function FinanceTransactionsTable({
                 </span>
               )}
               <div className="flex min-w-0 items-center gap-2">
-                <p className="truncate font-medium" title={item.merchant}>
+                <p
+                  className="font-medium whitespace-normal break-words md:truncate"
+                  title={item.merchant}
+                >
                   {item.merchant}
                 </p>
               </div>
@@ -3256,6 +3277,8 @@ function FinanceTransactionsTable({
       {
         id: "category",
         label: "Category",
+        mobileOrder: 3,
+        mobileFullWidth: true,
         width: 140,
         value: (item) => financeTransactionCategoryLabel(item, categories, categoryReadState),
         cell: (item) => (
@@ -3271,12 +3294,16 @@ function FinanceTransactionsTable({
       {
         id: "amount",
         label: "Amount",
+        mobileOrder: 2,
+        mobileLabelHidden: true,
         width: 130,
         align: "right",
-        value: (item) => formatTransactionAmount(item.amount, item.direction),
+        value: (item) => formatTransactionAmount(item),
         cell: (item) => (
-          <span className={`font-medium tabular-nums ${transactionAmountTone(item.direction)}`}>
-            {formatTransactionAmount(item.amount, item.direction)}
+          <span
+            className={`block text-right font-medium tabular-nums whitespace-normal break-words max-[380px]:text-left ${transactionAmountTone(item.direction)}`}
+          >
+            <TransactionAmountValue transaction={item} />
           </span>
         ),
         header: (
@@ -3292,6 +3319,7 @@ function FinanceTransactionsTable({
       {
         id: "status",
         label: "Status",
+        mobileOrder: 4,
         width: 80,
         align: "center",
         value: (item) => (item.pending ? "Pending" : "Posted"),
@@ -3362,16 +3390,17 @@ function FinanceTransactionsTable({
                       presentation
                       title={transaction.merchant}
                       amount={transaction.amount}
+                      currencyCode={transaction.currencyCode}
                       direction={transaction.direction}
                       description={
                         transaction.matchingCategoryAmount === undefined
                           ? formatTransactionDate(transaction.date)
                           : formatTransactionDate(transaction.date) +
                             " · Category share " +
-                            formatTransactionAmount(
-                              transaction.matchingCategoryAmount,
-                              transaction.direction,
-                            )
+                            formatTransactionAmount({
+                              ...transaction,
+                              amount: transaction.matchingCategoryAmount,
+                            })
                       }
                       category={financeTransactionCategoryLabel(
                         transaction,
@@ -3437,10 +3466,7 @@ function FinanceTransactionsTable({
                 <p
                   className={`text-2xl font-semibold tabular-nums ${transactionAmountTone(selectedTransaction.direction)}`}
                 >
-                  {formatTransactionAmount(
-                    selectedTransaction.amount,
-                    selectedTransaction.direction,
-                  )}
+                  <TransactionAmountValue transaction={selectedTransaction} />
                 </p>
                 <p className="text-sm text-muted-foreground">
                   <DateDisplay value={selectedTransaction.date} /> ·{" "}
@@ -3665,7 +3691,9 @@ export function FinanceReviewItems({
               </ShadcnItemDescription>
             </ShadcnItemContent>
             <ShadcnItemActions>
-              <span className="text-sm font-medium">{formatMoney(item.amount)}</span>
+              <span className="text-sm font-medium">
+                {formatAccountMoney(item.amount, item.currencyCode)}
+              </span>
               {canApprove ? (
                 <ShadcnButton disabled={isPending} onClick={() => onApprove(review)} size="sm">
                   Approve
@@ -3705,12 +3733,14 @@ export function FinanceReviewItems({
 }
 
 function FinanceTextField({
+  currencyCode = "USD",
   id,
   inputMode,
   label,
   onChange,
   value,
 }: {
+  currencyCode?: string | null;
   id: string;
   inputMode?: "decimal";
   label: string;
@@ -3743,6 +3773,7 @@ function FinanceTextField({
       <ShadcnFieldLabel htmlFor={id}>{label}</ShadcnFieldLabel>
       {inputMode === "decimal" ? (
         <CurrencyInput
+          currencyCode={currencyCode}
           id={id}
           name={name}
           required={required}
@@ -3800,11 +3831,6 @@ function directionLabel(direction: FinanceTransaction["direction"]) {
 
 function formatConfidence(confidence: number | null) {
   return confidence === null ? "—" : `${Math.round(confidence * 100)}%`;
-}
-
-function formatTransactionAmount(amount: number, direction: FinanceTransaction["direction"]) {
-  const sign = direction === "income" ? "+" : direction === "transfer" ? "↔ " : "−";
-  return `${sign}${formatMoney(amount)}`;
 }
 
 function transactionAmountTone(direction: FinanceTransaction["direction"]) {

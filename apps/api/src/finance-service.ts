@@ -163,6 +163,7 @@ import {
   categoryBudgetStatus,
 } from "./finance/category-budget-status.js";
 import { readFinanceConfiguration } from "./finance/configuration-service.js";
+import { advanceConfirmedBills } from "./finance/confirmed-bill-refresh.js";
 import { createFinanceConnectionHandoffService } from "./finance/connection-handoff-service.js";
 import {
   executeFinanceAdmittedMutation,
@@ -3981,7 +3982,38 @@ export function createFinanceService({
       .select()
       .from(financeRecurringObligations)
       .where(eq(financeRecurringObligations.userId, userId));
+    const observedBills = await advanceConfirmedBills(
+      db,
+      executor,
+      userId,
+      today,
+      now,
+      knownObligations,
+      transactions,
+    );
+    if (context?.maintenance) {
+      for (const { before, saved, receipt } of observedBills) {
+        const source = await financeTransactionSource(userId, receipt, executor);
+        await executor.insert(auditEvents).values(
+          auditValues({
+            action: "finance.recurring_refreshed",
+            before: { nextExpectedDate: before.nextExpectedDate },
+            after: {
+              nextExpectedDate: saved.nextExpectedDate,
+              ...maintenanceAuditAttribution(context, source),
+            },
+            entityId: saved.id,
+            entityType: "finance_recurring_obligation",
+            ...context,
+          }),
+        );
+      }
+    }
+    const observedReceipts = new Map(
+      observedBills.map(({ saved, receipt }) => [saved.id, receipt]),
+    );
     const latestForBill = (bill: typeof financeRecurringObligations.$inferSelect) =>
+      observedReceipts.get(bill.id) ??
       expensesByMerchant
         .get(billKey(bill.merchant, bill.accountId))
         ?.findLast(

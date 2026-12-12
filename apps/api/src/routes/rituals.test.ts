@@ -12,6 +12,7 @@ it("requires explicit read grants and interactive write approval", async () => {
     scopes: new Set(),
   };
   const current = vi.fn().mockResolvedValue({ current: null });
+  const ritual = `/v1/rituals/${crypto.randomUUID()}`;
   const app = new Hono<AppEnv>();
   app.use("*", async (c, next) => {
     c.set("principal", principal);
@@ -28,12 +29,9 @@ it("requires explicit read grants and interactive write approval", async () => {
   expect((await app.request("/v1/rituals/current")).status).toBe(403);
   principal = { ...principal, scopes: new Set(["tracking:read", "tracking:write"]) };
   expect((await app.request("/v1/rituals/current")).status).toBe(200);
-  expect((await app.request("/v1/rituals/morning", { method: "PUT", body: "{}" })).status).toBe(
-    403,
-  );
+  expect((await app.request(ritual, { method: "PUT", body: "{}" })).status).toBe(403);
+  expect((await app.request(`${ritual}/data`, { method: "DELETE" })).status).toBe(403);
   expect((await app.request("/v1/rituals/export")).status).toBe(403);
   principal = { ...principal, actorType: "user", scopes: new Set(["tracking:read"]) };
-  expect((await app.request("/v1/rituals/morning", { method: "PUT", body: "{}" })).status).toBe(
-    403,
-  );
+  expect((await app.request(ritual, { method: "PUT", body: "{}" })).status).toBe(403);
 });

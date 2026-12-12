@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { WeeklyPlan } from "./weekly-plan.js";
@@ -60,7 +60,9 @@ it("shows one non-deferred schedule at a time and offers Undo on Skip", async ()
   await waitFor(() =>
     expect(screen.getByRole("button", { name: /Skip/ }).hasAttribute("disabled")).toBe(false),
   );
-  h.toast.success.mock.calls[0]?.[1].action.onClick();
+  await act(async () => {
+    h.toast.success.mock.calls[0]?.[1].action.onClick();
+  });
   await waitFor(() => expect(h.api.undoScheduleProposal).toHaveBeenCalledWith("tasks", "first"));
 });
 it("keeps a rejected schedule visible and reports a single error", async () => {
@@ -87,7 +89,9 @@ it("only reads editable candidates without a host and offers seven future mornin
   expect(screen.queryByText("Private")).toBeNull();
   const buttons = screen.getAllByRole("button");
   expect(buttons).toHaveLength(7);
-  fireEvent.click(buttons[0]!);
+  const first = buttons[0];
+  if (!first) throw Error("Missing day");
+  fireEvent.click(first);
   await waitFor(() => expect(h.api.updateTask).toHaveBeenCalled());
   expect(Date.parse(h.api.updateTask.mock.calls[0]?.[1].scheduledAt)).toBeGreaterThan(Date.now());
 });

@@ -6,7 +6,7 @@
 
 Sources include [Tasks charter §9b](../product/tasks-workspace-charter.md#9b-today-checklist-and-weekly-planning), [December 9 ritual decision](../design/redesigns/rituals/spec.md), and [shipped source coverage](../product/implementation-log.md). The ritual decision supersedes the standalone Sunday trigger.
 
-- [ ] Preserve parent checklist, reconcile current base and migration history, check fresh install and upgrade.
+- [x] Preserve parent checklist, reconcile current base and migration history, check fresh install and upgrade.
 - [x] Reclaim expired or changed proposals. Serialize capacity, budget, availability, acceptance and Undo. No orphaned or duplicate local reservations.
 - [x] Expose schedule-only decisions in the editable Tasks Sunday ritual with shared skip, notification and activity behavior. Preserve agent-free planning, free-time guidance, actions and Undo.
 - [ ] Test stale, competing, skipped, rescheduled, hidden, manual and mixed-queue cases and review the complete delta.
@@ -15,10 +15,18 @@ Sources include [Tasks charter §9b](../product/tasks-workspace-charter.md#9b-to
 
 ## Implementation and evidence
 
-The original stack head was `65b45b2b` over `51134604`. Merge `829ccac9` brought in main `409f1dad` and preserved the checklist on Today’s glance. Review the Sunday changes separately from main and the inherited Tasks stack. The parent must publish its corresponding reconciliation before the GitHub comparison is narrow.
+The original stack head was `65b45b2b` over `51134604`. Merge `829ccac9` brought in main `409f1dad` and preserved the checklist on Today’s glance. Review the Sunday changes separately from main and the inherited Tasks stack. The published parent `ffe7fdde` was merged at `2ee20c85`. The 38-file comparison preserves its glance, checklist, Mail interrupt settings and database tree exactly where unrelated to scheduling.
 
 - Schedule admission and Undo serialize by owner in PostgreSQL. The same revision and time checks gate visible proposals and capacity. Current provider data is read locally. External calendar changes after confirmation cannot be prevented.
 - Tasks owns an opt-in Sunday 18:00 Decide step. Shared ritual presentation handles skip, editing and activity settings. Agent-free selection offers future mornings only. Manual reservations do not claim availability.
 - `vitest run --maxWorkers=1` on the two domain ritual suites, mobile plan route, Today, live data, ritual card, decisions, manual plan, both mobile ritual settings suites, web ritual settings, source step and weekly plan passed 203 tests in 13 files at `9f8de9c9`. The first run failed to load native dependencies in two suites. The tests now isolate the queue at the ritual boundary and exercise the real queue separately.
 - Earlier hosted failures on the old draft included web app timeouts, a sidebar assertion and a JavaScript heap exhaustion during build. These are not evidence for the new candidate.
 - No Sunday schema changes. The inherited suggestions SQL at 0187 is byte-identical to the stacked 0170 SQL. Main already owns 0170 through 0186. Preserve the main ledger and land the Tasks stack first or regenerate the unapplied migration against the actual predecessor. Never renumber applied history.
+
+## Integrated candidate
+
+- `git diff --exit-code ffe7fdde HEAD -- packages/database` passed. The [parent evidence](pr-470-daily-checklist.md#candidate-verification) covers concurrent fresh setup and an upgrade from 0186 that preserves ledger rows, a user and a task suggestion. No competing 0187 from another branch belongs here.
+- `vitest run --maxWorkers=1` repeated the above suites with Tasks upkeep and API glance wiring after the parent merge. All 217 tests in 15 files passed. The browser test emitted a React warning on simulated Undo, subsequently wrapped in act. The existing web settings test emits a jsdom search-element warning.
+- `vitest run --maxWorkers=1 integration/workspace-agent/operation-cases.test.ts -t "keeps every documented schema"` passed the dictionary check, 14 unrelated tests skipped.
+- TypeScript compiler API syntactic and semantic diagnostics on all 35 changed TypeScript files found zero errors. This excludes unchanged consumers. Biome checked 35 files with no errors. Import boundaries and Git whitespace checks passed.
+- [ ] Verify PostgreSQL decision races, hidden calendars and hold lifecycle on this candidate. Complete full package typechecks, lint, builds, device and browser acceptance, independent review and frozen-candidate verification. Shared runner admission returned 75 before those heavy checks could start. Do not treat queued checks as passing.

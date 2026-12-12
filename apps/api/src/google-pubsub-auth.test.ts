@@ -1,6 +1,17 @@
-import { createLocalJWKSet, exportJWK, generateKeyPair, SignJWT } from "jose";
+import {
+  createLocalJWKSet,
+  createRemoteJWKSet,
+  customFetch,
+  exportJWK,
+  generateKeyPair,
+  SignJWT,
+} from "jose";
 import { createGooglePubSubAuth, type GooglePubSubAuthError } from "./google-pubsub-auth.js";
 
+// Only the protected header is read before key lookup fails.
+const keyLookupToken = [JSON.stringify({ alg: "RS256", kid: "test" }), "{}", "signature"]
+  .map((part) => Buffer.from(part).toString("base64url"))
+  .join(".");
 const now = new Date("2026-08-06T12:00:00.000Z");
 const audience = "https://api.example.com/v1/connectors/google/gmail/notifications";
 const serviceAccount = "personal-os-pubsub@example-project.iam.gserviceaccount.com";
@@ -121,6 +132,28 @@ describe("Google Pub/Sub authentication", () => {
     ).rejects.toThrow("Pub/Sub authentication failed.");
   });
 
+  it("treats a timeout while reading a successful JWKS response as retryable", async () => {
+    const jwks = createRemoteJWKSet(new URL("https://example.test/certs"), {
+      timeoutDuration: 10,
+      [customFetch]: async (_url, { signal }) =>
+        new Response(
+          new ReadableStream({
+            start(controller) {
+              signal.addEventListener("abort", () => controller.error(signal.reason), {
+                once: true,
+              });
+            },
+          }),
+        ),
+    });
+    const verify = createGooglePubSubAuth({ audience, jwks, serviceAccount });
+
+    await expect(verify(keyLookupToken)).rejects.toMatchObject({
+      message: "Pub/Sub authentication failed.",
+      retryable: true,
+    });
+  });
+
   it("marks JWKS transport failures as retryable without exposing provider details", async () => {
     const verify = createGooglePubSubAuth({
       audience,
@@ -131,7 +164,7 @@ describe("Google Pub/Sub authentication", () => {
       serviceAccount,
     });
 
-    await expect(verify("eyJhbGciOiJSUzI1NiIsImtpZCI6InRlc3QifQ.e30.c2lnbmF0dXJl")).rejects.toEqual(
+    await expect(verify(keyLookupToken)).rejects.toEqual(
       expect.objectContaining<Partial<GooglePubSubAuthError>>({
         message: "Pub/Sub authentication failed.",
         retryable: true,

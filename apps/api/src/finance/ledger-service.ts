@@ -27,6 +27,7 @@ import {
 import { requireFinanceExecutionGuard } from "./execution-owner-guard.js";
 import { classifyOwnedTransaction, prepareBreakdown } from "./ledger-allocations.js";
 import { activeLinks, linkLedgerTransactions, provenance } from "./ledger-relationships.js";
+import { ownerTransactionColumns } from "./posting-day.js";
 import {
   checkEditRevision,
   hasManualEntryReceipt,
@@ -248,7 +249,7 @@ export function createFinanceLedgerService(input: { db: Database; now: () => Dat
       // One statement keeps the parent revision and its allocations in the same snapshot.
       const rows = await db
         .select({
-          parent: financeTransactions,
+          parent: ownerTransactionColumns(userId),
           allocation: financeTransactionAllocations,
           displayName: financeMerchants.displayName,
           manualEntry: manualEntryReceipt,
@@ -494,7 +495,21 @@ export function createFinanceLedgerService(input: { db: Database; now: () => Dat
           });
           // Compatibility projection only. The source ID always opens the real
           // transaction, never a synthetic posted child.
-          const parent = transaction(saved, saved.merchant, allocations.map(transactionAllocation));
+          const local = saved.transactionDate.includes("T")
+            ? (
+                await tx
+                  .select(ownerTransactionColumns(context.userId))
+                  .from(financeTransactions)
+                  .where(
+                    and(
+                      eq(financeTransactions.userId, context.userId),
+                      eq(financeTransactions.id, saved.id),
+                    ),
+                  )
+              )[0]
+            : saved;
+          if (!local) throw new AppError("not_found", "The transaction was not found.");
+          const parent = transaction(local, saved.merchant, allocations.map(transactionAllocation));
           const parts = allocations.map((portion) => ({
             ...parent,
             amount: portion.amount / 100,

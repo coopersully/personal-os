@@ -20,6 +20,7 @@ import { eq, sql } from "drizzle-orm";
 import { z } from "zod";
 import { AppError } from "../errors.js";
 import { readFinanceAttentionSnapshot } from "./attention-read.js";
+import { financeSpendingLocalDate } from "./spending-local-date.js";
 
 const transactionSchema = z.object({
   id: z.uuid(),
@@ -61,8 +62,13 @@ const cursorSchema = z
 type Row = { key: string; transaction: string | null; review: string | null };
 const digest = (value: string) => createHash("sha256").update(value).digest("hex");
 
-function itemValue(row: Row, month: string): FinanceReviewBacklogItem {
+function itemValue(row: Row, month: string, timezone: string): FinanceReviewBacklogItem {
   const transaction = row.transaction ? transactionSchema.parse(JSON.parse(row.transaction)) : null;
+  if (
+    transaction &&
+    z.iso.datetime({ offset: true }).safeParse(transaction.transaction_date).success
+  )
+    transaction.transaction_date = financeSpendingLocalDate(transaction.transaction_date, timezone);
   const review = row.review ? reviewSchema.parse(JSON.parse(row.review)) : null;
   const transactionId = transaction?.id ?? review?.transaction_id;
   if (!transactionId) throw new AppError("internal_error", "Backlog source is unavailable.");
@@ -270,7 +276,7 @@ export function createFinanceReviewBacklogService(
           WHERE key COLLATE "C" > ${after} ORDER BY key COLLATE "C" LIMIT 500
         `);
           for (const row of result.rows) {
-            const item = itemValue(row, month);
+            const item = itemValue(row, month, timezone);
             hash.update(item.fingerprint);
             countFinanceReviewBacklogItem(counts, item);
             const group = groups.find((entry) => entry.group === item.group);

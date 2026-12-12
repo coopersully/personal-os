@@ -876,7 +876,10 @@ describe.sequential("Finance setup draft", () => {
         limit: 10,
         review: "all",
       });
-    expect((await ledger("2026-12-06")).items.map((row) => row.id)).toEqual([anchor.id]);
+    expect((await ledger("2026-12-06")).items).toMatchObject([
+      { id: anchor.id, date: "2026-12-06" },
+    ]);
+    expect((await service.getFinanceTransaction(userId, anchor.id)).data.date).toBe("2026-12-06");
     expect((await ledger("2026-12-07")).items).toHaveLength(0);
     await post("2027-01-06");
     const refresh = async () => {

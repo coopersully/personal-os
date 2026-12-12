@@ -15,6 +15,7 @@ import { auditValues } from "../audit.js";
 import { AppError } from "../errors.js";
 import { lockReimbursementTopology } from "../finance-reimbursement-locks.js";
 import type { Principal } from "../types.js";
+import { ownerTransactionColumns } from "./posting-day.js";
 
 type Executor = Pick<Database, "select" | "update" | "insert" | "execute">;
 const fingerprint = (value: unknown) =>
@@ -100,7 +101,7 @@ export async function captureFinanceBatchEffect(
       .for("update");
   }
   const query = tx
-    .select()
+    .select(ownerTransactionColumns(userId))
     .from(financeTransactions)
     .where(and(eq(financeTransactions.userId, userId), inArray(financeTransactions.id, ids)))
     .orderBy(financeTransactions.id);

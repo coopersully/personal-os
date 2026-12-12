@@ -214,7 +214,11 @@ import {
   createFinancePlanningEvidenceService,
   requirePlanningConfirmation,
 } from "./finance/planning-evidence-service.js";
-import { financePostingDay, ownerPostingDay } from "./finance/posting-day.js";
+import {
+  financePostingDay,
+  ownerPostingDay,
+  ownerTransactionColumns,
+} from "./finance/posting-day.js";
 import { createProfileBudgetService } from "./finance/profile-budget-service.js";
 import { appendFinanceProfile } from "./finance/profile-writer.js";
 import { rememberLegacyGaps } from "./finance/provider-history-gaps.js";
@@ -2071,7 +2075,7 @@ export function createFinanceService({
                 .limit(1)
             )[0]?.transactionId ?? null)
           : null;
-      const timezone = scope.type === "window" ? await planningTimezone(userId, tx) : undefined;
+      const timezone = await planningTimezone(userId, tx);
       const inScope = (item: typeof financeTransactions.$inferSelect) => {
         if (scope.type === "window" && timezone) {
           const day = financeSpendingLocalDate(item.transactionDate, timezone);
@@ -2155,8 +2159,8 @@ export function createFinanceService({
             item.currencyCode !== null &&
             candidate.currencyCode === item.currencyCode &&
             Math.abs(
-              Date.parse(`${candidate.transactionDate}T12:00:00Z`) -
-                Date.parse(`${item.transactionDate}T12:00:00Z`),
+              Date.parse(financeSpendingLocalDate(candidate.transactionDate, timezone)) -
+                Date.parse(financeSpendingLocalDate(item.transactionDate, timezone)),
             ) <=
               3 * 24 * 60 * 60 * 1000,
         );
@@ -2530,32 +2534,16 @@ export function createFinanceService({
     row: typeof financeTransactions.$inferSelect,
     executor: FinanceReadExecutor = db,
   ) {
-    const merchant = row.merchantId
-      ? (
-          await executor
-            .select()
-            .from(financeMerchants)
-            .where(eq(financeMerchants.id, row.merchantId))
-            .limit(1)
-        )[0]
-      : null;
-    const normalizedDisplayName = normalizedMerchant(row.merchant).replaceAll("-", " ");
-    const allocations = await executor
-      .select()
-      .from(financeTransactionAllocations)
-      .where(eq(financeTransactionAllocations.transactionId, row.id))
-      .orderBy(financeTransactionAllocations.allocationOrder);
-    return transaction(
-      row,
-      merchant?.displayName ?? titleCaseMerchant(normalizedDisplayName || row.merchant),
-      allocations.map(transactionAllocation),
-    );
+    const [value] = await enrichTransactions([row], executor);
+    return requireDatabaseRecord(value, "The financial transaction was not found.");
   }
 
   async function enrichTransactions(
     rows: Array<typeof financeTransactions.$inferSelect>,
     executor: FinanceReadExecutor = db,
   ): Promise<FinanceTransaction[]> {
+    const timestamped = rows.find((item) => item.transactionDate.includes("T"));
+    const timezone = timestamped ? await planningTimezone(timestamped.userId, executor) : null;
     const merchantIds = [
       ...new Set(rows.map((item) => item.merchantId).filter(Boolean)),
     ] as string[];
@@ -2589,7 +2577,9 @@ export function createFinanceService({
     return rows.map((item) => {
       const normalizedDisplayName = normalizedMerchant(item.merchant).replaceAll("-", " ");
       return transaction(
-        item,
+        timezone
+          ? { ...item, transactionDate: financeSpendingLocalDate(item.transactionDate, timezone) }
+          : item,
         (item.merchantId ? merchantNames.get(item.merchantId) : null) ??
           titleCaseMerchant(normalizedDisplayName || item.merchant),
         allocationsByTransaction.get(item.id) ?? [],
@@ -2650,7 +2640,7 @@ export function createFinanceService({
         ? sql`${financeTransactions.amount}`
         : sortBy === "merchant"
           ? displayName
-          : sql`${financeTransactions.transactionDate}`;
+          : ownerPostingDay(userId);
     if (query.cursor) {
       const cursor = decodeTransactionCursor(query.cursor);
       if (cursor.sortBy !== sortBy || cursor.direction !== sortDirection) {
@@ -2669,7 +2659,11 @@ export function createFinanceService({
       if (paginationCondition) conditions.push(paginationCondition);
     }
     const rows = await executor
-      .select({ row: financeTransactions, displayName, manualEntry: manualEntryReceipt })
+      .select({
+        row: ownerTransactionColumns(userId),
+        displayName,
+        manualEntry: manualEntryReceipt,
+      })
       .from(financeTransactions)
       .where(and(...conditions))
       .orderBy(
@@ -8289,7 +8283,7 @@ export function createFinanceService({
               lte(financePostingDay(timezone), today),
             ),
           )
-          .orderBy(desc(financeTransactions.transactionDate), desc(financeTransactions.id))
+          .orderBy(desc(financePostingDay(timezone)), desc(financeTransactions.id))
           .limit(500),
       ]);
       const accountById = new Map(accounts.map((account) => [account.id, account]));

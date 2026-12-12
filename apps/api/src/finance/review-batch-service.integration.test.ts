@@ -485,6 +485,45 @@ describe.sequential("durable Finance review batches", () => {
     ).rejects.toMatchObject({ code: "forbidden" });
     expect(await transaction(f.left.id)).toMatchObject({ needsReview: true });
   });
+  it("reviews a three-calendar-day transfer across the fall clock change and rejects a fourth day", async () => {
+    const f = await pairFixture();
+    await database.db
+      .update(users)
+      .set({ planningTimezone: "America/New_York" })
+      .where(eq(users.id, f.userId));
+    const change = async (id: string, transactionDate: string) =>
+      required(
+        (
+          await database.db
+            .update(financeTransactions)
+            .set({ transactionDate })
+            .where(eq(financeTransactions.id, id))
+            .returning()
+        )[0],
+      );
+    const left = await change(f.left.id, "2026-10-31T04:30:00Z");
+    const preview = async (stamp: string) => {
+      const right = await change(f.right.id, stamp);
+      return f.service.preview(
+        {
+          idempotencyKey: randomUUID(),
+          decisions: [
+            {
+              ...f.pairDecision,
+              expectedTransactionRevision: left.contextualRevision.toString(),
+              expectedTransactionUpdatedAt: left.updatedAt.toISOString(),
+              expectedCounterpartRevision: right.contextualRevision.toString(),
+              expectedCounterpartUpdatedAt: right.updatedAt.toISOString(),
+            },
+          ],
+        },
+        f.context,
+      );
+    };
+    // 96 hours apart, but the actual posting days are October 31 and November 3.
+    expect(await preview("2026-11-04T04:30:00Z")).toMatchObject({ pendingCount: 1 });
+    await expect(preview("2026-11-04T05:00:00Z")).rejects.toThrow(/unique/);
+  });
   it("accepts sign-consistent detailed provider transfer categories as candidates", async () => {
     const f = await pairFixture();
     await database.db

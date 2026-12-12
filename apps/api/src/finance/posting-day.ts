@@ -1,6 +1,6 @@
 import { type Database, financeTransactions, users } from "@personal-os/database";
 import { localDateAt, localDateToIso } from "@personal-os/domain";
-import { eq, type SQL, sql } from "drizzle-orm";
+import { eq, getTableColumns, type SQL, sql } from "drizzle-orm";
 import { AppError } from "../errors.js";
 
 /** SQL counterpart to financeSpendingLocalDate. Apply before limiting a
@@ -32,4 +32,10 @@ export async function readFinancePlanningDate(
     .limit(1);
   if (!user) throw new AppError("not_found", "Account not found.");
   return localDateToIso(localDateAt(at, user.timezone));
+}
+
+/** Select for calendar arithmetic and the public date-only transaction contract.
+ * Source revisions, the bank timestamp and raw evidence are never rewritten. */
+export function ownerTransactionColumns(userId: string) {
+  return { ...getTableColumns(financeTransactions), transactionDate: ownerPostingDay(userId) };
 }

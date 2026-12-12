@@ -17,13 +17,6 @@ import type { Principal } from "./types.js";
 type Tx = Parameters<Parameters<Database["transaction"]>[0]>[0];
 type Reader = Database | Tx;
 
-/** All admission, confirmation and reopening paths serialize on the same owner. */
-export async function lockPlan(tx: Tx, owner: string) {
-  await tx.execute(
-    sql`select pg_advisory_xact_lock(hashtextextended(${`tasks-plan:${owner}`}, 0))`,
-  );
-}
-
 /** Use the same eligibility for the visible queue and its capacity. */
 export function currentTaskProposal(at: Date) {
   return sql<boolean>`(${proposals.proposal}->>'scheduledAt')::timestamptz > ${at.toISOString()}::timestamptz

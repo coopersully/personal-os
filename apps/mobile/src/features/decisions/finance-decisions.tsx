@@ -41,9 +41,7 @@ export {
   type FinanceDecisionReply,
 } from "@personal-os/api-client/decisions";
 
-type Decision =
-  | WorkspaceDecision
-  | (WorkspaceDecisionRef & { workspace: "tasks"; suggestion: TaskSuggestion });
+type Decision = WorkspaceDecision;
 export type DecisionContext = { key: string; label: string; color: string; count: number };
 type Props = {
   scheduleOnly?: boolean;
@@ -222,19 +220,9 @@ function DecisionQueue({
     rules: show("mail") ? mail.data : undefined,
     calendar: show("calendar") ? calendar.data : undefined,
     tasks: show("tasks") ? tasks.data : undefined,
+    suggestions: !scheduleOnly && show("tasks") ? suggestions.data : undefined,
     deferred: deferrals.data?.deferred,
   });
-  const deferred = new Set((deferrals.data?.deferred ?? []).map(refId));
-  rows.push(
-    ...(!scheduleOnly && show("tasks") ? (suggestions.data ?? []) : [])
-      .map((suggestion) => ({
-        workspace: "tasks" as const,
-        id: suggestion.id,
-        revision: "1",
-        suggestion,
-      }))
-      .filter((card) => !deferred.has(refId(card))),
-  );
   const index = Math.max(
     0,
     rows.findIndex((row) => row.id === selected),
@@ -568,7 +556,7 @@ function DecisionCard({
       if (scope.current !== started) return void toast.dismiss(id);
       toast.error(
         error instanceof ApiClientError && error.status === 409
-          ? "The task changed since, so nothing was undone."
+          ? "The task changed or the queue is full. Nothing was undone."
           : "Couldn’t confirm the undo. Refresh and check the task.",
         { id },
       );
@@ -584,9 +572,11 @@ function DecisionCard({
       "review" in card ? card.review.transaction.revision : null,
       preview.data?.candidates,
     ]),
-    ...("schedule" in card
-      ? { verb: card.workspace === "calendar" ? ("move" as const) : ("schedule" as const) }
-      : {}),
+    ...("suggestion" in card && card.suggestion.kind === "stale"
+      ? { verb: "keep" as const }
+      : "schedule" in card
+        ? { verb: card.workspace === "calendar" ? ("move" as const) : ("schedule" as const) }
+        : {}),
     run,
   }));
   const restore = () => Animated.spring(drag, { toValue: 0, useNativeDriver: false }).start();

@@ -3,6 +3,7 @@ import {
   calendars,
   type Database,
   workspaceScheduleProposals as proposals,
+  taskSuggestions,
 } from "@personal-os/database";
 import {
   idSchema,
@@ -19,7 +20,6 @@ import {
   currentTaskProposal,
   DEFAULT_TASK_SLOT_MINUTES,
   freeOnCalendars,
-  lockPlan,
   PLANNING_CARD_CAP,
   placeTaskHold,
   planningRoom,
@@ -28,6 +28,8 @@ import {
 import type { createTaskService } from "../task-service.js";
 import type { AppEnv } from "../types.js";
 import { parseBody, requireHuman, requireScope } from "./support.js";
+
+import { lockTaskQueue, requireOwnedOpenTask, requireTaskSlot } from "./task-queue.js";
 
 type Tx = Parameters<Parameters<Database["transaction"]>[0]>[0];
 type Dependencies = {
@@ -209,12 +211,21 @@ export function registerScheduleProposals(
       const proposal = await prepare(p.userId, input);
       await db.transaction(async (tx) => {
         if (w === "tasks") {
-          await lockPlan(tx, p.userId);
-          const [duplicate] = await tx
-            .select({ id: proposals.id })
-            .from(proposals)
-            .where(scope(p.userId, w, input.id));
-          if (duplicate) return;
+          await lockTaskQueue(tx, p.userId);
+          if (
+            await tx.query.workspaceScheduleProposals.findFirst({
+              where: scope(p.userId, w, input.id),
+            })
+          )
+            return;
+          if (
+            await tx.query.taskSuggestions.findFirst({
+              where: and(eq(taskSuggestions.userId, p.userId), eq(taskSuggestions.id, input.id)),
+            })
+          )
+            throw new AppError("conflict", "That decision ID was already used.");
+          await requireOwnedOpenTask(tx, p.userId, input.sourceId, input.expectedSourceRevision);
+          await requireTaskSlot(tx, p.userId, now());
           await admit(tx, p.userId, proposal);
         }
         await tx
@@ -279,7 +290,7 @@ export function registerScheduleProposals(
             { scheduledAt: row.scheduledAt, expectedRevision: Number(row.expectedSourceRevision) },
             context,
             async (tx) => {
-              await lockPlan(tx, principal.userId);
+              await lockTaskQueue(tx, principal.userId);
               // Task revision has already advanced in this transaction. The old
               // proposal is excluded from the generation-aware pending count.
               await admit(tx, principal.userId, prepared);
@@ -343,13 +354,9 @@ export function registerScheduleProposals(
     const row = await latest(principal.userId, w, id);
     if (row.status === "pending") return c.json(row);
     if (row.status === "declined") {
-      const [record] = await db
-        .select({ sourceCurrent: sourceCurrent(w, now()) })
-        .from(proposals)
-        .where(scope(principal.userId, w, id));
-      if (!record?.sourceCurrent) throw new AppError("conflict", "This task changed.");
       await db.transaction(async (tx) => {
-        await lockPlan(tx, principal.userId);
+        await lockTaskQueue(tx, principal.userId);
+        await requireTaskSlot(tx, principal.userId, now());
         await admit(tx, principal.userId, row);
         const reopened = await tx
           .update(proposals)
@@ -381,7 +388,8 @@ export function registerScheduleProposals(
       { scheduledAt: row.previousAt, expectedRevision: task.revision },
       { principal, requestId: c.get("requestId") },
       async (tx) => {
-        await lockPlan(tx, principal.userId);
+        await lockTaskQueue(tx, principal.userId);
+        await requireTaskSlot(tx, principal.userId, now());
         if (row.holdEventId)
           await removeTaskHold(tx, principal.userId, row.sourceId, row.holdEventId, now());
         await admit(tx, principal.userId, row);

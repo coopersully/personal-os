@@ -10,11 +10,6 @@ import { TasksHub } from "./hub";
 import { formatTargetDate } from "./presentation";
 import { TaskListScreen } from "./task-list";
 
-vi.mock("react-native-reanimated", () => import("../../../test/reanimated"));
-vi.mock("expo-haptics", () => ({
-  impactAsync: vi.fn(async () => undefined),
-  ImpactFeedbackStyle: { Light: "light" },
-}));
 vi.mock("react", async () => {
   const { createRequire } = await import("node:module");
   return createRequire(`${process.cwd()}/package.json`)("react");
@@ -48,6 +43,7 @@ const h = vi.hoisted(() => ({
     includeArchivedInSearch: true,
   },
   focus: (() => {}) as () => void,
+  listSharedProjects: vi.fn(async () => [] as object[]),
   listTaskWorkspace: vi.fn(),
   listTaskLists: vi.fn(),
   listTaskProjects: vi.fn(),
@@ -303,6 +299,43 @@ it("applies progressive filters and sorting, displays active chips and resets th
     expect(h.listTaskWorkspace).toHaveBeenLastCalledWith(expect.objectContaining({ due: "today" })),
   );
 });
+it("retains the shared project and assignee on a task outside the local directory", async () => {
+  h.items = [task("one", { projectId: "shared", assigneeUserId: "member" })];
+  h.listSharedProjects.mockResolvedValueOnce([
+    { id: "shared", name: "Moving", members: [{ userId: "member", displayName: "Robin" }] },
+  ]);
+  show();
+  expect(await screen.findByRole("button", { name: /Task one, assigned to Robin/ })).toBeVisible();
+  expect(screen.getByText(/Moving/)).toBeVisible();
+});
+it("keeps one selected task pending until the toolbar completion settles", async () => {
+  let finish!: () => void;
+  h.completeTask.mockReturnValueOnce(
+    new Promise((resolve) => {
+      finish = () => resolve({ ...task("one").record, lifecycle: "completed", revision: 7 });
+    }),
+  );
+  show();
+  fireEvent.contextMenu(await loaded());
+  const button = screen.getByRole("button", { name: "Complete" });
+  fireEvent.click(button);
+  await waitFor(() => expect(h.completeTask).toHaveBeenCalledOnce());
+  expect(button).toBeDisabled();
+  expect(h.loading).toHaveBeenCalledWith("Completing task…");
+  expect(screen.queryByText("Completing task…")).toBeNull();
+  finish();
+  await waitFor(() =>
+    expect(h.success).toHaveBeenCalledWith(
+      "Task completed",
+      expect.objectContaining({
+        id: "task-toast",
+        duration: 10_000,
+        action: expect.objectContaining({ label: "Undo" }),
+      }),
+    ),
+  );
+  expect(screen.queryByText("Task completed")).toBeNull();
+});
 it("completes one task through the shared contract and reverses only its confirmed revision", async () => {
   h.completeTask.mockResolvedValue({ ...task("one").record, lifecycle: "completed", revision: 7 });
   h.reopenTask.mockResolvedValue({ ...task("one").record, revision: 8 });
@@ -313,15 +346,13 @@ it("completes one task through the shared contract and reverses only its confirm
     expect(h.success).toHaveBeenCalledWith(
       "Task completed",
       expect.objectContaining({
+        id: "task-toast",
         duration: 10_000,
         action: expect.objectContaining({ label: "Undo" }),
       }),
     ),
   );
-  // The row's check and haptic stand in for the loading toast; one result toast carries Undo.
-  expect(h.loading).not.toHaveBeenCalledWith("Completing task…");
-  const Haptics = await import("expo-haptics");
-  expect(Haptics.impactAsync).toHaveBeenCalledOnce();
+  expect(h.loading).toHaveBeenCalledWith("Completing task…");
   expect(h.completeTask).toHaveBeenCalledExactlyOnceWith("one", { expectedRevision: 1 });
   const options = h.success.mock.calls[0][1];
   await act(async () => options.action.onClick());
@@ -337,7 +368,9 @@ it("reports a task deleted elsewhere with the destination notice and no inline c
   await loaded();
   fireEvent.click(screen.getByRole("checkbox", { name: "Complete Task one" }));
   await waitFor(() =>
-    expect(h.error).toHaveBeenCalledWith("This task is no longer available.", {}),
+    expect(h.error).toHaveBeenCalledWith("This task is no longer available.", {
+      id: "task-toast",
+    }),
   );
   expect(screen.queryByText("This task is no longer available.")).not.toBeInTheDocument();
 });

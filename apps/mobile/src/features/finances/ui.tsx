@@ -16,7 +16,7 @@ import { FormSave } from "../../components/forms/form-save";
 import { Icon, type IconName } from "../../components/icons";
 import { RecordRow } from "../../components/record-row";
 import { Screen } from "../../components/screen";
-import { radius, spacing, useTheme, workspaceColor } from "../../theme";
+import { radius, spacing, tabular, useTheme, workspaceColor } from "../../theme";
 import { useFinanceRefresh } from "./data";
 
 const refreshKeys: Record<string, readonly string[]> = {
@@ -161,7 +161,7 @@ export function Metric({
           color: t.ink,
           fontSize: compact ? 22 : 30,
           fontWeight: "600",
-          fontVariant: ["tabular-nums"],
+          ...tabular,
         }}
       >
         {currency ? value.slice(currency[0].length) : value}

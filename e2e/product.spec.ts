@@ -872,8 +872,7 @@ test("a person and an agent share one reminder and calendar surface", async ({
           ? "Security & Access"
           : name;
     if (mobile) {
-      const section =
-        parent === "Appearance" ? "app" : parent === "Mail" ? "workspaces" : "account";
+      const section = parent === "Mail" ? "workspaces" : "account";
       await page
         .getByRole("navigation", { name: "Workspace sections" })
         .getByRole("link", { name: section, exact: true })
@@ -915,17 +914,14 @@ test("a person and an agent share one reminder and calendar surface", async ({
   await openSettingsSection("Activity");
   await expect(page.getByText("Reminder · created").first()).toBeVisible();
   await expect(page.getByText("Calendar event · created").first()).toBeVisible();
-  await openSettingsSection("Appearance");
-  await expect(page.getByRole("heading", { name: "Appearance", level: 1 })).toBeVisible();
-  const darkAppearance = page.getByRole("radio", { name: "Dark" });
-  await darkAppearance.click();
-  await expect(darkAppearance).toBeChecked();
-  await expect
-    .poll(() => page.locator("html").evaluate((element) => element.classList.contains("dark")))
-    .toBe(true);
-  await page.reload();
-  await expect(page.getByRole("heading", { name: "Appearance", level: 1 })).toBeVisible();
-  await expect(page.getByRole("radio", { name: "Dark" })).toBeChecked();
+  await expect(page.getByRole("link", { name: "Appearance", exact: true })).toHaveCount(0);
+  await page.emulateMedia({ colorScheme: "dark" });
+  await expect(page.locator("html")).toHaveCSS("color-scheme", "dark");
+  await page.goto("/settings?page=appearance");
+  await expect(page.getByRole("heading", { name: "Profile", level: 1 })).toBeVisible();
+  await expect(page.locator("html")).toHaveCSS("color-scheme", "dark");
+  await page.emulateMedia({ colorScheme: "light" });
+  await expect(page.locator("html")).toHaveCSS("color-scheme", "light");
   await openSettingsSection("Connected Agents");
   await expect(
     page.getByRole("heading", { name: "Connected Agents", exact: true, level: 1 }),
@@ -1018,7 +1014,9 @@ test("feedback keeps corrections in context and action failures in toasts", asyn
   await expect(validation).toHaveCount(0);
   await expect(page.getByText("All changes saved", { exact: true })).toHaveCount(0);
 
-  await page.goto("/settings?page=appearance");
+  const edit = page.getByRole("button", { name: "Edit First name" });
+  await edit.click();
+  const name = page.getByRole("textbox", { name: "First name", exact: true });
   await page.route("**/v1/me", async (route) => {
     if (route.request().method() !== "PATCH") return route.continue();
     await route.fulfill({
@@ -1029,10 +1027,11 @@ test("feedback keeps corrections in context and action failures in toasts", asyn
       }),
     });
   });
-  await page.getByRole("radio", { name: "Dark", exact: true }).click();
+  await name.fill("Robin");
+  await name.press("Enter");
   const failure = page
     .locator("[data-sonner-toast]")
-    .filter({ hasText: "Couldn’t save your appearance. Try again." });
+    .filter({ hasText: "Couldn’t save your first name. Try again." });
   await expect(failure).toBeVisible();
   await expect(failure).toHaveAttribute("data-mounted", "true");
   await expect(failure).toBeInViewport();
@@ -1046,8 +1045,10 @@ test("feedback keeps corrections in context and action failures in toasts", asyn
   await page.keyboard.press("Enter");
   await expect(failure).toHaveCount(0);
   await page.unroute("**/v1/me");
-  await page.getByRole("radio", { name: "Dark", exact: true }).click();
-  await expect(page.getByRole("radio", { name: "Dark", exact: true })).toBeChecked();
+  await expect(name).toHaveValue("Robin");
+  await name.press("Enter");
+  await expect(edit).toHaveText("Robin");
+  await expect(failure).toHaveCount(0);
 });
 
 test("Mail sync recovery remains reachable in constrained headers", async ({ page }, testInfo) => {

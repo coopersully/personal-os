@@ -16,7 +16,6 @@
     "entities": "6.0.1",
     "expo": "~58.0.23",
     "expo-asset": "~58.0.20",
-    "expo-audio": "~58.0.12",
     "expo-constants": "~58.0.15",
     "expo-crypto": "~58.0.7",
     "expo-file-system": "~58.0.13",

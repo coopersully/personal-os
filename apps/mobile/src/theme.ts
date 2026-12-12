@@ -69,26 +69,22 @@ export const textStyle = {
 /** Digits that line up and don't shift as values update: times, dates, counts and money. */
 export const tabular: TextStyle = { fontVariant: ["tabular-nums"] };
 
-/**
- * Shared motion timing (docs/design/loading-and-motion.md). Feedback and reveals take 140 ms,
- * spatial moves 220 ms, and a completed item holds before it leaves. Reduced motion skips
- * movement entirely; callers read it with Reanimated's `useReducedMotion`.
- */
-export const motion = {
-  feedback: 140,
-  spatial: 220,
-  hold: 520,
-  spring: { damping: 18, stiffness: 260, mass: 0.8 },
-} as const;
+/** Shared disclosure timing from the motion guidelines. */
+export const motion = { feedback: 140 } as const;
+
 /** The system Reduce Motion setting, for components built on React Native `Animated`. */
 export function useReduceMotion() {
-  const [reduce, setReduce] = useState(false);
+  const [reduce, setReduce] = useState(true);
   useEffect(() => {
     let live = true;
     AccessibilityInfo?.isReduceMotionEnabled?.()
       .then((value) => live && setReduce(value))
       .catch(() => undefined);
-    const subscription = AccessibilityInfo?.addEventListener?.("reduceMotionChanged", setReduce);
+    const subscription = AccessibilityInfo?.addEventListener?.("reduceMotionChanged", (value) => {
+      // A setting change supersedes an outstanding initial read.
+      live = false;
+      setReduce(value);
+    });
     return () => {
       live = false;
       subscription?.remove();

@@ -141,8 +141,6 @@ This includes repository mirror checks, lint, type checking, coverage enforcemen
 - Never add an inline paragraph, status row, Alert, banner, or card for an action's pending,
   success, or failure message. `role="status"` and asynchronous native completion do not exempt it.
 - For an asynchronous action, update one Sonner toast from loading to the confirmed outcome.
-  Exception: checking off an item from a list row skips the loading toast, because the row's
-  check, haptic and leaving motion are its pending feedback; the result toast keeps Undo.
   OS acceptance is not proof that a notification banner appeared; say exactly what is confirmed.
 - Cooper's explicit native pull-to-refresh exception: use the standard refreshing spinner and
   one Sonner error on failure, with no loading or success toast. Keep explicit refresh commands

@@ -44,7 +44,6 @@ import { viewStatus } from "./navigation-counts";
 import { OptionsMenu } from "./options-menu";
 import { formatTargetDate, itemCount } from "./presentation";
 import { SearchableChoice } from "./searchable-choice";
-import { LeavingRow } from "../../components/completion";
 import { useTaskCompletion } from "./task-completion";
 import { TaskRow } from "./task-row";
 import {
@@ -114,7 +113,6 @@ export function TaskListScreen({
   // One task's completion follows the shared contract from the container it was listed in;
   // reminders, reopening and multi-select keep the revision-guarded batch with Undo.
   const completion = useTaskCompletion({
-    animated: true,
     origin: scope.projectId
       ? {
           view: "project",
@@ -537,7 +535,7 @@ export function TaskListScreen({
                   {selectable.length > 0 && !allSelected && (
                     <Action
                       label="Select all"
-                      disabled={action.pending}
+                      disabled={action.pending || completion.pending}
                       onPress={() => setSelected(selectable)}
                     />
                   )}
@@ -546,21 +544,21 @@ export function TaskListScreen({
                       {selectedItems.every((item) => !item.deletedAt && isOpen(item)) && (
                         <Action
                           label="Complete"
-                          disabled={action.pending}
+                          disabled={action.pending || completion.pending}
                           onPress={() => perform(selectedItems, "complete")}
                         />
                       )}
                       {selectedItems.every((item) => !item.deletedAt && !isOpen(item)) && (
                         <Action
                           label="Reopen"
-                          disabled={action.pending}
+                          disabled={action.pending || completion.pending}
                           onPress={() => perform(selectedItems, "reopen")}
                         />
                       )}
                       {selectedItems.every((item) => !!item.deletedAt) ? (
                         <Action
                           label="Restore"
-                          disabled={action.pending}
+                          disabled={action.pending || completion.pending}
                           onPress={() => perform(selectedItems, "restore")}
                         />
                       ) : (
@@ -568,7 +566,7 @@ export function TaskListScreen({
                           <Action
                             label="Trash"
                             destructive
-                            disabled={action.pending}
+                            disabled={action.pending || completion.pending}
                             onPress={() => perform(selectedItems, "trash")}
                           />
                         )
@@ -639,31 +637,29 @@ export function TaskListScreen({
                   {groupTitle === "none" || !groupTitle ? "Ungrouped" : groupTitle}
                 </Text>
               )}
-              <LeavingRow>
-                <TaskRow
-                  item={item}
-                  details={browser?.details ?? preferences?.taskRowDetails}
-                  list={task && !query.listId ? listNames.get(task.listId) : undefined}
-                  project={
-                    task?.projectId && !query.projectId
-                      ? (projectNames.get(task.projectId) ?? sharedNames.get(task.projectId))
-                      : undefined
-                  }
-                  assignee={task?.assigneeUserId ? people.get(task.assigneeUserId) : undefined}
-                  marked={marked}
-                  selecting={selectedItems.length > 0}
-                  pending={action.pending || completion.pending}
-                  first={starts(index)}
-                  last={index === items.length - 1 || starts(index + 1)}
-                  onSelect={toggle}
-                  onOpen={() => edit(item, index)}
-                  openRef={(row) => {
-                    if (row) openRows.current.set(itemKey(item), row);
-                    else openRows.current.delete(itemKey(item));
-                  }}
-                  onComplete={() => perform([item], done ? "reopen" : "complete")}
-                />
-              </LeavingRow>
+              <TaskRow
+                item={item}
+                details={browser?.details ?? preferences?.taskRowDetails}
+                list={task && !query.listId ? listNames.get(task.listId) : undefined}
+                project={
+                  task?.projectId && !query.projectId
+                    ? (projectNames.get(task.projectId) ?? sharedNames.get(task.projectId))
+                    : undefined
+                }
+                assignee={task?.assigneeUserId ? people.get(task.assigneeUserId) : undefined}
+                marked={marked}
+                selecting={selectedItems.length > 0}
+                pending={action.pending || completion.pending}
+                first={starts(index)}
+                last={index === items.length - 1 || starts(index + 1)}
+                onSelect={toggle}
+                onOpen={() => edit(item, index)}
+                openRef={(row) => {
+                  if (row) openRows.current.set(itemKey(item), row);
+                  else openRows.current.delete(itemKey(item));
+                }}
+                onComplete={() => perform([item], done ? "reopen" : "complete")}
+              />
             </View>
           );
         }}

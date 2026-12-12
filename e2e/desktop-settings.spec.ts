@@ -131,15 +131,14 @@ for (const width of [390, 1100, 1440]) {
         await page.screenshot({ path: `/tmp/nohmi-${section}-${width}.png`, fullPage: true });
       }
     });
-    test("appearance and wallpaper controls remain contained", async ({ page }) => {
+    test("retired appearance links open Profile and wallpaper controls remain contained", async ({
+      page,
+    }) => {
       await logIn(page);
       await page.goto("/settings?page=appearance");
-      const themeCards = page.locator(".appearance-picker .choice-card");
-      for (const card of await themeCards.all()) {
-        const label = await card.locator(".choice-card__label").boundingBox();
-        const preview = await card.locator(".choice-card__preview").boundingBox();
-        expect(label!.y + label!.height).toBeLessThanOrEqual(preview!.y);
-      }
+      await expect(page.getByRole("heading", { name: "Profile", level: 1 })).toBeVisible();
+      await expect(page.getByRole("radio", { name: "Dark", exact: true })).toHaveCount(0);
+      await expectContained(page);
       await page.goto("/settings?page=wallpaper");
       await expect(page.getByRole("heading", { name: "Wallpaper", exact: true })).toBeVisible();
       for (const title of ["Layout", "Appearance", "Framing"]) {

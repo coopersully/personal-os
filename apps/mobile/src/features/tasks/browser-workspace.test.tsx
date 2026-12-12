@@ -16,11 +16,6 @@ vi.mock("@tanstack/react-query", async () => {
   return createRequire(`${process.cwd()}/apps/web/package.json`)("@tanstack/react-query");
 });
 vi.mock("react-native", () => import("../../../test/native"));
-vi.mock("react-native-reanimated", () => import("../../../test/reanimated"));
-vi.mock("expo-haptics", () => ({
-  impactAsync: vi.fn(async () => undefined),
-  ImpactFeedbackStyle: { Light: "light" },
-}));
 vi.mock("react-native-safe-area-context", () => ({
   SafeAreaView: ({ children }: PropsWithChildren) => <div>{children}</div>,
   useSafeAreaInsets: () => ({ bottom: 20, top: 0 }),

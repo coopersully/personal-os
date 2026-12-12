@@ -1,7 +1,9 @@
 # nohmi design cohesion audit
 
+This is the December 7 design snapshot. See the [brand kit checklist](../../issues/pr-504-brand-kit.md) for delivery scope. The Today briefing contract supersedes the dashboard proposal.
+
 - Date: December 7, 2026
-- Scope: the Expo app (`apps/mobile`, main at 376e506a, after PR 462), checked against
+- Scope: the Expo app (`apps/mobile`, main at 376e506a), checked against
   [brand kit](../brand-kit.md), [principles](../principles.md), [foundations](../foundations.md)
   and [loading and motion](../loading-and-motion.md). No code was changed.
 - Where the old web code (`apps/web`) differs, it has its own section. Settings, sign-up, the
@@ -142,8 +144,7 @@ Decided: Cooper answered all ten as recommended on December 7, 2026.
     (`dashboard-ui.tsx`).
 18. Tabular digits are applied in only 13 places. Balances, times and counts that update in
     place should all use them.
-19. The new flat n tile is still to do per the brand kit; the shipped icon is the glass orb from
-    PR 430.
+19. The new flat n tile is still to do per the brand kit; the shipped icon is the glass orb.
 
 ## Where the old web code differs
 

@@ -53,17 +53,10 @@ async function refreshProjections(client: QueryClient, scope: TaskQueryScope) {
 
 /**
  * Completes a Task through the shared contract (completeTaskCommand + taskCompletionCachePlan)
- * with one Sonner toast from loading (or the row's own animation) to the outcome. A completion whose result is
+ * with one Sonner toast from loading to the reconciled outcome. A completion whose result is
  * unknown is remembered, and the next attempt for that Task rereads before writing again.
  */
-export function useTaskCompletion({
-  origin,
-  animated = false,
-}: {
-  origin: TaskDestinationOrigin;
-  /** The row animates its own check, so a first attempt shows no loading toast. */
-  animated?: boolean;
-}) {
+export function useTaskCompletion({ origin }: { origin: TaskDestinationOrigin }) {
   const api = useTaskApi();
   const client = useQueryClient();
   const { scope, currentScope } = useTaskQueryScope();
@@ -100,9 +93,7 @@ export function useTaskCompletion({
     lock.current = true;
     setPending(true);
     const prior = unresolved.current.get(target.id);
-    // On an animated row the check and haptic are the pending feedback, so a first attempt there
-    // gets one result toast; a retry of an unknown result (which rereads first) always shows one.
-    const id = animated && !prior ? undefined : toast.loading(taskCompletionLoadingTitle(!!prior));
+    const id = toast.loading(taskCompletionLoadingTitle(!!prior));
     let result: TaskCompletionResult;
     try {
       result = prior
@@ -114,7 +105,7 @@ export function useTaskCompletion({
     try {
       // A response for a replaced account never reaches the next account's cache or toasts.
       if (!live(started)) {
-        if (id !== undefined) toast.dismiss(id);
+        toast.dismiss(id);
         return { kind: "abandoned" };
       }
       if (result.kind === "unknown")
@@ -133,7 +124,7 @@ export function useTaskCompletion({
 
   function present(
     result: TaskCompletionResult,
-    id: string | number | undefined,
+    id: string | number,
     started: TaskQueryScope,
     target: Target,
   ) {
@@ -146,7 +137,7 @@ export function useTaskCompletion({
         description: errorMessage(error),
       }),
     });
-    if (notice.tone === "dismiss") return void (id !== undefined && toast.dismiss(id));
+    if (notice.tone === "dismiss") return void toast.dismiss(id);
     let used = false;
     const run = () => {
       if (notice.action?.kind === "undo" && result.kind === "completed") {
@@ -159,7 +150,7 @@ export function useTaskCompletion({
       else void complete(target);
     };
     toast[notice.tone](notice.title, {
-      ...(id !== undefined ? { id } : {}),
+      id,
       ...(notice.description ? { description: notice.description } : {}),
       ...(notice.action?.kind === "undo" ? { duration: TASK_COMPLETION_UNDO_MS } : {}),
       ...(notice.action ? { action: { label: notice.action.label, onClick: run } } : {}),

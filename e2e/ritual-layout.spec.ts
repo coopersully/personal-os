@@ -43,7 +43,7 @@ test("morning and evening previews fill the viewport independently of the ritual
   await page.getByLabel("Email").fill("demo+full@nohmi.test");
   await page.getByLabel("Password", { exact: true }).fill("#%YxqD2Kz%8S#3");
   await page.getByRole("button", { name: "Log in", exact: true }).click();
-  await expect(page.getByRole("heading", { name: "up next" })).toBeVisible();
+  await expect(page.getByRole("region", { name: "Today briefing" })).toBeVisible();
   await page.goto("/settings?page=rituals");
   for (const kind of ["Morning", "Evening"]) {
     await page.getByRole("button", { name: `Preview ${kind} Ritual`, exact: true }).click();
@@ -321,7 +321,7 @@ test("weather skies show the approved combinations and degrade without blocking 
   await page.getByLabel("Email").fill("demo+full@nohmi.test");
   await page.getByLabel("Password", { exact: true }).fill("#%YxqD2Kz%8S#3");
   await page.getByRole("button", { name: "Log in", exact: true }).click();
-  await expect(page.getByRole("heading", { name: "up next" })).toBeVisible();
+  await expect(page.getByRole("region", { name: "Today briefing" })).toBeVisible();
   await page.goto("/settings?page=rituals");
   for (const sample of [
     {

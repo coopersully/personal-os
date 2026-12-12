@@ -31,7 +31,8 @@ Needs you (at most 5, across workspaces)
 Daily checklist (at most 3 Tasks items, checkable in place)
 
 Coming up
-└── the next event only, with leave-by time, linking to Calendar; rituals due later
+├── the next event only, with leave-by time, linking to Calendar; rituals due later
+└── the money line, linking to Finances
 
 Handled for you (count, expandable)
 
@@ -50,13 +51,23 @@ Coverage
 | Web | Same briefing and order as iPhone. Nothing floats; a due ritual is the card at the top of Today and in its owning workspace (Dec 8 decision 11). |
 | Mac | The floating ritual card is opt-in and off by default; the menu bar dot is the signal (Dec 8 decision 10). |
 
-**Current ritual implementation (NOH-59, PR #509).** This describes the code, not production;
-release status lives in the implementation log. On the web, a due morning or evening ritual is a
-resting card at the top of the existing Today page; Open shows the steps in place and nothing
-floats. On the Mac, the floating card is opt-in through the `showDueRituals` desktop setting, off by
-default. Skip is one tap with no dialog and no Undo yet, because the ritual API has no un-skip. The
-streak number stays and the 7-day dots are gone. The ritual-owning workspace card, the menu bar
-dot and the rest of the briefing above are still target scope.
+**Current ritual implementation.** On the web, a due ritual rests above the briefing.
+Start opens its steps in place. Skip offers a ten-second Undo while the window is open.
+On the Mac, the floating card remains opt-in through the `showDueRituals` desktop setting.
+See the [implementation log](../../product/implementation-log.md) for release status.
+
+**Web implementation on the review branch.** The shared glance supplies the verdict, a single
+agent-only decision stack, Needs you, checklist, Coming up (next event and money), handled count
+and coverage. An account or server change resets Today. Late reads, answers, retries and Undo
+callbacks belong to the session that started them. Day labels refresh on focus and every minute. Completing a needs-you row keeps focus on the page: the next
+row's control, else the section heading. Coverage names an earlier check's day (“Checked
+yesterday 6:10”). A couldn’t-check or still-syncing source offers Retry, reported through one Sonner
+toast from loading to outcome and disabled until the signed-in account is known; Reconnect appears
+only when that source's own connection health says so, pointing to Settings › Connections for Mail
+and Calendar or Finances accounts for a bank. The schedule timeline, all-day strip and “up next” queue
+are removed from web Today. Not yet on web: the expandable handled list and
+setup on the real briefing.
+The sections below describe the removed schedule-first layout until they are rewritten.
 
 **Setup on the real briefing** (first visit after any one workspace is set up): “Here's your
 day” with unconnected workspaces as one-tap rows at the bottom → “Send your morning briefing at

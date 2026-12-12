@@ -22,7 +22,7 @@ async function expectToday(page: Page) {
   // opens on the briefing's one-line verdict read from the shared glance (today.md).
   await expect(
     renderer === "vite"
-      ? page.getByRole("heading", { name: "up next" })
+      ? page.getByRole("region", { name: "Today briefing" })
       : page
           .getByRole("heading", {
             name: /things? needs? you|You're clear|Last checked|Not checked yet|Couldn't check|Set up a workspace|can't see your workspaces/,

@@ -12,19 +12,16 @@ for (const width of [320, 390, 1100]) {
     await page.getByLabel("Email").fill("demo+full@nohmi.test");
     await page.getByLabel("Password", { exact: true }).fill("#%YxqD2Kz%8S#3");
     await page.getByRole("button", { name: "Log in" }).click();
-    await expect(page.getByRole("heading", { name: "up next" })).toBeVisible();
+    await expect(page.getByRole("region", { name: "Today briefing" })).toBeVisible();
     const header = page.getByRole("navigation", { name: "Top navigation", exact: true });
     await expect(header.getByRole("button", { name: "Add", exact: true })).toHaveCount(0);
     await expect(page.getByText("Done today", { exact: true })).toHaveCount(0);
-    if (width < 768) {
-      await expect(page.getByRole("button", { name: "Expand schedule" })).toBeVisible();
-      const schedule = page.getByRole("region", { name: "Today's calendar", exact: true });
-      await expect(schedule.locator(".today-calendar-grid")).toBeVisible();
-      await expect(schedule.locator(".calendar-timeline-event")).toHaveCount(1);
-      await page.getByRole("button", { name: "Expand schedule" }).click();
-      await expect(page.getByRole("button", { name: "Collapse schedule" })).toBeVisible();
-      await page.getByRole("button", { name: "Collapse schedule" }).click();
-    } else await expect(page.getByRole("button", { name: "Collapse schedule" })).toBeVisible();
+    // Today is the verdict-first briefing at every width: no schedule timeline or toggle.
+    await expect(page.locator(".today-briefing__verdict")).toBeVisible();
+    await expect(page.getByRole("region", { name: "Today's calendar", exact: true })).toHaveCount(
+      0,
+    );
+    await expect(page.locator(".calendar-timeline-event")).toHaveCount(0);
     await page.screenshot({ path: `.context/today-refresh-${width}.png` });
     await page.goto("/settings?page=appearance");
     await expect(header.getByRole("heading", { name: "Appearance", exact: true })).toBeVisible();

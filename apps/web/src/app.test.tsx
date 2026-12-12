@@ -26,9 +26,7 @@ import userEvent from "@testing-library/user-event";
 import { MemoryRouter, useLocation } from "react-router-dom";
 import {
   App,
-  airQualityDescription,
   formatTimelineTimeRange,
-  formatWeatherFreshness,
   overlapOrbitPoint,
   overlapPinOffset,
   positionTimelineEvents,
@@ -105,37 +103,6 @@ describe("todayTimelineDensity", () => {
   });
 });
 
-describe("airQualityDescription", () => {
-  it.each([
-    [null, "Unavailable"],
-    [42, "Good"],
-    [59, "Moderate"],
-    [125, "Sensitive groups"],
-    [175, "Unhealthy"],
-    [250, "Very unhealthy"],
-    [350, "Hazardous"],
-  ])("describes AQI %s as %s", (aqi, expected) => {
-    expect(airQualityDescription(aqi)).toBe(expected);
-  });
-});
-
-describe("formatWeatherFreshness", () => {
-  it("uses compact elapsed-time copy", () => {
-    const reference = new Date("2026-07-13T12:00:00.000Z").getTime();
-    expect(formatWeatherFreshness("2026-07-13T11:57:00.000Z", reference)).toBe("3min ago");
-    expect(formatWeatherFreshness("2026-07-13T10:30:00.000Z", reference)).toBe("1hr ago");
-    expect(formatWeatherFreshness("2026-07-12T10:30:00.000Z", reference)).toBe("1d ago");
-  });
-});
-const capacity = {
-  availableMinutes: 240,
-  busyMinutes: 0,
-  flexibleTaskMinutes: 30,
-  overcommitted: false,
-  scheduledTaskMinutes: 0,
-  workdayEndsAt: "2026-07-13T17:00:00.000Z",
-  workdayStartsAt: "2026-07-13T09:00:00.000Z",
-};
 const id = "11111111-1111-4111-8111-111111111111";
 const secondId = "22222222-2222-4222-8222-222222222222";
 const thirdId = "33333333-3333-4333-8333-333333333333";
@@ -496,7 +463,7 @@ const mocks = vi.hoisted(() => ({
   deleteMotive: vi.fn(),
   deleteMailDraft: vi.fn(),
   disconnectTexting: vi.fn(),
-  getDailyBrief: vi.fn(),
+  getTodayGlance: vi.fn(),
   getCalendarStatus: vi.fn(),
   getAgentConnectionGuide: vi.fn(),
   getAssistantSetupStatus: vi.fn(),
@@ -865,38 +832,32 @@ function defaults() {
     nextCursor: null,
   });
   mocks.listTaskProjects.mockResolvedValue({ items: [launchTaskProject], nextCursor: null });
-  mocks.getDailyBrief.mockResolvedValue({
-    allDay: [allDayEvent],
-    anytime: [
+  mocks.getTodayGlance.mockResolvedValue({
+    version: 1,
+    verdict: { kind: "needs_you", count: 1, lastCheckedAt: now, uncheckedWorkspace: null },
+    needsYou: [
       {
-        ...reminder,
-        dueAt: null,
-        id: "88888888-8888-4888-8888-888888888888",
-        title: "Anytime reminder",
+        id: `task:${task.id}`,
+        workspace: "tasks",
+        kind: "task",
+        recordId: task.id,
+        title: task.title,
+        context: "Due today",
+        urgency: "due_today",
+        at: null,
+        path: `/tasks?task=${task.id}`,
+        action: "complete",
+        reason: null,
       },
     ],
-    capacity,
-    generatedAt: now,
-    laterToday: [
-      { ...event, id: "99999999-9999-4999-8999-999999999999", title: "Later focus" },
-      event,
-    ],
-    next: event,
-    now: [
-      {
-        ...event,
-        endsAt: "2026-07-13T13:00:00.000Z",
-        id: "77777777-7777-4777-8777-777777777777",
-        startsAt: "2026-07-13T11:00:00.000Z",
-        title: "Live focus",
-      },
-    ],
-    overdue: [overdueReminder],
+    checklist: [],
+    nextEvent: null,
+    money: null,
+    handledCount: 0,
+    sources: [{ workspace: "tasks", coverage: "covered", checkedAt: now }],
+    agentConnected: false,
     timeZone: "UTC",
-    tasks: [task],
-    completedTasks: [],
-    today: [reminder, completedReminder],
-    tomorrow: [],
+    generatedAt: now,
   });
   mocks.getWeather.mockResolvedValue({
     alerts: [],
@@ -1956,7 +1917,7 @@ describe("Personal OS web app", () => {
     expect(mocks.getCurrentRitual).not.toHaveBeenCalled();
     view.unmount();
     setup("/today");
-    expect(await screen.findByRole("heading", { name: "up next" })).toBeInTheDocument();
+    expect(await screen.findByRole("region", { name: "Today briefing" })).toBeInTheDocument();
     await waitFor(() => expect(mocks.getCurrentRitual).toHaveBeenCalled());
   });
   it("puts a due ritual card first in the real Today layout", async () => {
@@ -2001,7 +1962,8 @@ describe("Personal OS web app", () => {
     });
     setup("/today");
     const card = await screen.findByRole("region", { name: "Good morning" });
-    const layout = card.parentElement!;
+    const layout = card.parentElement;
+    if (!layout) throw new Error("Missing Today layout");
     expect(layout).toHaveAttribute("data-page", "today");
     // The card is the first content on Today (after the page's own feedback slot, if any).
     const contentBefore = Array.from(layout.children)
@@ -2009,7 +1971,9 @@ describe("Personal OS web app", () => {
       .filter((child) => child.textContent?.trim());
     expect(contentBefore).toEqual([]);
     expect(
-      card.compareDocumentPosition(screen.getByRole("region", { name: "Today's calendar" })),
+      card.compareDocumentPosition(
+        await screen.findByRole("heading", { level: 2, name: "1 thing needs you" }),
+      ),
     ).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
@@ -2047,7 +2011,7 @@ describe("Personal OS web app", () => {
     "/forgot-password",
   ])("redirects an already authenticated visitor from %s to Today", async (path) => {
     const view = setup(path);
-    expect(await screen.findByRole("heading", { name: "up next" })).toBeInTheDocument();
+    expect(await screen.findByRole("region", { name: "Today briefing" })).toBeInTheDocument();
     expect(view.location.value).toBe("/today");
   });
 
@@ -2185,57 +2149,6 @@ describe("Personal OS web app", () => {
     ).toBe("1:30 AM EDT–1:30 AM EST");
   });
 
-  it("shows device conditions in Today without duplicating controls in the header", async () => {
-    const getCurrentPosition = vi.fn((success: PositionCallback) =>
-      success({ coords: { latitude: 40.7, longitude: -74 } } as GeolocationPosition),
-    );
-    const originalGeolocation = Object.getOwnPropertyDescriptor(navigator, "geolocation");
-    Object.defineProperty(navigator, "geolocation", {
-      configurable: true,
-      value: { getCurrentPosition },
-    });
-    try {
-      mocks.getWeather.mockResolvedValueOnce({
-        alerts: [
-          { kind: "rain", label: "Rain now" },
-          { kind: "air_quality", label: "Air quality: sensitive groups" },
-        ],
-        condition: "Rain",
-        location: {
-          city: "New York",
-          coordinates: { latitude: 40.7, longitude: -74 },
-          country: "United States",
-          label: "New York, New York, United States",
-          mapUrl: "https://www.openstreetmap.org/?mlat=40.7&mlon=-74#map=12/40.7/-74",
-          region: "New York",
-          shortLabel: "NYC",
-          source: "device",
-        },
-        observedAt: "2026-07-13T11:57:00.000Z",
-        temperatureF: 72,
-        usAqi: 125,
-      });
-
-      const view = setup();
-      expect(await screen.findByText("72°")).toBeInTheDocument();
-      expect(screen.getByText("3min ago")).toBeInTheDocument();
-      expect(screen.getByText("Sensitive groups")).toBeInTheDocument();
-      expect(screen.getByText("NYC")).toBeInTheDocument();
-      expect(screen.queryByRole("button", { name: "Rain, 72°F" })).toBeNull();
-      expect(screen.queryByRole("button", { name: "Weather location: NYC" })).toBeNull();
-      expect(getCurrentPosition).toHaveBeenCalledWith(
-        expect.any(Function),
-        expect.any(Function),
-        expect.objectContaining({ maximumAge: 5 * 60_000 }),
-      );
-      expect(mocks.getWeather).toHaveBeenCalledWith({ latitude: 40.7, longitude: -74 });
-      view.unmount();
-    } finally {
-      if (originalGeolocation) Object.defineProperty(navigator, "geolocation", originalGeolocation);
-      else Reflect.deleteProperty(navigator, "geolocation");
-    }
-  });
-
   it.each([
     "ready",
     "denied",
@@ -2258,7 +2171,7 @@ describe("Personal OS web app", () => {
     try {
       const view = setup();
       const browser = userEvent.setup();
-      await screen.findByRole("heading", { name: "up next" });
+      await screen.findByRole("region", { name: "Today briefing" });
       expect(getCurrentPosition).toHaveBeenCalledTimes(1);
       await browser.click(screen.getByRole("link", { name: "Mail" }));
       if (result === "pending") {
@@ -2267,7 +2180,7 @@ describe("Personal OS web app", () => {
         );
       }
       await browser.click(screen.getByRole("link", { name: "Today at a Glance" }));
-      await screen.findByRole("heading", { name: "up next" });
+      await screen.findByRole("region", { name: "Today briefing" });
       expect(getCurrentPosition).toHaveBeenCalledTimes(1);
       if (result !== "denied")
         expect(mocks.getWeather).toHaveBeenCalledWith({ latitude: 40.7, longitude: -74 });
@@ -2306,7 +2219,7 @@ describe("Personal OS web app", () => {
     });
     try {
       const view = setup("/today");
-      await screen.findByRole("heading", { name: "up next" });
+      await screen.findByRole("region", { name: "Today briefing" });
       expect(getCurrentPosition).toHaveBeenCalled();
       view.unmount();
     } finally {
@@ -2315,135 +2228,11 @@ describe("Personal OS web app", () => {
     }
   });
 
-  it("reports calm home-location conditions and an unavailable air-quality reading", async () => {
-    const getCurrentPosition = vi.fn((_success: PositionCallback, failure: PositionErrorCallback) =>
-      failure({} as GeolocationPositionError),
-    );
-    const originalGeolocation = Object.getOwnPropertyDescriptor(navigator, "geolocation");
-    Object.defineProperty(navigator, "geolocation", {
-      configurable: true,
-      value: { getCurrentPosition },
-    });
-    try {
-      mocks.getMe.mockResolvedValue({
-        ...user,
-        homeLocation: {
-          coordinates: { latitude: 40.7, longitude: -74 },
-          label: "New York, New York, United States",
-          timezone: "America/New_York",
-        },
-      });
-      mocks.getWeather.mockResolvedValue({
-        alerts: [],
-        condition: "Clear",
-        location: {
-          city: "New York",
-          coordinates: { latitude: 40.7, longitude: -74 },
-          country: "United States",
-          label: "New York, New York, United States",
-          mapUrl: "https://www.openstreetmap.org/?mlat=40.7&mlon=-74#map=12/40.7/-74",
-          region: "New York",
-          shortLabel: "NYC",
-          source: "home",
-        },
-        observedAt: now,
-        temperatureF: 68,
-        usAqi: null,
-      });
-      const view = setup("/today");
-      expect(await screen.findByText("68°")).toBeInTheDocument();
-      expect(screen.getByText("Unavailable")).toBeInTheDocument();
-      expect(screen.queryByText(/Air quality:/)).not.toBeInTheDocument();
-      expect(screen.getByText("NYC")).toBeInTheDocument();
-      view.unmount();
-    } finally {
-      if (originalGeolocation) Object.defineProperty(navigator, "geolocation", originalGeolocation);
-      else Reflect.deleteProperty(navigator, "geolocation");
-    }
-  });
-
-  it("chooses weather presentation for morning, daytime, and evening observations", async () => {
-    mocks.getMe.mockResolvedValue({
-      ...user,
-      homeLocation: {
-        coordinates: { latitude: 40.7, longitude: -74 },
-        label: "New York, New York, United States",
-        timezone: "America/New_York",
-      },
-    });
-    for (const observedAt of [
-      "2026-08-15T12:00:00.000Z",
-      "2026-08-15T16:00:00.000Z",
-      "2026-08-15T23:00:00.000Z",
-    ]) {
-      mocks.getWeather.mockResolvedValueOnce({
-        alerts: [],
-        condition: "Clear",
-        location: {
-          city: "New York",
-          coordinates: { latitude: 40.7, longitude: -74 },
-          country: "United States",
-          label: "New York, New York, United States",
-          mapUrl: "https://www.openstreetmap.org/",
-          region: "New York",
-          shortLabel: "NYC",
-          source: "home",
-        },
-        observedAt,
-        temperatureF: 68,
-        usAqi: null,
-      });
-      const view = setup("/today");
-      expect(await screen.findByText("68°")).toBeInTheDocument();
-      view.unmount();
-    }
-  });
-
   it("keeps responsive workspaces usable without matchMedia", async () => {
     Object.defineProperty(window, "matchMedia", { configurable: true, value: undefined });
     const view = setup("/calendar");
     expect(await screen.findByRole("heading", { name: "Calendar" })).toBeInTheDocument();
     view.unmount();
-  });
-
-  it("states honestly why conditions are missing instead of inventing them", async () => {
-    const getCurrentPosition = vi.fn((_success: PositionCallback, failure: PositionErrorCallback) =>
-      failure({} as GeolocationPositionError),
-    );
-    const originalGeolocation = Object.getOwnPropertyDescriptor(navigator, "geolocation");
-    Object.defineProperty(navigator, "geolocation", {
-      configurable: true,
-      value: { getCurrentPosition },
-    });
-    try {
-      // No device permission and no saved location: say what would fix it.
-      const withoutLocation = setup("/today");
-      expect(
-        await screen.findByText(
-          "Allow device location or add a saved location in Account settings.",
-        ),
-      ).toBeInTheDocument();
-      withoutLocation.unmount();
-
-      // A saved location that cannot be read reports the failure rather than
-      // presenting a stale or invented reading.
-      mocks.getMe.mockResolvedValue({
-        ...user,
-        homeLocation: {
-          coordinates: { latitude: 40.7, longitude: -74 },
-          label: "New York, New York, United States",
-          timezone: "America/New_York",
-        },
-      });
-      mocks.getWeather.mockRejectedValue(new Error("Weather unavailable"));
-      setup("/today");
-      expect(
-        await screen.findByText("Conditions are temporarily unavailable."),
-      ).toBeInTheDocument();
-    } finally {
-      if (originalGeolocation) Object.defineProperty(navigator, "geolocation", originalGeolocation);
-      else Reflect.deleteProperty(navigator, "geolocation");
-    }
   });
 
   it("keeps obsolete account controls out of the mobile workspace menu", async () => {
@@ -2515,7 +2304,7 @@ describe("Personal OS web app", () => {
     await browser.type(screen.getByLabelText("Password"), "LocalTestOnly123!");
     await browser.type(screen.getByLabelText("Confirm password"), "LocalTestOnly123!");
     await browser.click(screen.getByRole("button", { name: "Create account" }));
-    expect(await screen.findByRole("heading", { name: "up next" })).toBeInTheDocument();
+    expect(await screen.findByRole("region", { name: "Today briefing" })).toBeInTheDocument();
     expect(mocks.register).toHaveBeenCalledWith(
       expect.objectContaining({
         displayName: "Test User",
@@ -2918,7 +2707,7 @@ describe("Personal OS web app", () => {
       ),
     );
     expect(
-      await screen.findByRole("heading", { name: "up next" }, { timeout: 5_000 }),
+      await screen.findByRole("region", { name: "Today briefing" }, { timeout: 5_000 }),
     ).toBeInTheDocument();
   }, 15_000);
 
@@ -3167,7 +2956,7 @@ describe("Personal OS web app", () => {
         token: "verification-token",
       }),
     );
-    expect(await screen.findByRole("heading", { name: "up next" })).toBeInTheDocument();
+    expect(await screen.findByRole("region", { name: "Today briefing" })).toBeInTheDocument();
     await findToast("Email confirmed");
     expectNoInlineResult(/Your email is confirmed/);
     verification.unmount();
@@ -3195,11 +2984,11 @@ describe("Personal OS web app", () => {
 
   it.each(["verifyEmail", "resetPassword"])("ignores an empty %s token", async (parameter) => {
     const landing = setup(`/?${parameter}=`);
-    expect(await screen.findByRole("heading", { name: "up next" })).toBeInTheDocument();
+    expect(await screen.findByRole("region", { name: "Today briefing" })).toBeInTheDocument();
     expect(landing.location.value).toBe("/today");
     landing.unmount();
     const login = setup(`/login?${parameter}=`);
-    expect(await screen.findByRole("heading", { name: "up next" })).toBeInTheDocument();
+    expect(await screen.findByRole("region", { name: "Today briefing" })).toBeInTheDocument();
     expect(login.location.value).toBe("/today");
   });
 
@@ -3302,7 +3091,7 @@ describe("Personal OS web app", () => {
     expect(screen.getByRole("dialog")).toBeInTheDocument();
     await userEvent.setup().click(screen.getByRole("button", { name: "Try again" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
-    expect(await screen.findByRole("heading", { name: "up next" })).toBeInTheDocument();
+    expect(await screen.findByRole("region", { name: "Today briefing" })).toBeInTheDocument();
     view.unmount();
   });
 
@@ -3326,7 +3115,7 @@ describe("Personal OS web app", () => {
   it("keeps desktop workspaces directly reachable beside contextual navigation", async () => {
     setup();
     const browser = userEvent.setup();
-    await screen.findByRole("heading", { name: "up next" });
+    await screen.findByRole("region", { name: "Today briefing" });
     const rail = screen.getByRole("navigation", { name: "Workspace navigation" });
     expect(
       within(rail)
@@ -3684,7 +3473,7 @@ describe("Personal OS web app", () => {
   it("keeps Today free of contextual navigation beside the desktop rail", async () => {
     setup("/today");
 
-    await screen.findByRole("heading", { name: "up next" });
+    await screen.findByRole("region", { name: "Today briefing" });
     expect(screen.queryByRole("complementary", { name: "Today Sidebar" })).not.toBeInTheDocument();
     expect(
       screen.queryByRole("navigation", { name: "Workspace sections" }),
@@ -3745,7 +3534,7 @@ describe("Personal OS web app", () => {
     };
     setup("/today", expo);
     expect(await screen.findByRole("heading", { name: "Published daily board" })).toBeVisible();
-    expect(screen.queryByRole("heading", { name: "up next" })).toBeNull();
+    expect(screen.queryByRole("region", { name: "Today briefing" })).toBeNull();
     await browser.type(
       screen.getByRole("textbox", { name: "Manager draft" }),
       "Check tomorrow’s calendar",
@@ -3788,7 +3577,7 @@ describe("Personal OS web app", () => {
     const browser = userEvent.setup();
     await screen.findByRole("heading", { name: "Tasks" });
     await screen.findByText("Draft brief");
-    mocks.getDailyBrief.mockClear();
+    mocks.getTodayGlance.mockClear();
     mocks.listEvents.mockClear();
     mocks.listTasks.mockClear();
     mocks.listMailThreads.mockClear();
@@ -3799,7 +3588,7 @@ describe("Personal OS web app", () => {
     await browser.hover(calendar);
     calendar.focus();
     expect(view.container.querySelector(".workspace-preview")).not.toBeInTheDocument();
-    expect(mocks.getDailyBrief).not.toHaveBeenCalled();
+    expect(mocks.getTodayGlance).not.toHaveBeenCalled();
     expect(mocks.listEvents).not.toHaveBeenCalled();
     expect(mocks.listTasks).not.toHaveBeenCalled();
     expect(mocks.listMailThreads).not.toHaveBeenCalled();
@@ -3820,7 +3609,7 @@ describe("Personal OS web app", () => {
   it("moves workspace pages in the same direction as the menu selection", async () => {
     const view = setup();
     const browser = userEvent.setup();
-    await screen.findByRole("heading", { name: "up next" });
+    await screen.findByRole("region", { name: "Today briefing" });
 
     await browser.click(
       within(screen.getByRole("navigation", { name: "Workspace navigation" })).getByRole("link", {
@@ -5641,28 +5430,6 @@ describe("Personal OS web app", () => {
     deletionView.unmount();
   });
 
-  it("does not invent an up-next event when something is already happening", async () => {
-    mocks.getDailyBrief.mockResolvedValueOnce({
-      allDay: [],
-      anytime: [],
-      capacity,
-      completedTasks: [],
-      generatedAt: now,
-      laterToday: [],
-      next: null,
-      now: [event],
-      overdue: [],
-      tasks: [],
-      timeZone: "UTC",
-      today: [],
-      tomorrow: [],
-    });
-    const view = setup();
-    expect(await screen.findByText("Focus block")).toBeInTheDocument();
-    expect(screen.queryByText("Up next")).not.toBeInTheDocument();
-    view.unmount();
-  });
-
   it("hides the former global Reviews page", async () => {
     const view = setup("/settings?page=reviews&workspace=mail&kind=attention");
     await waitFor(() => expect(view.location.value).toBe("/settings?page=profile"));
@@ -6388,7 +6155,7 @@ describe("Personal OS web app", () => {
     // Today no longer reads Tasks or Mail for sidebar badges; the workspace
     // switcher owns those live counts and loads them only when it opens.
     const today = setup("/today");
-    await screen.findByRole("heading", { name: "up next" });
+    await screen.findByRole("region", { name: "Today briefing" });
     expect(mocks.listTasks).not.toHaveBeenCalled();
     expect(mocks.listMailboxes).not.toHaveBeenCalled();
     today.unmount();
@@ -6691,66 +6458,6 @@ describe("Personal OS web app", () => {
     view.unmount();
   });
 
-  it("summarizes actionable work instead of planning-window capacity", async () => {
-    mocks.getDailyBrief.mockResolvedValueOnce({
-      allDay: [],
-      anytime: [],
-      capacity: { ...capacity, availableMinutes: 0 },
-      completedTasks: [],
-      generatedAt: now,
-      laterToday: [],
-      next: null,
-      now: [],
-      overdue: [],
-      tasks: [],
-      timeZone: "UTC",
-      today: [],
-      tomorrow: [],
-    });
-    const noTime = setup();
-    expect(await screen.findByText("nothing in this range")).toBeInTheDocument();
-    expect(screen.queryByText(/free until/)).not.toBeInTheDocument();
-    noTime.unmount();
-
-    mocks.getDailyBrief.mockResolvedValueOnce({
-      allDay: [],
-      anytime: [],
-      capacity: { ...capacity, availableMinutes: 30 },
-      completedTasks: [],
-      generatedAt: now,
-      laterToday: [],
-      next: null,
-      now: [],
-      overdue: [],
-      tasks: [],
-      timeZone: "UTC",
-      today: [],
-      tomorrow: [],
-    });
-    const minutes = setup();
-    expect(await screen.findByText("nothing in this range")).toBeInTheDocument();
-    minutes.unmount();
-
-    mocks.getDailyBrief.mockResolvedValueOnce({
-      allDay: [],
-      anytime: [],
-      capacity: { ...capacity, availableMinutes: 90 },
-      completedTasks: [],
-      generatedAt: now,
-      laterToday: [],
-      next: null,
-      now: [],
-      overdue: [],
-      tasks: [],
-      timeZone: "UTC",
-      today: [],
-      tomorrow: [],
-    });
-    const mixed = setup();
-    expect(await screen.findByText("nothing in this range")).toBeInTheDocument();
-    mixed.unmount();
-  });
-
   it("profile inline fields open in place and save only the edited field", async () => {
     const browser = userEvent.setup();
     setup("/settings?page=profile");
@@ -6998,369 +6705,10 @@ describe("Personal OS web app", () => {
     expect(screen.getByRole("region", { name: /notifications/i })).toBeInTheDocument();
   });
 
-  it("keeps Today useful through no-event, overloaded, and task-only states", async () => {
-    const browser = userEvent.setup();
-    const overdueTask = {
-      ...task,
-      dueAt: "2026-07-13T11:00:00.000Z",
-      id: "55555555-5555-4555-8555-555555555555",
-      status: "next" as const,
-    };
-    const scheduledTask = {
-      ...task,
-      dueAt: null,
-      id: "66666666-6666-4666-8666-666666666666",
-      scheduledAt: "2026-07-13T14:00:00.000Z",
-      status: "scheduled" as const,
-      title: "Reserved today",
-    };
-    const suggestedTask = {
-      ...task,
-      dueAt: null,
-      id: "88888888-8888-4888-8888-888888888889",
-      title: "Suggested follow-up",
-    };
-    const futureTask = {
-      ...task,
-      dueAt: "2026-07-14T16:00:00.000Z",
-      id: "99999999-9999-4999-8999-999999999999",
-      title: "Future task",
-    };
-    const completedTask = {
-      ...task,
-      completedAt: now,
-      id: "77777777-7777-4777-8777-777777777777",
-      status: "completed" as const,
-    };
-    mocks.getDailyBrief.mockResolvedValue({
-      allDay: [],
-      anytime: [],
-      capacity: { ...capacity, availableMinutes: 0, overcommitted: true },
-      completedTasks: [completedTask],
-      generatedAt: now,
-      laterToday: [],
-      next: null,
-      now: [],
-      overdue: [overdueReminder],
-      recommendedTasks: [
-        {
-          capacity: "does_not_fit" as const,
-          task: overdueTask,
-          urgency: "overdue" as const,
-        },
-        {
-          capacity: "fits_remaining_time" as const,
-          task,
-          urgency: "due_today" as const,
-        },
-        {
-          capacity: "needs_estimate" as const,
-          task: scheduledTask,
-          urgency: "next" as const,
-        },
-      ],
-      tasks: [overdueTask, task, scheduledTask, suggestedTask, futureTask],
-      timeZone: "UTC",
-      today: [
-        { ...reminder, id: "a1111111-1111-4111-8111-111111111111", title: "Today one" },
-        { ...reminder, id: "a2222222-2222-4222-8222-222222222222", title: "Today two" },
-        { ...reminder, id: "a3333333-3333-4333-8333-333333333333", title: "Today three" },
-      ],
-      tomorrow: [],
-    });
-    mocks.listReminders.mockResolvedValue({ items: [], nextCursor: null });
-    const view = setup();
-    const scheduledTaskButton = await screen.findByRole("button", {
-      name: "Open task Reserved today",
-    });
-    expect(scheduledTaskButton).toBeVisible();
-    expect(screen.getByRole("heading", { name: "schedule" })).toBeInTheDocument();
-    expect(screen.getByText("1 total event, 1 left today")).toBeVisible();
-    expect(
-      screen.getByText("1 total event, 1 left today").closest('[data-slot="card"]'),
-    ).toBeVisible();
-    expect(screen.queryByText("The day is open")).not.toBeInTheDocument();
-    await browser.click(scheduledTaskButton);
-    const scheduledTaskDialog = await screen.findByRole("dialog", { name: "Refine task" });
-    await browser.click(within(scheduledTaskDialog).getByRole("button", { name: "Close" }));
-    expect(screen.queryByText("Next commitment")).not.toBeInTheDocument();
-    expect(screen.queryByText("Later today")).not.toBeInTheDocument();
-    expect(screen.queryByText("Decision queue")).not.toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: "up next" })).toBeInTheDocument();
-    const todayQueue = screen.getByRole("complementary", { name: "up next" });
-    expect(within(todayQueue).getByRole("button", { name: "Commitment type" })).toBeVisible();
-    expect(within(todayQueue).queryByRole("heading", { level: 3 })).not.toBeInTheDocument();
-    const commitmentList = within(todayQueue).getByRole("list", { name: "Commitments" });
-    expect(within(commitmentList).getAllByRole("listitem")[0]).toHaveTextContent("Draft brief");
-    expect(within(commitmentList).getAllByRole("listitem")[0]).toHaveTextContent(/due/i);
-    expect(within(todayQueue).getByText("1–6 of 7")).toBeVisible();
-    expect(within(todayQueue).queryByText("Suggested follow-up")).not.toBeInTheDocument();
-    expect(within(todayQueue).queryByText("Future task")).not.toBeInTheDocument();
-    expect(within(todayQueue).queryByText("Ready next")).not.toBeInTheDocument();
-    expect(
-      within(todayQueue)
-        .getAllByText("High priority")
-        .every((element) => element.classList.contains("sr-only")),
-    ).toBe(true);
-    expect(within(todayQueue).queryByText("Time reserved")).not.toBeInTheDocument();
-    await browser.click(within(todayQueue).getByRole("link", { name: "Go to next page" }));
-    expect(within(todayQueue).getByText("7–7 of 7")).toBeVisible();
-    await browser.click(within(todayQueue).getByRole("button", { name: "Commitment type" }));
-    await browser.click(screen.getByRole("menuitemradio", { name: "tasks" }));
-    expect(within(todayQueue).getByText("1–3 of 3")).toBeVisible();
-    expect(within(todayQueue).queryByText("Overdue reminder")).not.toBeInTheDocument();
-    await browser.click(within(todayQueue).getByRole("button", { name: "Commitment type" }));
-    await browser.click(screen.getByRole("menuitemradio", { name: "reminders" }));
-    expect(within(todayQueue).getByText("1–4 of 4")).toBeVisible();
-    expect(within(todayQueue).getByText("Overdue reminder")).toBeVisible();
-    await browser.click(within(todayQueue).getByRole("button", { name: "Commitment type" }));
-    await browser.click(screen.getByRole("menuitemradio", { name: "tasks and reminders" }));
-    mocks.listTasks.mockResolvedValue({ items: [futureTask], nextCursor: null });
-    mocks.listReminders.mockResolvedValue({
-      items: [
-        {
-          ...reminder,
-          id: "future-reminder",
-          title: "Future reminder",
-          dueAt: "2026-07-14T16:00:00.000Z",
-        },
-      ],
-      nextCursor: null,
-    });
-    await browser.click(
-      within(todayQueue).getByRole("button", { name: "Commitment date range: today" }),
-    );
-    await browser.click(screen.getByRole("radio", { name: "This week" }));
-    fireEvent.keyDown(document, { key: "Escape" });
-    expect(await within(todayQueue).findByText("Future task")).toBeVisible();
-    expect(await within(todayQueue).findByText("Future reminder")).toBeVisible();
-    await browser.click(
-      within(todayQueue).getByRole("button", { name: "Commitment date range: this week" }),
-    );
-    await browser.click(screen.getByRole("radio", { name: /^Today$/ }));
-    fireEvent.keyDown(document, { key: "Escape" });
-    expect(within(todayQueue).queryByText("Future task")).not.toBeInTheDocument();
-    await browser.click(
-      within(todayQueue).getAllByRole("button", { name: "Open Draft brief" })[0] as HTMLElement,
-    );
-    expect(await screen.findByRole("dialog")).toBeInTheDocument();
-    fireEvent.keyDown(document, { key: "Escape" });
-    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
-    expect(screen.queryByText("Done today")).not.toBeInTheDocument();
-    expect(screen.queryByText("Completed tasks")).not.toBeInTheDocument();
-    view.unmount();
-  });
-
   it("does not fetch completed history on Today", async () => {
     setup();
-    expect(await screen.findByRole("heading", { name: "up next" })).toBeInTheDocument();
+    expect(await screen.findByRole("region", { name: "Today briefing" })).toBeInTheDocument();
     expect(mocks.listReminders).not.toHaveBeenCalledWith({ completed: true, limit: 100 });
-  });
-
-  it("directly manipulates reminders and events from today", async () => {
-    const view = setup();
-    const browser = userEvent.setup();
-    expect(await screen.findByText("Focus block")).toBeInTheDocument();
-    expect(screen.getByText("Test reminder")).toBeInTheDocument();
-    const allDayStrip = screen.getByRole("region", { name: "All-day occasions" });
-    const todaySchedule = screen.getByRole("region", { name: "Today's calendar" });
-    expect(
-      within(todaySchedule).getByText("3 total events, 2 left today, 1 ongoing"),
-    ).toBeVisible();
-    expect(todaySchedule).toContainElement(allDayStrip);
-    expect(
-      within(todaySchedule)
-        .getByRole("heading", { name: "schedule" })
-        .compareDocumentPosition(allDayStrip) & Node.DOCUMENT_POSITION_FOLLOWING,
-    ).toBeTruthy();
-    expect(within(allDayStrip).queryByText("All day", { selector: "p" })).not.toBeInTheDocument();
-    expect(within(allDayStrip).getByRole("button", { name: /All day Quiet day/ })).toBeVisible();
-    expect(within(allDayStrip).getByRole("list")).toBeVisible();
-    expect(within(allDayStrip).getByText("Jul 13 · All day")).toBeVisible();
-    expect(within(allDayStrip).queryByText("Starts Jul 13")).not.toBeInTheDocument();
-    expect(within(allDayStrip).queryByText("Ends Jul 13")).not.toBeInTheDocument();
-    expect(within(allDayStrip).queryByText("12:00 AM–12:00 AM")).not.toBeInTheDocument();
-    expect(allDayStrip.querySelector('[data-slot="event-card"]')).not.toBeInTheDocument();
-    const todayTimeline = todaySchedule.querySelector(".today-calendar-grid") as HTMLElement;
-    expect(todayTimeline).toBeVisible();
-    expect(todayTimeline.querySelector(".calendar-time-axis")).toBeVisible();
-    expect(todayTimeline.querySelectorAll(".calendar-timeline-event")).toHaveLength(3);
-    expect(within(todaySchedule).getByText("12 PM")).toBeVisible();
-    expect(within(todaySchedule).getByText("1 PM")).toBeVisible();
-    expect(
-      within(todaySchedule).getByRole("timer", { name: "Current time 12:00 PM" }),
-    ).toBeVisible();
-    expect(todayTimeline).toHaveStyle({ height: "96px" });
-    await browser.click(screen.getByRole("button", { name: "Collapse schedule" }));
-    expect(todaySchedule.querySelectorAll(".calendar-timeline-event")).toHaveLength(1);
-    expect(within(todaySchedule).getByRole("button", { name: /All day Quiet day/ })).toBeVisible();
-    await browser.click(screen.getByRole("button", { name: "Expand schedule" }));
-    await browser.click(screen.getByRole("button", { name: /All day Quiet day/ }));
-    expect(await screen.findByRole("heading", { name: "Quiet day" })).toBeInTheDocument();
-    await userEvent.keyboard("{Escape}");
-    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
-
-    fireEvent.keyDown(window, { key: "k", metaKey: true });
-    await browser.type(screen.getByLabelText("What needs attention?"), "A new reminder");
-    expect(screen.getByLabelText("Deadline")).toHaveValue("");
-    screen.getByLabelText("Notes").remove();
-    await browser.click(screen.getByRole("button", { name: "Create reminder" }));
-    await waitFor(() =>
-      expect(mocks.createReminder).toHaveBeenCalledWith(
-        expect.objectContaining({ dueAt: null, title: "A new reminder" }),
-      ),
-    );
-
-    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
-    fireEvent.keyDown(window, { key: "k", metaKey: true });
-    expect(await screen.findByRole("dialog")).toBeInTheDocument();
-    await browser.keyboard("{Escape}");
-    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
-
-    await browser.click(screen.getByRole("button", { name: "Open Test reminder" }));
-    await browser.clear(screen.getByLabelText("What needs attention?"));
-    await browser.type(screen.getByLabelText("What needs attention?"), "Refined reminder");
-    await browser.click(screen.getByRole("button", { name: "Save changes" }));
-    await waitFor(() => expect(mocks.updateReminder).toHaveBeenCalled());
-    await browser.click(screen.getByRole("checkbox", { name: "Complete Test reminder" }));
-    await waitFor(() =>
-      expect(mocks.completeReminder).toHaveBeenCalledWith(id, true, reminder.updatedAt),
-    );
-    await browser.click(screen.getByRole("button", { name: "Test reminder options" }));
-    await browser.click(screen.getByRole("menuitem", { name: "Move to Trash" }));
-    await waitFor(() => expect(mocks.trashReminder).toHaveBeenCalledWith(id, reminder.updatedAt));
-
-    await browser.click(
-      within(screen.getByRole("navigation", { name: "Workspace navigation" })).getByRole("link", {
-        name: "Calendar",
-      }),
-    );
-    await browser.type(
-      await screen.findByRole("combobox", { name: "Search Calendar" }),
-      "new event",
-    );
-    await browser.click(await screen.findByRole("option", { name: /New event/ }));
-    await browser.type(screen.getByLabelText("Event"), "New event");
-    await browser.click(
-      within(screen.getByRole("dialog")).getByRole("button", { name: "Create event" }),
-    );
-    await waitFor(() =>
-      expect(mocks.createEvent).toHaveBeenCalledWith(
-        expect.objectContaining({ title: "New event", calendarId: id }),
-      ),
-    );
-    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
-    await browser.click(
-      within(screen.getByRole("navigation", { name: "Workspace navigation" })).getByRole("link", {
-        name: "Today at a Glance",
-      }),
-    );
-
-    fireEvent.keyDown(window, { key: "k", metaKey: true });
-    expect(await screen.findByRole("dialog")).toBeInTheDocument();
-    await browser.click(screen.getByRole("button", { name: "Close" }));
-    expect(
-      screen.queryByRole("checkbox", { name: "Reopen Finished reminder" }),
-    ).not.toBeInTheDocument();
-
-    await browser.click(screen.getByRole("button", { name: /Focus block/ }));
-    await browser.click(screen.getByRole("menuitem", { name: "View Event in Calendar" }));
-    expect(await screen.findByRole("heading", { name: "Focus block" })).toBeInTheDocument();
-    expect(view.location.value).toContain("/calendar?");
-    expect(view.location.value).toContain("view=week");
-    await browser.click(screen.getByRole("button", { name: "Edit Event" }));
-    await browser.clear(screen.getByLabelText("Event"));
-    await browser.type(screen.getByLabelText("Event"), "Refined focus");
-    await browser.click(screen.getByRole("button", { name: "Save changes" }));
-    await waitFor(() => expect(mocks.updateEvent).toHaveBeenCalled());
-    // The confirmed edit returns to the occurrence's date in the same view, with it selected.
-    await waitFor(() => expect(view.location.value).toMatch(/date=\d{4}-\d{2}-\d{2}/));
-    expect(view.location.value).toContain("view=week");
-    expect(await screen.findByRole("heading", { name: "Focus block" })).toBeInTheDocument();
-
-    Object.defineProperty(window.navigator, "onLine", { configurable: true, value: false });
-    fireEvent(window, new Event("offline"));
-    expect(await screen.findByText(/Offline/)).toBeInTheDocument();
-    fireEvent(window, new Event("online"));
-  }, 30_000);
-
-  it("offers useful meeting actions from the Today event menu", async () => {
-    mocks.getDailyBrief.mockResolvedValueOnce({
-      allDay: [],
-      anytime: [],
-      capacity,
-      generatedAt: now,
-      laterToday: [],
-      next: null,
-      now: [
-        {
-          ...event,
-          conferenceUrl: "https://meet.google.com/abc-defg-hij",
-          endsAt: "2026-07-13T13:00:00.000Z",
-          id: "77777777-7777-4777-8777-777777777777",
-          startsAt: "2026-07-13T11:00:00.000Z",
-          title: "Engineering Meeting",
-        },
-      ],
-      overdue: [],
-      timeZone: "UTC",
-      tasks: [],
-      completedTasks: [],
-      today: [],
-      tomorrow: [],
-    });
-
-    setup();
-    const browser = userEvent.setup();
-
-    await browser.click(await screen.findByRole("button", { name: /Engineering Meeting/ }));
-    expect(screen.getByRole("menuitem", { name: "View Event in Calendar" })).toBeVisible();
-    expect(screen.getByRole("menuitem", { name: "Get Directions" })).toBeVisible();
-    expect(screen.getByRole("menuitem", { name: "Join Meeting" })).toHaveAttribute(
-      "href",
-      "https://meet.google.com/abc-defg-hij",
-    );
-    expect(screen.queryByText("In progress")).not.toBeInTheDocument();
-  });
-
-  it("offers the same concise join action for supported and generic meeting links", async () => {
-    const meeting = (id: string, conferenceUrl: string, title: string) => ({
-      ...event,
-      conferenceUrl,
-      endsAt: "2026-07-13T13:00:00.000Z",
-      id,
-      startsAt: "2026-07-13T11:00:00.000Z",
-      title,
-    });
-    mocks.getDailyBrief.mockResolvedValueOnce({
-      allDay: [],
-      anytime: [],
-      capacity,
-      generatedAt: now,
-      laterToday: [],
-      next: null,
-      now: [
-        meeting("77777777-7777-4777-8777-777777777777", "https://teams.live.com/meet/123", "Teams"),
-        meeting("88888888-8888-4888-8888-888888888888", "https://sub.zoom.us/j/123", "Zoom"),
-        meeting("99999999-9999-4999-8999-999999999999", "https://meetings.webex.com/123", "Webex"),
-        meeting("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", "https://video.example.com/123", "Other"),
-      ],
-      overdue: [],
-      timeZone: "UTC",
-      tasks: [],
-      completedTasks: [],
-      today: [],
-      tomorrow: [],
-    });
-
-    setup();
-    const browser = userEvent.setup();
-
-    for (const title of ["Teams", "Zoom", "Webex", "Other"]) {
-      await browser.click(await screen.findByRole("button", { name: new RegExp(title) }));
-      expect(screen.getByRole("menuitem", { name: "Join Meeting" })).toBeVisible();
-      await browser.keyboard("{Escape}");
-    }
   });
 
   it("toggles calendar visibility and recovers when the provider rejects it", async () => {
@@ -7526,25 +6874,9 @@ describe("Personal OS web app", () => {
         "## Agenda\n\n- Review **launch plan**\n- Open <a href=\"https://example.com/brief\">the brief</a>\n\n<script>alert('no')</script>",
     };
     mocks.listEvents.mockResolvedValue([richEvent]);
-    mocks.getDailyBrief.mockResolvedValue({
-      allDay: [],
-      anytime: [],
-      capacity,
-      generatedAt: now,
-      laterToday: [richEvent],
-      next: richEvent,
-      now: [],
-      overdue: [],
-      timeZone: "UTC",
-      tasks: [],
-      completedTasks: [],
-      today: [reminder, completedReminder],
-      tomorrow: [],
-    });
-    const view = setup();
+    const view = setup("/calendar");
     const browser = userEvent.setup();
     await browser.click(await screen.findByRole("button", { name: /^1:00 PM Focus block/ }));
-    await browser.click(screen.getByRole("menuitem", { name: "View Event in Calendar" }));
     expect(await screen.findByRole("heading", { name: "Agenda" })).toBeInTheDocument();
     expect(screen.getByText("launch plan")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: /the brief/ })).toHaveAttribute(
@@ -7600,21 +6932,6 @@ describe("Personal OS web app", () => {
     };
     const linkedEvent = { ...event, blocks: [canonicalBlock, block, duplicateBlock] };
     mocks.listEvents.mockResolvedValue([linkedEvent]);
-    mocks.getDailyBrief.mockResolvedValue({
-      allDay: [],
-      anytime: [],
-      capacity,
-      generatedAt: now,
-      laterToday: [linkedEvent],
-      next: linkedEvent,
-      now: [],
-      overdue: [],
-      timeZone: "UTC",
-      tasks: [],
-      completedTasks: [],
-      today: [reminder, completedReminder],
-      tomorrow: [],
-    });
     mocks.createEventBlock.mockResolvedValue(linkedEvent);
     let duplicateUpdateAttempts = 0;
     mocks.updateEventBlock.mockImplementation(async (sourceEventId, blockId) => {
@@ -7639,10 +6956,9 @@ describe("Personal OS web app", () => {
       }
       return event;
     });
-    const view = setup();
+    const view = setup("/calendar");
     const browser = userEvent.setup();
     await browser.click(await screen.findByRole("button", { name: /^1:00 PM Focus block/ }));
-    await browser.click(screen.getByRole("menuitem", { name: "View Event in Calendar" }));
     await screen.findByRole("dialog");
     expect(
       within(screen.getByRole("list", { name: "Calendars with details included" })).getByRole(
@@ -8093,74 +7409,6 @@ describe("Personal OS web app", () => {
     fireEvent(tuesday, pointerMove);
 
     expect(screen.getByRole("status")).toHaveAccessibleName("New event from 11:45 PM to 12 AM");
-  });
-
-  it("describes all-day, multi-day, and overnight event ranges", async () => {
-    const multiDay = {
-      ...allDayEvent,
-      endsAt: "2026-07-16T00:00:00.000Z",
-      id: "66666666-6666-4666-8666-666666666666",
-      title: "Retreat",
-    };
-    const overnight = {
-      ...event,
-      endsAt: "2026-07-14T01:00:00.000Z",
-      id: "77777777-7777-4777-8777-777777777777",
-      location: null,
-      startsAt: "2026-07-13T23:00:00.000Z",
-      title: "Overnight work",
-    };
-    const crossYear = {
-      ...event,
-      endsAt: "2027-01-01T01:00:00.000Z",
-      id: "77777777-7777-4777-8777-777777777778",
-      location: null,
-      startsAt: "2026-12-31T23:00:00.000Z",
-      title: "New year work",
-    };
-    mocks.listEvents.mockResolvedValue([allDayEvent, multiDay, overnight, crossYear]);
-    mocks.getDailyBrief.mockResolvedValue({
-      allDay: [allDayEvent, multiDay],
-      anytime: [],
-      capacity,
-      generatedAt: now,
-      laterToday: [overnight, crossYear],
-      next: overnight,
-      now: [],
-      overdue: [],
-      timeZone: "UTC",
-      tasks: [],
-      completedTasks: [],
-      today: [reminder, completedReminder],
-      tomorrow: [],
-    });
-    setup();
-    const browser = userEvent.setup();
-    await browser.click(await screen.findByRole("button", { name: /All day Quiet day/ }));
-    expect(screen.getByText("Monday, July 13, 2026 · All day")).toBeInTheDocument();
-    await userEvent.keyboard("{Escape}");
-    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
-    await browser.click(screen.getByRole("button", { name: /All day Retreat/ }));
-    expect(
-      screen.getByText("Monday, July 13, 2026 – Wednesday, July 15, 2026 · All day"),
-    ).toBeInTheDocument();
-    await userEvent.keyboard("{Escape}");
-    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
-    await browser.click(screen.getByRole("button", { name: /^11:00 PM Overnight work/ }));
-    await browser.click(screen.getByRole("menuitem", { name: "View Event in Calendar" }));
-    expect(await screen.findByText("Jul 13, 11:00 PM – Jul 14, 1:00 AM")).toBeInTheDocument();
-    await userEvent.keyboard("{Escape}");
-    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
-    await browser.click(
-      within(screen.getByRole("navigation", { name: "Workspace navigation" })).getByRole("link", {
-        name: "Today at a Glance",
-      }),
-    );
-    await browser.click(screen.getByRole("button", { name: /^11:00 PM New year work/ }));
-    await browser.click(screen.getByRole("menuitem", { name: "View Event in Calendar" }));
-    expect(
-      await screen.findByText("Dec 31, 2026, 11:00 PM – Jan 1, 2027, 1:00 AM"),
-    ).toBeInTheDocument();
   });
 
   it("reschedules writable events by drag and rolls back rejected moves", async () => {
@@ -9316,7 +8564,7 @@ describe("Personal OS web app", () => {
     ]);
     const view = setup();
     const browser = userEvent.setup();
-    await screen.findByRole("heading", { name: "up next" });
+    await screen.findByRole("region", { name: "Today briefing" });
     await browser.click(
       within(screen.getByRole("navigation", { name: "Workspace navigation" })).getByRole("link", {
         name: "Tasks",
@@ -10219,7 +9467,7 @@ describe("Personal OS web app", () => {
     settingsView.unmount();
   });
 
-  it("shows pending mutations, desktop pinning, redirects, and page-level alternatives", async () => {
+  it("shows pending login and redirects desktop to a pinnable Today briefing", async () => {
     mocks.getMe.mockRejectedValueOnce(new Error("unauthorized"));
     let rejectLogin: (error: Error) => void = () => undefined;
     mocks.login.mockReturnValueOnce(
@@ -10243,8 +9491,10 @@ describe("Personal OS web app", () => {
     const desktopView = setup("/unknown");
     const readiness = () => ({
       route: desktopView.location.value,
-      queries: [["me"], ["daily-brief", user.planningTimezone]].map((queryKey) => {
-        const state = desktopView.queryClient.getQueryState(queryKey);
+      queries: [["me"], ["today-glance"]].map((queryKey) => {
+        const state = desktopView.queryClient
+          .getQueryCache()
+          .find({ queryKey, exact: false })?.state;
         return {
           queryKey,
           status: state?.status ?? "missing",
@@ -10263,7 +9513,7 @@ describe("Personal OS web app", () => {
           for (const query of current.queries) {
             expect(query).toMatchObject({ status: "success", fetchStatus: "idle", hasData: true });
           }
-          expect(screen.getByRole("heading", { name: "up next" })).toBeInTheDocument();
+          expect(screen.getByRole("region", { name: "Today briefing" })).toBeInTheDocument();
         },
         {
           timeout: 5_000,
@@ -10295,7 +9545,10 @@ describe("Personal OS web app", () => {
       desktopView.unmount();
       Reflect.deleteProperty(window, "__TAURI_INTERNALS__");
     }
+  }, 15_000);
 
+  it("recovers failed reads and shows empty Reminders and Activity after redirects", async () => {
+    const browser = userEvent.setup();
     mocks.listEvents.mockRejectedValueOnce(new Error("week unavailable"));
     const calendarView = setup("/calendar");
     expect(await readRecovery()).toBeInTheDocument();
@@ -10337,7 +9590,10 @@ describe("Personal OS web app", () => {
     const emptyActivityView = setup("/activity");
     expect(await screen.findByText("No activity yet")).toBeInTheDocument();
     emptyActivityView.unmount();
+  }, 15_000);
 
+  it("keeps Calendar edits disabled while calendars load", async () => {
+    const browser = userEvent.setup();
     mocks.listEvents.mockResolvedValue([event]);
     mocks.listReminders.mockResolvedValue({ items: [reminder], nextCursor: null });
     mocks.listCalendars.mockReturnValueOnce(new Promise(() => undefined));
@@ -10354,7 +9610,10 @@ describe("Personal OS web app", () => {
     expect(await screen.findByLabelText("Description")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Create event" })).toBeDisabled();
     calendarPendingView.unmount();
+  }, 15_000);
 
+  it("shows pending reminder creation from Today and connector sync in Settings", async () => {
+    const browser = userEvent.setup();
     mocks.listCalendars.mockResolvedValue([calendar, googleCalendar, nullColorCalendar]);
     let resolveReminder: (value: typeof reminder) => void = () => undefined;
     mocks.createReminder.mockReturnValueOnce(
@@ -10363,7 +9622,7 @@ describe("Personal OS web app", () => {
       }),
     );
     const pendingEditorView = setup();
-    expect(await screen.findByText("Focus block")).toBeInTheDocument();
+    expect(await screen.findByRole("region", { name: "Today briefing" })).toBeInTheDocument();
     fireEvent.keyDown(window, { key: "k", metaKey: true });
     await browser.type(screen.getByLabelText("What needs attention?"), "Pending reminder");
     await browser.click(screen.getByRole("button", { name: "Create reminder" }));
@@ -10387,29 +9646,12 @@ describe("Personal OS web app", () => {
   }, 15_000);
 
   it("renders the empty branches and catches mutation failures", async () => {
-    mocks.getDailyBrief.mockResolvedValue({
-      allDay: [],
-      anytime: [],
-      capacity,
-      generatedAt: now,
-      laterToday: [],
-      next: null,
-      now: [],
-      overdue: [],
-      timeZone: "UTC",
-      tasks: [],
-      completedTasks: [],
-      today: [],
-      tomorrow: [],
-    });
     mocks.listConnectors.mockResolvedValue([]);
     mocks.listTasks.mockResolvedValue({ items: [], nextCursor: null });
     mocks.createReminder.mockRejectedValue(new Error("Could not save"));
     setup();
     const browser = userEvent.setup();
-    expect(await screen.findByText("nothing else scheduled today")).toBeInTheDocument();
-    expect(screen.getByText("your schedule is clear")).toBeVisible();
-    expect(screen.getByText("nothing in this range")).toBeInTheDocument();
+    expect(await screen.findByRole("region", { name: "Today briefing" })).toBeInTheDocument();
     fireEvent.keyDown(window, { key: "k", metaKey: true });
     await browser.type(screen.getByLabelText("What needs attention?"), "Failing reminder");
     await browser.click(screen.getByRole("button", { name: "Create reminder" }));
@@ -12159,7 +11401,7 @@ describe("Personal OS web app", () => {
     expect(password).toHaveValue("LocalTestOnly123!");
     expect(screen.queryByText("private registration error")).not.toBeInTheDocument();
     await browser.click(screen.getByRole("button", { name: "Create account" }));
-    expect(await screen.findByRole("heading", { name: "up next" })).toBeInTheDocument();
+    expect(await screen.findByRole("region", { name: "Today briefing" })).toBeInTheDocument();
     expect(mocks.register).toHaveBeenCalledTimes(2);
   });
 

@@ -53,7 +53,7 @@ const routes: RouteSpec[] = [
     expoOwner: "expo",
     usable: (page, artifact) =>
       artifact === "vite"
-        ? [page.getByRole("heading", { name: "up next" })]
+        ? [page.getByRole("region", { name: "Today briefing" })]
         : [expoWorkspace(page).getByRole("button", { name: "Cards", exact: true })],
   },
   {

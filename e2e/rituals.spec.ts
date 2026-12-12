@@ -14,7 +14,7 @@ test("settings support field search, ritual history, and resumable setup replay"
   await page.getByLabel("Email").fill("demo+full@nohmi.test");
   await page.getByLabel("Password", { exact: true }).fill("#%YxqD2Kz%8S#3");
   await page.getByRole("button", { name: "Log in" }).click();
-  await expect(page.getByRole("heading", { name: "up next" })).toBeVisible();
+  await expect(page.getByRole("region", { name: "Today briefing" })).toBeVisible();
   await cleanupRitual(page, cleanup, "morning");
   await page.goto("/settings?page=rituals");
   await expect(page.getByRole("heading", { name: "Rituals", level: 1 })).toBeVisible();
@@ -241,7 +241,7 @@ test("settings support field search, ritual history, and resumable setup replay"
   await page.getByRole("button", { name: "exit setup" }).click();
   await expect(page.getByRole("heading", { name: "Setup", level: 1 })).toBeVisible();
   await page.goto("/today");
-  await expect(page.getByRole("heading", { name: "up next" })).toBeVisible();
+  await expect(page.getByRole("region", { name: "Today briefing" })).toBeVisible();
 });
 
 test("the desktop ritual rests as a card and skips with one tap", async ({ page }) => {
@@ -371,10 +371,9 @@ test("a due ritual is a card at the top of Today that opens in place and saves r
     // The card sits in the page flow, above everything else on Today.
     expect(await ritual.evaluate((element) => getComputedStyle(element).position)).toBe("static");
     const cardTop = (await ritual.boundingBox())!.y;
-    const scheduleTop = (await page
-      .getByRole("region", { name: "Today's calendar" })
-      .boundingBox())!.y;
-    expect(cardTop).toBeLessThan(scheduleTop);
+    const briefingTop = (await page.getByRole("region", { name: "Today briefing" }).boundingBox())!
+      .y;
+    expect(cardTop).toBeLessThan(briefingTop);
     await page.screenshot({
       path: test.info().outputPath("today-ritual-card.png"),
       animations: "disabled",
@@ -418,7 +417,7 @@ test("a due ritual is a card at the top of Today that opens in place and saves r
     ).toBe(true);
     expect(current.current.optionalFollowUp.reminderIds).toHaveLength(1);
     await page.reload();
-    await expect(page.getByRole("heading", { name: "up next" })).toBeVisible();
+    await expect(page.getByRole("region", { name: "Today briefing" })).toBeVisible();
     await expect(ritual).toHaveCount(0);
   }
 });
@@ -437,7 +436,7 @@ test("a closed Today ritual survives reload, another client can settle it, and s
   await deleteTemplateRitualData(page.request, "morning");
   await deleteTemplateRitualData(page.request, "evening");
   await page.reload();
-  await expect(page.getByRole("heading", { name: "up next" })).toBeVisible();
+  await expect(page.getByRole("region", { name: "Today briefing" })).toBeVisible();
   {
     const saved = await page.request.put(`/v1/rituals/${crypto.randomUUID()}`, {
       data: {
@@ -476,7 +475,7 @@ test("a closed Today ritual survives reload, another client can settle it, and s
     }
     // Closing is local presentation: the occurrence stays pending.
     await page.reload();
-    await expect(page.getByRole("heading", { name: "up next" })).toBeVisible();
+    await expect(page.getByRole("region", { name: "Today briefing" })).toBeVisible();
     await expect(card).toBeVisible({ timeout: 15000 });
     const current = await (await page.request.get("/v1/rituals/current")).json();
     expect(current.current.status).toBe("pending");
@@ -495,7 +494,7 @@ test("a closed Today ritual survives reload, another client can settle it, and s
     expect(complete.ok()).toBe(true);
     expect((await complete.json()).state.current.status).toBe("completed");
     await page.reload();
-    await expect(page.getByRole("heading", { name: "up next" })).toBeVisible();
+    await expect(page.getByRole("region", { name: "Today briefing" })).toBeVisible();
     await expect(ritual).toHaveCount(0);
     // A fresh occurrence is skipped with one tap from the card, with no dialog.
     await deleteTemplateRitualData(page.request, "evening");

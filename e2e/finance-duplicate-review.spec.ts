@@ -9,7 +9,7 @@ test("duplicate confirmation keeps counts and consequences inside the scrolling 
   await page.getByLabel("Email").fill("demo+full@nohmi.test");
   await page.getByLabel("Password", { exact: true }).fill("#%YxqD2Kz%8S#3");
   await page.getByRole("button", { name: "Log in" }).click();
-  await expect(page.getByRole("heading", { name: "up next" })).toBeVisible();
+  await expect(page.getByRole("region", { name: "Today briefing" })).toBeVisible();
   const response = await page.request.get("/v1/finances/accounts");
   expect(response.ok()).toBeTruthy();
   const material: FinanceAccountList = await response.json();

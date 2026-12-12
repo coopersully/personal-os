@@ -47,7 +47,7 @@ test("configure Manage Mail, fill a proposed reply, and keep it for tomorrow", a
   await page.getByLabel("Email").fill(account.email);
   await page.getByLabel("Password", { exact: true }).fill(account.password);
   await page.getByRole("button", { name: "Log in" }).click();
-  await expect(page.getByRole("heading", { name: "up next" })).toBeVisible();
+  await expect(page.getByRole("region", { name: "Today briefing" })).toBeVisible();
   await page.goto("/mail?managed=setup");
   const interrupt = page.getByLabel("How often should I interrupt you?");
   await expect(interrupt).toHaveValue("when_it_cant_wait");

@@ -33,8 +33,15 @@ export function useTaskQueryScope() {
   const queryClient = useQueryClient();
   const me = useQuery({ queryKey: meKey, queryFn: api.getMe });
   const scope = taskQueryScope({ accountId: me.data?.id, origin: currentApiOrigin() });
-  const currentScope = useCallback(() => readTaskQueryScope(queryClient), [queryClient]);
-  return { scope, currentScope };
+  // A sign-out and sign-in to the same account must also retire old callbacks.
+  const session = appClientSession(queryClient);
+  const generation = session?.generation();
+  const currentScope = useCallback(
+    () => (session?.generation() === generation ? readTaskQueryScope(queryClient) : null),
+    [generation, queryClient, session],
+  );
+  const isCurrent = () => sameTaskQueryScope(scope, currentScope());
+  return { scope, currentScope, isCurrent, generation };
 }
 
 /**

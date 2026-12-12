@@ -50,7 +50,7 @@ test("each workspace discovers records and Calendar settings without changing li
   await page.getByLabel("Email").fill("demo+full@nohmi.test");
   await page.getByLabel("Password", { exact: true }).fill("#%YxqD2Kz%8S#3");
   await page.getByRole("button", { name: "Log in" }).click();
-  await expect(page.getByRole("heading", { name: "up next" })).toBeVisible();
+  await expect(page.getByRole("region", { name: "Today briefing" })).toBeVisible();
 
   for (const [workspace, query, title] of [
     ["Calendar", "dentist", "Dentist appointment"],
@@ -102,7 +102,7 @@ test("Calendar remembers its view and opening and snap preferences", async ({ pa
   await page.getByLabel("Email").fill("demo+full@nohmi.test");
   await page.getByLabel("Password", { exact: true }).fill("#%YxqD2Kz%8S#3");
   await page.getByRole("button", { name: "Log in" }).click();
-  await expect(page.getByRole("heading", { name: "up next" })).toBeVisible();
+  await expect(page.getByRole("region", { name: "Today briefing" })).toBeVisible();
   const restore = await preserveWorkspacePreferences(page, "calendar", {
     calendarView: "auto",
     autoFollowToday: true,
@@ -177,7 +177,7 @@ test("Tasks keeps view switching and utilities in one responsive header", async 
   await page.getByLabel("Email").fill("demo+full@nohmi.test");
   await page.getByLabel("Password", { exact: true }).fill("#%YxqD2Kz%8S#3");
   await page.getByRole("button", { name: "Log in" }).click();
-  await expect(page.getByRole("heading", { name: "up next" })).toBeVisible();
+  await expect(page.getByRole("region", { name: "Today briefing" })).toBeVisible();
   const restore = await preserveWorkspacePreferences(page, "tasks", {
     taskSort: "default",
     taskRowDetails: ["estimate"],
@@ -332,7 +332,7 @@ test("Tasks plus guides creation into the existing responsive editors", async ({
   await page.getByLabel("Email").fill("demo+full@nohmi.test");
   await page.getByLabel("Password", { exact: true }).fill("#%YxqD2Kz%8S#3");
   await page.getByRole("button", { name: "Log in" }).click();
-  await expect(page.getByRole("heading", { name: "up next" })).toBeVisible();
+  await expect(page.getByRole("region", { name: "Today briefing" })).toBeVisible();
   await page.goto("/tasks");
   await page.getByRole("button", { name: "Create in Tasks" }).click();
   await page.getByRole("button", { name: "Task Something to do" }).click();
@@ -384,7 +384,7 @@ test("Tasks collections support browsing, searching, and sorting lists and proje
   await page.getByLabel("Email").fill("demo+full@nohmi.test");
   await page.getByLabel("Password", { exact: true }).fill("#%YxqD2Kz%8S#3");
   await page.getByRole("button", { name: "Log in" }).click();
-  await expect(page.getByRole("heading", { name: "up next" })).toBeVisible();
+  await expect(page.getByRole("region", { name: "Today briefing" })).toBeVisible();
   const restore = await preserveWorkspacePreferences(page, "tasks", {
     pinnedListIds: [],
     taskContainerSort: "updated",
@@ -460,7 +460,7 @@ test("Tasks restores saved display preferences on a fresh workspace entry", asyn
   await page.getByLabel("Email").fill("demo+full@nohmi.test");
   await page.getByLabel("Password", { exact: true }).fill("#%YxqD2Kz%8S#3");
   await page.getByRole("button", { name: "Log in" }).click();
-  await expect(page.getByRole("heading", { name: "up next" })).toBeVisible();
+  await expect(page.getByRole("region", { name: "Today briefing" })).toBeVisible();
   const restore = await preserveWorkspacePreferences(page, "tasks", {
     taskSort: "default",
     taskGroup: "none",
@@ -528,7 +528,7 @@ test("workspace settings edit Tasks display and Mail layout preferences", async 
   await page.getByLabel("Email").fill("demo+full@nohmi.test");
   await page.getByLabel("Password", { exact: true }).fill("#%YxqD2Kz%8S#3");
   await page.getByRole("button", { name: "Log in" }).click();
-  await expect(page.getByRole("heading", { name: "up next" })).toBeVisible();
+  await expect(page.getByRole("region", { name: "Today briefing" })).toBeVisible();
   const restoreTasks = await preserveWorkspacePreferences(page, "tasks", {
     taskSort: "default",
     taskGroup: "none",
@@ -622,7 +622,7 @@ test("Mail opens at its latest message and retains scrollable conversation histo
   await page.getByLabel("Email").fill("demo+full@nohmi.test");
   await page.getByLabel("Password", { exact: true }).fill("#%YxqD2Kz%8S#3");
   await page.getByRole("button", { name: "Log in" }).click();
-  await expect(page.getByRole("heading", { name: "up next" })).toBeVisible();
+  await expect(page.getByRole("region", { name: "Today briefing" })).toBeVisible();
   await page.goto(renderer !== "vite" ? "/mail?layout=desktop" : "/mail");
   await page.locator(".mail-thread-row").filter({ hasText: "Board packet for Friday" }).click();
   const messages = page.locator(".mail-reader__message");
@@ -667,7 +667,7 @@ test("Mail single-message reader keeps the title at the top and uses the full ca
   await page.getByLabel("Email").fill("demo+full@nohmi.test");
   await page.getByLabel("Password", { exact: true }).fill("#%YxqD2Kz%8S#3");
   await page.getByRole("button", { name: "Log in" }).click();
-  await expect(page.getByRole("heading", { name: "up next" })).toBeVisible();
+  await expect(page.getByRole("region", { name: "Today briefing" })).toBeVisible();
   await page.goto(renderer !== "vite" ? "/mail?layout=desktop" : "/mail");
   await page
     .locator(".mail-thread-row")
@@ -704,7 +704,7 @@ test("Mail saves full-width conversation layout and supports returning to the li
   await page.getByLabel("Email").fill("demo+full@nohmi.test");
   await page.getByLabel("Password", { exact: true }).fill("#%YxqD2Kz%8S#3");
   await page.getByRole("button", { name: "Log in" }).click();
-  await expect(page.getByRole("heading", { name: "up next" })).toBeVisible();
+  await expect(page.getByRole("region", { name: "Today briefing" })).toBeVisible();
   const restore = await preserveWorkspacePreferences(page, "mail", {
     mailConversationLayout: "split",
   });
@@ -785,7 +785,7 @@ test("Collapsing the workspace sidebar preserves the header review icon and badg
   await page.getByLabel("Email").fill("qa+loaded@nohmi.test");
   await page.getByLabel("Password", { exact: true }).fill("Testing12345!");
   await page.getByRole("button", { name: "Log in" }).click();
-  await expect(page.getByRole("heading", { name: "up next" })).toBeVisible();
+  await expect(page.getByRole("region", { name: "Today briefing" })).toBeVisible();
   await page.goto("/mail");
   const review = page
     .getByRole("navigation", { name: "Top navigation", exact: true })
@@ -822,7 +822,7 @@ test("Mail attachments download, retry failures, and preview safely", async ({ p
   await page.getByLabel("Email").fill("demo+full@nohmi.test");
   await page.getByLabel("Password", { exact: true }).fill("#%YxqD2Kz%8S#3");
   await page.getByRole("button", { name: "Log in" }).click();
-  await expect(page.getByRole("heading", { name: "up next" })).toBeVisible();
+  await expect(page.getByRole("region", { name: "Today briefing" })).toBeVisible();
   await page.route("**/v1/mail/threads/*/messages", async (route) => {
     const response = await route.fetch();
     const payload = await response.json();
@@ -894,7 +894,7 @@ async function signInForFinanceControls(page: Page) {
   await page.getByLabel("Email").fill("demo+full@nohmi.test");
   await page.getByLabel("Password", { exact: true }).fill("#%YxqD2Kz%8S#3");
   await page.getByRole("button", { name: "Log in" }).click();
-  await expect(page.getByRole("heading", { name: "up next" })).toBeVisible();
+  await expect(page.getByRole("region", { name: "Today briefing" })).toBeVisible();
 }
 
 test("Finance consolidates route controls and remembers the cash flow view", async ({
@@ -1157,7 +1157,7 @@ test("Financial profile opens shared fields and preserves edits across sections 
   await page.getByLabel("Email").fill("demo+full@nohmi.test");
   await page.getByLabel("Password", { exact: true }).fill("#%YxqD2Kz%8S#3");
   await page.getByRole("button", { name: "Log in" }).click();
-  await expect(page.getByRole("heading", { name: "up next" })).toBeVisible();
+  await expect(page.getByRole("region", { name: "Today briefing" })).toBeVisible();
   await page.goto("/finances/setup");
   const steps = page.getByRole("navigation", { name: "Financial profile sections" });
   await expect(steps.getByRole("button")).toHaveCount(3);

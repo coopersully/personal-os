@@ -2,18 +2,18 @@
 import "@testing-library/jest-dom/vitest";
 import { ApiClientError } from "@personal-os/api-client";
 import { taskDetailQueryOptions, taskQueryKeys } from "@personal-os/client-features/tasks";
-import type { Task, User } from "@personal-os/domain";
+import type { Task } from "@personal-os/domain";
 import { QueryClient, QueryClientProvider, useQuery } from "@tanstack/react-query";
-import { act, render, renderHook, screen, waitFor } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
-import { type PropsWithChildren, useState } from "react";
+import { act, renderHook, waitFor } from "@testing-library/react";
+import type { PropsWithChildren } from "react";
 import { MemoryRouter } from "react-router-dom";
-import { ItemGroup } from "@/components/ui/item";
 import { useTaskCompletion } from "./task-completion";
-import { TaskDialog } from "./task-dialog";
-import { TodayCommitmentRow } from "./today-row";
 
-type ToastOptions = { id?: string; description?: string; action?: { label: string } };
+type ToastOptions = {
+  id?: string;
+  description?: string;
+  action?: { label: string; onClick?: () => void };
+};
 const h = vi.hoisted(() => ({
   me: { id: "user-a" },
   api: {} as Record<string, unknown>,
@@ -30,10 +30,9 @@ vi.mock("../../api", () => ({
   errorMessage: (error: Error) => error.message,
 }));
 
-const origin = window.location.origin;
+const origin = new URL(import.meta.env.VITE_API_BASE_URL || "/", window.location.origin).origin;
 const scopeA = { accountId: "user-a", origin };
 const ids = ["00000000-0000-4000-8000-000000000146", "00000000-0000-4000-8000-000000000147"];
-const user = { id: "user-a", planningTimezone: "UTC" } as User;
 
 /** An in-memory task service with the server's compare-and-set completion and audit trail. */
 function server() {
@@ -126,7 +125,7 @@ const completion = () => renderHook(() => useTaskCompletion(), { wrapper: wrappe
 it("reconciles a lost acknowledgement to one result that a second session also reads", async () => {
   const state = server();
   state.loseAcknowledgement = true;
-  queryClient.setQueryData(["daily-brief"], { tasks: [] });
+  queryClient.setQueryData(["today-glance"], { needsYou: [] });
   const { result } = completion();
   await act(async () => {
     expect(await result.current.complete({ id: ids[0] as string, revision: 3 })).toMatchObject({
@@ -143,7 +142,7 @@ it("reconciles a lost acknowledgement to one result that a second session also r
     description: "Confirmed after reconnecting.",
   });
   expect(h.toast.error).not.toHaveBeenCalled();
-  expect(queryClient.getQueryState(["daily-brief"])?.isInvalidated).toBe(true);
+  expect(queryClient.getQueryState(["today-glance"])?.isInvalidated).toBe(true);
 
   // A separate client and cache read the same persisted state.
   const secondCache = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -243,86 +242,165 @@ it("drops a completion that resolves after the account was replaced", async () =
   expect(queryClient.getQueryData(taskQueryKeys.detail(scopeA, ids[0] as string))).toBeUndefined();
 });
 
-function TodayHarness() {
-  const [editing, setEditing] = useState<Task | null>(null);
-  const tasks = useQuery({
-    queryKey: ["tasks", "today-harness"],
-    queryFn: async () =>
-      Promise.all(ids.map((id) => (h.api.getTask as (id: string) => Promise<Task>)(id))),
-  });
-  return (
-    <>
-      <ItemGroup aria-label="Commitments">
-        {(tasks.data ?? [])
-          .filter((task) => task.lifecycle === "open")
-          .map((task) => (
-            <TodayCommitmentRow
-              key={task.id}
-              kind="task"
-              record={task}
-              timeZone="UTC"
-              onOpen={() => setEditing(task)}
-            />
-          ))}
-      </ItemGroup>
-      {editing ? <TaskDialog task={editing} user={user} close={() => setEditing(null)} /> : null}
-    </>
-  );
-}
-
-it("returns keyboard focus to the opening Today row, or the row in its place after completion", async () => {
+it("offers Undo on an acknowledged completion and reopens the exact completed revision", async () => {
   const state = server();
-  const person = userEvent.setup();
-  render(<TodayHarness />, { wrapper: wrapper(queryClient) });
-  const openRent = await screen.findByRole("button", { name: "Open Pay rent" });
-
-  await person.click(openRent);
-  await person.click(await screen.findByRole("button", { name: "Cancel" }));
-  await waitFor(() => expect(screen.getByRole("button", { name: "Open Pay rent" })).toHaveFocus());
-
-  await person.click(screen.getByRole("button", { name: "Open Pay rent" }));
-  await person.click(await screen.findByRole("button", { name: "Complete task" }));
+  h.api.reopenTask = vi.fn(async (id: string, input: { expectedRevision?: number }) => {
+    const found = state.tasks.get(id) as Task;
+    if (input.expectedRevision !== found.revision)
+      throw new ApiClientError({ status: 409, code: "conflict", message: "Changed" });
+    const reopened = { ...found, lifecycle: "open", revision: found.revision + 1 } as Task;
+    state.tasks.set(id, reopened);
+    state.audits.push("task.reopened");
+    return reopened;
+  });
+  const { result } = renderHook(() => useTaskCompletion({ offerUndo: true }), {
+    wrapper: wrapper(queryClient),
+  });
+  await act(async () => {
+    await result.current.complete({ id: ids[0] as string, revision: 3 });
+  });
+  const options = h.toast.success.mock.calls[0]?.[1] as
+    | { action?: { label: string; onClick: () => void } }
+    | undefined;
+  expect(options?.action?.label).toBe("Undo");
+  await act(async () => options?.action?.onClick());
   await waitFor(() =>
-    expect(screen.queryByRole("button", { name: "Open Pay rent" })).not.toBeInTheDocument(),
+    expect(h.toast.success).toHaveBeenLastCalledWith("Task reopened.", { id: "toast-1" }),
   );
-  await waitFor(() =>
-    expect(screen.getByRole("button", { name: "Open Book dentist" })).toHaveFocus(),
-  );
-  expect(state.audits).toEqual(["task.completed"]);
+  expect(h.api.reopenTask).toHaveBeenCalledWith(ids[0], { expectedRevision: 4 });
+  expect(state.audits).toEqual(["task.completed", "task.reopened"]);
+});
+
+it("keeps Undo off unless the caller asks for it", async () => {
+  server();
+  const { result } = completion();
+  await act(async () => {
+    await result.current.complete({ id: ids[0] as string, revision: 3 });
+  });
   expect(h.toast.success).toHaveBeenCalledWith("Task completed.", { id: "toast-1" });
 });
 
-it("closes the editor with the destination notice when the task no longer exists", async () => {
+it("reopens a task at the given revision through the exposed reopen", async () => {
+  server();
+  h.api.reopenTask = vi.fn(async (id: string) => ({ id, lifecycle: "open", revision: 7 }));
+  const { result } = completion();
+  await act(async () => {
+    expect(await result.current.reopen({ id: ids[0] as string, revision: 6 })).toBe(true);
+  });
+  expect(h.api.reopenTask).toHaveBeenCalledWith(ids[0], { expectedRevision: 6 });
+  expect(h.toast.success).toHaveBeenCalledWith("Task reopened.", { id: "toast-1" });
+});
+
+it("bounds the Undo chain: a completion's Undo reopens without offering a further Undo", async () => {
   const state = server();
-  const person = userEvent.setup();
-  render(<TodayHarness />, { wrapper: wrapper(queryClient) });
-  await person.click(await screen.findByRole("button", { name: "Open Pay rent" }));
-  state.tasks.delete(ids[0] as string);
-  await person.click(await screen.findByRole("button", { name: "Complete task" }));
+  h.api.reopenTask = vi.fn(async (id: string, input: { expectedRevision?: number }) => {
+    const found = state.tasks.get(id) as Task;
+    if (input.expectedRevision !== found.revision)
+      throw new ApiClientError({ status: 409, code: "conflict", message: "Changed" });
+    const reopened = { ...found, lifecycle: "open", revision: found.revision + 1 } as Task;
+    state.tasks.set(id, reopened);
+    return reopened;
+  });
+  const { result } = renderHook(() => useTaskCompletion({ offerUndo: true }), {
+    wrapper: wrapper(queryClient),
+  });
+  await act(async () => {
+    await result.current.complete({ id: ids[0] as string, revision: 3 });
+  });
+  const completed = h.toast.success.mock.lastCall?.[1] as
+    | { action?: { label: string; onClick: () => void } }
+    | undefined;
+  expect(completed?.action?.label).toBe("Undo");
+  await act(async () => completed?.action?.onClick());
   await waitFor(() =>
-    expect(h.toast.error).toHaveBeenCalledWith(
-      "This task is no longer available.",
-      expect.objectContaining({ id: "toast-1" }),
+    expect(h.api.reopenTask).toHaveBeenCalledWith(ids[0], { expectedRevision: 4 }),
+  );
+  await waitFor(() => expect(h.toast.success.mock.lastCall?.[0]).toBe("Task reopened."));
+  // The reopen's result carries no action and no extended duration: the chain ends here.
+  expect(h.toast.success.mock.lastCall?.[1]).toEqual({ id: "toast-1" });
+});
+
+it("offers a ten-second Undo on a reopen only when asked, completing the reopened revision", async () => {
+  const state = server();
+  // The task starts completed at revision 3; reopening returns revision 4.
+  state.tasks.set(
+    ids[0] as string,
+    {
+      ...(state.tasks.get(ids[0] as string) as Task),
+      lifecycle: "completed",
+    } as Task,
+  );
+  h.api.reopenTask = vi.fn(async (id: string, input: { expectedRevision?: number }) => {
+    const found = state.tasks.get(id) as Task;
+    if (input.expectedRevision !== found.revision)
+      throw new ApiClientError({ status: 409, code: "conflict", message: "Changed" });
+    const reopened = { ...found, lifecycle: "open", revision: found.revision + 1 } as Task;
+    state.tasks.set(id, reopened);
+    state.audits.push("task.reopened");
+    return reopened;
+  });
+  const { result } = completion();
+  await act(async () => {
+    expect(
+      await result.current.reopen({ id: ids[0] as string, revision: 3 }, { offerUndo: true }),
+    ).toBe(true);
+  });
+  const options = h.toast.success.mock.lastCall?.[1] as
+    | { duration?: number; action?: { label: string; onClick: () => void } }
+    | undefined;
+  expect(h.toast.success).toHaveBeenLastCalledWith(
+    "Task reopened.",
+    expect.objectContaining({ id: "toast-1", duration: 10_000 }),
+  );
+  expect(options?.action?.label).toBe("Undo");
+  await act(async () => options?.action?.onClick());
+  await waitFor(() =>
+    expect(h.api.completeTask).toHaveBeenCalledWith(
+      ids[0],
+      expect.objectContaining({
+        expectedRevision: 4,
+      }),
     ),
   );
-  await waitFor(() =>
-    expect(screen.queryByRole("button", { name: "Complete task" })).not.toBeInTheDocument(),
-  );
-  expect(state.audits).toEqual([]);
+  await waitFor(() => expect(state.audits).toEqual(["task.reopened", "task.completed"]));
+  // The hook was not asked for completion Undo, so the Undo's own result offers none.
+  expect(h.toast.success).toHaveBeenLastCalledWith("Task completed.", { id: "toast-1" });
 });
 
-it("completes from the Today row checkbox through the shared contract", async () => {
-  const state = server();
-  const person = userEvent.setup();
-  render(<TodayHarness />, { wrapper: wrapper(queryClient) });
-  await person.click(await screen.findByRole("checkbox", { name: "Complete Pay rent" }));
-  await waitFor(() =>
-    expect(screen.queryByRole("button", { name: "Open Pay rent" })).not.toBeInTheDocument(),
-  );
-  expect(h.api.completeTask).toHaveBeenCalledWith(ids[0], { expectedRevision: 3 });
-  expect(state.audits).toEqual(["task.completed"]);
-  expect(h.toast.loading).toHaveBeenCalledWith("Completing task…");
-  expect(h.toast.success).toHaveBeenCalledWith("Task completed.", { id: "toast-1" });
-  // No inline action-result copy renders beside the row.
-  expect(screen.queryByText(/Task completed/)).not.toBeInTheDocument();
+it("drops a reopen (including Undo) that resolves after the account was replaced", async () => {
+  server();
+  let release: (task: Task) => void = () => {};
+  h.api.reopenTask = vi.fn(() => new Promise<Task>((done) => (release = done)));
+  const { result, rerender } = completion();
+  let pending: Promise<boolean> = Promise.resolve(false);
+  act(() => {
+    pending = result.current.reopen({ id: ids[0] as string, revision: 4 });
+  });
+  h.me = { id: "user-b" };
+  act(() => queryClient.setQueryData(["me"], h.me));
+  rerender();
+  await act(async () => {
+    release({ id: ids[0], lifecycle: "open", revision: 5 } as Task);
+    expect(await pending).toBe(false);
+  });
+  expect(h.toast.dismiss).toHaveBeenCalledWith("toast-1");
+  expect(h.toast.success).not.toHaveBeenCalled();
+  expect(h.toast.error).not.toHaveBeenCalled();
+});
+
+it("rejects a retained Undo after the account changes before dispatch", async () => {
+  server();
+  h.api.reopenTask = vi.fn();
+  const { result } = renderHook(() => useTaskCompletion({ offerUndo: true }), {
+    wrapper: wrapper(queryClient),
+  });
+  await act(async () => {
+    await result.current.complete({ id: ids[0] as string, revision: 3 });
+  });
+  const undo = h.toast.success.mock.calls[0]?.[1]?.action;
+  expect(undo?.label).toBe("Undo");
+  act(() => queryClient.setQueryData(["me"], { id: "user-b" }));
+  await act(async () => undo?.onClick?.());
+  expect(h.api.reopenTask).not.toHaveBeenCalled();
+  expect(h.toast.loading).toHaveBeenCalledOnce();
 });

@@ -56,7 +56,7 @@ function needsYou(page: Page) {
 /** Today's open row for the journey task, in whichever renderer is under test. */
 function todayRow(page: Page, title: string) {
   return renderer === "vite"
-    ? page.getByRole("button", { name: `Open ${title}`, exact: true })
+    ? page.getByRole("list", { name: "Needs you" }).getByRole("link", { name: title, exact: true })
     : needsYou(page).getByRole("button", { name: new RegExp(`^${escapeRegExp(title)}(, |$)`) });
 }
 const escapeRegExp = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -64,12 +64,13 @@ const escapeRegExp = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&
 const verdict =
   /things? needs? you|You're clear|Last checked|Not checked yet|Couldn't check|Set up a workspace|can't see your workspaces/;
 
-test("Today → task → complete → return records one completion seen by a second session", async ({
-  page,
-  browser,
-  viewport,
-  isMobile,
-}) => {
+// The Vite briefing completes the row in place from Today; the Expo renderer opens the record.
+const journeyName =
+  renderer === "vite"
+    ? "Today completes a task in place and records one completion seen by a second session"
+    : "Today → task → complete → return records one completion seen by a second session";
+
+test(journeyName, async ({ page, browser, viewport, isMobile }) => {
   test.setTimeout(180_000);
   page.setDefaultTimeout(20_000);
   const account = persona(isMobile);
@@ -80,13 +81,14 @@ test("Today → task → complete → return records one completion seen by a se
 
   const row = todayRow(page, title);
   await expect(row).toBeVisible({ timeout: 30_000 });
-  await row.click();
   if (renderer === "vite") {
-    const dialog = page.getByRole("dialog");
-    await expect(dialog.getByLabel("Task", { exact: true })).toHaveValue(title);
-    await dialog.getByRole("button", { name: "Complete task", exact: true }).click();
-    await expect(dialog).toBeHidden();
+    // The web briefing completes a needs-you task in place through Tasks.
+    await page
+      .getByRole("list", { name: "Needs you" })
+      .getByRole("checkbox", { name: `Complete ${title}`, exact: true })
+      .click();
   } else {
+    await row.click();
     await expect(page).toHaveURL(/\/task-editor\?/);
     const workspace = page.locator(".expo-workspace-content");
     await expect(workspace.getByLabel("Title", { exact: true })).toHaveValue(title, {
@@ -136,7 +138,9 @@ test("Today → task → complete → return records one completion seen by a se
     const reread = await assertSingleCompletion(reader(peer), before);
     expect(reread.task).toEqual(final.task);
     await expect(
-      peer.getByRole("heading", { name: renderer === "vite" ? "up next" : verdict }),
+      renderer === "vite"
+        ? peer.getByRole("region", { name: "Today briefing" })
+        : peer.getByRole("heading", { name: verdict }),
     ).toBeVisible({ timeout: 30_000 });
     await expect(todayRow(peer, title)).toHaveCount(0);
   } finally {

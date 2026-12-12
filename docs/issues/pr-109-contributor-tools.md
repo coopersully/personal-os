@@ -1,0 +1,22 @@
+# Contributor tools
+
+[PR #109 — Contributor tools](https://github.com/coopersully/personal-os/pull/109) targets main.
+This checklist tracks this assignment under the explicit Markdown exception.
+
+## Sources and acceptance
+
+- [x] Reconcile the August contributor and guardrail proposals with current main, review feedback, the [PR rubric](../engineering/pr-rubric.md), [work context](../engineering/work-context.md) and [external boundary contract](../engineering/external-boundary-reliability.md). Preserve current skill names, tracking authority and fixture QA.
+- [ ] Keep contributor guidance, issue intake and PR template consistent with those contracts.
+- [ ] Review advisory automation, dependency updates, runtime dependency review and scheduled SARIF workflows separately from validation.
+- [x] Exercise every skill directory, metadata and nested files. Reject new machine paths and private branch examples. Test ordinary prose changes in the repository job without requiring an install.
+- [ ] Run focused positive and negative fixtures, static checks, formatting, lint, type checks and applicable builds. Record evidence and limitations.
+- [ ] Publish a fast-forward update to the existing PR, verify the Work map, head, base and checks, and address actionable feedback.
+- [ ] Confirm provider permissions, scheduled execution and result delivery after authorized integration.
+
+## Dependencies and risks
+
+The original PR head predates current routing and verification. The first local merge exposed a scan gap in prose-only CI and missed Linux home paths and repository-specific skills. Existing hosted results belong to the old head. Metadata checks requiring a tracker may block merge.
+
+## Verification
+
+- The initial scanner and YAML tests passed (4/4). Both audit counterexamples failed validation as expected. All 32 skills passed the real scan.

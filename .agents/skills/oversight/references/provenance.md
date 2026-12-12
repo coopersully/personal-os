@@ -1,8 +1,7 @@
 # Provenance and evaluation cases
 
-Rebuilt November 5, 2026 from Cooper's installed personal oversight workflow, itself adapted from
-`/Users/cooper/.codex-occupi/skills/oversight`. The repository carries its own required references;
-neither personal installation is a runtime dependency. Adapted: whole-outcome coverage, bounded
+Rebuilt November 5, 2026 from an earlier oversight workflow. The repository carries its own
+required references and runs independently of personal installations. Adapted: whole-outcome coverage, bounded
 handoffs, ownership, evidence recovery, every-heartbeat reporting, naming and safe archival.
 Retained Nohmi kickoff receipts, direct tracking, role boundaries, protected merge protocol and
 current verification admission. No Occupi executable queue, label, model or scheduler was copied.

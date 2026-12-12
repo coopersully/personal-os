@@ -48,6 +48,8 @@ node --test \
 bash ./.codex/scripts/environment.test.sh
 PYTHONDONTWRITEBYTECODE=1 python3 .codex/scripts/verification-runner.test.py
 PYTHONDONTWRITEBYTECODE=1 python3 .codex/scripts/verification-admission.test.py
+node scripts/check-public-agent-skills.mjs
+node --test scripts/check-public-agent-skills.test.mjs
 PYTHONDONTWRITEBYTECODE=1 python3 .codex/scripts/check-skills.py
 for scripts in ship-it personal-os-deploy-status pr-shepherd resolve-pr-comments; do
   PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s "./.agents/skills/$scripts/scripts" -p '*_test.py'

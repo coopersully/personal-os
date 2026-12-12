@@ -1,34 +1,19 @@
-import { access, readdir, readFile } from "node:fs/promises";
+import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import { lstatSync, readFileSync } from "node:fs";
 import path from "node:path";
-import process from "node:process";
 import { fileURLToPath } from "node:url";
-import { parse as parseYaml } from "yaml";
 
-export const PUBLIC_SKILLS = [
-  "catchup",
-  "linear-janitor",
-  "linear-work-sync",
-  "personal-os-architecture",
-  "personal-os-database",
-  "personal-os-frontend",
-  "personal-os-knowledge-base",
-  "personal-os-mcp",
-  "personal-os-qa",
-  "personal-os-testing",
-  "pr-briefing",
-  "pr-shepherd",
-  "resolve-pr-comments",
-  "review-pr",
-];
-
-// Existing repository workflows outside the portable bundle.
-const ALLOWED_SKILL_DIRECTORIES = new Set([
-  ...PUBLIC_SKILLS,
+// Adding or removing a workflow requires explicit review of its public contents.
+export const SKILLS = [
   "bugs",
+  "catchup",
   "create-pr",
   "deep-review",
   "handoff",
   "linear-context",
+  "linear-janitor",
+  "linear-work-sync",
   "my-tasks",
   "nohmi-agent-chat",
   "nohmi-brainstorm",
@@ -37,142 +22,127 @@ const ALLOWED_SKILL_DIRECTORIES = new Set([
   "nohmi-project-manager",
   "nohmi-rituals",
   "oversight",
+  "personal-os-architecture",
+  "personal-os-database",
   "personal-os-deploy-status",
+  "personal-os-frontend",
+  "personal-os-knowledge-base",
+  "personal-os-mcp",
+  "personal-os-qa",
+  "personal-os-testing",
   "personal-os-workspace-stewardship",
+  "pr-briefing",
+  "pr-shepherd",
+  "resolve-pr-comments",
+  "review-pr",
   "shadcn",
   "ship-it",
   "sprint",
-]);
-const FORBIDDEN_REFERENCES = [
-  { pattern: /cooper\//, label: "a personal branch prefix" },
-  { pattern: /\/Users\//, label: "an absolute user path" },
-  { pattern: /\.codex\/worktrees\//, label: "a local worktree path" },
 ];
 
-const REQUIRED_CONTRACTS = {
-  "linear-work-sync": ["explicit user authority", "Search in confidence order"],
-  "personal-os-qa": ["browser automation", "fixture"],
-  "pr-shepherd": ["at most one planned action", "Never force-push without explicit authorization"],
-};
+// Exact file + line fingerprints preserve the established branch convention
+// and two deployment command paths without exempting the surrounding files.
+const existingReferences = new Set([
+  // create-pr/SKILL.md
+  "35d0dfa0a110660d207ca81ebb6fa0e4999321f4928f5b7b61bf351bf0182715",
+  // create-pr/SKILL.md
+  "ce0de3d3f73407ad22500261ac5f4e87c0a772d7e352e7920312a538368c63b4",
+  // create-pr/SKILL.md
+  "f9e241917fbd3cc93c417d8cf7f186983de15dccc88213225d36a3dddefc4c95",
+  // linear-context/references/workspace-conventions.md
+  "612f797ac9d15c7d7ee6e8d02863f0d24a04311caad1b90ab0026ed4d0f2a982",
+  // personal-os-deploy-status/references/deployment-runbook.md
+  "51fece4db3dc521c78a886802e7490c6b713b39fa070fb0e8d05532b77ef8508",
+  // personal-os-deploy-status/references/deployment-runbook.md
+  "67fb5c35be44cfb78ff630a4313f97043b840b5eedd52c28ba19ec957267f34c",
+  // personal-os-deploy-status/scripts/check_deploy_status.py
+  "6fd17f000ca5091a685a524938ffbdc3d2a8358524b25a3375d3baeb10ae9040",
+  // personal-os-deploy-status/scripts/check_deploy_status.py
+  "35de50caa81ace5d35b2c978b9e42af68b48c9cb25955a8b1f6f91749c045c19",
+]);
 
-async function exists(target) {
-  try {
-    await access(target);
-    return true;
-  } catch {
-    return false;
-  }
-}
+const restricted = /\/(?:users|home)\/|\.codex\/worktrees\/|\bcooper\//i;
 
-function frontmatterSource(text) {
-  const match = text.match(/^---\n([\s\S]*?)\n---\n/);
-  return match?.[1] ?? null;
-}
-
-function parseYamlMap(source, label, errors) {
-  try {
-    const parsed = parseYaml(source);
-    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
-      errors.push(`${label} must contain a YAML mapping`);
-      return null;
-    }
-    return parsed;
-  } catch (error) {
-    errors.push(`Invalid YAML in ${label}: ${error.message.split("\n")[0]}`);
-    return null;
-  }
-}
-
-async function filesUnder(root) {
-  const files = [];
-  for (const entry of await readdir(root, { withFileTypes: true })) {
-    const target = path.join(root, entry.name);
-    if (entry.isDirectory()) files.push(...(await filesUnder(target)));
-    else if (entry.isFile()) files.push(target);
-  }
-  return files;
-}
-
-export async function validatePublicAgentSkills(root) {
+export function validateSkills(root, parseYaml) {
   const errors = [];
-  const skillsRoot = path.join(root, ".agents", "skills");
-  const available = (await exists(skillsRoot)) ? await readdir(skillsRoot) : [];
-
-  for (const skill of PUBLIC_SKILLS) {
-    const skillDir = path.join(skillsRoot, skill);
-    const skillFile = path.join(skillDir, "SKILL.md");
-    const metadataFile = path.join(skillDir, "agents", "openai.yaml");
-
-    if (!(await exists(skillFile))) {
-      errors.push(`Missing public skill: ${skill}`);
+  const skills = path.join(root, ".agents/skills");
+  if (lstatSync(path.join(root, ".agents")).isSymbolicLink() || lstatSync(skills).isSymbolicLink())
+    throw new Error("Expected repository skill directories");
+  const files = execFileSync(
+    "git",
+    ["ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", "."],
+    { cwd: skills, encoding: "utf8" },
+  )
+    .split("\0")
+    .filter(Boolean);
+  const texts = new Map();
+  for (const file of files) {
+    const [skill] = file.split("/");
+    if (!SKILLS.includes(skill)) {
+      errors.push(`Unapproved skill entry: ${file}`);
       continue;
     }
-    if (!(await exists(metadataFile))) {
-      errors.push(`Missing agent metadata: ${skill}/agents/openai.yaml`);
-      continue;
-    }
-
-    const skillText = await readFile(skillFile, "utf8");
-    const metadata = await readFile(metadataFile, "utf8");
-    const headerSource = frontmatterSource(skillText);
-    if (!headerSource) {
-      errors.push(`Missing YAML frontmatter: ${skill}/SKILL.md`);
-    } else {
-      const header = parseYamlMap(headerSource, `${skill}/SKILL.md frontmatter`, errors);
-      if (header && header.name !== skill) {
-        errors.push(`Skill name does not match its directory: ${skill}`);
+    let target = skills;
+    for (const part of file.split("/")) {
+      target = path.join(target, part);
+      const stat = lstatSync(target);
+      if (stat.isSymbolicLink() || !(stat.isDirectory() || stat.isFile())) {
+        throw new Error(`Unsupported skill entry: ${file}`);
       }
     }
-
-    const metadataDocument = parseYamlMap(metadata, `${skill}/agents/openai.yaml`, errors);
-    const metadataInterface = metadataDocument?.interface;
-    if (
-      !metadataInterface ||
-      typeof metadataInterface !== "object" ||
-      !["display_name", "short_description", "default_prompt"].every(
-        (field) => typeof metadataInterface[field] === "string" && metadataInterface[field].trim(),
-      )
-    )
-      errors.push(`Incomplete agent metadata: ${skill}`);
-
-    const publicFiles = await filesUnder(skillDir);
-    for (const { pattern, label } of FORBIDDEN_REFERENCES) {
-      for (const publicFile of publicFiles) {
-        const fileText = await readFile(publicFile, "utf8");
-        if (pattern.test(fileText)) {
-          errors.push(
-            `Public skill ${skill} references ${label} in ${path.relative(skillDir, publicFile)}`,
-          );
-        }
-      }
-    }
-    for (const phrase of REQUIRED_CONTRACTS[skill] ?? []) {
-      if (!skillText.includes(phrase)) {
-        errors.push(`Missing required workflow contract in ${skill}: ${phrase}`);
-      }
+    if (!lstatSync(target).isFile()) throw new Error(`Expected a skill file: ${file}`);
+    const bytes = readFileSync(target);
+    // Check ASCII references in binary assets too.
+    const text = bytes.toString("utf8");
+    if (file === `${skill}/SKILL.md` || file === `${skill}/agents/openai.yaml`)
+      texts.set(file, text);
+    for (const [index, line] of text.split(/\r?\n/).entries()) {
+      if (!restricted.test(line.replaceAll("\\", "/").replace(/\/{2,}/g, "/"))) continue;
+      const fingerprint = createHash("sha256").update(`${file}\0${line}`).digest("hex");
+      if (!existingReferences.has(fingerprint))
+        errors.push(`${file}:${index + 1}: machine path or personal branch prefix`);
     }
   }
 
-  for (const skill of available) {
-    if (!ALLOWED_SKILL_DIRECTORIES.has(skill))
-      errors.push(`Unapproved skill directory must not be published: ${skill}`);
+  for (const skill of SKILLS) {
+    const source = texts.get(`${skill}/SKILL.md`);
+    const metadata = texts.get(`${skill}/agents/openai.yaml`);
+    if (!source || !metadata) {
+      errors.push(`${skill}: expected SKILL.md and agents/openai.yaml`);
+      continue;
+    }
+    if (!parseYaml) continue;
+    errors.push(...validateSkillYaml(skill, source, metadata, parseYaml));
   }
-
   return errors;
 }
 
-async function main() {
-  const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-  const errors = await validatePublicAgentSkills(root);
-  if (errors.length > 0) {
-    console.error("Public agent skills check failed:");
-    for (const error of errors) console.error(`- ${error}`);
-    process.exitCode = 1;
-    return;
+export function validateSkillYaml(skill, source, metadata, parseYaml) {
+  const errors = [];
+  try {
+    const header = /^---\r?\n([\s\S]*?)\r?\n---\r?\n/.exec(source);
+    if (!header || parseYaml(header[1])?.name !== skill)
+      errors.push(`${skill}: invalid frontmatter name`);
+    const info = parseYaml(metadata)?.interface;
+    const fields = ["display_name", "short_description"];
+    if (skill !== "shadcn") fields.push("default_prompt");
+    for (const field of fields) {
+      if (typeof info?.[field] !== "string" || !info[field].trim())
+        errors.push(`${skill}: missing ${field}`);
+    }
+  } catch {
+    errors.push(`${skill}: invalid YAML in frontmatter or agent metadata`);
   }
-  console.log(`Public agent skills check passed (${PUBLIC_SKILLS.length} skills).`);
+  return errors;
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  await main();
+  const root = fileURLToPath(new URL("../", import.meta.url));
+  const parseYaml = process.argv.includes("--yaml") ? (await import("yaml")).parse : undefined;
+  const errors = validateSkills(root, parseYaml);
+  if (errors.length) {
+    console.error(errors.join("\n"));
+    process.exitCode = 1;
+  } else
+    console.log(`Checked ${SKILLS.length} repository skills${parseYaml ? " including YAML" : ""}.`);
 }

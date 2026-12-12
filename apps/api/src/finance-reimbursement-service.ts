@@ -12,6 +12,8 @@ import {
   type FinanceReimbursement,
   type FinanceReimbursementStatus,
   financeReimbursementCorrectionSchema,
+  localDateAt,
+  localDateToIso,
   type ReconcileFinanceReimbursementInput,
   toCents,
 } from "@personal-os/domain";
@@ -21,6 +23,11 @@ import { AppError } from "./errors.js";
 import { executeFinanceIdempotently, loadFinanceAuthorization } from "./finance/context.js";
 import { selectPlausibleReimbursementCredits } from "./finance-reimbursement-candidates.js";
 import { qualifyReimbursementPersonalCost } from "./finance-reimbursement-cost.js";
+import {
+  receiptEligibility,
+  reimbursementTimezone,
+  requireReceiptEligibility,
+} from "./finance-reimbursement-eligibility.js";
 import {
   lockReimbursementCases,
   lockReimbursementMatches,
@@ -35,6 +42,7 @@ export function deriveReimbursementStatus({
   expectedCents,
   receivedCents,
   now,
+  timezone = "UTC",
   status,
 }: {
   cancelledAt: Date | null;
@@ -42,6 +50,7 @@ export function deriveReimbursementStatus({
   expectedCents: number;
   receivedCents: number;
   now: Date;
+  timezone?: string;
   status?: FinanceReimbursementStatus;
 }): FinanceReimbursementStatus {
   // An explicit evidence/ownership conflict must remain actionable rather
@@ -49,7 +58,7 @@ export function deriveReimbursementStatus({
   if (status === "needs_input") return "needs_input";
   if (cancelledAt) return "cancelled";
   if (receivedCents >= expectedCents) return "received";
-  if (dueDate && dueDate < now.toISOString().slice(0, 10)) return "overdue";
+  if (dueDate && dueDate < localDateToIso(localDateAt(now, timezone))) return "overdue";
   return receivedCents > 0 ? "partially_received" : "expected";
 }
 
@@ -71,6 +80,7 @@ function serialize(
   row: typeof financeReimbursements.$inferSelect,
   matches: Array<typeof financeReimbursementMatches.$inferSelect>,
   now?: Date,
+  timezone = "UTC",
 ): FinanceReimbursement {
   return {
     allocationId: row.allocationId,
@@ -101,24 +111,13 @@ function serialize(
           dueDate: row.dueDate,
           expectedCents: row.expectedAmount,
           now,
+          timezone,
           receivedCents: row.receivedAmount,
           status: row.status,
         })
       : row.status,
     updatedAt: row.updatedAt.toISOString(),
   };
-}
-
-async function readReimbursement(
-  db: Pick<Database, "select">,
-  userId: string,
-  id: string,
-  lock = false,
-) {
-  const [row] = await lockReimbursementCases(db, userId, [id], lock);
-  if (!row) throw new AppError("not_found", "The reimbursement was not found.");
-  const matches = await lockReimbursementMatches(db, userId, { reimbursementIds: [row.id] }, lock);
-  return { matches, row };
 }
 
 export function createFinanceReimbursementService({ db, now }: { db: Database; now: () => Date }) {
@@ -131,6 +130,7 @@ export function createFinanceReimbursementService({ db, now }: { db: Database; n
             .from(financeReimbursements)
             .where(eq(financeReimbursements.userId, userId))
             .orderBy(financeReimbursements.dueDate, financeReimbursements.createdAt);
+          if (!rows.length) return { reimbursements: [], unmatchedCredits: [] };
           const ids = rows.map((row) => row.id);
           const matches = ids.length
             ? await snapshot
@@ -178,7 +178,9 @@ export function createFinanceReimbursementService({ db, now }: { db: Database; n
                   allocationTreatment: financeTransactionAllocations.treatment,
                   transactionId: financeTransactions.id,
                   amount: financeTransactions.amount,
-                  currency: financeTransactions.currencyCode,
+                  currency: sql<
+                    string | null
+                  >`coalesce(${financeTransactions.currencyCode},${financeAccounts.currencyCode})`,
                   date: financeTransactions.transactionDate,
                   merchant: financeTransactions.merchant,
                   pending: financeTransactions.pending,
@@ -214,7 +216,9 @@ export function createFinanceReimbursementService({ db, now }: { db: Database; n
                 .select({
                   transactionId: financeTransactions.id,
                   amount: financeTransactions.amount,
-                  currency: financeTransactions.currencyCode,
+                  currency: sql<
+                    string | null
+                  >`coalesce(${financeTransactions.currencyCode},${financeAccounts.currencyCode})`,
                   date: financeTransactions.transactionDate,
                   merchant: financeTransactions.merchant,
                   pending: financeTransactions.pending,
@@ -360,7 +364,15 @@ export function createFinanceReimbursementService({ db, now }: { db: Database; n
             )
             .orderBy(desc(financeTransactions.transactionDate), desc(financeTransactions.id))
             .limit(500);
+          const timezone = await reimbursementTimezone(snapshot, userId);
+          const { compatible } = await receiptEligibility(
+            snapshot,
+            userId,
+            openAllocationIds,
+            credits.map((credit) => credit.id),
+          );
           const candidates = selectPlausibleReimbursementCredits({
+            compatible,
             credits,
             matches,
             reimbursements: rows,
@@ -368,7 +380,12 @@ export function createFinanceReimbursementService({ db, now }: { db: Database; n
           const creditById = new Map(credits.map((credit) => [credit.id, credit]));
           return {
             reimbursements: rows.map((row): FinanceReimbursement => {
-              const item = serialize(row, matchesByReimbursement.get(row.id) ?? [], now());
+              const item = serialize(
+                row,
+                matchesByReimbursement.get(row.id) ?? [],
+                now(),
+                timezone,
+              );
               const source = expenseByAllocation.get(row.allocationId);
               return {
                 ...item,
@@ -462,6 +479,7 @@ export function createFinanceReimbursementService({ db, now }: { db: Database; n
         if (correction && context.principal.actorType === "agent")
           await requireWorkspaceExecution(tx, context.principal, "finances", now());
         await lockReimbursementTopology(tx, userId);
+        const timezone = await reimbursementTimezone(tx, userId);
         if (input.operation === "create") {
           const [allocation] = await tx
             .select()
@@ -524,6 +542,14 @@ export function createFinanceReimbursementService({ db, now }: { db: Database; n
             .values({
               allocationId: allocation.id,
               createdAt: now(),
+              status: deriveReimbursementStatus({
+                cancelledAt: null,
+                dueDate: input.dueDate,
+                expectedCents: expectedAmount,
+                receivedCents: 0,
+                now: now(),
+                timezone,
+              }),
               dueDate: input.dueDate,
               evidence: input.evidence,
               expectedAmount,
@@ -714,6 +740,7 @@ export function createFinanceReimbursementService({ db, now }: { db: Database; n
           const receivedAmount = remainingMatches.reduce((sum, item) => sum + item.amount, 0);
           const dueDate = input.operation === "correct_expected" ? input.dueDate : row.dueDate;
           const status = deriveReimbursementStatus({
+            timezone,
             cancelledAt: row.cancelledAt,
             dueDate,
             expectedCents: expectedAmount,
@@ -779,7 +806,23 @@ export function createFinanceReimbursementService({ db, now }: { db: Database; n
           );
           return serialize(updated, remainingMatches);
         }
-        const { row, matches } = await readReimbursement(tx, userId, input.reimbursementId, true);
+        const [row] = await lockReimbursementCases(tx, userId, [input.reimbursementId], true);
+        if (!row) throw new AppError("not_found", "The reimbursement was not found.");
+        const credit =
+          input.operation === "match_credit"
+            ? await requireReceiptEligibility(
+                tx,
+                userId,
+                row.allocationId,
+                input.creditTransactionId,
+              )
+            : null;
+        const matches = await lockReimbursementMatches(
+          tx,
+          userId,
+          { reimbursementIds: [row.id] },
+          true,
+        );
         if (input.operation === "cancel") {
           if (row.status === "cancelled") {
             if (
@@ -852,18 +895,7 @@ export function createFinanceReimbursementService({ db, now }: { db: Database; n
             "invalid_request",
             "A credit match cannot exceed the reimbursement remaining amount.",
           );
-        const [credit] = await tx
-          .select()
-          .from(financeTransactions)
-          .where(
-            and(
-              eq(financeTransactions.id, input.creditTransactionId),
-              eq(financeTransactions.userId, userId),
-            ),
-          )
-          .for("update")
-          .limit(1);
-        if (credit?.direction !== "income" || credit.pending)
+        if (!credit)
           throw new AppError("invalid_request", "Choose one of your income credits to match.");
         const creditMatches = await tx
           .select({ amount: financeReimbursementMatches.amount })
@@ -882,6 +914,7 @@ export function createFinanceReimbursementService({ db, now }: { db: Database; n
           );
         const receivedAmount = row.receivedAmount + amount;
         const status = deriveReimbursementStatus({
+          timezone,
           cancelledAt: null,
           dueDate: row.dueDate,
           expectedCents: row.expectedAmount,

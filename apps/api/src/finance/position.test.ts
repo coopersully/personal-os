@@ -311,7 +311,7 @@ describe("qualified Finance position producer", () => {
         {
           ...expense,
           id: debtId,
-          accountId: cashId,
+          accountId: debtId,
           direction: "income",
           providerDirection: "income",
           transactionDate: "2026-08-31",

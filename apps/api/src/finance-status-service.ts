@@ -56,6 +56,7 @@ import { forecastCashflow } from "./finance-cashflow.js";
 import { assessFinanceHealth } from "./finance-health.js";
 import { reliableMonthlyCapacity, reliableMonthlyIncome } from "./finance-planning.js";
 import { selectPlausibleReimbursementCredits } from "./finance-reimbursement-candidates.js";
+import { receiptEligibility, reimbursementTimezone } from "./finance-reimbursement-eligibility.js";
 import { deriveReimbursementStatus } from "./finance-reimbursement-service.js";
 import type { createFinanceService } from "./finance-service.js";
 import { serializeGoal, serializeMotive } from "./goal-serializers.js";
@@ -350,8 +351,16 @@ export function createFinanceStatusService({ db, now }: Options) {
               .orderBy(desc(financeTransactions.transactionDate), desc(financeTransactions.id))
               .limit(500)
           : [];
+        const timezone = await reimbursementTimezone(tx, userId);
+        const { compatible } = await receiptEligibility(
+          tx,
+          userId,
+          openAllocationIds,
+          incomeCredits.map((item) => item.id),
+        );
         const reimbursementStatus = reimbursementRows.map((row) =>
           deriveReimbursementStatus({
+            timezone,
             cancelledAt: row.cancelledAt,
             dueDate: row.dueDate,
             expectedCents: row.expectedAmount,
@@ -363,6 +372,7 @@ export function createFinanceStatusService({ db, now }: Options) {
         const excludedByAllocation = excludedReimbursementCentsByAllocation(reimbursementRows);
         const matchedCreditAmounts = matchedReimbursementCentsByCredit(reimbursementMatches);
         const unmatchedCredits = selectPlausibleReimbursementCredits({
+          compatible,
           credits: incomeCredits,
           matches: reimbursementMatches,
           reimbursements: reimbursementRows,

@@ -53,6 +53,8 @@ type CardPaymentRow = {
   amount: number;
   category?: string | null;
   categorySource?: string | null;
+  currencyCode?: string | null;
+  pending?: boolean;
   direction: string;
   id: string;
   providerCategoryDetailed?: string | null;
@@ -78,6 +80,7 @@ export function settledCardPaymentIds(
   const receipts: CardPaymentRow[] = [];
   const funding: CardPaymentRow[] = [];
   for (const row of rows) {
+    if (row.pending || !row.currencyCode) continue;
     const labelled = isCreditCardPaymentMovement(row, true);
     if (cardAccountIds.has(row.accountId)) {
       if (row.direction === "expense") continue;
@@ -85,21 +88,21 @@ export function settledCardPaymentIds(
       if (labelled || paymentCategories.has(row.category ?? "")) receipts.push(row);
     } else if (labelled && row.direction !== "income") funding.push(row);
   }
-  funding.sort(
-    (a, b) => a.transactionDate.localeCompare(b.transactionDate) || a.id.localeCompare(b.id),
-  );
+  // Equal amounts frequently recur on several cards. Require mutual, unique
+  // payment evidence rather than claiming a receipt in iteration order.
+  const compatible = (payment: CardPaymentRow, receipt: CardPaymentRow) =>
+    payment.currencyCode === receipt.currencyCode &&
+    receipt.amount === payment.amount &&
+    Math.abs(day(receipt.transactionDate) - day(payment.transactionDate)) <= windowDays;
   for (const payment of funding) {
-    let best = -1;
-    let bestGap = Number.POSITIVE_INFINITY;
-    for (const [index, receipt] of receipts.entries()) {
-      const gap = Math.abs(day(receipt.transactionDate) - day(payment.transactionDate));
-      if (receipt.amount === payment.amount && gap <= windowDays && gap < bestGap) {
-        best = index;
-        bestGap = gap;
-      }
-    }
-    if (best < 0) continue;
-    receipts.splice(best, 1);
+    const matches = receipts.filter((receipt) => compatible(payment, receipt));
+    const receipt = matches[0];
+    if (
+      matches.length !== 1 ||
+      !receipt ||
+      funding.some((other) => other.id !== payment.id && compatible(other, receipt))
+    )
+      continue;
     settled.add(payment.id);
   }
   return settled;

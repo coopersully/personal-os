@@ -285,7 +285,14 @@ export function createFinanceSetupDraftService({ db, now }: { db: Database; now:
     const cards = new Set(
       synced.filter((account) => observesCardPurchases(account)).map((account) => account.id),
     );
-    const cardPayments = settledCardPaymentIds(rows, cards);
+    const currencyByAccount = new Map(synced.map((account) => [account.id, account.currencyCode]));
+    const cardPayments = settledCardPaymentIds(
+      rows.map((row) => ({
+        ...row,
+        currencyCode: row.currencyCode ?? currencyByAccount.get(row.accountId) ?? null,
+      })),
+      cards,
+    );
     const refundIds = new Set(
       (
         await tx

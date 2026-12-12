@@ -88,6 +88,7 @@ function TransactionForm({
         ...(changedCategory ? { category } : {}),
         ...(changedNotes ? { notes: noteValue } : {}),
         ...(changedDate ? { date } : {}),
+        expectedEditRevision: snapshot.editRevision,
         expectedTransactionUpdatedAt: snapshot.updatedAt,
       });
       if (!active.current || currentOwner.current !== owner) {
@@ -280,7 +281,8 @@ export function FinanceTransactionEditor() {
   const record = query.data?.data;
   const manualAccount =
     !!record &&
-    accounts.data?.accounts.find((item) => item.id === record.accountId)?.provider === "manual";
+    (record.manualEntry === true ||
+      accounts.data?.accounts.find((item) => item.id === record.accountId)?.provider === "manual");
   return (
     <View style={{ flex: 1 }}>
       {id ? (

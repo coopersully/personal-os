@@ -7,6 +7,7 @@ import {
   financeClassificationDecisions,
   financeEconomicEvents,
   financeEventTransactions,
+  financeMerchants,
   financeTransactionAllocations,
   financeTransactionRelationships,
   financeTransactionRevisions,
@@ -26,6 +27,12 @@ import {
   type FinanceTransaction as SourceAdmissionTransaction,
 } from "./context.js";
 import { requireFinanceExecutionGuard } from "./execution-owner-guard.js";
+import {
+  hasManualEntryReceipt,
+  manualEntryReceipt,
+  transaction,
+  transactionAllocation,
+} from "./transaction-edit.js";
 import { nextFinanceTransactionRevision } from "./transaction-revision-lock.js";
 
 type FinanceExecutor = Pick<Database, "delete" | "insert" | "select" | "update">;
@@ -50,34 +57,6 @@ function result<T>(
     outcome: "completed",
     remainingWork: { categories: [], count: 0 },
     schemaVersion: 1,
-  };
-}
-
-function transaction(row: typeof financeTransactions.$inferSelect): FinanceTransaction {
-  return {
-    accountId: row.accountId,
-    amount: row.amount / 100,
-    category: row.category,
-    categoryConfidence: row.categoryConfidence === null ? null : row.categoryConfidence / 10_000,
-    categoryId: row.categoryId,
-    categoryRationale: row.categoryRationale,
-    categorySource: row.categorySource,
-    createdAt: row.createdAt.toISOString(),
-    currencyCode: row.currencyCode,
-    date: row.transactionDate,
-    direction: row.direction,
-    id: row.id,
-    merchant: row.merchant,
-    merchantId: row.merchantId,
-    needsReview: row.needsReview,
-    notes: row.notes,
-    pending: row.pending,
-    providerCategory: row.providerCategory,
-    providerCategoryConfidence:
-      row.providerCategoryConfidence as FinanceTransaction["providerCategoryConfidence"],
-    rawMerchant: row.merchant,
-    reconciliationStatus: row.reconciliationStatus,
-    updatedAt: row.updatedAt.toISOString(),
   };
 }
 
@@ -274,8 +253,20 @@ export function createFinanceLedgerService(input: { db: Database; now: () => Dat
     async getTransaction(userId: string, id: string) {
       // One statement keeps the parent revision and its allocations in the same snapshot.
       const rows = await db
-        .select({ parent: financeTransactions, allocation: financeTransactionAllocations })
+        .select({
+          parent: financeTransactions,
+          allocation: financeTransactionAllocations,
+          displayName: financeMerchants.displayName,
+          manualEntry: manualEntryReceipt,
+        })
         .from(financeTransactions)
+        .leftJoin(
+          financeMerchants,
+          and(
+            eq(financeMerchants.id, financeTransactions.merchantId),
+            eq(financeMerchants.userId, userId),
+          ),
+        )
         .leftJoin(
           financeTransactionAllocations,
           and(
@@ -290,24 +281,14 @@ export function createFinanceLedgerService(input: { db: Database; now: () => Dat
       if (!row) throw new AppError("not_found", "The transaction was not found.");
       return result(
         {
-          ...transaction(row),
-          allocations: rows.flatMap(({ allocation }) =>
-            allocation
-              ? [
-                  {
-                    allocationOrder: allocation.allocationOrder,
-                    amount: allocation.amount / 100,
-                    categoryId: allocation.categoryId,
-                    id: allocation.id,
-                    invalidatedAt: allocation.invalidatedAt?.toISOString() ?? null,
-                    rationale: allocation.rationale,
-                    revision: allocation.revision,
-                    state: allocation.state,
-                    treatment: allocation.treatment,
-                  },
-                ]
-              : [],
+          ...transaction(
+            row,
+            rows[0]?.displayName ?? row.merchant,
+            rows.flatMap(({ allocation }) =>
+              allocation ? [transactionAllocation(allocation)] : [],
+            ),
           ),
+          manualEntry: rows[0]?.manualEntry === true,
           version: transactionVersion(row.contextualRevision),
         },
         "Transaction loaded.",
@@ -326,7 +307,10 @@ export function createFinanceLedgerService(input: { db: Database; now: () => Dat
             .from(financeAccounts)
             .where(eq(financeAccounts.id, before.accountId))
             .limit(1);
-          if (source?.provider !== "manual") {
+          if (
+            source?.provider !== "manual" &&
+            !(await hasManualEntryReceipt(tx, before.id, before.userId))
+          ) {
             throw new AppError(
               "invalid_request",
               "Provider transactions must be linked as duplicates or reversals so imported evidence is preserved.",
@@ -611,7 +595,7 @@ export function createFinanceLedgerService(input: { db: Database; now: () => Dat
             userId: context.userId,
             version: Math.max(2, nextRevision),
           });
-          const parts = created.map(transaction);
+          const parts = created.map((item) => transaction(item));
           return result(parts, `Split the transaction into ${parts.length} balanced parts.`, [
             {
               affectedEntityId: original.id,

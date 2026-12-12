@@ -193,6 +193,13 @@ import { createFinanceRecurringScheduleService } from "./finance/recurring-sched
 import { issueMaintenanceReviewQuestion } from "./finance/review-action-service.js";
 import { carrySchedule } from "./finance/schedule-revision.js";
 import { createSetupService } from "./finance/setup-service.js";
+import {
+  checkEditRevision,
+  hasManualEntryReceipt,
+  manualEntryReceipt,
+  transaction,
+  transactionAllocation,
+} from "./finance/transaction-edit.js";
 import { readTransferPairEvidence } from "./finance/transfer-pair-evidence.js";
 import {
   financeCandidateActionFingerprint,
@@ -221,6 +228,7 @@ import {
   type FinanceSyncBatchResult,
 } from "./finance-provider-item-sync-service.js";
 import { selectPlausibleReimbursementCredits } from "./finance-reimbursement-candidates.js";
+import { receiptEligibility } from "./finance-reimbursement-eligibility.js";
 import { lockReimbursementTopology } from "./finance-reimbursement-locks.js";
 import { createFinanceReimbursementService } from "./finance-reimbursement-service.js";
 import { decryptJson } from "./security.js";
@@ -345,7 +353,6 @@ const defaultCategories = [
 ] as const;
 
 const initialAgentThreshold = 0.985;
-const rentCategory = "RENT_AND_UTILITIES";
 const transferCategory = "Transfers";
 
 type DecisionSource = "agent" | "provider" | "rule" | "user";
@@ -531,18 +538,11 @@ export function normalizeCandidateDraft(item: FinanceMaintenanceCandidateItemDra
   };
 }
 export function categorization(merchant: string, learnedCategory?: string) {
-  if (isRentMerchant(merchant)) {
-    return { category: rentCategory, confidence: 10_000, needsReview: false };
-  }
   if (learnedCategory) return { category: learnedCategory, confidence: 10_000, needsReview: false };
   const match = categoryRules.find(([rule]) => rule.test(merchant));
   return match
     ? { category: match[1], confidence: 9_000, needsReview: false }
     : { category: null, confidence: null, needsReview: true };
-}
-
-export function isRentMerchant(merchant: string) {
-  return /\blee\s+t(?:a|e)(?:ch|ck)man\b/i.test(merchant);
 }
 
 export function isSoFiVaultTransfer(merchant: string) {
@@ -730,59 +730,6 @@ function guidedDomainProfile(
     summary: row.summary,
     updatedAt: row.updatedAt.toISOString(),
     version: row.version,
-  };
-}
-function transaction(
-  row: typeof financeTransactions.$inferSelect,
-  displayMerchant = row.merchant,
-  allocations: FinanceTransactionAllocation[] = [],
-): FinanceTransaction {
-  return {
-    accountId: row.accountId,
-    allocations,
-    amount: row.amount / 100,
-    category: row.category,
-    categoryConfidence: row.categoryConfidence === null ? null : row.categoryConfidence / 10_000,
-    categoryId: row.categoryId,
-    categoryRationale: row.categoryRationale,
-    categorySource: row.categorySource,
-    createdAt: row.createdAt.toISOString(),
-    currencyCode: row.currencyCode,
-    date: row.transactionDate,
-    direction: row.direction,
-    id: row.id,
-    merchant: displayMerchant,
-    merchantId: row.merchantId,
-    needsReview: row.needsReview,
-    notes: row.notes,
-    pending: row.pending,
-    providerCategory: row.providerCategory,
-    providerCategoryConfidence: row.providerCategoryConfidence as
-      | "HIGH"
-      | "LOW"
-      | "MEDIUM"
-      | "UNKNOWN"
-      | "VERY_HIGH"
-      | null,
-    providerDirection: row.providerDirection,
-    rawMerchant: row.merchant,
-    reconciliationStatus: row.reconciliationStatus,
-    updatedAt: row.updatedAt.toISOString(),
-  };
-}
-function transactionAllocation(
-  row: typeof financeTransactionAllocations.$inferSelect,
-): FinanceTransactionAllocation {
-  return {
-    allocationOrder: row.allocationOrder,
-    amount: row.amount / 100,
-    categoryId: row.categoryId,
-    id: row.id,
-    invalidatedAt: row.invalidatedAt?.toISOString() ?? null,
-    rationale: row.rationale,
-    revision: row.revision,
-    state: row.state,
-    treatment: row.treatment,
   };
 }
 function budget(row: typeof financeBudgets.$inferSelect): FinanceBudget {
@@ -1071,8 +1018,9 @@ export function createFinanceService({
   async function reimbursementProjection(
     userId: string,
     allocationIds: string[],
+    creditIds: string[],
   ): Promise<{ excludedByAllocation: Map<string, number>; matchedByCredit: Map<string, number> }> {
-    if (allocationIds.length === 0)
+    if (allocationIds.length === 0 && creditIds.length === 0)
       return { excludedByAllocation: new Map(), matchedByCredit: new Map() };
     const rows = await db
       .select({
@@ -1090,7 +1038,7 @@ export function createFinanceService({
         ),
       );
     const matches =
-      rows.length === 0
+      creditIds.length === 0
         ? []
         : await db
             .select({
@@ -1101,10 +1049,7 @@ export function createFinanceService({
             .where(
               and(
                 eq(financeReimbursementMatches.userId, userId),
-                inArray(
-                  financeReimbursementMatches.reimbursementId,
-                  rows.map((row) => row.id),
-                ),
+                inArray(financeReimbursementMatches.creditTransactionId, creditIds),
               ),
             );
     return {
@@ -1909,6 +1854,7 @@ export function createFinanceService({
     merchant: string,
     executor: FinanceReadExecutor = db,
   ) {
+    if (!normalizedMerchant(merchant)) return undefined;
     const [rule] = await executor
       .select({ category: financeCategoryRules.category })
       .from(financeCategoryRules)
@@ -2059,7 +2005,6 @@ export function createFinanceService({
         .orderBy(financeAccounts.id)
         .for("update");
       const transfers = await categoryForName(userId, transferCategory, tx);
-      const rent = await categoryForName(userId, rentCategory, tx);
       const accountById = new Map(lockedAccounts.map((account) => [account.id, account]));
       const sourceFor = (item: typeof financeTransactions.$inferSelect) => {
         const sourceAccount = accountById.get(item.accountId);
@@ -2115,9 +2060,7 @@ export function createFinanceService({
       const candidateIds = candidateRows
         .filter(inScope)
         .filter((item) => !hasExplicitDecision(item))
-        .filter(
-          (item) => isMovementCandidate(item) || (!exactOnly && isRentMerchant(item.merchant)),
-        )
+        .filter((item) => isMovementCandidate(item))
         .map((item) => item.id);
       const transactions: Array<typeof financeTransactions.$inferSelect> = [];
       for (let offset = 0; offset < candidateIds.length; offset += 1_000) {
@@ -2134,26 +2077,8 @@ export function createFinanceService({
           .for("update");
         transactions.push(...locked);
       }
-      const rentTransactions = exactOnly
-        ? []
-        : transactions
-            .filter((item) => isRentMerchant(item.merchant))
-            .filter((item) => !hasExplicitDecision(item))
-            .filter(
-              (item) =>
-                item.categoryId !== rent.id ||
-                item.category !== rentCategory ||
-                item.categoryConfidence !== 10_000 ||
-                item.categorySource !== "rule" ||
-                item.direction !== "expense" ||
-                item.needsReview,
-            );
       const movementCandidates = transactions.filter(
-        (item) =>
-          !item.pending &&
-          (exactOnly || !isRentMerchant(item.merchant)) &&
-          !hasExplicitDecision(item) &&
-          isMovementCandidate(item),
+        (item) => !item.pending && !hasExplicitDecision(item) && isMovementCandidate(item),
       );
       const pairedIds = new Set<string>();
       const compatibleCounterparts = (item: typeof financeTransactions.$inferSelect) =>
@@ -2285,50 +2210,6 @@ export function createFinanceService({
             context,
             source,
           );
-        }
-        if (rentTransactions.length) {
-          const updatedRent = await tx
-            .update(financeTransactions)
-            .set({
-              category: rentCategory,
-              categoryConfidence: 10_000,
-              categoryId: rent.id,
-              categoryRationale: "User rule: Lee Tachman/Tackman is rent.",
-              categorySource: "rule",
-              direction: "expense",
-              needsReview: false,
-              updatedAt: now(),
-            })
-            .where(
-              and(
-                eq(financeTransactions.userId, userId),
-                inArray(
-                  financeTransactions.id,
-                  rentTransactions.map((item) => item.id),
-                ),
-              ),
-            )
-            .returning();
-          if (context?.maintenance) {
-            const beforeById = new Map(rentTransactions.map((item) => [item.id, item]));
-            await tx.insert(auditEvents).values(
-              updatedRent.map((updated) => {
-                const before = beforeById.get(updated.id);
-                if (!before) throw new AppError("conflict", "The rent classification set changed.");
-                return auditValues({
-                  action: "finance.rent_rule_applied",
-                  after: {
-                    ...transactionAuditSnapshot(transaction(updated)),
-                    ...maintenanceAuditAttribution(context, sourceFor(before)),
-                  },
-                  before: transactionAuditSnapshot(transaction(before)),
-                  entityId: updated.id,
-                  entityType: "finance_transaction",
-                  ...context,
-                });
-              }),
-            );
-          }
         }
       }
       return { paired: pairedIds.size / 2, transfers: pairedIds.size };
@@ -2516,6 +2397,10 @@ export function createFinanceService({
       .select({
         accountId: financeTransactions.accountId,
         amount: financeTransactions.amount,
+        pending: financeTransactions.pending,
+        currencyCode: sql<
+          string | null
+        >`coalesce(${financeTransactions.currencyCode},${financeAccounts.currencyCode})`,
         category: financeTransactions.category,
         categorySource: financeTransactions.categorySource,
         direction: financeTransactions.direction,
@@ -2524,6 +2409,14 @@ export function createFinanceService({
         transactionDate: financeTransactions.transactionDate,
       })
       .from(financeTransactions)
+      .innerJoin(
+        financeAccounts,
+        and(
+          eq(financeAccounts.id, financeTransactions.accountId),
+          eq(financeAccounts.userId, userId),
+          eq(financeAccounts.includeInPlanning, true),
+        ),
+      )
       .where(
         and(
           eq(financeTransactions.userId, userId),
@@ -2785,7 +2678,21 @@ export function createFinanceService({
     const reimbursement = await reimbursementProjection(
       userId,
       allocations.map((item) => item.allocation.id),
+      transactions.filter((item) => item.direction === "income").map((item) => item.id),
     );
+    // As in Spending, consume receipt cents in stable allocation order before
+    // filtering on category so one credit cannot reduce several budgets.
+    const remaining = new Map(reimbursement.matchedByCredit);
+    const share = new Map<string, number>();
+    for (const { transaction, allocation } of allocations.toSorted((a, b) =>
+      a.allocation.id.localeCompare(b.allocation.id),
+    )) {
+      if (allocation.state !== "active" || transaction.direction !== "income") continue;
+      const available = remaining.get(transaction.id) ?? 0;
+      const matched = Math.min(available, allocation.amount);
+      share.set(allocation.id, allocation.amount - matched);
+      remaining.set(transaction.id, available - matched);
+    }
     return budgets.map((item) => {
       const transactionIds = new Set<string>();
       const allocationSpent = allocations
@@ -2795,12 +2702,13 @@ export function createFinanceService({
         )
         .reduce((sum, { allocation, transaction }) => {
           const personalAmount =
-            allocation.treatment === "personal"
+            share.get(allocation.id) ??
+            (allocation.treatment === "personal"
               ? allocation.amount
               : Math.max(
                   0,
                   allocation.amount - (reimbursement.excludedByAllocation.get(allocation.id) ?? 0),
-                );
+                ));
           if (
             personalAmount > 0 &&
             budgetImpact(transaction, includePending, settled.has(transaction.id)) !== 0
@@ -2821,7 +2729,11 @@ export function createFinanceService({
             !allocationTransactionIds.has(transaction.id) && transaction.category === item.category,
         )
         .reduce((sum, transaction) => {
-          const impact = budgetImpact(transaction, includePending, settled.has(transaction.id));
+          const gross = budgetImpact(transaction, includePending, settled.has(transaction.id));
+          const impact =
+            gross < 0
+              ? Math.min(0, gross + (reimbursement.matchedByCredit.get(transaction.id) ?? 0))
+              : gross;
           if (impact !== 0) transactionIds.add(transaction.id);
           return sum + impact;
         }, 0);
@@ -2857,11 +2769,20 @@ export function createFinanceService({
     const sortBy = query.sortBy ?? "date";
     const sortDirection = query.sortDirection ?? "desc";
     if (query.accountId) conditions.push(eq(financeTransactions.accountId, query.accountId));
-    if (query.categoryId) conditions.push(eq(financeTransactions.categoryId, query.categoryId));
+    const displayName = sql<string>`coalesce((select ${financeMerchants.displayName} from ${financeMerchants} where ${financeMerchants.id}=${financeTransactions.merchantId} and ${financeMerchants.userId}=${financeTransactions.userId}), ${financeTransactions.merchant})`;
+    if (query.categoryId) {
+      // A split may contain several shares in the category. Match before paging
+      // without multiplying the parent, and never revive invalidated allocations.
+      const allocated = sql`select 1 from ${financeTransactionAllocations} where ${financeTransactionAllocations.transactionId}=${financeTransactions.id} and ${financeTransactionAllocations.userId}=${financeTransactions.userId}`;
+      conditions.push(
+        sql`(exists (${allocated} and ${financeTransactionAllocations.state}='active' and ${financeTransactionAllocations.categoryId}=${query.categoryId}) or (not exists (${allocated}) and ${financeTransactions.categoryId}=${query.categoryId}))`,
+      );
+    }
     if (query.search) {
       const literal = `%${query.search.replace(/[\\%_]/g, "\\$&")}%`;
       const match = or(
         ilike(financeTransactions.merchant, literal),
+        ilike(displayName, literal),
         ilike(financeTransactions.notes, literal),
       );
       if (match) conditions.push(match);
@@ -2874,10 +2795,10 @@ export function createFinanceService({
     if (query.review === "resolved") conditions.push(eq(financeTransactions.needsReview, false));
     const sortColumn =
       sortBy === "amount"
-        ? financeTransactions.amount
+        ? sql`${financeTransactions.amount}`
         : sortBy === "merchant"
-          ? financeTransactions.merchant
-          : financeTransactions.transactionDate;
+          ? displayName
+          : sql`${financeTransactions.transactionDate}`;
     if (query.cursor) {
       const cursor = decodeTransactionCursor(query.cursor);
       if (cursor.sortBy !== sortBy || cursor.direction !== sortDirection) {
@@ -2896,7 +2817,7 @@ export function createFinanceService({
       if (paginationCondition) conditions.push(paginationCondition);
     }
     const rows = await executor
-      .select()
+      .select({ row: financeTransactions, displayName, manualEntry: manualEntryReceipt })
       .from(financeTransactions)
       .where(and(...conditions))
       .orderBy(
@@ -2906,12 +2827,35 @@ export function createFinanceService({
       .limit(query.limit + 1);
     const page = rows.slice(0, query.limit);
     const last = page.at(-1);
-    const items = await enrichTransactions(page, executor);
+    const items = await enrichTransactions(
+      page.map((entry) => entry.row),
+      executor,
+    );
+    items.forEach((item, index) => {
+      item.manualEntry = page[index]?.manualEntry === true;
+    });
+    if (query.categoryId)
+      for (const item of items) {
+        item.matchingCategoryAmount = item.allocations?.length
+          ? item.allocations.reduce(
+              (sum, allocation) =>
+                sum +
+                (allocation.state === "active" && allocation.categoryId === query.categoryId
+                  ? toCents(allocation.amount)
+                  : 0),
+              0,
+            ) / 100
+          : item.amount;
+      }
     return {
       items,
       nextCursor:
         rows.length > query.limit && last
-          ? encodeTransactionCursor(last, sortBy, sortDirection)
+          ? encodeTransactionCursor(
+              { ...last.row, merchant: last.displayName },
+              sortBy,
+              sortDirection,
+            )
           : null,
     };
   }
@@ -3442,6 +3386,7 @@ export function createFinanceService({
       if (!current || current.updatedAt.toISOString() !== decision.expectedTransactionUpdatedAt) {
         throw new AppError("conflict", "The transaction changed while it was being categorized.");
       }
+      await checkEditRevision(tx, current, decision);
       if (options.requiredReviewId) {
         const [requiredReview] = await tx
           .select({ status: financeReviewCases.status })
@@ -3682,7 +3627,7 @@ export function createFinanceService({
     const allocationIds = allocationRows.map((item) => item.id);
     if (!allocationIds.length) return;
     const cases = await tx
-      .select({ id: financeReimbursements.id })
+      .select()
       .from(financeReimbursements)
       .where(
         and(
@@ -3693,7 +3638,7 @@ export function createFinanceService({
       .orderBy(financeReimbursements.id)
       .for("update");
     if (!cases.length) return;
-    await tx
+    const matches = await tx
       .select({ id: financeReimbursementMatches.id })
       .from(financeReimbursementMatches)
       .where(
@@ -3707,6 +3652,34 @@ export function createFinanceService({
       )
       .orderBy(financeReimbursementMatches.id)
       .for("update");
+    if (
+      !matches.length &&
+      cases.every(
+        (item) =>
+          item.status === "cancelled" && item.cancelledAt !== null && item.receivedAmount === 0,
+      )
+    ) {
+      // Keep historical foreign keys intact. Replacement only deletes active rows.
+      await tx
+        .update(financeTransactionAllocations)
+        .set({
+          state: "invalidated",
+          invalidatedAt: now(),
+          updatedAt: now(),
+          revision: sql`${financeTransactionAllocations.revision}+1`,
+        })
+        .where(
+          and(
+            eq(financeTransactionAllocations.userId, userId),
+            eq(financeTransactionAllocations.state, "active"),
+            inArray(
+              financeTransactionAllocations.id,
+              cases.map((item) => item.allocationId),
+            ),
+          ),
+        );
+      return;
+    }
     throw new AppError(
       "conflict",
       "This transaction has reimbursement evidence. Cancel or adjust the reimbursement before replacing its categorization or breakdown.",
@@ -4541,22 +4514,19 @@ export function createFinanceService({
       const learned = await learnedCategory(userId, merchant);
       const automatic = learned ? categorization(merchant, learned) : null;
       const providerCategory = remote.personalFinanceCategory;
-      const inferred = isRentMerchant(merchant)
-        ? categorization(merchant)
-        : (automatic ??
-          (providerCategory?.primary
-            ? {
-                category: providerCategory.primary,
-                confidence: (() => {
-                  const confidence = providerConfidence(providerCategory.confidenceLevel);
-                  return confidence === null ? null : Math.round(confidence * 10_000);
-                })(),
-                needsReview: providerNeedsReview(providerCategory.confidenceLevel),
-              }
-            : categorization(merchant)));
-      const isTransfer =
-        !isRentMerchant(merchant) &&
-        (isSoFiVaultTransfer(merchant) || isProviderTransfer(inferred.category));
+      const inferred =
+        automatic ??
+        (providerCategory?.primary
+          ? {
+              category: providerCategory.primary,
+              confidence: (() => {
+                const confidence = providerConfidence(providerCategory.confidenceLevel);
+                return confidence === null ? null : Math.round(confidence * 10_000);
+              })(),
+              needsReview: providerNeedsReview(providerCategory.confidenceLevel),
+            }
+          : categorization(merchant));
+      const isTransfer = isSoFiVaultTransfer(merchant) || isProviderTransfer(inferred.category);
       return {
         category: isTransfer ? transferCategory : inferred.category,
         categoryConfidence: inferred.confidence,
@@ -8455,8 +8425,15 @@ export function createFinanceService({
           reimbursement.status !== "received" &&
           reimbursement.expectedAmount > reimbursement.receivedAmount,
       );
+      const { compatible } = await receiptEligibility(
+        db,
+        userId,
+        outstanding.map((item) => item.allocationId),
+        rows.filter((item) => item.direction === "income").map((item) => item.id),
+      );
       const plausibleCreditIds = new Set(
         selectPlausibleReimbursementCredits({
+          compatible,
           credits: rows
             .filter((item) => item.direction === "income")
             .map((item) => ({
@@ -8491,6 +8468,7 @@ export function createFinanceService({
         );
         if (!descriptor) continue;
         const plausible = outstanding.filter((reimbursement) => {
+          if (!compatible(reimbursement.allocationId, credit.id)) return false;
           const anchor =
             reimbursement.dueDate ?? reimbursement.createdAt.toISOString().slice(0, 10);
           const distance = Math.abs(
@@ -8696,6 +8674,7 @@ export function createFinanceService({
                 "conflict",
                 "The transaction changed while its saved breakdown was being reviewed.",
               );
+            await checkEditRevision(tx, parent, input);
             const reviews = await tx
               .select()
               .from(financeReviewCases)
@@ -8860,6 +8839,7 @@ export function createFinanceService({
         {
           categoryId,
           confidence: context.principal.actorType === "agent" ? (input.confidence ?? 0) : 1,
+          expectedEditRevision: input.expectedEditRevision,
           expectedTransactionUpdatedAt: input.expectedTransactionUpdatedAt,
           learnMerchant: input.learnMerchant,
           rationale:
@@ -9360,7 +9340,9 @@ export function createFinanceService({
       executor?: FinanceActionWriteExecutor,
     ) {
       const write = async (tx: FinanceActionWriteExecutor) => {
-        await ownedAccount(context.principal.userId, input.accountId, tx);
+        const target = await ownedAccount(context.principal.userId, input.accountId, tx);
+        if (target.provider !== "manual")
+          throw new AppError("invalid_request", "Choose a manual account for this entry.");
         const automatic =
           input.category === null
             ? await automaticCategorization(context.principal.userId, input.merchant, tx)
@@ -9396,6 +9378,7 @@ export function createFinanceService({
               .values({
                 accountId: input.accountId,
                 amount: toCents(input.amount),
+                currencyCode: target.currencyCode,
                 category: automatic.category,
                 categoryId: categoryRecord?.id ?? null,
                 categoryConfidence: automatic.confidence,
@@ -9818,6 +9801,7 @@ export function createFinanceService({
       const reimbursement = await reimbursementProjection(
         userId,
         allocationRows.map((item) => item.id),
+        transactions.filter((item) => item.direction === "income").map((item) => item.id),
       );
       const budgetByMonth = new Map<string, number>();
       for (const item of budgets) {
@@ -9940,6 +9924,7 @@ export function createFinanceService({
       const reimbursement = await reimbursementProjection(
         userId,
         allocationRows.map((item) => item.id),
+        monthlyTransactions.filter((item) => item.direction === "income").map((item) => item.id),
       );
       const scopedTransactions = accountIds
         ? monthlyTransactions.filter((item) => accountIds.includes(item.accountId))
@@ -10132,6 +10117,7 @@ export function createFinanceService({
         if (before.updatedAt.toISOString() !== input.expectedTransactionUpdatedAt) {
           throw new AppError("conflict", "The transaction changed before its breakdown was saved.");
         }
+        await checkEditRevision(tx, before, input);
         if (before.pending) {
           throw new AppError(
             "invalid_request",
@@ -10673,7 +10659,10 @@ export function createFinanceService({
             .from(financeAccounts)
             .where(eq(financeAccounts.id, before.accountId))
             .limit(1);
-          if (source?.provider !== "manual")
+          if (
+            source?.provider !== "manual" &&
+            !(await hasManualEntryReceipt(tx, before.id, before.userId))
+          )
             throw new AppError("invalid_request", "Dates on synced transactions can't be changed.");
           if (before.updatedAt.toISOString() !== input.expectedTransactionUpdatedAt)
             throw new AppError("conflict", "The transaction changed; reload it before editing.");
@@ -10718,6 +10707,7 @@ export function createFinanceService({
             {
               categoryId: category.id,
               confidence: input.confidence,
+              expectedEditRevision: input.expectedEditRevision,
               expectedTransactionUpdatedAt: input.expectedTransactionUpdatedAt,
               learnMerchant: input.learnMerchant ? "always" : "suggest",
               rationale: input.rationale,
@@ -10737,7 +10727,7 @@ export function createFinanceService({
             .returning();
           if (!noted)
             throw new AppError("conflict", "The transaction changed while updating its note.");
-          return transaction(noted);
+          return enrichTransaction(noted, tx);
         }
         const categoryRecord =
           input.category === undefined || input.category === null
@@ -10755,12 +10745,7 @@ export function createFinanceService({
           .for("update")
           .limit(1);
         if (!current) throw new AppError("not_found", "The transaction was not found.");
-        if (
-          (context.financeReviewedExecution || input.date !== undefined) &&
-          input.expectedTransactionUpdatedAt !== undefined &&
-          current.updatedAt.toISOString() !== input.expectedTransactionUpdatedAt
-        )
-          throw new AppError("conflict", "The transaction changed; reload it before editing.");
+        await checkEditRevision(tx, current, input);
         if (current.pending && input.category !== undefined && input.learnMerchant === true) {
           throw new AppError(
             "invalid_request",

@@ -144,6 +144,7 @@ export function TransactionSplitForm({ record }: { record: FinanceTransaction })
     try {
       const result = await api.setFinanceTransactionBreakdown(snapshot.id, {
         allocations,
+        expectedEditRevision: snapshot.editRevision,
         expectedTransactionUpdatedAt: snapshot.updatedAt,
         rationale: splitRationale,
       });

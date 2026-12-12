@@ -45,6 +45,7 @@ export function useBulkCategorize(onSettled: () => void) {
       const response = await api.applyFinanceCategorizations({
         decisions: records.map((item) => ({
           transactionId: item.id,
+          expectedEditRevision: item.editRevision,
           expectedTransactionUpdatedAt: item.updatedAt,
           categoryId: category.id,
           confidence: 1,

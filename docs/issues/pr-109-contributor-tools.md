@@ -24,3 +24,11 @@ The original PR head predates current routing and verification. The first local 
 The current workflow guide replaces the superseded GitHub-first proposal. This checklist replaces both historical task lists. The PR template keeps the standard Work map for other work.
 
 The [guardrail design](../implementation/specs/2026-08-13-public-repository-guardrails-design.md) covers provider failures. Scorecard uses job-scoped permissions. The reviewer follows the current deployment tree.
+
+## Publication evidence
+
+- [x] `bash .codex/scripts/check.sh` passed. `pnpm test:public-agent-skills` passed 4/4 and `pnpm check:public-agent-skills` passed for 32 skills. Biome passed on the three new scripts and package manifest. No product UI changed.
+- [x] `actionlint` passed all eight workflows. Offline zizmor 1.29.0 on the three new workflows reported zero findings at medium severity and confidence, with five suppressed. All new action references use full SHAs.
+- [x] Schema validation passed for Dependabot, both forms, issue routing and CodeRabbit after removing the unsupported polling timeout. The CodeRabbit v2 schema SHA-256 was `6cbca953e776f50d622952dd3cb23d009e278ef8d77a7269472610f54edda68a`.
+- [ ] Shared local runner admission returned 75. Await hosted lint, type checks, build and acceptance evidence. Complete verification is required before merge.
+- [ ] The standard Work map validator requires a concrete tracker issue. This assignment uses the Markdown link instead. Leave the gate intact and reconcile before merge.

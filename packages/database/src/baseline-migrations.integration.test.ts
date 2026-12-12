@@ -65,6 +65,44 @@ describe.sequential("schema baseline migration", () => {
     }
   });
 
+  it("adds task suggestions to the established main ledger without rewriting it", async () => {
+    const client = await newDatabase("baseline_before_task_suggestions");
+    const folder = await mkdtemp(join(tmpdir(), "personal-os-before-task-suggestions-"));
+    try {
+      await cp(current, folder, { recursive: true });
+      const path = join(folder, "meta/_journal.json");
+      const journal = JSON.parse(await readFile(path, "utf8")) as { entries: { tag: string }[] };
+      const index = journal.entries.findIndex((entry) => entry.tag.endsWith("_task_suggestions"));
+      expect(index).toBeGreaterThan(0);
+      journal.entries = journal.entries.slice(0, index);
+      await writeFile(path, JSON.stringify(journal));
+      await migrateDatabase(client.db, folder);
+      const before = (await client.pool.query(ledger)).rows;
+      expect(before).toHaveLength(index);
+      const owner = randomUUID();
+      await client.pool.query(
+        "INSERT INTO users(id,email,display_name,password_hash) VALUES($1,'upgrade@example.test','Upgrade','fixture')",
+        [owner],
+      );
+      await migrateDatabase(client.db, current);
+      const after = (await client.pool.query(ledger)).rows;
+      expect(after.slice(0, index)).toEqual(before);
+      expect(after).toHaveLength(await activeMigrationCount());
+      await client.pool.query(
+        "INSERT INTO task_suggestions(user_id,id,kind,suggestion) VALUES($1,$2,'stale','{}')",
+        [owner, randomUUID()],
+      );
+      await migrateDatabase(client.db, current);
+      expect((await client.pool.query(ledger)).rows).toEqual(after);
+      expect((await client.pool.query("SELECT user_id FROM task_suggestions")).rows).toEqual([
+        { user_id: owner },
+      ]);
+    } finally {
+      await client.close();
+      await rm(folder, { recursive: true, force: true });
+    }
+  }, 30000);
+
   it.each([
     "baseline_complete",
     "baseline_reconciled",

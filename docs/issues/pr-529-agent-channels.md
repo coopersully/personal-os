@@ -21,7 +21,7 @@ AC-01/02, CS-01/03/04. The existing host authenticates its bound schedule. The i
 
 ## Integration and release gates
 
-- The current parent at `198a09c1` ends at migration 0183. This draft preserves published 0184 and snapshot 0016. The local main rehearsal at `409f1dad` used 0187 after 0186. Do not reserve 0187. Reconcile with Integration after the parent advances, check applied ledgers and competing migrations, then repeat both migration tests before merging. No published migration was rewritten.
+- Merged parent `db1d18eb` includes main through 0186. The draft's original 0184 collided with Calendar. Appended the identical channel SQL as 0187 with snapshot 0019 after 0018. All parent journal entries are unchanged. Before merge, Integration must recheck competing 0187 branches and confirm that no database adopted the previous draft ledger. Do not apply both versions. If a shared database used the old draft, stop for ledger reconciliation.
 - [ ] AC-05. The deploy-time update touches every reply. Count rows, measure locks on a representative copy and stop rollout if the update cannot fit the deployment window. Arrange a separate bounded backfill with Integration if needed. Drain old writers before applying the check. An older reply writer omits the author and violates the new constraint. Use an author-aware rollback build or restore the pre-upgrade database before restarting an older writer.
 - [ ] AC-03/04/06. Obtain independent review, full frozen-candidate verification, required CI and approvals. Markdown replaces issue tracking for this assignment, but the unchanged Work map validator may block merge.
 - [ ] AC-07/08. Production acceptance and reconciliation remain with the release owner. No production checks or rollout in this draft.

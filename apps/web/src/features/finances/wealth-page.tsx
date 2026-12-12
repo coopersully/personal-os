@@ -191,7 +191,11 @@ export function FinanceWealthPage() {
       <FinanceSection title="Financial goals">
         <FloatingActionRegion align="end">
           <FloatingActions aria-label="Wealth actions">
-            <FloatingActionButton label="Create goal" onClick={() => setEditor("new")}>
+            <FloatingActionButton
+              label="Create goal"
+              macLabel="New goal"
+              onClick={() => setEditor("new")}
+            >
               <PlusIcon />
             </FloatingActionButton>
           </FloatingActions>

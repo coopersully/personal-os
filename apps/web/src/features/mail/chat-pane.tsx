@@ -2,8 +2,10 @@ import { useInfiniteQuery } from "@tanstack/react-query";
 import { useRef, useState } from "react";
 import { toast } from "sonner";
 import { api } from "@/api";
+import { ArrowUpIcon } from "@/components/icons";
 import { Button } from "@/components/ui/button";
 import { InputGroup, InputGroupAddon, InputGroupTextarea } from "@/components/ui/input-group";
+import { hasGlass } from "@/features/desktop/glass";
 import { decisionTagPrefix, useMailDecisionTag } from "./decision-chat";
 
 export function MailChatPane({ ownerId, timeZone }: { ownerId: string; timeZone: string }) {
@@ -44,7 +46,7 @@ export function MailChatPane({ ownerId, timeZone }: { ownerId: string; timeZone:
   const pages = history.data?.pages ?? [];
   return (
     <section aria-label="Mail chat" className="flex h-full min-h-0 flex-col gap-3 p-4">
-      <h2 className="font-semibold">Mail chat</h2>
+      <h2 className="mail-chat-heading font-semibold">Mail chat</h2>
       <div className="min-h-0 flex-1 space-y-3 overflow-y-auto" role="log">
         {history.hasNextPage && (
           <Button
@@ -86,7 +88,7 @@ export function MailChatPane({ ownerId, timeZone }: { ownerId: string; timeZone:
           void send();
         }}
       >
-        <InputGroup>
+        <InputGroup className={hasGlass() ? "chat-composer" : undefined}>
           {tag && (
             <InputGroupAddon align="block-start">
               <Button
@@ -109,8 +111,14 @@ export function MailChatPane({ ownerId, timeZone }: { ownerId: string; timeZone:
             onChange={(e) => setDraft(e.target.value)}
           />
           <InputGroupAddon align="block-end" className="justify-end">
-            <Button type="submit" disabled={sending || !payload || payload.length > 1600}>
-              Send
+            <Button
+              type="submit"
+              aria-label="Send"
+              title="Send"
+              size={hasGlass() ? "icon-sm" : "default"}
+              disabled={sending || !payload || payload.length > 1600}
+            >
+              {hasGlass() ? <ArrowUpIcon aria-hidden="true" /> : "Send"}
             </Button>
           </InputGroupAddon>
         </InputGroup>

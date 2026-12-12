@@ -174,10 +174,21 @@ export function TimelineAxis({
   );
 }
 
-export function timelineLaneStyle(column: number, columns: number) {
+// Keep the header, all-day rows and now line on equal day tracks. A dense
+// Mac week needs 24px plus two insets per lane and one grid rule per day.
+export function minimumWeekDayWidth(days: Iterable<TimelineEventLayout[]>) {
+  let width = 80;
+  for (const day of days) {
+    for (const layout of day) width = Math.max(width, layout.columns * 26 + 1);
+  }
+  return width;
+}
+
+export function timelineLaneStyle(column: number, columns: number, dense = false) {
+  const inset = dense ? 1 : 3;
   return {
-    left: `calc(${(column / columns) * 100}% + 3px)`,
-    width: `calc(${100 / columns}% - 6px)`,
+    left: `calc(${(column / columns) * 100}% + ${inset}px)`,
+    width: `calc(${100 / columns}% - ${2 * inset}px)`,
   };
 }
 

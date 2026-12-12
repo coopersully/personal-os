@@ -10,6 +10,19 @@ Requests use the selected origin through native HTTP. Session credentials stay i
 
 Closing the red window button hides the window and Dock icon. The menu-bar item remains available with Open nohmi, Quick access, Settings and Quit. Finder/Dock reopening restores the existing window; Command-comma opens Settings. Quit and Command-Q exit. Release preferences enable Open at login; debug builds leave it off. The actual macOS registration/approval state appears in settings.
 
+## Mac controls
+
+With the macOS 26 SDK and Swift 6.2 or later, the main window on macOS 26 and
+later uses AppKit Liquid Glass for navigation and controls. Command-F focuses
+the current workspace search when available. Use the sidebar button to make
+room or double-click the rail divider to switch to a compact workspace menu.
+Choose **Show workspace rail** there to restore the rail. Calendar, Mail and
+Settings start with chat closed and remember individual choices on this device.
+
+Earlier systems retain the standard interface. A browser preview cannot show
+the native material, menu tracking or window activation. Use the packaged app
+for the [Mac walkthrough and acceptance checks](../../docs/engineering/mac-liquid-glass.md).
+
 ## Pet, widgets and notifications
 
 Settings → Desktop pet controls the animated creature, color, position reset and visible workspaces. The pet follows macOS Reduce Motion, can be dragged between displays, and opens a native Today menu with completion, meeting joins and quick capture. Finance summaries are opt-in. Widget workspace selection is independent of the pet.

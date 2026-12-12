@@ -4,6 +4,7 @@ import { Link } from "react-router-dom";
 import { type Icon, SearchIcon } from "@/components/icons";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/ui/input-group";
 import { Popover, PopoverAnchor, PopoverContent } from "@/components/ui/popover";
+import { hasGlass } from "@/features/desktop/glass";
 import { settingsPath } from "@/features/settings/settings-routes";
 import { settingMatchScore, settingsFieldId, settingsFields } from "./settings-fields.js";
 
@@ -122,7 +123,7 @@ export function SettingsSearch({ groups }: { groups: SettingsSearchGroup[] }) {
               aria-label="Search settings"
               aria-expanded={open}
               aria-controls={open ? "settings-search-results" : undefined}
-              placeholder=""
+              placeholder={hasGlass() ? "Search settings" : ""}
               value={query}
               onFocus={() => setOpen(true)}
               onClick={() => setOpen(true)}

@@ -28,6 +28,16 @@ pub fn run() {
             updates::setup(app.handle());
             #[cfg(target_os = "macos")]
             {
+                if let Some(main) = app.get_webview_window("main") {
+                    // SAFETY: Tauri supplies the live WKWebView on its UI thread.
+                    // The Swift installer borrows it only for this callback.
+                    main.with_webview(|view| unsafe {
+                        unsafe extern "C" {
+                            fn personal_os_install_glass(webview: *mut std::ffi::c_void);
+                        }
+                        personal_os_install_glass(view.inner());
+                    })?;
+                }
                 let ritual_app = app.handle().clone();
                 tauri::async_runtime::spawn(async move {
                     updates::wait_for_startup(&ritual_app).await;

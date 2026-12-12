@@ -1,0 +1,299 @@
+/* WebKit paints the content and focus rings. Only the controls measured in
+   glass.ts expose the AppKit material through the window canvas. */
+html.mac-glass:has(.app-shell),
+.mac-glass body:has(.app-shell),
+.mac-glass
+  :is(
+    #root,
+    [data-slot="sidebar-wrapper"],
+    .app-shell,
+    .workspace-rail,
+    .workspace-app-bar,
+    .workspace-finder-trigger,
+    .workspace-app-bar .workspace-finder-input,
+    .workspace-chrome .segmented-control,
+    .sidebar__workspace-trigger,
+    .agent-chat-preview,
+    .chat-composer,
+    #finance-conversation-draft,
+    .chat-composer > textarea
+  ) {
+  background: transparent;
+}
+
+/* Keep the 64-point rail and 48-point hit areas. The selection moves inside
+   the floating material with the same curvature as its ends. */
+html.mac-glass .workspace-rail-container > .workspace-rail {
+  width: calc(4rem - 10px);
+  margin: 8px 5px;
+  height: calc(100% - 16px);
+  padding: 3px;
+  border-radius: 24px;
+  scrollbar-width: none;
+}
+.mac-glass .workspace-rail__settings {
+  align-items: center;
+}
+.mac-glass .workspace-rail :is(.navigation-highlight, .workspace-rail__link, .mac-account) {
+  border-radius: 50%;
+}
+.mac-glass .workspace-rail .workspace-rail__link svg {
+  width: 1.25rem;
+  height: 1.25rem;
+}
+.mac-glass .mac-account {
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: var(--foreground);
+  background-color: color-mix(in srgb, var(--foreground) 12%, transparent);
+}
+@media (min-width: 901px) {
+  html.mac-glass .app-shell {
+    --workspace-inline-padding: 1.125rem;
+  }
+  .mac-glass .app-shell[data-sidebar-state="expanded"]:not([data-workspace="settings"]) {
+    --sidebar-expanded-width: clamp(13rem, 19vw, 16rem);
+  }
+  .mac-glass .sidebar .workspace-sidebar__header {
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    padding-inline-end: 0.5rem;
+    height: 4rem;
+  }
+  .mac-glass .app-shell[data-sidebar-state="collapsed"] .workspace-sidebar__header {
+    padding: 0;
+    justify-content: center;
+  }
+  .mac-glass .sidebar [data-slot="sidebar-group"] {
+    padding-block: 0.25rem;
+  }
+  .mac-glass .sidebar [data-sidebar="menu-button"][data-active="true"] {
+    font-weight: 600;
+  }
+  .mac-glass .workspace-app-bar[data-header-layout] {
+    padding-inline: var(--workspace-inline-padding);
+    padding-block: 0.625rem;
+  }
+  /* Desktop puts the title above search. Reserve the compact switcher in
+     that first row when the workspace has no sidebar of its own. */
+  .mac-glass .app-shell[data-rail-collapsed="true"]:not([data-sidebar-state])
+    .workspace-app-bar[data-header-layout="sentence"]:not([data-workspace="today"])
+    > .workspace-app-bar__context {
+    margin-inline-start: 0;
+  }
+  .mac-glass
+    .app-shell[data-rail-collapsed="true"]:not([data-sidebar-state])
+    .workspace-app-bar[data-header-layout="sentence"]:not([data-workspace="today"])
+    > .workspace-app-bar__page-title {
+    margin-inline-start: calc(3.25rem - var(--workspace-inline-padding));
+  }
+  .mac-glass .workspace-switcher-floating {
+    height: 4rem;
+  }
+  .mac-glass .workspace-app-bar[data-header-layout="sentence"] {
+    --header-control-size: 2.125rem;
+  }
+  .mac-glass .workspace-app-bar[data-header-layout="sentence"]:not([data-workspace="today"]),
+  .mac-glass
+    .workspace-app-bar[data-header-layout="sentence"]:not([data-workspace="today"]):has(
+      > .workspace-app-bar__identity:empty
+    ) {
+    grid-template-rows: 2.75rem 2.375rem;
+    row-gap: 0.5rem;
+    height: 6.875rem;
+    min-height: 6.875rem;
+  }
+  .mac-glass .workspace-app-bar[data-workspace="today"][data-header-layout="sentence"],
+  .mac-glass .workspace-app-bar[data-header-layout="compact"] {
+    height: 4rem;
+    min-height: 4rem;
+  }
+  .mac-glass .workspace-app-bar[data-header-layout="compact"] > .workspace-app-bar__actions {
+    grid-area: actions;
+  }
+  .mac-glass .workspace-app-bar .workspace-page-breadcrumbs [data-slot="breadcrumb-list"] {
+    font-size: 0.75rem;
+    line-height: 1rem;
+    color: var(--muted-foreground);
+  }
+  .mac-glass .workspace-page-breadcrumbs [data-slot="breadcrumb-link"]::first-letter {
+    text-transform: uppercase;
+  }
+  .mac-glass .workspace-app-bar .workspace-app-bar__actions:has(button) {
+    padding: 3px;
+    border-radius: 999px;
+    justify-self: end;
+  }
+  .mac-glass .workspace-app-bar .workspace-app-bar__actions [data-size^="icon"] {
+    border-radius: 50%;
+  }
+  .mac-glass .workspace-app-bar__actions button[aria-expanded="true"] {
+    background-color: color-mix(in srgb, var(--foreground) 10%, transparent);
+  }
+  .mac-glass .workspace-app-bar .workspace-finder-input {
+    height: 2.25rem;
+    padding-inline: 0.25rem;
+  }
+  .mac-glass .workspace-finder-input input::placeholder {
+    color: var(--muted-foreground);
+    opacity: 1;
+  }
+  .mac-glass .workspace-finder-results {
+    width: max(18rem, var(--anchor-width));
+    max-width: min(40rem, var(--available-width));
+  }
+  .mac-glass .workspace-app-bar .calendar-floating-nav__pill {
+    gap: 0.25rem;
+    padding: 0;
+  }
+  .mac-glass .workspace-app-bar .calendar-floating-nav__pill button[data-mac-action] {
+    width: auto;
+    min-width: 6.5rem;
+    height: 2.25rem;
+    padding-inline: 0.875rem;
+  }
+  .mac-glass .settings-page {
+    padding-block-start: 1rem;
+  }
+  .mac-glass .app-shell .agent-chat-toolbar {
+    height: 4rem;
+    font-size: 1rem;
+  }
+  .mac-glass .agent-chat-preview {
+    box-shadow: inset 1px 0 color-mix(in srgb, var(--foreground) 10%, transparent);
+  }
+  .mac-glass .agent-chat-preview .mail-chat-heading {
+    display: none;
+  }
+  .mac-glass .agent-chat-preview .chat-scroll > [data-slot="empty"] {
+    padding: 1rem 0.25rem;
+  }
+  .mac-glass .app-shell:has([data-workspace="messages"].workspace-app-bar) .workspace-stage,
+  .mac-glass .app-shell:has([data-workspace="messages"].workspace-app-bar) .workspace-route {
+    height: 100%;
+  }
+  .mac-glass .app-shell:has([data-workspace="messages"].workspace-app-bar) .workspace-route {
+    display: flex;
+    flex-direction: column;
+  }
+}
+
+/* Reading space depends on the actual pane after rail, sidebar, and chat.
+   A narrow Mail pane uses the existing reader and Back action. */
+.mac-glass .mail-page {
+  container: mac-mail / inline-size;
+}
+.mac-glass .mail-thread-row:focus-visible {
+  background: var(--accent);
+  border-bottom-color: var(--foreground);
+}
+.mac-glass .mail-secondary-nav button:focus-visible,
+.mac-glass .week-day-timeline .calendar-timeline-event:focus-visible {
+  border-color: var(--foreground);
+}
+.mac-glass .calendar-timeline-event--compact {
+  container-type: inline-size;
+}
+@container (width < 4rem) {
+  .mac-glass .calendar-timeline-event--compact > strong {
+    display: block;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+  .mac-glass .calendar-timeline-event--compact > :is(span:not([aria-hidden]), small) {
+    display: none;
+  }
+}
+@container mac-mail (width < 641px) {
+  .mac-glass .mail-workspace [data-slot="resizable-panel"] {
+    min-width: 100%;
+    max-width: 100%;
+  }
+  .mac-glass .mail-workspace [data-slot="resizable-handle"],
+  .mac-glass .mail-workspace--list #mail-reader,
+  .mac-glass .mail-workspace--reader #mail-list {
+    /* biome-ignore lint/complexity/noImportantStyles: react-resizable-panels writes display inline. */
+    display: none !important;
+  }
+}
+.mac-glass .key-metrics-grid:has(> :nth-child(3):last-child) {
+  grid-template-columns: repeat(auto-fit, minmax(min(13rem, 100%), 1fr));
+}
+.mac-glass .demo-today-card:has(.today-schedule) .today-section-label h2 {
+  display: none;
+}
+.mac-glass .demo-today-card:has(.today-schedule) .today-section-label {
+  justify-content: flex-start;
+  min-height: 2rem;
+}
+.mac-glass .demo-today-card .today-section-label .today-schedule-toggle {
+  min-height: 2rem;
+}
+.mac-glass .chat-decision-group {
+  gap: 0.5rem;
+}
+.mac-glass .chat-decision-toggle {
+  min-height: 2.25rem;
+  font-size: 0.8125rem;
+  color: var(--muted-foreground);
+}
+.mac-glass [data-chat-decisions] {
+  padding: 0.25rem;
+}
+.mac-glass :is(.chat-composer, .workspace-finder-trigger, .workspace-finder-input) {
+  border-color: transparent;
+  border-radius: 24px;
+}
+.mac-glass .chat-composer {
+  padding-inline-start: 0.625rem;
+}
+.mac-glass .chat-composer > [data-align="block-start"] {
+  grid-column: 1 / -1;
+}
+.mac-glass .workspace-chrome .segmented-control {
+  border-radius: 999px;
+}
+.mac-glass :is(.chat-composer, .workspace-finder-input):focus-within,
+.mac-glass .workspace-rail :focus-visible,
+.mac-glass .workspace-app-bar button:focus-visible {
+  outline: 2px solid var(--foreground);
+  outline-offset: 1px;
+}
+
+/* Keep the original hit rectangle and accessible name. The native bezel
+   supplies all visible ink only while it covers an enabled, unobscured action. */
+.mac-glass .floating-actions:has([data-mac-action]) {
+  background: transparent;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  gap: 0.5rem;
+}
+.mac-glass .floating-actions .floating-actions__button[data-mac-action] {
+  width: auto;
+  min-width: 4.5rem;
+  padding-inline: 1.125rem;
+  height: 2.5rem;
+  color: var(--primary-foreground);
+  background: var(--primary);
+  font-weight: 600;
+}
+.mac-glass .floating-actions:has([data-mac-action]) button:not([data-mac-action]) {
+  background: var(--secondary);
+  color: var(--foreground);
+}
+.mac-glass
+  :is([data-slot="dialog-footer"], [data-responsive-slot="footer"])
+  button[data-size="default"] {
+  min-height: 2.25rem;
+}
+html.mac-glass
+  :is(.floating-actions, [data-slot="dialog-footer"], [data-responsive-slot="footer"])
+  button[data-slot="button"][data-mac-covered] {
+  color: transparent;
+  background: transparent;
+  border-color: transparent;
+  box-shadow: none;
+  transition: none;
+}

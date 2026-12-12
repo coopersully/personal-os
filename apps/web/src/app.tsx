@@ -8,6 +8,7 @@ import {
   DayTimeline,
   formatTimelineClock,
   localDateTimeAt,
+  minimumWeekDayWidth,
   positionTimelineEvents,
   TimelineAxis,
   type TimelineEventLayout,
@@ -17,6 +18,7 @@ import {
 } from "./features/calendar/day-timeline.js";
 import { calendarEventColorStyle } from "./features/calendar/event-color.js";
 import { useCalendarOccurrenceUpdate } from "./features/calendar/occurrence-update.js";
+import { hasGlass, showGlassMenu } from "./features/desktop/glass.js";
 import { LoginDestination } from "./features/public-site/login-destination";
 import { GoalProgressEditor } from "./features/settings/goal-progress-editor.js";
 import { RecordDateEditor } from "./features/settings/record-date-editor";
@@ -170,6 +172,7 @@ import {
   MonitorIcon,
   MoonIcon,
   PaintBrushIcon,
+  PanelLeftIcon,
   PauseIcon,
   PinIcon,
   PlayIcon,
@@ -452,7 +455,13 @@ import { timeToMinute } from "./time.js";
 
 type Editor =
   | { kind: "calendar" }
-  | { draft?: EventDraft; event?: CalendarEvent; kind: "event"; mode?: "details" | "edit" }
+  | {
+      draft?: EventDraft;
+      event?: CalendarEvent;
+      kind: "event";
+      mode?: "details" | "edit";
+      opener?: HTMLButtonElement;
+    }
   | { kind: "reminder"; reminder?: Reminder }
   | { kind: "task"; task?: Task; placement?: { listId: string; projectId: string | null } }
   | null;
@@ -1458,7 +1467,9 @@ function AuthenticatedApp({ user }: { user: User }) {
       normalized === collapsedSidebarWidth &&
       document.getElementById("app-sidebar")?.contains(document.activeElement)
     ) {
-      document.querySelector<HTMLElement>('[aria-controls="app-sidebar"]')?.focus();
+      document
+        .querySelector<HTMLElement>('.sidebar-collapse-handle[aria-controls="app-sidebar"]')
+        ?.focus();
     }
     setSidebarWidth(normalized);
     if (persist) persistSidebarWidth(normalized);
@@ -1479,7 +1490,14 @@ function AuthenticatedApp({ user }: { user: User }) {
         data-rail-collapsed={!isMobileWorkspaceDock && railCollapsed ? "true" : undefined}
         data-sidebar-state={!isMobileWorkspaceDock && sidebarMode ? sidebarState : undefined}
         style={
-          sidebarMode ? ({ "--sidebar-width": `${sidebarWidth}px` } as CSSProperties) : undefined
+          sidebarMode
+            ? ({
+                "--sidebar-width":
+                  sidebarState === "expanded"
+                    ? "var(--sidebar-expanded-width)"
+                    : `${sidebarWidth}px`,
+              } as CSSProperties)
+            : undefined
         }
       >
         <a className="skip-link" href="#main-content">
@@ -1543,6 +1561,23 @@ function AuthenticatedApp({ user }: { user: User }) {
               <span className="truncate text-sm font-semibold">
                 {sidebarMode === "settings" ? "Settings" : activeWorkspace?.label}
               </span>
+              {hasGlass() && !(railCollapsed && sidebarState === "collapsed") && (
+                <ActionButton
+                  size="icon-sm"
+                  variant="ghost"
+                  aria-label={sidebarState === "expanded" ? "Collapse sidebar" : "Expand sidebar"}
+                  aria-controls="app-sidebar"
+                  aria-expanded={sidebarState === "expanded"}
+                  onClick={() =>
+                    updateSidebarWidth(
+                      sidebarState === "expanded" ? collapsedSidebarWidth : defaultSidebarWidth,
+                      true,
+                    )
+                  }
+                >
+                  <PanelLeftIcon aria-hidden="true" />
+                </ActionButton>
+              )}
             </ShadcnSidebarHeader>
             <ShadcnSidebarContent
               className={`sidebar__content${sidebarMode ? " sidebar__content--context" : " sidebar__content--app"}`}
@@ -1705,7 +1740,6 @@ function AuthenticatedApp({ user }: { user: User }) {
                 todayBrief={todayBrief.data}
                 togglePin={togglePin}
                 user={user}
-                weather={weather.data}
               />
             )
           }
@@ -2189,7 +2223,6 @@ function WorkspaceAppBarForRoute({
   todayBrief,
   togglePin,
   user,
-  weather,
   workspaceSwitcher,
 }: {
   actionsRef: (element: HTMLDivElement | null) => void;
@@ -2201,7 +2234,6 @@ function WorkspaceAppBarForRoute({
   todayBrief: DailyBrief | undefined;
   togglePin: () => void;
   user: User;
-  weather: WeatherSnapshot | undefined;
   workspaceSwitcher: ReactNode;
 }) {
   const handleSearchAction = useWorkspaceSearchAction(setEditor);
@@ -2266,9 +2298,7 @@ function WorkspaceAppBarForRoute({
         search={<WorkspaceFinder workspace="mail" onAction={handleSearchAction} />}
       />
     ) : workspace === "finances" ? (
-      <>
-        <WorkspaceFinder workspace="finances" onAction={handleSearchAction} />
-      </>
+      <WorkspaceFinder workspace="finances" onAction={handleSearchAction} />
     ) : null;
 
   return (
@@ -2277,24 +2307,22 @@ function WorkspaceAppBarForRoute({
         actionsRef={actionsRef}
         compact={isMessages}
         actions={
-          <>
-            {"__TAURI_INTERNALS__" in window && (
-              <Tooltip>
-                <TooltipTrigger asChild>
-                  <ShadcnButton
-                    aria-label="Keep window on top"
-                    aria-pressed={pinned}
-                    onClick={togglePin}
-                    size="icon"
-                    variant={pinned ? "secondary" : "ghost"}
-                  >
-                    <PinIcon aria-hidden="true" weight={pinned ? "Filled" : "Outline"} />
-                  </ShadcnButton>
-                </TooltipTrigger>
-                <TooltipContent side="bottom">Keep window on top</TooltipContent>
-              </Tooltip>
-            )}
-          </>
+          "__TAURI_INTERNALS__" in window && (
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <ShadcnButton
+                  aria-label="Keep window on top"
+                  aria-pressed={pinned}
+                  onClick={togglePin}
+                  size="icon"
+                  variant={pinned ? "secondary" : "ghost"}
+                >
+                  <PinIcon aria-hidden="true" weight={pinned ? "Filled" : "Outline"} />
+                </ShadcnButton>
+              </TooltipTrigger>
+              <TooltipContent side="bottom">Keep window on top</TooltipContent>
+            </Tooltip>
+          )
         }
         attention={
           isSpatialCalendar ? (
@@ -2336,6 +2364,7 @@ function WorkspaceRail({
   user: User;
   weather: WeatherSnapshot | undefined;
 }) {
+  const navigate = useNavigate();
   const owner = navigationOwnerForLocation(pathname);
   return (
     <nav aria-label="Workspace navigation" className="workspace-rail" id="workspace-rail">
@@ -2372,6 +2401,24 @@ function WorkspaceRail({
         })}
       </div>
       <div className="workspace-rail__settings flex flex-col gap-2">
+        {hasGlass() && (
+          <ActionButton
+            className="mac-account"
+            size="icon"
+            variant="secondary"
+            aria-label="Account menu"
+            aria-haspopup="menu"
+            onClick={(event) =>
+              void showGlassMenu(event.currentTarget, [
+                { label: "Profile", run: () => navigate(settingsPath("profile")) },
+                { label: "Connections", run: () => navigate(settingsPath("connections")) },
+                { label: "Security", run: () => navigate(settingsPath("security")) },
+              ])
+            }
+          >
+            {user.email.slice(0, 1).toUpperCase()}
+          </ActionButton>
+        )}
         <Tooltip>
           <TooltipTrigger asChild>
             <ShadcnButton
@@ -2441,6 +2488,43 @@ function WorkspaceSwitcher({
       ? todayWeatherIcon(currentWeather, user.planningTimezone)
       : (workspace?.icon ?? GridIcon);
 
+  const navigate = useNavigate();
+  if (hasGlass()) {
+    const go = (path: string) => () => {
+      onNavigate();
+      navigate(path);
+    };
+    return (
+      <ActionButton
+        aria-label="Switch workspace"
+        aria-haspopup="menu"
+        className="sidebar__workspace-trigger workspace-navigation-item"
+        data-compact={compact || undefined}
+        size={compact ? "icon" : "default"}
+        variant="secondary"
+        onClick={(event) =>
+          void showGlassMenu(event.currentTarget, [
+            ...workspaceShortcuts.map(({ label, path, id }) => ({
+              label,
+              active: workspace?.id === id,
+              run: go(path),
+            })),
+            null,
+            { label: "Messages", active: pathname === "/messages", run: go("/messages") },
+            { label: "Settings", active: isSettings, run: go("/settings") },
+            null,
+            ...workspaceShortcuts
+              .filter((item) => item.id !== "today")
+              .map(({ label, id }) => ({ label: `${label} settings`, run: go(settingsPath(id)) })),
+            ...(onShowRail ? [null, { label: "Show workspace rail", run: onShowRail }] : []),
+          ])
+        }
+      >
+        <CurrentWorkspaceIcon aria-hidden="true" weight="Filled" />
+        {!compact && section}
+      </ActionButton>
+    );
+  }
   return (
     <ShadcnSidebarMenu>
       <ShadcnSidebarMenuItem>
@@ -2630,7 +2714,7 @@ function TodayPage({
 }) {
   const mobile = useMediaQuery("(max-width: 767px)");
   const [scheduleExpanded, setScheduleExpanded] = useState<boolean | null>(null);
-  const expanded = scheduleExpanded ?? !mobile;
+  const expanded = scheduleExpanded ?? (!mobile && !hasGlass());
   if (brief.isError && !brief.data)
     return <InlineError error={brief.error} retry={brief.refetch} />;
   if (brief.isPending || !brief.data) return <PageLoading workspace="today" />;
@@ -3262,7 +3346,10 @@ function CalendarPage({
   const [currentTime, setCurrentTime] = useState(() => new Date());
   const [draggedEventId, setDraggedEventId] = useState<string | null>(null);
   const [dragPreview, setDragPreview] = useState<CalendarDropPreview | null>(null);
-  const [inspectedEvent, setInspectedEvent] = useState<CalendarEvent | null>(null);
+  const [inspection, setInspection] = useState<{
+    event: CalendarEvent;
+    opener: HTMLButtonElement | null;
+  } | null>(null);
   const [floatingDraft, setFloatingDraft] = useState<EventDraft | null>(null);
   const initializedFollow = useRef(false);
   const requestedView = searchParams.get("view");
@@ -3384,7 +3471,7 @@ function CalendarPage({
   useEffect(() => {
     const selected = visibleLinkedEvent ?? linkedEvent.data;
     if (!requestedEventId || !selected) return;
-    setInspectedEvent(selected);
+    setInspection({ event: selected, opener: null });
     setSearchParams(
       (current) => {
         const next = new URLSearchParams(current);
@@ -3448,7 +3535,10 @@ function CalendarPage({
   };
   const setCalendarEditor = (nextEditor: Editor) => {
     if (nextEditor?.kind === "event" && nextEditor.event && nextEditor.mode !== "edit") {
-      setInspectedEvent(nextEditor.event);
+      setInspection({
+        event: nextEditor.event,
+        opener: hasGlass() ? (nextEditor.opener ?? null) : null,
+      });
       return;
     }
     setEditor(nextEditor);
@@ -3557,16 +3647,17 @@ function CalendarPage({
           events={events.data ?? []}
           {...(floatingDraft ? { draft: floatingDraft } : {})}
           eventDetails={
-            inspectedEvent ? (
+            inspection ? (
               <EventInspector
                 calendars={calendars.data ?? []}
-                close={() => setInspectedEvent(null)}
+                close={() => setInspection(null)}
                 edit={() => {
-                  setInspectedEvent(null);
-                  setEditor({ event: inspectedEvent, kind: "event", mode: "edit" });
+                  setInspection(null);
+                  setEditor({ event: inspection.event, kind: "event", mode: "edit" });
                 }}
-                event={inspectedEvent}
-                key={inspectedEvent.id}
+                event={inspection.event}
+                key={inspection.event.id}
+                opener={inspection.opener}
                 presentation="floating"
                 user={user}
               />
@@ -4006,6 +4097,11 @@ function WeekCalendarView({
       ),
     [days, eventsByDay, timeZone],
   );
+  const dayWidth = useMemo(
+    () => (hasGlass() ? minimumWeekDayWidth(layoutsByDay.values()) : 80),
+    [layoutsByDay],
+  );
+  const gridTemplateColumns = `var(--calendar-time-gutter-width) repeat(${days.length}, minmax(${dayWidth}px, 1fr))`;
   const weekEvents = useMemo(
     () =>
       Array.from(
@@ -4076,8 +4172,8 @@ function WeekCalendarView({
       <div
         className="week-calendar-grid"
         style={{
-          gridTemplateColumns: `var(--calendar-time-gutter-width) repeat(${days.length}, minmax(80px, 1fr))`,
-          minWidth: `calc(var(--calendar-time-gutter-width) + ${days.length * 80}px)`,
+          gridTemplateColumns,
+          minWidth: `calc(var(--calendar-time-gutter-width) + ${days.length * dayWidth}px)`,
         }}
       >
         <WorkspaceSecondaryAppBar
@@ -4087,9 +4183,7 @@ function WeekCalendarView({
         >
           <WorkspaceSecondaryAppBarContent
             className="calendar-secondary-app-bar__week-grid"
-            style={{
-              gridTemplateColumns: `var(--calendar-time-gutter-width) repeat(${days.length}, minmax(80px, 1fr))`,
-            }}
+            style={{ gridTemplateColumns }}
           >
             <div data-calendar-axis="corner" className="week-time-corner">
               All day
@@ -4593,7 +4687,7 @@ function TimelineEventItem({
       compact={compact}
       isDragging={draggedEventId === layout.event.id}
       layout={layout}
-      onEdit={() => setEditor({ event: layout.event, kind: "event" })}
+      onEdit={(opener) => setEditor({ event: layout.event, kind: "event", opener })}
       onDragEnd={onDragEnd}
       setDraggedEventId={setDraggedEventId}
       timeZone={timeZone}
@@ -4623,7 +4717,7 @@ function TimelineEvent({
   calendar: Calendar | undefined;
   compact?: boolean;
   layout: TimelineEventLayout;
-  onEdit: () => void;
+  onEdit: (opener: HTMLButtonElement) => void;
   onDragEnd: () => void;
   orbit?: {
     clusterEndMinute: number;
@@ -4638,6 +4732,8 @@ function TimelineEvent({
   topOffsetMinute?: number;
 } & Omit<ComponentProps<"button">, "onDragEnd">) {
   const { column, endMinute, event, startMinute } = layout;
+  const preview = compact && layout.columns > 1 && hasGlass();
+  const lane = timelineLaneStyle(column, layout.columns, preview && layout.columns >= 3);
   const writable = calendar?.isWritable ?? false;
   const [moveBlocked, setMoveBlocked] = useState(false);
   const blockedHoldTriggered = useRef(false);
@@ -4689,6 +4785,7 @@ function TimelineEvent({
     <CalendarEventContextMenu
       blockedMessage={blockedMessage}
       blockedOpen={moveBlocked}
+      preview={preview}
       calendar={calendar}
       event={event}
       timeZone={timeZone}
@@ -4707,7 +4804,7 @@ function TimelineEvent({
             clickEvent.stopPropagation();
             return;
           }
-          onEdit();
+          onEdit(clickEvent.currentTarget);
         }}
         onPointerCancel={clearBlockedHoldTimer}
         onPointerDown={() => {
@@ -4725,11 +4822,11 @@ function TimelineEvent({
             "--calendar-event-height": `${Math.max(minuteToTimelinePixels(endMinute - startMinute), 18)}px`,
             "--calendar-event-left": orbit
               ? `calc(${(column / laneCount) * 100}% + ${2 + stackInset}px)`
-              : timelineLaneStyle(column, layout.columns).left,
+              : lane.left,
             "--calendar-event-top": `${minuteToTimelinePixels(startMinute - topOffsetMinute)}px`,
             "--calendar-event-width": orbit
               ? `calc(${100 / laneCount}% - ${4 + stackInset}px)`
-              : timelineLaneStyle(column, layout.columns).width,
+              : lane.width,
             "--overlap-orbit-rotation": `${orbitPoint?.rotation ?? 0}deg`,
             "--overlap-orbit-width": compact
               ? `clamp(88px, calc(100% - ${Math.abs(orbitPoint?.x ?? 0) * 2 + 6}px), 160px)`
@@ -4740,7 +4837,11 @@ function TimelineEvent({
           } as CSSProperties
         }
         title={
-          writable && allowDrag ? "Drag to reschedule · Open for precise editing" : "Open event"
+          preview
+            ? undefined
+            : writable && allowDrag
+              ? "Drag to reschedule · Open for precise editing"
+              : "Open event"
         }
         type="button"
         {...buttonProps}
@@ -4861,6 +4962,7 @@ function parseClipboardCalendarEvent(value: string): CalendarEvent | undefined {
 function CalendarEventContextMenu({
   blockedMessage,
   blockedOpen = false,
+  preview = false,
   calendar,
   children,
   event,
@@ -4868,6 +4970,7 @@ function CalendarEventContextMenu({
 }: {
   blockedMessage?: string;
   blockedOpen?: boolean;
+  preview?: boolean;
   calendar: Calendar | undefined;
   children: ReactNode;
   event: CalendarEvent;
@@ -4875,6 +4978,7 @@ function CalendarEventContextMenu({
 }) {
   const { confirm, confirmation } = useConfirmAction();
   const triggerRef = useRef<HTMLButtonElement>(null);
+  const [previewOpen, setPreviewOpen] = useState(false);
   const queryClient = useQueryClient();
   const canCopy = typeof navigator.clipboard?.writeText === "function";
   const calendars = useQuery({ queryFn: api.listCalendars, queryKey: ["calendars"] });
@@ -4942,10 +5046,29 @@ function CalendarEventContextMenu({
     <>
       <ContextMenu>
         {blockedMessage ? (
-          <Tooltip open={blockedOpen}>
+          <Tooltip
+            open={blockedOpen || (preview && previewOpen)}
+            {...(preview ? { onOpenChange: setPreviewOpen } : {})}
+          >
             <TooltipTrigger asChild>{trigger}</TooltipTrigger>
-            <TooltipContent className="calendar-move-blocked-tooltip" side="top">
-              {blockedMessage}
+            <TooltipContent
+              className={
+                blockedOpen
+                  ? "calendar-move-blocked-tooltip"
+                  : "max-w-xs flex-col items-start gap-1"
+              }
+              side="top"
+            >
+              {blockedOpen || !preview ? (
+                blockedMessage
+              ) : (
+                <>
+                  <strong data-user-content className="wrap-anywhere">
+                    {event.title}
+                  </strong>
+                  <span>{formatTimelineTimeRange(event, timeZone)}</span>
+                </>
+              )}
             </TooltipContent>
           </Tooltip>
         ) : (
@@ -5118,7 +5241,9 @@ function CalendarAllDayEvents({
             aria-label={`All day ${layout.event.title}, ${accessibleDate}`}
             className="week-all-day-event"
             key={layout.event.id}
-            onClick={() => setEditor({ event: layout.event, kind: "event" })}
+            onClick={({ currentTarget: opener }) =>
+              setEditor({ event: layout.event, kind: "event", opener })
+            }
             style={
               {
                 ...eventStyle,
@@ -5256,7 +5381,9 @@ function MonthCalendarView({
                     onDragStart={(dragEvent) =>
                       startCalendarDrag(dragEvent, event, setDraggedEventId)
                     }
-                    onClick={() => setEditor({ event, kind: "event" })}
+                    onClick={({ currentTarget: opener }) =>
+                      setEditor({ event, kind: "event", opener })
+                    }
                     style={calendarEventColorStyle(calendarsById.get(event.calendarId)?.color)}
                     type="button"
                   >
@@ -9198,6 +9325,7 @@ function EventInspector({
   close,
   edit,
   event,
+  opener,
   presentation = "sheet",
   user,
 }: {
@@ -9205,6 +9333,7 @@ function EventInspector({
   close: () => void;
   edit: () => void;
   event: CalendarEvent;
+  opener?: HTMLButtonElement | null;
   presentation?: "floating" | "sheet";
   user: User;
 }) {
@@ -9504,6 +9633,12 @@ function EventInspector({
     <ResponsiveDialog open onOpenChange={(open) => !open && close()}>
       <ResponsiveDialogContent
         className="event-details-dialog sm:max-w-lg"
+        onCloseAutoFocus={(dismissal) => {
+          // An edit dialog may already own focus, or the event may have disappeared.
+          if (!opener?.isConnected || document.activeElement !== document.body) return;
+          dismissal.preventDefault();
+          opener.focus();
+        }}
         showCloseButton={false}
         aria-describedby={undefined}
       >

@@ -78,6 +78,73 @@ for (const width of [390, 1100, 1440]) {
         });
       });
     });
+    if (width === 1100) {
+      test.describe("Mac keyboard navigation", () => {
+        test.beforeEach(async ({ page }) => {
+          // Decline native drawing so Chromium exercises the Mac layout with web controls.
+          await page.addInitScript(() => {
+            Object.assign(window, {
+              webkit: { messageHandlers: { nohmiGlass: { postMessage: async () => false } } },
+            });
+          });
+          await page.emulateMedia({ reducedMotion: "reduce", contrast: "more" });
+          await logIn(page);
+        });
+
+        test("the sidebar can reopen with the rail hidden", async ({ page }) => {
+          await page.goto("/tasks");
+          await page.getByRole("separator", { name: "Minimize workspace rail" }).press("Home");
+          await expect(page.getByRole("button", { name: "Switch workspace" })).toBeFocused();
+          await page.getByRole("button", { name: "Collapse sidebar" }).press("Enter");
+          const handle = page.getByRole("separator", { name: "Collapse or show sidebar" });
+          await expect(handle).toBeFocused();
+          await expect(handle).toHaveAttribute("aria-valuetext", "Collapsed");
+          await page.keyboard.press("ArrowRight");
+          await expect(handle).toHaveAttribute("aria-valuetext", "Expanded");
+        });
+
+        test("the narrow reader returns focus and restores the split", async ({ page }) => {
+          await page.goto("/mail");
+          const list = page.getByRole("region", { name: "Conversations" });
+          const thread = list.getByRole("button", { name: /Dinner reservation confirmed/ });
+          const split = page.getByRole("separator", { name: "Resize conversation list" });
+          await expect(thread).toBeVisible();
+          await expect(split).toBeVisible();
+          await expect(split).toHaveAttribute("aria-valuenow", "34");
+          await page.getByRole("button", { name: "Open agent chat" }).click();
+          await expect(split).toBeHidden();
+          await thread.press("Enter");
+          await expect(list).toBeHidden();
+          await expect(page.getByRole("button", { name: "Back to conversations" })).toBeFocused();
+          await page.keyboard.press("Enter");
+          await expect(thread).toBeFocused();
+          await page.getByRole("button", { name: "Hide agent chat" }).click();
+          await expect(split).toBeVisible();
+          await expect(split).toHaveAttribute("aria-valuenow", "34");
+        });
+
+        test("a crowded week keeps appointments and search reachable", async ({ page }) => {
+          await page.goto("/calendar?follow=0&view=week");
+          const appointment = page.getByRole("button", { name: /Design critique/ });
+          await appointment.scrollIntoViewIfNeeded();
+          await appointment.focus();
+          await expect(page.getByRole("tooltip")).toContainText("Design critique");
+          expect((await appointment.boundingBox())?.width).toBeGreaterThanOrEqual(24);
+          await page.keyboard.press("Escape");
+          await expect(appointment).toBeFocused();
+          await expect(page.getByRole("tooltip")).toBeHidden();
+          await page.keyboard.press("Enter");
+          await expect(page.getByRole("dialog")).toBeVisible();
+          await page.keyboard.press("Escape");
+          await expect(page.getByRole("dialog")).toHaveCount(0);
+          await expect(appointment).toBeFocused();
+          await page.keyboard.press("Tab");
+          await expect(page.getByRole("button", { name: /Roadmap check-in/ })).toBeFocused();
+          await page.keyboard.press("Meta+f");
+          await expect(page.getByRole("combobox", { name: "Search Calendar" })).toBeFocused();
+        });
+      });
+    }
     test("server connection is discoverable and contained", async ({ page }) => {
       await page.goto("/");
       await expect(page.getByRole("button", { name: "Server settings" })).toBeVisible();

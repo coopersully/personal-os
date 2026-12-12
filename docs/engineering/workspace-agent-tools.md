@@ -9803,6 +9803,16 @@ List ledger transactions for investigation, accounting, or audit. Treat cursor a
       "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
       "description": "nohmi object identifier"
     },
+    "accountIds": {
+      "minItems": 1,
+      "maxItems": 50,
+      "type": "array",
+      "items": {
+        "type": "string",
+        "format": "uuid",
+        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+      }
+    },
     "budgetId": {
       "type": "string",
       "format": "uuid",
@@ -9815,8 +9825,58 @@ List ledger transactions for investigation, accounting, or audit. Treat cursor a
       "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
       "description": "nohmi object identifier"
     },
+    "categoryIds": {
+      "minItems": 1,
+      "maxItems": 50,
+      "type": "array",
+      "items": {
+        "type": "string",
+        "format": "uuid",
+        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+      }
+    },
+    "merchantIds": {
+      "minItems": 1,
+      "maxItems": 50,
+      "type": "array",
+      "items": {
+        "type": "string",
+        "format": "uuid",
+        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+      }
+    },
+    "uncategorized": {
+      "description": "Include uncategorized rows alongside any categoryIds.",
+      "type": "boolean"
+    },
+    "flow": {
+      "type": "string",
+      "enum": [
+        "in",
+        "out",
+        "transfer"
+      ]
+    },
+    "minAmount": {
+      "description": "Inclusive minimum magnitude in dollars before splits.",
+      "type": "number",
+      "minimum": 0,
+      "maximum": 100000000,
+      "multipleOf": 0.01
+    },
+    "maxAmount": {
+      "description": "Inclusive maximum magnitude in dollars before splits.",
+      "type": "number",
+      "minimum": 0,
+      "maximum": 100000000,
+      "multipleOf": 0.01
+    },
+    "hasNotes": {
+      "type": "boolean"
+    },
     "cursor": {
       "type": "string",
+      "minLength": 1,
       "maxLength": 600
     },
     "from": {

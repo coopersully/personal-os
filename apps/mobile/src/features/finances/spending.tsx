@@ -15,7 +15,8 @@ import { ActivityIndicator, Alert, TextInput, View } from "react-native";
 import { toast } from "sonner-native";
 import { FilterChip } from "../../components/filter-chip";
 import { EntityPicker } from "../../components/forms/entity-picker";
-import { Action, Actions } from "../../components/forms/form-rows";
+import { EnumChoice } from "../../components/forms/enum-choice";
+import { Action, Actions, Group } from "../../components/forms/form-rows";
 import { SettingsAccentProvider } from "../../components/settings-accent";
 import { radius, spacing, useTheme, workspaceColor } from "../../theme";
 import { categoryIcon, categoryLabel } from "./category-presentation";
@@ -40,8 +41,8 @@ import {
 import { selectionLimit, useBulkCategorize } from "./transaction-bulk";
 import { ExportTransactions } from "./transaction-export";
 import {
+  activeFilters,
   defaultTransactionView,
-  reviewLabel,
   sortSummary,
   TransactionFilters,
   transactionViewQuery,
@@ -129,7 +130,12 @@ export function Transactions({
     ["categories"],
     (api) => api.getFinanceCategories(),
     // A budget-scoped list has no category filter, so it reads categories only to categorize.
-    !reference && (categorizing || (!budgetId && (filtering || view.categoryId !== null))),
+    !reference && (categorizing || (!budgetId && (filtering || view.categoryIds.length > 0))),
+  );
+  const accounts = useFinanceRead(
+    ["accounts", "filter-names"],
+    async (api) => (await api.listFinanceAccounts()).accounts,
+    !reference && !accountId && (filtering || view.accountIds.length > 0),
   );
   const rows = query.data?.pages.flatMap((page) => page.items) ?? [];
   const firstPage = query.data?.pages[0];
@@ -178,8 +184,18 @@ export function Transactions({
       }
       return [...current, id];
     });
-  const activeCategory = categories.data?.find((item) => item.id === view.categoryId);
-  const activeCount = (view.categoryId && !budgetId ? 1 : 0) + (view.review === "all" ? 0 : 1);
+  const chips = activeFilters(
+    view,
+    {
+      account: (id) => accounts.data?.find((item) => item.id === id)?.name ?? "Account",
+      category: (id) => {
+        const category = categories.data?.find((item) => item.id === id);
+        return category ? categoryLabel(category.name) : "Category";
+      },
+    },
+    !budgetId,
+  );
+  const activeCount = chips.length;
   const sorted = view.sortBy !== "date" || view.sortDirection !== "desc";
   const accent = workspaceColor(t, "finances");
   return (
@@ -205,22 +221,15 @@ export function Transactions({
           )}
           {(activeCount > 0 || sorted) && (
             <View style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing.sm }}>
-              {view.categoryId && !budgetId && (
+              {chips.map((chip) => (
                 <FilterChip
+                  key={chip.key}
                   selected
                   color={accent}
-                  label={`Category: ${activeCategory ? categoryLabel(activeCategory.name) : "selected"}`}
-                  onPress={() => setView({ ...view, categoryId: null })}
+                  label={chip.label}
+                  onPress={() => setView({ ...view, ...chip.clear })}
                 />
-              )}
-              {view.review !== "all" && (
-                <FilterChip
-                  selected
-                  color={accent}
-                  label={reviewLabel(view.review)}
-                  onPress={() => setView({ ...view, review: "all" })}
-                />
-              )}
+              ))}
               {sorted && (
                 <FilterChip
                   selected
@@ -285,7 +294,9 @@ export function Transactions({
             <TransactionFilters
               view={view}
               categories={categories}
+              accounts={accounts}
               withCategory={!budgetId}
+              withAccounts={!accountId}
               onChange={setView}
               onClose={() => setFiltering(false)}
             />
@@ -392,9 +403,9 @@ export function Transactions({
 }
 const periodLabels = {
   today: "Today",
-  week: "Week",
-  month: "Month",
-  custom: "Custom",
+  week: "This week",
+  month: "This month",
+  custom: "Custom dates",
 } as const satisfies Record<SpendingPeriod, string>;
 const periods = Object.keys(periodLabels) as SpendingPeriod[];
 const viewLabels = { list: "List", trends: "Trends", rhythm: "Rhythm" } as const;
@@ -525,16 +536,23 @@ export function FinanceSpendingScreen() {
           router.setParams({ mode: next });
         }}
       />
-      <Segments
-        value={periodLabels[period]}
-        options={periods.map((item) => periodLabels[item])}
-        onChange={(next) => {
-          const value = periods.find((item) => periodLabels[item] === next) ?? "week";
-          setChosen(value);
-          router.setParams({ period: value });
-          setEvidence(null);
-        }}
-      />
+      {/* The period is a menu: one choice that frames everything below it. */}
+      <SettingsAccentProvider workspace="finances">
+        <Group>
+          <EnumChoice
+            label="Period"
+            icon="calendar"
+            value={period}
+            options={periods.map((item) => ({ value: item, label: periodLabels[item] }))}
+            onChange={(next) => {
+              const value = isPeriod(next) ? next : "week";
+              setChosen(value);
+              router.setParams({ period: value });
+              setEvidence(null);
+            }}
+          />
+        </Group>
+      </SettingsAccentProvider>
       {period === "custom" && dates && (
         <CustomRange
           from={dates.from}
@@ -613,6 +631,7 @@ export function FinanceSpendingScreen() {
                     />
                   ) : (
                     <SpendingList
+                      key={JSON.stringify(request)}
                       dashboard={query.data}
                       from={request.scope.from}
                       through={request.scope.through}

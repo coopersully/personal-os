@@ -25,6 +25,7 @@ import type {
 import {
   type FinanceStatus,
   financeStatusSchema,
+  financeTransactionQuerySchema,
   type MaintenanceRun,
   maintenanceRunSchema,
 } from "@personal-os/domain";
@@ -1956,6 +1957,34 @@ describe("Personal OS API client", () => {
     await expect(api.updateFinanceRecurringObligation(id, { status: "active" })).resolves.toEqual(
       needsInput,
     );
+  });
+
+  it("round-trips transaction filters and the cursor through the HTTP query", async () => {
+    const filters = {
+      accountIds: [accountId, id],
+      categoryIds: [id],
+      merchantIds: [accountId],
+      uncategorized: true,
+      minAmount: 0,
+      maxAmount: 12.34,
+      hasNotes: false,
+      flow: "out" as const,
+      cursor: "next+page=",
+      limit: 100,
+    };
+    const api = createApiClient({
+      baseUrl: "https://api.example.com",
+      fetch: async (input) => {
+        const url = new URL(String(input));
+        expect(url.pathname).toBe("/v1/finances/transactions");
+        expect(url.searchParams.get("accountIds")).toBe([accountId, id].join(","));
+        expect(
+          financeTransactionQuerySchema.parse(Object.fromEntries(url.searchParams)),
+        ).toMatchObject(filters);
+        return json({ items: [], nextCursor: null });
+      },
+    });
+    await api.listFinanceTransactions(filters);
   });
 
   it("targets exact Finance reads without losing the bounded limit", async () => {

@@ -1200,17 +1200,53 @@ export const financeGuidedSetupContextSchema = z.object({
 });
 export type FinanceGuidedSetupContext = z.infer<typeof financeGuidedSetupContextSchema>;
 
+const queryFlagSchema = z.union([
+  z.boolean(),
+  z.enum(["true", "false"]).transform((value) => value === "true"),
+]);
+export const transactionSelectionLimit = 50;
+export const transactionAmountLimit = 100_000_000;
+export const transactionIdsSchema = z.array(idSchema).min(1).max(transactionSelectionLimit);
+export const transactionAmountSchema = z
+  .number()
+  .min(0)
+  .max(transactionAmountLimit)
+  .multipleOf(0.01);
+const queryAmountSchema = z.preprocess(
+  (value) =>
+    typeof value === "string" && /^(?:\d+(?:\.\d{1,2})?|\.\d{1,2})$/.test(value)
+      ? Number(value)
+      : value,
+  transactionAmountSchema,
+);
+/** HTTP uses comma-separated IDs. Typed callers pass arrays. */
+const queryIdListSchema = z.preprocess(
+  (value) => (typeof value === "string" ? value.split(",") : value),
+  transactionIdsSchema,
+);
+/** Money in, money out or moves between your own accounts. */
+export const financeTransactionFlowSchema = z.enum(["in", "out", "transfer"]);
+export type FinanceTransactionFlow = z.infer<typeof financeTransactionFlowSchema>;
+
 export const financeTransactionQuerySchema = z.object({
   budgetId: idSchema.optional(),
+  accountIds: queryIdListSchema.optional(),
+  categoryIds: queryIdListSchema.optional(),
+  merchantIds: queryIdListSchema.optional(),
+  /** Only transactions without a category; combines with `categoryIds` as either. */
+  uncategorized: queryFlagSchema.optional(),
+  flow: financeTransactionFlowSchema.optional(),
+  /** Inclusive bounds on what was paid or received, in dollars, before splits. */
+  minAmount: queryAmountSchema.optional(),
+  maxAmount: queryAmountSchema.optional(),
+  hasNotes: queryFlagSchema.optional(),
   search: z.string().trim().min(1).max(160).optional(),
   accountId: idSchema.optional(),
   categoryId: idSchema.optional(),
   cursor: z.string().min(1).max(600).optional(),
   from: z.iso.date().optional(),
   limit: z.coerce.number().int().min(1).max(200).default(50),
-  pending: z
-    .union([z.boolean(), z.enum(["true", "false"]).transform((value) => value === "true")])
-    .optional(),
+  pending: queryFlagSchema.optional(),
   review: z.enum(["all", "needs_review", "resolved"]).default("all"),
   sortBy: z.enum(["amount", "date", "merchant"]).default("date"),
   sortDirection: z.enum(["asc", "desc"]).default("desc"),

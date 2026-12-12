@@ -2463,6 +2463,39 @@ describe("finance agent contracts", () => {
   it("parses explicit Finance pending query booleans without truthy string coercion", () => {
     expect(financeTransactionQuerySchema.parse({ pending: "false" }).pending).toBe(false);
     expect(financeTransactionQuerySchema.parse({ pending: "true" }).pending).toBe(true);
+    const a = "6f9619ff-8b86-4d01-b42d-00cf4fc964ff";
+    const b = "7f9619ff-8b86-4d01-b42d-00cf4fc964ff";
+    expect(
+      financeTransactionQuerySchema.parse({
+        accountIds: `${a},${b}`,
+        categoryIds: [a],
+        flow: "out",
+        hasNotes: "false",
+        maxAmount: "40.5",
+        minAmount: "0",
+        uncategorized: "true",
+      }),
+    ).toMatchObject({
+      accountIds: [a, b],
+      categoryIds: [a],
+      flow: "out",
+      hasNotes: false,
+      maxAmount: 40.5,
+      minAmount: 0,
+      uncategorized: true,
+    });
+    for (const accountIds of ["", `${a},`, Array(51).fill(a)]) {
+      expect(financeTransactionQuerySchema.safeParse({ accountIds }).success).toBe(false);
+    }
+    expect(
+      financeTransactionQuerySchema.parse({ accountIds: Array(50).fill(a), maxAmount: ".50" })
+        .maxAmount,
+    ).toBe(0.5);
+    for (const minAmount of ["", " ", "1,50", "0.001", 0.001, 100000001, null]) {
+      expect(financeTransactionQuerySchema.safeParse({ minAmount }).success).toBe(false);
+    }
+    expect(financeTransactionQuerySchema.safeParse({ flow: "sideways" }).success).toBe(false);
+    expect(financeTransactionQuerySchema.safeParse({ minAmount: "-1" }).success).toBe(false);
   });
 });
 

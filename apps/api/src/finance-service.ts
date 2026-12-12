@@ -127,6 +127,7 @@ import {
   lte,
   ne,
   or,
+  type SQL,
   sql,
 } from "drizzle-orm";
 import { auditValues } from "./audit.js";
@@ -351,6 +352,64 @@ type TransactionCursor = {
 };
 type TransactionListQuery = Omit<FinanceTransactionQuery, "sortBy" | "sortDirection"> &
   Partial<Pick<FinanceTransactionQuery, "sortBy" | "sortDirection">>;
+
+/** The record filters of a transaction list; budget scope, search, paging and sort stay separate. */
+function transactionFilterConditions(
+  query: Pick<
+    FinanceTransactionQuery,
+    | "accountId"
+    | "accountIds"
+    | "categoryId"
+    | "categoryIds"
+    | "flow"
+    | "hasNotes"
+    | "maxAmount"
+    | "merchantIds"
+    | "minAmount"
+    | "uncategorized"
+  >,
+): SQL[] {
+  const conditions: SQL[] = [];
+  if (
+    query.minAmount !== undefined &&
+    query.maxAmount !== undefined &&
+    query.minAmount > query.maxAmount
+  )
+    throw new AppError("invalid_request", "The smallest amount is larger than the largest.");
+  if (query.accountId) conditions.push(eq(financeTransactions.accountId, query.accountId));
+  if (query.accountIds) conditions.push(inArray(financeTransactions.accountId, query.accountIds));
+  if (query.categoryId) conditions.push(eq(financeTransactions.categoryId, query.categoryId));
+  if (query.categoryIds || query.uncategorized) {
+    const either = or(
+      query.categoryIds ? inArray(financeTransactions.categoryId, query.categoryIds) : undefined,
+      query.uncategorized ? isNull(financeTransactions.categoryId) : undefined,
+    );
+    if (either) conditions.push(either);
+  }
+  if (query.merchantIds)
+    conditions.push(inArray(financeTransactions.merchantId, query.merchantIds));
+  if (query.flow)
+    conditions.push(
+      eq(
+        financeTransactions.direction,
+        query.flow === "in" ? "income" : query.flow === "out" ? "expense" : "transfer",
+      ),
+    );
+  // Whole cents. Compare magnitudes, so a range never depends on how a provider signed it.
+  if (query.minAmount !== undefined)
+    conditions.push(
+      sql`abs(${financeTransactions.amount}::bigint) >= ${Math.round(query.minAmount * 100)}`,
+    );
+  if (query.maxAmount !== undefined)
+    conditions.push(
+      sql`abs(${financeTransactions.amount}::bigint) <= ${Math.round(query.maxAmount * 100)}`,
+    );
+  if (query.hasNotes !== undefined)
+    conditions.push(
+      sql`(coalesce(${financeTransactions.notes}, '') ~ '[^[:space:]]') = ${query.hasNotes}`,
+    );
+  return conditions;
+}
 
 export function categoryGroup(name: string) {
   if (["Income", "Transfers", "Investments"].includes(name)) return "Financial";
@@ -2850,8 +2909,7 @@ export function createFinanceService({
     }
     const sortBy = query.sortBy ?? "date";
     const sortDirection = query.sortDirection ?? "desc";
-    if (query.accountId) conditions.push(eq(financeTransactions.accountId, query.accountId));
-    if (query.categoryId) conditions.push(eq(financeTransactions.categoryId, query.categoryId));
+    for (const condition of transactionFilterConditions(query)) conditions.push(condition);
     if (query.search) {
       const literal = `%${query.search.replace(/[\\%_]/g, "\\$&")}%`;
       const match = or(

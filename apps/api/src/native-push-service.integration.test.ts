@@ -453,7 +453,11 @@ describe.sequential("private native Finance delivery", () => {
     await database.db.delete(sessions).where(eq(sessions.id, String(principal.sessionId)));
     await expect(active.register(principal, input)).rejects.toMatchObject({ code: "unauthorized" });
   });
-  it("resolves a pending agent approval to its current actionable source without exposing private payloads", async () => {
+  it.each([
+    "question",
+    "categorize_transaction",
+  ])("resolves pending %s to the typed actionable source without exposing private payloads", async (actionKind) => {
+    const key = actionKind === "question" ? "question" : "approval";
     const principal = await owner(),
       input = deviceInput(),
       sourceId = randomUUID();
@@ -462,7 +466,7 @@ describe.sequential("private native Finance delivery", () => {
       id: sourceId,
       userId: principal.userId,
       requestingAgentId: randomUUID(),
-      actionKind: "categorize_transaction",
+      actionKind,
       privatePayload: { secret: "must-not-leak" },
       fingerprint: randomUUID(),
       createdAt: clock,
@@ -485,13 +489,18 @@ describe.sequential("private native Finance delivery", () => {
     expect(resolved).toMatchObject({
       destination: "finance_attention",
       detail: {
-        title: "An agent action needs your approval",
+        title:
+          actionKind === "question"
+            ? "A Finance question needs your answer"
+            : "An agent action needs your approval",
         status: "pending",
-        webPath: `/finances/review?approval=${sourceId}`,
-        webUrl: `https://app.example.com/finances/review?approval=${sourceId}`,
+        webPath: `/finances/review?${key}=${sourceId}`,
+        webUrl: `https://app.example.com/finances/review?${key}=${sourceId}`,
       },
     });
-    expect(resolved.detail?.summary).toContain("categorize transaction");
+    expect(resolved.detail?.summary).toContain(
+      actionKind === "question" ? "Answer this question" : "categorize transaction",
+    );
     expect(JSON.stringify(resolved)).not.toContain("must-not-leak");
     const other = await owner();
     await expect(service().resolve(other, push.id, input.installationId)).rejects.toMatchObject({

@@ -8631,6 +8631,23 @@ describe.sequential("finance service", () => {
     expect(streams.map((row) => row.expectedAmount).sort((a, b) => a - b)).toEqual([500, 2500]);
     expect(streams.every((row) => row.displayName === "Shared Payroll")).toBe(true);
     await expect(service.getForecast(userId)).resolves.toMatchObject({ upcomingIncome: null });
+
+    // Historical sources can store a raw provider label, with or without the account suffix.
+    // A refresh must never create a second stream or reactivate a paused provider.
+    for (const [index, stream] of streams.entries()) {
+      await database.db
+        .update(financeIncomeStreams)
+        .set({
+          payer: index ? `SHARED PAYROLL:${stream.accountId}` : " SHARED   PAYROLL ",
+          source: "user",
+          status: index ? "paused" : "active",
+        })
+        .where(eq(financeIncomeStreams.id, stream.id));
+    }
+    await service.refreshCashflowForUser(userId, { type: "all_outstanding" });
+    const refreshed = await service.listIncomeStreams(userId);
+    expect(refreshed.map((row) => row.id).sort()).toEqual(streams.map((row) => row.id).sort());
+    expect(refreshed.find((row) => row.id === streams[1]?.id)?.status).toBe("paused");
   });
 
   it.each([

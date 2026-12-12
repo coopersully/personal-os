@@ -3799,9 +3799,15 @@ export function createFinanceService({
       .where(eq(financeIncomeStreams.userId, userId));
     const sourceKey = (row: PaySource) => {
       if (!row.accountId) return row.payer;
-      if (row.payer.startsWith("manual:"))
-        return `${normalizedMerchant(row.displayName)}:${row.accountId}`;
-      return row.payer.endsWith(`:${row.accountId}`) ? row.payer : `${row.payer}:${row.accountId}`;
+      // Imported payers can retain the bank's original casing and spacing. Normalize
+      // the label like a deposit, never the account id or a manual source identifier.
+      const suffix = `:${row.accountId}`;
+      const label = row.payer.startsWith("manual:")
+        ? row.displayName
+        : row.payer.endsWith(suffix)
+          ? row.payer.slice(0, -suffix.length)
+          : row.payer;
+      return normalizedMerchant(label) + suffix;
     };
     const bySource = new Map<string, PaySource[]>();
     for (const stream of knownPay) {

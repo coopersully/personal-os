@@ -83,3 +83,24 @@ describe("finance CSV parsing", () => {
     expect(() => parseFinanceCsv("paypal", 'Date,Amount\n2026-07-19,"1')).toThrow("never closed");
   });
 });
+
+it("preserves signed transfer evidence and negative PayPal refunds", () => {
+  expect(
+    parseFinanceCsv(
+      "venmo",
+      "Date,Type,Amount (total)\n2026-07-01,Standard Transfer,-20\n2026-07-02,Instant Transfer,+15",
+    ),
+  ).toMatchObject([
+    { direction: "transfer", providerDirection: "expense" },
+    { direction: "transfer", providerDirection: "income" },
+  ]);
+  expect(
+    parseFinanceCsv("paypal", "Date,Type,Net\n2026-07-01,Refund,-20\n2026-07-02,Refund,15"),
+  ).toMatchObject([{ direction: "expense" }, { direction: "income" }]);
+  expect(() =>
+    parseFinanceCsv(
+      "venmo",
+      "Date,Type,Amount (total),ID\n2026-07-01,Standard Transfer,-20,1\n2026-07-01,Standard Transfer,20,1",
+    ),
+  ).toThrow("different details");
+});

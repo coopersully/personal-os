@@ -257,7 +257,7 @@ it("offers only valid account kinds and repairs all obsolete selections in one s
   expect(screen.getByLabelText("Bank · Pension")).not.toBeChecked();
   expect(screen.queryByLabelText("Bank · Card")).toBeNull();
   fireEvent.click(
-    screen.getByRole("button", { name: /Remove unavailable selections: Bank · Pension/ }),
+    screen.getByRole("button", { name: /Remove unavailable selections · Bank · Pension/ }),
   );
   await act(async () => h.confirm.mock.calls[0]?.[2]());
   expect(h.update).toHaveBeenCalledWith("finances", {

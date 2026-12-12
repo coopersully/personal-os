@@ -140,12 +140,18 @@ reports what carried into this month. Carry-in is added to a category's remainin
 budget status (`get_finance_budget_status`) and on the iPhone Budget card and category page, which
 say how much carried over and from which month. The monthly maintenance assessment reports the
 settings and carried amounts instead of `carryover: none`. Pace weeks start on the check-in day.
-Limits today: closes are recomputed, not stored, so a later recategorization changes an earlier
-close; carry matches a line by its goal, else by its key, and carry with no matching line gives
-way first and then joins the leftover; within one category, spending fills bills, then flexible
-lines, then set-asides. Leftover "to savings" and carry are budget accounting only: nohmi does not
-move money. The category limit API (`/v1/finances/budgets/status`) does not include carry-in: the
-iPhone adds it from the rollover read, and the web budget view does not show it yet.
+The reliability update rebuilds each close on read. A corrected payment, category or account
+statement can change a prior close. The budget status response includes confirmed carry, excluded
+provisional carry, personal spending, remaining room, currency exclusions and the observation date
+for the requested month. Web and mobile use that response directly. A missing approved month
+resets the chain. Earlier incomplete coverage or ambiguous bill matches keep affected carry
+provisional, even in a month with no observed purchases.
+
+Carry follows the goal, recurring obligation or category and its role. A legacy set-aside without
+a bill link stays unverified. Legacy category labels alone cannot grant carry to a spending limit.
+Carry with no matching line gives way first, then joins the leftover. Within one category,
+spending fills bills, flexible lines and then set-asides. A reserve tied to an identified bill
+uses the bill’s payments. These are budget allocations. They never move money.
 
 ## 3. Current state and the completion gap
 

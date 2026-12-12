@@ -15,12 +15,19 @@ import type {
 } from "@personal-os/domain";
 import {
   addMonths,
+  financeBudgetStatusNotes,
   formatDateOnly,
   formatMonth,
   localDateAt,
   localDateToIso,
 } from "@personal-os/domain";
-import { type QueryKey, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  type QueryKey,
+  useInfiniteQuery,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 import { Fragment, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { Cell, Pie, PieChart, ResponsiveContainer, Tooltip } from "recharts";
@@ -320,9 +327,22 @@ export function FinancesPage() {
   const [showAccountForm, setShowAccountForm] = useState(false);
   const [showBudgetForm, setShowBudgetForm] = useState(false);
   const [budgetDetail, setBudgetDetail] = useState<{
+    budgetId?: string;
     category?: string;
     kind: "category" | "overages" | "planned" | "spent";
   } | null>(null);
+  const detailBudget =
+    budgetDetail?.kind === "category"
+      ? budgetStatus.data?.find((status) => status.budget.id === budgetDetail.budgetId)?.budget
+      : undefined;
+  const budgetActivity = useInfiniteQuery({
+    enabled: !!detailBudget?.id,
+    queryKey: ["finance-budget-activity", budgetMonth, detailBudget?.id],
+    queryFn: ({ pageParam }) =>
+      api.listFinanceTransactions({ budgetId: detailBudget?.id, cursor: pageParam, limit: 50 }),
+    initialPageParam: undefined as string | undefined,
+    getNextPageParam: (last) => last.nextCursor ?? undefined,
+  });
   const showTransactionForm =
     section === "transactions" && canCreateManual && location.hash === "#finance-add-transaction";
   const closeTransactionForm = () =>
@@ -676,7 +696,10 @@ export function FinancesPage() {
     );
   if (!overview.data) return <FinancePageSkeleton />;
   const finance = overview.data;
-  const budgetHasPlan = finance.budgets.length > 0;
+  const limits = budgetStatus.data?.length
+    ? budgetStatus.data.map((status) => status.budget)
+    : finance.budgets;
+  const budgetHasPlan = limits.length > 0;
   const selectedAccounts = (scope: "spend" | "cash" | "investments") =>
     selectedFinanceAccounts(finance.accounts, scope, accountPreferences.data?.preferences);
   const spentThisMonth = hasCustomSpendScope
@@ -1301,16 +1324,15 @@ export function FinancesPage() {
           <section aria-label={`${formatMonth(budgetMonth)} budget`} hidden={section !== "budgets"}>
             <FinanceBudgetBucketManager categories={categories.data ?? []} month={budgetMonth} />
             <FinanceBudgetSummary
-              budgets={finance.budgets}
+              budgets={limits}
               month={budgetMonth}
               onOpenDetail={setBudgetDetail}
               statuses={budgetStatus.data}
-              transactions={finance.transactions}
             />
             {wealth.data && budgetMonth === currentMonth ? (
               <FinanceBudgetContext wealth={wealth.data} />
             ) : null}
-            {finance.budgets.length === 0 ? (
+            {limits.length === 0 ? (
               <MaterialEmpty
                 icon={<CircleHelpIcon />}
                 title={`No budget for ${formatMonth(budgetMonth)}`}
@@ -1326,23 +1348,29 @@ export function FinancesPage() {
               </MaterialEmpty>
             ) : (
               <ShadcnItemGroup className="gap-3">
-                {finance.budgets.map((item) => (
+                {limits.map((item) => (
                   <ShadcnItem key={item.id} variant="outline">
                     <ShadcnItemContent>
                       <ShadcnButton
                         className="h-auto justify-start p-0 text-left text-base font-medium"
                         onClick={() =>
-                          setBudgetDetail({ category: item.category, kind: "category" })
+                          setBudgetDetail({
+                            budgetId: item.id,
+                            category: item.category,
+                            kind: "category",
+                          })
                         }
                         variant="ghost"
                       >
-                        {transactionCategoryLabel(item.category)}
+                        {transactionCategoryLabel(
+                          budgetStatus.data?.find((status) => status.budget.id === item.id)
+                            ?.evidence?.categoryLabel ?? item.category,
+                        )}
                       </ShadcnButton>
                       <ShadcnItemDescription>
                         <BudgetProgress
                           budget={item}
                           status={budgetStatus.data?.find((status) => status.budget.id === item.id)}
-                          transactions={finance.transactions}
                         />
                       </ShadcnItemDescription>
                     </ShadcnItemContent>
@@ -1836,12 +1864,38 @@ export function FinancesPage() {
         transactions={finance.transactions}
       />
       <FinanceBudgetDetailDialog
-        budgets={finance.budgets}
+        budgets={limits}
         detail={budgetDetail}
         month={budgetMonth}
         onOpenChange={(open) => !open && setBudgetDetail(null)}
         statuses={budgetStatus.data}
         transactions={finance.transactions}
+        categoryRows={
+          detailBudget?.id
+            ? (budgetActivity.data?.pages.flatMap((page) => page.items) ?? [])
+            : undefined
+        }
+        activityControls={
+          detailBudget?.id ? (
+            budgetActivity.isError ? (
+              <InlineError
+                error={budgetActivity.error}
+                retry={() => budgetActivity.refetch()}
+                stale={!!budgetActivity.data}
+              />
+            ) : budgetActivity.isPending ? (
+              <ContentSkeleton label="Loading budget activity…" rows={2} />
+            ) : budgetActivity.hasNextPage ? (
+              <ShadcnButton
+                variant="outline"
+                disabled={budgetActivity.isFetchingNextPage}
+                onClick={() => void budgetActivity.fetchNextPage()}
+              >
+                Show more activity
+              </ShadcnButton>
+            ) : null
+          ) : null
+        }
       />
     </div>
   );
@@ -2042,24 +2096,21 @@ function FinanceBudgetSummary({
   month,
   onOpenDetail,
   statuses,
-  transactions,
 }: {
   budgets: Array<{ category: string; limit: number; month: string }>;
   month: string;
   onOpenDetail: (detail: { kind: "overages" | "planned" | "spent" }) => void;
   statuses?: FinanceBudgetStatus[] | undefined;
-  transactions: FinanceTransaction[];
 }) {
   const planned = budgets
     .filter((item) => item.month === month)
     .reduce((sum, item) => sum + item.limit, 0);
-  const spent = statuses
-    ? statuses.reduce((sum, item) => sum + item.spent, 0)
-    : transactions
-        .filter((item) => item.direction === "expense" && item.date.startsWith(month))
-        .reduce((sum, item) => sum + item.amount, 0);
-  const remaining = planned - spent;
-  const spentPercentage = planned > 0 ? Math.round((spent / planned) * 100) : 0;
+  const spent = statuses?.reduce((sum, item) => sum + item.spent, 0) ?? 0;
+  const confirmed = statuses?.reduce((sum, item) => sum + (item.carry?.confirmed ?? 0), 0) ?? 0;
+  const remaining = planned + confirmed - spent;
+  const threshold = planned + confirmed;
+  const spentPercentage = threshold > 0 ? Math.round((spent / threshold) * 100) : 0;
+  const available = Boolean(statuses && statuses.length === budgets.length);
   const currentMonth = new Date().toISOString().slice(0, 7);
   const monthProgress =
     month === currentMonth
@@ -2088,27 +2139,31 @@ function FinanceBudgetSummary({
       />
       <BudgetMetricCard
         aside={
-          <ShadcnBadge variant={spentPercentage > 100 ? "destructive" : "secondary"}>
-            {spentPercentage}% of plan
-          </ShadcnBadge>
+          available ? (
+            <ShadcnBadge variant={spentPercentage > 100 ? "destructive" : "secondary"}>
+              {spentPercentage}% of plan
+            </ShadcnBadge>
+          ) : undefined
         }
         label="Spent"
         onClick={() => onOpenDetail({ kind: "spent" })}
         tone="destructive"
-        value={formatMoney(spent)}
+        value={available ? formatMoney(spent) : "Unavailable"}
       />
       <BudgetMetricCard
         aside={
-          paceLabel ? (
+          !available ? undefined : confirmed ? (
+            <ShadcnBadge variant="secondary">{formatMoney(confirmed)} carried over</ShadcnBadge>
+          ) : paceLabel ? (
             <ShadcnBadge variant={paceLabel === "On pace" ? "secondary" : "destructive"}>
               {paceLabel}
             </ShadcnBadge>
           ) : undefined
         }
-        label={remaining >= 0 ? "Left to spend" : "Over plan"}
+        label={!available ? "Remaining" : remaining >= 0 ? "Left to spend" : "Over plan"}
         onClick={() => onOpenDetail({ kind: remaining < 0 ? "overages" : "spent" })}
         tone={remaining >= 0 ? "success" : "destructive"}
-        value={formatMoney(Math.abs(remaining))}
+        value={available ? formatMoney(Math.abs(remaining)) : "Unavailable"}
       />
     </section>
   );
@@ -2325,35 +2380,32 @@ export function FinanceBudgetAllocationChart({
 function BudgetProgress({
   budget,
   status,
-  transactions,
 }: {
   budget: { category: string; limit: number; month: string };
   status?: FinanceBudgetStatus | undefined;
-  transactions: FinanceTransaction[];
 }) {
-  const spent =
-    status?.spent ??
-    transactions
-      .filter(
-        (transaction) =>
-          transaction.direction === "expense" &&
-          transaction.category === budget.category &&
-          transaction.date.startsWith(budget.month),
-      )
-      .reduce((sum, transaction) => sum + transaction.amount, 0);
-  const percentage = budget.limit > 0 ? Math.min(100, Math.round((spent / budget.limit) * 100)) : 0;
-  const remaining = budget.limit - spent;
+  if (!status) return <span>Spending unavailable</span>;
+  const { spent, remaining } = status;
+  const carried = status.carry?.confirmed ?? 0;
+  const limit = status.budget.limit + carried;
+  const percentage = limit > 0 ? Math.max(0, Math.min(100, Math.round((spent / limit) * 100))) : 0;
   return (
     <span className="mt-1 block space-y-1.5">
       <span className="block">
         {formatMonth(budget.month)} · {formatMoney(spent)} spent ·{" "}
         {formatMoney(Math.abs(remaining))} {remaining >= 0 ? "left" : "over"}
       </span>
+      {carried > 0 && <span className="block">Includes {formatMoney(carried)} carried over</span>}
+      {financeBudgetStatusNotes(status, formatMoney).map((note) => (
+        <span className="block" key={note}>
+          {note}
+        </span>
+      ))}
       <span
         aria-label={`${transactionCategoryLabel(budget.category)} budget progress`}
-        aria-valuemax={budget.limit}
+        aria-valuemax={limit}
         aria-valuemin={0}
-        aria-valuenow={Math.min(spent, budget.limit)}
+        aria-valuenow={Math.max(0, Math.min(spent, limit))}
         className="block h-1.5 overflow-hidden rounded-full bg-muted"
         role="progressbar"
       >
@@ -2368,12 +2420,16 @@ function BudgetProgress({
 
 export function FinanceBudgetDetailDialog({
   budgets,
+  categoryRows,
+  activityControls,
   detail,
   month,
   onOpenChange,
   statuses,
   transactions,
 }: {
+  categoryRows?: FinanceTransaction[] | undefined;
+  activityControls?: ReactNode;
   budgets: Array<{ category: string; limit: number; month: string }>;
   detail: { category?: string; kind: "category" | "overages" | "planned" | "spent" } | null;
   month: string;
@@ -2401,22 +2457,24 @@ export function FinanceBudgetDetailDialog({
   const authoritativeSpent = new Map(
     (statuses ?? []).map((status) => [status.budget.category, status.spent]),
   );
+  const byCategory = new Map((statuses ?? []).map((row) => [row.budget.category, row]));
   const overBudgetCategories = monthlyBudgets
     .filter(
       (item) =>
         (authoritativeSpent.get(item.category) ?? spentByCategory.get(item.category) ?? 0) >
-        item.limit,
+        item.limit + (byCategory.get(item.category)?.carry?.confirmed ?? 0),
     )
     .map((item) => item.category);
   const detailTransactions =
     detail.kind === "category"
-      ? expenses.filter((item) => item.category === detail.category)
+      ? (categoryRows ?? expenses.filter((item) => item.category === detail.category))
       : detail.kind === "overages"
         ? expenses.filter((item) => item.category && overBudgetCategories.includes(item.category))
         : detail.kind === "planned"
           ? []
           : expenses;
   const selectedBudget = detail.category ? budgetsByCategory.get(detail.category) : undefined;
+  const selectedStatus = detail.category ? byCategory.get(detail.category) : undefined;
   const selectedSpent = detail.category
     ? (authoritativeSpent.get(detail.category) ??
       detailTransactions.reduce(
@@ -2432,7 +2490,7 @@ export function FinanceBudgetDetailDialog({
   );
   const title =
     detail.kind === "category"
-      ? `${transactionCategoryLabel(detail.category ?? null)} activity`
+      ? `${transactionCategoryLabel(selectedStatus?.evidence?.categoryLabel ?? detail.category ?? null)} activity`
       : detail.kind === "overages"
         ? "Over-plan activity"
         : detail.kind === "planned"
@@ -2458,6 +2516,18 @@ export function FinanceBudgetDetailDialog({
         </ShadcnDialogHeader>
         <ResponsiveDialogBody>
           <div className="app-scrollbar min-h-0 overflow-y-auto px-4 pb-4">
+            {selectedStatus?.carry?.confirmed ? (
+              <p>
+                {formatMoney(selectedStatus.carry.confirmed)} carried over ·{" "}
+                {formatMoney(selectedStatus.remaining)} remaining
+              </p>
+            ) : null}
+            {selectedStatus &&
+              financeBudgetStatusNotes(selectedStatus, formatMoney).map((note) => (
+                <p key={note} className="text-sm text-muted-foreground">
+                  {note}
+                </p>
+              ))}
             {detail.kind === "planned" ? (
               <FinanceBudgetAllocationChart budgets={monthlyBudgets} />
             ) : null}
@@ -2474,7 +2544,8 @@ export function FinanceBudgetDetailDialog({
                       const budget = budgetsByCategory.get(category);
                       const overage =
                         (authoritativeSpent.get(category) ?? spentByCategory.get(category) ?? 0) -
-                        (budget?.limit ?? 0);
+                        (budget?.limit ?? 0) -
+                        (byCategory.get(category)?.carry?.confirmed ?? 0);
                       return (
                         <div
                           className="flex items-center justify-between gap-4 rounded-md border p-3"
@@ -2502,9 +2573,11 @@ export function FinanceBudgetDetailDialog({
                 </summary>
                 <div className="border-t">
                   {detailTransactions.length === 0 ? (
-                    <p className="p-3 text-sm text-muted-foreground">
-                      No expense transactions match this view yet.
-                    </p>
+                    activityControls ? null : (
+                      <p className="p-3 text-sm text-muted-foreground">
+                        No expense transactions match this view yet.
+                      </p>
+                    )
                   ) : (
                     <ShadcnTable aria-label="Contributing transactions" className="min-w-[34rem]">
                       <ShadcnTableHeader>
@@ -2539,7 +2612,7 @@ export function FinanceBudgetDetailDialog({
                               }
                             >
                               {item.direction === "income" ? "+" : "−"}
-                              {formatMoney(item.amount)}
+                              {formatMoney(item.matchingCategoryAmount ?? item.amount)}
                             </ShadcnTableCell>
                           </ShadcnTableRow>
                         ))}
@@ -2547,6 +2620,7 @@ export function FinanceBudgetDetailDialog({
                     </ShadcnTable>
                   )}
                 </div>
+                {activityControls}
               </details>
             ) : null}
             {detail.kind !== "planned" ? (

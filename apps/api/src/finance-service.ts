@@ -49,7 +49,6 @@ import type {
   ExchangePlaidTokenInput,
   FinanceAccount,
   FinanceAlert,
-  FinanceBudget,
   FinanceBudgetPace,
   FinanceBudgetPacePeriod,
   FinanceBudgetPlan,
@@ -158,6 +157,10 @@ import { createFinanceBudgetBucketService } from "./finance/budget-bucket-servic
 import { readFinanceRolloverSettings } from "./finance/budget-rollover-service.js";
 import { isCreditCardPaymentMovement, settledCardPaymentIds } from "./finance/card-payment.js";
 import { cardPurposeReviewReason } from "./finance/card-purpose-review.js";
+import {
+  categoryBudget as budget,
+  categoryBudgetStatus,
+} from "./finance/category-budget-status.js";
 import { readFinanceConfiguration } from "./finance/configuration-service.js";
 import { createFinanceConnectionHandoffService } from "./finance/connection-handoff-service.js";
 import {
@@ -751,17 +754,6 @@ function guidedDomainProfile(
     summary: row.summary,
     updatedAt: row.updatedAt.toISOString(),
     version: row.version,
-  };
-}
-function budget(row: typeof financeBudgets.$inferSelect): FinanceBudget {
-  return {
-    bucketId: row.bucketId,
-    category: row.category,
-    createdAt: row.createdAt.toISOString(),
-    id: row.id,
-    limit: row.limit / 100,
-    month: row.month,
-    updatedAt: row.updatedAt.toISOString(),
   };
 }
 function accountAuditSnapshot(value: FinanceAccount) {
@@ -2701,135 +2693,13 @@ export function createFinanceService({
     });
   }
 
-  /**
-   * Spent per budget line: expenses count, refunds and reversals subtract, card payments that
-   * settle observed card purchases do not count. Pending charges count only when asked for.
-   */
-  async function budgetProjection(
-    userId: string,
-    month: string,
-    { includePending = false }: { includePending?: boolean } = {},
-  ) {
-    const settled = await settledCardPayments(userId, `${month}-01`, `${nextMonth(month)}-01`);
-    const [budgets, allocations, transactions] = await Promise.all([
-      db
-        .select()
-        .from(financeBudgets)
-        .where(and(eq(financeBudgets.userId, userId), eq(financeBudgets.month, month)))
-        .orderBy(financeBudgets.category),
-      db
-        .select({
-          allocation: financeTransactionAllocations,
-          category: financeCategories,
-          transaction: financeTransactions,
-        })
-        .from(financeTransactionAllocations)
-        .innerJoin(
-          financeTransactions,
-          eq(financeTransactions.id, financeTransactionAllocations.transactionId),
-        )
-        .innerJoin(
-          financeCategories,
-          eq(financeCategories.id, financeTransactionAllocations.categoryId),
-        )
-        .where(
-          and(
-            eq(financeTransactionAllocations.userId, userId),
-            eq(financeTransactions.userId, userId),
-            gte(financeTransactions.transactionDate, `${month}-01`),
-            lt(financeTransactions.transactionDate, `${nextMonth(month)}-01`),
-          ),
-        ),
-      db
-        .select()
-        .from(financeTransactions)
-        .where(
-          and(
-            eq(financeTransactions.userId, userId),
-            gte(financeTransactions.transactionDate, `${month}-01`),
-            lt(financeTransactions.transactionDate, `${nextMonth(month)}-01`),
-          ),
-        ),
-    ]);
-    const allocationTransactionIds = new Set(allocations.map((item) => item.transaction.id));
-    const reimbursement = await reimbursementProjection(
-      userId,
-      allocations.map((item) => item.allocation.id),
-      transactions.filter((item) => item.direction === "income").map((item) => item.id),
-    );
-    // As in Spending, consume receipt cents in stable allocation order before
-    // filtering on category so one credit cannot reduce several budgets.
-    const remaining = new Map(reimbursement.matchedByCredit);
-    const share = new Map<string, number>();
-    for (const { transaction, allocation } of allocations.toSorted((a, b) =>
-      a.allocation.id.localeCompare(b.allocation.id),
-    )) {
-      if (allocation.state !== "active" || transaction.direction !== "income") continue;
-      const available = remaining.get(transaction.id) ?? 0;
-      const matched = Math.min(available, allocation.amount);
-      share.set(allocation.id, allocation.amount - matched);
-      remaining.set(transaction.id, available - matched);
-    }
-    return budgets.map((item) => {
-      const transactionIds = new Set<string>();
-      const allocationSpent = allocations
-        .filter(
-          ({ allocation, category }) =>
-            allocation.state === "active" && category.name === item.category,
-        )
-        .reduce((sum, { allocation, transaction }) => {
-          const personalAmount =
-            share.get(allocation.id) ??
-            (allocation.treatment === "personal"
-              ? allocation.amount
-              : Math.max(
-                  0,
-                  allocation.amount - (reimbursement.excludedByAllocation.get(allocation.id) ?? 0),
-                ));
-          if (
-            personalAmount > 0 &&
-            budgetImpact(transaction, includePending, settled.has(transaction.id)) !== 0
-          )
-            transactionIds.add(transaction.id);
-          return (
-            sum +
-            (budgetImpact(transaction, includePending, settled.has(transaction.id)) < 0
-              ? -personalAmount
-              : budgetImpact(transaction, includePending, settled.has(transaction.id)) > 0
-                ? personalAmount
-                : 0)
-          );
-        }, 0);
-      const legacySpent = transactions
-        .filter(
-          (transaction) =>
-            !allocationTransactionIds.has(transaction.id) && transaction.category === item.category,
-        )
-        .reduce((sum, transaction) => {
-          const gross = budgetImpact(transaction, includePending, settled.has(transaction.id));
-          const impact =
-            gross < 0
-              ? Math.min(0, gross + (reimbursement.matchedByCredit.get(transaction.id) ?? 0))
-              : gross;
-          if (impact !== 0) transactionIds.add(transaction.id);
-          return sum + impact;
-        }, 0);
-      const spent = allocationSpent + legacySpent;
-      return {
-        transactionIds: [...transactionIds],
-        budget: budget(item),
-        remaining: (item.limit - spent) / 100,
-        spent: spent / 100,
-      };
-    });
-  }
-
   async function listTransactionsPage(
     userId: string,
     query: TransactionListQuery,
-    executor: FinanceReadExecutor = db,
+    executor: SourceAdmissionTransaction,
   ) {
     const conditions = [eq(financeTransactions.userId, userId)];
+    let shares: Map<string, number> | undefined;
     if (query.budgetId) {
       const [selected] = await executor
         .select()
@@ -2837,10 +2707,11 @@ export function createFinanceService({
         .where(and(eq(financeBudgets.id, query.budgetId), eq(financeBudgets.userId, userId)))
         .limit(1);
       if (!selected) throw new AppError("not_found", "Budget not found.");
-      const projection = (await budgetProjection(userId, selected.month)).find(
-        (item) => item.budget.id === selected.id,
-      );
-      const ids = projection?.transactionIds ?? [];
+      const projection = (
+        await categoryBudgetStatus(db, executor, userId, now(), selected.month, { drillDown: true })
+      ).find((item) => item.budget.id === selected.id);
+      shares = projection?.contributions;
+      const ids = [...(shares?.keys() ?? [])];
       conditions.push(ids.length ? inArray(financeTransactions.id, ids) : sql`false`);
     }
     const sortBy = query.sortBy ?? "date";
@@ -2910,8 +2781,10 @@ export function createFinanceService({
     );
     items.forEach((item, index) => {
       item.manualEntry = page[index]?.manualEntry === true;
+      const share = shares?.get(item.id);
+      if (share !== undefined) item.matchingCategoryAmount = Math.abs(share) / 100;
     });
-    if (query.categoryId)
+    if (query.categoryId && !query.budgetId)
       for (const item of items) {
         item.matchingCategoryAmount = item.allocations?.length
           ? item.allocations.reduce(
@@ -6819,15 +6692,22 @@ export function createFinanceService({
     },
     async getBudgetStatus(
       userId: string,
-      month = now().toISOString().slice(0, 7),
+      month?: string,
       options: { includePending?: boolean } = {},
     ) {
-      return (await budgetProjection(userId, month, options)).map(
-        ({ transactionIds: _ids, ...status }) => status,
+      return db.transaction(
+        async (tx) =>
+          (await categoryBudgetStatus(db, tx, userId, now(), month, options)).map(
+            ({ contributions: _shares, ...status }) => status,
+          ),
+        { isolationLevel: "repeatable read", accessMode: "read only" },
       );
     },
     async listTransactions(userId: string, query: TransactionListQuery) {
-      return listTransactionsPage(userId, query);
+      return db.transaction((tx) => listTransactionsPage(userId, query, tx), {
+        isolationLevel: "repeatable read",
+        accessMode: "read only",
+      });
     },
     async listReviewQueue(userId: string, limit = 50, id?: string): Promise<FinanceReviewCase[]> {
       const categories = new Map((await existingCategories(userId)).map((item) => [item.id, item]));
@@ -8990,6 +8870,17 @@ export function createFinanceService({
           await tx.execute(
             sql`select pg_advisory_xact_lock(hashtextextended(${`finance-budget-buckets:${context.principal.userId}`}, 0))`,
           );
+        const candidates = await tx
+          .select({ id: financeCategories.id, name: financeCategories.name })
+          .from(financeCategories)
+          .where(
+            and(
+              eq(financeCategories.userId, context.principal.userId),
+              sql`lower(${financeCategories.name}) = lower(${input.category})`,
+            ),
+          )
+          .limit(2);
+        const category = candidates.length === 1 ? candidates[0] : undefined;
         let categoryName = input.category;
         if (input.bucketId) {
           const [bucket] = await tx
@@ -9003,16 +8894,6 @@ export function createFinanceService({
             )
             .limit(1);
           if (!bucket) throw new AppError("not_found", "The budget bucket was not found.");
-          const [category] = await tx
-            .select({ id: financeCategories.id, name: financeCategories.name })
-            .from(financeCategories)
-            .where(
-              and(
-                eq(financeCategories.userId, context.principal.userId),
-                sql`lower(${financeCategories.name}) = lower(${input.category})`,
-              ),
-            )
-            .limit(1);
           if (!category) throw new AppError("not_found", "The budget category was not found.");
           categoryName = category.name;
           const [membership] = await tx
@@ -9054,7 +8935,11 @@ export function createFinanceService({
           (before
             ? await tx
                 .update(financeBudgets)
-                .set({ limit: toCents(input.limit), updatedAt: now() })
+                .set({
+                  categoryId: before.categoryId ?? category?.id ?? null,
+                  limit: toCents(input.limit),
+                  updatedAt: now(),
+                })
                 .where(eq(financeBudgets.id, before.id))
                 .returning()
             : await tx
@@ -9062,6 +8947,7 @@ export function createFinanceService({
                 .values({
                   bucketId: input.bucketId,
                   category: categoryName,
+                  categoryId: category?.id ?? null,
                   limit: toCents(input.limit),
                   month: input.month,
                   userId: context.principal.userId,
@@ -9239,12 +9125,13 @@ export function createFinanceService({
             .insert(financeBudgets)
             .values({
               category: category.name,
+              categoryId: category.id,
               limit: toCents(allocation.limit),
               month: input.month,
               userId: context.principal.userId,
             })
             .onConflictDoUpdate({
-              set: { limit: toCents(allocation.limit), updatedAt: now() },
+              set: { categoryId: category.id, limit: toCents(allocation.limit), updatedAt: now() },
               target: [financeBudgets.userId, financeBudgets.category, financeBudgets.month],
             });
         }

@@ -1,10 +1,9 @@
-import type { FinanceBudgetStatus } from "@personal-os/domain";
+import { type FinanceBudgetStatus, financeBudgetStatusNotes } from "@personal-os/domain";
 import { router } from "expo-router";
 import { Pressable, Text, View } from "react-native";
 import Svg, { Circle } from "react-native-svg";
 import { Icon } from "../../components/icons";
 import { spacing, useTheme, workspaceColor } from "../../theme";
-import { carriedRemaining, combineReads, useBudgetCarry } from "./budget-carry";
 import { budgetPace, categoryIcon, categoryLabel } from "./category-presentation";
 import { useFinance, useFinanceRead, useMonthSpending } from "./data";
 import { financeLabel, formatMoney } from "./presentation";
@@ -12,17 +11,12 @@ import { spendingMonth } from "./spending-math";
 import { Card, Copy, ReadState } from "./ui";
 
 /** Each track compares spending with that category's own limit, not the whole plan. */
-function CategoryProgress({
-  item,
-  carried,
-}: {
-  item: FinanceBudgetStatus;
-  /** Dollars carried over into this category; zero when it reset. */
-  carried: number;
-}) {
+function CategoryProgress({ item }: { item: FinanceBudgetStatus }) {
+  const carried = item.carry?.confirmed ?? 0;
+  const label = item.evidence?.categoryLabel ?? item.budget.category;
   const t = useTheme();
   const room = item.budget.limit + carried;
-  const remaining = carriedRemaining(item.budget.limit, carried, item.spent);
+  const remaining = item.remaining;
   const valid = Number.isFinite(item.spent) && Number.isFinite(room) && room > 0;
   const percent = valid ? Math.max(0, (item.spent / room) * 100) : 0;
   const { timezone } = useFinance();
@@ -32,7 +26,7 @@ function CategoryProgress({
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={`${categoryLabel(item.budget.category)}, ${formatMoney(item.spent, "USD")} spent. View transactions and edit limit`}
+      accessibilityLabel={`${categoryLabel(label)}, ${formatMoney(item.spent, "USD")} spent. View transactions and edit limit`}
       onPress={() =>
         router.push({
           pathname: "/finance-budget-category",
@@ -52,9 +46,9 @@ function CategoryProgress({
         <View
           style={{ flexDirection: "row", alignItems: "center", gap: spacing.sm, flexShrink: 1 }}
         >
-          <Icon name={categoryIcon(item.budget.category)} color={t.secondary} size={18} />
+          <Icon name={categoryIcon(label)} color={t.secondary} size={18} />
           <Text style={{ color: t.ink, fontSize: 16, fontWeight: "600", flexShrink: 1 }}>
-            {categoryLabel(item.budget.category)}
+            {categoryLabel(label)}
           </Text>
         </View>
         <Text
@@ -69,7 +63,7 @@ function CategoryProgress({
       </View>
       <View
         accessibilityRole="progressbar"
-        accessibilityLabel={`${categoryLabel(item.budget.category)} spending`}
+        accessibilityLabel={`${categoryLabel(label)} spending`}
         accessibilityValue={{
           min: 0,
           max: 100,
@@ -98,6 +92,11 @@ function CategoryProgress({
           Includes {formatMoney(carried, "USD")} carried over
         </Text>
       ) : null}
+      {financeBudgetStatusNotes(item, (amount) => formatMoney(amount, "USD")).map((note) => (
+        <Text key={note} style={{ color: t.secondary, fontSize: 13 }}>
+          {note}
+        </Text>
+      ))}
     </Pressable>
   );
 }
@@ -112,7 +111,6 @@ export function BudgetOverview() {
     (api) => api.getFinanceBudgetStatus(month),
     !!month,
   );
-  const carry = useBudgetCarry(month);
   const spending = useMonthSpending();
   const budget = plan.data?.data;
   const baseline = spending.data?.monthlyBudget;
@@ -230,17 +228,9 @@ export function BudgetOverview() {
         )}
       </ReadState>
       <View style={{ gap: spacing.lg, marginTop: spacing.sm }}>
-        <ReadState
-          query={{ ...combineReads(limits, carry.reads), configurationMissing: !timezone }}
-        >
+        <ReadState query={{ ...limits, configurationMissing: !timezone }}>
           {limits.data?.length ? (
-            limits.data.map((item) => (
-              <CategoryProgress
-                key={item.budget.id}
-                item={item}
-                carried={carry.carriedFor(item.budget.category)}
-              />
-            ))
+            limits.data.map((item) => <CategoryProgress key={item.budget.id} item={item} />)
           ) : (
             <Copy secondary>No category limits set for this month.</Copy>
           )}

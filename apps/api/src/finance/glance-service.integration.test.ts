@@ -229,7 +229,7 @@ describe.sequential("Finances glance", () => {
     requestId: "finance-glance-settings",
   });
 
-  it("is okay, defaults to the largest flexible budgets and counts pending charges less refunds", async () => {
+  it("is okay, defaults to the largest flexible budgets and counts pending charges without inferring refunds from deposits", async () => {
     const { person, account } = await ready();
     const named = await categories(person.id);
     await approvedBudget(person.id, {
@@ -340,9 +340,9 @@ describe.sequential("Finances glance", () => {
         categoryId: named.get("Groceries")?.id,
         name: "Groceries",
         budgetCents: 60_000,
-        // $100 posted + $25 pending - $10 refund; November is excluded.
-        spentCents: 11_500,
-        leftCents: 48_500,
+        // The $10 credit has no refund link. November is excluded.
+        spentCents: 12_500,
+        leftCents: 47_500,
       },
       expect.objectContaining({ name: "Travel", spentCents: 0, leftCents: 40_000 }),
       expect.objectContaining({ name: "Dining" }),
@@ -353,7 +353,7 @@ describe.sequential("Finances glance", () => {
       person.id,
       "2026-12",
     );
-    expect(status.find((row) => row.budget.category === "Groceries")?.spent).toBe(90);
+    expect(status.find((row) => row.budget.category === "Groceries")?.spent).toBe(100);
     expect(JSON.stringify(glance)).not.toMatch(/providerAccount|mask|transactions/i);
   });
 

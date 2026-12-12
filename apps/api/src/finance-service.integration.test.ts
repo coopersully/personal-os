@@ -4833,7 +4833,13 @@ describe.sequential("finance service", () => {
     if (!health || !groceries || !personalCare)
       throw new Error("Breakdown categories were not seeded.");
     const account = await service.createAccount(
-      { balance: 100, institution: "Breakdown Bank", name: "Breakdown wallet", provider: "manual" },
+      {
+        balance: 100,
+        institution: "Breakdown Bank",
+        name: "Breakdown wallet",
+        provider: "manual",
+        currencyCode: "USD",
+      },
       context,
     );
     const transaction = await service.createTransaction(
@@ -6447,7 +6453,8 @@ describe.sequential("finance service", () => {
       refundCreditsThisMonth: 300,
     });
     await expect(service.getBudgetStatus(cardUser.id, "2026-07")).resolves.toEqual([
-      expect.objectContaining({ spent: 77 }),
+      // The inactive card cannot verify settlement, and the receipt is not a linked refund.
+      expect.objectContaining({ spent: 377 }),
     ]);
   });
 
@@ -6466,7 +6473,13 @@ describe.sequential("finance service", () => {
     const service = createFinanceService({ db: database.db, now: () => now });
     const context = { principal: financePrincipal(integrityId), requestId: "ledger-integrity" };
     const account = await service.createAccount(
-      { balance: 1000, institution: "Test bank", name: "Checking", provider: "manual" },
+      {
+        balance: 1000,
+        institution: "Test bank",
+        name: "Checking",
+        provider: "manual",
+        currencyCode: "USD",
+      },
       context,
     );
     await service.createTransaction(
@@ -6515,7 +6528,8 @@ describe.sequential("finance service", () => {
     );
 
     await expect(service.getBudgetStatus(integrityId, "2026-07")).resolves.toEqual([
-      expect.objectContaining({ remaining: 10, spent: 80 }),
+      // The unmatched deposit is not a verified refund.
+      expect.objectContaining({ remaining: -10, spent: 100 }),
     ]);
     await expect(service.listOverview(integrityId, "2026-07")).resolves.toMatchObject({
       pendingSpendThisMonth: 0,
@@ -7974,7 +7988,7 @@ describe.sequential("finance service", () => {
           accounts: [
             {
               account_id: "amount-drift-account",
-              balances: { current: 100 },
+              balances: { current: 100, iso_currency_code: "USD" },
               name: "Amount drift checking",
               official_name: null,
               subtype: "checking",
@@ -8082,6 +8096,10 @@ describe.sequential("finance service", () => {
       context,
     );
     if (!account) throw new Error("Amount-drift account was not created.");
+    await database.db
+      .update(financeAccounts)
+      .set({ ownershipType: "individual", ownershipShareBps: 10000 })
+      .where(eq(financeAccounts.id, account.id));
     await service.syncPlaidAccount(account.id, context);
     const categories = await service.listCategories(owner.id);
     const [firstCategory, secondCategory] = categories;

@@ -56,7 +56,10 @@ export async function prepareFinanceImport(
         )
     : [];
   const byId = new Map(existing.map((item) => [item.providerTransactionId, item]));
-  const occurrences = new Map<string, number>();
+  // Anonymous imports have no evidence of a distinct provider ID. Retain their
+  // multiplicity separately so changing which export has IDs is symmetric.
+  const existingGroups = new Map<string, Set<string>>();
+  const digest = (value: string) => createHash("sha256").update(value).digest("hex");
   for (const item of existing) {
     if (!item.providerTransactionId) continue;
     const key = financeCsvIdentity({
@@ -67,20 +70,40 @@ export async function prepareFinanceImport(
       direction: item.direction,
       currencyCode: item.currencyCode ?? destination.currencyCode,
     });
-    occurrences.set(key, (occurrences.get(key) ?? 0) + 1);
+    const ids = existingGroups.get(key) ?? new Set<string>();
+    ids.add(item.providerTransactionId);
+    existingGroups.set(key, ids);
+  }
+  const anonymousIds = new Set<string>();
+  for (const [key, group] of existingGroups) {
+    for (const id of group) if (id.startsWith("anonymous:")) anonymousIds.add(id);
+    // Older clients hashed anonymous ordinals without retaining the namespace.
+    for (let n = 1; n <= group.size; n++) {
+      const legacy = digest(`${input.provider}:anonymous:fallback:${key}:${n}`);
+      if (group.has(legacy)) anonymousIds.add(legacy);
+    }
   }
   const known = new Set<string>();
   let duplicates = parsed.duplicates;
   let ambiguous = 0;
-  const records = parsed.rows
-    .toSorted((a, b) => Number(b.identified) - Number(a.identified))
-    .flatMap((row) => {
-      const providerTransactionId = createHash("sha256")
-        .update(input.provider + (row.identified ? ":" : ":anonymous:") + row.externalId)
-        .digest("hex");
-      const key = financeCsvIdentity(row);
-      const count = occurrences.get(key) ?? 0;
-      const prior = byId.get(providerTransactionId);
+  const candidates = parsed.rows.map((row) => {
+    const providerTransactionId = row.identified
+      ? digest(`${input.provider}:${row.externalId}`)
+      : `anonymous:${digest(`${input.provider}:${row.externalId}`)}`;
+    const key = financeCsvIdentity(row);
+    return { row, providerTransactionId, key, prior: byId.get(providerTransactionId) };
+  });
+  // Remove exact matches first. Then consume blank-to-ID overlaps before
+  // letting new anonymous rows consume any remaining IDs. File order is irrelevant.
+  const records = candidates
+    .toSorted(
+      (a, b) =>
+        Number(!!b.prior) - Number(!!a.prior) ||
+        Number(b.row.identified) - Number(a.row.identified) ||
+        a.providerTransactionId.localeCompare(b.providerTransactionId),
+    )
+    .flatMap(({ row, providerTransactionId, key, prior }) => {
+      const group = existingGroups.get(key);
       if (prior) {
         if (
           prior.amount !== Math.round(row.amount * 100) ||
@@ -94,13 +117,18 @@ export async function prepareFinanceImport(
             "A transaction ID is already recorded with different details. Review the original entry.",
           );
         duplicates++;
-        occurrences.set(key, Math.max(0, count - 1));
+        group?.delete(providerTransactionId);
         return [];
       }
-      if (!row.identified && count > 0) {
-        occurrences.set(key, count - 1);
-        ambiguous++;
-        return [];
+      if (group?.size) {
+        const overlap = row.identified
+          ? [...group].find((id) => anonymousIds.has(id))
+          : group.values().next().value;
+        if (overlap) {
+          group.delete(overlap);
+          ambiguous++;
+          return [];
+        }
       }
       known.add(providerTransactionId);
       return [{ ...row, providerTransactionId }];
@@ -121,6 +149,7 @@ export async function prepareFinanceImport(
         input.csv,
         summary,
         [...known].sort(),
+        existing.map((item) => [item.id, item.contextualRevision.toString()]).sort(),
       ]),
     )
     .digest("hex");

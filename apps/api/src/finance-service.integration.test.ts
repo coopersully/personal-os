@@ -3882,7 +3882,12 @@ describe.sequential("finance service", () => {
       },
       context,
     );
-    expect(imported).toMatchObject({ balance: null, status: "needs_reauth" });
+    expect(imported).toMatchObject({
+      balance: null,
+      status: "manual",
+      lastSyncedAt: null,
+      synchronization: { state: "stale", recovery: null },
+    });
     await expect(
       service.importCsv(
         {

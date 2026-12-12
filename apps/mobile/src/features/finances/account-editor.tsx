@@ -12,7 +12,7 @@ import { formRow, PaddedSurfaceRows } from "../../components/forms/form-rows";
 import { FormSave, useFormKeyboardOffset } from "../../components/forms/form-save";
 import { SettingLabel } from "../../components/settings-row-content";
 import { spacing, useTheme } from "../../theme";
-import { type CsvProvider, csvProviders } from "./csv-import";
+import { type CsvProvider, csvFed, csvProviders } from "./csv-import";
 import { useFinance, useFinanceRead } from "./data";
 import { confirmedRejection, parseBalance } from "./mutations";
 import { Card, Copy, FinanceScreen, ReadState } from "./ui";
@@ -117,10 +117,11 @@ function AccountForm({ record, known }: { record: FinanceAccount | null; known: 
     };
   };
   const amount = parseBalance(balance);
+  const canSetCurrency = !snapshot || (csvFed(snapshot) && snapshot.currencyCode === null);
   const invalidCurrency = !!currency && !/^[A-Z]{3}$/.test(currency);
   const invalidBalance = manual && amount === undefined;
   const invalid =
-    !name.trim() || !institution.trim() || invalidBalance || (!snapshot && invalidCurrency);
+    !name.trim() || !institution.trim() || invalidBalance || (canSetCurrency && invalidCurrency);
   const close = () =>
     edited
       ? Alert.alert("Discard changes?", "Unsaved edits will be lost.", [
@@ -200,6 +201,7 @@ function AccountForm({ record, known }: { record: FinanceAccount | null; known: 
       ...(name.trim() !== account.name ? { name: name.trim() } : {}),
       ...(institution.trim() !== account.institution ? { institution: institution.trim() } : {}),
       ...(kind !== account.kind ? { kind } : {}),
+      ...(canSetCurrency && currency ? { currencyCode: currency } : {}),
       ...(manual && (amount ?? null) !== account.balance ? { balance: amount ?? null } : {}),
     };
     if (!Object.keys(changes).length) {
@@ -308,7 +310,7 @@ function AccountForm({ record, known }: { record: FinanceAccount | null; known: 
                 onChange={(value) => edit(setProvider)(value as AccountSource)}
               />
             )}
-            {!snapshot && (
+            {canSetCurrency && (
               <TextRow
                 label="Currency"
                 value={currency}
@@ -344,6 +346,12 @@ function AccountForm({ record, known }: { record: FinanceAccount | null; known: 
                 ? "Balances for a connected account come from its institution."
                 : "This account takes CSV imports from its service. Its balance is not edited here."}
         </Copy>
+        {snapshot && canSetCurrency && (
+          <Copy secondary>
+            Check your export first. Setting a currency applies it to every record without one and
+            can’t be undone here.
+          </Copy>
+        )}
         {/* Clears the floating Save, also when it rides above the keyboard. */}
         <View style={{ height: 120 + keyboardOffset }} />
       </FinanceScreen>

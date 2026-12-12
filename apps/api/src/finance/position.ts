@@ -11,6 +11,7 @@ import {
   financePositionEvidenceSchema,
   financeRevisionRefSchema,
   financeSpendingAccount,
+  isFinanceExportProvider,
 } from "@personal-os/domain";
 import { type RecognitionInput, recognizeFinanceActivity } from "./recognition.js";
 
@@ -18,7 +19,7 @@ export type PositionAccount = RecognitionInput["accounts"][number] & {
   balance: number | null;
   /** Spending-account inputs; see classifyFinanceSpendingAccounts. */
   name?: string | null;
-  /** "manual" for accounts the person entered; any other value is a synced provider. */
+  /** Bank connection, manually tracked account or imported wallet. */
   provider: string;
   confirmedRole?: FinanceAccountRole | null;
   providerSubtype?: string | null;
@@ -134,6 +135,7 @@ export function buildFinancePosition(
     let cents = 0;
     let supported = true;
     for (const account of selected) {
+      if (isFinanceExportProvider(account.provider)) reasons.push("stale_evidence");
       if (account.balance === null || account.currencyCode !== "USD") {
         supported = false;
         reasons.push(account.balance === null ? "source_unavailable" : "unsupported_account_type");
@@ -150,6 +152,10 @@ export function buildFinancePosition(
         continue;
       }
       cents += owned;
+    }
+    if (only && accounts.every((account) => isFinanceExportProvider(account.provider))) {
+      supported = false;
+      reasons.push("source_unavailable");
     }
     if (accounts.length === 0) reasons.push("source_unavailable");
     return fact(

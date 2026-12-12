@@ -67,8 +67,13 @@ describe("Finance form feedback", () => {
     expect(screen.getByLabelText("Institution")).toHaveAttribute("aria-invalid", "true");
     await userEvent.type(screen.getByLabelText("Institution"), "My bank");
     await userEvent.type(screen.getByLabelText("Account name"), "Checking");
+    await userEvent.selectOptions(screen.getByLabelText("Source"), "paypal");
+    await userEvent.type(screen.getByLabelText("Currency code"), "usd");
     await userEvent.click(screen.getByRole("button", { name: "Add account" }));
     await waitFor(() => expect(api.createFinanceAccount).toHaveBeenCalledOnce());
+    expect(api.createFinanceAccount).toHaveBeenCalledWith(
+      expect.objectContaining({ provider: "paypal", currencyCode: "USD" }),
+    );
     await waitFor(() =>
       expect(toast.error).toHaveBeenCalledWith(
         expect.stringMatching(/Couldn’t confirm/),

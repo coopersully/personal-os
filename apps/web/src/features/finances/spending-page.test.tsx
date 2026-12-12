@@ -779,7 +779,7 @@ it("discards stale comparisons before consenting to exact statement coverage", a
           : null,
     }));
   mount();
-  fireEvent.click(await screen.findByRole("button", { name: "Check a bank statement" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Check a statement" }));
   fireEvent.click(await screen.findByRole("button", { name: /Checking · Bank/ }));
   const label = screen.getByLabelText("Statement label");
   fireEvent.change(label, { target: { value: "July" } });

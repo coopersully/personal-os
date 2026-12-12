@@ -72,8 +72,15 @@ export async function readFinanceLeftToSpendRows(
     .from(financeProviderItems)
     .where(eq(financeProviderItems.userId, userId));
   const itemMap = new Map(items.map((row) => [row.id, row]));
-  const synced = accounts.filter((account) => account.provider !== "manual");
-  const relevant = (manual ? accounts : synced).filter(
+  const synced = accounts.filter((account) => account.provider === "plaid");
+  // CSV wallets have no live balance. They cannot establish checking
+  // liquidity. An actual bill or paycheck tied to one is still checked by
+  // the source-reference guard and prevents a speculative verdict.
+  const relevant = (
+    manual
+      ? accounts.filter((row) => row.provider === "manual" || row.provider === "plaid")
+      : synced
+  ).filter(
     (row) =>
       // An abandoned Link draft has never represented bank funds. A lost
       // connection with prior evidence must still block the projection.

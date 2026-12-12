@@ -138,6 +138,11 @@ export const updateFinanceAccountInputSchema = z
   .object({
     expectedUpdatedAt: isoDateTimeSchema.optional(),
     balance: z.number().finite().nullable().optional(),
+    /** Owner may identify a previously unqualified export account once. */
+    currencyCode: z
+      .string()
+      .regex(/^[A-Z]{3}$/)
+      .optional(),
     includeInPlanning: z.boolean().optional(),
     institution: z.string().trim().min(1).max(160).optional(),
     kind: z.enum(["cash", "investment", "debt", "other"]).optional(),

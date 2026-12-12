@@ -1,5 +1,9 @@
 import type { financeAccounts, financeProviderItems } from "@personal-os/database";
-import { type FinanceAccount, projectFinanceInstitutionBranding } from "@personal-os/domain";
+import {
+  type FinanceAccount,
+  isFinanceExportProvider,
+  projectFinanceInstitutionBranding,
+} from "@personal-os/domain";
 
 function iso(value: Date | null): string | null {
   return value?.toISOString() ?? null;
@@ -64,6 +68,17 @@ export function effectiveFinanceAccountSync(
   item: typeof financeProviderItems.$inferSelect | undefined,
   at: Date,
 ) {
+  if (isFinanceExportProvider(row.provider))
+    return {
+      state: "stale" as const,
+      lastSuccessAt: null,
+      lastAttemptAt: null,
+      nextRetryAt: null,
+      recovery: null,
+      failureCode: null,
+      failureCount: 0,
+      message: null,
+    };
   const own = effectiveSynchronization(row, at, row.provider === "manual");
   if (row.provider !== "plaid") return own;
   if (
@@ -127,7 +142,13 @@ export function serializeFinanceAccount(
     providerSubtype: row.providerSubtype,
     providerType: row.providerType,
     providerConnectionId: row.providerItemRecordId ?? row.providerItemId ?? null,
-    status: synchronization.recovery === "reconnect" ? "needs_reauth" : row.status,
+    // Older CSV wallets were created as unfinished bank links. There is
+    // nothing to reconnect, nor any provider refresh to promise.
+    status: isFinanceExportProvider(row.provider)
+      ? "manual"
+      : synchronization.recovery === "reconnect"
+        ? "needs_reauth"
+        : row.status,
     synchronization,
     updatedAt: row.updatedAt.toISOString(),
   };
@@ -138,6 +159,15 @@ export function isFinanceAccountSourceIdentified(
   account: typeof financeAccounts.$inferSelect,
   item: typeof financeProviderItems.$inferSelect | undefined,
 ): boolean {
+  if (isFinanceExportProvider(account.provider))
+    return (
+      (account.status === "manual" || account.status === "needs_reauth") &&
+      !account.providerItemRecordId &&
+      !account.providerAccountId &&
+      !account.providerItemId &&
+      !account.providerPersistentAccountId &&
+      !account.encryptedCredentials
+    );
   if (account.provider === "manual")
     return (
       account.status === "manual" &&

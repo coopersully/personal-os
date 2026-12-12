@@ -28,7 +28,7 @@ describe.sequential("Finance opening statements", () => {
     await database?.close();
     await container?.stop();
   });
-  async function fixture() {
+  async function fixture(provider: "manual" | "paypal" = "manual") {
     const [owner] = await database.db
       .insert(users)
       .values({
@@ -44,9 +44,9 @@ describe.sequential("Finance opening statements", () => {
         userId: owner.id,
         institution: "Synthetic",
         name: "Cash",
-        provider: "manual",
-        status: "manual",
-        syncState: "current",
+        provider,
+        status: provider === "manual" ? "manual" : "needs_reauth",
+        syncState: provider === "manual" ? "current" : "stale",
         currencyCode: "USD",
         ownershipType: "individual",
         ownershipShareBps: 10000,
@@ -357,8 +357,11 @@ describe.sequential("Finance opening statements", () => {
     });
     expect(await attention.getBudgetStart(f.context.principal.userId)).toBeNull();
   });
-  it("carries cash into the next month only with complete movement evidence and coverage", async () => {
-    const f = await fixture();
+  it.each([
+    "manual",
+    "paypal",
+  ] as const)("carries %s cash into the next month only with complete movement evidence and coverage", async (provider) => {
+    const f = await fixture(provider);
     await service().confirmOpeningStatement(f.context, {
       accountId: f.account.id,
       month: "2026-11",

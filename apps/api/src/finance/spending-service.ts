@@ -19,14 +19,18 @@ import {
   financeSpendingDashboardSchema,
   financeSpendingQuerySchema,
   financeSpendingReferenceFilterSchema,
+  isFinanceExportProvider,
 } from "@personal-os/domain";
 import { eq } from "drizzle-orm";
 import { AppError } from "../errors.js";
+import { isFinanceAccountSourceIdentified } from "./account-source-current.js";
 import type { FinanceTransaction } from "./context.js";
 import { requireScopedLedgerScope, type ScopedFinanceLedger } from "./scoped-ledger-reader.js";
 import { projectFinanceSpendingMonthlyBudget } from "./spending-budget.js";
 import { projectFinanceSpending, type SpendingEvidenceInput } from "./spending-contributions.js";
+import { spendingPeriodVerification } from "./spending-coverage.js";
 import { loadFinanceSpendingEvidence } from "./spending-evidence.js";
+import { financeSpendingLocalDate } from "./spending-local-date.js";
 import { spendingDependencies } from "./spending-qualification-scope.js";
 import { createStatementCoverageService } from "./statement-coverage.js";
 
@@ -356,8 +360,25 @@ export function createFinanceSpendingService(input: {
             (row) => query.scope.accountIds === null || query.scope.accountIds.includes(row.id),
           );
 
+          const wallets = selected.filter(
+            (row) => row.includeInPlanning && isFinanceExportProvider(row.provider),
+          );
+          const today = financeSpendingLocalDate(asOf, query.scope.timezone);
+          const verifiedWallets = wallets.every(
+            (account) =>
+              isFinanceAccountSourceIdentified(account, undefined) &&
+              spendingPeriodVerification({
+                account,
+                userId,
+                from: query.scope.from,
+                through: query.scope.through < today ? query.scope.through : today,
+                timezone: query.scope.timezone,
+                asOf,
+                intervals: evidence.coverageIntervals,
+              }) !== null,
+          );
           const selectedSources = selected
-            .filter((row) => row.provider === "plaid")
+            .filter((row) => row.includeInPlanning && row.provider === "plaid")
             .map((row) => {
               const item = row.providerItemRecordId
                 ? itemById.get(row.providerItemRecordId)
@@ -419,15 +440,18 @@ export function createFinanceSpendingService(input: {
                   ? "unavailable"
                   : stale
                     ? "stale"
-                    : selectedSources.length
+                    : verifiedWallets && (selectedSources.length || wallets.length)
                       ? "current"
                       : "unknown",
                 lastSyncedAt:
-                  syncDates.length === selectedSources.length && syncDates.length
+                  !wallets.length && syncDates.length === selectedSources.length && syncDates.length
                     ? new Date(Math.min(...syncDates)).toISOString()
                     : null,
                 reasons: [
                   "historical_coverage_not_certified",
+                  ...(wallets.length
+                    ? [verifiedWallets ? "owner_verified_exports" : "export_verification_required"]
+                    : []),
                   ...(unavailable ? ["source_unavailable"] : []),
                   ...(stale ? ["stale_evidence"] : []),
                 ],

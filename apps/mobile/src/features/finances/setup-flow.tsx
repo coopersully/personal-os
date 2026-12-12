@@ -147,7 +147,7 @@ export function FinanceSetupFlow({ payOnly = false }: { payOnly?: boolean } = {}
    * pull it out from under the person. Accounts linked later in the visit are added at the end.
    */
   const [walk, setWalk] = useState<string[]>([]);
-  const synced = (accounts.data?.accounts ?? []).filter((account) => account.provider !== "manual");
+  const synced = (accounts.data?.accounts ?? []).filter((account) => account.provider === "plaid");
   // Same order as the found list: each account, then the vaults inside it.
   const unwalked = accountsInOrder(synced, accountStructure(synced))
     .map((row) => row.account)

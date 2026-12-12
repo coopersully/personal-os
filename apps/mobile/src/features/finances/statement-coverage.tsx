@@ -1,5 +1,10 @@
-import type { FinanceStatementAction, FinanceStatementResult } from "@personal-os/domain";
+import {
+  type FinanceStatementAction,
+  type FinanceStatementResult,
+  isFinanceExportProvider,
+} from "@personal-os/domain";
 import { useQueryClient } from "@tanstack/react-query";
+import { router } from "expo-router";
 import { useRef, useState } from "react";
 import { TextInput } from "react-native";
 import { toast } from "sonner-native";
@@ -22,10 +27,10 @@ export function StatementCoverage() {
   return (
     <Card>
       <FinanceRow
-        title={open ? "Close statements" : "Check a bank statement"}
+        title={open ? "Close statements" : "Check a statement"}
         subtitle={
           open
-            ? "Compare posted transactions with a statement to verify spending history."
+            ? "Compare all posted transactions with a USD statement or complete CSV export."
             : "Verify missing days in your spending history."
         }
         onPress={() => {
@@ -42,11 +47,20 @@ export function StatementCoverage() {
                 subtitle="Choose another account"
                 onPress={() => select(null)}
               />
-              <StatementForm
-                key={JSON.stringify([owner, timezone, chosen.id])}
-                accountId={chosen.id}
-                timezone={timezone}
-              />
+              {isFinanceExportProvider(chosen.provider) && chosen.currencyCode === null ? (
+                <FinanceRow
+                  title="Set the export currency first"
+                  onPress={() =>
+                    router.push({ pathname: "/finance-account-edit", params: { id: chosen.id } })
+                  }
+                />
+              ) : (
+                <StatementForm
+                  key={JSON.stringify([owner, timezone, chosen.id])}
+                  accountId={chosen.id}
+                  timezone={timezone}
+                />
+              )}
             </>
           ) : (
             byDisplayName(accounts.data?.accounts, (row) => row.name).map((row) => (

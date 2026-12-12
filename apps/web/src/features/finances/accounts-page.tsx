@@ -4,6 +4,7 @@ import type {
   FinanceAccountOwnershipType,
   UpdateFinanceAccountInput,
 } from "@personal-os/domain";
+import { isFinanceExportProvider } from "@personal-os/domain";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
@@ -318,6 +319,8 @@ function AccountEditor({
   const [share, setShare] = useState(
     account.ownershipShare === null ? "" : String(account.ownershipShare * 100),
   );
+  const [currencyCode, setCurrencyCode] = useState("");
+  const canSetCurrency = isFinanceExportProvider(account.provider) && account.currencyCode === null;
   const [included, setIncluded] = useState(account.includeInPlanning);
   const [balance, setBalance] = useState(account.balance === null ? "" : String(account.balance));
   const [confirmingDisconnect, setConfirmingDisconnect] = useState(false);
@@ -328,6 +331,7 @@ function AccountEditor({
   const manualBalance = balance.trim() === "" ? null : Number(balance);
   const changes = {
     expectedUpdatedAt: account.updatedAt,
+    ...(canSetCurrency && currencyCode ? { currencyCode } : {}),
     ...(included !== account.includeInPlanning ? { includeInPlanning: included } : {}),
     ...(institution.trim() !== account.institution ? { institution: institution.trim() } : {}),
     ...(kind !== account.kind ? { kind } : {}),
@@ -482,6 +486,24 @@ function AccountEditor({
                     />
                     <FieldLabel htmlFor="account-included">Include in planning</FieldLabel>
                   </Field>
+                  {canSetCurrency && (
+                    <Field>
+                      <FieldLabel htmlFor="export-currency">Currency code</FieldLabel>
+                      <Input
+                        id="export-currency"
+                        name="currencyCode"
+                        maxLength={3}
+                        value={currencyCode}
+                        pattern="[A-Z]{3}"
+                        placeholder="USD"
+                        onChange={(event) => setCurrencyCode(event.target.value.toUpperCase())}
+                      />
+                      <FieldDescription>
+                        Check your export first. Setting a currency applies it to every record
+                        without one and can’t be undone here.
+                      </FieldDescription>
+                    </Field>
+                  )}
                   {account.provider === "manual" ? (
                     <Field>
                       <FieldLabel htmlFor="account-balance">Balance</FieldLabel>
@@ -587,6 +609,7 @@ function ManualAccountForm({ onClose }: { onClose: () => void }) {
   const [institution, setInstitution] = useState("");
   const [kind, setKind] = useState<FinanceAccountKind>("cash");
   const [balance, setBalance] = useState("");
+  const [provider, setProvider] = useState<"manual" | "venmo" | "paypal" | "zelle">("manual");
   const [currencyCode, setCurrencyCode] = useState("");
   const create = useFeedbackMutation({
     feedback: {
@@ -603,7 +626,7 @@ function ManualAccountForm({ onClose }: { onClose: () => void }) {
         institution: institution.trim(),
         kind,
         name: name.trim(),
-        provider: "manual",
+        provider,
       }),
     onSuccess: async () => {
       await refreshFinancePosition(client);
@@ -658,6 +681,26 @@ function ManualAccountForm({ onClose }: { onClose: () => void }) {
                   />
                 </Field>
                 <AccountKindField value={kind} onChange={setKind} />
+                <Field>
+                  <FieldLabel htmlFor="new-account-source">Records from</FieldLabel>
+                  <NativeSelect
+                    name="provider"
+                    id="new-account-source"
+                    value={provider}
+                    onChange={(event) => setProvider(event.target.value as typeof provider)}
+                  >
+                    <NativeSelectOption value="manual">Entered by hand</NativeSelectOption>
+                    <NativeSelectOption value="paypal">PayPal CSV exports</NativeSelectOption>
+                    <NativeSelectOption value="venmo">Venmo CSV exports</NativeSelectOption>
+                    <NativeSelectOption value="zelle">Zelle CSV exports</NativeSelectOption>
+                  </NativeSelect>
+                  {provider !== "manual" && (
+                    <FieldDescription>
+                      Import transactions from this service’s CSV exports. Balances won’t sync
+                      automatically.
+                    </FieldDescription>
+                  )}
+                </Field>
                 <Field>
                   <FieldLabel htmlFor="new-account-currency">Currency code</FieldLabel>
                   <Input

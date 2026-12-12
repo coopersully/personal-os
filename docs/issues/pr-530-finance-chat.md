@@ -89,3 +89,22 @@ CI=1 pnpm exec vitest run --maxWorkers=1 --minWorkers=1 apps/api/src/finance-cha
 - AC-03–06 remain open. Shared verification admission returned 75 on 40 retries.
   Full verification, independent review, and production-scale lock timing are outstanding.
   AC-07 requires later deployment evidence. No live backfill or release was performed.
+
+## December 12 recovery and read isolation check
+
+- [x] Closed the connection pool after a conflicting batch and reopened it against the same
+  PostgreSQL 17.5 fixture. Startup preserved the last committed checkpoint. Replaying all five
+  messages produced no duplicates. The next scan returned zero and left the checkpoint intact.
+  A live insert differing only in linked records rolled back without replacing the existing row.
+- [x] Compared Finance service history before copying and after replay. Sequence order stayed
+  unchanged. The other owner saw only their own Finance transcript. Channel reads resolved a
+  shared ID by owner and workspace and rejected foreign pagination cursors.
+- [x] On the branch containing channel parent `65054d9d`,
+  `CI=1 GOMAXPROCS=1 pnpm exec vitest run --maxWorkers=1 --minWorkers=1 apps/api/src/finance-channel-copy.integration.test.ts integration/workspace-agent/workspace-chat.integration.test.ts`
+  passed 7/7. `pnpm exec biome check apps/api/src/finance-channel-copy.integration.test.ts`
+  passed. Targeted TypeScript syntactic and semantic diagnostics returned zero.
+- [ ] [PR #529 — Agent channels](https://github.com/coopersully/personal-os/pull/529) advanced to
+  `a9792d1b` with tests and documentation only. Its test delta passed `git apply --check`.
+  Run the combined cases when the stack is next integrated. No merge, live backfill or
+  transcript cutover in this pass. Tracking policy remains with
+  [PR #575 — Markdown tracking](https://github.com/coopersully/personal-os/pull/575).

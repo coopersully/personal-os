@@ -110,6 +110,7 @@ export function ActionReviews({
                   reviews={reviews}
                   review={review}
                   readAt={query.dataUpdatedAt}
+                  summaryReady={!query.isError && query.fetchStatus === "idle"}
                 />
               ) : (
                 <Copy key={review.id} secondary>
@@ -269,21 +270,26 @@ function ActionReviewCard({
   review: summary,
   reviews,
   readAt,
+  summaryReady,
 }: {
   review: FinanceActionReview;
   reviews: readonly unknown[];
+  summaryReady: boolean;
   /** When the reviews were last read successfully. */
   readAt: number;
 }) {
   const { api, owner } = useFinance();
   const needed = needsFinanceManifest(summary);
+  const manifestKey = ["action-reviews", "manifest", summary.id, summary.fingerprint];
   const manifest = useFinanceRead(
-    ["action-reviews", "manifest", summary.id, summary.fingerprint],
+    manifestKey,
     (client) => loadCompleteFinanceReview(client, summary),
     needed,
   );
   const review = (needed && manifest.data) || summary;
-  const incomplete = needed && (!manifest.data || manifest.isError);
+  const incomplete =
+    !summaryReady ||
+    (needed && (!manifest.data || manifest.isError || manifest.fetchStatus !== "idle"));
   const client = useQueryClient();
   const [pending, setPending] = useState(false);
   // After an outcome nobody confirmed, the card waits for a fresh read of the reviews.
@@ -315,7 +321,7 @@ function ActionReviewCard({
   useEffect(settle, [readAt]);
 
   async function decide(action: "approve" | "dismiss") {
-    if (!owner || busy.current || unconfirmed) return;
+    if (!owner || busy.current || unconfirmed || (action === "approve" && incomplete)) return;
     busy.current = true;
     setPending(true);
     const approving = action === "approve";
@@ -345,12 +351,20 @@ function ActionReviewCard({
         void client.invalidateQueries({ queryKey: reviews });
       } else if (error instanceof ApiClientError && [404, 409].includes(error.status)) {
         toast.error(
-          approving
-            ? "Nothing was applied. This review changed or is no longer waiting for approval."
-            : "Nothing was dismissed. This review is no longer available.",
+          approving && needed
+            ? "Nothing was applied. Reloading the review. Check all changes before approving again."
+            : approving
+              ? "Nothing was applied. This review changed or is no longer waiting for approval."
+              : "Nothing was dismissed. This review is no longer available.",
           { id },
         );
-        void client.invalidateQueries({ queryKey: reviews });
+        // Proof lifetime is independent of the summary fingerprint. Clear the
+        // rejected proof so a failed refresh cannot leave it available for retry.
+        await Promise.all([
+          needed &&
+            client.resetQueries({ queryKey: ["finances", owner, ...manifestKey], exact: true }),
+          client.invalidateQueries({ queryKey: reviews, exact: true }),
+        ]);
       } else if (confirmedRejection(error)) {
         toast.error(
           approving

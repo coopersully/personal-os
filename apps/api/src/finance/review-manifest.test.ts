@@ -4,7 +4,7 @@ import { expect, it } from "vitest";
 import type { Principal } from "../types.js";
 import { reviewManifest, reviewManifestDigest } from "./review-manifest.js";
 
-function fixture(count = 60, refs = 60) {
+function fixture(count = 60, refs = 60, secondCount = count) {
   const principal: Principal = {
     actorType: "agent",
     actorId: randomUUID(),
@@ -15,7 +15,7 @@ function fixture(count = 60, refs = 60) {
   const items = [1, 2].map((ordinal) => ({
     ordinal,
     fingerprint: String(ordinal),
-    safeChanges: Array.from({ length: count }, (_, i) => ({
+    safeChanges: Array.from({ length: ordinal === 1 ? count : secondCount }, (_, i) => ({
       entityId: null,
       entityType: "transaction",
       summary: `Change ${ordinal}.${i}`,
@@ -112,4 +112,23 @@ it("serves the full 60 + 60 changes and rejects an omitted page, a replay and a 
   expect(result.changes.at(-1)?.summary).toBe("Change 2.59");
   expect(() => open().requireComplete(result.manifestProof)).not.toThrow();
   expect(() => fixture(50, 50).open().requireComplete(undefined)).not.toThrow();
+});
+
+it("requires a new complete read after 31 minutes even when all 101 changes are identical", async () => {
+  const { principal, summary, open } = fixture(50, 0, 51);
+  let clock = 0;
+  const current = () => open(principal, clock);
+  const api = {
+    getFinanceReviewManifest: async (_id: string, cursor?: string) => current().page(cursor),
+  };
+  const original = await loadCompleteFinanceReview(api, summary);
+  expect(original.changes).toHaveLength(101);
+  current().requireComplete(original.manifestProof);
+  clock += 31 * 60_000;
+  expect(() => current().requireComplete(original.manifestProof)).toThrow(/expired/);
+  const refreshed = await loadCompleteFinanceReview(api, summary);
+  expect(refreshed.fingerprint).toEqual(original.fingerprint);
+  expect(refreshed.changes).toEqual(original.changes);
+  expect(refreshed.manifestProof).not.toEqual(original.manifestProof);
+  current().requireComplete(refreshed.manifestProof);
 });

@@ -1,4 +1,5 @@
 import {
+  ApiClientError,
   approveCompleteFinanceReview,
   financeEvidenceLabels,
   loadCompleteFinanceReview,
@@ -242,8 +243,9 @@ export function FinanceDecisionCard({ item, userId, onChanged, ...card }: Props)
   const [editing, setEditing] = useState<"editor" | "note" | null>(null);
   const [note, setNote] = useState("");
   const command = useRef({ signature: "", key: "" });
+  const queryKey = ["finance-card", userId, item.id, item.updatedAt];
   const query = useQuery({
-    queryKey: ["finance-card", userId, item.id, item.updatedAt],
+    queryKey,
     queryFn: () => loadDecision(item),
   });
   const decision = query.data;
@@ -276,6 +278,18 @@ export function FinanceDecisionCard({ item, userId, onChanged, ...card }: Props)
       if (command.current.signature !== signature)
         command.current = { signature, key: crypto.randomUUID() };
       return run(command.current.key);
+    },
+    onError: async (error, side) => {
+      if (
+        side === "accept" &&
+        item.id.startsWith("finance-action:") &&
+        error instanceof ApiClientError &&
+        [404, 409].includes(error.status)
+      ) {
+        // This cache entry loads the summary and every page together. Never
+        // replay the approval; the next press uses the newly loaded decision.
+        await client.invalidateQueries({ queryKey, exact: true });
+      }
     },
     resultFeedback: (outcome, side) =>
       item.id.startsWith("finance-action:")
@@ -321,7 +335,13 @@ export function FinanceDecisionCard({ item, userId, onChanged, ...card }: Props)
         summary=""
         decisionId={JSON.stringify([item.id, item.updatedAt, decision?.proposal])}
         binary={Boolean(decision?.accept && decision.decline)}
-        disabled={card.disabled || !decision || query.isError || mutation.isPending}
+        disabled={
+          card.disabled ||
+          !decision ||
+          query.isError ||
+          query.fetchStatus !== "idle" ||
+          mutation.isPending
+        }
         primary={
           decision?.accept
             ? { label: "Accept", run: () => mutation.mutate("accept") }

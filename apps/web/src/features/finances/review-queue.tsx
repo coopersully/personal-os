@@ -1,4 +1,5 @@
 import {
+  ApiClientError,
   approveCompleteFinanceReview,
   type CompleteFinanceReview,
   encodeFinanceAnswer,
@@ -39,6 +40,9 @@ import { MutationFeedback } from "../../components/mutation-feedback.js";
 import { useFeedbackMutation } from "../../lib/use-feedback-mutation.js";
 import { financeReviewResult } from "./review-result.js";
 
+const manifestKey = (review: FinanceActionReview) =>
+  ["finance-action-reviews", "manifest", review.id, review.fingerprint] as const;
+
 function label(kind: string) {
   return kind === "maintenance_turn"
     ? "Maintained finances"
@@ -65,12 +69,13 @@ export function FinanceAgentReviewQueue({
     getNextPageParam: (page) => (page.length === 50 ? page.at(-1)?.id : undefined),
     enabled: approvalId === undefined || questionId !== undefined,
   });
+  const reviewsKey = ["finance-action-reviews", approvalId];
   const reviews = useInfiniteQuery({
     queryFn: ({ pageParam }) =>
       pageParam
         ? api.listFinanceActionReviews(50, undefined, pageParam)
         : api.listFinanceActionReviews(50, approvalId),
-    queryKey: ["finance-action-reviews", approvalId],
+    queryKey: reviewsKey,
     initialPageParam: undefined as string | undefined,
     getNextPageParam: (page) => (page.length === 50 ? page.at(-1)?.id : undefined),
     enabled: questionId === undefined || approvalId !== undefined,
@@ -92,6 +97,15 @@ export function FinanceAgentReviewQueue({
       form: false,
     },
     mutationFn: (review: CompleteFinanceReview) => approveCompleteFinanceReview(api, review),
+    onError: async (error, review) => {
+      if (!(error instanceof ApiClientError && [404, 409].includes(error.status))) return;
+      // The proof can expire while the summary and its fingerprint stay identical.
+      await Promise.all([
+        review.manifestProof &&
+          queryClient.resetQueries({ queryKey: manifestKey(review), exact: true }),
+        queryClient.invalidateQueries({ queryKey: reviewsKey, exact: true }),
+      ]);
+    },
     resultFeedback: (outcome) => financeReviewResult(outcome, "approve"),
     onSuccess: (outcome) => refresh(financeReviewResult(outcome, "approve").resolved),
   });
@@ -149,7 +163,12 @@ export function FinanceAgentReviewQueue({
           <p key={review.id}>This review was already {review.status}.</p>
         ) : (
           <ReviewCard
-            isPending={approve.isPending || dismiss.isPending}
+            isPending={
+              approve.isPending ||
+              dismiss.isPending ||
+              reviews.isError ||
+              reviews.fetchStatus !== "idle"
+            }
             key={review.id}
             onApprove={(complete) => approve.mutate(complete)}
             onDismiss={() => dismiss.mutate(review.id)}
@@ -335,12 +354,13 @@ function ReviewCard({
 }) {
   const needed = needsFinanceManifest(summary);
   const manifest = useQuery({
-    queryKey: ["finance-action-reviews", "manifest", summary.id, summary.fingerprint],
+    queryKey: manifestKey(summary),
     queryFn: () => loadCompleteFinanceReview(api, summary),
     enabled: needed,
   });
   const review = (needed && manifest.data) || summary;
-  const incomplete = needed && (!manifest.data || manifest.isError);
+  const incomplete =
+    needed && (!manifest.data || manifest.isError || manifest.fetchStatus !== "idle");
   return (
     <Card>
       <CardHeader>

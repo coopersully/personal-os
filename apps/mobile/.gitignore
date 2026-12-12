@@ -29,3 +29,6 @@ yarn-error.*
 /ios/
 /android/
 /build/
+
+# Widget asset catalogs are generated from targets/*/expo-target.config.js on prebuild.
+targets/*/Assets.xcassets/

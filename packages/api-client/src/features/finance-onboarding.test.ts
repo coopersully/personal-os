@@ -162,6 +162,7 @@ it("reads, scans and answers accounts found in Mail through validated endpoints"
         address: "me@gmail.com",
         state: "running",
         examined: 340,
+        capped: false,
         total: 1_200,
         failure: null,
       },

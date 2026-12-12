@@ -68,7 +68,7 @@ type MoneyFact = {
 };
 type RitualCard = {
   id: string;
-  kind: string;
+  title: string;
   logicalDate: string;
   status: string;
   urgent: boolean;
@@ -542,7 +542,7 @@ function PetContent() {
       .map((ritual) => (
         <Card data-pet-scroll-anchor key={ritual.id} className="shrink-0 gap-2 py-3">
           <CardHeader className="px-3">
-            <CardTitle>{ritual.kind === "morning" ? "Morning ritual" : "Night ritual"}</CardTitle>
+            <CardTitle>{ritual.title}</CardTitle>
             <CardDescription>
               {ritual.stale || snapshot?.stale ? "Status needs refreshing" : ritual.status}
               {ritual.syncStatus !== "saved" ? " · Waiting to sync" : ""}
@@ -553,7 +553,7 @@ function PetContent() {
               <Button
                 variant="secondary"
                 disabled={action.isPending || snapshot.stale}
-                aria-label={`Open ${ritual.kind} ritual`}
+                aria-label={`Open ${ritual.title}`}
                 onClick={() =>
                   action.mutate({
                     action: "ritual",

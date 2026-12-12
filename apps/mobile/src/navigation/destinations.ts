@@ -90,7 +90,7 @@ function nativeSettings({ section, review }: SettingsDestination): NativeLink {
   const mailRule = section === "mail" && review?.startsWith("mail-rule:") && review.slice(10);
   if (mailRule) return screen("/settings/mail/rule", { id: mailRule });
   if (section === "ritual-morning") return screen("/settings/rituals/edit", { kind: "morning" });
-  if (section === "ritual-evening") return screen("/settings/rituals/edit", { kind: "night" });
+  if (section === "ritual-evening") return screen("/settings/rituals/edit", { kind: "evening" });
   const pathname = settingsScreens[section];
   return pathname ? screen(pathname) : { kind: "unsupported" };
 }

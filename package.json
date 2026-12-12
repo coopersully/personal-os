@@ -42,6 +42,7 @@
     "test:coverage:merge": "node scripts/merge-coverage-shards.mjs",
     "test:e2e": "playwright test",
     "test:expo-pwa": "node e2e/check-expo-pwa.mjs",
+    "test:landing-pwa": "node e2e/check-landing-pwa.mjs",
     "test:pwa-upgrade": "node e2e/check-pwa-upgrade.mjs",
     "test:e2e:expo": "PERSONAL_OS_E2E_RENDERER=expo playwright test e2e/expo-workstation.spec.ts",
     "typecheck": "tsc --noEmit -p integration/tsconfig.json && tsc --noEmit -p e2e/tsconfig.json && turbo run typecheck --concurrency=3",

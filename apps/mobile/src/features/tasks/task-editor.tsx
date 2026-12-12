@@ -23,6 +23,8 @@ import { editorActionsOptions, editorDismissOptions } from "../../components/edi
 import { Icon } from "../../components/icons";
 import { useTheme } from "../../theme";
 import { useAuth } from "../auth/context";
+import { SharedTaskSection } from "../sharing/assign";
+import { useSharedProject } from "../sharing/data";
 import {
   actWithUndo,
   errorMessage,
@@ -198,6 +200,15 @@ function TaskEditor({
   const [mutationId] = useState(randomUUID);
   const frozen = useRef<ReturnType<typeof createTaskInputSchema.parse> | null>(null);
   const deleted = params.deleted === "1" || !!task?.deletedAt;
+  // A Project someone shared with you lives in their nohmi, so its List and Project are never
+  // in your own directory. While you are a member, its tasks stay writable and stay put.
+  const sharedProject = useSharedProject(
+    kind === "task" ? task?.projectId || params.projectId : null,
+  );
+  const joined = sharedProject?.access === "member";
+  // Only the assignee (or the owner, for an unassigned task) plans a shared task into a day.
+  const plansThisTask =
+    !sharedProject || (task?.assigneeUserId ?? sharedProject.owner.userId) === authState.user?.id;
   const ownerList = task && resources.lists.data?.find((row) => row.id === task.listId);
   const ownerProject = task?.projectId
     ? resources.projects.data?.find((row) => row.id === task.projectId)
@@ -206,6 +217,7 @@ function TaskEditor({
     params.readOnly === "1" ||
     (!!task &&
       !deleted &&
+      !joined &&
       (ownerList?.availability !== "active" ||
         !!ownerList.deletedAt ||
         (!!task.projectId &&
@@ -489,9 +501,20 @@ function TaskEditor({
               onChange={(value) => setPriority(value as typeof priority)}
             />
           </Section>
+          {task && sharedProject && !deleted && (
+            <SharedTaskSection
+              task={task}
+              project={sharedProject}
+              disabled={busy || readOnly}
+              onChange={setPersisted}
+              onError={handleError}
+            />
+          )}
           {kind === "task" && (
             <Section title="Schedule & effort">
-              <DateField label="Reserved time" value={scheduledAt} onChange={setScheduledAt} />
+              {plansThisTask && (
+                <DateField label="Reserved time" value={scheduledAt} onChange={setScheduledAt} />
+              )}
               <Field
                 label="Estimate (minutes)"
                 value={estimate}
@@ -503,37 +526,55 @@ function TaskEditor({
           )}
           {kind === "task" && (
             <Section title="Organization">
-              <SearchableChoice
-                entity="list"
-                label="List"
-                value={listId}
-                options={(resources.lists.data ?? [])
-                  .filter((row) => !row.deletedAt && row.availability === "active")
-                  .map((row) => ({ value: row.id, label: row.name }))}
-                onChange={(value) => {
-                  setListId(value);
-                  setProjectId("");
-                }}
-              />
+              {joined && sharedProject ? (
+                <SearchableChoice
+                  entity="project"
+                  label="Project"
+                  value={sharedProject.id}
+                  options={[
+                    {
+                      value: sharedProject.id,
+                      label: `${sharedProject.name} · shared by ${sharedProject.owner.displayName}`,
+                    },
+                  ]}
+                  onChange={() => {}}
+                  disabled
+                />
+              ) : (
+                <>
+                  <SearchableChoice
+                    entity="list"
+                    label="List"
+                    value={listId}
+                    options={(resources.lists.data ?? [])
+                      .filter((row) => !row.deletedAt && row.availability === "active")
+                      .map((row) => ({ value: row.id, label: row.name }))}
+                    onChange={(value) => {
+                      setListId(value);
+                      setProjectId("");
+                    }}
+                  />
 
-              <SearchableChoice
-                entity="project"
-                label="Project"
-                value={projectId}
-                options={[
-                  { value: "", label: "None" },
-                  ...(resources.projects.data ?? [])
-                    .filter(
-                      (row) =>
-                        row.listId === listId &&
-                        row.availability === "active" &&
-                        row.lifecycle === "open" &&
-                        !row.deletedAt,
-                    )
-                    .map((row) => ({ value: row.id, label: row.name })),
-                ]}
-                onChange={setProjectId}
-              />
+                  <SearchableChoice
+                    entity="project"
+                    label="Project"
+                    value={projectId}
+                    options={[
+                      { value: "", label: "None" },
+                      ...(resources.projects.data ?? [])
+                        .filter(
+                          (row) =>
+                            row.listId === listId &&
+                            row.availability === "active" &&
+                            row.lifecycle === "open" &&
+                            !row.deletedAt,
+                        )
+                        .map((row) => ({ value: row.id, label: row.name })),
+                    ]}
+                    onChange={setProjectId}
+                  />
+                </>
+              )}
               <TagsField value={tags} onChange={setTags} />
               <Field
                 label="Why it matters"

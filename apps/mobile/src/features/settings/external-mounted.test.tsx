@@ -756,6 +756,57 @@ it("tests and connects an IMAP mailbox with Sonner results and no inline result 
   expect(screen.queryByText("The mail server authorization is no longer valid.")).toBeNull();
   expect(screen.getByLabelText("App password")).toBeTruthy();
 });
+it("connects a custom IMAP server after correcting it, and confirms before discarding a draft", async () => {
+  h.api.connectImap.mockResolvedValueOnce({ id: "custom" });
+  show(<ConnectionsSettingsScreen />);
+  fireEvent.click(await screen.findByText("Connect other mailbox"));
+  fireEvent.click(screen.getByText("Create a Fastmail app password"));
+  expect(h.open).toHaveBeenCalledWith(expect.stringContaining("fastmail"));
+  fireEvent.change(screen.getByLabelText("Provider"), { target: { value: "custom" } });
+  expect(screen.queryByText("Create a Fastmail app password")).toBeNull();
+  fireEvent.change(screen.getByLabelText("Email"), { target: { value: "me@example.com" } });
+  fireEvent.change(screen.getByLabelText("Username"), { target: { value: " me " } });
+  fireEvent.change(screen.getByLabelText("App password"), {
+    target: { value: imapPlaceholderSecret },
+  });
+  // Without servers the input is refused locally, as a Sonner error.
+  fireEvent.click(screen.getByText("Connect mailbox"));
+  expect(h.error).toHaveBeenCalledTimes(1);
+  expect(h.api.connectImap).not.toHaveBeenCalled();
+  const [imapHost, smtpHost] = screen.getAllByLabelText("Server");
+  const [imapPort, smtpPort] = screen.getAllByLabelText("Port");
+  const [, smtpSecurity] = screen.getAllByLabelText("Security");
+  fireEvent.change(imapHost as HTMLElement, { target: { value: " IMAP.Example.com " } });
+  fireEvent.change(imapPort as HTMLElement, { target: { value: "x" } });
+  fireEvent.change(imapPort as HTMLElement, { target: { value: "993" } });
+  fireEvent.change(smtpHost as HTMLElement, { target: { value: "smtp.example.com" } });
+  fireEvent.change(smtpPort as HTMLElement, { target: { value: "587" } });
+  fireEvent.change(smtpSecurity as HTMLElement, { target: { value: "starttls" } });
+  fireEvent.click(screen.getByText("Connect mailbox"));
+  await waitFor(() =>
+    expect(h.api.connectImap).toHaveBeenCalledWith({
+      appPassword: imapPlaceholderSecret,
+      email: "me@example.com",
+      imap: { host: "imap.example.com", port: 993, security: "tls" },
+      preset: "custom",
+      smtp: { host: "smtp.example.com", port: 587, security: "starttls" },
+      username: "me",
+    }),
+  );
+  await waitFor(() => expect(screen.queryByLabelText("App password")).toBeNull());
+  fireEvent.click(await screen.findByText("Connect other mailbox"));
+  fireEvent.click(screen.getByText("Close sheet"));
+  expect(screen.queryByLabelText("App password")).toBeNull();
+  fireEvent.click(await screen.findByText("Connect other mailbox"));
+  fireEvent.change(screen.getByLabelText("App password"), { target: { value: "draft" } });
+  fireEvent.click(screen.getByText("Close sheet"));
+  expect(h.confirm).toHaveBeenCalledWith(
+    "Discard mailbox setup?",
+    "Your unsaved credentials will be cleared.",
+  );
+  act(() => h.confirmation?.());
+  await waitFor(() => expect(screen.queryByLabelText("App password")).toBeNull());
+});
 it("shows provider unavailability without sending and requires named confirmation for active destination disconnect", async () => {
   h.resources.texting = { ...disconnected(), providerReady: false };
   const first = show(<TextingSettingsScreen />);

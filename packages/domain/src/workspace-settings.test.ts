@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  calendarShowsTasksAndRemindersByDefault,
   getDefaultWorkspacePreferences,
   resolveWorkspaceSettings,
   workspacePreferenceSchemas,
@@ -78,6 +79,25 @@ describe("workspace settings contracts", () => {
         preferences: getDefaultWorkspacePreferences("calendar"),
       }).success,
     ).toBe(false);
+  });
+  it("uses one default for tasks and reminders in Calendar until the account chooses", () => {
+    expect(getDefaultWorkspacePreferences("calendar").showTasksAndReminders).toBe(
+      calendarShowsTasksAndRemindersByDefault,
+    );
+    expect(
+      resolveWorkspaceSettings("calendar", { showTasksAndReminders: null }).preferences
+        .showTasksAndReminders,
+    ).toBe(calendarShowsTasksAndRemindersByDefault);
+    expect(
+      resolveWorkspaceSettings("calendar", { showTasksAndReminders: true }).preferences
+        .showTasksAndReminders,
+    ).toBe(true);
+    expect(
+      workspaceSettingsUpdateSchemas.calendar.parse({
+        expectedRevision: 0,
+        preferences: { showTasksAndReminders: false },
+      }).preferences,
+    ).toEqual({ showTasksAndReminders: false });
   });
   it("reads legacy repeated row details without changing their meaning", () => {
     expect(

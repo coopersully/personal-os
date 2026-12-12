@@ -173,15 +173,14 @@ is off. Disable editing, fade the controls and labels, and provide a keyboard-
 accessible tooltip naming the prerequisite and how to enable it. Never imply
 that a disabled dependency is missing configuration or silently clear it.
 
-Ritual overview headers explain that the ritual covers the screen at its scheduled
-time, its morning/evening purpose, and the available snooze/skip escape. Show the
-current streak and seven dated completion indicators using the shared domain logic.
+Ritual overview headers explain that a ritual card waits from the chosen time and opens
+into the steps when the person is ready, its morning/evening purpose, and that it can be
+skipped with one tap. Show the current streak as a quiet number; no completion strip or warnings.
 Call the editable collection “Steps,” because it includes actions and questions,
 not only checkboxes. The bottom navigation row opens the routine's Steps subpage.
 
-Ritual header thumbnails align to the top trailing edge. Header progress uses compact
-icon summaries (“0-day streak” and “7 days”), with the completed-day count in the
-week badge tooltip. Full previews replace the normal completion footer with an
+Ritual header thumbnails align to the top trailing edge. Header progress is one compact
+streak badge (“0-day streak”) with no week badge or completion count. Full previews replace the normal completion footer with an
 always-available Close Preview button; omit duplicate bottom links and corner X.
 
 

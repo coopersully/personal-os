@@ -16,3 +16,7 @@ it("claims record links only on an HTTPS web origin baked into the build", () =>
   vi.stubEnv("EXPO_PUBLIC_APP_URL", undefined);
   expect(config().ios?.associatedDomains).toBeUndefined();
 });
+
+it("lets the app show the due ritual as a Live Activity", () => {
+  expect(config().ios?.infoPlist?.NSSupportsLiveActivities).toBe(true);
+});

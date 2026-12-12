@@ -204,6 +204,22 @@ export function registerMailTools(server: McpServer, api: PersonalOsApiClient) {
     async ({ id: threadId, kept }) => apiResult(() => api.keepMailInInbox(threadId, kept)),
   );
   server.registerTool(
+    "get_mail_glance",
+    {
+      annotations: {
+        destructiveHint: false,
+        idempotentHint: true,
+        openWorldHint: false,
+        readOnlyHint: true,
+      },
+      description:
+        "Read the Mail glance that nohmi's widgets and Siri use: up to six conversations that need the user's reply (sender, subject, waiting since, an agent's open-card reason and whether a draft is ready), up to six people the user is waiting on, the next new sender, counts and when Mail last checked. Plain rules and learned habits only, no model. Pass accountIds to cover only those Mail accounts.",
+      inputSchema: z.object({ accountIds: z.array(id).max(20).optional() }),
+      title: "Get mail glance",
+    },
+    async ({ accountIds }) => apiResult(() => api.getMailGlance(accountIds)),
+  );
+  server.registerTool(
     "get_mail_recap",
     {
       annotations: {

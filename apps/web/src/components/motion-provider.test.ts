@@ -17,7 +17,9 @@ describe("MotionProvider strict mode", () => {
     // LazyMotion runs in strict mode, which throws as soon as a `motion.*` element renders.
     const offenders = sourceFiles(sourceRoot)
       .filter((path) =>
-        /import\s*\{[^}]*\bmotion\b[^}]*\}\s*from\s*"motion\/react"/.test(readFileSync(path, "utf8")),
+        /import\s*\{[^}]*\bmotion\b[^}]*\}\s*from\s*"motion\/react"/.test(
+          readFileSync(path, "utf8"),
+        ),
       )
       .map((path) => relative(sourceRoot, path));
     expect(offenders).toEqual([]);

@@ -1,8 +1,9 @@
 /**
  * Asks an open composer before something closes it: `proceed` runs at once when nothing typed
- * would be lost, after the person confirms when it would, and never while a write runs.
+ * would be lost, after the person confirms when it would, and never while a write runs. `decline`
+ * runs instead when the composer stays: the person cancelled, or a write is running.
  */
-export type ComposerGuard = (proceed: () => void) => void;
+export type ComposerGuard = (proceed: () => void, decline?: () => void) => void;
 
 const guards = new Set<ComposerGuard>();
 

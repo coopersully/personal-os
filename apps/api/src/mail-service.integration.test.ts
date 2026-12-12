@@ -14,6 +14,7 @@ import {
   mailRules,
   mailRuleWorkItems,
   mailThreads,
+  managedMailDecisions,
   migrateDatabase,
   users,
 } from "@personal-os/database";
@@ -602,6 +603,59 @@ describe.sequential("mail service", () => {
     await expect(service.listMessages(userId, disabledAccountId)).rejects.toMatchObject({
       code: "not_found",
     });
+  });
+
+  it("lists only one conversation's drafts when asked by thread", async () => {
+    const onThread = await service.createDraft(userId, {
+      accountId: enabledAccountId,
+      body: "",
+      cc: [],
+      subject: "Re: Project update",
+      threadId,
+      to: [],
+    });
+    const elsewhere = await service.createDraft(userId, {
+      accountId: enabledAccountId,
+      body: "",
+      cc: [],
+      subject: "",
+      to: [],
+    });
+    // A managed decision owns a second reply on the same conversation.
+    const owned = await service.createDraft(userId, {
+      accountId: enabledAccountId,
+      body: "Agent reply",
+      cc: [],
+      subject: "Re: Project update",
+      threadId,
+      to: [],
+    });
+    await database.db.insert(managedMailDecisions).values({
+      card: { state: "open", title: "Asks for the project update" } as never,
+      draftId: owned.id,
+      threadId,
+      userId,
+    });
+    const listed = await service.listDrafts(userId, { threadId });
+    expect(listed.map((draft) => draft.id)).toEqual(
+      expect.arrayContaining([onThread.id, owned.id]),
+    );
+    expect(listed.every((draft) => draft.threadId === threadId)).toBe(true);
+    // Only the decision's draft says it is owned; an ordinary draft carries no flag.
+    expect(listed.find((draft) => draft.id === owned.id)?.managedDecision).toBe(true);
+    expect(listed.find((draft) => draft.id === onThread.id)).not.toHaveProperty("managedDecision");
+    expect(
+      (await service.listDrafts(userId)).filter((draft) => draft.managedDecision).map((d) => d.id),
+    ).toEqual([owned.id]);
+    await database.db
+      .delete(managedMailDecisions)
+      .where(eq(managedMailDecisions.threadId, threadId));
+    await service.deleteDraft(userId, owned.id);
+    expect((await service.listDrafts(userId)).map((draft) => draft.id)).toEqual(
+      expect.arrayContaining([onThread.id, elsewhere.id]),
+    );
+    await service.deleteDraft(userId, onThread.id);
+    await service.deleteDraft(userId, elsewhere.id);
   });
 
   it("sends one exact saved draft revision and rejects stale or duplicate confirmation", async () => {

@@ -1,6 +1,7 @@
 import { createAccessTokenInputSchema } from "./auth.js";
 import {
   financeTextReplyStatusSchema,
+  formatMailConversation,
   nextAgentCheckLabel,
   normalizeReplyCommand,
   normalizeTextingPhoneNumber,
@@ -363,4 +364,34 @@ it("normalizes terminal punctuation without changing the meaning of a longer rep
   expect(normalizeReplyCommand("Yes! If the time works.")).toBe("yes! if the time works");
   expect(normalizeReplyCommand("Move it?")).toBe("move it?");
   expect(normalizeReplyCommand("...")).toBe("");
+});
+
+it("refuses replies it cannot tie to exactly one answer", () => {
+  const choice = (itemNumber: number, words: string[] | null = ["Yes", "No"]) => ({
+    id: `b${itemNumber}`,
+    itemNumber,
+    answerMode: "choices" as const,
+    answerVocabulary: words,
+  });
+  expect(parseTextReply("yes", [])).toEqual({ state: "unavailable", reason: "unsupported" });
+  expect(parseTextReply("yes", [choice(1, ["yes", "YES"])])).toEqual({
+    state: "unavailable",
+    reason: "ambiguous",
+  });
+  expect(parseTextReply("maybe", [choice(1, null)])).toEqual({
+    state: "unavailable",
+    reason: "unsupported",
+  });
+  const long = "y".repeat(10_001);
+  expect(parseTextReply(long, [choice(1, [long])])).toEqual({
+    state: "unavailable",
+    reason: "unsupported",
+  });
+  expect(parseTextReply("1 Yes, 1 No", [choice(1), choice(2)])).toEqual({
+    state: "unavailable",
+    reason: "ambiguous",
+  });
+  expect(formatMailConversation({ id: "x", subject: "   " }, "")).toBe(
+    "Mail conversation: No subject [mail-thread:x]",
+  );
 });

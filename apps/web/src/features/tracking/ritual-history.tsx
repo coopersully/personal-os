@@ -3,7 +3,9 @@ import {
   localDateAt,
   localDateToIso,
   type RitualOccurrence,
-  ritualAnswerIsValid,
+  ritualPhase,
+  ritualStepAnswered,
+  ritualStepType,
 } from "@personal-os/domain";
 import { useQuery } from "@tanstack/react-query";
 import {
@@ -64,14 +66,12 @@ function statusLabel(status: RitualOccurrence["status"]) {
   return statuses[status];
 }
 function ritualLabel(o: RitualOccurrence) {
-  return o.definition.kind === "night" ? "Evening Ritual" : "Morning Ritual";
+  return o.definition.title;
 }
 function progress(o: RitualOccurrence) {
   const answers = latestRitualResponses(o);
-  const done = (step: RitualOccurrence["definition"]["steps"][number]) => {
-    const answer = answers[step.id];
-    return Boolean(answer?.submitted && ritualAnswerIsValid(step, answer.value));
-  };
+  const done = (step: RitualOccurrence["definition"]["steps"][number]) =>
+    ritualStepAnswered(step, answers[step.id]);
   const required = o.definition.steps.filter((step) => !step.optional);
   const optional = o.definition.steps.filter((step) => step.optional);
   return {
@@ -79,9 +79,6 @@ function progress(o: RitualOccurrence) {
     requiredDone: required.filter(done).length,
     optional: optional.length,
     optionalDone: optional.filter(done).length,
-    snoozes: o.actions.filter(
-      (action) => action.kind === "snooze_confirmed" && action.outcome === "applied",
-    ).length,
   };
 }
 function entrySummary(o: RitualOccurrence) {
@@ -91,8 +88,6 @@ function entrySummary(o: RitualOccurrence) {
     `${counts.requiredDone}/${counts.required} required`,
     `${counts.optionalDone}/${counts.optional} optional`,
   ];
-  if (counts.snoozes)
-    parts.push(`Snoozed ${counts.snoozes} ${counts.snoozes === 1 ? "time" : "times"}`);
   return parts.join(" · ");
 }
 function answerPreview(o: RitualOccurrence) {
@@ -118,6 +113,7 @@ export function RitualHistory() {
   const [page, setPage] = useState(0);
   const [selected, setSelected] = useState<RitualOccurrence | null>(null);
   const profile = useQuery({ queryKey: ["me"], queryFn: api.getMe, staleTime: 60_000 });
+  const rituals = useQuery({ queryKey: ["rituals"], queryFn: api.listRituals });
   const today = new Date(
     `${localDateToIso(localDateAt(new Date(), profile.data?.planningTimezone ?? Intl.DateTimeFormat().resolvedOptions().timeZone))}T12:00:00`,
   );
@@ -138,7 +134,7 @@ export function RitualHistory() {
     return () => window.clearTimeout(timer);
   }, [search, committedSearch]);
   const filters = {
-    ...(kind ? { kind } : {}),
+    ...(kind ? { ritualId: kind } : {}),
     ...(period !== "all"
       ? { dateFrom: format(from, "yyyy-MM-dd"), dateTo: format(to, "yyyy-MM-dd") }
       : {}),
@@ -201,13 +197,20 @@ export function RitualHistory() {
     },
     {
       label: "Ritual",
-      choiceIcons: { morning: SunIcon, night: MoonIcon },
+      choiceIcons: Object.fromEntries(
+        (rituals.data?.rituals ?? []).map((ritual) => [
+          ritual.id,
+          ritualPhase(ritual) === "morning" ? SunIcon : MoonIcon,
+        ]),
+      ),
       value: kind,
       active: Boolean(kind),
       choices: [
-        ["", "Both Rituals"],
-        ["morning", "Morning"],
-        ["night", "Evening"],
+        ["", "All rituals"],
+        ...(rituals.data?.rituals ?? []).map((ritual): [string, string] => [
+          ritual.id,
+          ritual.title,
+        ]),
       ],
       onChange: (value) => {
         setKind(value);
@@ -300,13 +303,6 @@ export function RitualHistory() {
       cell: (row) => (
         <CompletionCount value={progress(row).optionalDone} total={progress(row).optional} />
       ),
-    },
-    {
-      id: "snoozes",
-      mobileOrder: 3,
-      label: "Snoozes",
-      width: 90,
-      value: (row) => progress(row).snoozes,
     },
     {
       id: "answer",
@@ -564,11 +560,10 @@ function HistoryDetails({ o }: { o: RitualOccurrence }) {
   return (
     <div className="flex max-h-[60dvh] flex-col gap-4 overflow-y-auto text-sm">
       <div className="flex flex-col gap-1">
-        <dl className="grid grid-cols-3 gap-3 rounded-lg bg-secondary p-3">
+        <dl className="grid grid-cols-2 gap-3 rounded-lg bg-secondary p-3">
           {[
             ["Required", `${counts.requiredDone} / ${counts.required}`],
             ["Optional", `${counts.optionalDone} / ${counts.optional}`],
-            ["Snoozes", String(counts.snoozes)],
           ].map(([label, value]) => (
             <div key={label} className="flex flex-col gap-1">
               <dt className="text-xs text-muted-foreground">{label}</dt>
@@ -593,7 +588,7 @@ function HistoryDetails({ o }: { o: RitualOccurrence }) {
         <h3 className="font-semibold">Answers</h3>
         {o.definition.steps.map((step, index) => {
           const answer = answers[step.id];
-          const valid = answer?.submitted && ritualAnswerIsValid(step, answer.value);
+          const valid = ritualStepAnswered(step, answer);
           const followUp =
             !valid && o.optionalFollowUp?.stepIds.includes(step.id) ? o.optionalFollowUp : null;
           return (
@@ -615,9 +610,11 @@ function HistoryDetails({ o }: { o: RitualOccurrence }) {
                       : "whitespace-pre-wrap break-words text-muted-foreground"
                   }
                 >
-                  {answer
-                    ? `${typeof answer.value === "boolean" ? (answer.value ? "Done" : "Not done") : answer.value || "No answer"}${answer.submitted ? "" : " (draft)"}`
-                    : "Not done"}
+                  {ritualStepType(step) === "show"
+                    ? "Shown"
+                    : answer
+                      ? `${typeof answer.value === "boolean" ? (answer.value ? "Done" : "Not done") : answer.value || "No answer"}${answer.submitted ? "" : " (draft)"}`
+                      : "Not done"}
                 </p>
                 {followUp ? (
                   <p className="text-xs text-muted-foreground">
@@ -664,6 +661,7 @@ function HistoryDetails({ o }: { o: RitualOccurrence }) {
                     snooze_cancelled: "Snooze cancelled",
                     skip_pressed: "Skip opened",
                     skip_applied: "Ritual skipped",
+                    skip_undone: "Skip undone",
                     complete_applied: "Ritual completed",
                   }[a.kind],
                   detail: `${a.outcome === "pending" ? "Pending" : a.outcome === "rejected" ? "Not applied" : "Recorded"}`,

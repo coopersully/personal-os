@@ -100,7 +100,8 @@ export default defineConfig(({ mode }) => {
       },
       VitePWA({
         // Avoid a development service worker: it can retain stale source modules between local
-        // refreshes. The production build still registers the worker from main.tsx.
+        // refreshes. The production build registers the worker from main.tsx once the
+        // application (not the visitor landing page) is chosen.
         devOptions: { enabled: false },
         includeAssets: ["apple-touch-icon.png", "favicon-32.png", "icon.svg"],
         manifest,

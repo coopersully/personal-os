@@ -62,8 +62,9 @@ the first screen. `main.tsx` is a small entry: at the site root it checks `/v1/m
 confirms there is no session (a 401), mounts `landing-entry.tsx` alone, so the signed-in application
 bundle (`app-entry.tsx`) is not imported or run before the landing page appears. Every other route, a
 signed-in visit to the root, and a session check that fails or times out load the application as
-before. The service worker still precaches the application chunks in the background after the page
-is shown; keeping visitors off that download is a separate change.
+before. Only the application registers the service worker, whose precache holds every application
+chunk, so a landing visitor downloads none of it; `pnpm test:landing-pwa` checks this on a production
+build (`apps/web/dist`). A browser that already installed the worker keeps it until it is updated.
 
 The external category is **“a personal harness.”** The landing page, about page, guide, and
 authentication brand panel explain context, tools, and controls in plain language.

@@ -71,9 +71,11 @@ import { createMailStewardshipApiClient } from "./features/mail-stewardship.js";
 import { createNativePushApi } from "./features/native-push.js";
 import { createReminderApiClient } from "./features/reminders.js";
 import { createRitualsApiClient } from "./features/rituals.js";
+import { createSharingApiClient } from "./features/sharing.js";
 import { createTaskWorkspaceApiClient } from "./features/task-workspace.js";
 import { createTaskApiClient } from "./features/tasks.js";
 import { createTextingApiClient } from "./features/texting.js";
+import { createTodayGlanceApi } from "./features/today-glance.js";
 
 export class ApiClientError extends Error {
   public readonly code: string;
@@ -246,6 +248,7 @@ export function createApiClient(options: ClientOptions) {
     ...createFinanceActivityApi(request),
     ...createAutomationHostApi(request),
     ...createAgentAccountApi(request),
+    ...createTodayGlanceApi(request),
     ...createCalendarApiClient(request),
     ...createGoalsApiClient(request),
     ...createKnowledgeApiClient(request),
@@ -255,6 +258,7 @@ export function createApiClient(options: ClientOptions) {
     ...createMailStewardshipApiClient(request),
     ...createManagedMailApiClient(request),
     ...createReminderApiClient(request, toQuery),
+    ...createSharingApiClient(request),
     ...createTaskApiClient(request, toQuery),
     ...createTaskWorkspaceApiClient(request, toQuery),
     ...createTextingApiClient(request, toQuery),

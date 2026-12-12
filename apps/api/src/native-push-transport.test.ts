@@ -23,6 +23,7 @@ describe("direct APNs boundary", () => {
       aps: {
         alert: { title: "nohmi", body: "You have a Finance update." },
         sound: "default" as const,
+        "filter-criteria": "finance" as const,
       },
       version: 1 as const,
       kind: "finance" as const,

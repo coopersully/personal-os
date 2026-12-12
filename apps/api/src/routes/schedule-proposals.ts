@@ -33,6 +33,42 @@ const presented = (r: typeof proposals.$inferSelect): ScheduleProposal => ({
   ...r.proposal,
   status: r.status,
 });
+// Read the current source generation in the same snapshot as the pending queue.
+const sourceCurrent = (w: "tasks" | "calendar") =>
+  w === "tasks"
+    ? sql<boolean>`EXISTS (
+    SELECT 1 FROM ${reminders} r WHERE r.id=${proposals}.source_id AND r.user_id=${proposals}.user_id
+    AND r.kind='task' AND r.deleted_at IS NULL AND r.task_lifecycle='open'
+    AND r.task_revision::text = ${proposals}.proposal->>'expectedSourceRevision')`
+    : sql<boolean>`EXISTS (SELECT 1 FROM ${calendarEvents} e JOIN ${calendars} c ON c.id=e.calendar_id AND c.user_id=e.user_id
+      WHERE e.id=${proposals}.source_id AND e.user_id=${proposals}.user_id
+      AND e.deleted_at IS NULL AND e.provider='local' AND c.provider='local' AND c.is_writable
+      AND e.remote_event_id IS NULL AND e.block_source_event_id IS NULL AND e.status<>'cancelled'
+      AND e.recurrence='[]'::jsonb AND e.attendees='[]'::jsonb AND NOT e.all_day
+      AND date_trunc('milliseconds',e.updated_at)=(${proposals}.proposal->>'expectedSourceRevision')::timestamptz
+      AND NOT EXISTS(SELECT 1 FROM ${calendarEvents} b WHERE b.block_source_event_id=e.id AND b.user_id=e.user_id AND b.deleted_at IS NULL))`;
+
+/** Pending proposals whose source is unchanged, newest first: the yes/no queue for one workspace. */
+export async function listPendingScheduleProposals(
+  db: Database,
+  userId: string,
+  workspace: "tasks" | "calendar",
+): Promise<ScheduleProposal[]> {
+  const rows = await db
+    .select()
+    .from(proposals)
+    .where(
+      and(
+        eq(proposals.userId, userId),
+        eq(proposals.workspace, workspace),
+        eq(proposals.status, "pending"),
+        sourceCurrent(workspace),
+      ),
+    )
+    .orderBy(desc(proposals.createdAt));
+  return rows.map(presented);
+}
+
 export function registerScheduleProposals(
   app: Hono<AppEnv>,
   { db, calendar, tasks, now }: Dependencies,
@@ -40,20 +76,6 @@ export function registerScheduleProposals(
   const root = "/v1/decisions/schedule/:workspace";
   const scope = (userId: string, workspace: "tasks" | "calendar", id: string) =>
     and(eq(proposals.userId, userId), eq(proposals.workspace, workspace), eq(proposals.id, id));
-  // Read the current source generation in the same snapshot as the pending queue.
-  const sourceCurrent = (w: "tasks" | "calendar") =>
-    w === "tasks"
-      ? sql<boolean>`EXISTS (
-    SELECT 1 FROM ${reminders} r WHERE r.id=${proposals}.source_id AND r.user_id=${proposals}.user_id
-    AND r.kind='task' AND r.deleted_at IS NULL AND r.task_lifecycle='open'
-    AND r.task_revision::text = ${proposals}.proposal->>'expectedSourceRevision')`
-      : sql<boolean>`EXISTS (SELECT 1 FROM ${calendarEvents} e JOIN ${calendars} c ON c.id=e.calendar_id AND c.user_id=e.user_id
-      WHERE e.id=${proposals}.source_id AND e.user_id=${proposals}.user_id
-      AND e.deleted_at IS NULL AND e.provider='local' AND c.provider='local' AND c.is_writable
-      AND e.remote_event_id IS NULL AND e.block_source_event_id IS NULL AND e.status<>'cancelled'
-      AND e.recurrence='[]'::jsonb AND e.attendees='[]'::jsonb AND NOT e.all_day
-      AND date_trunc('milliseconds',e.updated_at)=(${proposals}.proposal->>'expectedSourceRevision')::timestamptz
-      AND NOT EXISTS(SELECT 1 FROM ${calendarEvents} b WHERE b.block_source_event_id=e.id AND b.user_id=e.user_id AND b.deleted_at IS NULL))`;
   const latest = async (userId: string, w: "tasks" | "calendar", id: string) => {
     const [record] = await db
       .select({ row: proposals, sourceCurrent: sourceCurrent(w) })
@@ -125,19 +147,7 @@ export function registerScheduleProposals(
     const principal = c.get("principal");
     if (!principal.scopes.has(`${workspace}:read`))
       throw new AppError("forbidden", "Workspace read access required.");
-    const rows = await db
-      .select()
-      .from(proposals)
-      .where(
-        and(
-          eq(proposals.userId, principal.userId),
-          eq(proposals.workspace, workspace),
-          eq(proposals.status, "pending"),
-          sourceCurrent(workspace),
-        ),
-      )
-      .orderBy(desc(proposals.createdAt));
-    return c.json(rows.map(presented));
+    return c.json(await listPendingScheduleProposals(db, principal.userId, workspace));
   });
   app.post(root, requireScope("today:publish"), async (c) => {
     const w = workspaces.parse(c.req.param("workspace"));

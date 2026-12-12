@@ -18,7 +18,8 @@ import {
  * any key order other than the canonical one (for example the search link
  * `/calendar?follow=0&date=<d>&event=<id>`).
  */
-export const calendarViews = ["day", "week", "month", "agenda"] as const;
+/** `next` is the today answer (NOH-187): what's next, the rest of today, and this week's deadlines. */
+export const calendarViews = ["day", "week", "month", "agenda", "next"] as const;
 export type CalendarView = (typeof calendarViews)[number];
 
 export type CalendarDestination = {

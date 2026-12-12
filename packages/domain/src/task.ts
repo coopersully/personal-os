@@ -82,6 +82,12 @@ export const taskSchema = taskContentFieldsSchema.extend({
   revision: revisionSchema,
   source: taskSourceSchema,
   updatedAt: isoDateTimeSchema,
+  /** Who the Task is handed to, in a shared Project. */
+  assigneeUserId: idSchema.nullable().optional(),
+  /** Who completed it; null while open or when unknown. */
+  completedByUserId: idSchema.nullable().optional(),
+  /** Who added it; null for Tasks created before sharing existed. */
+  createdByUserId: idSchema.nullable().optional(),
 });
 export type Task = z.infer<typeof taskSchema>;
 

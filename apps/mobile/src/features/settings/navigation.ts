@@ -25,6 +25,13 @@ export const settingsDestinations = [
     keywords: "devices sessions invitations permissions",
   },
   {
+    id: "friends",
+    label: "Friends",
+    group: "Account",
+    icon: "people",
+    keywords: "people sharing shared projects block remove",
+  },
+  {
     id: "activity",
     label: "Activity Log",
     group: "Account",

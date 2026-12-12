@@ -311,7 +311,7 @@ it("shows due rituals first and opens the canonical occurrence without unpinning
             rituals: [
               {
                 id: "morning-1",
-                kind: "morning",
+                title: "Good morning",
                 status: "Ready",
                 logicalDate: "2026-10-11",
                 urgent: true,
@@ -321,7 +321,7 @@ it("shows due rituals first and opens the canonical occurrence without unpinning
               },
               {
                 id: "night-1",
-                kind: "night",
+                title: "Good evening",
                 status: "Completed",
                 logicalDate: "2026-10-10",
                 urgent: false,
@@ -335,7 +335,7 @@ it("shows due rituals first and opens the canonical occurrence without unpinning
       : undefined,
   );
   mount();
-  const open = await screen.findByRole("button", { name: "Open morning ritual" });
+  const open = await screen.findByRole("button", { name: "Open Good morning" });
   expect(screen.getByText("Completed")).toBeInTheDocument();
   fireEvent.click(open);
   await waitFor(() =>
@@ -391,7 +391,7 @@ it("disables cached actions and marks ritual status stale after a refresh failur
         rituals: [
           {
             id: "r",
-            kind: "morning",
+            title: "Good morning",
             logicalDate: "2026-10-11",
             status: "Ready",
             urgent: true,
@@ -405,13 +405,13 @@ it("disables cached actions and marks ritual status stale after a refresh failur
   });
   mount(client);
   expect(await screen.findByRole("checkbox")).toBeEnabled();
-  expect(await screen.findByRole("button", { name: "Open morning ritual" })).toBeEnabled();
+  expect(await screen.findByRole("button", { name: "Open Good morning" })).toBeEnabled();
   failed = true;
   await act(async () => {
     await client.refetchQueries({ queryKey: ["pet-snapshot"] });
   });
   await waitFor(() => expect(screen.getByRole("checkbox")).toBeDisabled());
-  expect(screen.getByRole("button", { name: "Open morning ritual" })).toBeDisabled();
+  expect(screen.getByRole("button", { name: "Open Good morning" })).toBeDisabled();
   expect(screen.getByText("Status needs refreshing")).toBeInTheDocument();
   expect(screen.queryByText("Ready")).not.toBeInTheDocument();
   expect(toast.error).toHaveBeenCalled();

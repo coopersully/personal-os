@@ -105,7 +105,7 @@ export function BackgroundSetup({
           ? "Enable launch at login so the pet and routines can resume after you restart and sign in."
           : "Could not confirm launch at login on this device.";
   const permission = status.native.notificationPermission;
-  const morning = rituals.data?.rituals.find((ritual) => ritual.kind === "morning");
+  const morning = rituals.data?.rituals.find((ritual) => ritual.template === "morning");
   const checks: ReadinessPanelCheck[] = [
     {
       id: "startup",

@@ -1,6 +1,6 @@
 import { expect } from "@playwright/test";
 import { applyProductionStyles } from "./production-styles.js";
-import { cleanupRitual, test } from "./recovery-fixtures.js";
+import { cleanupRitual, deleteTemplateRitualData, test } from "./recovery-fixtures.js";
 import { selectSetting, setSettingTime } from "./settings-controls.js";
 
 test("settings support field search, ritual history, and resumable setup replay", async ({
@@ -130,7 +130,7 @@ test("settings support field search, ritual history, and resumable setup replay"
     .poll(
       async () =>
         (await (await page.request.get("/v1/rituals")).json()).rituals.find(
-          (r: { kind: string }) => r.kind === "morning",
+          (r: { template: string | null }) => r.template === "morning",
         )?.steps,
     )
     .toEqual(
@@ -142,7 +142,8 @@ test("settings support field search, ritual history, and resumable setup replay"
   await page.goto("/settings?page=rituals");
   const saved = page.waitForResponse(
     (r) =>
-      r.url().endsWith("/v1/rituals/morning") &&
+      // Definitions are saved by UUID, not by template.
+      /\/v1\/rituals\/[0-9a-f-]{36}$/.test(r.url()) &&
       r.request().method() === "PUT" &&
       r.request().postDataJSON().enabled === true,
   );
@@ -164,13 +165,15 @@ test("settings support field search, ritual history, and resumable setup replay"
     .poll(
       async () =>
         (await (await page.request.get("/v1/rituals")).json()).rituals.find(
-          (ritual: { kind: string }) => ritual.kind === "morning",
+          (ritual: { template: string | null }) => ritual.template === "morning",
         ).reminderTime,
     )
     .toBe("13:30");
   await page.reload();
   const definitions = await (await page.request.get("/v1/rituals")).json();
-  expect(definitions.rituals.find((r: { kind: string }) => r.kind === "morning").steps).toEqual(
+  expect(
+    definitions.rituals.find((r: { template: string | null }) => r.template === "morning").steps,
+  ).toEqual(
     expect.arrayContaining([
       expect.objectContaining({ label: "Morning water", optional: true }),
       expect.objectContaining({ optional: true, days: [1, 2, 3, 4, 5] }),
@@ -215,7 +218,7 @@ test("settings support field search, ritual history, and resumable setup replay"
   await page.getByRole("button", { name: "Delete Data", exact: true }).first().click();
   const deleted = page.waitForResponse(
     (response) =>
-      response.url().endsWith("/v1/rituals/morning/data") &&
+      /\/v1\/rituals\/[0-9a-f-]{36}\/data$/.test(response.url()) &&
       response.request().method() === "DELETE",
   );
   await page.getByRole("button", { name: "Delete permanently" }).click();
@@ -241,23 +244,12 @@ test("settings support field search, ritual history, and resumable setup replay"
   await expect(page.getByRole("heading", { name: "up next" })).toBeVisible();
 });
 
-test("ritual skipping requires a continuous hold and shows streak impact", async ({ page }) => {
+test("the desktop ritual rests as a card and skips with one tap", async ({ page }) => {
   await page.addInitScript(() => {
     const state = {
       definitions: [],
       serverNow: new Date().toISOString(),
-      snoozeCount: 0,
-      skipCount: 1,
       streakCount: 1,
-      completionWeek: [
-        { date: "2026-10-14", status: "completed" },
-        { date: "2026-10-15", status: "not_recorded" },
-        { date: "2026-10-16", status: "completed" },
-        { date: "2026-10-17", status: "not_scheduled" },
-        { date: "2026-10-18", status: "skipped" },
-        { date: "2026-10-19", status: "completed" },
-        { date: "2026-10-20", status: "pending" },
-      ],
       syncStatus: "saved",
       current: {
         id: "hold-test",
@@ -266,16 +258,23 @@ test("ritual skipping requires a continuous hold and shows streak impact", async
         responses: [],
         actions: [],
         definition: {
-          kind: "morning",
-          title: "Morning ritual",
+          owner: "today",
+          template: "morning",
+          time: "06:00",
+          title: "Good morning",
           steps: [{ id: "brush", label: "Brush teeth", kind: "checkbox" }],
         },
       },
     };
     Object.assign(window, {
       __TAURI_INTERNALS__: {
-        invoke: async (command: string, args?: { body?: { kind?: string } }) => {
+        invoke: async (
+          command: string,
+          args?: { body?: { kind?: string }; expanded?: boolean },
+        ) => {
           if (command === "ritual_state") return structuredClone(state);
+          if (command === "ritual_set_expanded")
+            localStorage.setItem("ritual-test-expanded", String(args?.expanded));
           if (command === "ritual_mutate" && args?.body?.kind === "skip") {
             state.current.status = "skipped";
             localStorage.setItem("ritual-test-skipped", "true");
@@ -287,16 +286,21 @@ test("ritual skipping requires a continuous hold and shows streak impact", async
     });
   });
   await page.goto("/#ritual");
-  await expect(page.getByRole("button", { name: "1-day morning streak" })).toBeVisible();
-  const week = page.getByRole("region", { name: "Past 7 ritual days" });
-  await expect(week).toBeVisible();
-  await expect(week.getByRole("listitem")).toHaveCount(7);
-  await expect(week.locator(".ritual-day-dot-complete")).toHaveCount(3);
-  await expect(week.getByRole("listitem", { name: /October 20, 2026: Pending/ })).toBeVisible();
+  // A due ritual rests as a card and never opens by itself.
+  const card = page.getByRole("button", { name: "Open Good morning" });
+  await expect(card).toBeVisible();
+  await expect(page.getByRole("checkbox", { name: "Brush teeth" })).toHaveCount(0);
+  expect(await page.evaluate(() => localStorage.getItem("ritual-test-expanded"))).toBeNull();
+  await card.click();
+  await expect
+    .poll(() => page.evaluate(() => localStorage.getItem("ritual-test-expanded")))
+    .toBe("true");
+  await expect(page.getByRole("button", { name: "Snooze" })).toHaveCount(0);
+  // The streak stays as a quiet number; the seven-day strip is gone.
+  await expect(page.getByRole("button", { name: "1-day Good morning streak" })).toBeVisible();
+  await expect(page.getByRole("region", { name: "Past 7 ritual days" })).toHaveCount(0);
   const viewport = page.viewportSize();
   await page.setViewportSize({ width: 320, height: 844 });
-  const fits = await week.evaluate((element) => element.scrollWidth <= element.clientWidth);
-  expect(fits).toBe(true);
   expect(
     await page
       .getByRole("region", { name: "Ritual progress" })
@@ -307,29 +311,18 @@ test("ritual skipping requires a continuous hold and shows streak impact", async
     animations: "disabled",
   });
   if (viewport) await page.setViewportSize(viewport);
-  await page.getByRole("button", { name: "Skip for Today" }).click();
-  await expect(page.getByText(/1 time in the last 3 days/)).toBeVisible();
-  await expect(page.getByText(/end your 1-day streak/)).toBeVisible();
-  await page.clock.install();
-  const button = page.getByRole("button", { name: "Hold to skip today" });
-  await button.focus();
-  await page.keyboard.down("Space");
-  await page.clock.runFor(29000);
-  await expect(button).toHaveText("Hold to skip · 1s");
-  await page.keyboard.up("Space");
-  await expect(button).toHaveText("Hold to skip · 30s");
-  expect(await page.evaluate(() => localStorage.getItem("ritual-test-skipped"))).toBeNull();
-  const box = await button.boundingBox();
-  if (!box) throw new Error("Missing hold button");
-  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
-  await page.mouse.down();
-  await page.clock.runFor(30000);
-  await page.mouse.up();
+  // Skip is one tap: no dialog, no hold.
+  await page.getByRole("button", { name: /^Skip$/ }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /Hold to skip/ })).toHaveCount(0);
   await expect(page.getByText("You’re up to date.")).toBeVisible();
   expect(await page.evaluate(() => localStorage.getItem("ritual-test-skipped"))).toBe("true");
+  // Sonner confirms the skip with a ten-second Undo.
+  await expect(page.getByText("Skipped Good morning")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Undo" })).toBeVisible();
 });
 
-test("browser rituals preserve the current page and save real answers and optional reminders", async ({
+test("a due ritual is a card at the top of Today that opens in place and saves real answers", async ({
   page,
   cleanup,
 }) => {
@@ -339,22 +332,17 @@ test("browser rituals preserve the current page and save real answers and option
   await page.getByRole("button", { name: "Log in" }).click();
   await expect(page).toHaveURL(/\/today/);
   await cleanupRitual(page, cleanup, "morning");
-  await cleanupRitual(page, cleanup, "night");
-  await page.request.delete("/v1/rituals/morning/data");
-  await page.request.delete("/v1/rituals/night/data");
-  await page.reload();
-  await expect(page.getByRole("heading", { name: "up next" })).toBeVisible();
-  await page.goto("/settings?page=rituals");
-  const search = page.getByRole("searchbox", { name: "Search settings", exact: true });
-  await search.fill("calendar");
-  const before = page.url();
+  await cleanupRitual(page, cleanup, "evening");
+  await deleteTemplateRitualData(page.request, "morning");
+  await deleteTemplateRitualData(page.request, "evening");
   {
-    const saved = await page.request.put("/v1/rituals/morning", {
+    const saved = await page.request.put(`/v1/rituals/${crypto.randomUUID()}`, {
       data: {
         requestId: crypto.randomUUID(),
         deviceId: "browser-acceptance",
         expectedRevision: 0,
-        kind: "morning",
+        owner: "today",
+        template: "morning",
         title: "Browser morning",
         enabled: true,
         time: "00:00",
@@ -366,38 +354,48 @@ test("browser rituals preserve the current page and save real answers and option
       },
     });
     expect(saved.ok()).toBe(true);
-    const ritual = page.getByRole("dialog", { name: "Morning ritual", exact: true });
-    await expect(ritual).toBeVisible({ timeout: 15000 });
+    // Nothing floats on the web: other pages show no ritual at all.
+    await page.goto("/settings?page=rituals");
+    await expect(page.getByRole("heading", { name: "Rituals", exact: true })).toBeVisible();
+    await page.waitForTimeout(1000);
+    await expect(page.getByRole("button", { name: "Start Browser morning" })).toHaveCount(0);
+    await page.goto("/today");
+    const ritual = page.getByRole("region", { name: "Browser morning", exact: true });
+    const card = page.getByRole("button", { name: "Start Browser morning" });
+    await expect(card).toBeVisible({ timeout: 15000 });
     await applyProductionStyles(page);
-    await expect
-      .poll(async () => {
-        const bounds = await ritual.boundingBox();
-        const viewport = page.viewportSize();
-        return (
-          !!bounds &&
-          !!viewport &&
-          Math.abs(bounds.x) <= 1 &&
-          Math.abs(bounds.y) <= 1 &&
-          Math.abs(bounds.width - viewport.width) <= 1 &&
-          Math.abs(bounds.height - viewport.height) <= 1
-        );
-      })
-      .toBe(true);
-    await expect(ritual.getByRole("button", { name: "0-day morning streak" })).toBeVisible();
-    await page.keyboard.press("Control+k");
-    await expect(page.getByRole("dialog")).toHaveCount(1);
-    await expect(ritual).toBeVisible();
-    await page.keyboard.press("Escape");
-    await expect(ritual).toBeVisible();
-    await ritual.getByRole("button", { name: "Skip for Today" }).click();
-    await expect(ritual.getByRole("region", { name: "Confirm skip" })).toBeVisible();
-    await expect(ritual.getByRole("region", { name: "Ritual progress" })).toHaveCount(0);
-    await expect(ritual.getByText("Saved to your account", { exact: true })).toHaveCount(0);
-    await page.keyboard.press("Escape");
-    await expect(ritual.getByRole("region", { name: "Confirm skip" })).toHaveCount(0);
-    await expect(ritual.getByRole("region", { name: "Past 7 ritual days" })).toBeVisible();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await expect(ritual.getByRole("heading", { name: "Browser morning" })).toBeVisible();
+    await expect(ritual.getByText("Ritual · Today")).toBeVisible();
+    await expect(ritual.getByText(/2 steps · about two minutes/)).toBeVisible();
+    // The card sits in the page flow, above everything else on Today.
+    expect(await ritual.evaluate((element) => getComputedStyle(element).position)).toBe("static");
+    const cardTop = (await ritual.boundingBox())!.y;
+    const scheduleTop = (await page
+      .getByRole("region", { name: "Today's calendar" })
+      .boundingBox())!.y;
+    expect(cardTop).toBeLessThan(scheduleTop);
     await page.screenshot({
-      path: test.info().outputPath("browser-ritual.png"),
+      path: test.info().outputPath("today-ritual-card.png"),
+      animations: "disabled",
+    });
+    await card.click();
+    // Opening shows the steps in place: no dialog, no full-viewport surface.
+    await expect(ritual.getByRole("checkbox", { name: "Drink browser water" })).toBeVisible();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    const viewport = page.viewportSize()!;
+    expect((await ritual.boundingBox())!.width).toBeLessThan(viewport.width);
+    await expect(
+      ritual.getByRole("button", { name: "0-day Browser morning streak" }),
+    ).toBeVisible();
+    await expect(ritual.getByRole("region", { name: "Past 7 ritual days" })).toHaveCount(0);
+    await expect(ritual.getByRole("button", { name: "Snooze" })).toHaveCount(0);
+    await ritual.getByRole("button", { name: "Close" }).click();
+    await expect(ritual.getByRole("checkbox", { name: "Drink browser water" })).toHaveCount(0);
+    await expect(card).toBeFocused();
+    await card.click();
+    await page.screenshot({
+      path: test.info().outputPath("today-ritual-open.png"),
       animations: "disabled",
     });
     await ritual.getByRole("checkbox", { name: "Drink browser water" }).click();
@@ -405,14 +403,11 @@ test("browser rituals preserve the current page and save real answers and option
     await expect(ritual.getByLabel("Reminder time")).toHaveCount(0);
     await ritual.getByRole("button", { name: "Done" }).click();
     await expect(ritual.getByRole("region", { name: "Ritual progress" })).toHaveCount(0);
-    await expect(ritual.getByText("Saved to your account", { exact: true })).toHaveCount(0);
     await ritual.getByRole("checkbox", { name: "Remind me about these later" }).check();
     await ritual.getByLabel("Reminder time").fill("23:59");
     await ritual.getByRole("button", { name: "Done" }).click();
     await expect(ritual).toHaveCount(0);
-    await expect(search).toBeVisible();
-    await expect(search).toHaveValue("calendar");
-    expect(page.url()).toBe(before);
+    await expect(page).toHaveURL(/\/today/);
     const current = await (await page.request.get("/v1/rituals/current")).json();
     expect(current.current.status).toBe("completed");
     expect(
@@ -423,12 +418,12 @@ test("browser rituals preserve the current page and save real answers and option
     ).toBe(true);
     expect(current.current.optionalFollowUp.reminderIds).toHaveLength(1);
     await page.reload();
-    await expect(page.getByRole("heading", { name: "Rituals", exact: true })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "up next" })).toBeVisible();
     await expect(ritual).toHaveCount(0);
   }
 });
 
-test("browser snooze survives reload and another client can settle the same ritual", async ({
+test("a closed Today ritual survives reload, another client can settle it, and skip is one tap", async ({
   page,
   cleanup,
 }) => {
@@ -438,18 +433,19 @@ test("browser snooze survives reload and another client can settle the same ritu
   await page.getByRole("button", { name: "Log in" }).click();
   await expect(page).toHaveURL(/\/today/);
   await cleanupRitual(page, cleanup, "morning");
-  await cleanupRitual(page, cleanup, "night");
-  await page.request.delete("/v1/rituals/morning/data");
-  await page.request.delete("/v1/rituals/night/data");
+  await cleanupRitual(page, cleanup, "evening");
+  await deleteTemplateRitualData(page.request, "morning");
+  await deleteTemplateRitualData(page.request, "evening");
   await page.reload();
   await expect(page.getByRole("heading", { name: "up next" })).toBeVisible();
   {
-    const saved = await page.request.put("/v1/rituals/night", {
+    const saved = await page.request.put(`/v1/rituals/${crypto.randomUUID()}`, {
       data: {
         requestId: crypto.randomUUID(),
         deviceId: "browser-acceptance",
         expectedRevision: 0,
-        kind: "night",
+        owner: "today",
+        template: "evening",
         title: "Browser evening",
         enabled: true,
         time: "00:01",
@@ -458,52 +454,32 @@ test("browser snooze survives reload and another client can settle the same ritu
       },
     });
     expect(saved.ok()).toBe(true);
-    const ritual = page.getByRole("dialog", { name: "Evening ritual", exact: true });
-    await expect(ritual).toBeVisible({ timeout: 15000 });
-    await expect
-      .poll(async () => {
-        const bounds = await ritual.boundingBox();
-        const viewport = page.viewportSize();
-        return (
-          !!bounds &&
-          !!viewport &&
-          Math.abs(bounds.x) <= 1 &&
-          Math.abs(bounds.y) <= 1 &&
-          Math.abs(bounds.width - viewport.width) <= 1 &&
-          Math.abs(bounds.height - viewport.height) <= 1
-        );
-      })
-      .toBe(true);
+    const ritual = page.getByRole("region", { name: "Browser evening", exact: true });
+    const card = page.getByRole("button", { name: "Start Browser evening" });
+    await expect(card).toBeVisible({ timeout: 15000 });
     await applyProductionStyles(page);
     for (const size of [
       { width: 1440, height: 1000 },
       { width: 320, height: 568 },
     ]) {
       await page.setViewportSize(size);
-      for (const name of ["Snooze", "Skip for Today"]) {
-        const escapeButton = ritual.getByRole("button", { name, exact: true });
-        await expect(
-          ritual.locator(".ritual-card").getByRole("button", { name, exact: true }),
-        ).toHaveCount(1);
-        await expect(escapeButton).toBeInViewport({ ratio: 1 });
-        await escapeButton.click({ trial: true });
+      await card.scrollIntoViewIfNeeded();
+      await expect(card).toBeInViewport({ ratio: 1 });
+      await card.click();
+      for (const name of ["Close", "Skip"]) {
+        const control = ritual.getByRole("button", { name, exact: true });
+        await control.scrollIntoViewIfNeeded();
+        await control.click({ trial: true });
       }
+      await ritual.getByRole("button", { name: "Close", exact: true }).click();
+      await expect(ritual.getByRole("checkbox")).toHaveCount(0);
     }
-    await ritual.getByRole("button", { name: "Snooze", exact: true }).click();
-    await expect
-      .poll(async () => {
-        const response = await page.request.get("/v1/rituals/current");
-        expect(response.ok()).toBe(true);
-        const state = await response.json();
-        return Date.parse(state.current?.snoozedUntil) > Date.parse(state.serverNow);
-      })
-      .toBe(true);
-    await expect(ritual).toHaveCount(0);
+    // Closing is local presentation: the occurrence stays pending.
     await page.reload();
     await expect(page.getByRole("heading", { name: "up next" })).toBeVisible();
-    await expect(ritual).toHaveCount(0);
+    await expect(card).toBeVisible({ timeout: 15000 });
     const current = await (await page.request.get("/v1/rituals/current")).json();
-    expect(Date.parse(current.current.snoozedUntil)).toBeGreaterThan(Date.parse(current.serverNow));
+    expect(current.current.status).toBe("pending");
     const complete = await page.request.post(
       `/v1/rituals/occurrences/${current.current.id}/actions`,
       {
@@ -521,5 +497,38 @@ test("browser snooze survives reload and another client can settle the same ritu
     await page.reload();
     await expect(page.getByRole("heading", { name: "up next" })).toBeVisible();
     await expect(ritual).toHaveCount(0);
+    // A fresh occurrence is skipped with one tap from the card, with no dialog.
+    await deleteTemplateRitualData(page.request, "evening");
+    const again = await page.request.put(`/v1/rituals/${crypto.randomUUID()}`, {
+      data: {
+        requestId: crypto.randomUUID(),
+        deviceId: "browser-acceptance",
+        expectedRevision: 0,
+        owner: "today",
+        template: "evening",
+        title: "Browser evening",
+        enabled: true,
+        time: "00:01",
+        timeZone: (await (await page.request.get("/v1/me")).json()).user.planningTimezone,
+        steps: [{ id: "reflect", label: "Evening reflection", kind: "checkbox", optional: true }],
+      },
+    });
+    expect(again.ok()).toBe(true);
+    await page.reload();
+    await expect(card).toBeVisible({ timeout: 15000 });
+    await ritual.getByRole("button", { name: /^Skip$/ }).click();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await expect(page.getByText("Skipped Browser evening")).toBeVisible();
+    await expect(ritual).toHaveCount(0);
+    expect((await (await page.request.get("/v1/rituals/current")).json()).current.status).toBe(
+      "skipped",
+    );
+    // Sonner's ten-second Undo reopens the skipped ritual in place.
+    await page.getByRole("button", { name: "Undo", exact: true }).click();
+    await expect(page.getByText("Browser evening is open again")).toBeVisible();
+    await expect(card).toBeVisible();
+    expect((await (await page.request.get("/v1/rituals/current")).json()).current.status).toBe(
+      "pending",
+    );
   }
 });

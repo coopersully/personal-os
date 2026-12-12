@@ -1,0 +1,1 @@
+../../../targets/widgets/RitualActivityModel.swift

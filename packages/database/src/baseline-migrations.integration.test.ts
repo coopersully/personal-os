@@ -54,9 +54,10 @@ describe.sequential("schema baseline migration", () => {
           )
         ).rows,
         // The baseline's 203 tables, 0171–0175's five, mail_ingest_outbox (0176),
-        // finance_mail_account_finds (0180), finance_mail_scan_runs (0182) and
-        // finance_glance_verdicts (0183).
-      ).toEqual([{ count: 212 }]);
+        // finance_mail_account_finds (0180), finance_mail_scan_runs (0182),
+        // finance_glance_verdicts (0183), and friendships, project_invites and
+        // project_members (0185).
+      ).toEqual([{ count: 215 }]);
       await migrateDatabase(client.db, current);
       expect((await client.pool.query(ledger)).rows).toEqual(firstLedger);
     } finally {

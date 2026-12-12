@@ -103,7 +103,7 @@ it("reconciles a lost completion acknowledgement to one terminal toast and a per
   const { state, client } = server();
   state.loseAcknowledgement = true;
   h.api = client;
-  queryClient.setQueryData(["today", "user-a", "tasks", "2026-12-05"], { items: [] });
+  queryClient.setQueryData(["today", "user-a", "glance"], { items: [] });
   const { result } = setup(queryClient);
 
   let outcome: unknown;
@@ -125,9 +125,7 @@ it("reconciles a lost completion acknowledgement to one terminal toast and a per
     lifecycle: "completed",
     revision: 4,
   });
-  expect(queryClient.getQueryState(["today", "user-a", "tasks", "2026-12-05"])?.isInvalidated).toBe(
-    true,
-  );
+  expect(queryClient.getQueryState(["today", "user-a", "glance"])?.isInvalidated).toBe(true);
 
   // A second session with its own cache rereads the same persisted completion.
   const secondCache = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -268,4 +266,46 @@ it("drops a completion that resolves after the account was replaced", async () =
   expect(h.toast.dismiss).toHaveBeenCalledWith("toast-1");
   expect(h.toast.success).not.toHaveBeenCalled();
   expect(queryClient.getQueryData(taskQueryKeys.detail(scopeA, id))).toBeUndefined();
+});
+
+it("ignores a second completion while one is running and says when Undo can't reopen", async () => {
+  const { state, client } = server();
+  h.api = client;
+  const { result } = setup(queryClient);
+  let second: unknown = "unset";
+  await act(async () => {
+    const first = result.current.complete(open());
+    second = await result.current.complete(open());
+    await first;
+  });
+  expect(second).toBeNull();
+  expect(client.completeTask).toHaveBeenCalledOnce();
+  const options = h.toast.success.mock.calls[0]?.[1];
+  // Someone else edited it after completion, so the exact-revision reopen conflicts.
+  state.task = { ...state.task, revision: state.task.revision + 1 };
+  await act(async () => {
+    options?.action?.onClick();
+  });
+  await waitFor(() =>
+    expect(h.toast.error).toHaveBeenCalledWith(
+      "Couldn’t reopen this task",
+      expect.objectContaining({ id: "toast-1" }),
+    ),
+  );
+});
+
+it("drops an Undo pressed after the account was replaced", async () => {
+  const { client } = server();
+  h.api = client;
+  const { result, rerender } = setup(queryClient);
+  await act(async () => {
+    await result.current.complete(open());
+  });
+  const options = h.toast.success.mock.calls[0]?.[1];
+  h.account = "user-b";
+  rerender();
+  await act(async () => {
+    options?.action?.onClick();
+  });
+  expect(client.reopenTask).not.toHaveBeenCalled();
 });

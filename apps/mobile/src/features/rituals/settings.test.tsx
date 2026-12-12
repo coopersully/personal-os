@@ -15,18 +15,25 @@ const h = vi.hoisted(() => ({
   error: vi.fn(),
   success: vi.fn(),
   invalidate: vi.fn(),
-  params: { kind: "night" },
+  params: { kind: "evening" },
   revision: 2,
   timezone: "America/New_York" as string | undefined,
   definitions: undefined as unknown[] | undefined,
   lateType: undefined as undefined | ((value: string) => void),
 }));
+const ritualId = "22222222-2222-4222-8222-222222222222";
 const definition = {
-  id: "ritual",
-  kind: "night",
+  id: ritualId,
+  owner: "today",
+  template: "evening",
   title: "Evening",
   enabled: true,
+  trigger: "schedule",
+  eventKind: null,
   time: "20:00",
+  windowEnds: "next_ritual",
+  notify: true,
+  liveActivity: true,
   timeZone: "UTC",
   revision: 2,
   enabledAt: "2026-11-10T00:00:00Z",
@@ -112,15 +119,17 @@ vi.mock("../../components/forms/form-save", () => ({
 }));
 vi.mock("../../components/forms/enum-choice", () => ({
   EnumChoice: ({
+    label,
     options,
     onChange,
     disabled,
   }: {
+    label: string;
     disabled?: boolean;
     options: { label: string; value: string }[];
     onChange: (value: string) => void;
   }) => {
-    if (!h.lateType) h.lateType = onChange;
+    if (!h.lateType && label === "Step type") h.lateType = onChange;
     return (
       <div>
         {options.map((option) => (
@@ -139,6 +148,7 @@ vi.mock("../../components/forms/enum-choice", () => ({
 }));
 beforeEach(() => {
   vi.clearAllMocks();
+  h.params = { kind: "evening" };
   h.lateType = undefined;
   h.definitions = undefined;
   h.timezone = "America/New_York";
@@ -153,8 +163,11 @@ it("saves explicit drafts using profile timezone and displayed revision", async 
   fireEvent.click(screen.getByText("Save changes"));
   await waitFor(() => expect(h.back).toHaveBeenCalled());
   expect(h.save).toHaveBeenCalledWith(
+    ritualId,
     expect.objectContaining({
-      kind: "night",
+      owner: "today",
+      template: "evening",
+      trigger: "schedule",
       title: "Evening reflection",
       expectedRevision: 2,
       timeZone: "America/New_York",
@@ -179,6 +192,7 @@ it("keeps draft after conflict and requires latest revision then explicit retry"
   fireEvent.click(screen.getByText("Save changes"));
   await waitFor(() => expect(h.save).toHaveBeenCalledTimes(2));
   expect(h.save).toHaveBeenLastCalledWith(
+    ritualId,
     expect.objectContaining({ title: "My evening", expectedRevision: 3 }),
   );
 });
@@ -196,6 +210,7 @@ it("reorders steps in the draft and saves stable identities with their configura
   fireEvent.click(screen.getByText("Save changes"));
   await waitFor(() => expect(h.back).toHaveBeenCalled());
   expect(h.save).toHaveBeenCalledWith(
+    ritualId,
     expect.objectContaining({
       expectedRevision: 2,
       steps: [definition.steps[1], definition.steps[2], definition.steps[0]],
@@ -210,10 +225,11 @@ it("retains reordered draft on uncertain failure and reuses the unchanged mutati
   await waitFor(() => expect(h.error).toHaveBeenCalled());
   expect(screen.getByLabelText("Step 1")).toHaveValue("Energy");
   expect(h.back).not.toHaveBeenCalled();
-  const attempted = h.save.mock.calls[0]?.[0];
+  const attempted = h.save.mock.calls[0]?.[1];
   fireEvent.click(screen.getByText("Save changes"));
   await waitFor(() => expect(h.back).toHaveBeenCalled());
-  expect(h.save.mock.calls[1]?.[0]).toBe(attempted);
+  expect(h.save.mock.calls[1]?.[0]).toBe(ritualId);
+  expect(h.save.mock.calls[1]?.[1]).toBe(attempted);
 });
 it("does not submit invalid step choices and retains the invalid draft for correction", async () => {
   render(<RitualEditorScreen />);
@@ -247,6 +263,7 @@ it("saves schedule and step configuration edits together without issuing prematu
   fireEvent.click(screen.getByText("Save changes"));
   await waitFor(() => expect(h.back).toHaveBeenCalled());
   expect(h.save).toHaveBeenCalledWith(
+    ritualId,
     expect.objectContaining({
       enabled: false,
       time: "21:00",
@@ -262,6 +279,28 @@ it("saves schedule and step configuration edits together without issuing prematu
         definition.steps[1],
         { id: "11111111-1111-4111-8111-111111111111", label: "Next action", kind: "checkbox" },
       ],
+    }),
+  );
+});
+
+it("turns a step into a Show step with one of its sources", async () => {
+  render(<RitualEditorScreen />);
+  fireEvent.click(screen.getAllByText("Show")[0]);
+  expect(screen.getAllByText("Today at a glance")).toHaveLength(1);
+  fireEvent.click(screen.getByText("Left to spend and the next bill"));
+  fireEvent.click(screen.getByText("Save changes"));
+  await waitFor(() => expect(h.back).toHaveBeenCalled());
+  expect(h.save).toHaveBeenCalledWith(
+    ritualId,
+    expect.objectContaining({
+      steps: expect.arrayContaining([
+        expect.objectContaining({
+          id: "step",
+          kind: "checkbox",
+          type: "show",
+          source: "finances.left_to_spend",
+        }),
+      ]),
     }),
   );
 });
@@ -304,13 +343,13 @@ it("freezes ritual fields and open day choices during save, rejects late native 
   fireEvent.click(screen.getByRole("button", { name: "Done" }));
   fireEvent.click(screen.getByText("Save changes"));
   await waitFor(() => expect(h.back).toHaveBeenCalled());
-  expect(h.save.mock.calls[1]?.[0].steps).toEqual(definition.steps);
-  expect(h.save.mock.calls[1]?.[0].title).toBe("Submitted ritual");
+  expect(h.save.mock.calls[1]?.[1].steps).toEqual(definition.steps);
+  expect(h.save.mock.calls[1]?.[1].title).toBe("Submitted ritual");
 });
 
 it.each([
   "morning",
-  "night",
+  "evening",
 ])("configures an absent%s definition from honest native defaults with creation revision0", async (kind) => {
   h.params = { kind };
   h.definitions = [];
@@ -323,8 +362,14 @@ it.each([
   fireEvent.click(screen.getByText("Save changes"));
   await waitFor(() => expect(h.back).toHaveBeenCalled());
   expect(h.save).toHaveBeenCalledWith(
+    "11111111-1111-4111-8111-111111111111",
     expect.objectContaining({
-      kind,
+      owner: "today",
+      template: kind,
+      trigger: "schedule",
+      windowEnds: "next_ritual",
+      notify: true,
+      liveActivity: true,
       title: "My check-in",
       expectedRevision: 0,
       enabled: false,

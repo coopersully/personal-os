@@ -2,9 +2,9 @@
 
 Generated from actual Vitest results joined to MCP calls made inside passing real API/PostgreSQL fixture tests. A call in a failing test is not passing evidence. This reports tool-level execution, not exhaustive input-variant coverage or real-provider verification.
 
-Tests: 79 passed; 0 failed.
+Tests: 80 passed; 0 failed.
 
-Successful execution observed for 232 of 232 normal-discovery tools in the audited domains. Unexecuted rows remain explicit verification gaps; adapter registration or service-only tests are not counted here.
+Successful execution observed for 233 of 233 normal-discovery tools in the audited domains. Unexecuted rows remain explicit verification gaps; adapter registration or service-only tests are not counted here.
 
 | Tool | Successful calls in passing workflows | Expected error calls in passing workflows | Evidence suites |
 | --- | ---: | ---: | --- |
@@ -68,6 +68,7 @@ Successful execution observed for 232 of 232 normal-discovery tools in the audit
 | `download_mail_attachment` | 1 | 1 | mail-send.integration.test.ts |
 | `export_finance_data` | 1 | 0 | queries.integration.test.ts |
 | `get_calendar_review` | 2 | 0 | queries.integration.test.ts, calendar.integration.test.ts |
+| `get_calendar_today` | 1 | 0 | calendar.integration.test.ts |
 | `get_calendar_settings` | 3 | 0 | controls.integration.test.ts, queries.integration.test.ts |
 | `get_calendar_status` | 2 | 0 | queries.integration.test.ts, calendar.integration.test.ts |
 | `get_domain_profile` | 1 | 0 | guidance.integration.test.ts |

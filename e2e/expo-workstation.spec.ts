@@ -1,4 +1,3 @@
-import type { TodayDashboard } from "@personal-os/domain";
 import { expect, type Page, test } from "@playwright/test";
 import { qaFixtureAccounts } from "../apps/api/src/qa-fixtures.js";
 
@@ -12,16 +11,15 @@ async function login(page: Page, key: "demo-full" | "qa-loaded") {
   await page.getByLabel("Password", { exact: true }).fill(demo.password);
   await page.getByRole("button", { name: "Log in" }).click();
   await expect(page).toHaveURL(/\/today$/);
-  await expect(page.getByRole("button", { name: "Cards", exact: true })).toBeVisible();
+  // Today opens on the briefing's one-line verdict, read from the shared glance.
+  await expect(
+    page.locator(".expo-workspace-content").getByRole("heading", {
+      name: /things? needs? you|You're clear|Last checked|Not checked yet|Couldn't check|Set up a workspace|can't see your workspaces/,
+    }),
+  ).toBeVisible({ timeout: 30_000 });
 }
 
-async function board(page: Page): Promise<TodayDashboard> {
-  const response = await page.request.get("/v1/today/dashboard");
-  expect(response.ok()).toBe(true);
-  return response.json();
-}
-
-test("Expo workstation persists a pinned card and decision across independent sessions", async ({
+test("Expo workstation keeps a chat draft and a deferred decision across independent sessions", async ({
   page,
   browser,
   viewport,
@@ -46,45 +44,6 @@ test("Expo workstation persists a pinned card and decision across independent se
       await page.getByRole("link", { name: "Calendar", exact: true }).first().click();
       await page.getByRole("link", { name: "Messages", exact: true }).first().click();
       await expect(workspace.getByLabel("Reply to your agent")).toHaveValue(draft);
-      await page.getByRole("link", { name: "Today at a Glance", exact: true }).first().click();
-    }
-    await workspace.getByRole("button", { name: "Cards", exact: true }).click();
-    const menu = page.getByRole("dialog", { name: "Dashboard cards" });
-    const weather = menu.getByRole("combobox", { name: "Weather", exact: true });
-    // A retry can inherit the saved pin from an interrupted run.
-    if ((await board(page)).preferences.weather?.pin !== undefined) {
-      await weather.selectOption("unpin");
-      await expect(weather.locator("option:checked")).not.toHaveText("Pinned");
-    }
-    await weather.selectOption("show");
-    await expect(weather.locator("option:checked")).toHaveText("Shown today");
-    await weather.selectOption("pin");
-    await expect(weather.locator("option:checked")).toHaveText("Pinned");
-    const slot = (await board(page)).slots.indexOf("weather");
-    expect(slot).toBeGreaterThanOrEqual(0);
-    await peer.reload();
-    await expect(
-      peer.locator(".expo-workspace-content").getByRole("heading", { name: "Weather" }),
-    ).toBeVisible();
-    expect((await board(peer)).preferences.weather?.pin).toBe(slot);
-    await page.keyboard.press("Escape");
-    await expect(menu).toBeHidden();
-    const taskSection = workspace
-      .getByRole("heading", { name: "Tasks & reminders" })
-      .locator("../..");
-    await taskSection
-      .getByRole("button", { name: /^Open (task|reminder):/ })
-      .first()
-      .click();
-    await expect(page).toHaveURL(/\/task-editor\?/);
-    await expect(workspace.getByLabel("Title", { exact: true })).toBeVisible({ timeout: 30_000 });
-    await page.goBack();
-    await expect(workspace.getByRole("heading", { name: "Weather" })).toBeVisible();
-
-    if (!isMobile) {
-      const spending = workspace.getByRole("heading", { name: "Spending" }).locator("../..");
-      await spending.getByRole("button", { name: "This week" }).click();
-      await spending.getByRole("button", { name: "This month" }).click();
       await page.goto("/finances/accounts");
       await workspace.getByRole("link", { name: "Detailed view" }).click();
       await expect(page).toHaveURL(/\/finances\/accounts\?layout=expanded$/);

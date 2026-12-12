@@ -239,11 +239,9 @@ transparent dithered cloud layer. A scoped radial sun/moon glow behind the card 
 30 seconds; all other decorative gradients remain prohibited. Standard cards remain
 flat and shadow-free. This is a ritual presentation treatment, not a shared component default.
 
-The approved real browser ritual retains the person's page underneath a full-viewport attention
-layer. A bounded 24 px backdrop blur is permitted only on `.browser-ritual`, with a theme-tinted
-background and readable secondary controls. The theme check permits that exact selector and
-radius; other blur utilities, other radii/selectors, and glass cards remain prohibited. Tracking
-owns this presentation exception; shared Dialog/Card defaults do not inherit it.
+The browser has no ritual attention layer: a due ritual is an ordinary card at the top of Today
+that opens in place (NOH-59). Blur utilities and glass cards remain prohibited; the only ritual
+blur is the decorative sky inside the macOS resting card's own window.
 
 
 Ritual skies also permit a transparent procedural cloud canvas behind the content. Ordered

@@ -252,6 +252,69 @@ describe("Finance onboarding canonical evidence", () => {
   });
 });
 
+describe("Finance onboarding answered summaries", () => {
+  it("names debts and bills, reads unknowns as unanswered, and labels every display choice", () => {
+    const value = input();
+    const p = profile();
+    p.expectedMonthlyTakeHome = null;
+    p.liquidReserves = null;
+    p.incomeStability = "stable";
+    p.debts = [
+      {
+        accountId: null,
+        balance: 1000,
+        interestRate: null,
+        minimumMonthlyPayment: 25,
+        name: "Car loan",
+      },
+    ];
+    p.provenance.debts = {
+      actorId: id,
+      actorType: "user",
+      confidence: 1,
+      evidence: {},
+      maintenanceRunId: null,
+      observedAt: at,
+      requestId: "review",
+      sourceId: null,
+    };
+    p.planning = null;
+    value.profile = p;
+    value.preferences.spendAccountIds = ["22222222-2222-4222-8222-222222222222"];
+    value.preferences.financeManualVisibility = "auto";
+    value.preferences.financeSpendingIncludePending =
+      !value.preferences.financeSpendingIncludePending;
+    value.preferences.financeSpendingSubtractRefunds =
+      !value.preferences.financeSpendingSubtractRefunds;
+    value.preferences.financeSpendingIncludeUncategorized =
+      !value.preferences.financeSpendingIncludeUncategorized;
+    value.preferences.financeSpendingBasis =
+      value.preferences.financeSpendingBasis === "personal_cost" ? "full_outflow" : "personal_cost";
+    value.chat = { ...value.chat!, messageCapability: "verified" };
+    const result = projectFinanceOnboardingEvidence(value);
+    const answer = (questionId: string) =>
+      result.questions.find((q) => q.questionId === questionId);
+    expect(answer("profile:monthly_take_home")?.disposition).toBe("unreviewed");
+    expect(answer("profile:liquid_reserves")?.disposition).toBe("unreviewed");
+    expect(answer("profile:income_stability")?.answerSummary).toBe("stable");
+    expect(answer("profile:debts")?.answerSummary).toBe("Car loan");
+    expect(answer("planning:obligations")?.disposition).toBe("unreviewed");
+    const summary = result.displayPreferences.summary.join(" ");
+    expect(summary).toContain("Unavailable account");
+    expect(summary).toContain("Automatic");
+    expect(result.automation.chatVerification).toBe("verified");
+    p.planning = {
+      obligations: [{ name: "Rent" }],
+    } as unknown as NonNullable<typeof p.planning>;
+    const pref = input().preferences;
+    expect(
+      projectFinanceOnboardingEvidence({ ...value, preferences: pref }).questions.find(
+        (q) => q.questionId === "planning:obligations",
+      )?.answerSummary,
+    ).toBe("Rent");
+  });
+});
+
 const mocks = vi.hoisted(() => ({
   profile: vi.fn(),
   accounts: vi.fn(),

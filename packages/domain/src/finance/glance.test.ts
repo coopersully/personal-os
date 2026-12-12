@@ -428,3 +428,79 @@ describe("Finances glance next bill and goal", () => {
     ).toBe("$270 left until Friday");
   });
 });
+
+describe("Finances glance tie-breaks and unnamed accounts", () => {
+  it("names unnamed assumption accounts and breaks every tie stably", () => {
+    const { verdict } = projectFinanceGlanceLeftToSpend({
+      asOf: "2026-12-07",
+      horizon: "2026-12-11",
+      spendingAccounts: [{ balanceCents: 1_000, currencyCode: "USD", syncCurrent: true }],
+      cashAccountCount: 1,
+      lowestBalanceCents: 1_000,
+      billsBeforePaydayCount: 0,
+      billsBeforePaydayCents: 0,
+      cardBalancesExcluded: false,
+      assumptions: [
+        { accountId: id(1), name: null, assumption: "counted_as_spending" },
+        { accountId: id(2), name: null, assumption: "left_out_unknown_type" },
+      ],
+    });
+    expect(verdict).toMatchObject({
+      assumptions: [{ name: "Cash management" }, { name: "Cash account" }],
+    });
+
+    const line = (n: number, name: string) => ({
+      categoryId: id(n),
+      name,
+      group: "Spending",
+      slug: name.toLowerCase(),
+      budgetCents: 10_000,
+      spentCents: 0,
+    });
+    expect(
+      selectFinanceGlanceCategories([line(1, "Zoo"), line(2, "Art")], null).map((row) => row.name),
+    ).toEqual(["Art", "Zoo"]);
+
+    const bill = (n: number, name: string, nextDate: string | null) => ({
+      id: id(n),
+      revision: 1,
+      name,
+      kind: "bill" as const,
+      amountCents: 1_000,
+      cadence: "monthly" as const,
+      nextDate,
+      status: "active" as const,
+    });
+    expect(
+      selectFinanceGlanceNextBill(
+        {
+          bills: [
+            bill(3, "Water", "2026-12-20"),
+            bill(4, "Power", "2026-12-20"),
+            bill(5, "None", null),
+          ],
+        },
+        { leftToSpend: null },
+        "2026-12-07",
+      )?.name,
+    ).toBe("Power");
+
+    const goal = (n: number, createdAt: string) => ({
+      id: id(n),
+      name: `Goal ${n}`,
+      currentAmountCents: 0,
+      targetAmountCents: null,
+      deadline: null,
+      priority: "medium" as const,
+      status: "active" as const,
+      createdAt,
+    });
+    expect(
+      selectFinanceGlanceGoal([
+        goal(9, "2026-02-01T00:00:00.000Z"),
+        goal(8, "2026-01-01T00:00:00.000Z"),
+        goal(7, "2026-01-01T00:00:00.000Z"),
+      ])?.goalId,
+    ).toBe(id(7));
+  });
+});

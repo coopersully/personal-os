@@ -162,6 +162,7 @@ it("exposes manager reads, publications, and specialist handoffs with their dist
   );
   const operations = [
     ["get_today_dashboard", true, ["today:read"]],
+    ["get_today_glance", true, ["today:read"]],
     ["get_weekly_check_in", true, ["today:read"]],
     ["publish_today_dashboard", false, ["today:read", "today:publish"]],
     ["save_weekly_check_in", false, ["today:read", "today:publish"]],

@@ -40,7 +40,9 @@
           "locationFullAccuracyPermission": false,
           "isIosBackgroundLocationEnabled": false
         }
-      ]
+      ],
+      "@bacons/apple-targets",
+      "./plugins/with-app-shortcuts.cjs"
     ],
     "scheme": "personal-os"
   }

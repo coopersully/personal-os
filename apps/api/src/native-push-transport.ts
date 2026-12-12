@@ -8,12 +8,18 @@ export type NativePushProviderResult =
   | "failed"
   | "uncertain";
 export type NativePushPayload = {
-  aps: { alert: { title: string; body: string }; sound: "default" };
+  aps: {
+    alert: { title: string; body: string };
+    sound: "default";
+    /** Matched on the device by the iPhone Mail Focus filter; see MailFocus.swift. */
+    "filter-criteria": NativePushFilterCriteria;
+  };
   version: 1;
   kind: "finance" | "mail";
   eventId: string;
   audience: string;
 };
+export type NativePushFilterCriteria = "finance" | "mail.agent" | "mail.new" | "mail.summary";
 export type ApnsConfig = {
   enabled: boolean;
   teamId: string;

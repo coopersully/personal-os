@@ -119,7 +119,9 @@ The Mac workflow builds Apple Silicon and Intel separately. `vX.Y.Z` must match
 produces immutable `nohmi_X.Y.Z_aarch64.dmg` and `nohmi_X.Y.Z_x86_64.dmg`, matching
 `.app.tar.gz` updater archives and `.sig` files, `SHA256SUMS`, and `latest.json`.
 The updater archive is created **after** embedding widgets, Developer ID signing,
-notarization and stapling. A fresh Linux publication runner installs only the pinned
+notarization and stapling. DMG creation retries up to five times only when `hdiutil`
+reports the transient hosted-runner `Resource busy` error; any other failure stops the
+build. A fresh Linux publication runner installs only the pinned
 Tauri CLI (without install scripts or application dependencies). Only its final signing
 step receives the updater private key; Mac compilation, widgets and notarization never
 receive it. `tauri signer sign --app-version` binds its version into

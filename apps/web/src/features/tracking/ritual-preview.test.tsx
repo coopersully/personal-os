@@ -15,13 +15,19 @@ vi.mock("../desktop/ritual-bridge.js", () => ({
   ritualDeviceId: () => "test",
 }));
 const definition: RitualDefinition = {
-  id: "night",
-  kind: "night",
+  id: "evening",
+  owner: "today",
+  template: "evening",
   title: "Good evening",
   revision: 2,
   enabled: true,
   enabledAt: "2026-09-29T00:00:00Z",
+  trigger: "schedule",
+  eventKind: null,
   time: "21:00",
+  windowEnds: "next_ritual",
+  notify: true,
+  liveActivity: true,
   timeZone: "UTC",
   steps: [
     { id: "check", kind: "checkbox", label: "Teeth" },
@@ -52,7 +58,7 @@ it("prefills only today's matching definition without writing account data", asy
   expect(state.current?.status).toBe("pending");
   expect(state.current?.responses).toEqual(responses);
   expect(mocks.history).toHaveBeenCalledWith(undefined, {
-    kind: "night",
+    ritualId: "evening",
     dateFrom: date,
     dateTo: date,
   });

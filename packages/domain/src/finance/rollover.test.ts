@@ -471,3 +471,52 @@ describe("projectFinanceRolloverChain", () => {
     expect(financeRolloverCarryIn(carry, [plain(ins)]).unplacedCarryInCents).toBe(0);
   });
 });
+
+describe("rollover edges", () => {
+  it("lets same-priority goals give way in key order and refuses fractional cents", () => {
+    const result = projectFinanceRollover({
+      lines: [
+        goal("Zeta goal", goalA, "medium", 5_000),
+        goal("Alpha goal", goalB, "medium", 5_000),
+      ],
+      settings: settings({ overrun: "lowest_priority_first" }),
+      activeGoalIds: [goalA, goalB],
+      unbudgetedSpentCents: 7_000,
+    });
+    expect(result.coverage.map((row) => row.key)).toEqual(["Alpha goal", "Zeta goal"]);
+    expect(() =>
+      projectFinanceRollover({
+        lines: [],
+        settings: defaults,
+        activeGoalIds: [],
+        unbudgetedSpentCents: 1.5,
+      }),
+    ).toThrow("Unbudgeted spending must be a whole number of cents.");
+  });
+
+  it("keeps lines of one kind in their given order and takes payments from an unlisted category", () => {
+    expect(
+      attributeFinanceCategorySpending(
+        [
+          { lineClass: "flexible", availableCents: 1_000 },
+          { lineClass: "flexible", availableCents: 1_000 },
+        ],
+        1_500,
+      ),
+    ).toEqual([1_000, 500]);
+    const aside: FinanceRolloverLineInput = {
+      key: "Aside",
+      kind: "spending",
+      group: "fixed",
+      setAside: true,
+      budgetedCents: 1_000,
+    };
+    const result = financeRolloverSpend(
+      [aside],
+      new Map<string | null, number>(),
+      new Map([["Aside", [{ categoryId: "elsewhere", cents: 800 }]]]),
+    );
+    expect(result.lines[0]?.spentCents).toBe(800);
+    expect(result.unbudgetedSpentCents).toBe(-800);
+  });
+});

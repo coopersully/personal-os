@@ -129,7 +129,6 @@ const occurrence = (id: string) => ({
   dueAt: "due",
   expiresAt: "expiry",
   settledAt: "settled",
-  snoozedUntil: null,
   responses: [
     {
       id: "response",
@@ -151,6 +150,25 @@ const occurrence = (id: string) => ({
     },
   ],
 });
+const configured = (template: "morning" | "evening", id: string) => ({
+  id,
+  revision: 1,
+  enabledAt: "2026-11-10T00:00:00Z",
+  owner: "today",
+  template,
+  title: template === "morning" ? "Morning" : "Evening",
+  enabled: true,
+  trigger: "schedule",
+  eventKind: null,
+  time: template === "morning" ? "08:00" : "20:00",
+  windowEnds: "next_ritual",
+  notify: true,
+  liveActivity: true,
+  timeZone: "UTC",
+  steps: [{ id: "step", label: "Reflect", kind: "checkbox" }],
+});
+const morningId = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+const eveningId = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
 let client: QueryClient;
 const wrap = (node: React.ReactNode) => (
   <QueryClientProvider client={client}>{node}</QueryClientProvider>
@@ -160,7 +178,9 @@ beforeEach(() => {
   h.owner = "owner";
   h.buttons = [];
   client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  h.definitions.mockResolvedValue({ rituals: [] });
+  h.definitions.mockResolvedValue({
+    rituals: [configured("morning", morningId), configured("evening", eveningId)],
+  });
   h.history.mockImplementation(async (cursor?: string) => ({
     items: [occurrence(cursor ? "second" : "first")],
     nextCursor: cursor ? null : "next-page",
@@ -216,7 +236,7 @@ it("isolates history on owner switch and does not display the old owner's cached
     client
       .getQueryCache()
       .getAll()
-      .filter((q) => q.queryKey[1] === "second-owner"),
+      .filter((q) => q.queryKey[1] === "second-owner" && q.queryKey[2] === "history"),
   ).toHaveLength(1);
 });
 it("exports a real JSON file URI, cleans the cache and does not claim success on cancellation", async () => {
@@ -241,13 +261,13 @@ it("exports a real JSON file URI, cleans the cache and does not claim success on
 });
 it("requires exact ritual name and irreversible confirmation before permanent deletion", async () => {
   render(wrap(<RitualsSettingsScreen />));
-  fireEvent.click(screen.getByText("Delete Evening data"));
+  fireEvent.click(await screen.findByText("Delete Evening data"));
   expect(screen.getByRole("button", { name: "Permanently delete data" })).toBeDisabled();
   fireEvent.change(screen.getByLabelText("Ritual name"), { target: { value: "Evening" } });
   fireEvent.click(screen.getByText("Permanently delete data"));
   expect(h.remove).not.toHaveBeenCalled();
   await act(async () => h.buttons.find((b) => b.text === "Delete")?.onPress?.());
-  await waitFor(() => expect(h.remove).toHaveBeenCalledWith("night"));
+  await waitFor(() => expect(h.remove).toHaveBeenCalledWith(eveningId));
   expect(h.success).toHaveBeenCalledWith("Ritual data deleted", { id: "toast" });
 });
 
@@ -259,7 +279,7 @@ it("reports failed export and deletion through Sonner and retains named deletion
   expect(h.share).not.toHaveBeenCalled();
   expect(screen.queryByText("Export unavailable")).toBeNull();
   h.remove.mockRejectedValueOnce(new Error("Deletion unavailable"));
-  fireEvent.click(screen.getByText("Delete Morning data"));
+  fireEvent.click(await screen.findByText("Delete Morning data"));
   fireEvent.change(screen.getByLabelText("Ritual name"), { target: { value: "Morning" } });
   fireEvent.click(screen.getByText("Permanently delete data"));
   await act(async () => h.buttons.find((b) => b.text === "Delete")?.onPress?.());

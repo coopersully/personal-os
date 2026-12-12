@@ -18,7 +18,12 @@ import { AppError } from "../errors.js";
 import { lockReimbursementTopology } from "../finance-reimbursement-locks.js";
 import type { FinanceTransaction } from "./context.js";
 import { prepareBreakdown } from "./ledger-allocations.js";
-import { activeLinks, linkLedgerTransactions, retireLedgerEvents } from "./ledger-relationships.js";
+import {
+  activeLinks,
+  linkLedgerTransactions,
+  reimbursementReservations,
+  retireLedgerEvents,
+} from "./ledger-relationships.js";
 import { normalizedMerchant } from "./merchant-identity.js";
 
 type Link = typeof financeTransactionRelationships.$inferSelect;
@@ -259,10 +264,68 @@ async function convertSplit(
 }
 
 const pageSize = 25;
+// An account cascade can remove the first leg. Page each orphan by its
+// first surviving posting, and ignore superseded versions of the same event.
+async function orphanedLinks(tx: FinanceTransaction, owner: string, after?: string) {
+  const result = await tx.execute<{ survivor: string; link_id: string }>(sql`
+    select distinct on (survivor) survivor, link_id from (
+      select r.id as link_id,
+        (array_agg(t.id order by leg.ordinal) filter (where t.id is not null))[1] as survivor
+      from ${links} r
+      cross join lateral jsonb_array_elements_text(
+        case when jsonb_typeof(r.transaction_ids) = 'array' then r.transaction_ids else '[]'::jsonb end
+      ) with ordinality as leg(id, ordinal)
+      left join ${row} t on t.user_id = r.user_id and t.id = case
+        when leg.id ~ '^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$' then leg.id::uuid end
+      where r.user_id = ${owner} and r.relationship <> 'split'
+        and not exists (select 1 from ${links} n
+            where n.user_id=r.user_id and n.economic_event_id=r.economic_event_id
+              and (n.created_at,n.id)>(r.created_at,r.id))
+      group by r.id
+      having count(*) between 2 and 100 and count(t.id) between 1 and count(*) - 1
+    ) missing
+    ${after ? sql`where survivor > ${after}::uuid` : sql``}
+    order by survivor, link_id limit ${pageSize + 1}
+  `);
+  return new Map(result.rows.map((pair) => [pair.survivor, pair.link_id]));
+}
+
+// Never rewrite a posting or a claim to make a broken link look balanced.
+// Active receipts, overlapping events, groups or malformed records need review.
+async function retireOrphan(tx: FinanceTransaction, link: Link, survivors: Row[], at: Date) {
+  const ids = survivors.map((item) => item.id);
+  if (
+    link.relationship === "split" ||
+    !financeProvenanceSchema.safeParse(link.provenance).success ||
+    !link.transactionIds.every(
+      (id) => typeof id === "string" && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/u.test(id),
+    ) ||
+    new Set(link.transactionIds).size !== link.transactionIds.length ||
+    ids.length >= link.transactionIds.length ||
+    survivors.some(
+      (item) => item.pending || item.transferGroupId || item.direction === "transfer",
+    ) ||
+    (await activeLinks(tx, link.userId, ids)).some((item) => item.id !== link.id) ||
+    (await reimbursementReservations(tx, link.userId, ids)).size
+  )
+    return false;
+  await retireLedgerEvents(tx, link.userId, [link.economicEventId], at, "missing_leg");
+  await tx
+    .update(row)
+    .set({
+      needsReview: true,
+      reconciliationStatus: link.relationship === "transfer" ? "candidate" : "not_applicable",
+      updatedAt: at,
+    })
+    .where(and(eq(row.userId, link.userId), inArray(row.id, ids)));
+  return true;
+}
+
 type Summary = {
   inspected: number;
   converted: number;
   recovered: number;
+  retiredOrphans: number;
   reviews: number;
   next: string | null;
   revision: string;
@@ -298,6 +361,7 @@ export async function repairFinanceLedger(
             .limit(1);
           if (receipt?.after) return receipt.after as Summary;
         }
+        const orphanIds = await orphanedLinks(tx, userId, options.after);
         const alias = financeMerchantAliases;
         const candidates = await tx
           .select()
@@ -307,6 +371,7 @@ export async function repairFinanceLedger(
               eq(row.userId, userId),
               options.after ? gt(row.id, options.after) : undefined,
               or(
+                inArray(row.id, [...orphanIds.keys()]),
                 and(
                   eq(row.categorySource, "rule"),
                   sql`${row.categoryRationale} like 'User rule: % is rent.'`,
@@ -326,17 +391,20 @@ export async function repairFinanceLedger(
           inspected: page.length,
           converted: 0,
           recovered: 0,
+          retiredOrphans: 0,
           reviews: 0,
           next: candidates.length > pageSize ? (page.at(-1)?.id ?? null) : null,
         };
         const now = new Date();
         for (const original of page) {
           const effects: string[] = [];
-          const [link] = (await activeLinks(tx, userId, [original.id])).filter(
-            (item) =>
-              item.transactionIds[0] === original.id &&
-              (item.relationship === "split" ||
-                !financeProvenanceSchema.safeParse(item.provenance).success),
+          const orphanId = orphanIds.get(original.id);
+          const [link] = (await activeLinks(tx, userId, [original.id])).filter((item) =>
+            orphanId
+              ? item.id === orphanId
+              : item.transactionIds[0] === original.id &&
+                (item.relationship === "split" ||
+                  !financeProvenanceSchema.safeParse(item.provenance).success),
           );
           const suspectAliases = original.merchantId
             ? (
@@ -350,7 +418,9 @@ export async function repairFinanceLedger(
                   !item.normalizedName || normalizedMerchant(item.rawName) !== item.normalizedName,
               )
             : [];
-          const ids = link?.transactionIds.slice(1) ?? [];
+          const ids = orphanId
+            ? (link?.transactionIds.filter((id) => id !== original.id) ?? [])
+            : (link?.transactionIds.slice(1) ?? []);
           const related =
             ids.length &&
             ids.length <= 100 &&
@@ -363,7 +433,13 @@ export async function repairFinanceLedger(
                   .for("update")
               : [];
           const parts = ids.flatMap((id) => related.filter((item) => item.id === id));
-          if (link) {
+          if (link && orphanId) {
+            if (await retireOrphan(tx, link, [original, ...parts], now)) {
+              summary.retiredOrphans++;
+              effects.push("retired_orphan");
+            }
+            effects.push("review_link");
+          } else if (link) {
             let repaired = false;
             try {
               repaired = await tx.transaction((savepoint) =>
@@ -427,6 +503,7 @@ export async function repairFinanceLedger(
           if (
             effects.length &&
             (!effects.includes("already_reviewed") ||
+              effects.includes("retired_orphan") ||
               effects.includes("recovered") ||
               effects.includes("converted"))
           )

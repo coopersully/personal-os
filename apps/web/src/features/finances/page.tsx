@@ -151,6 +151,7 @@ import { FinanceEntitySelector } from "./entity-selector";
 import { useFinancePresentationParams } from "./presentation-preferences";
 import { useRulePreview } from "./rule-preview.js";
 import { FinanceTransactionChecks } from "./transaction-checks";
+import { useTransactionConflict } from "./transaction-conflict";
 import { groupTransactions } from "./transaction-groups";
 import {
   TransactionContextEditor,
@@ -356,9 +357,6 @@ export function FinancesPage() {
   const [learnMerchant, setLearnMerchant] = useState(false);
   const [categorizing, setCategorizing] = useState<{
     category: string;
-    expectedTransactionUpdatedAt: string;
-    id: string;
-    merchant: string;
     nonTransferDirection?: "expense" | "income";
     possibleTransfer?: boolean;
     reviewId?: string;
@@ -617,7 +615,23 @@ export function FinancesPage() {
     },
   });
   const categorize = useFeedbackMutation({
-    feedback: { action: "save this category", form: true, safeToRetry: true },
+    feedback: {
+      action: "save this category",
+      pending: "Saving category…",
+      form: true,
+      safeToRetry: true,
+    },
+    retry: false,
+    resultFeedback: (outcome) =>
+      "status" in outcome && outcome.status !== "applied"
+        ? {
+            resolved: false,
+            message:
+              outcome.status === "pending_review"
+                ? "Category submitted for review"
+                : "More information is needed to change this category.",
+          }
+        : { resolved: true, message: "Category updated" },
     mutationFn: ({ transaction, value }: { transaction: FinanceTransaction; value: string }) =>
       api.updateFinanceTransaction(transaction.id, {
         category: value,
@@ -634,7 +648,14 @@ export function FinancesPage() {
     )?.name,
   );
   const resolveReview = useFeedbackMutation({
-    feedback: { action: "save this transaction review", form: true, safeToRetry: true },
+    feedback: {
+      action: "save this transaction review",
+      pending: "Saving review…",
+      form: true,
+      safeToRetry: true,
+    },
+    retry: false,
+    onError: rulePreview.onConflict,
     mutationFn: ({
       action,
       categoryId,
@@ -668,16 +689,36 @@ export function FinancesPage() {
       }),
     onSuccess: refresh,
   });
-  const openCategorize = useCallback((item: FinanceTransaction) => {
-    setLearnMerchant(false);
-    setCategorizing({
-      category: item.category ?? "",
-      expectedTransactionUpdatedAt: item.updatedAt,
-      id: item.id,
-      merchant: item.merchant,
-      transaction: item,
-    });
-  }, []);
+  const categoryConflict = useTransactionConflict(
+    categorizing?.transaction,
+    categorizing?.reviewId ? resolveReview : categorize,
+    categories.data ?? [],
+    categorizing?.category ?? "",
+    (latest, keepDraft) => {
+      setCategorizing((current) =>
+        current && current.transaction.id === latest.id
+          ? {
+              ...current,
+              category: keepDraft ? current.category : (latest.category ?? ""),
+              transaction: latest,
+            }
+          : current,
+      );
+      if (!keepDraft) setLearnMerchant(false);
+    },
+  );
+  const resetCategory = categorize.reset;
+  const openCategorize = useCallback(
+    (item: FinanceTransaction) => {
+      resetCategory();
+      setLearnMerchant(false);
+      setCategorizing({
+        category: item.category ?? "",
+        transaction: item,
+      });
+    },
+    [resetCategory],
+  );
   const sortTransactions = useCallback((sortBy: FinanceTransactionQuery["sortBy"]) => {
     setTransactionSort((current) => ({
       sortBy,
@@ -1267,12 +1308,10 @@ export function FinancesPage() {
                     })
                   }
                   onCategorize={(review) => {
+                    resolveReview.reset();
                     setLearnMerchant(false);
                     setCategorizing({
                       category: review.transaction.category ?? "",
-                      expectedTransactionUpdatedAt: review.transaction.updatedAt,
-                      id: review.transaction.id,
-                      merchant: review.transaction.merchant,
                       ...(review.transaction.providerDirection
                         ? { nonTransferDirection: review.transaction.providerDirection }
                         : {}),
@@ -1690,7 +1729,7 @@ export function FinancesPage() {
         <ShadcnDialogContent data-finance-dialog data-finance-size="wide">
           <ShadcnDialogHeader>
             <ShadcnDialogTitle>
-              Categorize {categorizing?.merchant ?? "transaction"}
+              Categorize {categorizing?.transaction.merchant ?? "transaction"}
             </ShadcnDialogTitle>
             <ShadcnDialogDescription>
               Categorize this charge. Future matching charges stay in review unless you explicitly
@@ -1709,7 +1748,7 @@ export function FinancesPage() {
                 {categorizing.reviewId ? (
                   <ShadcnField orientation="horizontal">
                     <ShadcnFieldLabel htmlFor="finance-review-merchant-rule">
-                      Always use this category for {categorizing.merchant}
+                      Always use this category for {categorizing.transaction.merchant}
                     </ShadcnFieldLabel>
                     <ShadcnSwitch
                       checked={learnMerchant}
@@ -1740,6 +1779,7 @@ export function FinancesPage() {
                   </ShadcnField>
                 ) : null}
                 {rulePreview.summary}
+                {categoryConflict.comparison}
                 {categorizing.reviewId ? (
                   <ShadcnFieldDescription>
                     Leave this off for a one-time charge. Turn it on only when this merchant should
@@ -1771,6 +1811,7 @@ export function FinancesPage() {
               disabled={
                 categorize.isPending ||
                 resolveReview.isPending ||
+                categoryConflict.blocked ||
                 rulePreview.required ||
                 !categorizing?.category.trim() ||
                 (categorizing?.possibleTransfer === true &&
@@ -1782,7 +1823,7 @@ export function FinancesPage() {
                   ))
               }
               onClick={() => {
-                if (!categorizing) return;
+                if (!categorizing || categoryConflict.blocked || rulePreview.required) return;
                 const categoryId = categories.data?.find(
                   (item) => item.name.toLowerCase() === categorizing.category.trim().toLowerCase(),
                 )?.id;
@@ -1792,7 +1833,7 @@ export function FinancesPage() {
                       action: "recategorize",
                       categoryId,
                       expectedEditRevision: categorizing.transaction.editRevision,
-                      expectedTransactionUpdatedAt: categorizing.expectedTransactionUpdatedAt,
+                      expectedTransactionUpdatedAt: categorizing.transaction.updatedAt,
                       id: categorizing.reviewId,
                       learnMerchant: learnMerchant ? "always" : "suggest",
                       rulePreviewRevision: rulePreview.revision,

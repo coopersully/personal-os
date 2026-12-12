@@ -1,6 +1,6 @@
 import { ApiClientError } from "@personal-os/api-client";
 import type { FinanceCategory, FinanceTransaction } from "@personal-os/domain";
-import { useQuery } from "@tanstack/react-query";
+import { skipToken, useQuery } from "@tanstack/react-query";
 import { api } from "@/api";
 import { QueryFeedback } from "@/components/async-state";
 import { RecoveryRequest } from "@/components/recovery-request";
@@ -23,7 +23,7 @@ export function splitDescription(
 /** Reread independently of paginated lists and any in-flight detail request. The
  * revision belongs to the displayed comparison until a person chooses it. */
 export function useTransactionConflict(
-  transaction: FinanceTransaction,
+  transaction: FinanceTransaction | undefined,
   mutation: {
     error: unknown;
     feedback: { toastId?: string | undefined } | null;
@@ -36,25 +36,27 @@ export function useTransactionConflict(
   const conflict = mutation.error instanceof ApiClientError && mutation.error.status === 409;
   const toastId = mutation.feedback?.toastId;
   const query = useQuery({
-    queryKey: ["finance-transaction-comparison", transaction.id, toastId],
-    enabled: conflict,
+    queryKey: ["finance-transaction-comparison", transaction?.id, toastId],
+    enabled: conflict && !!transaction,
     retry: false,
     gcTime: 0,
     refetchOnWindowFocus: false,
-    queryFn: async () => {
-      const result = await api.getFinanceTransaction(transaction.id);
-      const latest = result.data;
-      if (
-        result.outcome === "failed" ||
-        latest?.id !== transaction.id ||
-        !latest.editRevision ||
-        !latest.updatedAt
-      )
-        throw new Error("Transaction revision unavailable.");
-      return latest;
-    },
+    queryFn: !transaction
+      ? skipToken
+      : async () => {
+          const result = await api.getFinanceTransaction(transaction.id);
+          const latest = result.data;
+          if (
+            result.outcome === "failed" ||
+            latest?.id !== transaction.id ||
+            !latest.editRevision ||
+            !latest.updatedAt
+          )
+            throw new Error("Transaction revision unavailable.");
+          return latest;
+        },
   });
-  if (!conflict) return { blocked: false, comparison: null };
+  if (!transaction || !conflict) return { blocked: false, comparison: null };
   if (!query.isSuccess || query.isFetching)
     return {
       blocked: true,

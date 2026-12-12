@@ -3888,6 +3888,31 @@ it("refreshes a failed note's transaction and retries unchanged server notes wit
   );
 });
 
+it("lets a note draft retry on a reviewed version after a conflict", async () => {
+  const initial = { ...transaction, editRevision: "a".repeat(64) };
+  const changed = { ...initial, editRevision: "b".repeat(64), notes: "Saved elsewhere" };
+  h.api.getFinanceTransaction.mockResolvedValue({ data: initial });
+  mount(<FinanceTransactionScreen />);
+  fireEvent.click(await screen.findByRole("button", { name: /Notes.*Add a note/ }));
+  fireEvent.change(screen.getByLabelText("Transaction note"), { target: { value: "Keep this" } });
+  h.api.getFinanceTransaction.mockResolvedValue({ data: changed });
+  h.api.updateFinanceTransaction
+    .mockRejectedValueOnce(new Error("conflict"))
+    .mockResolvedValue({ ...changed, notes: "Keep this" });
+  fireEvent.click(screen.getByRole("button", { name: "Save note" }));
+  await screen.findByText("Saved note · Saved elsewhere");
+  expect(screen.getByRole("button", { name: "Save note" })).toHaveProperty("disabled", true);
+  fireEvent.click(screen.getByRole("button", { name: "Keep my edits on this version" }));
+  fireEvent.click(screen.getByRole("button", { name: "Save note" }));
+  await waitFor(() =>
+    expect(h.api.updateFinanceTransaction).toHaveBeenLastCalledWith(transaction.id, {
+      notes: "Keep this",
+      expectedEditRevision: changed.editRevision,
+      expectedTransactionUpdatedAt: changed.updatedAt,
+    }),
+  );
+});
+
 it("does not silently overwrite a concurrently changed server note while preserving the local draft", async () => {
   const view = mount(<FinanceTransactionScreen />);
   fireEvent.click(await screen.findByRole("button", { name: /Notes.*Add a note/ }));

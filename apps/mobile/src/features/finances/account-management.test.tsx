@@ -1557,10 +1557,15 @@ it("keeps an unreadable receipt untouched and does not issue a second account re
 
 it("checks the original key even after another tab recovered the request and cleared storage", async () => {
   const { key } = await interruptedAccount();
+  // The other tab may have saved $2,900 under this same key.
   markers.clear();
   h.api.recoverFinanceCreation.mockResolvedValue({ state: "completed", id: manual.id });
   press("Save changes");
-  await waitFor(() => expect(h.back).toHaveBeenCalledOnce());
+  await waitFor(() => expect(h.info).toHaveBeenCalledOnce());
+  expect(h.back).not.toHaveBeenCalled();
+  expect(screen.getByLabelText("Balance")).toHaveValue("2400");
+  press("Review earlier account");
+  expect(h.push).toHaveBeenCalledWith({ pathname: "/finance-account", params: { id: manual.id } });
   expect(h.api.recoverFinanceCreation).toHaveBeenCalledWith({
     expectedOwnerId: "owner-a",
     kind: "account",

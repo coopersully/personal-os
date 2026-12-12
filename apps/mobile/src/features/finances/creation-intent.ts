@@ -82,7 +82,9 @@ export function useFinanceCreation() {
       const raw = await storage.read(slot);
       const shared = raw === null ? null : parseMarker(raw);
       const local = interrupted.current?.slot === slot ? interrupted.current.marker : null;
-      const marker = local && local.key !== shared?.key ? local : shared;
+      // A different editor can submit a corrected draft under this key.
+      // Its clearing the shared receipt removes our evidence of which version won.
+      const marker = local && local.key !== shared?.key ? { ...local, ambiguous: true } : shared;
       if (!current()) return void toast.dismiss(id);
       if (choice && choice.key !== marker?.key) return void toast.dismiss(id);
       const retryIfCurrent = (key: string, state: CreationChoice["state"]) => {
@@ -108,6 +110,7 @@ export function useFinanceCreation() {
         const same = !marker.ambiguous && marker.digest === (await hash(marker.key));
         if (!current()) return void toast.dismiss(id);
         const receipt = await recover(marker.key);
+        if ((await storage.read(slot)) !== raw) throw new Error("Creation attempt changed.");
         if (!current()) return void toast.dismiss(id);
         if (receipt.state === "pending")
           return void toast.info(
@@ -153,13 +156,16 @@ export function useFinanceCreation() {
           }
         } else if (receipt.state === "unknown") {
           if (!same && choice?.state !== "unknown") {
-            toast.info(`The earlier ${kind} request is unconfirmed. Your draft has changed.`, {
-              id,
-              action: {
-                label: "Try this version",
-                onClick: () => retryIfCurrent(marker.key, "unknown"),
+            toast.info(
+              `The earlier ${kind} request is unconfirmed. Check this draft before retrying.`,
+              {
+                id,
+                action: {
+                  label: "Try this version",
+                  onClick: () => retryIfCurrent(marker.key, "unknown"),
+                },
               },
-            });
+            );
             return;
           }
           // When two versions race on one key, the receipt proves only that

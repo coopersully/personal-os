@@ -42,8 +42,6 @@ reviews:
       enabled: true
     presidio:
       enabled: true
-    tflint:
-      enabled: true
     trivy:
       enabled: true
     zizmor:
@@ -66,7 +64,7 @@ reviews:
       instructions: >-
         Review least privilege, immutable action references, untrusted input handling, secret
         exposure, durable handoffs, and production-versus-configuration evidence.
-    - path: "infra/**"
+    - path: "deploy/**"
       instructions: >-
         Review least privilege, rollback, health checks, network boundaries, state safety,
         production-versus-plan evidence, and secret exposure.

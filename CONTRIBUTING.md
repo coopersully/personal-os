@@ -16,12 +16,12 @@ See the [contributor workflow guide](docs/engineering/contributor-agent-workflow
 
 ## Automated review
 
-- CI validates formatting, types, tests, coverage, builds, infrastructure, and browser acceptance.
+- Full CI covers formatting, types, tests, coverage, builds and browser acceptance. Eligible prose changes run repository checks.
 - Dependency Review rejects newly introduced high- or critical-severity runtime vulnerabilities.
 - CodeRabbit applies the repository's engineering and design standards without replacing required
   deterministic checks or human review.
-- OpenSSF Scorecard and zizmor publish supply-chain and GitHub Actions findings to the repository's
-  Security tab for maintainer triage.
+- The Scorecard and zizmor workflows request SARIF uploads for maintainer triage.
+  Scorecard runs on main and weekly. Confirm delivery in the Security tab.
 
 Automated output is evidence, not authority. A passing check does not establish that an external
 service, credential, callback, or production path works; describe remaining production-only proof

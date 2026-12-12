@@ -4,7 +4,7 @@
 
 Make nohmi easier and safer for people and coding agents to contribute to by combining one
 context-aware reviewer with deterministic dependency, workflow-security, and contribution-intake
-controls that are free for a public repository.
+controls.
 
 ## Options considered
 
@@ -136,11 +136,11 @@ external boundary and its remaining failure modes auditable.
 ## Verification
 
 - Parse every committed YAML file locally. Separately fetch CodeRabbit's published JSON Schema with
-  fail-on-HTTP, a 20-second timeout, and retries; record its SHA-256 digest and validation result as
+  fail-on-HTTP, a 20-second timeout, and retries. Record its SHA-256 digest and validation result as
   external evidence rather than a deterministic repository gate.
 - Run `actionlint` across both `.yml` and `.yaml` workflow files.
 - Run zizmor locally to establish the current findings and verify the new workflow uses immutable
   action references.
 - Run the repository's deterministic `pnpm verify` gate.
-- Push to the existing draft pull request and inspect the live checks; local validation is not
+- Push to the existing pull request and inspect the live checks; local validation is not
   evidence that GitHub-side integrations are authorized or reachable.

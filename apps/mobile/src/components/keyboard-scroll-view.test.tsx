@@ -86,7 +86,7 @@ it("reveals the next field when focus moves without changing the keyboard frame"
   dispatch("onScroll", event);
   dispatch("onFocus");
   expect(onScroll).toHaveBeenCalledWith(event);
-  expect(h.scrollTo).toHaveBeenCalledWith({ y: 104, animated: true });
+  expect(h.scrollTo).toHaveBeenCalledWith({ y: 128, animated: true });
 
   h.inputTop = 200;
   dispatch("onFocus");
@@ -105,7 +105,7 @@ it("reveals the focused input above the resized viewport without adding a second
   h.keyboardTop = 500;
   h.viewportBottom = 420;
   h.reveal?.();
-  expect(h.scrollTo).toHaveBeenCalledWith({ y: 24, animated: true });
+  expect(h.scrollTo).toHaveBeenCalledWith({ y: 48, animated: true });
 
   dispatch("onBlur");
   dispatch("onLayout");
@@ -122,11 +122,11 @@ it("keeps the Android numeric field above the resized footer and rechecks the ne
   h.keyboardTop = 470;
   h.viewportBottom = 394;
   h.reveal?.();
-  expect(h.scrollTo).toHaveBeenCalledWith({ y: 130, animated: true });
+  expect(h.scrollTo).toHaveBeenCalledWith({ y: 154, animated: true });
   dispatch("onScroll", { nativeEvent: { contentOffset: { y: 130 } } });
   h.inputTop = 72;
   dispatch("onFocus");
-  expect(h.scrollTo).toHaveBeenLastCalledWith({ y: 102, animated: true });
+  expect(h.scrollTo).toHaveBeenLastCalledWith({ y: 78, animated: true });
   dispatch("onBlur");
   dispatch("onContentSizeChange");
   expect(h.scrollTo).toHaveBeenCalledTimes(2);

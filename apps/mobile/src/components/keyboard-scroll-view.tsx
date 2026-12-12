@@ -35,9 +35,13 @@ export function KeyboardScrollView({
         )
           return;
         const bottom = Math.min(top + height, keyboard.screenY);
-        const overflow = inputTop + inputHeight - bottom;
-        const delta = inputTop < top ? inputTop - top : overflow;
-        if (inputTop < top || overflow > 0) {
+        // Leave enough room to read a large adjacent label and the caret
+        // above a fixed footer. Shrink the margin on compact keyboards.
+        const margin = Math.max(0, Math.min(24, (bottom - top - inputHeight) / 2));
+        const overflow = inputTop + inputHeight + margin - bottom;
+        const above = inputTop - top - margin;
+        const delta = above < 0 ? above : overflow;
+        if (above < 0 || overflow > 0) {
           view.scrollTo({ y: Math.max(0, offset.current + delta), animated: true });
         }
       });

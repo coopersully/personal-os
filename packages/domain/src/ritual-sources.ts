@@ -61,6 +61,7 @@ export function ritualSourceView(
   source: RitualStepSource,
   data: RitualSourceData,
 ): RitualSourceView | null {
+  if (source === "tasks.weekly_plan") return null; // Interactive queue rendered by the client.
   if (ritualSourceReads(source) === "finance") {
     const glance = data.finance;
     if (!glance) return null;
@@ -137,6 +138,7 @@ export function ritualSourceView(
 export const ritualSourceLabels: Record<RitualStepSource, string> = {
   "today.glance": "Today at a glance",
   "finances.left_to_spend": "Left to spend and the next bill",
+  "tasks.weekly_plan": "Plan this week",
   "today.needs_you": "What needs you today",
   "finances.open_questions": "Open Finance questions",
 };

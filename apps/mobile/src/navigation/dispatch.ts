@@ -54,6 +54,7 @@ export const expoPaths: ReadonlySet<string> = new Set([
   "/mail/managed",
   "/tasks/decisions",
   "/tasks/upkeep",
+  "/tasks/plan",
   "/tasks/review",
   "/calendar/decisions",
 ]);

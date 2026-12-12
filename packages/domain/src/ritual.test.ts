@@ -7,6 +7,7 @@ import {
   ritualIsAnswered,
   ritualStepSchema,
   ritualStreakCount,
+  sundayPlanDefaults,
   upcomingRitualWindows,
 } from "./ritual.js";
 
@@ -28,6 +29,16 @@ const definition = (kind: "morning" | "night", time = kind === "morning" ? "06:0
   steps: [{ id: "teeth", label: "Brush teeth", kind: "checkbox" as const }],
 });
 describe("ritual schedule", () => {
+  it("offers the editable Sunday Decide step at six local time only on its day", () => {
+    const plan = { ...definition("night"), ...sundayPlanDefaults };
+    expect(ritualStepSchema.parse(plan.steps[0]).source).toBe("tasks.weekly_plan");
+    expect(currentRitualWindow([plan], "2026-12-06T22:59:00Z")).toBeNull();
+    expect(currentRitualWindow([plan], "2026-12-06T23:00:00Z")?.scheduledLocalDate).toBe(
+      "2026-12-06",
+    );
+    expect(currentRitualWindow([plan], "2026-12-07T05:00:00Z")).toBeNull();
+    expect(upcomingRitualWindows([plan], "2026-12-07T06:00:00Z")).toHaveLength(1);
+  });
   it.each([
     ["2026-09-29T09:59:00Z", "night"],
     ["2026-09-29T10:00:00Z", "morning"],

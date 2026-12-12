@@ -46,6 +46,7 @@ import { requireDatabaseRecord } from "./database.js";
 import { AppError, isUniqueViolation } from "./errors.js";
 import { decodeCursor, encodeCursor } from "./pagination.js";
 import { auditSnapshot, serializeTask } from "./serialization.js";
+import { retireTaskHolds } from "./task-planning.js";
 import { memberProjectIds, projectIsShared, sharedProjectOwner } from "./task-sharing-access.js";
 import type { Principal } from "./types.js";
 
@@ -1388,6 +1389,8 @@ export function createTaskService({ db, movePreviewSecret, now }: TaskServiceOpt
             ...context,
           }),
         );
+        if (!confirmDecision && before.scheduledAt?.getTime() !== after.scheduledAt?.getTime())
+          await retireTaskHolds(transaction, context.principal.userId, id, changedAt);
         await confirmDecision?.(transaction);
         return after;
       });

@@ -16,15 +16,20 @@ import type { Hono } from "hono";
 import { z } from "zod";
 import type { createCalendarService } from "../calendar-service.js";
 import { AppError } from "../errors.js";
+import {
+  currentTaskProposal,
+  DEFAULT_TASK_SLOT_MINUTES,
+  freeOnCalendars,
+  PLANNING_CARD_CAP,
+  placeTaskHold,
+  planningRoom,
+  removeTaskHold,
+} from "../task-planning.js";
 import type { createTaskService } from "../task-service.js";
 import type { AppEnv } from "../types.js";
 import { parseBody, requireHuman, requireScope } from "./support.js";
-import {
-  currentTaskSchedule,
-  lockTaskQueue,
-  requireOwnedOpenTask,
-  requireTaskSlot,
-} from "./task-queue.js";
+
+import { lockTaskQueue, requireOwnedOpenTask, requireTaskSlot } from "./task-queue.js";
 
 type Tx = Parameters<Parameters<Database["transaction"]>[0]>[0];
 type Dependencies = {
@@ -40,9 +45,9 @@ const presented = (r: typeof proposals.$inferSelect): ScheduleProposal => ({
   status: r.status,
 });
 // Read the current source generation in the same snapshot as the pending queue.
-const sourceCurrent = (w: "tasks" | "calendar") =>
+const sourceCurrent = (w: "tasks" | "calendar", at: Date) =>
   w === "tasks"
-    ? currentTaskSchedule
+    ? currentTaskProposal(at)
     : sql<boolean>`EXISTS (SELECT 1 FROM ${calendarEvents} e JOIN ${calendars} c ON c.id=e.calendar_id AND c.user_id=e.user_id
       WHERE e.id=${proposals}.source_id AND e.user_id=${proposals}.user_id
       AND e.deleted_at IS NULL AND e.provider='local' AND c.provider='local' AND c.is_writable
@@ -56,6 +61,7 @@ export async function listPendingScheduleProposals(
   db: Database,
   userId: string,
   workspace: "tasks" | "calendar",
+  at = new Date(),
 ): Promise<ScheduleProposal[]> {
   const rows = await db
     .select()
@@ -65,7 +71,7 @@ export async function listPendingScheduleProposals(
         eq(proposals.userId, userId),
         eq(proposals.workspace, workspace),
         eq(proposals.status, "pending"),
-        sourceCurrent(workspace),
+        sourceCurrent(workspace, at),
       ),
     )
     .orderBy(desc(proposals.createdAt));
@@ -81,7 +87,7 @@ export function registerScheduleProposals(
     and(eq(proposals.userId, userId), eq(proposals.workspace, workspace), eq(proposals.id, id));
   const latest = async (userId: string, w: "tasks" | "calendar", id: string) => {
     const [record] = await db
-      .select({ row: proposals, sourceCurrent: sourceCurrent(w) })
+      .select({ row: proposals, sourceCurrent: sourceCurrent(w, now()) })
       .from(proposals)
       .where(scope(userId, w, id));
     if (!record) throw new AppError("not_found", "Decision unavailable.");
@@ -100,11 +106,21 @@ export function registerScheduleProposals(
         task.deletedAt
       )
         throw new AppError("conflict", "This task changed.");
+      // A Tasks proposal is a task and a free slot: it must be ahead and free on the calendars,
+      // both when the agent proposes it and again when the person accepts it.
+      const from = new Date(input.scheduledAt);
+      const to = new Date(
+        from.getTime() + (task.estimateMinutes ?? DEFAULT_TASK_SLOT_MINUTES) * 60_000,
+      );
+      if (from.getTime() <= now().getTime())
+        throw new AppError("invalid_request", "Propose a time that has not passed.");
+      if (!(await freeOnCalendars(db, userId, from, to, task.id)))
+        throw new AppError("conflict", "That time is not free on your calendars.");
       return {
         ...input,
         title: task.title,
         previousAt: task.scheduledAt,
-        endsAt: null,
+        endsAt: to.toISOString(),
         timezone: task.timezone ?? "UTC",
         status: "pending",
       };
@@ -139,6 +155,34 @@ export function registerScheduleProposals(
       status: "pending",
     };
   }
+  async function checkSlot(tx: Tx, userId: string, proposal: ScheduleProposal, at: Date) {
+    const start = new Date(proposal.scheduledAt);
+    if (
+      !proposal.endsAt ||
+      start <= at ||
+      !(await freeOnCalendars(tx, userId, start, new Date(proposal.endsAt), proposal.sourceId))
+    )
+      throw new AppError("conflict", "That time is no longer available.");
+  }
+  async function admit(tx: Tx, userId: string, proposal: ScheduleProposal) {
+    const at = now();
+    await checkSlot(tx, userId, proposal, at);
+    const room = await planningRoom(tx, userId, at);
+    if (room.cards >= PLANNING_CARD_CAP)
+      throw new AppError(
+        "conflict",
+        `The Tasks plan already holds ${PLANNING_CARD_CAP} cards. Wait for the owner to answer some.`,
+      );
+    const minutes =
+      proposal.endsAt === null
+        ? 0
+        : (Date.parse(proposal.endsAt) - Date.parse(proposal.scheduledAt)) / 60_000;
+    if (
+      room.inWeek(new Date(proposal.scheduledAt)) &&
+      room.plannedMinutes + minutes > room.freeMinutes / 2
+    )
+      throw new AppError("conflict", "That would plan more than half of this week's free time.");
+  }
   app.use(root + "/*", async (c, next) => {
     const workspace = workspaces.parse(c.req.path.split("/")[4]);
     if (!c.get("principal").scopes.has(`${workspace}:read`))
@@ -150,7 +194,7 @@ export function registerScheduleProposals(
     const principal = c.get("principal");
     if (!principal.scopes.has(`${workspace}:read`))
       throw new AppError("forbidden", "Workspace read access required.");
-    return c.json(await listPendingScheduleProposals(db, principal.userId, workspace));
+    return c.json(await listPendingScheduleProposals(db, principal.userId, workspace, now()));
   });
   app.post(root, requireScope("today:publish"), async (c) => {
     const w = workspaces.parse(c.req.param("workspace"));
@@ -181,7 +225,8 @@ export function registerScheduleProposals(
           )
             throw new AppError("conflict", "That decision ID was already used.");
           await requireOwnedOpenTask(tx, p.userId, input.sourceId, input.expectedSourceRevision);
-          await requireTaskSlot(tx, p.userId);
+          await requireTaskSlot(tx, p.userId, now());
+          await admit(tx, p.userId, proposal);
         }
         await tx
           .insert(proposals)
@@ -237,15 +282,39 @@ export function registerScheduleProposals(
     if (choice === "decline") await db.transaction(settle);
     else
       try {
-        await prepare(principal.userId, row);
-        if (w === "tasks")
+        if (w === "calendar") await prepare(principal.userId, row);
+        if (w === "tasks") {
+          const prepared = await prepare(principal.userId, row);
           await tasks.update(
             row.sourceId,
             { scheduledAt: row.scheduledAt, expectedRevision: Number(row.expectedSourceRevision) },
             context,
-            settle,
+            async (tx) => {
+              await lockTaskQueue(tx, principal.userId);
+              // Task revision has already advanced in this transaction. The old
+              // proposal is excluded from the generation-aware pending count.
+              await admit(tx, principal.userId, prepared);
+              await settle(tx);
+              // The accepted slot also goes on the person's hideable nohmi tasks calendar.
+              if (!prepared.endsAt) return;
+              const hold = await placeTaskHold(tx, principal, context.requestId, {
+                taskId: row.sourceId,
+                at: now(),
+                proposalId: id,
+                title: row.title,
+                startsAt: row.scheduledAt,
+                endsAt: prepared.endsAt,
+                timezone: row.timezone,
+              });
+              await tx
+                .update(proposals)
+                .set({
+                  proposal: sql`jsonb_set(${proposals.proposal}, '{holdEventId}', to_jsonb(${hold}::text))`,
+                })
+                .where(scope(principal.userId, w, id));
+            },
           );
-        else
+        } else
           await calendar.updateEvent(
             row.sourceId,
             {
@@ -287,16 +356,18 @@ export function registerScheduleProposals(
     if (row.status === "declined") {
       await db.transaction(async (tx) => {
         await lockTaskQueue(tx, principal.userId);
-        await requireTaskSlot(tx, principal.userId);
-        const [record] = await tx
-          .select({ sourceCurrent: sourceCurrent(w) })
-          .from(proposals)
-          .where(scope(principal.userId, w, id));
-        if (!record?.sourceCurrent) throw new AppError("conflict", "This task changed.");
+        await requireTaskSlot(tx, principal.userId, now());
+        await admit(tx, principal.userId, row);
         const reopened = await tx
           .update(proposals)
           .set({ status: "pending", answeredAt: null })
-          .where(and(scope(principal.userId, w, id), eq(proposals.status, "declined")))
+          .where(
+            and(
+              scope(principal.userId, w, id),
+              eq(proposals.status, "declined"),
+              sourceCurrent(w, now()),
+            ),
+          )
           .returning({ id: proposals.id });
         if (!reopened.length) throw new AppError("conflict", "This decision changed.");
       });
@@ -307,6 +378,7 @@ export function registerScheduleProposals(
     if (
       task.lifecycle !== "open" ||
       task.deletedAt ||
+      task.revision !== Number(row.expectedSourceRevision) + 1 ||
       !task.scheduledAt ||
       Date.parse(task.scheduledAt) !== Date.parse(row.scheduledAt)
     )
@@ -317,13 +389,16 @@ export function registerScheduleProposals(
       { principal, requestId: c.get("requestId") },
       async (tx) => {
         await lockTaskQueue(tx, principal.userId);
-        await requireTaskSlot(tx, principal.userId);
+        await requireTaskSlot(tx, principal.userId, now());
+        if (row.holdEventId)
+          await removeTaskHold(tx, principal.userId, row.sourceId, row.holdEventId, now());
+        await admit(tx, principal.userId, row);
         const result = await tx
           .update(proposals)
           .set({
             status: "pending",
             answeredAt: null,
-            proposal: sql`jsonb_set(${proposals.proposal}, '{expectedSourceRevision}', to_jsonb(${String(task.revision + 1)}::text))`,
+            proposal: sql`jsonb_set(${proposals.proposal}, '{expectedSourceRevision}', to_jsonb(${String(task.revision + 1)}::text)) - 'holdEventId'`,
           })
           .where(and(scope(principal.userId, w, id), eq(proposals.status, "accepted")))
           .returning({ id: proposals.id });

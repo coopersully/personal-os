@@ -14,7 +14,7 @@ export type RitualStepType = (typeof ritualStepTypes)[number];
 /** The sources each step type can read, as the owning workspaces publish them. */
 export const ritualStepSources = {
   show: ["today.glance", "finances.left_to_spend"],
-  decide: ["today.needs_you", "finances.open_questions"],
+  decide: ["today.needs_you", "finances.open_questions", "tasks.weekly_plan"],
 } as const;
 export type RitualStepSource =
   | (typeof ritualStepSources.show)[number]
@@ -63,6 +63,23 @@ export type RitualOwner = (typeof ritualOwners)[number];
 /** Built-in ritual identities. At most one definition per template exists for an account. */
 export const ritualTemplates = ["morning", "evening", "sunday_plan", "payday"] as const;
 export type RitualTemplate = (typeof ritualTemplates)[number];
+export const sundayPlanDefaults = {
+  owner: "tasks",
+  template: "sunday_plan",
+  title: "Sunday plan",
+  time: "18:00",
+  windowEnds: "end_of_day",
+  steps: [
+    {
+      id: "weekly-plan",
+      label: "Plan this week",
+      kind: "checkbox",
+      type: "decide",
+      source: "tasks.weekly_plan",
+      days: [0],
+    },
+  ] as RitualStep[],
+} as const;
 export const ritualEventKinds = ["paycheck_received"] as const;
 export type RitualEventKind = (typeof ritualEventKinds)[number];
 /** How long a due ritual stays open: until the next ritual, the end of its day, or a wall time. */
@@ -308,8 +325,12 @@ function ritualWindows(definitions: RitualDefinition[], now: string, days: numbe
   // Event-triggered rituals have no schedule; their occurrences start from the event.
   for (const definition of definitions.filter((d) => d.enabled && d.trigger !== "event")) {
     const date = localDateAt(new Date(now), definition.timeZone);
-    for (let delta = -2; delta <= days + 2; delta++) {
+    // Include the following weekly boundary so a lone Sunday ritual has an expiry.
+    const weekly = definition.template === "sunday_plan";
+    for (let delta = -2; delta <= days + (weekly ? 8 : 2); delta++) {
       const local = addLocalDays(date, delta);
+      if (weekly && !ritualDefinitionForDate(definition, localDateToIso(local)).steps.length)
+        continue;
       const dueAt = boundary(definition, local);
       if (new Date(dueAt).getTime() < new Date(definition.enabledAt).getTime()) continue;
       windows.push({

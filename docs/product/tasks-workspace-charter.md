@@ -251,6 +251,36 @@ leave a partial import. Retry from Tasks with the same source items. A changed s
 same key can conflict and must never overwrite a task. Only record completion after every create
 is confirmed. See the [verification record](../issues/pr-466-task-onboarding.md) for device limits.
 
+## 9b. Today checklist and weekly planning
+
+Today's "Tasks & reminders" card is a checklist that clears. Checking an item gives a haptic, a
+small sound and a short animation, and the item leaves the list through the normal completion
+contract with its Sonner Undo. When nothing is left the card says so plainly; what was checked off
+since local midnight stays in a collapsed "done today" list whose rows open the records. There are
+no streaks or guilt copy, and none of it needs an agent.
+
+The Sunday plan is an optional Tasks ritual. Its default schedule is Sunday at 18:00 in the
+person's planning timezone. The person can edit the time, days, steps, notifications and Live
+Activity. The ordinary ritual card waits to be opened. Skipping it uses the usual ritual Undo.
+The Decide step reads only Tasks scheduling proposals. Mail-found and stale-task suggestions
+stay in the general decision queue. A person can finish deciding with suggestions left over.
+
+A schedule suggestion names one task and one future slot. The person's calendars, including
+hidden calendars, must be free for the estimate (30 minutes by default) at proposal and
+acceptance. All-day, free and cancelled events do not block. The plan's seven-card ceiling also respects the tighter shared Tasks
+limit of one, three or six waiting cards across all kinds of suggestion. Proposals and accepted holds share half the next seven days' free waking time
+(08:00 to 20:00 local). A skipped or expired week must not block the next one.
+
+Accepting sets the task's reserved time and creates a private busy event on the hideable local
+"nohmi tasks" calendar. The write fails together if a local calendar is unavailable. Providers
+receive no event. Skipping a suggestion leaves the task alone. Undo reopens the proposal when
+its revision, time and capacity still permit it. Undoing acceptance restores the previous time
+and removes the new hold. Changing the reserved time manually retires its previous managed hold.
+
+Without a Tasks agent, the step offers open, editable, unreserved tasks due by the end of the
+planning horizon. A tap reserves one of the next seven future 09:00 times with ten-second Undo.
+These are manual task edits. They do not claim calendar availability or create calendar events.
+
 ## 10. Acceptance evidence
 
 The implemented slice is covered by domain, PostgreSQL migration and service integration, typed

@@ -350,12 +350,15 @@ it("offers a ten-second Undo on a Tasks answer and reports a refused undo in the
       title: "Plan weekend",
       timezone: "UTC",
       scheduledAt: "2026-11-25T13:00:00Z",
+      endsAt: "2026-11-25T13:30:00Z",
       previousAt: null,
       reason: "Saturday morning is free",
     },
   ]);
   mountWorkspace("tasks");
   await screen.findByText("Plan weekend");
+  // The card is a task and a free slot.
+  expect(screen.getByText(/^Free on your calendars until 1:30/)).toBeVisible();
   expect(screen.getByText("Saturday morning is free")).toBeVisible();
   expect(screen.getByRole("link", { name: "Open task Plan weekend" })).toBeVisible();
   h.getScheduleProposal.mockResolvedValue({ status: "accepted" });
@@ -386,31 +389,33 @@ it("offers a ten-second Undo on a Tasks answer and reports a refused undo in the
   );
   expect(screen.queryByText("Undone")).toBeNull();
 });
+const taskSuggestions = () => [
+  {
+    kind: "create",
+    id: "found",
+    title: "Return the signed lease",
+    notes: null,
+    dueAt: null,
+    reason: "The landlord asked for it by Friday.",
+    source: { messageId: "m", threadId: "t", subject: "Lease renewal", sender: "Dana" },
+    createdTaskId: null,
+    status: "pending",
+  },
+  {
+    kind: "stale",
+    id: "stale",
+    taskId: "00000000-0000-4000-8000-000000000184",
+    title: "Learn the cello",
+    expectedSourceRevision: "3",
+    reason: "Untouched since September.",
+    previousListId: null,
+    previousProjectId: null,
+    status: "pending",
+  },
+];
+
 it("asks yes or no on a task found in Mail and on a stale task, each with a ten-second Undo", async () => {
-  h.listTaskSuggestions.mockResolvedValue([
-    {
-      kind: "create",
-      id: "found",
-      title: "Return the signed lease",
-      notes: null,
-      dueAt: null,
-      reason: "The landlord asked for it by Friday.",
-      source: { messageId: "m", threadId: "t", subject: "Lease renewal", sender: "Dana" },
-      createdTaskId: null,
-      status: "pending",
-    },
-    {
-      kind: "stale",
-      id: "stale",
-      taskId: "00000000-0000-4000-8000-000000000184",
-      title: "Learn the cello",
-      expectedSourceRevision: "3",
-      reason: "Untouched since September.",
-      previousListId: null,
-      previousProjectId: null,
-      status: "pending",
-    },
-  ]);
+  h.listTaskSuggestions.mockResolvedValue(taskSuggestions());
   h.listScheduleProposals.mockResolvedValue([]);
   render(
     <QueryClientProvider
@@ -846,4 +851,23 @@ it("keeps other workspaces' decisions when one source fails and another is denie
     tasksReads,
   );
   h.listScheduleProposals.mockReset().mockResolvedValue([]);
+});
+
+it("keeps unrelated Mail and stale suggestions out of the weekly plan", async () => {
+  h.listDecisionDeferrals.mockResolvedValue({ date: "2026-12-06", deferred: [] });
+  h.listScheduleProposals.mockResolvedValue([]);
+  h.listTaskSuggestions.mockClear();
+  const empty = vi.fn();
+  // Returning from the full Tasks queue leaves suggestions in the same query cache.
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  client.setQueryData(["decisions", "demo", "task-suggestions"], taskSuggestions());
+  render(
+    <QueryClientProvider client={client}>
+      <FinanceDecisions workspace="tasks" scheduleOnly onEmptyChange={empty} />
+    </QueryClientProvider>,
+  );
+  await waitFor(() => expect(empty).toHaveBeenCalledWith(true));
+  expect(h.listTaskSuggestions).not.toHaveBeenCalled();
+  expect(screen.queryByText("Learn the cello")).toBeNull();
+  expect(screen.queryByText("Return the signed lease")).toBeNull();
 });

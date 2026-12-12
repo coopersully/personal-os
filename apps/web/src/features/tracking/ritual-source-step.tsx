@@ -11,6 +11,7 @@ import { Link } from "react-router-dom";
 import { ChevronRightIcon } from "../../components/icons.js";
 import { Button } from "../../components/ui/button.js";
 import { Spinner } from "../../components/ui/spinner.js";
+import { WeeklyPlan } from "./weekly-plan.js";
 
 /** Reads the published answer a Show or Decide step displays. */
 export type RitualSourceLoader = (
@@ -24,11 +25,15 @@ export type RitualSourceLoader = (
  */
 export function RitualSourceStep({
   step,
+  timeZone,
+  occurrenceId,
   load,
   done,
   disabled,
   onDone,
 }: {
+  timeZone: string;
+  occurrenceId: string;
   step: RitualStep & { source: RitualStepSource };
   load?: RitualSourceLoader | undefined;
   done: boolean;
@@ -39,7 +44,7 @@ export function RitualSourceStep({
   const query = useQuery({
     queryKey: ["ritual-source", reads],
     queryFn: async () => ({ [reads]: await load?.(reads) }) as RitualSourceData,
-    enabled: !!load,
+    enabled: !!load && step.source !== "tasks.weekly_plan",
     staleTime: 60_000,
   });
   const view = query.data ? ritualSourceView(step.source, query.data) : null;
@@ -56,6 +61,10 @@ export function RitualSourceStep({
       </p>
       {!load ? (
         <p className="text-sm text-muted-foreground">Open nohmi to see this step.</p>
+      ) : step.source === "tasks.weekly_plan" ? (
+        done ? null : (
+          <WeeklyPlan disabled={disabled} timeZone={timeZone} occurrenceId={occurrenceId} />
+        )
       ) : query.isError ? (
         <p className="text-sm text-muted-foreground">Couldn’t load this right now.</p>
       ) : !view ? (

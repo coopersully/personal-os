@@ -2,6 +2,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, fireEvent, render as renderUi, screen, waitFor } from "@testing-library/react";
 import type { ReactElement } from "react";
+import { MemoryRouter } from "react-router-dom";
 import { toast } from "sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { SettingsFeedbackContext } from "../../lib/settings-feedback";
@@ -698,4 +699,43 @@ it("saves a new ritual under a fresh UUID with the template, owner and schedule 
     "id",
     "evening-enabled",
   );
+});
+
+it("opts into a Tasks-owned Sunday Decide step without enabling daily rituals", async () => {
+  mocks.list.mockResolvedValue({ rituals: [] });
+  mocks.save.mockReset().mockImplementation(async (id, input) => ({ ...input, id, revision: 1 }));
+  render(
+    <QueryClientProvider
+      client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
+    >
+      <MemoryRouter>
+        <RitualSettings view="overview" timeZone="America/New_York" />
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+  const enable = await screen.findByRole("switch", { name: "Enable sunday plan ritual" });
+  expect(enable).not.toBeChecked();
+  fireEvent.click(enable);
+  fireEvent.click(screen.getByRole("switch", { name: "Notifications" }));
+  fireEvent.click(screen.getByRole("switch", { name: "Live Activity" }));
+  await waitFor(() =>
+    expect(mocks.save).toHaveBeenCalledWith(
+      expect.any(String),
+      expect.objectContaining({
+        template: "sunday_plan",
+        owner: "tasks",
+        title: "Sunday plan",
+        enabled: true,
+        time: "18:00",
+        timeZone: "America/New_York",
+        windowEnds: "end_of_day",
+        notify: false,
+        liveActivity: false,
+        steps: [
+          expect.objectContaining({ type: "decide", source: "tasks.weekly_plan", days: [0] }),
+        ],
+      }),
+    ),
+  );
+  expect(mocks.save).toHaveBeenCalledTimes(1);
 });

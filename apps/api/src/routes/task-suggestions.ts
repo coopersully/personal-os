@@ -221,7 +221,7 @@ export function registerTaskSuggestions(
           .limit(1);
         if (asked) throw new AppError("conflict", "This task was asked about recently.");
       }
-      await requireTaskSlot(tx, p.userId);
+      await requireTaskSlot(tx, p.userId, now());
       const inserted = await tx
         .insert(suggestions)
         .values({
@@ -329,7 +329,7 @@ export function registerTaskSuggestions(
     if (row.status === "stale") throw new AppError("conflict", "This decision changed.");
     const reopen = async (tx: Tx, patch: Record<string, unknown> = {}, revision?: number) => {
       await lockTaskQueue(tx, principal.userId);
-      await requireTaskSlot(tx, principal.userId);
+      await requireTaskSlot(tx, principal.userId, now());
       const result = await tx
         .update(suggestions)
         .set({

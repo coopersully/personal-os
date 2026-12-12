@@ -8,13 +8,10 @@ import {
 import { taskSuggestionLimit } from "@personal-os/domain";
 import { and, eq, isNull, sql } from "drizzle-orm";
 import { AppError } from "../errors.js";
+import { currentTaskProposal } from "../task-planning.js";
 
 type Tx = Parameters<Parameters<Database["transaction"]>[0]>[0];
 
-export const currentTaskSchedule = sql<boolean>`EXISTS (
-    SELECT 1 FROM ${reminders} r WHERE r.id=${proposals}.source_id AND r.user_id=${proposals}.user_id
-    AND r.kind='task' AND r.deleted_at IS NULL AND r.task_lifecycle='open'
-    AND r.task_revision::text = ${proposals}.proposal->>'expectedSourceRevision')`;
 // A stale card is current only while its task is open and unchanged since it was proposed.
 export const currentSuggestion = sql<boolean>`(${suggestions.kind} = 'create' OR EXISTS (
     SELECT 1 FROM ${reminders} r WHERE r.id=${suggestions.taskId} AND r.user_id=${suggestions.userId}
@@ -47,7 +44,7 @@ export async function lockTaskQueue(tx: Tx, userId: string) {
   );
 }
 
-export async function requireTaskSlot(tx: Tx, userId: string) {
+export async function requireTaskSlot(tx: Tx, userId: string, at: Date) {
   const [mail] = await tx
     .select({ profile: managedMailProfiles.profile })
     .from(managedMailProfiles)
@@ -67,7 +64,7 @@ export async function requireTaskSlot(tx: Tx, userId: string) {
         eq(proposals.userId, userId),
         eq(proposals.workspace, "tasks"),
         eq(proposals.status, "pending"),
-        currentTaskSchedule,
+        currentTaskProposal(at),
       ),
     );
   if ((waiting?.count ?? 0) + (scheduled?.count ?? 0) >= limit)

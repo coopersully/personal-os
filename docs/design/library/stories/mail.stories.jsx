@@ -12,7 +12,6 @@ import {
   UnifiedMailDestinations,
 } from "@/features/mail/mail";
 import { MailProfilePreferenceFields } from "@/features/mail/profile-preference-fields";
-import { ThreadStewardship } from "@/features/mail/thread-stewardship";
 import f from "./mail-fixtures.json";
 export default { title: "Workspaces/Mail" };
 function Threads({ unread = false }) {
@@ -77,7 +76,6 @@ function DraftsDemo({ empty = false }) {
 }
 export const Drafts = { render: DraftsDemo };
 export const EmptyDrafts = { render: DraftsDemo, args: { empty: true } };
-export const Stewardship = { render: () => <ThreadStewardship threadId={f.thread.id} /> };
 function Mailboxes() {
   const location = useLocation();
   const params = new URLSearchParams(location.search);

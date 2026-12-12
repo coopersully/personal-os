@@ -1,5 +1,5 @@
 import { calendarDefaultView, compactCalendarWidth } from "@personal-os/client-features/calendar";
-import { useRendererLocation, useRendererNavigate } from "@personal-os/web/expo-host";
+import { useRendererLocation, useRendererNavigate } from "@personal-os/web/renderer";
 import { ActivityIndicator, Pressable, Text, useWindowDimensions, View } from "react-native";
 import {
   browserCalendarDay,
@@ -7,6 +7,7 @@ import {
   browserCalendarEventHref,
   browserCalendarHref,
   browserCalendarView,
+  calendarOpeningView,
 } from "../../features/calendar/browser-route";
 import { useCalendarLayoutPreferences } from "../../features/calendar/data";
 import { CalendarEventRecord } from "../../features/calendar/event-detail";
@@ -29,14 +30,18 @@ export default function BrowserCalendar() {
   const destination = browserCalendarDestination(search);
   const eventId = destination.event;
   const close = () => navigate(browserCalendarHref(destination, { event: null }));
-  // A written view needs no preference; bare Calendar waits for it so it opens only once.
+  // A written view needs no preference; bare Calendar waits for it so it opens only once. Bare
+  // Calendar opens on Next (NOH-187) unless the account chose a default grid; an address with a
+  // date keeps the grid, since Next is always today.
   const layout = destination.view
     ? browserCalendarView(destination)
     : preferences.ready
-      ? browserCalendarView(
-          destination,
-          calendarDefaultView(preferences.calendarView, width <= compactCalendarWidth),
-        )
+      ? (!preferences.calendarView || preferences.calendarView === "auto") && !destination.date
+        ? calendarOpeningView
+        : browserCalendarView(
+            destination,
+            calendarDefaultView(preferences.calendarView, width <= compactCalendarWidth),
+          )
       : null;
   const grid = layout === "Week" || layout === "Month" ? layout : null;
   // Likewise a grid without a written `weekends` waits for the account's choice.
@@ -76,13 +81,13 @@ export default function BrowserCalendar() {
       ) : (
         <CalendarScreen
           browser={{
-            view: layout === "Agenda" ? "Agenda" : "Day",
+            view: layout === "Agenda" || layout === "Next" ? layout : "Day",
             day: browserCalendarDay(destination),
             setDay: (day) => navigate(browserCalendarHref(destination, { day })),
             setView: (next) =>
               navigate(
                 browserCalendarHref(destination, {
-                  view: next.toLowerCase() as "day" | "agenda" | "week" | "month",
+                  view: next.toLowerCase() as "day" | "agenda" | "next" | "week" | "month",
                 }),
               ),
           }}

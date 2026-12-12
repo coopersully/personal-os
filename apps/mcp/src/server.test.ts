@@ -1232,6 +1232,7 @@ describe("Personal OS MCP server", () => {
       "update_task_list",
       "archive_task_list",
       "list_task_projects",
+      "list_shared_projects",
       "get_task_project",
       "create_task_project",
       "update_task_project",
@@ -1245,6 +1246,7 @@ describe("Personal OS MCP server", () => {
       "create_task",
       "update_task",
       "complete_task",
+      "assign_task",
       "reopen_task",
       "cancel_task",
       "trash_task",
@@ -1261,6 +1263,7 @@ describe("Personal OS MCP server", () => {
       "list_task_lists",
       "get_task_list",
       "list_task_projects",
+      "list_shared_projects",
       "get_task_project",
       "list_tasks",
       "get_task",
@@ -3363,5 +3366,45 @@ describe("Personal OS MCP server", () => {
 
     await client.close();
     await server.close();
+  });
+
+  it("exposes the Today glance as a thin read-only tool behind today:read", async () => {
+    const glance = {
+      version: 1,
+      verdict: { kind: "clear", count: 0, lastCheckedAt: "2026-12-07T11:10:00.000Z" },
+      needsYou: [],
+    };
+    const api = { ...mockApi(), getTodayGlance: vi.fn(async () => glance) };
+    async function connect(scopes: string[]) {
+      const server = createPersonalOsMcpServer({
+        api: api as unknown as PersonalOsApiClient,
+        appBaseUrl: "https://app.example.com",
+        readOnly: true,
+        scopes: new Set(scopes) as never,
+        timeZone: "America/New_York",
+      });
+      const client = new Client({ name: "test", version: "1.0.0" });
+      const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+      await Promise.all([server.connect(serverTransport), client.connect(clientTransport)]);
+      return { client, server };
+    }
+
+    const granted = await connect(["today:read"]);
+    const tool = (await granted.client.listTools()).tools.find(
+      (entry) => entry.name === "get_today_glance",
+    );
+    expect(tool?.annotations).toMatchObject({ readOnlyHint: true, openWorldHint: false });
+    const called = await granted.client.callTool({ name: "get_today_glance", arguments: {} });
+    expect(api.getTodayGlance).toHaveBeenCalledTimes(1);
+    expect(called.structuredContent).toMatchObject({ result: glance });
+    await granted.client.close();
+    await granted.server.close();
+
+    const withheld = await connect(["tasks:read", "mail:read"]);
+    expect((await withheld.client.listTools()).tools.map((entry) => entry.name)).not.toContain(
+      "get_today_glance",
+    );
+    await withheld.client.close();
+    await withheld.server.close();
   });
 });

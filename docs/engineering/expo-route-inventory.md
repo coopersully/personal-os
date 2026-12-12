@@ -188,7 +188,7 @@ the shipping Vite artifact serves.
 
 | ID | Artifact (source) | Produced by | In Expo export | Owner | Verification |
 | --- | --- | --- | --- | --- | --- |
-| F-1 | `sw.js`, `workbox-*.js`: precache, `navigateFallback: /index.html`, denylist `/previews/` and `/(about|docs|privacy|terms|data-use|sms|support)`, `NetworkOnly` for `/v1/` (`apps/web/vite.config.ts` VitePWA block); registered at `apps/web/src/main.tsx:9-12`; gitignored (`.gitignore:26-27`) | Vite | No; the sync step skips them (`apps/mobile/scripts/sync-web-public.mjs`) | PWA | `e2e/check-expo-pwa.mjs` covers the Expo worker only; Vite worker gap |
+| F-1 | `sw.js`, `workbox-*.js`: precache, `navigateFallback: /index.html`, denylist `/previews/` and `/(about|docs|privacy|terms|data-use|sms|support)`, `NetworkOnly` for `/v1/` (`apps/web/vite.config.ts` VitePWA block); registered from `apps/web/src/main.tsx` only once the application (not the visitor landing page) is chosen; gitignored (`.gitignore:26-27`) | Vite | No; the sync step skips them (`apps/mobile/scripts/sync-web-public.mjs`) | PWA | `e2e/check-landing-pwa.mjs` covers landing-versus-app registration; Vite worker caching remains a gap |
 | F-2 | `expo-sw.js` (`apps/mobile/web-host/expo-service-worker.js`): shell allowlist precache, network-first navigation with `offline.html`, excludes `/v1`, `/mcp`, `/health`, `/.well-known`, and the public document roots, and OAuth/token queries (lines 33-39). Does not exclude `/previews/` | `export-app.mjs` `addExportPwa` | Yes; generated per export | PWA | `pnpm test:expo-pwa` (`e2e/check-expo-pwa.mjs`) |
 | F-3 | Old-worker upgrade: a Vite-installed `/sw.js` controlling an origin later served by Expo, and the reverse | Vite dev middleware clears `/sw.js`; the Expo host retires only `/expo-sw.js` in development (`apps/web/src/expo-host.tsx:10-27`) | n/a | PWA | gap: no production upgrade test (plan stage 5) |
 | F-4 | `manifest.webmanifest` / `apps/web/pwa-manifest.json`: `start_url: /today` | Vite PWA; Expo copies the same file (`export-app.mjs:15`) | Yes | PWA | `e2e/check-expo-pwa.mjs` |
@@ -383,7 +383,7 @@ it), **keep** (with reason).
 | Module (under `apps/web/src`) | Disposition |
 | --- | --- |
 | `features/reviews/entry.tsx` | Deleted in NOH-163: no importer, no test |
-| `features/mail/thread-stewardship.tsx`, `features/finances/profile-editor.tsx` | Dead (imported only by their own tests); delete with a `docs/design/library` catalog regeneration, because `design-kit.html` links them |
+| `features/mail/thread-stewardship.tsx`, `features/finances/profile-editor.tsx` | Deleted in NOH-233 with their tests, design-library story and catalog links |
 | `web-root.tsx` (`BrowserRouter`), `expo-host.tsx` (bridge re-exports `Link`, `useLocation`, `useNavigate`), `components/expo-workspace.tsx` | Keep: the compatibility host and the Expo bridge. Delete after package 32 |
 | `navigation/destinations.ts` | Keep: React Router adapter of the shared contract. Delete after package 32 |
 | `app.tsx` | Delete after package 32; its route tree is the fallback list in I-3, and its Calendar grid follows I-4 |

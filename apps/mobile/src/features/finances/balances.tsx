@@ -21,6 +21,7 @@ export function balanceHint(metric: AccountBalanceMetric) {
         reconnect: "Reconnect account",
         sync: "Waiting for current balances",
         currency: "Currencies cannot be combined",
+        account_type: "Account type unknown",
       }[reason]
     : "Included account balances";
 }

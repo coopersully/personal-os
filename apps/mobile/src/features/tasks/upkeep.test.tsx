@@ -152,13 +152,13 @@ it("disconnects a registered agent with one Sonner toast", async () => {
 it("reuses Mail's interrupt setting instead of asking again", async () => {
   h.setup.mockResolvedValue({
     bootstrap: "Install Tasks upkeep.",
-    interrupt: "quiet",
+    interrupt: "daily",
     schedules: [host()],
   });
   view(<TasksUpkeepScreen />);
   expect(
     await screen.findByText(
-      "Tasks uses Mail’s “When to alert me” setting: Immediate deadlines. Up to 1 Tasks card waits at once.",
+      "Tasks uses Mail’s “How often should I interrupt you?” setting: Once a day. Up to 1 Tasks card waits at once.",
     ),
   ).toBeVisible();
   fireEvent.click(screen.getByRole("button", { name: "Change in Mail" }));

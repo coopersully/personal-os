@@ -10,6 +10,10 @@ vi.mock("react", async () => {
   const { createRequire } = await import("node:module");
   return createRequire(`${process.cwd()}/package.json`)("react");
 });
+vi.mock("@tanstack/react-query", async () => {
+  const { createRequire } = await import("node:module");
+  return createRequire(`${process.cwd()}/apps/web/package.json`)("@tanstack/react-query");
+});
 const h = vi.hoisted(() => ({
   path: "/tasks",
   params: {} as Record<string, string>,
@@ -17,7 +21,8 @@ const h = vi.hoisted(() => ({
   replace: vi.fn(),
   navigate: vi.fn(),
   push: vi.fn(),
-  handOff: vi.fn(),
+  webClear: vi.fn(),
+  webClients: 0,
   resetDraft: vi.fn(),
   me: (() => new Response(null, { status: 500 })) as () => Response,
   routes: {} as Record<string, () => Response>,
@@ -41,7 +46,10 @@ vi.mock("react-native-gesture-handler", () => ({
 vi.mock("expo-router", () => ({
   router: { replace: h.replace, navigate: h.navigate, push: h.push },
   usePathname: () => h.path,
-  useGlobalSearchParams: () => h.params,
+  useUnstableGlobalHref: () => {
+    const query = new URLSearchParams(h.params).toString();
+    return query ? `${h.path}?${query}` : h.path;
+  },
 }));
 vi.mock("sonner-native", () => ({ toast: h.toast }));
 vi.mock("expo/fetch", () => ({ fetch: vi.fn() }));
@@ -68,9 +76,16 @@ vi.mock("../../navigation/workspace-motion", () => ({
   regionMotion: () => ({}),
   workspaceOrder: ["index", "tasks", "mail", "finances", "calendar"],
 }));
-vi.mock("../tasks/data", () => ({
-  MobileDataProvider: ({ children }: PropsWithChildren) => <>{children}</>,
-}));
+vi.mock("../tasks/data", async () => {
+  const { QueryClient, QueryClientProvider } = await import("@tanstack/react-query");
+  const { useState } = await import("react");
+  return {
+    MobileDataProvider: ({ children }: PropsWithChildren) => {
+      const [client] = useState(() => new QueryClient());
+      return <QueryClientProvider client={client}>{children}</QueryClientProvider>;
+    },
+  };
+});
 vi.mock("../finances/conversation-unread", () => ({ useAssistantBadge: () => h.financeBadge }));
 vi.mock("../mail/data", () => ({ useMailUpkeep: () => ({ data: h.mailHosts }) }));
 vi.mock("../tasks/upkeep", () => ({ useTasksUpkeep: () => ({ installed: false }) }));
@@ -91,8 +106,38 @@ vi.mock("../auth/sign-in", async () => {
     },
   };
 });
-vi.mock("./handoff", () => ({ handOff: h.handOff }));
+vi.mock("../manager/conversation", () => ({
+  ManagerConversation: ({ embedded }: { embedded?: boolean }) => (
+    <textarea aria-label="Message agent" data-embedded={String(!!embedded)} />
+  ),
+}));
 vi.mock("@personal-os/web/expo-host", () => ({
+  createWebQueryClient: () => {
+    h.webClients += 1;
+    return { clear: h.webClear };
+  },
+  ExpoWebHost: ({
+    router,
+    workspace,
+  }: {
+    router: { location: string; navigate: (href: string, options: { replace: boolean }) => void };
+    workspace: { manager(): unknown; enter(href: string): void; onSignedOut(): void };
+  }) => (
+    <section aria-label="web host" data-location={router.location}>
+      <button type="button" onClick={() => router.navigate("/today", { replace: false })}>
+        web link
+      </button>
+      <button type="button" onClick={() => workspace.enter("/tasks?review=open")}>
+        web enter
+      </button>
+      <button type="button" onClick={() => workspace.onSignedOut()}>
+        web sign out
+      </button>
+      {workspace.manager() as React.ReactNode}
+    </section>
+  ),
+}));
+vi.mock("@personal-os/web/renderer", () => ({
   RendererContext: ({
     location,
     navigate,
@@ -155,6 +200,8 @@ afterEach(() => {
   h.routes = {};
   h.financeBadge = undefined;
   h.mailHosts = undefined;
+  h.webClients = 0;
+  window.localStorage.clear();
   document.documentElement.className = "";
 });
 
@@ -196,14 +243,27 @@ it("signs in on the sign-in screen and returns to the target in the shell", asyn
   expect(await screen.findByText("routed screen")).toBeInTheDocument();
 });
 
-it("hands registration to the web host, keeping the return target", async () => {
+it("opens registration in the web host under the same history, keeping the return target", async () => {
   h.me = unauthorized;
   h.path = "/login";
   window.history.replaceState(null, "", "/login?next=%2Ftasks");
-  shell();
+  const view = shell();
   fireEvent.click(await screen.findByRole("link", { name: "Have an invite? Create an account" }));
-  expect(h.handOff).toHaveBeenCalledWith("/signup?next=%2Ftasks", { push: true });
+  expect(h.push).toHaveBeenCalledWith("/signup?next=%2Ftasks");
   window.history.replaceState(null, "", "/");
+  h.path = "/signup";
+  h.params = { next: "/tasks" };
+  view.rerender(
+    <ExpoBrowserShell>
+      <p>routed screen</p>
+    </ExpoBrowserShell>,
+  );
+  // A public web page opens without waiting for the account, and has no manager.
+  expect(await screen.findByRole("region", { name: "web host" })).toHaveAttribute(
+    "data-location",
+    "/signup?next=%2Ftasks",
+  );
+  expect(screen.queryByRole("textbox", { name: "Message agent" })).toBeNull();
 });
 
 it("confirms an email from its link with Sonner progress, then opens Today", async () => {
@@ -248,12 +308,16 @@ it("resets a password from its link, rejecting weak or mismatched input first", 
   const submit = screen.getByRole("button", { name: "Reset password" });
   fireEvent.change(password, { target: { value: "short" } });
   fireEvent.click(submit);
-  expect(h.toast.error).toHaveBeenCalledWith("Choose a stronger password", expect.anything());
+  // Correctable input is explained beside its field, never by a toast.
+  expect(screen.getByText(/^Use between \d+ and \d+ characters\.$/)).toBeVisible();
   fireEvent.change(password, { target: { value: "N3w-password!" } });
   fireEvent.change(confirmation, { target: { value: "N3w-password?" } });
   fireEvent.click(submit);
-  expect(h.toast.error).toHaveBeenLastCalledWith("Passwords must match");
+  expect(screen.getByText("Passwords must match.")).toBeVisible();
+  expect(h.toast.error).not.toHaveBeenCalled();
+  expect(h.toast.loading).not.toHaveBeenCalled();
   fireEvent.change(confirmation, { target: { value: "N3w-password!" } });
+  expect(screen.queryByText("Passwords must match.")).toBeNull();
   fireEvent.click(submit);
   await waitFor(() => expect(h.replace).toHaveBeenCalledWith("/login"));
   expect(h.toast.success).toHaveBeenCalledWith("Password reset", {
@@ -262,15 +326,77 @@ it("resets a password from its link, rejecting weak or mismatched input first", 
   });
 });
 
-it("hands an unfinished account to setup and a web-only location to the web host", async () => {
+it("sends an unfinished account to setup, which the web host renders", async () => {
   h.me = () => json(200, { user: account({ setup: { status: "in_progress" } as User["setup"] }) });
   const view = shell();
-  await waitFor(() => expect(h.handOff).toHaveBeenCalledWith("/setup"));
-  view.unmount();
+  await waitFor(() => expect(h.replace).toHaveBeenCalledWith("/setup"));
+  h.path = "/setup";
+  view.rerender(
+    <ExpoBrowserShell>
+      <p>routed screen</p>
+    </ExpoBrowserShell>,
+  );
+  expect(await screen.findByRole("region", { name: "web host" })).toHaveAttribute(
+    "data-location",
+    "/setup",
+  );
+  expect(screen.queryByText("routed screen")).toBeNull();
+});
+
+it("renders a web-only location in the lazily loaded web host under Expo Router's history", async () => {
   h.me = () => json(200, { user: account() });
-  h.path = "/goals";
+  h.path = "/settings";
+  h.params = { page: "security" };
+  const view = shell();
+  const host = await screen.findByRole("region", { name: "web host" });
+  expect(host).toHaveAttribute("data-location", "/settings?page=security");
+  expect(screen.queryByText("routed screen")).toBeNull();
+  // The web host's manager pane is the shell's Expo conversation.
+  expect(screen.getByRole("textbox", { name: "Message agent" })).toHaveAttribute(
+    "data-embedded",
+    "true",
+  );
+  // Its navigations go through Expo Router and the central dispatch.
+  fireEvent.click(screen.getByRole("button", { name: "web link" }));
+  expect(h.push).toHaveBeenCalledWith("/today");
+  fireEvent.click(screen.getByRole("button", { name: "web enter" }));
+  expect(h.replace).toHaveBeenCalledWith("/tasks/decisions");
+  // Back to an Expo route: the frame returns and the same web cache serves the next web page.
+  h.path = "/tasks";
+  h.params = {};
+  view.rerender(
+    <ExpoBrowserShell>
+      <p>routed screen</p>
+    </ExpoBrowserShell>,
+  );
+  expect(await screen.findByText("routed screen")).toBeInTheDocument();
+  h.path = "/settings";
+  h.params = { page: "profile" };
+  view.rerender(
+    <ExpoBrowserShell>
+      <p>routed screen</p>
+    </ExpoBrowserShell>,
+  );
+  await screen.findByRole("region", { name: "web host" });
+  expect(h.webClients).toBe(1);
+  expect(h.webClear).not.toHaveBeenCalled();
+});
+
+it("re-reads the account when the web host signs out, and clears the web cache", async () => {
+  h.me = () => json(200, { user: account() });
+  h.path = "/settings";
+  h.params = { page: "security" };
   shell();
-  await waitFor(() => expect(h.handOff).toHaveBeenCalledWith("/goals"));
+  await screen.findByRole("region", { name: "web host" });
+  h.me = unauthorized;
+  fireEvent.click(screen.getByRole("button", { name: "web sign out" }));
+  await waitFor(() => expect(h.resetDraft).toHaveBeenCalled());
+  expect(h.webClear).toHaveBeenCalled();
+  await waitFor(() =>
+    expect(h.replace).toHaveBeenCalledWith(
+      `/login?next=${encodeURIComponent("/settings?page=security")}`,
+    ),
+  );
 });
 
 it("offers account recovery while the account is unreachable and retries with Sonner", async () => {
@@ -349,14 +475,14 @@ it("draws the rail and the workspace's page sidebar on a wide window", async () 
   expect(screen.getByText("workspace header")).toBeInTheDocument();
   expect(screen.queryByText("page dock")).toBeNull();
   fireEvent.click(screen.getByRole("link", { name: "mail" }));
-  expect(h.navigate).toHaveBeenCalledWith("/mail");
+  expect(h.push).toHaveBeenCalledWith("/mail");
   fireEvent.click(screen.getByRole("link", { name: "today" }));
-  expect(h.navigate).toHaveBeenLastCalledWith("/today");
+  expect(h.push).toHaveBeenLastCalledWith("/today");
   fireEvent.click(screen.getByRole("link", { name: "projects" }));
-  expect(h.navigate).toHaveBeenLastCalledWith("/tasks/projects");
-  // Settings is still a web route: the document goes to the web host.
+  expect(h.push).toHaveBeenLastCalledWith("/tasks/projects");
+  // Settings renders in the web host, but under the same history.
   fireEvent.click(screen.getByRole("link", { name: "Settings" }));
-  expect(h.handOff).toHaveBeenCalledWith("/settings", { push: true });
+  expect(h.replace).toHaveBeenCalledWith(expect.stringMatching(/^\/settings\?page=/));
 });
 
 it("shows Finance counts and Mail decisions in the sidebar like the iPhone dock", async () => {
@@ -380,8 +506,7 @@ it("shows Finance counts and Mail decisions in the sidebar like the iPhone dock"
   shell();
   expect(await screen.findByRole("link", { name: "Decisions" })).toBeInTheDocument();
   fireEvent.click(screen.getByRole("link", { name: "Chat" }));
-  // Mail chat is still a web route.
-  expect(h.handOff).toHaveBeenCalledWith("/mail/chat", { push: true });
+  expect(h.push).toHaveBeenCalledWith("/mail/chat");
 });
 
 it("uses the iPhone app bar and page dock on a narrow window", async () => {
@@ -412,5 +537,63 @@ it("gives web components Expo's location and routes their navigations through Ex
   fireEvent.click(screen.getByRole("button", { name: "renderer alias" }));
   expect(h.replace).toHaveBeenCalledWith("/tasks/decisions");
   fireEvent.click(screen.getByRole("button", { name: "renderer web link" }));
-  expect(h.handOff).toHaveBeenCalledWith("/goals", { push: true });
+  expect(h.replace).toHaveBeenCalledWith("/settings?page=goals");
+});
+
+it("docks the manager pane beside the routed screen on a wide window, with an app-bar toggle", async () => {
+  window.localStorage.removeItem("agent-chat-hidden");
+  h.me = () => json(200, { user: account() });
+  const view = shell();
+  const pane = await screen.findByRole("complementary", { name: "Agent chat" });
+  expect(pane).toContainElement(screen.getByRole("textbox", { name: "Message agent" }));
+  expect(pane).not.toContainElement(screen.getByText("routed screen"));
+  const toggle = screen.getByRole("button", { name: "Hide agent chat" });
+  expect(toggle).toHaveAttribute("aria-expanded", "true");
+  // Moving between routes keeps the same pane (and its draft) mounted.
+  const draft = screen.getByRole("textbox", { name: "Message agent" });
+  h.path = "/mail";
+  view.rerender(
+    <ExpoBrowserShell>
+      <p>routed screen</p>
+    </ExpoBrowserShell>,
+  );
+  expect(screen.getByRole("textbox", { name: "Message agent" })).toBe(draft);
+  fireEvent.click(toggle);
+  expect(screen.queryByRole("complementary", { name: "Agent chat" })).toBeNull();
+  expect(window.localStorage.getItem("agent-chat-hidden")).toBe("true");
+  fireEvent.click(screen.getByRole("button", { name: "Open agent chat" }));
+  expect(await screen.findByRole("complementary", { name: "Agent chat" })).toBeVisible();
+  // The conversation screens are the chat themselves: no second pane.
+  h.path = "/agent-chat";
+  view.rerender(
+    <ExpoBrowserShell>
+      <p>routed screen</p>
+    </ExpoBrowserShell>,
+  );
+  expect(screen.queryByRole("complementary", { name: "Agent chat" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Hide agent chat" })).toBeNull();
+});
+
+it("opens the full conversation from the app bar on a narrow window", async () => {
+  window.localStorage.removeItem("agent-chat-hidden");
+  h.me = () => json(200, { user: account() });
+  h.width = 390;
+  shell();
+  await screen.findByText("routed screen");
+  expect(screen.queryByRole("complementary", { name: "Agent chat" })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Open agent chat" }));
+  expect(h.push).toHaveBeenCalledWith("/messages");
+});
+
+it("clears the web cache when another account signs in", async () => {
+  h.me = () => json(200, { user: account() });
+  h.path = "/settings";
+  h.params = { page: "security" };
+  shell();
+  await screen.findByRole("region", { name: "web host" });
+  h.me = () => json(200, { user: account({ id: "other" }) });
+  act(() => {
+    window.dispatchEvent(new Event("focus"));
+  });
+  await waitFor(() => expect(h.webClear).toHaveBeenCalled());
 });

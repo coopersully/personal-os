@@ -1,5 +1,5 @@
 import { ApiClientError } from "@personal-os/api-client";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import {
   ActivityIndicator,
   KeyboardAvoidingView,
@@ -8,11 +8,13 @@ import {
   ScrollView,
   StyleSheet,
   Text,
-  TextInput,
+  type TextInputInstance,
   View,
 } from "react-native";
 import { toast } from "sonner-native";
-import { useTheme } from "../../theme";
+import { Wordmark } from "../../components/wordmark";
+import { radius, spacing, useTheme } from "../../theme";
+import { AuthField } from "./auth-field";
 import { useAuth } from "./context";
 
 export function SignIn() {
@@ -21,12 +23,20 @@ export function SignIn() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
+  // Which submission was last checked; its field errors then follow every correction.
+  const [checked, setChecked] = useState<"sign-in" | "recovery" | null>(null);
+  const emailInput = useRef<TextInputInstance>(null);
+  const passwordInput = useRef<TextInputInstance>(null);
+  const missingEmail = (value: string) => (value.trim() ? undefined : "Enter your email.");
+  const missingPassword = (value: string, recovery: boolean) =>
+    recovery || value ? undefined : "Enter your password.";
+  const emailError = checked ? missingEmail(email) : undefined;
+  const passwordError = checked ? missingPassword(password, checked === "recovery") : undefined;
   const run = async (recovery: boolean) => {
     if (busy) return;
-    if (!email.trim() || (!recovery && !password)) {
-      toast.error("Enter your email and password.");
-      return;
-    }
+    setChecked(recovery ? "recovery" : "sign-in");
+    if (missingEmail(email)) return emailInput.current?.focus();
+    if (missingPassword(password, recovery)) return passwordInput.current?.focus();
     setBusy(true);
     const id = toast.loading(recovery ? "Sending recovery email…" : "Signing in…");
     try {
@@ -59,13 +69,12 @@ export function SignIn() {
     >
       <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.container}>
         <View style={styles.form}>
-          <Text accessibilityRole="header" style={[styles.brand, { color: theme.ink }]}>
-            nohmi
-          </Text>
+          <Wordmark header />
           <Text style={[styles.subtitle, { color: theme.secondary }]}>Sign in to your account</Text>
-          <Text style={{ color: theme.ink }}>Email</Text>
-          <TextInput
-            accessibilityLabel="Email"
+          <AuthField
+            ref={emailInput}
+            label="Email"
+            error={emailError}
             value={email}
             onChangeText={setEmail}
             editable={!busy}
@@ -75,11 +84,12 @@ export function SignIn() {
             autoComplete="email"
             textContentType="username"
             returnKeyType="next"
-            style={[styles.input, { color: theme.ink, backgroundColor: theme.surface }]}
+            onSubmitEditing={() => passwordInput.current?.focus()}
           />
-          <Text style={{ color: theme.ink }}>Password</Text>
-          <TextInput
-            accessibilityLabel="Password"
+          <AuthField
+            ref={passwordInput}
+            label="Password"
+            error={passwordError}
             value={password}
             onChangeText={setPassword}
             editable={!busy}
@@ -90,7 +100,6 @@ export function SignIn() {
             textContentType="password"
             returnKeyType="go"
             onSubmitEditing={() => void run(false)}
-            style={[styles.input, { color: theme.ink, backgroundColor: theme.surface }]}
           />
           <Pressable
             accessibilityRole="button"
@@ -118,16 +127,15 @@ export function SignIn() {
   );
 }
 const styles = StyleSheet.create({
-  container: { flexGrow: 1, justifyContent: "center", padding: 24 },
-  form: { width: "100%", maxWidth: 420, alignSelf: "center", gap: 12 },
-  brand: { fontSize: 36, fontWeight: "700" },
-  subtitle: { fontSize: 18, marginBottom: 24 },
-  input: { height: 52, borderRadius: 14, paddingHorizontal: 16, fontSize: 17 },
+  container: { flexGrow: 1, justifyContent: "center", padding: spacing.xl },
+  form: { width: "100%", maxWidth: 420, alignSelf: "center", gap: spacing.md },
+  subtitle: { fontSize: 18, marginBottom: spacing.xl },
   button: {
     minHeight: 50,
+    // Shared buttons use pill radii (docs/design/system.md).
     borderRadius: 25,
     justifyContent: "center",
     alignItems: "center",
-    marginTop: 8,
+    marginTop: spacing.sm,
   },
 });

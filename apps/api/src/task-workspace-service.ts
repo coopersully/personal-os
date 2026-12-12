@@ -27,6 +27,7 @@ import {
 import { z } from "zod";
 import { AppError } from "./errors.js";
 import { serializeReminder, serializeTask } from "./serialization.js";
+import { memberProjectIds, sharedProjectOwner } from "./task-sharing-access.js";
 
 const cursorSchema = z.object({
   version: z.literal(2),
@@ -105,8 +106,24 @@ export function createTaskWorkspaceService({
           OR (${reminders.taskProjectId} IS NOT NULL AND (
             ${taskProjects.id} IS NULL OR ${taskProjects.availability} <> 'active'
             OR ${taskProjects.lifecycle} <> 'open' OR ${taskProjects.deletedAt} IS NOT NULL))))`;
+          // A shared Project reads from its owner's account. Without a List or Project filter,
+          // active views show your own records not handed to someone else, plus shared Tasks
+          // handed to you.
+          const sharedOwner = query.projectId
+            ? await sharedProjectOwner(transaction, query.projectId, userId)
+            : null;
+          const personal =
+            !query.listId &&
+            !query.projectId &&
+            (query.view === "all" || query.view === "today" || query.view === "upcoming");
           const conditions: SQL[] = [
-            eq(reminders.userId, userId),
+            personal
+              ? sql`((${reminders.userId} = ${userId} AND (${reminders.assigneeUserId} IS NULL
+                  OR ${reminders.assigneeUserId} = ${userId}))
+                OR (${reminders.kind} = 'task' AND ${reminders.assigneeUserId} = ${userId}
+                  AND ${reminders.userId} <> ${userId}
+                  AND ${reminders.taskProjectId} IN ${memberProjectIds(userId)}))`
+              : eq(reminders.userId, sharedOwner ?? userId),
             query.view === "trash" ? isNotNull(reminders.deletedAt) : isNull(reminders.deletedAt),
           ];
           if (query.kind !== "all") conditions.push(eq(reminders.kind, query.kind));
@@ -255,22 +272,28 @@ export function createTaskWorkspaceService({
               .from(reminders)
               .leftJoin(
                 taskLists,
-                and(eq(taskLists.id, reminders.taskListId), eq(taskLists.userId, userId)),
+                and(eq(taskLists.id, reminders.taskListId), eq(taskLists.userId, reminders.userId)),
               )
               .leftJoin(
                 taskProjects,
-                and(eq(taskProjects.id, reminders.taskProjectId), eq(taskProjects.userId, userId)),
+                and(
+                  eq(taskProjects.id, reminders.taskProjectId),
+                  eq(taskProjects.userId, reminders.userId),
+                ),
               );
           const [totalRow] = await transaction
             .select({ total: count() })
             .from(reminders)
             .leftJoin(
               taskLists,
-              and(eq(taskLists.id, reminders.taskListId), eq(taskLists.userId, userId)),
+              and(eq(taskLists.id, reminders.taskListId), eq(taskLists.userId, reminders.userId)),
             )
             .leftJoin(
               taskProjects,
-              and(eq(taskProjects.id, reminders.taskProjectId), eq(taskProjects.userId, userId)),
+              and(
+                eq(taskProjects.id, reminders.taskProjectId),
+                eq(taskProjects.userId, reminders.userId),
+              ),
             )
             .where(and(...conditions));
           const rows = await joined()

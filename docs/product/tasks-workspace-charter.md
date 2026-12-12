@@ -220,8 +220,8 @@ The agent may also offer two kinds of yes/no card with `propose_task_suggestion`
 
 Both answers are human-only and offer a ten-second Undo: an untouched task a yes created goes to
 Trash, and a task a no moved returns to its list and Project. Tasks has no interrupt setting of its
-own. It reuses Mail's single "When to alert me" level, which caps waiting Tasks cards at 1, 3 or 6;
-a full queue refuses new proposals. Without an agent nothing asks about stale tasks, and the person
+own. Mail’s daily, only when it can’t wait and as it happens settings cap waiting Tasks cards at 1, 3 and 6 respectively.
+A full queue refuses new proposals. Without an agent nothing asks about stale tasks, and the person
 moves tasks to Someday by hand. No push notification is sent for these cards yet.
 
 A first-open Apple Reminders import (a one-time yes/no, after which nohmi is the source of truth)

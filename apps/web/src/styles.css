@@ -259,52 +259,6 @@ p {
   transform: translateY(0);
 }
 
-.button {
-  align-items: center;
-  background: var(--secondary);
-  border: 1px solid transparent;
-  border-radius: var(--radius-lg);
-  cursor: pointer;
-  display: inline-flex;
-  font-size: 0.875rem;
-  font-weight: 600;
-  gap: 0.5rem;
-  justify-content: center;
-  min-height: 2.25rem;
-  padding: 0.5rem 0.75rem;
-  transition:
-    background 0.16s,
-    border-color 0.16s,
-    transform 0.16s;
-}
-.button:hover:not(:disabled) {
-  background: var(--surface-raised);
-  border-color: transparent;
-}
-.button:disabled {
-  cursor: not-allowed;
-  opacity: 0.5;
-}
-.button--accent {
-  background: var(--acid);
-  border-color: transparent;
-  color: var(--acid-ink);
-}
-.button--accent:hover:not(:disabled) {
-  background: var(--primary);
-  border-color: transparent;
-  filter: brightness(0.96);
-}
-.button--ghost {
-  border-color: transparent;
-  min-width: 38px;
-  padding-inline: 9px;
-}
-.button--danger {
-  background: var(--status-danger-surface);
-  border-color: transparent;
-  color: var(--danger);
-}
 .button--wide {
   width: 100%;
 }
@@ -317,39 +271,6 @@ p {
   padding: 6px;
   text-decoration: underline;
   text-underline-offset: 3px;
-}
-.badge {
-  align-items: center;
-  background: var(--ui-muted);
-  border-radius: var(--radius-sm);
-  color: var(--muted);
-  display: inline-flex;
-  font-family: "DM Mono", monospace;
-  font-size: 10px;
-  gap: 6px;
-  letter-spacing: 0.03em;
-  padding: 5px 8px;
-  white-space: nowrap;
-}
-.badge i {
-  border-radius: 50%;
-  height: 7px;
-  width: 7px;
-}
-.badge--error {
-  background: color-mix(in srgb, var(--danger) 20%, var(--paper));
-  color: var(--danger);
-}
-.spinner {
-  display: inline-flex;
-}
-.spinner__ring {
-  animation: rotate 0.8s linear infinite;
-  border: 2px solid currentColor;
-  border-right-color: transparent;
-  border-radius: 50%;
-  height: 17px;
-  width: 17px;
 }
 .spin {
   animation: rotate 0.8s linear infinite;
@@ -483,25 +404,6 @@ p {
   gap: 7px;
   min-width: 0;
 }
-.input,
-.select {
-  background: var(--surface-muted);
-  border: 1px solid transparent;
-  border-radius: var(--radius-lg);
-  color: var(--ink);
-  font: inherit;
-  min-height: 40px;
-  outline: 0;
-  padding: 0 11px;
-  transition:
-    background 0.16s,
-    border-color 0.16s;
-}
-.input:focus,
-.select:focus {
-  background: var(--selection);
-  border-color: var(--border-strong);
-}
 .field > span {
   color: var(--muted);
   font-size: 12px;
@@ -548,13 +450,6 @@ p {
   font-size: 12px;
   line-height: 1.5;
   padding: 10px 12px;
-}
-
-.form-success {
-  color: var(--success);
-  font-size: 0.875rem;
-  line-height: 1.45;
-  margin: 0;
 }
 
 .app-shell {
@@ -2366,42 +2261,10 @@ p {
     grid-template-columns: 1fr;
   }
 }
-.empty-state,
 [data-slot="empty"] {
   align-items: center;
   background: transparent;
   border: 0;
-}
-.empty-state {
-  color: var(--muted);
-  display: flex;
-  flex-direction: column;
-  font-size: 11px;
-  gap: 7px;
-  justify-content: center;
-  line-height: 1.5;
-  min-height: 180px;
-  padding: 25px;
-  text-align: center;
-}
-.empty-state strong {
-  color: var(--ink);
-  font-size: 13px;
-}
-.empty-state__icon {
-  align-items: center;
-  background: var(--ui-muted);
-  border-radius: 50%;
-  color: var(--muted);
-  display: flex;
-  height: 42px;
-  justify-content: center;
-  margin-bottom: 5px;
-  width: 42px;
-}
-.empty-state__icon svg {
-  height: 19px;
-  width: 19px;
 }
 
 .calendar-page {
@@ -3463,15 +3326,16 @@ p {
   padding-bottom: 10px;
   scrollbar-width: thin;
 }
+/* All seven weekday columns share the width, down to a 390px phone; cells clip their chips. */
 .month-weekdays {
   display: grid;
   grid-column: 1 / -1;
-  grid-template-columns: repeat(7, 1fr);
-  min-width: 760px;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  min-width: 0;
   width: 100%;
 }
 .calendar-secondary-app-bar--month {
-  min-width: 760px;
+  min-width: 0;
   position: sticky;
   top: 0;
   z-index: 4;
@@ -3489,8 +3353,8 @@ p {
   border-radius: 0;
   display: grid;
   gap: 1px;
-  grid-template-columns: repeat(7, 1fr);
-  min-width: 760px;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  min-width: 0;
   overflow: hidden;
 }
 .month-day {
@@ -4307,31 +4171,6 @@ p {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.mail-thread-stewardship {
-  display: grid;
-  gap: 12px;
-  margin: 0 auto;
-  max-width: 760px;
-  padding: 0 clamp(24px, 4vw, 48px) clamp(24px, 4vw, 48px);
-}
-.mail-thread-stewardship > header {
-  display: grid;
-  gap: 4px;
-  padding-top: 24px;
-}
-.mail-thread-stewardship > header h3 { font-size: 1.15rem; }
-.mail-thread-stewardship > header p:last-child,
-.mail-obligation-row p { color: var(--muted); font-size: 0.8125rem; }
-.mail-stewardship-form { display: grid; gap: 10px; }
-.mail-stewardship-form [data-slot="native-select-wrapper"] { width: 100%; }
-.mail-obligation-row {
-  align-items: center;
-  border-bottom: 1px solid var(--background);
-  display: flex;
-  gap: 12px;
-  justify-content: space-between;
-  padding-bottom: 10px;
-}
 .page-intro {
   color: var(--muted);
   font-size: 13px;
@@ -4818,10 +4657,6 @@ p {
 }
 .profile-form__footer {
   display: flex;
-  justify-content: flex-end;
-}
-.card__action .settings-actions {
-  flex-wrap: nowrap;
   justify-content: flex-end;
 }
 .token-permissions {
@@ -5664,7 +5499,6 @@ p {
   .mail-reader__article {
     --reader-gutter: 20px;
   }
-  .mail-thread-stewardship { padding: 0 20px 20px; }
   .mail-reader__message-content {
     margin-left: 0;
   }
@@ -5726,19 +5560,6 @@ p {
   .check-field {
     padding-top: 0;
   }
-  .settings-section > .card__header {
-    align-items: flex-start;
-    flex-direction: column;
-    gap: 13px;
-  }
-  .settings-section .card__action,
-  .card__action .settings-actions {
-    align-self: stretch;
-    width: 100%;
-  }
-  .card__action .settings-actions > .button {
-    flex: 1;
-  }
   .icloud-connect-panel__fields,
   .icloud-service-options {
     grid-template-columns: 1fr;
@@ -5755,12 +5576,6 @@ p {
   .setting-row__status {
     display: none;
   }
-  .setting-row__actions--connection > .button:first-child:not(.button--icon) {
-    max-width: 114px;
-    overflow: hidden;
-    padding-inline: 9px;
-    text-overflow: ellipsis;
-  }
   .secret-box {
     grid-template-columns: 1fr auto;
   }
@@ -5771,9 +5586,6 @@ p {
   .token-composer__heading {
     align-items: stretch;
     flex-direction: column;
-  }
-  .token-composer__heading .input {
-    width: 100%;
   }
   .token-presets,
   .token-permissions > div {
@@ -6909,7 +6721,7 @@ html.ritual-window, html.ritual-window body, html.ritual-window #root {
   pointer-events: none;
   z-index: 0;
 }
-.ritual-scene :is(.ritual-clouds, .ritual-glow) { position: absolute; z-index: 0; }
+.ritual-scene__haze { position: absolute; inset: 0; pointer-events: none; }
 .ritual-presentation {
   position: relative;
   z-index: 1;
@@ -6958,23 +6770,12 @@ html.ritual-window, html.ritual-window body, html.ritual-window #root {
 @media (prefers-reduced-motion: reduce) {
   .ritual-card.ritual-screen { animation: none; }
 }
-/* A shared decorative layer: no motion, screen capture, or input handling. */
-.ritual-clouds {
-  position: fixed;
-  inset: 0;
-  z-index: -1;
-  width: 100%;
-  height: 100%;
-  pointer-events: none;
-  image-rendering: auto;
-}
 .ritual-progress { color: var(--ritual-chrome-muted); animation: ritual-question-enter 460ms ease-out 80ms backwards; }
 .ritual-progress .text-muted-foreground { color: inherit; }
 
 .ritual-actions { color: var(--ritual-chrome); }
 .ritual-card .ritual-actions { color: var(--card-foreground); }
 .ritual-scroll li { animation: ritual-question-enter 420ms ease-out backwards; }
-.ritual-clouds { animation: ritual-chrome-enter 1000ms ease-out both; will-change: transform; }
 .ritual-actions .text-muted-foreground { color: inherit; }
 .ritual-actions > div { padding-inline: 0.25rem; }
 .ritual-scroll { overscroll-behavior: contain; scrollbar-gutter: stable; }
@@ -7018,7 +6819,7 @@ html.ritual-window, html.ritual-window body, html.ritual-window #root {
   to { opacity: 1; transform: translateY(0) scale(1); }
 }
 @media (prefers-reduced-motion: reduce) {
-  .ritual-logo, .ritual-card, .ritual-support, .ritual-progress, .ritual-clouds, .ritual-scroll li { animation: none; }
+  .ritual-logo, .ritual-card, .ritual-support, .ritual-progress, .ritual-scroll li { animation: none; }
 }
 @media (max-width: 440px) {
   .ritual-card { --card-spacing: 1.25rem; }
@@ -7035,17 +6836,57 @@ html.ritual-window, html.ritual-window body, html.ritual-window #root {
   align-content: center;
   overflow: clip;
 }
-.ritual-browser-preview[data-ritual-kind="night"] {
+.ritual-browser-preview[data-ritual-kind="evening"] {
   background: var(--ritual-sky);
 }
+
+/* The macOS resting ritual fills its own small native window, which owns its corner and rounding.
+   The blurred sky is the one sanctioned blur: it is the same illustration the opened ritual shows. */
+.ritual-ready-card {
+  position: fixed;
+  inset: 0;
+  isolation: isolate;
+  overflow: hidden;
+  background: var(--ritual-morning-sky);
+  color: var(--ritual-morning-content);
+}
+.ritual-ready-card[data-ritual-kind="evening"] { background: var(--ritual-evening-sky); color: var(--ritual-evening-content); }
+.ritual-ready-card:has(.ritual-scene[data-sky-dark="true"]) { color: var(--ritual-evening-content); }
+.ritual-ready-card:has(.ritual-scene[data-sky-dark="false"]) { color: var(--ritual-morning-content); }
+.ritual-ready-card .ritual-scene { position: absolute; filter: blur(10px); scale: 1.25; }
+.ritual-ready-card__content {
+  position: relative;
+  z-index: 1;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+}
+.ritual-ready-card__content :is([data-slot="card-description"], .text-muted-foreground) { color: inherit; }
+.ritual-ready-card__open {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  border-radius: inherit;
+  cursor: pointer;
+}
+.ritual-ready-card__open:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; }
+
+/* Programmatic focus target after the Today ritual card leaves; it is not an interactive control. */
+#main-content:focus { outline: none; }
+/* On the web a due ritual is a card at the top of Today; it never floats and opens in place. */
+.due-ritual-card { grid-column: 1 / -1; min-width: 0; }
+.due-ritual-card__streak { display: inline-flex; align-items: center; gap: 0.25rem; }
+.ritual-presentation.ritual-panel { max-width: none; max-height: none; align-items: stretch; }
+.ritual-panel .ritual-card, .ritual-panel .ritual-card.ritual-screen { animation: none; }
+.ritual-panel .ritual-scroll { max-height: min(60vh, 36rem); }
 
 .ritual-surface[data-ready="false"] { visibility: hidden; }
 .ritual-surface[data-ready="false"] .ritual-logo,
 .ritual-surface[data-ready="false"] .ritual-card,
 .ritual-surface[data-ready="false"] .ritual-support { animation: none; }
 
-.ritual-surface[data-ritual-kind="night"],
-.ritual-browser-preview[data-ritual-kind="night"] { --ritual-chrome: var(--ritual-evening-content); --ritual-sky: var(--ritual-evening-sky); }
+.ritual-surface[data-ritual-kind="evening"],
+.ritual-browser-preview[data-ritual-kind="evening"] { --ritual-chrome: var(--ritual-evening-content); --ritual-sky: var(--ritual-evening-sky); }
 .ritual-logo .brand-symbol,
 .ritual-support-text {
   color: var(--ritual-chrome-muted);
@@ -7575,15 +7416,6 @@ html.pet-window #root {
   right: 6px !important;
 }
 
-/* Ritual progress is quiet chrome; questions retain the main surface. */
-.ritual-day-dot {
-  width: 12px;
-  height: 12px;
-  border: 1px solid currentColor;
-  border-radius: 50%;
-  opacity: 1;
-}
-.ritual-day-dot-complete { background: currentColor; opacity: 1; }
 .ritual-button-progress {
   position: absolute;
   inset-block: 0;
@@ -7604,28 +7436,6 @@ html.pet-window #root {
 }
 .ritual-support > button { position: fixed; inset-inline-start: 50%; translate: -50% 0; bottom: max(12px, env(safe-area-inset-bottom)); }
 
-/* A quick, shared sunrise/moonlight reveal behind the ritual form. */
-.ritual-glow {
-  --ritual-glow-color: rgb(255 231 170 / 18%);
-  position: fixed;
-  inset: 0;
-  z-index: -1;
-  pointer-events: none;
-  background: radial-gradient(ellipse at 50% 50%, var(--ritual-glow-color) 0%, transparent 65%);
-  animation: ritual-glow-reveal 1200ms ease-out both;
-}
-.ritual-glow[data-ritual-kind="night"] { --ritual-glow-color: rgb(205 218 255 / 18%); }
-@keyframes ritual-glow-reveal {
-  from { opacity: 0; }
-  to { opacity: 1; }
-}
-@media (prefers-reduced-motion: reduce) {
-  .ritual-glow { animation: none; }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .ritual-clouds { animation: none; will-change: auto; }
-}
 
 .ritual-surface, .ritual-browser-preview { touch-action: pan-y; }
 
@@ -7899,9 +7709,7 @@ html.pet-window #root {
   background: var(--ritual-morning-sky);
   transition: filter 180ms ease;
 }
-.ritual-sky-preview__scene[data-ritual-kind="night"] { background: var(--ritual-evening-sky); }
-.ritual-sky-preview .ritual-clouds,
-.ritual-sky-preview .ritual-glow { position: absolute; z-index: 0; }
+.ritual-sky-preview__scene[data-ritual-kind="evening"] { background: var(--ritual-evening-sky); }
 .ritual-sky-preview__card { z-index: 1; }
 .ritual-sky-preview__action { position: relative; z-index: 2; opacity: 0; transition: opacity 180ms ease; }
 .ritual-sky-preview:is(:hover, :focus-visible):not(:disabled) .ritual-sky-preview__scene { filter: blur(3px); }
@@ -8944,8 +8752,6 @@ a:not(p a):not(.prose a):not([data-slot$="description"] a) * {
 }
 
 /* One pixel-rendered atmosphere spans browser and native routine scenes. */
-.ritual-atmosphere { position: absolute; inset: 0; width: 100%; height: 100%; image-rendering: pixelated; pointer-events: none; }
-.ritual-scene > .ritual-atmosphere { z-index: 0; }
 .ritual-sky-preview .ritual-scene { position: absolute; }
 .ritual-surface:has(.ritual-scene[data-sky-dark="true"]),
 .ritual-browser-preview:has(.ritual-scene[data-sky-dark="true"]) { --ritual-chrome: var(--ritual-evening-content); --ritual-sky: var(--ritual-evening-sky); }

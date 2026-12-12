@@ -111,14 +111,14 @@ export function createTasksHostService(db: Database, now: () => Date) {
               : undefined,
           ),
         );
-      // Tasks has no interrupt setting of its own; it reuses Mail's "When to alert me".
+      // Tasks has no interrupt setting of its own; it reuses Mail's "How often should I interrupt you?".
       const [mail] = await db
         .select({ profile: managedMailProfiles.profile })
         .from(managedMailProfiles)
         .where(eq(managedMailProfiles.userId, principal.userId));
       return {
         bootstrap: tasksHostInstallInstructions,
-        interrupt: mail?.profile.alerts ?? ("balanced" as const),
+        interrupt: mail?.profile.interrupt ?? ("when_it_cant_wait" as const),
         schedules: rows.map(
           ({ schedule, authorized }): AutomationHostSchedule =>
             !authorized && schedule.state === "active"

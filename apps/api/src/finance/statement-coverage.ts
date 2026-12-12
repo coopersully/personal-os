@@ -18,6 +18,7 @@ import {
 import { and, desc, eq, isNull, lt, sql } from "drizzle-orm";
 import { AppError } from "../errors.js";
 import { isFinanceAccountSourceIdentified } from "./account-source-current.js";
+import { financePostingDay } from "./posting-day.js";
 import { financeSpendingLocalDate } from "./spending-local-date.js";
 
 /** A human can certify a specific bank statement only after comparing its
@@ -146,7 +147,7 @@ export function createStatementCoverageService({ db, now }: { db: Database; now:
             sql`select pg_advisory_xact_lock(hashtextextended('statement:' || ${account.id}::text,0))`,
           );
         const t = financeTransactions;
-        const day = sql`case when ${t.transactionDate} ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$' then ${t.transactionDate} else to_char(${t.transactionDate}::timestamptz at time zone ${owner.timezone},'YYYY-MM-DD') end`;
+        const day = financePostingDay(owner.timezone);
         const rows = await tx
           .select({
             id: t.id,

@@ -226,12 +226,25 @@ it("qualifies owner-verified export history separately from checking and live ba
       await db.insert(financeTransactions).values({
         userId,
         accountId,
-        transactionDate: "2026-11-08",
+        transactionDate: "2026-12-01T04:59:00Z",
         direction: "expense",
-        amount: 1250,
+        amount: 2050,
         currencyCode: "USD",
         merchant: "Shop",
         providerTransactionId: "purchase",
+        needsReview: true,
+      });
+      // This one posts in December. Its UTC date is the same as the November purchase.
+      await db.insert(financeTransactions).values({
+        userId,
+        accountId,
+        transactionDate: "2026-12-01T05:00:00Z",
+        direction: "expense",
+        amount: 500,
+        currencyCode: "USD",
+        merchant: "December",
+        providerTransactionId: "next-purchase",
+        needsReview: true,
       });
       const preview = () => act(userId, { action: "preview", ...scope }, "preview");
       await expect(preview()).rejects.toThrow("current account");
@@ -262,7 +275,7 @@ it("qualifies owner-verified export history separately from checking and live ba
         ),
       ).rejects.toThrow("without a currency");
       const { preview: comparison } = await preview();
-      expect(comparison).toMatchObject({ postedCount: 1, debitsCents: 1250, creditsCents: 0 });
+      expect(comparison).toMatchObject({ postedCount: 1, debitsCents: 2050, creditsCents: 0 });
       if (!comparison) throw new Error("Missing preview");
       expect((await status.getFinanceStatus(userId, report)).freshness.state).not.toBe("current");
       await act(
@@ -295,15 +308,20 @@ it("qualifies owner-verified export history separately from checking and live ba
           includeUncategorized: true,
         });
       expect(await spending()).toMatchObject({
-        snapshot: { coverage: "complete", netCents: 1250 },
+        snapshot: { coverage: "complete", netCents: 2050 },
         source: { freshness: "current", lastSyncedAt: null, reasons: ["owner_verified_exports"] },
       });
       expect(
         (await status.getFinanceStatus(userId, { type: "all_outstanding" })).freshness.state,
       ).not.toBe("current");
       const evidence = await position.readPosition(userId, dates);
-      expect(evidence.postedSpend).toMatchObject({ quality: "verified", cents: 1250 });
+      expect(evidence.postedSpend).toMatchObject({ quality: "verified", cents: 2050 });
       expect(evidence.cash.reasons).toContain("stale_evidence");
+      expect(
+        (await position.readPosition(userId, { from: "2026-12-01", through: "2026-12-01" }))
+          .postedSpend.cents,
+      ).toBe(500);
+      expect(verified.details.review.coverage.flaggedTransactions).toBe(1);
       await act(userId, { action: "revoke", accountId, id: comparison.id }, "revoke");
       expect((await status.getFinanceStatus(userId, report)).freshness.state).not.toBe("current");
       expect(await spending()).toMatchObject({

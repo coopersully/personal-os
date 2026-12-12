@@ -13,6 +13,7 @@ import {
 import { financeProvenanceSchema } from "@personal-os/domain";
 import { and, desc, eq, gt, gte, inArray, lte, or, sql } from "drizzle-orm";
 import { AppError } from "../errors.js";
+import { financePostingDay } from "./posting-day.js";
 
 /** Same per-source ceiling as cashflow; reaching it never certifies completeness. */
 export const financeScopedLedgerReadLimit = 1000;
@@ -122,11 +123,7 @@ export async function readScopedFinanceLedger(
     .limit(1);
   if (!owner) return unavailable("ledger_evidence_incomplete");
   ledger.timezone = spending?.timezone ?? owner.planningTimezone;
-  // Date-only postings stay date-only. Timestamp postings use the same owner-local
-  // day as Spending; lexicographic timestamp comparison would drop boundary rows.
-  const postingDay = sql<string>`CASE WHEN ${financeTransactions.transactionDate} ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'
-    THEN ${financeTransactions.transactionDate}
-    ELSE to_char(${financeTransactions.transactionDate}::timestamptz AT TIME ZONE ${ledger.timezone}, 'YYYY-MM-DD') END`;
+  const postingDay = financePostingDay(ledger.timezone);
   for (;;) {
     const cursor = ledger.transactions.at(-1)?.id;
     const page = await tx
@@ -137,15 +134,8 @@ export async function readScopedFinanceLedger(
           eq(financeTransactions.userId, userId),
           inArray(financeTransactions.accountId, scope.accountIds),
           cursor ? gt(financeTransactions.id, cursor) : undefined,
-          or(
-            and(gte(postingDay, scope.from), lte(postingDay, scope.through)),
-            spending
-              ? undefined
-              : and(
-                  gte(financeTransactions.transactionDate, scope.from),
-                  lte(financeTransactions.transactionDate, scope.through),
-                ),
-          ),
+          gte(postingDay, scope.from),
+          lte(postingDay, scope.through),
         ),
       )
       .orderBy(financeTransactions.id)

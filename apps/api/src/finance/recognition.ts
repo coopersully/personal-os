@@ -172,12 +172,7 @@ function transferContribution(
       rawIn += transaction.amount;
       to.add(transaction.accountId);
       incoming += amount;
-      if (
-        account.kind === "investment" &&
-        (!period ||
-          (transaction.transactionDate >= period.from &&
-            transaction.transactionDate <= period.through))
-      )
+      if (account.kind === "investment" && inRecognitionPeriod(transaction, period))
         investmentIn += amount;
     }
   }
@@ -267,6 +262,17 @@ export type FinanceResolvedSpendingEvidence = {
   relationshipReimbursementByExpense: ReadonlyMap<string, number>;
 };
 
+/** Recognition receives calendar days in the owner’s planning zone. */
+export function inRecognitionPeriod(
+  transaction: Pick<RecognitionTransaction, "transactionDate">,
+  period?: RecognitionInput["period"],
+) {
+  return (
+    !period ||
+    (transaction.transactionDate >= period.from && transaction.transactionDate <= period.through)
+  );
+}
+
 export function recognizeFinanceActivity(input: RecognitionInput): FinanceActivityRecognition {
   return recognize(input).recognition;
 }
@@ -288,9 +294,7 @@ function recognize(input: RecognitionInput): {
     (transaction) => transaction.userId === input.userId,
   );
   const inPeriod = (transaction: RecognitionTransaction) =>
-    !input.period ||
-    (transaction.transactionDate >= input.period.from &&
-      transaction.transactionDate <= input.period.through);
+    inRecognitionPeriod(transaction, input.period);
   const transactionById = new Map(transactions.map((transaction) => [transaction.id, transaction]));
   const activeAllocations = activeAllocationsByTransaction(input.allocations);
   const activeAllocationAccount = new Map(

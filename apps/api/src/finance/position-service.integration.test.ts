@@ -15,6 +15,7 @@ import { financePositionEvidenceSchema } from "@personal-os/domain";
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import { eq } from "drizzle-orm";
 import { createFinancePositionService } from "./position-service.js";
+import { readScopedFinanceLedger } from "./scoped-ledger-reader.js";
 import { createFinanceSpendingService } from "./spending-service.js";
 
 const dates = { from: "2026-09-01", through: "2026-09-18" };
@@ -539,6 +540,153 @@ describe.sequential("Finance position persistence boundary", () => {
     const recovered = await service.readPosition(owner.id, dates);
     expect(recovered.cash).toMatchObject({ quality: "verified", reasons: [] });
     expect(recovered.debt.cents).toBe(-2_000);
+  });
+  it("resolves cross-account card receipts before limiting balances and activity to checking", async () => {
+    const db = database.db;
+    const timezone = "America/New_York";
+    const owner = crypto.randomUUID();
+    await db.insert(users).values({
+      id: owner,
+      email: "position-receipts@example.test",
+      displayName: "Receipts",
+      passwordHash: "unused",
+      planningTimezone: timezone,
+    });
+    const [item] = await db
+      .insert(financeProviderItems)
+      .values({
+        userId: owner,
+        provider: "plaid",
+        providerItemId: "receipts-item",
+        encryptedCredentials: { ciphertext: "unused", iv: "unused", tag: "unused", version: 1 },
+        syncState: "current",
+        lastSyncedAt: timestamp,
+      })
+      .returning();
+    const bank = {
+      userId: owner,
+      institution: "Bank",
+      provider: "plaid" as const,
+      providerItemId: required(item).providerItemId,
+      providerItemRecordId: required(item).id,
+      status: "connected" as const,
+      lastSyncedAt: timestamp,
+      syncState: "current" as const,
+      currencyCode: "USD",
+      ownershipType: "individual" as const,
+      ownershipShareBps: 10000,
+    };
+    const checking = crypto.randomUUID(),
+      card = crypto.randomUUID();
+    await db.insert(financeAccounts).values([
+      {
+        ...bank,
+        id: checking,
+        name: "Checking",
+        providerAccountId: "checking",
+        balance: 10000,
+        kind: "cash",
+        providerType: "depository",
+        providerSubtype: "checking",
+      },
+      {
+        ...bank,
+        id: card,
+        name: "Card",
+        providerAccountId: "card",
+        balance: 6500,
+        kind: "debt",
+        providerType: "credit",
+      },
+    ]);
+    const payment = {
+      userId: owner,
+      amount: 2050,
+      currencyCode: "USD",
+      transactionDate: "2026-09-18",
+      merchant: "Payment",
+      providerCategoryDetailed: "LOAN_PAYMENTS_CREDIT_CARD_PAYMENT",
+    };
+    const [debit, receipt] = await db
+      .insert(financeTransactions)
+      .values([
+        { ...payment, accountId: checking, direction: "expense" },
+        { ...payment, accountId: card, direction: "income" },
+        {
+          ...payment,
+          accountId: card,
+          direction: "expense",
+          merchant: "Other purchase",
+          amount: 700,
+          providerCategoryDetailed: null,
+        },
+      ])
+      .returning();
+    await db.insert(financeTransactionCoverage).values(
+      [checking, card].map((accountId) => ({
+        accountId,
+        userId: owner,
+        timezone,
+        currencyCode: "USD",
+        evidenceRef: "Statement",
+        fromDate: dates.from,
+        throughDate: dates.through,
+        recordedAt: timestamp,
+      })),
+    );
+    const dashboard = createFinanceSpendingService({ db, now: () => timestamp });
+    const compare = async (accountIds: string[], expected: number) => {
+      const scope = { ...dates, accountIds };
+      const details = await service.readSnapshot(owner, scope);
+      expect(details.activity).toMatchObject({
+        grossPostedExpenseCents: expected,
+        observedIncomeCents: 0,
+      });
+      expect(details.position.postedSpend).toMatchObject({ quality: "verified", cents: expected });
+      const result = await dashboard.readSpending(owner, {
+        scope: {
+          ...scope,
+          timezone,
+          categoryIds: null,
+          basis: "personal_cost",
+          subtractRefunds: true,
+          includePending: true,
+        },
+        grouping: "auto",
+        includeUncategorized: true,
+      });
+      expect(result.snapshot.netCents).toBe(expected);
+      return details.position;
+    };
+    expect((await compare([checking], 0)).netWorth.cents).toBe(10000);
+    expect((await compare([checking, card], 700)).netWorth.cents).toBe(3500);
+    await db.transaction(async (tx) => {
+      const scope = { ...dates, accountIds: [checking] };
+      const selected = await readScopedFinanceLedger(tx, owner, scope);
+      if (selected.state !== "complete") throw new Error("Missing scoped evidence");
+      expect(selected.ledger.transactions.map((row) => row.id).sort()).toEqual(
+        [required(debit).id, required(receipt).id].sort(),
+      );
+      const scoped = await service.readPosition(owner, scope, tx, selected.ledger);
+      expect(scoped.postedSpend).toMatchObject({ quality: "verified", cents: 0 });
+      expect(scoped.netWorth.cents).toBe(10000);
+    });
+    // Confirmed purchases must not be swallowed by provider labels.
+    await db
+      .update(financeTransactions)
+      .set({ category: "Shopping", categorySource: "user" })
+      .where(eq(financeTransactions.id, required(debit).id));
+    await compare([checking], 2050);
+    await db
+      .update(financeTransactions)
+      .set({ category: null, categorySource: null })
+      .where(eq(financeTransactions.id, required(debit).id));
+    // An unselected card that is no longer observed cannot settle this debit.
+    await db
+      .update(financeAccounts)
+      .set({ includeInPlanning: false })
+      .where(eq(financeAccounts.id, card));
+    await compare([checking], 2050);
   });
   it("preserves exactly 100 requested accounts and reports an explicit omitted-all limit", async () => {
     const [owner] = await database.db

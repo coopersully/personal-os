@@ -81,8 +81,14 @@ export function buildFinancePosition(
     .filter((account) => accountIds.has(account.id) && account.includeInPlanning)
     .toSorted((a, b) => a.id.localeCompare(b.id));
   const includedIds = new Set(accounts.map((account) => account.id));
-  const transactions = input.transactions.filter((transaction) =>
-    includedIds.has(transaction.accountId),
+  // Resolve settlements against every planning account in the dependency
+  // closure. Restrict totals, balances and coverage to the requested scope.
+  const planning = input.accounts
+    .filter((account) => account.includeInPlanning)
+    .toSorted((a, b) => a.id.localeCompare(b.id));
+  const planningIds = new Set(planning.map((row) => row.id));
+  const transactions = input.transactions.filter(
+    (transaction) => transaction.userId === input.userId && planningIds.has(transaction.accountId),
   );
   const transactionIds = new Set(transactions.map((transaction) => transaction.id));
   const allocationById = new Map(
@@ -97,20 +103,23 @@ export function buildFinancePosition(
   });
   const activityInput = {
     ...input,
-    accounts,
+    accounts: planning,
     transactions,
     allocations,
     reimbursements,
-    period: input.period ?? scope,
+    period: { ...(input.period ?? scope), accountIds: [...includedIds] },
   };
   const activity = recognizeFinanceActivity(activityInput);
   capture?.(activityInput);
+  const evidenceIds = new Set([...includedIds, ...transactions.map((row) => row.accountId)]);
   const activitySources = [
     {
       id: input.userId,
       revision: positionRevision({
         activity: financeRevisionRefSchema.parse(input.activitySource),
-        accounts: accounts.map((account) => account.source),
+        accounts: planning
+          .filter((row) => evidenceIds.has(row.id))
+          .map((account) => account.source),
         scope,
       }),
     },

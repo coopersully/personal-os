@@ -5961,6 +5961,35 @@ Read an owned message attachment as base64 data with filename, contentType and b
 }
 ```
 
+## dream_memories
+
+Review a ranked page of memories for consolidation. Each excerpt includes its review reason, origin, revision, and core status. Finish paging before editing; reads expose current evidence through get_knowledge. Use update_knowledge to rephrase, change core priority, supersede, or archive. Save a synthesis as an inference with its source revisions. Owner-held conflicts require the person's decision. Start fresh after changes.
+
+- Domain: knowledge; stage: inspect; policy: read_only.
+- Grants (all): knowledge:read.
+- Compatibility: normal discovery; annotations: `{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":true,"openWorldHint":false}`.
+- [Adapter source](../../apps/mcp/src/tools/knowledge.ts); typed API methods: `dreamMemories`.
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "limit": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 20
+    },
+    "cursor": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 2048
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false
+}
+```
+
 ## exchange_finance_conversation_challenge
 
 Complete a human-issued Finance message-protocol challenge with the original authorized host connection: fetch the actual challenge, acknowledge its exact nonce and ID, then persist a harmless response. Verification is server-owned; registration, check-in and self-reported verified flags cannot unlock Chat. Challenge traffic stays outside conversation history and unread counts.
@@ -13643,7 +13672,7 @@ Offer a native task start time or move one local calendar event. The owner must 
 
 ## publish_finance_chat_card
 
-Publish a short attributed agent note with one to twelve actual saved record references. Use one question or result and at most three short sentences; details belong in linked cards. This is not a human message, financial approval, execution receipt or acknowledgment of an original routine's turn. Reuse the exact idempotency key on retry and read Chat to reconcile. Native notification delivery is queued, not confirmed displayed. Requires finances:read, finances:write and finances:maintain.
+Publish a short attributed agent note with one to twelve actual saved record references. Use one question or result and at most three short sentences; details belong in linked cards. This is not a human message, financial approval, execution receipt or acknowledgment of an original routine's turn. Attach usedMemories when memory influenced the card, using the exact revisions consulted. Attaching them also requires knowledge:read and knowledge:write. Reuse the exact idempotency key on retry and read Chat to reconcile. Native notification delivery is queued, not confirmed displayed. Requires finances:read, finances:write and finances:maintain.
 
 - Domain: finances; stage: prepare; policy: preview.
 - Grants (all): finances:read, finances:write, finances:maintain.
@@ -13654,6 +13683,31 @@ Publish a short attributed agent note with one to twelve actual saved record ref
 {
   "type": "object",
   "properties": {
+    "usedMemories": {
+      "minItems": 1,
+      "maxItems": 20,
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "recordId": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "revision": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": [
+          "recordId",
+          "revision"
+        ],
+        "additionalProperties": false
+      }
+    },
     "text": {
       "type": "string",
       "minLength": 1,
@@ -15253,6 +15307,71 @@ Resolve an uncertain delivery only after checking Sent Mail evidence. This recor
     "draftId"
   ],
   "$schema": "https://json-schema.org/draft/2020-12/schema"
+}
+```
+
+## record_memory_use
+
+Report memories that influenced one answer or action, using the exact revisions consulted and one stable outcome UUID. Omit memories merely surfaced or inspected by Dream. Use an outcome’s usedMemories field when available.
+
+- Domain: knowledge; stage: commit; policy: approved_rule.
+- Grants (all): knowledge:read, knowledge:write.
+- Compatibility: normal discovery; annotations: `{"readOnlyHint":false,"destructiveHint":false,"idempotentHint":true,"openWorldHint":false}`.
+- [Adapter source](../../apps/mcp/src/tools/knowledge.ts); typed API methods: `recordMemoryUse`.
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "outcomeId": {
+      "type": "string",
+      "format": "uuid",
+      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+    },
+    "purpose": {
+      "type": "string",
+      "enum": [
+        "setup",
+        "bookkeeping",
+        "planning",
+        "review",
+        "communication",
+        "recovery"
+      ]
+    },
+    "usedMemories": {
+      "minItems": 1,
+      "maxItems": 20,
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "recordId": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "revision": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": [
+          "recordId",
+          "revision"
+        ],
+        "additionalProperties": false
+      }
+    }
+  },
+  "required": [
+    "outcomeId",
+    "purpose",
+    "usedMemories"
+  ],
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false
 }
 ```
 

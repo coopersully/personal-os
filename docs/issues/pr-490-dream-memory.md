@@ -38,3 +38,21 @@ node_modules/.bin/vitest run --maxWorkers=1 packages/database/src/baseline-migra
 ## Publication
 
 The existing draft was fast-forwarded from `eee54166` to the tested source at `e100e7fc`. GitHub confirmed 37 changed files, base `main`, no merge conflict and the updated Work map. This checklist update changes documentation only. [Hosted checks](https://github.com/coopersully/personal-os/pull/490/checks) were pending at publication. Recheck the live head and migration order before merge.
+
+## December 12 CI follow-up
+
+[Dream CI at `05fde4ac`](https://github.com/coopersully/personal-os/actions/runs/49000382237)
+had four assertion failures. [Main at `409f1dad`](https://github.com/coopersully/personal-os/actions/runs/48904031394)
+passed all six Node shards. The failures were in this change's integration coverage and generated
+reference. All three jobs reached the test runner.
+
+- [x] [Shard 2](https://github.com/coopersully/personal-os/actions/runs/49000382237/job/150766674989) — regenerate the tool dictionary with `pnpm exec tsx scripts/workspace-agent-dictionary.ts` for Dream, usage reports and Finance references.
+- [x] [Shard 3](https://github.com/coopersully/personal-os/actions/runs/49000382237/job/150766675014) — keep exact discovery and core revision assertions. Exercise a second agent reporting the same outcome twice and reviewing memory before and after Trash.
+- [x] [Shard 5](https://github.com/coopersully/personal-os/actions/runs/49000382237/job/150766674975) — reproduced the unavailable core with the archived schema alone. Apply the current migrations before exercising the API while retaining the exact historical backfill SQL. Check the account, actor, revision, grant audit and absence of new exposures after revocation.
+
+Focused verification on the fix used one worker. All 25 distinct tests passed across the two runs.
+
+- `node_modules/.bin/vitest run --maxWorkers=1 integration/workspace-agent/{operation-cases.test,knowledge-lifecycle.integration.test}.ts apps/api/src/knowledge/scope-backfill.integration.test.ts` passed 24/25. The owner correction lifecycle exceeded the local five-second limit.
+- `CI=true node_modules/.bin/vitest run --maxWorkers=1 integration/workspace-agent/knowledge-lifecycle.integration.test.ts` passed 5/5 with the repository's CI settings. The correction case took 8.277 seconds. No timeout settings changed.
+- Targeted `tsc --noEmit` using the repository base configuration and Biome passed for both changed tests. `git diff --check` passed.
+- [ ] Confirm the new hosted results before merge. The separate [PR #575 — Markdown tracking](https://github.com/coopersully/personal-os/pull/575) owns the tracking gate.

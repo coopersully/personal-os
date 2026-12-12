@@ -839,8 +839,10 @@ export function createICloudConnector(options: ICloudConnectorOptions = {}): ICl
               const overflowPartId = redactedProjectionOverflowPartId(
                 `${mailbox.path}:${mailboxRevision}:${String(message.uid)}`,
               );
+              // mailparser substitutes the current time for an invalid Date header.
+              // Read the unfolded header so a retry cannot make old mail look new.
               const receivedAt = mailDate(
-                parsed?.date,
+                rawHeaderValues(parsed?.headerLines, "date").at(-1),
                 message.envelope?.date,
                 message.internalDate,
               );

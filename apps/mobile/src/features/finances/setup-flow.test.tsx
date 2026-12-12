@@ -2748,3 +2748,146 @@ it("never funds a missing, future, stale or mismatched goal statement as confirm
   }
   expect(goalMonthlyCents({ ...goal, progress: progress() }, "2026-12-06")).toBe(8334);
 });
+
+it("keeps gross salary separate from net pay and retains an unsaved correction through failure", async () => {
+  h.api.getFinanceSetupDraft.mockResolvedValue({
+    ...draft,
+    pay: [{ ...draft.pay[0], reviewed: false }],
+  });
+  h.api.updateFinanceProfile.mockRejectedValueOnce(new Error("offline")).mockResolvedValueOnce({
+    ...knownPayroll,
+    updatedAt: "2026-12-06T00:00:00.000Z",
+    grossAnnualIncome: 146012.34,
+  });
+  mount();
+  await screen.findByText("Your pay");
+  press("Enter gross salary");
+  const field = screen.getByLabelText("Annual gross salary before tax");
+  fireEvent.change(field, { target: { value: "0" } });
+  expect(button("Save salary")).toBeDisabled();
+  fireEvent.change(field, { target: { value: "146012.34" } });
+  expect(button("Continue")).toBeDisabled();
+  press("Save salary");
+  await waitFor(() =>
+    expect(h.error).toHaveBeenCalledWith("Couldn’t save gross salary. Reload or try again.", {
+      id: "feedback",
+    }),
+  );
+  expect(field).toHaveValue("146012.34");
+  expect(h.api.confirmFinanceSetupDraft).not.toHaveBeenCalled();
+  press("Save salary");
+  await screen.findByText("$145,000 a year");
+  expect(h.api.updateFinanceProfile).toHaveBeenLastCalledWith(
+    expect.objectContaining({
+      employer: "Harbor",
+      grossAnnualIncome: 146012.34,
+      expectedNetPay: null,
+      expectedUpdatedAt: knownPayroll.updatedAt,
+    }),
+  );
+  expect(h.success).toHaveBeenCalledWith("Gross salary saved", { id: "feedback" });
+  expect(screen.getByText("Still estimating")).toBeTruthy();
+  press("Edit gross salary");
+  expect(screen.getByLabelText("Annual gross salary before tax")).toHaveValue("146012.34");
+  press("Cancel");
+  expect(button("Continue")).toBeEnabled();
+  expectNoInlineResult();
+});
+
+it("requires the selected deposit account, a future day and both anchors for manually entered semimonthly pay", async () => {
+  h.api.getFinanceSetupDraft.mockResolvedValue({
+    ...draft,
+    pay: [],
+    fundingAccounts: [
+      { id: id(7), name: "Bank A" },
+      { id: id(8), name: "Bank B" },
+    ],
+  });
+  mount();
+  await screen.findByText("Review pay");
+  press("Review pay");
+  press("Add current pay manually");
+  const type = (name: string, value: string) =>
+    fireEvent.change(screen.getByLabelText(name), { target: { value } });
+  type("Job or pay source", " Job ");
+  type("Take-home per paycheck", "4764.81");
+  fireEvent.click(screen.getByRole("radio", { name: "Twice a month" }));
+  type("Next payday (YYYY-MM-DD)", "2026-12-01");
+  expect(screen.getByText(/Use an upcoming date/)).toBeTruthy();
+  type("Next payday (YYYY-MM-DD)", "2026-12-15");
+  type("First payday of the month", "15");
+  type("Second payday of the month", "31");
+  expect(button("Continue")).toBeDisabled();
+  fireEvent.click(screen.getByRole("radio", { name: "Bank B" }));
+  type("Second payday of the month", "15");
+  expect(button("Continue")).toBeDisabled();
+  type("Second payday of the month", "31");
+  press("Confirm selected pay");
+  await waitFor(() =>
+    expect(h.api.confirmFinanceSetupDraft).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        pay: [],
+        payReview: {
+          manual: {
+            name: "Job",
+            accountId: id(8),
+            amountCents: 476481,
+            nextDate: "2026-12-15",
+            cadence: "semimonthly",
+            semimonthlyDays: [15, 31],
+          },
+        },
+      }),
+    ),
+  );
+});
+
+it("requires the person to distinguish a new job from a processor switch on the same pair of deposits", async () => {
+  const current = { ...draft.pay[0], name: "Current", lastDate: "2026-12-04", reviewed: false };
+  const prior = {
+    ...current,
+    id: id(84),
+    name: "Earlier",
+    lastDate: "2026-10-20",
+    nextDate: null,
+    status: "paused",
+    reviewed: true,
+  };
+  h.api.getFinanceSetupDraft.mockResolvedValue({ ...draft, pay: [current], pastPay: [prior] });
+  mount();
+  await screen.findByText("Your pay");
+  press("View excluded deposits");
+  expect(screen.getByText("Earlier")).toBeTruthy();
+  press("Hide excluded deposits");
+  press("Did your pay change?");
+  expect(button("Confirm pay change")).toBeDisabled();
+  fireEvent.click(screen.getByRole("radio", { name: "Same paycheck, split deposits" }));
+  expect(screen.getByText(/Use separate accounts/)).toBeTruthy();
+  press("Cancel change");
+  press("Did your pay change?");
+  expect(button("Confirm pay change")).toBeDisabled();
+  fireEvent.click(screen.getByRole("radio", { name: "New job, old job ended" }));
+  const date = screen.getByLabelText("Effective date (YYYY-MM-DD)");
+  fireEvent.change(date, { target: { value: "2026-12-07" } });
+  expect(button("Confirm pay change")).toBeDisabled();
+  fireEvent.change(date, { target: { value: "2026-11-02" } });
+  press("Confirm pay change");
+  await waitFor(() =>
+    expect(h.api.confirmFinanceSetupDraft).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        pay: [
+          { id: current.id, revision: 1, keep: true },
+          { id: prior.id, revision: 1, keep: false },
+        ],
+        payReview: {
+          transition: {
+            currentId: current.id,
+            previousId: prior.id,
+            kind: "job_change",
+            effectiveDate: "2026-11-02",
+          },
+        },
+      }),
+    ),
+  );
+});

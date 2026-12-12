@@ -25,7 +25,7 @@ import {
   nativePushDeviceInputSchema,
   TODAY_MORNING_DEFAULT_MINUTE,
 } from "@personal-os/domain";
-import { and, asc, eq, gt, inArray, lte, or, sql } from "drizzle-orm";
+import { and, asc, eq, gt, inArray, lte, ne, or, sql } from "drizzle-orm";
 import { AppError } from "./errors.js";
 import type {
   ApnsConfig,
@@ -585,27 +585,40 @@ export function createNativePushService(options: {
             lte(nativePushDeliveries.leaseUntil, now()),
           ),
         );
-      const due = await db
-        .select({
-          id: nativePushDeliveries.id,
-          eventId: nativePushDeliveries.eventId,
-          sourceType: nativePushEvents.sourceType,
-          userId: nativePushEvents.userId,
-        })
-        .from(nativePushDeliveries)
-        .innerJoin(nativePushEvents, eq(nativePushEvents.id, nativePushDeliveries.eventId))
-        .where(
-          and(
-            eq(nativePushDeliveries.state, "pending"),
-            lte(nativePushDeliveries.nextAttemptAt, now()),
-          ),
-        )
-        .orderBy(asc(nativePushDeliveries.nextAttemptAt), asc(nativePushDeliveries.id))
-        .limit(25);
+      // Give ordinary pushes their own page so a backlog of slow Today reads cannot
+      // occupy all delivery slots. Neither queue can starve the other.
+      const page = (today: boolean) =>
+        db
+          .select({
+            id: nativePushDeliveries.id,
+            eventId: nativePushDeliveries.eventId,
+            sourceType: nativePushEvents.sourceType,
+            userId: nativePushEvents.userId,
+          })
+          .from(nativePushDeliveries)
+          .innerJoin(nativePushEvents, eq(nativePushEvents.id, nativePushDeliveries.eventId))
+          .where(
+            and(
+              eq(nativePushDeliveries.state, "pending"),
+              today
+                ? eq(nativePushEvents.sourceType, TODAY_BRIEFING)
+                : ne(nativePushEvents.sourceType, TODAY_BRIEFING),
+              lte(nativePushDeliveries.nextAttemptAt, now()),
+            ),
+          )
+          .orderBy(asc(nativePushDeliveries.nextAttemptAt), asc(nativePushDeliveries.id))
+          .limit(25);
+      const due = [...(await page(false)), ...(await page(true))];
+      let firstReadAt: number | undefined;
       // One Today read per briefing event in a pass, shared by every device it goes to.
       const briefings = new Map<string, Promise<TodayBriefingRead>>();
       for (const item of due) {
         if (!shouldContinue()) break;
+        // Yield to the next pass after a slow read. Unclaimed work remains pending.
+        if (isToday(item.sourceType) && !briefings.has(item.eventId)) {
+          firstReadAt ??= now().getTime();
+          if (now().getTime() - firstReadAt >= MORNING_BRIEFING_READ_TIMEOUT_MS) break;
+        }
         const [claimed] = await db
           .update(nativePushDeliveries)
           .set({
@@ -615,7 +628,11 @@ export function createNativePushService(options: {
             updatedAt: now(),
           })
           .where(
-            and(eq(nativePushDeliveries.id, item.id), eq(nativePushDeliveries.state, "pending")),
+            and(
+              eq(nativePushDeliveries.id, item.id),
+              eq(nativePushDeliveries.state, "pending"),
+              lte(nativePushDeliveries.nextAttemptAt, now()),
+            ),
           )
           .returning();
         if (!claimed) continue;

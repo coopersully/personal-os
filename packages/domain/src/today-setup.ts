@@ -12,7 +12,7 @@
 
 import { z } from "zod";
 import { isoDateTimeSchema } from "./common.js";
-import { localDateAt, localDateToIso } from "./time.js";
+import { localDateAt, localDateToIso, parseLocalDate, scheduledLocalInstant } from "./time.js";
 import {
   type TodayGlance,
   type TodayGlanceWorkspace,
@@ -109,10 +109,8 @@ export function localClockAt(
 /**
  * The local date whose morning briefing is due at `instant`, or null when none is.
  *
- * Due means the local clock has reached the morning time and is still inside the grace window on
- * the same local date. Comparing wall-clock minutes keeps this DST-safe: on a spring-forward day a
- * skipped time (2:30) becomes due at the first minute after it (3:00); on a fall-back day the
- * repeated hour produces the same local date, which the per-date idempotency key collapses.
+ * The first occurrence starts the elapsed grace period, including across a repeated hour.
+ * A nonexistent minute starts at the first valid minute after the gap. Never cross local dates.
  */
 export function morningBriefingDueDate(
   instant: Date,
@@ -122,7 +120,9 @@ export function morningBriefingDueDate(
 ): string | null {
   const clock = localClockAt(instant, timeZone);
   if (!clock) return null;
-  return clock.minute >= minute && clock.minute < minute + graceMinutes ? clock.date : null;
+  const start = scheduledLocalInstant(parseLocalDate(clock.date), minute, timeZone);
+  const elapsed = instant.getTime() - Date.parse(start);
+  return elapsed >= 0 && elapsed < graceMinutes * 60_000 ? clock.date : null;
 }
 
 const workspaceLabel: Record<TodayGlanceWorkspace, string> = {

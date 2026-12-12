@@ -6,7 +6,7 @@ import {
   type TodayMorningBriefingUpdate,
   type TodaySetup,
 } from "@personal-os/domain";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useMutationState, useQuery, useQueryClient } from "@tanstack/react-query";
 import { randomUUID } from "expo-crypto";
 import { Platform } from "react-native";
 import { actionToast } from "../../components/action-toast";
@@ -38,50 +38,39 @@ export function useTodaySetup() {
  */
 export const todaySetupAvailable = () => Platform.OS !== "web";
 
-/** Morning briefing saves run one at a time, in the order the person made them. */
-export const MORNING_BRIEFING_SCOPE = "today-morning-briefing";
-// Shared by every mounted editor, so only the newest change ever writes the cached setting.
-let latestMorningChange = 0;
+const morningKey = (owner: string | undefined) => [...todaySetupKey(owner), "morning"];
 
-/**
- * Autosaves a morning briefing change: the switch or the time shows the new value at once, a
- * confirmed save stays silent, and a failure restores the saved value with one Sonner error.
- *
- * A spinning picker can send several changes. They share one mutation scope, so the server applies
- * them in order, and only the newest change's response or failure touches the cache or reports:
- * an older response never overwrites a newer value, and a failing burst shows one Sonner error.
- */
+/** Overlay pending edits for display only. The account cache always holds confirmed values. */
+export function useMorningBriefing() {
+  const { state } = useAuth();
+  const saved = useTodaySetup().data?.morningBriefing;
+  const pending = useMutationState({
+    filters: { mutationKey: morningKey(state.user?.id), status: "pending" },
+    select: (mutation) => mutation.state.variables as TodayMorningBriefingUpdate,
+  });
+  if (!saved) return undefined;
+  const visible = { ...saved };
+  for (const change of pending) Object.assign(visible, change);
+  return visible;
+}
+
 export function useMorningBriefingChange() {
   const { state, session } = useAuth();
   const owner = state.user?.id;
   const client = useQueryClient();
   const key = todaySetupKey(owner);
+  const mutationKey = morningKey(owner);
   return useMutation({
-    scope: { id: MORNING_BRIEFING_SCOPE },
+    mutationKey,
+    scope: { id: JSON.stringify(key) },
     mutationFn: (change: TodayMorningBriefingUpdate) => session.api().updateMorningBriefing(change),
-    onMutate: async (change) => {
-      latestMorningChange += 1;
-      const sequence = latestMorningChange;
-      await client.cancelQueries({ queryKey: key });
-      const previous = client.getQueryData<TodaySetup>(key);
-      if (previous)
-        client.setQueryData<TodaySetup>(key, {
-          ...previous,
-          morningBriefing: { ...previous.morningBriefing, ...change },
-        });
-      return { previous, sequence };
-    },
-    onError: (error, _change, context) => {
-      // Only the newest change reports, so a failing burst of picker changes shows one error.
-      if (context?.sequence !== latestMorningChange) return;
+    onMutate: () => client.cancelQueries({ queryKey: key }),
+    onError: (error) => {
+      if (client.isMutating({ mutationKey }) > 1) return;
       actionToast("Morning briefing not saved").error(message(error));
-      // Show the account's real setting again rather than a guess.
       void client.invalidateQueries({ queryKey: key });
-      if (context.previous) client.setQueryData(key, context.previous);
     },
-    onSuccess: (setup, _change, context) => {
-      if (context?.sequence === latestMorningChange) client.setQueryData(key, setup);
-    },
+    onSuccess: (setup) => client.setQueryData(key, setup),
   });
 }
 
@@ -100,6 +89,7 @@ export function useTodaySetupStep() {
   const client = useQueryClient();
   const key = todaySetupKey(state.user?.id);
   return useMutation({
+    scope: { id: JSON.stringify(key) },
     mutationFn: (step: "seen" | "completed" | "agent_order_asked") =>
       session.api().recordTodaySetupStep(step),
     // A setup read already in flight must not land after the answer and bring the question back.

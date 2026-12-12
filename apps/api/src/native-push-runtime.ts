@@ -46,7 +46,7 @@ export function createNativePushRuntime(options: {
    * The daily morning briefing. nohmi runs no agent schedule here: it only notices that an
    * account's local morning time has arrived and commits one event per user per local date.
    *
-   * The query returns only accounts that are due now (inside the grace window on their local date)
+   * The query returns candidates in the wall-clock window or near a clock transition
    * and have no event for that date yet, so a pass does no per-user work for anyone else. A zone
    * PostgreSQL does not know is skipped there rather than failing the query for everyone. The
    * unique event key still makes a race or a repeated fall-back hour a no-op.
@@ -68,7 +68,10 @@ export function createNativePushRuntime(options: {
         FROM candidates c WHERE c.local_at IS NOT NULL
       )
       SELECT k.id::text AS "userId",k.zone,k.minute FROM clocks k
-      WHERE k.local_minute>=k.minute AND k.local_minute<k.minute+${TODAY_MORNING_GRACE_MINUTES}
+      WHERE ((k.local_minute>=k.minute AND k.local_minute<k.minute+${TODAY_MORNING_GRACE_MINUTES})
+        -- A jump can skip a due minute or put the wall clock back before it.
+        OR CASE WHEN k.local_at IS NOT NULL THEN k.local_at - make_interval(mins => ${TODAY_MORNING_GRACE_MINUTES}) <>
+          ((${instant.toISOString()}::timestamptz - make_interval(mins => ${TODAY_MORNING_GRACE_MINUTES})) AT TIME ZONE k.zone) END)
         AND NOT EXISTS(SELECT 1 FROM native_push_events e WHERE e.user_id=k.id AND e.source_type='today_briefing' AND e.source_id=k.id AND e.kind='activity' AND e.source_revision=k.local_date)
       ORDER BY k.id::text LIMIT ${MORNING_PAGE}
     `);
@@ -76,8 +79,8 @@ export function createNativePushRuntime(options: {
       if (!continuing()) break;
       const started = Date.now();
       // The domain clock stays authoritative; SQL only narrows the candidates.
-      const date = morningBriefingDueDate(instant, owner.zone, owner.minute);
       try {
+        const date = morningBriefingDueDate(instant, owner.zone, owner.minute);
         if (date)
           await options.db.transaction((tx) =>
             enqueueNativePushEvent(tx, {

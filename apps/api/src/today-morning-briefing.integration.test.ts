@@ -25,7 +25,7 @@ import { Hono } from "hono";
 import { errorResponse } from "./errors.js";
 import { mailDigestTime } from "./mail-managed-notices.js";
 import { createNativePushRuntime } from "./native-push-runtime.js";
-import { createNativePushService } from "./native-push-service.js";
+import { createNativePushService, enqueueNativePushEvent } from "./native-push-service.js";
 import type { NativePushProviderResult, NativePushTransport } from "./native-push-transport.js";
 import { registerTodayDashboard } from "./routes/today-dashboard.js";
 import { registerTodaySetup } from "./routes/today-setup.js";
@@ -579,6 +579,24 @@ describe.sequential("daily morning briefing notification", () => {
     expect(transport).toHaveBeenCalledTimes(1);
   });
 
+  it.each([
+    ["2027-11-07T07:30:00Z", 0, 0],
+    ["2027-11-07T06:10:00Z", 90, 1],
+    ["2027-03-14T09:59:00Z", 150, 1],
+  ] as const)("discovers by elapsed time after a restart at %s", async (at, minute, count) => {
+    const principal = await owner();
+    await routes(principal).request("/v1/today/morning-briefing", {
+      method: "PATCH",
+      body: JSON.stringify({ minute }),
+      headers: { "content-type": "application/json" },
+    });
+    clock = new Date(at);
+    await tick();
+    await tick();
+    expect(transport).toHaveBeenCalledTimes(count);
+    expect(await database.db.select().from(nativePushEvents)).toHaveLength(count);
+  });
+
   it("sends once when fall back repeats the morning time", async () => {
     const principal = await owner();
     await routes(principal).request("/v1/today/morning-briefing", {
@@ -753,6 +771,40 @@ describe.sequential("daily morning briefing notification", () => {
     await tick();
     expect(transport).toHaveBeenCalledTimes(1);
     expect(await deliveries()).toEqual([{ state: "accepted", outcome: "accepted" }]);
+  });
+
+  it("processes Finance before slow briefings and leaves the next account for recovery", async () => {
+    const principal = await owner();
+    await owner();
+    dispatch = async () => {};
+    await tick();
+    clock = new Date(clock.getTime() + 1000);
+    // A Finance reply whose source has gone away must be suppressed, even behind the backlog.
+    await database.db.transaction((tx) =>
+      enqueueNativePushEvent(tx, {
+        userId: principal.userId,
+        sourceId: randomUUID(),
+        kind: "reply",
+        sourceRevision: "1",
+        createdAt: clock,
+      }),
+    );
+    const normal = briefing;
+    let atFirstRead: Awaited<ReturnType<typeof deliveries>> | undefined;
+    briefing = async () => {
+      atFirstRead ??= await deliveries();
+      clock = new Date(clock.getTime() + 20000);
+      return normal();
+    };
+    dispatch = null;
+    await tick();
+    expect(atFirstRead).toContainEqual({
+      state: "suppressed",
+      outcome: "authority_or_source_changed",
+    });
+    expect(transport).toHaveBeenCalledTimes(1);
+    await tick();
+    expect(transport).toHaveBeenCalledTimes(2);
   });
 
   it("reads Today once per briefing for every device in a pass", async () => {

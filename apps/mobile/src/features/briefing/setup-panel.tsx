@@ -116,16 +116,42 @@ export function TodaySetupPanel({
   const [minute, setMinute] = useState(setup.morningBriefing.minute);
   const [busy, setBusy] = useState(false);
 
+  // Until the last tap these choices belong only to this visit. Abandoning the
+  // panel must not change a time or enable or disable an existing ritual.
+  const [morningEnabled, setMorningEnabled] = useState(false);
   const answerRitual = async (kind: "morning" | "night", enabled: boolean) => {
     if (busy) return;
+    if (kind === "morning") {
+      setMorningEnabled(enabled);
+      onStep("evening");
+      return;
+    }
     setBusy(true);
     try {
-      await setRitualEnabled(session.api(), kind, enabled, timeZone);
-      onStep(kind === "morning" ? "evening" : "done");
-    } catch (error) {
-      actionToast(
-        `${kind === "morning" ? "Morning" : "Evening"} check-in not ${enabled ? "turned on" : "turned off"}`,
-      ).error(error instanceof Error && error.message ? error.message : "Try again in a moment.");
+      try {
+        await morning.mutateAsync({ enabled: true, minute });
+      } catch {
+        // The settings mutation already reported the error.
+        onStep("briefing");
+        return;
+      }
+      for (const [ritual, answer] of [
+        ["morning", morningEnabled],
+        ["night", enabled],
+      ] as const) {
+        try {
+          await setRitualEnabled(session.api(), ritual, answer, timeZone);
+        } catch (error) {
+          actionToast(
+            `${ritual === "morning" ? "Morning" : "Evening"} check-in not ${answer ? "turned on" : "turned off"}`,
+          ).error(
+            error instanceof Error && error.message ? error.message : "Try again in a moment.",
+          );
+          onStep(ritual === "morning" ? "morning" : "evening");
+          return;
+        }
+      }
+      onStep("done");
     } finally {
       setBusy(false);
     }
@@ -145,8 +171,7 @@ export function TodaySetupPanel({
 
   if (step === "briefing") {
     const valid = Number.isInteger(minute) && minute >= 0 && minute <= 1439;
-    const save = (value: number) =>
-      morning.mutate({ enabled: true, minute: value }, { onSuccess: () => onStep("morning") });
+
     return (
       <Card
         title={`Send your morning briefing at ${formatMorningMinute(setup.morningBriefing.minute)}?`}
@@ -161,7 +186,7 @@ export function TodaySetupPanel({
               primary
               label={valid ? `Use ${formatMorningMinute(minute)}` : "Choose a time"}
               disabled={morning.isPending || !valid}
-              onPress={() => save(minute)}
+              onPress={() => onStep("morning")}
             />
           ) : (
             <>
@@ -169,7 +194,7 @@ export function TodaySetupPanel({
                 primary
                 label="Yes"
                 disabled={morning.isPending}
-                onPress={() => save(setup.morningBriefing.minute)}
+                onPress={() => onStep("morning")}
               />
               <Choice label="Change time" onPress={() => setChoosing(true)} />
             </>

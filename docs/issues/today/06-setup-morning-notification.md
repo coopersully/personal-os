@@ -1,8 +1,21 @@
 # 06: Today setup and the daily morning notification
 
-- **Status:** in review (#519)
-- **Pull request:** #519, base #515
-- **Decisions:** 8 and the onboarding flow
+[PR #519 — Morning alerts](https://github.com/coopersully/personal-os/pull/519) targets main after
+[PR #515 — iPhone briefing](https://github.com/coopersully/personal-os/pull/515).
+This file tracks the work under Cooper’s Markdown exception.
+Sources are [Today decisions 8 and 17 and setup](../../design/pages/today.md),
+[product contract](../../product/master-design.md) and
+[delivery boundary](../../engineering/external-boundary-reliability.md).
+
+- [x] Reconcile main, shared glance, ritual IDs and templates, migration and upgrade fixture.
+- [ ] Defer setup choices until the last answer and protect existing preferences.
+- [ ] Restore confirmed settings after offline bursts and test partial success.
+- [ ] Enforce elapsed grace across DST at discovery and submission. Exercise retries,
+      suppression, quiet hours, duplicate passes, lease loss and mixed push traffic.
+- [ ] Check mounted setup, accessibility, delivery routing and agent permissions.
+- [ ] Verify fresh and upgrade migrations, lint, types and build. Review and publish in place.
+- [ ] Before merge, recheck migration order against live main, review and full verification.
+- [ ] Before release, verify real device presentation and routing separately from APNs acceptance.
 
 ## Scope
 

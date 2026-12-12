@@ -89,6 +89,14 @@ describe("morningBriefingDueDate", () => {
     expect(second).toBe(first);
   });
 
+  it("uses three elapsed hours after the first valid instant, even across clock changes", () => {
+    expect(morningBriefingDueDate(new Date("2026-11-01T07:30:00Z"), zone, 0)).toBeNull();
+    expect(morningBriefingDueDate(new Date("2026-11-01T06:10:00Z"), zone, 90)).toBe("2026-11-01");
+    expect(morningBriefingDueDate(new Date("2026-11-01T08:30:00Z"), zone, 90)).toBeNull();
+    expect(morningBriefingDueDate(new Date("2027-03-14T09:59:59Z"), zone, 150)).toBe("2027-03-14");
+    expect(morningBriefingDueDate(new Date("2027-03-14T10:00:00Z"), zone, 150)).toBeNull();
+  });
+
   it("is never due for an unusable time zone", () => {
     expect(localClockAt(new Date(), "Not/AZone")).toBeNull();
     expect(morningBriefingDueDate(new Date(), "Not/AZone", 0)).toBeNull();

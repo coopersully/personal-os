@@ -2,17 +2,16 @@ import { Section, ToggleRow } from "../../components/forms/form-rows";
 import { SectionNote } from "../../components/forms/section-content";
 import { useFinancePush } from "../notifications/finance-push-provider";
 import { ProfileTime } from "../settings/profile-time";
-import { todaySetupAvailable, useMorningBriefingChange, useTodaySetup } from "./setup-data";
+import { todaySetupAvailable, useMorningBriefing, useMorningBriefingChange } from "./setup-data";
 
 /**
  * The daily morning briefing: a switch and a time. Each change autosaves; a confirmed save is
  * silent and a failure restores the saved value with one Sonner error.
  */
 export function MorningBriefingSettings() {
-  const setup = useTodaySetup();
+  const briefing = useMorningBriefing();
   const change = useMorningBriefingChange();
   const push = useFinancePush();
-  const briefing = setup.data?.morningBriefing;
   if (!briefing || !todaySetupAvailable()) return null;
   // The briefing goes to iPhones registered for Finance or Mail notifications.
   const unreachable = !!push && !push.enabled && !push.mailEnabled;

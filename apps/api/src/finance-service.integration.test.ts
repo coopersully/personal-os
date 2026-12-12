@@ -57,6 +57,7 @@ import { createFinanceAccountService } from "./finance/account-service.js";
 import { createFinanceConnectionHandoffService } from "./finance/connection-handoff-service.js";
 import { loadFinanceAuthorization } from "./finance/context.js";
 import { issueDirectLinkIntent } from "./finance/plaid-link-intent.js";
+import { providerHistoryGaps } from "./finance/provider-history-gaps.js";
 import { financeActionFingerprint, stableFinanceActionInput } from "./finance-action-identity.js";
 import { createFinanceActionService } from "./finance-action-service.js";
 import { createFinanceProviderItemService } from "./finance-provider-item-service.js";
@@ -14009,6 +14010,106 @@ describe.sequential("finance service", () => {
       expect(f.readHistory).not.toHaveBeenCalled();
     });
 
+    it("rejects missing admission permissions before consulting the provider", async () => {
+      const f = await admissionFixture();
+      const apply = vi.fn();
+      for (const scope of ["finances:read", "finances:write"] as const) {
+        const scopes = new Set([scope]);
+        await expect(
+          f.service.runProviderSourceAdmission(
+            { ...f.input, operation: "admit_source_facts" },
+            { ...f.context, principal: { ...f.principal, scopes } },
+            apply,
+          ),
+        ).rejects.toMatchObject({ code: "forbidden" });
+      }
+      expect(f.readHistory).not.toHaveBeenCalled();
+      expect(apply).not.toHaveBeenCalled();
+      expect(await f.receipts()).toEqual([]);
+    });
+
+    it.each([
+      "clone",
+      "native-change",
+      "invalid-result",
+    ])("rolls back invalid source application after acquisition (%s)", async (mode) => {
+      const f = await admissionFixture();
+      const before = await f.ledgerSnapshot();
+      const input = { ...f.input, operation: "admit_source_facts" as const };
+      const run = f.service.runProviderSourceAdmission(
+        input,
+        f.context,
+        async (tx, acquisition, hash) => {
+          if (mode === "invalid-result") return null;
+          if (mode === "native-change")
+            await tx
+              .update(financeTransactions)
+              .set({ amount: f.native.amount + 1 })
+              .where(eq(financeTransactions.id, f.native.id));
+          return f.service.applyProviderSourceFacts(
+            mode === "clone" ? structuredClone(acquisition) : acquisition,
+            hash,
+            input,
+            f.context,
+            tx,
+          );
+        },
+      );
+      await expect(run).rejects.toMatchObject({
+        code:
+          mode === "clone" ? "forbidden" : mode === "native-change" ? "conflict" : "internal_error",
+      });
+      expect(await f.ledgerSnapshot()).toEqual(before);
+      expect(await f.receipts()).toEqual([]);
+      expect(f.readHistory).toHaveBeenCalledOnce();
+    });
+
+    it("does not reacquire a corrupt, unfinished or unaudited source receipt", async () => {
+      const f = await admissionFixture();
+      await f.run();
+      const [receipt] = await f.receipts();
+      if (!receipt) throw new Error("Missing source receipt");
+      const before = await f.ledgerSnapshot();
+      const replace = (response: typeof receipt.response) =>
+        database.db
+          .update(financeMutationRecords)
+          .set({ response })
+          .where(eq(financeMutationRecords.id, receipt.id));
+      for (const invalid of [null, {}]) {
+        await replace(invalid);
+        await expect(f.run()).rejects.toMatchObject({ code: "conflict" });
+      }
+      expect(await f.ledgerSnapshot()).toEqual(before);
+      await replace(receipt.response);
+      await database.db.delete(auditEvents).where(eq(auditEvents.entityId, receipt.id));
+      await expect(f.run()).rejects.toThrow(/audit does not match/);
+      expect(f.readHistory).toHaveBeenCalledOnce();
+    });
+
+    it("routes same-day historical omissions to statements only when the currency is supported", async () => {
+      const f = await historyCompositionFixture();
+      const when = new Date("2026-07-10T12:00:00.000Z");
+      await database.db.insert(financeAccountGaps).values({
+        userId: f.owner.id,
+        accountId: f.account.id,
+        itemRecordId: f.item.id,
+        previousCursor: null,
+        lastObservedAt: when,
+        missingAt: when,
+      });
+      const read = async () =>
+        (await providerHistoryGaps(database.db, [f.account.id], now)).get(f.account.id);
+      await expect(read()).resolves.toMatchObject({
+        syncError: expect.stringContaining("2026-07-10. Contact support"),
+      });
+      await database.db
+        .update(financeAccounts)
+        .set({ currencyCode: "USD" })
+        .where(eq(financeAccounts.id, f.account.id));
+      await expect(read()).resolves.toMatchObject({
+        syncError: expect.stringContaining("statements for 2026-07-10 in Spending"),
+      });
+    });
     it("rejects changed replay payload, another actor and tampered receipt evidence before another provider acquisition", async () => {
       const f = await admissionFixture();
       await f.run();

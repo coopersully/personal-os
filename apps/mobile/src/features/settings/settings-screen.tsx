@@ -10,6 +10,7 @@ import { AppearanceSettingsScreen } from "./appearance";
 import { ConnectionsSettingsScreen } from "./connections";
 import { findSettingsDestination, type SettingsDestinationId } from "./navigation";
 import { NotificationsSettingsScreen } from "./notifications";
+import { platformSettingsScreens } from "./platform-screens";
 import { ProfileSettingsScreen } from "./profile";
 import { SecuritySettingsScreen } from "./security";
 import { TextingSettingsScreen } from "./texting";
@@ -38,6 +39,8 @@ export const settingsScreens: Partial<Record<SettingsDestinationId, ComponentTyp
   connections: ConnectionsSettingsScreen,
   notifications: NotificationsSettingsScreen,
   texting: TextingSettingsScreen,
+  // Screens for one platform only, such as Widgets & Siri on iPhone.
+  ...platformSettingsScreens,
 };
 export function SettingsScreen() {
   const { section } = useLocalSearchParams<{ section: string }>();

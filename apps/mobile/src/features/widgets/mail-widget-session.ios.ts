@@ -1,12 +1,13 @@
 import { ExtensionStorage } from "@bacons/apple-targets";
 import Constants from "expo-constants";
-import { CryptoDigestAlgorithm, digestStringAsync } from "expo-crypto";
+import { CryptoDigestAlgorithm, digestStringAsync, randomUUID } from "expo-crypto";
 import * as SecureStore from "expo-secure-store";
 
 // The session handoff to the iPhone widgets and Siri. The Swift reader is
 // targets/widgets/_shared/MailWidgetSession.swift; keep these names in step with it.
 const service = "app.personal-os.widget-session";
 const account = "current";
+const generationKey = "todaySessionGeneration";
 const identityKey = "mailGlanceIdentity";
 
 function groups() {
@@ -50,15 +51,13 @@ async function handOff(origin: string, token: string | null) {
       const marker = `${origin}|${digest}`;
       // A switch withdraws the previous person before writing the next, so widgets never keep
       // reading them if the write below fails (for instance while the iPhone is locked).
-      if (storage.get(identityKey) !== marker) storage.remove(identityKey);
-      try {
-        await SecureStore.setItemAsync(account, JSON.stringify({ origin, token }), options);
-      } catch (error) {
-        // Leave widgets signed out rather than on whoever the Keychain still holds.
-        storage.remove(identityKey);
-        await SecureStore.deleteItemAsync(account, options).catch(() => undefined);
-        throw error;
-      }
+      const same = storage.get(identityKey) === marker;
+      if (!same) storage.remove(identityKey);
+      // Re-entering the same account must not revive its old requests, timelines or actions.
+      const generation = same && storage.get(generationKey);
+      const rotate = !generation || storage.get("todayRejectedGeneration") === generation;
+      await SecureStore.setItemAsync(account, JSON.stringify({ origin, token }), options);
+      if (rotate) storage.set(generationKey, randomUUID());
       storage.set(identityKey, marker);
     } else {
       // Withdraw the marker first so a widget refreshing mid-sign-out reads as signed out.
@@ -66,7 +65,8 @@ async function handOff(origin: string, token: string | null) {
       await SecureStore.deleteItemAsync(account, options);
     }
   } catch {
-    // Without the provisioned groups the widgets show "Open nohmi to sign in".
+    storage.remove(identityKey);
+    if (token) await SecureStore.deleteItemAsync(account, options).catch(() => undefined);
   } finally {
     ExtensionStorage.reloadWidget();
   }

@@ -138,6 +138,39 @@ describe("redirectLink", () => {
     expect(isHandoffLink(`${origin}/plaid/return/extra`, origin)).toBe(false);
     expect(isHandoffLink("https://", origin)).toBe(false);
   });
+  it.each([true, false])("routes a Today reminder to its editor (initial=%s)", (initial) => {
+    expect(redirectLink(`personal-os://tasks?reminder=${id}`, initial, origin)).toBe(
+      initial ? "/" : null,
+    );
+    expect(takeLink()).toEqual({
+      kind: "screen",
+      href: { pathname: "/task-editor", params: { id, kind: "reminder" } },
+    });
+  });
+  it("opens a widget's custom-scheme record link through the record table", () => {
+    expect(redirectLink(`personal-os://tasks?task=${id}`, true, origin)).toBe("/");
+    expect(takeLink()).toEqual({
+      kind: "screen",
+      href: { pathname: "/task-editor", params: { id, kind: "task" } },
+    });
+    expect(redirectLink(`personal-os://mail?thread=${id}`, false, origin)).toBeNull();
+    expect(takeLink()).toEqual({ kind: "conversation", id });
+    expect(redirectLink(`personal-os://calendar?event=${id}`, false, origin)).toBeNull();
+    expect(takeLink()).toEqual({
+      kind: "screen",
+      href: { pathname: "/calendar-event", params: { id } },
+    });
+  });
+  it("leaves custom-scheme links without a record to the router", () => {
+    for (const path of [
+      "personal-os://reviews",
+      "personal-os://today?ritual=due",
+      "personal-os://mail?mailThread=abc&notification=widget",
+      "personal-os://tasks?task=..",
+    ])
+      expect(redirectLink(path, false, origin)).toBe(path);
+    expect(pendingLink()).toBeNull();
+  });
   it("queues an unsupported web link as unsupported and never routes it", () => {
     expect(redirectLink(`${origin}/settings?section=security`, false, origin)).toBeNull();
     expect(takeLink()).toEqual({ kind: "unsupported" });

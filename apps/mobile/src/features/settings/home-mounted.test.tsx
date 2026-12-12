@@ -85,6 +85,10 @@ vi.mock("./notifications", () => ({
   NotificationsSettingsScreen: () => <p>Notifications content</p>,
 }));
 vi.mock("./texting", () => ({ TextingSettingsScreen: () => <p>Texting content</p> }));
+// The iPhone registry, so every destination is mounted here.
+vi.mock("./platform-screens", () => ({
+  platformSettingsScreens: { widgets: () => <p>Widgets content</p> },
+}));
 vi.mock("./workspaces", () => ({
   TaskSettingsScreen: () => <p>Tasks content</p>,
   MailSettingsScreen: () => <p>Mail content</p>,

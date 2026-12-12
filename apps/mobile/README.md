@@ -63,15 +63,30 @@ the Apple developer portal and archive again.
 
 `targets/widgets` is the iPhone widget extension. `@bacons/apple-targets` adds it to the generated
 Xcode project on every prebuild; edit the Swift there or `expo-target.config.js`, never `ios/`.
-Files in `targets/widgets/_shared` also build into the app. `MailGlance.swift` there is a symlink to
-the Mac widget's copy, so both platforms decode the glance the same way.
+Files in `targets/widgets/_shared` also build into the app. `MailGlance.swift`, `TodayGlance.swift`
+and `TodayGlanceWidget.swift` there are symlinks to the Mac package's copies, so both platforms
+decode each glance the same way. `TodayGlance.swift` matches the Mac briefing decoder and
+iPhone-only wording, links and the cache live in `TodayGlanceWidget.swift`. `swift test` in
+`apps/desktop/macos` covers both.
 `plugins/with-app-shortcuts.cjs` builds `native/app-shortcuts` into the app, because App Shortcuts
 must be registered by the app, and an app has one provider (`NohmiShortcuts`). Mail and Calendar
-may each use at most their two phrases; the app may register at most 10.
+may each use at most their two phrases. Today adds three for seven of the ten available.
 `_shared/CalendarToday.swift` mirrors the Mac's `CalendarNow` (it lives inside the Mac snapshot
 file, so it cannot be shared by symlink); keep the two in step. "Hide titles on the Lock Screen" in
 Calendar settings is a device-only App Group value, written in
 `src/features/widgets/calendar-widget-settings.ios.tsx`.
+
+The Today widget (lock screen inline and rectangular, home small and medium) reads
+`GET /v1/today/glance`. "Show titles on lock screen" (Settings › Widgets & Siri) is written to the
+App Group by `src/features/widgets/today-widget-settings.ios.ts`. With titles off, the locked
+phone gives counts and timing. Settings explains how to run “Play my nohmi briefing” when an
+alarm stops or CarPlay connects.
+
+Today pairs Mail’s session marker with a random App Group generation. A switch or sign-out
+invalidates cached briefings and old buttons even when the original token returns. A locked phone
+may use the same generation’s cache for up to 15 minutes. Unknown Keychain state blocks the read.
+A second timeline entry expires private rows if WidgetKit defers the refresh. After an authorization
+failure, reopen the signed-in app to reestablish the handoff. Siri omits money while locked.
 
 A due ritual whose Live Activity setting is on shows as a Live Activity ("Morning check-in · ready ·
 3 steps"). The widget target draws it (`RitualLiveActivity.swift`); the local module

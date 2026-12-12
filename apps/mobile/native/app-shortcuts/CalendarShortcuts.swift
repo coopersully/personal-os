@@ -1,7 +1,7 @@
 import AppIntents
 import SwiftUI
 
-// Calendar's two Siri phrases, registered in NohmiShortcuts (MailShortcuts.swift): an app has one
+// Calendar's two Siri phrases, registered in NohmiShortcuts (NohmiShortcuts.swift): an app has one
 // App Shortcuts provider. Both read the same redacted today answer as the widgets, work with no
 // agent, and change nothing. Calendar may use at most these two phrases.
 

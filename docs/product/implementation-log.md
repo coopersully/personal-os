@@ -131,6 +131,20 @@ decisions ([spec](../design/redesigns/rituals/spec.md)) adjusted the first draft
   Not verified on a Mac running the installed app, on multiple displays or Spaces, or with
   VoiceOver.
 
+## 2026-12-07 — iPhone briefing (reconciled December 12, draft)
+
+The [iPhone briefing](../issues/today/08-iphone-widgets-siri.md) adds four Today families to the
+shared widget target. The medium widget offers unlocked task and reminder completion and schedule
+decisions. Record links use the mobile parser, translating Today’s reminder path for the editor.
+The app adds three phrases to Mail and Calendar’s four, plus briefing, count and check-in actions.
+Capture goes to the Tasks inbox. Settings explains manual alarm and CarPlay setup.
+
+The shared decoder reads version-one coverage, including a failed workspace with no timestamp.
+Each Today read uses the Keychain credentials for the captured session marker. A separate generation
+binds cache fallback and widget controls across account switches. Cached verdicts cannot say clear.
+The widget schedules expiry after 15 minutes. Locked titles default off and locked speech excludes
+money. See the issue for verification and remaining on-device acceptance.
+
 ## 2026-12-07 — Today glance: server endpoint and MCP tool
 
 `GET /v1/today/glance` (scope `today:read`) and the read-only MCP tool `get_today_glance` return the

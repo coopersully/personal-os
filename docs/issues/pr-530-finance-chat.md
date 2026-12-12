@@ -7,12 +7,13 @@
 This Markdown checklist tracks the assignment.
 
 - [x] Reproduce silent conflicts, timestamp rounding and ambiguous order in the original copy.
-- [ ] Keep the parent schema and applied ledger intact. Check migration order before publication.
+- [x] Keep the parent schema and applied ledger intact. Check migration order before publication.
 - [x] Mirror new writes atomically and reject conflicting payloads without crossing owners.
 - [x] Move history to bounded, resumable, retry-safe batches with explicit progress and recovery.
-- [ ] Verify fresh installation, upgrade, conflict rollback, isolation, ties and retry behavior.
-- [ ] Check Finance and Mail compatibility, formatting, types and builds.
-- [ ] Review final diff, publish the existing draft and inspect checks.
+- [x] Verify fresh installation, upgrade, conflict rollback, isolation, ties and retry behavior.
+- [x] Check Finance and Mail compatibility, formatting, focused types and API build.
+- [ ] Run full API and integration typechecks when shared admission is available.
+- [x] Review final diff, publish the existing draft and inspect checks.
 - [ ] Before merge, confirm stack ordering and complete release verification.
 
 ## Decision and recovery
@@ -51,3 +52,40 @@ turn processing. Equal timestamps can sort differently in the channel and a copi
 message can appear unanswered. Keep Finance reads and claims on the original path until
 slice 4c reconciles ordering, replies and read state after the coordinator. Do not retire
 source data or enable generic claims based only on a completed scan.
+
+
+## Verification and handoff
+
+- AC-01/02, CS-05/07/08/09/10. The original copy accepted a conflicting ID, rounded a
+  timestamp and sorted an equal-time answer first. Checked the new projection against
+  two owners, another workspace, a divergent key, equal timestamps and concurrent callers.
+  The original sequence and microseconds stay in Finance.
+- Compared all 19 main migration tags, timestamps and SQL files with main at `409f1dad`.
+  Parent author SQL is byte-identical to `07182f21`. Both appended snapshot links and
+  table deltas matched. The earlier unbounded draft SQL was replaced in the new 0188 slot.
+- `pnpm exec biome check apps/api/src/finance-channel-copy.integration.test.ts integration/workspace-agent/workspace-chat.integration.test.ts packages/database/src/{schema.ts,baseline-migrations.integration.test.ts}` passed all four files.
+  `pnpm --filter @personal-os/database typecheck` and `pnpm --filter @personal-os/api build` passed.
+- Published implementation `d331ce7e` in the existing draft. Its hosted file list matched the
+  local comparison. Merged parent `6ce3139a` retaining both test suites, then `65054d9d`
+  after the parent integrated main. Preserved its full journal and snapshot 0019, then
+  appended Finance 0188 and linked snapshot 0020. The final comparison has eight files.
+  Drain old Mail writers before rollout as described in the [parent checklist](pr-529-agent-channels.md).
+- Earlier runs hit two local five-second timeouts and a Docker socket refusal. Retried with
+  the repository CI settings and one worker against isolated PostgreSQL 17.5 fixtures.
+
+```bash
+CI=1 pnpm exec vitest run --maxWorkers=1 --minWorkers=1 apps/api/src/finance-channel-copy.integration.test.ts integration/workspace-agent/{workspace-chat,conversation,mail}.integration.test.ts packages/database/src/baseline-migrations.integration.test.ts -t 'Finance channel copy|initializes the application schema|preserves Mail messages|Shared workspace channel|verified Finance conversation transport|Mail MCP execution|Manage Mail host binding'
+```
+
+- Final run on integrated parent `65054d9d` passed 15/15 selected cases in five files.
+  Four unrelated baseline cases were filtered. TypeScript compiler API syntactic and
+  semantic diagnostics under each owning tsconfig returned zero for both changed chat
+  test files. The shared runner declined the full API and integration typechecks (exit 75).
+- `PR_BODY=… bash .codex/scripts/check-pr-body.sh` failed the issue-link requirement.
+  [CI required for the implementation](https://github.com/coopersully/personal-os/actions/runs/48999210436)
+  also rejected the Markdown Work map and reported draft-only verification. GitGuardian passed.
+  Recheck the latest hosted run after publication. Keep the draft blocked until the metadata
+  requirement is resolved without weakening policy.
+- AC-03–06 remain open. Shared verification admission returned 75 on 40 retries.
+  Full verification, independent review, and production-scale lock timing are outstanding.
+  AC-07 requires later deployment evidence. No live backfill or release was performed.

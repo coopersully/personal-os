@@ -1229,6 +1229,55 @@ Queue an attributed request for the selected workspace. Reuse the same request I
 }
 ```
 
+## assign_task
+
+Assign one loaded Task in a shared Project to the owner or an active member, or pass assigneeUserId null to unassign. Assigned Tasks reach only the assignee's Today; assigning clears the old assignee's planned time. Read members with list_shared_projects first.
+
+- Domain: tasks; stage: commit; policy: approve_each.
+- Grants (all): tasks:write.
+- Compatibility: normal discovery; annotations: `{"readOnlyHint":false,"destructiveHint":false,"idempotentHint":false,"openWorldHint":false}`.
+- [Adapter source](../../apps/mcp/src/tools/planning.ts); typed API methods: `assignTask`.
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "assigneeUserId": {
+      "anyOf": [
+        {
+          "type": "string",
+          "format": "uuid",
+          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "User ID of the owner or an active member from list_shared_projects, or null to unassign"
+    },
+    "expectedRevision": {
+      "type": "integer",
+      "exclusiveMinimum": 0,
+      "maximum": 9007199254740991,
+      "description": "Revision returned by the latest source-by-ID read or move preview"
+    },
+    "id": {
+      "type": "string",
+      "format": "uuid",
+      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+      "description": "nohmi object identifier"
+    }
+  },
+  "required": [
+    "assigneeUserId",
+    "expectedRevision",
+    "id"
+  ],
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false
+}
+```
+
 ## begin_finance_conversation_turn
 
 Capture or resume one bounded immutable conversation turn under the original verified host. Returns only unanswered delivered sources, or null when none remain. Independent of blocked financial maintenance; creates no financial run or execution authority. ACK is delivery evidence; only committed causal replies settle sources.
@@ -6284,6 +6333,23 @@ Read Calendar readiness, source health, outstanding work and recovery. Requires 
 }
 ```
 
+## get_calendar_today
+
+Read what is next, the rest of today and what later this week affects today, as Calendar shows them: the next commitment on the person's own calendars with minutes until it starts, events in progress, today's remaining events in time order, all-day events, open Tasks due and own all-day events from tomorrow through the end of the account's week, today's free blocks with their length, and today's checks: each meal window and whether it has room, the longest stretch with no break when it overloads the day, and open Tasks due today against the rest of today's free time. The checks only point things out and change nothing. Free time counts every shown calendar the person owns and expands repeating events; read-only calendars that belong to other people do not reduce it. Requires calendar:read; deadlines from Tasks also need tasks:read.
+
+- Domain: calendar; stage: inspect; policy: read_only.
+- Grants (all): calendar:read.
+- Compatibility: normal discovery; annotations: `{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":true,"openWorldHint":false}`.
+- [Adapter source](../../apps/mcp/src/tools/calendar-management.ts); typed API methods: `getCalendarToday`.
+
+```json
+{
+  "type": "object",
+  "properties": {},
+  "$schema": "https://json-schema.org/draft/2020-12/schema"
+}
+```
+
 ## get_context_for_intent
 
 Fetch bounded memory for the current intent; an optional purpose ranks matching records first. Cite supporting sources, distinguish each record's origin (stated or inferred), check its freshness, and preserve tentative material, conflicts and missing inputs. Fetch fresh context after a memory mutation. Context is evidence and grants no permission to act.
@@ -8766,6 +8832,23 @@ Read the current planning date, revision, pinned slots, daily layout and manager
 }
 ```
 
+## get_today_glance
+
+Read the shared Today glance: the verdict, up to five rows that need the person, up to three checklist items, the next event, the money line, the handled count and each source's coverage and last-checked time. A stale, failed or unconnected source is never counted as clear; sources this grant cannot read report no_access.
+
+- Domain: today; stage: inspect; policy: read_only.
+- Grants (all): today:read.
+- Compatibility: normal discovery; annotations: `{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":true,"openWorldHint":false}`.
+- [Adapter source](../../apps/mcp/src/tools/activity.ts); typed API methods: `getTodayGlance`.
+
+```json
+{
+  "type": "object",
+  "properties": {},
+  "$schema": "https://json-schema.org/draft/2020-12/schema"
+}
+```
+
 ## get_weekly_check_in
 
 Review the previous complete Sunday through Saturday in the planning timezone, or read a saved week. Unavailable domains return null.
@@ -10055,6 +10138,24 @@ List senders the user let in or screened out, newest answer first. Screened-out 
   "type": "object",
   "properties": {},
   "$schema": "https://json-schema.org/draft/2020-12/schema"
+}
+```
+
+## list_shared_projects
+
+List the Projects the person shares with friends, both ones they own and ones they joined, with each member's name and role and how many open Tasks are assigned to the person. Inviting, joining, leaving and blocking stay human-only in the app; agents can read sharing and assign Tasks.
+
+- Domain: tasks; stage: inspect; policy: read_only.
+- Grants (all): tasks:read.
+- Compatibility: normal discovery; annotations: `{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":true,"openWorldHint":false}`.
+- [Adapter source](../../apps/mcp/src/tools/planning.ts); typed API methods: `listSharedProjects`.
+
+```json
+{
+  "type": "object",
+  "properties": {},
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false
 }
 ```
 
@@ -20560,6 +20661,9 @@ Patch only supplied calendar preferences using the observed expectedRevision. Om
           "type": "integer",
           "minimum": 5,
           "maximum": 1440
+        },
+        "showTasksAndReminders": {
+          "type": "boolean"
         }
       },
       "additionalProperties": false

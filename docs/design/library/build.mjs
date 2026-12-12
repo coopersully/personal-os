@@ -1,12 +1,12 @@
 import "./render-catalog.mjs";
-import { writeFile } from "node:fs/promises";
+import { realpath, writeFile } from "node:fs/promises";
 // Run from the checkout with node docs/design/library/build.mjs.
 import { createRequire } from "node:module";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const here = dirname(fileURLToPath(import.meta.url));
-const web = resolve(here, "../../../apps/web");
+const web = await realpath(resolve(here, "../../../apps/web"));
 const require = createRequire(resolve(web, "package.json"));
 const { build } = await import(require.resolve("vite"));
 const { default: react } = await import(require.resolve("@vitejs/plugin-react"));

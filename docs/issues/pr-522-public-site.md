@@ -8,7 +8,7 @@
 - [x] Split signup API, storage and invitation redemption from the landing page, public form and offline examples. Land signup first. Keep guide routing and essay text with [PR #555 — Docs hub](https://github.com/coopersully/personal-os/pull/555).
 - [x] Preserve main and published waitlist ledger receipts. Exercise fresh installation, upgrades, restarts, legacy records and rejected drift on isolated PostgreSQL. Recheck slot 0187 against main immediately before integration.
 - [x] Verify confirmation, existing contacts, expiry, duplicate profile retries, undelivered mail, throttling and email-bound invitation redemption with fake transports. Require a unique verified phone at redemption only.
-- [ ] Keep form values on failure and deliver truthful feedback through Sonner. Check the signup link in both shells.
+- [x] Keep form values on failure and deliver truthful feedback through Sonner. Check the signup link in both shells.
 - [ ] Preserve public previews, static links, CSS frames, illustrated manifesto and working mobile layout. Reconcile stage, streak and identity copy with current decisions.
 - [ ] Check offline workspace examples, selection and usage guidance. Keep retired themes and agent portraits out of product guidance. Coordinate product foundations with [PR #504 — Apply the brand kit](https://github.com/coopersully/personal-os/pull/504).
 - [ ] Review final diffs and record focused checks, format, lint, types, builds, browser evidence, publication URLs and remaining CI failures.
@@ -25,3 +25,9 @@
 - `pnpm exec vitest run --maxWorkers=1 --minWorkers=1 --testTimeout=60000 packages/database/src/baseline-migrations.integration.test.ts` passed all 10 on rerun, including adoption of both historical ledgers and rejection of incomplete history. No shared timeout or test threshold changed.
 - Shared runner admitted `pnpm --dir apps/api typecheck` and `pnpm --dir apps/api build`. Both passed. The ledger probe compared the actual published SQL and main prefix, verified monotonic journal times and linked snapshots, and confirmed that a complete prior signup ledger schedules only calendar, project and ritual changes.
 - `pnpm --dir apps/web typecheck` and `pnpm --dir packages/database typecheck` passed on the signup branch.
+
+## Public site evidence
+
+- `pnpm exec vitest run --maxWorkers=1 --minWorkers=1 --testTimeout=30000 apps/web/src/features/public-site apps/web/src/components/brand-marks.test.tsx` passed 63 tests in nine files. This includes a 200 HTML fallback during confirmation and form preservation on 429 and 503.
+- The essay is unchanged apart from figure placeholders. About and the guide retain the same alpha stage. The landing page avoids claims about missing streaks or universal compatibility. Device frames and the existing guide routes remain shared with main.
+- Removed unused campaign modules and duplicate photos after checking imports. Stone is a historical design comparison only. The public brand sheet uses Paper and Graphite, and agent figures are editorial illustrations.

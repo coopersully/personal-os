@@ -1,6 +1,6 @@
 # nohmi contributor agent workflows
 
-This repository keeps contributor and maintainer workflows in `.agents/skills`. They make the handoff between product thinking, implementation, verification, and Linear delivery explicit, even when contributors are working asynchronously.
+Use the [tracking lifecycle](work-context.md#mandatory-tracking-lifecycle) to identify the authoritative work record and the updates required for the assignment. Choose the narrowest skill in `.agents/skills` that covers the remaining work.
 
 ## Choose the narrowest workflow
 
@@ -8,10 +8,10 @@ This repository keeps contributor and maintainer workflows in `.agents/skills`. 
 | --- | --- | --- |
 | Need established product or engineering context | `$personal-os-knowledge-base` | Current authoritative docs and the right implementation boundary |
 | Natural-language product outcome needs a delivery map | `$nohmi-feature-design` | Design proposal for discussion |
-| Need a point-in-time delivery snapshot | `$linear-context` | Read-only Linear and GitHub delivery state |
+| Need a point-in-time delivery snapshot | [Work context](work-context.md) and live PR evidence | Current scope, ownership, blockers and check results |
 | Implement domain changes | `$personal-os-architecture`, then the matching database, frontend, MCP, or testing skill | Domain-owned code and verification |
 | Validate a user-facing flow | `$personal-os-qa` | Local browser acceptance evidence paired with committed tests |
-| Create or update Linear delivery work | `$linear-context`, then `$linear-work-sync` | Conservatively linked, non-duplicated Issues and PRs |
+| Work on an authorized Linear update | `$linear-context`, then `$linear-work-sync` | Verified links between relevant issues and PRs |
 | Maintain stale or duplicate Linear issues | `$linear-janitor` | Evidence-backed issue cleanup |
 | Prepare or update a pull request | `$create-pr` | Scoped, documented, verified draft or ready PR |
 | Review feedback, stale bases, or a PR queue | `$resolve-pr-comments`, `$catchup`, `$pr-shepherd`, or `$pr-briefing` | Review evidence and follow the selected workflow’s authority limits |
@@ -20,18 +20,18 @@ This repository keeps contributor and maintainer workflows in `.agents/skills`. 
 
 ## Delivery loop
 
-1. **Orient.** Read the narrowest current documentation and inspect live Linear records and GitHub artifacts before inferring intent, ownership, or status.
-2. **Plan.** Propose independently shippable work with observable acceptance and verification. Search open and recently closed work before creating an Issue.
+1. **Orient.** Read the narrowest current documentation and inspect the applicable work record and live GitHub artifacts before inferring intent, ownership, or status.
+2. **Plan.** Propose independently shippable work with observable acceptance and verification. Check existing work before opening a new record.
 3. **Implement.** Keep domain rules in their owning package. Update docs whenever contracts, ownership, operations, or recovery behavior changes.
 4. **Verify.** Follow the delivery verification policy for focused checks and frozen candidate evidence. Browser-facing behavior also needs appropriate visible QA.
-5. **Deliver.** Follow the PR rubric and link the direct Nohmi Linear issues in the Work map. Record the PR on each direct issue.
+5. **Deliver.** Use the [PR rubric](pr-rubric.md) to build the Work map. Verify the task links and record the PR as required by the tracking lifecycle.
 6. **Maintain.** Treat checks, conflicts, and actionable reviews as evidence. A maintenance pass takes at most one planned action and never guesses at external state.
 
 ## Public-safety rules
 
-Keep public GitHub artifacts limited to public-safe evidence. Filter private Linear context before quoting it. Record only product behavior, engineering constraints, acceptance, verification, and material blockers. Do not include personal content, credentials, raw provider payloads, private reasoning, automation details, or local paths.
+Keep public GitHub artifacts limited to public-safe evidence. Keep private tracking details out of public summaries. Record only product behavior, engineering constraints, acceptance, verification, and material blockers. Do not include personal content, credentials, raw provider payloads, private reasoning, automation details, or local paths.
 
-Repository documentation is durable engineering truth. Linear is the source of truth for independently shippable delivery work. Local branches, worktrees, and uncommitted files are useful context but are not delivery evidence.
+Use current documentation for engineering decisions and the applicable work record for delivery scope. Verify delivery against the live PR, checks and release evidence before reporting work as shipped.
 
 ## Prompt-quality regression rubric
 
@@ -40,7 +40,7 @@ Before changing a workflow, exercise it against these three prompts and confirm 
 | Prompt | Expected route | Must not happen |
 | --- | --- | --- |
 | “Map a desktop companion into public delivery work.” | `$nohmi-feature-design` then `$personal-os-knowledge-base` and live duplicate search | No implementation or external writes for a proposal alone |
-| “What is in flight and what should happen next?” | `$linear-context` with live GitHub evidence | No mutation, inferred ownership, or local-only work presented as shipped status |
+| “What is in flight and what should happen next?” | [Work context](work-context.md) with live GitHub evidence | No mutation, inferred ownership, or local-only work presented as shipped status |
 | “This PR has a failed check and a review thread.” | `$pr-shepherd`, which selects one next action | No blind push, force-push, routine comment, or unrelated implementation |
 
 ## What the skill checks cover

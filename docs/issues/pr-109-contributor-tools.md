@@ -35,5 +35,12 @@ The [guardrail design](../implementation/specs/2026-08-13-public-repository-guar
 - [x] `bash .codex/scripts/check.sh` passed. `pnpm test:public-agent-skills` passed 4/4 and `pnpm check:public-agent-skills` passed for 32 skills. Biome passed on the three new scripts and package manifest. No product UI changed.
 - [x] `actionlint` passed all eight workflows. Offline zizmor 1.29.0 on the three new workflows reported zero findings at medium severity and confidence, with five suppressed. All new action references use full SHAs.
 - [x] Schema validation passed for Dependabot, both forms, issue routing and CodeRabbit after removing the unsupported polling timeout. The CodeRabbit v2 schema SHA-256 was `6cbca953e776f50d622952dd3cb23d009e278ef8d77a7269472610f54edda68a`.
-- [ ] Shared local runner admission returned 75. The local type check and build could not start. Await hosted type checks, build and acceptance evidence. Complete verification is required before merge.
+- [x] Local verification admission returned 75. The [hosted Node build](https://github.com/coopersully/personal-os/actions/runs/48999633140/job/150755714523) subsequently passed both `pnpm typecheck` and `pnpm build` on `c2ffa09a`. This evidence applies only to that revision.
 - [ ] The standard Work map validator requires a concrete tracker issue. This assignment uses the Markdown link instead. Leave the gate intact and reconcile before merge.
+
+## Tracking compatibility, December 12
+
+- [x] Compare with [PR #575 — Markdown tracking](https://github.com/coopersully/personal-os/pull/575) at `5464f88f` in isolation. Keep the existing Work map and follow-up fields from main. Route contributors through the canonical tracking lifecycle so the guide does not independently choose a tracker.
+- [x] The original template conflicted at the follow-up prompt. The revised template merges cleanly. The proposed validator accepted the published description and all six Work map tests passed on the combined template.
+- [x] Both scanner modes passed on the combined skill files, then rejected both synthetic home paths. Local scanner tests passed 4/4 and YAML validation passed all 32 skills. No scanner exception was needed.
+- [ ] The [metadata failure](https://github.com/coopersully/personal-os/actions/runs/48999643682/job/150713035983) reproduces with the current validator. Once the tracking change lands, reconcile main and verify the actual combined candidate and its checks. The isolated tests do not establish merge readiness.

@@ -8,7 +8,7 @@ Read [AGENTS.md](../AGENTS.md) before changing this repository. It is the source
 - Use the checked-in `pnpm env:*` lifecycle actions; do not start ad hoc background services.
 - Read the nearest product, architecture, design, and engineering documentation before changing a domain contract.
 - Follow docs/engineering/delivery-verification.md for focused checks and frozen candidate verification.
-- Keep current documentation, tests, Linear issue relationships, and PR descriptions aligned with the delivered behavior.
+- Keep current documentation, tests, work records, and PR descriptions aligned with the delivered behavior.
 - Never add credentials, provider payloads, personally identifiable data, private reasoning, or local-machine details to source, docs, issues, or PRs.
 
 ## Workflow skills
@@ -18,6 +18,6 @@ The routing guide is [docs/engineering/contributor-agent-workflows.md](../docs/e
 - knowledge and product planning before creating delivery work;
 - architecture, database, frontend, MCP, and testing skills for implementation;
 - QA for browser-facing acceptance;
-- Linear work and PR skills for delivery tracking, review, and maintenance.
+- [work context](../docs/engineering/work-context.md) for tracking and the PR skills for review and maintenance.
 
-Skills define their own authority boundaries. A request to plan, inspect, or draft alone grants no implementation or GitHub write authority. Follow AGENTS.md for tracking authority.
+A request to plan, inspect, or draft alone grants no implementation or GitHub write authority. Follow AGENTS.md and the tracking lifecycle for the scope of authorized updates.

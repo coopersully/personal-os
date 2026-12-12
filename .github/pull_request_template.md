@@ -49,8 +49,9 @@
 
 - <!-- Gap, risk and next action -->
 
+<!-- Before submitting, check scope, privacy, focused tests, documentation and verification gaps. -->
+
 ## Scope and limitations
 
-- <!-- Non-goal, risk or follow-up -->
-
-<!-- Before submitting, check scope, privacy, focused tests, documentation and verification gaps. -->
+- Known risks: <!-- risk or None -->
+- Follow-up: <!-- linked Linear issue or None -->

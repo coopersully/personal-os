@@ -20,6 +20,7 @@ const accountB = { accountId: "user-b", origin: "https://api.example.test" };
 
 function task(overrides: Partial<Task> = {}): Task {
   return {
+    activeReminder: false,
     cancelledAt: null,
     completedAt: null,
     createdAt: "2026-12-05T10:00:00.000Z",

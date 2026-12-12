@@ -124,16 +124,6 @@ export default defineConfig(({ mode }) => {
       }),
       agentSkillSitePlugin(),
       {
-        name: "publish-active-card-settings-preview",
-        async generateBundle() {
-          this.emitFile({
-            type: "asset",
-            fileName: "active-cards-playground.html",
-            source: await readFile(resolve("active-cards-playground.html"), "utf8"),
-          });
-        },
-      },
-      {
         name: "public-documentation-directory-indexes",
         enforce: "post",
         transformIndexHtml: {

@@ -37,7 +37,7 @@ const menu = Object.fromEntries(
     settings: SettingsIcon,
   }).map(([key, icon]) => [key, image(icon)]),
 );
-const path = new URL("../active-cards-playground.html", import.meta.url);
+const path = new URL("../public/active-cards-playground.html", import.meta.url);
 const html = readFileSync(path, "utf8")
   .replace(
     /const joinIcons = .*?;\/\/ generated icons/,

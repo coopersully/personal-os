@@ -21,7 +21,10 @@ import { PublicDocument } from "../src/features/public-site/document.js";
 import { legacyGuideChapters } from "../src/features/public-site/guide-pages.js";
 import { ProductLanding } from "../src/features/public-site/landing.js";
 import { publicDocuments } from "../src/features/public-site/layout.js";
-import { associationPath } from "../src/features/public-site/static-output.js";
+import {
+  activeCardPreviewFiles,
+  associationPath,
+} from "../src/features/public-site/static-output.js";
 import { writeStaticOutputManifest } from "./static-output-files.js";
 
 const root = new URL("../", import.meta.url);
@@ -167,6 +170,7 @@ async function requiredStaticFiles(): Promise<string[]> {
     "/brand/og.jpg",
     "/previews/tasks/index.html",
     "/previews/tasks/screen.js",
+    ...activeCardPreviewFiles,
     ...manifest.icons.map((icon) => icon.src),
   ];
 }

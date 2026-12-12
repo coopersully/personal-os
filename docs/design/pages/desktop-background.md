@@ -486,7 +486,7 @@ keeping the pointer attached. Every item remains visible, with a compact column 
 wrapping only when screen height requires it. Gather is also available as a menu command.
 Enablement and Low/Medium/High sensitivity mirror the pet’s shoo gesture thresholds; the gesture
 requires a held drag and never completes or dismisses an item. New joins default to unlocked.
-The browser playground is `apps/web/active-cards-playground.html`, served by `python3 apps/web/scripts/preview-active-cards.py` (loopback only, sample HTML only)
+The browser playground is `apps/web/public/active-cards-playground.html`, served by `python3 apps/web/scripts/preview-active-cards.py` (loopback only, sample HTML only)
 or the worktree’s development runtime. The same sample-only HTML ships as the settings preview
 asset; standalone controls do not save real preferences. It uses synthetic records and simulated
 presence/Dock geometry, not native Accessibility or real notification delivery.

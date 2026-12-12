@@ -4,9 +4,9 @@ from pathlib import Path
 import argparse
 import mimetypes
 
-PAGE = Path(__file__).resolve().parent.parent / "active-cards-playground.html"
+PAGE = Path(__file__).resolve().parent.parent / "public/active-cards-playground.html"
 
-SOUNDS = PAGE.parent / "public/sounds/active-cards"
+SOUNDS = PAGE.parent / "sounds/active-cards"
 AUDIO = {"/sounds/active-cards/" + p.name: p for p in SOUNDS.glob("*.wav")}
 
 class Preview(BaseHTTPRequestHandler):

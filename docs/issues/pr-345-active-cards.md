@@ -32,10 +32,28 @@ Checks ran on the integrated tree, with the original audit evidence retained for
 
 ## Remaining acceptance
 
-- [ ] Confirm hosted verification, API and web types, production build and service-worker sample, native Swift/Rust tests, browser and mobile acceptance, independent review and branch protections. Resolve metadata and security checks before merge. The refreshed GitGuardian check passed on the initial publication. Recheck all gates on the final head.
+- [ ] Confirm hosted verification, full production build and service-worker sample, native Swift/Rust tests, browser and mobile acceptance, independent review and branch protections. Resolve metadata and security checks before merge. The refreshed GitGuardian check passed on the initial publication. Recheck all gates on the final head.
 - [ ] Repeat the migration-order check at integration. Rehearse against actual preview copies if any exist.
 - [ ] Certify authenticated settings save, creation, away fallback, return and acknowledged completion on installed macOS, including sleep, multiple displays and the minimum supported OS. Focus waiting stays disabled pending eligibility and signed capability evidence.
 
 ## Publication
 
 [PR #345 — Active cards](https://github.com/coopersully/personal-os/pull/345) was updated in place by fast-forward from `b8a060eb` to [the integrated candidate](https://github.com/coopersully/personal-os/commit/d913a30cc9ab7ef8494046df61c72ea117a851c6). GitHub confirmed an open, non-draft PR to main without conflicts. All 182 published paths matched the local comparison. GitGuardian passed and 14 checks were queued at that inspection. This checklist-only follow-up records the result. Check the current head before acceptance.
+
+## December 12 build repair
+
+The [Node build](https://github.com/coopersully/personal-os/actions/runs/49001843338/job/150770641261) and [Web release candidate](https://github.com/coopersully/personal-os/actions/runs/49001843338/job/150770641257) failed independently on `8c28099b` against main `409f1dad`. The Task schema now returns a resolved boolean. Client feature and mobile fixtures omitted it. The Expo release rejected all 12 sound-pack files and lacked the iframe document emitted only by Vite. The six Node test shards, lint, repository contracts and both desktop jobs passed on that head.
+
+- [x] Resolve the client and mobile Task fixtures without weakening the contract. Mobile preview creation keeps explicit overrides and defaults an omitted flag to false.
+- [x] Ship the same public preview HTML through Vite and Expo. Require all 13 files in the release manifest, serve WAV with the correct MIME type and reject unknown files.
+- [x] Recheck preview database upgrades and shared assignment delivery without changing the sharing rules.
+
+Both failures came from this branch. The Node job stopped at TS2719 in the client fixture. The Web job reached export validation and failed on unowned files. Neither log showed a shared compiler error or an infrastructure failure.
+
+Local repair checks passed against main `409f1dad`.
+
+- `tsc -p packages/client-features --noEmit` and `tsc -p apps/mobile --noEmit` passed. Package-local `pnpm run typecheck` passed in mobile, web and API. Biome checked eight changed TypeScript files with no diagnostics.
+- Single-worker Vitest passed 130 tests across client task queries, mobile task workspace, browser preview and static output. The PostgreSQL preview and sharing suites passed 16 tests, including all four preview histories with preserved data and receipts, assignee delivery and exclusion of other accounts.
+- `node apps/web/scripts/check-active-cards.cjs` passed 16 Chromium interactions including sound loading and decoding. With a fixture shell, the real public sync, export, PWA and manifest steps passed. The local nginx check covered 112 files and 52 routes including 10 WAV files served as `audio/wav`. Chromium received the iframe readiness signal and displayed cards after the Expo worker took control.
+
+- [ ] Confirm both hosted builds and downstream acceptance on the updated head. The fixture shell omits a full Metro build. The separate [PR #575 — Markdown tracking](https://github.com/coopersully/personal-os/pull/575) owns the metadata gate.

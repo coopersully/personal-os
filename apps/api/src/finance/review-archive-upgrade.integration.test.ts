@@ -9,7 +9,10 @@ import {
   migrateDatabase,
   users,
 } from "@personal-os/database";
-import { historicalMigrations } from "@personal-os/database/historical-migrations.fixture";
+import {
+  currentMigrations,
+  historicalMigrations,
+} from "@personal-os/database/historical-migrations.fixture";
 import { PostgreSqlContainer } from "@testcontainers/postgresql";
 import { eq } from "drizzle-orm";
 import { createInboxService } from "./inbox-service.js";
@@ -109,6 +112,7 @@ it("upgrades a database that already applied the first published 0105 archive", 
     expect(legacy?.context).not.toHaveProperty("institution");
 
     await migrateDatabase(database.db, migrations);
+    await migrateDatabase(database.db, currentMigrations());
     const service = createInboxService({ db: database.db, now: () => new Date() });
     expect(await service.getFinanceReviewHistoryItem(owner.id, legacyCase.id)).toMatchObject({
       archived: true,

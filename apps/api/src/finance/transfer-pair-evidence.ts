@@ -11,6 +11,7 @@ import { AppError } from "../errors.js";
 import { lockReimbursementTopology } from "../finance-reimbursement-locks.js";
 import { isFinanceAccountSourceCurrent } from "./account-source-current.js";
 import type { FinanceTransaction } from "./context.js";
+import { assertTransferLegsAvailable } from "./ledger-relationships.js";
 
 /** Exact candidate evidence; owner confirmation is required before treating a candidate as a transfer. */
 export async function readTransferPairEvidence(
@@ -20,13 +21,13 @@ export async function readTransferPairEvidence(
   at: Date,
   lock: boolean,
 ) {
+  if (lock) await lockReimbursementTopology(tx, userId);
   const accountsQuery = tx
     .select()
     .from(financeAccounts)
     .where(eq(financeAccounts.userId, userId))
     .orderBy(financeAccounts.id);
   const accounts = await (lock ? accountsQuery.for("update") : accountsQuery);
-  if (lock) await lockReimbursementTopology(tx, userId);
   const pairQuery = tx
     .select()
     .from(financeTransactions)
@@ -107,6 +108,7 @@ export async function readTransferPairEvidence(
       "invalid_request",
       "This transfer needs a unique, posted, equal-amount USD counterpart with signed provider evidence.",
     );
+  await assertTransferLegsAvailable(tx, userId, [left.id, right.id]);
   const selectedAccounts = pair.map((row) =>
     accounts.find((account) => account.id === row.accountId),
   );

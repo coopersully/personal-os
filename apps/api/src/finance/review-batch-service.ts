@@ -48,6 +48,7 @@ import { createFinanceBatchCorrectionService } from "./batch-correction-service.
 import { captureFinanceBatchEffect } from "./batch-effect-state.js";
 import { assertFinanceDecisionNotDeclined, readFinanceDeclinedAt } from "./decision-decline.js";
 import { guardFinanceExecutionTransaction } from "./execution-owner-guard.js";
+import { assertTransferLegsAvailable } from "./ledger-relationships.js";
 import {
   type FinanceMaintenanceWork,
   selectFinanceMaintenanceWork,
@@ -265,6 +266,7 @@ export function createFinanceReviewBatchService({
         pairFingerprint: proof.fingerprint,
       };
     }
+    if (lock) await lockReimbursementTopology(tx, userId);
     // Reconciliation/provider sync lock accounts before their transaction evidence.
     if (lock && decision.kind === "review" && decision.action === "confirm_transfer")
       await tx
@@ -273,8 +275,6 @@ export function createFinanceReviewBatchService({
         .where(eq(financeAccounts.userId, userId))
         .orderBy(financeAccounts.id)
         .for("update");
-    // Match the existing categorization writer's topology -> transaction -> review lock order.
-    if (lock) await lockReimbursementTopology(tx, userId);
     const query = tx
       .select()
       .from(financeTransactions)
@@ -459,6 +459,7 @@ export function createFinanceReviewBatchService({
               "invalid_request",
               "Confirming this transfer requires a unique owned counterpart with current source evidence.",
             );
+          await assertTransferLegsAvailable(tx, userId, [transaction.id, match.id]);
           return {
             transferReview: true,
             transferCounterpart: {

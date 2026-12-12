@@ -186,6 +186,10 @@ import {
   assertSimpleClassification,
   prepareBreakdown,
 } from "./finance/ledger-allocations.js";
+import {
+  assertTransferLegsAvailable,
+  reservedTransferLegs,
+} from "./finance/ledger-relationships.js";
 import { createFinanceLedgerService } from "./finance/ledger-service.js";
 import { supersedeFinanceMaintenanceLineage } from "./finance/maintenance-rebuild.js";
 import { normalizedMerchant, titleCaseMerchant } from "./finance/merchant-identity.js";
@@ -2002,6 +2006,7 @@ export function createFinanceService({
     await onProgress?.();
     await assertMaintenanceScopeOwned(userId, scope);
     return db.transaction(async (tx) => {
+      await lockReimbursementTopology(tx, userId);
       await assertMaintenanceClaim(tx, context);
       // Account locks serialize reconciliation runs for one user. Transaction
       // locks then ensure decisions are evaluated from current rows and cannot
@@ -2012,7 +2017,7 @@ export function createFinanceService({
         .where(eq(financeAccounts.userId, userId))
         .orderBy(financeAccounts.id)
         .for("update");
-      const transfers = await categoryForName(userId, transferCategory, tx);
+      await ensureCategories(userId, tx);
       const accountById = new Map(lockedAccounts.map((account) => [account.id, account]));
       const sourceFor = (item: typeof financeTransactions.$inferSelect) => {
         const sourceAccount = accountById.get(item.accountId);
@@ -2049,6 +2054,7 @@ export function createFinanceService({
       const movementDirection = (item: typeof financeTransactions.$inferSelect) =>
         item.direction === "transfer" ? item.providerDirection : item.direction;
       const isMovementCandidate = (item: typeof financeTransactions.$inferSelect) =>
+        !item.transferGroupId &&
         item.reconciliationStatus !== "matched" &&
         item.reconciliationStatus !== "confirmed" &&
         (item.direction === "transfer" ||
@@ -2088,9 +2094,23 @@ export function createFinanceService({
       const movementCandidates = transactions.filter(
         (item) => !item.pending && !hasExplicitDecision(item) && isMovementCandidate(item),
       );
-      const pairedIds = new Set<string>();
+      const reserved = await reservedTransferLegs(
+        tx,
+        userId,
+        movementCandidates.map((row) => row.id),
+      );
+      const allCandidates = [
+        ...movementCandidates,
+        ...candidateRows.filter(
+          (item) =>
+            !inScope(item) &&
+            !item.pending &&
+            !hasExplicitDecision(item) &&
+            isMovementCandidate(item),
+        ),
+      ];
       const compatibleCounterparts = (item: typeof financeTransactions.$inferSelect) =>
-        movementCandidates.filter(
+        allCandidates.filter(
           (candidate) =>
             candidate.id !== item.id &&
             candidate.accountId !== item.accountId &&
@@ -2106,121 +2126,59 @@ export function createFinanceService({
             ) <=
               3 * 24 * 60 * 60 * 1000,
         );
-      for (const debit of movementCandidates) {
-        if (movementDirection(debit) !== "expense" || pairedIds.has(debit.id)) continue;
-        const matches = compatibleCounterparts(debit);
-        const credit = matches.length === 1 ? matches[0] : undefined;
-        if (!credit || compatibleCounterparts(credit).length !== 1 || pairedIds.has(credit.id)) {
-          continue;
+      // Matching evidence can prompt review. Only an approved, revision-bound
+      // decision may exclude a pair from spending or resolve either review.
+      // Examine the whole candidate set for ambiguity, then scope writes only.
+      for (const item of movementCandidates) {
+        if (!inScope(item) || reserved.has(item.id)) continue;
+        if (exactOnly) {
+          const matches = compatibleCounterparts(item);
+          const counterpart = matches[0];
+          if (
+            matches.length !== 1 ||
+            !counterpart ||
+            reserved.has(counterpart.id) ||
+            !inScope(counterpart) ||
+            compatibleCounterparts(counterpart).length !== 1
+          )
+            continue;
         }
-        pairedIds.add(debit.id);
-        pairedIds.add(credit.id);
-        const transferGroupId = randomUUID();
-        await tx
-          .update(financeTransactions)
-          .set({
-            category: transferCategory,
-            categoryConfidence: 10_000,
-            categoryId: transfers.id,
-            categoryRationale: "Matched as movement between accounts, not new spending.",
-            categorySource: "rule",
-            direction: "transfer",
-            needsReview: false,
-            reconciliationStatus: "matched",
-            transferGroupId,
-            updatedAt: now(),
-          })
-          .where(
-            and(
-              eq(financeTransactions.userId, userId),
-              inArray(financeTransactions.id, [debit.id, credit.id]),
-            ),
-          );
-        const auditContext =
-          context ??
-          ({
-            principal: {
-              actorId: userId,
-              actorType: "system",
-              userId,
-            },
-            requestId: `finance-reconciliation:${userId}`,
-          } as const);
-        await tx.insert(auditEvents).values(
-          [debit, credit].map((item) =>
-            auditValues({
-              action: "finance.transfer_reconciled",
-              after: {
-                direction: "transfer",
-                ...(context ? maintenanceAuditAttribution(context, sourceFor(item)) : {}),
-                reconciliationStatus: "matched",
-                transferGroupId,
-              },
-              before: {
-                direction: item.direction,
-                reconciliationStatus: item.reconciliationStatus,
-                transferGroupId: item.transferGroupId,
-              },
-              entityId: item.id,
-              entityType: "finance_transaction",
-              ...auditContext,
-            }),
-          ),
+        const source = sourceFor(item);
+        if (!item.needsReview || item.reconciliationStatus !== "candidate") {
+          const [updated] = await tx
+            .update(financeTransactions)
+            .set({ needsReview: true, reconciliationStatus: "candidate", updatedAt: now() })
+            .where(and(eq(financeTransactions.id, item.id), eq(financeTransactions.userId, userId)))
+            .returning();
+          if (updated && context?.maintenance) {
+            await tx.insert(auditEvents).values(
+              auditValues({
+                action: "finance.transfer_candidate_queued",
+                after: {
+                  ...transactionAuditSnapshot(transaction(updated)),
+                  ...maintenanceAuditAttribution(context, source),
+                },
+                before: transactionAuditSnapshot(transaction(item)),
+                entityId: item.id,
+                entityType: "finance_transaction",
+                ...context,
+              }),
+            );
+          }
+        }
+        await putInReview(
+          item.id,
+          userId,
+          "possible_transfer",
+          null,
+          "Provider marked this movement as a transfer, but no internal counterpart is confirmed.",
+          tx,
+          context,
+          source,
+          "preserve_open_context_rationale",
         );
       }
-      if (pairedIds.size > 0) {
-        await tx
-          .update(financeReviewCases)
-          .set({ resolvedAt: now(), status: "resolved", updatedAt: now() })
-          .where(
-            and(
-              eq(financeReviewCases.userId, userId),
-              inArray(financeReviewCases.transactionId, [...pairedIds]),
-              inArray(financeReviewCases.status, ["deferred", "open"]),
-            ),
-          );
-      }
-      if (!exactOnly) {
-        const transferCandidates = movementCandidates.filter((item) => !pairedIds.has(item.id));
-        for (const item of transferCandidates) {
-          const source = sourceFor(item);
-          if (!item.needsReview || item.reconciliationStatus !== "candidate") {
-            const [updated] = await tx
-              .update(financeTransactions)
-              .set({ needsReview: true, reconciliationStatus: "candidate", updatedAt: now() })
-              .where(
-                and(eq(financeTransactions.id, item.id), eq(financeTransactions.userId, userId)),
-              )
-              .returning();
-            if (updated && context?.maintenance) {
-              await tx.insert(auditEvents).values(
-                auditValues({
-                  action: "finance.transfer_candidate_queued",
-                  after: {
-                    ...transactionAuditSnapshot(transaction(updated)),
-                    ...maintenanceAuditAttribution(context, source),
-                  },
-                  before: transactionAuditSnapshot(transaction(item)),
-                  entityId: item.id,
-                  entityType: "finance_transaction",
-                  ...context,
-                }),
-              );
-            }
-          }
-          await putInReview(
-            item.id,
-            userId,
-            "possible_transfer",
-            null,
-            "Provider marked this movement as a transfer, but no internal counterpart is confirmed.",
-            tx,
-            context,
-            source,
-          );
-        }
-      }
-      return { paired: pairedIds.size / 2, transfers: pairedIds.size };
+      return { paired: 0, transfers: 0 };
     });
   }
   async function repairHeuristicTransfers(
@@ -2246,6 +2204,7 @@ export function createFinanceService({
           )[0]?.transactionId
         : undefined;
     return db.transaction(async (tx) => {
+      await lockReimbursementTopology(tx, userId);
       await assertMaintenanceClaim(tx, context);
       const lockedAccounts = await tx
         .select()
@@ -2301,8 +2260,14 @@ export function createFinanceService({
         .orderBy(financeTransactions.id)
         .for("update")
         .limit(sliceLimit);
+      const reserved = await reservedTransferLegs(
+        tx,
+        userId,
+        rows.map((row) => row.id),
+      );
       let repaired = 0;
       for (const [index, item] of rows.entries()) {
+        if (reserved.has(item.id)) continue;
         if (index > 0 && index % 25 === 0) await assertMaintenanceClaim(tx, context);
         // The fenced query above selects only rows from the locked Plaid
         // account set with a non-null provider direction and the exact legacy
@@ -2743,6 +2708,11 @@ export function createFinanceService({
           eq(financeReviewCases.transactionId, transactionId),
           eq(financeReviewCases.userId, userId),
           inArray(financeReviewCases.status, ["deferred", "open"]),
+          // A transfer question must never overwrite a separate receipt,
+          // duplicate or categorization decision about this transaction.
+          reason === "possible_transfer"
+            ? eq(financeReviewCases.reason, reason)
+            : ne(financeReviewCases.reason, "possible_transfer"),
           // A card-purpose question is its own case; never repurpose it.
           ne(financeReviewCases.reason, cardPurposeReviewReason),
         ),
@@ -3209,6 +3179,14 @@ export function createFinanceService({
       if (!current || current.updatedAt.toISOString() !== decision.expectedTransactionUpdatedAt) {
         throw new AppError("conflict", "The transaction changed while it was being categorized.");
       }
+      if (options.direction === "transfer") {
+        await assertTransferLegsAvailable(tx, context.principal.userId, [
+          current.id,
+          ...(batchScope?.transferCounterpart
+            ? [batchScope.transferCounterpart.transactionId]
+            : []),
+        ]);
+      }
       await checkEditRevision(tx, current, decision);
       if (options.requiredReviewId) {
         const [requiredReview] = await tx
@@ -3298,22 +3276,23 @@ export function createFinanceService({
       if (!current.pending) {
         await assertSimpleClassification(tx, current, now);
       }
-      const outstandingReviews = batchScope
-        ? await tx
-            .select({ id: financeReviewCases.id })
-            .from(financeReviewCases)
-            .where(
-              and(
-                eq(financeReviewCases.userId, context.principal.userId),
-                eq(financeReviewCases.transactionId, before.id),
-                inArray(financeReviewCases.status, ["deferred", "open"]),
-              ),
-            )
-            .orderBy(financeReviewCases.id)
-            .for("update")
-        : [];
+      const outstandingReviews =
+        batchScope || options.direction === "transfer"
+          ? await tx
+              .select({ id: financeReviewCases.id })
+              .from(financeReviewCases)
+              .where(
+                and(
+                  eq(financeReviewCases.userId, context.principal.userId),
+                  eq(financeReviewCases.transactionId, before.id),
+                  inArray(financeReviewCases.status, ["deferred", "open"]),
+                ),
+              )
+              .orderBy(financeReviewCases.id)
+              .for("update")
+          : [];
       const preserveReviewFlag = outstandingReviews.some(
-        (review) => review.id !== batchScope?.reviewId,
+        (review) => review.id !== (batchScope?.reviewId ?? options.requiredReviewId),
       );
       const [updated] = await tx
         .update(financeTransactions)
@@ -3384,7 +3363,9 @@ export function createFinanceService({
               ? batchScope.reviewId
                 ? eq(financeReviewCases.id, batchScope.reviewId)
                 : sql`false`
-              : undefined,
+              : options.direction === "transfer" && options.requiredReviewId
+                ? eq(financeReviewCases.id, options.requiredReviewId)
+                : undefined,
             inArray(financeReviewCases.status, ["deferred", "open"]),
           ),
         );

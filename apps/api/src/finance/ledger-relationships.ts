@@ -96,6 +96,65 @@ export async function retireLedgerEvents(
     });
   return { history, memberships };
 }
+/** A partial match reserves the whole source row against a competing
+ * whole-row transfer. Callers hold the owner topology lock when writing. */
+async function reimbursementReservations(
+  tx: Pick<Database, "select">,
+  userId: string,
+  ids: string[],
+) {
+  const matches = await tx
+    .select({ id: financeReimbursementMatches.creditTransactionId })
+    .from(financeReimbursementMatches)
+    .where(
+      and(
+        eq(financeReimbursementMatches.userId, userId),
+        inArray(financeReimbursementMatches.creditTransactionId, ids),
+      ),
+    );
+  const claims = await tx
+    .select({ id: financeTransactionAllocations.transactionId })
+    .from(financeReimbursements)
+    .innerJoin(
+      financeTransactionAllocations,
+      eq(financeTransactionAllocations.id, financeReimbursements.allocationId),
+    )
+    .where(
+      and(
+        eq(financeReimbursements.userId, userId),
+        inArray(financeTransactionAllocations.transactionId, ids),
+        sql`(${financeReimbursements.status} <> 'cancelled' or ${financeReimbursements.receivedAmount}>0)`,
+      ),
+    );
+  return new Set([...matches, ...claims].map((row) => row.id));
+}
+
+export async function reservedTransferLegs(
+  tx: Pick<Database, "select">,
+  userId: string,
+  ids: string[],
+) {
+  const reserved = new Set<string>();
+  for (let start = 0; start < ids.length; start += 1000) {
+    const chunk = ids.slice(start, start + 1000);
+    for (const id of await reimbursementReservations(tx, userId, chunk)) reserved.add(id);
+    for (const link of await activeLinks(tx, userId, chunk))
+      for (const id of link.transactionIds) reserved.add(id);
+  }
+  return reserved;
+}
+
+export async function assertTransferLegsAvailable(
+  tx: Pick<Database, "select">,
+  userId: string,
+  ids: string[],
+) {
+  if ((await reservedTransferLegs(tx, userId, ids)).size)
+    throw new AppError(
+      "conflict",
+      "A transfer leg is already linked or reserved for reimbursement. Correct it before confirming a transfer.",
+    );
+}
 
 /** Serialize absent links and receipt matches before reading either side. */
 export async function linkLedgerTransactions(
@@ -198,32 +257,7 @@ export async function linkLedgerTransactions(
   if (existing) return existing;
   if (rows.some((row) => row.transferGroupId))
     throw new AppError("conflict", "An entry already belongs to a confirmed transfer.");
-  const [match] = await tx
-    .select({ id: financeReimbursementMatches.id })
-    .from(financeReimbursementMatches)
-    .where(
-      and(
-        eq(financeReimbursementMatches.userId, userId),
-        inArray(financeReimbursementMatches.creditTransactionId, ids),
-      ),
-    )
-    .limit(1);
-  const [claim] = await tx
-    .select({ id: financeReimbursements.id })
-    .from(financeReimbursements)
-    .innerJoin(
-      financeTransactionAllocations,
-      eq(financeTransactionAllocations.id, financeReimbursements.allocationId),
-    )
-    .where(
-      and(
-        eq(financeReimbursements.userId, userId),
-        inArray(financeTransactionAllocations.transactionId, ids),
-        sql`(${financeReimbursements.status} <> 'cancelled' or ${financeReimbursements.receivedAmount}>0)`,
-      ),
-    )
-    .limit(1);
-  if (match || claim)
+  if ((await reimbursementReservations(tx, userId, ids)).size)
     throw new AppError(
       "conflict",
       "These amounts are already tracked by a reimbursement. Correct it before linking them.",

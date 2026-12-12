@@ -225,7 +225,6 @@ export async function readFinanceBudgetRollover(input: {
       ? await createFinanceRecurringOccurrenceService({
           db,
           now: () => asOf,
-          scopedActuals: true,
         }).listFinanceRecurringOccurrences(userId, { from: scope.from, to: scope.through }, tx)
       : null;
     const decisions = new Set(

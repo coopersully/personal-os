@@ -191,12 +191,11 @@ export async function readFinanceBudgetRoom(input: {
   );
   // Only the exact income identity explicitly attached to the approved resources is eligible.
   const selectedIncomeStreamId = selectedBudgetPayday(budget.resources);
-  const occurrences = createFinanceRecurringOccurrenceService({ db, now, scopedActuals: true });
+  const occurrences = createFinanceRecurringOccurrenceService({ db, now });
   sources.cashflow = await createFinanceBalanceBasisService({
     db,
     now,
     readOccurrences: occurrences.listFinanceRecurringOccurrences,
-    scopedActuals: true,
   }).getFinanceCashflowProjection(
     userId,
     {

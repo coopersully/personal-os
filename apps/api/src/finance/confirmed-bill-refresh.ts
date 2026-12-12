@@ -123,7 +123,7 @@ export async function advanceConfirmedBills(
   let schedule: FinanceRecurringOccurrencesView | undefined;
   if (bills.some((row) => versioned.has(row.id))) {
     const from = shift(through, -365);
-    schedule = await createFinanceRecurringOccurrenceService({ db, now, scopedActuals: true })
+    schedule = await createFinanceRecurringOccurrenceService({ db, now })
       .listFinanceRecurringOccurrences(userId, { from, to: through }, tx)
       .catch((error: unknown) => {
         if (!(error instanceof AppError) || error.code !== "conflict") throw error;

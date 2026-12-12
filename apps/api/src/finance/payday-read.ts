@@ -234,7 +234,6 @@ export async function qualifyPayday(
   const { listFinanceRecurringOccurrences } = createFinanceRecurringOccurrenceService({
     db,
     now: () => at,
-    scopedActuals: true,
   });
   const schedule = await listFinanceRecurringOccurrences(userId, { from: today, to: horizon }, tx);
   const versionGaps = new Map(

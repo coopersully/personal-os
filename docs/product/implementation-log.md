@@ -1,5 +1,13 @@
 # nohmi — Implementation Log
 
+## 2026-12-12 — Daily checklist (draft)
+
+[Daily checklist](../issues/pr-470-daily-checklist.md) replaces the temporary projection described
+below. The Tasks workspace reads active personal and assigned work and optional same-day completions
+in one query. Today counts carried reservations, keeps Needs you priority and reuses the original
+records for completion, reopening and Undo. The expanded screen requests history on the same
+glance read. The compact read omits it. This branch has no deployment or physical-device evidence.
+
 ## 2026-12-11 — Ritual Show and Decide steps (NOH-59)
 
 Steps 4 and 5 of the [rituals spec](../design/redesigns/rituals/spec.md) build order, first slice.

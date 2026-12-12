@@ -863,17 +863,11 @@ export function createTaskService({ db, movePreviewSecret, now }: TaskServiceOpt
         const range = localDayRange(now(), user.planningTimezone);
         planningFrom = new Date(range.from);
         planningTo = new Date(range.to);
-        const from = query.view === "today" ? planningFrom : planningTo;
+        // A previous reservation still belongs to Today. Upcoming orders by future dates only.
         const timing =
           query.view === "today"
-            ? or(
-                lt(reminders.dueAt, planningTo),
-                and(
-                  gte(reminders.scheduledAt, planningFrom),
-                  lt(reminders.scheduledAt, planningTo),
-                ),
-              )
-            : or(gte(reminders.dueAt, from), gte(reminders.scheduledAt, from));
+            ? or(lt(reminders.dueAt, planningTo), lt(reminders.scheduledAt, planningTo))
+            : or(gte(reminders.dueAt, planningTo), gte(reminders.scheduledAt, planningTo));
         conditions.push(eq(reminders.taskLifecycle, "open"));
         if (timing) conditions.push(timing);
         ordering =
@@ -882,15 +876,13 @@ export function createTaskService({ db, movePreviewSecret, now }: TaskServiceOpt
                 direction: "asc",
                 group: sql<number>`CASE
                   WHEN ${reminders.dueAt} < ${planningFrom} THEN 0
-                  WHEN ${reminders.scheduledAt} >= ${planningFrom}
-                    AND ${reminders.scheduledAt} < ${planningTo} THEN 1
+                  WHEN ${reminders.scheduledAt} < ${planningTo} THEN 1
                   ELSE 2
                 END`,
                 grouped: true,
                 orderedAt: sql<Date>`CASE
                   WHEN ${reminders.dueAt} < ${planningFrom} THEN ${reminders.dueAt}
-                  WHEN ${reminders.scheduledAt} >= ${planningFrom}
-                    AND ${reminders.scheduledAt} < ${planningTo} THEN ${reminders.scheduledAt}
+                  WHEN ${reminders.scheduledAt} < ${planningTo} THEN GREATEST(${reminders.scheduledAt}, ${planningFrom})
                   ELSE ${reminders.dueAt}
                 END`,
               }
@@ -898,7 +890,9 @@ export function createTaskService({ db, movePreviewSecret, now }: TaskServiceOpt
                 direction: "asc",
                 group: sql<number>`CAST(0 AS integer)`,
                 grouped: false,
-                orderedAt: sql<Date>`LEAST(${reminders.dueAt}, ${reminders.scheduledAt})`,
+                orderedAt: sql<Date>`LEAST(
+                  CASE WHEN ${reminders.dueAt} >= ${planningTo} THEN ${reminders.dueAt} END,
+                  CASE WHEN ${reminders.scheduledAt} >= ${planningTo} THEN ${reminders.scheduledAt} END)`,
               };
       } else if (query.view === "trash") {
         ordering = {
@@ -969,21 +963,18 @@ export function createTaskService({ db, movePreviewSecret, now }: TaskServiceOpt
         if (query.view === "today" && planningFrom && planningTo) {
           if (last.dueAt && last.dueAt < planningFrom) {
             orderedAt = last.dueAt;
-          } else if (
-            last.scheduledAt &&
-            last.scheduledAt >= planningFrom &&
-            last.scheduledAt < planningTo
-          ) {
+          } else if (last.scheduledAt && last.scheduledAt < planningTo) {
             group = 1;
-            orderedAt = last.scheduledAt;
+            orderedAt = last.scheduledAt < planningFrom ? planningFrom : last.scheduledAt;
           } else {
             group = 2;
             orderedAt = last.dueAt;
           }
-        } else if (query.view === "upcoming") {
+        } else if (query.view === "upcoming" && planningTo) {
+          const start = planningTo;
           orderedAt =
             [last.dueAt, last.scheduledAt]
-              .filter((value): value is Date => value !== null)
+              .filter((value): value is Date => value !== null && value >= start)
               .sort((left, right) => left.getTime() - right.getTime())[0] ?? null;
         } else if (query.view === "scheduled") {
           orderedAt = last.scheduledAt;

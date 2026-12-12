@@ -41,6 +41,8 @@ export function SwipeConversation({ actions, selecting, children, swipe }: Swipe
     onPanResponderTerminate: reset,
   });
   const action = direction ? actionFor(direction) : undefined;
+  // The destructive role contrasts with canvas in both schemes, including light red in dark mode.
+  const foreground = action?.destructive ? t.canvas : t.onPrimary;
   return (
     <View style={{ overflow: "hidden" }} {...pan.panHandlers}>
       {action && (
@@ -61,15 +63,14 @@ export function SwipeConversation({ actions, selecting, children, swipe }: Swipe
             overflow: "hidden",
             alignItems: "center",
             justifyContent: "center",
-            // Red means delete; archive and the rest are safe, reversible actions.
             backgroundColor: action.destructive ? t.destructive : t.primary,
           }}
         >
-          <Icon name={action.icon} color={action.destructive ? t.white : t.onPrimary} size={22} />
+          <Icon name={action.icon} color={foreground} size={22} />
           <Text
             numberOfLines={1}
             style={{
-              color: action.destructive ? t.white : t.onPrimary,
+              color: foreground,
               fontSize: 12,
               fontWeight: "600",
               textAlign: "center",

@@ -134,7 +134,7 @@ export async function readFinanceAttentionSnapshot(
       ), linked AS (
         -- Each relationship's members, expanded once instead of probed per work record.
         SELECT rel.id AS relationship_id, ${uuidFrom(sql`member.id`)} AS transaction_id
-        FROM finance_transaction_relationships rel
+        FROM finance_active_transaction_relationships rel
         CROSS JOIN LATERAL jsonb_array_elements_text(
           CASE WHEN jsonb_typeof(rel.transaction_ids) = 'array' THEN rel.transaction_ids ELSE '[]'::jsonb END
         ) member(id)

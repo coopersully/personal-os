@@ -406,11 +406,11 @@ function actualsFixture() {
   };
   const rows: Record<string, unknown[]> = {
     finance_accounts: [account],
-    finance_transactions: [movement],
+    finance_active_transactions: [movement],
     finance_transaction_allocations: [],
     finance_reimbursements: [],
     finance_reimbursement_matches: [],
-    finance_transaction_relationships: [],
+    finance_active_transaction_relationships: [],
     finance_economic_events: [],
     finance_recurring_schedule_versions: [],
     finance_cash_balance_bases: [],
@@ -546,7 +546,7 @@ it("rejects invalidated or incompletely allocated expenses while preserving the 
 });
 it("withholds linked movements whose relationship evidence has no valid economic event", async () => {
   const f = actualsFixture();
-  f.rows.finance_transaction_relationships = [
+  f.rows.finance_active_transaction_relationships = [
     {
       id: "relationship",
       economicEventId: "missing",
@@ -576,7 +576,7 @@ it.each([
 function projectionEvidenceFixture() {
   const f = actualsFixture();
   const incomeStreamId = "f2000000-0000-4000-8000-000000000003";
-  f.rows.finance_transactions = [];
+  f.rows.finance_active_transactions = [];
   Object.assign(f.account, { contextualRevision: 1n });
   const basis = {
     id,
@@ -682,7 +682,7 @@ it("does not reuse an invalidated amount for a future commitment", async () => {
 });
 it("requires every known historical actual to have exact reflection evidence before calculating cash", async () => {
   const f = projectionEvidenceFixture();
-  f.rows.finance_transactions = [
+  f.rows.finance_active_transactions = [
     { ...f.movement, contextualRevision: 2n, reimbursementRelationshipRevision: 3n },
   ];
   await expect(f.project()).resolves.toMatchObject({
@@ -691,7 +691,7 @@ it("requires every known historical actual to have exact reflection evidence bef
 });
 it("does not treat an explicitly unreflected pre-period actual as opening cash", async () => {
   const f = projectionEvidenceFixture();
-  f.rows.finance_transactions = [
+  f.rows.finance_active_transactions = [
     {
       ...f.movement,
       transactionDate: "2026-09-30",

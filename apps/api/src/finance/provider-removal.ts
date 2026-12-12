@@ -3,17 +3,15 @@ import {
   auditEvents,
   type Database,
   financeProviderEvidenceRows as evidence,
-  financeEventTransactions,
   financeReimbursementMatches,
   financeReimbursements,
   financeReviewCases,
   financeTransactionAllocations,
-  financeTransactionRelationships,
   financeTransactions,
 } from "@personal-os/database";
 import { and, eq, inArray, isNull, or, sql } from "drizzle-orm";
 import { deriveReimbursementStatus } from "../finance-reimbursement-service.js";
-import { activeLinks } from "./ledger-relationships.js";
+import { activeLinks, retireLedgerEvents } from "./ledger-relationships.js";
 
 /**
  * Caller holds the owner reimbursement lock and the Item, account and source
@@ -55,24 +53,13 @@ export async function retireBankTransactions(
   const events = affected.map((item) => item.economicEventId);
   const groups = archived.flatMap((item) => (item.group ? [item.group] : []));
   if (events.length) {
-    const history = await tx
-      .delete(financeTransactionRelationships)
-      .where(
-        and(
-          eq(financeTransactionRelationships.userId, userId),
-          inArray(financeTransactionRelationships.economicEventId, events),
-        ),
-      )
-      .returning();
-    const memberships = await tx
-      .delete(financeEventTransactions)
-      .where(
-        and(
-          eq(financeEventTransactions.userId, userId),
-          inArray(financeEventTransactions.economicEventId, events),
-        ),
-      )
-      .returning();
+    const { history, memberships } = await retireLedgerEvents(
+      tx,
+      userId,
+      events,
+      at,
+      "provider_removed",
+    );
     await tx.insert(auditEvents).values(
       events.map((eventId) => ({
         userId,
@@ -83,8 +70,12 @@ export async function retireBankTransactions(
         entityType: "finance_economic_event",
         entityId: eventId,
         before: {
-          relationships: history.filter((item) => item.economicEventId === eventId),
-          memberships: memberships.filter((item) => item.economicEventId === eventId),
+          relationships: history
+            .filter((item) => item.economicEventId === eventId)
+            .map((item) => item.id),
+          memberships: memberships
+            .filter((item) => item.economicEventId === eventId)
+            .map((item) => item.id),
         },
         after: {
           state: "retired",

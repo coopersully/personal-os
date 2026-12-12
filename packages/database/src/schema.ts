@@ -3444,28 +3444,40 @@ export const financeEconomicEvents = pgTable(
   ],
 );
 
+export const financeMembershipColumns = () => ({
+  id: uuid("id").primaryKey().defaultRandom(),
+  userId: uuid("user_id")
+    .notNull()
+    .references(() => users.id, { onDelete: "cascade" }),
+  economicEventId: uuid("economic_event_id")
+    .notNull()
+    .references(() => financeEconomicEvents.id, { onDelete: "cascade" }),
+  transactionId: uuid("transaction_id")
+    .notNull()
+    .references(() => financeTransactions.id, { onDelete: "cascade" }),
+  ...timestamps,
+});
 export const financeEventTransactions = pgTable(
   "finance_event_transactions",
   {
-    id: uuid("id").primaryKey().defaultRandom(),
-    userId: uuid("user_id")
-      .notNull()
-      .references(() => users.id, { onDelete: "cascade" }),
-    economicEventId: uuid("economic_event_id")
-      .notNull()
-      .references(() => financeEconomicEvents.id, { onDelete: "cascade" }),
-    transactionId: uuid("transaction_id")
-      .notNull()
-      .references(() => financeTransactions.id, { onDelete: "cascade" }),
-    ...timestamps,
+    ...financeMembershipColumns(),
+    retiredAt: timestamp("retired_at", { withTimezone: true }),
+    retirementReason: text("retirement_reason"),
   },
   (table) => [
-    uniqueIndex("finance_event_transactions_event_transaction_idx").on(
-      table.economicEventId,
-      table.transactionId,
-    ),
-    uniqueIndex("finance_event_transactions_transaction_idx").on(table.transactionId),
+    uniqueIndex("finance_event_transactions_event_transaction_idx")
+      .on(table.economicEventId, table.transactionId)
+      .where(sql`${table.retiredAt} is null`),
+    uniqueIndex("finance_event_transactions_transaction_idx")
+      .on(table.transactionId)
+      .where(sql`${table.retiredAt} is null`),
   ],
+);
+export const financeActiveEventTransactions = pgView("finance_active_event_transactions").as((qb) =>
+  qb
+    .select()
+    .from(financeEventTransactions)
+    .where(sql`${financeEventTransactions.retiredAt} is null`),
 );
 
 export const financeTransactionRevisions = pgTable(
@@ -3492,25 +3504,38 @@ export const financeTransactionRevisions = pgTable(
   ],
 );
 
+export const financeRelationshipColumns = () => ({
+  id: uuid("id").primaryKey().defaultRandom(),
+  userId: uuid("user_id")
+    .notNull()
+    .references(() => users.id, { onDelete: "cascade" }),
+  economicEventId: uuid("economic_event_id")
+    .notNull()
+    .references(() => financeEconomicEvents.id, { onDelete: "cascade" }),
+  relationship: text("relationship")
+    .$type<"duplicate" | "refund" | "reimbursement" | "reversal" | "split" | "transfer">()
+    .notNull(),
+  transactionIds: jsonb("transaction_ids").$type<string[]>().notNull(),
+  rationale: text("rationale").notNull(),
+  provenance: jsonb("provenance").$type<Record<string, unknown>>().notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
 export const financeTransactionRelationships = pgTable(
   "finance_transaction_relationships",
   {
-    id: uuid("id").primaryKey().defaultRandom(),
-    userId: uuid("user_id")
-      .notNull()
-      .references(() => users.id, { onDelete: "cascade" }),
-    economicEventId: uuid("economic_event_id")
-      .notNull()
-      .references(() => financeEconomicEvents.id, { onDelete: "cascade" }),
-    relationship: text("relationship")
-      .$type<"duplicate" | "refund" | "reimbursement" | "reversal" | "split" | "transfer">()
-      .notNull(),
-    transactionIds: jsonb("transaction_ids").$type<string[]>().notNull(),
-    rationale: text("rationale").notNull(),
-    provenance: jsonb("provenance").$type<Record<string, unknown>>().notNull(),
-    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    ...financeRelationshipColumns(),
+    retiredAt: timestamp("retired_at", { withTimezone: true }),
+    retirementReason: text("retirement_reason"),
   },
   (table) => [index("finance_transaction_relationships_event_idx").on(table.economicEventId)],
+);
+export const financeActiveTransactionRelationships = pgView(
+  "finance_active_transaction_relationships",
+).as((qb) =>
+  qb
+    .select()
+    .from(financeTransactionRelationships)
+    .where(sql`${financeTransactionRelationships.retiredAt} is null`),
 );
 
 export const financeClassificationDecisions = pgTable(

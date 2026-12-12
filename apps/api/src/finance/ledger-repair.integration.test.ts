@@ -5,6 +5,8 @@ import {
   financeAccounts,
   financeCategories,
   financeEconomicEvents,
+  financeMembershipHistory,
+  financeRelationshipHistory,
   financeReviewCases,
   financeTransactionAllocations,
   financeTransactionRelationships,
@@ -259,6 +261,16 @@ it("retires every version once and releases the survivor for relinking after ban
       });
     expect(await retire()).toBe(1);
     expect(await activeLinks(db, userId, [debit])).toEqual([]);
+    const historic = await db.select().from(financeRelationshipHistory);
+    expect(historic).toHaveLength(2);
+    expect(historic).toContainEqual(
+      expect.objectContaining({
+        id: prior.id,
+        retirementReason: "provider_removed",
+        retiredAt: expect.any(Date),
+      }),
+    );
+    expect(await db.select().from(financeMembershipHistory)).toHaveLength(2);
     const scope = { from: "2026-11-01", through: "2026-11-01", accountIds: [accountId] };
     await expect(readScopedFinanceLedger(db, userId, scope)).resolves.toMatchObject({
       state: "complete",

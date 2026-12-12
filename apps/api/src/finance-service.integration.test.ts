@@ -2496,7 +2496,13 @@ describe.sequential("finance service", () => {
       context,
     );
     const account = await service.createAccount(
-      { balance: 1500, institution: "Cash", name: "Wallet", provider: "manual" },
+      {
+        balance: 1500,
+        currencyCode: "USD",
+        institution: "Cash",
+        name: "Wallet",
+        provider: "manual",
+      },
       context,
     );
     const shopping = (await service.listCategories(userId)).find(
@@ -3809,7 +3815,13 @@ describe.sequential("finance service", () => {
       ),
     ).resolves.toMatchObject({ category: "Shopping", categoryConfidence: 0.5, needsReview: true });
     const imported = await service.createAccount(
-      { balance: null, institution: "PayPal", name: "PayPal export", provider: "paypal" },
+      {
+        balance: null,
+        currencyCode: "USD",
+        institution: "PayPal",
+        name: "PayPal export",
+        provider: "paypal",
+      },
       context,
     );
     expect(imported).toMatchObject({ balance: null, status: "needs_reauth" });
@@ -4835,10 +4847,10 @@ describe.sequential("finance service", () => {
     const account = await service.createAccount(
       {
         balance: 100,
+        currencyCode: "USD",
         institution: "Breakdown Bank",
         name: "Breakdown wallet",
         provider: "manual",
-        currencyCode: "USD",
       },
       context,
     );
@@ -6447,10 +6459,10 @@ describe.sequential("finance service", () => {
       ]),
     });
 
-    // A card awaiting re-authentication observes no purchases, so nothing is left out.
+    // A lost connection is never affirmative evidence that a payment became a refund.
     await observe("needs_reauth");
     await expect(service.listOverview(cardUser.id, "2026-07")).resolves.toMatchObject({
-      refundCreditsThisMonth: 300,
+      refundCreditsThisMonth: 0,
     });
     await expect(service.getBudgetStatus(cardUser.id, "2026-07")).resolves.toEqual([
       // The inactive card cannot verify settlement, and the receipt is not a linked refund.
@@ -6458,7 +6470,7 @@ describe.sequential("finance service", () => {
     ]);
   });
 
-  it("uses posted net spending, preserves refunds, and exposes complete ledger health and export data", async () => {
+  it("uses posted net spending, requires verified refund links, and exposes complete ledger health and export data", async () => {
     const [integrityUser] = await database.db
       .insert(users)
       .values({
@@ -6475,10 +6487,10 @@ describe.sequential("finance service", () => {
     const account = await service.createAccount(
       {
         balance: 1000,
+        currencyCode: "USD",
         institution: "Test bank",
         name: "Checking",
         provider: "manual",
-        currencyCode: "USD",
       },
       context,
     );
@@ -6533,8 +6545,8 @@ describe.sequential("finance service", () => {
     ]);
     await expect(service.listOverview(integrityId, "2026-07")).resolves.toMatchObject({
       pendingSpendThisMonth: 0,
-      refundCreditsThisMonth: 20,
-      spendingThisMonth: 80,
+      refundCreditsThisMonth: 0,
+      spendingThisMonth: 100,
     });
     await expect(service.getLedgerHealth(integrityId)).resolves.toMatchObject({
       balanceOnlyAccounts: 0,
@@ -7425,7 +7437,14 @@ describe.sequential("finance service", () => {
     const context = { principal: financePrincipal(userId), requestId: "budget-pace" };
     const service = createFinanceService({ db: database.db, now: () => now });
     const account = await service.createAccount(
-      { balance: 5_000, institution: "Bank", kind: "cash", name: "Checking", provider: "manual" },
+      {
+        balance: 5_000,
+        currencyCode: "USD",
+        institution: "Bank",
+        kind: "cash",
+        name: "Checking",
+        provider: "manual",
+      },
       context,
     );
     await reviewedCreateBudget(
@@ -8098,7 +8117,7 @@ describe.sequential("finance service", () => {
     if (!account) throw new Error("Amount-drift account was not created.");
     await database.db
       .update(financeAccounts)
-      .set({ ownershipType: "individual", ownershipShareBps: 10000 })
+      .set({ ownershipType: "individual", ownershipShareBps: 10_000 })
       .where(eq(financeAccounts.id, account.id));
     await service.syncPlaidAccount(account.id, context);
     const categories = await service.listCategories(owner.id);
@@ -10467,7 +10486,13 @@ describe.sequential("finance service", () => {
     const service = createFinanceService({ db: database.db, now: () => now });
     const userContext = { principal: financePrincipal(userId), requestId: "legacy-transfer-setup" };
     const account = await service.createAccount(
-      { balance: null, institution: "SoFi", name: "Checking", provider: "manual" },
+      {
+        balance: null,
+        currencyCode: "USD",
+        institution: "SoFi",
+        name: "Checking",
+        provider: "manual",
+      },
       userContext,
     );
     await database.db

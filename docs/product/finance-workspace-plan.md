@@ -106,7 +106,44 @@ aggregates. A joint account is not authority to disclose another person's record
 
 Budget automation prepares proposals for human approval, including reallocations of existing
 resources. New borrowing, reserve withdrawals, increased assumed income, or reduced protected
-priorities must remain explicit in those proposals. Monthly rollovers and different budget modes remain later product work.
+priorities must remain explicit in those proposals. Different budget modes remain later product
+work.
+
+### Monthly rollover
+
+Target: each month closes by the person's own settings, and every screen promises only what that
+close does. The settings, with their defaults:
+
+- Flexible spending lines start fresh each month (option: carry over).
+- Goal lines and monthly set-asides for yearly or quarterly bills carry over (option: start
+  fresh). A set-aside is a spending line marked `setAside`, not a name pattern.
+- Anything else left over goes to savings, or to a goal the person picks. A picked goal that is
+  gone or no longer active falls back to savings, and the close says so.
+- When a month runs over, lines give way lowest priority first: the buffer, then flexible lines,
+  then goal lines from low to high priority. Fixed bills, set-asides, debt payments and savings
+  without a goal never give way. "Protect goals" keeps goal lines out of it. Nothing is borrowed
+  from next month: overrun left uncovered is reported as uncovered. Spending in a category no line
+  budgets counts as overrun, listed in the close as "Unbudgeted spending".
+- A weekly check-in day (default Sunday) starts the weekly budget pace.
+
+Spending for a close uses the same basis as "Spent this month": the person's share, pending charges
+counted, refunds subtracted.
+
+Shipped in NOH-256 (not yet released): the settings are Finance workspace preferences
+(`financeRollover*`, `financeCheckInDay`) on iPhone Settings › Finances and
+`update_finance_settings`. `projectFinanceRollover` in `packages/domain` closes one month;
+`GET /v1/finances/budget/rollover?month=YYYY-MM` rebuilds closes on each read from the approved
+budget of each month (up to 12 months back, from the earliest one) and observed spending, and
+reports what carried into this month. Carry-in is added to a category's remaining amount in
+budget status (`get_finance_budget_status`) and on the iPhone Budget card and category page, which
+say how much carried over and from which month. The monthly maintenance assessment reports the
+settings and carried amounts instead of `carryover: none`. Pace weeks start on the check-in day.
+Limits today: closes are recomputed, not stored, so a later recategorization changes an earlier
+close; carry matches a line by its goal, else by its key, and carry with no matching line gives
+way first and then joins the leftover; within one category, spending fills bills, then flexible
+lines, then set-asides. Leftover "to savings" and carry are budget accounting only: nohmi does not
+move money. The category limit API (`/v1/finances/budgets/status`) does not include carry-in: the
+iPhone adds it from the rollover read, and the web budget view does not show it yet.
 
 ## 3. Current state and the completion gap
 
@@ -278,6 +315,54 @@ Provide useful basic recommendations without requiring market feeds. Specialist 
 or jurisdiction-sensitive advice requires separately researched applicability and is not an MVP
 promise. Correcting source evidence recomputes current projections; an issued review remains an
 immutable snapshot with a superseding review when necessary.
+
+### F8 — Glance: "Am I okay?"
+
+**Target.** A person can tell whether they are okay without opening Finances. Widgets (Mac first,
+iPhone later) and Siri read one small server answer per person. The verdict leads, words come
+before numbers, and no number is made up. When nohmi can't tell, it says so and why; it never sends
+an old figure as if it were current. The glance carries no account numbers and no list of charges.
+
+The contract is `financeGlanceSchema` in `packages/domain/src/finance/glance.ts`, served by
+`GET /v1/finances/glance` (`finances:read`, `Cache-Control: no-store`), the API client's
+`getFinanceGlance` and the read-only MCP tool `get_finance_glance`:
+
+| Field | Meaning |
+| --- | --- |
+| `state`, `headline` | `okay` "You’re okay", `heads_up` "Heads up", `cant_tell` "Can’t tell yet" or `not_set_up` "Set up Finances" |
+| `reason`, `reasonCode` | One plain line and its code: `okay`, `short_before_payday`, `no_payday`, `no_balance`, `no_spending_account`, `mixed_currency`, `reconnect_needed`, `syncing`, `not_set_up` |
+| `leftToSpend` | The Finances page's Safe to spend until the next payday, or the shortfall when the lowest balance before payday is negative; null whenever the state is not `okay` or `heads_up` |
+| `categories` | Up to four flexible lines from the current month's approved budget; spent counts pending charges and subtracts refunds |
+| `nextBill` | The next confirmed bill or subscription. When due by payday, covered is whether left-to-spend is not negative; after payday or without an amount it is null |
+| `openQuestions` | The Finance attention snapshot's active decisions waiting on the person |
+| `goal` | The highest-priority active Finance goal |
+| `computedAt`, `lastVerdictChange` | When the oldest spending balance behind it was read (a bank account's last sync, a manual account's last edit), and the last stored change of `state` |
+
+Rules:
+
+- Not set up means Finance onboarding is unfinished and no bank was ever connected.
+- Left to spend comes from the same basis as the Finances page's Safe to spend
+  (`getSafeToSpendBasis`): its spending accounts, manual ones included; the saved next payday,
+  else the earliest expected pay; and only active bills. When the forecast's lowest balance
+  through payday is not negative, left to spend equals Safe to spend and the glance is okay; below
+  zero it is the shortfall and a heads up. No payday, no spending account, a missing balance or
+  mixed currencies are can't tell.
+- A planning account whose bank connection failed in a way only reconnecting repairs
+  (`syncRecovery = "reconnect"`) makes the glance can't tell ("Chase needs you to sign in again")
+  with no amount. An account's own `needs_reauth` status is not enough, because a Plaid link that
+  has not finished uses it too. Any connected spending account whose sync is not current is also
+  can't tell ("syncing"), with no amount.
+- Categories follow the person's `financeGlanceCategoryIds` Finance setting (up to four of their own
+  flexible categories) when set, otherwise the largest flexible budgets. Essential and financial
+  category groups and subscriptions are fixed lines and never appear. Without an approved budget
+  for the month the list is empty.
+- Reading is not side-effect free: each read of `GET /v1/finances/glance` or the MCP tool
+  `get_finance_glance` stores the verdict in `finance_glance_verdicts`, and a different state
+  records the previous state and the change time in the same transaction. A later widget refresh push will key off that
+  change; no push is sent yet.
+
+**Shipped.** See the 2026-12-07 implementation log entry. The Mac widget, the iPhone widget, Siri,
+a settings screen for the category choice and the refresh push are not built.
 
 ## 5. Architecture and failure behavior
 

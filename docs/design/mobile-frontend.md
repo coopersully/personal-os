@@ -728,6 +728,15 @@ every account. In Settings the "Finance layout" group says the Spending view app
 that grouping and transaction layout apply on web and desktop, and the "Calendar layout" group says
 week start applies on iPhone too, to the Calendar week and to where the Spending week begins.
 
+Finance settings also hold the "Budget rollover" group (flexible spending, goal money and
+set-asides left over: Starts fresh or Carries over; everything else left over: Savings or one of
+the person's active goals; when a month runs over: Lowest priority gives way or Never touch goals)
+and the "Weekly check-in" day, which starts the weekly budget pace. Each choice autosaves silently
+like the other preferences; a failed save is one Sonner error and the Reload and review action,
+never inline copy. A leftover goal that is gone stays listed as "A goal that's gone · savings for
+now". How a month closes under these settings is in the
+[Finance workspace plan](../product/finance-workspace-plan.md#monthly-rollover).
+
 The period control offers Today, Week, Month and Custom. A visit opens on the saved
 default period unless a link names one; choosing another period lasts for the visit and is not
 saved. The week follows the account's "Week starts on" choice. Custom shows From and Through date
@@ -803,26 +812,51 @@ ask, are:
    `purposeCategoryId`, `notes`) in one Sonner toast with a ten-second Undo that restores every
    field it touched. A confirmed role sets the account's kind and overrides the provider subtype
    in the draft.
-4. About you, only when nohmi doesn't yet know where the person lives, who their money supports
+4. Missed accounts, only when a mailbox is connected: on opening,
+   `POST /v1/finances/setup/mail-accounts/scan` queues a background look through each connected
+   mailbox, or returns the one already running (or one that finished within the hour with the same
+   mailboxes). The request never searches Mail itself. While the look runs, the page reads
+   `GET /v1/finances/setup/mail-accounts` every four seconds and shows plain progress per mailbox
+   ("Looked through 340 of about 1,200 emails in iCloud Mail"; "Starting on Gmail…" before the first
+   page); finds appear as they arrive. Leaving and coming back shows the same look. Continue stays
+   available while it runs, with a hint that anything found waits on this page. The look covers the
+   last year: Gmail lists matches for statements and alerts or mail from a known bank's domain,
+   reads only From, Subject and Date for each (`format=metadata`), and opens a body only when the
+   sender's domain (or a parent) is a known bank; iCloud searches the inbox and archive by subject
+   and, fifteen domains at a time, by sender, reads envelopes, and opens bodies only for known
+   senders. Known banks are the reviewed list (large banks, card issuers and reviewed large credit
+   unions) plus the person's own linked banks by the website Plaid gave for them; a bank learned
+   that way counts only for that person. Marketing is ignored, and a forwarded statement never
+   counts because its sender isn't the bank (reading forwarded statements is a follow-up). Only
+   the institution, kind, last four digits, sender address and email reference are kept, never the
+   message or its subject. A find a linked account covers (same institution and last four, or no
+   digits to compare) is left out. Each card offers Link it (Plaid; a linked bank answers its own
+   find), Not mine and Closed; an answer is saved through
+   `POST /v1/finances/setup/mail-accounts/:id/answer` with one Sonner toast and a ten-second Undo
+   that takes the answer back. An answered find is never asked again; an unanswered one is asked
+   on the next visit. A mailbox that fails is named in one Sonner error ("Couldn’t look in Gmail.
+   Reconnect it in Settings.") while the others carry on; when every mailbox failed, or the look
+   couldn't start, one Sonner error and Try again or Skip. Setup never waits on Mail.
+5. About you, only when nohmi doesn't yet know where the person lives, who their money supports
    or their home: Where you live comes from the phone's home location and can be edited; Who your
    money supports is Just me, Me and a partner, or A family (which asks how many people);
    Your home is Rent, Own or Live with family. Pay, bills and balances come from accounts, so it
    doesn't ask them. Each answer can be skipped. Continue writes the location and household to the
    financial profile (`PATCH /v1/finances/profile`) and the home to the payroll profile
    (`PUT /v1/finances/profile`), in one Sonner toast with a ten-second Undo that restores both.
-5. Goals, only when there are none: "What are you saving for?" with Emergency fund, Pay off debt,
+6. Goals, only when there are none: "What are you saving for?" with Emergency fund, Pay off debt,
    Retirement, A home, A big trip, A car, A wedding and Add your own. Each pick needs an amount and
    takes an optional date; Save goals creates each through `POST /v1/finances/goals`, and Undo
    removes them. A linked retirement account is noted so nohmi doesn't suggest saving twice. After
    a partial failure, saving again adds only the goals not yet added.
-6. Keep in mind, only when there are no notes yet: tap-to-add suggestions and free text, saved as
+7. Keep in mind, only when there are no notes yet: tap-to-add suggestions and free text, saved as
    financial-profile notes that planning and the agent read. Undo restores the earlier notes.
 
    These three pages carry "Reading your history · N of 12 months" while the bank syncs, or "Your
    history · N of 12 months" once it is done, from the draft's `history.months`: the whole months
    between the earliest synced transaction and today, up to a year. Which of them appear is fixed
    when setup opens, so answering one doesn't remove it from the steps.
-7. Draft: "About $X left until <payday>", marked Draft, from `GET /v1/finances/setup/draft`: the
+8. Draft: "About $X left until <payday>", marked Draft, from `GET /v1/finances/setup/draft`: the
    synced checking balance less bills expected before the next regular payday. Only checking counts
    as spending money. Savings, money market, CD, HSA and bank vaults (Plaid "cash management" on a
    connection that also has checking) are reserves. A cash management account with no checking on
@@ -831,18 +865,66 @@ ask, are:
    no checking balance, no account nohmi can tell is spent from, or more than one currency, it says
    "Can't tell yet" and why.
    It lists the pay, bills and ignored transfers it used. Check these walks the steps below; Looks
-   right, skip saves nohmi's answers as they are and goes to the plan.
-8. Pay: one card per income source with its amount, cadence, Steady or Irregular and next payday;
+   right, skip saves nohmi's answers as they are and goes to How your budget works.
+9. Pay: one card per income source with its amount, cadence, Steady or Irregular and next payday;
    Yes, my pay or Not pay, and Fix amount or day.
-9. Bills: "N bills found. All correct?" Untick to remove; tap to fix the amount or next due date.
-10. Not spending: the transfers, card payments and refunds nohmi leaves out of spending. Correct
+10. Bills: "N bills found. All correct?" Untick to remove; tap to fix the amount or next due date.
+   The page appears whenever a bank is synced, with "No bills found yet." when there are none.
+   Add another one (a grey row with a chevron) searches the person's own settled spending from
+   linked accounts over the last year, one row per merchant with its latest charge. Tapping one asks
+   how often it repeats (every week, 2 weeks, month, 3 months or year) and shows the amount, the
+   next date, the category and how many earlier charges were found. Add bill calls
+   `POST /v1/finances/setup/draft/bills` with the charge and cadence; the server takes the amount
+   from the latest settled charge, steps the next date forward from it, and saves a bill the person
+   made (`source: user`, active). Earlier charges from the same merchant (merchant identity, or the
+   name without store and reference numbers) count as that bill in the budget split. A merchant that
+   is already a bill is refused; one the person removed is brought back instead of added twice. One
+   Sonner toast runs from "Adding …" to "Added … as a bill" with a ten-second Undo, which cancels the
+   bill again (`PATCH /v1/finances/recurring/:id`). Moving on saves the bills again with the new one.
+11. Not spending: the transfers, card payments and refunds nohmi leaves out of spending. Correct
    saves every pay and bill answer at once through `POST /v1/finances/setup/draft/confirm`.
-11. Your plan: Period Monthly (the only period plans support), flexible spending from the average
-   of up to three full months (fixable), and the Balanced style: bills first, then flexible
-   spending, the rest as a buffer. Approve creates and approves that monthly plan. Without steady
-   pay or a full month of spending, or when bills and spending exceed pay, Approve stays disabled
-   and the page says why. An existing plan is kept as it is.
-12. Notifications, on iPhone while they are off: Yes, tell me turns on Finance notifications and
+12. How your budget works: every dollar gets a job (pay = fixed + flexible + saving, the rest is a
+   buffer), then a row for each of the person's rollover settings, read from their Finance
+   preferences: flexible left over, goals, set-asides, everything else left over (savings or the
+   goal's name; a goal that's gone says it goes to savings for now), what gives way when a month
+   runs over, and the weekly check-in day. It never borrows from next month, and bills and
+   set-asides never cover an overspend. The page says each can be changed in Settings › Finances.
+   If the settings don't load, one Sonner error offers Try again and the rows are left out.
+13. Your budget for <month>: monthly, with flexible spending from the average of up to three full
+   months (fixable). Lines are grouped Fixed (confirmed bills, by category), Flexible (that amount
+   split by how the person spends in each category) and Goals; what carries over follows the
+   rollover settings. Each
+   active goal with a date gets what it needs each month to reach its target, highest priority
+   first, capped by what's left; the line's reason says when it's short. The rest is the buffer.
+   Every line carries its reason and group (`description`, `group` on the allocation).
+   Start with: This month or Next month; in the last seven days of a month Next month is chosen and
+   the page says why (`financeSetupBudgetStart`). The budget's `effectiveFrom` is that month, and
+   goals are paced from its first day. Bills every 3 months or once a year become a Fixed
+   "<name> set-aside" line (marked `setAside` on the allocation) of a third or a twelfth of the bill, with the amount and next due month
+   as its reason (`plan.setAsides` on the draft); their charges are left out of category bills so
+   they aren't counted twice, and a set-aside with no recent charge has no category rather than a
+   guessed one. Keep-in-mind presets change lines only by a stated rule, named in the reason:
+   "I overspend on food delivery" takes 10% off flexible Dining, Restaurants, Delivery, Takeout or
+   Fast food lines and moves it to goals or the buffer; "I forget yearly renewals" is named on
+   set-aside lines; "My income changes" makes the buffer's reason a cushion. Other notes, and
+   anything written in, change nothing. Without
+   steady pay or a full month of spending, when bills and spending exceed pay, or with no
+   categorized spending to split by, Looks good stays disabled and the page says why. An existing
+   budget is kept as it is.
+   Continue with Claude opens the person's own Claude (`claude.ai/new`) with a prompt to read their
+   finances through the nohmi connector and propose a budget with `create_finance_budget`, without
+   approving it. When the app returns to the front, setup reads the newest budget again. A proposed
+   budget created by an agent while onboarding is incomplete shows "It looks like you already made a
+   budget. Continue?" with its Fixed, Flexible and Goals totals; Start over sets it aside for
+   nohmi's draft.
+14. What nohmi can track for you: categorized lines are tracked from the charges nohmi sorts into
+   them, goals from the progress the person confirms, and a line with no category is flagged as one
+   nohmi can't follow. Approve budget creates and approves nohmi's draft, or approves the Claude
+   version as it is. Skip for now leaves the budget unapproved.
+15. What nohmi does: on its own it syncs charges and balances and sorts charges it's sure about; it
+   asks first for budget changes and new rules; it never moves money, pays bills or signs in to the
+   bank. Change opens Finances settings.
+16. Notifications, on iPhone while they are off: Yes, tell me turns on Finance notifications and
    iOS asks for permission.
 
 Finishing records any unanswered setup question as not known, marks display preferences reviewed

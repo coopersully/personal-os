@@ -4571,6 +4571,87 @@ describe.sequential("finance service", () => {
     await database.db.delete(users).where(eq(users.id, userId));
   });
 
+  it.each([
+    false,
+    true,
+  ])("retires a Plaid receipt requiring new consent (first retained read fails transiently %s)", async (transient) => {
+    const id = crypto.randomUUID();
+    await database.db.insert(users).values({
+      id,
+      displayName: "Reconnect",
+      email: `${id}@example.com`,
+      passwordHash: "unused",
+      planningTimezone: "UTC",
+    });
+    const principal = await signInForBank(financePrincipal(id));
+    const context = { principal, requestId: crypto.randomUUID() };
+    const authorization = await loadFinanceAuthorization({ db: database.db, ...context });
+    const input = {
+      intentId: await directIntent(principal),
+      institution: null,
+      publicToken: `public-token-${id}`,
+    };
+    let reads = 0,
+      exchanges = 0;
+    const plaid = createPlaidConnector({
+      clientId: "client",
+      environment: "sandbox",
+      secret: "secret",
+      fetch: async (input) => {
+        switch (new URL(String(input)).pathname) {
+          case "/item/public_token/exchange":
+            exchanges++;
+            return Response.json({ access_token: "secret-token", item_id: "unusable-item" });
+          case "/accounts/get":
+            reads++;
+            return transient && reads === 1
+              ? Response.json({ error_code: "RATE_LIMIT_EXCEEDED" }, { status: 429 })
+              : Response.json(
+                  { error_code: "ITEM_LOGIN_REQUIRED", error_message: "sensitive" },
+                  { status: 400 },
+                );
+          default:
+            return Response.json({}, { status: 404 });
+        }
+      },
+    });
+    const runtime = () =>
+      createFinanceService({ db: database.db, now: () => now, encryptionKey: key, plaid });
+    if (transient) {
+      await expect(runtime().exchangePlaidToken(input, context)).rejects.toMatchObject({
+        details: { recovery: "complete_connection" },
+      });
+      expect(await runtime().listRecoverableFinanceConnections(id)).toHaveLength(1);
+    }
+    const restart = {
+      code: "conflict",
+      details: { connectionId: input.intentId, recovery: "restart_connection" },
+    };
+    await expect(
+      transient
+        ? runtime().completeFinanceAccountConnection(input.intentId, authorization)
+        : runtime().exchangePlaidToken(input, context),
+    ).rejects.toMatchObject(restart);
+    await expect(runtime().exchangePlaidToken(input, context)).rejects.toMatchObject(restart);
+    await expect(
+      runtime().completeFinanceAccountConnection(input.intentId, authorization),
+    ).rejects.toMatchObject(restart);
+    const row = await database.db.query.financeAccountConnections.findFirst({
+      where: eq(financeAccountConnections.id, input.intentId),
+    });
+    expect(row).toMatchObject({
+      status: "needs_reauth",
+      externalHandoffExpiresAt: null,
+      encryptedHandoffState: null,
+      lastError: { code: "plaid_authorization_failed", retryable: false },
+    });
+    expect(JSON.stringify(row)).not.toContain("sensitive");
+    expect(await runtime().listRecoverableFinanceConnections(id)).toEqual([]);
+    expect(exchanges).toBe(1);
+    expect(reads).toBe(transient ? 2 : 1);
+    await database.db.delete(users).where(eq(users.id, id));
+  });
+
   it("disposes of duplicates and recovers retained direct Plaid exchanges without repeating consent", async () => {
     const ownerId = crypto.randomUUID();
     await database.db.insert(users).values({
@@ -4648,6 +4729,19 @@ describe.sequential("finance service", () => {
       .where(eq(financeAccountConnections.userId, ownerId));
     const duplicateReceipt = retained.find((row) => row.status === "failed");
     if (!duplicateReceipt) throw new Error("Missing terminal duplicate receipt");
+    await expect(
+      service.exchangePlaidToken(
+        { intentId: duplicateReceipt.id, publicToken: "duplicate", institution: null },
+        context,
+      ),
+    ).rejects.toMatchObject({
+      code: "conflict",
+      details: {
+        reason: "duplicate_bank_accounts",
+        recovery: "review_existing_accounts",
+        connectionId: duplicateReceipt.id,
+      },
+    });
     expect(duplicateReceipt.encryptedHandoffState).toBeNull();
     expect(JSON.stringify(duplicate)).not.toContain("access-duplicate");
     const outsider = await loadFinanceAuthorization({

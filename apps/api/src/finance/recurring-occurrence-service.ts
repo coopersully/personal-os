@@ -34,6 +34,7 @@ import { readCashflowActuals } from "./balance-basis-service.js";
 import { executeFinanceIdempotently, type FinanceMutationContext } from "./context.js";
 import { requirePlanningConfirmation } from "./planning-evidence-service.js";
 import { type CashflowTransaction, cashflowResult } from "./recurring-schedule-service.js";
+import { scheduleTermsRevision } from "./schedule-revision.js";
 
 type Executor = Database | CashflowTransaction;
 export function matchEventValue(
@@ -207,7 +208,7 @@ export function createFinanceRecurringOccurrenceService({
           source: { kind: source.kind, id: source.row.id },
           reason: "unconfirmed_schedule",
         });
-      else if (sourceVersions[0]?.sourceRevision !== source.row.revision)
+      else if (sourceVersions[0]?.sourceRevision !== scheduleTermsRevision(source.row))
         result.unavailableSources.push({
           source: { kind: source.kind, id: source.row.id },
           reason: "source_changed",
@@ -228,7 +229,7 @@ export function createFinanceRecurringOccurrenceService({
       const successor = versions.find((row) => row.supersedesId === version.id);
       const sourceValid =
         ["active", "needs_review"].includes(current.status) &&
-        siblings[0]?.sourceRevision === current.revision;
+        siblings[0]?.sourceRevision === scheduleTermsRevision(current);
       const interval = (date: string) =>
         sourceValid &&
         date >= version.effectiveFrom &&

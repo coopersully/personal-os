@@ -44,6 +44,7 @@ import {
 } from "./context.js";
 import { normalizedMerchant, titleCaseMerchant } from "./merchant-identity.js";
 import { appendFinanceProfile } from "./profile-writer.js";
+import { carrySchedule } from "./schedule-revision.js";
 
 type Reader = Database | FinanceTransaction;
 const spendingWindowDays = 130;
@@ -651,6 +652,11 @@ export function createFinanceSetupDraftService({ db, now }: { db: Database; now:
                 source: "user",
                 ...review,
                 status: decision.keep ? "active" : "paused",
+                scheduleCarry: carrySchedule(before, {
+                  status: decision.keep ? "active" : "paused",
+                  expectedAmount: decision.amountCents ?? before.expectedAmount,
+                  nextExpectedDate: decision.nextDate ?? before.nextExpectedDate,
+                }),
                 ...(decision.amountCents !== undefined
                   ? {
                       expectedAmount: decision.amountCents,
@@ -727,6 +733,11 @@ export function createFinanceSetupDraftService({ db, now }: { db: Database; now:
               .set({
                 source: "user",
                 status: decision.keep ? "active" : "cancelled",
+                scheduleCarry: carrySchedule(before, {
+                  status: decision.keep ? "active" : "cancelled",
+                  expectedAmount: decision.amountCents ?? before.expectedAmount,
+                  nextExpectedDate: decision.nextDate ?? before.nextExpectedDate,
+                }),
                 ...(decision.amountCents !== undefined
                   ? { expectedAmount: decision.amountCents }
                   : {}),

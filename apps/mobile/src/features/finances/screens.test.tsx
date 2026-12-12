@@ -30,6 +30,7 @@ import { withSourceMessages } from "./conversation";
 import { FinanceConversationReference } from "./conversation-reference";
 import { FinanceTransactionScreen } from "./details";
 import { InstitutionLogo } from "./institution-logo";
+import { onboardingFixture } from "./onboarding-fixture";
 import { FinanceOverviewScreen } from "./overview";
 import { FinancePlanScreen } from "./plan";
 import { FinanceSpendingScreen, Transactions } from "./spending";
@@ -86,6 +87,7 @@ const h = vi.hoisted(() => ({
   info: vi.fn(),
   loading: vi.fn(() => "save"),
   api: {
+    getFinanceOnboarding: vi.fn(),
     getTodayDashboard: vi.fn(),
     getDailyBrief: vi.fn().mockResolvedValue({ capacity: { availableMinutes: 120 } }),
     listGoals: vi.fn().mockResolvedValue([]),
@@ -364,6 +366,7 @@ function mount(node: ReactNode) {
   return { ...view, client };
 }
 beforeEach(() => {
+  h.api.getFinanceOnboarding.mockResolvedValue(onboardingFixture());
   vi.clearAllMocks();
   const date = () => localDateToIso(localDateAt(new Date(), h.timezone ?? "UTC"));
   h.api.getTodayDashboard.mockImplementation(async () =>

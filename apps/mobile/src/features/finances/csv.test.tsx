@@ -6,6 +6,7 @@ import type { PropsWithChildren, ReactNode } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { previewCsv } from "./csv-import";
 import { pickCsv, shareCsv } from "./finance-files";
+import { onboardingFixture } from "./onboarding-fixture";
 import { Transactions } from "./spending";
 import { collectTransactions, exportLimit, transactionsCsv } from "./transaction-csv";
 import { ExportTransactions } from "./transaction-export";
@@ -48,6 +49,7 @@ const h = vi.hoisted(() => ({
     existing: new Set<string>(),
   },
   api: {
+    getFinanceOnboarding: vi.fn(),
     listFinanceAccounts: vi.fn(),
     listFinanceTransactions: vi.fn(),
     listFinanceSpendingTransactions: vi.fn(),
@@ -282,6 +284,7 @@ async function choose(label = "Choose a CSV file") {
 beforeEach(() => {
   vi.clearAllMocks();
   for (const mock of Object.values(h.api)) mock.mockReset();
+  h.api.getFinanceOnboarding.mockResolvedValue(onboardingFixture());
   h.api.previewFinanceImport.mockResolvedValue({
     importable: 3,
     duplicates: 0,
@@ -946,4 +949,12 @@ it("sends one import for a double tap", async () => {
   await act(async () => release(completed({ imported: 3, skipped: 0 })));
   await waitFor(() => expect(h.success).toHaveBeenCalledTimes(1));
   expect(h.api.importFinanceTransactions).toHaveBeenCalledTimes(1);
+});
+
+it("honors hidden manual entry on a direct import link", async () => {
+  h.api.getFinanceOnboarding.mockResolvedValue(onboardingFixture("hide"));
+  h.params = { accountId: venmo.id };
+  mount(<FinanceTransactionImport />);
+  await screen.findByText(/Manual entry is hidden/);
+  expect(screen.queryByRole("button", { name: "Choose a CSV file" })).toBeNull();
 });

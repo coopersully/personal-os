@@ -7,6 +7,7 @@ import { ConnectBank } from "./bank-link";
 import { csvFed } from "./csv-import";
 import { useFinanceRead } from "./data";
 import { InstitutionLogo } from "./institution-logo";
+import { useManualCreation } from "./manual-creation";
 import { formatMoney } from "./presentation";
 import {
   Card,
@@ -18,7 +19,7 @@ import {
   Segments,
 } from "./ui";
 
-function AccountList() {
+function AccountList({ canAddAccount }: { canAddAccount: boolean }) {
   const [tab, setTab] = useState<"Cash" | "Investments" | "Debt" | "Other">("Cash");
   const { accountSearch = "" } = useLocalSearchParams<{ accountSearch?: string }>();
   const search = accountSearch.trim();
@@ -91,18 +92,21 @@ function AccountList() {
         )}
       </ReadState>
       <ConnectBank />
-      <View style={{ height: 80 }} />
+      {canAddAccount && <View style={{ height: 80 }} />}
     </FinanceScreen>
   );
 }
 export function FinanceAccountsScreen() {
+  const { canAddAccount } = useManualCreation();
   return (
     <View style={{ flex: 1 }}>
-      <AccountList />
-      <FinanceFloatingAdd
-        label="Add account"
-        onPress={() => router.push("/finance-account-edit")}
-      />
+      <AccountList canAddAccount={canAddAccount} />
+      {canAddAccount && (
+        <FinanceFloatingAdd
+          label="Add account"
+          onPress={() => router.push("/finance-account-edit")}
+        />
+      )}
     </View>
   );
 }

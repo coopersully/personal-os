@@ -5,6 +5,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import type { PropsWithChildren, ReactNode } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { FinanceAccountScreen, FinanceTransactionScreen } from "./details";
+import { onboardingFixture } from "./onboarding-fixture";
 import { FinanceSpendingScreen, Transactions } from "./spending";
 import { FinanceTransactionEditor } from "./transaction-editor";
 
@@ -39,6 +40,7 @@ const h = vi.hoisted(() => ({
   info: vi.fn(),
   loading: vi.fn(() => "feedback"),
   api: {
+    getFinanceOnboarding: vi.fn(),
     listFinanceAccounts: vi.fn(),
     recoverFinanceCreation: vi.fn(),
     listFinanceTransactions: vi.fn(),
@@ -295,6 +297,7 @@ beforeEach(() => {
   localStorage.clear();
   vi.clearAllMocks();
   for (const mock of Object.values(h.api)) mock.mockReset();
+  h.api.getFinanceOnboarding.mockResolvedValue(onboardingFixture());
   h.owner = "owner-a";
   h.api.recoverFinanceCreation.mockResolvedValue({ state: "unknown" });
   h.timezone = "America/New_York";
@@ -321,7 +324,7 @@ afterEach(cleanup);
 it("opens the new transaction form from Summary, the Transactions action row and a manual account", async () => {
   // Summary offers Add as a command above its content, while the spending read is still loading.
   const summary = mount(<FinanceSpendingScreen />);
-  const first = screen.getByRole("button", { name: "Add transaction" });
+  const first = await screen.findByRole("button", { name: "Add transaction" });
   expect(first.querySelector('[data-icon="add"]')).toBeNull();
   fireEvent.click(first);
   expect(h.push).toHaveBeenLastCalledWith("/finance-transaction-edit");
@@ -348,12 +351,12 @@ it("opens the new transaction form from Summary, the Transactions action row and
   });
 });
 
-it("keeps Add on Transactions when the spending period cannot be read", () => {
+it("keeps Add on Transactions when the spending period cannot be read", async () => {
   h.timezone = undefined;
   h.params = { mode: "Transactions" };
   mount(<FinanceSpendingScreen />);
   expect(screen.queryByRole("button", { name: "Select transactions" })).toBeNull();
-  press("Add transaction");
+  await chooseLoaded("Add transaction");
   expect(h.push).toHaveBeenCalledWith("/finance-transaction-edit");
 });
 
@@ -686,7 +689,8 @@ it("reports a stale revision when saving an edit and keeps the draft", async () 
 const dateLabel = "Date (ISO date/time)";
 const synced = { ...transaction, accountId: linked.id };
 
-it("corrects the date of a manual transaction against the revision it was opened with", async () => {
+it("corrects a manual transaction by revision even when manual creation is hidden", async () => {
+  h.api.getFinanceOnboarding.mockResolvedValue(onboardingFixture("hide"));
   h.params = { id: transaction.id };
   h.api.updateFinanceTransaction.mockResolvedValue({ ...transaction, date: "2026-11-02" });
   mount(<FinanceTransactionEditor />);
@@ -2118,4 +2122,28 @@ it("requires a transaction ID even when the response says applied", async () => 
   expect(localStorage.length).toBe(1);
   expect(screen.getByLabelText("Merchant")).toHaveValue("  Corner bakery ");
   expectNoInlineResult();
+});
+
+it("hides new transactions on both Spending views and on a direct link when automation is connected", async () => {
+  h.api.getFinanceOnboarding.mockResolvedValue(onboardingFixture("auto", 1));
+  for (const mode of ["Transactions", "Summary"]) {
+    h.params = { mode };
+    const view = mount(<FinanceSpendingScreen />);
+    await waitFor(() => expect(h.api.getWorkspaceSettings).toHaveBeenCalled());
+    if (mode === "Transactions") await screen.findByRole("button", { name: "Select transactions" });
+    else await screen.findByText("Check a statement");
+    expect(screen.queryByRole("button", { name: "Add transaction" })).toBeNull();
+    view.unmount();
+  }
+  h.params = { accountId: account.id };
+  mount(<FinanceTransactionEditor />);
+  await screen.findByText(/Manual entry is hidden/);
+  expect(screen.queryByLabelText("Merchant")).toBeNull();
+});
+
+it("requires workspace access before recording a transaction", async () => {
+  h.api.getFinanceOnboarding.mockResolvedValue({ ...onboardingFixture("show"), completedAt: null });
+  mount(<FinanceTransactionEditor />);
+  await screen.findByText(/Finish setting up Finances/);
+  expect(screen.queryByLabelText("Merchant")).toBeNull();
 });

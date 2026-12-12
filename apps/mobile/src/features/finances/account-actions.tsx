@@ -10,6 +10,7 @@ import type { RowAction } from "../../components/row-action-button";
 import { useTheme } from "../../theme";
 import { isCsvProvider } from "./csv-import";
 import { useFinance } from "./data";
+import { useManualCreation } from "./manual-creation";
 import { confirmedRejection, trackingStopped } from "./mutations";
 
 /** Top-right account actions: edit, provider sync, duplicate review and stop tracking. */
@@ -23,6 +24,7 @@ export function AccountActions({
   const t = useTheme();
   const { api, owner } = useFinance();
   const client = useQueryClient();
+  const { canAddTransaction } = useManualCreation();
   const [pending, setPending] = useState(false);
   const busy = useRef(false);
   const disconnectKey = useRef<string | null>(null);
@@ -103,7 +105,7 @@ export function AccountActions({
       onPress: () => router.push({ pathname: "/finance-account-edit", params: { id: account.id } }),
     },
   ];
-  if (account.provider === "manual")
+  if (canAddTransaction && account.provider === "manual")
     actions.push({
       id: "add-transaction",
       label: "Add transaction",
@@ -112,7 +114,7 @@ export function AccountActions({
       onPress: () =>
         router.push({ pathname: "/finance-transaction-edit", params: { accountId: account.id } }),
     });
-  if (isCsvProvider(account.provider))
+  if (canAddTransaction && isCsvProvider(account.provider))
     actions.push({
       id: "import",
       label: "Import CSV",

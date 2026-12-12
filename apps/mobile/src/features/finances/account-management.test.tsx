@@ -8,6 +8,7 @@ import { FinanceAccountDuplicate } from "./account-duplicate";
 import { FinanceAccountEditor } from "./account-editor";
 import { FinanceAccountsScreen } from "./accounts";
 import { FinanceAccountScreen } from "./details";
+import { onboardingFixture } from "./onboarding-fixture";
 
 vi.mock("expo-crypto", () => ({
   randomUUID: () => crypto.randomUUID(),
@@ -44,6 +45,7 @@ const h = vi.hoisted(() => ({
   info: vi.fn(),
   loading: vi.fn(() => "feedback"),
   api: {
+    getFinanceOnboarding: vi.fn(),
     listFinanceAccounts: vi.fn(),
     recoverFinanceCreation: vi.fn(),
     listFinanceTransactions: vi.fn(),
@@ -248,6 +250,7 @@ beforeEach(() => {
   markers.clear();
   vi.clearAllMocks();
   for (const mock of Object.values(h.api)) mock.mockReset();
+  h.api.getFinanceOnboarding.mockResolvedValue(onboardingFixture());
   h.owner = "owner-a";
   h.api.recoverFinanceCreation.mockResolvedValue({ state: "unknown" });
   h.params = {};
@@ -1590,4 +1593,79 @@ it("requires a fresh decision before adding the current draft after the earlier 
     expectedOwnerId: "owner-a",
   });
   expect(h.api.createFinanceAccount.mock.calls[1][0].idempotencyKey).not.toBe(key);
+});
+
+it.each([
+  ["show", 0, true],
+  ["show", 1, true],
+  ["auto", 0, true],
+  ["auto", 1, false],
+  ["hide", 0, false],
+  ["hide", 1, false],
+] as const)("honors %s manual entry with %i connections across accounts and actions", async (visibility, count, visible) => {
+  h.api.getFinanceOnboarding.mockResolvedValue(onboardingFixture(visibility, count));
+  const tab = mount(<FinanceAccountsScreen />);
+  expect(screen.queryByRole("button", { name: "Add account" })).toBeNull();
+  await screen.findByRole("button", { name: /Everyday checking/ });
+  expect(Boolean(screen.queryByRole("button", { name: "Add account" }))).toBe(visible);
+  tab.unmount();
+  for (const [provider, action] of [
+    ["manual", "Add transaction"],
+    ["venmo", "Import CSV"],
+  ] as const) {
+    h.params = { id: manual.id };
+    h.api.listFinanceAccounts.mockResolvedValue(accounts([{ ...manual, provider }]));
+    const view = mount(<FinanceAccountScreen />);
+    await screen.findByRole("button", { name: "Edit account" });
+    if (visible) await screen.findByRole("button", { name: action });
+    else expect(screen.queryByRole("button", { name: action })).toBeNull();
+    view.unmount();
+  }
+});
+
+it("blocks direct manual creation when hidden without blocking edits of existing accounts", async () => {
+  h.api.getFinanceOnboarding.mockResolvedValue(onboardingFixture("hide"));
+  const view = mount(<FinanceAccountEditor />);
+  await screen.findByText(/Manual entry is hidden/);
+  expect(screen.queryByLabelText("Name")).toBeNull();
+  view.unmount();
+  h.params = { id: manual.id };
+  mount(<FinanceAccountEditor />);
+  await screen.findByLabelText("Name");
+  type("Name", "Edited");
+  expect(screen.getByRole("button", { name: "Save changes" })).toBeEnabled();
+});
+
+it("offers retry instead of creating on a failed visibility read", async () => {
+  h.api.getFinanceOnboarding.mockRejectedValueOnce(new Error("offline"));
+  mount(<FinanceAccountEditor />);
+  fireEvent.click(await screen.findByRole("button", { name: "Retry loading" }));
+  await screen.findByLabelText("Name");
+});
+
+it("keeps an open manual account draft through a failed visibility refresh, but closes new entry", async () => {
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false, gcTime: Infinity } },
+  });
+  const view = render(
+    <QueryClientProvider client={client}>
+      <FinanceAccountEditor />
+    </QueryClientProvider>,
+  );
+  await screen.findByLabelText("Name");
+  type("Name", "Family fund");
+  h.api.getFinanceOnboarding.mockRejectedValue(new Error("offline"));
+  await act(async () => {
+    await client.invalidateQueries({ queryKey: ["finances", h.owner, "onboarding"] });
+  });
+  await waitFor(() => expect(h.error).toHaveBeenCalled());
+  expect(screen.getByLabelText("Name")).toHaveValue("Family fund");
+  view.unmount();
+  render(
+    <QueryClientProvider client={client}>
+      <FinanceAccountEditor />
+    </QueryClientProvider>,
+  );
+  await screen.findByRole("button", { name: "Retry loading" });
+  expect(screen.queryByLabelText("Name")).toBeNull();
 });

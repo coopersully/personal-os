@@ -6,6 +6,7 @@ import type { PropsWithChildren, ReactNode } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { FinanceAccountsScreen } from "./accounts";
 import { FinanceAccountScreen } from "./details";
+import { onboardingFixture } from "./onboarding-fixture";
 
 vi.mock("expo-crypto", () => ({ randomUUID: () => crypto.randomUUID() }));
 vi.mock("react", async () => {
@@ -40,6 +41,7 @@ const h = vi.hoisted(() => ({
   info: vi.fn(),
   loading: vi.fn(() => "feedback"),
   api: {
+    getFinanceOnboarding: vi.fn(),
     listFinanceAccounts: vi.fn(),
     listFinanceTransactions: vi.fn(),
     listRecoverableFinanceConnections: vi.fn(),
@@ -246,6 +248,7 @@ async function finishLink(result: "success" | "cancel" | "error") {
 beforeEach(() => {
   vi.clearAllMocks();
   for (const mock of Object.values(h.api)) mock.mockReset();
+  h.api.getFinanceOnboarding.mockResolvedValue(onboardingFixture());
   h.owner = "owner-a";
   h.platform = "ios";
   h.params = {};

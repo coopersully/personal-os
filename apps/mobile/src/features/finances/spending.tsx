@@ -20,6 +20,7 @@ import { SettingsAccentProvider } from "../../components/settings-accent";
 import { radius, spacing, useTheme, workspaceColor } from "../../theme";
 import { categoryIcon, categoryLabel } from "./category-presentation";
 import { useFinance, useFinanceRead } from "./data";
+import { useManualCreation } from "./manual-creation";
 import { financeLabel, formatLocalDate, formatMoney, recordAmount } from "./presentation";
 import { SpendingChart } from "./spending-chart";
 import { readSpendingOrigin, spendingBasisLine, useSpendingPreferences } from "./spending-data";
@@ -522,9 +523,10 @@ function SpendingVisit({ origin }: { origin: FinanceSpendingQuery | null }) {
             },
           })
       : undefined;
-  const add = () => router.push("/finance-transaction-edit");
+  const { canAddTransaction } = useManualCreation();
+  const add = canAddTransaction ? () => router.push("/finance-transaction-edit") : undefined;
   // Adding needs nothing from the spending read, so it stays reachable while that loads or fails.
-  const addAction = (
+  const addAction = add && (
     <SettingsAccentProvider workspace="finances">
       <Actions inset={false}>
         <Action label="Add" accessibilityLabel="Add transaction" onPress={add} />

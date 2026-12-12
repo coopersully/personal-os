@@ -15,6 +15,7 @@ import { spacing, useTheme } from "../../theme";
 import { type CreationChoice, useFinanceCreation } from "./creation-intent";
 import { type CsvProvider, csvFed, csvProviders } from "./csv-import";
 import { useFinance, useFinanceRead } from "./data";
+import { ManualCreationGate } from "./manual-creation";
 import { confirmedRejection, parseBalance } from "./mutations";
 import { Card, Copy, FinanceRow, FinanceScreen, ReadState } from "./ui";
 
@@ -333,8 +334,12 @@ export function FinanceAccountEditor() {
         <FinanceScreen title="Account">
           <Copy secondary>This account is unavailable.</Copy>
         </FinanceScreen>
-      ) : (
+      ) : record ? (
         <AccountForm key={JSON.stringify([owner, id])} record={record} />
+      ) : (
+        <ManualCreationGate account>
+          <AccountForm key={owner} record={null} />
+        </ManualCreationGate>
       )}
     </ReadState>
   );

@@ -15,6 +15,7 @@ import {
 } from "./csv-import";
 import { useFinance, useFinanceRead } from "./data";
 import { pickCsv } from "./finance-files";
+import { ManualCreationGate } from "./manual-creation";
 import { formatMoney } from "./presentation";
 import { Card, Copy, FinanceRow, FinanceScreen, ReadState, Section } from "./ui";
 
@@ -199,6 +200,15 @@ function ImportForm(props: {
 
 /** Imports a PayPal, Venmo or Zelle CSV export into the account named by `accountId`. */
 export function FinanceTransactionImport() {
+  const { owner } = useFinance();
+  return (
+    <ManualCreationGate>
+      <ImportAccount key={owner} />
+    </ManualCreationGate>
+  );
+}
+
+function ImportAccount() {
   const { accountId } = useLocalSearchParams<{ accountId?: string }>();
   const query = useFinanceRead(["accounts"], (api) => api.listFinanceAccounts());
   const settled = useSettled(query);

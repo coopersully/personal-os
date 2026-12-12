@@ -7,6 +7,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import FinanceLayout from "../../app/(workspaces)/finances/_layout";
 import { FinanceAssistantScreen } from "./assistant";
 import { Conversation } from "./conversation";
+import { onboardingFixture } from "./onboarding-fixture";
 import { FinanceSpendingScreen } from "./spending";
 import {
   binLabel,
@@ -51,6 +52,7 @@ const h = vi.hoisted(() => ({
   focused: true,
   tabs: vi.fn(),
   api: {
+    getFinanceOnboarding: vi.fn(),
     getWorkspaceSettings: vi.fn(),
     getFinanceSpending: vi.fn(),
     listFinanceAccounts: vi.fn(),
@@ -327,6 +329,7 @@ function expectNoInlineResult() {
 }
 
 beforeEach(() => {
+  h.api.getFinanceOnboarding.mockResolvedValue(onboardingFixture());
   vi.clearAllMocks();
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(NOW);
@@ -688,7 +691,7 @@ it("does not read spending before the saved preferences are known, or after they
   expect(screen.getByRole("progressbar", { name: "Loading finance data" })).toBeVisible();
   expect(h.api.getFinanceSpending).not.toHaveBeenCalled();
   // Adding a transaction never depends on this read.
-  expect(screen.getByRole("button", { name: "Add transaction" })).toBeVisible();
+  expect(await screen.findByRole("button", { name: "Add transaction" })).toBeVisible();
   await act(async () => release({ workspace: "finances", revision: 1, preferences: {} }));
   await screen.findByText("Your share · pending included · refunds subtracted");
   first.unmount();

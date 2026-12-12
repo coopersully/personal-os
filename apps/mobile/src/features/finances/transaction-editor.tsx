@@ -17,6 +17,7 @@ import { CategoryCreate } from "./category-create";
 import { categoryIcon, categoryLabel } from "./category-presentation";
 import { CurrentTransaction } from "./current-transaction";
 import { useFinance, useFinanceRead } from "./data";
+import { ManualCreationGate } from "./manual-creation";
 import { appliedTransaction, confirmedRejection } from "./mutations";
 import { activeAllocations } from "./splits";
 import { TransactionCreateForm } from "./transaction-new";
@@ -328,7 +329,9 @@ export function FinanceTransactionEditor() {
           ) : null}
         </ReadState>
       ) : (
-        <TransactionCreateForm key={owner} accountId={accountId} />
+        <ManualCreationGate>
+          <TransactionCreateForm key={owner} accountId={accountId} />
+        </ManualCreationGate>
       )}
       <AppToaster editor />
     </View>

@@ -840,6 +840,45 @@ describe.sequential("Finance setup draft", () => {
     expect(bills).toHaveLength(2);
   });
 
+  it("confirms one job without turning an undecided deposit into a permanent rejection", async () => {
+    const f = await fixture();
+    const [another] = await database.db
+      .insert(financeIncomeStreams)
+      .values({
+        ...f.stream,
+        id: crypto.randomUUID(),
+        payer: "CHECK",
+        displayName: "Other deposit",
+        confidence: 4000,
+      })
+      .returning();
+    const deferred = required(another);
+    const first = await f.service.getFinanceSetupDraft(f.owner.id);
+    const { draft } = await f.service.confirmFinanceSetupDraft(
+      {
+        reviewRevision: first.reviewRevision,
+        idempotencyKey: crypto.randomUUID(),
+        pay: [
+          { id: f.stream.id, revision: 1, keep: true },
+          { id: deferred.id, revision: 1, keep: null },
+        ],
+        payReview: {},
+        bills: [],
+      },
+      f.context,
+    );
+    expect(draft.pay.find((item) => item.id === deferred.id)).toMatchObject({
+      reviewed: false,
+      revision: 1,
+    });
+    expect(draft.plan.incomeMonthlyCents).toBe(433333);
+    expect(
+      await database.db.query.financeIncomeStreams.findFirst({
+        where: eq(financeIncomeStreams.id, deferred.id),
+      }),
+    ).toEqual(deferred);
+  });
+
   it("binds setup goal progress to the reviewed version and rechecks before approval", async () => {
     const f = await fixture();
     const db = database.db;

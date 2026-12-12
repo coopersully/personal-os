@@ -327,6 +327,15 @@ export function FinanceSetupFlow({ payOnly = false }: { payOnly?: boolean } = {}
       ...(source.reviewRevision ? { reviewRevision: source.reviewRevision } : {}),
       pay: payReview
         ? payRows.map((row) => {
+            if (
+              !pay[row.id] &&
+              !row.reviewed &&
+              !ending.has(row.id) &&
+              row.id !== transition?.currentId &&
+              row.id !== transition?.previousId &&
+              row.id !== payReview.unlinkId
+            )
+              return { id: row.id, revision: row.revision, keep: null };
             const decision = pay[row.id] ?? {
               keep: row.status === "active" && row.reviewed === true,
             };

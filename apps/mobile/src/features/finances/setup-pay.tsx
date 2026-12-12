@@ -449,8 +449,7 @@ export function SetupPayReview({
       )}
       <Question title="Which deposits are regular pay now?">
         <Hint>
-          Only confirmed pay counts toward the estimate. Past pay and other deposits stay in your
-          history.
+          Only confirmed pay counts toward the estimate. You can review undecided deposits later.
         </Hint>
         {invalidCalendar && (
           <Hint>Use Fix amount or day to enter both monthly paydays and a matching next date.</Hint>

@@ -8,7 +8,13 @@ export const FINANCE_OPEN_SYNC_MIN_INTERVAL_MS = 60_000;
  */
 export const FINANCE_OPEN_SYNC_REFRESH_DELAY_MS = 90_000;
 
-const lastRequestByOwner = new Map<string, number>();
+// The request and its deadline outlive a screen. Only mounted screens receive the refresh.
+type OwnerSync = {
+  lastRequest?: number;
+  timer?: ReturnType<typeof setTimeout>;
+  listeners: Set<() => void>;
+};
+const owners = new Map<string, OwnerSync>();
 
 /**
  * Asks the API to sync the owner's stale Plaid Items when Finances opens or regains focus, then
@@ -22,45 +28,45 @@ export function createFinanceOpenSync(options: {
   now?: () => number;
 }) {
   const now = options.now ?? Date.now;
-  let timer: ReturnType<typeof setTimeout> | undefined;
+  const state: OwnerSync = owners.get(options.owner) ?? { listeners: new Set() };
+  owners.set(options.owner, state);
   let disposed = false;
+
+  async function request(at: number) {
+    try {
+      const result = await options.request();
+      if (!result || financeSyncPending(result) === 0 || state.timer !== undefined) return;
+      state.timer = setTimeout(() => {
+        delete state.timer;
+        for (const refresh of state.listeners) refresh();
+      }, FINANCE_OPEN_SYNC_REFRESH_DELAY_MS);
+    } catch {
+      if (state.lastRequest === at) delete state.lastRequest;
+    }
+  }
+
   return {
     trigger() {
       if (disposed) return;
+      state.listeners.add(options.refresh);
       const at = now();
-      const last = lastRequestByOwner.get(options.owner);
-      if (last !== undefined && at - last < FINANCE_OPEN_SYNC_MIN_INTERVAL_MS) return;
-      lastRequestByOwner.set(options.owner, at);
-      let pending: Promise<FinanceSyncRequestResult>;
-      try {
-        pending = options.request();
-      } catch (error) {
-        // A request that throws before returning a promise is handled like a rejected one.
-        pending = Promise.reject(error);
-      }
-      pending.then(
-        (result) => {
-          if (disposed || !result || financeSyncPending(result) === 0) return;
-          clearTimeout(timer);
-          timer = setTimeout(() => {
-            if (!disposed) options.refresh();
-          }, FINANCE_OPEN_SYNC_REFRESH_DELAY_MS);
-        },
-        () => {
-          // Allow the next open to try again instead of waiting out the interval.
-          if (lastRequestByOwner.get(options.owner) === at)
-            lastRequestByOwner.delete(options.owner);
-        },
-      );
+      if (
+        state.lastRequest !== undefined &&
+        at - state.lastRequest < FINANCE_OPEN_SYNC_MIN_INTERVAL_MS
+      )
+        return;
+      state.lastRequest = at;
+      void request(at);
     },
     dispose() {
       disposed = true;
-      clearTimeout(timer);
+      state.listeners.delete(options.refresh);
     },
   };
 }
 
 /** Test seam: forget per-owner throttling between isolated cases. */
 export function resetFinanceOpenSyncThrottle() {
-  lastRequestByOwner.clear();
+  for (const state of owners.values()) clearTimeout(state.timer);
+  owners.clear();
 }

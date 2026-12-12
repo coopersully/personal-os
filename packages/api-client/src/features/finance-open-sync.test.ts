@@ -34,6 +34,22 @@ describe("Finance open sync", () => {
     expect(request).toHaveBeenCalledTimes(3);
   });
 
+  it.each([0, 10_000])("hands a pending refresh to a remount after %i ms", async (delay) => {
+    const request = vi.fn(async () => ({ ...none, requested: 1 }));
+    const original = vi.fn();
+    const refresh = vi.fn();
+    const first = createFinanceOpenSync({ owner: "a", request, refresh: original });
+    first.trigger();
+    if (delay) await vi.advanceTimersByTimeAsync(delay);
+    first.dispose();
+    const next = createFinanceOpenSync({ owner: "a", request, refresh });
+    next.trigger();
+    await vi.advanceTimersByTimeAsync(FINANCE_OPEN_SYNC_REFRESH_DELAY_MS - delay);
+    expect(request).toHaveBeenCalledTimes(1);
+    expect(original).not.toHaveBeenCalled();
+    expect(refresh).toHaveBeenCalledTimes(1);
+  });
+
   it("does not refresh when nothing will sync or after the screen closes", async () => {
     const refresh = vi.fn();
     createFinanceOpenSync({

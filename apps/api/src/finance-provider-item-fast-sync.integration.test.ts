@@ -9,7 +9,7 @@ import {
   users,
 } from "@personal-os/database";
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { createFinanceProviderItemSyncService } from "./finance-provider-item-sync-service.js";
 import { encryptJson } from "./security.js";
 import type { RequestLog } from "./types.js";
@@ -252,6 +252,95 @@ describe.sequential("Finance fast sync requests", () => {
     expect(afterSecond.syncRequestedAt).toBeNull();
   });
 
+  const liveClaim = {
+    syncClaimId: crypto.randomUUID(),
+    syncClaimOwner: "fixture",
+    syncClaimGeneration: 1,
+    syncClaimStartedAt: sql`NOW()`,
+    syncClaimExpiresAt: sql`NOW() + INTERVAL '1 minute'`,
+  };
+
+  it("waits for settlement to commit and schedules a single follow-up for racing deliveries", async () => {
+    const created = await fixture({ nextSyncAt: now });
+    const target = eq(financeProviderItems.id, created.item.id);
+    await database.db.update(financeProviderItems).set(liveClaim).where(target);
+    const subject = service();
+    const settling = await database.pool.connect();
+    try {
+      await settling.query("BEGIN");
+      await settling.query(
+        `UPDATE finance_provider_items SET sync_claim_id = NULL, sync_claim_owner = NULL,
+         sync_claim_generation = NULL, sync_claim_started_at = NULL, sync_claim_expires_at = NULL,
+         next_sync_at = $1 WHERE id = $2`,
+        [later, created.item.id],
+      );
+      const waiting = subject.requestSyncForProviderItem(created.providerItemId);
+      await vi.waitFor(async () => {
+        const blocked = await settling.query(
+          "SELECT 1 FROM pg_stat_activity WHERE pg_backend_pid() = ANY(pg_blocking_pids(pid))",
+        );
+        expect(blocked.rowCount).toBeGreaterThan(0);
+      });
+      await settling.query("COMMIT");
+      expect(await waiting).toMatchObject({ requested: 1 });
+      expect(await subject.requestSyncForProviderItem(created.providerItemId)).toMatchObject({
+        alreadyDue: 1,
+      });
+      expect((await item(created.item.id)).nextSyncAt).toEqual(now);
+    } finally {
+      await settling.query("ROLLBACK");
+      settling.release();
+    }
+  });
+
+  it("recovers a dropped lease, respects provider backoff and retries with one cursor sync", async () => {
+    await database.db.update(financeProviderItems).set({ nextSyncAt: null });
+    const created = await fixture();
+    const target = eq(financeProviderItems.id, created.item.id);
+    await database.db.update(financeProviderItems).set(liveClaim).where(target);
+    const syncTransactions = vi
+      .fn()
+      .mockRejectedValueOnce(
+        new ConnectorError({
+          category: "temporary",
+          code: "plaid_temporary_failure",
+          disposition: "retry",
+          message: "temporary",
+        }),
+      )
+      .mockResolvedValue(emptyPage("recovered"));
+    const subject = service(
+      plaid({ getAccounts: accountsFor(created.providerItemId), syncTransactions }),
+    );
+    expect(await subject.requestSyncForProviderItem(created.providerItemId)).toMatchObject({
+      inFlight: 1,
+    });
+    expect(await subject.syncDueItems()).toMatchObject({ skipped: 1 });
+    expect(syncTransactions).not.toHaveBeenCalled();
+    await database.db
+      .update(financeProviderItems)
+      .set({
+        syncClaimStartedAt: sql`NOW() - INTERVAL '6 minutes'`,
+        syncClaimExpiresAt: sql`NOW() - INTERVAL '1 minute'`,
+      })
+      .where(target);
+    expect(await subject.syncDueItems()).toMatchObject({ failed: 1 });
+    const failed = await item(created.item.id);
+    expect(failed.nextSyncAt?.getTime()).toBeGreaterThan(now.getTime());
+    expect(await subject.requestSyncForProviderItem(created.providerItemId)).toMatchObject({
+      unavailable: 1,
+    });
+    expect((await item(created.item.id)).nextSyncAt).toEqual(failed.nextSyncAt);
+    await database.db.update(financeProviderItems).set({ nextSyncAt: now }).where(target);
+    expect(await subject.syncDueItems()).toMatchObject({ recovered: 1, succeeded: 1 });
+    expect(await item(created.item.id)).toMatchObject({
+      syncCursor: "recovered",
+      syncRequestedAt: null,
+      nextSyncAt: later,
+    });
+    expect(syncTransactions).toHaveBeenCalledTimes(2);
+  });
+
   it("never overrides backoff or repair and ignores unknown or account-less Items", async () => {
     await database.db.update(financeProviderItems).set({ nextSyncAt: null });
     const retrying = await fixture({ retrying: true });
@@ -293,6 +382,7 @@ describe.sequential("Finance fast sync requests", () => {
       lastSyncedAt: new Date(now.getTime() - 5 * 60_000),
       userId: stale.userId,
     });
+    await fixture({ lastSyncedAt: new Date(now.getTime() - 15 * 60_000), userId: stale.userId });
     const never = await fixture({ lastSyncedAt: null, userId: stale.userId });
     const due = await fixture({ nextSyncAt: now, userId: stale.userId });
     const backoff = await fixture({ retrying: true, userId: stale.userId });
@@ -301,7 +391,7 @@ describe.sequential("Finance fast sync requests", () => {
 
     await expect(subject.requestSyncForUser(stale.userId)).resolves.toEqual({
       alreadyDue: 1,
-      fresh: 1,
+      fresh: 2,
       inFlight: 0,
       requested: 2,
       unavailable: 1,

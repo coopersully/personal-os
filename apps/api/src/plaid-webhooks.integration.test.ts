@@ -201,6 +201,7 @@ describe.sequential("Plaid webhook and Finance open sync routes", () => {
     expect(
       (await deliver(app, body, signed(body, new Date(clock.getTime() - 6 * 60_000)))).status,
     ).toBe(401);
+    expect((await deliver(app, `\uFEFF${body}`, signed(body))).status).toBe(401);
     const tampered = webhookBody(owner.providerItemId, { webhook_code: "DEFAULT_UPDATE" });
     expect((await deliver(app, tampered, signed(body))).status).toBe(401);
     expect((await deliver(app, "x".repeat(70_000), signed(body))).status).toBe(413);

@@ -5,7 +5,7 @@ import {
 } from "@personal-os/connectors";
 import type { FinanceSyncRequestResult } from "@personal-os/domain";
 import type { Hono } from "hono";
-import { readBoundedRequestBody } from "../request-body.js";
+import { readBoundedRequestBytes } from "../request-body.js";
 import type { AppEnv, RequestLog } from "../types.js";
 
 /** Plaid webhook bodies are small JSON objects; anything larger is not one. */
@@ -42,13 +42,13 @@ export function registerPlaidWebhookRoutes(options: {
       });
     const verifier = options.verifier;
     if (!verifier) return context.body(null, 404);
-    const raw = await readBoundedRequestBody(context.req.raw, PLAID_WEBHOOK_BODY_LIMIT_BYTES);
+    const raw = await readBoundedRequestBytes(context.req.raw, PLAID_WEBHOOK_BODY_LIMIT_BYTES);
     if (raw === null) {
       observe("plaid_webhook_rejected", 413, { code: "payload_too_large" });
       return context.body(null, 413);
     }
     const verification = await verifier.verify({
-      body: Buffer.from(raw, "utf8"),
+      body: raw,
       signature: context.req.header("plaid-verification"),
     });
     if (!verification.ok) {
@@ -58,7 +58,9 @@ export function registerPlaidWebhookRoutes(options: {
     }
     let payload: ReturnType<typeof plaidWebhookPayloadSchema.safeParse>;
     try {
-      payload = plaidWebhookPayloadSchema.safeParse(JSON.parse(raw));
+      payload = plaidWebhookPayloadSchema.safeParse(
+        JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(raw)),
+      );
     } catch {
       payload = plaidWebhookPayloadSchema.safeParse(null);
     }

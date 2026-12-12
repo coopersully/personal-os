@@ -1,15 +1,14 @@
 /** Read a request body without allowing declared or chunked payloads to exceed the byte limit. */
-export async function readBoundedRequestBody(
+export async function readBoundedRequestBytes(
   request: Request,
   limit: number,
-): Promise<string | null> {
+): Promise<Uint8Array | null> {
   const contentLength = Number(request.headers.get("content-length") ?? "0");
   if (Number.isFinite(contentLength) && contentLength > limit) return null;
-  if (!request.body) return "";
+  if (!request.body) return new Uint8Array();
   const reader = request.body.getReader();
-  const decoder = new TextDecoder();
+  const chunks: Uint8Array[] = [];
   let size = 0;
-  let value = "";
   try {
     while (true) {
       const chunk = await reader.read();
@@ -19,10 +18,18 @@ export async function readBoundedRequestBody(
         await reader.cancel();
         return null;
       }
-      value += decoder.decode(chunk.value, { stream: true });
+      chunks.push(chunk.value);
     }
-    return value + decoder.decode();
+    return Buffer.concat(chunks, size);
   } finally {
     reader.releaseLock();
   }
+}
+
+export async function readBoundedRequestBody(
+  request: Request,
+  limit: number,
+): Promise<string | null> {
+  const bytes = await readBoundedRequestBytes(request, limit);
+  return bytes === null ? null : new TextDecoder().decode(bytes);
 }

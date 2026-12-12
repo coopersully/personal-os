@@ -289,11 +289,11 @@ Plaid redelivers. A verified delivery whose `environment` differs from `PLAID_EN
 not a transaction sync code, or whose Item is unknown gets 200 and changes nothing.
 
 For a verified `TRANSACTIONS` webhook (`SYNC_UPDATES_AVAILABLE`, and the legacy update and removal
-codes), the commit point is the single update of the matching Items. A healthy idle Item becomes
-due now. An Item in backoff or needing repair keeps its schedule; its request is only recorded. An
-Item whose claim is in flight is marked; when that sync succeeds after a request newer than its
-claim start, it stays due instead of waiting six hours, so news that arrived mid-sync is read on the
-next scheduler pass. Duplicate and reordered deliveries are idempotent because the sync is
+codes), one transaction locks matching Items in ID order and commits the scheduling changes. A healthy idle Item becomes
+due now. An Item in backoff or needing repair keeps its schedule; its request is only recorded. Each claim
+consumes earlier request markers. A webhook that wins the Item lock before settlement sets a
+new marker and keeps a healthy Item due, including after lease expiry. A webhook that waits for
+settlement sees the resulting schedule and advances the next poll if healthy. Duplicate and reordered deliveries are idempotent because the sync is
 cursor-based. Process loss after the commit leaves a due Item; before it, Plaid redelivers.
 
 **Registration.** New Link tokens (web, iPhone and hosted Link) carry the webhook. Plaid does not
@@ -307,7 +307,7 @@ interval of deployment, or sooner on an app open, without reconnecting.
 `POST /v1/finances/sync-requests` (human session, at most once a minute per owner). Healthy idle
 Items whose last success is older than 15 minutes become due; fresh, already due, in-flight and
 recovering Items are reported and left alone. The client refreshes Finance reads once, 90 seconds
-later, if a sync is pending. Success and failure are silent, like an autosave.
+later, if a sync is pending. The owner retains this deadline across quick remounts. Success and failure are silent, like an autosave.
 
 Tests prove signature, freshness, body binding, algorithm pinning, key expiry and lookup bounds
 with generated P-256 keys, and on PostgreSQL the durable request, in-flight race, backoff and

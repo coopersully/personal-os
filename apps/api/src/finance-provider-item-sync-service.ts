@@ -409,6 +409,8 @@ export function createFinanceProviderItemSyncService(options: Options) {
           syncClaimId: claimId,
           syncClaimOwner: claimOwner,
           syncClaimStartedAt: sql`NOW()`,
+          // Consume earlier requests under the claim lock. Later webhooks set a new marker.
+          syncRequestedAt: null,
           updatedAt: sql`NOW()`,
         })
         .where(
@@ -1056,12 +1058,8 @@ export function createFinanceProviderItemSyncService(options: Options) {
         input.claim,
         input.context.principal.userId,
       );
-      // A webhook or app open that arrived after this claim started may describe data this
-      // sync never read. Keep the Item due instead of waiting for the next poll.
-      const requestedDuringClaim =
-        item.syncRequestedAt !== null &&
-        item.syncClaimStartedAt !== null &&
-        item.syncRequestedAt > item.syncClaimStartedAt;
+      // Request writers take the same Item lock. No clock comparison or precision loss.
+      const requestedDuringClaim = item.syncRequestedAt !== null;
       const nextSyncAt = requestedDuringClaim
         ? completedAt
         : new Date(completedAt.getTime() + syncIntervalMs);
@@ -1070,7 +1068,6 @@ export function createFinanceProviderItemSyncService(options: Options) {
         .set({
           lastSyncedAt: completedAt,
           nextSyncAt,
-          syncRequestedAt: requestedDuringClaim ? item.syncRequestedAt : null,
           syncClaimExpiresAt: null,
           syncClaimGeneration: null,
           syncClaimId: null,
@@ -1600,104 +1597,93 @@ export function createFinanceProviderItemSyncService(options: Options) {
     source: FinanceSyncRequestSource,
   ): Promise<FinanceSyncRequestResult> {
     const startedAt = Date.now();
-    const at = now();
-    const staleBefore = new Date(at.getTime() - financeAppOpenSyncFreshMs);
-    const items = await db
-      .select({
-        activeClaim: sql<boolean>`(${financeProviderItems.syncClaimId} IS NOT NULL
+    // Serialize classification and scheduling with both claim acquisition and settlement.
+    // Stable lock order also covers simultaneous owner-wide opens and webhook requests.
+    const { result, matched } = await db.transaction(async (tx) => {
+      const at = now();
+      const staleBefore = new Date(at.getTime() - financeAppOpenSyncFreshMs);
+      const items = await tx
+        .select({
+          activeClaim: sql<boolean>`(${financeProviderItems.syncClaimId} IS NOT NULL
           AND ${financeProviderItems.syncClaimExpiresAt} > NOW())`,
-        id: financeProviderItems.id,
-        lastSyncedAt: financeProviderItems.lastSyncedAt,
-        nextSyncAt: financeProviderItems.nextSyncAt,
-        recovery: financeProviderItems.syncRecovery,
-      })
-      .from(financeProviderItems)
-      .where(
-        and(
-          "providerItemId" in scope
-            ? eq(financeProviderItems.providerItemId, scope.providerItemId)
-            : eq(financeProviderItems.userId, scope.userId),
-          eq(financeProviderItems.provider, "plaid"),
-          exists(
-            db
-              .select({ id: financeAccounts.id })
-              .from(financeAccounts)
-              .where(
-                and(
-                  eq(financeAccounts.providerItemRecordId, financeProviderItems.id),
-                  eq(financeAccounts.userId, financeProviderItems.userId),
-                  eq(financeAccounts.provider, "plaid"),
-                ),
-              ),
-          ),
-        ),
-      );
-    const result: FinanceSyncRequestResult = {
-      alreadyDue: 0,
-      fresh: 0,
-      inFlight: 0,
-      requested: 0,
-      unavailable: 0,
-    };
-    const candidates: string[] = [];
-    const marked: string[] = [];
-    for (const item of items) {
-      if (item.recovery !== null) result.unavailable += 1;
-      else if (item.activeClaim) result.inFlight += 1;
-      else if (item.nextSyncAt !== null && item.nextSyncAt <= at) result.alreadyDue += 1;
-      else if (
-        source === "app_open" &&
-        item.lastSyncedAt !== null &&
-        item.lastSyncedAt > staleBefore
-      )
-        result.fresh += 1;
-      else {
-        candidates.push(item.id);
-        continue;
-      }
-      // Only a webhook carries news a running or retrying sync may have missed.
-      if (source === "webhook") marked.push(item.id);
-    }
-    if (candidates.length > 0) {
-      const updated = await db
-        .update(financeProviderItems)
-        .set({ nextSyncAt: at, syncRequestedAt: sql`NOW()`, updatedAt: at })
+          id: financeProviderItems.id,
+          lastSyncedAt: financeProviderItems.lastSyncedAt,
+          nextSyncAt: financeProviderItems.nextSyncAt,
+          recovery: financeProviderItems.syncRecovery,
+        })
+        .from(financeProviderItems)
         .where(
           and(
-            inArray(financeProviderItems.id, candidates),
-            isNull(financeProviderItems.syncRecovery),
-            or(
-              isNull(financeProviderItems.syncClaimId),
-              sql`${financeProviderItems.syncClaimExpiresAt} <= NOW()`,
+            "providerItemId" in scope
+              ? eq(financeProviderItems.providerItemId, scope.providerItemId)
+              : eq(financeProviderItems.userId, scope.userId),
+            eq(financeProviderItems.provider, "plaid"),
+            exists(
+              db
+                .select({ id: financeAccounts.id })
+                .from(financeAccounts)
+                .where(
+                  and(
+                    eq(financeAccounts.providerItemRecordId, financeProviderItems.id),
+                    eq(financeAccounts.userId, financeProviderItems.userId),
+                    eq(financeAccounts.provider, "plaid"),
+                  ),
+                ),
             ),
-            or(
-              isNull(financeProviderItems.nextSyncAt),
-              sql`${financeProviderItems.nextSyncAt} > ${at}`,
-            ),
-            source === "app_open"
-              ? or(
-                  isNull(financeProviderItems.lastSyncedAt),
-                  lte(financeProviderItems.lastSyncedAt, staleBefore),
-                )
-              : undefined,
           ),
         )
-        .returning({ id: financeProviderItems.id });
-      result.requested = updated.length;
-      // A concurrent claim or sync took the rest; their own lifecycle covers this request.
-      result.inFlight += candidates.length - updated.length;
-      if (source === "webhook")
-        marked.push(...candidates.filter((id) => !updated.some((row) => row.id === id)));
-    }
-    if (marked.length > 0)
-      await db
-        .update(financeProviderItems)
-        .set({ syncRequestedAt: sql`NOW()` })
-        .where(inArray(financeProviderItems.id, marked));
+        .orderBy(asc(financeProviderItems.id))
+        .for("update");
+      const counts: FinanceSyncRequestResult = {
+        alreadyDue: 0,
+        fresh: 0,
+        inFlight: 0,
+        requested: 0,
+        unavailable: 0,
+      };
+      const candidates: string[] = [];
+      const marked: string[] = [];
+      for (const item of items) {
+        if (item.recovery !== null) counts.unavailable += 1;
+        else if (item.activeClaim) counts.inFlight += 1;
+        else if (item.nextSyncAt !== null && item.nextSyncAt <= at) counts.alreadyDue += 1;
+        else if (
+          source === "app_open" &&
+          item.lastSyncedAt !== null &&
+          item.lastSyncedAt >= staleBefore
+        )
+          counts.fresh += 1;
+        else {
+          candidates.push(item.id);
+          continue;
+        }
+        // Only a webhook carries news a running or retrying sync may have missed.
+        if (source === "webhook") marked.push(item.id);
+      }
+      if (candidates.length > 0) {
+        await tx
+          .update(financeProviderItems)
+          .set({ nextSyncAt: at, syncRequestedAt: sql`NOW()`, updatedAt: at })
+          .where(inArray(financeProviderItems.id, candidates));
+        counts.requested = candidates.length;
+      }
+      if (marked.length > 0)
+        await tx
+          .update(financeProviderItems)
+          .set({
+            syncRequestedAt: sql`NOW()`,
+            // A live manual claim may have a future poll. Leave it recoverable if the worker exits.
+            nextSyncAt: sql`CASE WHEN ${financeProviderItems.syncRecovery} IS NULL
+            THEN LEAST(${financeProviderItems.nextSyncAt}, ${at.toISOString()}::timestamptz)
+            ELSE ${financeProviderItems.nextSyncAt} END`,
+          })
+          .where(inArray(financeProviderItems.id, marked));
+      return { result: counts, matched: items.length };
+    });
     log?.({
       durationMs: Date.now() - startedAt,
       event: "finance_sync_requested",
-      matchedItemCount: items.length,
+      matchedItemCount: matched,
       method: source === "webhook" ? "WEBHOOK" : "POST",
       path: "/internal/finances/sync-requests",
       provider: "plaid",

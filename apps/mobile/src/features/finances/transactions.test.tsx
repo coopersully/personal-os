@@ -195,6 +195,7 @@ const categories = [
   category("c-travel", "Travel"),
 ];
 const transaction = {
+  editRevision: "a".repeat(64),
   id: "t-1",
   accountId: account.id,
   amount: 12.5,
@@ -565,6 +566,7 @@ it("shows a provider-coded category as words and still saves its stored name", a
   await waitFor(() => expect(h.success).toHaveBeenCalled());
   expect(h.api.updateFinanceTransaction).toHaveBeenCalledWith(transaction.id, {
     category: "RENT_AND_UTILITIES",
+    expectedEditRevision: transaction.editRevision,
     expectedTransactionUpdatedAt: transaction.updatedAt,
   });
 });
@@ -603,6 +605,7 @@ it("creates a category from the editor and selects it for the transaction", asyn
   await waitFor(() => expect(h.api.updateFinanceTransaction).toHaveBeenCalled());
   expect(h.api.updateFinanceTransaction).toHaveBeenCalledWith(transaction.id, {
     category: "Pet care",
+    expectedEditRevision: transaction.editRevision,
     expectedTransactionUpdatedAt: transaction.updatedAt,
   });
   expectNoInlineResult();
@@ -687,6 +690,7 @@ it("corrects the date of a manual transaction against the revision it was opened
   );
   expect(h.api.updateFinanceTransaction).toHaveBeenCalledExactlyOnceWith(transaction.id, {
     date: "2026-11-02",
+    expectedEditRevision: transaction.editRevision,
     expectedTransactionUpdatedAt: transaction.updatedAt,
   });
   expect(h.loading).toHaveBeenCalledExactlyOnceWith("Saving transaction…");
@@ -833,6 +837,8 @@ it("removes a manual transaction only after confirmation", async () => {
     expect(h.success).toHaveBeenCalledWith("Transaction removed", { id: "feedback" }),
   );
   expect(h.api.removeFinanceTransaction).toHaveBeenCalledWith(transaction.id, {
+    expectedEditRevision: transaction.editRevision,
+    expectedTransactionUpdatedAt: transaction.updatedAt,
     idempotencyKey: expect.any(String),
   });
   expect(h.back).toHaveBeenCalledOnce();
@@ -880,6 +886,33 @@ it("keeps the removal key across an unconfirmed result and renews it after a rej
   const keys = h.api.removeFinanceTransaction.mock.calls.map(([, input]) => input.idempotencyKey);
   expect(keys[1]).toBe(keys[0]);
   expect(keys[2]).not.toBe(keys[0]);
+  expect(h.back).not.toHaveBeenCalled();
+  expectNoInlineResult();
+});
+
+it("requires a rendered revision before offering removal", async () => {
+  h.params = { id: transaction.id };
+  h.api.getFinanceTransaction.mockResolvedValue({
+    data: { ...transaction, editRevision: undefined },
+  });
+  mount(<FinanceTransactionScreen />);
+  await openActions();
+  expect(screen.queryByRole("button", { name: "Remove transaction" })).toBeNull();
+});
+
+it("leaves a changed transaction open and refreshes it after a stale removal", async () => {
+  h.params = { id: transaction.id };
+  h.api.removeFinanceTransaction.mockRejectedValueOnce(rejection(409));
+  mount(<FinanceTransactionScreen />);
+  await removeAction();
+  confirm("Remove");
+  await waitFor(() =>
+    expect(h.error).toHaveBeenCalledWith(
+      "Couldn’t remove this transaction. Review the latest details before trying again.",
+      { id: "feedback" },
+    ),
+  );
+  await waitFor(() => expect(h.api.getFinanceTransaction).toHaveBeenCalledTimes(2));
   expect(h.back).not.toHaveBeenCalled();
   expectNoInlineResult();
 });
@@ -1049,6 +1082,7 @@ it("categorizes the selected transactions against their displayed revisions", as
   expect(h.api.applyFinanceCategorizations).toHaveBeenCalledWith({
     decisions: [transaction, other].map((item) => ({
       transactionId: item.id,
+      expectedEditRevision: item.editRevision,
       expectedTransactionUpdatedAt: item.updatedAt,
       categoryId: "c-travel",
       confidence: 1,

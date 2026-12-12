@@ -34,6 +34,7 @@ import {
   prepareFinanceBudgetBaselineQualificationInputSchema,
   previewFinanceRuleInputSchema,
   refreshFinanceMaintenanceExecutionInputSchema,
+  removeFinanceTransactionInputSchema,
   updateFinanceTransactionInputSchema,
   utcIsoDateTimeSchema,
 } from "@personal-os/domain";
@@ -1292,8 +1293,11 @@ export function registerFinanceTools(server: McpServer, api: PersonalOsApiClient
     {
       annotations: { idempotentHint: true, openWorldHint: false },
       description:
-        "Remove an erroneous manual ledger transaction with an audit record. Provider evidence should normally be linked as a duplicate or reversal instead of removed.",
-      inputSchema: { idempotencyKey, transactionId: id },
+        "Remove an erroneous manual ledger transaction with an audit record. Copy editRevision and updatedAt from the transaction the user reviewed into expectedEditRevision and expectedTransactionUpdatedAt. If it changed, get fresh confirmation before removing it. Provider evidence must be preserved.",
+      inputSchema: removeFinanceTransactionInputSchema.extend({
+        idempotencyKey,
+        transactionId: id,
+      }),
       title: "Remove Finance transaction",
     },
     async ({ transactionId, ...input }) =>

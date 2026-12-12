@@ -2860,7 +2860,11 @@ describe("Personal OS API client", () => {
       data: financeTransaction,
     });
     await expect(
-      api.removeFinanceTransaction(id, { idempotencyKey: "remove-1" }),
+      api.removeFinanceTransaction(id, {
+        idempotencyKey: "remove-1",
+        expectedEditRevision: "a".repeat(64),
+        expectedTransactionUpdatedAt: "2026-11-01T12:00:00.000Z",
+      }),
     ).resolves.toMatchObject({ data: { removed: true } });
     await expect(
       api.splitFinanceTransaction({

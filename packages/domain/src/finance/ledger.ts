@@ -154,9 +154,12 @@ export const disconnectFinanceAccountInputSchema = financeMutationMetaSchema.pic
 });
 export type DisconnectFinanceAccountInput = z.infer<typeof disconnectFinanceAccountInputSchema>;
 
-export const removeFinanceTransactionInputSchema = financeMutationMetaSchema.pick({
-  idempotencyKey: true,
-});
+export const removeFinanceTransactionInputSchema = financeMutationMetaSchema
+  .pick({ idempotencyKey: true })
+  .extend({
+    expectedEditRevision: z.string().regex(/^[0-9a-f]{64}$/u),
+    expectedTransactionUpdatedAt: isoDateTimeSchema,
+  });
 export type RemoveFinanceTransactionInput = z.infer<typeof removeFinanceTransactionInputSchema>;
 
 export const financeRuleSchema = z.object({

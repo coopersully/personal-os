@@ -54,6 +54,7 @@ import {
   previewFinanceBudgetPolicySchema,
   previewFinanceRuleInputSchema,
   reconcileFinanceReimbursementInputSchema,
+  removeFinanceTransactionInputSchema,
   resolveFinanceAccountDuplicateInputSchema,
   resolveFinanceAlertInputSchema,
   reviseFinanceBudgetInputSchema,
@@ -931,14 +932,11 @@ export function registerFinanceRoutes({
     });
   });
   app.post("/v1/finances/transactions/:id/remove", async (context) => {
-    const input = await parseBody(
-      context,
-      z.object({ idempotencyKey: z.string().trim().min(1).max(200) }),
-    );
+    const input = await parseBody(context, removeFinanceTransactionInputSchema);
     return context.json(
       await finances.removeFinanceTransaction(
-        context.req.param("id"),
-        input.idempotencyKey,
+        routeId(context),
+        input,
         await financeContext(context),
       ),
     );

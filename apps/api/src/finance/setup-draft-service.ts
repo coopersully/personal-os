@@ -152,7 +152,9 @@ export async function readFinanceLeftToSpendRows(tx: Reader, userId: string, at:
     jobId: row.payrollJobId,
     transition: row.payrollTransition,
     accountId: row.accountId,
-    currencyCode: row.accountId ? (accountsById.get(row.accountId)?.currencyCode ?? null) : null,
+    currencyCode:
+      row.sourceCurrencyCode ??
+      (row.accountId ? (accountsById.get(row.accountId)?.currencyCode ?? null) : null),
     accountLabel: row.accountId ? (accountsById.get(row.accountId)?.name ?? null) : null,
     confidenceBasisPoints: row.confidence,
     status: row.status,
@@ -882,6 +884,10 @@ export function createFinanceSetupDraftService({ db, now }: { db: Database; now:
               accountId: funding.id,
               displayName: manual.name,
               cadence: manual.cadence,
+              sourceCurrencyCode: "USD",
+              payCalendarDays:
+                manual.semimonthlyDays ??
+                (manual.cadence === "monthly" ? [Number(manual.nextDate.slice(8))] : null),
               expectedAmount: manual.amountCents,
               amountTolerance: 0,
               nextExpectedDate: manual.nextDate,

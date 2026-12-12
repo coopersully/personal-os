@@ -246,12 +246,37 @@ const decisionSchema = z
   .extend(fixSchema.shape)
   .strict();
 
+export function nextPayCalendarDate(
+  date: string,
+  cadence: string,
+  days: readonly number[] | null,
+): string | null {
+  if (cadence === "weekly" || cadence === "biweekly") return nextOccurrence(date, cadence, 1);
+  if (cadence !== "monthly" && cadence !== "semimonthly") return null;
+  const anchors = days ?? [Number(date.slice(8))];
+  if (anchors.length !== (cadence === "monthly" ? 1 : 2)) return null;
+  for (const offset of [0, 1]) {
+    const start = addMonths(date.slice(0, 8) + "01", offset);
+    const last = Number(fromDay(toDay(addMonths(start, 1)) - 1).slice(8));
+    const dates = anchors.map(
+      (day) => start.slice(0, 8) + String(Math.min(day, last)).padStart(2, "0"),
+    );
+    if (offset === 0 && !dates.includes(date)) return null;
+    const next = dates.find((value) => value > date);
+    if (next) return next;
+  }
+  return null;
+}
+
 const manualSetupPaySchema = z
   .object({
     accountId: idSchema.optional(),
     name: z.string().trim().min(1).max(160),
     amountCents: z.number().int().positive().max(2_147_483_647),
     cadence: financeSetupPayCadenceSchema.exclude(["irregular"]),
+    semimonthlyDays: z
+      .tuple([z.number().int().min(1).max(27), z.number().int().min(2).max(31)])
+      .optional(),
     nextDate: isoDateSchema,
   })
   .strict();
@@ -277,6 +302,22 @@ export const confirmFinanceSetupDraftInputSchema = z
   })
   .strict()
   .superRefine((value, context) => {
+    const manual = value.payReview?.manual;
+    if (manual) {
+      const days = manual.semimonthlyDays;
+      if (
+        manual.cadence === "semimonthly"
+          ? !days ||
+            days[0] >= days[1] ||
+            !nextPayCalendarDate(manual.nextDate, manual.cadence, days)
+          : days !== undefined
+      )
+        context.addIssue({
+          code: "custom",
+          message: "Enter two payday numbers including the upcoming date.",
+          path: ["payReview", "manual", "semimonthlyDays"],
+        });
+    }
     const change = value.payReview?.transition;
     if (change) {
       const from = value.pay.find((row) => row.id === change.previousId);
@@ -588,7 +629,8 @@ function addMonths(value: string, months: number) {
 function nextOccurrence(date: string, cadence: string, index: number): string | null {
   const step = stepDays[cadence];
   if (step) return fromDay(toDay(date) + step * index);
-  if (cadence === "semimonthly") return fromDay(toDay(date) + Math.round(365 / 24) * index);
+  // A single date cannot tell us the second day of a twice-monthly schedule.
+  if (cadence === "semimonthly") return index === 0 ? date : null;
   const months =
     cadence === "monthly" ? 1 : cadence === "quarterly" ? 3 : cadence === "yearly" ? 12 : null;
   return months === null ? (index === 0 ? date : null) : addMonths(date, months * index);

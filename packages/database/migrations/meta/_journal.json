@@ -169,6 +169,13 @@
       "when": 1797053365168,
       "tag": "0191_finance_account_alias",
       "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1797054172340,
+      "tag": "0192_finance_pay_calendar",
+      "breakpoints": true
     }
   ]
 }

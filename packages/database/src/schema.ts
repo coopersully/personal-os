@@ -4334,6 +4334,8 @@ export const financeIncomeStreams = pgTable(
       .references(() => users.id, { onDelete: "cascade" }),
     accountId: uuid("account_id").references(() => financeAccounts.id, { onDelete: "set null" }),
     payrollJobId: uuid("payroll_job_id"),
+    payCalendarDays: integer("pay_calendar_days").array(),
+    sourceCurrencyCode: text("source_currency_code"),
     setupPayReviewedAt: timestamp("setup_pay_reviewed_at", { withTimezone: true }),
     payrollTransition:
       jsonb("payroll_transition").$type<import("@personal-os/domain").FinancePayrollTransition>(),
@@ -4357,6 +4359,10 @@ export const financeIncomeStreams = pgTable(
     ...timestamps,
   },
   (table) => [
+    check(
+      "finance_income_calendar_check",
+      sql`${table.payCalendarDays} IS NULL OR (array_ndims(${table.payCalendarDays})=1 AND array_lower(${table.payCalendarDays},1)=1 AND cardinality(${table.payCalendarDays})=CASE WHEN ${table.cadence}='semimonthly' THEN 2 ELSE 1 END AND array_position(${table.payCalendarDays},NULL) IS NULL AND 1<=ALL(${table.payCalendarDays}) AND 31>=ALL(${table.payCalendarDays}) AND (cardinality(${table.payCalendarDays})=1 OR ${table.payCalendarDays}[1]<${table.payCalendarDays}[2]))`,
+    ),
     check("finance_income_revision_check", sql`${table.revision} > 0`),
     uniqueIndex("finance_income_owner_id_idx").on(table.userId, table.id),
     index("finance_income_streams_user_status_idx").on(table.userId, table.status),

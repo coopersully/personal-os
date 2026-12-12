@@ -63,7 +63,7 @@ import { createFinanceProviderItemService } from "./finance-provider-item-servic
 import { createFinanceService, financeCsvImportErrorMessage } from "./finance-service.js";
 import { createFinanceStatusService } from "./finance-status-service.js";
 import { createMailService } from "./mail-service.js";
-import { decryptJson, hashToken } from "./security.js";
+import { decryptJson, encryptJson, hashToken } from "./security.js";
 import { migrationsWithout } from "./test-migrations.js";
 import type { Principal } from "./types.js";
 
@@ -4466,6 +4466,55 @@ describe.sequential("finance service", () => {
       syncClaimGeneration: null,
       syncCursor: "preserved-item-cursor",
     });
+    const unconfigured = createFinanceService({ db: database.db, now: () => now, plaid });
+    await expect(unconfigured.createPlaidLinkToken(context.principal)).rejects.toMatchObject({
+      code: "service_unavailable",
+    });
+    await expect(
+      unconfigured.createPlaidLinkToken(context.principal, account.id),
+    ).rejects.toMatchObject({ code: "conflict" });
+    await expect(
+      unconfigured.completePlaidReconnect(
+        account.id,
+        { idempotencyKey: "missing-key" },
+        authorization,
+      ),
+    ).rejects.toMatchObject({ code: "conflict" });
+    await expect(
+      unconfigured.exchangePlaidToken(
+        { intentId: crypto.randomUUID(), institution: null, publicToken: "no-key" },
+        context,
+      ),
+    ).rejects.toMatchObject({ code: "service_unavailable" });
+    await database.db
+      .update(financeAccounts)
+      .set({
+        syncClaimId: crypto.randomUUID(),
+        syncClaimExpiresAt: new Date(now.getTime() + 60000),
+      })
+      .where(eq(financeAccounts.id, account.id));
+    await expect(
+      service.completePlaidReconnect(account.id, { idempotencyKey: "account-busy" }, authorization),
+    ).rejects.toThrow(/synchronizing/);
+    await database.db
+      .update(financeAccounts)
+      .set({ syncClaimId: null, syncClaimExpiresAt: null })
+      .where(eq(financeAccounts.id, account.id));
+    await database.db
+      .update(financeProviderItems)
+      .set({ encryptedCredentials: encryptJson({ accessToken: "" }, key) })
+      .where(eq(financeProviderItems.id, item.id));
+    await expect(service.createPlaidLinkToken(context.principal, account.id)).rejects.toMatchObject(
+      { code: "conflict" },
+    );
+    await expect(
+      service.completePlaidReconnect(
+        account.id,
+        { idempotencyKey: "unusable-token" },
+        authorization,
+      ),
+    ).rejects.toMatchObject({ code: "conflict" });
+    expect(exchangePublicToken).toHaveBeenCalledOnce();
     await database.db.delete(users).where(eq(users.id, userId));
   });
 
@@ -4530,6 +4579,32 @@ describe.sequential("finance service", () => {
     const context = (principal: Principal) => ({ principal, requestId: crypto.randomUUID() });
     const exchange = (principal: Principal, input: typeof left) =>
       service.exchangePlaidToken(input, context(principal));
+    await expect(
+      service.createPlaidLinkToken({ ...first, actorType: "agent" }),
+    ).rejects.toMatchObject({ code: "forbidden" });
+    const wrongKey = Buffer.alloc(32, 12).toString("base64");
+    await expect(
+      createFinanceService({ ...options, plaid, encryptionKey: wrongKey }).exchangePlaidToken(
+        left,
+        context(first),
+      ),
+    ).rejects.toMatchObject({ details: { recovery: "verification_unavailable" } });
+    const issued = await database.db
+      .select()
+      .from(financePlaidLinkIntents)
+      .where(inArray(financePlaidLinkIntents.id, [left.intentId, right.intentId]));
+    const encrypted = (id: string) => issued.find((row) => row.id === id)?.encryptedLinkToken;
+    const replace = (fromId: string) =>
+      database.db
+        .update(financePlaidLinkIntents)
+        .set({ encryptedLinkToken: encrypted(fromId) })
+        .where(eq(financePlaidLinkIntents.id, left.intentId));
+    await replace(right.intentId);
+    await expect(exchange(first, left)).rejects.toMatchObject({
+      details: { recovery: "verification_unavailable" },
+    });
+    await replace(left.intentId);
+    expect(reads).toBe(0);
     await expect(
       exchange(first, { ...left, publicToken: right.publicToken }),
     ).rejects.toMatchObject({ details: { recovery: "restart_connection" } });
@@ -10103,6 +10178,131 @@ describe.sequential("finance service", () => {
     ).resolves.toMatchObject({ rows: effectsBefore.rows });
   });
 
+  it("keeps partial discovery resumable and rejects stale worker attempts after finalization", async () => {
+    const { service, userId } = await manualFinanceFixture("interrupted-discovery");
+    const runId = crypto.randomUUID();
+    const run = { runId, userId };
+    const page = {
+      ...run,
+      cursor: null,
+      discoveryRevision: "sha256:" + "a".repeat(64),
+      items: [],
+      nextCursor: "outstanding",
+    };
+    await expect(service.appendMaintenanceCandidatePage(page)).rejects.toMatchObject({
+      code: "not_found",
+    });
+    await expect(service.prepareMaintenanceCandidate({ ...run, items: [] })).rejects.toMatchObject({
+      code: "not_found",
+    });
+    await database.db.insert(workspaceMaintenanceRuns).values({
+      domain: "finances",
+      id: runId,
+      leaseClaimId: crypto.randomUUID(),
+      leaseExpiresAt: new Date(Date.now() + 60000),
+      rulebookVersion: "rules:v1",
+      scope: { type: "all_outstanding" },
+      status: "running",
+      userId,
+    });
+    const { candidateId } = await service.beginMaintenanceCandidatePreparation(run);
+    await expect(service.getMaintenanceCandidate(userId, candidateId)).rejects.toMatchObject({
+      code: "not_found",
+    });
+    await expect(service.getMaintenanceCandidate(userId, candidateId, true)).resolves.toMatchObject(
+      { state: "preparing" },
+    );
+    await expect(
+      service.listMaintenanceCandidateItems(userId, candidateId, undefined, 50, true),
+    ).resolves.toMatchObject({ items: [] });
+    await service.appendMaintenanceCandidatePage(page);
+    await expect(service.finalizeMaintenanceCandidatePreparation(run)).rejects.toThrow(
+      /another page/,
+    );
+    const resumed = await service.beginMaintenanceCandidatePreparation(run);
+    expect(resumed).toMatchObject({ candidateId, cursor: page.nextCursor, complete: false });
+    await service.appendMaintenanceCandidatePage({
+      ...page,
+      cursor: resumed.cursor,
+      nextCursor: null,
+    });
+    await service.finalizeMaintenanceCandidatePreparation(run);
+    await expect(service.beginMaintenanceCandidatePreparation(run)).rejects.toMatchObject({
+      code: "conflict",
+    });
+    await expect(service.appendMaintenanceCandidatePage(page)).rejects.toMatchObject({
+      code: "conflict",
+    });
+    await expect(service.finalizeMaintenanceCandidatePreparation(run)).rejects.toMatchObject({
+      code: "conflict",
+    });
+    await expect(service.prepareMaintenanceCandidate({ ...run, items: [] })).resolves.toMatchObject(
+      { candidateId, prepared: 0, questions: 0 },
+    );
+  });
+  it("scopes recovery to the selected account or unresolved posting without reopening reviewed work", async () => {
+    const { service, userId, account } = await manualFinanceFixture("targeted-health");
+    const target = (
+      entityType: "finance_account" | "finance_transaction" | "finance_review_case",
+      id: string,
+    ) => ({ type: "target" as const, entityType, id });
+    const [row] = await database.db
+      .insert(financeTransactions)
+      .values({
+        userId,
+        accountId: account.id,
+        transactionDate: "2026-07-01",
+        merchant: "Transfer",
+        amount: 500,
+        direction: "expense",
+        providerCategory: "TRANSFER_OUT",
+        needsReview: false,
+      })
+      .returning();
+    if (!row) throw new Error("Missing transaction");
+    await expect(service.getSpendingTransactions(userId, [], database.db)).resolves.toEqual([]);
+    await expect(
+      service.getSpendingTransactions(crypto.randomUUID(), [row.id], database.db),
+    ).resolves.toEqual([]);
+    await expect(
+      service.getSpendingTransactions(userId, [row.id], database.db),
+    ).resolves.toMatchObject([{ id: row.id }]);
+    const [review] = await database.db
+      .insert(financeReviewCases)
+      .values({ userId, transactionId: row.id, reason: "low_confidence", status: "resolved" })
+      .returning();
+    if (!review) throw new Error("Missing review");
+    await expect(
+      service.syncDueAccountsForUser(userId, target("finance_review_case", crypto.randomUUID())),
+    ).rejects.toMatchObject({ code: "not_found" });
+    for (const scope of [
+      target("finance_transaction", row.id),
+      target("finance_review_case", review.id),
+    ]) {
+      await expect(service.proposeOutstandingCategorizations(userId, scope)).resolves.toEqual({
+        items: [],
+        nextCursor: null,
+      });
+      await service.refreshMaintenanceQuestionsForUser(userId, scope);
+      await service.reconcileExactTransfersForUser(userId, scope);
+    }
+    expect(
+      await database.db
+        .select()
+        .from(financeReviewCases)
+        .where(eq(financeReviewCases.transactionId, row.id)),
+    ).toMatchObject([{ id: review.id, status: "resolved" }]);
+    await database.db
+      .update(financeAccounts)
+      .set({ syncState: "stale" })
+      .where(eq(financeAccounts.id, account.id));
+    await expect(
+      service.syncDueAccountsForUser(userId, target("finance_account", account.id)),
+    ).rejects.toThrow(/attribution/);
+    await expect(service.initializeSyncHealth(Number.NaN)).resolves.toMatchObject({
+      initialized: expect.any(Number),
+    });
+  });
   it("keeps scoped maintenance synchronization and health mutations inside the requested evidence", async () => {
     const userId = crypto.randomUUID();
     await database.db.insert(users).values({

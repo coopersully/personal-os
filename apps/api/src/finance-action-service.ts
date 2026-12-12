@@ -77,6 +77,7 @@ import {
   withFinanceExecutionOwner,
 } from "./finance/execution-owner-guard.js";
 import { createFinanceMaintenanceControlRecovery } from "./finance/maintenance-control-recovery.js";
+import { financeQuestionLimit, pendingQuestions } from "./finance/question-limit.js";
 import {
   financeActionFingerprint,
   financeCandidateActionFingerprint,
@@ -3801,20 +3802,8 @@ export function createFinanceActionService({ db, finances, now }: FinanceActionS
         .limit(limit);
       return rows.map(reviewFromRow);
     },
-    async listQuestions(userId: string, limit = 50, id?: string) {
-      const rows = await db
-        .select()
-        .from(financeAgentActionReviews)
-        .where(
-          and(
-            eq(financeAgentActionReviews.userId, userId),
-            id ? eq(financeAgentActionReviews.id, id) : undefined,
-            eq(financeAgentActionReviews.actionKind, "question"),
-            eq(financeAgentActionReviews.status, "pending"),
-          ),
-        )
-        .orderBy(desc(financeAgentActionReviews.createdAt))
-        .limit(limit);
+    async listQuestions(userId: string, limit = financeQuestionLimit, id?: string) {
+      const rows = await pendingQuestions(db, userId, limit, id);
       return Promise.all(rows.map((row) => projectFinanceActionQuestion(db, row)));
     },
     async approve<T>(

@@ -9,7 +9,6 @@ export default defineConfig({
   },
   test: {
     coverage: {
-      all: true,
       exclude: [
         "**/*.config.{ts,js,mjs}",
         "**/*.d.ts",

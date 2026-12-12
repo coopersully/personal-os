@@ -98,7 +98,7 @@ An earlier trial with Vitest 3.2.7 blob aggregation was rejected. `--merge-repor
 after each has been converted to Istanbul maps, which can credit an uncovered nested branch from an
 enclosing covered range in another shard; that trial changed unchanged-source branch coverage from
 94.00% to 96.61%. The current design does not use it. A single run merges the raw V8 results of
-every test file per transform mode and converts once. `scripts/coverage-shard-provider.mjs` keeps
+every test file per Vite environment and converts once. `scripts/coverage-shard-provider.mjs` keeps
 that order:
 
 - A shard exports each test file's raw V8 result untouched. It converts nothing and checks no floor.
@@ -106,8 +106,8 @@ that order:
   merge library the provider uses, then hands the result to the unmodified upstream
   `generateCoverage`. Conversion, untested files, reports and floors are the same code a single
   run executes.
-- The merge requests each source file's transform in the mode its tests used, because no test ran
-  in that process to populate the cache a single run converts from.
+- Vitest 4's V8 provider requests each transform directly from the recorded Vite environment.
+  Schema 2 exports use `ssr` for Node and `client` for jsdom. Regenerate older shards before merging.
 - The merge refuses a missing, repeated or mixed shard, another tool version or checkout, and any
   difference between the shards' test files and the suite's own test list.
 
@@ -116,7 +116,7 @@ the order its tests happened to finish, re-merging its own output. That fold is 
 and can leave a spurious covered range, so two single runs of the same source do not always agree.
 The one-pass merge has no order: the same suite yields the same report on any shard count.
 
-Acceptance evidence, in the form the earlier rejection required:
+Historical evidence from Vitest 3.2.7, to be rechecked on each upgrade:
 
 - On a subset covering both transform modes, the one-pass merge is byte-identical to a single
   run's `coverage-final.json`, identical between shard counts, and identical with the inputs
@@ -129,7 +129,7 @@ Reproduce the subset check by running `pnpm test:coverage` and then the shard an
 with the same path filters, and comparing with `scripts/compare-coverage.mjs`. Exact figures for
 each whole-suite comparison are in that workflow run's summary.
 
-Branch coverage sits within a hundredth of a point of its 94% floor, so this matters. The
+Branch coverage previously came within a hundredth of a point of its 94% floor. The
 `Coverage equivalence` workflow runs the suite once on one machine, runs the same six shards,
 merges them and fails if a file is missing from either report, if any metric is more than 0.01
 points higher or 0.05 points lower in the merge than in the single run, or if more than 0.2% of
@@ -141,10 +141,12 @@ files as blocking.
 
 The provider depends on Vitest internals: the base provider's `readCoverageFiles`,
 `coverageFiles`, `pendingPromises` and `cleanAfterRun`, the Vitest instance's
-`initCoverageProvider`, vite-node's `fetchResult`, and the `@bcoe/v8-coverage` package resolved
+`initCoverageProvider`, and the `@bcoe/v8-coverage` package resolved
 through `@vitest/coverage-v8`. A Vitest upgrade that changes them fails
 the merge or the equivalence workflow rather than passing silently; repair the provider in that
-upgrade.
+upgrade. Run `node --test scripts/coverage-shards.test.mjs` to compare two real shards against
+a single run and check that an untested file still fails the gate. The repository job installs
+the root tooling from the frozen lockfile for this check.
 
 Vitest keeps two workers everywhere. A hosted trial with three workers was about a fifth slower
 than two, with total per-worker time nearly doubling: the runner was oversubscribed, not

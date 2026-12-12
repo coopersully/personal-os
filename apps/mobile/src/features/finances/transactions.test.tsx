@@ -386,6 +386,7 @@ it("adds a manual transaction once its required fields are valid", async () => {
   );
   // The only manual account is the account; the connected one is never a choice.
   expect(h.api.createFinanceTransaction).toHaveBeenCalledWith({
+    expectedOwnerId: "owner-a",
     idempotencyKey: expect.any(String),
     accountId: account.id,
     amount: 8.4,
@@ -473,6 +474,7 @@ it("checks the account before retrying an unconfirmed add and never writes twice
     ),
   );
   expect(h.api.recoverFinanceCreation).toHaveBeenCalledWith({
+    expectedOwnerId: "owner-a",
     kind: "transaction",
     idempotencyKey: h.api.createFinanceTransaction.mock.calls[0][0].idempotencyKey,
   });
@@ -1998,6 +2000,7 @@ it("recovers the original transaction after browser restart without storing its 
     ),
   );
   expect(h.api.recoverFinanceCreation).toHaveBeenCalledExactlyOnceWith({
+    expectedOwnerId: "owner-a",
     kind: "transaction",
     idempotencyKey: key,
   });

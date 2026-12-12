@@ -16,7 +16,7 @@ type Creation =
 type Marker = { key: string; digest: string; ambiguous?: boolean };
 export type CreationChoice = {
   key: string;
-  state: "completed" | "unknown";
+  state: "completed" | "unknown" | "removed";
   toastId: string | number;
 };
 const busy = new Set<string>();
@@ -49,6 +49,9 @@ export function useFinanceCreation() {
   const current = () => live() && epoch === session.epoch();
   const cache = useQueryClient();
   const uncertain = useRef(false);
+  // A second tab can resolve and clear the shared marker. This editor must
+  // still check its own interrupted request before starting another.
+  const interrupted = useRef<{ slot: string; marker: Marker } | null>(null);
   const settled = useRef(false);
   const [submitted, setSubmitted] = useState(false);
   const [previous, setPrevious] = useState<string | null>(null);
@@ -65,6 +68,7 @@ export function useFinanceCreation() {
   ) {
     const { kind } = request;
     if (!owner || !current()) return void toast.dismiss(id);
+    const expectedOwnerId = owner;
     const scope = JSON.stringify([owner, kind]);
     const blocked = () => {
       if (current()) toast.info("Another save is in progress. Check again shortly.", { id });
@@ -76,7 +80,9 @@ export function useFinanceCreation() {
       const refresh = () => cache.invalidateQueries({ queryKey: ["finances", owner] });
       const storage = await import("./setup-budget-storage");
       const raw = await storage.read(slot);
-      const marker = raw === null ? null : parseMarker(raw);
+      const shared = raw === null ? null : parseMarker(raw);
+      const local = interrupted.current?.slot === slot ? interrupted.current.marker : null;
+      const marker = local && local.key !== shared?.key ? local : shared;
       if (!current()) return void toast.dismiss(id);
       if (choice && choice.key !== marker?.key) return void toast.dismiss(id);
       const retryIfCurrent = (key: string, state: CreationChoice["state"]) => {
@@ -84,8 +90,10 @@ export function useFinanceCreation() {
         else toast.dismiss(id);
       };
       const hash = (key: string) => digest(JSON.stringify([key, request.input]));
-      const recover = (key: string) => api.recoverFinanceCreation({ kind, idempotencyKey: key });
+      const recover = (key: string) =>
+        api.recoverFinanceCreation({ kind, idempotencyKey: key, expectedOwnerId });
       const finish = async (key: string) => {
+        if (interrupted.current?.marker.key === key) interrupted.current = null;
         try {
           const stored = await storage.read(slot);
           if (stored && parseMarker(stored).key === key) await storage.remove(slot);
@@ -95,6 +103,7 @@ export function useFinanceCreation() {
       };
       let next: Marker | null = null;
       if (marker) {
+        interrupted.current = { slot, marker };
         uncertain.current = true;
         const same = !marker.ambiguous && marker.digest === (await hash(marker.key));
         if (!current()) return void toast.dismiss(id);
@@ -132,6 +141,16 @@ export function useFinanceCreation() {
             );
             return;
           }
+        } else if (receipt.state === "removed") {
+          uncertain.current = false;
+          setPrevious(null);
+          if (choice?.state !== "removed") {
+            toast.info(`The previous ${kind} was removed. Your draft is still here.`, {
+              id,
+              action: { label: "Add as new", onClick: () => retryIfCurrent(marker.key, "removed") },
+            });
+            return;
+          }
         } else if (receipt.state === "unknown") {
           if (!same && choice?.state !== "unknown") {
             toast.info(`The earlier ${kind} request is unconfirmed. Your draft has changed.`, {
@@ -148,6 +167,8 @@ export function useFinanceCreation() {
           next = same ? marker : { ...marker, ambiguous: true };
         } else if (receipt.state !== "failed") throw new Error("Unknown receipt status.");
       }
+      if (shared && shared.key !== marker?.key)
+        return void toast.info("Finish the other save before trying again.", { id });
       if (!next) {
         const key = randomUUID();
         next = { key, digest: await hash(key) };
@@ -160,12 +181,19 @@ export function useFinanceCreation() {
       if (!current()) return void toast.dismiss(id);
       uncertain.current = true;
       setPrevious(null);
+      interrupted.current = { slot, marker: next };
       const idempotencyKey = next.key;
       try {
         if (request.kind === "account")
-          requireSavedId(await api.createFinanceAccount({ ...request.input, idempotencyKey }));
+          requireSavedId(
+            await api.createFinanceAccount({ ...request.input, idempotencyKey, expectedOwnerId }),
+          );
         else {
-          const result = await api.createFinanceTransaction({ ...request.input, idempotencyKey });
+          const result = await api.createFinanceTransaction({
+            ...request.input,
+            idempotencyKey,
+            expectedOwnerId,
+          });
           if (!current()) return void toast.dismiss(id);
           if (
             "status" in result &&

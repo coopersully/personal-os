@@ -293,6 +293,7 @@ it("adds a manual account only once its fields are valid", async () => {
   press("Save changes");
   await waitFor(() => expect(h.success).toHaveBeenCalledWith("Account added", { id: "feedback" }));
   expect(h.api.createFinanceAccount).toHaveBeenCalledWith({
+    expectedOwnerId: "owner-a",
     idempotencyKey: expect.any(String),
     balance: 1250.5,
     currencyCode: "EUR",
@@ -371,6 +372,7 @@ it("does not add a second account after an uncertain result that was recorded", 
     ),
   );
   expect(h.api.recoverFinanceCreation).toHaveBeenCalledWith({
+    expectedOwnerId: "owner-a",
     kind: "account",
     idempotencyKey: h.api.createFinanceAccount.mock.calls[0][0].idempotencyKey,
   });
@@ -1020,6 +1022,7 @@ it("adds an account for a service's CSV exports, so an import has somewhere to g
   press("Save changes");
   await waitFor(() => expect(h.success).toHaveBeenCalledWith("Account added", { id: "feedback" }));
   expect(h.api.createFinanceAccount).toHaveBeenCalledWith({
+    expectedOwnerId: "owner-a",
     idempotencyKey: expect.any(String),
     balance: null,
     currencyCode: null,
@@ -1371,6 +1374,7 @@ it.each([
     ),
   );
   expect(h.api.recoverFinanceCreation).toHaveBeenCalledWith({
+    expectedOwnerId: "owner-a",
     kind: "account",
     idempotencyKey: key,
   });
@@ -1507,8 +1511,8 @@ it("keeps the same key until a response or receipt identifies an account", async
   press("Save changes");
   await waitFor(() => expect(h.back).toHaveBeenCalledOnce());
   expect(h.api.recoverFinanceCreation.mock.calls).toEqual([
-    [{ kind: "account", idempotencyKey: key }],
-    [{ kind: "account", idempotencyKey: key }],
+    [{ kind: "account", expectedOwnerId: "owner-a", idempotencyKey: key }],
+    [{ kind: "account", expectedOwnerId: "owner-a", idempotencyKey: key }],
   ]);
   expect(h.api.createFinanceAccount).toHaveBeenCalledOnce();
   expectNoInlineResult();
@@ -1524,6 +1528,7 @@ it("does not discard a lost request on a rejection of the retry", async () => {
   press("Save changes");
   await waitFor(() => expect(h.back).toHaveBeenCalledOnce());
   expect(h.api.recoverFinanceCreation).toHaveBeenLastCalledWith({
+    expectedOwnerId: "owner-a",
     kind: "account",
     idempotencyKey: key,
   });
@@ -1548,4 +1553,36 @@ it("keeps an unreadable receipt untouched and does not issue a second account re
   expect(h.api.createFinanceAccount).toHaveBeenCalledOnce();
   expect(h.back).not.toHaveBeenCalled();
   expectNoInlineResult();
+});
+
+it("checks the original key even after another tab recovered the request and cleared storage", async () => {
+  const { key } = await interruptedAccount();
+  markers.clear();
+  h.api.recoverFinanceCreation.mockResolvedValue({ state: "completed", id: manual.id });
+  press("Save changes");
+  await waitFor(() => expect(h.back).toHaveBeenCalledOnce());
+  expect(h.api.recoverFinanceCreation).toHaveBeenCalledWith({
+    expectedOwnerId: "owner-a",
+    kind: "account",
+    idempotencyKey: key,
+  });
+  expect(h.api.createFinanceAccount).toHaveBeenCalledOnce();
+});
+it("requires a fresh decision before adding the current draft after the earlier account was removed", async () => {
+  const { key } = await interruptedAccount();
+  h.api.recoverFinanceCreation.mockResolvedValue({ state: "removed" });
+  press("Save changes");
+  await waitFor(() => expect(h.info).toHaveBeenCalledOnce());
+  const action = h.info.mock.calls[0][1].action;
+  expect(action.label).toBe("Add as new");
+  type("Name", "Updated");
+  expect(h.api.createFinanceAccount).toHaveBeenCalledOnce();
+  h.api.createFinanceAccount.mockResolvedValueOnce({ ...manual, name: "Updated" });
+  await act(async () => action.onClick());
+  await waitFor(() => expect(h.success).toHaveBeenCalledOnce());
+  expect(h.api.createFinanceAccount.mock.calls[1][0]).toMatchObject({
+    name: "Updated",
+    expectedOwnerId: "owner-a",
+  });
+  expect(h.api.createFinanceAccount.mock.calls[1][0].idempotencyKey).not.toBe(key);
 });

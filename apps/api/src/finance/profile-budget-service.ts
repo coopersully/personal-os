@@ -7,6 +7,7 @@ import {
   financeBudgetVersions,
   financeCategories,
   financeGoals,
+  financeMutationRecords,
   financeProfileVersions,
   financeRecurringObligations,
 } from "@personal-os/database";
@@ -20,6 +21,8 @@ import type {
   FinanceChange,
   FinanceGoal,
   FinanceProvenance,
+  FinanceSetupBudgetIntent,
+  FinanceSetupBudgetRecovery,
   FinanceToolResult,
   ManageFinanceGoalInput,
   ReviseFinanceBudgetInput,
@@ -31,6 +34,7 @@ import {
   financePlanningEvidenceApplicability,
   financeSetupBudgetStart,
   getFinanceBudgetApprovalReadiness,
+  idSchema,
   selectedBudgetPayday,
   setupBudgetResources,
   setupGoalProgress,
@@ -582,6 +586,86 @@ export function createProfileBudgetService({ db, now, executor: transaction }: O
         },
         transaction,
       );
+    },
+
+    async recoverFinanceSetupBudget(
+      intent: FinanceSetupBudgetIntent,
+      context: FinanceMutationContext,
+    ): Promise<FinanceSetupBudgetRecovery> {
+      if (context.actorType !== "user" || context.actorId !== context.userId)
+        throw new AppError("forbidden", "Only the account owner can resume budget setup.");
+      const { userId } = context;
+      return db.transaction(async (tx): Promise<FinanceSetupBudgetRecovery> => {
+        // Wait for an in-flight creation/approval before looking for its receipt.
+        // Read the live version, never the status cached in a mutation response.
+        await lockFinanceProfileVersion(tx, userId);
+        const receipt = (key: string) =>
+          tx.query.financeMutationRecords.findFirst({
+            where: and(
+              eq(financeMutationRecords.userId, userId),
+              eq(financeMutationRecords.actorType, "user"),
+              eq(financeMutationRecords.actorId, context.actorId),
+              eq(financeMutationRecords.idempotencyKey, key),
+            ),
+          });
+        let versionId: string;
+        if ("create" in intent) {
+          const creation = await receipt(intent.create);
+          if (creation?.operation !== "create_finance_budget" || creation.status === "failed")
+            return { state: "missing" };
+          const saved = creation.response as { data?: { id?: unknown } } | null;
+          const id = idSchema.safeParse(saved?.data?.id);
+          if (creation.status !== "completed" || !id.success)
+            throw new AppError("conflict", "Check this budget again before continuing setup.");
+          versionId = id.data;
+        } else versionId = intent.agentVersionId;
+        const row = await tx.query.financeBudgetVersions.findFirst({
+          where: and(
+            eq(financeBudgetVersions.id, versionId),
+            eq(financeBudgetVersions.userId, userId),
+          ),
+        });
+        if (
+          !row ||
+          ("agentVersionId" in intent
+            ? row.createdByActorType !== "agent"
+            : row.createdByActorType !== "user")
+        )
+          return { state: "missing" };
+        if (row.status === "active") return { state: "active", month: row.effectiveFrom };
+        const changed = { state: "changed" as const, versionId };
+        if (row.status !== "proposed" || (await receipt(intent.approve))) return changed;
+        const latest = await tx.query.financeBudgetVersions.findFirst({
+          where: and(
+            eq(financeBudgetVersions.userId, userId),
+            eq(financeBudgetVersions.planId, row.planId),
+          ),
+          orderBy: [desc(financeBudgetVersions.version)],
+        });
+        const profile = await latestProfile(userId, tx);
+        const budget = await budgetValue(row, tx);
+        if (
+          !getFinanceBudgetApprovalReadiness({
+            budget,
+            currentProfileVersionId: profile?.id ?? null,
+            latestBudgetVersionId: latest?.id ?? null,
+          }).ready
+        )
+          return changed;
+        try {
+          await checkSetupBudget(
+            tx,
+            userId,
+            budget.resources,
+            budget.effectiveFrom,
+            budget.allocations,
+          );
+        } catch (error) {
+          if (error instanceof AppError && error.code === "conflict") return changed;
+          throw error;
+        }
+        return { state: "proposal", budget };
+      });
     },
 
     async getFinanceBudget(userId: string, planId?: string): Promise<FinanceBudgetReadResult> {

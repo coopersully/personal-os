@@ -296,6 +296,18 @@ describe.sequential("Personal OS API", () => {
         body: { name: "Cash Flow agent", scopes: ["finances:read", "finances:write"] },
       }),
     );
+    const intent = { create: crypto.randomUUID(), approve: crypto.randomUUID() };
+    const recovery = await session("setup/budget/recover", { body: intent });
+    expect(recovery.headers.get("cache-control")).toContain("no-store");
+    expect(await payload(recovery)).toEqual({ state: "missing" });
+    expect(
+      (
+        await session("setup/budget/recover", {
+          body: intent,
+          headers: { authorization: `Bearer ${created.token.token}` },
+        })
+      ).status,
+    ).toBe(403);
     const pending = [];
     for (const [path, item] of [
       ["income-streams", income],

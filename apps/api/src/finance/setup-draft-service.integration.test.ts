@@ -1045,6 +1045,82 @@ describe.sequential("Finance setup draft", () => {
     ).rejects.toThrow("Goal progress changed");
   });
 
+  it("recovers the original proposal by owner before reconfirmation, then reads live approval and retirement", async () => {
+    const f = await fixture();
+    const other = await fixture();
+    const budget = createProfileBudgetService({ db: database.db, now: () => now });
+    const readDraft = () => f.service.getFinanceSetupDraft(f.owner.id);
+    const { draft: paid } = await f.service.confirmFinanceSetupDraft(
+      {
+        reviewRevision: (await readDraft()).reviewRevision,
+        idempotencyKey: crypto.randomUUID(),
+        pay: [{ id: f.stream.id, revision: f.stream.revision, keep: true }],
+        payReview: {},
+        bills: [],
+      },
+      f.context,
+    );
+    const { draft } = await f.service.confirmFinanceSetupDraft(
+      {
+        reviewRevision: paid.reviewRevision,
+        idempotencyKey: crypto.randomUUID(),
+        pay: [],
+        bills: paid.bills.map(({ id, revision }) => ({ id, revision, keep: true })),
+      },
+      f.context,
+    );
+    expect(draft.reviewRevision).not.toBe(paid.reviewRevision);
+    expect(draft.bills[0]?.revision).toBe(f.rent.revision + 1);
+    const resources = required(setupBudgetResources(draft) ?? undefined);
+    const intent = { create: crypto.randomUUID(), approve: crypto.randomUUID() };
+    const recover = () => budget.recoverFinanceSetupBudget(intent, f.context);
+    expect(await recover()).toEqual({ state: "missing" });
+    const create = (idempotencyKey: string) =>
+      budget.createFinanceBudget(
+        {
+          name: "Monthly plan",
+          effectiveFrom: "2026-12",
+          assumptions: [],
+          rationale: "Reviewed bills",
+          resources,
+          allocations: [{ key: "Buffer", kind: "buffer", amount: 4333.33 }],
+          idempotencyKey,
+        },
+        f.context,
+      );
+    const { data } = await create(intent.create);
+    expect(await budget.recoverFinanceSetupBudget(intent, other.context)).toEqual({
+      state: "missing",
+    });
+    await expect(
+      budget.recoverFinanceSetupBudget(intent, { ...f.context, actorType: "agent" }),
+    ).rejects.toMatchObject({ code: "forbidden" });
+    expect(
+      await budget.recoverFinanceSetupBudget(
+        { agentVersionId: data.id, approve: intent.approve },
+        f.context,
+      ),
+    ).toEqual({ state: "missing" });
+    expect(await recover()).toEqual({ state: "proposal", budget: data });
+    expect((await readDraft()).reviewRevision).toBe(draft.reviewRevision);
+    const approve = (proposal: typeof data, idempotencyKey: string) =>
+      budget.approveFinanceBudget(
+        {
+          budgetVersionId: proposal.id,
+          expectedVersion: proposal.version,
+          expectedProfileVersionId: proposal.profileVersionId ?? null,
+          approvalSource: "user_instruction",
+          idempotencyKey,
+        },
+        f.context,
+      );
+    await approve(data, intent.approve);
+    expect(await recover()).toEqual({ state: "active", month: "2026-12" });
+    const replacement = await create(crypto.randomUUID());
+    await approve(replacement.data, crypto.randomUUID());
+    expect(await recover()).toEqual({ state: "changed", versionId: data.id });
+  });
+
   it("keeps the exact source for payday room and rechecks pay before budget approval", async () => {
     const f = await fixture();
     const db = database.db;
@@ -1074,10 +1150,15 @@ describe.sequential("Finance setup draft", () => {
     };
     const { data } = await budget.createFinanceBudget(input, f.context);
     expect(data.resources).toEqual(resources);
+    const intent = { create: input.idempotencyKey, approve: crypto.randomUUID() };
     await db
       .update(financeIncomeStreams)
       .set({ revision: 3, expectedAmount: 190000 })
       .where(eq(financeIncomeStreams.id, f.stream.id));
+    expect(await budget.recoverFinanceSetupBudget(intent, f.context)).toEqual({
+      state: "changed",
+      versionId: data.id,
+    });
     await expect(
       budget.approveFinanceBudget(
         {

@@ -169,6 +169,7 @@ import {
   type FinancePlaidLink,
   type FinanceProviderSourceAdmissionInput,
   type FinanceProviderTransactionEvidenceInput,
+  type FinanceSetupBudgetIntent,
   financeBudgetBaselineQualificationReadSchema,
   financeBudgetBaselineReviewSchema,
   financeGlanceResponseSchema,
@@ -182,6 +183,8 @@ import {
   financeProviderSourceAdmissionResultSchema,
   financeProviderTransactionEvidenceInputSchema,
   financeProviderTransactionEvidenceSchema,
+  financeSetupBudgetIntentSchema,
+  financeSetupBudgetRecoverySchema,
   financeSetupDraftResponseSchema,
   financeSpendingDashboardSchema,
   financeSpendingReferencePageSchema,
@@ -819,6 +822,14 @@ export function createFinanceApi(request: FinanceRequest) {
         body: JSON.stringify(input),
         method: "PATCH",
       });
+    },
+    async recoverFinanceSetupBudget(intent: FinanceSetupBudgetIntent) {
+      return financeSetupBudgetRecoverySchema.parse(
+        await request("/v1/finances/setup/budget/recover", {
+          method: "POST",
+          body: JSON.stringify(financeSetupBudgetIntentSchema.parse(intent)),
+        }),
+      );
     },
     async getFinanceBudget(planId?: string): Promise<FinanceBudgetReadResult> {
       return request(

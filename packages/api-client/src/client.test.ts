@@ -1105,6 +1105,8 @@ function apiFetch() {
       });
     if (url.pathname === "/v1/finances/budgets/status")
       return json({ budgets: [{ budget: financeBudget, remaining: 231.5, spent: 18.5 }] });
+    if (url.pathname === "/v1/finances/setup/budget/recover" && method === "POST")
+      return json({ state: "missing" });
     if (url.pathname === "/v1/finances/budget-plans")
       return json(financeEnvelope(canonicalFinanceBudget), method === "POST" ? 201 : 200);
     if (url.pathname === `/v1/finances/budget-plans/${id}/revisions`)
@@ -2646,6 +2648,9 @@ describe("Personal OS API client", () => {
         resources: [{ amount: 8000, key: "income", kind: "income" }],
       }),
     ).resolves.toMatchObject({ data: { balanceDelta: 0, planId: id } });
+    await expect(
+      api.recoverFinanceSetupBudget({ create: id, approve: accountId }),
+    ).resolves.toEqual({ state: "missing" });
     await expect(api.getFinanceBudget()).resolves.toMatchObject({ data: { planId: id } });
     await expect(
       api.reviseFinanceBudget({

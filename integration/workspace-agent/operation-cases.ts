@@ -147,6 +147,11 @@ export const workspaceApiExceptions = {
     reason:
       "Only the authenticated human may confirm the account balance basis and historical inclusion statement; agents cannot manufacture this evidence.",
   },
+  recoverFinanceSetupBudget: {
+    kind: "owner_consent",
+    reason:
+      "Only the signed-in person can resume the interrupted approval for their setup budget. Agents can read budget versions separately.",
+  },
   getFinanceBudgetRollover: {
     kind: "equivalent",
     tool: "maintain_finances",

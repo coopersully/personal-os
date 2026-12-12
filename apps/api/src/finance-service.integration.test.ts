@@ -6441,6 +6441,51 @@ describe.sequential("finance service", () => {
     expect(second).toEqual(first);
   });
 
+  it("keeps the same payroll descriptor on different accounts available as separate review evidence", async () => {
+    const userId = crypto.randomUUID();
+    await database.db.insert(users).values({
+      id: userId,
+      displayName: "Payroll review",
+      email: `pay-review-${userId}@example.com`,
+      passwordHash: "hash",
+      planningTimezone: "UTC",
+    });
+    const context = { principal: financePrincipal(userId), requestId: "pay-review" };
+    const service = createFinanceService({ db: database.db, now: () => now });
+    const accounts = [];
+    for (const [name, amount] of [
+      ["Checking", 2500],
+      ["Savings", 500],
+    ] as const) {
+      const account = await service.createAccount(
+        { balance: 0, institution: "Bank", kind: "cash", name, provider: "manual" },
+        context,
+      );
+      accounts.push(account.id);
+      for (const date of ["2026-06-05", "2026-06-19", "2026-07-03", "2026-07-17"]) {
+        await service.createTransaction(
+          {
+            accountId: account.id,
+            amount,
+            category: "INCOME",
+            categoryConfidence: 1,
+            date,
+            direction: "income",
+            merchant: "Shared Payroll",
+            notes: null,
+          },
+          context,
+        );
+      }
+    }
+    const streams = await service.listIncomeStreams(userId);
+    expect(streams).toHaveLength(2);
+    expect(streams.map((row) => row.accountId).sort()).toEqual(accounts.sort());
+    expect(streams.map((row) => row.expectedAmount).sort((a, b) => a - b)).toEqual([500, 2500]);
+    expect(streams.every((row) => row.displayName === "Shared Payroll")).toBe(true);
+    await expect(service.getForecast(userId)).resolves.toMatchObject({ upcomingIncome: 0 });
+  });
+
   it("builds an individual cash-flow profile, conservative paycheck stream, and high-confidence subscription", async () => {
     const userId = crypto.randomUUID();
     await database.db.insert(users).values({
@@ -6539,6 +6584,12 @@ describe.sequential("finance service", () => {
         expect.objectContaining({ displayName: "Netflix", kind: "subscription", status: "active" }),
       ]),
     );
+    await expect(service.getForecast(userId)).resolves.toMatchObject({ upcomingIncome: 0 });
+    const paycheck = (await service.listIncomeStreams(userId)).find(
+      (row) => row.displayName === "Acme Payroll",
+    );
+    if (!paycheck) throw new Error("Missing detected paycheck.");
+    await service.updateIncomeStream(paycheck.id, { status: "active" }, context);
     await expect(service.getForecast(userId)).resolves.toMatchObject({
       upcomingIncome: 2_500,
       upcomingObligations: 0,

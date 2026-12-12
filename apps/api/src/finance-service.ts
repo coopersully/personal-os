@@ -105,6 +105,7 @@ import {
   financeProviderSourceAdmissionResultSchema,
   financeReviewBatchDecisionSchema,
   financeReviewReasonSchema,
+  financeSetupNextDateAfter,
   financeSpendingAssumptionText,
   financeTransferPairDecisionSchema,
   idSchema,
@@ -121,6 +122,7 @@ import {
   gte,
   ilike,
   inArray,
+  isNotNull,
   isNull,
   like,
   lt,
@@ -3808,7 +3810,11 @@ export function createFinanceService({
     id: row.id,
     lastObservedDate: row.lastObservedDate,
     nextExpectedDate: row.nextExpectedDate,
-    payer: row.payer,
+    payer: row.payer.startsWith("manual:")
+      ? row.displayName
+      : row.accountId && row.payer.endsWith(`:${row.accountId}`)
+        ? row.payer.slice(0, -row.accountId.length - 1)
+        : row.payer,
     source: row.source,
     status: row.status,
   });
@@ -3941,8 +3947,21 @@ export function createFinanceService({
     const incomeByPayer = new Map<string, Array<typeof financeTransactions.$inferSelect>>();
     const expensesByMerchant = new Map<string, Array<typeof financeTransactions.$inferSelect>>();
     for (const item of transactions) {
-      if (item.direction === "income" && item.category !== "OTHER") {
-        const key = normalizedMerchant(item.merchant);
+      if (
+        item.direction === "income" &&
+        item.transactionDate <= today &&
+        item.amount > 0 &&
+        item.category !== "OTHER" &&
+        !item.transferGroupId &&
+        !isProviderTransfer(item.providerCategory) &&
+        !isProviderTransfer(item.providerCategoryDetailed) &&
+        item.providerCategory !== "LOAN_PAYMENTS" &&
+        !isCardPayment(item.merchant) &&
+        !/\b(?:refund|reimbursement|bonus)\b/i.test(item.merchant)
+      ) {
+        // Split deposits and identical processor labels on different accounts must each
+        // reach review. A bank description alone cannot identify the person's job.
+        const key = `${normalizedMerchant(item.merchant)}:${item.accountId}`;
         incomeByPayer.set(key, [...(incomeByPayer.get(key) ?? []), item]);
       }
       if (item.direction === "expense") {
@@ -3950,22 +3969,107 @@ export function createFinanceService({
         expensesByMerchant.set(key, [...(expensesByMerchant.get(key) ?? []), item]);
       }
     }
-    for (const [payer, rows] of incomeByPayer) {
-      const cadence = cadenceFromDates(rows.map((row) => row.transactionDate));
-      if (!cadence || !["weekly", "biweekly", "monthly"].includes(cadence.cadence)) continue;
-      const amounts = rows.map((row) => row.amount);
-      const expectedAmount = Math.round(
-        amounts.reduce((total, amount) => total + amount, 0) / amounts.length,
-      );
-      const tolerance = Math.max(500, Math.round(expectedAmount * 0.08));
-      const last = rows.at(-1);
+    const latestForStream = (stream: { payer: string; accountId: string | null }) =>
+      (
+        incomeByPayer.get(stream.payer) ?? incomeByPayer.get(`${stream.payer}:${stream.accountId}`)
+      )?.at(-1);
+    for (const [payer, history] of incomeByPayer) {
+      const last = history.at(-1);
       if (!last) continue;
-      const confidence = cadence.regular && rows.length >= 4 ? 9700 : 8200;
+      const rows = history.slice(-6);
+      const depositDates = [...new Set(rows.map((row) => row.transactionDate))];
+      const cadence = cadenceFromDates(depositDates);
+      if (!cadence || !["weekly", "biweekly", "monthly"].includes(cadence.cadence)) continue;
+      const amounts = rows.map((row) => row.amount).sort((a, b) => a - b);
+      const upper = amounts[Math.floor(amounts.length / 2)];
+      const lower = amounts[Math.ceil(amounts.length / 2) - 1];
+      if (upper === undefined || lower === undefined) continue;
+      const expectedAmount = Math.round((upper + lower) / 2);
+      const tolerance = Math.max(500, Math.round(expectedAmount * 0.08));
+      const confidence =
+        cadence.regular &&
+        depositDates.length >= 4 &&
+        depositDates.length === rows.length &&
+        amounts.every((amount) => Math.abs(amount - expectedAmount) <= tolerance)
+          ? 9700
+          : 8200;
       const existing = await executor
         .select()
         .from(financeIncomeStreams)
-        .where(and(eq(financeIncomeStreams.userId, userId), eq(financeIncomeStreams.payer, payer)))
+        .where(
+          and(
+            eq(financeIncomeStreams.userId, userId),
+            or(
+              eq(financeIncomeStreams.payer, payer),
+              and(
+                eq(financeIncomeStreams.payer, normalizedMerchant(last.merchant)),
+                eq(financeIncomeStreams.accountId, last.accountId),
+              ),
+            ),
+          ),
+        )
+        .orderBy(
+          sql`${financeIncomeStreams.setupPayReviewedAt} DESC NULLS LAST`,
+          desc(financeIncomeStreams.updatedAt),
+        )
         .limit(1);
+      const reviewed = existing[0];
+      const expected = reviewed?.nextExpectedDate;
+      const matching =
+        expected && reviewed?.setupPayReviewedAt
+          ? history.filter(
+              (row) =>
+                row.transactionDate >= dateAfter(expected, -3) &&
+                row.transactionDate <= dateAfter(expected, 3) &&
+                row.amount === reviewed.expectedAmount,
+            )
+          : [];
+      if (
+        reviewed?.setupPayReviewedAt &&
+        reviewed.status === "active" &&
+        reviewed.accountId === last.accountId &&
+        expected &&
+        (reviewed.cadence === "weekly" ||
+          reviewed.cadence === "biweekly" ||
+          reviewed.cadence === "monthly") &&
+        (!reviewed.lastObservedDate || last.transactionDate > reviewed.lastObservedDate) &&
+        matching.length === 1 &&
+        matching[0]?.id === last.id
+      ) {
+        const nextDate = financeSetupNextDateAfter(expected, reviewed.cadence, expected);
+        const [saved] = await executor
+          .update(financeIncomeStreams)
+          .set({
+            lastObservedDate: last.transactionDate,
+            nextExpectedDate: nextDate,
+            revision: sql`${financeIncomeStreams.revision} + 1`,
+            updatedAt: now(),
+          })
+          .where(
+            and(
+              eq(financeIncomeStreams.id, reviewed.id),
+              eq(financeIncomeStreams.revision, reviewed.revision),
+            ),
+          )
+          .returning();
+        if (saved && context?.maintenance) {
+          const source = await financeTransactionSource(userId, last, executor);
+          await executor.insert(auditEvents).values(
+            auditValues({
+              action: "finance.income_stream_refreshed",
+              before: { nextExpectedDate: reviewed.nextExpectedDate },
+              after: {
+                nextExpectedDate: saved.nextExpectedDate,
+                ...maintenanceAuditAttribution(context, source),
+              },
+              entityId: reviewed.id,
+              entityType: "finance_income_stream",
+              ...context,
+            }),
+          );
+        }
+        continue;
+      }
       if (!existing[0] || existing[0].source === "inferred") {
         const values = {
           accountId: last.accountId,
@@ -3976,7 +4080,7 @@ export function createFinanceService({
           expectedAmount,
           lastObservedDate: last.transactionDate,
           nextExpectedDate: dateAfter(last.transactionDate, cadence.average),
-          payer,
+          payer: existing[0]?.payer ?? payer,
           source: "inferred" as const,
           status: confidence >= 9500 ? ("active" as const) : ("needs_review" as const),
         };
@@ -3995,7 +4099,13 @@ export function createFinanceService({
                   revision: sql`${financeIncomeStreams.revision} + 1`,
                   updatedAt: now(),
                 })
-                .where(eq(financeIncomeStreams.id, existing[0].id))
+                .where(
+                  and(
+                    eq(financeIncomeStreams.id, existing[0].id),
+                    eq(financeIncomeStreams.source, "inferred"),
+                    eq(financeIncomeStreams.revision, existing[0].revision),
+                  ),
+                )
                 .returning()
           : await executor
               .insert(financeIncomeStreams)
@@ -4291,7 +4401,7 @@ export function createFinanceService({
             (item) => item.id === beforeAlert.recurringObligationId,
           );
           const sourceTransaction = stream
-            ? incomeByPayer.get(stream.payer)?.at(-1)
+            ? latestForStream(stream)
             : obligation
               ? expensesByMerchant.get(normalizedMerchant(obligation.merchant))?.at(-1)
               : undefined;
@@ -4350,10 +4460,10 @@ export function createFinanceService({
           },
           executor,
           context,
-          incomeByPayer.get(stream.payer)?.at(-1)
+          latestForStream(stream)
             ? await financeTransactionSource(
                 userId,
-                incomeByPayer.get(stream.payer)?.at(-1) as typeof financeTransactions.$inferSelect,
+                latestForStream(stream) as typeof financeTransactions.$inferSelect,
                 executor,
               )
             : financeIncomeStreamSourceValue(stream),
@@ -5405,6 +5515,9 @@ export function createFinanceService({
         .set({
           source: "user",
           status: input.status,
+          ...(context.principal.actorType === "user" && input.status === "active"
+            ? { setupPayReviewedAt: now(), payrollJobId: before.payrollJobId ?? before.id }
+            : {}),
           revision: sql`${financeIncomeStreams.revision} + 1`,
           updatedAt: now(),
         })
@@ -5557,7 +5670,11 @@ export function createFinanceService({
           .select()
           .from(financeIncomeStreams)
           .where(
-            and(eq(financeIncomeStreams.userId, userId), eq(financeIncomeStreams.status, "active")),
+            and(
+              eq(financeIncomeStreams.userId, userId),
+              eq(financeIncomeStreams.status, "active"),
+              isNotNull(financeIncomeStreams.setupPayReviewedAt),
+            ),
           ),
         db
           .select()
@@ -5585,11 +5702,13 @@ export function createFinanceService({
       const spending = new Set(split.spendingIds);
       const spendingAccounts = accounts.filter((account) => spending.has(account.id));
       const cash = spendingAccounts.reduce((total, account) => total + (account.balance ?? 0), 0);
+      const today = asOf.toISOString().slice(0, 10);
+      const profilePayday = profile?.nextPayday;
       const horizon =
-        profile?.nextPayday ??
+        (profilePayday && profilePayday > today ? profilePayday : null) ??
         streams
           .map((stream) => stream.nextExpectedDate)
-          .filter((date): date is string => Boolean(date))
+          .filter((date): date is string => date !== null && date > today)
           .sort()[0] ??
         null;
       const obligationEvents = obligations.map((obligation) => ({
@@ -5608,7 +5727,6 @@ export function createFinanceService({
         })),
         obligations: obligationEvents,
       });
-      const today = asOf.toISOString().slice(0, 10);
       return {
         asOf,
         horizon,

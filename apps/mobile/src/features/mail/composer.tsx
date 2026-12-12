@@ -15,6 +15,7 @@ import {
 import { GlassButton } from "../../components/glass-button";
 import { SettingsAccentProvider } from "../../components/settings-accent";
 import { SheetHeader } from "../../components/sheet-header";
+import { byDisplayName } from "../../lib/display-order";
 import { spacing, useTheme } from "../../theme";
 import { confirm } from "../tasks/ui";
 import { CompactComposer } from "./composer-fields";
@@ -304,7 +305,10 @@ export function MailComposer({
                           label="From"
                           icon="mail"
                           value={form.accountId}
-                          options={accounts.map((candidate) => ({
+                          options={byDisplayName(
+                            accounts,
+                            (account) => account.email ?? account.label,
+                          ).map((candidate) => ({
                             value: candidate.accountId,
                             label: candidate.email ?? candidate.label,
                           }))}

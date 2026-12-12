@@ -5,15 +5,15 @@ import {
   KeyboardAvoidingView,
   Platform,
   Pressable,
-  ScrollView,
   StyleSheet,
   Text,
   type TextInputInstance,
   View,
 } from "react-native";
 import { toast } from "sonner-native";
+import { KeyboardScrollView } from "../../components/keyboard-scroll-view";
 import { Wordmark } from "../../components/wordmark";
-import { radius, spacing, useTheme } from "../../theme";
+import { spacing, useTheme } from "../../theme";
 import { AuthField } from "./auth-field";
 import { useAuth } from "./context";
 
@@ -67,7 +67,10 @@ export function SignIn() {
       style={{ flex: 1, backgroundColor: theme.canvas }}
       behavior={Platform.OS === "ios" ? "padding" : undefined}
     >
-      <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.container}>
+      <KeyboardScrollView
+        automaticallyAdjustKeyboardInsets={false}
+        contentContainerStyle={styles.container}
+      >
         <View style={styles.form}>
           <Wordmark header />
           <Text style={[styles.subtitle, { color: theme.secondary }]}>Sign in to your account</Text>
@@ -122,7 +125,7 @@ export function SignIn() {
             <Text style={{ color: theme.secondary }}>Forgot password?</Text>
           </Pressable>
         </View>
-      </ScrollView>
+      </KeyboardScrollView>
     </KeyboardAvoidingView>
   );
 }

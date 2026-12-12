@@ -172,21 +172,14 @@ describe.sequential("Finance setup draft", () => {
     return { owner, checking, manual, stream, rent, gym, vault, context, service };
   }
 
-  it("reads only synced facts and estimates what is left until payday", async () => {
+  it("reads synced facts and withholds payday until explicit pay review", async () => {
     const f = await fixture();
     const draft = await f.service.getFinanceSetupDraft(f.owner.id);
     expect(draft.source).toBe("ready");
     expect(draft.asOf).toBe("2026-12-06");
     // From September 1, the earliest synced charge; manual rows don't count.
     expect(draft.history).toEqual({ months: 3 });
-    expect(draft.verdict).toMatchObject({
-      state: "estimate",
-      balanceCents: 250_000,
-      billsBeforePaydayCents: 120_000,
-      amountCents: 130_000,
-      untilDate: "2026-12-11",
-      assumptions: [],
-    });
+    expect(draft.verdict).toEqual({ state: "unknown", reason: "no_payday" });
     expect(draft.pay).toEqual([
       expect.objectContaining({ id: f.stream.id, steady: true, status: "needs_review" }),
     ]);
@@ -196,8 +189,108 @@ describe.sequential("Finance setup draft", () => {
       basisMonths: 3,
       flexibleMonthlyCents: 30_000,
       billsMonthlyCents: 124_000,
-      incomeMonthlyCents: 433_333,
+      incomeMonthlyCents: null,
     });
+  });
+
+  it.each([
+    "payroll_switch",
+    "job_change",
+    "concurrent",
+    "split_deposit",
+  ] as const)("uses the owner's %s answer on the same evidence and keeps it across reads", async (kind) => {
+    const f = await fixture();
+    const db = database.db;
+    const [later] = await db
+      .insert(financeIncomeStreams)
+      .values({
+        userId: f.owner.id,
+        accountId: f.checking.id,
+        payer: "NEW PAYROLL",
+        displayName: "New payroll",
+        cadence: "biweekly",
+        expectedAmount: 215_000,
+        amountTolerance: 500,
+        confidence: 9_700,
+        lastObservedDate: "2026-12-04",
+        nextExpectedDate: "2026-12-18",
+        source: "inferred",
+        status: "active",
+      })
+      .returning();
+    if (!later) throw new Error("Missing second pay source fixture.");
+    const previous = f.stream;
+    const both = kind === "concurrent" || kind === "split_deposit";
+    const input = {
+      idempotencyKey: `setup-${crypto.randomUUID()}`,
+      pay: [
+        { id: previous.id, revision: previous.revision, keep: both },
+        { id: later.id, revision: later.revision, keep: true },
+      ],
+      payReview: { transition: { previousId: previous.id, currentId: later.id, kind } },
+      bills: [],
+    };
+    const { draft } = await f.service.confirmFinanceSetupDraft(input, f.context);
+    expect(draft.verdict).toMatchObject({
+      state: "estimate",
+      untilDate: both ? "2026-12-11" : "2026-12-18",
+    });
+    expect(draft.pay.find((row) => row.id === later.id)?.transition?.kind).toBe(kind);
+    const original = [...draft.pay, ...(draft.pastPay ?? [])].find((row) => row.id === previous.id);
+    expect(original?.status).toBe(both ? "active" : "paused");
+    expect(draft.pay.find((row) => row.id === later.id)?.jobId).toBe(
+      kind === "payroll_switch" || kind === "split_deposit" ? previous.id : later.id,
+    );
+    const replay = await f.service.confirmFinanceSetupDraft(input, f.context);
+    expect(replay.draft).toEqual(draft);
+    await expect(
+      f.service.confirmFinanceSetupDraft(
+        {
+          ...input,
+          idempotencyKey: `setup-${crypto.randomUUID()}`,
+        },
+        f.context,
+      ),
+    ).rejects.toMatchObject({ code: "conflict" });
+  });
+
+  it("does not mistake an older bulk keep for explicit payroll confirmation", async () => {
+    const f = await fixture();
+    const result = await f.service.confirmFinanceSetupDraft(
+      {
+        idempotencyKey: `setup-${crypto.randomUUID()}`,
+        pay: [{ id: f.stream.id, revision: f.stream.revision, keep: true }],
+        bills: [],
+      },
+      f.context,
+    );
+    expect(result.draft.pay[0]).toMatchObject({ status: "active", reviewed: false });
+    expect(result.draft.verdict).toEqual({ state: "unknown", reason: "no_payday" });
+  });
+
+  it("adds manually confirmed pay once and does not revive an excluded bank candidate", async () => {
+    const f = await fixture();
+    const input = {
+      idempotencyKey: `setup-${crypto.randomUUID()}`,
+      pay: [{ id: f.stream.id, revision: f.stream.revision, keep: false }],
+      bills: [],
+      payReview: {
+        manual: {
+          name: "Current job",
+          amountCents: 476_481,
+          cadence: "biweekly" as const,
+          nextDate: "2026-12-18",
+        },
+      },
+    };
+    const { draft } = await f.service.confirmFinanceSetupDraft(input, f.context);
+    expect(draft.pay).toMatchObject([
+      { name: "Current job", reviewed: true, amountCents: 476_481 },
+    ]);
+    expect(draft.pastPay).toMatchObject([{ id: f.stream.id, reviewed: true, status: "paused" }]);
+    expect(draft.verdict).toMatchObject({ state: "estimate", untilDate: "2026-12-18" });
+    await f.service.confirmFinanceSetupDraft(input, f.context);
+    expect((await f.service.getFinanceSetupDraft(f.owner.id)).pay).toHaveLength(1);
   });
 
   it("files a yearly bill's set-aside under the category its payments had before the window", async () => {
@@ -259,6 +352,7 @@ describe.sequential("Finance setup draft", () => {
     const input = {
       idempotencyKey: `setup-${crypto.randomUUID()}`,
       pay: [{ id: f.stream.id, revision: f.stream.revision, keep: true, amountCents: 210_000 }],
+      payReview: {},
       bills: [
         { id: f.rent.id, revision: f.rent.revision, keep: true, nextDate: "2026-12-09" },
         { id: f.gym.id, revision: f.gym.revision, keep: false },

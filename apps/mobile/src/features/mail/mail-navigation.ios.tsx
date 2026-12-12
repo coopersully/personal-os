@@ -3,6 +3,7 @@ import { NativeTabs } from "expo-router/native-tabs";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Text, View } from "react-native";
 import { icons, selectedIcons } from "../../components/icons";
+import { byDisplayName } from "../../lib/display-order";
 import { workspacePages } from "../../navigation/workspace-pages";
 import { useTheme, workspaceColor } from "../../theme";
 import { useMailQueue } from "../decisions/mail-queue";
@@ -137,7 +138,7 @@ function MailPages() {
             checked: all,
             toggle: () => setExcluded(all ? accounts.map((a) => a.accountId) : []),
           },
-          ...accounts.map((a) => ({
+          ...byDisplayName(accounts, inboxName).map((a) => ({
             id: a.accountId,
             icon: "profile" as const,
             name: inboxName(a),

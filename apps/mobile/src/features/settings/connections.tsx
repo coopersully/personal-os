@@ -11,6 +11,7 @@ import { Icon } from "../../components/icons";
 import { Screen } from "../../components/screen";
 import { SettingDetail, SettingLabel, SettingValue } from "../../components/settings-row-content";
 import { SheetHeader } from "../../components/sheet-header";
+import { byDisplayName } from "../../lib/display-order";
 import { useTheme } from "../../theme";
 import { useAuth } from "../auth/context";
 import { SearchableChoice } from "../tasks/searchable-choice";
@@ -109,7 +110,10 @@ function Connections({ detailId }: { detailId?: string } = {}) {
       {!detailId ? (
         <Section title="Accounts">
           {accounts.data?.length === 0 && <State empty="No connected accounts." />}
-          {accounts.data?.map((account) => (
+          {byDisplayName(
+            accounts.data,
+            (account) => account.label || account.email || account.provider,
+          ).map((account) => (
             <View key={account.id}>
               <Pressable
                 accessibilityRole="button"

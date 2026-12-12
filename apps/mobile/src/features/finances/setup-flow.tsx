@@ -10,6 +10,7 @@ import {
   financeSetupBudgetStart,
   setupBudgetResources,
   setupPaySources,
+  splitPayComponents,
 } from "@personal-os/domain";
 import { useQueryClient } from "@tanstack/react-query";
 import { randomUUID } from "expo-crypto";
@@ -299,10 +300,15 @@ export function FinanceSetupFlow({ payOnly = false }: { payOnly?: boolean } = {}
     payReview?: ConfirmFinanceSetupDraftInput["payReview"],
   ): Promise<FinanceSetupDraft | null> {
     const transition = payReview?.transition;
+    const ending =
+      transition && (transition.kind === "payroll_switch" || transition.kind === "job_change")
+        ? splitPayComponents([...source.pay, ...(source.pastPay ?? [])], transition.previousId)
+        : new Set<string>();
     const payRows = [
       ...source.pay,
       ...(source.pastPay ?? []).filter(
         (row) =>
+          row.id === payReview?.unlinkId ||
           pay[row.id]?.keep ||
           row.id === transition?.previousId ||
           row.id === transition?.currentId,
@@ -318,9 +324,11 @@ export function FinanceSetupFlow({ payOnly = false }: { payOnly?: boolean } = {}
             const keep =
               row.id === transition?.currentId
                 ? true
-                : row.id === transition?.previousId
-                  ? transition.kind === "concurrent" || transition.kind === "split_deposit"
-                  : decision.keep;
+                : ending.has(row.id)
+                  ? false
+                  : row.id === transition?.previousId
+                    ? transition.kind === "concurrent" || transition.kind === "split_deposit"
+                    : decision.keep;
             return {
               id: row.id,
               revision: row.revision,
@@ -524,7 +532,12 @@ export function FinanceSetupFlow({ payOnly = false }: { payOnly?: boolean } = {}
         decisions={pay}
         onDecision={(id, decision) => setPay((prior) => ({ ...prior, [id]: decision }))}
         confirm={(payReview) => {
-          if (!payReview.transition && !payReview.manual && !Object.keys(pay).length) {
+          if (
+            !payReview.unlinkId &&
+            !payReview.transition &&
+            !payReview.manual &&
+            !Object.keys(pay).length
+          ) {
             if (payOnly) leave();
             else go(1);
           } else
@@ -1160,6 +1173,7 @@ function PayCard({
               split_deposit: "Split paycheck confirmed",
             }[row.transition.kind]
           }
+          {row.transition.effectiveDate ? ` · ${row.transition.effectiveDate}` : ""}
         </Hint>
       )}
       <View style={{ flexDirection: "row", gap: spacing.sm }}>

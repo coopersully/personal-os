@@ -606,6 +606,9 @@ it("confirms a payroll switch once and reveals payday only after the server save
     screen.getAllByRole("radio", { name: /New processor · Last deposit/ }).at(-1) as HTMLElement,
   );
   fireEvent.click(screen.getByRole("radio", { name: "Same job, new payroll provider" }));
+  fireEvent.change(screen.getByLabelText("Effective date (YYYY-MM-DD)"), {
+    target: { value: "2026-12-02" },
+  });
   press("Confirm pay change");
   await screen.findByText("About $1,300.00 left until Dec 11");
   expect(screen.getByText("About $125,000 a year")).toBeTruthy();
@@ -618,7 +621,12 @@ it("confirms a payroll switch once and reveals payday only after the server save
     ],
     bills: [],
     payReview: {
-      transition: { previousId: previous.id, currentId: current.id, kind: "payroll_switch" },
+      transition: {
+        previousId: previous.id,
+        currentId: current.id,
+        kind: "payroll_switch",
+        effectiveDate: "2026-12-02",
+      },
     },
   });
 });

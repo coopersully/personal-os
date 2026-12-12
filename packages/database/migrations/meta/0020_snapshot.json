@@ -1,5 +1,5 @@
 {
-  "id": "53ca29e4-e207-4cab-aa11-8773c5d76aa8",
+  "id": "71b2b766-fae2-4b37-9035-6df9a6a2b8e1",
   "prevId": "c82d93d9-1ef7-41dd-860a-946a81c61ed1",
   "version": "7",
   "dialect": "postgresql",
@@ -8986,6 +8986,44 @@
       "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.finance_channel_copy_progress": {
+      "name": "finance_channel_copy_progress",
+      "schema": "",
+      "columns": {
+        "singleton": {
+          "name": "singleton",
+          "type": "boolean",
+          "primaryKey": true,
+          "notNull": true,
+          "default": true
+        },
+        "last_id": {
+          "name": "last_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "processed": {
+          "name": "processed",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "0"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "finance_channel_copy_singleton": {
+          "name": "finance_channel_copy_singleton",
+          "value": "\"finance_channel_copy_progress\".\"singleton\""
+        }
+      },
       "isRLSEnabled": false
     },
     "public.finance_classification_decisions": {

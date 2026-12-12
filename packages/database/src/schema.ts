@@ -8346,3 +8346,14 @@ export const workspaceChatMessages = pgTable(
     ),
   ],
 );
+
+// The Finance mirror handles new inserts while one serialized scan drains old messages.
+export const financeChannelCopyProgress = pgTable(
+  "finance_channel_copy_progress",
+  {
+    singleton: boolean("singleton").primaryKey().default(true),
+    lastId: uuid("last_id"),
+    processed: bigint("processed", { mode: "bigint" }).notNull().default(sql`0`),
+  },
+  (t) => [check("finance_channel_copy_singleton", sql`${t.singleton}`)],
+);

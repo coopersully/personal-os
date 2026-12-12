@@ -7,15 +7,18 @@ import {
   textingAgentRuns,
   textingAgentSettings,
   textingAgentWork,
+  textingConnections,
   textMessages,
 } from "@personal-os/database";
 import {
+  isTextingRoutineScopeSet,
   type TextingAgentClaim,
   type TextingAgentStatus,
   textingAgentCheckpointSchema,
   textingAgentClaimSchema,
   textingAgentRecoverySchema,
   textingAgentReplySchema,
+  textingAgentScopes,
   textingAgentSettingsInputSchema,
   textingAgentWorkSchema,
 } from "@personal-os/domain";
@@ -36,30 +39,161 @@ import {
 } from "drizzle-orm";
 import { auditValues } from "./audit.js";
 import { AppError } from "./errors.js";
+import { recordMailDiscussion } from "./mail-chat-context.js";
 import {
   lockTextingOwner,
   publicTextingRun,
   type TextingAgentTransaction,
   textingAgentAuthority,
   textingAgentInstructions,
-  textingAgentScopes,
   textingHostBindingFingerprint,
 } from "./texting-agent-authority.js";
+import { runChannel } from "./texting-agent-channel.js";
+import { textingRoutineRegistration } from "./texting-routine-registration.js";
 import type { createTextingService } from "./texting-service.js";
 import type { Principal } from "./types.js";
 import { requireWorkspaceExecution } from "./workspace-execution.js";
 
 export function createTextingAgentService(options: {
   db: Database;
+  encryptionKey: string;
   enabled: () => boolean;
   now: () => Date;
   texting: Pick<ReturnType<typeof createTextingService>, "sendNotification">;
 }) {
   const { db, now } = options;
+  async function conversationProof(
+    tx: TextingAgentTransaction,
+    principal: Principal,
+    authority: Awaited<ReturnType<typeof textingAgentAuthority>>,
+  ) {
+    const [proof] =
+      authority.readiness === "ready" &&
+      authority.settings &&
+      authority.connection &&
+      authority.schedule
+        ? await tx
+            .select({ deliveredAt: textMessages.deliveredAt })
+            .from(textMessages)
+            .innerJoin(
+              textingAgentRuns,
+              and(
+                eq(textingAgentRuns.id, textMessages.agentRunId),
+                eq(textingAgentRuns.userId, principal.userId),
+              ),
+            )
+            .where(
+              and(
+                eq(textMessages.userId, principal.userId),
+                eq(textMessages.connectionId, authority.connection.id),
+                eq(textMessages.senderKind, "agent"),
+                eq(textMessages.direction, "outbound"),
+                eq(textMessages.status, "delivered"),
+                isNotNull(textMessages.deliveredAt),
+                isNotNull(textMessages.classifiedAt),
+                isNotNull(textingAgentRuns.invocationId),
+                eq(textingAgentRuns.connectionId, authority.connection.id),
+                eq(textingAgentRuns.scheduleId, authority.settings.scheduleId),
+                eq(
+                  textingAgentRuns.authorizationConnectionId,
+                  authority.schedule.authorizationConnectionId,
+                ),
+                eq(
+                  textingAgentRuns.hostBindingFingerprint,
+                  textingHostBindingFingerprint(authority.schedule) ?? "",
+                ),
+                gte(textingAgentRuns.createdAt, authority.settings.updatedAt),
+                sql`EXISTS (
+                  SELECT 1 FROM texting_agent_queue q
+                  JOIN text_inbound_claims c ON c.id = q.claim_id AND c.user_id = q.user_id
+                  JOIN text_messages m ON m.id = c.message_id AND m.user_id = c.user_id
+                  WHERE q.run_id = ${textingAgentRuns.id} AND q.user_id = ${principal.userId}
+                    AND c.connection_id = ${authority.connection.id} AND m.direction = 'inbound'
+                    AND ((m.occurred_at_source = 'nohmi' AND m.provider_message_sid IS NULL
+                          AND ${textMessages.providerSubmittedAt} IS NULL AND ${textMessages.providerMessageSid} IS NULL)
+                      OR (m.occurred_at_source = 'provider' AND ${textMessages.providerSubmittedAt} IS NOT NULL
+                          AND c.consent_epoch = ${authority.connection.consentEpoch}
+                          AND ${textingAgentRuns.consentEpoch} = c.consent_epoch))
+                )`,
+              ),
+            )
+            .orderBy(desc(textMessages.deliveredAt))
+            .limit(1)
+        : [];
+    return proof;
+  }
+
+  async function postMessage(
+    principal: Principal,
+    input: { id: string; text: string; workspace?: "mail" | undefined },
+    recordOnly = false,
+  ) {
+    return db.transaction(async (tx) => {
+      await lockTextingOwner(tx, principal.userId);
+      await tx
+        .select({ id: textingConnections.id })
+        .from(textingConnections)
+        .where(eq(textingConnections.userId, principal.userId))
+        .for("update");
+      const authority = await textingAgentAuthority(tx, principal.userId, now());
+      const connection = authority.connection;
+      if (!connection || authority.readiness !== "ready")
+        throw new AppError("conflict", "Connect your agent before sending a message.");
+      const previous = await tx.query.textMessages.findFirst({
+        where: and(eq(textMessages.id, input.id), eq(textMessages.userId, principal.userId)),
+      });
+      if (previous) {
+        if (
+          previous.connectionId !== connection.id ||
+          previous.direction !== "inbound" ||
+          previous.occurredAtSource !== "nohmi" ||
+          previous.body !== input.text
+        )
+          throw new AppError("conflict", "This message identifier is already in use.");
+        return { id: previous.id };
+      }
+      if (input.workspace === "mail") await recordMailDiscussion(tx, principal.userId, input.text);
+      await tx.insert(textMessages).values({
+        id: input.id,
+        userId: principal.userId,
+        connectionId: connection.id,
+        direction: "inbound",
+        senderKind: "human",
+        body: input.text,
+        workspaces: input.workspace ? [input.workspace] : [],
+        occurredAt: now(),
+        occurredAtSource: "nohmi",
+        status: "delivered",
+      });
+      if (!recordOnly) {
+        const [claim] = await tx
+          .insert(textInboundClaims)
+          .values({
+            userId: principal.userId,
+            connectionId: connection.id,
+            consentEpoch: connection.consentEpoch,
+            messageId: input.id,
+          })
+          .returning();
+        if (!claim) throw new AppError("internal_error", "Could not queue the message.");
+        await tx.insert(textingAgentQueue).values({
+          userId: principal.userId,
+          claimId: claim.id,
+          availableAt: now(),
+          createdAt: now(),
+        });
+      }
+      await tx
+        .update(textingConnections)
+        .set({ conversationRevision: connection.conversationRevision + 1, updatedAt: now() })
+        .where(eq(textingConnections.id, connection.id));
+      return { id: input.id };
+    });
+  }
   async function status(principal: Principal, beforeRun?: string): Promise<TextingAgentStatus> {
     return db.transaction(async (tx) => {
       await lockTextingOwner(tx, principal.userId);
-      const authority = await textingAgentAuthority(tx, principal.userId, now(), options.enabled());
+      const authority = await textingAgentAuthority(tx, principal.userId, now());
       const schedules = await tx
         .select()
         .from(automationHostSchedules)
@@ -106,61 +240,28 @@ export function createTextingAgentService(options: {
             isNull(textingAgentQueue.cancelledAt),
           ),
         );
-      const [proof] =
-        authority.readiness === "ready" &&
-        authority.settings &&
-        authority.connection &&
-        authority.schedule
-          ? await tx
-              .select({ deliveredAt: textMessages.deliveredAt })
-              .from(textMessages)
-              .innerJoin(
-                textingAgentRuns,
-                and(
-                  eq(textingAgentRuns.id, textMessages.agentRunId),
-                  eq(textingAgentRuns.userId, principal.userId),
-                ),
-              )
-              .where(
-                and(
-                  eq(textMessages.userId, principal.userId),
-                  eq(textMessages.connectionId, authority.connection.id),
-                  eq(textMessages.senderKind, "agent"),
-                  eq(textMessages.direction, "outbound"),
-                  eq(textMessages.status, "delivered"),
-                  isNotNull(textMessages.deliveredAt),
-                  isNotNull(textMessages.providerSubmittedAt),
-                  isNotNull(textMessages.classifiedAt),
-                  isNotNull(textingAgentRuns.invocationId),
-                  eq(textingAgentRuns.connectionId, authority.connection.id),
-                  eq(textingAgentRuns.consentEpoch, authority.connection.consentEpoch),
-                  eq(textingAgentRuns.scheduleId, authority.settings.scheduleId),
-                  eq(
-                    textingAgentRuns.authorizationConnectionId,
-                    authority.schedule.authorizationConnectionId,
-                  ),
-                  eq(
-                    textingAgentRuns.hostBindingFingerprint,
-                    textingHostBindingFingerprint(authority.schedule) ?? "",
-                  ),
-                  gte(textingAgentRuns.createdAt, authority.settings.updatedAt),
-                  sql`EXISTS (SELECT 1 FROM texting_agent_queue q JOIN text_inbound_claims c ON c.id = q.claim_id AND c.user_id = q.user_id WHERE q.run_id = ${textingAgentRuns.id} AND q.user_id = ${principal.userId} AND c.connection_id = ${authority.connection.id} AND c.consent_epoch = ${authority.connection.consentEpoch})`,
-                ),
-              )
-              .orderBy(desc(textMessages.deliveredAt))
-              .limit(1)
-          : [];
+      const proof = await conversationProof(tx, principal, authority);
       return {
-        chatReady: Boolean(proof?.deliveredAt),
+        chatReady: authority.readiness === "ready" && !!authority.connection,
         verifiedAt: proof?.deliveredAt?.toISOString() ?? null,
         enabled: Boolean(authority.settings),
         scheduleId: authority.settings?.scheduleId ?? null,
         readiness: authority.readiness,
+        nextCheckAt:
+          authority.readiness === "ready" &&
+          authority.schedule?.schedule.nextExpectedAt &&
+          Date.parse(authority.schedule.schedule.nextExpectedAt) > now().getTime()
+            ? authority.schedule.schedule.nextExpectedAt
+            : null,
         pendingCount: pending?.value ?? 0,
         routines: schedules
           .filter(
             (s) =>
-              s.schedule.hostSurface === "claude_code_routine" && s.schedule.state === "active",
+              s.schedule.hostSurface === "claude_code_routine" &&
+              s.schedule.state === "active" &&
+              !!s.encryptedFireCredentials &&
+              (s.id === authority.settings?.scheduleId ||
+                isTextingRoutineScopeSet(s.schedule.effectiveScopes)),
           )
           .map((s) => ({ id: s.id, label: s.schedule.label })),
         runs: runs.slice(0, 20).map(publicTextingRun),
@@ -192,6 +293,8 @@ export function createTextingAgentService(options: {
           .for("share");
         if (
           !schedule ||
+          (schedule.id !== before?.scheduleId &&
+            !isTextingRoutineScopeSet(schedule.schedule.effectiveScopes)) ||
           schedule.schedule.hostSurface !== "claude_code_routine" ||
           schedule.schedule.state !== "active" ||
           !schedule.encryptedFireCredentials
@@ -215,16 +318,15 @@ export function createTextingAgentService(options: {
               updatedAt: before?.scheduleId === input.scheduleId ? before.updatedAt : now(),
             },
           });
-        const authority = await textingAgentAuthority(
-          tx,
-          principal.userId,
-          now(),
-          options.enabled(),
-        );
+        await tx
+          .insert(textingConnections)
+          .values({ userId: principal.userId, state: "disconnected" })
+          .onConflictDoNothing({ target: textingConnections.userId });
+        const authority = await textingAgentAuthority(tx, principal.userId, now());
         if (authority.readiness !== "ready")
           throw new AppError(
             "forbidden",
-            "Verify your phone and grant this connection Texting read, write and execution access with review bypass before enabling replies.",
+            "Connect the routine and grant it conversation read, write and execution access with review bypass before enabling replies.",
           );
       } else {
         await tx
@@ -269,7 +371,7 @@ export function createTextingAgentService(options: {
       !textingAgentScopes.every((scope) => principal.scopes.has(scope))
     )
       throw new AppError("forbidden", "This operation requires an authorized Texting agent.");
-    const authority = await textingAgentAuthority(tx, principal.userId, now(), options.enabled());
+    const authority = await textingAgentAuthority(tx, principal.userId, now());
     await requireWorkspaceExecution(tx, principal, "texting", now());
     const [run] = await tx
       .select()
@@ -277,11 +379,16 @@ export function createTextingAgentService(options: {
       .where(and(eq(textingAgentRuns.userId, principal.userId), eq(textingAgentRuns.id, runId)))
       .for("update");
     if (!run) throw new AppError("not_found", "Texting run not found.");
+    const channel = await runChannel(tx, run);
     if (
+      !channel ||
       authority.readiness !== "ready" ||
       authority.settings?.scheduleId !== run.scheduleId ||
       authority.connection?.id !== run.connectionId ||
-      authority.connection.consentEpoch !== run.consentEpoch ||
+      (channel === "sms" &&
+        (!options.enabled() ||
+          authority.connection.state !== "active" ||
+          authority.connection.consentEpoch !== run.consentEpoch)) ||
       authority.schedule?.authorizationConnectionId !== run.authorizationConnectionId ||
       textingHostBindingFingerprint(authority.schedule) !== run.hostBindingFingerprint ||
       principal.authorizationConnectionId !== run.authorizationConnectionId
@@ -292,7 +399,7 @@ export function createTextingAgentService(options: {
       );
     if (invocationId && run.invocationId !== invocationId)
       throw new AppError("conflict", "Another agent invocation owns this run.");
-    return run;
+    return { ...run, channel };
   }
   async function claim(
     principal: Principal,
@@ -314,7 +421,7 @@ export function createTextingAgentService(options: {
           .where(eq(textingAgentRuns.id, run.id))
           .returning();
         if (!updated) throw new AppError("conflict", "Run changed.");
-        run = updated;
+        run = { ...updated, channel: run.channel };
         await tx.insert(auditEvents).values(
           auditValues({
             action: "texting.agent.claim",
@@ -331,6 +438,7 @@ export function createTextingAgentService(options: {
         .select({
           id: textMessages.id,
           text: textMessages.body,
+          workspaces: textMessages.workspaces,
           occurredAt: textMessages.occurredAt,
         })
         .from(textingAgentQueue)
@@ -474,8 +582,12 @@ export function createTextingAgentService(options: {
             ),
           );
         const usedWorkspaces = new Set(replies.flatMap((reply) => reply.workspaces));
-        const retainedWorkspaces = message.workspaces.filter((workspace) =>
-          usedWorkspaces.has(workspace),
+        const retainedWorkspaces = message.workspaces.filter(
+          (workspace) =>
+            usedWorkspaces.has(workspace) ||
+            (message.occurredAtSource === "nohmi" &&
+              !message.providerMessageSid &&
+              workspace === "mail"),
         );
         await tx
           .update(textMessages)
@@ -559,12 +671,36 @@ export function createTextingAgentService(options: {
     const input = textingAgentReplySchema.parse(raw);
     const replyKey = input.replyKey ?? "final";
     const final = input.final ?? true;
-    const workspaces = [...new Set(input.workspaces)].sort();
     const references = [...new Set(input.replyToMessageIds)].sort();
     if (references.length !== input.replyToMessageIds.length)
       throw new AppError("invalid_request", "Reply references must be distinct.");
-    await options.texting.sendNotification(principal.userId, async (tx) => {
-      const run = await authorizedRun(tx, principal, runId, input.invocationId);
+    async function prepare(
+      tx: TextingAgentTransaction,
+      run: Awaited<ReturnType<typeof authorizedRun>>,
+    ) {
+      // An answer to an in-app Mail question belongs in the same workspace even if
+      // the host supplies only the reply reference.
+      const [mailSource] =
+        run.channel !== "app"
+          ? []
+          : await tx
+              .select({ id: textMessages.id })
+              .from(textMessages)
+              .where(
+                and(
+                  eq(textMessages.connectionId, run.connectionId),
+                  eq(textMessages.userId, principal.userId),
+                  inArray(textMessages.id, references),
+                  eq(textMessages.direction, "inbound"),
+                  eq(textMessages.occurredAtSource, "nohmi"),
+                  isNull(textMessages.providerMessageSid),
+                  sql`${textMessages.workspaces} @> '["mail"]'::jsonb`,
+                ),
+              )
+              .limit(1);
+      const workspaces = [
+        ...new Set([...input.workspaces, ...(mailSource ? ["mail" as const] : [])]),
+      ].sort();
       const [existing] = await tx
         .select()
         .from(textMessages)
@@ -578,9 +714,12 @@ export function createTextingAgentService(options: {
       if (existing) {
         if (
           (existing.body !== input.body &&
-            existing.body !== `${input.body}\nReply STOP to unsubscribe.`) ||
+            (run.channel !== "sms" ||
+              existing.body !== `${input.body}\nReply STOP to unsubscribe.`)) ||
           existing.replyFinal !== final ||
-          JSON.stringify(existing.workspaces) !== JSON.stringify(workspaces) ||
+          (JSON.stringify(existing.workspaces) !== JSON.stringify(workspaces) &&
+            JSON.stringify(existing.workspaces) !==
+              JSON.stringify([...new Set(input.workspaces)].sort())) ||
           JSON.stringify(existing.replyToMessageIds) !== JSON.stringify(references)
         )
           throw new AppError("conflict", "This reply key already has different content.");
@@ -661,7 +800,44 @@ export function createTextingAgentService(options: {
             .where(eq(textingAgentRuns.id, run.id));
         },
       };
+    }
+    const channel = await db.transaction(async (tx) => {
+      await lockTextingOwner(tx, principal.userId);
+      const run = await authorizedRun(tx, principal, runId, input.invocationId);
+      if (run.channel === "app") {
+        const prepared = await prepare(tx, run);
+        if (prepared) {
+          const id = crypto.randomUUID();
+          await tx.insert(textMessages).values({
+            id,
+            userId: principal.userId,
+            connectionId: run.connectionId,
+            direction: "outbound",
+            status: "delivered",
+            occurredAt: now(),
+            occurredAtSource: "nohmi",
+            deliveredAt: now(),
+            body: prepared.body,
+          });
+          await prepared.queued(id);
+          await tx
+            .update(textingConnections)
+            .set({
+              conversationRevision: sql`${textingConnections.conversationRevision} + 1`,
+              updatedAt: now(),
+            })
+            .where(eq(textingConnections.id, run.connectionId));
+        }
+      }
+      return run.channel;
     });
+    if (channel === "sms") {
+      await options.texting.sendNotification(principal.userId, async (tx) => {
+        const run = await authorizedRun(tx, principal, runId, input.invocationId);
+        if (run.channel !== "sms") throw new AppError("conflict", "The message channel changed.");
+        return prepare(tx, run);
+      });
+    }
     const [run] = await db
       .select()
       .from(textingAgentRuns)
@@ -675,7 +851,7 @@ export function createTextingAgentService(options: {
     const input = textingAgentRecoverySchema.parse(raw);
     await db.transaction(async (tx) => {
       await lockTextingOwner(tx, principal.userId);
-      const authority = await textingAgentAuthority(tx, principal.userId, now(), options.enabled());
+      const authority = await textingAgentAuthority(tx, principal.userId, now());
       const [run] = await tx
         .select()
         .from(textingAgentRuns)
@@ -695,11 +871,16 @@ export function createTextingAgentService(options: {
             "conflict",
             "Only a definitely rejected, unclaimed request can be retried.",
           );
+        const channel = await runChannel(tx, run);
         if (
+          !channel ||
           authority.readiness !== "ready" ||
           authority.schedule?.id !== run.scheduleId ||
           authority.connection?.id !== run.connectionId ||
-          authority.connection.consentEpoch !== run.consentEpoch ||
+          (channel === "sms" &&
+            (!options.enabled() ||
+              authority.connection.state !== "active" ||
+              authority.connection.consentEpoch !== run.consentEpoch)) ||
           authority.schedule.authorizationConnectionId !== run.authorizationConnectionId ||
           textingHostBindingFingerprint(authority.schedule) !== run.hostBindingFingerprint
         )
@@ -754,5 +935,14 @@ export function createTextingAgentService(options: {
     });
     return status(principal);
   }
-  return { status, configure, claim, checkpoint, reply, recover };
+  return {
+    ...textingRoutineRegistration(options),
+    postMessage,
+    status,
+    configure,
+    claim,
+    checkpoint,
+    reply,
+    recover,
+  };
 }

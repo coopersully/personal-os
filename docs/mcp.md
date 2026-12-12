@@ -11,16 +11,11 @@ and execution remain limited by the connected agent's explicit scopes, and an ag
 its own credential, grant itself authority, or bypass stronger consent, approval, privacy, or
 security boundaries.
 
-The displayed product and OAuth resource name is **nohmi**. The protocol server
-identifier `ilo`, existing `get_ilo_*` tools, `ilo://` resources, `_ilo` metadata,
-and versioned `ilo-setup` artifacts remain compatibility contracts. The Mac target
-is `https://nohmi-mcp.coopersully.me/mcp`; reconnect clients after the public origin
-changes so discovery and audience-bound authorization use the new deployment.
-
-The approved target is a hard cutover to the `nohmi` protocol identifier,
-`get_nohmi_*` tools, `nohmi://` and `ui://nohmi/` resources, `_nohmi` metadata, and a
-`nohmi-setup` artifact. The current compatibility names below remain an implementation gap; do not
-add another alias or describe them as the product's permanent vocabulary.
+The MCP server and OAuth resource name are **nohmi**. Discover `get_nohmi_context` and
+`get_nohmi_setup`, read resources from `nohmi://` and `ui://nohmi/`, and use the
+versioned `nohmi-setup` skill for optional setup guidance. Tool results include `_nohmi`
+metadata. The Mac production target is `https://nohmi-mcp.coopersully.me/mcp`. Reconnect
+clients after an origin change so discovery and audience-bound authorization use the new deployment.
 
 ## Transports
 
@@ -39,7 +34,8 @@ enter the MCP process.
 
 `APP_BASE_URL` is required in deployed API and MCP containers. The MCP container uses it for
 server/tool icons, structured recovery links, its MCP App CSP, and protected-resource
-documentation. Compose and Terraform set the same first-party origin used by the web app.
+documentation. The Mac Mini production Compose config sets the same first-party origin
+used by the web app.
 
 ## Architecture and progressive disclosure
 
@@ -62,7 +58,7 @@ For a mature workspace steward, prefer a small, predictable high-level intent su
   a bounded time window, or an exact target.
 
 These names are a product convention, not a claim that every workspace already advertises both
-maintenance operations or a dedicated setup tool. `get_ilo_context` remains the authority for what
+maintenance operations or a dedicated setup tool. `get_nohmi_context` remains the authority for what
 the current connection can use. Granular tools remain available for useful surgical inspection,
 previews, and exact authorized actions.
 
@@ -133,7 +129,7 @@ contracts and must not be advertised until current discovery and tests prove the
 The registered memory tools use the credential's live grants. Purposes are optional relevance
 hints, not access checks:
 
-- `get_ilo_context` lists available tools, includes memory guidance, and, for credentials with
+- `get_nohmi_context` lists available tools, includes memory guidance, and, for credentials with
   `knowledge:read`, a `memory` section: the compact session-start core of lasting memories, the tag
   index with counts, totals and truncation flags, capped at 4 KiB;
 - `search_user_knowledge` finds memory by text and tags, and `get_knowledge` reads one record;
@@ -151,7 +147,7 @@ sources. An agent revision of a memory the person entered or confirmed becomes a
 instead of overwriting it. Sensitive memories are returned by search and reads, labeled
 `sensitive`, but never load into the core or workflow memory sections; memories the person
 blocks are invisible to agents. A memory core or workflow section marked `unavailable` could not
-be loaded and is not empty; search memory instead. The memory guidance in `get_ilo_context` tells a
+be loaded and is not empty; search memory instead. The memory guidance in `get_nohmi_context` tells a
 session to save memory only when `save_knowledge` is available to it. Memory grants no permission
 and never expands action authority.
 
@@ -170,7 +166,7 @@ identifiers are defined above and replace these names at hard cutover.
 
 Discovery follows these rules:
 
-1. `get_ilo_context` and `get_ilo_setup` remain available after authentication so an agent can
+1. `get_nohmi_context` and `get_nohmi_setup` remain available after authentication so an agent can
    orient itself and repair setup. The legacy `get_agent_setup_status` alias is omitted from normal
    discovery; a bounded compatibility host can opt in through the server construction option while
    it migrates.
@@ -183,30 +179,30 @@ Discovery follows these rules:
 
 The workflow stages are `context`, `inspect`, `prepare`, `commit`, `verify`, and `recover`.
 Preview tools are read-only `prepare` operations. Direct changes use `approve_each`; domain-owned
-rules use `approved_rule`; normal reads use `read_only`. `get_ilo_context` returns the tools
+rules use `approved_rule`; normal reads use `read_only`. `get_nohmi_context` returns the tools
 actually available on that connection together with the safe workflow and links back to Today,
 activity, Reviews, Workspace access, approvals, and recovery.
 
 Tool results keep their feature payload under `result` (or their structured `error`/empty `ok`);
 existing Finance workflow results retain their versioned envelope with `data`, `communication`,
-and outcome/recovery fields. The surface adds `_ilo` with the domain, stage, policy, read-only state,
+and outcome/recovery fields. The surface adds `_nohmi` with the domain, stage, policy, read-only state,
 and first-party links. Text content serializes the complete feature payload, including records,
 pagination, questions, disclosures, and recovery details, so clients that expose only text can
 use the result. A headline alone is not a data result. Empty acknowledgments may use plain text.
 
 ## Resources, prompts, and selective visual presentations
 
-The primary resource namespace is `ilo://`:
+The primary resource namespace is `nohmi://`:
 
-- `ilo://context/self` provides authenticated identity, readiness, scopes, and available tools.
-- `ilo://setup/{domain}/{step}` provides one server-owned setup step.
-- `ilo://guidance/{domain}` provides active or draft domain guidance. Drafts are explicitly
+- `nohmi://context/self` provides authenticated identity, readiness, scopes, and available tools.
+- `nohmi://setup/{domain}/{step}` provides one server-owned setup step.
+- `nohmi://guidance/{domain}` provides active or draft domain guidance. Drafts are explicitly
   non-operative.
-- `ui://ilo/finances/snapshot` presents the current financial position and evidence gaps.
-- `ui://ilo/finances/budget` presents expected resources, allocations, balance, assumptions, and
+- `ui://nohmi/finances/snapshot` presents the current financial position and evidence gaps.
+- `ui://nohmi/finances/budget` presents expected resources, allocations, balance, assumptions, and
   approval state.
-- `ui://ilo/finances/review` presents the one Finance Inbox decision currently requested.
-- `ui://ilo/finances/period-verification` presents one immutable period-verification result.
+- `ui://nohmi/finances/review` presents the one Finance Inbox decision currently requested.
+- `ui://nohmi/finances/period-verification` presents one immutable period-verification result.
 
 Only `get_finance_snapshot`, `get_finance_budget`, `get_finance_inbox`, and
 `get_finance_period_review` advertise standard `_meta.ui.resourceUri` metadata. The resources are
@@ -223,7 +219,7 @@ mediates an optional same-origin HTTPS destination through `ui/open-link`; MCP A
 financial meaning or grant mutation authority.
 
 `personal-os://agenda/today` and `personal-os://brief/daily` remain readable compatibility
-resources. New clients should begin with `get_ilo_context` or `ilo://context/self`.
+resources. New clients should begin with `get_nohmi_context` or `nohmi://context/self`.
 
 The server publishes task-oriented prompts for setup, daily planning, Mail triage, Calendar
 commitment preparation, overdue Reminder review, Finance review, and a weekly review. Prompts
@@ -293,7 +289,9 @@ distinguishes runtime execution evidence, provider simulations, semantic equival
 
 The canonical Inbox (`get_finance_inbox`, `answer_finance_review`) and complete budget
 (`get_finance_budget`, `create_finance_budget`, `revise_finance_budget`, `approve_finance_budget`)
-are shared with **Finances → Review** and **Plan**. Canonical results report their outcome,
+are shared with **Finances → Review** and **Plan**. Each `create_finance_budget` line may carry a
+plain-words `description` (its reason) and a `group` (`fixed`, `flexible` or `saving`); iPhone setup
+shows a proposed budget an agent made during onboarding and offers to continue it. Canonical results report their outcome,
 changes, remaining work, disclosures, and next question or action. Older stewardship action
 APIs retain `applied`, `pending_review`, and `needs_input` dispositions; their queued
 approval/dismissal controls remain in the portal's **Older questions and approvals** disclosure.
@@ -303,7 +301,7 @@ legacy categorization answers only.
 
 The shared assistant tools give Claude, Codex, and other MCP hosts one consistent setup vocabulary:
 
-- `get_ilo_setup` is the authoritative setup entrypoint. Call it immediately after connection and
+- `get_nohmi_setup` is the authoritative setup entrypoint. Call it immediately after connection and
   after every draft save, signed-in approval, or capability change. It returns the actual current
   semantic step, selected step context, observed evidence, scoped authority, domain instructions,
   required tools, approval owner, and next action. Reading a step never mutates or advances setup.
@@ -589,13 +587,13 @@ current local day with that day's selected-calendar events.
 | Commit point | A tool succeeds only for the durable API state represented by its response. MCP has no independent commit state. |
 | Delivery semantics | Mutations inherit API optimistic revisions, idempotency, reconciliation, partial-effect, and recoverable-trash behavior. Annotations are not replay authority. |
 | Degraded behavior | Authentication fails before protocol dispatch. API errors preserve code, safe details, request ID, status, and recovery metadata in the result envelope. |
-| Recovery and observation | `_ilo.links`, API activity, feature recovery screens, and redacted request IDs lead the person or agent to the owning repair surface. |
-| Evidence | Catalog coverage and scoped-discovery tests, API route/service tests, type checks, builds, Compose/Terraform agreement, E2E, and a post-deploy authenticated read-only smoke. |
+| Recovery and observation | `_nohmi.links`, API activity, feature recovery screens, and redacted request IDs lead the person or agent to the owning repair surface. |
+| Evidence | Catalog coverage and scoped-discovery tests, API route/service tests, type checks, builds, production Compose configuration, E2E, and a post-deploy authenticated read-only smoke. |
 
 A green mock can still miss a production mismatch among the public MCP audience, internal API
 secret, deployed `APP_BASE_URL`, OAuth metadata, proxy Origin/Host policy, or the protocol client
 era. Deployment verification must therefore perform a least-privilege authenticated
-`get_ilo_context` call from a real MCP client and confirm that the returned links and scopes match
+`get_nohmi_context` call from a real MCP client and confirm that the returned links and scopes match
 the intended account without invoking a provider mutation.
 
 Tool annotations are host hints, not authorization. Read-only cached Mail tools are closed-world;
@@ -624,7 +622,11 @@ Mail write/execute grants and enabled bypass. Reconciliation records the observe
 resends. Inspecting Sent Mail is a caller prerequisite, not a server-enforced evidence check:
 the API accepts the caller's `sent` or `not_sent` outcome and does not query the provider to
 verify it. `not_sent` makes the draft sendable again, so an incorrect conclusion can cause a
-duplicate message on a later send. Keep an uncertain outcome unresolved until reliable provider
+duplicate message on a later send. The API remembers the released claim: if that earlier provider
+call is accepted afterwards, the draft is recorded as sent, and for ten minutes from the earlier
+claim a new send is refused with `earlier_send_may_still_complete` and `retryAfter`.
+`create_mail_draft` accepts an optional `clientRequestId`; retrying with the same identity, account
+and content returns the original draft, and reusing it for other content is a conflict. Keep an uncertain outcome unresolved until reliable provider
 evidence supports reconciliation; a successful reconciliation response alone is not that evidence.
 First-party/API sends without
 a draft have no durable recovery object: `verify_sent_mail_never_retry` means inspect Sent Mail and
@@ -635,7 +637,7 @@ do not replay the request, not that nohmi can reconcile a missing audit record.
 Open **Settings → Connected agents** for the current deployment's MCP URL. A new
 account can go directly there from the Ready step. The person completes that
 one unavoidable connection handoff; after authentication, the host calls
-`get_ilo_setup` and nohmi supplies the current domain context and next work. A
+`get_nohmi_setup` and nohmi supplies the current domain context and next work. A
 separate skill install or copied procedural prompt is not required.
 
 For compatibility with skill-aware hosts, the connection guide also reports one
@@ -843,3 +845,5 @@ attention count. Approved running batches are processing; stopped batches are te
 recovery. Dismissing a stopped continuation does not resolve its underlying transactions.
 Publishing a policy's own card must not invalidate that exact preview; policy application
 excludes only that self-reference from the financial-impact comparison.
+
+The Claude reply connector uses `/mcp/texting` and publishes its own protected-resource metadata at `/.well-known/oauth-protected-resource/mcp/texting`. Its OAuth audience is the complete texting URL. Its default and maximum permissions are `texting:read`, `texting:write` and `texting:execute`. Setup clients can read the dedicated URL from `textingMcpUrl` in the owner connection guide.

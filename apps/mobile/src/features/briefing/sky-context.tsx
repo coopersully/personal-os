@@ -21,6 +21,7 @@ function deviceTimezone() {
 const fallback = () => todaySky(Date.now(), deviceTimezone());
 const SkyContext = createContext({
   sky: fallback(),
+  weather: undefined as WeatherSnapshot | undefined,
   label: "Time-based sky",
   busy: false,
   refresh: async () => {},
@@ -142,6 +143,7 @@ export function TodaySkyProvider({
     <SkyContext.Provider
       value={{
         sky: sample?.sky ?? sky,
+        weather: sample?.weather ?? owned?.weather,
         label: sample?.label ?? label,
         busy,
         refresh: () => refresh(false),

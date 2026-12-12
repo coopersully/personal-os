@@ -771,11 +771,11 @@ describe("domain schemas", () => {
         skill: {
           displayName: "nohmi Guided Setup",
           installPrompt: "Install the nohmi skill.",
-          invocation: "$ilo-setup",
-          name: "ilo-setup",
+          invocation: "$nohmi-setup",
+          name: "nohmi-setup",
           revision: "release-0.1.0",
           setupPrompt: "Set up nohmi.",
-          sourceUrl: "https://example.com/ilo-setup",
+          sourceUrl: "https://example.com/nohmi-setup",
           version: "0.1.0",
         },
       }),
@@ -2514,7 +2514,7 @@ describe("connected account health", () => {
   it("parses retrying account health with automatic recovery", () => {
     expect(
       connectedAccountHealthSchema.parse({
-        message: "Google is temporarily unavailable. ilo will retry automatically.",
+        message: "Google is temporarily unavailable. nohmi will retry automatically.",
         nextSyncAt: "2026-08-05T20:05:00.000Z",
         recovery: "automatic",
         state: "retrying",
@@ -2581,6 +2581,7 @@ describe("connector notification contracts", () => {
       "google_calendar_list",
       "google_calendar_events",
       "icloud_mail_idle",
+      "imap_mail_idle",
     ]);
     expect(connectorSubscriptionStatusSchema.options).toEqual([
       "pending",

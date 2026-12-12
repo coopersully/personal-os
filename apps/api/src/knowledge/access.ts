@@ -12,6 +12,7 @@ import {
   knowledgeTags,
   sessions,
   textInboundClaims,
+  textMessages,
   users,
 } from "@personal-os/database";
 import {
@@ -906,6 +907,14 @@ export function createKnowledgeAccess(now: () => Date) {
       const [claim] = await tx
         .select({ id: textInboundClaims.id })
         .from(textInboundClaims)
+        .innerJoin(
+          textMessages,
+          and(
+            eq(textMessages.id, textInboundClaims.messageId),
+            eq(textMessages.userId, userId),
+            eq(textMessages.occurredAtSource, "provider"),
+          ),
+        )
         .where(
           and(eq(textInboundClaims.userId, userId), eq(textInboundClaims.messageId, evidence.id)),
         )
@@ -1181,10 +1190,13 @@ export function createKnowledgeAccess(now: () => Date) {
           conflictRecordIds.add(other.snapshot.id);
       }
     }
+    const proposalTargets: string[] = [];
     for (const id of await linkedProposalIds(tx, principal.userId, revision)) {
       const linked = await findOwnedKnowledgeRevision(tx, principal.userId, id);
-      if (linked && (await isDisclosable(tx, principal, linked, retrieval, checked)))
+      if (linked && (await isDisclosable(tx, principal, linked, retrieval, checked))) {
         conflictRecordIds.add(linked.snapshot.id);
+        if (snapshot.status === "proposed") proposalTargets.push(linked.snapshot.id);
+      }
     }
     const replacement = metadata.supersededBy
       ? await findOwnedKnowledgeRevision(
@@ -1218,6 +1230,8 @@ export function createKnowledgeAccess(now: () => Date) {
       claimKey,
       supersededBy,
       conflictRecordIds: [...conflictRecordIds].sort(),
+      // A proposal names exactly one record; anything else is never offered for resolution.
+      proposalTargetId: proposalTargets.length === 1 ? (proposalTargets[0] ?? null) : null,
       ownerHeld: revision.ownerHeld,
       agentAccess: revision.agentAccess,
       core: revision.core,

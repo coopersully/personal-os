@@ -36,6 +36,7 @@ import {
   todayTimelineItemRange,
   todayTimelineStartMinute,
 } from "./app.js";
+import { type ExpoWorkspace, ExpoWorkspaceContext } from "./components/expo-workspace.js";
 import { type Icon, StarIcon } from "./components/icons.js";
 import { MotionProvider } from "./components/motion-provider.js";
 import { loadAllTaskContainerPages } from "./features/tasks/page.js";
@@ -549,12 +550,16 @@ const mocks = vi.hoisted(() => ({
   getFinancialProfile: vi.fn(),
   updateFinancialProfile: vi.fn(),
   getFinanceSnapshot: vi.fn(),
+  getFinanceSpending: vi.fn(),
   getFinanceBudget: vi.fn(),
   getCanonicalFinanceBudgetStatus: vi.fn(),
   getFinanceInbox: vi.fn(),
   getFinanceConfiguration: vi.fn(),
   getFinanceConversationReadiness: vi.fn(),
   getFinanceConversationUnread: vi.fn(),
+  getManagerConversation: vi.fn(),
+  getManagedMailState: vi.fn(),
+  getManagedMailHostSetup: vi.fn(),
   listFinanceRecurringOccurrences: vi.fn(),
   listFinanceRecurringItems: vi.fn(),
   listFinanceMerchants: vi.fn(),
@@ -612,6 +617,8 @@ const mocks = vi.hoisted(() => ({
   listReminders: vi.fn(),
   listTasks: vi.fn(),
   listTaskWorkspace: vi.fn(),
+  listKnowledgeTags: vi.fn(),
+  searchKnowledge: vi.fn(),
   listTaskLists: vi.fn(),
   listTaskProjects: vi.fn(),
   moveTask: vi.fn(),
@@ -709,7 +716,7 @@ function memoryStorage(): Storage {
   };
 }
 
-function setup(path = "/today") {
+function setup(path = "/today", expo: ExpoWorkspace | null = null) {
   // Page fixtures begin after acknowledging their deliberately broken default connector.
   // Restore that precondition for each renderer; dedicated recovery tests cover recurrence.
   const key = `nohmi:connection-snooze:${window.location.origin}:${user.id}`;
@@ -729,12 +736,29 @@ function setup(path = "/today") {
       <QueryClientProvider client={queryClient}>
         <MemoryRouter initialEntries={[path]}>
           <TestLocationObserver current={location} />
-          <App />
+          <ExpoWorkspaceContext.Provider value={expo}>
+            <App />
+          </ExpoWorkspaceContext.Provider>
         </MemoryRouter>
       </QueryClientProvider>
     </MotionProvider>,
   );
   return { ...view, location, queryClient };
+}
+
+/** Finds an action result delivered as a Sonner toast. */
+async function findToast(text: string | RegExp) {
+  const toast = await screen.findByText(text);
+  expect(toast.closest("[data-sonner-toast]")).not.toBeNull();
+  return toast;
+}
+
+/** Action results never appear as inline copy: every match must sit inside a Sonner toast. */
+function expectNoInlineResult(text: string | RegExp) {
+  for (const match of screen.queryAllByText(text))
+    expect(match.closest("[data-sonner-toast]")).not.toBeNull();
+  for (const status of screen.queryAllByRole("status"))
+    if (!status.closest("[data-sonner-toaster]")) expect(status).not.toHaveTextContent(text);
 }
 
 function TestLocationObserver({ current }: { current: { value: string } }) {
@@ -778,8 +802,16 @@ function defaults() {
   });
   mocks.getFinanceConfiguration.mockRejectedValue(unavailableCapability);
   mocks.getFinanceConversationReadiness.mockRejectedValue(unavailableCapability);
+  mocks.getManagerConversation.mockResolvedValue({ messages: [], before: null });
+  mocks.getManagedMailState.mockResolvedValue({
+    profile: { setupComplete: false },
+    decisions: [],
+    lists: [],
+  });
+  mocks.getManagedMailHostSetup.mockResolvedValue({ schedules: [], bootstrap: "" });
   mocks.getFinanceConversationUnread.mockRejectedValue(unavailableCapability);
   mocks.listFinanceRecurringOccurrences.mockRejectedValue(unavailableCapability);
+  mocks.getFinanceSpending.mockRejectedValue(unavailableCapability);
   mocks.listFinanceRecurringItems.mockRejectedValue(unavailableCapability);
   mocks.listFinanceMerchants.mockRejectedValue(unavailableCapability);
   mocks.getNotificationStatus.mockRejectedValue(unavailableCapability);
@@ -1248,12 +1280,12 @@ function defaults() {
     mcpUrl: "https://mcp.example.com/mcp",
     skill: {
       displayName: "nohmi Guided Setup",
-      installPrompt: "Install nohmi Guided Setup from https://example.com/ilo-setup.",
-      invocation: "$ilo-setup",
-      name: "ilo-setup",
+      installPrompt: "Install nohmi Guided Setup from https://example.com/nohmi-setup.",
+      invocation: "$nohmi-setup",
+      name: "nohmi-setup",
       revision: "release-0.1.0",
-      setupPrompt: "Use $ilo-setup to set up nohmi.",
-      sourceUrl: "https://example.com/ilo-setup",
+      setupPrompt: "Use $nohmi-setup to set up nohmi.",
+      sourceUrl: "https://example.com/nohmi-setup",
       version: "0.1.0",
     },
   });
@@ -1722,6 +1754,11 @@ function configureFinanceWorkspace() {
       ledger: { trustworthy: true, reconciledThrough: "2026-07-12" },
     }),
   );
+  mocks.getFinanceSpending.mockResolvedValue({
+    snapshot: { netCents: 4250, coverage: "complete" },
+    currency: { unsupported: [] },
+    source: { freshness: "current" },
+  });
   const proposedBudget = completeFinancePlan();
   mocks.getFinanceBudget.mockResolvedValue({
     ...financeEnvelope(proposedBudget),
@@ -1852,7 +1889,6 @@ beforeEach(() => {
     definitions: [],
     current: null,
     serverNow: new Date().toISOString(),
-    snoozeCount: 0,
     syncStatus: "saved",
   });
   mocks.listAgentAccessWorkItems.mockResolvedValue({
@@ -1912,17 +1948,84 @@ afterEach(() => {
 });
 
 describe("Personal OS web app", () => {
-  it("leaves automatic desktop ritual delivery to the native shell", async () => {
+  it("reads the due ritual only for the Today card, in the browser and the desktop app", async () => {
     mocks.isTauri.mockReturnValue(true);
+    const view = setup("/settings?page=profile");
+    await waitFor(() => expect(mocks.getMe).toHaveBeenCalled());
+    // Nothing floats on the web: pages other than Today never read or show a ritual.
+    expect(mocks.getCurrentRitual).not.toHaveBeenCalled();
+    view.unmount();
     setup("/today");
     expect(await screen.findByRole("heading", { name: "up next" })).toBeInTheDocument();
-    expect(mocks.getCurrentRitual).not.toHaveBeenCalled();
+    await waitFor(() => expect(mocks.getCurrentRitual).toHaveBeenCalled());
+  });
+  it("puts a due ritual card first in the real Today layout", async () => {
+    const now = Date.now();
+    const definition = {
+      id: "morning",
+      owner: "today" as const,
+      template: "morning" as const,
+      title: "Good morning",
+      enabled: true,
+      trigger: "schedule" as const,
+      eventKind: null,
+      time: "06:00",
+      windowEnds: "next_ritual" as const,
+      notify: true,
+      liveActivity: true,
+      timeZone: "UTC",
+      revision: 1,
+      enabledAt: new Date(now - 86400000).toISOString(),
+      steps: [{ id: "water", label: "Drink water", kind: "checkbox" as const }],
+    };
+    mocks.getCurrentRitual.mockResolvedValue({
+      definitions: [definition],
+      current: {
+        id: "today",
+        ritualId: "morning",
+        definitionRevision: 1,
+        scheduledLocalDate: new Date(now).toISOString().slice(0, 10),
+        timeZone: "UTC",
+        dueAt: new Date(now - 1000).toISOString(),
+        expiresAt: new Date(now + 3600000).toISOString(),
+        definition,
+        status: "pending",
+        revision: 1,
+        settledAt: null,
+        responses: [],
+        actions: [],
+      },
+      serverNow: new Date(now).toISOString(),
+      streakCount: 2,
+      syncStatus: "saved",
+    });
+    setup("/today");
+    const card = await screen.findByRole("region", { name: "Good morning" });
+    const layout = card.parentElement!;
+    expect(layout).toHaveAttribute("data-page", "today");
+    // The card is the first content on Today (after the page's own feedback slot, if any).
+    const contentBefore = Array.from(layout.children)
+      .slice(0, Array.from(layout.children).indexOf(card))
+      .filter((child) => child.textContent?.trim());
+    expect(contentBefore).toEqual([]);
+    expect(
+      card.compareDocumentPosition(screen.getByRole("region", { name: "Today's calendar" })),
+    ).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+  it("keeps the landing page on screen while the session check is still running", () => {
+    mocks.getMe.mockReturnValue(new Promise(() => {}));
+    setup("/");
+    expect(
+      screen.getByRole("heading", { name: "a little less to keep in your head." }),
+    ).toBeInTheDocument();
+    expect(screen.queryByText("Opening nohmi")).not.toBeInTheDocument();
   });
   it("renders the public landing page for a visitor after checking their session", async () => {
     mocks.getMe.mockRejectedValue(new Error("unauthorized"));
     setup("/");
     expect(
-      await screen.findByRole("heading", { name: "your digital exoskeleton." }),
+      await screen.findByRole("heading", { name: "a little less to keep in your head." }),
     ).toBeInTheDocument();
     expect(mocks.getMe).toHaveBeenCalled();
     expect(mocks.getCurrentRitual).not.toHaveBeenCalled();
@@ -1931,7 +2034,7 @@ describe("Personal OS web app", () => {
         name: "sign in",
       }),
     ).toHaveAttribute("href", "/login");
-    expect(screen.getAllByRole("link", { name: "get started" })[0]).toHaveAttribute(
+    expect(screen.getAllByRole("link", { name: "use invite code" })[0]).toHaveAttribute(
       "href",
       "/signup",
     );
@@ -1971,6 +2074,29 @@ describe("Personal OS web app", () => {
     await browser.click(screen.getByRole("button", { name: "Log in" }));
     await waitFor(() => expect(view.location.value).toBe("/settings?page=security"));
   });
+  it("normalizes a signed-out legacy deep link into the sign-in return target", async () => {
+    // NOH-156: the gate writes `/login?next=` through the shared contract, so a legacy Settings
+    // key returns to its canonical page instead of the written form.
+    mocks.getMe.mockRejectedValue(new Error("unauthorized"));
+    const view = setup("/settings?section=security#sessions");
+    await screen.findByRole("heading", { name: "Login" });
+    expect(view.location.value).toBe("/login?next=%2Fsettings%3Fpage%3Dsecurity%23sessions");
+  });
+
+  it("drops an external sign-in return target and returns to Today", async () => {
+    mocks.login.mockResolvedValue(user);
+    const view = setup(`/login?${new URLSearchParams({ next: "//evil.example/today" })}`);
+    await waitFor(() => expect(view.location.value).toBe("/today"));
+  });
+
+  it("recovers an invalid signed-in link to its family with one Sonner notice", async () => {
+    const view = setup("/tasks?task=not-an-id");
+    await waitFor(() => expect(view.location.value).toBe("/tasks"));
+    const notice = await screen.findByText("This link can’t be opened in nohmi.");
+    expect(notice.closest("[data-sonner-toast]")).not.toBeNull();
+    expect(screen.getAllByText("This link can’t be opened in nohmi.")).toHaveLength(1);
+  });
+
   it("shows link-opening failures on the standalone downloads route", async () => {
     mocks.getDesktopRelease.mockResolvedValue({
       status: "available",
@@ -2059,7 +2185,7 @@ describe("Personal OS web app", () => {
     ).toBe("1:30 AM EDT–1:30 AM EST");
   });
 
-  it("uses device location for header weather controls and shows their popover details", async () => {
+  it("shows device conditions in Today without duplicating controls in the header", async () => {
     const getCurrentPosition = vi.fn((success: PositionCallback) =>
       success({ coords: { latitude: 40.7, longitude: -74 } } as GeolocationPosition),
     );
@@ -2091,24 +2217,12 @@ describe("Personal OS web app", () => {
       });
 
       const view = setup();
-      const browser = userEvent.setup();
-      const weatherControl = await screen.findByRole("button", { name: "Rain, 72°F" });
-      await browser.click(weatherControl);
-      expect(screen.getByText("Updated")).toBeInTheDocument();
+      expect(await screen.findByText("72°")).toBeInTheDocument();
       expect(screen.getByText("3min ago")).toBeInTheDocument();
       expect(screen.getByText("Sensitive groups")).toBeInTheDocument();
-      await browser.click(screen.getByRole("button", { name: "Weather location: NYC" }));
-      expect(screen.getByTitle("Map of New York, New York, United States")).toBeInTheDocument();
-      expect(screen.getAllByText("Using this device")).not.toHaveLength(0);
-      expect(screen.getByText("40.7000, -74.0000")).toBeInTheDocument();
-      expect(
-        screen.getByRole("link", {
-          name: "Open New York, New York, United States in OpenStreetMap",
-        }),
-      ).toHaveAttribute(
-        "href",
-        "https://www.openstreetmap.org/?mlat=40.7&mlon=-74#map=12/40.7/-74",
-      );
+      expect(screen.getByText("NYC")).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Rain, 72°F" })).toBeNull();
+      expect(screen.queryByRole("button", { name: "Weather location: NYC" })).toBeNull();
       expect(getCurrentPosition).toHaveBeenCalledWith(
         expect.any(Function),
         expect.any(Function),
@@ -2237,15 +2351,10 @@ describe("Personal OS web app", () => {
         usAqi: null,
       });
       const view = setup("/today");
-      const browser = userEvent.setup();
-
-      await browser.click(await screen.findByRole("button", { name: "Clear, 68°F" }));
-      // No alert band when nothing needs attention, and an honest reading
-      // rather than an invented air-quality number.
+      expect(await screen.findByText("68°")).toBeInTheDocument();
       expect(screen.getByText("Unavailable")).toBeInTheDocument();
       expect(screen.queryByText(/Air quality:/)).not.toBeInTheDocument();
-      await browser.click(screen.getByRole("button", { name: "Weather location: NYC" }));
-      expect(screen.getAllByText("Home location")).not.toHaveLength(0);
+      expect(screen.getByText("NYC")).toBeInTheDocument();
       view.unmount();
     } finally {
       if (originalGeolocation) Object.defineProperty(navigator, "geolocation", originalGeolocation);
@@ -2285,7 +2394,7 @@ describe("Personal OS web app", () => {
         usAqi: null,
       });
       const view = setup("/today");
-      await screen.findByRole("button", { name: "Clear, 68°F" });
+      expect(await screen.findByText("68°")).toBeInTheDocument();
       view.unmount();
     }
   });
@@ -2448,7 +2557,7 @@ describe("Personal OS web app", () => {
     await browser.type(screen.getByLabelText("Confirm password"), "LocalTestOnly123!");
     await browser.click(screen.getByRole("button", { name: "Create account" }));
     expect(await screen.findByRole("heading", { name: "Hi, Test." })).toBeInTheDocument();
-    await browser.click(screen.getByRole("button", { name: "Exit Setup" }));
+    await browser.click(screen.getByRole("button", { name: "exit setup" }));
     await waitFor(() =>
       expect(mocks.updateAccountSetup).toHaveBeenCalledWith(
         { action: "dismiss" },
@@ -2546,7 +2655,7 @@ describe("Personal OS web app", () => {
     await browser.click(screen.getByRole("button", { name: "Continue" }));
     expect(await screen.findByRole("heading", { name: "Your workspace is ready." })).toHaveFocus();
     expect(screen.queryByRole("button", { name: "Continue" })).not.toBeInTheDocument();
-    await browser.click(screen.getByRole("button", { name: "Today at a Glance" }));
+    await browser.click(screen.getByRole("button", { name: "open today" }));
     await waitFor(() => {
       expect(mocks.updateAccountSetup).toHaveBeenNthCalledWith(
         1,
@@ -2589,7 +2698,7 @@ describe("Personal OS web app", () => {
     expect(
       await screen.findByRole("heading", { name: "Your workspace is ready." }),
     ).toBeInTheDocument();
-    await browser.click(screen.getByRole("button", { name: "Connect an Agent" }));
+    await browser.click(screen.getByRole("button", { name: "connect an agent" }));
 
     await waitFor(() =>
       expect(mocks.updateAccountSetup).toHaveBeenCalledWith(
@@ -2799,7 +2908,7 @@ describe("Personal OS web app", () => {
       await screen.findByRole("heading", { name: "Connect the accounts you track" }),
     ).toBeInTheDocument();
     await browser.click(screen.getByRole("button", { name: "Continue" }));
-    const openToday = screen.getByRole("button", { name: "Today at a Glance" });
+    const openToday = screen.getByRole("button", { name: "open today" });
     await waitFor(() => expect(openToday).toBeEnabled());
     await browser.click(openToday);
     await waitFor(() =>
@@ -2837,8 +2946,25 @@ describe("Personal OS web app", () => {
     expect(screen.queryByLabelText("Calendar")).not.toBeInTheDocument();
     await browser.click(screen.getByRole("button", { name: "Send another email" }));
     await waitFor(() => expect(mocks.resendEmailVerification).toHaveBeenCalled());
+    await findToast("Email sent");
+    expectNoInlineResult(/Email sent/);
     await browser.click(screen.getByRole("button", { name: "Continue" }));
-    expect(await screen.findByText("Still waiting for verification")).toBeInTheDocument();
+    await findToast("Still waiting for verification");
+    await findToast("Open the link in your inbox, then check again.");
+    expectNoInlineResult(/Still waiting for verification/);
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    // The same check reports loading, then a failed request, in Sonner.
+    let failCheck!: (error: Error) => void;
+    mocks.getMe.mockReturnValueOnce(
+      new Promise<User>((_, reject) => {
+        failCheck = reject;
+      }),
+    );
+    await browser.click(screen.getByRole("button", { name: "Continue" }));
+    await findToast("Checking your email…");
+    failCheck(new Error("offline"));
+    await findToast("Couldn’t check email verification. Try again.");
+    expectNoInlineResult(/check email verification/);
     expect(
       screen.queryByRole("heading", { name: "Connect your Google accounts" }),
     ).not.toBeInTheDocument();
@@ -3025,9 +3151,9 @@ describe("Personal OS web app", () => {
     await browser.click(await screen.findByRole("button", { name: "Forgot?" }));
     await browser.type(screen.getByLabelText("Email"), "test@example.com");
     await browser.click(screen.getByRole("button", { name: "Send reset link" }));
-    expect(await screen.findByRole("status")).toHaveTextContent(
-      "password-reset link is on its way",
-    );
+    await findToast("Check your email");
+    await findToast(/password-reset link is on its way/);
+    expectNoInlineResult(/password-reset link is on its way/);
     expect(mocks.requestPasswordReset).toHaveBeenCalledWith({ email: "test@example.com" });
     await browser.click(screen.getByRole("button", { name: "Back to sign in" }));
     recovery.unmount();
@@ -3042,6 +3168,8 @@ describe("Personal OS web app", () => {
       }),
     );
     expect(await screen.findByRole("heading", { name: "up next" })).toBeInTheDocument();
+    await findToast("Email confirmed");
+    expectNoInlineResult(/Your email is confirmed/);
     verification.unmount();
 
     window.history.replaceState({}, "", "/?resetPassword=reset-token");
@@ -3050,7 +3178,13 @@ describe("Personal OS web app", () => {
     await browser.type(await screen.findByLabelText("New password"), "LocalTestOnly123!");
     await browser.type(screen.getByLabelText("Confirm password"), "LocalTestOnly123!");
     await browser.click(screen.getByRole("button", { name: "Reset password" }));
-    expect(await screen.findByRole("status")).toHaveTextContent("Your password has been reset");
+    await findToast("Password reset");
+    await findToast("Sign in with your new password.");
+    expectNoInlineResult(/Password reset|password has been reset/);
+    expect(screen.getByRole("link", { name: "Return to sign in" })).toHaveAttribute(
+      "href",
+      "/login",
+    );
     expect(mocks.resetPassword).toHaveBeenCalledWith({
       password: "LocalTestOnly123!",
       token: "reset-token",
@@ -3077,7 +3211,7 @@ describe("Personal OS web app", () => {
     await waitFor(() => expect(view.queryClient.getQueryData(["me"])).toEqual(user));
     mocks.getMe.mockRejectedValue(new Error("unauthorized"));
     await browser.click(screen.getByRole("button", { name: "Reset password" }));
-    await browser.click(await screen.findByRole("link", { name: "Return to sign in." }));
+    await browser.click(await screen.findByRole("link", { name: "Return to sign in" }));
     expect(await screen.findByRole("heading", { name: "Login" })).toBeInTheDocument();
     expect(view.location.value).toBe("/login");
   });
@@ -3234,6 +3368,20 @@ describe("Personal OS web app", () => {
     const sidebar = await screen.findByRole("complementary", {
       name: "Account utility navigation",
     });
+    mocks.searchKnowledge.mockResolvedValue({
+      schemaVersion: 1,
+      state: "available",
+      epoch: 1,
+      items: [],
+      nextCursor: null,
+    });
+    mocks.listKnowledgeTags.mockResolvedValue({ tags: [], aliases: [] });
+    const memory = within(sidebar).getByRole("link", { name: "Memory" });
+    expect(memory).toHaveAttribute("href", "/settings?page=memory");
+    expect(memory.querySelector("svg")).not.toBeNull();
+    await browser.click(memory);
+    expect(await screen.findByRole("tab", { name: "Trash" })).toBeInTheDocument();
+    expect(await screen.findByText("No matching memory")).toBeInTheDocument();
     await browser.click(within(sidebar).getByRole("link", { name: "Goals & Motives" }));
     expect(await screen.findByText("Active Outcomes")).toBeInTheDocument();
     expect(within(rail).getByRole("link", { name: "Settings" })).toHaveAttribute(
@@ -3360,6 +3508,10 @@ describe("Personal OS web app", () => {
     expect(
       screen.getByRole("link", { name: /^Goals & Motives/ }).querySelector("svg"),
     ).not.toBeNull();
+    expect(screen.getByRole("link", { name: /^Memory/ })).toHaveAttribute(
+      "href",
+      "/settings?page=memory",
+    );
     expect(screen.queryByRole("button", { name: "Test account" })).not.toBeInTheDocument();
     expect(screen.queryByText("Change password")).not.toBeInTheDocument();
     expect(screen.queryByText("Log out")).not.toBeInTheDocument();
@@ -3471,7 +3623,7 @@ describe("Personal OS web app", () => {
                 {
                   ...basePlan.steps[0],
                   id: "complete",
-                  owner: "ilo",
+                  owner: "nohmi",
                   state: "complete",
                   title: "Confirm setup",
                   userAction: null,
@@ -3545,6 +3697,90 @@ describe("Personal OS web app", () => {
     expect(
       within(topNavigation).queryByRole("button", { name: "Account menu" }),
     ).not.toBeInTheDocument();
+  });
+
+  it("keeps keyboard focus on visible navigation when collapsing and restoring the rail", async () => {
+    const browser = userEvent.setup();
+    const view = setup("/tasks");
+    const rail = await screen.findByRole("navigation", { name: "Workspace navigation" });
+    const handle = screen.getByRole("separator", { name: "Minimize workspace rail" });
+    handle.focus();
+    await browser.keyboard("{Home}");
+
+    const switcher = await screen.findByRole("button", { name: "Switch workspace" });
+    await waitFor(() => expect(switcher).toHaveFocus());
+    expect(screen.queryByRole("navigation", { name: "Workspace navigation" })).toBeNull();
+    expect(localStorage.getItem("nohmi.workspace-rail-collapsed.v1")).toBe("true");
+
+    await browser.click(switcher);
+    await browser.click(screen.getByRole("menuitem", { name: "Show workspace rail" }));
+    await waitFor(() => expect(within(rail).getByRole("link", { name: "Tasks" })).toHaveFocus());
+    expect(view.location.value).toBe("/tasks");
+    expect(localStorage.getItem("nohmi.workspace-rail-collapsed.v1")).toBe("false");
+  });
+
+  it("preserves a legacy chat link’s preview and message anchor in the shared view", async () => {
+    const view = setup("/tasks/messages?preview=messages#message-demo-five");
+    await waitFor(() =>
+      expect(view.location.value).toBe(
+        "/messages?preview=messages&workspace=tasks#message-demo-five",
+      ),
+    );
+    expect(await screen.findByText(/Design preview · fictional messages/)).toBeVisible();
+    expect(
+      screen.getByText("Your reminder is set for 2 PM today: finish the proposal."),
+    ).toBeVisible();
+  });
+
+  it("keeps the manager draft when moving between Expo Today and compatibility Settings", async () => {
+    const browser = userEvent.setup();
+    const expo: ExpoWorkspace = {
+      pathname: "/today",
+      owns: (pathname) => pathname === "/today",
+      render: (active) => active && <h2>Published daily board</h2>,
+      wrap: (_account, content) => content,
+      enter: vi.fn(),
+      manager: () => <textarea aria-label="Manager draft" />,
+      onSignedOut: vi.fn(),
+    };
+    setup("/today", expo);
+    expect(await screen.findByRole("heading", { name: "Published daily board" })).toBeVisible();
+    expect(screen.queryByRole("heading", { name: "up next" })).toBeNull();
+    await browser.type(
+      screen.getByRole("textbox", { name: "Manager draft" }),
+      "Check tomorrow’s calendar",
+    );
+    const rail = screen.getByRole("navigation", { name: "Workspace navigation" });
+    await browser.click(within(rail).getByRole("link", { name: "Settings" }));
+    expect(await screen.findByRole("heading", { name: "Profile", level: 2 })).toBeVisible();
+    expect(screen.getByRole("textbox", { name: "Manager draft" })).toHaveValue(
+      "Check tomorrow’s calendar",
+    );
+    await browser.click(within(rail).getByRole("link", { name: "Today at a Glance" }));
+    expect(await screen.findByRole("heading", { name: "Published daily board" })).toBeVisible();
+    expect(screen.getByRole("textbox", { name: "Manager draft" })).toHaveValue(
+      "Check tomorrow’s calendar",
+    );
+  });
+
+  it("clears the Expo account on a signed-out protected deep link before opening its workspace", async () => {
+    mocks.getMe.mockRejectedValue(new Error("unauthorized"));
+    const expo: ExpoWorkspace = {
+      pathname: "/today",
+      owns: () => true,
+      render: vi.fn(),
+      wrap: vi.fn(),
+      enter: vi.fn(),
+      manager: vi.fn(),
+      onSignedOut: vi.fn(),
+    };
+    const view = setup("/today?source=brief#decisions", expo);
+    await waitFor(() =>
+      expect(view.location.value).toBe("/login?next=%2Ftoday%3Fsource%3Dbrief%23decisions"),
+    );
+    expect(expo.onSignedOut).toHaveBeenCalled();
+    expect(expo.render).not.toHaveBeenCalled();
+    expect(expo.manager).not.toHaveBeenCalled();
   });
 
   it("uses a direct workspace rail without hover previews or destination prefetch", async () => {
@@ -4466,7 +4702,7 @@ describe("Personal OS web app", () => {
     const taskView = setup("/tasks");
     await screen.findByText("Draft brief");
     await browser.click(screen.getByRole("checkbox", { name: "Complete Draft brief" }));
-    expect(await screen.findByText(/Draft brief: Couldn’t confirm/)).toBeInTheDocument();
+    expect(await screen.findByText(/Couldn’t confirm this completion/)).toBeInTheDocument();
     expect(screen.getByText("Draft brief")).toBeInTheDocument();
     taskView.unmount();
   });
@@ -4725,7 +4961,7 @@ describe("Personal OS web app", () => {
     view.unmount();
   });
 
-  it("dismisses Task organization conflicts without committing their choices", async () => {
+  it("dismisses a Task List archive conflict without committing a choice", async () => {
     const browser = userEvent.setup();
     const listConflict = {
       code: "task_list_has_active_contents" as const,
@@ -4750,7 +4986,10 @@ describe("Personal OS web app", () => {
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
     expect(mocks.archiveTaskList).toHaveBeenCalledTimes(1);
     listView.unmount();
+  });
 
+  it("dismisses a Project completion conflict without committing a choice", async () => {
+    const browser = userEvent.setup();
     const completionConflict = {
       code: "task_project_has_open_tasks" as const,
       currentRevisions: { destinationList: null, project: 8, sourceList: 4, task: null },
@@ -4776,10 +5015,14 @@ describe("Personal OS web app", () => {
     await browser.click(screen.getByRole("button", { name: "Complete Project" }));
     await screen.findByText("Choose what happens to open Tasks");
     await browser.keyboard("{Escape}");
+    expect(screen.queryByText("Choose what happens to open Tasks")).not.toBeInTheDocument();
     expect(screen.getByRole("dialog")).toHaveTextContent("Manage Launch");
     expect(mocks.completeTaskProject).toHaveBeenCalledTimes(1);
     completionView.unmount();
+  });
 
+  it("dismisses a Project move preview without moving the Project", async () => {
+    const browser = userEvent.setup();
     const previewView = setup(`/tasks?list=${secondId}`);
     await screen.findByText("Draft brief");
     await openTaskContainer(browser, "Launch");
@@ -4787,10 +5030,14 @@ describe("Personal OS web app", () => {
     await browser.click(screen.getByRole("button", { name: "Preview Project move" }));
     await screen.findByText("Move Project?");
     await browser.keyboard("{Escape}");
+    expect(screen.queryByText("Move Project?")).not.toBeInTheDocument();
     expect(screen.getByRole("dialog")).toHaveTextContent("Manage Launch");
     expect(mocks.moveTaskProject).not.toHaveBeenCalled();
     previewView.unmount();
+  });
 
+  it("dismisses a Task move preview without detaching its Project", async () => {
+    const browser = userEvent.setup();
     const placedTask = { ...task, listId: secondId, projectId: thirdId };
     mocks.listTasks.mockResolvedValue({ items: [placedTask], nextCursor: null });
     mocks.previewTaskMove.mockResolvedValueOnce({
@@ -4813,6 +5060,7 @@ describe("Personal OS web app", () => {
     await browser.click(screen.getByRole("button", { name: "Save changes" }));
     await screen.findByText("Move Task without its Project?");
     await browser.keyboard("{Escape}");
+    expect(screen.queryByText("Move Task without its Project?")).not.toBeInTheDocument();
     expect(screen.getByRole("dialog")).toHaveTextContent("Refine task");
     expect(mocks.moveTask).not.toHaveBeenCalled();
     taskMoveView.unmount();
@@ -5543,7 +5791,7 @@ describe("Personal OS web app", () => {
     expect(
       await screen.findByRole("heading", { name: /What should nohmi help with/ }),
     ).toBeInTheDocument();
-    await browser.click(screen.getByRole("button", { name: "Exit Setup" }));
+    await browser.click(screen.getByRole("button", { name: "exit setup" }));
     expect(await screen.findByRole("heading", { name: "Setup", level: 1 })).toBeInTheDocument();
     expect(
       mocks.updateAccountSetup.mock.calls.every(([input]) => input.action === "preferences"),
@@ -7025,6 +7273,10 @@ describe("Personal OS web app", () => {
     await browser.type(screen.getByLabelText("Event"), "Refined focus");
     await browser.click(screen.getByRole("button", { name: "Save changes" }));
     await waitFor(() => expect(mocks.updateEvent).toHaveBeenCalled());
+    // The confirmed edit returns to the occurrence's date in the same view, with it selected.
+    await waitFor(() => expect(view.location.value).toMatch(/date=\d{4}-\d{2}-\d{2}/));
+    expect(view.location.value).toContain("view=week");
+    expect(await screen.findByRole("heading", { name: "Focus block" })).toBeInTheDocument();
 
     Object.defineProperty(window.navigator, "onLine", { configurable: true, value: false });
     fireEvent(window, new Event("offline"));
@@ -7650,8 +7902,21 @@ describe("Personal OS web app", () => {
       /\.quote-card \{\s*background: transparent;\s*border: 1px dashed var\(--border\);/u,
     );
     expect(stylesheet).toMatch(
-      /\.empty-state,\s*\[data-slot="empty"\] \{[^}]*background: transparent;[^}]*border: 0;/u,
+      /(?:^|\n)\[data-slot="empty"\] \{[^}]*background: transparent;[^}]*border: 0;/u,
     );
+  });
+
+  it("fits all seven month columns into a phone width instead of a 760px scroller", () => {
+    const stylesheet = readFileSync("apps/web/src/styles.css", "utf8");
+
+    for (const selector of ["month-weekdays", "month-grid"])
+      expect(stylesheet).toMatch(
+        new RegExp(
+          `\\.${selector} \\{[^}]*grid-template-columns: repeat\\(7, minmax\\(0, 1fr\\)\\);[^}]*min-width: 0;`,
+          "u",
+        ),
+      );
+    expect(stylesheet).not.toContain("min-width: 760px;");
   });
 
   it("gives the desktop shell one fixed viewport and one content scroller", () => {
@@ -7936,6 +8201,9 @@ describe("Personal OS web app", () => {
       expect(mocks.updateEvent).toHaveBeenCalledWith(id, {
         endsAt: "2026-07-13T11:00:00.000Z",
         startsAt: "2026-07-13T10:00:00.000Z",
+        // The move is conditioned on the revision it was dropped from (NOH-150).
+        expectedUpdatedAt: event.updatedAt,
+        expectedBlockUpdatedAtById: {},
       }),
     );
     fireEvent.dragEnd(focusBlock, { dataTransfer: successfulTransfer });
@@ -8040,6 +8308,8 @@ describe("Personal OS web app", () => {
       expect(mocks.updateEvent).toHaveBeenCalledWith(secondId, {
         endsAt: "2026-07-15T00:00:00.000Z",
         startsAt: "2026-07-14T00:00:00.000Z",
+        expectedUpdatedAt: allDayEvent.updatedAt,
+        expectedBlockUpdatedAtById: {},
       }),
     );
     fireEvent.dragEnd(allDay, { dataTransfer: monthTransfer });
@@ -8884,6 +9154,15 @@ describe("Personal OS web app", () => {
     await browser.click(screen.getByRole("radio", { name: "Light" }));
     expect(await screen.findByText(/Couldn’t save your appearance/)).toBeInTheDocument();
     await browser.click(settingsNavigation.getByRole("link", { name: "Security & Access" }));
+    // Related rows write the canonical page, never a legacy `?section=` link (NOH-158).
+    expect(screen.getByRole("link", { name: "Open Signed-In Devices" })).toHaveAttribute(
+      "href",
+      "/settings?page=security&subpage=sessions",
+    );
+    expect(screen.getByRole("link", { name: "Open Workspace Access" })).toHaveAttribute(
+      "href",
+      "/settings?page=security&subpage=workspace-access",
+    );
     await browser.click(screen.getByRole("link", { name: "Open Signed-In Devices" }));
     await browser.click(
       screen.getAllByRole("button", { name: "Revoke session" })[0] as HTMLElement,
@@ -10048,8 +10327,10 @@ describe("Personal OS web app", () => {
     remindersView.unmount();
 
     mocks.listActivity.mockRejectedValueOnce(new Error("activity unavailable"));
-    const activityView = setup("/activity");
+    const activityView = setup("/activity?q=agent#log");
     expect(await screen.findByText("Activity unavailable")).toBeInTheDocument();
+    // The legacy path goes straight to the canonical page, keeping its query and fragment.
+    expect(activityView.location.value).toBe("/settings?page=activity&q=agent#log");
     activityView.unmount();
 
     mocks.listActivity.mockResolvedValue([]);
@@ -11708,7 +11989,9 @@ describe("Personal OS web app", () => {
       });
     const browser = userEvent.setup();
     setup("/settings?page=texting");
-    expect(await screen.findByRole("heading", { name: "Phone", level: 2 })).toBeInTheDocument();
+    expect(
+      await screen.findByRole("heading", { name: "Optional SMS", level: 2 }),
+    ).toBeInTheDocument();
     await browser.click(await screen.findByRole("button", { name: "Edit Phone" }));
     await browser.click(screen.getByRole("button", { name: "Country" }));
     await browser.click(screen.getByRole("menuitemradio", { name: "United States" }));
@@ -11817,7 +12100,8 @@ describe("Personal OS web app", () => {
       expect(email).toHaveValue("sam@example.com");
       expect(screen.queryByText("private recovery error")).not.toBeInTheDocument();
       await browser.click(submit);
-      expect(await screen.findByText(/password-reset link is on its way/)).toBeInTheDocument();
+      await findToast(/password-reset link is on its way/);
+      expectNoInlineResult(/password-reset link is on its way/);
       expect(mocks.requestPasswordReset).toHaveBeenCalledTimes(2);
     } else {
       await waitFor(() =>
@@ -11900,7 +12184,8 @@ describe("Personal OS web app", () => {
     expect(password).not.toHaveAttribute("aria-invalid", "true");
     expect(confirmation).not.toHaveAttribute("aria-invalid", "true");
     await browser.click(screen.getByRole("button", { name: "Reset password" }));
-    expect(await screen.findByText(/Your password has been reset/)).toBeInTheDocument();
+    await findToast("Password reset");
+    expectNoInlineResult(/password has been reset/);
     expect(mocks.resetPassword).toHaveBeenCalledOnce();
     window.history.replaceState({}, "", "/");
   });

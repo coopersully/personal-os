@@ -107,7 +107,7 @@ function renderSettings(initialEntry = "/settings?page=security&subpage=workspac
       <MemoryRouter initialEntries={[initialEntry]}>
         <TooltipProvider>
           <SettingsDestination />
-          <ReviewFlowHost workspace="mail" />
+          <ReviewFlowHost userId="review-owner" workspace="mail" />
         </TooltipProvider>
         <LocationProbe />
       </MemoryRouter>
@@ -178,12 +178,12 @@ describe("agent access settings", () => {
       skill: {
         displayName: "nohmi Guided Setup",
         installPrompt:
-          "Install the ilo-setup skill from https://app.example.com/skills/ilo-setup/v0.2.0/SKILL.md.",
-        invocation: "$ilo-setup",
-        name: "ilo-setup",
+          "Install the nohmi-setup skill from https://app.example.com/skills/nohmi-setup/v0.2.0/SKILL.md.",
+        invocation: "$nohmi-setup",
+        name: "nohmi-setup",
         revision: "v0.2.0",
-        setupPrompt: "Use $ilo-setup to set up nohmi.",
-        sourceUrl: "https://app.example.com/skills/ilo-setup/v0.2.0/SKILL.md",
+        setupPrompt: "Use $nohmi-setup to set up nohmi.",
+        sourceUrl: "https://app.example.com/skills/nohmi-setup/v0.2.0/SKILL.md",
         version: "0.2.0",
       },
     });
@@ -307,8 +307,8 @@ describe("agent access settings", () => {
             id: "complete",
             instructions: [],
             order: 4,
-            owner: "ilo",
-            requiredTools: ["get_ilo_setup"],
+            owner: "nohmi",
+            requiredTools: ["get_nohmi_setup"],
             state: stepState("complete"),
             title: "Confirm setup",
             userAction: null,
@@ -739,9 +739,11 @@ describe("agent access settings", () => {
     expect(
       await within(await screen.findByRole("dialog")).findByText("Weekly news"),
     ).toBeInTheDocument();
-    expect(screen.getByText(/Rule scope: person@example.com/)).toBeInTheDocument();
-    expect(screen.getByText(/mark read — due now/)).toBeInTheDocument();
-    await browser.click(screen.getByRole("button", { name: "Activate reviewed rule" }));
+    expect(
+      within(screen.getByRole("dialog")).getByText("person@example.com", { exact: true }),
+    ).toBeInTheDocument();
+    expect(screen.getByText("Mark as read right away · Due now")).toBeInTheDocument();
+    await browser.click(screen.getByRole("button", { name: "Turn on rule" }));
     await waitFor(() =>
       expect(mocks.activateMailRule).toHaveBeenCalledWith("33333333-3333-4333-8333-333333333333", {
         expectedCandidateIds: ["44444444-4444-4444-8444-444444444444"],
@@ -935,10 +937,12 @@ describe("agent access settings", () => {
     renderSettings(`/settings?page=mail&reviewRule=${ruleId}`);
     expect(await screen.findByText("(No subject)")).toBeInTheDocument();
     expect(screen.getByText(/Unknown account/)).toBeInTheDocument();
-    expect(screen.getByText(/Rule scope: no explicit account selected/)).toBeInTheDocument();
-    expect(screen.getByText(/more than 200 exist/)).toBeInTheDocument();
-    expect(screen.getByText(/recoverable Trash after 1d — retained until due/)).toBeInTheDocument();
-    await browser.click(screen.getByRole("button", { name: "Activate reviewed rule" }));
+    expect(screen.getByText("No account selected")).toBeInTheDocument();
+    expect(screen.getByText("Only the latest 200 were checked.")).toBeInTheDocument();
+    expect(
+      screen.getByText("Move to Trash after 1 day (recoverable) · Waiting"),
+    ).toBeInTheDocument();
+    await browser.click(screen.getByRole("button", { name: "Turn on rule" }));
     await waitFor(() =>
       expect(mocks.activateMailRule).toHaveBeenCalledWith(ruleId, {
         expectedCandidateIds: [
@@ -1228,9 +1232,9 @@ describe("agent access settings", () => {
       },
     });
     renderSettings(`/settings?page=mail&reviewRule=${ruleId}`);
-    expect(await screen.findByText(/Reviewed 0 of 200 recent conversations/)).toBeInTheDocument();
-    expect(screen.getByText(/Rule scope: Unknown account/)).toBeInTheDocument();
+    expect(await screen.findByText(/0 of 0 recent conversations match/)).toBeInTheDocument();
+    expect(screen.getByText("Unknown account")).toBeInTheDocument();
     expect(screen.getByText("Activate your Mail profile first")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Activate reviewed rule" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Turn on rule" })).toBeDisabled();
   });
 });

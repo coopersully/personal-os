@@ -2,10 +2,110 @@
  * A missing ordinary operation must get an adapter; it cannot be waived by the inventory test.
  */
 export const workspaceApiExceptions = {
+  getFinanceSetupDraft: {
+    kind: "owner_interaction",
+    reason:
+      "The setup draft drives the owner's guided confirmation screens. Agents read the same pay, bills and accounts through the guided setup and recurring tools.",
+  },
+  confirmFinanceSetupDraft: {
+    kind: "owner_interaction",
+    reason:
+      "Only the owner confirms or fixes what nohmi found during setup. Agents change pay and bills through their own reviewed tools.",
+  },
+  addFinanceSetupBill: {
+    kind: "owner_interaction",
+    reason:
+      "The owner adds a repeating charge setup missed from their own transactions. Agents add and change bills through the reviewed recurring tools.",
+  },
+  getFinanceMailAccounts: {
+    kind: "owner_interaction",
+    reason:
+      "Accounts found in the owner's Mail drive their own setup screen. Agents read linked accounts through the account tools and Mail through the Mail tools.",
+  },
+  scanFinanceMailAccounts: {
+    kind: "owner_interaction",
+    reason:
+      "The owner starts a background look through their own mailboxes during setup. Agents search Mail through the Mail tools.",
+  },
+  answerFinanceMailAccount: {
+    kind: "owner_interaction",
+    reason: "Only the owner says whether a found account is theirs or closed.",
+  },
+  updateManagedMailProfile: {
+    kind: "owner_consent",
+    reason:
+      "The owner chooses Mail goals, enabled lists, setup completion, and notification preferences.",
+  },
+  getManagedMailCalibration: {
+    kind: "owner_interaction",
+    reason:
+      "The setup check shows the owner recent conversations to confirm or correct; agents read the saved answers through get_managed_mail_state.",
+  },
+  cancelManagedMailHost: {
+    kind: "owner_consent",
+    reason:
+      "Only the owner can disconnect a registered external host and retire its abandoned Mail run.",
+  },
+  deleteManagedMailList: {
+    kind: "owner_interaction",
+    reason:
+      "Only the owner may delete a complete managed list and its memberships. Agents can remove individual stale memberships.",
+  },
+  markManagedMailListRead: {
+    kind: "owner_interaction",
+    reason: "Only the owner marks their private list read or unread.",
+  },
+  updateManagedMailDecision: {
+    kind: "owner_interaction",
+    reason:
+      "These actions record the owner's edit, snooze, dismissal or resolution against a reviewed decision.",
+  },
+  sendManagedMailDecision: {
+    kind: "owner_consent",
+    reason: "The owner chooses the exact response to send; preparation has no delivery authority.",
+  },
+  removeManagedMailPreference: {
+    kind: "owner_consent",
+    reason: "Only the owner can remove an adopted Mail preference.",
+  },
+  adoptManagedMailSuggestion: {
+    kind: "owner_consent",
+    reason: "Only the owner may turn repeated feedback into a standing preference.",
+  },
+  declineMailRule: {
+    kind: "owner_consent",
+    reason:
+      "The signed-in person declines a proposed Mail rule against its current version. Agents may propose rules and inspect evidence.",
+  },
+  getManagerConversation: {
+    kind: "owner_interaction",
+    reason:
+      "The shared manager transcript and delivery state belong to the signed-in person. Hosts consume their claimed messages through the texting protocol.",
+  },
+  postManagerMessage: {
+    kind: "owner_interaction",
+    reason:
+      "The signed-in person authors manager messages and typed decision replies. Agents deliver their own response against a host claim.",
+  },
+  postConversationMessage: {
+    kind: "owner_interaction",
+    reason:
+      "Only the signed-in person can post a human message to the SMS conversation from the app.",
+  },
   getTextingAgentStatus: {
     kind: "owner_interaction",
     reason:
       "Human-only routine settings and paginated recovery history; agents claim one exact run with original connection authority.",
+  },
+  listTextingAgentConnections: {
+    kind: "owner_interaction",
+    reason:
+      "The signed-in owner selects an eligible connection when setting up their reply routine.",
+  },
+  registerTextingRoutine: {
+    kind: "owner_consent",
+    reason:
+      "Only the signed-in owner may bind a Claude trigger credential to their texting connection.",
   },
   configureTextingAgent: {
     kind: "owner_consent",
@@ -31,6 +131,12 @@ export const workspaceApiExceptions = {
     kind: "owner_consent",
     reason:
       "Only the authenticated human may confirm the account balance basis and historical inclusion statement; agents cannot manufacture this evidence.",
+  },
+  getFinanceBudgetRollover: {
+    kind: "equivalent",
+    tool: "maintain_finances",
+    reason:
+      "A start returns monthlyWork.rollover: the owner's rollover settings, last month's close by those settings and what carried into this month. get_finance_budget_status adds the carry to each category's remaining amount.",
   },
   listFinanceRecurringOccurrences: {
     kind: "equivalent",

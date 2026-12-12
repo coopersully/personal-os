@@ -3,14 +3,21 @@ import { eq, sql } from "drizzle-orm";
 
 type RevisionExecutor = Pick<Database, "execute" | "select">;
 
+export async function lockFinanceTransactionRevision(
+  executor: RevisionExecutor,
+  transactionId: string,
+) {
+  await executor.execute(
+    sql`select pg_advisory_xact_lock(hashtextextended(${`finance-transaction-revision:${transactionId}`}, 0))`,
+  );
+}
+
 /** Allocate the next revision while serializing writers for one transaction. */
 export async function nextFinanceTransactionRevision(
   executor: RevisionExecutor,
   transactionId: string,
 ): Promise<number> {
-  await executor.execute(
-    sql`select pg_advisory_xact_lock(hashtextextended(${`finance-transaction-revision:${transactionId}`}, 0))`,
-  );
+  await lockFinanceTransactionRevision(executor, transactionId);
   const [latest] = await executor
     .select({
       version: sql<number>`coalesce(max(${financeTransactionRevisions.version}), 0)::integer`,

@@ -8,7 +8,9 @@ plus category/notes editing, category budget limits and conversation sending. To
 Tasks and Finance reads with a time/weather hero and optional foreground location. Other workspace experiences
 retain their existing preview boundaries. Full Finance web parity (creation, approvals, imports and automation configuration)
 remains in progress.
-The existing web and Tauri desktop UI remain separate consumers of shared domain/API contracts.
+On web, this Expo project now renders the full nohmi web UI from `apps/web` instead of the native
+screens; Vite still builds the production PWA and the Tauri desktop UI. See the
+[Expo web migration](../../docs/engineering/expo-web-migration.md) for how that works and what remains.
 
 Sessions use SecureStore; domain reads stay in memory and writes require connectivity. Encrypted
 offline caching is not implemented in this increment. Signed builds claim nohmi record links on
@@ -30,7 +32,8 @@ From the repository root:
 ```sh
 pnpm install --frozen-lockfile
 pnpm --filter @personal-os/mobile start
-pnpm --filter @personal-os/mobile web
+pnpm --filter @personal-os/mobile web          # the shared web UI on Expo web
+pnpm --filter @personal-os/mobile export:web
 pnpm --filter @personal-os/mobile typecheck
 pnpm --filter @personal-os/mobile export
 ```
@@ -47,7 +50,7 @@ pnpm --filter @personal-os/mobile archive
 ```
 
 The Release simulator build needs no signing identity. Archive uses Xcode automatic signing
-for John Cooper (`7J7HDVDCKQ`), bundle ID `app.personal-os.mobile`, version `0.1.0`, build `11`.
+for John Cooper (`7J7HDVDCKQ`), bundle ID `app.personal-os.mobile`, version and build number from `app.json`.
 Archive builds explicitly bind to `https://nohmi-api.coopersully.me`, reject development API
 overrides and disable dotenv loading. Verify the signed archive against the committed source.
 Increment `ios.buildNumber` before every new App Store Connect upload and regenerate native files.
@@ -55,6 +58,32 @@ An archive carries the `applinks:nohmi.coopersully.me` associated-domains entitl
 App ID needs the Associated Domains capability. Automatic signing is expected to add it; if the
 archive fails on the provisioning profile, enable the capability for `app.personal-os.mobile` in
 the Apple developer portal and archive again.
+
+## Widgets and Siri
+
+`targets/widgets` is the iPhone widget extension. `@bacons/apple-targets` adds it to the generated
+Xcode project on every prebuild; edit the Swift there or `expo-target.config.js`, never `ios/`.
+Files in `targets/widgets/_shared` also build into the app. `MailGlance.swift` there is a symlink to
+the Mac widget's copy, so both platforms decode the glance the same way.
+`plugins/with-app-shortcuts.cjs` builds `native/app-shortcuts` into the app, because App Shortcuts
+must be registered by the app, and an app has one provider (`NohmiShortcuts`). Mail and Calendar
+may each use at most their two phrases; the app may register at most 10.
+`_shared/CalendarToday.swift` mirrors the Mac's `CalendarNow` (it lives inside the Mac snapshot
+file, so it cannot be shared by symlink); keep the two in step. "Hide titles on the Lock Screen" in
+Calendar settings is a device-only App Group value, written in
+`src/features/widgets/calendar-widget-settings.ios.tsx`.
+
+A due ritual whose Live Activity setting is on shows as a Live Activity ("Morning check-in · ready ·
+3 steps"). The widget target draws it (`RitualLiveActivity.swift`); the local module
+`modules/ritual-activity` starts, updates and ends it. The Today ritual card calls
+`syncRitualLiveActivity(ritual | null)` from `src/features/widgets/ritual-live-activity.ios.ts`
+whenever the due ritual changes, and with null once it is done, skipped or over. Both sides build one attributes type through
+symlinks to `apps/desktop/macos/Sources/PersonalOsNative/RitualActivityModel.swift`.
+
+Signing needs the `app.personal-os.mobile.widgets` App ID. Both App IDs need the
+`group.app.personal-os.mobile` App Group. The Keychain group `$(AppIdentifierPrefix)app.personal-os.mobile`
+is the app's own identifier, so existing Keychain items are unaffected. The app shares its session
+with widgets in `src/features/widgets/mail-widget-session.ios.ts`.
 
 ## TestFlight
 
@@ -298,3 +327,10 @@ notification injection establishes routing only. A signed production build on a 
 is required to establish the actual production APNs registration/delivery path. Native permission
 requests can await human action; device token acquisition has a 15-second deadline; network and native token failures keep opt-in unsuccessful and
 are retried by explicit action or subsequent foreground synchronization for saved consent.
+
+Mail uses the same APNs installation and session lifecycle as Finance, with independent device
+consent. In Mail settings, enable **Allow Mail notifications** on the iPhone and choose the events
+to receive. The API publishes events transactionally when a new inbox message is synced, a managed
+reply is confirmed, the agent replies in Mail chat, or an inbox summary is published. APNs receives
+generic notification text and opaque identifiers. Opening an alert rechecks account access and
+source availability before navigating to Mail. Apply migration 0163 before deploying these paths.

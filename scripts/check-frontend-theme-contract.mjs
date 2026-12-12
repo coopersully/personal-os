@@ -34,6 +34,8 @@ const forbiddenPatterns = [
 
 const stylesheet = await readFile(resolve(root, "styles.css"), "utf8");
 const stylesheetForDecorativeChecks = stylesheet
+  // The blocked conversation blurs its contents behind the consent notice.
+  .replace(/(\.chat-lock-backdrop\s*\{\s*)backdrop-filter: blur\(4px\);/g, "$1")
   // The approved mobile edge fade extends blur around the floating pill.
   // Only these exact declarations on its decorative sibling are exempt.
   .replace(/\.workspace-app-bar-backdrop\s*\{[^}]*\}/g, (block) =>
@@ -79,12 +81,10 @@ const stylesheetForDecorativeChecks = stylesheet
     "$1",
   );
 // The approved shared ritual glow is bounded to its decorative sky layer.
-const stylesheetForRitualChecks = stylesheetForDecorativeChecks
-  .replace(/(\.browser-ritual\s*\{\s*)backdrop-filter: blur\(24px\);/g, "$1")
-  .replace(
-    /(\.ritual-glow\s*\{[^}]*?)background: radial-gradient\(ellipse at 50% 50%, var\(--ritual-glow-color\) 0%, transparent 65%\);/g,
-    "$1",
-  );
+const stylesheetForRitualChecks = stylesheetForDecorativeChecks.replace(
+  /(\.ritual-glow\s*\{[^}]*?)background: radial-gradient\(ellipse at 50% 50%, var\(--ritual-glow-color\) 0%, transparent 65%\);/g,
+  "$1",
+);
 const stylesheetPatterns = [
   { name: "gradient", pattern: /(?:linear|radial|conic)-gradient\(/g },
   { name: "decorative shadow", pattern: /(?:box|text)-shadow\s*:/g },

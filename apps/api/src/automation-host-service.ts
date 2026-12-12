@@ -32,7 +32,7 @@ import {
 import { and, desc, eq, inArray, isNull, lt, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import { ensureAgentAccount, findAgentAccount } from "./agent-account-service.js";
-import { activeHostConnectionGrant } from "./automation-host-grant.js";
+import { activeHostConnectionGrant, financeHostSchedule } from "./automation-host-grant.js";
 import { AppError } from "./errors.js";
 import {
   FINANCE_AUTOMATION_PROMPT_VERSION,
@@ -106,6 +106,7 @@ export function createAutomationHostService(options: {
       .from(automationHostSchedules)
       .where(
         and(
+          financeHostSchedule,
           eq(automationHostSchedules.userId, principal.userId),
           eq(automationHostSchedules.id, id),
         ),
@@ -637,6 +638,7 @@ export function createAutomationHostService(options: {
                 .from(automationHostSchedules)
                 .where(
                   and(
+                    financeHostSchedule,
                     eq(automationHostSchedules.userId, principal.userId),
                     eq(automationHostSchedules.id, answer.automationScheduleId),
                   ),
@@ -874,6 +876,7 @@ export function createAutomationHostService(options: {
         .from(automationHostSchedules)
         .where(
           and(
+            financeHostSchedule,
             eq(automationHostSchedules.userId, principal.userId),
             principal.actorType === "agent"
               ? eq(

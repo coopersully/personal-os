@@ -624,3 +624,41 @@ it("sends only names the server accepts, so a linked bank is not refused for its
   expect(input.metadata.accounts[0]).toEqual({ name: "N".repeat(240), mask: "9".repeat(32) });
   expect(input.metadata.accounts[1]).toEqual({ name: "A0", mask: null });
 });
+
+it("says access ended when the server refuses the connection for permission", async () => {
+  h.api.exchangePlaidToken.mockRejectedValue(rejection(403, "Agent tokens cannot connect banks."));
+  mount(<FinanceAccountsScreen />);
+  await screen.findByRole("button", { name: /Everyday checking/ });
+  press(/Connect a bank/);
+  await finishLink("success");
+  await waitFor(() =>
+    expect(h.error).toHaveBeenCalledWith(
+      "You no longer have permission to change finances. Nothing was changed.",
+      { id: "feedback" },
+    ),
+  );
+  expect(h.success).not.toHaveBeenCalled();
+  expectNoInlineResult();
+});
+
+it("does not say nothing changed when a finished bank sign-in cannot be recorded", async () => {
+  h.params = { id: linked.id };
+  h.api.listFinanceAccounts.mockResolvedValue(accounts([lapsed]));
+  h.api.completePlaidReconnect.mockRejectedValue(rejection(403));
+  mount(<FinanceAccountScreen />);
+  await screen.findByText("Reconnect account");
+  press(/Reconnect account/);
+  await finishLink("success");
+  await waitFor(() =>
+    expect(h.error).toHaveBeenCalledWith(
+      "Bank sign-in finished, but nohmi couldn’t record it: you no longer have permission to change finances. Check the account’s status.",
+      { id: "feedback" },
+    ),
+  );
+  expect(h.error).not.toHaveBeenCalledWith(
+    expect.stringContaining("Nothing was changed"),
+    expect.anything(),
+  );
+  expect(h.success).not.toHaveBeenCalled();
+  expectNoInlineResult();
+});

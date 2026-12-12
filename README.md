@@ -4,7 +4,7 @@
 
 nohmi is a personal harness for mail, tasks, calendar, and finances. You can work in each workspace yourself or give an external agent scoped access to help. The Today view brings upcoming commitments and items that need a decision into one place.
 
-The hosted app is in **invite-only alpha**. You can also run nohmi yourself under the [GNU Affero General Public License v3.0](LICENSE).
+The hosted app is in **invite-only beta**. You can also run nohmi yourself under the [GNU Affero General Public License v3.0](LICENSE).
 
 ## Workspaces
 
@@ -19,7 +19,7 @@ The [implementation log](docs/product/implementation-log.md) records delivered c
 
 ## Run locally
 
-Install Node.js 22 or later and the pnpm version pinned in [package.json](package.json). Start Docker with Compose support. From a clean checkout, run:
+Install Node.js 22 or later and the pnpm version pinned in [package.json](package.json). Start Docker with Compose support. From a clean checkout with no commits outside `origin/main`, run:
 
 ```sh
 bash ./.codex/scripts/environment.sh setup
@@ -39,12 +39,14 @@ Open the loopback URL printed by Start. The web app, API, and MCP endpoint share
 
 ## Development and operations
 
+Each worktree has its own Compose project, network, and PostgreSQL volume. Use `pnpm env:status`, `pnpm env:logs`, and `pnpm env:restart` to inspect or restart it. Destroy Worktree Runtime deletes the worktree’s database. See [QA fixtures](docs/engineering/qa-fixtures.md) for test accounts and [environment actions](.codex/environments/environment.toml) for build, formatting, and test commands.
+
 Personal OS is the internal application name. Repository and package identifiers use `personal-os`. See the [naming contract](docs/product/naming.md) for other surfaces.
 
 | If you want to… | Start here |
 | --- | --- |
 | Make a change | [Contributing](CONTRIBUTING.md) · [Code of conduct](CODE_OF_CONDUCT.md) |
-| Work on the repository with an agent | [Agent instructions](AGENTS.md) · [Engineering guide](docs/engineering/agent-context.md) |
+| Work on the repository with an agent | [Agent instructions](AGENTS.md) · [Engineering guide](docs/engineering/agent-context.md) · [Development roles](docs/engineering/autonomous-development.md) |
 | Understand the architecture | [System shape](docs/architecture/0001-system-shape.md) |
 | Deploy or package a release | [Deployment](docs/deployment.md) · [Releases](docs/releasing.md) |
 | Report a vulnerability privately | [Security policy](SECURITY.md) |

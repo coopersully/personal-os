@@ -124,6 +124,18 @@ await import("./apps/mcp/src/http.ts");`,
     }
   });
 
+  it("discovers the isolated texting audience and requests only texting permissions", async () => {
+    const metadataPath = "/.well-known/oauth-protected-resource/mcp/texting";
+    const response = await fetch(`${origin}/mcp/texting`, { method: "POST" });
+    expect(response.status).toBe(401);
+    expect(response.headers.get("www-authenticate")).toContain(metadataPath);
+    const metadata = await (await fetch(origin + metadataPath)).json();
+    expect(metadata).toMatchObject({
+      resource: "http://127.0.0.1:8789/mcp/texting",
+      scopes_supported: ["texting:read", "texting:write", "texting:execute"],
+    });
+  });
+
   it("advertises knowledge scopes on both discovery routes without granting access", async () => {
     const aliases = [
       "/.well-known/oauth-protected-resource",
@@ -186,7 +198,7 @@ await import("./apps/mcp/src/http.ts");`,
     try {
       await client.connect(transport);
       const tools = (await client.listTools()).tools.filter(
-        (tool) => tool._meta?.["ilo/domain"] === "knowledge",
+        (tool) => tool._meta?.["nohmi/domain"] === "knowledge",
       );
       expect(tools.map((tool) => tool.name).sort()).toEqual(expected);
       for (const tool of tools) {
@@ -194,7 +206,7 @@ await import("./apps/mcp/src/http.ts");`,
           tool.name,
         );
         expect(tool.annotations?.readOnlyHint).toBe(!write);
-        expect(tool.outputSchema?.properties).toHaveProperty("_ilo");
+        expect(tool.outputSchema?.properties).toHaveProperty("_nohmi");
       }
     } finally {
       await client.close();

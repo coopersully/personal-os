@@ -2,20 +2,30 @@ import type {
   AccessScope,
   ConfirmEmailVerificationInput,
   ConnectICloudInput,
+  ConnectImapInput,
   ConnectorAuthorizationOutcome,
   CreateAccessTokenInput,
   CreateInvitationInput,
   DailyBrief,
+  DecisionDeferrals,
   DesktopActivityPage,
   Invitation,
   LoginInput,
+  MorningTime,
   PinterestPin,
   PinterestWallpaperSettings,
   RegisterInput,
   RequestPasswordResetInput,
   ResetPasswordInput,
+  ScheduleProposal,
+  ScheduleProposalInput,
   SearchableWorkspace,
+  SpecialistRequest,
+  SpecialistWorkspace,
   StartGoogleAuthorizationInput,
+  TodayDashboard,
+  TodayPreference,
+  TodayPublication,
   UpdateAccountSetupInput,
   UpdatePinterestWallpaperSettingsInput,
   UpdateUserInput,
@@ -25,6 +35,9 @@ import type {
   WeatherCoordinates,
   WeatherLocationOption,
   WeatherSnapshot,
+  WeeklyPreference,
+  WeeklyReview,
+  WorkspaceDecisionRef,
   WorkspaceSearchPage,
   WorkspaceSettings,
 } from "@personal-os/domain";
@@ -53,13 +66,16 @@ import { createFinanceApi } from "./features/finances.js";
 import { createGoalsApiClient } from "./features/goals.js";
 import { createKnowledgeApiClient } from "./features/knowledge.js";
 import { createMailApiClient } from "./features/mail.js";
+import { createManagedMailApiClient } from "./features/mail-managed.js";
 import { createMailStewardshipApiClient } from "./features/mail-stewardship.js";
 import { createNativePushApi } from "./features/native-push.js";
 import { createReminderApiClient } from "./features/reminders.js";
 import { createRitualsApiClient } from "./features/rituals.js";
+import { createSharingApiClient } from "./features/sharing.js";
 import { createTaskWorkspaceApiClient } from "./features/task-workspace.js";
 import { createTaskApiClient } from "./features/tasks.js";
 import { createTextingApiClient } from "./features/texting.js";
+import { createTodayGlanceApi } from "./features/today-glance.js";
 
 export class ApiClientError extends Error {
   public readonly code: string;
@@ -232,6 +248,7 @@ export function createApiClient(options: ClientOptions) {
     ...createFinanceActivityApi(request),
     ...createAutomationHostApi(request),
     ...createAgentAccountApi(request),
+    ...createTodayGlanceApi(request),
     ...createCalendarApiClient(request),
     ...createGoalsApiClient(request),
     ...createKnowledgeApiClient(request),
@@ -239,7 +256,9 @@ export function createApiClient(options: ClientOptions) {
     ...createDesktopReleaseApiClient(request),
     ...createMailApiClient(request, toQuery),
     ...createMailStewardshipApiClient(request),
+    ...createManagedMailApiClient(request),
     ...createReminderApiClient(request, toQuery),
+    ...createSharingApiClient(request),
     ...createTaskApiClient(request, toQuery),
     ...createTaskWorkspaceApiClient(request, toQuery),
     ...createTextingApiClient(request, toQuery),
@@ -253,6 +272,25 @@ export function createApiClient(options: ClientOptions) {
         method: "POST",
       });
       return response.account;
+    },
+
+    async connectImap(
+      input: ConnectImapInput,
+    ): Promise<{ accountId: string; email: string | null }> {
+      const response = await request<{
+        account: { accountId: string; email: string | null };
+      }>("/v1/connectors/imap", {
+        body: JSON.stringify(input),
+        method: "POST",
+      });
+      return response.account;
+    },
+
+    async testImapConnection(input: ConnectImapInput): Promise<void> {
+      await request<{ ok: true }>("/v1/connectors/imap/test", {
+        body: JSON.stringify(input),
+        method: "POST",
+      });
     },
 
     async confirmEmailVerification(input: ConfirmEmailVerificationInput): Promise<User> {
@@ -444,6 +482,103 @@ export function createApiClient(options: ClientOptions) {
         ...(signal ? { signal } : {}),
       });
     },
+    async listSpecialistRequests(
+      workspace: SpecialistWorkspace,
+    ): Promise<{ requests: SpecialistRequest[] }> {
+      return request("/v1/today/specialists/" + workspace + "/requests");
+    },
+    async askSpecialist(
+      workspace: SpecialistWorkspace,
+      id: string,
+      prompt: string,
+    ): Promise<SpecialistRequest> {
+      return request("/v1/today/specialists/" + workspace + "/requests", {
+        method: "POST",
+        body: JSON.stringify({ id, prompt }),
+      });
+    },
+    async claimSpecialistRequest(
+      workspace: SpecialistWorkspace,
+      id: string,
+    ): Promise<{ lease: string }> {
+      return request(
+        "/v1/today/specialists/" + workspace + "/requests/" + encodeURIComponent(id) + "/claim",
+        { method: "POST" },
+      );
+    },
+    async answerSpecialistRequest(
+      workspace: SpecialistWorkspace,
+      id: string,
+      lease: string,
+      answer: string,
+    ): Promise<SpecialistRequest> {
+      return request(
+        "/v1/today/specialists/" + workspace + "/requests/" + encodeURIComponent(id) + "/result",
+        { method: "PUT", body: JSON.stringify({ lease, answer }) },
+      );
+    },
+    async acceptWeeklyFollowUp(
+      periodStart: string,
+      kind: "tasks" | "reminders",
+    ): Promise<{ task: { id: string; title: string } }> {
+      return request("/v1/today/weekly-review/carry-forward", {
+        method: "POST",
+        body: JSON.stringify({ periodStart, kind }),
+      });
+    },
+    async getWeeklyReview(periodStart?: string): Promise<WeeklyReview> {
+      return request(
+        "/v1/today/weekly-review" +
+          (periodStart ? "?periodStart=" + encodeURIComponent(periodStart) : ""),
+      );
+    },
+    async saveWeeklyReview(): Promise<WeeklyReview> {
+      return request("/v1/today/weekly-review", { method: "POST" });
+    },
+    listScheduleProposals(workspace: "tasks" | "calendar"): Promise<ScheduleProposal[]> {
+      return request(`/v1/decisions/schedule/${workspace}`);
+    },
+    getScheduleProposal(workspace: "tasks" | "calendar", id: string): Promise<ScheduleProposal> {
+      return request(`/v1/decisions/schedule/${workspace}/${encodeURIComponent(id)}`);
+    },
+    createScheduleProposal(input: ScheduleProposalInput): Promise<ScheduleProposal> {
+      return request(`/v1/decisions/schedule/${input.workspace}`, {
+        method: "POST",
+        body: JSON.stringify(input),
+      });
+    },
+    answerScheduleProposal(
+      workspace: "tasks" | "calendar",
+      id: string,
+      choice: "accept" | "decline",
+    ): Promise<ScheduleProposal> {
+      return request(`/v1/decisions/schedule/${workspace}/${encodeURIComponent(id)}/answer`, {
+        method: "POST",
+        body: JSON.stringify({ choice }),
+      });
+    },
+    listDecisionDeferrals(): Promise<DecisionDeferrals> {
+      return request("/v1/decisions/deferred");
+    },
+    deferWorkspaceDecision(
+      input: WorkspaceDecisionRef & { date: string },
+    ): Promise<{ date: string }> {
+      return request("/v1/decisions/deferred", { method: "PUT", body: JSON.stringify(input) });
+    },
+    async getTodayDashboard(): Promise<TodayDashboard> {
+      return request("/v1/today/dashboard");
+    },
+    async publishTodayDashboard(input: TodayPublication): Promise<TodayDashboard> {
+      return request("/v1/today/dashboard", { method: "PUT", body: JSON.stringify(input) });
+    },
+    async updateMorningTime(input: MorningTime): Promise<TodayDashboard> {
+      return request("/v1/today/morning-time", { method: "PATCH", body: JSON.stringify(input) });
+    },
+    async updateTodayPreference(
+      input: TodayPreference | WeeklyPreference,
+    ): Promise<TodayDashboard> {
+      return request("/v1/today/preferences", { method: "PATCH", body: JSON.stringify(input) });
+    },
     async getWorkspaceSettings<W extends SearchableWorkspace>(
       workspace: W,
     ): Promise<WorkspaceSettings<W>> {
@@ -571,6 +706,11 @@ function toQuery(value: object): string {
 
 export type PersonalOsApiClient = ReturnType<typeof createApiClient>;
 
+export {
+  financeMonthSpendingBasis,
+  financeMonthSpendingQuery,
+  financeMonthSpendingRange,
+} from "./features/finance-month-spending.js";
 export {
   applyReviewedFinanceBatch,
   financeReviewBatchApprovalBlocker,

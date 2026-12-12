@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  calendarShowsTasksAndRemindersByDefault,
   getDefaultWorkspacePreferences,
   resolveWorkspaceSettings,
   workspacePreferenceSchemas,
@@ -14,6 +15,12 @@ describe("workspace settings contracts", () => {
       mailConversationLayout: "split",
       mailListDensity: "comfortable",
       mailListWidth: 34,
+      swipeLeft: "archive",
+      swipeRight: "unread",
+      notifyNewMail: false,
+      notifyAgentReply: false,
+      decisionTexts: false,
+      notifySummary: false,
     });
     expect(getDefaultWorkspacePreferences("finances")).toEqual({
       includeArchivedInSearch: true,
@@ -30,6 +37,14 @@ describe("workspace settings contracts", () => {
       spendAccountIds: null,
       cashAccountIds: null,
       investmentAccountIds: null,
+      financeGlanceCategoryIds: null,
+      financeRolloverFlexible: "reset",
+      financeRolloverGoals: "carry_over",
+      financeRolloverSetAsides: "carry_over",
+      financeRolloverLeftover: "savings",
+      financeRolloverLeftoverGoalId: null,
+      financeRolloverOverrun: "lowest_priority_first",
+      financeCheckInDay: "sunday",
     });
     expect(
       resolveWorkspaceSettings("finances", { financeSpendingView: "bubbles" }).preferences
@@ -65,6 +80,25 @@ describe("workspace settings contracts", () => {
       }).success,
     ).toBe(false);
   });
+  it("uses one default for tasks and reminders in Calendar until the account chooses", () => {
+    expect(getDefaultWorkspacePreferences("calendar").showTasksAndReminders).toBe(
+      calendarShowsTasksAndRemindersByDefault,
+    );
+    expect(
+      resolveWorkspaceSettings("calendar", { showTasksAndReminders: null }).preferences
+        .showTasksAndReminders,
+    ).toBe(calendarShowsTasksAndRemindersByDefault);
+    expect(
+      resolveWorkspaceSettings("calendar", { showTasksAndReminders: true }).preferences
+        .showTasksAndReminders,
+    ).toBe(true);
+    expect(
+      workspaceSettingsUpdateSchemas.calendar.parse({
+        expectedRevision: 0,
+        preferences: { showTasksAndReminders: false },
+      }).preferences,
+    ).toEqual({ showTasksAndReminders: false });
+  });
   it("reads legacy repeated row details without changing their meaning", () => {
     expect(
       resolveWorkspaceSettings("tasks", { revision: 2, taskRowDetails: ["estimate", "estimate"] })
@@ -82,6 +116,23 @@ describe("workspace settings contracts", () => {
     expect(
       workspacePreferenceSchemas.calendar.safeParse({ defaultEventDurationMinutes: 0 }).success,
     ).toBe(false);
+    const glanceId = (n: number) => `00000000-0000-4000-8000-00000000000${n}`;
+    expect(
+      workspaceSettingsUpdateSchemas.finances.safeParse({
+        expectedRevision: 0,
+        preferences: { financeGlanceCategoryIds: [1, 2, 3, 4].map(glanceId) },
+      }).success,
+    ).toBe(true);
+    for (const financeGlanceCategoryIds of [
+      [1, 2, 3, 4, 5].map(glanceId),
+      [glanceId(1), glanceId(1)],
+    ])
+      expect(
+        workspaceSettingsUpdateSchemas.finances.safeParse({
+          expectedRevision: 0,
+          preferences: { financeGlanceCategoryIds },
+        }).success,
+      ).toBe(false);
   });
 });
 

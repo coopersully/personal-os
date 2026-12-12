@@ -1036,6 +1036,8 @@ function apiFetch() {
       });
     if (url.pathname === "/v1/finances/budgets/pace")
       return json({ pace: { asOf: "2026-07-21", cells: [], period: "week" } });
+    if (url.pathname === "/v1/finances/budget/rollover")
+      return json({ month: url.searchParams.get("month") ?? "2026-06", close: null });
     if (url.pathname === "/v1/finances/health")
       return json({
         health: {
@@ -1283,11 +1285,11 @@ function apiFetch() {
           skill: {
             displayName: "nohmi Guided Setup",
             installPrompt: "Install the nohmi skill.",
-            invocation: "$ilo-setup",
-            name: "ilo-setup",
+            invocation: "$nohmi-setup",
+            name: "nohmi-setup",
             revision: "release-0.1.0",
             setupPrompt: "Set up nohmi.",
-            sourceUrl: "https://example.com/ilo-setup",
+            sourceUrl: "https://example.com/nohmi-setup",
             version: "0.1.0",
           },
         },
@@ -1416,6 +1418,7 @@ function apiFetch() {
     if (url.pathname === "/v1/calendars" && method === "POST") return json({ calendar }, 201);
     if (url.pathname === "/v1/calendars") return json({ calendars: [calendar] });
     if (url.pathname === "/v1/calendars/status") return json({ status: calendarStatus });
+    if (url.pathname === "/v1/calendars/today") return json({ today: { date: "2026-12-09" } });
     if (url.pathname === "/v1/calendars/reviews" && method === "POST")
       return json({ review: calendarReview }, 201);
     if (url.pathname === "/v1/calendars/commitments/preview")
@@ -2357,7 +2360,7 @@ describe("Personal OS API client", () => {
     const api = createApiClient({
       baseUrl: "https://api.example.com/",
       fetch,
-      headers: { "x-ilo-client": "web" },
+      headers: { "x-personal-os-client": "web" },
       token: "pos_token",
     });
     expect(api).not.toHaveProperty("listAutomations");
@@ -2378,6 +2381,14 @@ describe("Personal OS API client", () => {
     await api.deleteMotive(id);
     await expect(api.listCalendars()).resolves.toEqual([calendar]);
     await expect(api.getCalendarStatus()).resolves.toEqual(calendarStatus);
+    await expect(api.getCalendarToday()).resolves.toEqual({ date: "2026-12-09" });
+    await expect(api.getCalendarToday({ privacy: "redacted" })).resolves.toEqual({
+      date: "2026-12-09",
+    });
+    expect(fetch).toHaveBeenCalledWith(
+      "https://api.example.com/v1/calendars/today?privacy=redacted",
+      expect.anything(),
+    );
     await expect(api.createCalendarReview()).resolves.toEqual(calendarReview);
     expect(fetch).toHaveBeenCalledWith(
       "https://api.example.com/v1/calendars/reviews",
@@ -2659,6 +2670,10 @@ describe("Personal OS API client", () => {
       reviewCount: 1,
     });
     await expect(api.getFinanceBudgetPace("week")).resolves.toMatchObject({ period: "week" });
+    await expect(api.getFinanceBudgetRollover()).resolves.toMatchObject({ month: "2026-06" });
+    await expect(api.getFinanceBudgetRollover("2026-05")).resolves.toMatchObject({
+      month: "2026-05",
+    });
     await expect(api.getFinanceWealthSummary()).resolves.toMatchObject({ netWorth: 1000 });
     await expect(api.getExecutionPolicySettings()).resolves.toEqual({
       reviewBypassEnabled: false,
@@ -2971,7 +2986,7 @@ describe("Personal OS API client", () => {
     });
     await expect(api.getAgentConnectionGuide()).resolves.toMatchObject({
       mcpUrl: "https://mcp.example.com/mcp",
-      skill: { name: "ilo-setup" },
+      skill: { name: "nohmi-setup" },
     });
     await expect(
       api.listAgentAccessWorkItems({ cursor: "opaque-next", kind: "review", limit: 10 }),
@@ -3148,7 +3163,7 @@ describe("Personal OS API client", () => {
     expect(new Headers(fetch.mock.calls[0]?.[1]?.headers).get("authorization")).toBe(
       "Bearer pos_token",
     );
-    expect(new Headers(fetch.mock.calls[0]?.[1]?.headers).get("x-ilo-client")).toBe("web");
+    expect(new Headers(fetch.mock.calls[0]?.[1]?.headers).get("x-personal-os-client")).toBe("web");
     const updateMailCall = fetch.mock.calls.find(
       ([url, init]) =>
         new URL(String(url)).pathname === `/v1/mail/threads/${id}` && init?.method === "PATCH",
@@ -3350,5 +3365,44 @@ it("keeps a record id inside its own path segment on single-record reads", async
     `https://api.example.com/v1/events/${encoded}`,
     `https://api.example.com/v1/mail/threads/${encoded}`,
     `https://api.example.com/v1/mail/threads/${encoded}/messages`,
+  ]);
+});
+
+it("preserves managed Mail revisions and opaque list and preference IDs at the wire boundary", async () => {
+  const calls: Array<[string, string, unknown]> = [];
+  const fetch: typeof globalThis.fetch = async (input, init) => {
+    const path = new URL(String(input)).pathname;
+    calls.push([init?.method ?? "GET", path, init?.body ? JSON.parse(String(init.body)) : null]);
+    return json({
+      list: { id: "saved list" },
+      decision: { version: 9 },
+      profile: { interrupt: "daily" },
+      candidates: [{ threadId: "t" }],
+    });
+  };
+  const api = createApiClient({ baseUrl: "https://api.example.com", fetch });
+  expect(await api.markManagedMailListRead("my/list", false, now)).toEqual({ id: "saved list" });
+  await api.markManagedMailListRead("my/list");
+  expect(
+    await api.updateManagedMailDecision("my/thread", {
+      action: "snooze",
+      expectedVersion: 8,
+      days: 3,
+    }),
+  ).toEqual({ version: 9 });
+  expect(await api.adoptManagedMailSuggestion("my/key")).toEqual({ interrupt: "daily" });
+  expect(await api.removeManagedMailPreference("my/key")).toEqual({ interrupt: "daily" });
+  expect(await api.getManagedMailCalibration()).toEqual([{ threadId: "t" }]);
+  expect(calls).toEqual([
+    ["PATCH", "/v1/mail/managed/lists/my%2Flist/read", { read: false, expectedUpdatedAt: now }],
+    ["PATCH", "/v1/mail/managed/lists/my%2Flist/read", { read: true }],
+    [
+      "PATCH",
+      "/v1/mail/managed/decisions/my%2Fthread",
+      { action: "snooze", expectedVersion: 8, days: 3 },
+    ],
+    ["POST", "/v1/mail/managed/suggestions/my%2Fkey/adopt", {}],
+    ["DELETE", "/v1/mail/managed/preferences/my%2Fkey", null],
+    ["GET", "/v1/mail/managed/calibration", null],
   ]);
 });

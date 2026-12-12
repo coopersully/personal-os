@@ -13,8 +13,9 @@ export function createRitualsApiClient(
   return {
     listRituals: () => request<{ rituals: RitualDefinition[] }>("/v1/rituals"),
     getCurrentRitual: () => request<RitualState>("/v1/rituals/current"),
-    saveRitual: (input: RitualDefinitionInput) =>
-      request<RitualDefinition>(`/v1/rituals/${input.kind}`, {
+    /** Creates or updates the ritual with this ID; a new ritual uses a fresh UUID. */
+    saveRitual: (id: string, input: RitualDefinitionInput) =>
+      request<RitualDefinition>(`/v1/rituals/${encodeURIComponent(id)}`, {
         method: "PUT",
         body: JSON.stringify(input),
       }),
@@ -31,7 +32,7 @@ export function createRitualsApiClient(
     listRitualHistory: (
       cursor?: string,
       filters: {
-        kind?: string | undefined;
+        ritualId?: string | undefined;
         dateFrom?: string | undefined;
         dateTo?: string | undefined;
         status?: RitualOccurrence["status"] | undefined;
@@ -52,7 +53,7 @@ export function createRitualsApiClient(
       request<{ definitions: RitualDefinition[]; occurrences: RitualOccurrence[] }>(
         "/v1/rituals/export",
       ),
-    deleteRitualData: (kind: string) =>
-      request<void>(`/v1/rituals/${encodeURIComponent(kind)}/data`, { method: "DELETE" }),
+    deleteRitualData: (id: string) =>
+      request<void>(`/v1/rituals/${encodeURIComponent(id)}/data`, { method: "DELETE" }),
   };
 }

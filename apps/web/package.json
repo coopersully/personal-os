@@ -3,21 +3,41 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
+  "exports": {
+    "./expo-host": {
+      "types": "./types/expo-host.d.ts",
+      "default": "./src/expo-host.tsx"
+    },
+    "./renderer": {
+      "types": "./types/renderer.d.ts",
+      "default": "./src/renderer.tsx"
+    },
+    "./dashboard-ui": {
+      "types": "./types/dashboard-ui.d.ts",
+      "default": "./src/components/dashboard-ui.tsx"
+    },
+    "./message-markdown": {
+      "types": "./types/message-markdown.d.ts",
+      "default": "./src/features/texting/message-markdown.tsx"
+    }
+  },
   "scripts": {
     "build": "pnpm public:generate && vite build",
     "dev": "pnpm public:generate && vite --host 0.0.0.0",
     "dev:container": "pnpm dev",
     "preview": "vite preview --host 0.0.0.0",
     "typecheck": "tsc --noEmit",
-    "public:generate": "tsx --tsconfig tsconfig.json scripts/generate-public-documents.tsx"
+    "public:generate": "node ../mobile/scripts/build-task-preview.mjs && tsx --tsconfig tsconfig.json scripts/generate-public-documents.tsx"
   },
   "dependencies": {
     "@base-ui/react": "^1.6.0",
     "@fontsource-variable/geist": "^5.3.0",
+    "@fontsource/baskervville": "5.3.0",
     "@hono/node-server": "2.1.6",
     "@personal-os/api-client": "workspace:*",
+    "@personal-os/client-features": "workspace:*",
+    "@personal-os/design-tokens": "workspace:*",
     "@personal-os/domain": "workspace:*",
-    "@personal-os/ui": "workspace:*",
     "@tanstack/react-query": "^5.83.0",
     "@tanstack/react-table": "^8.21.3",
     "@tauri-apps/api": "^2.8.0",
@@ -38,7 +58,7 @@
     "react-markdown": "^10.1.0",
     "react-plaid-link": "^5.0.0",
     "react-resizable-panels": "^4.12.3",
-    "react-router-dom": "^7.18.2",
+    "react-router-dom": "^7.18.5",
     "recharts": "^2.15.4",
     "rehype-raw": "^7.0.0",
     "rehype-sanitize": "^6.0.0",
@@ -57,7 +77,7 @@
     "@types/react": "^19.1.8",
     "@types/react-dom": "^19.1.6",
     "@vitejs/plugin-react": "^4.6.0",
-    "shadcn": "4.21.1",
+    "shadcn": "4.24.1",
     "tailwindcss": "^4.3.3",
     "typescript": "5.9.3",
     "vite-plugin-pwa": "^1.0.1"

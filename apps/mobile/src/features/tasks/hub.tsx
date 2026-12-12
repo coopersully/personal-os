@@ -1,4 +1,4 @@
-import type { TaskList, TaskProject } from "@personal-os/domain";
+import { selectTaskContainers, type TaskList, type TaskProject } from "@personal-os/domain";
 import { useQueryClient } from "@tanstack/react-query";
 import { router, useFocusEffect } from "expo-router";
 import { useCallback, useRef, useState } from "react";
@@ -8,6 +8,7 @@ import { Icon, type IconName } from "../../components/icons";
 import { SettingLabel, SettingValue } from "../../components/settings-row-content";
 import { useWorkspaceHeaderInset } from "../../components/workspace-header-inset";
 import { radius, spacing, useTheme, workspaceColor } from "../../theme";
+import { PendingInviteStack, SharedProjectsSection } from "../sharing/invites";
 import {
   type ContainerRow,
   containerDirectory,
@@ -22,7 +23,17 @@ import { browseScopes, containerScope, type TaskScope, useItemCounts } from "./n
 import { itemCount, partitionPinned } from "./presentation";
 import { TaskListScreen } from "./task-list";
 import { Group, Heading, NavigationRow, SearchField, State, styles } from "./ui";
-export function TasksHub({ mode }: { mode: "views" | "lists" | "projects" | "archive" }) {
+export function TasksHub({
+  mode,
+  browser,
+}: {
+  mode: "views" | "lists" | "projects" | "archive";
+  browser?: {
+    params: URLSearchParams;
+    onStatus: (status: string) => void;
+    open: (kind: "list" | "project", record: TaskProject | TaskList) => void;
+  };
+}) {
   const t = useTheme();
   const headerInset = useWorkspaceHeaderInset();
   const api = useTaskApi();
@@ -32,18 +43,26 @@ export function TasksHub({ mode }: { mode: "views" | "lists" | "projects" | "arc
   const lists = resources.lists.data ?? [];
   const projects = resources.projects.data ?? [];
   const preferences = resources.settings.data?.preferences;
-  const [status, setStatus] = useState<ProjectStatus>("active");
+  const [nativeStatus, setNativeStatus] = useState<ProjectStatus>("active");
+  const status = (browser?.params.get("containerStatus") as ProjectStatus) || nativeStatus;
+  const setStatus = (value: ProjectStatus) =>
+    browser ? browser.onStatus(value) : setNativeStatus(value);
   const filtered =
     mode === "views"
       ? []
-      : containerDirectory({
-          mode,
-          status,
-          search,
-          sort: preferences?.taskContainerSort,
-          lists,
-          projects,
-        });
+      : browser
+        ? selectTaskContainers(mode, lists, projects, browser.params).map(
+            (record): ContainerRow =>
+              "listId" in record ? { kind: "project", record } : { kind: "list", record },
+          )
+        : containerDirectory({
+            mode,
+            status,
+            search,
+            sort: preferences?.taskContainerSort,
+            lists,
+            projects,
+          });
   // Counts are facts about loaded data; a pending or failed read shows the bare label, not "0".
   const statusCounts =
     resources.lists.data && resources.projects.data ? projectStatusCounts(lists, projects) : null;
@@ -57,7 +76,9 @@ export function TasksHub({ mode }: { mode: "views" | "lists" | "projects" | "arc
   // any search narrows that list).
   const scopeOf = (row: ContainerRow) => containerScope(row, mode === "archive");
   const openContainer = (kind: "list" | "project", record: TaskList | TaskProject) =>
-    go(record.name, scopeOf({ kind, record } as ContainerRow));
+    browser
+      ? browser.open(kind, record)
+      : go(record.name, scopeOf({ kind, record } as ContainerRow));
   const pin = (kind: "list" | "project", id: string) => {
     if (!resources.settings.data) return;
     const key = kind === "list" ? "pinnedListIds" : "pinnedProjectIds";
@@ -165,6 +186,7 @@ export function TasksHub({ mode }: { mode: "views" | "lists" | "projects" | "arc
 
             {mode === "views" && (
               <>
+                <PendingInviteStack />
                 <ScrollView
                   horizontal
                   showsHorizontalScrollIndicator={false}
@@ -240,6 +262,7 @@ export function TasksHub({ mode }: { mode: "views" | "lists" | "projects" | "arc
                     </Group>
                   </View>
                 ))}
+                <SharedProjectsSection />
                 <Text
                   accessibilityRole="header"
                   style={{
@@ -277,6 +300,7 @@ export function TasksHub({ mode }: { mode: "views" | "lists" | "projects" | "arc
                 ))}
               </ScrollView>
             )}
+            {mode === "projects" && status === "active" && !browser && <SharedProjectsSection />}
             {(mode === "lists" || mode === "projects") && (
               <PinnedContainers
                 kind={mode === "lists" ? "list" : "project"}

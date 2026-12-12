@@ -65,10 +65,27 @@ function AuthenticatedLayout() {
           </Stack.Protected>
           <Stack.Protected guard={state.status === "signedIn"}>
             <Stack.Screen name="(workspaces)" options={{ headerShown: false, title: "today" }} />
+            <Stack.Screen name="reviews" options={{ title: "Decisions" }} />
+            <Stack.Screen name="finance-cashflow" options={{ title: "Cash flow" }} />
+            <Stack.Screen name="finance-goal" options={{ title: "Financial goal" }} />
+            <Stack.Screen name="finance-budget-plan" options={{ title: "Budget" }} />
+            <Stack.Screen name="finance-import" options={{ title: "Import" }} />
+            <Stack.Screen name="finance-goal-edit" options={{ title: "Edit goal" }} />
+            <Stack.Screen name="finance-reviews" options={{ title: "Finance reviews" }} />
+            <Stack.Screen name="finance-goal-progress" options={{ title: "Goal progress" }} />
+            <Stack.Screen name="today" options={{ title: "Today" }} />
+            <Stack.Screen name="finances/decisions" options={{ title: "Decisions" }} />
+            <Stack.Screen name="tasks/decisions" options={{ title: "Decisions" }} />
+            <Stack.Screen name="calendar/decisions" options={{ title: "Decisions" }} />
+            <Stack.Screen name="mail/managed" options={{ title: "Mail" }} />
+            <Stack.Screen name="mail/decisions" options={{ title: "Decisions" }} />
+            <Stack.Screen name="messages" options={{ title: "Messages" }} />
+            <Stack.Screen name="agent-chat" options={{ title: "Agent chat" }} />
             <Stack.Screen name="settings" options={{ headerShown: false }} />
             <Stack.Screen name="calendar-event" options={{ title: "" }} />
             <Stack.Screen name="calendar-event-edit" options={{ title: "event" }} />
             <Stack.Screen name="calendar-event-blocks" options={{ title: "block time" }} />
+            <Stack.Screen name="memory" options={{ title: "Memory" }} />
             <Stack.Screen name="finance-budget-category" options={{ title: "category budget" }} />
             <Stack.Screen
               name="finance-budget-edit"
@@ -101,6 +118,12 @@ function AuthenticatedLayout() {
               name="task-container"
               options={{ title: "organize", presentation: "modal" }}
             />
+            <Stack.Screen
+              name="project-share"
+              options={{ title: "share", presentation: "modal" }}
+            />
+            <Stack.Screen name="project-invite" options={{ title: "invite" }} />
+            <Stack.Screen name="join" options={{ title: "invite" }} />
             <Stack.Screen name="reminders" options={{ title: "reminders" }} />
             <Stack.Screen
               name="profile"

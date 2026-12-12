@@ -18,7 +18,7 @@ const preferenceValue = domainPreferenceValueSchema;
 /** Shared setup and attention tools; domain APIs remain the authority. */
 export function registerAssistantTools(server: McpServer, api: PersonalOsApiClient) {
   server.registerTool(
-    "get_ilo_setup",
+    "get_nohmi_setup",
     {
       annotations: {
         destructiveHint: false,
@@ -51,7 +51,7 @@ export function registerAssistantTools(server: McpServer, api: PersonalOsApiClie
         readOnlyHint: true,
       },
       description:
-        "Compatibility status view for nohmi domains and profiles. Prefer get_ilo_setup for the current step and self-contained setup instructions.",
+        "Compatibility status view for nohmi domains and profiles. Prefer get_nohmi_setup for the current step and self-contained setup instructions.",
       inputSchema: z.object({}),
       title: "Get nohmi agent setup status",
     },

@@ -25,6 +25,13 @@ export const settingsDestinations = [
     keywords: "devices sessions invitations permissions",
   },
   {
+    id: "friends",
+    label: "Friends",
+    group: "Account",
+    icon: "people",
+    keywords: "people sharing shared projects block remove",
+  },
+  {
     id: "activity",
     label: "Activity Log",
     group: "Account",
@@ -44,6 +51,13 @@ export const settingsDestinations = [
     group: "Personal",
     icon: "today",
     keywords: "morning evening history",
+  },
+  {
+    id: "memory",
+    label: "Memory",
+    group: "Personal",
+    icon: "history",
+    keywords: "knowledge preferences tags conflicts archive export trash delete",
   },
   {
     id: "tasks",
@@ -101,6 +115,13 @@ export const settingsDestinations = [
     icon: "inbox",
     keywords: "sms phone consent verification",
   },
+  {
+    id: "tour",
+    label: "Tour nohmi",
+    group: "App",
+    icon: "info",
+    keywords: "workspace onboarding introduction guide",
+  },
 ] as const satisfies readonly {
   id: string;
   label: string;
@@ -109,8 +130,11 @@ export const settingsDestinations = [
   keywords: string;
 }[];
 export type SettingsDestinationId = (typeof settingsDestinations)[number]["id"];
-export function settingsPath(id: SettingsDestinationId): `/settings/${SettingsDestinationId}` {
-  return `/settings/${id}`;
+export function settingsPath(
+  id: SettingsDestinationId,
+): "/memory" | "/settings/workspace-tour" | `/settings/${SettingsDestinationId}` {
+  if (id === "memory") return "/memory";
+  return id === "tour" ? "/settings/workspace-tour" : `/settings/${id}`;
 }
 export function findSettingsDestination(id: string | undefined) {
   return settingsDestinations.find((destination) => destination.id === id);

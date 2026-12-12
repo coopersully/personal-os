@@ -1,15 +1,22 @@
 import {
-  type CalendarEvent,
-  localDateAt,
-  localDateTimeToUtc,
-  localDateToIso,
-  type MailThreadSummary,
-  parseLocalDate,
-  type TaskWorkspaceItem,
+  TODAY_GLANCE_CHECKLIST_LIMIT,
+  TODAY_GLANCE_NEEDS_YOU_LIMIT,
+  type TodayGlance,
+  type TodayGlanceChecklistItem,
+  type TodayGlanceItem,
+  type TodayGlanceSource,
+  todayGlanceVerdictLine,
 } from "@personal-os/domain";
-import { type Href, router, Stack } from "expo-router";
-import { useContext, useEffect, useRef, useState } from "react";
-import { Pressable, Text, View } from "react-native";
+import { router, Stack } from "expo-router";
+import {
+  type PropsWithChildren,
+  type ReactNode,
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
+import { Platform, Pressable, Text, View } from "react-native";
 import { Icon, type IconName } from "../../components/icons";
 import { RecordRow } from "../../components/record-row";
 import { Screen } from "../../components/screen";
@@ -18,141 +25,351 @@ import {
   WorkspaceHeroVisibility,
 } from "../../components/workspace-header-inset";
 import { radius, spacing, useTheme, workspaceColor } from "../../theme";
-import { eventOccursOnDay, eventTimeLabel } from "../calendar/logic";
-import { budgetPace, categoryIcon } from "../finances/category-presentation";
+import { useAuth } from "../auth/context";
 import {
-  expectedAmount,
-  financeLabel,
-  formatLocalDate,
-  formatMoney,
-} from "../finances/presentation";
-import { mailAttention } from "../mail/logic";
-import { MailReader } from "../mail/reader";
-import { useTodayData } from "./live-data";
+  distinctChecklist,
+  glanceClock,
+  openGlancePath,
+  setupRoute,
+  stillSyncingLine,
+  useTodayData,
+  workspaceName,
+} from "./live-data";
+import { TodayRitualCard } from "./ritual-card";
 import { useTodaySky } from "./sky-context";
 import { TodayHeroBackdrop } from "./today-hero";
 
-type Row = {
-  id: string;
-  title: string;
-  subtitle: string;
-  value?: string;
-  tone?: "attention" | "incorrect";
-  icon: IconName;
-  workspace: "tasks" | "finances" | "calendar" | "mail";
-  href: Href;
-  /** Replaces navigation for rows whose detail is not a route, such as a conversation. */
-  onPress?: () => void;
-  at?: string;
+type Data = ReturnType<typeof useTodayData>;
+
+const workspaceIcon: Record<TodayGlanceItem["workspace"], IconName> = {
+  tasks: "tasks",
+  calendar: "calendar",
+  mail: "mail",
+  finances: "finances",
 };
-const clip = (text: string) => (text.length > 140 ? `${text.slice(0, 137).trimEnd()}…` : text);
-/** What is left of today: events still running or ahead by start time, then all-day events. */
-function remainingEvents(events: CalendarEvent[], timezone: string, now: Date) {
-  const today = localDateAt(now, timezone);
-  return events
-    .filter(
-      (event) =>
-        event.status !== "cancelled" &&
-        eventOccursOnDay(event, today, timezone) &&
-        (event.allDay || Date.parse(event.endsAt) > now.getTime()),
-    )
-    .sort(
-      (a, b) =>
-        Number(a.allDay) - Number(b.allDay) ||
-        Date.parse(a.startsAt) - Date.parse(b.startsAt) ||
-        a.title.localeCompare(b.title),
-    );
-}
-function taskRow(item: TaskWorkspaceItem, timezone: string, now: Date, upcoming = false): Row {
-  const due = upcoming ? item.relevantAt : item.record.dueAt;
-  const overdue = !!due && Date.parse(due) < now.getTime();
-  const when = due
-    ? new Intl.DateTimeFormat("en-US", {
-        timeZone: timezone,
-        month: "short",
-        day: "numeric",
-      }).format(new Date(due))
-    : "No due date";
-  return {
-    id: `${item.kind}:${item.record.id}`,
-    title: item.record.title,
-    subtitle: `${overdue ? "Overdue" : item.kind === "reminder" ? "Reminder" : "Task"}${item.record.priority === "high" ? " · High priority" : ""}`,
-    value: when,
-    tone: overdue ? "incorrect" : undefined,
-    icon: item.kind === "reminder" ? "clock" : "tasks",
-    workspace: "tasks",
-    at: due ?? undefined,
-    href: {
-      pathname: "/task-editor",
-      params: { id: item.record.id, kind: item.kind, readOnly: item.readOnly ? "1" : "0" },
-    },
-  };
-}
-function BriefSection({
-  title,
-  caption,
-  rows,
-  empty,
-}: {
-  title: string;
-  caption?: string;
-  rows: Row[];
-  empty: string;
-}) {
+
+const time = (at: string, timeZone: string) =>
+  new Intl.DateTimeFormat("en-US", { hour: "numeric", minute: "2-digit", timeZone }).format(
+    new Date(at),
+  );
+
+function Section({ title, children }: PropsWithChildren<{ title: string }>) {
   const t = useTheme();
   return (
-    <View style={{ gap: spacing.sm }}>
-      <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.sm }}>
-        <Text
-          accessibilityRole="header"
-          style={{ color: t.ink, fontSize: 19, fontWeight: "600", flex: 1 }}
-        >
-          {title}
-        </Text>
-        {caption && <Text style={{ color: t.secondary, fontSize: 12 }}>{caption}</Text>}
-      </View>
-      <View
-        style={{
-          backgroundColor: t.surface,
-          borderRadius: radius.panel,
-          paddingHorizontal: spacing.md,
-        }}
-      >
-        {rows.length ? (
-          rows.map((row) => (
-            <RecordRow
-              key={row.id}
-              title={row.title}
-              subtitle={row.subtitle}
-              value={row.value}
-              valueTone={row.tone}
-              leading={<Icon name={row.icon} color={workspaceColor(t, row.workspace)} />}
-              onPress={row.onPress ?? (() => router.push(row.href))}
-            />
-          ))
-        ) : (
-          <Text
-            style={{
-              color: t.secondary,
-              fontSize: 15,
-              lineHeight: 21,
-              paddingVertical: spacing.md,
-            }}
-          >
-            {empty}
-          </Text>
-        )}
+    <View style={{ gap: spacing.xs }}>
+      <Text accessibilityRole="header" style={{ color: t.secondary, fontSize: 13 }}>
+        {title}
+      </Text>
+      <View style={{ backgroundColor: t.surface, borderRadius: radius.panel, overflow: "hidden" }}>
+        {children}
       </View>
     </View>
   );
 }
+
+/** One briefing line: title, one line of context, the workspace mark, one tap to the record. */
+function Row({
+  icon,
+  color,
+  title,
+  context,
+  reason,
+  onPress,
+  check,
+}: {
+  icon: IconName;
+  color: string;
+  title: string;
+  context?: string | null;
+  reason?: string | null;
+  onPress: () => void;
+  check?: ReactNode;
+}) {
+  return (
+    <View
+      style={{
+        flexDirection: "row",
+        alignItems: "center",
+        paddingHorizontal: spacing.md,
+        paddingVertical: spacing.xs,
+        gap: spacing.sm,
+      }}
+    >
+      {check}
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={[title, context].filter(Boolean).join(", ")}
+        {...(reason ? { accessibilityHint: reason } : {})}
+        onPress={onPress}
+        style={{ flex: 1, minWidth: 0 }}
+      >
+        <RecordRow
+          compact
+          interactive={false}
+          title={title}
+          subtitle={[context, reason].filter(Boolean).join("\n") || undefined}
+          subtitleLines={reason ? 2 : 1}
+          leading={<Icon name={icon} color={color} size={16} />}
+        />
+      </Pressable>
+    </View>
+  );
+}
+
+function CheckButton({
+  label,
+  checked,
+  disabled,
+  onPress,
+}: {
+  label: string;
+  checked: boolean;
+  disabled: boolean;
+  onPress: () => void;
+}) {
+  const t = useTheme();
+  return (
+    <Pressable
+      accessibilityRole="checkbox"
+      accessibilityLabel={label}
+      accessibilityState={{ checked, disabled }}
+      disabled={disabled}
+      onPress={onPress}
+      hitSlop={8}
+      style={{ width: 32, height: 44, alignItems: "center", justifyContent: "center" }}
+    >
+      <View
+        style={{
+          width: 22,
+          height: 22,
+          borderRadius: 11,
+          borderWidth: 1.5,
+          borderColor: checked ? t.tasks : t.secondary,
+          backgroundColor: checked ? t.tasks : "transparent",
+          alignItems: "center",
+          justifyContent: "center",
+        }}
+      >
+        {checked && <Icon name="save" color={t.white} size={12} />}
+      </View>
+    </Pressable>
+  );
+}
+
+function NeedsYou({ glance, data }: { glance: TodayGlance; data: Data }) {
+  const t = useTheme();
+  // The server orders rows; agent-only decision rows live in their own stack.
+  const rows = glance.needsYou
+    .filter((item) => item.kind !== "decision")
+    .slice(0, TODAY_GLANCE_NEEDS_YOU_LIMIT);
+  if (!rows.length) return null;
+  const more = glance.verdict.count - glance.needsYou.length;
+  return (
+    <Section title="Needs you">
+      {rows.map((item) => (
+        <Row
+          key={item.id}
+          icon={workspaceIcon[item.workspace]}
+          color={workspaceColor(t, item.workspace)}
+          title={item.title}
+          context={item.context}
+          reason={glance.agentConnected ? item.reason : null}
+          onPress={() => openGlancePath(item.path)}
+          check={
+            item.action === "complete" ? (
+              <CheckButton
+                label={`Complete ${item.title}`}
+                checked={false}
+                disabled={data.pending}
+                onPress={() => void data.complete(item)}
+              />
+            ) : undefined
+          }
+        />
+      ))}
+      {more > 0 && (
+        <Text style={{ color: t.secondary, fontSize: 13, padding: spacing.md, paddingTop: 0 }}>
+          {more} more in your workspaces
+        </Text>
+      )}
+    </Section>
+  );
+}
+
+/** Agent-only: the single yes/no decision stack, one card at a time. */
+function DecisionStack({ glance, data }: { glance: TodayGlance; data: Data }) {
+  const t = useTheme();
+  const decisions = glance.needsYou.filter((item) => item.action === "yes_no");
+  const top = decisions[0];
+  if (!glance.agentConnected || !top) return null;
+  return (
+    <Section title={decisions.length > 1 ? `Decide · 1 of ${decisions.length}` : "Decide"}>
+      <View style={{ padding: spacing.md, gap: spacing.sm }}>
+        <Text style={{ color: t.ink, fontSize: 16, fontWeight: "600" }}>{top.title}</Text>
+        {!!top.context && <Text style={{ color: t.ink }}>{top.context}</Text>}
+        {!!top.reason && <Text style={{ color: t.secondary }}>{top.reason}</Text>}
+        <View style={{ flexDirection: "row", gap: spacing.sm }}>
+          {(["accept", "decline"] as const).map((side) => (
+            <Pressable
+              key={side}
+              accessibilityRole="button"
+              accessibilityLabel={`${side === "accept" ? "Yes" : "No"}: ${top.title}`}
+              disabled={data.deciding}
+              onPress={() => void data.decide(top, side)}
+              style={{
+                minHeight: 44,
+                paddingHorizontal: spacing.lg,
+                justifyContent: "center",
+                borderRadius: 99,
+                backgroundColor: side === "accept" ? t.ink : t.canvas,
+              }}
+            >
+              <Text style={{ color: side === "accept" ? t.canvas : t.ink, fontWeight: "600" }}>
+                {side === "accept" ? "Yes" : "No"}
+              </Text>
+            </Pressable>
+          ))}
+        </View>
+      </View>
+    </Section>
+  );
+}
+
+/** The Tasks daily checklist, minus any record already shown under Needs you. */
+function Checklist({ items, data }: { items: TodayGlanceChecklistItem[]; data: Data }) {
+  const t = useTheme();
+  if (!items.length) return null;
+  return (
+    <Section title="Daily checklist">
+      {items.slice(0, TODAY_GLANCE_CHECKLIST_LIMIT).map((item) => (
+        <Row
+          key={item.id}
+          icon={item.kind === "reminder" ? "notification" : "tasks"}
+          color={workspaceColor(t, "tasks")}
+          title={item.title}
+          onPress={() => openGlancePath(item.path)}
+          check={
+            <CheckButton
+              label={`${item.done ? "Reopen" : "Complete"} ${item.title}`}
+              checked={item.done}
+              disabled={data.pending}
+              onPress={() => void data.toggleChecklist(item)}
+            />
+          }
+        />
+      ))}
+    </Section>
+  );
+}
+
+/** Only the next event, with its leave-by time (or start time without one). No timeline. */
+function ComingUp({ glance }: { glance: TodayGlance }) {
+  const t = useTheme();
+  const event = glance.nextEvent;
+  const money = glance.money;
+  if (!event && !money) return null;
+  return (
+    <Section title="Coming up">
+      {event && (
+        <Row
+          icon="calendar"
+          color={workspaceColor(t, "calendar")}
+          title={event.title || "Untitled event"}
+          context={[
+            event.leaveBy
+              ? `Leave by ${time(event.leaveBy, glance.timeZone)}`
+              : `Starts ${time(event.startsAt, glance.timeZone)}`,
+            event.location,
+          ]
+            .filter(Boolean)
+            .join(" · ")}
+          onPress={() => openGlancePath(event.path)}
+        />
+      )}
+      {money && (
+        <Row
+          icon="finances"
+          color={workspaceColor(t, "finances")}
+          title={money.text}
+          onPress={() => openGlancePath(money.path)}
+        />
+      )}
+    </Section>
+  );
+}
+
+/** What a source's coverage line says, and the one repair it offers. */
+function sourceStatus(source: TodayGlanceSource, timeZone: string) {
+  switch (source.coverage) {
+    case "covered":
+      return {
+        status: source.checkedAt ? `Checked ${glanceClock(source.checkedAt, timeZone)}` : "Checked",
+      };
+    case "stale":
+      return { status: stillSyncingLine(source, timeZone), action: "Retry" };
+    case "failed":
+      return { status: "Couldn’t check", action: "Retry" };
+    case "not_connected":
+      return { status: "Not connected", action: `Add ${workspaceName[source.workspace]}` };
+    case "no_access":
+      return { status: "No access" };
+  }
+}
+
+/** Every source says when it was checked; unconnected and lagging sources offer their repair. */
+function Coverage({ glance, data }: { glance: TodayGlance; data: Data }) {
+  const t = useTheme();
+  if (!glance.sources.length) return null;
+  return (
+    <View accessibilityLabel="Coverage" style={{ gap: 0 }}>
+      {glance.sources.map((source) => {
+        const name = workspaceName[source.workspace];
+        const { status, action } = sourceStatus(source, glance.timeZone);
+        const line = `${name} · ${[status, action].filter(Boolean).join(" · ")}`;
+        const text = (
+          <Text key="line" style={{ color: t.secondary, fontSize: 12 }}>
+            {line}
+          </Text>
+        );
+        if (!action)
+          return (
+            <View key={source.workspace} style={{ minHeight: 28, justifyContent: "center" }}>
+              {text}
+            </View>
+          );
+        const run =
+          source.coverage === "not_connected"
+            ? () => router.push(setupRoute[source.workspace])
+            : () => void data.retrySource(source.workspace);
+        // VoiceOver reads the full line first; the repair is the hint, not the whole label.
+        return (
+          <Pressable
+            key={source.workspace}
+            accessibilityRole="button"
+            accessibilityLabel={`${name}, ${status.replaceAll(" · ", ", ")}`}
+            accessibilityHint={action}
+            onPress={run}
+            style={{ minHeight: 44, justifyContent: "center" }}
+          >
+            {text}
+          </Pressable>
+        );
+      })}
+    </View>
+  );
+}
+
+/**
+ * Today on iPhone: a verdict-first briefing read from the shared glance. Verdict, needs you,
+ * the Tasks daily checklist, the next event, handled for you, a resting ritual card and honest
+ * per-source coverage. Today owns no records; every row opens or writes its workspace record.
+ */
 export default function TodayHome() {
   const t = useTheme();
+  const timezone = useAuth().state.user?.planningTimezone;
   const atmosphere = useTodaySky();
   const headerInset = useWorkspaceHeaderInset();
   const heroHeight = useRef(400);
-  // Counts conversation opens so a slower, superseded or closed read cannot open the reader.
-  const conversationRequest = useRef(0);
   const reportHero = useContext(WorkspaceHeroVisibility);
   useEffect(() => {
     reportHero.current(true);
@@ -160,268 +377,29 @@ export default function TodayHome() {
   }, [reportHero]);
   const [heroVisible, setLocalHeroVisible] = useState(true);
   const data = useTodayData();
-  const { timezone, now } = data;
-  const [conversation, setConversation] = useState<MailThreadSummary | null>(null);
+  const glance = data.glance;
   if (!timezone)
     return (
       <Screen chrome>
         <RecordRow
           title="Set your timezone"
-          subtitle="Today uses your timezone for tasks and expected payments."
+          subtitle="Today uses your timezone for what is due and what is next."
           leading={<Icon name="clock" color={t.secondary} />}
           onPress={() => router.push("/settings")}
         />
       </Screen>
     );
-  const tasks = data.tasks.data?.items.map((item) => taskRow(item, timezone, now)) ?? [];
-  const attention: Row[] = tasks.slice(0, 1);
-  const reviews = data.reviews.data?.filter((review) => review.status !== "resolved") ?? [];
-  if (reviews.length)
-    attention.push({
-      id: "reviews",
-      title: `${reviews.length} ${reviews.length === 1 ? "transaction needs" : "transactions need"} your input`,
-      subtitle:
-        reviews.length === 1
-          ? reviews[0].transaction.merchant
-          : "Review categories and transaction details",
-      value: "Review",
-      tone: "attention",
-      icon: "categoryTags",
-      workspace: "finances",
-      href:
-        reviews.length === 1
-          ? { pathname: "/finance-transaction", params: { id: reviews[0].transaction.id } }
-          : { pathname: "/finances/assistant", params: { view: "For you" } },
-    });
-  const budgetAlerts = (data.budgets.data ?? [])
-    .map((item) => ({ ...item, pace: budgetPace(item.spent, item.budget.limit, timezone, now) }))
-    .filter((item) => item.pace === "over" || item.pace === "high")
-    .sort((a, b) => Number(b.pace === "over") - Number(a.pace === "over"));
-  const budget = budgetAlerts[0];
-  if (budget)
-    attention.push({
-      id: "budget",
-      title: budget.budget.category,
-      subtitle:
-        budgetAlerts.length > 1
-          ? `${budgetAlerts.length} budget categories need attention`
-          : "Monthly budget",
-      value:
-        budget.pace === "over"
-          ? `${formatMoney(budget.spent - budget.budget.limit, "USD")} over`
-          : "Pacing high",
-      tone: budget.pace === "over" ? "incorrect" : "attention",
-      icon: categoryIcon(budget.budget.category),
-      workspace: "finances",
-      href: {
-        pathname: "/finance-budget-category",
-        params: { id: budget.budget.id, month: budget.budget.month },
-      },
-    });
-  attention.push(...tasks.slice(1, 3 - attention.length + 1));
-  const end = new Date(`${data.range?.from}T12:00:00Z`);
-  end.setUTCDate(end.getUTCDate() + 6);
-  const through = end.toISOString().slice(0, 10);
-  const occurrences = (data.upcoming.data?.occurrences ?? []).filter(
-    (item) =>
-      item.inCurrentSchedule &&
-      ["expected", "partially_matched"].includes(item.matchState) &&
-      item.localDate >= (data.range?.from ?? "") &&
-      item.localDate <= through,
-  );
-  const upcoming: Row[] = [
-    ...(data.nextTasks.data?.items ?? [])
-      .map((item) => taskRow(item, timezone, now, true))
-      .filter(
-        (item) => item.at && localDateToIso(localDateAt(new Date(item.at), timezone)) <= through,
-      ),
-    ...occurrences.map(
-      (item): Row => ({
-        id: item.key,
-        title: item.displayName,
-        subtitle: `${formatLocalDate(item.localDate)} · ${item.source.kind === "income" ? "Income" : "Payment"} expected`,
-        value: expectedAmount(item),
-        icon: item.source.kind === "income" ? "categoryDollar" : "calendar",
-        workspace: "finances",
-        at: localDateTimeToUtc(parseLocalDate(item.localDate), 0, timezone).toISOString(),
-        href: { pathname: "/finances/plan", params: { view: "Cash flow" } },
-      }),
-    ),
-  ]
-    .sort((a, b) => (a.at ?? "").localeCompare(b.at ?? ""))
-    .slice(0, 3);
-  const handled: Row[] = (data.activity.data?.entries ?? [])
-    .filter(
-      (entry) =>
-        entry.kind === "financial_action" &&
-        entry.actor?.type === "agent" &&
-        entry.status === "applied" &&
-        entry.occurredAt >= (data.start ?? ""),
-    )
-    .slice(0, 3)
-    .map((entry) => {
-      const transaction = entry.targets.find((target) => target.kind === "transaction");
-      return {
-        id: entry.id,
-        title: financeLabel(entry.action),
-        subtitle: clip(entry.explanation),
-        icon: "check",
-        workspace: "finances",
-        href: transaction
-          ? { pathname: "/finance-transaction", params: { id: transaction.id } }
-          : { pathname: "/finances/assistant", params: { view: "Activity" } },
-      };
-    });
-  const today = localDateAt(now, timezone);
-  const events = remainingEvents(data.events.data ?? [], timezone, now);
-  const calendars = data.calendars.data;
-  const noCalendars = calendars?.length === 0;
-  const calendarsHidden = !!calendars?.length && !calendars.some((calendar) => calendar.isSelected);
-  const schedule: Row[] = noCalendars
-    ? [
-        {
-          id: "calendar-setup",
-          title: "Add a calendar",
-          subtitle: "Connect or create a calendar in Settings to see today’s events here.",
-          icon: "calendar",
-          workspace: "calendar",
-          href: "/settings",
-        },
-      ]
-    : calendarsHidden
-      ? [
-          {
-            id: "calendar-hidden",
-            title: "Every calendar is hidden",
-            subtitle: "Choose calendars in Calendar to see their events here.",
-            icon: "calendar",
-            workspace: "calendar",
-            href: "/calendar",
-          },
-        ]
-      : events.slice(0, 3).map((event): Row => {
-          const ongoing = !event.allDay && Date.parse(event.startsAt) <= now.getTime();
-          return {
-            id: `event:${event.id}`,
-            title: event.title || "Untitled event",
-            subtitle: [
-              eventTimeLabel(event, today, timezone),
-              event.status === "tentative" ? "Tentative" : null,
-              event.location,
-            ]
-              .filter(Boolean)
-              .join(" · "),
-            value: ongoing ? "Now" : undefined,
-            icon: "calendar",
-            workspace: "calendar",
-            href: { pathname: "/calendar-event", params: { id: event.id } },
-          };
-        });
-  const mailItems = mailAttention(data.mail.data ?? [], now);
-  const noMailAccounts = data.mailAccounts.data?.length === 0;
-  // Without the calendar or account list the screen cannot tell an empty day or a clear inbox
-  // from a workspace that is not set up, so the section says the read failed instead.
-  const calendarUnknown = data.events.isError || (data.calendars.isError && !calendars);
-  const mailUnknown = data.mail.isError || (data.mailAccounts.isError && !data.mailAccounts.data);
-  const mail: Row[] =
-    noMailAccounts && !mailItems.length
-      ? [
-          {
-            id: "mail-setup",
-            title: "Connect a mail account",
-            subtitle: "Mail that needs you appears here once an account is connected in Settings.",
-            icon: "mail",
-            workspace: "mail",
-            href: "/settings",
-          },
-        ]
-      : mailItems.slice(0, 3).map((item): Row => {
-          const threadId = item.relatedEntityType === "mail_thread" ? item.relatedEntityId : null;
-          return {
-            id: `mail:${item.id}`,
-            title: item.title,
-            subtitle: clip(item.summary),
-            value:
-              item.importance === "critical"
-                ? "Critical"
-                : item.importance === "high"
-                  ? "High"
-                  : undefined,
-            tone: item.importance === "critical" ? "incorrect" : "attention",
-            icon: "mail",
-            workspace: "mail",
-            href: "/mail",
-            onPress: threadId
-              ? () => {
-                  conversationRequest.current += 1;
-                  const request = conversationRequest.current;
-                  void data.readMailThread(threadId).then((thread) => {
-                    if (thread && request === conversationRequest.current) setConversation(thread);
-                  });
-                }
-              : undefined,
-          };
-        });
-  const unread = (data.mailAccounts.data ?? [])
-    .flatMap((account) => account.mailboxes)
-    .filter((mailbox) => mailbox.role === "inbox")
-    .reduce((total, mailbox) => total + mailbox.unreadCount, 0);
-  const coverage = ["Tasks", noCalendars ? null : "Calendar", noMailAccounts ? null : "Mail"]
-    .filter(Boolean)
-    .join(", ");
-  const attentionUnavailable = data.tasks.isError || data.reviews.isError || data.budgets.isError;
-  const attentionLoading = data.tasks.isPending || data.reviews.isPending || data.budgets.isPending;
-  const upcomingUnavailable =
-    data.nextTasks.isError ||
-    data.upcoming.isError ||
-    !!data.upcoming.data?.unavailableSources.length;
-  const bills = occurrences.filter((item) => item.source.kind === "obligation").length;
-  const chips: { label: string; href: Href; tone?: "incorrect" }[] = [
-    {
-      label: data.tasks.data
-        ? `${data.tasks.data.total} to-do${data.tasks.isError ? " · cached" : ""}`
-        : data.tasks.isPending
-          ? "Loading to-do…"
-          : "To-do unavailable",
-      href: "/tasks",
-    },
-    ...(data.overdue.data?.total
-      ? [
-          {
-            label: `${data.overdue.data.total} overdue`,
-            tone: "incorrect" as const,
-            href: {
-              pathname: "/task-browser" as const,
-              params: { view: "today", due: "overdue", title: "Overdue", status: "open" },
-            },
-          },
-        ]
-      : []),
-    {
-      label: data.events.data
-        ? `${events.length} ${events.length === 1 ? "event" : "events"} left${data.events.isError ? " · cached" : ""}`
-        : data.events.isPending
-          ? "Loading events…"
-          : "Events unavailable",
-      href: "/calendar",
-    },
-    ...(unread ? [{ label: `${unread} unread`, href: "/mail" as const }] : []),
-    {
-      label: data.upcoming.data?.unavailableSources.length
-        ? "Payments incomplete"
-        : data.upcoming.data
-          ? `${bills} ${bills === 1 ? "payment" : "payments"}${data.upcoming.isError ? " · cached" : ""}`
-          : data.upcoming.isPending
-            ? "Loading payments…"
-            : "Payments unavailable",
-      href: { pathname: "/finances/plan", params: { view: "Cash flow" } },
-    },
-  ];
+  const verdict = glance
+    ? todayGlanceVerdictLine(glance.verdict, glance.timeZone, new Date())
+    : data.loadFailed
+      ? "Today couldn’t load"
+      : "Checking your day…";
   return (
     <Screen
       chrome
       edgeToEdge
-      bounces={false}
+      fadingScrollbar
+      onRefresh={data.pull}
       onScroll={({ nativeEvent }) => {
         const visible = nativeEvent.contentOffset.y < heroHeight.current - headerInset;
         setLocalHeroVisible(visible);
@@ -439,21 +417,27 @@ export default function TodayHome() {
             heroHeight.current = nativeEvent.layout.height;
           }}
           style={{
-            gap: spacing.md,
-            paddingHorizontal: spacing.page,
-            paddingTop: headerInset + spacing.xl,
-            paddingBottom: spacing.xxl * 2,
+            gap: spacing.xs,
+            paddingHorizontal: spacing.lg,
+            paddingTop: headerInset + spacing.lg,
+            paddingBottom: spacing.xl + spacing.md,
           }}
         >
           <TodayHeroBackdrop />
-          <Text style={{ color: atmosphere.sky.secondary, fontSize: 13 }}>
-            {new Intl.DateTimeFormat("en-US", {
-              timeZone: timezone,
-              weekday: "long",
-              month: "long",
-              day: "numeric",
-            }).format(now)}
-          </Text>
+          {Platform.OS !== "web" && (
+            <Text style={{ color: atmosphere.sky.secondary, fontSize: 13 }}>
+              {new Intl.DateTimeFormat("en-US", {
+                timeZone: glance?.timeZone ?? timezone,
+                weekday: "long",
+                month: "long",
+                day: "numeric",
+              }).format(new Date())}
+            </Text>
+          )}
+          {/* A due ritual rests directly above the verdict line (today.md layout), below the
+              date. It does not depend on the glance, so it still shows when the glance could
+              not load, and it renders nothing when no ritual is due. */}
+          <TodayRitualCard style={{ marginVertical: spacing.sm }} />
           <Text
             accessibilityRole="header"
             style={{
@@ -464,7 +448,7 @@ export default function TodayHome() {
               lineHeight: 39,
             }}
           >
-            Your day,{"\n"}at a glance.
+            {verdict}
           </Text>
           <Pressable
             accessibilityRole="button"
@@ -484,152 +468,45 @@ export default function TodayHome() {
           style={{
             flexGrow: 1,
             backgroundColor: t.canvas,
-            marginTop: -spacing.xxl,
-            borderTopLeftRadius: spacing.xxl,
-            borderTopRightRadius: spacing.xxl,
-            paddingHorizontal: spacing.page,
-            paddingTop: spacing.xl,
+            marginTop: -spacing.lg,
+            borderTopLeftRadius: spacing.lg,
+            borderTopRightRadius: spacing.lg,
+            paddingHorizontal: spacing.lg,
+            paddingTop: spacing.lg,
             paddingBottom: spacing.xl,
-            gap: spacing.xl,
+            gap: spacing.lg,
           }}
         >
-          <View style={{ gap: spacing.sm }}>
-            <View style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing.sm }}>
-              {chips.map((chip) => (
-                <Pressable
-                  key={chip.label}
-                  accessibilityRole="button"
-                  onPress={() => router.push(chip.href)}
-                  style={{
-                    minHeight: 44,
-                    justifyContent: "center",
-                    paddingHorizontal: spacing.md,
-                    backgroundColor: t.surface,
-                    borderRadius: radius.control,
-                  }}
-                >
-                  <Text
-                    style={{
-                      color: chip.tone === "incorrect" ? t.destructive : t.ink,
-                      fontSize: 13,
-                    }}
-                  >
-                    {chip.label}
-                  </Text>
-                </Pressable>
-              ))}
-            </View>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Refresh Today"
-              disabled={data.refreshing}
-              onPress={() => void data.refresh()}
-              style={{ minHeight: 44, flexDirection: "row", alignItems: "center", gap: spacing.sm }}
-            >
-              <Icon name="clock" color={data.failed ? t.warning : t.secondary} size={16} />
-              <Text style={{ color: t.secondary, fontSize: 12, flex: 1 }}>
-                {data.failed
-                  ? "Some data unavailable · showing available results"
-                  : data.loading
-                    ? "Loading your day…"
-                    : data.refreshing
-                      ? "Refreshing…"
-                      : `Updated ${new Intl.DateTimeFormat("en-US", { timeZone: timezone, hour: "numeric", minute: "2-digit" }).format(data.updatedAt)} · ${coverage} & Finances`}
+          {data.loadFailed && !glance && (
+            <View style={{ gap: spacing.sm, alignItems: "flex-start" }}>
+              <Text style={{ color: t.secondary }}>
+                nohmi couldn’t check your workspaces, so this is not an all-clear.
               </Text>
-              <Text style={{ color: t.secondary, fontSize: 12 }}>Refresh</Text>
-            </Pressable>
-          </View>
-          <BriefSection
-            title="Needs you"
-            caption={attentionUnavailable ? "Partial" : undefined}
-            rows={attention.slice(0, 3)}
-            empty={
-              attentionUnavailable
-                ? "Attention items unavailable. Tap Refresh to try again."
-                : attentionLoading
-                  ? "Loading priorities…"
-                  : "Nothing needs your attention right now."
-            }
-          />
-          <BriefSection
-            title="Today’s events"
-            caption={
-              data.events.isError || data.calendars.isError
-                ? "Partial"
-                : events.length > 3 && schedule.length === 3
-                  ? `3 of ${events.length}`
-                  : undefined
-            }
-            rows={data.events.data || noCalendars ? schedule : []}
-            empty={
-              calendarUnknown
-                ? "Calendar is unavailable. Tap Refresh to try again."
-                : data.events.isPending
-                  ? "Loading today’s events…"
-                  : data.events.data?.some(
-                        (event) =>
-                          event.status !== "cancelled" && eventOccursOnDay(event, today, timezone),
-                      )
-                    ? "Nothing else scheduled today."
-                    : "Nothing scheduled today."
-            }
-          />
-          <BriefSection
-            title="Mail"
-            caption={
-              data.mail.isError || data.mailAccounts.isError
-                ? "Needs you · Partial"
-                : mailItems.length > 3
-                  ? `Needs you · 3 of ${mailItems.length}`
-                  : "Needs you"
-            }
-            rows={data.mail.data ? mail : []}
-            empty={
-              mailUnknown
-                ? "Mail is unavailable. Tap Refresh to try again."
-                : data.mail.isPending
-                  ? "Loading mail that needs you…"
-                  : "No mail needs you right now."
-            }
-          />
-          <BriefSection
-            title="Coming up"
-            caption={upcomingUnavailable ? "Next 7 days · Partial" : "Next 7 days"}
-            rows={upcoming}
-            empty={
-              upcomingUnavailable
-                ? "Some upcoming items are unavailable."
-                : data.nextTasks.isPending || data.upcoming.isPending
-                  ? "Loading what’s next…"
-                  : "No upcoming tasks or expected payments in the next 7 days."
-            }
-          />
-          <BriefSection
-            title="Handled for you"
-            caption="Finance · today"
-            rows={handled}
-            empty={
-              data.activity.isError
-                ? "Activity is unavailable."
-                : data.activity.isPending
-                  ? "Loading confirmed activity…"
-                  : data.activity.data?.nextCursor
-                    ? "No confirmed actions in recent activity. Open Finance activity for more."
-                    : "No confirmed agent actions today."
-            }
-          />
-          <View style={{ height: spacing.md }} />
+              <Pressable
+                accessibilityRole="button"
+                onPress={() => void data.retryLoad()}
+                style={{ minHeight: 44, justifyContent: "center" }}
+              >
+                <Text style={{ color: t.ink, fontWeight: "600" }}>Try again</Text>
+              </Pressable>
+            </View>
+          )}
+          {glance && (
+            <>
+              <DecisionStack glance={glance} data={data} />
+              <NeedsYou glance={glance} data={data} />
+              <Checklist items={distinctChecklist(glance)} data={data} />
+              <ComingUp glance={glance} />
+              {glance.handledCount > 0 && (
+                <Text style={{ color: t.secondary, fontSize: 13 }}>
+                  Handled for you · {glance.handledCount} today
+                </Text>
+              )}
+              <Coverage glance={glance} data={data} />
+            </>
+          )}
         </View>
       </View>
-      {conversation && (
-        <MailReader
-          thread={conversation}
-          close={() => {
-            conversationRequest.current += 1;
-            setConversation(null);
-          }}
-        />
-      )}
     </Screen>
   );
 }

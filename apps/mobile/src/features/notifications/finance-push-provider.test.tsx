@@ -1,7 +1,12 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { FinancePushProvider, FinancePushSettings } from "./finance-push-provider.ios";
+import {
+  FinancePushProvider,
+  FinancePushSettings,
+  MailPushSettings,
+  useFinancePush,
+} from "./finance-push-provider.ios";
 
 vi.mock("react", async () => {
   const { createRequire } = await import("node:module");
@@ -12,6 +17,7 @@ const h = vi.hoisted(() => ({
   extra: { apnsEnvironment: "production" as string | undefined },
   epoch: 1,
   enabled: false,
+  mailEnabled: false,
   register: vi.fn(async () => ({ audience: "audience" })),
   disable: vi.fn(async () => ({ disabled: true })),
   target: vi.fn(async () => ({ audience: "audience", destination: "finance_chat" })),
@@ -22,6 +28,7 @@ const h = vi.hoisted(() => ({
   clearLast: vi.fn(),
   lastResponse: vi.fn(async (): Promise<unknown> => null),
   push: vi.fn(),
+  navigate: vi.fn(),
   loading: vi.fn(() => "finance-toast"),
   success: vi.fn(),
   error: vi.fn(),
@@ -48,10 +55,14 @@ vi.mock("expo-constants", () => ({
 vi.mock("expo-crypto", () => ({ randomUUID: () => "installation" }));
 vi.mock("expo-secure-store", () => ({
   getItemAsync: async (key: string) =>
-    key.includes("installation") ? "installation" : h.enabled ? "enabled" : "disabled",
+    key.includes("installation")
+      ? "installation"
+      : (key.includes("finance-push") && h.enabled) || (key.includes("mail-push") && h.mailEnabled)
+        ? "enabled"
+        : "disabled",
   setItemAsync: vi.fn(async () => {}),
 }));
-vi.mock("expo-router", () => ({ router: { push: h.push } }));
+vi.mock("expo-router", () => ({ router: { push: h.push, navigate: h.navigate } }));
 vi.mock("sonner-native", () => ({
   toast: { loading: h.loading, success: h.success, error: h.error, dismiss: h.toastDismiss },
 }));
@@ -120,6 +131,7 @@ beforeEach(() => {
   h.token.mockResolvedValue({ type: "ios", data: "apple-token" });
   h.epoch = 1;
   h.enabled = false;
+  h.mailEnabled = false;
   h.removes = [];
   h.lastResponse.mockResolvedValue(null);
   h.register.mockResolvedValue({ audience: "audience" });
@@ -169,14 +181,11 @@ it("reports permission denial through Sonner without inline action-result copy",
   await waitFor(() => expect(toggle).not.toBeDisabled());
   fireEvent.click(toggle);
   await waitFor(() =>
-    expect(h.error).toHaveBeenCalledWith(
-      "Allow notifications in iOS Settings to enable Finance notifications.",
-      { id: "finance-toast" },
-    ),
+    expect(h.error).toHaveBeenCalledWith("Allow notifications in iOS Settings to receive alerts.", {
+      id: "finance-toast",
+    }),
   );
-  expect(
-    screen.queryByText("Allow notifications in iOS Settings to enable Finance notifications."),
-  ).toBeNull();
+  expect(screen.queryByText("Allow notifications in iOS Settings to receive alerts.")).toBeNull();
   expect(h.register).not.toHaveBeenCalled();
 });
 it("routes cold notification responses only after authenticated lookup", async () => {
@@ -281,6 +290,26 @@ it("keeps unsupported builds from attempting registration", async () => {
   expect(h.removes).toHaveLength(0);
 });
 
+it("offers no push to setup flows when the build cannot deliver it", () => {
+  function Probe() {
+    return <p>{useFinancePush() ? "offered" : "not offered"}</p>;
+  }
+  const view = render(
+    <FinancePushProvider>
+      <Probe />
+    </FinancePushProvider>,
+  );
+  expect(screen.getByText("offered")).toBeTruthy();
+  view.unmount();
+  h.extra.apnsEnvironment = undefined;
+  render(
+    <FinancePushProvider>
+      <Probe />
+    </FinancePushProvider>,
+  );
+  expect(screen.getByText("not offered")).toBeTruthy();
+});
+
 it("offers a retry when the native token API returns an unsupported token", async () => {
   h.token.mockResolvedValueOnce({ type: "android", data: "invalid-token" });
   render(<Settings />);
@@ -327,9 +356,7 @@ it("ignores unrelated taps, retains a failed lookup and opens Activity on retry"
   await act(async () => h.response?.(response({ owner: "owner" })));
   expect(h.target).not.toHaveBeenCalled();
   await act(async () => h.response?.(event));
-  await waitFor(() =>
-    expect(h.error).toHaveBeenCalledWith("Couldn’t open Finance. Open nohmi to review it."),
-  );
+  await waitFor(() => expect(h.error).toHaveBeenCalledWith("Couldn’t open this notification."));
   expect(h.clearLast).not.toHaveBeenCalled();
   await act(async () => h.response?.(event));
   await waitFor(() =>
@@ -370,4 +397,43 @@ it("does not show a sync error after logout while registration was pending", asy
   await act(async () => registration.reject(new Error("offline")));
   expect(h.error).not.toHaveBeenCalled();
   expect(h.lastResponse).not.toHaveBeenCalled();
+});
+
+it.each([
+  ["mail_chat", "/mail/chat"],
+  ["mail_summary", { pathname: "/mail", params: { summary: "event" } }],
+  ["mail_inbox", { pathname: "/mail", params: { mailThread: "thread", notification: "event" } }],
+])("opens the authenticated %s notification target", async (destination, route) => {
+  h.mailEnabled = true;
+  const target = { audience: "audience", destination: String(destination), threadId: "thread" };
+  h.target.mockResolvedValue(target);
+  render(<Settings />);
+  await waitFor(() => expect(h.register).toHaveBeenCalled());
+  const data = { version: 1, kind: "mail", eventId: "event", audience: "audience" };
+  await act(async () => h.response?.({ notification: { request: { content: { data } } } }));
+  await waitFor(() => expect(h.navigate).toHaveBeenCalledWith(route));
+  expect(h.target).toHaveBeenCalledWith("event", "installation");
+  expect(h.push).not.toHaveBeenCalled();
+});
+it("toggles Mail alerts independently from Finance and confirms the change with Sonner", async () => {
+  render(
+    <FinancePushProvider>
+      <FinancePushSettings />
+      <MailPushSettings />
+    </FinancePushProvider>,
+  );
+  const mail = await screen.findByRole("switch", { name: "Allow Mail notifications" });
+  await waitFor(() => expect(mail).toBeEnabled());
+  fireEvent.click(mail);
+  await waitFor(() =>
+    expect(h.success).toHaveBeenCalledWith("Mail notifications enabled. iOS controls delivery.", {
+      id: "finance-toast",
+    }),
+  );
+  expect(screen.getByRole("switch", { name: "Finance notifications" })).not.toBeChecked();
+  expect(screen.queryByText("Mail notifications enabled. iOS controls delivery.")).toBeNull();
+  fireEvent.click(mail);
+  await waitFor(() =>
+    expect(h.success).toHaveBeenCalledWith("Mail notifications disabled.", { id: "finance-toast" }),
+  );
 });

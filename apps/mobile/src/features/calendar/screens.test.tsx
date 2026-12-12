@@ -147,7 +147,11 @@ const holidays = calendar("holidays", "Holidays", { isSelected: false, isWritabl
 let client: QueryClient;
 function mount(node: ReactNode) {
   client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
-  return render(<QueryClientProvider client={client}>{node}</QueryClientProvider>);
+  const view = render(<QueryClientProvider client={client}>{node}</QueryClientProvider>);
+  // Calendar opens on Next; these screens are about Day and Agenda, one tap away.
+  const day = view.queryAllByRole("button", { name: "Day" })[0];
+  if (day) fireEvent.click(day);
+  return view;
 }
 const heading = () => screen.getAllByRole("heading")[0]?.textContent;
 const press = (name: string | RegExp) => fireEvent.click(screen.getByRole("button", { name }));
@@ -202,6 +206,23 @@ it("shows today as all-day events above a timeline that marks overlapping events
   expect(screen.queryByRole("button", { name: "Go to today" })).toBeNull();
   press(/^Standup/);
   expect(h.push).toHaveBeenCalledWith({ pathname: "/calendar-event", params: { id: "Standup" } });
+});
+
+it("routes calendar dates and all view choices through the browser URL owner", async () => {
+  const setDay = vi.fn();
+  const setView = vi.fn();
+  mount(
+    <CalendarRoute
+      browser={{ day: { year: 2026, month: 11, day: 13 }, view: "Day", setDay, setView }}
+    />,
+  );
+  await screen.findByText("All day");
+  press("Next day");
+  expect(setDay).toHaveBeenCalledWith({ year: 2026, month: 11, day: 14 });
+  for (const view of ["Agenda", "Week", "Month"]) {
+    press(view);
+    expect(setView).toHaveBeenLastCalledWith(view);
+  }
 });
 
 it("moves between days with the arrows, the week strip and Today", async () => {

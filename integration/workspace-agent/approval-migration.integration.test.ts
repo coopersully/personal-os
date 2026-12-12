@@ -1,12 +1,13 @@
 import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { join } from "node:path";
 import {
   createDatabaseClient,
   type DatabaseClient,
   domainProfileApprovals,
   migrateDatabase,
 } from "@personal-os/database";
+import { historicalMigrations } from "@personal-os/database/historical-migrations.fixture";
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 
 describe("approval provenance migration", () => {
@@ -23,7 +24,7 @@ describe("approval provenance migration", () => {
     database = createDatabaseClient(container.getConnectionUri());
     folder = await mkdtemp(join(tmpdir(), "nohmi-approval-migration-"));
     await mkdir(join(folder, "meta"));
-    const migrationRoot = resolve("packages/database/migrations");
+    const migrationRoot = historicalMigrations();
     const journal = JSON.parse(await readFile(join(migrationRoot, "meta/_journal.json"), "utf8"));
     const migrationIndex = journal.entries.findIndex(
       (entry: { tag: string }) => entry.tag === "0110_workspace_agent_approval_provenance",

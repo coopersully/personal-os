@@ -14,6 +14,7 @@ const names = [
   "Search",
   "MapPin",
   "Reply",
+  "Hand",
   "CircleArrowUp",
   "Tags",
   "Layers",
@@ -57,9 +58,13 @@ const names = [
   "History",
   "Inbox",
   "Grid",
+  "Reorder",
+  "FileText",
   "Wallet",
   "Settings",
   "Target",
+  "Eye",
+  "EyeOff",
 ];
 const directory = resolve(import.meta.dirname, "../assets/navigation");
 await mkdir(directory, { recursive: true });

@@ -1,13 +1,21 @@
 import { ApiClientError } from "@personal-os/api-client";
+import {
+  type CalendarOccurrenceUpdateOutcome,
+  calendarOccurrenceSavingTitle,
+  calendarOccurrenceUpdateNotice,
+  classifyCalendarWriteError,
+} from "@personal-os/client-features/calendar";
 import type {
   Calendar,
   CalendarEvent,
   CreateEventInput,
   EventBlockMode,
   LocalDate,
+  TaskWorkspaceItem,
   UpdateEventInput,
 } from "@personal-os/domain";
 import {
+  calendarShowsTasksAndRemindersByDefault,
   getDefaultWorkspacePreferences,
   localDateAt,
   localDateToIso,
@@ -17,6 +25,7 @@ import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-quer
 import { useEffect, useMemo, useRef, useState } from "react";
 import { AppState } from "react-native";
 import { toast } from "sonner-native";
+import { actionToast } from "../../components/action-toast";
 import { holdReadFeedback } from "../../components/read-feedback-scope";
 import { useAuth } from "../auth/context";
 import { type SettingsApi, useSettingsAction, useSettingsResource } from "../settings/data";
@@ -69,6 +78,109 @@ export function useWeekStart(): WeekStart | null {
   );
   if (settings.isPending) return null;
   return settings.data?.preferences.weekStartsOn ?? "sunday";
+}
+
+/**
+ * The account's grid choices, shared with Settings: the layout bare Calendar opens (`auto`
+ * follows the viewport), whether weeks show weekends and whether a week with today opens on
+ * the current time when the address does not say. Not ready until known, so the browser
+ * grid does not open one layout and then switch; a failed read uses the product defaults.
+ */
+export function useCalendarLayoutPreferences() {
+  const settings = useSettingsResource("workspace-calendar", (api) =>
+    api.getWorkspaceSettings("calendar"),
+  );
+  const defaults = getDefaultWorkspacePreferences("calendar");
+  const preferences = settings.data?.preferences;
+  return {
+    ready: !settings.isPending,
+    calendarView: preferences?.calendarView ?? defaults.calendarView,
+    showWeekends: preferences?.showWeekends ?? defaults.showWeekends,
+    autoFollowToday: preferences?.autoFollowToday ?? defaults.autoFollowToday,
+  };
+}
+
+/**
+ * Whether Calendar shows dated tasks and reminders beside events (NOH-190): the account's saved
+ * choice, shared with Settings, and one tap to flip it. The flip shows at once and is saved like
+ * any preference; a refused save puts the old choice back with one Sonner error.
+ */
+export function useTasksInCalendar() {
+  const { api, epoch, owner } = useCalendarScope();
+  const cache = useQueryClient();
+  const settings = useSettingsResource("workspace-calendar", (client) =>
+    client.getWorkspaceSettings("calendar"),
+  );
+  const key = ["settings", owner, epoch, "workspace-calendar"];
+  // Nothing shows until the saved choice is known, so an account that turned them off sees no flash.
+  const shown =
+    !!settings.data &&
+    (settings.data.preferences.showTasksAndReminders ?? calendarShowsTasksAndRemindersByDefault);
+  const busy = useRef(false);
+  const toggle = async () => {
+    const current = settings.data;
+    if (!current || busy.current) return;
+    busy.current = true;
+    const next = !shown;
+    cache.setQueryData(key, {
+      ...current,
+      preferences: { ...current.preferences, showTasksAndReminders: next },
+    });
+    try {
+      cache.setQueryData(
+        key,
+        await api.updateWorkspaceSettings("calendar", {
+          expectedRevision: current.revision,
+          preferences: { showTasksAndReminders: next },
+        }),
+      );
+    } catch (error) {
+      cache.setQueryData(key, current);
+      actionToast(
+        next ? "Couldn’t show tasks and reminders" : "Couldn’t hide tasks and reminders",
+      ).error(errorMessage(error));
+    } finally {
+      busy.current = false;
+    }
+  };
+  return { ready: !!settings.data, shown, toggle };
+}
+
+/**
+ * Open and completed tasks and reminders due within `days` local days from `from`. Tasks own
+ * them; the read lives under the Tasks cache root, so any Tasks change rereads it.
+ */
+export function useCalendarTaskItems(from: LocalDate | null, days: number, enabled: boolean) {
+  const { api, epoch, owner, timeZone } = useCalendarScope();
+  const range = from && timeZone ? calendarRange(from, days, timeZone) : null;
+  return useQuery({
+    queryKey: ["tasks", "calendar", owner, epoch, range?.from, range?.to],
+    queryFn: async () => {
+      if (!range) throw new Error("Your account timezone is unavailable.");
+      const items: TaskWorkspaceItem[] = [];
+      let cursor: string | undefined;
+      // A bounded range; five pages of 100 is far beyond one week of dated items.
+      for (let page = 0; page < 5; page += 1) {
+        const result = await api.listTaskWorkspace({
+          view: "all",
+          kind: "all",
+          status: "open_and_completed",
+          due: "dated",
+          dueAfter: range.from,
+          dueBefore: range.to,
+          sort: "date",
+          limit: 100,
+          ...(cursor ? { cursor } : {}),
+        });
+        items.push(...result.items);
+        if (!result.nextCursor) break;
+        cursor = result.nextCursor;
+      }
+      return items;
+    },
+    enabled: !!owner && !!range && enabled,
+    placeholderData: keepPreviousData,
+  });
 }
 
 /** What a new event starts from: the account's event length and approved default calendar. */
@@ -158,8 +270,33 @@ export function useEventOccurrence(event: CalendarEvent | undefined) {
   return { read, event: merged };
 }
 
+/**
+ * Calendar's today answer: the next commitment, the rest of today, this week's deadlines and
+ * free time, computed by the API from every shown calendar with repeating events expanded.
+ */
+export function useCalendarToday(enabled = true) {
+  const { api, epoch, owner } = useCalendarScope();
+  return useQuery({
+    queryKey: ["calendar", owner, epoch, "today"],
+    queryFn: () => api.getCalendarToday(),
+    enabled: !!owner && enabled,
+    // The next commitment moves as the day does.
+    refetchInterval: 5 * 60_000,
+  });
+}
+
+/** The current time, advanced every half minute while mounted. */
+export function useNow(intervalMs = 30_000) {
+  const [now, setNow] = useState(() => new Date());
+  useEffect(() => {
+    const timer = setInterval(() => setNow(new Date()), intervalMs);
+    return () => clearInterval(timer);
+  }, [intervalMs]);
+  return now;
+}
+
 /** One bounded read of `days` local days; the server returns only shown calendars. */
-export function useCalendarEvents(from: LocalDate | null, days: number) {
+export function useCalendarEvents(from: LocalDate | null, days: number, enabled = true) {
   const { api, epoch, owner, timeZone } = useCalendarScope();
   const range = from && timeZone ? calendarRange(from, days, timeZone) : null;
   return useQuery({
@@ -168,7 +305,7 @@ export function useCalendarEvents(from: LocalDate | null, days: number) {
       if (!range) throw new Error("Your account timezone is unavailable.");
       return api.listEvents(range);
     },
-    enabled: !!owner && !!range,
+    enabled: !!owner && !!range && enabled,
     // Moving to another week or view keeps the last events on screen until the new ones arrive.
     placeholderData: keepPreviousData,
   });
@@ -254,27 +391,30 @@ export type EventWriteFailure =
   | "gone"
   | "uncertain"
   | "unchecked"
-  | "landed";
+  | "landed"
+  | "partial";
 export type EventWriteResult<T> = { ok: true; value: T } | { ok: false; reason: EventWriteFailure };
 
 /**
- * Whether a failed write is known not to have happened. A refusal from the API is certain; a
- * lost connection or a server or provider failure may have changed the calendar anyway.
+ * Whether a failed write is known not to have happened, through the shared Calendar contract. A
+ * refusal from the API is certain; a lost connection or a server or provider failure may have
+ * changed the calendar anyway. Only an event update reports "landed" (every provider effect
+ * done) or "partial" (some still pending); other writes keep reporting both as unconfirmed.
  */
-export function eventWriteFailure(error: unknown): EventWriteFailure {
-  if (error instanceof Error && error.name === "ZodError") return "rejected";
-  if (!(error instanceof ApiClientError) || error.status >= 500) return "uncertain";
-  // A write that touches several calendars can be refused after part of it reached a provider.
-  const details = (error.details ?? {}) as Record<string, unknown>;
-  const reached = (key: string) => Array.isArray(details[key]) && details[key].length > 0;
-  if (
-    reached("completedEffects") ||
-    reached("indeterminateEffects") ||
-    typeof details.partialEffect === "string"
-  )
-    return "uncertain";
-  if (error.status === 409) return "conflict";
-  return error.status === 404 ? "gone" : "rejected";
+export function eventWriteFailure(error: unknown, action?: "update"): EventWriteFailure {
+  const failure = classifyCalendarWriteError(error, action ?? "update");
+  return !action && (failure === "landed" || failure === "partial") ? "uncertain" : failure;
+}
+
+/**
+ * The shared occurrence notice as one Expo toast line. Where the draft is locked for a reload,
+ * the line keeps only the title: the editor's Recovery row carries the reload choice that the
+ * web toast offers as an action.
+ */
+function occurrenceNotice(outcome: CalendarOccurrenceUpdateOutcome) {
+  const notice = calendarOccurrenceUpdateNotice(outcome, { rejection: () => ({ title: "" }) });
+  if (notice.action) return `${notice.title}. Your changes are still here.`;
+  return [notice.title, notice.description].filter(Boolean).join(". ");
 }
 
 /** A failed create whose event the provider did accept; a second create would duplicate it. */
@@ -302,6 +442,8 @@ type WriteCopy = {
   landed?: string;
   /** The record changed elsewhere; for writes that have no draft to keep. */
   conflict?: string;
+  /** Some provider effects completed and others did not. */
+  partial?: string;
 };
 
 /**
@@ -330,7 +472,17 @@ export function useEventWrites() {
   const live = useRef(scope);
   live.current = scope;
   const busy = useRef(false);
+  /** Settles when the write in flight does. */
+  const idle = useRef<Promise<void>>(Promise.resolve());
   const [pending, setPending] = useState(false);
+  /**
+   * An Undo or Try again pressed while another write is in flight waits for it instead of being
+   * dropped: its toast is already gone, so the press is the person's only chance to ask.
+   */
+  const whenIdle = async <R>(task: () => Promise<R>) => {
+    while (busy.current) await idle.current;
+    return task();
+  };
   type Scope = typeof scope;
   const current = (captured: Scope) =>
     captured.owner === live.current.owner && captured.epoch === session.epoch();
@@ -364,17 +516,24 @@ export function useEventWrites() {
       retry,
       // Undo stays inside the session that made the change it reverses.
       captured = scope,
+      action,
     }: {
       undo?: (value: T, captured: Scope) => Promise<unknown>;
       /** Offered on the error toast after a plain refusal; never after a conflict, a missing
        * record or an unconfirmed result. */
       retry?: (captured: Scope) => Promise<unknown>;
       captured?: Scope;
+      /** An event update may report a change the provider applied but nohmi has not recorded. */
+      action?: "update";
     } = {},
   ): Promise<EventWriteResult<T>> {
     if (busy.current || !captured.owner || !current(captured))
       return { ok: false, reason: "rejected" };
     busy.current = true;
+    let markIdle = () => {};
+    idle.current = new Promise<void>((resolve) => {
+      markIdle = resolve;
+    });
     setPending(true);
     const id = toast.loading(copy.pending);
     try {
@@ -394,7 +553,7 @@ export function useEventWrites() {
             onClick: () => {
               if (used) return;
               used = true;
-              void undo(value, captured);
+              void whenIdle(() => undo(value, captured));
             },
           },
         }),
@@ -409,7 +568,7 @@ export function useEventWrites() {
         toast.error(error.message, { id });
         return { ok: false, reason: "unchecked" };
       }
-      const reason = eventWriteFailure(error);
+      const reason = eventWriteFailure(error, action);
       if (reason !== "rejected") refresh(captured);
       if (createdAtProvider(error)) {
         toast.error(
@@ -418,6 +577,12 @@ export function useEventWrites() {
           { id },
         );
         return { ok: false, reason: "landed" };
+      }
+      if (reason === "landed" || reason === "partial") {
+        toast.error((reason === "partial" ? copy.partial : copy.landed) ?? copy.unconfirmed, {
+          id,
+        });
+        return { ok: false, reason };
       }
       let used = false;
       const message =
@@ -433,7 +598,7 @@ export function useEventWrites() {
               onClick: () => {
                 if (used) return;
                 used = true;
-                void retry(captured);
+                void whenIdle(() => retry(captured));
               },
             },
           }),
@@ -442,6 +607,7 @@ export function useEventWrites() {
     } finally {
       busy.current = false;
       setPending(false);
+      markIdle();
     }
   }
   const keep = (event: CalendarEvent, { owner, epoch }: Scope) => {
@@ -679,16 +845,66 @@ export function useEventWrites() {
           ),
         keepAndReread,
       ),
+    /** Saves on the revision the form opened with; the shared contract names each outcome. */
     update: (event: CalendarEvent, input: UpdateEventInput) =>
       run(
         {
-          pending: "Saving event…",
+          pending: calendarOccurrenceSavingTitle,
           done: "Event saved",
-          unconfirmed: "Couldn’t confirm the event was saved. Check your calendar.",
+          unconfirmed: occurrenceNotice({ kind: "uncertain", error: null }),
+          landed: occurrenceNotice({ kind: "landed", error: null }),
+          partial: occurrenceNotice({ kind: "partial", error: null }),
+          conflict: occurrenceNotice({ kind: "conflict", current: null }),
         },
         (api) => api.updateEvent(event.id, input),
         keep,
+        { action: "update" },
       ),
+    /**
+     * Moves a timed event from the grid, conditioned on the revision it was dragged from, so a
+     * change saved elsewhere refuses the move instead of being overwritten. The confirmed result
+     * offers Undo, which moves it back on the revision the move produced.
+     */
+    /** `onUndone` hears how the Undo of this move settled, so a drawn move can follow it. */
+    move: (
+      event: CalendarEvent,
+      times: Pick<CalendarEvent, "startsAt" | "endsAt">,
+      onUndone?: (result: EventWriteResult<CalendarEvent>) => void,
+    ) => {
+      const copy = (pending: string, done: string) => ({
+        pending,
+        done,
+        unconfirmed:
+          "Couldn’t confirm the event moved. Check your calendar before moving it again.",
+        landed: occurrenceNotice({ kind: "landed", error: null }),
+        partial:
+          "Only part of this move reached your calendars. Open the event to see what each calendar has.",
+        conflict: "This event changed elsewhere, so it wasn’t moved. The latest is shown now.",
+      });
+      return run(
+        copy("Moving event…", "Event moved"),
+        (api) => api.updateEvent(event.id, { ...times, ...eventRevision(event) }),
+        keepAndReread,
+        {
+          action: "update",
+          undo: async (moved, captured) => {
+            const result = await run(
+              copy("Moving event back…", "Event moved back"),
+              (api) =>
+                api.updateEvent(moved.id, {
+                  startsAt: event.startsAt,
+                  endsAt: event.endsAt,
+                  ...eventRevision(moved),
+                }),
+              keepAndReread,
+              { action: "update", captured },
+            );
+            onUndone?.(result);
+            return result;
+          },
+        },
+      );
+    },
     /**
      * Deleting is recoverable: the confirmed result offers Undo, which restores the event,
      * unless restoring would bring back something different from what was deleted.

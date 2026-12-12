@@ -10,6 +10,8 @@ import {
   financeMaintenanceCandidates,
   financeReviewCases,
   financeTransactions,
+  mailWorkspaceSettings,
+  managedMailStatuses,
   migrateDatabase,
   nativePushDeliveries,
   nativePushDevices,
@@ -17,6 +19,7 @@ import {
   notificationPreferences,
   sessions,
   users,
+  workspaceChatMessages,
   workspaceMaintenanceRuns,
 } from "@personal-os/database";
 import { defaultNotificationPreferences } from "@personal-os/domain";
@@ -126,6 +129,87 @@ describe.sequential("private native Finance delivery", () => {
     if (!row) throw new Error("missing event");
     return row;
   }
+  it("opens agent replies in the dedicated Mail chat and suppresses replies whose source disappears", async () => {
+    const principal = await owner();
+    const input = { ...deviceInput(), mailEnabled: true, financeEnabled: false };
+    await service().register(principal, input);
+    await database.db
+      .insert(mailWorkspaceSettings)
+      .values({ userId: principal.userId, notifyAgentReply: true });
+    const questionId = randomUUID();
+    const replyId = randomUUID();
+    const channel = { userId: principal.userId, workspace: "mail" as const };
+    await database.db
+      .insert(workspaceChatMessages)
+      .values({ ...channel, id: questionId, body: "Review this." });
+    await database.db
+      .insert(workspaceChatMessages)
+      .values({ ...channel, id: replyId, replyTo: questionId, body: "Private reply" });
+    await database.db.transaction((tx) =>
+      enqueueNativePushEvent(tx, {
+        userId: principal.userId,
+        sourceId: replyId,
+        sourceRevision: replyId,
+        sourceType: "mail_chat",
+        kind: "reply",
+        createdAt: clock,
+      }),
+    );
+    await service().dispatch();
+    const payload = transport.mock.calls[0]?.[0].payload;
+    if (!payload) throw new Error("Expected a Mail reply notification");
+    expect(payload.aps["filter-criteria"]).toBe("mail.agent");
+    expect(JSON.stringify(payload)).not.toContain("Private reply");
+    expect(await service().resolve(principal, payload.eventId, input.installationId)).toMatchObject(
+      { destination: "mail_chat" },
+    );
+    await database.db.delete(workspaceChatMessages).where(eq(workspaceChatMessages.id, replyId));
+    await expect(
+      service().resolve(principal, payload.eventId, input.installationId),
+    ).rejects.toMatchObject({ code: "not_found" });
+  });
+  it("sends Mail summaries with Finance off and checks Mail opt-out again at tap time", async () => {
+    const principal = await owner();
+    const input = { ...deviceInput(), financeEnabled: false, mailEnabled: true };
+    const registered = await service().register(principal, input);
+    await database.db
+      .insert(mailWorkspaceSettings)
+      .values({ userId: principal.userId, notifySummary: true });
+    await database.db
+      .insert(managedMailStatuses)
+      .values({ userId: principal.userId, writtenAt: clock, message: "private summary" });
+    const source = {
+      sourceId: principal.userId,
+      userId: principal.userId,
+      sourceType: "mail_summary" as const,
+      kind: "activity" as const,
+      sourceRevision: clock.toISOString(),
+      createdAt: clock,
+    };
+    await database.db.transaction((tx) => enqueueNativePushEvent(tx, source));
+    await database.db.transaction((tx) => enqueueNativePushEvent(tx, source));
+    await service().dispatch();
+    expect(transport).toHaveBeenCalledTimes(1);
+    const payload = transport.mock.calls[0]?.[0].payload;
+    expect(payload).toMatchObject({
+      kind: "mail",
+      audience: registered.audience,
+      aps: { alert: { body: "Your inbox summary is ready." }, "filter-criteria": "mail.summary" },
+    });
+    expect(JSON.stringify(payload)).not.toContain("private summary");
+    if (!payload) throw new Error("Expected a Mail notification");
+    const eventId = payload.eventId;
+    expect(await service().resolve(principal, eventId, input.installationId)).toMatchObject({
+      destination: "mail_summary",
+    });
+    await database.db
+      .update(mailWorkspaceSettings)
+      .set({ notifySummary: false })
+      .where(eq(mailWorkspaceSettings.userId, principal.userId));
+    await expect(service().resolve(principal, eventId, input.installationId)).rejects.toMatchObject(
+      { code: "not_found" },
+    );
+  });
   it("encrypts tokens, preserves enrollment identity on replay, dedupes and sends only private IDs", async () => {
     const principal = await owner(),
       input = deviceInput();
@@ -147,7 +231,7 @@ describe.sequential("private native Finance delivery", () => {
     expect(JSON.stringify(stored)).not.toContain(input.token);
     await service().dispatch();
     expect(transport).toHaveBeenCalledTimes(1);
-    expect(transport.mock.calls[0]).toBeDefined();
+    expect(transport.mock.calls[0]?.[0].payload.aps["filter-criteria"]).toBe("finance");
     expect(await service().resolve(principal, source.id, input.installationId)).toMatchObject({
       audience: first.audience,
       destination: "finance_attention",

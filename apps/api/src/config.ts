@@ -1,5 +1,6 @@
 import { createPrivateKey } from "node:crypto";
-import { personalOsSetupRelease, semanticVersionSchema } from "@personal-os/domain";
+import { semanticVersionSchema } from "@personal-os/domain";
+import { personalOsSetupRelease } from "@personal-os/domain/setup-release";
 import { z } from "zod";
 
 export const officialAgentSkill = personalOsSetupRelease;
@@ -306,7 +307,7 @@ export type AppConfig = {
 };
 
 export function loadConfig(environment: NodeJS.ProcessEnv): AppConfig {
-  const value = configSchema.parse(migrateLegacyOfficialAgentSkill(environment));
+  const value = configSchema.parse(environment);
   if (value.NATIVE_PUSH_ENABLED === "true") {
     if (
       !/^[A-Z0-9]{10}$/.test(value.APNS_TEAM_ID) ||
@@ -400,49 +401,4 @@ export function loadConfig(environment: NodeJS.ProcessEnv): AppConfig {
     xClientSecret: value.X_CLIENT_SECRET,
     xRedirectUri: value.X_REDIRECT_URI,
   };
-}
-
-function migrateLegacyOfficialAgentSkill(environment: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
-  const sourceUrl = environment.AGENT_SKILL_SOURCE_URL;
-  const sourceIsLegacy =
-    !!sourceUrl &&
-    (officialAgentSkill.legacySourceUrls.includes(sourceUrl) ||
-      officialAgentSkill.legacySourcePaths.includes(urlPathname(sourceUrl) ?? ""));
-  const metadataIsLegacy =
-    (!!environment.AGENT_SKILL_VERSION &&
-      officialAgentSkill.legacyVersions.includes(environment.AGENT_SKILL_VERSION)) ||
-    (!!environment.AGENT_SKILL_REVISION &&
-      officialAgentSkill.legacyRevisions.includes(environment.AGENT_SKILL_REVISION));
-  if ((!sourceIsLegacy && !!sourceUrl) || (!sourceUrl && !metadataIsLegacy)) {
-    return environment;
-  }
-  if (
-    environment.AGENT_SKILL_VERSION &&
-    environment.AGENT_SKILL_VERSION !== officialAgentSkill.version &&
-    !officialAgentSkill.legacyVersions.includes(environment.AGENT_SKILL_VERSION)
-  ) {
-    return environment;
-  }
-  if (
-    environment.AGENT_SKILL_REVISION &&
-    environment.AGENT_SKILL_REVISION !== officialAgentSkill.revision &&
-    !officialAgentSkill.legacyRevisions.includes(environment.AGENT_SKILL_REVISION)
-  ) {
-    return environment;
-  }
-  const migrated: NodeJS.ProcessEnv = {
-    ...environment,
-    AGENT_SKILL_REVISION: officialAgentSkill.revision,
-    AGENT_SKILL_VERSION: officialAgentSkill.version,
-  };
-  delete migrated.AGENT_SKILL_SOURCE_URL;
-  return migrated;
-}
-
-function urlPathname(value: string): string | null {
-  try {
-    return new URL(value).pathname;
-  } catch {
-    return null;
-  }
 }

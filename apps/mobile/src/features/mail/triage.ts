@@ -11,24 +11,34 @@ import {
   conversations,
   leftMailTarget,
   type MailChange,
+  type MailScope,
   mailWriteRejected,
   snoozeActive,
   snoozeTime,
   withMailRow,
 } from "./logic";
 
-type Action = "read" | "unread" | "archive" | "restore" | "snooze" | "unsnooze";
+type Action = BulkAction | "restore" | "star" | "unstar";
 
 /** What a person can do to a selection; `restore` only ever happens as an Undo. */
-export type BulkAction = Exclude<Action, "restore">;
+export type BulkAction = "read" | "unread" | "archive" | "snooze" | "unsnooze";
 
 /** One conversation and the change asked of it. */
 type Step = { thread: MailThreadSummary; change: MailChange };
 
-const copy: Record<
-  Action,
-  { loading: string; done: string; verb: string; state: string; many: string }
-> = {
+const copy = {
+  star: {
+    loading: "Starring conversation…",
+    done: "Conversation starred",
+    verb: "star the conversation",
+    state: "starred",
+  },
+  unstar: {
+    loading: "Removing star…",
+    done: "Star removed",
+    verb: "remove the star",
+    state: "unstarred",
+  },
   read: {
     loading: "Marking as read…",
     done: "Marked as read",
@@ -96,8 +106,11 @@ function failure(action: Action, error: unknown) {
 function inverse(
   action: Action,
   confirmed: readonly { before: MailThreadSummary; after: MailThreadSummary }[],
-): { action: Action; steps: Step[] } | null {
-  const steps = (to: Action, change: (before: MailThreadSummary) => MailChange | null) => ({
+): { action: BulkAction | "restore"; steps: Step[] } | null {
+  const steps = (
+    to: BulkAction | "restore",
+    change: (before: MailThreadSummary) => MailChange | null,
+  ) => ({
     action: to,
     steps: confirmed.flatMap(({ before, after }) => {
       const back = change(before);
@@ -216,14 +229,18 @@ export function useMailTriage() {
       const target = String(query.queryKey[3]);
       // A conversation that was snoozed joins Snoozed alone; one whose snooze ended leaves it.
       const left = confirmed
-        ? leftMailTarget(target, thread.mailboxIds, confirmed.mailboxIds)
+        ? (target === "unread" && !confirmed.unread) ||
+          (target === "starred" && !confirmed.starred) ||
+          leftMailTarget(target, thread.mailboxIds, confirmed.mailboxIds)
         : asleep === (target !== "snoozed");
       // A confirmed Undo puts the row back where it was taken from without waiting on the read
       // below: a restore into the inbox and its mailbox, unless the conversation is snoozed and
       // so listed in neither, and a snooze put back into Snoozed. A search is left to that
       // read: it may not match.
       const back =
+        !query.queryKey.some((part) => part && typeof part === "object" && "listId" in part) &&
         !query.queryKey[4] &&
+        (!Array.isArray(query.queryKey[5]) || query.queryKey[5].includes(after.accountId)) &&
         (action === "restore"
           ? !asleep &&
             (target === "inbox" ||
@@ -261,7 +278,21 @@ export function useMailTriage() {
     const result = await write(action, step, current);
     if (result.state === "skipped" || !current()) return void toast.dismiss(id);
     if (result.state === "failed") {
-      toast.error(failure(action, result.error), { id });
+      const limited =
+        mailWriteRejected(result.error) && (result.error as ApiClientError).status === 429;
+      toast.error(failure(action, result.error), {
+        id,
+        ...(limited
+          ? {
+              action: {
+                label: "Retry",
+                onClick: () => {
+                  if (current()) void send(action, step, undoable);
+                },
+              },
+            }
+          : {}),
+      });
       refresh();
       if (!mailWriteRejected(result.error)) recheck(current);
       return;
@@ -297,7 +328,7 @@ export function useMailTriage() {
    * rest back through `settled` to stay selected, and offers Undo only for the confirmed ones.
    */
   async function sendMany(
-    action: Action,
+    action: BulkAction | "restore",
     steps: readonly Step[],
     settled: (failed: string[]) => void,
     undoable = true,
@@ -363,12 +394,20 @@ export function useMailTriage() {
     if (!rejected) recheck(current);
   }
 
+  /**
+   * The mailboxes a conversation keeps once archived, or `null` when archive cannot take it out
+   * of the list: it is in no inbox, or the plain rules brought it back and would keep it here.
+   */
+  function archivable(thread: MailThreadSummary) {
+    return thread.ruleReturned ? null : archivedMailboxIds(thread, mailboxes);
+  }
+
   /** The change an action asks of a conversation, or `null` when it would change nothing. */
   function step(action: BulkAction, thread: MailThreadSummary, until?: Date): Step | null {
     if (action === "read") return thread.unread ? { thread, change: { unread: false } } : null;
     if (action === "unread") return thread.unread ? null : { thread, change: { unread: true } };
     if (action === "archive") {
-      const kept = archivedMailboxIds(thread, mailboxes);
+      const kept = archivable(thread);
       return kept ? { thread, change: { mailboxIds: kept } } : null;
     }
     if (action === "unsnooze") return { thread, change: { snoozedUntil: null } };
@@ -377,6 +416,18 @@ export function useMailTriage() {
 
   return {
     changes,
+    async markViewed(thread: MailThreadSummary) {
+      if (!thread.unread || !owner) return;
+      const current = asked();
+      const result = await write("read", { thread, change: { unread: false } }, current);
+      if (!current() || result.state === "skipped") return;
+      if (result.state === "failed") {
+        toast.error(failure("read", result.error));
+        if (!mailWriteRejected(result.error)) recheck(current);
+      }
+      refresh();
+      return result.state === "done" ? result.after : undefined;
+    },
     /** A selection's action is in flight; the selection takes no second one until it reports. */
     pending,
     /** Whether an action would change this conversation. */
@@ -404,7 +455,8 @@ export function useMailTriage() {
       );
     },
     /**
-     * The actions a conversation offers. Archive appears only for a conversation in an inbox.
+     * The actions a conversation offers. Archive appears only for a conversation in an inbox
+     * that the plain rules did not bring back.
      * `onLeave` runs as the conversation leaves the list, before the API answers. Snooze asks
      * `onSnooze` for a time; a conversation listed under Snoozed offers to end its snooze.
      */
@@ -413,13 +465,26 @@ export function useMailTriage() {
       {
         onLeave,
         onSnooze,
-        snoozed = false,
-      }: { onLeave?: () => void; onSnooze?: () => void; snoozed?: boolean } = {},
+        scope,
+      }: { onLeave?: () => void; onSnooze?: () => void; scope: MailScope },
     ): RowAction[] {
       // A conversation with a change in flight takes no second one.
       const disabled = changes.has(thread.id) || pending;
-      const kept = archivedMailboxIds(thread, mailboxes);
+      const kept = archivable(thread);
       return [
+        {
+          id: "star",
+          label: thread.starred ? "Remove star" : "Star conversation",
+          icon: "star",
+          disabled,
+          onPress: () => {
+            if (thread.starred && scope.kind === "starred") onLeave?.();
+            void send(thread.starred ? "unstar" : "star", {
+              thread,
+              change: { starred: !thread.starred },
+            });
+          },
+        },
         {
           id: "unread",
           label: thread.unread ? "Mark as read" : "Mark as unread",
@@ -445,7 +510,7 @@ export function useMailTriage() {
               },
             ]
           : []),
-        ...(snoozed
+        ...(scope.kind === "snoozed"
           ? [
               {
                 id: "unsnooze",

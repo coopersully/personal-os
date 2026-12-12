@@ -237,13 +237,13 @@ test.describe("durable Finance manual setup", () => {
       idempotencyKey: randomUUID(),
       includeInPlanning: false,
     });
+    await page.goto("/finances/accounts");
     for (const visibility of ["auto", "show", "hide"] as const) {
       const settings = await human.getWorkspaceSettings("finances");
       await human.updateWorkspaceSettings("finances", {
         expectedRevision: settings.revision,
         preferences: { financeManualVisibility: visibility },
       });
-      await page.goto("/finances/accounts");
       await page.reload();
       const snapshot = await human.getFinanceOnboarding();
       expect(snapshot.completedAt).toBe(completed.completedAt);

@@ -1,6 +1,6 @@
 # Security policy
 
-nohmi handles private mail, calendars, tasks, and financial records. Report suspected vulnerabilities privately so maintainers can investigate while protecting the people affected.
+nohmi handles private mail, calendars, tasks, goals, and financial records. Keep suspected vulnerabilities out of public issues and discussions.
 
 ## Report a vulnerability
 
@@ -8,7 +8,7 @@ Use GitHub’s [private vulnerability reporting form](https://github.com/coopers
 
 Include the affected version or commit, the impact, and the steps needed to reproduce the issue using synthetic data. Redact tokens, credentials, account identifiers, and personal records from logs and screenshots.
 
-Maintainers will acknowledge valid reports, work on a fix privately, and coordinate an advisory and release when appropriate.
+Maintainers will acknowledge valid reports promptly, work on a fix privately, and coordinate an advisory and release when appropriate.
 
 ## Dependency security
 

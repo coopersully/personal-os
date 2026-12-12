@@ -4,14 +4,16 @@ import {
   textInboundClaims,
   textingAgentQueue,
   textingAgentRuns,
+  textMessages,
 } from "@personal-os/database";
-import { and, asc, count, eq, gt, inArray, isNull, lte } from "drizzle-orm";
+import { and, asc, count, eq, gt, inArray, isNull, lte, or } from "drizzle-orm";
 import { decryptJson } from "./security.js";
 import {
   lockTextingOwner,
   textingAgentAuthority,
   textingHostBindingFingerprint,
 } from "./texting-agent-authority.js";
+import { runChannel } from "./texting-agent-channel.js";
 
 /** A durable submitting commit precedes transport. No uncertain request is automatically repeated. */
 export function createTextingAgentDispatcher(options: {
@@ -24,7 +26,7 @@ export function createTextingAgentDispatcher(options: {
   const { db, now } = options;
   let cursor: string | null = null;
   return async (shouldContinue: () => boolean = () => true) => {
-    if (!options.enabled() || !shouldContinue()) return;
+    if (!shouldContinue()) return;
     const scan = (after: string | null) =>
       db
         .selectDistinct({ userId: textingAgentQueue.userId })
@@ -42,11 +44,11 @@ export function createTextingAgentDispatcher(options: {
     let owners = await scan(cursor);
     if (!owners.length && cursor) owners = await scan(null);
     for (const { userId } of owners) {
-      if (!shouldContinue() || !options.enabled()) break;
+      if (!shouldContinue()) break;
       cursor = userId;
       const run = await db.transaction(async (tx) => {
         await lockTextingOwner(tx, userId);
-        const authority = await textingAgentAuthority(tx, userId, now(), options.enabled());
+        const authority = await textingAgentAuthority(tx, userId, now());
         if (authority.readiness !== "ready" || !authority.schedule || !authority.connection)
           return null;
         const [active] = await tx
@@ -60,8 +62,14 @@ export function createTextingAgentDispatcher(options: {
           )
           .limit(1);
         if (active) {
+          // Only the owner can confirm a lost host session has stopped.
+          if (active.state === "uncertain") return null;
+          const channel = await runChannel(tx, active);
           if (
-            active.consentEpoch === authority.connection.consentEpoch &&
+            (channel === "app" ||
+              (channel === "sms" &&
+                authority.connection.state === "active" &&
+                active.consentEpoch === authority.connection.consentEpoch)) &&
             active.connectionId === authority.connection.id &&
             active.scheduleId === authority.schedule.id &&
             active.authorizationConnectionId === authority.schedule.authorizationConnectionId &&
@@ -84,14 +92,26 @@ export function createTextingAgentDispatcher(options: {
           );
         if ((recent?.value ?? 0) >= 25) return null;
         // The exact epoch-bound membership is frozen before the host can see the run.
-        const pending = await tx
-          .select({ claimId: textingAgentQueue.claimId, messageId: textInboundClaims.messageId })
+        const available = await tx
+          .select({
+            claimId: textingAgentQueue.claimId,
+            messageId: textInboundClaims.messageId,
+            source: textMessages.occurredAtSource,
+          })
           .from(textingAgentQueue)
           .innerJoin(
             textInboundClaims,
             and(
               eq(textInboundClaims.id, textingAgentQueue.claimId),
               eq(textInboundClaims.userId, userId),
+            ),
+          )
+          .innerJoin(
+            textMessages,
+            and(
+              eq(textMessages.id, textInboundClaims.messageId),
+              eq(textMessages.userId, userId),
+              eq(textMessages.direction, "inbound"),
             ),
           )
           .where(
@@ -101,11 +121,17 @@ export function createTextingAgentDispatcher(options: {
               isNull(textingAgentQueue.cancelledAt),
               lte(textingAgentQueue.availableAt, now()),
               eq(textInboundClaims.connectionId, authority.connection.id),
-              eq(textInboundClaims.consentEpoch, authority.connection.consentEpoch),
+              or(
+                eq(textMessages.occurredAtSource, "nohmi"),
+                options.enabled() && authority.connection.state === "active"
+                  ? eq(textInboundClaims.consentEpoch, authority.connection.consentEpoch)
+                  : undefined,
+              ),
             ),
           )
           .orderBy(asc(textingAgentQueue.createdAt), asc(textingAgentQueue.claimId))
           .limit(25);
+        const pending = available.filter((entry) => entry.source === available[0]?.source);
         if (!pending.length) return null;
         const [created] = await tx
           .insert(textingAgentRuns)
@@ -141,7 +167,7 @@ export function createTextingAgentDispatcher(options: {
       if (!run) continue;
       await db.transaction(async (tx) => {
         await lockTextingOwner(tx, userId);
-        const authority = await textingAgentAuthority(tx, userId, now(), options.enabled());
+        const authority = await textingAgentAuthority(tx, userId, now());
         const [current] = await tx
           .select()
           .from(textingAgentRuns)
@@ -159,11 +185,16 @@ export function createTextingAgentDispatcher(options: {
             .where(and(eq(textingAgentQueue.userId, userId), eq(textingAgentQueue.runId, run.id)));
           return;
         }
+        const channel = await runChannel(tx, current);
         if (
+          !channel ||
           authority.readiness !== "ready" ||
           authority.settings?.scheduleId !== run.scheduleId ||
           authority.connection?.id !== run.connectionId ||
-          authority.connection.consentEpoch !== run.consentEpoch ||
+          (channel === "sms" &&
+            (!options.enabled() ||
+              authority.connection.state !== "active" ||
+              authority.connection.consentEpoch !== run.consentEpoch)) ||
           authority.schedule?.authorizationConnectionId !== run.authorizationConnectionId ||
           textingHostBindingFingerprint(authority.schedule) !== run.hostBindingFingerprint ||
           !authority.schedule.encryptedFireCredentials ||

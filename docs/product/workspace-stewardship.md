@@ -226,3 +226,12 @@ This document defines the target product contract for workspace stewardship. It 
 every workspace or capability above is shipped. The implementation log, code, migrations, tests,
 and deployed evidence determine the current slice; plans and pull requests name which parts of the
 doctrine they deliver and which remain explicit follow-ups.
+
+### Workspace chat delivery
+
+Each workspace has its own conversation, including Orchestrator. Save a person's message in the
+destination channel before confirming it. An authorized agent on the person's existing
+subscription can answer as soon as its host supports it. Otherwise keep the message queued
+for that workspace's next upkeep and show that state in the conversation. Opening the chat
+only reads the transcript. Never fall back to metered model inference. A chat request does
+not start a full upkeep run or authorize changes to workspace records.

@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { idSchema, isoDateTimeSchema } from "../common.js";
+import { actorTypeSchema, idSchema, isoDateTimeSchema } from "../common.js";
 import { financeMutationMetaSchema, financePositiveMoneySchema } from "./common.js";
 import {
   financeConfirmGoalPlanningEvidenceInputSchema,
@@ -22,9 +22,15 @@ export const financeBudgetResourceSchema = z.object({
 });
 export type FinanceBudgetResource = z.infer<typeof financeBudgetResourceSchema>;
 
+/** The part of a budget a line belongs to: bills, everyday spending, or money set aside. */
+export const financeBudgetLineGroupSchema = z.enum(["fixed", "flexible", "saving"]);
+export type FinanceBudgetLineGroup = z.infer<typeof financeBudgetLineGroupSchema>;
+
 const allocationBase = z.object({
   amount: financePositiveMoneySchema,
+  /** Why the line is this amount, in plain words. */
   description: z.string().trim().min(1).max(500).optional(),
+  group: financeBudgetLineGroupSchema.optional(),
   key: z
     .string()
     .trim()
@@ -38,6 +44,8 @@ export const financeBudgetAllocationSchema = z.discriminatedUnion("kind", [
     categoryId: idSchema.optional(),
     kind: z.literal("spending"),
     legacyCategory: z.string().trim().min(1).max(240).optional(),
+    /** Money put aside each month for a yearly or quarterly bill; rollover settings treat it apart. */
+    setAside: z.boolean().optional(),
   }),
   allocationBase.extend({ goalId: idSchema.optional(), kind: z.literal("savings") }),
   allocationBase.extend({ accountId: idSchema, kind: z.literal("debt") }),
@@ -58,6 +66,8 @@ export const financeBudgetVersionSchema = z
     assumptions: z.array(z.string().trim().min(1).max(1_000)).max(100),
     balanceDelta: z.number().finite(),
     createdAt: isoDateTimeSchema,
+    /** Who drafted this version: the person in the app, or an agent such as their Claude. */
+    createdByActorType: actorTypeSchema.nullable().optional(),
     effectiveFrom: financeMonthSchema,
     expectedResources: financePositiveMoneySchema,
     id: idSchema,

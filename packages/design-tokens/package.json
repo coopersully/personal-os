@@ -1,0 +1,19 @@
+{
+  "name": "@personal-os/design-tokens",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./native": "./src/generated/native.ts",
+    "./web": "./src/generated/web.ts",
+    "./web.css": "./src/generated/web.css"
+  },
+  "scripts": {
+    "generate": "node scripts/generate.mjs",
+    "check": "node scripts/generate.mjs --check",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "style-dictionary": "5.8.0"
+  }
+}

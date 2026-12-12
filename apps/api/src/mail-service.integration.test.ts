@@ -14,9 +14,11 @@ import {
   mailRules,
   mailRuleWorkItems,
   mailThreads,
+  managedMailDecisions,
   migrateDatabase,
   users,
 } from "@personal-os/database";
+import { historicalMigrations } from "@personal-os/database/historical-migrations.fixture";
 import type { ConnectedAccountHealth } from "@personal-os/domain";
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import { eq, inArray } from "drizzle-orm";
@@ -47,6 +49,9 @@ describe.sequential("mail service", () => {
   let temporaryMigrationsFolder: string | null = null;
   let setupMigrationsFolder: string | null = null;
   const gateway = {
+    readOriginalBodies: vi.fn<NonNullable<ConnectedMailGateway["readOriginalBodies"]>>(
+      async () => new Map(),
+    ),
     downloadAttachment: vi.fn<NonNullable<ConnectedMailGateway["downloadAttachment"]>>(async () =>
       Buffer.from("test"),
     ),
@@ -73,8 +78,8 @@ describe.sequential("mail service", () => {
       .withPassword("personal_os")
       .start();
     database = createDatabaseClient(container.getConnectionUri());
-    const migrationsFolder = resolve(process.cwd(), "packages/database/migrations");
-    temporaryMigrationsFolder = await migrationsWithout(migrationsFolder, "ilo-mail-migrations-", [
+    const migrationsFolder = historicalMigrations();
+    temporaryMigrationsFolder = await migrationsWithout(migrationsFolder, "personal-os-mail-", [
       "0038_agent_setup_foundation",
       "0039_mail_exact_match_policy_normalization",
       "0040_mail_draft_send_claim",
@@ -156,7 +161,7 @@ describe.sequential("mail service", () => {
     const migratedRuleId = legacyRule.rows[0]?.id;
     if (!migratedRuleId) throw new Error("Legacy rule fixture was not created.");
     legacyRuleId = migratedRuleId;
-    setupMigrationsFolder = await migrationsWithout(migrationsFolder, "ilo-mail-setup-migration-", [
+    setupMigrationsFolder = await migrationsWithout(migrationsFolder, "personal-os-mail-setup-", [
       "0039_mail_exact_match_policy_normalization",
       "0040_mail_draft_send_claim",
       "0041_domain_profile_approvals",
@@ -237,6 +242,8 @@ describe.sequential("mail service", () => {
       [legacyRuleId],
     );
     await migrateDatabase(database.db, migrationsFolder);
+    // Adopt the schema baseline and apply the active migrations after it.
+    await migrateDatabase(database.db, resolve(process.cwd(), "packages/database/migrations"));
     const [enabled, disabled] = await database.db
       .insert(calendarAccounts)
       .values([
@@ -506,6 +513,7 @@ describe.sequential("mail service", () => {
         { contentType: "text/plain", filename: "notes.txt", id: "attachment", size: 4 },
       ],
       bodyText: "Message body",
+      bodyHtml: "<p>Message <strong>body</strong></p>",
       cc: [],
       from: { address: "ada@example.com", name: "Ada" },
       messageId: "<message-1@example.com>",
@@ -530,12 +538,124 @@ describe.sequential("mail service", () => {
     await expect(service.getThread(userId, disabledAccountId)).rejects.toMatchObject({
       code: "not_found",
     });
-    await expect(service.listMessages(userId, threadId)).resolves.toEqual([
-      expect.objectContaining({ bodyText: "Message body", threadId }),
+    const plain = await service.listMessages(userId, threadId);
+    expect(plain[0]?.bodyText).toBe("Message body");
+    expect(plain[0]).not.toHaveProperty("bodyHtml");
+    await expect(service.listMessages(userId, threadId, true)).resolves.toEqual([
+      expect.objectContaining({
+        bodyText: "Message body",
+        bodyHtml: "<p>Message <strong>body</strong></p>",
+        threadId,
+      }),
     ]);
+    await database.db
+      .update(mailMessages)
+      .set({ bodyHtml: null })
+      .where(eq(mailMessages.threadId, threadId));
+    gateway.readOriginalBodies.mockClear();
+    await service.listMessages(userId, threadId);
+    await expect(service.listMessages(crypto.randomUUID(), threadId, true)).rejects.toMatchObject({
+      code: "not_found",
+    });
+    expect(gateway.readOriginalBodies).not.toHaveBeenCalled();
+    gateway.readOriginalBodies.mockRejectedValueOnce(new Error("Provider is offline"));
+    expect((await service.listMessages(userId, threadId, true))[0]?.bodyText).toBe("Message body");
+    gateway.readOriginalBodies.mockResolvedValueOnce(
+      new Map([["message-1", "<table>original</table>"]]),
+    );
+    expect((await service.listMessages(userId, threadId, true))[0]?.bodyHtml).toBe(
+      "<table>original</table>",
+    );
+    expect((await service.listMessages(userId, threadId, true))[0]?.bodyHtml).toBe(
+      "<table>original</table>",
+    );
+    expect(gateway.readOriginalBodies).toHaveBeenCalledTimes(2);
+    const bodyHtml = "<p>" + '"'.repeat(256_000) + "</p>";
+    const added = await database.db
+      .insert(mailMessages)
+      .values(
+        Array.from({ length: 4 }, (_, i) => ({
+          threadId,
+          remoteMessageId: `long-html-${i}`,
+          bodyText: "Plain alternative",
+          bodyHtml,
+          from: { name: "Sender", address: "sender@example.test" },
+          receivedAt: new Date(Date.UTC(2026, 7, i + 1)),
+        })),
+      )
+      .returning({ id: mailMessages.id });
+    try {
+      const messages = await service.listMessages(userId, threadId, true);
+      expect(JSON.stringify({ messages }).length).toBeLessThanOrEqual(2_000_000);
+      expect(messages.at(-1)?.bodyHtml).toBe(bodyHtml);
+      expect(
+        messages.filter((m) => m.bodyText === "Plain alternative" && !m.bodyHtml),
+      ).toHaveLength(1);
+    } finally {
+      await database.db.delete(mailMessages).where(
+        inArray(
+          mailMessages.id,
+          added.map((m) => m.id),
+        ),
+      );
+    }
+
     await expect(service.listMessages(userId, disabledAccountId)).rejects.toMatchObject({
       code: "not_found",
     });
+  });
+
+  it("lists only one conversation's drafts when asked by thread", async () => {
+    const onThread = await service.createDraft(userId, {
+      accountId: enabledAccountId,
+      body: "",
+      cc: [],
+      subject: "Re: Project update",
+      threadId,
+      to: [],
+    });
+    const elsewhere = await service.createDraft(userId, {
+      accountId: enabledAccountId,
+      body: "",
+      cc: [],
+      subject: "",
+      to: [],
+    });
+    // A managed decision owns a second reply on the same conversation.
+    const owned = await service.createDraft(userId, {
+      accountId: enabledAccountId,
+      body: "Agent reply",
+      cc: [],
+      subject: "Re: Project update",
+      threadId,
+      to: [],
+    });
+    await database.db.insert(managedMailDecisions).values({
+      card: { state: "open", title: "Asks for the project update" } as never,
+      draftId: owned.id,
+      threadId,
+      userId,
+    });
+    const listed = await service.listDrafts(userId, { threadId });
+    expect(listed.map((draft) => draft.id)).toEqual(
+      expect.arrayContaining([onThread.id, owned.id]),
+    );
+    expect(listed.every((draft) => draft.threadId === threadId)).toBe(true);
+    // Only the decision's draft says it is owned; an ordinary draft carries no flag.
+    expect(listed.find((draft) => draft.id === owned.id)?.managedDecision).toBe(true);
+    expect(listed.find((draft) => draft.id === onThread.id)).not.toHaveProperty("managedDecision");
+    expect(
+      (await service.listDrafts(userId)).filter((draft) => draft.managedDecision).map((d) => d.id),
+    ).toEqual([owned.id]);
+    await database.db
+      .delete(managedMailDecisions)
+      .where(eq(managedMailDecisions.threadId, threadId));
+    await service.deleteDraft(userId, owned.id);
+    expect((await service.listDrafts(userId)).map((draft) => draft.id)).toEqual(
+      expect.arrayContaining([onThread.id, elsewhere.id]),
+    );
+    await service.deleteDraft(userId, onThread.id);
+    await service.deleteDraft(userId, elsewhere.id);
   });
 
   it("sends one exact saved draft revision and rejects stale or duplicate confirmation", async () => {
@@ -913,6 +1033,28 @@ describe.sequential("mail service", () => {
     await expect(service.listThreads(userId, { limit: 100, mailboxRole: "sent" })).resolves.toEqual(
       [expect.objectContaining({ id: secondThreadId })],
     );
+    await expect(
+      service.listThreads(userId, { limit: 100, mailboxRole: "archive" }),
+    ).resolves.toEqual([]);
+    const [original] = await database.db
+      .select({ labels: mailThreads.remoteMailboxIds })
+      .from(mailThreads)
+      .where(eq(mailThreads.id, threadId));
+    if (!original) throw new Error("Missing seeded conversation");
+    try {
+      await database.db
+        .update(mailThreads)
+        .set({ remoteMailboxIds: ["Label_42"] })
+        .where(eq(mailThreads.id, threadId));
+      await expect(
+        service.listThreads(userId, { limit: 100, mailboxRole: "archive" }),
+      ).resolves.toEqual([expect.objectContaining({ id: threadId })]);
+    } finally {
+      await database.db
+        .update(mailThreads)
+        .set({ remoteMailboxIds: original.labels })
+        .where(eq(mailThreads.id, threadId));
+    }
     await service.snoozeThread(userId, threadId, new Date("2026-07-18T12:00:00.000Z"));
     await expect(service.listThreads(userId, { limit: 100, snoozed: true })).resolves.toEqual([
       expect.objectContaining({ id: threadId, snoozedUntil: "2026-07-18T12:00:00.000Z" }),

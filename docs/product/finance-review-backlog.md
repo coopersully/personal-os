@@ -60,6 +60,26 @@ continue investigating the link; do not ask the person to repeat an already reco
 Do not create a permanent rule from an isolated purchase or treat every payment through a mixed
 merchant as the same economic activity. Notes alone cannot verify a historical financial effect.
 
+## Card purpose questions
+
+A credit card can have one purpose category. The purpose never changes how a charge is sorted:
+a charge keeps the category of what was bought. When a posted purchase from the last 90 days on
+a card with a purpose is sorted into a different category, nohmi opens one review case with
+reason `card_purpose_mismatch`, for example "Charged to Travel card, which is for Travel, but
+sorted as Dining." Pending charges, transfers, card payments, refunds, uncategorized charges and
+charges in a Financial category are not asked about, and neither is a charge that already has
+another open review. The case suggests no category.
+
+The question opens after provider sync writes the card's transactions and after a person sets,
+changes or clears the card's purpose or role. The person answers it through the ordinary review
+paths: keep the category, choose another, or dismiss it. An answered or dismissed question for
+a charge is never asked again. nohmi withdraws an open question itself, recording
+`resolution.withdrawn` and a cause, when the purpose is cleared or changed, the account is no
+longer a card, or the charge is no longer a purchase or now fits the purpose. A withdrawn
+question may be asked again if the charge stops fitting later. Categorizing the charge through
+the normal categorization path closes its open questions; a category written by another path is
+reconciled at the card's next sync or purpose change.
+
 ## Bounded execution and recovery
 
 Bulk work previews an explicit manifest of decisions, evidence and observed revisions. It does
@@ -112,8 +132,8 @@ Finance Chat owns concise, linked questions and batch approvals. Answers durably
 work and receive a verified result; they do not silently create permanent rules. Reuse the original
 routine, current-instruction bootstrap and notification controls. Each later month uses the same
 policy with a fresh proposal and explicit carryover, rather than resetting history or automatically
-approving a plan. See the [detailed design](../superpowers/specs/2026-11-12-finance-inbox-zero-design.md)
-and [implementation plan](../superpowers/plans/2026-11-12-finance-inbox-zero.md).
+approving a plan. See the [detailed design](../implementation/specs/2026-11-12-finance-inbox-zero-design.md)
+and [implementation plan](../implementation/plans/2026-11-12-finance-inbox-zero.md).
 
 
 ### Exact owner approval and resumable batches
@@ -183,8 +203,9 @@ are retained; late postings and cross-period refunds can return them to active a
 
 Monthly budget preparation reuses an existing target proposal when present. Previous approved
 allocations are a template only: changed income and bills need fresh evidence, and material
-unknowns need an owner answer. The supported carryover policy is `none`; unspent allocations
-and unreceived income are not additional cash. Exact new versions require owner approval in
+unknowns need an owner answer. Carryover follows the owner's rollover settings (see the
+[Finance workspace plan](finance-workspace-plan.md#monthly-rollover)); carried money is room on
+its line, never additional cash, and unreceived income is not cash either. Exact new versions require owner approval in
 Finance Chat. Actual unattended execution and phone delivery remain release acceptance,
 not claims established by this contract or synthetic tests.
 

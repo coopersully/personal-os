@@ -1,6 +1,6 @@
 ---
 name: personal-os-frontend
-description: Build and refine accessible, domain-owned nohmi React PWA experiences. Use when changing `apps/web`, critiquing or refining a screen, translating UX feedback into shared rules, adding a feature page or view state, composing shadcn primitives, changing API queries, or refactoring the application shell.
+description: Build and refine accessible, domain-owned nohmi React PWA experiences. Use when changing web or Expo feature UI, critiquing or refining a screen, translating UX feedback into shared rules, adding a feature page or view state, composing shadcn primitives, changing API queries, or refactoring the application shell.
 ---
 
 # nohmi frontend
@@ -42,6 +42,14 @@ their viewport; independently verify card/footer bounds after entrance animation
 
 ## Structure feature work
 
+For a browser change, match the exact URL and query string to the local and release columns
+of the [Expo route matrix](../../../docs/engineering/expo-web-migration.md#browser-route-and-release-matrix).
+Identify whether the change belongs to the shell, route body or compatibility fallback. Test
+the affected path and the adjacent fallback when changing a route guard.
+Use the [composition hierarchy](../../../docs/engineering/code-placement.md#renderer-ownership-and-ui-composition)
+to place controls, reusable interactions and feature data. Keep platform focus and accessibility
+with the renderer and share only behavior with the same contract on both platforms.
+
 App-wide recovery uses the shared `RecoverySurface` (desktop dialog/mobile drawer), owned by the
 session shell. Follow `docs/design/feedback.md`: account recovery precedes failed reads, which
 precede snoozable connection-health reminders. Keep existing content mounted; no error banners
@@ -58,7 +66,7 @@ layout before, during, and after failures on desktop/mobile.
 Use the shared modal-priority contract: defer late-opening page dialogs during recovery, preserve
 already-open editors and drafts, and allow nested repair dialogs inside the recovery surface.
 
-- Place a vertical feature under `apps/web/src/features/<domain>`.
+- Place a vertical feature in its owning renderer: `apps/web/src/features/<domain>` for Vite and shared DOM features, or `apps/mobile/src/features/<domain>` for Expo-owned features.
 - Keep its page composition, query hooks, local state, and feature-only
   components together.
 - Use `@personal-os/api-client` and domain contracts; do not call providers or

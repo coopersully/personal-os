@@ -21,6 +21,7 @@ import { api } from "../../api.js";
 import { MutationFeedback } from "../../components/mutation-feedback.js";
 import { useFeedbackMutation } from "../../lib/use-feedback-mutation.js";
 import { formatMoney } from "./format.js";
+import { useRulePreview } from "./rule-preview.js";
 
 type Row = {
   amount: string;
@@ -112,6 +113,11 @@ export function TransactionBreakdownDialog({
     activeRows.length > 0 &&
     activeRows.every((row) => row.categoryId) &&
     !duplicate;
+  const rulePreview = useRulePreview(
+    open && futureRule && activeRows.length === 1,
+    transaction,
+    categories.find((item) => item.id === activeRows[0]?.categoryId)?.name,
+  );
   const mutation = useFeedbackMutation({
     feedback: { action: "save this transaction breakdown", safeToRetry: false, form: true },
     mutationFn: async () => {
@@ -129,6 +135,7 @@ export function TransactionBreakdownDialog({
           futureRule && activeRows.length === 1
             ? {
                 categoryId: activeRows[0]?.categoryId ?? "",
+                rulePreviewRevision: rulePreview.revision,
                 rationale:
                   "Use this category for future single-category purchases from this merchant.",
               }
@@ -289,6 +296,7 @@ export function TransactionBreakdownDialog({
                 onCheckedChange={setFutureRule}
               />
             </label>
+            {rulePreview.summary}
             {mutation.error ? <MutationFeedback feedback={mutation.feedback} /> : null}
           </div>
         </ResponsiveDialogBody>
@@ -296,7 +304,10 @@ export function TransactionBreakdownDialog({
           <Button onClick={() => onOpenChange(false)} type="button" variant="outline">
             Cancel
           </Button>
-          <Button disabled={!valid || mutation.isPending} onClick={() => mutation.mutate()}>
+          <Button
+            disabled={!valid || mutation.isPending || rulePreview.required}
+            onClick={() => mutation.mutate()}
+          >
             {mutation.isPending ? "Saving…" : "Save breakdown"}
           </Button>
         </DialogFooter>

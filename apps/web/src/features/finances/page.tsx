@@ -138,6 +138,7 @@ import { FinanceCategoryDialog } from "./category-dialog";
 import { AddTransactionContext } from "./contextual-question.js";
 import { FinanceEntitySelector } from "./entity-selector";
 import { useFinancePresentationParams } from "./presentation-preferences";
+import { useRulePreview } from "./rule-preview.js";
 import { FinanceTransactionChecks } from "./transaction-checks";
 import { groupTransactions } from "./transaction-groups";
 import {
@@ -592,6 +593,13 @@ export function FinancesPage() {
       }),
     onSuccess: refresh,
   });
+  const rulePreview = useRulePreview(
+    learnMerchant && !!categorizing?.reviewId,
+    categorizing?.transaction,
+    categories.data?.find(
+      (item) => item.name.toLowerCase() === categorizing?.category.trim().toLowerCase(),
+    )?.name,
+  );
   const resolveReview = useFeedbackMutation({
     feedback: { action: "save this transaction review", form: true, safeToRetry: true },
     mutationFn: ({
@@ -601,6 +609,7 @@ export function FinancesPage() {
       expectedTransactionUpdatedAt,
       id,
       learnMerchant,
+      rulePreviewRevision,
       nonTransferDirection,
       rationale,
     }: {
@@ -610,6 +619,7 @@ export function FinancesPage() {
       expectedTransactionUpdatedAt?: string;
       id: string;
       learnMerchant?: "always" | "never" | "suggest";
+      rulePreviewRevision?: string | undefined;
       nonTransferDirection?: "expense" | "income";
       rationale?: string;
     }) =>
@@ -619,6 +629,7 @@ export function FinancesPage() {
         expectedEditRevision,
         expectedTransactionUpdatedAt,
         learnMerchant: learnMerchant ?? "suggest",
+        rulePreviewRevision,
         ...(nonTransferDirection ? { nonTransferDirection } : {}),
         rationale: rationale ?? null,
       }),
@@ -1665,6 +1676,7 @@ export function FinancesPage() {
                     </ShadcnNativeSelect>
                   </ShadcnField>
                 ) : null}
+                {rulePreview.summary}
                 {categorizing.reviewId ? (
                   <ShadcnFieldDescription>
                     Leave this off for a one-time charge. Turn it on only when this merchant should
@@ -1696,6 +1708,7 @@ export function FinancesPage() {
               disabled={
                 categorize.isPending ||
                 resolveReview.isPending ||
+                rulePreview.required ||
                 !categorizing?.category.trim() ||
                 (categorizing?.possibleTransfer === true &&
                   categorizing.nonTransferDirection === undefined) ||
@@ -1719,6 +1732,7 @@ export function FinancesPage() {
                       expectedTransactionUpdatedAt: categorizing.expectedTransactionUpdatedAt,
                       id: categorizing.reviewId,
                       learnMerchant: learnMerchant ? "always" : "suggest",
+                      rulePreviewRevision: rulePreview.revision,
                       ...(categorizing.nonTransferDirection
                         ? { nonTransferDirection: categorizing.nonTransferDirection }
                         : {}),

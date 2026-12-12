@@ -79,8 +79,10 @@ import type {
   FinanceWealthSummary,
   MaintenanceScope,
   ManageFinanceRecurringItemInput,
+  ManageFinanceRuleInput,
   MaterialSourceReference,
   MergeFinanceMerchantsInput,
+  PreviewFinanceRuleInput,
   ReconcileFinanceReimbursementInput,
   ResolveFinanceAlertInput,
   SetFinanceBudgetPlanInput,
@@ -202,6 +204,7 @@ import { createFinanceRecurringOccurrenceService } from "./finance/recurring-occ
 import { createFinanceRecurringScheduleService } from "./finance/recurring-schedule-service.js";
 import { issueMaintenanceReviewQuestion } from "./finance/review-action-service.js";
 import { carrySchedule } from "./finance/schedule-revision.js";
+import { confirmRule, nextRuleVersion, previewRule } from "./finance/rule-preview.js";
 import { createSetupService } from "./finance/setup-service.js";
 import {
   checkEditRevision,
@@ -3542,6 +3545,13 @@ export function createFinanceService({
           "Pending transactions cannot create permanent categorization evidence.",
         );
       }
+      if (decision.learnMerchant === "always")
+        await confirmRule(
+          tx,
+          current.userId,
+          { operation: "create", merchant: current.merchant, category: category.name },
+          decision.rulePreviewRevision,
+        );
       if (!current.pending) {
         await assertSimpleClassification(tx, current, now);
       }
@@ -3644,7 +3654,12 @@ export function createFinanceService({
             userId: context.principal.userId,
           })
           .onConflictDoUpdate({
-            set: { category: category.name, updatedAt: now() },
+            set: {
+              category: category.name,
+              updatedAt: nextRuleVersion,
+              rationale: null,
+              evidence: {},
+            },
             target: [financeCategoryRules.userId, financeCategoryRules.merchantNormalized],
           });
       }
@@ -6633,16 +6648,13 @@ export function createFinanceService({
         `Found ${rules.length} deterministic categorization rules.`,
       );
     },
-    async manageFinanceRule(
-      input: {
-        category?: string | undefined;
-        idempotencyKey: string;
-        merchant?: string | undefined;
-        operation: "create" | "update" | "remove";
-        ruleId?: string | undefined;
-      },
-      context: FinanceMutationContext,
-    ) {
+    async previewFinanceRule(userId: string, input: PreviewFinanceRuleInput) {
+      return db.transaction((tx) => previewRule(tx, userId, input), {
+        isolationLevel: "repeatable read",
+        accessMode: "read only",
+      });
+    },
+    async manageFinanceRule(input: ManageFinanceRuleInput, context: FinanceMutationContext) {
       return executeFinanceIdempotently(
         db,
         context,
@@ -6652,11 +6664,22 @@ export function createFinanceService({
           payload: input,
         },
         async (tx) => {
+          await lockReimbursementTopology(tx, context.userId);
+          await confirmRule(tx, context.userId, input, input.rulePreviewRevision);
           const auditContext = legacyMutationContext(context);
           if (input.operation === "create") {
             if (!input.category || !input.merchant)
               throw new AppError("invalid_request", "A merchant and category are required.");
             const normalized = normalizedMerchant(input.merchant);
+            const [oldRule] = await tx
+              .select()
+              .from(financeCategoryRules)
+              .where(
+                and(
+                  eq(financeCategoryRules.userId, context.userId),
+                  eq(financeCategoryRules.merchantNormalized, normalized),
+                ),
+              );
             const [saved] = await tx
               .insert(financeCategoryRules)
               .values({
@@ -6665,7 +6688,12 @@ export function createFinanceService({
                 userId: context.userId,
               })
               .onConflictDoUpdate({
-                set: { category: input.category, updatedAt: now() },
+                set: {
+                  category: input.category,
+                  updatedAt: nextRuleVersion,
+                  rationale: null,
+                  evidence: {},
+                },
                 target: [financeCategoryRules.userId, financeCategoryRules.merchantNormalized],
               })
               .returning();
@@ -6679,7 +6707,13 @@ export function createFinanceService({
                   id: saved.id,
                   updatedAt: saved.updatedAt.toISOString(),
                 },
-                before: null,
+                before: oldRule
+                  ? {
+                      id: oldRule.id,
+                      category: oldRule.category,
+                      updatedAt: oldRule.updatedAt.toISOString(),
+                    }
+                  : null,
                 entityId: saved.id,
                 entityType: "finance_category_rule",
                 ...auditContext,
@@ -6724,7 +6758,9 @@ export function createFinanceService({
               merchantNormalized: input.merchant
                 ? normalizedMerchant(input.merchant)
                 : before.merchantNormalized,
-              updatedAt: now(),
+              updatedAt: nextRuleVersion,
+              rationale: null,
+              evidence: {},
             })
             .where(eq(financeCategoryRules.id, before.id))
             .returning();
@@ -8843,6 +8879,7 @@ export function createFinanceService({
           expectedEditRevision: input.expectedEditRevision,
           expectedTransactionUpdatedAt: input.expectedTransactionUpdatedAt,
           learnMerchant: input.learnMerchant,
+          rulePreviewRevision: input.rulePreviewRevision,
           rationale:
             input.rationale ??
             (context.principal.actorType === "user"
@@ -10230,6 +10267,12 @@ export function createFinanceService({
               "This merchant history is not eligible for a reusable category rule. Save the breakdown as one-off instead.",
             );
           }
+          await confirmRule(
+            tx,
+            before.userId,
+            { operation: "create", merchant: before.merchant, category: futureCategory.name },
+            input.futureRule.rulePreviewRevision,
+          );
           priorFutureRule =
             (
               await tx
@@ -10275,7 +10318,7 @@ export function createFinanceService({
                 category: category.name,
                 evidence: futureRuleEvidence ?? {},
                 rationale: input.futureRule.rationale,
-                updatedAt: now(),
+                updatedAt: nextRuleVersion,
               },
               target: [financeCategoryRules.userId, financeCategoryRules.merchantNormalized],
             });
@@ -10677,6 +10720,7 @@ export function createFinanceService({
               expectedEditRevision: input.expectedEditRevision,
               expectedTransactionUpdatedAt: input.expectedTransactionUpdatedAt,
               learnMerchant: input.learnMerchant ? "always" : "suggest",
+              rulePreviewRevision: input.rulePreviewRevision,
               rationale: input.rationale,
               transactionId: before.id,
             },
@@ -10719,6 +10763,13 @@ export function createFinanceService({
             "Pending transactions cannot create permanent categorization evidence.",
           );
         }
+        if (input.category && input.learnMerchant === true)
+          await confirmRule(
+            tx,
+            current.userId,
+            { operation: "create", merchant: current.merchant, category: input.category },
+            input.rulePreviewRevision,
+          );
         if (input.category !== undefined && !current.pending) {
           await assertSimpleClassification(tx, current, now);
         }
@@ -10831,16 +10882,7 @@ export function createFinanceService({
           }),
         );
         if (input.category !== undefined) {
-          if (input.category === null && !current.pending) {
-            await tx
-              .delete(financeCategoryRules)
-              .where(
-                and(
-                  eq(financeCategoryRules.userId, context.principal.userId),
-                  eq(financeCategoryRules.merchantNormalized, normalizedMerchant(current.merchant)),
-                ),
-              );
-          } else if (input.category !== null && !current.pending) {
+          if (input.category !== null && !current.pending) {
             await tx.insert(financeClassificationDecisions).values({
               categoryId: categoryRecord?.id ?? null,
               categoryName: input.category,
@@ -10874,7 +10916,12 @@ export function createFinanceService({
                 userId: context.principal.userId,
               })
               .onConflictDoUpdate({
-                set: { category: input.category, updatedAt: now() },
+                set: {
+                  category: input.category,
+                  updatedAt: nextRuleVersion,
+                  rationale: null,
+                  evidence: {},
+                },
                 target: [financeCategoryRules.userId, financeCategoryRules.merchantNormalized],
               });
           }

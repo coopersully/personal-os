@@ -79,6 +79,7 @@ import {
 } from "./finance/execution-owner-guard.js";
 import { createFinanceMaintenanceControlRecovery } from "./finance/maintenance-control-recovery.js";
 import { reviewManifest, reviewManifestDigest } from "./finance/review-manifest.js";
+import { normalizedMerchant as normalizedMerchantRuleKey } from "./finance/merchant-identity.js";
 import {
   financeActionFingerprint,
   financeCandidateActionFingerprint,
@@ -163,14 +164,7 @@ function localSource(id: string, revision: string | null): MaterialSourceReferen
   return { accountId: null, provider: "local", remoteId: id, revision, sourceType: "local" };
 }
 
-export function normalizedMerchantRuleKey(merchant: string) {
-  return merchant
-    .toLowerCase()
-    .replace(/[*#]\d+\b/g, " ")
-    .replace(/\b\d{4,}\b/g, " ")
-    .replace(/[^a-z0-9]+/g, " ")
-    .trim();
-}
+export { normalizedMerchantRuleKey };
 
 function transactionSource(
   transaction: typeof financeTransactions.$inferSelect,

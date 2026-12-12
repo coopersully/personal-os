@@ -32,6 +32,7 @@ import {
   manageFinanceRecurringItemInputSchema,
   manageFinanceRuleInputSchema,
   prepareFinanceBudgetBaselineQualificationInputSchema,
+  previewFinanceRuleInputSchema,
   refreshFinanceMaintenanceExecutionInputSchema,
   updateFinanceTransactionInputSchema,
   utcIsoDateTimeSchema,
@@ -1446,18 +1447,23 @@ export function registerFinanceTools(server: McpServer, api: PersonalOsApiClient
     {
       annotations: { openWorldHint: false, readOnlyHint: true },
       description:
-        "List deterministic merchant categorization rules. Maintenance always applies these before agent reasoning.",
-      inputSchema: {},
+        "List deterministic merchant categorization rules. Supply preview with a proposed create, update or remove to inspect scope, conflicts and undo before confirming.",
+      inputSchema: { preview: previewFinanceRuleInputSchema.optional() },
       title: "List Finance rules",
     },
-    async () => financeApiResult(() => api.listFinanceRules()),
+    async ({ preview }) =>
+      preview
+        ? financeApiResult(async () =>
+            envelope(await api.previewFinanceRule(preview), "Rule preview ready."),
+          )
+        : financeApiResult(() => api.listFinanceRules()),
   );
   server.registerTool(
     "manage_finance_rule",
     {
       annotations: { idempotentHint: true, openWorldHint: false },
       description:
-        "Create, update, or remove an exact merchant categorization rule when repeated evidence supports deterministic handling.",
+        "Confirm an exact merchant categorization rule. Preview with list_finance_rules first, review the consequences, and pass its revision as rulePreviewRevision.",
       inputSchema: manageFinanceRuleInputSchema,
       title: "Manage Finance rule",
     },

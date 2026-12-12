@@ -104,20 +104,29 @@ describe("Finance planning and recurring workflows through MCP", () => {
     expect(JSON.stringify(await call("list_finance_budget_buckets"))).toContain(
       "Fixture essentials revised",
     );
-    const rule = await call("manage_finance_rule", {
+    async function confirmRule(input: Record<string, unknown>) {
+      const { idempotencyKey, ...preview } = input;
+      const summary = await call("list_finance_rules", { preview });
+      return call("manage_finance_rule", {
+        ...preview,
+        idempotencyKey,
+        rulePreviewRevision: summary.revision,
+      });
+    }
+    const rule = await confirmRule({
       operation: "create",
       merchant: "Fixture market",
       category: "Planning food",
       idempotencyKey: crypto.randomUUID(),
     });
-    await call("manage_finance_rule", {
+    await confirmRule({
       operation: "update",
       ruleId: rule.id,
       merchant: "Fixture market corrected",
       idempotencyKey: crypto.randomUUID(),
     });
     expect(JSON.stringify(await call("list_finance_rules"))).toContain("fixture market corrected");
-    await call("manage_finance_rule", {
+    await confirmRule({
       operation: "remove",
       ruleId: rule.id,
       idempotencyKey: crypto.randomUUID(),

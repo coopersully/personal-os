@@ -32,8 +32,15 @@ The child uses the parent's queue lock, retry and ID checks, ownership and revis
 quiet period and shared capacity limit. The shared decision composer handles suggestions and
 deferrals once. The upkeep test follows the parent's alert labels. There are no migration,
 schema or journal differences from the parent. Snapshot 0019 was semantically identical and the
-parent's file order is retained. The parent's migration test also verifies that an existing user
-and a newly inserted suggestion survive repeat migration.
+parent's file order is retained. The combined migration test verifies that a stale
+suggestion retains its owner and kind after replay.
+
+- [x] Integrate onboarding `6a3cdb64`. Two owners can reuse the same card and message IDs.
+  A duplicate message for one owner and a missing source still fail their respective constraints.
+  The replay assertion selects the stale row by ID and checks the full ledger remains unchanged.
+  On isolated PostgreSQL, `CI=true pnpm exec vitest run --maxWorkers=1 packages/database/src/baseline-migrations.integration.test.ts -t 'appends Tasks suggestions|initializes the application schema'`
+  passed both upgrade and concurrent fresh startup. Four unrelated cases were filtered out.
+  Biome passed for the test file and the staged diff passed whitespace checks.
 
 ## Verification
 
@@ -49,6 +56,20 @@ Biome checked all 28 changed TypeScript files against the parent without diagnos
 `git diff --check fe908f23 HEAD` passed. The previous candidate's changed-file TypeScript
 diagnostics found no errors. Package checks and builds did not start on that candidate because
 the shared runner was occupied.
+
+## Browser shell recovery check
+
+- [x] Investigate [Node tests 6/6](https://github.com/coopersully/personal-os/actions/runs/49008763943/job/150777380049)
+  at `25864b4d`. The shard finished with 1,992 passes and one assertion failure at
+  `browser-shell.test.tsx:460`. The route had rendered but the notice spy had zero calls.
+  The identical shell test file passed all 21 tests on onboarding at `fe908f23`. The failing
+  case also passed alone locally before the change. This is consistent with a timing race.
+- [x] Wait for the signed-in shell effect while retaining the exact message, single call and
+  route checks. No runtime changes. Biome passed for the file and
+  `CI=true pnpm exec vitest run --maxWorkers=1 apps/mobile/src/features/{shell/browser-shell,briefing/today,briefing/live-data}.test.tsx`
+  passed all 79 tests.
+- [ ] Confirm the hosted shard on the updated head. Work map validation depends on
+  [PR #575 — Markdown tracking](https://github.com/coopersully/personal-os/pull/575).
 
 ## Publication and remaining work
 

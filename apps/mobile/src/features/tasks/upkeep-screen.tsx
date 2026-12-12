@@ -1,4 +1,5 @@
 import { type AutomationHostSchedule, taskSuggestionLimit } from "@personal-os/domain";
+import { useQueryClient } from "@tanstack/react-query";
 import { router } from "expo-router";
 import { type PropsWithChildren, useState } from "react";
 import { ActivityIndicator, Share, Text, View } from "react-native";
@@ -9,8 +10,8 @@ import { Icon } from "../../components/icons";
 import { SettingsAccentProvider } from "../../components/settings-accent";
 import { SetupAvatarMotion } from "../../components/setup-avatar";
 import { spacing, useTheme } from "../../theme";
-import { useTaskApi } from "./data";
-import { lastCheck, tasksUpkeepInstalled, useTasksUpkeep } from "./upkeep";
+import { useAuth } from "../auth/context";
+import { lastCheck, tasksUpkeepInstalled, tasksUpkeepKey, useTasksUpkeep } from "./upkeep";
 
 function leave() {
   if (router.canGoBack()) router.back();
@@ -78,10 +79,11 @@ export function TasksUpkeepScreen() {
   const t = useTheme();
   const [started, setStarted] = useState(false);
   const upkeep = useTasksUpkeep(started);
-  const api = useTaskApi();
+  const { session, state } = useAuth();
+  const client = useQueryClient();
   const [expanded, setExpanded] = useState(false);
   const [busy, setBusy] = useState(false);
-  const active = upkeep.data?.schedules.find((schedule) => schedule.state === "active");
+  const active = upkeep.installed;
 
   async function check() {
     const id = toast.loading("Checking Tasks connection…");
@@ -102,9 +104,21 @@ export function TasksUpkeepScreen() {
     setBusy(true);
     const id = toast.loading("Disconnecting Tasks agent…");
     try {
-      await api.cancelTasksHost(schedule.id, schedule.version);
-      await upkeep.refetch({ throwOnError: true });
+      const { schedule: revoked } = await session
+        .api()
+        .cancelTasksHost(schedule.id, schedule.version);
+      // Close gated surfaces immediately, even if the following read stalls or fails.
+      client.setQueryData<typeof upkeep.data>(
+        tasksUpkeepKey(state.user?.id),
+        (setup) =>
+          setup && {
+            ...setup,
+            schedules: setup.schedules.map((host) => (host.id === revoked.id ? revoked : host)),
+          },
+      );
       toast.success("Tasks agent disconnected", { id });
+      setStarted(true);
+      await upkeep.refetch();
     } catch {
       toast.error("Couldn’t disconnect this agent. Refresh and try again.", { id });
     } finally {
@@ -116,7 +130,7 @@ export function TasksUpkeepScreen() {
     <SettingsAccentProvider workspace="tasks">
       <SetupAvatarMotion>
         <View style={{ flex: 1 }}>
-          {!started && !active ? (
+          {!started && !active && !upkeep.isError ? (
             <TasksSetupPage
               step={0}
               title="Tasks upkeep"
@@ -150,16 +164,16 @@ export function TasksUpkeepScreen() {
             <TasksSetupPage
               step={1}
               title="Connect agent"
-              back={active ? undefined : () => setStarted(false)}
+              back={active || upkeep.isError ? undefined : () => setStarted(false)}
               label={active ? "Open decisions" : "Check connection"}
-              disabled={!upkeep.data && upkeep.isFetching}
+              disabled={busy || (!upkeep.data && upkeep.isFetching)}
               next={() => {
                 if (active) router.replace("/tasks/review");
                 else void check();
               }}
             >
               <Section title="Automation">
-                {upkeep.data ? (
+                {upkeep.data && !upkeep.isError ? (
                   <>
                     {upkeep.data.schedules.map((schedule) => (
                       <View key={schedule.id}>
@@ -222,7 +236,7 @@ export function TasksUpkeepScreen() {
                   />
                 )}
               </Section>
-              {upkeep.data?.interrupt && (
+              {!upkeep.isError && upkeep.data?.interrupt && (
                 <Section title="Interruptions">
                   <SectionNote>
                     {`Tasks follows Mail’s alert setting. ${alertLabels[upkeep.data.interrupt]}. You can have ${taskSuggestionLimit[upkeep.data.interrupt]} ${taskSuggestionLimit[upkeep.data.interrupt] === 1 ? "card" : "cards"} waiting at once.`}

@@ -26,6 +26,7 @@ import { createCalendarService } from "./calendar-service.js";
 import { loadConfig } from "./config.js";
 import { errorResponse } from "./errors.js";
 import { loadQaFixtures, qaFixtureAccounts } from "./qa-fixtures.js";
+import { registerDecisionDeferrals } from "./routes/decision-deferrals.js";
 import { registerScheduleProposals } from "./routes/schedule-proposals.js";
 import { registerTaskSuggestions } from "./routes/task-suggestions.js";
 import { hashToken } from "./security.js";
@@ -112,7 +113,16 @@ describe.sequential("Tasks upkeep", () => {
       token: actorId,
       fetch: async (input, init) => app.request(new Request(input, init)),
     });
+    const { authorizationConnectionId: _connection, ...unlinked } = agent;
+    expect((await hosts.setup(unlinked)).schedules).toEqual([]);
     const registered = await api.registerTasksHost(input);
+    expect((await api.getTasksHostSetup()).schedules).toEqual([registered.schedule]);
+    expect(
+      (await hosts.setup({ ...agent, authorizationConnectionId: randomUUID() })).schedules,
+    ).toEqual([]);
+    await expect(hosts.cancel(human, randomUUID(), 1, "missing")).rejects.toMatchObject({
+      code: "not_found",
+    });
     expect((await api.listTasks({ lifecycle: "open" })).items).toEqual([]);
     await expect(api.cancelTasksHost(registered.schedule.id, 1)).rejects.toMatchObject({
       status: 403,
@@ -150,6 +160,15 @@ describe.sequential("Tasks upkeep", () => {
     await expect(
       hosts.report(agent, { ...report, observedAt: new Date(+at + 1).toISOString() }, "future"),
     ).rejects.toMatchObject({ code: "invalid_request" });
+    await expect(
+      hosts.report(agent, { ...report, scheduleId: randomUUID() }, "missing"),
+    ).rejects.toMatchObject({ code: "not_found" });
+    await expect(
+      hosts.report(agent, { ...report, expectedVersion: 2 }, "wrong-version"),
+    ).rejects.toMatchObject({ code: "conflict" });
+    await expect(
+      hosts.report(agent, { ...report, observedAt: new Date(+at - 301000).toISOString() }, "late"),
+    ).rejects.toMatchObject({ code: "invalid_request" });
     const result = await api.reportTasksCheck(report);
     expect(await hosts.report(agent, report, "retry")).toEqual(result);
     expect((await hosts.setup(human)).schedules[0]?.lastObservedAt).toBe(report.observedAt);
@@ -186,6 +205,86 @@ describe.sequential("Tasks upkeep", () => {
         .map((event) => event.action)
         .filter((action) => action.startsWith("tasks.host.")),
     ).toEqual(["tasks.host.register", "tasks.host.check", "tasks.host.disconnect"]);
+  });
+
+  it("requires a future Codex slot and does not let a retry rewrite an observed check", async () => {
+    const userId = randomUUID(),
+      actorId = randomUUID(),
+      authorizationConnectionId = randomUUID();
+    const scopes: AccessScope[] = ["tasks:read", "today:publish"];
+    await database.db.insert(users).values({
+      id: userId,
+      email: `${userId}@example.test`,
+      displayName: "Owner",
+      passwordHash: "unused",
+    });
+    await database.db.insert(accessTokens).values({
+      id: actorId,
+      userId,
+      authorizationConnectionId,
+      name: "Codex",
+      tokenHash: hashToken(actorId),
+      scopes,
+    });
+    const agent: Principal = {
+      userId,
+      actorId,
+      actorType: "agent",
+      authorizationConnectionId,
+      scopes: new Set(scopes),
+    };
+    const hosts = createTasksHostService(database.db, () => at);
+    const recurrence = {
+      type: "interval" as const,
+      everyMinutes: 15,
+      timeZone: "America/New_York",
+    };
+    const input = {
+      hostSurface: "codex_desktop" as const,
+      hostAutomationId: "codex-1",
+      trigger: { type: "recurring" as const, recurrence },
+      nextExpectedAt: new Date(+at + 900000).toISOString(),
+    };
+    await expect(
+      hosts.register(agent, { ...input, nextExpectedAt: at.toISOString() }, "past"),
+    ).rejects.toMatchObject({ code: "invalid_request" });
+    const { schedule } = await hosts.register(agent, input, "register");
+    expect(schedule.lastObservedAt).toBeNull();
+    expect((await hosts.register(agent, input, "retry")).schedule).toEqual(schedule);
+    for (const patch of [{ everyMinutes: 30 }, { timeZone: "UTC" }]) {
+      await expect(
+        hosts.register(
+          agent,
+          { ...input, trigger: { ...input.trigger, recurrence: { ...recurrence, ...patch } } },
+          "changed",
+        ),
+      ).rejects.toMatchObject({ code: "conflict" });
+    }
+    const report = {
+      scheduleId: schedule.id,
+      expectedVersion: schedule.version,
+      observedAt: at.toISOString(),
+    };
+    await expect(hosts.report(agent, report, "missing-slot")).rejects.toMatchObject({
+      code: "invalid_request",
+    });
+    expect((await hosts.setup(agent)).schedules).toEqual([schedule]);
+    const check = { ...report, nextExpectedAt: input.nextExpectedAt };
+    const receipt = await hosts.report(agent, check, "done");
+    expect(receipt.schedule).toMatchObject({
+      lastObservedAt: check.observedAt,
+      nextExpectedAt: check.nextExpectedAt,
+      version: schedule.version,
+    });
+    expect(await hosts.report(agent, check, "retry")).toEqual(receipt);
+    await expect(
+      hosts.report(
+        agent,
+        { ...check, nextExpectedAt: new Date(+at + 1800000).toISOString() },
+        "rewrite",
+      ),
+    ).rejects.toMatchObject({ code: "conflict" });
+    expect((await hosts.setup(agent)).schedules).toEqual([receipt.schedule]);
   });
 
   it("undoes a skipped or accepted Tasks decision, refuses once the task moved on, and only offers free time", async () => {
@@ -238,11 +337,14 @@ describe.sequential("Tasks upkeep", () => {
     if (!seeded) throw Error("Missing Tasks proposal");
     const before = await tasks.get(seeded.sourceId, owner);
 
+    expect((await request(`tasks/${randomUUID()}/undo`, {})).status).toBe(404);
     // Skip, then Undo: the card is back and nothing changed on the task.
     expect((await request(`tasks/${seeded.id}/answer`, { choice: "decline" })).status).toBe(200);
     const reopened = await request(`tasks/${seeded.id}/undo`, {});
     expect(reopened.status).toBe(200);
     expect(await reopened.json()).toMatchObject({ status: "pending" });
+    expect((await request(`tasks/${seeded.id}/undo`, {})).status).toBe(200);
+    expect(await (await request("tasks")).json()).toHaveLength(1);
     expect((await tasks.get(seeded.sourceId, owner)).revision).toBe(before.revision);
 
     // Accept, then Undo: the task's reserved time is back and the card can be answered again.
@@ -276,9 +378,32 @@ describe.sequential("Tasks upkeep", () => {
       ((await (await request("tasks")).json()) as ScheduleProposal[]).map((p) => p.id),
     ).toContain(seeded.id);
 
-    // Accept again, then change the task elsewhere: Undo refuses and changes nothing.
+    // Replace the accepted hold. Undo restores exactly the prior event, leaving the first undone hold retired.
     expect((await request(`tasks/${seeded.id}/answer`, { choice: "accept" })).status).toBe(200);
+    const activeHolds = async () =>
+      (await holds()).filter(({ event }) => !event.deletedAt).map(({ event }) => event.id);
+    const original = await activeHolds();
+    expect(original).toHaveLength(1);
+    const replacement = randomUUID();
+    const offer = await request("tasks", {
+      id: replacement,
+      workspace: "tasks",
+      sourceId: seeded.sourceId,
+      expectedSourceRevision: String((await tasks.get(seeded.sourceId, owner)).revision),
+      scheduledAt: "2026-12-09T18:00:00.000Z",
+      reason: "Move the writing slot.",
+    });
+    expect(offer.status).toBe(200);
+    expect((await request(`tasks/${replacement}/answer`, { choice: "accept" })).status).toBe(200);
+    const moved = await activeHolds();
+    expect(moved).toHaveLength(1);
+    expect(moved).not.toEqual(original);
+    expect((await request(`tasks/${replacement}/undo`, {})).status).toBe(200);
+    expect(await activeHolds()).toEqual(original);
     const accepted = await tasks.get(seeded.sourceId, owner);
+    expect(accepted.scheduledAt).toBe(seeded.scheduledAt);
+
+    // A subsequent manual edit retires that hold and prevents a stale Undo.
     await tasks.update(
       seeded.sourceId,
       { scheduledAt: "2026-12-24T15:00:00.000Z", expectedRevision: accepted.revision },
@@ -420,6 +545,10 @@ describe.sequential("Tasks upkeep", () => {
     expect(contenders.map((r) => r.status).sort()).toEqual([200, 409]);
     expect((await request(`tasks/${first.id}/undo`, {})).status).toBe(409);
     clock = new Date("2027-02-01T15:00:00Z");
+    // With room available again, an expired declined slot still cannot be reopened.
+    const expiredUndo = await request(`tasks/${first.id}/undo`, {});
+    expect(expiredUndo.status).toBe(409);
+    expect(await expiredUndo.text()).toContain("no longer available");
     expect(await (await request("tasks")).json()).toEqual([]);
     expect((await proposeNow("2027-02-03T15:00:00Z")).status).toBe(200);
     await tasks.update(
@@ -458,6 +587,7 @@ describe.sequential("Tasks upkeep", () => {
       movePreviewSecret: "x",
     });
     const lists = createTaskListService({ db: database.db, now: () => new Date() });
+    registerDecisionDeferrals(app, database.db, () => at);
     registerTaskSuggestions(app, { db: database.db, tasks, lists, now: () => at });
     const send = (path: string, body?: unknown) =>
       app.request(`/v1/decisions/task-suggestions${path}`, {
@@ -497,7 +627,11 @@ describe.sequential("Tasks upkeep", () => {
     principal.scopes.delete("mail:read");
     expect((await send("", found)).status).toBe(403);
     principal.scopes.add("mail:read");
-    const created = await send("", found);
+    expect((await send(`/${found.id}`)).status).toBe(404);
+    expect((await send(`/${found.id}/undo`, {})).status).toBe(404);
+    expect((await send("", { ...found, sourceMessageId: randomUUID() })).status).toBe(404);
+    const [created, replayed] = await Promise.all([send("", found), send("", found)]);
+    expect(replayed.status).toBe(200);
     expect(created.status).toBe(200);
     expect(await created.json()).toMatchObject({
       status: "pending",
@@ -513,14 +647,37 @@ describe.sequential("Tasks upkeep", () => {
         .where(and(eq(reminders.userId, owner), eq(reminders.title, found.title)));
     expect(await titled()).toEqual([]);
 
+    // Deferral uses the same owner and revision as the visible suggestion.
+    const deferred = "/v1/decisions/deferred";
+    const { date } = (await (await app.request(deferred)).json()) as { date: string };
+    const ref = { workspace: "tasks", id: found.id, revision: "1" };
+    const defer = () =>
+      app.request(deferred, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ...ref, date }),
+      });
+    expect((await defer()).status).toBe(200);
+    expect(await (await app.request(deferred)).json()).toMatchObject({
+      deferred: expect.arrayContaining([ref]),
+    });
     // Yes creates the task; Undo trashes the untouched task and returns the card.
     const yes = await send(`/${found.id}/answer`, { choice: "accept" });
     expect(yes.status).toBe(200);
+    expect((await defer()).status).toBe(409);
     const accepted = (await yes.json()) as Extract<TaskSuggestion, { kind: "create" }>;
     expect(accepted).toMatchObject({ status: "accepted" });
+    expect(await (await send(`/${found.id}/answer`, { choice: "accept" })).json()).toEqual(
+      accepted,
+    );
+    expect((await send(`/${found.id}/answer`, { choice: "decline" })).status).toBe(409);
+    expect(await titled()).toHaveLength(1);
     expect((await tasks.get(accepted.createdTaskId as string, owner)).title).toBe(found.title);
     const undone = await send(`/${found.id}/undo`, {});
     expect(await undone.json()).toMatchObject({ status: "pending", createdTaskId: null });
+    expect(await (await send(`/${found.id}/undo`, {})).json()).toMatchObject({
+      status: "pending",
+    });
     expect((await titled()).every((row) => row.deletedAt)).toBe(true);
     expect((await send(`/${found.id}/answer`, { choice: "decline" })).status).toBe(200);
     expect((await titled()).filter((row) => !row.deletedAt)).toEqual([]);
@@ -547,6 +704,10 @@ describe.sequential("Tasks upkeep", () => {
       expectedSourceRevision: String(stale.revision),
       reason: "Untouched since September.",
     };
+    expect(
+      (await send("", { ...ask, expectedSourceRevision: String(Number(stale.revision) + 1) }))
+        .status,
+    ).toBe(409);
     const other = { ...ask, id: randomUUID() };
     const race = await Promise.all([send("", ask), send("", other)]);
     expect(race.map((r) => r.status).sort()).toEqual([200, 409]);
@@ -565,6 +726,22 @@ describe.sequential("Tasks upkeep", () => {
     expect(someday?.name).toBe("Someday");
     expect(await (await send(`/${ask.id}/undo`, {})).json()).toMatchObject({ status: "pending" });
     expect((await tasks.get(stale.id, owner)).listId).toBe(stale.listId);
+    // Keeping a task does not move it. Undo must reopen the card unchanged.
+    expect(await (await send(`/${ask.id}/answer`, { choice: "accept" })).json()).toMatchObject({
+      status: "accepted",
+    });
+    expect(
+      (
+        await send("", {
+          ...ask,
+          id: randomUUID(),
+          expectedSourceRevision: String((await tasks.get(stale.id, owner)).revision),
+        })
+      ).status,
+    ).toBe(409);
+    expect(await (await send(`/${ask.id}/undo`, {})).json()).toMatchObject({
+      status: "pending",
+    });
     // A changed task makes the card stale instead of moving anything.
     const before = await tasks.get(stale.id, owner);
     await tasks.update(
@@ -603,6 +780,9 @@ describe.sequential("Tasks upkeep", () => {
           },
         },
       });
+    expect((await createTasksHostService(database.db, () => at).setup(principal)).interrupt).toBe(
+      "daily",
+    );
     const open = await database.db
       .select({ id: reminders.id, revision: reminders.taskRevision })
       .from(reminders)
@@ -633,18 +813,42 @@ describe.sequential("Tasks upkeep", () => {
       scheduledAt: "2026-12-19T12:00:00Z",
       reason: "A free hour",
     };
-    const propose = () =>
+    const propose = (input = schedule) =>
       app.request("/v1/decisions/schedule/tasks", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(schedule),
+        body: JSON.stringify(input),
       });
-    const offer = card(second);
+    // Both kinds share the decision ID namespace, even across retries.
+    expect((await propose({ ...schedule, id: found.id })).status).toBe(409);
+    const trial = { ...schedule, id: randomUUID() };
+    const pair = await Promise.all([propose(trial), propose(trial)]);
+    expect(pair.map((r) => r.status)).toEqual([200, 200]);
+    expect((await propose({ ...trial, reason: "Different request" })).status).toBe(409);
+    expect((await send("", { ...card(second), id: trial.id })).status).toBe(409);
+    const trialPath = `/v1/decisions/schedule/tasks/${trial.id}`;
+    const skip = await app.request(`${trialPath}/answer`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ choice: "decline" }),
+    });
+    expect(skip.status).toBe(200);
+    // An archived Someday must fail safely and release the queue slot.
+    const blocked = card(second);
+    await lists.archive(moved.listId, {}, { principal, requestId: "archive" });
+    expect((await send("", blocked)).status).toBe(200);
+    expect((await send(`/${blocked.id}/answer`, { choice: "decline" })).status).toBe(409);
+    expect(await (await send(`/${blocked.id}`)).json()).toMatchObject({ status: "stale" });
+    expect((await send(`/${blocked.id}/undo`, {})).status).toBe(409);
+    expect((await tasks.get(second.id, owner)).revision).toBe(second.revision);
+    const offer = card(first);
     const outcomes = await Promise.all([propose(), send("", offer)]);
     expect(outcomes.map((r) => r.status).sort()).toEqual([200, 409]);
     expect(JSON.stringify(await outcomes.find((r) => !r.ok)?.json())).toContain("already waiting");
-    expect((await send("/" + found.id + "/undo", {})).status).toBe(409);
+    expect((await send(`/${found.id}/undo`, {})).status).toBe(409);
     const retry = outcomes[0]?.ok ? await propose() : await send("", offer);
     expect(retry.status).toBe(200);
+    expect((await app.request(`${trialPath}/undo`, { method: "POST" })).status).toBe(409);
+    expect(await (await app.request(trialPath)).json()).toMatchObject({ status: "declined" });
   });
 });

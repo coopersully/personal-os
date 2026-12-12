@@ -457,7 +457,13 @@ it("replaces a legacy entry link and shows its recovery notice once the account 
   shell({ owner: "expo", href: "/tasks", replace: true, notice: "This link can’t be opened." });
   expect(h.replace).toHaveBeenCalledWith("/tasks");
   await screen.findByText("routed screen");
-  expect(h.noticeError).toHaveBeenCalledExactlyOnceWith("Open link", "This link can’t be opened.");
+  // The signed-in shell delivers the notice in an effect after the screen renders.
+  await waitFor(() =>
+    expect(h.noticeError).toHaveBeenCalledExactlyOnceWith(
+      "Open link",
+      "This link can’t be opened.",
+    ),
+  );
 });
 
 it("draws the rail and the workspace's page sidebar on a wide window", async () => {

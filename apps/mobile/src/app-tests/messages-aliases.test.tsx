@@ -14,9 +14,9 @@ vi.mock("react", async () => {
   return createRequire(`${process.cwd()}/package.json`)("react");
 });
 const h = vi.hoisted(() => ({ params: {} as Record<string, string | string[]> }));
-const tasksUpkeep = vi.hoisted(() => ({ installed: true }));
+const tasksUpkeep = vi.hoisted(() => ({ installed: true, isPending: false }));
 vi.mock("../features/tasks/upkeep", () => ({
-  useTasksUpkeep: () => ({ isPending: false, installed: tasksUpkeep.installed }),
+  useTasksUpkeep: () => tasksUpkeep,
 }));
 vi.mock("expo-router", () => ({
   useLocalSearchParams: () => h.params,
@@ -46,7 +46,11 @@ it.each([
 
 it("opens Tasks instead of a Tasks chat until a Tasks agent is registered", () => {
   tasksUpkeep.installed = false;
-  render(<TasksMessages />);
+  tasksUpkeep.isPending = true;
+  const view = render(<TasksMessages />);
+  expect(view.container).toBeEmptyDOMElement();
+  tasksUpkeep.isPending = false;
+  view.rerender(<TasksMessages />);
   expect(redirected()).toBe("/tasks");
   tasksUpkeep.installed = true;
 });

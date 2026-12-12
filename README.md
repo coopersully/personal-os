@@ -4,7 +4,7 @@
 
 nohmi brings your mail, tasks, calendar, and finances together. Open Today to see upcoming commitments and decisions that need your attention. You can work directly in each workspace or choose what an external agent can access.
 
-The hosted app is in **invite-only beta**. You can also run nohmi yourself under the [GNU Affero General Public License v3.0](LICENSE).
+The hosted app is in **invite-only alpha**. You can also run nohmi yourself under the [GNU Affero General Public License v3.0](LICENSE).
 
 ## Workspaces
 

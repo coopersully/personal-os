@@ -3,35 +3,50 @@ import { resolve } from "node:path";
 
 const projectRoot = resolve(import.meta.dirname, "..");
 const stylesheet = await readFile(resolve(projectRoot, "apps/web/src/styles.css"), "utf8");
+// Shared `--role-*` values are generated from packages/design-tokens and imported by styles.css.
+const sharedRoles = await readFile(
+  resolve(projectRoot, "packages/design-tokens/src/generated/web.css"),
+  "utf8",
+);
+const sharedRole = /^--role-[\w-]+$/;
 
-function blockRangeFor(selector) {
+function blockRangeFor(selector, source = stylesheet) {
   const escapedSelector = selector.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  const match = new RegExp(`^${escapedSelector}\\s*\\{`, "m").exec(stylesheet);
+  const match = new RegExp(`^${escapedSelector}\\s*\\{`, "m").exec(source);
   if (!match || match.index === undefined)
     throw new Error(`Could not find ${selector} theme block.`);
-  const openingBrace = stylesheet.indexOf("{", match.index);
+  const openingBrace = source.indexOf("{", match.index);
   let depth = 0;
 
-  for (let index = openingBrace; index < stylesheet.length; index += 1) {
-    if (stylesheet[index] === "{") depth += 1;
-    if (stylesheet[index] === "}") depth -= 1;
+  for (let index = openingBrace; index < source.length; index += 1) {
+    if (source[index] === "{") depth += 1;
+    if (source[index] === "}") depth -= 1;
     if (depth === 0) return [openingBrace, index + 1];
   }
 
   throw new Error(`Could not read ${selector} theme block.`);
 }
 
-function blockFor(selector) {
-  const [openingBrace, end] = blockRangeFor(selector);
-  return stylesheet.slice(openingBrace + 1, end - 1);
+function blockFor(selector, source = stylesheet) {
+  const [openingBrace, end] = blockRangeFor(selector, source);
+  return source.slice(openingBrace + 1, end - 1);
 }
 
-function tokensFor(selector, parentTokens = {}) {
+function tokensFor(selector, parentTokens = {}, source = stylesheet) {
   const tokens = { ...parentTokens };
-  for (const match of blockFor(selector).matchAll(/^(\s*--[\w-]+):\s*([^;]+);/gm)) {
+  for (const match of blockFor(selector, source).matchAll(/^(\s*--[\w-]+):\s*([^;]+);/gm)) {
     tokens[match[1].trim()] = match[2].trim();
   }
   return tokens;
+}
+
+/** Whether a token resolves through a generated shared role, whose value iPhone owns. */
+function resolvesToSharedRole(tokens, token, trail = []) {
+  if (sharedRole.test(token)) return true;
+  const reference = tokens[token]?.match(/^var\((--[\w-]+)\)$/)?.[1];
+  return reference && !trail.includes(token)
+    ? resolvesToSharedRole(tokens, reference, [...trail, token])
+    : false;
 }
 
 function resolveColor(tokens, token, trail = []) {
@@ -79,11 +94,47 @@ function oklabChroma(hex) {
   return Math.hypot(a, b);
 }
 
-const light = tokensFor(":root");
-const dark = tokensFor(".dark", light);
+const sharedLight = tokensFor(":root", {}, sharedRoles);
+const sharedDark = tokensFor(".dark", sharedLight, sharedRoles);
+for (const token of Object.keys(sharedDark)) {
+  if (!sharedRole.test(token)) continue;
+  if (!/^#[\da-f]{6}$/.test(sharedLight[token] ?? "") || !/^#[\da-f]{6}$/.test(sharedDark[token]))
+    throw new Error(`${token} must be generated as a hex color in both themes.`);
+}
+const light = tokensFor(":root", sharedLight);
+const dark = tokensFor(".dark", { ...light, ...sharedDark });
 const violations = [];
 
 const pairs = [
+  {
+    background: "--accent",
+    foreground: "--accent-foreground",
+    maxDelta: 5,
+    min: 4.5,
+    name: "quiet interaction",
+  },
+  {
+    background: "--canvas",
+    foreground: "--surface",
+    maxDelta: 0.15,
+    // The shared iPhone canvas and grouped surface separate by 1.10:1 in light mode.
+    min: 1.1,
+    name: "canvas/card separation",
+  },
+  ...["--canvas", "--surface", "--sidebar"].map((background) => ({
+    background,
+    foreground: "--popover",
+    maxDelta: 0.75,
+    min: 1.1,
+    name: `overlay separation from ${background}`,
+  })),
+  ...["--popover", "--selection"].map((background) => ({
+    background,
+    foreground: "--content-secondary",
+    maxDelta: 4,
+    min: 4.5,
+    name: `supporting content on ${background}`,
+  })),
   {
     background: "--canvas",
     foreground: "--content-primary",
@@ -154,12 +205,27 @@ const pairs = [
     min: 4.5,
     name: "calendar metadata",
   },
+  // Identity tints label navigation on the canvas and mark icons, charts and edges on cards.
   ...["calendar", "tasks", "mail", "finances"].map((workspace) => ({
-    background: "--surface",
+    background: "--canvas",
     foreground: `--workspace-${workspace}-accent`,
     maxDelta: 1.5,
     min: 4.5,
     name: `${workspace} workspace identity`,
+  })),
+  ...["calendar", "tasks", "mail", "finances"].map((workspace) => ({
+    background: "--surface",
+    foreground: `--workspace-${workspace}-accent`,
+    maxDelta: 1.5,
+    min: 3,
+    name: `${workspace} workspace identity on cards`,
+  })),
+  ...["calendar", "tasks", "mail", "finances"].map((workspace) => ({
+    background: `--workspace-${workspace}-fill`,
+    foreground: "--workspace-icon-foreground",
+    maxDelta: 1.5,
+    min: 4.5,
+    name: `${workspace} solid workspace icon`,
   })),
 ];
 
@@ -189,7 +255,11 @@ for (const { background, foreground, maxDelta, min, name } of pairs) {
       `${name} needs ${min}:1 contrast (light ${lightRatio.toFixed(2)}:1, dark ${darkRatio.toFixed(2)}:1).`,
     );
   }
-  if (Math.abs(lightRatio - darkRatio) > maxDelta) {
+  // When both sides are shared roles, the token source (iPhone) owns their cross-theme balance.
+  const shared = [light, dark].every(
+    (theme) => resolvesToSharedRole(theme, foreground) && resolvesToSharedRole(theme, background),
+  );
+  if (!shared && Math.abs(lightRatio - darkRatio) > maxDelta) {
     violations.push(
       `${name} themes differ by more than ${maxDelta}:1 (light ${lightRatio.toFixed(2)}:1, dark ${darkRatio.toFixed(2)}:1).`,
     );
@@ -235,10 +305,27 @@ if (globalButtonRule?.[1] && /\bcolor\s*:\s*inherit\b/.test(globalButtonRule[1])
 }
 
 for (const match of stylesheet.matchAll(/#[\da-f]{3,8}\b|rgba\(/gi)) {
+  if (/^#(?:fff(?:fff)?|000(?:000)?)$/i.test(match[0])) {
+    violations.push(
+      `Pure white/black ${match[0]} is not permitted in the app theme; use a neutral scale tone.`,
+    );
+  }
   const index = match.index ?? -1;
   if (!tokenBlockRanges.some(([start, end]) => index >= start && index < end)) {
     const line = stylesheet.slice(0, index).split("\n").length;
     violations.push(`styles.css:${line} uses ${match[0]} outside the semantic token blocks.`);
+  }
+}
+
+// Page overrides must share the primitive radius scale, rather than bypass it.
+for (const match of stylesheet.matchAll(/border-radius:\s*([^;]+);/g)) {
+  const value = match[1];
+  if (
+    /(?<![\w-])(?:\d*\.)?\d+(?:px|rem|em)/.test(value) &&
+    value !== "999px" &&
+    value !== "min(var(--radius-sm), 0.3em)"
+  ) {
+    violations.push(`Use a shared radius token instead of border-radius: ${value}.`);
   }
 }
 

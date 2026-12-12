@@ -1,5 +1,15 @@
 # nohmi — Complete Implementation Plan
 
+## Morning and evening rituals delivery slice — 2026-09-29
+
+The agreed first ritual slice combines daily start/shutdown, Tracking check-ins, and the macOS desktop overlay. The source implementation includes autosaving configuration, six response types, explicit completion, account history, native presentation, and encrypted offline recovery. Hosted rollout and installed acceptance remain separate delivery gates. Repeated observations belong to the newer Tasks/Tracking design described in the specification, rather than recurring Task records.
+
+- [Ritual specification](../implementation/specs/2026-09-29-morning-night-rituals-design.md)
+- [Ritual implementation plan](../implementation/plans/2026-09-29-morning-night-rituals.md)
+- [COO-62 — Deliver morning and night desktop rituals](https://linear.app/coopersully/issue/COO-62/deliver-morning-and-night-desktop-rituals)
+
+The linked plan records the desktop foundation dependency, six implementation units, and the hosted API plus installed-app acceptance required for completion. Linear owns current execution status.
+
 - Status: Proposed execution plan
 - Date: 2026-07-18
 - Last reconciled: 2026-09-10
@@ -189,11 +199,12 @@ flowchart TD
 - Defer fine-grained per-agent controls over which workspace records or User Knowledge categories
   may enter each external model host's context. Plan that later disclosure-control layer without
   blocking initial capability parity, credential scopes, or purpose-bounded API results.
-- Retain the existing Settings-owned Reviews destination that composes Review and Attention work,
-  and expand it to every question, approval, connector failure, recovery step, or other item that
-  explicitly requires the person. Preserve workspace/type filters, honest partial availability,
-  stable pagination, and deep links back to the owning domain; exclude informational and
-  automatically recoverable states.
+- Use the [workspace Reviews flow](../design/pages/reviews.md) for questions, approvals, connector
+  failures, recovery steps, and other work that explicitly requires the person. Preserve domain
+  authority, honest partial availability, stable pagination, exact targets, and recovery; exclude
+  informational and automatically recoverable states. The accepted Settings architecture supersedes
+  the earlier central queue. Texting’s unified cross-workspace destination remains pending rather
+  than being an existing capability of this scoped flow.
 - Keep the daily brief as a generated projection over current material. It is not an installable routine and has no generic lifecycle UI.
 - Give an internal timer or durable queue only to a domain workflow that needs to continue already accepted work, such as approved delayed Mail rule work. The owning domain defines trigger, policy, idempotency, retry, recovery, evidence, and stop behavior; internal timing never originates recurring maintenance.
 - Expand MCP tools/resources to match domain actions while making scope/policy/capability failures structured and comprehensible. MCP never owns business rules.
@@ -258,6 +269,10 @@ flowchart TD
 
 ### Epic 9 — Finance platform, Plaid, budgets, and review queue
 
+The [Finance MVP specification](finance-workspace-plan.md) defines the first complete user journey,
+agreed autonomy boundaries, both-host SMS requirement and release limits approved on 2026-09-14. Its linked
+delivery plan maps current capabilities and remaining work into independently reviewable milestones.
+
 **Implement**
 
 - Add Plaid Link, encrypted access credential handling, webhooks/Transactions sync, source/account selection, data freshness, connection repair, duplicate detection, manual accounts/transactions, data deletion/export. Keep manual, CSV, and OFX imports as first-class no-connector paths; show connector freshness and applicable production-cost state rather than implying that Plaid is free or universally available.
@@ -297,9 +312,11 @@ flowchart TD
   before sending, and use accurate `today`, `yesterday`, or `tomorrow` labels for nearby dates.
 - Keep SMS formal, short, and concise. Render as many directly answerable questions or actions as
   reasonably fit, with a hard cap of three and permission to include only one or two when clarity
-  requires. Include the existing Settings-owned unified Reviews link in every multi-item message;
+  requires. The accepted target includes one unified Reviews link in every multi-item message;
   when additional work remains or context is too large, summarize the overflow. Send one
-  cross-workspace notification, not separate proactive messages per item or workspace.
+  cross-workspace notification, not separate proactive messages per item or workspace. This
+  destination is still unimplemented: current legacy links fall back to Account. Follow the
+  [Texting contract](texting-operations.md) for the target/implementation boundary.
 - Number every item in a multi-item SMS and bind the short reference to the exact outbound message
   and proposal revision. Require replies to identify each answered number; accept a direct bounded
   answer without a reference only for one unambiguous active item.

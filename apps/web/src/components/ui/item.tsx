@@ -1,6 +1,7 @@
 import { cva, type VariantProps } from "class-variance-authority";
 import { Slot } from "radix-ui";
-import type * as React from "react";
+import * as React from "react";
+import { CardSurfaceContext } from "./card-context";
 import { Separator } from "@/components/ui/separator";
 import { cn } from "@/lib/utils";
 
@@ -36,6 +37,7 @@ const itemVariants = cva(
       variant: {
         default: "border-transparent",
         outline: "border-transparent bg-card",
+        secondary: "border-transparent bg-secondary text-secondary-foreground",
         muted: "border-transparent bg-muted/70",
       },
       size: {
@@ -59,12 +61,14 @@ function Item({
   ...props
 }: React.ComponentProps<"div"> & VariantProps<typeof itemVariants> & { asChild?: boolean }) {
   const Comp = asChild ? Slot.Root : "div";
+  const inCard = React.useContext(CardSurfaceContext);
+  const resolvedVariant = inCard && (variant === "default" || variant === "outline") ? "secondary" : variant;
   return (
     <Comp
       data-slot="item"
-      data-variant={variant}
+      data-variant={resolvedVariant}
       data-size={size}
-      className={cn(itemVariants({ variant, size, className }))}
+      className={cn(itemVariants({ variant: resolvedVariant, size, className }))}
       {...props}
     />
   );
@@ -107,7 +111,7 @@ function ItemContent({ className, ...props }: React.ComponentProps<"div">) {
     <div
       data-slot="item-content"
       className={cn(
-        "flex flex-1 flex-col gap-1 group-data-[size=xs]/item:gap-0 [&+[data-slot=item-content]]:flex-none",
+        "flex min-w-0 flex-1 flex-col gap-1 group-data-[size=xs]/item:gap-0 [&+[data-slot=item-content]]:flex-none",
         className,
       )}
       {...props}
@@ -120,7 +124,7 @@ function ItemTitle({ className, ...props }: React.ComponentProps<"div">) {
     <div
       data-slot="item-title"
       className={cn(
-        "line-clamp-1 flex w-fit items-center gap-2 text-sm leading-snug font-medium underline-offset-4",
+        "line-clamp-1 flex max-w-full w-fit items-center gap-2 text-sm leading-snug font-medium underline-offset-4",
         className,
       )}
       {...props}

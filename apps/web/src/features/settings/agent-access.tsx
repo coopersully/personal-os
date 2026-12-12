@@ -1,13 +1,11 @@
-import type {
-  AccessScope,
-  AssistantSetupPlan,
-  MailRulePreview,
-  MailSetupAccount,
-} from "@personal-os/domain";
-import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
+import type { AccessScope, AssistantSetupPlan } from "@personal-os/domain";
+import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
+import { QueryFeedback } from "@/components/async-state";
+import { ContentSkeleton } from "@/components/content-skeleton";
+import { DataViewEmpty, DataViewRecovery } from "@/components/data-view-state";
 import {
   ApprovalHandIcon,
   ChevronDownIcon,
@@ -21,8 +19,28 @@ import {
   TrashIcon,
   XIcon,
 } from "@/components/icons";
-import { api, errorMessage } from "../../api.js";
+import {
+  ResponsiveDialog as Dialog,
+  ResponsiveDialogContent as DialogContent,
+  ResponsiveDialogDescription as DialogDescription,
+  ResponsiveDialogFooter as DialogFooter,
+  ResponsiveDialogHeader as DialogHeader,
+  ResponsiveDialogTitle as DialogTitle,
+} from "@/components/responsive-dialog";
+import { SegmentedControl, SegmentedControlItem } from "@/components/segmented-control";
+import { api } from "../../api.js";
+import { FeedbackForm } from "../../components/feedback-form.js";
+import { MutationFeedback } from "../../components/mutation-feedback.js";
 import { ReadinessPanel } from "../../components/readiness-panel.js";
+import {
+  Field,
+  FieldContent,
+  FieldDescription,
+  FieldGroup,
+  FieldLabel,
+  FieldLegend,
+  FieldSet,
+} from "../../components/settings-field.js";
 import { Alert, AlertAction, AlertDescription, AlertTitle } from "../../components/ui/alert.js";
 import { Badge } from "../../components/ui/badge.js";
 import { Button } from "../../components/ui/button.js";
@@ -34,29 +52,11 @@ import {
   CardHeader,
   CardTitle,
 } from "../../components/ui/card.js";
-import { Checkbox } from "../../components/ui/checkbox.js";
 import {
   Collapsible,
   CollapsibleContent,
   CollapsibleTrigger,
 } from "../../components/ui/collapsible.js";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "../../components/ui/dialog.js";
-import {
-  Field,
-  FieldContent,
-  FieldDescription,
-  FieldGroup,
-  FieldLabel,
-  FieldLegend,
-  FieldSet,
-} from "../../components/ui/field.js";
 import { Input } from "../../components/ui/input.js";
 import {
   InputGroup,
@@ -73,9 +73,11 @@ import {
   ItemMedia,
   ItemTitle,
 } from "../../components/ui/item.js";
+import { Switch } from "../../components/ui/switch.js";
 import { Textarea } from "../../components/ui/textarea.js";
 import { ToggleGroup, ToggleGroupItem } from "../../components/ui/toggle-group.js";
 import { WorkspaceIcon } from "../../components/workspace-identity.js";
+import { useFeedbackMutation } from "../../lib/use-feedback-mutation.js";
 import {
   type ConnectedHostAuthority,
   type DomainCapability,
@@ -97,34 +99,24 @@ import {
 } from "../finances/agent-access.js";
 import { mailAgentAccessCapability, mailAgentAccessReadiness } from "../mail/agent-access.js";
 import { taskAgentAccessCapability, taskAgentAccessReadiness } from "../tasks/agent-access.js";
+import {
+  memoryScopes,
+  memoryScopesSummary,
+  scopeLabels,
+  selectableScopes,
+} from "./access-scopes.js";
+import { AgentAccountsSettings } from "./agent-accounts";
+import { ExecutionPolicySettingsCard } from "./execution-policy.js";
+import { MailConfiguration } from "./mail-configuration.js";
+import { ProfileRow } from "./profile-rows";
+import { RelatedSettings } from "./related-settings.js";
+import { SettingsSection } from "./settings-layout";
+import { connectedAgentCount as countConnectedAgents } from "./sidebar-counts.js";
+import { WorkspaceGuidance } from "./workspace-guidance.js";
 
-const scopeLabels: Record<AccessScope, string> = {
-  "audit:read": "Read activity",
-  "automations:read": "Read daily brief",
-  "automations:write": "Legacy automation access (inactive)",
-  "bookmarks:read": "Read X bookmarks",
-  "calendar:read": "Read calendar",
-  "calendar:write": "Manage calendar",
-  "finances:read": "Read sensitive financial accounts and activity",
-  "finances:write": "Manage financial records, plans, and reviews",
-  "finances:maintain":
-    "Maintain Finances: sync providers, reconcile and categorize under approved rules, create durable runs; questions and approvals stay pending",
-  "goals:read": "Read goals & motives",
-  "goals:write": "Manage goals & motives",
-  "mail:read": "Read mail",
-  "mail:write": "Manage mail",
-  "reminders:read": "Read reminders",
-  "reminders:write": "Manage reminders",
-  "tasks:read": "Read tasks",
-  "tasks:write": "Manage tasks",
-  "texting:read": "Read text conversation",
-  "texting:write": "Send text messages",
-};
+/** Memory is on by default for new tokens (spec §5.11); the person can still untick it. */
+const defaultTokenScopes: AccessScope[] = ["mail:read", "mail:write", ...memoryScopes];
 
-const defaultTokenScopes: AccessScope[] = ["mail:read", "mail:write"];
-const selectableScopes = (Object.keys(scopeLabels) as AccessScope[]).filter(
-  (scope) => scope !== "automations:write",
-);
 const tokenPresets: Array<{ description: string; name: string; scopes: AccessScope[] }> = [
   {
     description: "Learn your inbox preferences, preview rules, and run approved Mail rules.",
@@ -142,12 +134,14 @@ const tokenPresets: Array<{ description: string; name: string; scopes: AccessSco
       "tasks:read",
       "tasks:write",
       "automations:read",
+      ...memoryScopes,
     ],
   },
   {
     description: "Read your agenda, mail, and generated daily brief without changing them.",
     name: "Daily brief",
-    scopes: ["calendar:read", "reminders:read", "mail:read", "automations:read"],
+    // Read-only preset: it may read memory but never saves it.
+    scopes: ["calendar:read", "reminders:read", "mail:read", "automations:read", "knowledge:read"],
   },
   {
     description: "Create, manage, and audit all supported nohmi material.",
@@ -159,6 +153,7 @@ const tokenPresets: Array<{ description: string; name: string; scopes: AccessSco
       "reminders:write",
       "tasks:read",
       "tasks:write",
+      "tracking:read",
       "mail:read",
       "mail:write",
       "finances:read",
@@ -171,16 +166,27 @@ const tokenPresets: Array<{ description: string; name: string; scopes: AccessSco
       "bookmarks:read",
       "texting:read",
       "texting:write",
+      ...memoryScopes,
     ],
   },
 ];
 
 export function ConnectedAgentsSettings() {
-  return <AgentAccessSettings view="connections" />;
+  return (
+    <div className="settings-stack">
+      <AgentAccountsSettings />
+      <AgentAccessSettings view="connections" />
+    </div>
+  );
 }
 
 export function WorkspaceAccessSettings() {
-  return <AgentAccessSettings view="access" />;
+  return (
+    <>
+      <ExecutionPolicySettingsCard />
+      <AgentAccessSettings view="access" />
+    </>
+  );
 }
 
 export function WorkspaceSettings({ domain }: { domain: SetupDomain }) {
@@ -198,8 +204,8 @@ export function useWorkspaceSettingsActions(enabled: boolean): WorkspaceSettings
   const results = useQueries({
     queries: setupDomainOptions.map(({ domain }) => ({
       enabled,
-      queryFn: () => api.getIloSetup({ domain }),
-      queryKey: ["ilo-setup-plan", domain],
+      queryFn: () => api.getPersonalOsSetup({ domain }),
+      queryKey: ["personal-os-setup-plan", domain],
       refetchInterval: 60_000,
       staleTime: 30_000,
     })),
@@ -232,7 +238,6 @@ function AgentAccessSettings({
     (setupDomainOptions.some((option) => option.domain === requestedWorkspace)
       ? (requestedWorkspace as SetupDomain)
       : "mail");
-  const reviewRuleId = searchParams.get("reviewRule");
 
   function updateSearchParam(name: string, value: string | null) {
     setSearchParams((current) => {
@@ -256,17 +261,17 @@ function AgentAccessSettings({
   });
   const setupPlan = useQuery({
     enabled: view === "workspaces" && selectedDomainEnabled,
-    queryFn: () => api.getIloSetup({ domain: selectedDomain }),
-    queryKey: ["ilo-setup-plan", selectedDomain],
+    queryFn: () => api.getPersonalOsSetup({ domain: selectedDomain }),
+    queryKey: ["personal-os-setup-plan", selectedDomain],
     refetchInterval: 10_000,
   });
   const mailSetup = useQuery({
-    enabled: view === "workspaces" && selectedDomain === "mail" && selectedDomainEnabled,
+    enabled: view === "workspaces" && selectedDomain === "mail",
     queryFn: api.getMailSetupContext,
     queryKey: ["mail-setup-context"],
   });
   const rules = useQuery({
-    enabled: view === "workspaces" && selectedDomain === "mail" && selectedDomainEnabled,
+    enabled: view === "workspaces" && selectedDomain === "mail",
     queryFn: api.listMailRules,
     queryKey: ["mail-rules"],
   });
@@ -287,9 +292,9 @@ function AgentAccessSettings({
   });
   const tokens = useQuery({ queryFn: api.listAccessTokens, queryKey: ["tokens"] });
   const oauthClients = useQuery({ queryFn: api.listOAuthClients, queryKey: ["oauth-clients"] });
-  const revokeOAuthClient = useMutation({
+  const revokeOAuthClient = useFeedbackMutation({
+    feedback: { action: "revoke this agent connection", safeToRetry: true, form: false },
     mutationFn: api.revokeOAuthClient,
-    onError: (error) => toast.error(errorMessage(error)),
     onSuccess: () => {
       toast.success("Agent connection revoked.");
       setOauthClientToRevoke(null);
@@ -303,17 +308,17 @@ function AgentAccessSettings({
       token.revokedAt === null &&
       (token.expiresAt === null || new Date(token.expiresAt).getTime() > currentTime),
   );
-  const usedActiveTokens = activeTokens.filter((token) => token.lastUsedAt !== null);
-  const connectedAgentCount = usedActiveTokens.length + (oauthClients.data?.length ?? 0);
+  const connectedAgentCount = countConnectedAgents(
+    tokens.data ?? [],
+    oauthClients.data ?? [],
+    currentTime,
+  );
   const connectionCountUnavailable = tokens.isError || oauthClients.isError;
   const connectionCountLoading = tokens.isPending || oauthClients.isPending;
   const mailSources = mailSetup.data?.accounts ?? [];
   const setupResource = queryLoadable(setup);
   const selectedProfile = mapLoadable(setupResource, (value) =>
     value.domains.find((item) => item.domain === selectedDomain),
-  );
-  const mailProfile = mapLoadable(setupResource, (value) =>
-    value.domains.find((item) => item.domain === "mail"),
   );
   const hostAuthorities = connectedHostAuthorities(tokens, oauthClients, currentTime);
   const selectedLabel = setupDomainLabels[selectedDomain];
@@ -325,7 +330,7 @@ function AgentAccessSettings({
   const capability = domainCapability(
     selectedDomain,
     selectedSupport,
-    guide.data?.skill.invocation ?? "$ilo-setup",
+    guide.data?.skill.invocation ?? "$nohmi-setup",
   );
   const readiness = selectedDomainEnabled
     ? domainReadiness({
@@ -352,7 +357,6 @@ function AgentAccessSettings({
           : selectedDomain === "tasks"
             ? tasks.isPending
             : financeSetup.isPending));
-  const blockingError = guide.error;
   const readinessError =
     setup.error ??
     tokens.error ??
@@ -380,18 +384,15 @@ function AgentAccessSettings({
             </CardDescription>
             <CardAction>
               <Button asChild size="sm" variant="outline">
-                <Link to="/settings?section=agent-connections">Connected agents</Link>
+                <Link to="/settings?page=connections&subpage=agent-connections">
+                  Connected agents
+                </Link>
               </Button>
             </CardAction>
           </CardHeader>
           <CardContent className="settings-section__body agent-access__body">
-            {blockingError ? (
-              <Alert variant="destructive">
-                <XIcon />
-                <AlertTitle>Workspace access could not be loaded</AlertTitle>
-                <AlertDescription>{errorMessage(blockingError)}</AlertDescription>
-              </Alert>
-            ) : null}
+            <MutationFeedback feedback={revokeOAuthClient.feedback} />
+            <QueryFeedback query={guide} title="Couldn’t load the connection guide." />
 
             <FieldSet>
               <FieldLegend className="sr-only" variant="label">
@@ -466,30 +467,69 @@ function AgentAccessSettings({
       ) : null}
 
       {view === "workspaces" ? (
-        <>
-          <Card className="settings-section agent-access__workspaces">
+        <div className="settings-stack">
+          {selectedDomain === "mail" ? (
+            <>
+              <SettingsSection layout="rows" title="Mail assistant">
+                <ProfileRow label="Profile and managed lists" to="/mail?managed=setup" />
+              </SettingsSection>
+              <DataViewRecovery
+                query={mailSetup}
+                title="Couldn’t load Mail accounts."
+                unavailableLabel="Mail accounts unavailable"
+              />
+              <DataViewRecovery
+                query={rules}
+                title="Couldn’t load Mail rules."
+                unavailableLabel="Mail rules unavailable"
+              />
+              {mailSetup.isPending || rules.isPending ? (
+                <ContentSkeleton label="Loading Mail settings…" shape="settings" rows={3} />
+              ) : null}
+              {mailSetup.data || rules.data ? (
+                <MailConfiguration
+                  {...(mailSetup.data && (mailSetup.isSuccess || mailSources.length > 0)
+                    ? { accounts: mailSources }
+                    : {})}
+                  {...(rules.data && (rules.isSuccess || rules.data.length > 0)
+                    ? { rules: rules.data }
+                    : {})}
+                />
+              ) : null}
+            </>
+          ) : null}
+          {selectedDomain === "mail" || selectedDomain === "tasks" ? (
+            <WorkspaceGuidance domain={selectedDomain} />
+          ) : null}
+          <RelatedSettings
+            title="Permissions & approvals"
+            items={[
+              {
+                label: `${selectedLabel} access`,
+                description: "Inspect effective permissions and approval requirements.",
+                section: "workspace-access",
+                workspace: selectedDomain,
+              },
+            ]}
+          />
+          <Card
+            className="settings-section agent-access__workspaces"
+            id={`${selectedDomain}-setup`}
+          >
             <CardHeader>
               <CardTitle>
-                <h2>{selectedLabel} settings</h2>
+                <h2>
+                  {guidedSetupComplete
+                    ? "Setup & diagnostics"
+                    : `Finish setting up ${selectedLabel}`}
+                </h2>
               </CardTitle>
               <CardDescription>
-                Configure {selectedLabel}, understand its setup state, and see whether you need to
-                act.
+                Review setup progress or inspect configuration checks.
               </CardDescription>
-              <CardAction>
-                <Button asChild size="sm" variant="outline">
-                  <Link to="/settings?section=workspace-access">Workspace access</Link>
-                </Button>
-              </CardAction>
             </CardHeader>
             <CardContent className="settings-section__body agent-access__body">
-              {blockingError ? (
-                <Alert variant="destructive">
-                  <XIcon />
-                  <AlertTitle>Agent connection details could not be loaded</AlertTitle>
-                  <AlertDescription>{errorMessage(blockingError)}</AlertDescription>
-                </Alert>
-              ) : null}
+              <QueryFeedback query={guide} title="Couldn’t load the connection guide." />
 
               <WorkspaceSettingsStatus
                 error={setupPlan.error}
@@ -499,71 +539,60 @@ function AgentAccessSettings({
                 step={currentSetupStep}
               />
 
-              <DomainReadinessPanel
-                domain={selectedDomain}
-                enabled={selectedDomainEnabled}
-                error={readinessError}
-                key={selectedDomain}
-                label={selectedLabel}
-                loading={readinessPending}
-                readiness={readiness}
-                suppressFocus={workspaceSetupNeedsPersonAction(setupPlan.data)}
-              />
-
-              {setupPlan.data && !guidedSetupComplete ? (
-                <SetupProtocolDetails
-                  guide={guide.data}
-                  guideLoading={guide.isPending}
-                  plan={setupPlan.data}
-                />
-              ) : null}
+              <Collapsible>
+                <CollapsibleTrigger asChild>
+                  <Button variant="ghost" size="sm">
+                    Setup details <ChevronDownIcon />
+                  </Button>
+                </CollapsibleTrigger>
+                <CollapsibleContent>
+                  <DomainReadinessPanel
+                    domain={selectedDomain}
+                    enabled={selectedDomainEnabled}
+                    error={readinessError}
+                    key={selectedDomain}
+                    label={selectedLabel}
+                    loading={readinessPending}
+                    readiness={readiness}
+                    suppressFocus={workspaceSetupNeedsPersonAction(setupPlan.data)}
+                  />
+                  {setupPlan.data && !guidedSetupComplete ? (
+                    <SetupProtocolDetails
+                      guide={guide.data}
+                      guideLoading={guide.isPending}
+                      plan={setupPlan.data}
+                    />
+                  ) : null}
+                </CollapsibleContent>
+              </Collapsible>
             </CardContent>
           </Card>
-
-          {selectedDomain === "mail" && selectedDomainEnabled ? (
-            <MailRuleReviewDialog
-              accounts={mailSources}
-              onClose={() => updateSearchParam("reviewRule", null)}
-              profileActive={
-                mailProfile.state === "ready" && mailProfile.data?.profileStatus === "active"
-              }
-              profileLoading={mailProfile.state === "loading"}
-              profileUnavailable={mailProfile.state === "unavailable"}
-              reviewRuleId={reviewRuleId}
-              rules={rules.data ?? []}
-              unavailable={rules.isError}
-            />
-          ) : null}
-        </>
+        </div>
       ) : null}
 
       {view === "connections" ? (
         <>
-          <header className="agent-access__page-heading">
-            <div>
-              <h2>Connected agents</h2>
-              <p>
-                See every host and local credential that can act in nohmi, then revoke access in one
-                place.
-              </p>
-            </div>
-            <Badge
-              variant={
-                !connectionCountLoading && !connectionCountUnavailable && connectedAgentCount > 0
-                  ? "default"
-                  : "secondary"
-              }
-            >
-              {connectionCountLoading
-                ? "Checking connections"
-                : connectionCountUnavailable
-                  ? "Connections unavailable"
-                  : `${connectedAgentCount} connected`}
-            </Badge>
-          </header>
-
           <Card className="settings-section" size="sm">
             <CardHeader>
+              {connectionCountLoading || connectionCountUnavailable || connectedAgentCount > 0 ? (
+                <CardAction>
+                  <Badge
+                    variant={
+                      !connectionCountLoading &&
+                      !connectionCountUnavailable &&
+                      connectedAgentCount > 0
+                        ? "default"
+                        : "secondary"
+                    }
+                  >
+                    {connectionCountLoading
+                      ? "Checking connections"
+                      : connectionCountUnavailable
+                        ? "Connections unavailable"
+                        : `${connectedAgentCount} connections`}
+                  </Badge>
+                </CardAction>
+              ) : null}
               <CardTitle>
                 <h3>Connect an agent host</h3>
               </CardTitle>
@@ -581,15 +610,29 @@ function AgentAccessSettings({
           </Card>
 
           <section
-            aria-labelledby="access-management-heading"
+            aria-label="Access management"
             className="agent-access__access"
             id="access-management"
           >
-            <div className="agent-access__section-heading">
-              <h2 id="access-management-heading">Access management</h2>
-              <p>Review connected hosts and least-privilege local credentials.</p>
-            </div>
-
+            <DataViewRecovery
+              query={oauthClients}
+              title="Couldn’t load connected hosts."
+              unavailableLabel="Connected hosts unavailable"
+            />
+            <DataViewRecovery
+              query={tokens}
+              title="Couldn’t load access tokens."
+              unavailableLabel="Access tokens unavailable"
+            />
+            {oauthClients.isSuccess &&
+            tokens.isSuccess &&
+            oauthClients.data.length === 0 &&
+            tokens.data.length === 0 ? (
+              <DataViewEmpty
+                title="No agent connections"
+                description="Connect a compatible host using the MCP URL above."
+              />
+            ) : null}
             {(oauthClients.data?.length ?? 0) > 0 ? (
               <Card className="settings-section" size="sm">
                 <CardHeader>
@@ -603,7 +646,7 @@ function AgentAccessSettings({
                 <CardContent>
                   <ItemGroup>
                     {oauthClients.data?.map((client) => (
-                      <Item key={client.id} variant="outline">
+                      <Item key={client.id} variant="secondary">
                         <ItemMedia variant="icon">
                           {/* OAuth client names are self-asserted, not verified provider identities. */}
                           <PlugIcon />
@@ -643,6 +686,7 @@ function AgentAccessSettings({
                 (token) => !activeTokens.some((active) => active.id === token.id),
               )}
               loading={tokens.isPending}
+              unavailable={tokens.isError}
             />
           </section>
           <RevokeAccessDialog
@@ -660,208 +704,6 @@ function AgentAccessSettings({
       ) : null}
     </div>
   );
-}
-
-function MailRuleReviewDialog({
-  accounts,
-  onClose,
-  profileActive,
-  profileLoading,
-  profileUnavailable,
-  reviewRuleId,
-  rules,
-  unavailable,
-}: {
-  accounts: MailSetupAccount[];
-  onClose: () => void;
-  profileActive: boolean;
-  profileLoading: boolean;
-  profileUnavailable: boolean;
-  reviewRuleId: string | null;
-  rules: Awaited<ReturnType<typeof api.listMailRules>>;
-  unavailable: boolean;
-}) {
-  const queryClient = useQueryClient();
-  const preview = useQuery({
-    enabled: reviewRuleId !== null,
-    queryFn: () => api.previewSavedMailRule(reviewRuleId as string),
-    queryKey: ["mail-rule-preview", reviewRuleId],
-  });
-  const activate = useMutation({
-    mutationFn: ({ id, preview }: { id: string; preview: MailRulePreview }) =>
-      api.activateMailRule(id, {
-        expectedCandidateIds: preview.candidates.map((candidate) => candidate.id),
-        expectedPreviewFingerprint: preview.fingerprint,
-        expectedPreviewedAt: preview.previewedAt,
-        expectedVersion: preview.ruleVersion as number,
-      }),
-    onError: (error) => toast.error(errorMessage(error)),
-    onSuccess: async () => {
-      toast.success("Mail rule activated.");
-      onClose();
-      await Promise.all([
-        queryClient.invalidateQueries({ queryKey: ["mail-rules"] }),
-        queryClient.invalidateQueries({ queryKey: ["mail-setup-context"] }),
-        queryClient.invalidateQueries({ queryKey: ["agent-access-work-items"] }),
-        queryClient.invalidateQueries({ queryKey: ["assistant-setup-status"] }),
-      ]);
-    },
-  });
-  const accountNames = new Map(
-    accounts.map((account) => [account.accountId, account.email ?? account.label]),
-  );
-  const reviewedRule = reviewRuleId ? rules.find((rule) => rule.id === reviewRuleId) : null;
-  const reviewed = preview.data;
-
-  return (
-    <Dialog
-      onOpenChange={(open) => {
-        if (!open) onClose();
-      }}
-      open={reviewRuleId !== null}
-    >
-      <DialogContent className="agent-access__rule-dialog">
-        <DialogHeader>
-          <DialogTitle>
-            {reviewedRule ? `Review ${reviewedRule.name}` : "Review Mail rule"}
-          </DialogTitle>
-          <DialogDescription>
-            Review the current bounded sample before activating this agent-drafted rule.
-          </DialogDescription>
-        </DialogHeader>
-
-        {unavailable ? (
-          <Alert variant="destructive">
-            <XIcon />
-            <AlertTitle>Mail rules are unavailable</AlertTitle>
-            <AlertDescription>
-              Reload Mail rules before making an activation decision.
-            </AlertDescription>
-          </Alert>
-        ) : null}
-
-        {preview.isPending ? (
-          <Alert role="status" variant="info">
-            <ShieldCheckIcon />
-            <AlertTitle>Checking current matches</AlertTitle>
-            <AlertDescription>
-              nohmi is rebuilding the bounded preview for this rule.
-            </AlertDescription>
-          </Alert>
-        ) : null}
-
-        {preview.isError ? (
-          <Alert variant="destructive">
-            <XIcon />
-            <AlertTitle>Rule preview could not be loaded</AlertTitle>
-            <AlertDescription>{errorMessage(preview.error)}</AlertDescription>
-          </Alert>
-        ) : null}
-
-        {reviewed ? (
-          <div className="agent-access__rule-preview">
-            <Alert role="status" variant={reviewed.window.truncated ? "warning" : "info"}>
-              <ShieldCheckIcon />
-              <AlertTitle>
-                {reviewed.matchedCount} current match
-                {reviewed.matchedCount === 1 ? "" : "es"}
-              </AlertTitle>
-              <AlertDescription>
-                Reviewed {formatPreviewWindow(reviewed)}. This is a bounded recent sample; the rule
-                condition will also govern future matching Mail. Activation rechecks this sample,
-                due states, rule version, and fingerprint.
-                {reviewedRule
-                  ? ` Rule scope: ${formatRuleSources(reviewedRule.sourceIds, accountNames)}.`
-                  : ""}
-              </AlertDescription>
-            </Alert>
-            {reviewed.candidates.length > 0 ? (
-              <ItemGroup aria-label="Exact Mail rule matches">
-                {reviewed.candidates.map((candidate) => (
-                  <Item key={candidate.id} size="xs" variant="muted">
-                    <ItemContent>
-                      <ItemTitle>{candidate.subject || "(No subject)"}</ItemTitle>
-                      <ItemDescription>
-                        {candidate.from.address} ·{" "}
-                        {accountNames.get(candidate.accountId) ?? "Unknown account"} ·{" "}
-                        {formatCandidateActions(candidate.actions)}
-                      </ItemDescription>
-                    </ItemContent>
-                  </Item>
-                ))}
-              </ItemGroup>
-            ) : null}
-            {!profileActive ? (
-              <Alert variant="warning">
-                <ShieldCheckIcon />
-                <AlertTitle>
-                  {profileLoading
-                    ? "Mail profile status is loading"
-                    : profileUnavailable
-                      ? "Mail profile status is unavailable"
-                      : "Activate your Mail profile first"}
-                </AlertTitle>
-                <AlertDescription>
-                  {profileLoading
-                    ? "Wait for setup status before deciding whether this rule can be activated."
-                    : profileUnavailable
-                      ? "Reload setup status before deciding whether this rule can be activated."
-                      : "Review and accept the profile summary in your agent conversation before activating a rule."}
-                </AlertDescription>
-              </Alert>
-            ) : null}
-          </div>
-        ) : null}
-
-        <DialogFooter showCloseButton>
-          <Button
-            disabled={
-              !reviewRuleId ||
-              !reviewed ||
-              activate.isPending ||
-              unavailable ||
-              !profileActive ||
-              reviewed.ruleVersion === null
-            }
-            onClick={() => {
-              if (reviewRuleId && reviewed)
-                activate.mutate({ id: reviewRuleId, preview: reviewed });
-            }}
-            type="button"
-          >
-            Activate reviewed rule
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
-  );
-}
-
-function formatPreviewWindow(preview: MailRulePreview): string {
-  if (!preview.window.newestReceivedAt || !preview.window.oldestReceivedAt) {
-    return `0 of ${preview.window.limit} recent conversations`;
-  }
-  const oldest = new Date(preview.window.oldestReceivedAt).toLocaleDateString();
-  const newest = new Date(preview.window.newestReceivedAt).toLocaleDateString();
-  return `${preview.scannedCount} conversations from ${oldest} to ${newest}${
-    preview.window.truncated ? ` (more than ${preview.window.limit} exist)` : ""
-  }`;
-}
-
-function formatRuleSources(sourceIds: string[], accountNames: Map<string, string>): string {
-  if (sourceIds.length === 0) return "no explicit account selected";
-  return sourceIds.map((sourceId) => accountNames.get(sourceId) ?? "Unknown account").join(", ");
-}
-
-function formatCandidateActions(actions: MailRulePreview["candidates"][number]["actions"]): string {
-  return actions
-    .map((action) => {
-      const label =
-        action.type === "trash" ? "recoverable Trash" : action.type.replaceAll("_", " ");
-      const delay = action.afterDays > 0 ? ` after ${action.afterDays}d` : "";
-      return `${label}${delay} — ${action.due ? "due now" : "retained until due"}`;
-    })
-    .join("; ");
 }
 
 function CapabilityList({
@@ -928,7 +770,7 @@ function WorkspaceSettingsStatus({
         ? "Setup in progress"
         : "Action required";
   const description = error
-    ? errorMessage(error)
+    ? `Couldn’t load ${label} setup. Refresh this section to check its latest state.`
     : loading
       ? `nohmi is checking ${label} configuration.`
       : agentOwned
@@ -936,9 +778,9 @@ function WorkspaceSettingsStatus({
         : (step?.userAction ?? plan?.nextAction ?? `${label} setup has not started.`);
   const action =
     !error && !loading && step?.id === "connect_agent"
-      ? { label: "Connect agent", to: "/settings?section=agent-connections" }
+      ? { label: "Connect agent", to: "/settings?page=connections&subpage=agent-connections" }
       : !error && !loading && step?.id === "review_guidance" && plan?.domain === "finances"
-        ? { label: "Review guidance", to: "/settings?section=finances#guidance" }
+        ? { label: "Review guidance", to: "/settings?page=finances#guidance" }
         : null;
   return (
     <Alert role="status" variant={error ? "destructive" : "info"}>
@@ -1070,7 +912,7 @@ function SetupProtocolDetails({
           value={guide?.skill.setupPrompt ?? ""}
         />
         {guide ? (
-          <Item size="xs" variant="muted">
+          <Item size="xs" variant="secondary">
             <ItemMedia variant="icon">
               <ShieldCheckIcon />
             </ItemMedia>
@@ -1170,11 +1012,13 @@ function TokenAccess({
   currentTime,
   inactiveTokens,
   loading,
+  unavailable = false,
 }: {
   activeTokens: Awaited<ReturnType<typeof api.listAccessTokens>>;
   currentTime: number;
   inactiveTokens: Awaited<ReturnType<typeof api.listAccessTokens>>;
   loading: boolean;
+  unavailable?: boolean;
 }) {
   const queryClient = useQueryClient();
   const [open, setOpen] = useState(false);
@@ -1185,9 +1029,9 @@ function TokenAccess({
   >(null);
   const [tokenName, setTokenName] = useState("Local agent");
   const [scopes, setScopes] = useState<AccessScope[]>(defaultTokenScopes);
-  const create = useMutation({
+  const create = useFeedbackMutation({
+    feedback: { action: "create an agent token", safeToRetry: false, form: true },
     mutationFn: () => api.createAccessToken({ name: tokenName.trim(), scopes }),
-    onError: (error) => toast.error(errorMessage(error)),
     onSuccess: (token) => {
       setSecret(token.token);
       toast.success("Local agent token created.");
@@ -1197,9 +1041,9 @@ function TokenAccess({
       ]);
     },
   });
-  const remove = useMutation({
+  const remove = useFeedbackMutation({
+    feedback: { action: "revoke this agent token", safeToRetry: false, form: false },
     mutationFn: api.deleteAccessToken,
-    onError: (error) => toast.error(errorMessage(error)),
     onSuccess: () => {
       toast.success("Agent token revoked.");
       setTokenToRevoke(null);
@@ -1215,6 +1059,22 @@ function TokenAccess({
         preset.scopes.length === scopes.length &&
         preset.scopes.every((scope) => scopes.includes(scope)),
     )?.name ?? "";
+  const scopeSwitch = (scope: AccessScope) => (
+    <Field key={scope} orientation="horizontal">
+      <Switch
+        checked={scopes.includes(scope)}
+        id={`scope-${scope}`}
+        onCheckedChange={(checked) =>
+          setScopes((current) =>
+            checked
+              ? [...new Set([...current, scope])]
+              : current.filter((selectedScope) => selectedScope !== scope),
+          )
+        }
+      />
+      <FieldLabel htmlFor={`scope-${scope}`}>{scopeLabels[scope]}</FieldLabel>
+    </Field>
+  );
 
   return (
     <Card className="settings-section" size="sm">
@@ -1227,10 +1087,13 @@ function TokenAccess({
           connection.
         </CardDescription>
         <CardAction>
-          <Badge variant="secondary">{activeTokens.length} active</Badge>
+          {!loading && !unavailable && activeTokens.length > 0 ? (
+            <Badge variant="secondary">{activeTokens.length} active</Badge>
+          ) : null}
         </CardAction>
       </CardHeader>
       <CardContent>
+        <MutationFeedback feedback={remove.feedback} />
         <Collapsible onOpenChange={setOpen} open={open}>
           <CollapsibleTrigger asChild>
             <Button className="settings-disclosure__trigger" type="button" variant="outline">
@@ -1240,92 +1103,96 @@ function TokenAccess({
             </Button>
           </CollapsibleTrigger>
           <CollapsibleContent className="agent-access__token-content">
-            <FieldGroup>
-              <Field orientation="responsive">
-                <FieldContent>
-                  <FieldLabel htmlFor="token-name">Token name</FieldLabel>
-                  <FieldDescription>Name the host or device that will use it.</FieldDescription>
-                </FieldContent>
-                <Input
-                  autoComplete="off"
-                  id="token-name"
-                  name="token-name"
-                  onChange={(event) => setTokenName(event.target.value)}
-                  value={tokenName}
-                />
-              </Field>
-              <FieldSet>
-                <FieldLegend variant="label">Permission preset</FieldLegend>
-                <ToggleGroup
-                  aria-label="Permission preset"
-                  className="agent-access__presets"
-                  onValueChange={(presetName) => {
-                    const preset = tokenPresets.find((item) => item.name === presetName);
-                    if (preset) setScopes(preset.scopes);
-                  }}
-                  type="single"
-                  value={selectedPreset}
-                  variant="outline"
-                >
-                  {tokenPresets.map((preset) => (
-                    <ToggleGroupItem
-                      aria-label={`${preset.name}: ${preset.description}`}
-                      key={preset.name}
-                      value={preset.name}
+            <FeedbackForm
+              feedback={create.feedback}
+              fieldNames={{ name: "token-name" }}
+              onSubmit={(event) => {
+                event.preventDefault();
+                create.mutate();
+              }}
+            >
+              <FieldGroup>
+                <Field orientation="responsive">
+                  <FieldContent>
+                    <FieldLabel htmlFor="token-name">Token name</FieldLabel>
+                    <FieldDescription>Name the host or device that will use it.</FieldDescription>
+                  </FieldContent>
+                  <Input
+                    autoComplete="off"
+                    id="token-name"
+                    name="token-name"
+                    required
+                    onChange={(event) => setTokenName(event.target.value)}
+                    value={tokenName}
+                  />
+                </Field>
+                <FieldSet>
+                  <FieldLegend variant="label">Permission preset</FieldLegend>
+                  <SegmentedControl
+                    aria-label="Permission preset"
+                    onValueChange={(presetName) => {
+                      const preset = tokenPresets.find((item) => item.name === presetName);
+                      if (preset) setScopes(preset.scopes);
+                    }}
+                    value={selectedPreset}
+                  >
+                    {tokenPresets.map((preset) => (
+                      <SegmentedControlItem
+                        aria-label={`${preset.name}: ${preset.description}`}
+                        key={preset.name}
+                        value={preset.name}
+                      >
+                        {preset.name}
+                      </SegmentedControlItem>
+                    ))}
+                  </SegmentedControl>
+                </FieldSet>
+                <Collapsible onOpenChange={setPermissionsOpen} open={permissionsOpen}>
+                  <CollapsibleTrigger asChild>
+                    <Button
+                      className="settings-disclosure__trigger"
+                      type="button"
+                      variant="outline"
                     >
-                      {preset.name}
-                    </ToggleGroupItem>
-                  ))}
-                </ToggleGroup>
-              </FieldSet>
-              <Collapsible onOpenChange={setPermissionsOpen} open={permissionsOpen}>
-                <CollapsibleTrigger asChild>
-                  <Button className="settings-disclosure__trigger" type="button" variant="outline">
-                    Fine-tune permissions · {scopes.length} selected
-                    <ChevronDownIcon data-icon="inline-end" />
-                  </Button>
-                </CollapsibleTrigger>
-                <CollapsibleContent className="settings-disclosure__content">
-                  <FieldSet>
-                    <FieldLegend className="sr-only" variant="label">
-                      Fine-tune permissions
-                    </FieldLegend>
-                    <FieldGroup className="token-permissions">
-                      {selectableScopes.map((scope) => (
-                        <Field key={scope} orientation="horizontal">
-                          <Checkbox
-                            checked={scopes.includes(scope)}
-                            id={`scope-${scope}`}
-                            onCheckedChange={(checked) =>
-                              setScopes((current) =>
-                                checked
-                                  ? [...new Set([...current, scope])]
-                                  : current.filter((selectedScope) => selectedScope !== scope),
-                              )
-                            }
-                          />
-                          <FieldLabel htmlFor={`scope-${scope}`}>{scopeLabels[scope]}</FieldLabel>
-                        </Field>
-                      ))}
-                    </FieldGroup>
-                  </FieldSet>
-                </CollapsibleContent>
-              </Collapsible>
-              <Button
-                disabled={create.isPending || scopes.length === 0 || tokenName.trim().length === 0}
-                onClick={() => create.mutate()}
-                type="button"
-              >
-                <KeyIcon data-icon="inline-start" />
-                Create local token
-              </Button>
-            </FieldGroup>
+                      Fine-tune permissions · {scopes.length} selected
+                      <ChevronDownIcon data-icon="inline-end" />
+                    </Button>
+                  </CollapsibleTrigger>
+                  <CollapsibleContent className="settings-disclosure__content">
+                    <FieldSet>
+                      <FieldLegend className="sr-only" variant="label">
+                        Fine-tune permissions
+                      </FieldLegend>
+                      <FieldSet>
+                        <FieldLegend variant="label">Memory</FieldLegend>
+                        <FieldDescription>{memoryScopesSummary}</FieldDescription>
+                        <FieldGroup className="token-permissions">
+                          {memoryScopes.map(scopeSwitch)}
+                        </FieldGroup>
+                      </FieldSet>
+                      <FieldGroup className="token-permissions">
+                        {selectableScopes
+                          .filter((scope) => !memoryScopes.includes(scope))
+                          .map(scopeSwitch)}
+                      </FieldGroup>
+                    </FieldSet>
+                  </CollapsibleContent>
+                </Collapsible>
+                <Button disabled={create.isPending || scopes.length === 0} type="submit">
+                  <KeyIcon data-icon="inline-start" />
+                  Create local token
+                </Button>
+              </FieldGroup>
+            </FeedbackForm>
+            {scopes.length === 0 ? (
+              <p>Select at least one permission before creating a token.</p>
+            ) : null}
             {secret ? (
               <Alert role="status">
                 <KeyIcon />
                 <AlertTitle>Copy this token now</AlertTitle>
                 <AlertDescription>
-                  It will not be shown again. <code>{secret}</code>
+                  It will not be shown again. <code className="break-all">{secret}</code>
                 </AlertDescription>
                 <Button
                   aria-label="Dismiss token"
@@ -1344,7 +1211,7 @@ function TokenAccess({
         {!loading && activeTokens.length > 0 ? (
           <ItemGroup className="agent-access__credentials">
             {activeTokens.map((token) => (
-              <Item key={token.id} variant="outline">
+              <Item key={token.id} variant="secondary">
                 <ItemMedia variant="icon">
                   <KeyIcon />
                 </ItemMedia>
@@ -1384,7 +1251,7 @@ function TokenAccess({
             <CollapsibleContent>
               <ItemGroup>
                 {inactiveTokens.map((token) => (
-                  <Item key={token.id} size="xs" variant="muted">
+                  <Item key={token.id} size="xs" variant="secondary">
                     <ItemContent>
                       <ItemTitle>{token.name}</ItemTitle>
                       <ItemDescription>
@@ -1571,6 +1438,8 @@ async function copyToClipboard(value: string, label: string): Promise<void> {
     await navigator.clipboard.writeText(value);
     toast.success(`${label} copied.`);
   } catch {
-    toast.error(`Could not copy ${label.toLowerCase()}.`);
+    toast.error(`Couldn’t copy ${label.toLowerCase()}. Try copying again.`, {
+      duration: Number.POSITIVE_INFINITY,
+    });
   }
 }

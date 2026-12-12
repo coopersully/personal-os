@@ -7,8 +7,8 @@ use std::sync::OnceLock;
 static APP: OnceLock<tauri::AppHandle> = OnceLock::new();
 #[cfg(target_os = "macos")]
 unsafe extern "C" {
-    fn ilo_native_set_callback(callback: extern "C" fn(*const c_char));
-    fn ilo_native_dispatch(request: *const c_char) -> *mut c_char;
+    fn personal_os_native_set_callback(callback: extern "C" fn(*const c_char));
+    fn personal_os_native_dispatch(request: *const c_char) -> *mut c_char;
 }
 #[cfg(target_os = "macos")]
 extern "C" fn receive_action(data: *const c_char) {
@@ -21,6 +21,7 @@ extern "C" fn receive_action(data: *const c_char) {
         return;
     };
     if let Some(app) = APP.get() {
+        crate::updates::external_intent(app, value["action"].as_str().unwrap_or(""));
         let app = app.clone();
         tauri::async_runtime::spawn(async move {
             crate::lifecycle::action(app, value).await;
@@ -31,13 +32,13 @@ pub fn initialize(app: &tauri::AppHandle) {
     let _ = APP.set(app.clone());
     #[cfg(target_os = "macos")]
     unsafe {
-        ilo_native_set_callback(receive_action);
+        personal_os_native_set_callback(receive_action);
     }
 }
 #[cfg(target_os = "macos")]
 fn dispatch(value: Value) -> Result<Value, String> {
     let request = CString::new(value.to_string()).map_err(|e| e.to_string())?;
-    let ptr = unsafe { ilo_native_dispatch(request.as_ptr()) };
+    let ptr = unsafe { personal_os_native_dispatch(request.as_ptr()) };
     if ptr.is_null() {
         return Err("The macOS companion did not respond.".into());
     }
@@ -57,7 +58,21 @@ fn dispatch(value: Value) -> Result<Value, String> {
     }
     Ok(result)
 }
+#[cfg(target_os = "macos")]
+pub fn launched_at_login() -> Option<bool> {
+    dispatch(serde_json::json!({"op":"startup_launch_mode"}))
+        .ok()?
+        .get("launchedAtLogin")?
+        .as_bool()
+}
+
 pub async fn call(app: &tauri::AppHandle, value: Value) -> Result<Value, String> {
+    if value["op"] == "quick_access" {
+        crate::updates::external_intent(app, "capture");
+        // If installation already committed, never mount a capture form that the
+        // imminent restart would discard. Otherwise the authority was released.
+        crate::updates::wait_for_startup(app).await;
+    }
     #[cfg(target_os = "macos")]
     {
         let (send, receive) = tokio::sync::oneshot::channel();
@@ -73,6 +88,9 @@ pub async fn call(app: &tauri::AppHandle, value: Value) -> Result<Value, String>
     {
         let _ = app;
         let operation = value["op"].as_str().unwrap_or("");
+        if operation.starts_with("ritual_") {
+            return Err("Desktop ritual presentation is available only on macOS. Configure rituals and view account history in Settings.".into());
+        }
         if operation.starts_with("keychain_") {
             let origin = value["serverUrl"].as_str().ok_or("Missing server origin")?;
             let entry = keyring::Entry::new("app.personal-os.desktop.session", origin)

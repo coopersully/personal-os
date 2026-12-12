@@ -1,0 +1,267 @@
+import type { FinanceBudgetReadResult } from "@personal-os/domain";
+import { expectTypeOf } from "vitest";
+import { createApiClient } from "../client.js";
+import { createFinanceApi, type FinanceRequest } from "./finances.js";
+
+describe("Finance position client", () => {
+  it("maps bounded scopes without adding tenant identity", async () => {
+    const position = { revision: "position-1" };
+    const request = vi.fn(async () => ({ position })) as unknown as FinanceRequest;
+    const api = createFinanceApi(request);
+
+    await expect(
+      api.getFinancePosition({
+        accountIds: [
+          "11111111-1111-4111-8111-111111111111",
+          "22222222-2222-4222-8222-222222222222",
+        ],
+        from: "2026-09-01",
+        through: "2026-09-30",
+      }),
+    ).resolves.toEqual(position);
+    await api.getFinancePosition({ accountIds: [], from: "2026-09-01", through: "2026-09-30" });
+
+    expect(vi.mocked(request).mock.calls).toEqual([
+      [
+        "/v1/finances/position?from=2026-09-01&through=2026-09-30&accountIds=11111111-1111-4111-8111-111111111111%2C22222222-2222-4222-8222-222222222222",
+      ],
+      ["/v1/finances/position?from=2026-09-01&through=2026-09-30&accountIds="],
+    ]);
+  });
+});
+
+describe("Finance budget policy client", () => {
+  it("maps every human management operation onto the budget policy route family", async () => {
+    const record = {
+      executionAvailable: false,
+      executionUnavailableReasons: ["authority_not_wired", "position_commit_fence_not_wired"],
+    };
+    const request = vi.fn(async (path: string) => {
+      if (path.includes("/previews/")) return { preview: record };
+      if (path.endsWith("/previews")) return { preview: record };
+      if (path.includes("/proposals")) return { proposal: record };
+      if (path.endsWith("/preview")) return { evaluation: record };
+      if (path.endsWith("/baselines")) return { baseline: record };
+      if (path.includes("?")) return { policies: [record] };
+      return { policy: record };
+    }) as unknown as FinanceRequest;
+    const finances = createFinanceApi(request);
+
+    await expect(
+      finances.listFinanceBudgetPolicies({ beforeId: "before/id", limit: 25 }),
+    ).resolves.toEqual([record]);
+    await expect(finances.getFinanceBudgetPolicy("policy/id")).resolves.toEqual(record);
+    await expect(finances.createFinanceBudgetPolicy({} as never)).resolves.toEqual(record);
+    await expect(finances.reviseFinanceBudgetPolicy("policy/id", {} as never)).resolves.toEqual(
+      record,
+    );
+    await expect(finances.disableFinanceBudgetPolicy("policy/id", {} as never)).resolves.toEqual(
+      record,
+    );
+    await expect(finances.designateFinanceBudgetBaseline({} as never)).resolves.toEqual(record);
+    await expect(finances.previewFinanceBudgetPolicy({} as never)).resolves.toEqual(record);
+    await expect(finances.createFinanceBudgetRevisionProposal({} as never)).resolves.toEqual(
+      record,
+    );
+    await expect(finances.getFinanceBudgetRevisionProposal("proposal/id")).resolves.toEqual(record);
+    await expect(
+      finances.withdrawFinanceBudgetRevisionProposal("proposal/id", {} as never),
+    ).resolves.toEqual(record);
+    await expect(
+      finances.saveFinanceBudgetPolicyPreview("proposal/id", {} as never),
+    ).resolves.toEqual(record);
+    await expect(
+      finances.getFinanceBudgetPolicyPreview("proposal/id", "preview/id"),
+    ).resolves.toEqual(record);
+
+    expect(vi.mocked(request).mock.calls).toEqual([
+      ["/v1/finances/budget-policies?limit=25&beforeId=before%2Fid"],
+      ["/v1/finances/budget-policies/policy%2Fid"],
+      ["/v1/finances/budget-policies", { body: "{}", method: "POST" }],
+      ["/v1/finances/budget-policies/policy%2Fid/revisions", { body: "{}", method: "POST" }],
+      ["/v1/finances/budget-policies/policy%2Fid/disable", { body: "{}", method: "POST" }],
+      ["/v1/finances/budget-policies/baselines", { body: "{}", method: "POST" }],
+      ["/v1/finances/budget-policies/preview", { body: "{}", method: "POST" }],
+      ["/v1/finances/budget-policies/proposals", { body: "{}", method: "POST" }],
+      ["/v1/finances/budget-policies/proposals/proposal%2Fid"],
+      [
+        "/v1/finances/budget-policies/proposals/proposal%2Fid/withdraw",
+        { body: "{}", method: "POST" },
+      ],
+      [
+        "/v1/finances/budget-policies/proposals/proposal%2Fid/previews",
+        { body: "{}", method: "POST" },
+      ],
+      ["/v1/finances/budget-policies/proposals/proposal%2Fid/previews/preview%2Fid"],
+    ]);
+  });
+});
+
+describe("contextual question client", () => {
+  it("preserves canonical references and encodes the real creation and answer routes", async () => {
+    const unavailable = {
+      state: "unavailable",
+      reasonCode: "producer_not_registered",
+      retryable: false,
+    };
+    const request = vi.fn(async () => unavailable) as unknown as FinanceRequest;
+    const api = createFinanceApi(request);
+    await expect(
+      api.createFinanceContextualQuestion("transaction/id", {
+        operationId: "11111111-1111-4111-8111-111111111111",
+      }),
+    ).resolves.toEqual(unavailable);
+    await expect(api.getFinanceContextualQuestion("question/id")).resolves.toEqual(unavailable);
+    expect(vi.mocked(request).mock.calls).toEqual([
+      [
+        "/v1/finances/transactions/transaction%2Fid/contextual-question",
+        {
+          method: "POST",
+          body: JSON.stringify({ operationId: "11111111-1111-4111-8111-111111111111" }),
+        },
+      ],
+      ["/v1/finances/contextual-questions/question%2Fid"],
+    ]);
+  });
+  it("sends the exact canonical answer without converting opaque revisions", async () => {
+    const request = vi.fn(async () => ({ state: "accepted" })) as unknown as FinanceRequest;
+    const answer = {
+      operationId: "11111111-1111-4111-8111-111111111111",
+      work: {
+        domain: "finances" as const,
+        kind: "question" as const,
+        id: "22222222-2222-4222-8222-222222222222",
+        revision: "9007199254740993",
+        actionRevision: "1",
+      },
+      text: "Lunch",
+      source: { kind: "app" as const, messageId: null },
+    };
+    await createFinanceApi(request).answerFinanceContextualQuestion(answer);
+    expect(request).toHaveBeenCalledWith("/v1/finances/contextual-questions/answer", {
+      method: "POST",
+      body: JSON.stringify(answer),
+    });
+  });
+});
+
+it("reads Finance configuration without a mutation or tenant parameter", async () => {
+  const request = vi.fn().mockResolvedValue({ profile: { state: "loaded", value: null } });
+  await createFinanceApi(request as FinanceRequest).getFinanceConfiguration();
+  expect(request).toHaveBeenCalledExactlyOnceWith("/v1/finances/configuration");
+});
+
+it("encodes exact Spending all/none/uncategorized scopes and validates response", async () => {
+  const request = vi.fn().mockResolvedValue({ spending: { invalid: true } });
+  const api = createFinanceApi(request as FinanceRequest);
+  const base = {
+    scope: {
+      from: "2026-03-07",
+      through: "2026-03-09",
+      timezone: "America/New_York",
+      accountIds: [] as string[] | null,
+      categoryIds: [null, "food"],
+      basis: "personal_cost" as const,
+      includePending: false,
+      subtractRefunds: true,
+    },
+    grouping: "auto" as const,
+    includeUncategorized: true,
+  };
+  await expect(api.getFinanceSpending(base)).rejects.toThrow();
+  let params = new URL(request.mock.calls[0]?.[0] as string, "http://localhost").searchParams;
+  expect(params.get("accountIdsSelection")).toBe("none");
+  expect(params.getAll("categoryIds")).toEqual(["uncategorized", "food"]);
+  expect(params.has("userId")).toBe(false);
+  await expect(
+    api.getFinanceSpending({ ...base, scope: { ...base.scope, accountIds: null } }),
+  ).rejects.toThrow();
+  params = new URL(request.mock.calls[1]?.[0] as string, "http://localhost").searchParams;
+  expect(params.get("accountIdsSelection")).toBe("all");
+});
+
+it("posts bounded exact Spending filters without granting tenant authority", async () => {
+  const query = {
+    scope: {
+      from: "2026-03-07",
+      through: "2026-03-09",
+      timezone: "America/New_York",
+      accountIds: null,
+      categoryIds: null,
+      basis: "personal_cost" as const,
+      includePending: true,
+      subtractRefunds: true,
+    },
+    grouping: "auto" as const,
+    includeUncategorized: true,
+  };
+  const filter = {
+    query,
+    referenceRevision: "a".repeat(64),
+    groupId: null,
+    from: query.scope.from,
+    through: query.scope.through,
+  };
+  const response = {
+    items: [],
+    nextCursor: null,
+    referenceRevision: filter.referenceRevision,
+    totalTransactions: 0,
+    netCents: 0,
+    scope: query.scope,
+    contributions: [],
+  };
+  const request = vi.fn().mockResolvedValue(response);
+  await expect(
+    createFinanceApi(request as FinanceRequest).listFinanceSpendingTransactions(
+      filter,
+      undefined,
+      50,
+    ),
+  ).resolves.toEqual(response);
+  expect(request).toHaveBeenCalledWith("/v1/finances/spending/transactions", {
+    method: "POST",
+    body: JSON.stringify({ filter, limit: 50 }),
+  });
+  request.mockResolvedValue({ items: [] });
+  await expect(
+    createFinanceApi(request as FinanceRequest).listFinanceSpendingTransactions(filter),
+  ).rejects.toThrow();
+});
+
+describe("Finance budget approval readiness client", () => {
+  it("exposes the additive readiness contract through the composed HTTP client", async () => {
+    const value: FinanceBudgetReadResult = {
+      schemaVersion: 1,
+      data: null,
+      changes: [],
+      outcome: "completed",
+      communication: {
+        headline: "Create a proposal",
+        optionalDetails: [],
+        requiredDisclosures: [],
+      },
+      remainingWork: { categories: [], count: 0 },
+      approvalReadiness: {
+        ready: false,
+        code: "no_budget",
+        recovery: "create_proposal",
+        message: "Create a proposal",
+        budgetVersionId: null,
+        latestBudgetVersionId: null,
+        currentProfileVersionId: null,
+      },
+    };
+    const fetch = vi.fn<typeof globalThis.fetch>(async () => Response.json(value));
+    const api = createApiClient({ baseUrl: "https://example.test", token: "test-token", fetch });
+    expectTypeOf<
+      Awaited<ReturnType<typeof api.getFinanceBudget>>
+    >().toEqualTypeOf<FinanceBudgetReadResult>();
+    expect(await api.getFinanceBudget()).toEqual(value);
+    expect(await api.getFinanceBudget("plan/id &")).toEqual(value);
+    expect(fetch.mock.calls.map(([url]) => url)).toEqual([
+      "https://example.test/v1/finances/budget-plans",
+      "https://example.test/v1/finances/budget-plans?planId=plan%2Fid%20%26",
+    ]);
+  });
+});

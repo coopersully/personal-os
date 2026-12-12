@@ -1,24 +1,11 @@
 import { registerSW } from "virtual:pwa-register";
-import { MutationCache, QueryCache, QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { StrictMode } from "react";
-import { createRoot } from "react-dom/client";
-import { BrowserRouter } from "react-router-dom";
-import "@fontsource-variable/geist";
-import { App } from "./app.js";
-import { MotionProvider } from "./components/motion-provider.js";
-import { notifyError } from "./lib/error-notification.js";
-import "./styles.css";
+import { probeSession } from "@personal-os/api-client/session";
+import { isLandingRequest } from "./public-entry.js";
+import { isDesktopShell, prepareWebDocument } from "./web-document.js";
 
-document.documentElement.classList.toggle("desktop", "__TAURI_INTERNALS__" in window);
-const systemTheme = window.matchMedia?.("(prefers-color-scheme: dark)").matches ? "dark" : "light";
-document.documentElement.classList.toggle("dark", systemTheme === "dark");
-document.documentElement.style.colorScheme = systemTheme;
+prepareWebDocument();
 
-if (import.meta.env.PROD && !("__TAURI_INTERNALS__" in window)) {
-  registerSW({ immediate: true });
-} else {
-  void clearDevelopmentPwaState();
-}
+if (!import.meta.env.PROD || isDesktopShell()) void clearDevelopmentPwaState();
 
 async function clearDevelopmentPwaState() {
   if ("serviceWorker" in navigator) {
@@ -32,29 +19,43 @@ async function clearDevelopmentPwaState() {
   }
 }
 
-const queryClient = new QueryClient({
-  mutationCache: new MutationCache({
-    onError: (error, _variables, _context, mutation) => {
-      if (!mutation.options.onError) notifyError(error);
-    },
-  }),
-  queryCache: new QueryCache({ onError: notifyError }),
-  defaultOptions: {
-    queries: { refetchOnWindowFocus: true, retry: false, staleTime: 15_000 },
-  },
-});
-
 const root = document.getElementById("root");
 if (!root) throw new Error("The application root is missing.");
 
-createRoot(root).render(
-  <StrictMode>
-    <MotionProvider>
-      <QueryClientProvider client={queryClient}>
-        <BrowserRouter>
-          <App />
-        </BrowserRouter>
-      </QueryClientProvider>
-    </MotionProvider>
-  </StrictMode>,
-);
+// A visitor the API confirms has no session gets the landing page alone at the site root. The
+// signed-in application, most of the bundle, loads in every other case, including when the
+// session check fails or times out. Only the application registers the service worker, whose
+// precache holds every application chunk, so a landing visitor never downloads the app.
+async function start(container: HTMLElement) {
+  if (
+    isLandingRequest(window.location, isDesktopShell()) &&
+    (await probeSession(import.meta.env.VITE_API_BASE_URL || window.location.origin)) === "absent"
+  ) {
+    const { mountLanding } = await import("./features/public-site/landing-entry.js");
+    mountLanding(container);
+    return;
+  }
+  if (import.meta.env.PROD && !isDesktopShell()) registerSW({ immediate: true });
+  const { mountApp } = await import("./app-entry.js");
+  mountApp(container);
+}
+
+// The desktop shell never shows the landing page, so its prerendered markup must not sit on
+// screen while the application chunk loads.
+if (isDesktopShell()) root.replaceChildren();
+
+start(root).catch((error: unknown) => {
+  // A chunk can fail to load after a deploy or on a poor connection. Say so and offer a reload.
+  console.error("nohmi could not start.", error);
+  const message = document.createElement("p");
+  message.setAttribute("role", "alert");
+  message.style.cssText = "margin:4rem auto;max-width:24rem;padding:0 1.5rem;text-align:center";
+  message.append("nohmi could not load. ");
+  const reload = document.createElement("button");
+  reload.type = "button";
+  reload.textContent = "Reload the page";
+  reload.style.cssText = "font:inherit;text-decoration:underline;cursor:pointer";
+  reload.addEventListener("click", () => window.location.reload());
+  message.append(reload);
+  root.replaceChildren(message);
+});

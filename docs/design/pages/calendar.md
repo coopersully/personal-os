@@ -5,6 +5,38 @@
 See when commitments occur across the selected calendars, then open or place an
 event without losing the shape of the day.
 
+Calendar stays bounded to the viewport across all view modes. When narrow app chrome grows taller,
+the calendar takes the remaining height and scrolls its own timeline rather than extending the page.
+
+## Axis layout contract
+
+Calendar has two wayfinding axes: the top date/all-day rail and the leading time rail.
+All axis surfaces use `--calendar-axis-background`, mapped to the default page `--background`,
+in every view and theme. Mark axis elements with `data-calendar-axis="top"`,
+`"left"`, or `"corner"`; the shared CSS rule owns their background. Do not apply
+weekday alternation, gradients, or event colors to these surfaces. The current-day
+Week header is the explicit exception: it shares `--calendar-today-background`
+with its timeline column. Month uses that same tint for today’s date cell; Day
+remains neutral, including its all-day lane.
+Today's date button can still indicate the current date.
+
+| View | Top rail | Leading rail | Alignment |
+| --- | --- | --- | --- |
+| Day | Inline all-day bar | `TimeAxis` | Both use `--calendar-time-gutter-width` |
+| Week | Weekday/date cells and All Day corner | `TimeAxis` | Header and timeline share the gutter token and day-column template |
+| Month | Inline weekday bar | None: month has no time scale | Seven equal columns align with the date grid |
+
+Keep spatial secondary bars inline with their view, not in the shell's secondary
+outlet. Week's header stays vertically pinned, and the time gutter plus both corner
+cells stay pinned to the leading edge during horizontal scrolling. Its all-day event
+lanes belong to the day columns: their fades remain below the date rail and never
+paint the time gutter. This separation preserves grid context without coloring the axes.
+
+Implementation: `DayCalendarView`, `WeekCalendarView`, `MonthCalendarView`, and `TimeAxis` in
+`apps/web/src/app.tsx`; shared axis tokens and `[data-calendar-axis]` rules in
+`apps/web/src/styles.css`. When adding a view, identify its axes, apply these markers,
+and verify matching computed backgrounds and column alignment in both themes.
+
 ## Composition
 
 - Calendar is the one full-screen workspace and does not render the contextual
@@ -17,7 +49,7 @@ event without losing the shape of the day.
   layout outlet, preserving horizontal alignment with the spatial grid.
 - The week secondary bar expands only for real all-day material and meets the
   timeline without a decorative divider.
-- All-day events use compact rounded notched bars. A multi-day event is one
+- All-day events use compact rounded event bars. A multi-day event is one
   continuous bar spanning its occupied day columns, while overlapping events
   stack into separate all-day lanes. Each all-day control retains at least a
   24 px target with spacing between adjacent lanes. Provider date-only events
@@ -50,8 +82,10 @@ event without losing the shape of the day.
   while the date grid scrolls. These are wayfinding anchors, not optional
   decoration.
 - The app-frame controls keep Day/Week/Month, Today, period back/forward, and
-  the synced-calendar disclosure in that order. The disclosure shows account
-  avatars with an `X of X calendars` label and uses switches for visibility.
+  the synced-calendar disclosure in that order. The disclosure uses the shared account icon/count trigger
+  with an accessible `X of X calendars` label and uses switches for visibility.
+  At widths of 600 px or less, Today and Previous/Next period commands move
+  into the Calendar view menu after the view choices, keeping the app bar compact.
 - Timeline columns carry 15-minute rules with an hour/half-hour/quarter-hour
   weight hierarchy. Half-hour labels in the gutter make the hierarchy readable
   without counting subdivisions. At scroll-top, the midnight label remains
@@ -59,22 +93,12 @@ event without losing the shape of the day.
   standard border token, with half- and quarter-hour marks progressively more
   subdued. Rules remain behind events, drag previews, and the current-time
   marker.
-- Overlapping timed events remain in their time geometry at rest and divide the
-  available day width into equal side-by-side lanes. A quiet numbered push-pin
-  control appears to pierce the grouped cards; its visual head is smaller than
-  its accessible hit target, and the pin is drawn from the control surface
-  itself rather than using an icon. Hover,
-  event focus, or that control
-  spreads the existing event cards around the cluster centre on a circular
-  path, beginning from the left and right sides. A restrained fan rotation
-  reinforces the circular arrangement. Cards retain their normal
-  shape, content, and independent click target; a short pointer-exit grace
-  period bridges the animated gap without placing an intercepting hit area over
-  neighbouring events. Orbit geometry remains inside the start and end of the
-  day, and the pinned navigation stays above spread cards.
-  The control also supports touch, and Escape collapses the chooser.
+- Overlapping timed events divide their day column into equal side-by-side lanes,
+  including transitive overlap groups. Reuse a free lane when an event ends exactly
+  as another starts. Preserve event time/duration and accessible individual targets;
+  there is no stacked/spread interaction.
 - Vertical day separation remains visible. Horizontal rules communicate time,
-  not card boundaries. Week headers and timelines alternate between two subtle
+  not card boundaries. Week timelines alternate between two subtle
   neutral row-style surfaces so adjacent days read as distinct tiles. Today
   overrides that alternation with a restrained tint from the current-time
   accent.
@@ -86,14 +110,12 @@ event without losing the shape of the day.
   into the scrolling timeline so content recedes without a hard edge. The fade
   remains translucent and paints behind header and all-day material; navigation
   content itself stays fully opaque and sharp.
-- A bottom-centred floating pill owns date jump, search, and event creation.
-  Its complete resting surface uses the primary button treatment, with all
-  three actions inheriting its foreground. Each action transforms the pill in
-  place. Search moves to screen centre,
-  focuses immediately, searches a bounded event range plus dates, and supports
-  direct relative-date phrases such as `last Christmas`. Creation exposes the
+- A bottom-right floating pill owns date jump and event creation at every
+  viewport width. Search stays in the top navigation. Its resting surface uses
+  the shared translucent navigation treatment, with both actions inheriting its
+  foreground. Each action transforms the pill in place. Creation exposes the
   standard event fields without launching a second surface.
-- The pill and its date, search, create, and event-detail states share one
+- The pill and its date, create, and event-detail states share one
   persistent Motion layout surface. Bounds morph with a restrained spring while
   outgoing and incoming content only crossfade; they never run a competing
   positional transform. Exiting controls become inert, and the global
@@ -126,12 +148,12 @@ event without losing the shape of the day.
 - Optional location, conferencing, and related-link fields expand in place and
   dismiss back to their compact add actions. Time inputs expose editable hour
   and minute segments with an explicit meridiem. An untouched end follows start
-  changes at a one-hour duration; a manually chosen valid end is preserved, and
-  any end invalidated by a later start is repaired to one hour after that start.
+  changes at a saved default duration; a manually chosen valid end is preserved, and
+  any end invalidated by a later start is repaired using that saved duration.
 - Conferencing follows the selected calendar's real capabilities. Writable Google calendars can
   request a unique Google Meet conference from Google; every calendar can attach an existing Zoom,
   Teams, Webex, or other meeting URL. Provider-generated options are never shown as available when
-  Ilo does not hold that provider's host authority. Provider acceptance is not treated as link
+  nohmi does not hold that provider's host authority. Provider acceptance is not treated as link
   completion: pending generation and provider failure remain explicit in the returned event and
   produce visible, non-blocking feedback.
 
@@ -144,7 +166,7 @@ event without losing the shape of the day.
 - Current-time, selection, event, and drag states remain visually dominant over
   the quarter-hour grid. Dragging a writable event visibly lifts it and the
   drop preview advances only in 15-minute increments. Pointer range creation
-  cancels with Escape. A keyboard user can start a one-hour range, adjust its
+  cancels with Escape. A keyboard user can start a range using the saved default duration, adjust its
   end in 15-minute increments, and commit it into the same inline composer.
 - Day, week, and month views retain an explicit app-frame date-range heading
   at every scroll position. The Today control remains a standard action, not a
@@ -154,7 +176,7 @@ event without losing the shape of the day.
   At compact widths the workspace identity becomes icon-only and the range
   uses a shorter equivalent label; neither becomes a second app-bar row.
 - A Calendar-enabled account that requires renewed authorization produces one warning callout with
-  a direct Connections link. Automatic retry and ilo-owned service repair remain non-destructive
+  a direct Connections link. Automatic retry and nohmi-owned service repair remain non-destructive
   freshness state and do not interrupt the calendar with credential advice.
 
 ## Schedule health review
@@ -190,7 +212,7 @@ immutable review, but neither the page nor its typed API changes events, invitat
 state, or user policy. Calendar judgment and versioned playbook policy remain in the domain/API.
 There is no MCP change and no external client automation; MCP remains a stateless intent surface.
 
-This is not the complete Calendar Ilo target. Durable maintenance runs and recovery,
+This is not the complete Calendar nohmi target. Durable maintenance runs and recovery,
 `maintain_calendar`, MCP wiring, bounded questions and one-off decisions, explicitly approved
 reusable rules, rule-authorized Calendar actions, collaboration stewardship, and travel routing
 remain deferred. Live travel feasibility stays unknown until a separately approved routing
@@ -214,3 +236,45 @@ integration supplies current evidence.
   server-verified source ownership/revision and idempotency in a later integration.
 - Important and upcoming state uses linked shared attention items after a person confirms the
   commitment, rather than duplicating event records from an unverified preview.
+
+Day and Week both compose `CalendarAllDayEvents` with the same span layout algorithm,
+plain rounded event buttons, accessible date labels, and linked-calendar indicators. Day
+passes a single date; Week passes seven. Keep differences in column geometry, not
+in duplicate event renderers. Month uses its date-cell event list because all-day
+and timed events share that cell.
+
+Every Calendar view consumes the available viewport below the app bar, including
+narrow layouts. Floating controls overlay the calendar rather than reserving mobile
+dock padding. Month rows stretch equally to fill tall viewports, retain a minimum
+readable height, and scroll when that minimum exceeds the available height.
+
+Calendar uses the default page background across Day, Week, and Month. Hour rules,
+cell dividers, and the alternating `--calendar-tile-background` provide spatial
+structure. The same tile token drives Week columns and their all-day fades;
+Month uses it for dates outside the current month. Today remains a red tint over
+the page background in Week and Month.
+
+Floating action sizing, colors, and labels use the shared
+[floating workspace actions contract](../system.md#floating-workspace-actions).
+Workspace placement and opened-workflow behavior remain owned by this page.
+
+## Saved workspace defaults
+
+Week, month, and the date-jump picker use the saved Sunday/Monday week start. Hiding weekends still
+shows Monday through Friday. New timed events, keyboard creation, and repair of an invalid end time
+use the saved event duration (initially 60 minutes). Explicit selected intervals and existing event
+durations retain their meaning. Default destination, buffers, and busy-block privacy are
+edited through the existing versioned Calendar profile; action rules retain their approval gates.
+
+### Shared workspace header
+
+Calendar uses the shared title row for its date and selectable view phrase. The date remains visible at 320px. Search and account controls stay in the mobile utility row; spatial date axes remain with their grid. See [shared header rows](../system.md#shared-workspace-header-rows) for sizing and responsive placement.
+
+Today and Calendar share `TimelineAxis`, the minute-to-pixel scale, lane geometry,
+time formatting, and spatial event rendering. Today clips the grid to its remaining
+day; collapsed mode shows one timed event and all-day cards with the same styling.
+Calendar previous/next precede search on desktop; the phone view menu retains them.
+
+The floating Calendar actions sit at the bottom right at every viewport width and contain Choose date
+and Create event. Search belongs to the top navigation and is not repeated in that pill.
+Phone controls stay in the same bottom-right floating surface. Do not relocate create/date actions into the header or show a duplicate day/week/month dock; the selectable title phrase owns view switching.

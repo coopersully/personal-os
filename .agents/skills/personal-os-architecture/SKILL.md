@@ -5,10 +5,21 @@ description: Keep nohmi changes within the established personal-os monorepo boun
 
 # personal-os architecture
 
+Apply the repository [tracking lifecycle](../../../docs/engineering/work-context.md#mandatory-tracking-lifecycle)
+to assigned durable work; pure read-only use of this skill creates no tracking work.
+
 Treat `docs/architecture/0001-system-shape.md` as the system boundary and
 `docs/engineering/feature-ownership.md` as the path-ownership authority.
 For workspace stewardship, also read `docs/product/workspace-stewardship.md` and
 `docs/architecture/0004-workspace-stewardship.md`.
+
+## Choose the owner
+
+Trace an existing caller from its entry point to the module that makes the decision. Use the
+[placement guide](../../../docs/engineering/code-placement.md) to choose the narrowest owner.
+For an extraction, compare each caller's inputs, failure modes and side effects. Identify one
+caller that could regress and the test that would catch it. Promote a package only when its
+consumers need a separately testable public contract.
 
 ## Place work by responsibility
 
@@ -25,7 +36,7 @@ For workspace stewardship, also read `docs/product/workspace-stewardship.md` and
 - Put authenticated product behavior in `apps/api`.
 - Put typed HTTP calls in `packages/api-client`; web, MCP, and tests consume it.
 - Put page composition, query hooks, local view state, and feature-only
-  components in `apps/web/src/features/<domain>`.
+  components in the owning web or Expo feature. Check the [route matrix](../../../docs/engineering/expo-web-migration.md#browser-route-and-release-matrix) for browser changes.
 - Keep `apps/mcp` as a stateless adapter over the public API. Do not duplicate
   business rules there.
 - Keep `apps/*/src/app.*`, `apps/mcp/src/server.ts`, and shared registries thin;
@@ -75,7 +86,8 @@ For workspace stewardship, also read `docs/product/workspace-stewardship.md` and
 4. Add web and MCP surfaces only where the product requires them.
 5. For mutations, preserve source references, apply the declared policy level,
    and emit an append-only audit record with redacted before/after state.
-6. Cover the public behavior and run `pnpm verify` before handoff.
+6. Cover public behavior with focused checks, then obtain complete frozen-candidate verification
+   before merge under `docs/engineering/delivery-verification.md`. Reuse valid evidence.
 
 ## Respect ownership seams
 

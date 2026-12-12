@@ -10,7 +10,17 @@
 **/.terraform
 **/*.tfstate
 **/*.tfstate.*
-infra/backend.hcl
-infra/bootstrap/terraform.tfvars
-infra/terraform.tfvars
+**/backend.hcl
+**/*.tfvars
+**/*.tfvars.json
 .DS_Store
+
+**/.build
+.superpowers
+.context
+
+# Native development/build artifacts are not inputs to the web/API runtime.
+apps/mobile/ios
+apps/mobile/build
+apps/mobile/.expo
+**/.turbo

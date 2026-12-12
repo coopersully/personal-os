@@ -5,6 +5,7 @@ import {
   categorization,
   categoryGroup,
   categorySlug,
+  dateAfter,
   daysInCalendarMonth,
   decodeCandidateItemCursor,
   decodeTransactionCursor,
@@ -14,6 +15,7 @@ import {
   financeCsvImportErrorMessage,
   formatCurrency,
   isCardPayment,
+  isCreditCardPaymentMovement,
   isProviderTransfer,
   isRefundOrReversal,
   isRentMerchant,
@@ -149,10 +151,26 @@ describe("Finance service deterministic helpers", () => {
     expect(nextMonth("2026-12")).toBe("2027-01");
     expect(nextMonth("2026-01")).toBe("2026-02");
     expect(nextMonth("2026")).toBe("2026-01");
+    expect(nextMonth("")).toBe("1900-01");
+    expect(dateAfter("2026-08-19", 1.6)).toBe("2026-08-21");
     expect(daysInCalendarMonth("2028-02")).toBe(29);
     expect(daysInCalendarMonth("2026-02")).toBe(28);
     expect(daysInCalendarMonth("2026")).toBe(31);
+    expect(daysInCalendarMonth("")).toBe(31);
     expect(budgetPaceDates("week", "2026-08-19")).toHaveLength(7);
+    // 2026-08-19 is a Wednesday; a week starts on the person's check-in day.
+    expect(budgetPaceDates("week", "2026-08-19")[0]).toBe("2026-08-16");
+    expect(budgetPaceDates("week", "2026-08-19", 1)[0]).toBe("2026-08-17");
+    expect(budgetPaceDates("week", "2026-08-19", 3)).toEqual([
+      "2026-08-19",
+      "2026-08-20",
+      "2026-08-21",
+      "2026-08-22",
+      "2026-08-23",
+      "2026-08-24",
+      "2026-08-25",
+    ]);
+    expect(budgetPaceDates("week", "2026-08-19", 4)[0]).toBe("2026-08-13");
     expect(budgetPaceDates("month", "2026-02-11")).toHaveLength(28);
     expect(budgetPaceDates("year", "2026-08-19")).toHaveLength(365);
     expect(categorization("Trader Joe's")).toEqual({
@@ -220,6 +238,10 @@ describe("Finance service deterministic helpers", () => {
       Buffer.from('{"sortBy":"date","direction":"ascending","id":"x","value":1}').toString(
         "base64url",
       ),
+      Buffer.from('{"sortBy":"date","direction":"asc","id":1,"value":1}').toString("base64url"),
+      Buffer.from('{"sortBy":"date","direction":"asc","id":"x","value":null}').toString(
+        "base64url",
+      ),
     ]) {
       expect(() => decodeTransactionCursor(cursor)).toThrow("transaction cursor is invalid");
     }
@@ -230,6 +252,8 @@ describe("Finance service deterministic helpers", () => {
       ({ amount: 2500, category, direction, pending }) as never;
     expect(isRefundOrReversal(row("income", "Dining"))).toBe(true);
     expect(isRefundOrReversal(row("income", "INCOME"))).toBe(false);
+    expect(isRefundOrReversal(row("income", "Income"))).toBe(false);
+    expect(isRefundOrReversal(row("income", null))).toBe(true);
     expect(isRefundOrReversal(row("income", "OTHER"))).toBe(false);
     expect(isRefundOrReversal(row("income", "Transfers"))).toBe(false);
     expect(isRefundOrReversal(row("expense", "Dining"))).toBe(false);
@@ -237,7 +261,53 @@ describe("Finance service deterministic helpers", () => {
     expect(budgetImpact(row("expense", "Dining", true), true)).toBe(2500);
     expect(budgetImpact(row("income", "Dining"))).toBe(-2500);
     expect(budgetImpact(row("income", "INCOME"))).toBe(0);
+    expect(budgetImpact(row("income", "Income"))).toBe(0);
     expect(budgetImpact(row("income", "Transfers"))).toBe(0);
     expect(budgetImpact(row("expense", "Dining"))).toBe(2500);
+  });
+
+  it("excludes a linked card's payment legs unless a decision names a real purchase", () => {
+    const cardPayment = "LOAN_PAYMENTS_CREDIT_CARD_PAYMENT";
+    const row = (
+      direction: "expense" | "income",
+      providerCategoryDetailed: string | null,
+      categorySource: string | null = "provider",
+      category = "LOAN_PAYMENTS",
+    ) =>
+      ({
+        amount: 302_060,
+        category,
+        categorySource,
+        direction,
+        pending: false,
+        providerCategoryDetailed,
+      }) as never;
+    expect(budgetImpact(row("expense", cardPayment), false, true)).toBe(0);
+    expect(budgetImpact(row("income", cardPayment), false, true)).toBe(0);
+    // Without a linked card the purchases are unseen, so the payment still counts.
+    expect(budgetImpact(row("expense", cardPayment))).toBe(302_060);
+    expect(budgetImpact(row("expense", cardPayment), false, false)).toBe(302_060);
+    expect(budgetImpact(row("expense", "LOAN_PAYMENTS_STUDENT_LOAN_PAYMENT"), false, true)).toBe(
+      302_060,
+    );
+    expect(budgetImpact(row("expense", null), false, true)).toBe(302_060);
+    for (const source of ["user", "agent", "rule"]) {
+      // A decision that names a purchase overrides the provider label.
+      expect(budgetImpact(row("expense", cardPayment, source, "Therapy"), false, true)).toBe(
+        302_060,
+      );
+      // Confirming the payment or calling it a transfer keeps it out of spending.
+      expect(budgetImpact(row("expense", cardPayment, source), false, true)).toBe(0);
+      expect(budgetImpact(row("expense", cardPayment, source, "Transfers"), false, true)).toBe(0);
+    }
+    // Clearing the category names no purchase, so the payment stays excluded.
+    expect(
+      isCreditCardPaymentMovement(
+        { category: null, categorySource: "user", providerCategoryDetailed: cardPayment },
+        true,
+      ),
+    ).toBe(true);
+    expect(isCreditCardPaymentMovement(row("expense", cardPayment), true)).toBe(true);
+    expect(isCreditCardPaymentMovement(row("expense", cardPayment), false)).toBe(false);
   });
 });

@@ -81,7 +81,7 @@ person, hide uncertainty, or narrate ordinary interface mechanics.
 
 ### Voice rules
 
-- Use sentence case, direct verbs, concrete nouns, and short clauses.
+- Lead with the decision, action or confirmed result. Cut words that repeat the screen. Preserve the spelling of user content and editable values.
 - Address the person as “you” only when it makes the consequence clearer. Avoid
   repeated second-person phrasing in labels and navigation.
 - Name the object and outcome: **Save budget**, **Reconnect calendar**, **Move 3
@@ -124,10 +124,9 @@ unrelated tools.
   or interaction feedback. A border must communicate a control, ordered row,
   modal/sheet edge, or semantic state boundary; adjoining regions do not earn
   a border merely because they meet.
-- Empty states are the deliberate absence-boundary exception: their container
-  has no background fill and uses one quiet, widely spaced dashed semantic border. The dashed
-  treatment belongs only to absent material, including reflective empty-state
-  quotes, and never decorates populated cards or ordinary page sections.
+- Empty states use the shared centered icon and concise copy on a transparent,
+  borderless surface. Absence never needs a dashed box nested inside a card;
+  loading and failed reads remain distinct states.
 - Icons come from one pack, reicon, reached through the shared registry. Its
   Outline and Filled weights are the vocabulary for active state; a second pack
   is never the answer to a glyph that is missing or reads wrong.
@@ -137,7 +136,7 @@ unrelated tools.
 - Light and dark themes carry the same roles and reading hierarchy. A feature
   consumes semantic roles and never chooses a raw color for one theme.
 - Calendar, Tasks, Mail, and Finances are first-class workspaces with clear,
-  high-chroma identity palettes. Their color is confined to the shared framed workspace
+  high-chroma identity palettes. Their color is confined to the shared solid workspace
   icon and related identity marks; it does not recolor a page, replace status,
   or compete with content hierarchy. Other features do not invent accents.
 
@@ -146,7 +145,7 @@ unrelated tools.
 - Treat Calendar, Tasks, Mail, and Finances as sub-apps inside nohmi. Each has one
   established glyph, label, route, and light/dark palette in the shared
   workspace identity registry.
-- Use the framed `WorkspaceIcon` whenever the whole workspace is represented:
+- Use the solid `WorkspaceIcon` whenever the whole workspace is represented:
   the workspace switcher, primary navigation, onboarding workspace choice, and
   Agent Access product setup. Use ordinary unframed icons for actions, views,
   records, providers, and destinations inside a workspace.
@@ -156,17 +155,20 @@ unrelated tools.
   must remain immediately distinguishable at peripheral glance in both themes;
   muddy, gray-shifted variants are not a calmer substitute for workspace identity.
 - Today is nohmi's neutral daily workspace. It owns only the current-day operating
-  surface while summarizing the other workspaces. Goals, Motives, Reviews, and
-  Activity are personal account utilities in Settings. Reminders belong within
+  surface while summarizing the other workspaces. Goals, Motives, and Activity are personal
+  account utilities in Settings. [Reviews](pages/reviews.md) is a workspace-scoped dialog/drawer,
+  reached from workspace alerts, Settings headers, or workspace search. Reminders belong within
   Tasks and do not receive a separate workspace palette.
 - The only workspace identities are Today, Calendar, Tasks, Mail, and Finances.
   Account utilities (profile, setup, connections, security, connected agents, and workspace
-  access, goals, motives, reviews, and activity) are full-page utilities, never a sixth workspace.
+  access, goals, motives, and activity) are full-page utilities, never a sixth workspace.
 
 ### Typography
 
-- Plus Jakarta Sans is the interface voice. Its approachable geometry should
-  remain readable and quiet at application density.
+- The platform system face is the interface voice on native screens, and Geist is
+  the interface voice on the web. Both remain readable and quiet at application
+  density. Serif display type belongs to the website and campaigns only; see the
+  [brand kit](brand-kit.md).
 - DM Mono is functional notation for compact time, date, count, identifier, or
   source metadata. It is not a decorative display face.
 - Hierarchy comes from role, size, weight, line height, and space together. Do
@@ -198,17 +200,12 @@ unrelated tools.
 ### Product mark and name
 
 - Write the product name as lower-case **nohmi** in product prose and the wordmark.
-- The lowercase text wordmark is primary. Use the compact `n` mark for app icons
-  and constrained navigation, following the current brand foundation in
-  [`system.md`](system.md#brand-foundation). The previous provisional
-  `SideProfile` mark is retired. Do not introduce a new glyph or regenerate
-  artwork as part of a hostname or packaging-name change.
-- `apps/web/public/icon.svg` and `icon-maskable.svg` are the authored masters.
-  Every raster form — web, PWA, and the desktop `.icns`/`.ico` sets — is
-  regenerated from them by `node scripts/generate-app-mark.mjs`. Never hand-edit
-  a generated PNG.
-- In-product, compose `LogoMark` rather than repeating the frame markup; the
-  `.logo-mark` class owns the frame.
+- The lowercase wordmark is primary. The compact app mark is a white Baskervville Italic n on a gently shaded graphite tile.
+  Follow the [brand kit](brand-kit.md) for artwork and placement.
+- `apps/web/public/icon.svg` is the rounded master and `icon-maskable.svg` is its full-bleed
+  counterpart for platform masking. Regenerate the web, PWA, Expo and Tauri raster assets with
+  `node scripts/generate-app-mark.mjs`.
+- In-product, use the shared brand components to display the same SVG at the appropriate size.
 - No illustration or photography language is established yet. Add one only
   from a real communication need and document its relationship to the quiet,
   material product character.
@@ -243,3 +240,7 @@ Before approving a visible change, ask:
   supports platform-agnostic, named design decisions and aliases. nohmi currently
   implements semantic CSS variables; adopting a token interchange file is a
   future tooling decision, not a prerequisite for sound token ownership.
+
+Workspace identity icons use white glyphs on fully saturated solid fills, without a border or extra frame. Selection remains owned by the surrounding control.
+
+Solid workspace icons use dedicated fill tokens and a stable near-white foreground. Keep the existing per-theme accent tokens for unframed glyphs on neutral surfaces. Both foreground/background roles retain 4.5:1 minimum contrast in light and dark modes; a fill palette does not replace readable inline accents.

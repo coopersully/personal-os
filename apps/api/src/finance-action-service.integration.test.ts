@@ -1,12 +1,14 @@
 import { resolve } from "node:path";
 import {
+  accessTokens,
   auditEvents,
   createDatabaseClient,
   domainProfiles,
+  executionPolicySettings,
   financeAccounts,
   financeAgentActionReviews,
   financeAlerts,
-  financeAutomationSettings,
+  financeBudgetPlans,
   financeBudgets,
   financeCategories,
   financeCategoryRules,
@@ -33,6 +35,7 @@ import {
 } from "@personal-os/domain";
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import { and, desc, eq, inArray } from "drizzle-orm";
+import { financeCandidateEffectKey } from "./finance/candidate-effect-receipt.js";
 import { financeCandidateActionFingerprint } from "./finance-action-identity.js";
 import type { SupportedActionKind } from "./finance-action-service.js";
 import { createFinanceActionService } from "./finance-action-service.js";
@@ -96,8 +99,9 @@ async function settleWithoutDeadlock(operations: Promise<unknown>[]) {
 async function waitForAdvisoryLockWaiters(
   pool: ReturnType<typeof createDatabaseClient>["pool"],
   minimum = 1,
+  timeoutMs = 5_000,
 ) {
-  const deadline = Date.now() + 5_000;
+  const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
     const result = await pool.query<{ count: string }>(
       "SELECT count(*)::text AS count FROM pg_stat_activity WHERE datname = current_database() AND wait_event = 'advisory'",
@@ -108,12 +112,12 @@ async function waitForAdvisoryLockWaiters(
   throw new Error(`Expected ${minimum} reimbursement topology lock waiter(s).`);
 }
 
-function createStatementTimedDatabase(connectionUri: string) {
+function createStatementTimedDatabase(connectionUri: string, statementTimeoutMs = 5_000) {
   const url = new URL(connectionUri);
   // Every writer session gets a server-side ceiling as well as the test's
   // client-side completion assertion, so a reversed lock order cannot hang
   // this suite indefinitely.
-  url.searchParams.set("options", "-c statement_timeout=5000");
+  url.searchParams.set("options", `-c statement_timeout=${statementTimeoutMs}`);
   return createDatabaseClient(url.toString());
 }
 
@@ -397,9 +401,24 @@ describe.sequential("finance action service", () => {
     await container.stop();
   });
 
+  async function executionAgent(ownerId: string): Promise<Principal> {
+    const [grant] = await database.db
+      .insert(accessTokens)
+      .values({
+        userId: ownerId,
+        name: "Budget authority test",
+        tokenHash: crypto.randomUUID(),
+        scopes: ["finances:read", "finances:write", "finances:execute"],
+      })
+      .returning();
+    if (!grant) throw new Error("Missing execution grant.");
+    return { ...agent(ownerId, grant.id), scopes: new Set(grant.scopes) };
+  }
+
   async function createSettlementFixture(options: {
     bypass: boolean;
     includeQuestion?: boolean;
+    categoryBudget?: boolean;
     itemCount?: number;
     label: string;
   }) {
@@ -414,7 +433,7 @@ describe.sequential("finance action service", () => {
       .returning();
     if (!owner) throw new Error("Settlement fixture user was not created.");
     const ownerId = owner.id;
-    await database.db.insert(financeAutomationSettings).values({
+    await database.db.insert(executionPolicySettings).values({
       reviewBypassEnabled: options.bypass,
       userId: ownerId,
     });
@@ -524,6 +543,18 @@ describe.sequential("finance action service", () => {
         },
       ],
     });
+    const [categoryBudget] = options.categoryBudget
+      ? await database.db
+          .insert(financeBudgets)
+          .values({
+            userId: ownerId,
+            category: category.name,
+            month: "2026-08",
+            limit: 100,
+            updatedAt: now,
+          })
+          .returning()
+      : [];
     const drafts =
       options.itemCount && options.itemCount > 3
         ? await Promise.all(
@@ -552,15 +583,23 @@ describe.sequential("finance action service", () => {
             ),
             await actions.prepareMaintenanceCandidateDraft(
               "budget_plan",
-              {
-                allocations: [{ categoryId: category.id, limit: 75 }],
-                assumptions: [],
-                goalIds: [],
-                month: "2026-08",
-                rationale: "Settlement budget evidence.",
-                replace: true,
-                scenarioFingerprint: null,
-              },
+              categoryBudget
+                ? {
+                    budgetId: categoryBudget.id,
+                    expectedBudgetUpdatedAt: categoryBudget.updatedAt.toISOString(),
+                    category: category.name,
+                    month: "2026-08",
+                    limit: 75,
+                  }
+                : {
+                    allocations: [{ categoryId: category.id, limit: 75 }],
+                    assumptions: [],
+                    goalIds: [],
+                    month: "2026-08",
+                    rationale: "Settlement budget evidence.",
+                    replace: true,
+                    scenarioFingerprint: null,
+                  },
               ownerId,
             ),
           ];
@@ -934,6 +973,45 @@ describe.sequential("finance action service", () => {
           ),
         ),
     ).toEqual(Array.from({ length: 101 }, () => ({ categoryId: null })));
+    await expect(
+      fixture.actions.dismiss(first.review.id, {
+        principal: user(fixture.ownerId),
+        requestId: "settlement-review-dismiss",
+      }),
+    ).resolves.toMatchObject({ status: "dismissed" });
+    await expect(
+      database.db
+        .select({ state: financeMaintenanceCandidates.state })
+        .from(financeMaintenanceCandidates)
+        .where(eq(financeMaintenanceCandidates.id, fixture.candidate.id)),
+    ).resolves.toEqual([{ state: "superseded" }]);
+    await expect(
+      database.db
+        .select({
+          lastSafeError: workspaceMaintenanceRuns.lastSafeError,
+          status: workspaceMaintenanceRuns.status,
+        })
+        .from(workspaceMaintenanceRuns)
+        .where(eq(workspaceMaintenanceRuns.id, fixture.run.id)),
+    ).resolves.toEqual([
+      {
+        lastSafeError: expect.objectContaining({
+          code: "finance_maintenance_review_dismissed",
+        }),
+        status: "failed_terminal",
+      },
+    ]);
+    await expect(
+      database.db
+        .insert(workspaceMaintenanceRuns)
+        .values({
+          domain: "finances",
+          rulebookVersion: "test-v1",
+          scope: { type: "all_outstanding" },
+          userId: fixture.ownerId,
+        })
+        .returning({ id: workspaceMaintenanceRuns.id }),
+    ).resolves.toHaveLength(1);
   });
 
   it("commits a human-approved maintenance turn once and requeues the same run", async () => {
@@ -972,6 +1050,20 @@ describe.sequential("finance action service", () => {
         requestId: "settlement-human-repeat",
       }),
     ).resolves.toMatchObject({ status: "applied" });
+    expect(
+      await database.db.query.auditEvents.findMany({
+        where: eq(auditEvents.entityId, queued.review.id),
+      }),
+    ).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          action: "finance.action_review_approved",
+          actorType: "user",
+          actorId: fixture.ownerId,
+          requestId: "settlement-human-approve",
+        }),
+      ]),
+    );
     await expect(
       fixture.actions.settleFinanceMaintenanceCandidate(
         fixture.candidate.id,
@@ -1011,32 +1103,146 @@ describe.sequential("finance action service", () => {
     ]);
   });
 
-  it("commits the same real candidate directly when review bypass is enabled", async () => {
-    const fixture = await createSettlementFixture({ bypass: true, label: "Direct settlement" });
-    const [transaction] = fixture.transactions;
-    if (!transaction) throw new Error("Settlement fixture has no transaction.");
+  it("keeps a maintenance review pending when its dismissal lineage is incomplete or stale", async () => {
+    const fixture = await createSettlementFixture({ bypass: false, label: "Dismissal lineage" });
+    const queued = await fixture.actions.settleFinanceMaintenanceCandidate(
+      fixture.candidate.id,
+      fixture.candidate.revision,
+      { principal: agent(fixture.ownerId), requestId: "dismissal-lineage-queue" },
+    );
+    if (queued.status !== "pending_review") throw new Error("Expected a maintenance review.");
+    const [stored] = await database.db
+      .select({ privatePayload: financeAgentActionReviews.privatePayload })
+      .from(financeAgentActionReviews)
+      .where(eq(financeAgentActionReviews.id, queued.review.id));
+    if (!stored) throw new Error("Expected the maintenance review payload.");
+
+    await database.db
+      .update(financeAgentActionReviews)
+      .set({ privatePayload: { candidateId: fixture.candidate.id } })
+      .where(eq(financeAgentActionReviews.id, queued.review.id));
+    await expect(
+      fixture.actions.dismiss(queued.review.id, {
+        principal: user(fixture.ownerId),
+        requestId: "dismissal-lineage-incomplete",
+      }),
+    ).rejects.toMatchObject({ code: "conflict" });
+
+    await database.db
+      .update(financeAgentActionReviews)
+      .set({ privatePayload: stored.privatePayload })
+      .where(eq(financeAgentActionReviews.id, queued.review.id));
+    await database.db
+      .update(workspaceMaintenanceRuns)
+      .set({ status: "failed_terminal" })
+      .where(eq(workspaceMaintenanceRuns.id, fixture.run.id));
+    await expect(
+      fixture.actions.dismiss(queued.review.id, {
+        principal: user(fixture.ownerId),
+        requestId: "dismissal-lineage-stale-run",
+      }),
+    ).rejects.toMatchObject({ code: "conflict" });
+    await expect(
+      database.db
+        .select({ state: financeMaintenanceCandidates.state })
+        .from(financeMaintenanceCandidates)
+        .where(eq(financeMaintenanceCandidates.id, fixture.candidate.id)),
+    ).resolves.toEqual([{ state: "awaiting_approval" }]);
+    await expect(
+      database.db
+        .select({ status: financeAgentActionReviews.status })
+        .from(financeAgentActionReviews)
+        .where(eq(financeAgentActionReviews.id, queued.review.id)),
+    ).resolves.toEqual([{ status: "pending" }]);
+  });
+
+  it("queues a budget maintenance candidate without bypass and preserves human approval under agent execution", async () => {
+    const fixture = await createSettlementFixture({
+      bypass: false,
+      label: "Budget authority settlement",
+    });
+    const queued = await fixture.actions.settleFinanceMaintenanceCandidate(
+      fixture.candidate.id,
+      fixture.candidate.revision,
+      { principal: agent(fixture.ownerId), requestId: "budget-authority-queue" },
+    );
+    if (queued.status !== "pending_review") throw new Error("Budget changes require a review.");
+    expect(
+      await database.db.query.financeBudgets.findMany({
+        where: eq(financeBudgets.userId, fixture.ownerId),
+      }),
+    ).toEqual([]);
+    await expect(
+      fixture.actions.approve(queued.review.id, {
+        principal: await executionAgent(fixture.ownerId),
+        requestId: "budget-authority-agent-approval",
+      }),
+    ).rejects.toMatchObject({ code: "forbidden" });
+    await expect(
+      fixture.actions.approve(queued.review.id, {
+        principal: user(fixture.ownerId),
+        requestId: "budget-authority-human-approval",
+      }),
+    ).resolves.toMatchObject({ status: "applied" });
+    const effect = await database.db.query.financeMutationRecords.findFirst({
+      where: eq(
+        financeMutationRecords.idempotencyKey,
+        financeCandidateEffectKey(fixture.candidate.id, fixture.candidate.revision),
+      ),
+    });
+    if (!effect) throw new Error("Missing canonical candidate effect receipt.");
+    const audits = await database.db.query.auditEvents.findMany({
+      where: eq(auditEvents.requestId, `finance-candidate-effect:${effect.id}`),
+    });
+    expect(audits).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          action: "finance.budget_plan_set",
+          actorType: "agent",
+          after: expect.objectContaining({
+            approvedByActorType: "user",
+            approvedByActorId: fixture.ownerId,
+            reviewId: queued.review.id,
+          }),
+        }),
+      ]),
+    );
+  });
+
+  it("commits complete budget maintenance under bypass with honest agent approval provenance", async () => {
+    const fixture = await createSettlementFixture({
+      bypass: true,
+      label: "Bypassed budget maintenance",
+    });
+    const principal = await executionAgent(fixture.ownerId);
     await expect(
       fixture.actions.settleFinanceMaintenanceCandidate(
         fixture.candidate.id,
         fixture.candidate.revision,
-        {
-          principal: agent(fixture.ownerId),
-          requestId: "settlement-direct",
-        },
+        { principal, requestId: "bypass-budget-maintenance" },
       ),
     ).resolves.toMatchObject({ status: "committed" });
-    await expect(
-      database.db
-        .select({ categoryId: financeTransactions.categoryId })
-        .from(financeTransactions)
-        .where(eq(financeTransactions.id, transaction.id)),
-    ).resolves.toEqual([{ categoryId: fixture.category.id }]);
-    await expect(
-      database.db
-        .select({ id: financeAgentActionReviews.id })
-        .from(financeAgentActionReviews)
-        .where(eq(financeAgentActionReviews.maintenanceRunId, fixture.run.id)),
-    ).resolves.toEqual([]);
+    const budgets = await database.db
+      .select()
+      .from(financeBudgets)
+      .where(eq(financeBudgets.userId, fixture.ownerId));
+    expect(budgets.length).toBeGreaterThan(0);
+    const audits = await database.db.query.auditEvents.findMany({
+      where: eq(auditEvents.userId, fixture.ownerId),
+    });
+    expect(audits).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          action: "finance.budget_plan_set",
+          actorType: "agent",
+          after: expect.objectContaining({
+            approvalSource: "agent_self_approval",
+            approvedByActorId: principal.actorId,
+            approvedByActorType: "agent",
+          }),
+        }),
+      ]),
+    );
   });
 
   it("blocks unresolved candidate questions without changing canonical Finance records", async () => {
@@ -1137,14 +1343,62 @@ describe.sequential("finance action service", () => {
     ).resolves.toEqual([]);
   });
 
+  it("supersedes maintenance approval when a bound category budget changed", async () => {
+    const fixture = await createSettlementFixture({
+      bypass: false,
+      categoryBudget: true,
+      label: "Stale category maintenance",
+    });
+    const queued = await fixture.actions.settleFinanceMaintenanceCandidate(
+      fixture.candidate.id,
+      fixture.candidate.revision,
+      { principal: agent(fixture.ownerId), requestId: "category-maintenance-queue" },
+    );
+    if (queued.status !== "pending_review") throw new Error("Expected maintenance review.");
+    await database.db
+      .update(financeBudgets)
+      .set({ limit: 150, updatedAt: new Date(now.getTime() + 1000) })
+      .where(eq(financeBudgets.userId, fixture.ownerId));
+    await expect(
+      fixture.actions.approve(queued.review.id, {
+        principal: user(fixture.ownerId),
+        requestId: "category-maintenance-approve",
+      }),
+    ).rejects.toMatchObject({ code: "conflict" });
+    await expect(
+      database.db
+        .select({ state: financeMaintenanceCandidates.state })
+        .from(financeMaintenanceCandidates)
+        .where(eq(financeMaintenanceCandidates.id, fixture.candidate.id)),
+    ).resolves.toEqual([{ state: "superseded" }]);
+    await expect(
+      database.db
+        .select({ status: financeAgentActionReviews.status })
+        .from(financeAgentActionReviews)
+        .where(eq(financeAgentActionReviews.id, queued.review.id)),
+    ).resolves.toEqual([{ status: "superseded" }]);
+    await expect(
+      database.db
+        .select({ limit: financeBudgets.limit })
+        .from(financeBudgets)
+        .where(eq(financeBudgets.userId, fixture.ownerId)),
+    ).resolves.toEqual([{ limit: 150 }]);
+  });
+
   it("rolls back every candidate item when a later audit write fails and retries safely", async () => {
-    const fixture = await createSettlementFixture({ bypass: true, label: "Settlement rollback" });
+    const fixture = await createSettlementFixture({ bypass: false, label: "Settlement rollback" });
     const [transaction] = fixture.transactions;
     if (!transaction) throw new Error("Settlement fixture has no transaction.");
+    const queued = await fixture.actions.settleFinanceMaintenanceCandidate(
+      fixture.candidate.id,
+      fixture.candidate.revision,
+      { principal: agent(fixture.ownerId), requestId: "rollback-queue" },
+    );
+    if (queued.status !== "pending_review") throw new Error("Expected budget approval review.");
     await database.pool.query(`
       CREATE OR REPLACE FUNCTION fail_second_settlement_audit() RETURNS trigger AS $$
       BEGIN
-        IF NEW.request_id = 'settlement-rollback' AND EXISTS (
+        IF NEW.user_id = '${fixture.ownerId}'::uuid AND NEW.request_id LIKE 'finance-candidate-effect:%' AND EXISTS (
           SELECT 1 FROM audit_events WHERE request_id = NEW.request_id
         ) THEN
           RAISE EXCEPTION 'forced later settlement audit failure';
@@ -1158,14 +1412,10 @@ describe.sequential("finance action service", () => {
     `);
     try {
       await expect(
-        fixture.actions.settleFinanceMaintenanceCandidate(
-          fixture.candidate.id,
-          fixture.candidate.revision,
-          {
-            principal: agent(fixture.ownerId),
-            requestId: "settlement-rollback",
-          },
-        ),
+        fixture.actions.approve(queued.review.id, {
+          principal: user(fixture.ownerId),
+          requestId: "settlement-rollback",
+        }),
       ).rejects.toThrow(/Failed query: insert into "audit_events"/);
     } finally {
       await database.pool.query("DROP TRIGGER fail_second_settlement_audit ON audit_events");
@@ -1182,27 +1432,23 @@ describe.sequential("finance action service", () => {
         .select({ state: financeMaintenanceCandidates.state })
         .from(financeMaintenanceCandidates)
         .where(eq(financeMaintenanceCandidates.id, fixture.candidate.id)),
-    ).resolves.toEqual([{ state: "challenged" }]);
+    ).resolves.toEqual([{ state: "awaiting_approval" }]);
     await expect(
-      fixture.actions.settleFinanceMaintenanceCandidate(
-        fixture.candidate.id,
-        fixture.candidate.revision,
-        {
-          principal: agent(fixture.ownerId),
-          requestId: "settlement-retry",
-        },
-      ),
-    ).resolves.toMatchObject({ status: "committed" });
+      fixture.actions.approve(queued.review.id, {
+        principal: user(fixture.ownerId),
+        requestId: "settlement-retry",
+      }),
+    ).resolves.toMatchObject({ status: "applied" });
   });
 
   it("queues prepared agent work when durable bypass is disabled, then applies the same action after it is enabled", async () => {
     // A regression that applies before queueing would make the first assertion fail.
     await database.db
-      .insert(financeAutomationSettings)
+      .insert(executionPolicySettings)
       .values({ reviewBypassEnabled: false, userId })
       .onConflictDoUpdate({
         set: { reviewBypassEnabled: false, updatedAt: now },
-        target: financeAutomationSettings.userId,
+        target: executionPolicySettings.userId,
       });
     const updateProfile = vi.fn(async () => ({ id: "profile-1", updatedAt: now.toISOString() }));
     const service = createFinanceActionService({
@@ -1226,11 +1472,11 @@ describe.sequential("finance action service", () => {
     ).resolves.toEqual([{ status: "pending" }]);
 
     await database.db
-      .insert(financeAutomationSettings)
+      .insert(executionPolicySettings)
       .values({ reviewBypassEnabled: true, userId })
       .onConflictDoUpdate({
         set: { reviewBypassEnabled: true, updatedAt: now },
-        target: financeAutomationSettings.userId,
+        target: executionPolicySettings.userId,
       });
     await expect(service.performDirect("profile", input, context)).resolves.toMatchObject({
       result: { id: "profile-1" },
@@ -1308,11 +1554,11 @@ describe.sequential("finance action service", () => {
       rationale: "Alex agreed to repay this share",
     } as const;
     await database.db
-      .insert(financeAutomationSettings)
+      .insert(executionPolicySettings)
       .values({ reviewBypassEnabled: false, userId })
       .onConflictDoUpdate({
         set: { reviewBypassEnabled: false, updatedAt: now },
-        target: financeAutomationSettings.userId,
+        target: executionPolicySettings.userId,
       });
     const queued = await actions.performDirect("reimbursement", input, {
       principal: agent(userId),
@@ -1362,9 +1608,9 @@ describe.sequential("finance action service", () => {
       }),
     ).resolves.toMatchObject({ result: { status: "expected" }, status: "applied" });
     await database.db
-      .update(financeAutomationSettings)
+      .update(executionPolicySettings)
       .set({ reviewBypassEnabled: true, updatedAt: now })
-      .where(eq(financeAutomationSettings.userId, userId));
+      .where(eq(executionPolicySettings.userId, userId));
     const appliedReimbursement = await actions.performDirect("reimbursement", input, {
       principal: agent(userId),
       requestId: "reimbursement-apply",
@@ -1422,9 +1668,9 @@ describe.sequential("finance action service", () => {
   it("locks a pending review so repeated human approval applies its prepared action once", async () => {
     // A regression that replays an applied review would call updateProfile twice.
     await database.db
-      .update(financeAutomationSettings)
+      .update(executionPolicySettings)
       .set({ reviewBypassEnabled: false, updatedAt: now })
-      .where(eq(financeAutomationSettings.userId, userId));
+      .where(eq(executionPolicySettings.userId, userId));
     const updateProfile = vi.fn(async () => ({ id: "profile-approved" }));
     const service = createFinanceActionService({
       db: database.db,
@@ -1462,9 +1708,9 @@ describe.sequential("finance action service", () => {
       now: () => now,
     });
     await database.db
-      .update(financeAutomationSettings)
+      .update(executionPolicySettings)
       .set({ reviewBypassEnabled: true, updatedAt: now })
-      .where(eq(financeAutomationSettings.userId, userId));
+      .where(eq(executionPolicySettings.userId, userId));
     await expect(
       service.performDirect(
         "profile",
@@ -1480,9 +1726,9 @@ describe.sequential("finance action service", () => {
     ).resolves.toEqual([]);
 
     await database.db
-      .update(financeAutomationSettings)
+      .update(executionPolicySettings)
       .set({ reviewBypassEnabled: false, updatedAt: now })
-      .where(eq(financeAutomationSettings.userId, userId));
+      .where(eq(executionPolicySettings.userId, userId));
     const queued = await service.performDirect(
       "profile",
       { effectiveDate: "2026-12-11", employer: "Approved profile" },
@@ -1570,9 +1816,9 @@ describe.sequential("finance action service", () => {
 
   it("holds the bypass settings lock until a bypassed agent action is applied", async () => {
     await database.db
-      .update(financeAutomationSettings)
+      .update(executionPolicySettings)
       .set({ reviewBypassEnabled: true, updatedAt: now })
-      .where(eq(financeAutomationSettings.userId, userId));
+      .where(eq(executionPolicySettings.userId, userId));
     let writerStarted!: () => void;
     let releaseWriter!: () => void;
     const started = new Promise<void>((resolve) => {
@@ -1599,9 +1845,9 @@ describe.sequential("finance action service", () => {
     );
     await started;
     const disabling = database.db
-      .update(financeAutomationSettings)
+      .update(executionPolicySettings)
       .set({ reviewBypassEnabled: false, updatedAt: now })
-      .where(eq(financeAutomationSettings.userId, userId));
+      .where(eq(executionPolicySettings.userId, userId));
     const disabledBeforeApply = await Promise.race([
       disabling.then(() => true),
       new Promise<boolean>((resolve) => setTimeout(() => resolve(false), 100)),
@@ -1622,9 +1868,9 @@ describe.sequential("finance action service", () => {
     // with a missing executor before the injected failure and cannot prove the
     // writer/review rollback boundary.
     await database.db
-      .update(financeAutomationSettings)
+      .update(executionPolicySettings)
       .set({ reviewBypassEnabled: false, updatedAt: now })
-      .where(eq(financeAutomationSettings.userId, userId));
+      .where(eq(executionPolicySettings.userId, userId));
     const updateProfile = vi.fn(async (_input, _context, executor) => {
       await executor.insert(financeProfiles).values({
         effectiveDate: "2026-08-19",
@@ -1791,11 +2037,11 @@ describe.sequential("finance action service", () => {
 
   it("audits approved refreshes redactively and rolls the audit back when review terminalization fails", async () => {
     await database.db
-      .insert(financeAutomationSettings)
+      .insert(executionPolicySettings)
       .values({ reviewBypassEnabled: false, userId })
       .onConflictDoUpdate({
         set: { reviewBypassEnabled: false, updatedAt: now },
-        target: financeAutomationSettings.userId,
+        target: executionPolicySettings.userId,
       });
     const service = createFinanceActionService({
       db: database.db,
@@ -1905,9 +2151,9 @@ describe.sequential("finance action service", () => {
 
   it("supersedes a stale prepared transaction instead of applying it on approval", async () => {
     await database.db
-      .update(financeAutomationSettings)
+      .update(executionPolicySettings)
       .set({ reviewBypassEnabled: false, updatedAt: now })
-      .where(eq(financeAutomationSettings.userId, userId));
+      .where(eq(executionPolicySettings.userId, userId));
     const [account] = await database.db
       .insert(financeAccounts)
       .values({
@@ -2044,9 +2290,9 @@ describe.sequential("finance action service", () => {
 
   it("orders account locks before pending transaction approval locks during account deletion", async () => {
     await database.db
-      .update(financeAutomationSettings)
+      .update(executionPolicySettings)
       .set({ reviewBypassEnabled: false, updatedAt: now })
-      .where(eq(financeAutomationSettings.userId, userId));
+      .where(eq(executionPolicySettings.userId, userId));
     const [account] = await database.db
       .insert(financeAccounts)
       .values({
@@ -2174,6 +2420,417 @@ describe.sequential("finance action service", () => {
     }
   });
 
+  it.each([
+    { actorType: "user", bypass: false, suppliedRevision: true },
+    { actorType: "agent", bypass: false, suppliedRevision: true },
+    { actorType: "agent", bypass: true, suppliedRevision: true },
+    { actorType: "user", bypass: false, suppliedRevision: false },
+    { actorType: "agent", bypass: false, suppliedRevision: false },
+    { actorType: "agent", bypass: true, suppliedRevision: false },
+  ] as const)("conflicts on a budget changed during direct revalidation ($actorType, bypass=$bypass, revision=$suppliedRevision)", async ({
+    actorType,
+    bypass,
+    suppliedRevision,
+  }) => {
+    const [owner] = await database.db
+      .insert(users)
+      .values({
+        email: `budget-race-${crypto.randomUUID()}@example.com`,
+        displayName: "Budget race",
+        passwordHash: "unused",
+        planningTimezone: "UTC",
+      })
+      .returning();
+    if (!owner) throw new Error("Owner fixture missing.");
+    await database.db.insert(executionPolicySettings).values({
+      userId: owner.id,
+      reviewBypassEnabled: bypass,
+    });
+    const [budget] = await database.db
+      .insert(financeBudgets)
+      .values({
+        userId: owner.id,
+        category: "Groceries",
+        month: "2026-08",
+        limit: 100,
+        updatedAt: now,
+      })
+      .returning();
+    if (!budget) throw new Error("Budget fixture missing.");
+    const finances = createFinanceService({ db: database.db, now: () => now });
+    const actions = createFinanceActionService({ db: database.db, finances, now: () => now });
+    const blocker = await database.pool.connect();
+    try {
+      await blocker.query("BEGIN");
+      await blocker.query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", [
+        `finance-budget-plan:${owner.id}:${budget.month}`,
+      ]);
+      const outcome = actions
+        .performDirect(
+          "budget_plan",
+          {
+            category: budget.category,
+            month: budget.month,
+            limit: 125,
+            ...(suppliedRevision
+              ? {
+                  budgetId: budget.id,
+                  expectedBudgetUpdatedAt: budget.updatedAt.toISOString(),
+                }
+              : {}),
+          },
+          {
+            principal: actorType === "user" ? user(owner.id) : agent(owner.id),
+            requestId: `budget-race-${crypto.randomUUID()}`,
+          },
+        )
+        .then(
+          (value) => ({ status: "resolved" as const, value }),
+          (error: unknown) => ({ status: "rejected" as const, error }),
+        );
+      // Initial preparation is complete; revalidation is blocked on the month lock.
+      await waitForLockWaiter(database.pool, "pg_advisory_xact_lock");
+      await database.db
+        .update(financeBudgets)
+        .set({
+          limit: 150,
+          updatedAt: new Date(now.getTime() + 1000),
+        })
+        .where(eq(financeBudgets.id, budget.id));
+      await blocker.query("COMMIT");
+      await expect(outcome).resolves.toMatchObject({
+        status: "rejected",
+        error: { code: "conflict" },
+      });
+      await expect(
+        database.db
+          .select({ limit: financeBudgets.limit })
+          .from(financeBudgets)
+          .where(eq(financeBudgets.id, budget.id)),
+      ).resolves.toEqual([{ limit: 150 }]);
+      await expect(
+        database.db
+          .select({ id: financeAgentActionReviews.id })
+          .from(financeAgentActionReviews)
+          .where(eq(financeAgentActionReviews.userId, owner.id)),
+      ).resolves.toEqual([]);
+      await expect(
+        database.db
+          .select({ id: financeMutationRecords.id })
+          .from(financeMutationRecords)
+          .where(eq(financeMutationRecords.userId, owner.id)),
+      ).resolves.toEqual([]);
+    } finally {
+      await blocker.query("ROLLBACK").catch(() => undefined);
+      blocker.release();
+    }
+  });
+
+  it("supersedes a stale category-budget review while direct stale edits still conflict", async () => {
+    const [owner] = await database.db
+      .insert(users)
+      .values({
+        email: `stale-budget-${crypto.randomUUID()}@example.com`,
+        displayName: "Stale budget review",
+        passwordHash: "unused",
+        planningTimezone: "UTC",
+      })
+      .returning();
+    if (!owner) throw new Error("Owner fixture missing.");
+    const userId = owner.id;
+    await database.db
+      .insert(executionPolicySettings)
+      .values({ userId, reviewBypassEnabled: false })
+      .onConflictDoUpdate({
+        target: executionPolicySettings.userId,
+        set: { reviewBypassEnabled: false },
+      });
+    const finances = createFinanceService({ db: database.db, now: () => now });
+    const actions = createFinanceActionService({ db: database.db, finances, now: () => now });
+    const [budget] = await database.db
+      .insert(financeBudgets)
+      .values({
+        userId,
+        category: `Stale category ${crypto.randomUUID()}`,
+        month: "2026-08",
+        limit: 100,
+        updatedAt: now,
+      })
+      .returning();
+    if (!budget) throw new Error("Budget fixture missing.");
+    const input = {
+      budgetId: budget.id,
+      expectedBudgetUpdatedAt: budget.updatedAt.toISOString(),
+      category: budget.category,
+      month: budget.month,
+      limit: 125,
+    };
+    const queued = await actions.performDirect("budget_plan", input, {
+      principal: agent(userId),
+      requestId: "category-budget-queue",
+    });
+    if (queued.status !== "pending_review") throw new Error("Expected queued category budget.");
+    await database.db
+      .update(financeBudgets)
+      .set({ limit: 150, updatedAt: new Date(now.getTime() + 1000) })
+      .where(eq(financeBudgets.id, budget.id));
+    await expect(
+      actions.performDirect("budget_plan", input, {
+        principal: user(userId),
+        requestId: "category-budget-direct-stale",
+      }),
+    ).rejects.toMatchObject({ code: "conflict" });
+    await expect(
+      actions.approve(queued.review.id, {
+        principal: user(userId),
+        requestId: "category-budget-stale-review",
+      }),
+    ).resolves.toMatchObject({ status: "needs_input" });
+    await expect(
+      database.db
+        .select({ status: financeAgentActionReviews.status })
+        .from(financeAgentActionReviews)
+        .where(eq(financeAgentActionReviews.id, queued.review.id)),
+    ).resolves.toEqual([{ status: "superseded" }]);
+    await expect(
+      database.db
+        .select({ limit: financeBudgets.limit })
+        .from(financeBudgets)
+        .where(eq(financeBudgets.id, budget.id)),
+    ).resolves.toEqual([{ limit: 150 }]);
+  });
+
+  it("lets bypass execution agents approve legacy plans and rejects stale or foreign reviews", async () => {
+    await database.db
+      .insert(executionPolicySettings)
+      .values({ reviewBypassEnabled: false, userId })
+      .onConflictDoUpdate({
+        set: { reviewBypassEnabled: false },
+        target: executionPolicySettings.userId,
+      });
+    const finances = createFinanceService({ db: database.db, now: () => now });
+    const actions = createFinanceActionService({ db: database.db, finances, now: () => now });
+    const budgetCase = (
+      await seedActionCases(database, userId, `Authority ${crypto.randomUUID()}`)
+    ).find((item) => item.actionKind === "budget_plan");
+    if (!budgetCase) throw new Error("Missing budget fixture.");
+    const queued = await actions.performDirect("budget_plan", budgetCase.input, {
+      principal: agent(userId),
+      requestId: "exact-budget-queue",
+    });
+    if (queued.status !== "pending_review") throw new Error("Budget must queue despite bypass.");
+    const executingAgent = await executionAgent(userId);
+    await database.db
+      .update(executionPolicySettings)
+      .set({ reviewBypassEnabled: true })
+      .where(eq(executionPolicySettings.userId, userId));
+    await expect(
+      actions.approve(queued.review.id, {
+        principal: executingAgent,
+        requestId: "exact-budget-agent",
+      }),
+    ).resolves.toMatchObject({ status: "applied" });
+    await expect(
+      actions.approve(queued.review.id, {
+        principal: user(crypto.randomUUID()),
+        requestId: "exact-budget-foreign",
+      }),
+    ).rejects.toMatchObject({ code: "not_found" });
+    await expect(
+      actions.approve(queued.review.id, {
+        principal: user(userId),
+        requestId: "exact-budget-human",
+      }),
+    ).resolves.toMatchObject({ status: "applied" });
+    await expect(
+      actions.approve(queued.review.id, {
+        principal: executingAgent,
+        requestId: "exact-budget-agent-replay",
+      }),
+    ).resolves.toMatchObject({ status: "applied" });
+    await database.db
+      .update(executionPolicySettings)
+      .set({ reviewBypassEnabled: false })
+      .where(eq(executionPolicySettings.userId, userId));
+    const next = await actions.performDirect(
+      "budget_plan",
+      { ...budgetCase.input, rationale: "New exact review" },
+      { principal: agent(userId), requestId: "exact-budget-next" },
+    );
+    if (next.status !== "pending_review") throw new Error("Expected next review.");
+    await database.db
+      .update(financeBudgets)
+      .set({ limit: 99999, updatedAt: new Date(now.getTime() + 1000) })
+      .where(eq(financeBudgets.userId, userId));
+    await expect(
+      actions.approve(next.review.id, { principal: user(userId), requestId: "exact-budget-stale" }),
+    ).resolves.toMatchObject({ status: "needs_input" });
+    expect(
+      await database.db.query.auditEvents.findMany({
+        where: eq(auditEvents.requestId, "exact-budget-stale"),
+      }),
+    ).toEqual([]);
+  });
+
+  it("keeps newer human plans intact after delayed proposals, stale approvals, and approval replay", async () => {
+    await database.db
+      .update(executionPolicySettings)
+      .set({ reviewBypassEnabled: false })
+      .where(eq(executionPolicySettings.userId, userId));
+    const finances = createFinanceService({ db: database.db, now: () => now });
+    const actions = createFinanceActionService({ db: database.db, finances, now: () => now });
+    const budgetCase = (
+      await seedActionCases(database, userId, `Human replay ${crypto.randomUUID()}`)
+    ).find((item) => item.actionKind === "budget_plan");
+    if (!budgetCase) throw new Error("Missing budget fixture.");
+    const context = { principal: user(userId), requestId: "human-plan" };
+    const submit = (input: Record<string, unknown>) =>
+      actions.performDirect("budget_plan", input, context);
+    const first = await submit(budgetCase.input);
+    if (first.status !== "pending_review") throw new Error("Human plan must queue.");
+    await expect(actions.approve(first.review.id, context)).resolves.toMatchObject({
+      status: "applied",
+    });
+    const delayed = await submit({ ...budgetCase.input, rationale: "Delayed A" });
+    const next = await submit({
+      ...budgetCase.input,
+      allocations: (budgetCase.input.allocations as { categoryId: string; limit: number }[]).map(
+        (allocation) => ({ ...allocation, limit: 20 }),
+      ),
+      rationale: "Newer B",
+    });
+    if (delayed.status !== "pending_review" || next.status !== "pending_review")
+      throw new Error("Expected human reviews.");
+    await expect(actions.approve(next.review.id, context)).resolves.toMatchObject({
+      status: "applied",
+    });
+    const snapshot = async () => ({
+      budgets: await database.db
+        .select()
+        .from(financeBudgets)
+        .where(eq(financeBudgets.userId, userId)),
+      plans: await database.db
+        .select()
+        .from(financeBudgetPlans)
+        .where(eq(financeBudgetPlans.userId, userId)),
+    });
+    const newer = await snapshot();
+    const writes = await database.db.$count(
+      auditEvents,
+      and(eq(auditEvents.userId, userId), eq(auditEvents.action, "finance.budget_plan_set")),
+    );
+    await expect(actions.approve(delayed.review.id, context)).rejects.toMatchObject({
+      code: "conflict",
+    });
+    await expect(actions.approve(first.review.id, context)).resolves.toMatchObject({
+      status: "applied",
+    });
+    await expect(submit(budgetCase.input)).resolves.toMatchObject({ status: "pending_review" });
+    await expect(finances.setBudgetPlan(budgetCase.input as never, context)).rejects.toMatchObject({
+      code: "forbidden",
+    });
+    expect(await snapshot()).toEqual(newer);
+    expect(
+      await database.db.$count(
+        auditEvents,
+        and(eq(auditEvents.userId, userId), eq(auditEvents.action, "finance.budget_plan_set")),
+      ),
+    ).toBe(writes);
+  });
+
+  it("binds category approvals to the whole month and never replays a removed allocation", async () => {
+    await database.db
+      .update(executionPolicySettings)
+      .set({ reviewBypassEnabled: false })
+      .where(eq(executionPolicySettings.userId, userId));
+    const finances = createFinanceService({ db: database.db, now: () => now });
+    const actions = createFinanceActionService({ db: database.db, finances, now: () => now });
+    const categories = await finances.listCategories(userId);
+    const category = categories[0];
+    const replacementCategory = categories[1];
+    if (!category || !replacementCategory) throw new Error("Missing categories.");
+    const context = { principal: user(userId), requestId: "human-category-replay" };
+    const input = { category: category.name, limit: 10, month: "2027-03" };
+    const absentInput = { category: "Absent category", limit: 5, month: input.month };
+    const first = await actions.performDirect("budget_plan", input, context);
+    if (first.status !== "pending_review") throw new Error("Expected category review.");
+    await expect(actions.approve(first.review.id, context)).resolves.toMatchObject({
+      status: "applied",
+    });
+    await expect(actions.approve(first.review.id, context)).resolves.toMatchObject({
+      status: "applied",
+    });
+    expect(
+      await database.db.$count(
+        financeBudgets,
+        and(eq(financeBudgets.userId, userId), eq(financeBudgets.month, input.month)),
+      ),
+    ).toBe(1);
+    const pending = await actions.performDirect("budget_plan", absentInput, context);
+    if (pending.status !== "pending_review") throw new Error("Expected absent-category review.");
+    const beforeRevision = await actions.prepare("budget_plan", absentInput, userId);
+    const replacement = await actions.performDirect(
+      "budget_plan",
+      {
+        allocations: [{ categoryId: replacementCategory.id, limit: 20 }],
+        month: input.month,
+        rationale: "Replace A with B and leave absent category absent.",
+      },
+      context,
+    );
+    if (replacement.status !== "pending_review") throw new Error("Expected replacement review.");
+    await expect(actions.approve(replacement.review.id, context)).resolves.toMatchObject({
+      status: "applied",
+    });
+    const afterRevision = await actions.prepare("budget_plan", absentInput, userId);
+    if ("status" in beforeRevision || "status" in afterRevision)
+      throw new Error("Expected prepared category.");
+    expect(afterRevision.expectedRevision).not.toBe(beforeRevision.expectedRevision);
+    const snapshot = async () => ({
+      budgets: await database.db
+        .select()
+        .from(financeBudgets)
+        .where(and(eq(financeBudgets.userId, userId), eq(financeBudgets.month, input.month))),
+      plans: await database.db
+        .select()
+        .from(financeBudgetPlans)
+        .where(
+          and(eq(financeBudgetPlans.userId, userId), eq(financeBudgetPlans.month, input.month)),
+        ),
+      audits: await database.db.$count(
+        auditEvents,
+        and(
+          eq(auditEvents.userId, userId),
+          inArray(auditEvents.action, ["finance.budget_created", "finance.budget_plan_set"]),
+        ),
+      ),
+    });
+    const newer = await snapshot();
+    await expect(actions.approve(first.review.id, context)).resolves.toMatchObject({
+      status: "applied",
+    });
+    await expect(actions.approve(pending.review.id, context)).rejects.toMatchObject({
+      code: "conflict",
+    });
+    const delayed = await actions.performDirect("budget_plan", input, context);
+    if (delayed.status !== "pending_review")
+      throw new Error("Delayed category must need fresh review.");
+    await expect(finances.createBudget(input, context)).rejects.toMatchObject({
+      code: "forbidden",
+    });
+    expect(await snapshot()).toEqual(newer);
+    await expect(actions.approve(delayed.review.id, context)).resolves.toMatchObject({
+      status: "applied",
+    });
+    const approved = await snapshot();
+    expect(approved.budgets).toHaveLength(2);
+    expect(approved.audits).toBe(newer.audits + 1);
+    await expect(actions.approve(delayed.review.id, context)).resolves.toMatchObject({
+      status: "applied",
+    });
+    expect(await snapshot()).toEqual(approved);
+  });
+
   it("disposes every Finance action family safely across bypass, evidence, and ownership states", async () => {
     const service = createFinanceActionService({
       db: database.db,
@@ -2194,11 +2851,11 @@ describe.sequential("finance action service", () => {
     const context = { principal: agent(userId), requestId: "action-disposition-matrix" };
     const updateBypass = async (enabled: boolean) => {
       await database.db
-        .insert(financeAutomationSettings)
+        .insert(executionPolicySettings)
         .values({ reviewBypassEnabled: enabled, userId })
         .onConflictDoUpdate({
           set: { reviewBypassEnabled: enabled, updatedAt: now },
-          target: financeAutomationSettings.userId,
+          target: executionPolicySettings.userId,
         });
     };
 
@@ -2275,11 +2932,11 @@ describe.sequential("finance action service", () => {
     });
     const updateBypass = async (enabled: boolean) => {
       await database.db
-        .insert(financeAutomationSettings)
+        .insert(executionPolicySettings)
         .values({ reviewBypassEnabled: enabled, userId })
         .onConflictDoUpdate({
           set: { reviewBypassEnabled: enabled, updatedAt: now },
-          target: financeAutomationSettings.userId,
+          target: executionPolicySettings.userId,
         });
     };
     const breakdown = (
@@ -2405,11 +3062,11 @@ describe.sequential("finance action service", () => {
 
   it("makes an evidence-backed future merchant rule independently reviewable and rejects mixed history", async () => {
     await database.db
-      .insert(financeAutomationSettings)
+      .insert(executionPolicySettings)
       .values({ reviewBypassEnabled: false, userId })
       .onConflictDoUpdate({
         set: { reviewBypassEnabled: false, updatedAt: now },
-        target: financeAutomationSettings.userId,
+        target: executionPolicySettings.userId,
       });
     const breakdown = (
       await seedActionCases(database, userId, `Future rule ${crypto.randomUUID()}`)
@@ -2476,9 +3133,9 @@ describe.sequential("finance action service", () => {
       .where(eq(financeTransactions.id, row.id));
     if (!updatedTransaction) throw new Error("Approved future-rule transaction was not found.");
     await database.db
-      .update(financeAutomationSettings)
+      .update(executionPolicySettings)
       .set({ reviewBypassEnabled: true, updatedAt: now })
-      .where(eq(financeAutomationSettings.userId, userId));
+      .where(eq(executionPolicySettings.userId, userId));
     await expect(
       service.performDirect(
         "transaction_breakdown",
@@ -2539,9 +3196,9 @@ describe.sequential("finance action service", () => {
       }),
     ).resolves.toMatchObject({ status: "needs_input" });
     await database.db
-      .update(financeAutomationSettings)
+      .update(executionPolicySettings)
       .set({ reviewBypassEnabled: false, updatedAt: now })
-      .where(eq(financeAutomationSettings.userId, userId));
+      .where(eq(executionPolicySettings.userId, userId));
     await expect(
       service.performDirect("transaction_breakdown", proposedMixedRule, {
         principal: agent(userId),
@@ -2598,11 +3255,11 @@ describe.sequential("finance action service", () => {
 
   it("records a legacy category correction when an approved agent breakdown replaces an unbackfilled row", async () => {
     await database.db
-      .insert(financeAutomationSettings)
+      .insert(executionPolicySettings)
       .values({ reviewBypassEnabled: false, userId })
       .onConflictDoUpdate({
         set: { reviewBypassEnabled: false, updatedAt: now },
-        target: financeAutomationSettings.userId,
+        target: executionPolicySettings.userId,
       });
     const breakdown = (
       await seedActionCases(database, userId, `Legacy agent ${crypto.randomUUID()}`)
@@ -2677,9 +3334,12 @@ describe.sequential("finance action service", () => {
 
   it("keeps bypass out of categorization evidence while allowing prepared permanent rules", async () => {
     await database.db
-      .update(financeAutomationSettings)
-      .set({ reviewBypassEnabled: true, updatedAt: now })
-      .where(eq(financeAutomationSettings.userId, userId));
+      .insert(executionPolicySettings)
+      .values({ userId, reviewBypassEnabled: true })
+      .onConflictDoUpdate({
+        target: executionPolicySettings.userId,
+        set: { reviewBypassEnabled: true, updatedAt: now },
+      });
     const [account] = await database.db
       .insert(financeAccounts)
       .values({
@@ -2743,6 +3403,32 @@ describe.sequential("finance action service", () => {
     const lowConfidence = await service.performDirect("categorization", decision(0.5), context);
     if (lowConfidence.status !== "needs_input") throw new Error("Expected an evidence question.");
     expect(lowConfidence.question.expectedAnswer.map((field) => field.name)).toEqual(["decisions"]);
+    expect(lowConfidence.question.sourceRefs).toEqual([
+      expect.objectContaining({ remoteId: transaction.id }),
+    ]);
+    // Persist the original deployed shape: no references in either public or private question.
+    const [storedQuestion] = await database.db
+      .select()
+      .from(financeAgentActionReviews)
+      .where(eq(financeAgentActionReviews.id, lowConfidence.question.id));
+    if (!storedQuestion) throw new Error("Missing question");
+    await database.db
+      .update(financeAgentActionReviews)
+      .set({
+        sourceRefs: [],
+        privatePayload: {
+          ...storedQuestion.privatePayload,
+          question: { ...lowConfidence.question, sourceRefs: [] },
+        },
+      })
+      .where(eq(financeAgentActionReviews.id, storedQuestion.id));
+    expect(await service.listQuestions(userId, 50, storedQuestion.id)).toEqual([
+      expect.objectContaining({
+        sourceRefs: [expect.objectContaining({ remoteId: transaction.id })],
+      }),
+    ]);
+    expect(await service.listQuestions(crypto.randomUUID(), 50, storedQuestion.id)).toEqual([]);
+
     await expect(
       database.db
         .select({ categoryId: financeTransactions.categoryId })
@@ -2789,9 +3475,9 @@ describe.sequential("finance action service", () => {
       service.performDirect("categorization", decision(0.965, "always"), context),
     ).resolves.toMatchObject({ status: "applied" });
     await database.db
-      .update(financeAutomationSettings)
+      .update(executionPolicySettings)
       .set({ reviewBypassEnabled: false, updatedAt: now })
-      .where(eq(financeAutomationSettings.userId, userId));
+      .where(eq(executionPolicySettings.userId, userId));
     const [nextTransaction] = await database.db
       .insert(financeTransactions)
       .values({
@@ -2827,9 +3513,9 @@ describe.sequential("finance action service", () => {
 
   it("excludes question rows from approvals and terminalizes a valid answer", async () => {
     await database.db
-      .update(financeAutomationSettings)
+      .update(executionPolicySettings)
       .set({ reviewBypassEnabled: true, updatedAt: now })
-      .where(eq(financeAutomationSettings.userId, userId));
+      .where(eq(executionPolicySettings.userId, userId));
     const [account] = await database.db
       .insert(financeAccounts)
       .values({
@@ -2962,11 +3648,11 @@ describe.sequential("finance action service", () => {
 
   it("asks for a replacement pay account and resumes the original profile action", async () => {
     await database.db
-      .insert(financeAutomationSettings)
+      .insert(executionPolicySettings)
       .values({ reviewBypassEnabled: true, userId })
       .onConflictDoUpdate({
         set: { reviewBypassEnabled: true, updatedAt: now },
-        target: financeAutomationSettings.userId,
+        target: executionPolicySettings.userId,
       });
     const [ownedAccount] = await database.db
       .insert(financeAccounts)
@@ -3036,11 +3722,11 @@ describe.sequential("finance action service", () => {
 
   it("projects only bounded material profile changes into a pending review", async () => {
     await database.db
-      .insert(financeAutomationSettings)
+      .insert(executionPolicySettings)
       .values({ reviewBypassEnabled: false, userId })
       .onConflictDoUpdate({
         set: { reviewBypassEnabled: false, updatedAt: now },
-        target: financeAutomationSettings.userId,
+        target: executionPolicySettings.userId,
       });
     const service = createFinanceActionService({
       db: database.db,
@@ -3065,9 +3751,9 @@ describe.sequential("finance action service", () => {
 
   it("summarizes every material profile field while redacting private employer and role values", async () => {
     await database.db
-      .update(financeAutomationSettings)
+      .update(executionPolicySettings)
       .set({ reviewBypassEnabled: false, updatedAt: now })
-      .where(eq(financeAutomationSettings.userId, userId));
+      .where(eq(executionPolicySettings.userId, userId));
     const [account] = await database.db
       .insert(financeAccounts)
       .values({
@@ -3168,9 +3854,9 @@ describe.sequential("finance action service", () => {
 
   it("describes and recovers each representative invalid profile field", async () => {
     await database.db
-      .update(financeAutomationSettings)
+      .update(executionPolicySettings)
       .set({ reviewBypassEnabled: true, updatedAt: now })
-      .where(eq(financeAutomationSettings.userId, userId));
+      .where(eq(executionPolicySettings.userId, userId));
     const updateProfile = vi.fn(async () => ({ id: "recovered-profile" }));
     const service = createFinanceActionService({
       db: database.db,
@@ -3236,9 +3922,9 @@ describe.sequential("finance action service", () => {
       expect.anything(),
     );
     await database.db
-      .update(financeAutomationSettings)
+      .update(executionPolicySettings)
       .set({ reviewBypassEnabled: false, updatedAt: now })
-      .where(eq(financeAutomationSettings.userId, userId));
+      .where(eq(executionPolicySettings.userId, userId));
   });
 
   it("marks every nullable profile correction and rejects null for effective date", async () => {
@@ -3359,9 +4045,9 @@ describe.sequential("finance action service", () => {
 
   it("serializes concurrent changed profile proposals on their semantic target", async () => {
     await database.db
-      .update(financeAutomationSettings)
+      .update(executionPolicySettings)
       .set({ reviewBypassEnabled: false, updatedAt: now })
-      .where(eq(financeAutomationSettings.userId, userId));
+      .where(eq(executionPolicySettings.userId, userId));
     const service = createFinanceActionService({
       db: database.db,
       finances: { updateProfile: vi.fn() } as never,
@@ -3383,9 +4069,9 @@ describe.sequential("finance action service", () => {
 
   it("reuses one pending review for concurrent exact profile proposals", async () => {
     await database.db
-      .update(financeAutomationSettings)
+      .update(executionPolicySettings)
       .set({ reviewBypassEnabled: false })
-      .where(eq(financeAutomationSettings.userId, userId));
+      .where(eq(executionPolicySettings.userId, userId));
     const service = createFinanceActionService({
       db: database.db,
       finances: { updateProfile: vi.fn() } as never,
@@ -3519,11 +4205,11 @@ describe.sequential("finance action service", () => {
 
   it("prepares and applies a bucket mutation through the budget action family", async () => {
     await database.db
-      .insert(financeAutomationSettings)
+      .insert(executionPolicySettings)
       .values({ reviewBypassEnabled: true, userId })
       .onConflictDoUpdate({
         set: { reviewBypassEnabled: true, updatedAt: now },
-        target: financeAutomationSettings.userId,
+        target: executionPolicySettings.userId,
       });
     const mutateFinanceBudgetBucket = vi.fn(async (input: unknown) => ({ input }));
     const service = createFinanceActionService({
@@ -3548,11 +4234,11 @@ describe.sequential("finance action service", () => {
       expect(mutateFinanceBudgetBucket).toHaveBeenCalledOnce();
     } finally {
       await database.db
-        .insert(financeAutomationSettings)
+        .insert(executionPolicySettings)
         .values({ reviewBypassEnabled: false, userId })
         .onConflictDoUpdate({
           set: { reviewBypassEnabled: false, updatedAt: now },
-          target: financeAutomationSettings.userId,
+          target: executionPolicySettings.userId,
         });
     }
 
@@ -3640,11 +4326,11 @@ describe.sequential("finance action service", () => {
   it("applies a bypassed bucket mutation in the action transaction without nesting a writer", async () => {
     const contentionDatabase = createStatementTimedDatabase(container.getConnectionUri());
     await contentionDatabase.db
-      .insert(financeAutomationSettings)
+      .insert(executionPolicySettings)
       .values({ reviewBypassEnabled: true, userId })
       .onConflictDoUpdate({
         set: { reviewBypassEnabled: true, updatedAt: now },
-        target: financeAutomationSettings.userId,
+        target: executionPolicySettings.userId,
       });
     const finances = createFinanceService({ db: contentionDatabase.db, now: () => now });
     const service = createFinanceActionService({
@@ -3956,11 +4642,11 @@ describe.sequential("finance action service", () => {
       });
     } finally {
       await contentionDatabase.db
-        .insert(financeAutomationSettings)
+        .insert(executionPolicySettings)
         .values({ reviewBypassEnabled: false, userId })
         .onConflictDoUpdate({
           set: { reviewBypassEnabled: false, updatedAt: now },
-          target: financeAutomationSettings.userId,
+          target: executionPolicySettings.userId,
         });
       await contentionDatabase.close();
     }
@@ -4020,11 +4706,11 @@ describe.sequential("finance action service", () => {
 
   it("supersedes a complete budget plan when a capacity input changes before approval", async () => {
     await database.db
-      .insert(financeAutomationSettings)
+      .insert(executionPolicySettings)
       .values({ reviewBypassEnabled: false, userId })
       .onConflictDoUpdate({
         set: { reviewBypassEnabled: false, updatedAt: now },
-        target: financeAutomationSettings.userId,
+        target: executionPolicySettings.userId,
       });
     const [category] = await database.db
       .insert(financeCategories)
@@ -4213,11 +4899,11 @@ describe.sequential("finance action service", () => {
 
   it("queues and revalidates a maximum-size budget plan with a bounded public revision", async () => {
     await database.db
-      .insert(financeAutomationSettings)
+      .insert(executionPolicySettings)
       .values({ reviewBypassEnabled: false, userId })
       .onConflictDoUpdate({
         set: { reviewBypassEnabled: false, updatedAt: now },
-        target: financeAutomationSettings.userId,
+        target: executionPolicySettings.userId,
       });
     const categories = await database.db
       .insert(financeCategories)
@@ -4271,11 +4957,11 @@ describe.sequential("finance action service", () => {
 
   it("queues, revalidates, and atomically approves a two-item evidence-backed categorization batch", async () => {
     await database.db
-      .insert(financeAutomationSettings)
+      .insert(executionPolicySettings)
       .values({ reviewBypassEnabled: false, userId })
       .onConflictDoUpdate({
         set: { reviewBypassEnabled: false, updatedAt: now },
-        target: financeAutomationSettings.userId,
+        target: executionPolicySettings.userId,
       });
     const [account] = await database.db
       .insert(financeAccounts)
@@ -4447,11 +5133,11 @@ describe.sequential("finance action service", () => {
 
   it("queues a maximum-size categorization review with bounded public evidence", async () => {
     await database.db
-      .insert(financeAutomationSettings)
+      .insert(executionPolicySettings)
       .values({ reviewBypassEnabled: false, userId })
       .onConflictDoUpdate({
         set: { reviewBypassEnabled: false, updatedAt: now },
-        target: financeAutomationSettings.userId,
+        target: executionPolicySettings.userId,
       });
     const [account] = await database.db
       .insert(financeAccounts)
@@ -4518,11 +5204,11 @@ describe.sequential("finance action service", () => {
 
   it("queues and approves a merchant merge when selected rows sort target before source", async () => {
     await database.db
-      .insert(financeAutomationSettings)
+      .insert(executionPolicySettings)
       .values({ reviewBypassEnabled: false, userId })
       .onConflictDoUpdate({
         set: { reviewBypassEnabled: false, updatedAt: now },
-        target: financeAutomationSettings.userId,
+        target: executionPolicySettings.userId,
       });
     const merchants = await database.db
       .insert(financeMerchants)
@@ -4612,11 +5298,11 @@ describe.sequential("finance action service", () => {
 
   it("asks only for the failed prerequisite and accepts its correction across every action family", async () => {
     await database.db
-      .insert(financeAutomationSettings)
+      .insert(executionPolicySettings)
       .values({ reviewBypassEnabled: true, userId })
       .onConflictDoUpdate({
         set: { reviewBypassEnabled: true, updatedAt: now },
-        target: financeAutomationSettings.userId,
+        target: executionPolicySettings.userId,
       });
     const [foreignUser] = await database.db
       .insert(users)
@@ -4723,7 +5409,9 @@ describe.sequential("finance action service", () => {
           principal: agent(userId),
           requestId: `question-descriptor-answer-${foreignCase.actionKind}`,
         }),
-      ).resolves.toMatchObject({ status: "applied" });
+      ).resolves.toMatchObject({
+        status: "applied",
+      });
     }
 
     const [foreignGoal] = await database.db
@@ -4789,7 +5477,9 @@ describe.sequential("finance action service", () => {
           principal: agent(userId),
           requestId: `question-descriptor-extra-answer-${item.fields[0]}`,
         }),
-      ).resolves.toMatchObject({ status: "applied" });
+      ).resolves.toMatchObject({
+        status: "applied",
+      });
     }
 
     await database.db.insert(financeProfiles).values({
@@ -4962,11 +5652,11 @@ describe.sequential("finance action service", () => {
 
   it("requires agent transaction categories to satisfy categorization evidence before applying", async () => {
     await database.db
-      .insert(financeAutomationSettings)
+      .insert(executionPolicySettings)
       .values({ reviewBypassEnabled: true, userId })
       .onConflictDoUpdate({
         set: { reviewBypassEnabled: true, updatedAt: now },
-        target: financeAutomationSettings.userId,
+        target: executionPolicySettings.userId,
       });
     const [account] = await database.db
       .insert(financeAccounts)
@@ -5165,9 +5855,9 @@ describe.sequential("finance action service", () => {
       suggestionBasis: "merchant_rule" as const,
     });
     await database.db
-      .update(financeAutomationSettings)
+      .update(executionPolicySettings)
       .set({ reviewBypassEnabled: true, updatedAt: now })
-      .where(eq(financeAutomationSettings.userId, userId));
+      .where(eq(executionPolicySettings.userId, userId));
     const bypass = await service.performDirect("transaction", proposal(bypassTransaction), {
       principal: agent(userId),
       requestId: "merchant-rule-bypass",
@@ -5181,9 +5871,9 @@ describe.sequential("finance action service", () => {
     ).resolves.toEqual([{ categorySource: "rule" }]);
 
     await database.db
-      .update(financeAutomationSettings)
+      .update(executionPolicySettings)
       .set({ reviewBypassEnabled: false, updatedAt: now })
-      .where(eq(financeAutomationSettings.userId, userId));
+      .where(eq(executionPolicySettings.userId, userId));
     const queued = await service.performDirect("transaction", proposal(approvalTransaction), {
       principal: agent(userId),
       requestId: "merchant-rule-queue",
@@ -5234,11 +5924,11 @@ describe.sequential("finance action service", () => {
 
   it("resumes a human answer with the requesting agent authority and audits the responder", async () => {
     await database.db
-      .insert(financeAutomationSettings)
+      .insert(executionPolicySettings)
       .values({ reviewBypassEnabled: false, userId })
       .onConflictDoUpdate({
         set: { reviewBypassEnabled: false, updatedAt: now },
-        target: financeAutomationSettings.userId,
+        target: executionPolicySettings.userId,
       });
     const [account] = await database.db
       .insert(financeAccounts)
@@ -5293,9 +5983,9 @@ describe.sequential("finance action service", () => {
       }),
     );
     await database.db
-      .update(financeAutomationSettings)
+      .update(executionPolicySettings)
       .set({ reviewBypassEnabled: true, updatedAt: now })
-      .where(eq(financeAutomationSettings.userId, userId));
+      .where(eq(executionPolicySettings.userId, userId));
     const secondQuestion = await service.performDirect(
       "profile",
       {
@@ -5321,9 +6011,9 @@ describe.sequential("finance action service", () => {
 
   it("resolves a maintenance expense reimbursement answer through the bounded answer object", async () => {
     await database.db
-      .update(financeAutomationSettings)
+      .update(executionPolicySettings)
       .set({ reviewBypassEnabled: true, updatedAt: now })
-      .where(eq(financeAutomationSettings.userId, userId));
+      .where(eq(executionPolicySettings.userId, userId));
     const [account] = await database.db
       .insert(financeAccounts)
       .values({
@@ -5514,11 +6204,11 @@ describe.sequential("finance action service", () => {
 
   it("keeps stale and contradictory maintenance reimbursement evidence recoverable", async () => {
     await database.db
-      .insert(financeAutomationSettings)
+      .insert(executionPolicySettings)
       .values({ reviewBypassEnabled: true, userId })
       .onConflictDoUpdate({
         set: { reviewBypassEnabled: true, updatedAt: now },
-        target: financeAutomationSettings.userId,
+        target: executionPolicySettings.userId,
       });
     const [account] = await database.db
       .insert(financeAccounts)
@@ -5830,9 +6520,9 @@ describe.sequential("finance action service", () => {
       now: () => now,
     });
     await database.db
-      .update(financeAutomationSettings)
+      .update(executionPolicySettings)
       .set({ reviewBypassEnabled: true, updatedAt: now })
-      .where(eq(financeAutomationSettings.userId, userId));
+      .where(eq(executionPolicySettings.userId, userId));
 
     const uncertain = await createExpense(10_000);
     const uncertainQuestion = await storeReimbursementQuestion(database, {
@@ -5933,9 +6623,9 @@ describe.sequential("finance action service", () => {
     ).resolves.toContainEqual({ outcome: "confirmed" });
 
     await database.db
-      .update(financeAutomationSettings)
+      .update(executionPolicySettings)
       .set({ reviewBypassEnabled: false, updatedAt: now })
-      .where(eq(financeAutomationSettings.userId, userId));
+      .where(eq(executionPolicySettings.userId, userId));
     const queued = await createExpense(13_000);
     const queuedQuestion = await storeReimbursementQuestion(database, {
       accountId: account.id,
@@ -5968,9 +6658,9 @@ describe.sequential("finance action service", () => {
 
   it("matches a partial combined credit and dismisses an unrelated credit without a match", async () => {
     await database.db
-      .update(financeAutomationSettings)
+      .update(executionPolicySettings)
       .set({ reviewBypassEnabled: true, updatedAt: now })
-      .where(eq(financeAutomationSettings.userId, userId));
+      .where(eq(executionPolicySettings.userId, userId));
     const [account] = await database.db
       .insert(financeAccounts)
       .values({
@@ -6132,11 +6822,11 @@ describe.sequential("finance action service", () => {
     // If either writer stops locking the reimbursement case before its credit
     // work, this real PostgreSQL barrier can deadlock or persist two matches.
     await database.db
-      .insert(financeAutomationSettings)
+      .insert(executionPolicySettings)
       .values({ reviewBypassEnabled: true, userId })
       .onConflictDoUpdate({
         set: { reviewBypassEnabled: true, updatedAt: now },
-        target: financeAutomationSettings.userId,
+        target: executionPolicySettings.userId,
       });
     const [account] = await database.db
       .insert(financeAccounts)
@@ -6314,11 +7004,11 @@ describe.sequential("finance action service", () => {
     // The barrier lets either writer acquire the expense lock first; the other
     // must recover without deleting an allocation backing a reimbursement case.
     await database.db
-      .insert(financeAutomationSettings)
+      .insert(executionPolicySettings)
       .values({ reviewBypassEnabled: true, userId })
       .onConflictDoUpdate({
         set: { reviewBypassEnabled: true, updatedAt: now },
-        target: financeAutomationSettings.userId,
+        target: executionPolicySettings.userId,
       });
     const [account] = await database.db
       .insert(financeAccounts)
@@ -6889,11 +7579,11 @@ describe.sequential("finance action service", () => {
     // two-session barrier could cycle: approval held the review while waiting
     // for topology, while queueing held topology while superseding the review.
     await database.db
-      .insert(financeAutomationSettings)
+      .insert(executionPolicySettings)
       .values({ reviewBypassEnabled: false, userId })
       .onConflictDoUpdate({
         set: { reviewBypassEnabled: false, updatedAt: now },
-        target: financeAutomationSettings.userId,
+        target: executionPolicySettings.userId,
       });
     const [account] = await database.db
       .insert(financeAccounts)
@@ -6981,13 +7671,19 @@ describe.sequential("finance action service", () => {
     if (queued.status !== "pending_review")
       throw new Error("Expected a pending reimbursement review.");
 
-    const contentionDatabase = createStatementTimedDatabase(container.getConnectionUri());
+    const waiterObservationTimeoutMs = 15_000;
+    const writerStatementTimeoutMs = 30_000;
+    const contentionDatabase = createStatementTimedDatabase(
+      container.getConnectionUri(),
+      writerStatementTimeoutMs,
+    );
     const actions = createFinanceActionService({
       db: contentionDatabase.db,
       finances: createFinanceService({ db: contentionDatabase.db, now: () => now }),
       now: () => now,
     });
     const blocker = await database.pool.connect();
+    let operationSettlement: Promise<PromiseSettledResult<unknown>[]> | undefined;
     try {
       await blocker.query("BEGIN");
       await blocker.query("SET LOCAL statement_timeout = '5s'");
@@ -7003,9 +7699,11 @@ describe.sequential("finance action service", () => {
         { ...input, expectedAmount: 180, rationale: "Alex owes the smaller shared portion." },
         { principal: agent(userId, "competing-agent"), requestId: "review-order-competing" },
       );
-      await waitForAdvisoryLockWaiters(database.pool, 2);
+      const operations = [approval, competingRequest];
+      operationSettlement = Promise.allSettled(operations);
+      await waitForAdvisoryLockWaiters(database.pool, 2, waiterObservationTimeoutMs);
       await blocker.query("COMMIT");
-      const outcomes = await settleWithoutDeadlock([approval, competingRequest]);
+      const outcomes = await settleWithoutDeadlock(operations);
       expect(
         outcomes.every(
           (outcome) =>
@@ -7015,6 +7713,7 @@ describe.sequential("finance action service", () => {
       ).toBe(true);
     } finally {
       await blocker.query("ROLLBACK").catch(() => undefined);
+      await operationSettlement;
       blocker.release();
       await contentionDatabase.close();
     }
@@ -7061,18 +7760,18 @@ describe.sequential("finance action service", () => {
       expect(cases).toEqual([]);
       expect(reviews.filter((review) => review.status === "pending")).toHaveLength(1);
     }
-  }, 15_000);
+  }, 40_000);
 
   it("serializes a reimbursement maintenance answer before a competing same-target agent request", async () => {
     // This barriers a question terminalization and a competing review queue
     // behind the actual PostgreSQL topology lock. The server-side timeout is
     // the regression fence for a reversed question-row/topology lock order.
     await database.db
-      .insert(financeAutomationSettings)
+      .insert(executionPolicySettings)
       .values({ reviewBypassEnabled: false, userId })
       .onConflictDoUpdate({
         set: { reviewBypassEnabled: false, updatedAt: now },
-        target: financeAutomationSettings.userId,
+        target: executionPolicySettings.userId,
       });
     const [account] = await database.db
       .insert(financeAccounts)
@@ -7143,13 +7842,19 @@ describe.sequential("finance action service", () => {
       userId,
     });
 
-    const contentionDatabase = createStatementTimedDatabase(container.getConnectionUri());
+    const waiterObservationTimeoutMs = 15_000;
+    const writerStatementTimeoutMs = 30_000;
+    const contentionDatabase = createStatementTimedDatabase(
+      container.getConnectionUri(),
+      writerStatementTimeoutMs,
+    );
     const actions = createFinanceActionService({
       db: contentionDatabase.db,
       finances: createFinanceService({ db: contentionDatabase.db, now: () => now }),
       now: () => now,
     });
     const blocker = await database.pool.connect();
+    let operationSettlement: Promise<PromiseSettledResult<unknown>[]> | undefined;
     try {
       await blocker.query("BEGIN");
       await blocker.query("SET LOCAL statement_timeout = '5s'");
@@ -7169,31 +7874,39 @@ describe.sequential("finance action service", () => {
         }),
         { principal: agent(userId, "maintenance-answerer"), requestId: "question-order-answer" },
       );
-      const competingRequest = actions.performDirect(
-        "reimbursement",
-        {
-          allocationId: allocation.id,
-          dueDate: "2026-08-24",
-          evidence: {
-            sourceRefs: [
-              {
-                accountId: null,
-                provider: "local",
-                remoteId: "question-order-receipt",
-                revision: null,
-                sourceType: "local",
-              },
-            ],
-            summary: "Question-order receipt",
+      // Delay the second writer beyond the old five-second statement ceiling:
+      // both must remain blocked until the real PostgreSQL barrier is observed.
+      const competingRequest = new Promise<void>((resolvePromise) =>
+        setTimeout(resolvePromise, 6_000),
+      ).then(() =>
+        actions.performDirect(
+          "reimbursement",
+          {
+            allocationId: allocation.id,
+            dueDate: "2026-08-24",
+            evidence: {
+              sourceRefs: [
+                {
+                  accountId: null,
+                  provider: "local",
+                  remoteId: "question-order-receipt",
+                  revision: null,
+                  sourceType: "local",
+                },
+              ],
+              summary: "Question-order receipt",
+            },
+            expectedAmount: 180,
+            operation: "create",
+            payer: "Alex",
+            rationale: "Alex owes the smaller shared portion.",
           },
-          expectedAmount: 180,
-          operation: "create",
-          payer: "Alex",
-          rationale: "Alex owes the smaller shared portion.",
-        },
-        { principal: agent(userId, "competing-agent"), requestId: "question-order-competing" },
+          { principal: agent(userId, "competing-agent"), requestId: "question-order-competing" },
+        ),
       );
-      await waitForAdvisoryLockWaiters(database.pool, 2);
+      const operations = [answer, competingRequest];
+      operationSettlement = Promise.allSettled(operations);
+      await waitForAdvisoryLockWaiters(database.pool, 2, waiterObservationTimeoutMs);
       await blocker.query("COMMIT");
       const outcomes = await settleWithoutDeadlock([answer, competingRequest]);
       expect(
@@ -7205,6 +7918,7 @@ describe.sequential("finance action service", () => {
       ).toBe(true);
     } finally {
       await blocker.query("ROLLBACK").catch(() => undefined);
+      await operationSettlement;
       blocker.release();
       await contentionDatabase.close();
     }
@@ -7263,9 +7977,9 @@ describe.sequential("finance action service", () => {
 
   it("accepts canonical provider-backed expense and credit evidence and rejects a stale provider revision", async () => {
     await database.db
-      .update(financeAutomationSettings)
+      .update(executionPolicySettings)
       .set({ reviewBypassEnabled: true, updatedAt: now })
-      .where(eq(financeAutomationSettings.userId, userId));
+      .where(eq(executionPolicySettings.userId, userId));
     const [category] = await database.db
       .insert(financeCategories)
       .values({
@@ -7470,11 +8184,11 @@ describe.sequential("finance action service", () => {
     const agentContext = { principal: agent(userId), requestId: "agent-review-boundaries" };
 
     await expect(service.approve(missingId, agentContext)).rejects.toThrow(
-      "Only an interactive user",
+      "explicit finances:execute access",
     );
     await expect(service.approve(missingId, userContext)).rejects.toThrow("review was not found");
     await expect(service.dismiss(missingId, agentContext)).rejects.toThrow(
-      "Only an interactive user",
+      "explicit finances:execute access",
     );
     await expect(service.dismiss(missingId, userContext)).rejects.toThrow("review was not found");
     await expect(service.answerQuestion(missingId, "", userContext)).rejects.toThrow(

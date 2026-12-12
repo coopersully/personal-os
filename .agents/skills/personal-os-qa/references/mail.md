@@ -2,9 +2,9 @@
 
 ## Fixtures and routes
 
-- Populated: `demo+full@ilo.test`
-- Empty: `qa+empty@ilo.test`
-- Recovery: `qa+recovery@ilo.test`
+- Populated: `demo+full@nohmi.test`
+- Empty: `qa+empty@nohmi.test`
+- Recovery: `qa+recovery@nohmi.test`
 - Route: `/mail`
 
 ## Populated pass

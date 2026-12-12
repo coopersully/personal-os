@@ -37,7 +37,9 @@ export function validateConfig(config) {
     throw new Error("Every image must be pinned by digest or local image ID.");
   // PostgreSQL 18 changes its volume layout. Add explicit support only with a tested migration.
   if (![16, 17].includes(config.postgresMajor))
-    throw new Error("Supported PostgreSQL majors are 16 and 17; match live RDS before choosing.");
+    throw new Error(
+      "Supported PostgreSQL majors are 16 and 17; match the source database before restoring.",
+    );
   if (typeof config.backupRecipient !== "string" || !/^age1[a-z0-9]+$/.test(config.backupRecipient))
     throw new Error("An age public backup recipient is required.");
   return config;
@@ -123,7 +125,8 @@ export function composeModel(input) {
       tunnel: {
         ...app("tunnel", "128m", 0.25),
         user: "0:0",
-        networks: ["edge"],
+        // Docker restart policies do not honor Compose dependency ordering.
+        networks: { edge: { ipv4_address: "172.30.253.3" } },
         command: ["tunnel", "--no-autoupdate", "run", "--token-file", "/run/secrets/tunnel-token"],
         volumes: [`${c.root}/tunnel-token:/run/secrets/tunnel-token:ro`],
         depends_on: { gateway: { condition: "service_started" } },
@@ -140,7 +143,7 @@ export function composeModel(input) {
 }
 
 const apiKeys = new Set(
-  `APP_BASE_URL ALLOWED_ORIGINS API_BASE_URL API_SHUTDOWN_TIMEOUT_MS AGENT_SKILL_REVISION AGENT_SKILL_SOURCE_URL AGENT_SKILL_VERSION AUTH_RATE_LIMIT_MAX_REQUESTS AUTH_RATE_LIMIT_WINDOW_SECONDS APP_ENCRYPTION_KEY DATABASE_URL EMAIL_FROM GOOGLE_CLIENT_ID GOOGLE_CLIENT_SECRET GOOGLE_CALENDAR_PUSH_ENABLED GOOGLE_CALENDAR_WEBHOOK_URL GOOGLE_GMAIL_PUBSUB_SUBSCRIPTION GOOGLE_GMAIL_PUBSUB_TOPIC GOOGLE_GMAIL_PUSH_AUDIENCE GOOGLE_GMAIL_PUSH_ENABLED GOOGLE_GMAIL_PUSH_SERVICE_ACCOUNT GOOGLE_REDIRECT_URI ICLOUD_MAIL_IDLE_CONCURRENCY ICLOUD_MAIL_IDLE_ENABLED LOG_LEVEL MCP_RESOURCE_URL MCP_INTERNAL_SECRET NODE_ENV OWNER_EMAILS PORT PLAID_CLIENT_ID PLAID_ENV PLAID_SECRET RESEND_API_KEY REGISTRATION_MODE SESSION_COOKIE_NAME SESSION_TTL_DAYS TEXTING_ENABLED TRUST_PROXY TWILIO_ACCOUNT_SID TWILIO_AUTH_TOKEN TWILIO_MESSAGING_SERVICE_SID TWILIO_PHONE_NUMBER TWILIO_VERIFY_SERVICE_SID X_CLIENT_ID X_CLIENT_SECRET X_REDIRECT_URI`.split(
+  `APP_BASE_URL ALLOWED_ORIGINS API_BASE_URL API_SHUTDOWN_TIMEOUT_MS AGENT_SKILL_REVISION AGENT_SKILL_SOURCE_URL AGENT_SKILL_VERSION AUTH_RATE_LIMIT_MAX_REQUESTS AUTH_RATE_LIMIT_WINDOW_SECONDS APP_ENCRYPTION_KEY DATABASE_URL EMAIL_FROM GOOGLE_CLIENT_ID GOOGLE_CLIENT_SECRET GOOGLE_CALENDAR_PUSH_ENABLED GOOGLE_CALENDAR_WEBHOOK_URL GOOGLE_GMAIL_PUBSUB_SUBSCRIPTION GOOGLE_GMAIL_PUBSUB_TOPIC GOOGLE_GMAIL_PUSH_AUDIENCE GOOGLE_GMAIL_PUSH_ENABLED GOOGLE_GMAIL_PUSH_SERVICE_ACCOUNT GOOGLE_REDIRECT_URI ICLOUD_MAIL_IDLE_CONCURRENCY ICLOUD_MAIL_IDLE_ENABLED LOG_LEVEL MCP_RESOURCE_URL MCP_INTERNAL_SECRET NODE_ENV OWNER_EMAILS PORT PLAID_CLIENT_ID PLAID_ENV PLAID_IOS_REDIRECT_URI PLAID_SECRET RESEND_API_KEY REGISTRATION_MODE SESSION_COOKIE_NAME SESSION_TTL_DAYS NATIVE_PUSH_ENABLED APNS_TEAM_ID APNS_KEY_ID APNS_PRIVATE_KEY_BASE64 APNS_TOPIC APNS_ENVIRONMENT FINANCE_SMS_ENABLED TEXTING_ENABLED TRUST_PROXY TWILIO_ACCOUNT_SID TWILIO_AUTH_TOKEN TWILIO_MESSAGING_SERVICE_SID TWILIO_PHONE_NUMBER TWILIO_VERIFY_SERVICE_SID X_CLIENT_ID X_CLIENT_SECRET X_REDIRECT_URI`.split(
     " ",
   ),
 );
@@ -156,41 +159,8 @@ function serialize(env) {
 }
 
 export function environmentFiles(source, password) {
-  // Project a preserved AWS export onto the approved free-tier nohmi origins.
-  // Do not rewrite arbitrary secret strings or mutate the recovery export.
-  source = { ...source };
-  const origins = {
-    "https://app.ilo.coopersully.me": "https://nohmi.coopersully.me",
-    "https://api.ilo.coopersully.me": "https://nohmi-api.coopersully.me",
-    "https://mcp.ilo.coopersully.me": "https://nohmi-mcp.coopersully.me",
-  };
-  const rehost = (value) => {
-    for (const [oldOrigin, newOrigin] of Object.entries(origins)) {
-      if (value === oldOrigin || value.startsWith(`${oldOrigin}/`))
-        return newOrigin + value.slice(oldOrigin.length);
-    }
-    return value;
-  };
-  for (const key of [
-    "APP_BASE_URL",
-    "API_BASE_URL",
-    "MCP_RESOURCE_URL",
-    "GOOGLE_REDIRECT_URI",
-    "X_REDIRECT_URI",
-    "GOOGLE_CALENDAR_WEBHOOK_URL",
-    "GOOGLE_GMAIL_PUSH_AUDIENCE",
-    "AGENT_SKILL_SOURCE_URL",
-  ])
-    if (source[key]) source[key] = rehost(source[key]);
-  for (const key of ["ALLOWED_ORIGINS", "MCP_ALLOWED_ORIGINS"])
-    if (source[key])
-      source[key] = source[key]
-        .split(",")
-        .map((value) => rehost(value.trim()))
-        .join(",");
-  source.ALLOWED_ORIGINS ??= "https://nohmi.coopersully.me";
-  if (source.EMAIL_FROM)
-    source.EMAIL_FROM = source.EMAIL_FROM.replace(/^(?:ilo|nomi)\s*</i, "nohmi <");
+  // Render from the recorded Mac production configuration without mutating it.
+  source = { ...source, ALLOWED_ORIGINS: source.ALLOWED_ORIGINS ?? "https://nohmi.coopersully.me" };
   if (!/^[a-f0-9]{64}$/.test(password))
     throw new Error("Database password must be 32 random hex bytes.");
   for (const key of [
@@ -215,6 +185,18 @@ export function environmentFiles(source, password) {
     source.REGISTRATION_MODE !== "invite"
   )
     throw new Error("Expected canonical production URLs and invite-only registration.");
+  if (source.PLAID_CLIENT_ID !== undefined || source.PLAID_SECRET !== undefined) {
+    if (
+      typeof source.PLAID_CLIENT_ID !== "string" ||
+      !source.PLAID_CLIENT_ID.trim() ||
+      typeof source.PLAID_SECRET !== "string" ||
+      !source.PLAID_SECRET.trim() ||
+      source.PLAID_ENV !== "production"
+    )
+      throw new Error(
+        "Production Plaid requires nonblank PLAID_CLIENT_ID and PLAID_SECRET with explicit PLAID_ENV=production. Use sandbox credentials only in an isolated local runtime.",
+      );
+  }
   const api = Object.fromEntries(Object.entries(source).filter(([key]) => apiKeys.has(key)));
   Object.assign(api, {
     NODE_ENV: "production",

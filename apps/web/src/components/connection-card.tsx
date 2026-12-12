@@ -1,43 +1,43 @@
 import type { ReactNode } from "react";
+import { Item } from "@/components/ui/item";
+import { ConnectedAccount, type ConnectedAccountProfile } from "./connected-account";
 
 export function ConnectionCard({
   actions,
   capabilities,
-  identity,
+  account,
   state,
   status,
-  subtitle,
   summary,
-  title,
 }: {
   actions?: ReactNode;
   capabilities?: ReactNode;
-  identity: ReactNode;
+  account: ConnectedAccountProfile;
   state: "ready" | "reconnect" | "retrying" | "service_attention" | "syncing";
   status: ReactNode;
-  subtitle: ReactNode;
   summary: ReactNode;
-  title: ReactNode;
 }) {
   return (
-    <article className="connection-card" data-slot="item" data-state={state}>
-      <header className="connection-card__header">
-        <div className="connection-card__identity">
-          {identity}
-          <div className="connection-card__identity-copy">
-            <h3>{title}</h3>
-            <p>{subtitle}</p>
+    <Item variant="secondary" className="settings-record block p-0" asChild>
+      <article data-state={state}>
+        <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2 px-4 py-2">
+          <div className="connection-card__profile">
+            <ConnectedAccount account={account} />
+          </div>
+          <div className="ml-auto flex shrink-0 items-center gap-3 text-sm text-muted-foreground">
+            {status}
           </div>
         </div>
-        <div className="connection-card__status">{status}</div>
-      </header>
-      <div className="connection-card__summary">{summary}</div>
-      {capabilities || actions ? (
-        <footer className="connection-card__footer">
-          <div className="connection-card__capabilities">{capabilities}</div>
-          <div className="connection-card__actions">{actions}</div>
-        </footer>
-      ) : null}
-    </article>
+        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border/40 px-4 py-3">
+          <div className="flex flex-wrap items-center gap-3">{capabilities}</div>
+          <div className="ml-auto flex items-center gap-1">{actions}</div>
+        </div>
+        {state !== "ready" ? (
+          <div className="flex min-w-0 flex-col gap-1 border-t border-border/40 px-4 py-3 text-sm text-muted-foreground">
+            {summary}
+          </div>
+        ) : null}
+      </article>
+    </Item>
   );
 }

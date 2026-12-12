@@ -16,8 +16,22 @@ import {
   type SubmitFinanceLedgerChallengeInput,
   submitFinanceLedgerChallengeInputSchema,
 } from "@personal-os/domain";
-import { and, asc, desc, eq } from "drizzle-orm";
+import { and, asc, desc, eq, inArray } from "drizzle-orm";
 import { AppError } from "./errors.js";
+import {
+  lockFinanceEffectOwner,
+  validateFinanceConversationClaim,
+} from "./finance/conversation-causality.js";
+import { initializeFinanceExecutionBinding } from "./finance/execution-binding.js";
+import {
+  assertFinanceDerivedCompletionClaim,
+  type FinanceDerivedCompletionClaim,
+} from "./finance/execution-claim-fence.js";
+import {
+  financeExecutionDecisionTime,
+  guardFinanceExecutionTransaction,
+} from "./finance/execution-owner-guard.js";
+import { requireHostRunAuthority } from "./finance/host-run-authority.js";
 import { stableFinanceActionInput } from "./finance-action-identity.js";
 import type { createFinanceActionService, SupportedActionKind } from "./finance-action-service.js";
 import type { createFinanceService } from "./finance-service.js";
@@ -72,6 +86,8 @@ export function createFinanceChallengeService({ actions, db, finances, now }: Op
       candidateId: string,
     ): Promise<FinanceLedgerChallenge> {
       return db.transaction(async (tx) => {
+        await guardFinanceExecutionTransaction(tx, userId, { runIds: [runId] });
+        await lockFinanceEffectOwner(tx, userId);
         const [candidate] = await tx
           .select()
           .from(financeMaintenanceCandidates)
@@ -148,6 +164,11 @@ export function createFinanceChallengeService({ actions, db, finances, now }: Op
         throw new AppError("forbidden", "A connected agent must submit the ledger challenge.");
       const input = submitFinanceLedgerChallengeInputSchema.parse(inputValue);
       return db.transaction(async (tx) => {
+        await guardFinanceExecutionTransaction(tx, context.principal.userId, {
+          actorIds: [context.principal.actorId],
+          challengeIds: [input.challengeId],
+        });
+        await lockFinanceEffectOwner(tx, context.principal.userId);
         const [challenge] = await tx
           .select()
           .from(financeLedgerChallenges)
@@ -160,6 +181,18 @@ export function createFinanceChallengeService({ actions, db, finances, now }: Op
           .for("update")
           .limit(1);
         if (!challenge) throw new AppError("not_found", "The Finance challenge was not found.");
+        const [authorityRun] = await tx
+          .select()
+          .from(workspaceMaintenanceRuns)
+          .where(
+            and(
+              eq(workspaceMaintenanceRuns.id, challenge.runId),
+              eq(workspaceMaintenanceRuns.userId, context.principal.userId),
+            ),
+          )
+          .for("share");
+        if (!authorityRun) throw new AppError("not_found", "The Finance run was not found.");
+        await requireHostRunAuthority(tx, authorityRun, context.principal, now());
         if (challenge.state !== "prepared") {
           const submissionFingerprint = createHash("sha256")
             .update(stableFinanceActionInput(input))
@@ -214,6 +247,15 @@ export function createFinanceChallengeService({ actions, db, finances, now }: Op
           .where(eq(financeMaintenanceCandidateItems.candidateId, candidate.id))
           .orderBy(asc(financeMaintenanceCandidateItems.ordinal))
           .for("update");
+        if (input.conversationEvidence)
+          await validateFinanceConversationClaim(
+            tx,
+            run,
+            context.principal,
+            items,
+            input.conversationEvidence,
+            now(),
+          );
         const currentPacket = await finances.maintenanceCandidateSnapshot(
           context.principal.userId,
           run.scope,
@@ -283,6 +325,14 @@ export function createFinanceChallengeService({ actions, db, finances, now }: Op
               tx,
               "agent",
             );
+            if (
+              draft.disposition === "question" &&
+              typeof draft.privatePayload.transactionId !== "string"
+            )
+              throw new AppError(
+                "invalid_request",
+                "A replacement Finance question must reference one transaction.",
+              );
             await tx
               .update(financeMaintenanceCandidateItems)
               .set({
@@ -298,6 +348,26 @@ export function createFinanceChallengeService({ actions, db, finances, now }: Op
               })
               .where(eq(financeMaintenanceCandidateItems.id, item.id));
           } else if (finding.resolution.type === "question" && item) {
+            const originalPayload = item.privatePayload as {
+              input?: { decisions?: Array<{ transactionId?: unknown }> };
+              reviewCaseId?: unknown;
+              reviewReason?: unknown;
+              transactionId?: unknown;
+            };
+            const categorizationTransactionId =
+              originalPayload.input?.decisions?.length === 1 &&
+              typeof originalPayload.input.decisions[0]?.transactionId === "string"
+                ? originalPayload.input.decisions[0].transactionId
+                : null;
+            const transactionId =
+              typeof originalPayload.transactionId === "string"
+                ? originalPayload.transactionId
+                : categorizationTransactionId;
+            if (!transactionId)
+              throw new AppError(
+                "invalid_request",
+                "A challenged Finance question must reference one transaction.",
+              );
             const fingerprint = `sha256:${createHash("sha256")
               .update(stableFinanceActionInput({ finding, itemId: item.id }))
               .digest("hex")}`;
@@ -307,14 +377,22 @@ export function createFinanceChallengeService({ actions, db, finances, now }: Op
                 actionKind: "question",
                 disposition: "question",
                 evidence: { confidence: 0, rationale: finding.evidence },
-                expectedRevision: null,
+                expectedRevision: item.expectedRevision,
                 fingerprint,
                 privatePayload: {
                   asOf: now().toISOString(),
                   choices: finding.resolution.choices.map((value) => ({ label: value, value })),
                   expectedAnswer: [{ name: "answer", required: true, type: "string" }],
                   prompt: finding.resolution.prompt,
-                  transactionId: null,
+                  reviewCaseId:
+                    typeof originalPayload.reviewCaseId === "string"
+                      ? originalPayload.reviewCaseId
+                      : null,
+                  reviewReason:
+                    typeof originalPayload.reviewReason === "string"
+                      ? originalPayload.reviewReason
+                      : null,
+                  transactionId,
                   underlyingAction: item.actionKind,
                   why: finding.resolution.why,
                 },
@@ -341,11 +419,25 @@ export function createFinanceChallengeService({ actions, db, finances, now }: Op
           candidate.discoveryRevision,
           tx,
         );
+        const submittedAt = await financeExecutionDecisionTime(tx);
+        await requireHostRunAuthority(tx, run, context.principal, submittedAt);
+        await initializeFinanceExecutionBinding(tx, {
+          run,
+          candidateId: candidate.id,
+          candidateRevision: snapshot.revision,
+          submittedFromRevision: input.candidateRevision,
+          fingerprint: createHash("sha256").update(stableFinanceActionInput(input)).digest("hex"),
+          principal: context.principal,
+          at: submittedAt,
+        });
         const [updatedChallenge] = await tx
           .update(financeLedgerChallenges)
           .set({
             candidateRevision: snapshot.revision,
             coverage: {
+              ...(input.conversationEvidence
+                ? { conversationEvidence: input.conversationEvidence }
+                : {}),
               checked: [...new Set(input.checked)].toSorted(),
               reviewedItemIds: [...new Set(input.reviewedItemIds)].toSorted(),
               submissionFingerprint: createHash("sha256")
@@ -391,8 +483,12 @@ export function createFinanceChallengeService({ actions, db, finances, now }: Op
       });
     },
 
-    async resolve(userId: string, runId: string) {
+    async resolve(userId: string, runId: string, controlClaim?: FinanceDerivedCompletionClaim) {
       return db.transaction(async (tx) => {
+        await guardFinanceExecutionTransaction(tx, userId, { runIds: [runId] });
+        await lockFinanceEffectOwner(tx, userId);
+        if (controlClaim)
+          await assertFinanceDerivedCompletionClaim(tx, userId, runId, controlClaim);
         const [challenge] = await tx
           .select()
           .from(financeLedgerChallenges)
@@ -400,7 +496,7 @@ export function createFinanceChallengeService({ actions, db, finances, now }: Op
             and(
               eq(financeLedgerChallenges.runId, runId),
               eq(financeLedgerChallenges.userId, userId),
-              eq(financeLedgerChallenges.state, "submitted"),
+              inArray(financeLedgerChallenges.state, ["submitted", "resolved"]),
             ),
           )
           .orderBy(desc(financeLedgerChallenges.createdAt), desc(financeLedgerChallenges.id))
@@ -422,18 +518,22 @@ export function createFinanceChallengeService({ actions, db, finances, now }: Op
           .select({ disposition: financeMaintenanceCandidateItems.disposition })
           .from(financeMaintenanceCandidateItems)
           .where(eq(financeMaintenanceCandidateItems.candidateId, challenge.candidateId));
-        const [resolved] = await tx
-          .update(financeLedgerChallenges)
-          .set({ state: "resolved", updatedAt: now() })
-          .where(
-            and(
-              eq(financeLedgerChallenges.id, challenge.id),
-              eq(financeLedgerChallenges.state, "submitted"),
-            ),
-          )
-          .returning({ id: financeLedgerChallenges.id });
-        if (!resolved)
-          throw new AppError("conflict", "The Finance challenge changed before resolution.");
+        if (challenge.state === "submitted") {
+          const [resolved] = await tx
+            .update(financeLedgerChallenges)
+            .set({ state: "resolved", updatedAt: now() })
+            .where(
+              and(
+                eq(financeLedgerChallenges.id, challenge.id),
+                eq(financeLedgerChallenges.state, "submitted"),
+              ),
+            )
+            .returning({ id: financeLedgerChallenges.id });
+          if (!resolved)
+            throw new AppError("conflict", "The Finance challenge changed before resolution.");
+        }
+        if (controlClaim)
+          await assertFinanceDerivedCompletionClaim(tx, userId, runId, controlClaim);
         return {
           candidateId: challenge.candidateId,
           candidateRevision: candidate?.revision,

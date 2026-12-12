@@ -1,10 +1,11 @@
 import { access, rm } from "node:fs/promises";
 import { resolve } from "node:path";
 import { createDatabaseClient, type DatabaseClient, migrateDatabase } from "@personal-os/database";
+import { historicalMigrations } from "@personal-os/database/historical-migrations.fixture";
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import { migrationsWithout } from "./test-migrations.js";
 
-const migrationsFolder = resolve(process.cwd(), "packages/database/migrations");
+const migrationsFolder = historicalMigrations();
 const migrationPath = resolve(migrationsFolder, "0055_task_organization.sql");
 const reconciliationMigration = "0059_task_organization_reconciliation";
 const finalReconciliationMigration = "0073_task_organization_reconciliation";
@@ -21,6 +22,15 @@ const migrationsAfterTaskOrganization = [
   "0078_mail_workspace_stewardship_reconciliation",
   "0079_mail_stewardship_integrity",
   "0080_mail_reply_metadata",
+  "0081_finance_legacy_disconnect_repair",
+  "0082_finance_maintenance_lineage",
+  "0083_global_execution_policy",
+  "0084_finance_setup_profile_lineage",
+  "0085_finance_context_capture",
+  "0086_notification_foundation",
+  "0087_finance_budget_policy_management",
+  "0088_finance_budget_policy_nonempty_text",
+  "0089_finance_contextual_questions",
 ];
 
 function databaseUri(connectionUri: string, databaseName: string): string {
@@ -347,12 +357,32 @@ describe.sequential("Task organization migration", { timeout: 15_000 }, () => {
     const database = await createIsolatedDatabase("task_organization_parallel_0055");
     const financeHistory = await migrationsWithout(
       migrationsFolder,
-      "ilo-task-organization-parallel-0055-",
+      "personal-os-task-organization-parallel-0055-",
       [
         "0055_task_organization",
         reconciliationMigration,
         finalReconciliationMigration,
         ...migrationsAfterTaskOrganization,
+      ],
+      [
+        "0055_finance_sync_health",
+        "0056_workspace_maintenance_runs",
+        "0057_finance_currency_evidence",
+        "0058_finance_provider_items",
+        "0059_finance_automation_settings",
+        "0060_finance_agent_action_reviews",
+        "0061_finance_transaction_allocations",
+        "0062_finance_reimbursements",
+        "0063_finance_maintenance_candidates",
+        "0064_finance_ledger_challenges",
+        "0065_finance_period_reviews",
+        "0066_finance_plan_versions",
+        "0067_finance_ledger_protocol",
+        "0068_finance_mutation_leases",
+        "0069_finance_legacy_budget_backfill",
+        "0070_calendar_stewardship_foundations",
+        "0071_calendar_event_links",
+        "0072_finance_parallel_migration_reconciliation",
       ],
     );
     temporaryMigrationFolders.push(financeHistory);
@@ -415,7 +445,7 @@ describe.sequential("Task organization migration", { timeout: 15_000 }, () => {
     const database = await createIsolatedDatabase("finance_after_task_parallel_history");
     const taskHistory = await migrationsWithout(
       migrationsFolder,
-      "ilo-finance-after-task-parallel-history-",
+      "nohmi-finance-after-task-parallel-history-",
       [
         "0055_finance_sync_health",
         "0059_finance_automation_settings",
@@ -434,6 +464,12 @@ describe.sequential("Task organization migration", { timeout: 15_000 }, () => {
         "0072_finance_parallel_migration_reconciliation",
         finalReconciliationMigration,
         ...migrationsAfterTaskOrganization,
+      ],
+      [
+        "0056_workspace_maintenance_runs",
+        "0057_finance_currency_evidence",
+        "0058_finance_provider_items",
+        reconciliationMigration,
       ],
     );
     temporaryMigrationFolders.push(taskHistory);
@@ -490,7 +526,7 @@ describe.sequential("Task organization migration", { timeout: 15_000 }, () => {
     await requireTaskOrganizationMigration();
     const database = await createIsolatedDatabase("task_organization_upgrade");
     const priorMigrations = await migrationsBeforeTaskOrganization(
-      "ilo-task-organization-upgrade-",
+      "personal-os-task-organization-upgrade-",
     );
     await migrateDatabase(database.db, priorMigrations);
 
@@ -646,7 +682,7 @@ describe.sequential("Task organization migration", { timeout: 15_000 }, () => {
     await requireTaskOrganizationMigration();
     const database = await createIsolatedDatabase("task_organization_oversized");
     const priorMigrations = await migrationsBeforeTaskOrganization(
-      "ilo-task-organization-oversized-",
+      "personal-os-task-organization-oversized-",
     );
     await migrateDatabase(database.db, priorMigrations);
     const insertedUser = await database.pool.query<{ id: string }>(

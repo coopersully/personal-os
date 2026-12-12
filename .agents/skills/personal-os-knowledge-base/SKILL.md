@@ -10,6 +10,9 @@ code names, an old PR, or a historical plan when a current document exists.
 
 ## Route to the narrowest current docs
 
+For unfamiliar work, begin with `docs/engineering/agent-context.md`. For a development-network
+assignment, also read `docs/engineering/autonomous-development.md` and preserve the assigned role.
+
 | Need | Read |
 | --- | --- |
 | System boundary and technology | `docs/architecture/0001-system-shape.md`, `0002-technology.md` |
@@ -31,12 +34,20 @@ code names, an old PR, or a historical plan when a current document exists.
 | Brand and experience principles | `docs/design/foundations.md` |
 | UX refinement and design-rule governance | `docs/design/governance.md` |
 | UI system and page behavior | `docs/design/system.md`, relevant file under `docs/design/pages` |
+| Which renderer owns this browser URL locally and in release? | [Expo route matrix](../../../docs/engineering/expo-web-migration.md#browser-route-and-release-matrix) |
+| Which UI layer owns an interaction? | [Renderer ownership and UI composition](../../../docs/engineering/code-placement.md#renderer-ownership-and-ui-composition) |
+| Where should shared logic or a new package live? | [Shared utility placement](../../../docs/engineering/code-placement.md#where-shared-utilities-belong) |
+| Which imports may cross a package boundary? | [Dependency direction](../../../docs/engineering/code-placement.md#dependency-direction) |
 | Feature ownership and composition seams | `docs/engineering/feature-ownership.md` |
 | Database rollout | `docs/engineering/database-migrations.md` |
-| Settings UI | `docs/engineering/settings-ui-standards.md` |
+| Settings UI (shared across all Settings routes) | `docs/engineering/settings-ui-standards.md`; control decision table in `docs/design/pages/settings.md`; native reference observations in `docs/design/references/system-settings/README.md` |
+| Product portfolio, cross-epic decisions and PM check-ins | Repository `nohmi-project-manager` |
+| Epic planning, oversight and network launch | Repository `oversight`, `docs/engineering/epic-delivery.md`, repository `oversight` workflow |
 | PR author/reviewer rules | `docs/engineering/pr-rubric.md` |
+| Code placement and verification efficiency | `docs/engineering/code-placement.md`, `docs/engineering/verification-efficiency.md` |
+| Acceptance gates, code standards and migration exceptions | `docs/engineering/acceptance-contract.md`, `docs/engineering/code-standards.md` |
 | Public MCP contract | `docs/mcp.md` |
-| Hosted operations | `docs/deployment.md`, `infra/README.md` |
+| Hosted operations | `docs/deployment.md`, `deploy/mac-mini/continuous.md` |
 | Releases | `docs/releasing.md` |
 
 Read only the relevant sections and the repo-local implementation skills for the changed surface.
@@ -48,8 +59,8 @@ contracts, authorization, policy levels, connector capability/freshness, synchro
 deployment, recovery, or established engineering patterns change.
 
 Durable knowledge is information a future contributor needs to avoid guessing. Keep transient
-progress in GitHub Issues/PRs; keep commands and operational contracts in current docs; keep
-implementation detail in code and tests.
+progress in the live Nohmi Linear Project with GitHub PR evidence; keep commands and operational
+contracts in current docs; keep implementation detail in code and tests.
 
 Do not promote `docs/product/master-plan.md` intent to shipped truth without checking the
 implementation log and code. When docs disagree, identify the conflict, resolve it from current code

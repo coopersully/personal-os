@@ -6,20 +6,24 @@ import type {
   TaskProjectMovePreview,
 } from "@personal-os/domain";
 import { useMemo, useState } from "react";
+import {
+  ResponsiveDialog as Dialog,
+  ResponsiveDialogContent as DialogContent,
+  ResponsiveDialogDescription as DialogDescription,
+  ResponsiveDialogFooter as DialogFooter,
+  ResponsiveDialogHeader as DialogHeader,
+  ResponsiveDialogTitle as DialogTitle,
+  ResponsiveDialogBody,
+} from "@/components/responsive-dialog";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
 import { Field, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
+import { MutationFeedback } from "../../components/mutation-feedback.js";
+import type { MutationFeedbackState } from "../../lib/feedback.js";
 
 type CompletionProps = {
+  feedback?: MutationFeedbackState | null;
   close: () => void;
   conflict: TaskProjectCompletionConflict;
   lists: TaskList[];
@@ -35,6 +39,7 @@ type CompletionProps = {
 };
 
 type MoveProps = {
+  feedback?: MutationFeedbackState | null;
   close: () => void;
   conflict?: never;
   lists?: never;
@@ -56,12 +61,15 @@ export function ProjectConflictDialog(props: CompletionProps | MoveProps) {
               The Project and its Tasks will move together to the selected List.
             </DialogDescription>
           </DialogHeader>
-          <Alert>
-            <AlertTitle>{props.preview.affectedTaskCount} Tasks will move</AlertTitle>
-            <AlertDescription>
-              This preview is revision-bound. If the Project changes, request a new preview.
-            </AlertDescription>
-          </Alert>
+          <ResponsiveDialogBody>
+            <MutationFeedback feedback={props.feedback ?? null} />
+            <Alert>
+              <AlertTitle>{props.preview.affectedTaskCount} Tasks will move</AlertTitle>
+              <AlertDescription>
+                This preview is revision-bound. If the Project changes, request a new preview.
+              </AlertDescription>
+            </Alert>
+          </ResponsiveDialogBody>
           <DialogFooter>
             <Button onClick={props.close} variant="outline">
               Keep current List
@@ -78,6 +86,7 @@ export function ProjectConflictDialog(props: CompletionProps | MoveProps) {
 }
 
 function CompletionConflict({
+  feedback,
   close,
   conflict,
   lists,
@@ -104,9 +113,10 @@ function CompletionConflict({
           <DialogTitle>Choose what happens to open Tasks</DialogTitle>
           <DialogDescription>
             The Project has {conflict.openContentCounts.tasks} open Tasks. Choose one of the
-            outcomes returned by ilo.
+            outcomes returned by nohmi.
           </DialogDescription>
         </DialogHeader>
+        <MutationFeedback feedback={feedback ?? null} />
         <FieldGroup>
           {conflict.resolutions.includes("complete_open_tasks") ? (
             <Button disabled={pending} onClick={() => onResolve("complete_open_tasks")}>

@@ -69,7 +69,7 @@ describe("web API adapter", () => {
     ).toBe(false);
     expect(isUnauthorized(new Error("unauthorized"))).toBe(false);
     expect(apiBaseUrl(undefined, false)).toBe(window.location.origin);
-    expect(apiBaseUrl(undefined, true)).toBe("https://api.ilo.coopersully.me");
+    expect(apiBaseUrl(undefined, true)).toBe("https://nohmi-api.coopersully.me");
     expect(apiBaseUrl("https://configured.test", false)).toBe("https://configured.test");
   });
 
@@ -83,6 +83,13 @@ describe("web API adapter", () => {
 
     await api.getMe();
     expect(String(fetch.mock.calls[0]?.[0])).toBe("https://api.personal-os.test/v1/me");
+  });
+
+  it("scopes caches to the page origin when the API base is relative", async () => {
+    vi.stubEnv("VITE_API_BASE_URL", "/");
+    const { currentApiOrigin } = await import("./api-origin.js");
+
+    expect(currentApiOrigin()).toBe(window.location.origin);
   });
 
   it("uses native transport without renderer credentials", async () => {

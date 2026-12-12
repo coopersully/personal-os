@@ -1,6 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 export const isDesktop = () => "__TAURI_INTERNALS__" in window;
-export const hostedServer = "https://api.ilo.coopersully.me";
+export const hostedServer = "https://nohmi-api.coopersully.me";
 export type NotificationSettings = {
   enabled: boolean;
   tasks: boolean;
@@ -20,32 +20,80 @@ export type DesktopSettings = {
   launchAtLogin: boolean;
   petEnabled: boolean;
   petColor: string;
+  petScale?: number;
+  petTaskWindow?: "today" | "week" | "month" | "next7" | "next30" | "allUpcoming";
+  petReminderWindow?: "today" | "week" | "month" | "next7" | "next30" | "allUpcoming";
+  petFinanceWindow?: "today" | "week" | "month" | "last30" | "next30";
+  petTasksIncludeOverdue?: boolean;
+  petRemindersIncludeOverdue?: boolean;
+  petShowRituals?: boolean;
+  petShooEnabled?: boolean;
+  petShooSensitivity?: "low" | "medium" | "high";
+  petSleepEnabled?: boolean;
+  petSleepAfterSeconds?: number;
   petWorkspaces: string[];
   widgetWorkspaces: string[];
   notifications: NotificationSettings;
+  /** Lets a due ritual float as a small card on the desktop; off by default. */
+  showDueRituals?: boolean;
 };
 export type DesktopStatus = {
+  accountId?: string | null;
   settings: DesktopSettings;
   hostedServer: string;
   wallpaperError?: string | null;
   mailError?: string | null;
   native: {
     error?: string;
+    accessibilityPermission?: boolean;
+    dockGeometryAvailable?: boolean;
     notificationPermission?: string;
+    notificationPermissionPending?: boolean;
+    testNotificationStatus?: "idle" | "sending" | "accepted" | "failed";
+    notificationAlertsAvailable?: boolean;
+    notificationSoundsAvailable?: boolean;
     launchAtLogin?: boolean;
     loginStatus?: string;
     widgetsAvailable?: boolean;
   };
 };
 export const getDesktopSettings = () => invoke<DesktopStatus>("desktop_settings");
-export const saveDesktopSettings = (settings: DesktopSettings) =>
-  invoke<DesktopStatus>("desktop_save_settings", { settings });
+export type DesktopSettingsIdentity = { serverUrl: string; accountId: string | null };
+export const desktopSettingsIdentity = (status: DesktopStatus): DesktopSettingsIdentity => ({
+  serverUrl: status.settings.serverUrl,
+  accountId: status.accountId ?? null,
+});
+export function requireDesktopSettingsIdentity(
+  status: DesktopStatus,
+  expected: DesktopSettingsIdentity,
+) {
+  if (
+    status.settings.serverUrl !== expected.serverUrl ||
+    (status.accountId ?? null) !== expected.accountId
+  )
+    throw new Error("Your account changed. Reopen desktop settings.");
+}
+export const saveDesktopSettings = (
+  settings: DesktopSettings,
+  expectedIdentity: DesktopSettingsIdentity,
+) =>
+  invoke<DesktopStatus>("desktop_save_settings", {
+    settings,
+    expectedIdentity,
+    preservePetAppearance: true,
+  });
 export const testDesktopServer = (serverUrl: string) =>
   invoke<{ ok: boolean }>("desktop_test_connection", { serverUrl });
 export const nativeAction = (action: string) => invoke("desktop_native_action", { action });
 let selectedServer: Promise<string> | undefined;
+let selectedOrigin: string | null = null;
 export function resetDesktopConnection() {
   selectedServer = undefined;
+  selectedOrigin = null;
+}
+/** The server origin the native host last selected for this renderer, once known. */
+export function desktopServerOrigin() {
+  return selectedOrigin;
 }
 function cancelledRequest(): DOMException {
   return new DOMException("Request cancelled", "AbortError");
@@ -72,6 +120,7 @@ export const desktopFetch: typeof fetch = async (input, init) => {
       throw error;
     });
   const serverUrl = await selectedServer;
+  selectedOrigin = new URL(serverUrl).origin;
   const request = new Request(input, init);
   const url = new URL(request.url);
   if (request.signal.aborted) throw cancelledRequest();
@@ -92,3 +141,22 @@ export const desktopFetch: typeof fetch = async (input, init) => {
     headers: { "content-type": "application/json" },
   });
 };
+
+export const previewPetScale = (scale: number) => invoke("desktop_preview_pet_scale", { scale });
+
+export type PetAppearanceSession = {
+  sessionId: string;
+  serverUrl: string;
+  accountId: string | null;
+};
+export type PetAppearanceEdit = PetAppearanceSession & {
+  revision: number;
+  color: string;
+  scale: number;
+};
+export const beginPetAppearance = () =>
+  invoke<PetAppearanceSession>("desktop_begin_pet_appearance");
+export const previewPetAppearance = (edit: PetAppearanceEdit) =>
+  invoke("desktop_preview_pet_appearance", { edit });
+export const savePetAppearance = (edit: PetAppearanceEdit) =>
+  invoke<DesktopStatus>("desktop_save_pet_appearance", { edit });

@@ -1,34 +1,76 @@
+import { randomUUID } from "node:crypto";
 import { resolve } from "node:path";
 import {
+  accessTokens,
+  auditEvents,
   createDatabaseClient,
   type DatabaseClient,
   financeAccounts,
-  financeBudgetPlans,
-  financeBudgetVersions,
-  financeCategories,
-  financeCategoryRules,
+  financeAgentActionReviews,
+  financeAnswerContinuations,
+  financeBudgetStartPolicies,
+  financeConversationBatches,
   financeEconomicEvents,
-  financeEventTransactions,
+  financeLedgerChallenges,
+  financeMaintenanceCandidates,
+  financeMaintenanceExecutionBindings,
   financeMaintenanceRuns,
+  financePeriodReviews,
   financeSetupSessions,
+  financeTransactionRelationships,
+  financeTransactionRevisions,
   financeTransactions,
   migrateDatabase,
   users,
+  workspaceMaintenanceRuns,
+  workspaceMaintenanceSteps,
 } from "@personal-os/database";
+import { type FinanceStatus, financeMaintenancePayloadSchema } from "@personal-os/domain";
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
+import { createAutomationHostService } from "../automation-host-service.js";
+import { createFinanceHostDispatcher } from "../finance-host-dispatcher.js";
+import type { FinanceMaintenanceService } from "../finance-maintenance-service.js";
+import type { FinanceStatusService } from "../finance-status-service.js";
 import type { Principal } from "../types.js";
-import { loadFinanceAuthorization } from "./context.js";
-import { createInboxService } from "./inbox-service.js";
-import { createMaintenanceService } from "./maintenance-service.js";
-import { createProfileBudgetService } from "./profile-budget-service.js";
-import { createSetupService } from "./setup-service.js";
+import { answerContextualWork } from "./answer-service.js";
+import { createFinanceContextualQuestionService } from "./contextual-question-service.js";
+import { createFinanceMaintenanceIntentService } from "./maintenance-intent-service.js";
+import { legacyMaintenanceScope } from "./maintenance-service.js";
 
-describe.sequential("caller-driven Finance maintenance", () => {
+function required<T>(value: T | null | undefined): T {
+  if (value == null) throw new Error("Missing fixture value");
+  return value;
+}
+
+const now = () => new Date("2026-09-15T12:00:00Z");
+
+describe("historical scope conversion", () => {
+  it("preserves exact account/date boundaries and blocks ambiguous scopes", () => {
+    const id = randomUUID();
+    expect(
+      legacyMaintenanceScope({ type: "accounts", accountIds: [id] }, "2026-09-15").scope,
+    ).toEqual({ type: "target", entityType: "finance_account", id });
+    expect(
+      legacyMaintenanceScope({ type: "accounts", accountIds: [id, randomUUID()] }, "2026-09-15")
+        .scope,
+    ).toBeNull();
+    expect(
+      legacyMaintenanceScope({ type: "since", from: "2026-09-01" }, "2026-09-15"),
+    ).toMatchObject({
+      scope: { type: "window", start: "2026-09-01", end: "2026-09-15" },
+      throughDate: "2026-09-15",
+    });
+    expect(
+      legacyMaintenanceScope({ type: "since", from: "2026-10-01" }, "2026-09-15").scope,
+    ).toBeNull();
+    expect(legacyMaintenanceScope({ type: "unknown" }, "2026-09-15").scope).toBeNull();
+  });
+});
+
+describe.sequential("canonical Finance intent and historical adoption", () => {
   let container: StartedPostgreSqlContainer;
   let database: DatabaseClient;
-  let userId: string;
-
   beforeAll(async () => {
     container = await new PostgreSqlContainer("postgres:17.5-alpine")
       .withDatabase("personal_os")
@@ -37,812 +79,1389 @@ describe.sequential("caller-driven Finance maintenance", () => {
       .start();
     database = createDatabaseClient(container.getConnectionUri());
     await migrateDatabase(database.db, resolve(process.cwd(), "packages/database/migrations"));
+  }, 120000);
+  afterAll(async () => {
+    await database?.close();
+    await container?.stop();
+  });
+  async function fixture(options?: { now?: () => Date; planningTimezone?: string }) {
     const [user] = await database.db
       .insert(users)
       .values({
-        displayName: "Maintenance",
-        email: "maintenance@example.com",
+        displayName: "Recovery",
+        email: `${randomUUID()}@example.com`,
         passwordHash: "unused",
+        planningTimezone: options?.planningTimezone,
       })
       .returning();
-    if (!user) throw new Error("Fixture user was not created.");
-    userId = user.id;
-  }, 120_000);
-
-  afterAll(async () => {
-    await database.close();
-    await container.stop();
-  });
-
-  async function setupFixture(label: string, priorMaintenance?: "active" | "settled") {
-    const [owner] = await database.db
-      .insert(users)
-      .values({ displayName: label, email: `${label}@example.com`, passwordHash: "unused" })
-      .returning();
-    if (!owner) throw new Error("Setup owner missing.");
-    const now = () => new Date("2026-09-03T12:00:00Z");
-    const context = await loadFinanceAuthorization({
+    if (!user) throw new Error("Missing user");
+    const principal: Principal = {
+      userId: user.id,
+      actorId: "test-agent",
+      actorType: "agent",
+      scopes: new Set(["finances:maintain"]),
+    };
+    const dispatchRun = vi.fn(async () => null);
+    const recoverHandoff = vi.fn(async () => ({ recovered: false }));
+    const getFinanceStatus = vi.fn(
+      async () =>
+        ({
+          details: { rulebookVersion: "test-v1" },
+          state: "maintained",
+          freshness: { blockers: [] },
+        }) as unknown as FinanceStatus,
+    );
+    const service = createFinanceMaintenanceIntentService({
       db: database.db,
-      principal: {
-        actorId: owner.id,
-        actorType: "user",
-        scopes: new Set(["finances:write"]),
-        userId: owner.id,
-      },
-      requestId: label,
+      now: options?.now ?? now,
+      maintenance: { dispatchRun } as unknown as FinanceMaintenanceService,
+      recoverHandoff,
+      status: { getFinanceStatus } as unknown as FinanceStatusService,
     });
-    const inbox = createInboxService({ db: database.db, now });
-    const maintenance = createMaintenanceService({ db: database.db, inbox, now });
-    const planning = createProfileBudgetService({ db: database.db, now });
-    const setup = createSetupService({ db: database.db, now, planning });
-    const priorRun = priorMaintenance
-      ? await maintenance.maintainFinances(
-          { operation: "start", scope: { type: "all_outstanding" } },
-          context,
-        )
-      : null;
-    if (priorMaintenance === "settled" && priorRun) {
-      await maintenance.maintainFinances(
-        {
-          operation: "submit_audit",
-          runId: priorRun.data.runId,
-          expectedVersion: priorRun.data.version,
-          findings: [],
-          idempotencyKey: `${label}:prior-audit`,
-        },
-        context,
-      );
-    }
-    await planning.updateFinancialProfile(
-      {
-        expectedVersion: 0,
-        idempotencyKey: `${label}:profile`,
-        changes: {
-          jurisdiction: "US-NY",
-          householdSize: 1,
-          expectedMonthlyTakeHome: 4000,
-          liquidReserves: 2000,
-        },
-      },
-      context,
-    );
-    const proposed = await setup.setupFinances({ operation: "start" }, context);
-    if (!proposed.data.budgetVersionId) throw new Error("Budget proposal missing.");
-    const ready = await setup.setupFinances(
-      {
-        operation: "approve_budget",
-        approvalSource: "user_instruction",
-        sessionId: proposed.data.sessionId,
-        expectedVersion: proposed.data.version,
-        budgetVersionId: proposed.data.budgetVersionId,
-        idempotencyKey: `${label}:approve`,
-      },
-      context,
-    );
-    const savedSession = () =>
-      database.db.query.financeSetupSessions.findFirst({
-        where: eq(financeSetupSessions.id, ready.data.sessionId),
-      });
-    return { context, inbox, maintenance, owner, priorRun, ready, savedSession, setup };
+    return { userId: user.id, principal, service, dispatchRun, recoverHandoff, getFinanceStatus };
   }
-
-  it("advances synchronously through reasoning and audit to settlement", async () => {
-    const now = () => new Date("2026-08-23T20:00:00Z");
-    const inbox = createInboxService({ db: database.db, now });
-    const service = createMaintenanceService({ db: database.db, inbox, now });
-    const [account] = await database.db
-      .insert(financeAccounts)
-      .values({ institution: "Bank", name: "Checking", provider: "manual", userId })
-      .returning();
-    const [category] = await database.db
-      .insert(financeCategories)
-      .values({ group: "Food", name: "Groceries", slug: "groceries", userId })
-      .returning();
-    if (!account || !category) throw new Error("Fixtures failed.");
-    await database.db.insert(financeTransactions).values({
-      accountId: account.id,
-      amount: 4200,
-      direction: "expense",
-      merchant: "Local market",
-      transactionDate: "2026-08-22",
-      userId,
+  it.each([
+    ["2026-12-01T04:59:59Z", "2026-11", "2026-11-30"],
+    ["2026-12-01T05:00:00Z", "2026-12", "2026-12-31"],
+    ["2027-01-01T05:00:00Z", "2027-01", "2027-01-31"],
+    ["2027-03-14T07:01:00Z", "2027-03", "2027-03-31"],
+  ])("projects the current owner month independently of a historical blocked run at %s", async (at, month, end) => {
+    const f = await fixture({ now: () => new Date(at), planningTimezone: "America/New_York" });
+    await database.db.insert(financeBudgetStartPolicies).values({
+      userId: f.userId,
+      firstMonth: "2026-11",
+      revision: 1,
+      timezone: "America/New_York",
+      approvedBy: f.userId,
+      previewId: randomUUID(),
+      approvedAt: new Date(at),
     });
-    const principal: Principal = {
-      actorId: "agent",
-      actorType: "agent",
-      scopes: new Set(["finances:write"]),
-      userId,
-    };
-    const context = await loadFinanceAuthorization({
-      db: database.db,
-      principal,
-      requestId: "maintenance",
-    });
-
-    const started = await service.maintainFinances(
+    const [old] = await database.db
+      .insert(workspaceMaintenanceRuns)
+      .values({
+        userId: f.userId,
+        domain: "finances",
+        scope: { type: "all_outstanding" },
+        rulebookVersion: "test-v1",
+        status: "blocked",
+        settledResult: { code: "historical_source_missing" },
+      })
+      .returning();
+    f.getFinanceStatus.mockResolvedValue({
+      details: { rulebookVersion: "test-v1" },
+      state: "blocked",
+      freshness: { blockers: [] },
+    } as unknown as FinanceStatus);
+    const result = await f.service.maintainFinances(
       { operation: "start", scope: { type: "all_outstanding" } },
-      context,
+      f.principal,
     );
-    expect(started.data.stage).toBe("agent_reasoning");
-    expect(started.data.reasoningBatch).toHaveLength(1);
-    expect(started.nextAction?.tool).toBe("maintain_finances");
-    await expect(
-      service.maintainFinances({ operation: "start", scope: { type: "all_outstanding" } }, context),
-    ).resolves.toMatchObject({ data: { runId: started.data.runId } });
-    await expect(
-      service.maintainFinances(
-        {
-          expectedVersion: started.data.version,
-          findings: [],
-          idempotencyKey: "audit-too-early",
-          operation: "submit_audit",
-          runId: started.data.runId,
-        },
-        context,
-      ),
-    ).rejects.toThrow("not awaiting audit");
-    await expect(
-      service.maintainFinances(
-        {
-          expectedVersion: started.data.version + 1,
-          idempotencyKey: "judgments-stale",
-          judgments: [
-            {
-              confidence: 0.5,
-              questionReason: "Fixture",
-              transactionId: started.data.reasoningBatch[0]?.transactionId as string,
-              type: "needs_user_review",
-            },
-          ],
-          operation: "submit_judgments",
-          runId: started.data.runId,
-        },
-        context,
-      ),
-    ).rejects.toThrow("version");
-
-    const item = started.data.reasoningBatch[0];
-    if (!item) throw new Error("Reasoning item missing.");
-    const reasoned = await service.maintainFinances(
-      {
-        expectedVersion: started.data.version,
-        idempotencyKey: "judgments-1",
-        judgments: [
-          {
-            categoryId: category.id,
-            confidence: 0.99,
-            meaning: "Routine grocery purchase",
-            rationale: "Merchant and amount fit groceries.",
-            transactionId: item.transactionId,
-            type: "classify_transaction",
-          },
-        ],
-        operation: "submit_judgments",
-        runId: started.data.runId,
+    expect(result.data.run?.id).toBe(old?.id);
+    expect(result.data.run?.status).toBe("blocked");
+    expect(result.data.monthlyWork).toMatchObject({
+      enabled: true,
+      period: month,
+      scope: { type: "window", start: `${month}-01`, end },
+      // Goal lines and set-asides carry over by default; nothing has closed yet.
+      carryover: "by_settings",
+      rollover: {
+        currentMonth: month,
+        settings: { flexible: "reset", goals: "carry_over", leftover: "savings" },
+        lastClosed: null,
+        carriedIntoCurrent: { budget: null, lines: [], unplacedCents: 0 },
       },
-      context,
-    );
-    expect(reasoned.data.stage).toBe("agent_audit");
-    await expect(
-      service.maintainFinances(
-        {
-          expectedVersion: reasoned.data.version,
-          idempotencyKey: "judgments-too-late",
-          judgments: [
-            {
-              confidence: 0.5,
-              questionReason: "Fixture",
-              transactionId: item.transactionId,
-              type: "needs_user_review",
-            },
-          ],
-          operation: "submit_judgments",
-          runId: reasoned.data.runId,
-        },
-        context,
-      ),
-    ).rejects.toThrow("not awaiting judgments");
-
-    const settled = await service.maintainFinances(
-      {
-        expectedVersion: reasoned.data.version,
-        findings: [],
-        idempotencyKey: "audit-1",
-        operation: "submit_audit",
-        runId: reasoned.data.runId,
-      },
-      context,
-    );
-    expect(settled).toMatchObject({ data: { stage: "settled" }, outcome: "completed" });
-    await expect(
-      service.getFinanceMaintenanceRun(userId, "00000000-0000-4000-8000-000000000000"),
-    ).rejects.toThrow("not found");
+      budget: { month, recovery: "create_proposal" },
+      attention: { policy: { firstMonth: "2026-11" }, activeDecisionCount: 0, budgetReady: false },
+    });
+    expect(result.outcome).toBe("work_remaining");
+    expect(result.remainingWork.categories).toContain("current_month_budget");
+    expect(
+      result.communication.requiredDisclosures.map((item) => item.message).join(" "),
+    ).toContain("not budget-ready");
   });
-
-  it("resumes an audit-only run, persists findings, and exposes history", async () => {
-    const now = () => new Date("2026-08-24T20:00:00Z");
-    const inbox = createInboxService({ db: database.db, now });
-    const service = createMaintenanceService({ db: database.db, inbox, now });
-    const principal: Principal = {
-      actorId: "agent",
-      actorType: "agent",
-      scopes: new Set(["finances:write"]),
-      userId,
-    };
-    const context = await loadFinanceAuthorization({
-      db: database.db,
-      principal,
-      requestId: "audit-only",
+  it("does not enable a future starting month and respects an owner policy reversal", async () => {
+    const f = await fixture({
+      now: () => new Date("2026-11-12T12:00:00Z"),
+      planningTimezone: "America/New_York",
     });
-    const transaction = await database.db.query.financeTransactions.findFirst();
-    if (!transaction) throw new Error("Transaction fixture missing.");
-    const [event] = await database.db
-      .insert(financeEconomicEvents)
-      .values({ kind: "purchase", stableKey: "audit-only:event", userId })
-      .returning();
-    if (!event) throw new Error("Event fixture missing.");
-    await database.db.insert(financeEventTransactions).values({
-      economicEventId: event.id,
-      transactionId: transaction.id,
-      userId,
+    const input = { operation: "start", scope: { type: "all_outstanding" } } as const;
+    expect((await f.service.maintainFinances(input, f.principal)).data.monthlyWork).toBeNull();
+    await database.db.insert(financeBudgetStartPolicies).values({
+      userId: f.userId,
+      firstMonth: "2026-12",
+      revision: 1,
+      timezone: "America/New_York",
+      approvedBy: f.userId,
+      previewId: randomUUID(),
+      approvedAt: now(),
     });
-    const started = await service.maintainFinances(
-      { operation: "start", scope: { type: "all_outstanding" } },
-      context,
-    );
-    expect(started.data.stage).toBe("agent_audit");
-    await expect(
-      service.maintainFinances({ operation: "resume", runId: started.data.runId }, context),
-    ).resolves.toMatchObject({ data: { stage: "agent_audit" } });
-    await expect(
-      service.getFinanceMaintenanceRun(userId, started.data.runId),
-    ).resolves.toMatchObject({ stage: "agent_audit" });
-    await expect(
-      service.getFinanceMaintenanceHistory(userId, { limit: 20, status: "agent_audit" }),
-    ).resolves.toMatchObject({ items: [expect.objectContaining({ runId: started.data.runId })] });
-    const settled = await service.maintainFinances(
-      {
-        expectedVersion: started.data.version,
-        findings: [
-          {
-            economicEventId: event.id,
-            evidence: { baseline: 20, observed: 42 },
-            impactAmount: 42,
-            rationale: "Materially larger than the recent baseline.",
-            reason: "unusual_amount",
-          },
-        ],
-        idempotencyKey: "audit-finding",
-        operation: "submit_audit",
-        runId: started.data.runId,
-      },
-      context,
-    );
-    expect(settled).toMatchObject({ data: { stage: "settled" }, remainingWork: { count: 1 } });
+    expect((await f.service.maintainFinances(input, f.principal)).data.monthlyWork).toMatchObject({
+      enabled: false,
+      period: "2026-11",
+    });
+    await database.db.insert(financeBudgetStartPolicies).values({
+      userId: f.userId,
+      firstMonth: null,
+      revision: 2,
+      timezone: "America/New_York",
+      approvedBy: f.userId,
+      previewId: randomUUID(),
+      approvedAt: now(),
+    });
+    expect((await f.service.maintainFinances(input, f.principal)).data.monthlyWork).toBeNull();
   });
-
-  it("recovers persisted preparation stages after process loss", async () => {
-    const now = () => new Date("2026-08-24T22:00:00Z");
-    const service = createMaintenanceService({
-      db: database.db,
-      inbox: createInboxService({ db: database.db, now }),
-      now,
-    });
-    const context = await loadFinanceAuthorization({
-      db: database.db,
-      principal: {
-        actorId: "agent",
-        actorType: "agent",
-        scopes: new Set(["finances:write"]),
-        userId,
-      },
-      requestId: "recover-maintenance",
-    });
+  async function legacy(
+    userId: string,
+    scope: Record<string, unknown>,
+    stage: "agent_audit" | "settled" = "agent_audit",
+  ) {
     const [run] = await database.db
       .insert(financeMaintenanceRuns)
+      .values({ userId, scope, stage })
+      .returning();
+    if (!run) throw new Error("Missing old run");
+    return run;
+  }
+  it("continues a saved answer only through its bound live grant and replays the same bounded run", async () => {
+    const f = await fixture();
+    const encryptionKey = Buffer.alloc(32, 7).toString("base64");
+    const connectionId = randomUUID();
+    const [token] = await database.db
+      .insert(accessTokens)
       .values({
-        scope: { from: "2099-01-01", type: "since" },
-        stage: "deterministic_processing",
-        userId,
+        userId: f.userId,
+        name: "Host",
+        authorizationConnectionId: connectionId,
+        tokenHash: randomUUID(),
+        scopes: ["finances:maintain"],
       })
       .returning();
-    if (!run) throw new Error("Recovery run was not created.");
-
-    const recovered = await service.maintainFinances(
-      { operation: "resume", runId: run.id },
-      context,
-    );
-    expect(recovered).toMatchObject({ data: { stage: "agent_audit" } });
-    await service.maintainFinances(
-      {
-        expectedVersion: recovered.data.version,
-        findings: [],
-        idempotencyKey: "settle-recovered-maintenance",
-        operation: "submit_audit",
-        runId: run.id,
-      },
-      context,
-    );
-    await database.db
-      .update(financeMaintenanceRuns)
-      .set({ stage: "reconciliation", version: 2 })
-      .where(eq(financeMaintenanceRuns.id, run.id));
-    const reconciled = await service.maintainFinances(
-      { operation: "resume", runId: run.id },
-      context,
-    );
-    expect(reconciled).toMatchObject({ data: { stage: "agent_audit" } });
-    await service.maintainFinances(
-      {
-        expectedVersion: reconciled.data.version,
-        findings: [],
-        idempotencyKey: "settle-reconciled-maintenance",
-        operation: "submit_audit",
-        runId: run.id,
-      },
-      context,
-    );
-  });
-
-  it("runs deterministic rules, creates review work, and links related transactions", async () => {
-    const now = () => new Date("2026-08-25T20:00:00Z");
-    const inbox = createInboxService({ db: database.db, now });
-    const service = createMaintenanceService({ db: database.db, inbox, now });
-    const [account] = await database.db
-      .select()
-      .from(financeAccounts)
-      .where(eq(financeAccounts.userId, userId))
-      .limit(1);
-    const [category] = await database.db
-      .select()
-      .from(financeCategories)
-      .where(eq(financeCategories.userId, userId))
-      .limit(1);
-    if (!account || !category) throw new Error("Maintenance fixtures missing.");
-    await database.db.insert(financeCategoryRules).values({
-      category: category.name,
-      merchantNormalized: "known market",
-      userId,
-    });
-    const [plan] = await database.db
-      .insert(financeBudgetPlans)
-      .values({ name: "Maintenance plan", userId })
-      .returning();
-    if (!plan) throw new Error("Maintenance plan missing.");
-    await database.db.insert(financeBudgetVersions).values({
-      allocatedTotal: 100000,
-      assumptions: [],
-      balanceDelta: 0,
-      effectiveFrom: "2026-08",
-      expectedResources: 100000,
-      planId: plan.id,
-      rationale: "Maintenance fixture.",
-      resources: [{ amount: 100000, key: "income", kind: "income" }],
-      status: "active",
-      userId,
-      version: 1,
-    });
-    const [deterministic, uncertain, transferOne, transferTwo] = await database.db
-      .insert(financeTransactions)
-      .values([
-        {
-          accountId: account.id,
-          amount: 1000,
-          direction: "expense",
-          merchant: "Known Market",
-          transactionDate: "2026-08-25",
-          userId,
-        },
-        {
-          accountId: account.id,
-          amount: 1100,
-          direction: "expense",
-          merchant: "Unclear",
-          transactionDate: "2026-08-25",
-          userId,
-        },
-        {
-          accountId: account.id,
-          amount: 2000,
-          direction: "expense",
-          merchant: "Move out",
-          transactionDate: "2026-08-25",
-          userId,
-        },
-        {
-          accountId: account.id,
-          amount: 2000,
-          direction: "income",
-          merchant: "Move in",
-          transactionDate: "2026-08-25",
-          userId,
-        },
-      ])
-      .returning();
-    if (!deterministic || !uncertain || !transferOne || !transferTwo)
-      throw new Error("Maintenance transactions missing.");
-    const context = await loadFinanceAuthorization({
-      db: database.db,
-      principal: {
-        actorId: "agent",
-        actorType: "agent",
-        scopes: new Set(["finances:write"]),
-        userId,
-      },
-      requestId: "mixed-maintenance",
-    });
-    const started = await service.maintainFinances(
-      { operation: "start", scope: { accountIds: [account.id], type: "accounts" } },
-      context,
-    );
-    expect(started.data.reasoningBatch.map((item) => item.transactionId)).not.toContain(
-      deterministic.id,
-    );
-    const reasoned = await service.maintainFinances(
-      {
-        expectedVersion: started.data.version,
-        idempotencyKey: "mixed-judgments",
-        judgments: [
-          {
-            confidence: 0.4,
-            questionReason: "The merchant is ambiguous.",
-            transactionId: uncertain.id,
-            type: "needs_user_review",
-          },
-          {
-            confidence: 0.99,
-            rationale: "Equal opposite movements on the same date.",
-            relationship: "transfer",
-            transactionIds: [transferOne.id, transferTwo.id],
-            type: "link_transactions",
-          },
-        ],
-        operation: "submit_judgments",
-        runId: started.data.runId,
-      },
-      context,
-    );
-    expect(reasoned).toMatchObject({ data: { stage: "agent_audit" } });
-    expect(reasoned.remainingWork.count).toBeGreaterThanOrEqual(1);
-    await service.maintainFinances(
-      {
-        expectedVersion: reasoned.data.version,
-        findings: [],
-        idempotencyKey: "mixed-audit",
-        operation: "submit_audit",
-        runId: reasoned.data.runId,
-      },
-      context,
-    );
-    const [directionAccount] = await database.db
-      .insert(financeAccounts)
-      .values({ institution: "Directions", name: "Directions", provider: "manual", userId })
-      .returning();
-    if (!directionAccount) throw new Error("Direction account missing.");
-    const [income, transfer] = await database.db
-      .insert(financeTransactions)
-      .values([
-        {
-          accountId: directionAccount.id,
-          amount: 3000,
-          direction: "income",
-          merchant: "Unknown income",
-          transactionDate: "2026-08-25",
-          userId,
-        },
-        {
-          accountId: directionAccount.id,
-          amount: 3000,
-          direction: "transfer",
-          merchant: "Unknown transfer",
-          transactionDate: "2026-08-25",
-          userId,
-        },
-      ])
-      .returning();
-    if (!income || !transfer) throw new Error("Direction transactions missing.");
-    const directions = await service.maintainFinances(
-      {
-        operation: "start",
-        scope: { accountIds: [directionAccount.id], type: "accounts" },
-      },
-      context,
-    );
-    const directionsReasoned = await service.maintainFinances(
-      {
-        expectedVersion: directions.data.version,
-        idempotencyKey: "direction-judgments",
-        judgments: [
-          {
-            confidence: 0.2,
-            questionReason: "Unknown income source.",
-            transactionId: income.id,
-            type: "needs_user_review",
-          },
-          {
-            confidence: 0.2,
-            questionReason: "Unknown transfer destination.",
-            transactionId: transfer.id,
-            type: "needs_user_review",
-          },
-        ],
-        operation: "submit_judgments",
-        runId: directions.data.runId,
-      },
-      context,
-    );
-    await service.maintainFinances(
-      {
-        expectedVersion: directionsReasoned.data.version,
-        findings: [],
-        idempotencyKey: "direction-audit",
-        operation: "submit_audit",
-        runId: directionsReasoned.data.runId,
-      },
-      context,
-    );
-    const since = await service.maintainFinances(
-      { operation: "start", scope: { from: "2026-08-25", type: "since" } },
-      context,
-    );
-    expect(since).toMatchObject({ data: { runId: expect.any(String) } });
-    await expect(
-      service.maintainFinances(
-        {
-          expectedVersion: since.data.version,
-          idempotencyKey: "existing-event-judgment",
-          judgments: [
-            {
-              confidence: 0.2,
-              questionReason: "Still needs confirmation.",
-              transactionId: income.id,
-              type: "needs_user_review",
-            },
-          ],
-          operation: "submit_judgments",
-          runId: since.data.runId,
-        },
-        context,
-      ),
-    ).resolves.toMatchObject({ data: { stage: "agent_audit" } });
-  });
-  it("atomically links full initial maintenance and settles its real setup session once", async () => {
-    const fixture = await setupFixture("setup-maintenance");
-    const starts = await Promise.all([
-      fixture.maintenance.maintainFinances(
-        { operation: "start", scope: { type: "all_outstanding" } },
-        fixture.context,
-      ),
-      fixture.maintenance.maintainFinances(
-        { operation: "start", scope: { type: "all_outstanding" } },
-        fixture.context,
-      ),
-    ]);
-    const started = starts[0];
-    if (!started) throw new Error("Run missing.");
-    expect(starts[1]?.data.runId).toBe(started.data.runId);
-    expect(await fixture.savedSession()).toMatchObject({
-      status: "initial_maintenance",
-      maintenanceRunId: started.data.runId,
-      version: fixture.ready.data.version + 1,
-    });
-    const audit = {
-      operation: "submit_audit" as const,
-      runId: started.data.runId,
-      expectedVersion: started.data.version,
-      findings: [],
-      idempotencyKey: "setup-maintenance:audit",
+    if (!token) throw new Error("token");
+    const human: Principal = {
+      userId: f.userId,
+      actorId: f.userId,
+      actorType: "user",
+      scopes: new Set(["finances:read", "finances:write"]),
     };
-    await fixture.maintenance.maintainFinances(audit, fixture.context);
-    await fixture.maintenance.maintainFinances(audit, fixture.context);
-    expect(await fixture.savedSession()).toMatchObject({
-      status: "settled",
-      maintenanceRunId: started.data.runId,
-      version: fixture.ready.data.version + 2,
+    const agent: Principal = {
+      ...f.principal,
+      actorId: token.id,
+      authorizationConnectionId: connectionId,
+    };
+    const hosts = createAutomationHostService({ db: database.db, now, encryptionKey });
+    const schedule = await hosts.create(human, {
+      tenantAuthorizationConnectionId: connectionId,
+      label: "Routine",
+      requestedScopes: ["finances:maintain"],
+      hostSurface: "claude_code_routine",
+      trigger: { type: "event", expectedMaximumLatencyMinutes: 15 },
     });
-    await expect(
-      fixture.setup.setupFinances(
-        { operation: "resume", sessionId: fixture.ready.data.sessionId },
-        fixture.context,
-      ),
-    ).resolves.toMatchObject({
-      data: { stage: "settled", maintenanceRunId: started.data.runId },
-      outcome: "completed",
+    await hosts.bind(human, schedule.schedule.id, {
+      expectedVersion: 1,
+      expectedState: "setup_pending",
+      hostSurface: "claude_code_routine",
+      hostAutomationId: "trig_01ABCDEFGHJKLMNOPQRSTUVW",
     });
-  });
-
-  it("keeps initial setup pending for Inbox questions and settles it after answers and an explicit run resume", async () => {
-    const fixture = await setupFixture("setup-inbox");
+    await hosts.saveFireToken(human, schedule.schedule.id, "sk-ant-oat01-abcdefghijklmno", 2);
     const [account] = await database.db
       .insert(financeAccounts)
-      .values({
-        institution: "Bank",
-        name: "Checking",
-        provider: "manual",
-        userId: fixture.owner.id,
-      })
+      .values({ userId: f.userId, name: "Cash", institution: "Cash", provider: "manual" })
       .returning();
-    if (!account) throw new Error("Account missing.");
+    if (!account) throw new Error("account");
     const [transaction] = await database.db
       .insert(financeTransactions)
       .values({
+        userId: f.userId,
         accountId: account.id,
-        amount: 4200,
+        merchant: "Merchant",
+        transactionDate: "2026-09-15",
+        amount: 1200,
         direction: "expense",
-        merchant: "Unclear purchase",
-        transactionDate: "2026-09-01",
-        userId: fixture.owner.id,
       })
       .returning();
-    if (!transaction) throw new Error("Transaction missing.");
-    const started = await fixture.maintenance.maintainFinances(
-      { operation: "start", scope: { type: "all_outstanding" } },
-      fixture.context,
-    );
-    const judged = await fixture.maintenance.maintainFinances(
-      {
-        operation: "submit_judgments",
-        runId: started.data.runId,
-        expectedVersion: started.data.version,
-        judgments: [
+    if (!transaction) throw new Error("transaction");
+    const context = { principal: human, requestId: "host-answer" };
+    const question = await createFinanceContextualQuestionService({
+      db: database.db,
+    }).createQuestion(transaction.id, { operationId: randomUUID() }, context);
+    if (question.state !== "available") throw new Error("question");
+    const operationId = randomUUID();
+    expect(
+      (
+        await answerContextualWork(
+          { db: database.db },
           {
-            type: "needs_user_review",
-            transactionId: transaction.id,
-            confidence: 0.3,
-            questionReason: "The purchase purpose is unclear.",
+            operationId,
+            work: question.question.work,
+            text: "Lunch",
+            source: { kind: "app", messageId: null },
           },
-        ],
-        idempotencyKey: "setup-inbox:judgment",
-      },
-      fixture.context,
-    );
-    const settled = await fixture.maintenance.maintainFinances(
-      {
-        operation: "submit_audit",
-        runId: judged.data.runId,
-        expectedVersion: judged.data.version,
-        findings: [],
-        idempotencyKey: "setup-inbox:audit",
-      },
-      fixture.context,
-    );
-    expect(settled).toMatchObject({
-      data: { stage: "settled" },
-      remainingWork: { count: 1, categories: ["finance_inbox"] },
-    });
-    expect(await fixture.savedSession()).toMatchObject({
-      status: "initial_maintenance",
-      maintenanceRunId: started.data.runId,
-      version: fixture.ready.data.version + 1,
-    });
-    await fixture.maintenance.maintainFinances(
-      { operation: "resume", runId: started.data.runId },
-      fixture.context,
-    );
-    expect((await fixture.savedSession())?.status).toBe("initial_maintenance");
-    const question = (await fixture.inbox.getFinanceInbox(fixture.owner.id)).data[0];
-    if (!question) throw new Error("Inbox question missing.");
-    await fixture.inbox.answerFinanceReview(
-      question.id,
-      {
-        answer: "A legitimate personal expense.",
-        resolution: { type: "dismiss", rationale: "Confirmed by the person." },
-        idempotencyKey: "setup-inbox:answer",
-      },
-      fixture.context,
-    );
-    expect((await fixture.savedSession())?.status).toBe("initial_maintenance");
-    await fixture.maintenance.maintainFinances(
-      { operation: "resume", runId: started.data.runId },
-      fixture.context,
-    );
-    expect(await fixture.savedSession()).toMatchObject({
-      status: "settled",
-      version: fixture.ready.data.version + 2,
-    });
-  });
-
-  it.each([
-    "accounts",
-    "since",
-  ] as const)("does not attach or settle setup from a narrow %s run", async (type) => {
-    const fixture = await setupFixture(`setup-narrow-${type}`);
-    const started = await fixture.maintenance.maintainFinances(
-      {
-        operation: "start",
-        scope:
-          type === "accounts"
-            ? { type, accountIds: [fixture.owner.id] }
-            : { type, from: "2099-01-01" },
-      },
-      fixture.context,
-    );
-    await fixture.maintenance.maintainFinances(
-      { operation: "resume", runId: started.data.runId },
-      fixture.context,
-    );
-    await fixture.maintenance.maintainFinances(
-      {
-        operation: "submit_audit",
-        runId: started.data.runId,
-        expectedVersion: started.data.version,
-        findings: [],
-        idempotencyKey: `setup-narrow-${type}:audit`,
-      },
-      fixture.context,
-    );
-    expect(await fixture.savedSession()).toMatchObject({
-      status: "initial_maintenance",
-      maintenanceRunId: null,
-      version: fixture.ready.data.version,
-    });
-  });
-  it("links an existing full run on explicit resume without changing another owner's setup", async () => {
-    const fixture = await setupFixture("setup-resume", "active");
-    const other = await setupFixture("setup-other-owner");
-    if (!fixture.priorRun) throw new Error("Existing run missing.");
-    expect(await fixture.savedSession()).toMatchObject({
-      maintenanceRunId: null,
-      status: "initial_maintenance",
-    });
+          context,
+        )
+      ).state,
+    ).toBe("accepted");
+    const [outbox] = await database.db
+      .select()
+      .from(financeAnswerContinuations)
+      .where(eq(financeAnswerContinuations.operationId, operationId));
+    if (!outbox) throw new Error("outbox");
+    expect(outbox.automationScheduleId).toBeNull();
     await expect(
-      other.maintenance.maintainFinances(
-        { operation: "resume", runId: fixture.priorRun.data.runId },
-        other.context,
+      f.service.maintainFinances(
+        {
+          operation: "continue",
+          continuationId: outbox.id,
+          automationScheduleId: schedule.schedule.id,
+        },
+        agent,
       ),
     ).rejects.toMatchObject({ code: "not_found" });
-    const resumed = await fixture.maintenance.maintainFinances(
-      { operation: "resume", runId: fixture.priorRun.data.runId },
-      fixture.context,
-    );
-    await fixture.maintenance.maintainFinances(
-      { operation: "resume", runId: resumed.data.runId },
-      fixture.context,
-    );
-    expect(await fixture.savedSession()).toMatchObject({
-      maintenanceRunId: resumed.data.runId,
-      status: "initial_maintenance",
-      version: fixture.ready.data.version + 1,
+    await hosts.bindAnswer(human, outbox.id, schedule.schedule.id);
+    expect(await hosts.continuations(agent, schedule.schedule.id)).toMatchObject({
+      schedule: { id: schedule.schedule.id, version: 3 },
+      continuations: [
+        { id: outbox.id, state: "pending", answer: { text: "Lunch", sourceKind: "app" } },
+      ],
     });
-    await fixture.maintenance.maintainFinances(
-      {
-        operation: "submit_audit",
-        runId: resumed.data.runId,
-        expectedVersion: resumed.data.version,
-        findings: [],
-        idempotencyKey: "setup-resume:audit",
-      },
-      fixture.context,
+    await expect(hosts.bindAnswer(human, outbox.id, schedule.schedule.id)).resolves.toEqual({
+      id: outbox.id,
+    });
+    const fetch = vi.fn(
+      async (_input: Parameters<typeof globalThis.fetch>[0], _init?: RequestInit) =>
+        Response.json({
+          type: "routine_fire",
+          claude_code_session_id: "session_01HJKLMNOPQRSTUVWXYZ",
+        }),
     );
-    expect((await fixture.savedSession())?.status).toBe("settled");
-    expect(await other.savedSession()).toMatchObject({
-      maintenanceRunId: null,
-      status: "initial_maintenance",
-      version: other.ready.data.version,
+    const dispatch = createFinanceHostDispatcher({ db: database.db, now, encryptionKey, fetch });
+    expect(await dispatch()).toEqual({ processed: 1 });
+    await expect(hosts.bindAnswer(human, outbox.id, schedule.schedule.id)).rejects.toMatchObject({
+      code: "conflict",
+    });
+    expect(await dispatch()).toEqual({ processed: 0 });
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(fetch.mock.calls[0]?.[0]).toBe(
+      "https://api.anthropic.com/v1/claude_code/routines/trig_01ABCDEFGHJKLMNOPQRSTUVW/fire",
+    );
+    const input = {
+      operation: "continue" as const,
+      continuationId: outbox.id,
+      automationScheduleId: schedule.schedule.id,
+    };
+    await expect(
+      f.service.maintainFinances(input, { ...agent, authorizationConnectionId: randomUUID() }),
+    ).rejects.toMatchObject({ code: "forbidden" });
+    const [existingRun] = await database.db
+      .insert(workspaceMaintenanceRuns)
+      .values({
+        userId: f.userId,
+        domain: "finances",
+        rulebookVersion: "test-v1",
+        scope: {
+          type: "target",
+          entityType: "finance_review_case",
+          id: question.question.reviewCaseId,
+        },
+        status: "queued",
+      })
+      .returning();
+    if (!existingRun) throw new Error("existing run");
+    await expect(f.service.maintainFinances(input, agent)).rejects.toMatchObject({
+      code: "conflict",
+    });
+    await database.db
+      .update(workspaceMaintenanceRuns)
+      .set({
+        authorizationConnectionId: randomUUID(),
+        automationScheduleId: schedule.schedule.id,
+      })
+      .where(eq(workspaceMaintenanceRuns.id, existingRun.id));
+    await expect(f.service.maintainFinances(input, agent)).rejects.toMatchObject({
+      code: "forbidden",
+    });
+    expect(
+      (
+        await database.db
+          .select()
+          .from(financeAnswerContinuations)
+          .where(eq(financeAnswerContinuations.id, outbox.id))
+      )[0]?.maintenanceRunId,
+    ).toBeNull();
+    await database.db
+      .update(workspaceMaintenanceRuns)
+      .set({
+        authorizationConnectionId: connectionId,
+        automationScheduleId: schedule.schedule.id,
+      })
+      .where(eq(workspaceMaintenanceRuns.id, existingRun.id));
+    const first = await f.service.maintainFinances(input, agent),
+      replay = await f.service.maintainFinances(input, agent);
+    expect(first.data.run?.scope).toEqual({
+      type: "target",
+      entityType: "finance_review_case",
+      id: question.question.reviewCaseId,
+    });
+    expect(first.data.run?.id).toBe(existingRun.id);
+    expect(replay.data.run?.id).toBe(first.data.run?.id);
+    expect(
+      (
+        await database.db
+          .select()
+          .from(financeAnswerContinuations)
+          .where(eq(financeAnswerContinuations.id, outbox.id))
+      )[0],
+    ).toMatchObject({
+      state: "accepted",
+      maintenanceRunId: first.data.run?.id,
+      fireState: "accepted",
+      hostSessionId: "session_01HJKLMNOPQRSTUVWXYZ",
     });
   });
-
-  it("does not use an old unlinked completed run to settle a later setup session", async () => {
-    const fixture = await setupFixture("setup-old-run", "settled");
-    if (!fixture.priorRun) throw new Error("Old run missing.");
-    await fixture.maintenance.maintainFinances(
-      { operation: "resume", runId: fixture.priorRun.data.runId },
-      fixture.context,
-    );
-    expect(await fixture.savedSession()).toMatchObject({
-      maintenanceRunId: null,
-      status: "initial_maintenance",
-      version: fixture.ready.data.version,
+  it("starts/resumes one canonical run, exposes durable progress and denies read-only callers", async () => {
+    const f = await fixture();
+    const [left, right] = await Promise.all([
+      f.service.maintainFinances(
+        { operation: "start", scope: { type: "all_outstanding" } },
+        f.principal,
+      ),
+      f.service.maintainFinances(
+        { operation: "start", scope: { type: "all_outstanding" } },
+        f.principal,
+      ),
+    ]);
+    expect(left.data.run?.id).toBe(right.data.run?.id);
+    expect(left).toMatchObject({
+      outcome: "work_remaining",
+      data: { run: { status: "queued" }, nextAction: { tool: "maintain_finances" } },
     });
-    const current = await fixture.maintenance.maintainFinances(
+    expect(await f.service.history(f.userId, { limit: 10 })).toMatchObject({
+      items: [expect.objectContaining({ run: { ...left.data.run } })],
+      nextCursor: null,
+    });
+    await expect(
+      f.service.maintainFinances(
+        { operation: "resume", runId: required(left.data.run).id },
+        { ...f.principal, scopes: new Set(["finances:read"]) },
+      ),
+    ).rejects.toThrow("finances:maintain");
+    const other = await fixture();
+    await expect(other.service.getRun(other.userId, required(left.data.run).id)).rejects.toThrow(
+      "not found",
+    );
+  });
+  it("adopts an in-flight account once and preserves the old scope/stage without replay", async () => {
+    const f = await fixture();
+    const [account] = await database.db
+      .insert(financeAccounts)
+      .values({ userId: f.userId, name: "Checking", institution: "Fixture", provider: "manual" })
+      .returning();
+    const old = await legacy(f.userId, { type: "accounts", accountIds: [required(account).id] });
+    const [a, b] = await Promise.all([
+      f.service.maintainFinances({ operation: "resume", runId: old.id }, f.principal),
+      f.service.maintainFinances({ operation: "resume", runId: old.id }, f.principal),
+    ]);
+    expect(a.data.run?.id).toBe(b.data.run?.id);
+    expect(a.data).toMatchObject({
+      recovery: { state: "adopted", originalScope: old.scope },
+      run: { scope: { type: "target", entityType: "finance_account", id: required(account).id } },
+    });
+    const saved = await database.db.query.financeMaintenanceRuns.findFirst({
+      where: eq(financeMaintenanceRuns.id, old.id),
+    });
+    expect(saved).toMatchObject({
+      stage: "superseded",
+      scope: old.scope,
+      canonicalRunId: required(a.data.run).id,
+      recovery: { originalStage: "agent_audit" },
+    });
+  });
+  it("freezes since cutoff and durably blocks multiple accounts without widening", async () => {
+    const f = await fixture();
+    const accounts = await database.db
+      .insert(financeAccounts)
+      .values(
+        ["One", "Two"].map((name) => ({
+          userId: f.userId,
+          name,
+          institution: "Fixture",
+          provider: "manual" as const,
+        })),
+      )
+      .returning();
+    const old = await legacy(f.userId, { type: "accounts", accountIds: accounts.map((a) => a.id) });
+    const a = await f.service.maintainFinances({ operation: "resume", runId: old.id }, f.principal);
+    const b = await f.service.maintainFinances({ operation: "resume", runId: old.id }, f.principal);
+    expect(b.data).toEqual(a.data);
+    expect(a).toMatchObject({
+      outcome: "user_input_required",
+      data: {
+        run: null,
+        recovery: {
+          state: "blocked",
+          originalScope: old.scope,
+          reason: expect.stringContaining("each account"),
+        },
+      },
+    });
+    expect(f.dispatchRun).not.toHaveBeenCalled();
+    const since = await legacy(f.userId, { type: "since", from: "2026-09-01" });
+    const adopted = await f.service.maintainFinances(
+      { operation: "resume", runId: since.id },
+      f.principal,
+    );
+    expect(adopted.data).toMatchObject({
+      run: { scope: { type: "window", start: "2026-09-01", end: "2026-09-15" } },
+      recovery: { throughDate: "2026-09-15" },
+    });
+  });
+  it("freezes a legacy since cutoff in the owner's planning timezone", async () => {
+    const f = await fixture({
+      now: () => new Date("2026-09-16T02:00:00Z"),
+      planningTimezone: "America/New_York",
+    });
+    const since = await legacy(f.userId, { type: "since", from: "2026-09-01" });
+    await expect(
+      f.service.maintainFinances({ operation: "resume", runId: since.id }, f.principal),
+    ).resolves.toMatchObject({
+      data: {
+        recovery: { throughDate: "2026-09-15" },
+        run: { scope: { type: "window", start: "2026-09-01", end: "2026-09-15" } },
+      },
+    });
+  });
+  it("never adopts a legacy terminal stage as canonical completion", async () => {
+    const f = await fixture();
+    const old = await legacy(f.userId, { type: "all_outstanding" }, "settled");
+    expect(
+      await f.service.maintainFinances({ operation: "resume", runId: old.id }, f.principal),
+    ).toMatchObject({
+      outcome: "user_input_required",
+      data: { run: null, recovery: { state: "historical" } },
+    });
+    expect(f.dispatchRun).not.toHaveBeenCalled();
+    expect(
+      await database.db
+        .select()
+        .from(financePeriodReviews)
+        .where(eq(financePeriodReviews.userId, f.userId)),
+    ).toHaveLength(0);
+  });
+  it("pages canonical and unverified history chronologically without leaking another user", async () => {
+    const f = await fixture();
+    const other = await fixture();
+    const old = await legacy(f.userId, { type: "all_outstanding" }, "settled");
+    await database.db
+      .update(financeMaintenanceRuns)
+      .set({ createdAt: new Date("2026-08-01T00:00:00Z") })
+      .where(eq(financeMaintenanceRuns.id, old.id));
+    const started = await f.service.maintainFinances(
       { operation: "start", scope: { type: "all_outstanding" } },
-      fixture.context,
+      f.principal,
     );
-    expect(current.data.runId).not.toBe(fixture.priorRun.data.runId);
-    expect(await fixture.savedSession()).toMatchObject({
-      maintenanceRunId: current.data.runId,
-      status: "initial_maintenance",
-      version: fixture.ready.data.version + 1,
+    const first = await f.service.history(f.userId, { limit: 1 });
+    expect(first.items[0]?.run?.id).toBe(required(started.data.run).id);
+    const second = await f.service.history(f.userId, {
+      limit: 1,
+      cursor: required(first.nextCursor),
     });
+    expect(second).toMatchObject({
+      items: [
+        {
+          run: null,
+          recovery: { legacyRunId: old.id, originalStage: "settled", state: "historical" },
+        },
+      ],
+      nextCursor: null,
+    });
+    expect(await f.service.getRun(f.userId, old.id)).toMatchObject({
+      run: null,
+      recovery: { legacyRunId: old.id, state: "historical" },
+    });
+    await expect(other.service.history(other.userId, { limit: 1, cursor: old.id })).rejects.toThrow(
+      "not found",
+    );
+
+    const sharedCreatedAt = new Date("2026-08-03T00:00:00Z");
+    await database.db
+      .update(workspaceMaintenanceRuns)
+      .set({ createdAt: sharedCreatedAt })
+      .where(eq(workspaceMaintenanceRuns.id, required(started.data.run).id));
+    await database.db
+      .update(financeMaintenanceRuns)
+      .set({ createdAt: sharedCreatedAt })
+      .where(eq(financeMaintenanceRuns.id, old.id));
+    const tiedLegacyIds = [
+      "00000000-0000-4000-8000-000000000000",
+      "ffffffff-ffff-4fff-8fff-ffffffffffff",
+    ];
+    await database.db.insert(financeMaintenanceRuns).values(
+      tiedLegacyIds.map((id) => ({
+        createdAt: sharedCreatedAt,
+        id,
+        scope: { type: "all_outstanding" },
+        stage: "settled" as const,
+        userId: f.userId,
+      })),
+    );
+    const tied = await f.service.history(f.userId, { limit: 10 });
+    expect(tied.items.map((item) => required(item.run?.id ?? item.recovery?.legacyRunId))).toEqual(
+      [required(started.data.run).id, old.id, ...tiedLegacyIds].sort((a, b) =>
+        a < b ? 1 : a > b ? -1 : 0,
+      ),
+    );
+  });
+  it("does not attach a narrow canonical scope to full setup", async () => {
+    const f = await fixture();
+    const [session] = await database.db
+      .insert(financeSetupSessions)
+      .values({ userId: f.userId, status: "initial_maintenance" })
+      .returning();
+    await f.service.maintainFinances(
+      { operation: "start", scope: { type: "window", start: "2026-09-01", end: "2026-09-15" } },
+      f.principal,
+    );
+    expect(
+      await database.db.query.financeSetupSessions.findFirst({
+        where: eq(financeSetupSessions.id, required(session).id),
+      }),
+    ).toMatchObject({ canonicalMaintenanceRunId: null, status: "initial_maintenance" });
+  });
+  it("reattaches setup to a fresh full run after questions without changing an active linkage", async () => {
+    const f = await fixture();
+    const [session] = await database.db
+      .insert(financeSetupSessions)
+      .values({ userId: f.userId, status: "initial_maintenance" })
+      .returning();
+    const first = await f.service.maintainFinances(
+      { operation: "start", scope: { type: "all_outstanding" } },
+      f.principal,
+    );
+    await database.db
+      .update(workspaceMaintenanceRuns)
+      .set({ status: "completed_with_questions" })
+      .where(eq(workspaceMaintenanceRuns.id, required(first.data.run).id));
+    const second = await f.service.maintainFinances(
+      { operation: "start", scope: { type: "all_outstanding" } },
+      f.principal,
+    );
+    expect(second.data.run?.id).not.toBe(first.data.run?.id);
+    expect(
+      await database.db.query.financeSetupSessions.findFirst({
+        where: eq(financeSetupSessions.id, required(session).id),
+      }),
+    ).toMatchObject({
+      canonicalMaintenanceRunId: required(second.data.run).id,
+      status: "initial_maintenance",
+    });
+    await f.service.maintainFinances(
+      { operation: "resume", runId: required(first.data.run).id },
+      f.principal,
+    );
+    expect(
+      await database.db.query.financeSetupSessions.findFirst({
+        where: eq(financeSetupSessions.id, required(session).id),
+      }),
+    ).toMatchObject({ canonicalMaintenanceRunId: required(second.data.run).id });
+  });
+  it("settles setup only after its exact full canonical run verifies and publishes a review", async () => {
+    const f = await fixture();
+    const [session] = await database.db
+      .insert(financeSetupSessions)
+      .values({ userId: f.userId, status: "initial_maintenance" })
+      .returning();
+    const started = await f.service.maintainFinances(
+      { operation: "start", scope: { type: "all_outstanding" } },
+      f.principal,
+    );
+    const runId = required(started.data.run).id;
+    expect(
+      await database.db.query.financeSetupSessions.findFirst({
+        where: eq(financeSetupSessions.id, required(session).id),
+      }),
+    ).toMatchObject({ canonicalMaintenanceRunId: runId, status: "initial_maintenance" });
+    await database.db
+      .update(workspaceMaintenanceRuns)
+      .set({ status: "completed_with_questions" })
+      .where(eq(workspaceMaintenanceRuns.id, runId));
+    await f.service.maintainFinances({ operation: "resume", runId }, f.principal);
+    expect(
+      await database.db.query.financeSetupSessions.findFirst({
+        where: eq(financeSetupSessions.id, required(session).id),
+      }),
+    ).toMatchObject({ status: "initial_maintenance" });
+    await database.db
+      .update(workspaceMaintenanceRuns)
+      .set({ status: "completed" })
+      .where(eq(workspaceMaintenanceRuns.id, runId));
+    await f.service.recoverAcceptedWork();
+    expect(
+      await database.db.query.financeSetupSessions.findFirst({
+        where: eq(financeSetupSessions.id, required(session).id),
+      }),
+    ).toMatchObject({ status: "initial_maintenance" });
+    const [review] = await database.db
+      .insert(financePeriodReviews)
+      .values({
+        userId: f.userId,
+        runId,
+        periodStart: "2026-09-01",
+        periodEnd: "2026-09-30",
+        cutoff: now(),
+        status: "completed",
+        report: {},
+        sourceIds: [],
+      })
+      .returning();
+    await database.db.insert(workspaceMaintenanceSteps).values([
+      {
+        runId,
+        stepName: "verify",
+        attemptClaimId: randomUUID(),
+        status: "completed" as const,
+        idempotencyKey: "verify",
+        safeResult: { state: "clean" },
+      },
+      {
+        runId,
+        stepName: "period_review",
+        attemptClaimId: randomUUID(),
+        status: "completed" as const,
+        idempotencyKey: "review",
+        safeResult: { id: required(review).id },
+      },
+    ]);
+    await f.service.recoverAcceptedWork();
+    const settled = await database.db.query.financeSetupSessions.findFirst({
+      where: eq(financeSetupSessions.id, required(session).id),
+    });
+    expect(settled).toMatchObject({ canonicalMaintenanceRunId: runId, status: "settled" });
+    await f.service.recoverAcceptedWork();
+    expect(
+      (
+        await database.db.query.financeSetupSessions.findFirst({
+          where: eq(financeSetupSessions.id, required(session).id),
+        })
+      )?.version,
+    ).toBe(settled?.version);
+  });
+  it("reports completed and failed terminal runs with their exact remaining work", async () => {
+    const completed = await fixture();
+    const completedStart = await completed.service.maintainFinances(
+      { operation: "start", scope: { type: "all_outstanding" } },
+      completed.principal,
+    );
+    const completedRunId = required(completedStart.data.run).id;
+    await database.db
+      .update(workspaceMaintenanceRuns)
+      .set({ status: "completed" })
+      .where(eq(workspaceMaintenanceRuns.id, completedRunId));
+    await expect(
+      completed.service.maintainFinances(
+        { operation: "resume", runId: completedRunId },
+        completed.principal,
+      ),
+    ).resolves.toMatchObject({
+      communication: {
+        headline: "Finance maintenance completed with a verified period review.",
+      },
+      outcome: "completed",
+      remainingWork: { categories: [], count: 0 },
+    });
+
+    const failed = await fixture();
+    const failedStart = await failed.service.maintainFinances(
+      { operation: "start", scope: { type: "all_outstanding" } },
+      failed.principal,
+    );
+    const failedRunId = required(failedStart.data.run).id;
+    await database.db
+      .update(workspaceMaintenanceRuns)
+      .set({
+        settledResult: { code: "terminal_fixture", message: "Terminal fixture failure." },
+        status: "failed_terminal",
+      })
+      .where(eq(workspaceMaintenanceRuns.id, failedRunId));
+    await expect(
+      failed.service.maintainFinances(
+        { operation: "resume", runId: failedRunId },
+        failed.principal,
+      ),
+    ).resolves.toMatchObject({
+      data: { run: { id: failedRunId, status: "failed_terminal" } },
+      outcome: "failed",
+      remainingWork: { categories: ["finance_maintenance"], count: 1 },
+    });
+  });
+  it("serializes active lease and retry evidence and filters history by canonical status", async () => {
+    const running = await fixture();
+    const runningStart = await running.service.maintainFinances(
+      { operation: "start", scope: { type: "all_outstanding" } },
+      running.principal,
+    );
+    const runningRunId = required(runningStart.data.run).id;
+    const leaseExpiresAt = new Date("2026-09-15T12:05:00Z");
+    await database.db
+      .update(workspaceMaintenanceRuns)
+      .set({
+        leaseClaimId: randomUUID(),
+        leaseExpiresAt,
+        status: "running",
+      })
+      .where(eq(workspaceMaintenanceRuns.id, runningRunId));
+    await expect(running.service.getRun(running.userId, runningRunId)).resolves.toMatchObject({
+      run: { leaseExpiresAt: leaseExpiresAt.toISOString(), retryAt: null, status: "running" },
+    });
+
+    const retryAt = new Date("2026-09-15T12:10:00Z");
+    await database.db
+      .update(workspaceMaintenanceRuns)
+      .set({
+        leaseClaimId: null,
+        leaseExpiresAt: null,
+        retryAt,
+        status: "failed_recoverable",
+      })
+      .where(eq(workspaceMaintenanceRuns.id, runningRunId));
+    await expect(running.service.getRun(running.userId, runningRunId)).resolves.toMatchObject({
+      run: { leaseExpiresAt: null, retryAt: retryAt.toISOString(), status: "failed_recoverable" },
+    });
+    await expect(
+      running.service.history(running.userId, { limit: 10, status: "failed_recoverable" }),
+    ).resolves.toMatchObject({
+      items: [{ run: { id: runningRunId, status: "failed_recoverable" } }],
+      nextCursor: null,
+    });
+    await legacy(running.userId, { type: "all_outstanding" }, "settled");
+    await expect(
+      running.service.history(running.userId, { limit: 10, status: "completed" }),
+    ).resolves.toEqual({ items: [], nextCursor: null });
+  });
+  it("rejects missing legacy resumes and unavailable saved accounts without widening scope", async () => {
+    const f = await fixture();
+    await expect(
+      f.service.maintainFinances({ operation: "resume", runId: randomUUID() }, f.principal),
+    ).rejects.toMatchObject({ code: "not_found" });
+    const unavailable = await legacy(f.userId, {
+      accountIds: [randomUUID()],
+      type: "accounts",
+    });
+    await expect(
+      f.service.maintainFinances({ operation: "resume", runId: unavailable.id }, f.principal),
+    ).rejects.toMatchObject({ code: "not_found" });
+
+    const invalidSavedAccount = await legacy(f.userId, {
+      accountIds: ["not-a-finance-account-id"],
+      type: "accounts",
+    });
+    await expect(
+      f.service.maintainFinances(
+        { operation: "resume", runId: invalidSavedAccount.id },
+        f.principal,
+      ),
+    ).resolves.toMatchObject({
+      data: {
+        recovery: {
+          originalScope: invalidSavedAccount.scope,
+          state: "blocked",
+        },
+        run: null,
+      },
+      outcome: "user_input_required",
+    });
+
+    const active = await f.service.maintainFinances(
+      { operation: "start", scope: { type: "all_outstanding" } },
+      f.principal,
+    );
+    const [account] = await database.db
+      .insert(financeAccounts)
+      .values({
+        institution: "Fixture",
+        name: "Narrow account",
+        provider: "manual",
+        userId: f.userId,
+      })
+      .returning();
+    const narrow = await legacy(f.userId, {
+      accountIds: [required(account).id],
+      type: "accounts",
+    });
+    await expect(
+      f.service.maintainFinances({ operation: "resume", runId: narrow.id }, f.principal),
+    ).resolves.toMatchObject({
+      data: {
+        recovery: { state: "blocked" },
+        run: null,
+      },
+      outcome: "user_input_required",
+    });
+    const activeRunId = required(active.data.run).id;
+    await expect(f.service.getRun(f.userId, activeRunId)).resolves.toMatchObject({
+      run: { id: activeRunId, scope: { type: "all_outstanding" } },
+    });
+  });
+  it("keeps setup unsettled when period-review step evidence is missing or stale", async () => {
+    const f = await fixture();
+    const [session] = await database.db
+      .insert(financeSetupSessions)
+      .values({ userId: f.userId, status: "initial_maintenance" })
+      .returning();
+    const started = await f.service.maintainFinances(
+      { operation: "start", scope: { type: "all_outstanding" } },
+      f.principal,
+    );
+    const runId = required(started.data.run).id;
+    await database.db
+      .update(workspaceMaintenanceRuns)
+      .set({ status: "completed" })
+      .where(eq(workspaceMaintenanceRuns.id, runId));
+    await database.db.insert(workspaceMaintenanceSteps).values([
+      {
+        attemptClaimId: randomUUID(),
+        idempotencyKey: `verify:${runId}`,
+        runId,
+        safeResult: { state: "clean" },
+        status: "completed",
+        stepName: "verify",
+      },
+      {
+        attemptClaimId: randomUUID(),
+        idempotencyKey: `review:${runId}`,
+        runId,
+        safeResult: {},
+        status: "completed",
+        stepName: "period_review",
+      },
+    ]);
+    await f.service.maintainFinances({ operation: "resume", runId }, f.principal);
+    await database.db
+      .update(workspaceMaintenanceSteps)
+      .set({ safeResult: { id: randomUUID() } })
+      .where(eq(workspaceMaintenanceSteps.runId, runId));
+    await f.service.maintainFinances({ operation: "resume", runId }, f.principal);
+    await expect(
+      database.db.query.financeSetupSessions.findFirst({
+        where: eq(financeSetupSessions.id, required(session).id),
+      }),
+    ).resolves.toMatchObject({ status: "initial_maintenance" });
+  });
+  async function acceptedFixture(state: "prepared" | "resolved", updatedAt: string) {
+    const f = await fixture();
+    const started = await f.service.maintainFinances(
+      { operation: "start", scope: { type: "all_outstanding" } },
+      f.principal,
+    );
+    const runId = required(started.data.run).id;
+    const revision = `sha256:${"a".repeat(64)}`;
+    const [candidate] = await database.db
+      .insert(financeMaintenanceCandidates)
+      .values({
+        userId: f.userId,
+        runId,
+        revision,
+        state: state === "prepared" ? "ready_for_challenge" : "challenged",
+      })
+      .returning();
+    const candidateId = required(candidate).id;
+    const [challenge] = await database.db
+      .insert(financeLedgerChallenges)
+      .values({
+        userId: f.userId,
+        runId,
+        candidateId,
+        candidateRevision: revision,
+        rubricVersion: "finance-ledger-challenge-v1",
+        cutoff: now(),
+        state,
+        submittingAgentId: state === "resolved" ? "test-agent" : null,
+      })
+      .returning();
+    await database.db
+      .update(workspaceMaintenanceRuns)
+      .set({
+        status: "awaiting_agent_challenge",
+        checkpoint: { phase: "challenge", candidateId, revision },
+        updatedAt: sql`${updatedAt}::timestamptz`,
+      })
+      .where(eq(workspaceMaintenanceRuns.id, runId));
+    if (state === "resolved")
+      await database.db.insert(workspaceMaintenanceSteps).values({
+        runId,
+        stepName: "challenge_resolve",
+        status: "completed",
+        idempotencyKey: `resolve:${runId}`,
+        attemptClaimId: randomUUID(),
+        safeResult: { candidateId, candidateRevision: revision, questions: 0 },
+      });
+    f.recoverHandoff.mockClear();
+    return { ...f, runId, candidateId, revision, challengeId: required(challenge).id };
+  }
+  it("returns only the prepared challenge for the current candidate and checkpoint", async () => {
+    const f = await acceptedFixture("prepared", "2026-08-01T00:00:00.123456Z");
+    expect(await f.service.getRun(f.userId, f.runId)).toMatchObject({
+      challengeId: f.challengeId,
+      nextAction: {
+        tool: "get_finance_ledger_challenge",
+        arguments: { challengeId: f.challengeId },
+      },
+    });
+    await expect(
+      f.service.maintainFinances({ operation: "resume", runId: f.runId }, f.principal),
+    ).resolves.toMatchObject({
+      communication: {
+        headline: "The Finance candidate is ready for a complete evidence challenge.",
+      },
+      data: { challengeId: f.challengeId },
+    });
+    await database.db
+      .update(financeMaintenanceCandidates)
+      .set({ revision: "changed" })
+      .where(eq(financeMaintenanceCandidates.id, f.candidateId));
+    expect(await f.service.getRun(f.userId, f.runId)).toMatchObject({
+      challengeId: null,
+      nextAction: null,
+    });
+    await database.db
+      .update(financeMaintenanceCandidates)
+      .set({ revision: f.revision, state: "superseded" })
+      .where(eq(financeMaintenanceCandidates.id, f.candidateId));
+    expect(await f.service.getRun(f.userId, f.runId)).toMatchObject({ challengeId: null });
+  });
+  it("returns a resume action for an accepted resolved challenge handoff", async () => {
+    const f = await acceptedFixture("resolved", "2026-08-01T00:00:00.123456Z");
+    await expect(f.service.getRun(f.userId, f.runId)).resolves.toMatchObject({
+      challengeId: f.challengeId,
+      nextAction: {
+        tool: "maintain_finances",
+        arguments: { operation: "resume", runId: f.runId },
+      },
+    });
+    await database.db
+      .delete(workspaceMaintenanceSteps)
+      .where(eq(workspaceMaintenanceSteps.runId, f.runId));
+    await expect(f.service.getRun(f.userId, f.runId)).resolves.toMatchObject({
+      challengeId: null,
+      nextAction: null,
+    });
+    await database.db
+      .update(workspaceMaintenanceRuns)
+      .set({ status: "failed_terminal" })
+      .where(eq(workspaceMaintenanceRuns.id, f.runId));
+  });
+  it("isolates and rotates failed accepted handoffs so later work is reached", async () => {
+    const prepared = await acceptedFixture("prepared", "2026-07-01T00:00:00Z");
+    const failed = await acceptedFixture("resolved", "2026-08-01T00:00:00.123456Z");
+    const later = await acceptedFixture("resolved", "2026-08-01T00:00:00.123457Z");
+    prepared.recoverHandoff.mockRejectedValueOnce(new Error("temporary failure"));
+    expect(await prepared.service.recoverAcceptedWork(1)).toMatchObject({ failedRecoveries: 1 });
+    expect(prepared.recoverHandoff).toHaveBeenNthCalledWith(1, failed.userId, failed.runId);
+    expect(
+      await database.db.query.workspaceMaintenanceRuns.findFirst({
+        where: eq(workspaceMaintenanceRuns.id, failed.runId),
+      }),
+    ).toMatchObject({ lastSafeError: { code: "finance_handoff_recovery_failed" } });
+    expect(await prepared.service.recoverAcceptedWork(1)).toMatchObject({ failedRecoveries: 0 });
+    expect(prepared.recoverHandoff).toHaveBeenNthCalledWith(2, later.userId, later.runId);
+  });
+  async function scheduledFixture() {
+    const f = await fixture();
+    const connectionId = randomUUID();
+    const [token] = await database.db
+      .insert(accessTokens)
+      .values({
+        userId: f.userId,
+        name: "Recovery routine",
+        tokenHash: randomUUID(),
+        authorizationConnectionId: connectionId,
+        scopes: ["finances:maintain"],
+      })
+      .returning();
+    const human: Principal = {
+      userId: f.userId,
+      actorId: f.userId,
+      actorType: "user",
+      scopes: new Set(["finances:read", "finances:write"]),
+    };
+    const hosts = createAutomationHostService({
+      db: database.db,
+      now,
+      encryptionKey: Buffer.alloc(32, 7).toString("base64"),
+    });
+    const schedule = await hosts.create(human, {
+      tenantAuthorizationConnectionId: connectionId,
+      label: "Recovery routine",
+      requestedScopes: ["finances:maintain"],
+      hostSurface: "claude_code_routine",
+      trigger: { type: "event", expectedMaximumLatencyMinutes: 15 },
+    });
+    await hosts.bind(human, schedule.schedule.id, {
+      expectedVersion: 1,
+      expectedState: "setup_pending",
+      hostSurface: "claude_code_routine",
+      hostAutomationId: "trig_01ABCDEFGHJKLMNOPQRSTUVW",
+    });
+    return {
+      ...f,
+      principal: {
+        ...f.principal,
+        actorId: required(token).id,
+        authorizationConnectionId: connectionId,
+      },
+      scheduleId: schedule.schedule.id,
+    };
+  }
+  async function preflightRun(userId: string) {
+    const [run] = await database.db
+      .insert(workspaceMaintenanceRuns)
+      .values({
+        userId,
+        domain: "finances",
+        scope: { type: "all_outstanding" },
+        rulebookVersion: "legacy-v1",
+        status: "blocked",
+        checkpoint: { completedStep: "preflight" },
+        settledResult: {
+          verification: { state: "blocked", freshness: "partial" },
+          questions: { total: 10, created: 0 },
+        },
+      })
+      .returning();
+    await database.db.insert(workspaceMaintenanceSteps).values({
+      runId: required(run).id,
+      stepName: "preflight",
+      status: "completed",
+      attemptClaimId: randomUUID(),
+      idempotencyKey: "legacy:preflight",
+      safeResult: { freshness: "partial" },
+    });
+    return required(run);
+  }
+  it("returns genuine blockers for routine start before recovering an unbound legacy preflight", async () => {
+    const f = await scheduledFixture();
+    const run = await preflightRun(f.userId);
+    const [question] = await database.db
+      .insert(financeAgentActionReviews)
+      .values({
+        userId: f.userId,
+        actionKind: "question",
+        requestingAgentId: "old-agent",
+        fingerprint: randomUUID(),
+        privatePayload: { question: { actionKind: "categorization", sourceRefs: [] } },
+      })
+      .returning();
+    const blocked = {
+      details: { rulebookVersion: "test-v1" },
+      state: "blocked",
+      freshness: {
+        state: "partial",
+        blockers: [
+          { code: "plaid_authorization_failed" },
+          { code: "legacy_maintenance_unverified" },
+        ],
+      },
+    } as unknown as FinanceStatus;
+    f.getFinanceStatus.mockResolvedValue(blocked);
+    const input = {
+      operation: "start" as const,
+      automationScheduleId: f.scheduleId,
+      scope: { type: "all_outstanding" as const },
+    };
+    const blockedResult = await f.service.maintainFinances(input, f.principal);
+    expect(financeMaintenancePayloadSchema.parse(blockedResult.data).nextAction?.tool).toBe(
+      "get_finance_status",
+    );
+    expect(blockedResult).toMatchObject({
+      outcome: "user_input_required",
+      data: {
+        run: {
+          id: run.id,
+          status: "blocked",
+          rulebookVersion: "test-v1",
+        },
+      },
+      nextAction: { tool: "get_finance_status" },
+    });
+    expect(
+      await database.db.query.workspaceMaintenanceRuns.findFirst({
+        where: eq(workspaceMaintenanceRuns.id, run.id),
+      }),
+    ).toMatchObject({
+      automationScheduleId: null,
+      settledResult: run.settledResult,
+    });
+    expect(
+      await database.db.select().from(auditEvents).where(eq(auditEvents.entityId, run.id)),
+    ).toEqual([
+      expect.objectContaining({ after: { rulebookVersion: "test-v1", status: "blocked" } }),
+    ]);
+    f.getFinanceStatus.mockResolvedValue({
+      ...blocked,
+      state: "needs_work",
+      freshness: { observedAt: now().toISOString(), state: "current", blockers: [] },
+    });
+    const started = await f.service.maintainFinances(input, f.principal);
+    expect(started).toMatchObject({
+      data: { run: { id: run.id, status: "queued", rulebookVersion: "test-v1" } },
+      nextAction: { tool: "maintain_finances", arguments: { operation: "resume", runId: run.id } },
+    });
+    expect(
+      await database.db.query.workspaceMaintenanceRuns.findFirst({
+        where: eq(workspaceMaintenanceRuns.id, run.id),
+      }),
+    ).toMatchObject({
+      automationScheduleId: f.scheduleId,
+      authorizationConnectionId: f.principal.authorizationConnectionId,
+    });
+    const next = required(started.nextAction);
+    await f.service.maintainFinances(
+      next.arguments as { operation: "resume"; runId: string },
+      f.principal,
+    );
+    expect(
+      await database.db
+        .select()
+        .from(financeAgentActionReviews)
+        .where(eq(financeAgentActionReviews.id, required(question).id)),
+    ).toEqual([question]);
+    await expect(
+      f.service.maintainFinances(
+        { operation: "resume", runId: run.id },
+        { ...f.principal, authorizationConnectionId: randomUUID() },
+      ),
+    ).rejects.toMatchObject({ code: "forbidden" });
+  });
+  it("serializes concurrent starts and resumes and denies other owners and missing scope", async () => {
+    const f = await fixture();
+    const run = await preflightRun(f.userId);
+    const other = await fixture();
+    await expect(
+      f.service.maintainFinances({ operation: "resume", runId: run.id }, other.principal),
+    ).rejects.toMatchObject({ code: "not_found" });
+    await expect(
+      f.service.maintainFinances(
+        { operation: "resume", runId: run.id },
+        { ...f.principal, scopes: new Set() },
+      ),
+    ).rejects.toMatchObject({ code: "forbidden" });
+    const results = await Promise.all([
+      f.service.maintainFinances(
+        { operation: "start", scope: { type: "all_outstanding" } },
+        f.principal,
+      ),
+      f.service.maintainFinances({ operation: "resume", runId: run.id }, f.principal),
+    ]);
+    expect(results.map((r) => required(r.data.run).id)).toEqual([run.id, run.id]);
+    expect(
+      await database.db.select().from(auditEvents).where(eq(auditEvents.entityId, run.id)),
+    ).toHaveLength(1);
+  });
+  it.each([
+    "later_step",
+    "relationship",
+    "execution_binding",
+    "candidate",
+    "snapshot",
+    "effect",
+    "bound_host",
+    "batch",
+    "action",
+  ])("does not reinterpret legacy %s evidence", async (kind) => {
+    const scheduled = kind === "execution_binding" ? await scheduledFixture() : null;
+    const f = scheduled ?? (await fixture());
+    const run = await preflightRun(f.userId);
+    if (kind === "relationship") {
+      const [event] = await database.db
+        .insert(financeEconomicEvents)
+        .values({ userId: f.userId, kind: "transfer", stableKey: randomUUID() })
+        .returning();
+      await database.db.insert(financeTransactionRelationships).values({
+        userId: f.userId,
+        economicEventId: required(event).id,
+        relationship: "transfer",
+        transactionIds: [],
+        rationale: "Historical relationship evidence",
+        provenance: { maintenanceRunId: run.id },
+      });
+    }
+    if (scheduled) {
+      const [candidate] = await database.db
+        .insert(financeMaintenanceCandidates)
+        .values({ userId: f.userId, runId: run.id, revision: "legacy-candidate" })
+        .returning();
+      // A binding cannot exist without its exact candidate; do not weaken foreign keys to
+      // manufacture an impossible binding-only state just to isolate the redundant guard.
+      await database.db.insert(financeMaintenanceExecutionBindings).values({
+        userId: f.userId,
+        runId: run.id,
+        candidateId: required(candidate).id,
+        candidateRevision: "legacy-candidate",
+        submittedFromRevision: "legacy-submission",
+        submissionFingerprint: "legacy-fingerprint",
+        originalActorId: scheduled.principal.actorId,
+        currentActorId: scheduled.principal.actorId,
+        authorizationConnectionId: scheduled.principal.authorizationConnectionId,
+        automationScheduleId: scheduled.scheduleId,
+        protocolVersion: "v1",
+        createdAt: now(),
+        updatedAt: now(),
+      });
+    }
+    if (kind === "later_step")
+      await database.db.insert(workspaceMaintenanceSteps).values({
+        runId: run.id,
+        stepName: "prepare",
+        status: "completed",
+        attemptClaimId: randomUUID(),
+        idempotencyKey: "prepare",
+        safeResult: {},
+      });
+    if (kind === "candidate")
+      await database.db
+        .insert(financeMaintenanceCandidates)
+        .values({ userId: f.userId, runId: run.id, revision: "legacy-candidate" });
+    if (kind === "batch")
+      await database.db.insert(financeConversationBatches).values({
+        userId: f.userId,
+        runId: run.id,
+        cursorKey: "test",
+        cutoffSequence: 0n,
+        capturedAt: now(),
+      });
+    if (kind === "action")
+      await database.db.insert(financeAgentActionReviews).values({
+        userId: f.userId,
+        maintenanceRunId: run.id,
+        actionKind: "categorization",
+        requestingAgentId: "old-agent",
+        fingerprint: randomUUID(),
+        privatePayload: {},
+      });
+    if (kind === "snapshot")
+      await database.db
+        .update(workspaceMaintenanceRuns)
+        .set({ sourceSnapshot: {} })
+        .where(eq(workspaceMaintenanceRuns.id, run.id));
+    if (kind === "bound_host")
+      await database.db
+        .update(workspaceMaintenanceRuns)
+        .set({ authorizationConnectionId: randomUUID() })
+        .where(eq(workspaceMaintenanceRuns.id, run.id));
+    if (kind === "effect") {
+      const [account] = await database.db
+        .insert(financeAccounts)
+        .values({ userId: f.userId, name: "Cash", institution: "Cash", provider: "manual" })
+        .returning();
+      const [transaction] = await database.db
+        .insert(financeTransactions)
+        .values({
+          userId: f.userId,
+          accountId: required(account).id,
+          merchant: "Merchant",
+          transactionDate: "2026-09-15",
+          amount: 1200,
+          direction: "expense",
+        })
+        .returning();
+      await database.db.insert(financeTransactionRevisions).values({
+        userId: f.userId,
+        transactionId: required(transaction).id,
+        version: 1,
+        changes: {},
+        provenance: { maintenanceRunId: run.id },
+      });
+    }
+    const operation = f.service.maintainFinances(
+      { operation: "resume", runId: run.id },
+      f.principal,
+    );
+    if (kind === "bound_host") await expect(operation).rejects.toMatchObject({ code: "forbidden" });
+    else
+      expect(await operation).toMatchObject({
+        data: { run: { status: "blocked", rulebookVersion: "legacy-v1" } },
+      });
+    expect(
+      await database.db.select().from(auditEvents).where(eq(auditEvents.entityId, run.id)),
+    ).toHaveLength(0);
+  });
+
+  it("recovers a preflight-only legacy run under the current rulebook without answering questions", async () => {
+    const f = await fixture();
+    const [run] = await database.db
+      .insert(workspaceMaintenanceRuns)
+      .values({
+        userId: f.userId,
+        domain: "finances",
+        scope: { type: "all_outstanding" },
+        rulebookVersion: "legacy-v1",
+        status: "blocked",
+        checkpoint: { completedStep: "preflight" },
+        settledResult: {
+          verification: { state: "blocked", freshness: "partial" },
+          questions: { total: 10, created: 0 },
+        },
+      })
+      .returning();
+    const runId = required(run).id;
+    await database.db.insert(workspaceMaintenanceSteps).values({
+      runId,
+      stepName: "preflight",
+      status: "completed",
+      attemptClaimId: randomUUID(),
+      idempotencyKey: "legacy:preflight",
+      safeResult: { freshness: "partial" },
+    });
+    const recovered = await f.service.maintainFinances({ operation: "resume", runId }, f.principal);
+    expect(recovered).toMatchObject({
+      outcome: "work_remaining",
+      data: {
+        run: {
+          id: runId,
+          status: "queued",
+          rulebookVersion: "test-v1",
+        },
+      },
+    });
+    expect(
+      await database.db
+        .select()
+        .from(workspaceMaintenanceSteps)
+        .where(eq(workspaceMaintenanceSteps.runId, runId)),
+    ).toHaveLength(1);
+    expect(
+      await database.db.select().from(auditEvents).where(eq(auditEvents.entityId, runId)),
+    ).toEqual([
+      expect.objectContaining({
+        action: "finance.maintenance_preflight_recovered",
+        userId: f.userId,
+      }),
+    ]);
+    await f.service.maintainFinances({ operation: "resume", runId }, f.principal);
+    expect(
+      await database.db.select().from(auditEvents).where(eq(auditEvents.entityId, runId)),
+    ).toHaveLength(1);
+  });
+
+  it("resumes a blocked canonical run only after its evidence blocker is repaired", async () => {
+    const f = await fixture();
+    const started = await f.service.maintainFinances(
+      { operation: "start", scope: { type: "all_outstanding" } },
+      f.principal,
+    );
+    const runId = required(started.data.run).id;
+    await database.db
+      .update(workspaceMaintenanceRuns)
+      .set({ status: "blocked" })
+      .where(eq(workspaceMaintenanceRuns.id, runId));
+    f.getFinanceStatus.mockResolvedValueOnce({
+      details: { rulebookVersion: "test-v1" },
+      state: "blocked",
+      freshness: { blockers: [{}] },
+    } as unknown as FinanceStatus);
+    expect(
+      await f.service.maintainFinances({ operation: "resume", runId }, f.principal),
+    ).toMatchObject({ data: { run: { id: runId, status: "blocked" } } });
+    expect(
+      await f.service.maintainFinances({ operation: "resume", runId }, f.principal),
+    ).toMatchObject({ data: { run: { id: runId, status: "queued" } } });
   });
 });

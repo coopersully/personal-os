@@ -1,6 +1,6 @@
 import { rm } from "node:fs/promises";
-import { resolve } from "node:path";
 import { createDatabaseClient, type DatabaseClient, migrateDatabase } from "@personal-os/database";
+import { historicalMigrations } from "@personal-os/database/historical-migrations.fixture";
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import { migrationsWithout } from "./test-migrations.js";
 
@@ -8,7 +8,7 @@ describe.sequential("Mail stewardship migration reconciliation", { timeout: 15_0
   let container: StartedPostgreSqlContainer;
   let database: DatabaseClient;
   let migrationsThroughDesktopMail: string | undefined;
-  const migrationsFolder = resolve(process.cwd(), "packages/database/migrations");
+  const migrationsFolder = historicalMigrations();
 
   beforeAll(async () => {
     container = await new PostgreSqlContainer("postgres:17.5-alpine")
@@ -25,6 +25,15 @@ describe.sequential("Mail stewardship migration reconciliation", { timeout: 15_0
         "0078_mail_workspace_stewardship_reconciliation",
         "0079_mail_stewardship_integrity",
         "0080_mail_reply_metadata",
+        "0081_finance_legacy_disconnect_repair",
+        "0082_finance_maintenance_lineage",
+        "0083_global_execution_policy",
+        "0084_finance_setup_profile_lineage",
+        "0085_finance_context_capture",
+        "0086_notification_foundation",
+        "0087_finance_budget_policy_management",
+        "0088_finance_budget_policy_nonempty_text",
+        "0089_finance_contextual_questions",
       ],
     );
     await migrateDatabase(database.db, migrationsThroughDesktopMail);

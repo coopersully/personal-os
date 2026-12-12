@@ -13,6 +13,7 @@ import type {
   AttentionItemImportance,
   AttentionItemKind,
   AttentionItemStatus,
+  AutomationHostSchedule,
   CalendarFinding,
   CalendarFindingEvidence,
   CalendarFindingKind,
@@ -24,6 +25,8 @@ import type {
   CalendarRecommendation,
   CalendarReviewState,
   CalendarSourceFreshness,
+  ConnectorAccountProvider,
+  ConnectorCapabilities,
   ConnectorFailureCategory,
   ConnectorSubscriptionKind,
   ConnectorSubscriptionStatus,
@@ -31,6 +34,15 @@ import type {
   ConnectorSyncStatus,
   ConnectorSyncTriggerReason,
   DomainProfile,
+  FinanceAccountRole,
+  FinanceAttentionSnapshot,
+  FinanceBudgetPolicyEvaluation,
+  FinanceBudgetPolicyEvaluationInput,
+  FinanceBudgetPolicyPlanSnapshot,
+  FinanceBudgetPolicyTerms,
+  FinanceConversationSendInput,
+  FinanceHumanWorkRef,
+  FinanceInstitutionBranding,
   FinanceProvider,
   GoogleConnectionService,
   HomeLocation,
@@ -40,6 +52,7 @@ import type {
   MailboxRole,
   MailDispositionKind,
   MailHealthDimension,
+  MailMessageIngestedEvent,
   MailObligationKind,
   MailObligationState,
   MailProvider,
@@ -51,6 +64,9 @@ import type {
   MaintenanceRunStatus,
   MaintenanceScope,
   MaterialSourceReference,
+  NotificationDeliveryState,
+  NotificationPreferences,
+  SpecialistWorkspace,
   TaskContainerAvailability,
   TaskLifecycle,
   TaskListIcon,
@@ -62,22 +78,30 @@ import type {
   TextMessageStatus,
   TextOccurredAtSource,
   Theme,
+  TodayComposition,
+  TodayOverrides,
   TransactionDirection,
+  WeeklyReview,
 } from "@personal-os/domain";
 import { sql } from "drizzle-orm";
 import {
   type AnyPgColumn,
+  bigint,
   bigserial,
   boolean,
   check,
   date,
+  doublePrecision,
   foreignKey,
   index,
   integer,
   jsonb,
+  type PgTableExtraConfigValue,
   pgTable,
+  primaryKey,
   text,
   timestamp,
+  unique,
   uniqueIndex,
   uuid,
 } from "drizzle-orm/pg-core";
@@ -118,6 +142,118 @@ export const users = pgTable("users", {
   ...timestamps,
 });
 
+export const todayDashboardSettings = pgTable(
+  "today_dashboard_settings",
+  {
+    weeklyReviewEnabled: boolean("weekly_review_enabled").notNull().default(true),
+    morningHour: integer("morning_hour").notNull().default(8),
+    userId: uuid("user_id")
+      .primaryKey()
+      .references(() => users.id, { onDelete: "cascade" }),
+    revision: integer("revision").notNull().default(0),
+    preferences: jsonb("preferences").$type<TodayOverrides>().notNull().default({}),
+  },
+  (t) => [
+    check("today_dashboard_settings_morning_hour_check", sql`${t.morningHour} between 0 and 23`),
+  ],
+);
+export const managerSpecialistRequests = pgTable(
+  "manager_specialist_requests",
+  {
+    id: uuid("id").notNull(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    workspace: text("workspace").$type<SpecialistWorkspace>().notNull(),
+    prompt: text("prompt").notNull(),
+    answer: text("answer"),
+    lease: uuid("lease"),
+    leaseExpiresAt: timestamp("lease_expires_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    answeredAt: timestamp("answered_at", { withTimezone: true }),
+  },
+  (t) => [
+    primaryKey({ columns: [t.userId, t.id] }),
+    index("manager_specialist_requests_thread").on(t.userId, t.workspace, t.createdAt, t.id),
+  ],
+);
+export const todayWeeklyReviews = pgTable(
+  "today_weekly_reviews",
+  {
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    periodStart: text("period_start").notNull(),
+    snapshot: jsonb("snapshot").$type<WeeklyReview>().notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.userId, table.periodStart] })],
+);
+
+export const workspaceDecisionDeferrals = pgTable(
+  "workspace_decision_deferrals",
+  {
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    workspace: text("workspace").$type<"finances" | "mail" | "calendar" | "tasks">().notNull(),
+    id: uuid("decision_id").notNull(),
+    revision: text("revision").notNull(),
+    planningDate: date("planning_date").notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.userId, table.workspace, table.id] }),
+    check(
+      "workspace_decision_deferrals_workspace_check",
+      sql`${table.workspace} IN ('finances','mail','tasks','calendar')`,
+    ),
+  ],
+);
+
+export const workspaceScheduleProposals = pgTable(
+  "workspace_schedule_proposals",
+  {
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    id: uuid("id").notNull(),
+    sourceId: uuid("source_id").notNull(),
+    workspace: text("workspace").$type<"tasks" | "calendar">().notNull(),
+    proposal: jsonb("proposal").$type<import("@personal-os/domain").ScheduleProposal>().notNull(),
+    status: text("status")
+      .$type<"pending" | "accepted" | "declined" | "stale">()
+      .default("pending")
+      .notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+    answeredAt: timestamp("answered_at", { withTimezone: true }),
+  },
+  (t) => [
+    primaryKey({ columns: [t.userId, t.id] }),
+    check(
+      "workspace_schedule_proposals_workspace_check",
+      sql`${t.workspace} IN ('tasks','calendar')`,
+    ),
+    check(
+      "workspace_schedule_proposals_status_check",
+      sql`${t.status} IN ('pending','accepted','declined','stale')`,
+    ),
+    index("workspace_schedule_pending_idx")
+      .on(t.userId, t.workspace, t.createdAt)
+      .where(sql`${t.status}='pending'`),
+  ],
+);
+
+export const todayDashboardDays = pgTable(
+  "today_dashboard_days",
+  {
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    date: text("planning_date").notNull(),
+    composition: jsonb("composition").$type<TodayComposition>().notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.userId, table.date] })],
+);
+
 type MaintenanceSafeError = { code: string; message: string };
 
 export const workspaceMaintenanceRuns = pgTable(
@@ -127,6 +263,8 @@ export const workspaceMaintenanceRuns = pgTable(
     userId: uuid("user_id")
       .notNull()
       .references(() => users.id, { onDelete: "cascade" }),
+    authorizationConnectionId: uuid("authorization_connection_id"),
+    automationScheduleId: uuid("automation_schedule_id"),
     domain: text("domain").$type<AssistantDomain>().notNull(),
     scope: jsonb("scope").$type<MaintenanceScope>().notNull(),
     status: text("status").$type<MaintenanceRunStatus>().notNull().default("queued"),
@@ -167,6 +305,11 @@ export const workspaceMaintenanceRuns = pgTable(
         sql`${table.status} IN ('queued', 'running', 'awaiting_agent_challenge', 'awaiting_approval', 'blocked', 'failed_recoverable')`,
       ),
     uniqueIndex("workspace_maintenance_runs_id_user_id_unique").on(table.id, table.userId),
+    foreignKey({
+      name: "workspace_maintenance_runs_host_owner_fk",
+      columns: [table.userId, table.automationScheduleId],
+      foreignColumns: [automationHostSchedules.userId, automationHostSchedules.id],
+    }),
     index("workspace_maintenance_runs_claimable_idx")
       .on(table.status, table.retryAt, table.leaseExpiresAt, table.updatedAt)
       .where(sql`${table.status} IN ('queued', 'running', 'failed_recoverable')`),
@@ -273,6 +416,12 @@ export const financeMaintenanceCandidates = pgTable(
     check(
       "finance_maintenance_candidates_state_check",
       sql`${table.state} IN ('preparing', 'ready_for_challenge', 'challenged', 'awaiting_approval', 'committing', 'committed', 'superseded')`,
+    ),
+    uniqueIndex("finance_candidate_owner_run_revision_idx").on(
+      table.userId,
+      table.id,
+      table.runId,
+      table.revision,
     ),
     check("finance_maintenance_candidates_next_ordinal_check", sql`${table.nextOrdinal} >= 0`),
     uniqueIndex("finance_maintenance_candidates_active_run_idx")
@@ -507,6 +656,7 @@ export const accessTokens = pgTable(
     userId: uuid("user_id")
       .notNull()
       .references(() => users.id, { onDelete: "cascade" }),
+    authorizationConnectionId: uuid("authorization_connection_id").notNull().defaultRandom(),
     name: text("name").notNull(),
     audience: text("audience"),
     clientId: text("client_id"),
@@ -520,6 +670,45 @@ export const accessTokens = pgTable(
   (table) => [
     uniqueIndex("access_tokens_token_hash_idx").on(table.tokenHash),
     index("access_tokens_user_idx").on(table.userId),
+    uniqueIndex("access_tokens_owner_id_unique").on(table.userId, table.id),
+  ],
+);
+
+/** Immutable successful canonical OAuth rotations; contains identities, never credentials. */
+export const oauthAccessTokenRotations = pgTable(
+  "oauth_access_token_rotations",
+  {
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    fromAccessTokenId: uuid("from_access_token_id").notNull(),
+    toAccessTokenId: uuid("to_access_token_id").primaryKey(),
+    clientId: text("client_id").notNull(),
+    audience: text("audience").notNull(),
+    authorizationConnectionId: uuid("authorization_connection_id").notNull(),
+    predecessorScopes: jsonb("predecessor_scopes").$type<AccessScope[]>().notNull(),
+    successorScopes: jsonb("successor_scopes").$type<AccessScope[]>().notNull(),
+    rotatedAt: timestamp("rotated_at", { withTimezone: true }).notNull(),
+  },
+  (table) => [
+    uniqueIndex("oauth_rotation_predecessor_unique").on(table.fromAccessTokenId),
+    index("oauth_rotation_owner_successor_idx").on(table.userId, table.toAccessTokenId),
+    check(
+      "oauth_rotation_distinct_actors",
+      sql`${table.fromAccessTokenId} <> ${table.toAccessTokenId}`,
+    ),
+    // SQL migration makes both endpoint NO ACTION FKs DEFERRABLE INITIALLY DEFERRED
+    // so owner cascade may remove tokens and evidence in either FK-trigger order.
+    foreignKey({
+      name: "oauth_rotation_predecessor_owner_fk",
+      columns: [table.userId, table.fromAccessTokenId],
+      foreignColumns: [accessTokens.userId, accessTokens.id],
+    }),
+    foreignKey({
+      name: "oauth_rotation_successor_owner_fk",
+      columns: [table.userId, table.toAccessTokenId],
+      foreignColumns: [accessTokens.userId, accessTokens.id],
+    }),
   ],
 );
 
@@ -693,9 +882,14 @@ export const domainProfileApprovals = pgTable(
     profileId: uuid("profile_id").notNull(),
     profileVersion: integer("profile_version").notNull(),
     profile: jsonb("profile").$type<DomainProfile>().notNull(),
-    approvedByUserId: uuid("approved_by_user_id")
+    approvedByUserId: uuid("approved_by_user_id").references(() => users.id, {
+      onDelete: "cascade",
+    }),
+    approvalSource: text("approval_source")
+      .$type<"user_instruction" | "agent_self_approval">()
       .notNull()
-      .references(() => users.id, { onDelete: "cascade" }),
+      .default("user_instruction"),
+    approvedByAgentId: text("approved_by_agent_id"),
     approvedAt: timestamp("approved_at", { withTimezone: true }).notNull(),
     ...timestamps,
   },
@@ -708,6 +902,10 @@ export const domainProfileApprovals = pgTable(
       name: "domain_profile_approvals_owned_profile_fk",
     }).onDelete("cascade"),
     check("domain_profile_approvals_owner_check", sql`${table.approvedByUserId} = ${table.userId}`),
+    check(
+      "domain_profile_approvals_provenance_check",
+      sql`((${table.approvalSource} = 'user_instruction' AND ${table.approvedByUserId} = ${table.userId} AND ${table.approvedByAgentId} IS NULL) OR (${table.approvalSource} = 'agent_self_approval' AND ${table.approvedByUserId} IS NULL AND length(${table.approvedByAgentId}) > 0)) IS TRUE`,
+    ),
     check(
       "domain_profile_approvals_snapshot_check",
       sql`(${table.profile}->>'id' = ${table.profileId}::text
@@ -889,7 +1087,7 @@ export const calendarAccounts = pgTable(
     userId: uuid("user_id")
       .notNull()
       .references(() => users.id, { onDelete: "cascade" }),
-    provider: text("provider").$type<CalendarProvider>().notNull(),
+    provider: text("provider").$type<ConnectorAccountProvider>().notNull(),
     label: text("label").notNull(),
     providerAccountId: text("provider_account_id"),
     email: text("email"),
@@ -898,6 +1096,7 @@ export const calendarAccounts = pgTable(
     calendarEnabled: boolean("calendar_enabled").notNull().default(true),
     mailEnabled: boolean("mail_enabled").notNull().default(false),
     mailSyncToken: text("mail_sync_token"),
+    syncCapabilities: jsonb("sync_capabilities").$type<ConnectorCapabilities>(),
     syncStatus: text("sync_status").$type<ConnectorSyncStatus>().notNull().default("idle"),
     syncGeneration: integer("sync_generation").notNull().default(0),
     syncClaimId: uuid("sync_claim_id"),
@@ -1086,6 +1285,8 @@ export const mailThreads = pgTable(
     to: jsonb("to_addresses").$type<MailAddress[]>().notNull().default([]),
     remoteMailboxIds: jsonb("remote_mailbox_ids").$type<string[]>().notNull().default([]),
     receivedAt: timestamp("received_at", { withTimezone: true }).notNull(),
+    agentSeenAt: timestamp("agent_seen_at", { withTimezone: true }),
+    agentDiscussedAt: timestamp("agent_discussed_at", { withTimezone: true }),
     messageCount: integer("message_count").notNull().default(1),
     unread: boolean("unread").notNull().default(false),
     starred: boolean("starred").notNull().default(false),
@@ -1106,6 +1307,7 @@ export const mailMessages = pgTable(
       .notNull()
       .references(() => mailThreads.id, { onDelete: "cascade" }),
     remoteMessageId: text("remote_message_id").notNull(),
+    bodyHtml: text("body_html"),
     bodyText: text("body_text").notNull(),
     from: jsonb("from_address").$type<MailAddress>().notNull(),
     to: jsonb("to_addresses").$type<MailAddress[]>().notNull().default([]),
@@ -1120,6 +1322,58 @@ export const mailMessages = pgTable(
     ...timestamps,
   },
   (table) => [uniqueIndex("mail_messages_remote_idx").on(table.threadId, table.remoteMessageId)],
+);
+
+/**
+ * Durable outbox for `MailMessageIngestedEvent`. A row commits with the first projection of a
+ * new inbound message; the worker delivers it at least once to registered consumers.
+ * `dedupe_key` (RFC 5322 Message-ID, else the provider message id) keeps a message that moves
+ * between mailboxes from being announced twice for one account.
+ */
+export const mailIngestOutbox = pgTable(
+  "mail_ingest_outbox",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    accountId: uuid("account_id")
+      .notNull()
+      .references(() => calendarAccounts.id, { onDelete: "cascade" }),
+    messageId: uuid("message_id")
+      .notNull()
+      .references(() => mailMessages.id, { onDelete: "cascade" }),
+    dedupeKey: text("dedupe_key").notNull(),
+    schemaVersion: integer("schema_version").notNull(),
+    payload: jsonb("payload").$type<MailMessageIngestedEvent>().notNull(),
+    status: text("status").$type<"pending" | "delivered" | "failed">().notNull().default("pending"),
+    attemptCount: integer("attempt_count").notNull().default(0),
+    availableAt: timestamp("available_at", { withTimezone: true }).notNull().defaultNow(),
+    claimId: uuid("claim_id"),
+    claimExpiresAt: timestamp("claim_expires_at", { withTimezone: true }),
+    lastErrorCode: text("last_error_code"),
+    deliveredAt: timestamp("delivered_at", { withTimezone: true }),
+    ...timestamps,
+  },
+  (table) => [
+    uniqueIndex("mail_ingest_outbox_dedupe_idx").on(table.accountId, table.dedupeKey),
+    uniqueIndex("mail_ingest_outbox_message_idx").on(table.messageId),
+    index("mail_ingest_outbox_due_idx").on(table.status, table.availableAt),
+    index("mail_ingest_outbox_created_idx").on(table.createdAt),
+    check(
+      "mail_ingest_outbox_status_check",
+      sql`${table.status} IN ('pending', 'delivered', 'failed')`,
+    ),
+    check("mail_ingest_outbox_attempt_count_check", sql`${table.attemptCount} >= 0`),
+    check(
+      "mail_ingest_outbox_claim_check",
+      sql`(${table.claimId} IS NULL) = (${table.claimExpiresAt} IS NULL)`,
+    ),
+    check(
+      "mail_ingest_outbox_delivered_check",
+      sql`(${table.status} = 'delivered') = (${table.deliveredAt} IS NOT NULL)`,
+    ),
+  ],
 );
 
 export const mailCalendarCommitmentIntakes = pgTable(
@@ -1216,10 +1470,34 @@ export const mailDrafts = pgTable(
       .$type<"draft" | "sending" | "sent" | "reconcile">()
       .notNull()
       .default("draft"),
+    /** Optional client-chosen create identity; a retry with it returns this draft. */
+    createRequestId: uuid("create_request_id"),
+    /** Digest of the create request, so a reused identity with other content is refused. */
+    createRequestFingerprint: text("create_request_fingerprint"),
+    /**
+     * The last send claim a person reconciled as not sent. Its provider call may
+     * still finish; a late acceptance for this claim records the draft as sent.
+     */
+    sendReleasedClaimId: uuid("send_released_claim_id"),
+    sendReleasedClaimedAt: timestamp("send_released_claimed_at", { withTimezone: true }),
     ...timestamps,
   },
   (table) => [
     index("mail_drafts_user_updated_idx").on(table.userId, table.updatedAt),
+    uniqueIndex("mail_drafts_create_request_idx")
+      .on(table.userId, table.accountId, table.createRequestId)
+      .where(sql`${table.createRequestId} IS NOT NULL`),
+    check(
+      "mail_drafts_create_request_check",
+      sql`(${table.createRequestId} IS NULL) = (${table.createRequestFingerprint} IS NULL)`,
+    ),
+    check(
+      "mail_drafts_send_release_check",
+      sql`
+        (${table.sendReleasedClaimId} IS NULL) = (${table.sendReleasedClaimedAt} IS NULL)
+        AND (${table.sendReleasedClaimId} IS NULL OR ${table.sentAt} IS NULL)
+      `,
+    ),
     check(
       "mail_drafts_send_state_check",
       sql`
@@ -1271,6 +1549,124 @@ export const mailSnoozes = pgTable(
   ],
 );
 
+/** A conversation the person kept in the inbox although the plain Mail rules would file it. */
+export const mailRuleOverrides = pgTable(
+  "mail_rule_overrides",
+  {
+    threadId: uuid("thread_id")
+      .primaryKey()
+      .references(() => mailThreads.id, { onDelete: "cascade" }),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    keptAt: timestamp("kept_at", { withTimezone: true }).notNull(),
+  },
+  (table) => [index("mail_rule_overrides_user_idx").on(table.userId)],
+);
+
+/** The person's answer to the new-sender card: let this address into the inbox, or keep it out. */
+export const mailSenderScreens = pgTable(
+  "mail_sender_screens",
+  {
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    /** Lowercased email address. */
+    address: text("address").notNull(),
+    decision: text("decision").$type<"allowed" | "blocked">().notNull(),
+    decidedAt: timestamp("decided_at", { withTimezone: true }).notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.userId, table.address] }),
+    check("mail_sender_screens_decision_check", sql`${table.decision} in ('allowed', 'blocked')`),
+  ],
+);
+
+/**
+ * Something an agent did in Mail without the person: archived, snoozed or drafted. The daily recap
+ * lists these with Undo; `before` keeps what Undo needs (the mailbox IDs an archive removed).
+ */
+export const mailHandledActions = pgTable(
+  "mail_handled_actions",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    threadId: uuid("thread_id").references(() => mailThreads.id, { onDelete: "cascade" }),
+    draftId: uuid("draft_id").references(() => mailDrafts.id, { onDelete: "set null" }),
+    kind: text("kind").$type<"archived" | "snoozed" | "drafted">().notNull(),
+    actorId: text("actor_id"),
+    /** Archive: the mailboxes before. Snooze: the snooze end the agent set, to undo only its own. */
+    before: jsonb("before")
+      .$type<{ mailboxIds?: string[]; snoozedUntil?: string }>()
+      .notNull()
+      .default({}),
+    handledAt: timestamp("handled_at", { withTimezone: true }).notNull(),
+    undoneAt: timestamp("undone_at", { withTimezone: true }),
+  },
+  (table) => [
+    index("mail_handled_actions_user_time_idx").on(table.userId, table.handledAt),
+    // A draft appears in the recap once, however often its create is retried.
+    uniqueIndex("mail_handled_actions_draft_idx")
+      .on(table.draftId)
+      .where(sql`${table.draftId} is not null`),
+    check(
+      "mail_handled_actions_kind_check",
+      sql`${table.kind} in ('archived', 'snoozed', 'drafted')`,
+    ),
+  ],
+);
+
+/**
+ * Per-sender counts behind "needs you": replies, reply speed, stars, decision answers, mail opened
+ * then archived and mail never opened. Recomputed from Mail history; never calls a model.
+ */
+export const mailSenderSignals = pgTable(
+  "mail_sender_signals",
+  {
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    /** Lowercased email address. */
+    address: text("address").notNull(),
+    conversations: integer("conversations").notNull().default(0),
+    replies: integer("replies").notNull().default(0),
+    /** Median minutes from their message to the person's reply, when there were replies. */
+    replyMinutes: integer("reply_minutes"),
+    stars: integer("stars").notNull().default(0),
+    answeredYes: integer("answered_yes").notNull().default(0),
+    answeredNo: integer("answered_no").notNull().default(0),
+    openedThenArchived: integer("opened_then_archived").notNull().default(0),
+    neverOpened: integer("never_opened").notNull().default(0),
+    refreshedAt: timestamp("refreshed_at", { withTimezone: true }).notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.userId, table.address] })],
+);
+
+/**
+ * The person's answers about what Mail learned: a removed habit is never relearned silently, and a
+ * broader rule applies only once accepted.
+ */
+export const mailLearningChoices = pgTable(
+  "mail_learning_choices",
+  {
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    key: text("key").notNull(),
+    choice: text("choice").$type<"removed" | "accepted" | "declined">().notNull(),
+    decidedAt: timestamp("decided_at", { withTimezone: true }).notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.userId, table.key] }),
+    check(
+      "mail_learning_choices_choice_check",
+      sql`${table.choice} in ('removed', 'accepted', 'declined')`,
+    ),
+  ],
+);
+
 export const mailRules = pgTable(
   "mail_rules",
   {
@@ -1280,7 +1676,8 @@ export const mailRules = pgTable(
       .references(() => users.id, { onDelete: "cascade" }),
     profileId: uuid("profile_id").references(() => domainProfiles.id, { onDelete: "set null" }),
     name: text("name").notNull(),
-    legacyQuery: text("query").notNull().default("__ilo_rule_v2__"),
+    declinedVersion: integer("declined_version"),
+    legacyQuery: text("query").notNull().default("__personal_os_rule_v2__"),
     legacyAction: text("action").$type<LegacyMailRuleAction>().notNull().default("archive"),
     description: text("description").notNull().default(""),
     condition: jsonb("condition").$type<MailRuleCondition>(),
@@ -1711,12 +2108,13 @@ export const connectorSubscriptions = pgTable(
     accountId: uuid("account_id")
       .notNull()
       .references(() => calendarAccounts.id, { onDelete: "cascade" }),
-    provider: text("provider").$type<"google" | "icloud">().notNull(),
+    provider: text("provider").$type<"google" | "icloud" | "imap">().notNull(),
     kind: text("kind").$type<ConnectorSubscriptionKind>().notNull(),
     calendarId: uuid("calendar_id").references(() => calendars.id, { onDelete: "cascade" }),
     channelId: text("channel_id"),
     remoteResourceId: text("remote_resource_id"),
     remoteIdentityHash: text("remote_identity_hash"),
+    remoteIdentityHashV2: text("remote_identity_hash_v2"),
     verificationTokenHash: text("verification_token_hash"),
     providerCursor: text("provider_cursor"),
     status: text("status").$type<ConnectorSubscriptionStatus>().notNull().default("pending"),
@@ -1739,10 +2137,13 @@ export const connectorSubscriptions = pgTable(
     ),
     uniqueIndex("connector_subscriptions_channel_idx").on(table.channelId),
     index("connector_subscriptions_due_idx").on(table.status, table.nextAttemptAt),
-    check("connector_subscriptions_provider_check", sql`${table.provider} IN ('google', 'icloud')`),
+    check(
+      "connector_subscriptions_provider_check",
+      sql`${table.provider} IN ('google', 'icloud', 'imap')`,
+    ),
     check(
       "connector_subscriptions_kind_check",
-      sql`${table.kind} IN ('gmail_mailbox', 'google_calendar_list', 'google_calendar_events', 'icloud_mail_idle')`,
+      sql`${table.kind} IN ('gmail_mailbox', 'google_calendar_list', 'google_calendar_events', 'icloud_mail_idle', 'imap_mail_idle')`,
     ),
     check(
       "connector_subscriptions_status_check",
@@ -1958,6 +2359,7 @@ export const taskProjects = pgTable(
       .on(table.userId, table.listId, table.normalizedName)
       .where(sql`${table.deletedAt} is null`),
     uniqueIndex("task_projects_location_idx").on(table.id, table.userId, table.listId),
+    uniqueIndex("task_projects_ownership_idx").on(table.id, table.userId),
     uniqueIndex("task_projects_create_idempotency_idx")
       .on(table.userId, table.createIdempotencyKey)
       .where(sql`${table.createIdempotencyKey} is not null`),
@@ -2111,12 +2513,27 @@ export const reminders = pgTable(
     taskCancelledAt: timestamp("task_cancelled_at", { withTimezone: true }),
     taskCreateIdempotencyKey: uuid("task_create_idempotency_key"),
     taskCreateIdempotencyFingerprint: text("task_create_idempotency_fingerprint"),
+    /** Who added a Task. Set for every new Task; shown in shared Projects. */
+    createdByUserId: uuid("created_by_user_id").references(() => users.id, {
+      onDelete: "set null",
+    }),
+    /** Who completed a Task, cleared when it reopens. */
+    completedByUserId: uuid("completed_by_user_id").references(() => users.id, {
+      onDelete: "set null",
+    }),
+    /** The one member of a shared Project a Task is handed to. Null for personal Tasks. */
+    assigneeUserId: uuid("assignee_user_id").references(() => users.id, {
+      onDelete: "set null",
+    }),
     completedAt: timestamp("completed_at", { withTimezone: true }),
     deletedAt: timestamp("deleted_at", { withTimezone: true }),
     ...timestamps,
   },
   (table) => [
     index("reminders_user_due_idx").on(table.userId, table.completedAt, table.dueAt),
+    index("reminders_task_assignee_idx")
+      .on(table.assigneeUserId, table.taskLifecycle)
+      .where(sql`${table.assigneeUserId} is not null`),
     index("reminders_user_task_idx").on(table.userId, table.kind, table.status, table.scheduledAt),
     index("reminders_task_list_idx")
       .on(table.userId, table.taskListId, table.taskLifecycle)
@@ -2201,6 +2618,120 @@ export const reminders = pgTable(
   ],
 );
 
+/** One row per pair of people who share, or shared, a Project. `user_low_id` sorts first. */
+export const friendships = pgTable(
+  "friendships",
+  {
+    userLowId: uuid("user_low_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    userHighId: uuid("user_high_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    state: text("state").$type<"active" | "blocked">().notNull().default("active"),
+    blockedByUserId: uuid("blocked_by_user_id").references(() => users.id, {
+      onDelete: "cascade",
+    }),
+    ...timestamps,
+  },
+  (table) => [
+    primaryKey({ columns: [table.userLowId, table.userHighId] }),
+    index("friendships_high_idx").on(table.userHighId),
+    check("friendships_order_check", sql`${table.userLowId} < ${table.userHighId}`),
+    check("friendships_state_check", sql`${table.state} IN ('active', 'blocked')`),
+    check(
+      "friendships_block_check",
+      sql`
+        (${table.state} = 'active' AND ${table.blockedByUserId} IS NULL)
+        OR (
+          ${table.state} = 'blocked'
+          AND ${table.blockedByUserId} IN (${table.userLowId}, ${table.userHighId})
+        )
+      `,
+    ),
+  ],
+);
+
+/** A link, or a direct invite to one friend, to join a shared Project. */
+export const projectInvites = pgTable(
+  "project_invites",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    projectId: uuid("project_id").notNull(),
+    ownerUserId: uuid("owner_user_id").notNull(),
+    invitedByUserId: uuid("invited_by_user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    /** Set for a direct invite to a friend; null for a link. */
+    inviteeUserId: uuid("invitee_user_id").references(() => users.id, { onDelete: "cascade" }),
+    /** SHA-256 of a link's token. Null for a direct invite. */
+    tokenHash: text("token_hash"),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    maxUses: integer("max_uses").notNull().default(1),
+    usedCount: integer("used_count").notNull().default(0),
+    declinedAt: timestamp("declined_at", { withTimezone: true }),
+    revokedAt: timestamp("revoked_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    uniqueIndex("project_invites_token_idx")
+      .on(table.tokenHash)
+      .where(sql`${table.tokenHash} is not null`),
+    index("project_invites_invitee_idx")
+      .on(table.inviteeUserId, table.expiresAt)
+      .where(sql`${table.inviteeUserId} is not null`),
+    index("project_invites_project_idx").on(table.projectId),
+    foreignKey({
+      columns: [table.projectId, table.ownerUserId],
+      foreignColumns: [taskProjects.id, taskProjects.userId],
+      name: "project_invites_project_fk",
+    }).onDelete("cascade"),
+    check(
+      "project_invites_kind_check",
+      sql`(${table.tokenHash} IS NULL) <> (${table.inviteeUserId} IS NULL)`,
+    ),
+    check(
+      "project_invites_token_check",
+      sql`${table.tokenHash} IS NULL OR ${table.tokenHash} ~ '^[0-9a-f]{64}$'`,
+    ),
+    check(
+      "project_invites_uses_check",
+      sql`${table.maxUses} BETWEEN 1 AND 8 AND ${table.usedCount} BETWEEN 0 AND ${table.maxUses}`,
+    ),
+  ],
+);
+
+/** A person, other than its owner, who belongs to a shared Project. */
+export const projectMembers = pgTable(
+  "project_members",
+  {
+    projectId: uuid("project_id").notNull(),
+    ownerUserId: uuid("owner_user_id").notNull(),
+    memberUserId: uuid("member_user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    state: text("state").$type<"active" | "left" | "removed">().notNull().default("active"),
+    joinedAt: timestamp("joined_at", { withTimezone: true }).notNull(),
+    leftAt: timestamp("left_at", { withTimezone: true }),
+    ...timestamps,
+  },
+  (table) => [
+    primaryKey({ columns: [table.projectId, table.memberUserId] }),
+    index("project_members_member_idx").on(table.memberUserId, table.state),
+    foreignKey({
+      columns: [table.projectId, table.ownerUserId],
+      foreignColumns: [taskProjects.id, taskProjects.userId],
+      name: "project_members_project_fk",
+    }).onDelete("cascade"),
+    check("project_members_state_check", sql`${table.state} IN ('active', 'left', 'removed')`),
+    check("project_members_not_owner_check", sql`${table.memberUserId} <> ${table.ownerUserId}`),
+    check(
+      "project_members_left_check",
+      sql`(${table.state} = 'active') = (${table.leftAt} IS NULL)`,
+    ),
+  ],
+);
+
 export const financeProviderItems = pgTable(
   "finance_provider_items",
   {
@@ -2210,6 +2741,10 @@ export const financeProviderItems = pgTable(
       .references(() => users.id, { onDelete: "cascade" }),
     provider: text("provider").$type<"plaid">().notNull(),
     providerItemId: text("provider_item_id"),
+    institutionId: text("institution_id"),
+    institutionBranding: jsonb("institution_branding").$type<FinanceInstitutionBranding>(),
+    brandingNextRefreshAt: timestamp("branding_next_refresh_at", { withTimezone: true }),
+    brandingFailureCode: text("branding_failure_code"),
     legacyGroupingKey: text("legacy_grouping_key"),
     encryptedCredentials: jsonb("encrypted_credentials").$type<EncryptedCredentials>().notNull(),
     syncCursor: text("sync_cursor"),
@@ -2277,6 +2812,7 @@ export const financeProviderItems = pgTable(
   ],
 );
 
+/** @deprecated Migration-only source retained for historical rows after the 0083 cutover. */
 export const financeAutomationSettings = pgTable("finance_automation_settings", {
   userId: uuid("user_id")
     .primaryKey()
@@ -2285,9 +2821,24 @@ export const financeAutomationSettings = pgTable("finance_automation_settings", 
   ...timestamps,
 });
 
+/** Account-wide review bypass; domains must still be registered by the execution-policy seam. */
+export const executionPolicySettings = pgTable(
+  "execution_policy_settings",
+  {
+    userId: uuid("user_id")
+      .primaryKey()
+      .references(() => users.id, { onDelete: "cascade" }),
+    reviewBypassEnabled: boolean("review_bypass_enabled").notNull().default(false),
+    version: integer("version").notNull().default(1),
+    ...timestamps,
+  },
+  (table) => [check("execution_policy_settings_version_check", sql`${table.version} > 0`)],
+);
+
 export const financeAccounts = pgTable(
   "finance_accounts",
   {
+    contextualRevision: bigint("contextual_revision", { mode: "bigint" }).notNull().default(sql`1`),
     id: uuid("id").primaryKey().defaultRandom(),
     userId: uuid("user_id")
       .notNull()
@@ -2304,6 +2855,18 @@ export const financeAccounts = pgTable(
       "depository" | "investment" | "brokerage" | "credit" | "loan" | "other"
     >(),
     providerSubtype: text("provider_subtype"),
+    /** What the person said this account is; null while nohmi still infers it from the provider. */
+    confirmedRole: text("confirmed_role").$type<FinanceAccountRole>(),
+    /** The account a vault or bucket lives inside; its balance is counted once, as part of it. */
+    parentAccountId: uuid("parent_account_id").references((): AnyPgColumn => financeAccounts.id, {
+      onDelete: "set null",
+    }),
+    /** A card's one purpose. Charges keep their own category; one that doesn't fit is asked about. */
+    purposeCategoryId: uuid("purpose_category_id").references(
+      (): AnyPgColumn => financeCategories.id,
+      { onDelete: "set null" },
+    ),
+    notes: text("notes"),
     includeInPlanning: boolean("include_in_planning").notNull().default(true),
     ownershipType: text("ownership_type")
       .$type<"individual" | "joint" | "unknown">()
@@ -2317,6 +2880,10 @@ export const financeAccounts = pgTable(
       .notNull()
       .default("manual"),
     encryptedCredentials: jsonb("encrypted_credentials").$type<EncryptedCredentials>(),
+    providerInstitutionId: text("provider_institution_id"),
+    providerAccountMask: text("provider_account_mask"),
+    providerPersistentAccountId: text("provider_persistent_account_id"),
+    providerAccountName: text("provider_account_name"),
     providerAccountId: text("provider_account_id"),
     providerItemId: text("provider_item_id"),
     providerItemRecordId: uuid("provider_item_record_id").references(
@@ -2343,6 +2910,8 @@ export const financeAccounts = pgTable(
     ...timestamps,
   },
   (table) => [
+    uniqueIndex("finance_accounts_contextual_owner_unique").on(table.userId, table.id),
+    check("finance_accounts_contextual_revision_check", sql`${table.contextualRevision} > 0`),
     index("finance_accounts_user_idx").on(table.userId),
     index("finance_accounts_provider_item_record_id_idx").on(table.providerItemRecordId),
     index("finance_accounts_sync_claim_idx")
@@ -2370,6 +2939,21 @@ export const financeAccounts = pgTable(
     check(
       "finance_accounts_currency_code_check",
       sql`${table.currencyCode} IS NULL OR ${table.currencyCode} ~ '^[A-Z]{3}$'`,
+    ),
+    index("finance_accounts_parent_account_id_idx")
+      .on(table.parentAccountId)
+      .where(sql`${table.parentAccountId} IS NOT NULL`),
+    check(
+      "finance_accounts_confirmed_role_check",
+      sql`${table.confirmedRole} IS NULL OR ${table.confirmedRole} IN ('checking', 'savings', 'credit_card', 'retirement', 'investment', 'loan', 'vault', 'other')`,
+    ),
+    check(
+      "finance_accounts_parent_account_check",
+      sql`${table.parentAccountId} IS NULL OR (${table.confirmedRole} = 'vault' AND ${table.parentAccountId} <> ${table.id})`,
+    ),
+    check(
+      "finance_accounts_notes_check",
+      sql`${table.notes} IS NULL OR char_length(${table.notes}) BETWEEN 1 AND 2000`,
     ),
     check(
       "finance_accounts_kind_source_check",
@@ -2554,6 +3138,16 @@ export const financeMerchantAliases = pgTable(
 export const financeTransactions = pgTable(
   "finance_transactions",
   {
+    contextualRevision: bigint("contextual_revision", { mode: "bigint" }).notNull().default(sql`1`),
+    reimbursementRelationshipRevision: bigint("reimbursement_relationship_revision", {
+      mode: "bigint",
+    })
+      .notNull()
+      .default(sql`1`),
+    reimbursementRelationshipState: jsonb("reimbursement_relationship_state")
+      .$type<unknown[]>()
+      .notNull()
+      .default([]),
     id: uuid("id").primaryKey().defaultRandom(),
     userId: uuid("user_id")
       .notNull()
@@ -2592,6 +3186,16 @@ export const financeTransactions = pgTable(
     ...timestamps,
   },
   (table) => [
+    uniqueIndex("finance_transactions_contextual_parent_unique").on(
+      table.userId,
+      table.id,
+      table.accountId,
+    ),
+    check(
+      "finance_transactions_reimbursement_relationship_revision_check",
+      sql`${table.reimbursementRelationshipRevision} > 0`,
+    ),
+    check("finance_transactions_contextual_revision_check", sql`${table.contextualRevision} > 0`),
     uniqueIndex("finance_transactions_id_user_id_unique").on(table.id, table.userId),
     index("finance_transactions_user_date_idx").on(table.userId, table.transactionDate),
     index("finance_transactions_review_idx").on(table.userId, table.needsReview),
@@ -2861,6 +3465,7 @@ export const financeTransactionRelationships = pgTable(
 export const financeClassificationDecisions = pgTable(
   "finance_classification_decisions",
   {
+    retractedAt: timestamp("retracted_at", { withTimezone: true }),
     id: uuid("id").primaryKey().defaultRandom(),
     userId: uuid("user_id")
       .notNull()
@@ -2888,6 +3493,12 @@ export const financeClassificationDecisions = pgTable(
 export const financeReviewCases = pgTable(
   "finance_review_cases",
   {
+    humanAction: jsonb("human_action")
+      .$type<import("@personal-os/domain").FinanceReviewActionState>()
+      .notNull()
+      .default({ state: "absent" }),
+    actionRevision: bigint("action_revision", { mode: "bigint" }).notNull().default(sql`0`),
+    contextualRevision: bigint("contextual_revision", { mode: "bigint" }).notNull().default(sql`1`),
     id: uuid("id").primaryKey().defaultRandom(),
     userId: uuid("user_id")
       .notNull()
@@ -2904,6 +3515,7 @@ export const financeReviewCases = pgTable(
       .$type<
         | "ambiguous_merchant"
         | "amount_changed"
+        | "card_purpose_mismatch"
         | "low_confidence"
         | "one_time"
         | "possible_duplicate"
@@ -2917,6 +3529,7 @@ export const financeReviewCases = pgTable(
     reasonCode: text("reason_code")
       .$type<
         | "budget_variance"
+        | "card_purpose_mismatch"
         | "category_ambiguity"
         | "merchant_identity"
         | "missing_provenance"
@@ -2951,7 +3564,19 @@ export const financeReviewCases = pgTable(
     ...timestamps,
   },
   (table) => [
+    uniqueIndex("finance_review_cases_action_owner_unique").on(table.userId, table.id),
+    uniqueIndex("finance_review_cases_contextual_parent_unique").on(
+      table.userId,
+      table.id,
+      table.transactionId,
+    ),
+    check("finance_review_cases_contextual_revision_check", sql`${table.contextualRevision} > 0`),
     index("finance_review_cases_user_status_idx").on(table.userId, table.status),
+    index("finance_review_cases_user_first_seen_id_idx").on(
+      table.userId,
+      table.firstSeenAt.desc(),
+      table.id.desc(),
+    ),
     uniqueIndex("finance_review_cases_active_stable_key_unique")
       .on(table.userId, table.stableKey)
       .where(sql`${table.status} in ('open', 'deferred')`),
@@ -2960,7 +3585,160 @@ export const financeReviewCases = pgTable(
   ],
 );
 
-/** Synchronous, caller-resumable maintenance protocol state; never a background job queue. */
+/** Immutable maintenance question issuance history; request UUIDs are never reused. */
+export const financeReviewActionRequests = pgTable(
+  "finance_review_action_requests",
+  {
+    id: uuid("id").primaryKey(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    reviewCaseId: uuid("review_case_id").notNull(),
+    authorityOperationId: uuid("authority_operation_id").notNull(),
+    actionRevision: bigint("action_revision", { mode: "bigint" }).notNull(),
+    state: text("state").$type<"open" | "consumed" | "withdrawn">().notNull().default("open"),
+    terminalOperationId: uuid("terminal_operation_id"),
+    request: jsonb("request")
+      .$type<import("@personal-os/domain").FinanceReviewActionRequest>()
+      .notNull(),
+    prompt: text("prompt").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    uniqueIndex("finance_review_action_requests_owner_unique").on(table.userId, table.id),
+    uniqueIndex("finance_review_action_requests_terminal_unique").on(
+      table.userId,
+      table.terminalOperationId,
+    ),
+    uniqueIndex("finance_review_action_requests_authority_unique").on(
+      table.userId,
+      table.authorityOperationId,
+    ),
+    uniqueIndex("finance_review_action_requests_revision_unique").on(
+      table.userId,
+      table.reviewCaseId,
+      table.actionRevision,
+    ),
+    foreignKey({
+      columns: [table.userId, table.reviewCaseId],
+      foreignColumns: [financeReviewCases.userId, financeReviewCases.id],
+    }).onDelete("cascade"),
+  ],
+);
+
+/** Answers are evidence, never financial approval. Continuation is persisted atomically here. */
+export const financeReviewAnswers = pgTable(
+  "finance_review_answers",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    reviewCaseId: uuid("review_case_id").notNull(),
+    requestId: uuid("request_id").notNull(),
+    operationId: uuid("operation_id").notNull(),
+    answeredWorkRevision: bigint("answered_work_revision", { mode: "bigint" }).notNull(),
+    answeredActionRevision: bigint("answered_action_revision", { mode: "bigint" }).notNull(),
+    resultingWorkRevision: bigint("resulting_work_revision", { mode: "bigint" }).notNull(),
+    text: text("text").notNull(),
+    sourceKind: text("source_kind").$type<"app" | "agent" | "sms">().notNull(),
+    inboundMessageId: uuid("inbound_message_id"),
+    replyBindingId: uuid("reply_binding_id"),
+    actorType: text("actor_type").$type<"user" | "agent">().notNull(),
+    actorId: text("actor_id").notNull(),
+    recordedAt: timestamp("recorded_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    uniqueIndex("finance_review_answers_operation_unique").on(table.userId, table.operationId),
+    uniqueIndex("finance_review_answers_request_unique").on(table.userId, table.requestId),
+    uniqueIndex("finance_review_answers_sms_binding_unique").on(table.userId, table.replyBindingId),
+    foreignKey({
+      columns: [table.userId, table.requestId],
+      foreignColumns: [financeReviewActionRequests.userId, financeReviewActionRequests.id],
+    }).onDelete("cascade"),
+    foreignKey({
+      columns: [table.userId, table.reviewCaseId],
+      foreignColumns: [financeReviewCases.userId, financeReviewCases.id],
+    }).onDelete("cascade"),
+    check(
+      "finance_review_answers_revision_check",
+      sql`${table.answeredWorkRevision}>0 AND ${table.answeredActionRevision}>0 AND ${table.resultingWorkRevision}::numeric=${table.answeredWorkRevision}::numeric+1`,
+    ),
+  ],
+);
+
+export const financeAnswerContinuations = pgTable(
+  "finance_answer_continuations",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    operationId: uuid("operation_id").notNull(),
+    sourceKind: text("source_kind")
+      .$type<"maintenance_question" | "manual_question">()
+      .notNull()
+      .default("maintenance_question"),
+    contextualQuestionId: uuid("contextual_question_id"),
+    reviewCaseId: uuid("review_case_id").notNull(),
+    transactionId: uuid("transaction_id").notNull(),
+    resultingWorkRevision: bigint("resulting_work_revision", { mode: "bigint" }).notNull(),
+    state: text("state")
+      .$type<"pending" | "accepted" | "completed" | "unavailable">()
+      .notNull()
+      .default("pending"),
+    automationScheduleId: uuid("automation_schedule_id"),
+    hostSessionId: text("host_session_id"),
+    fireState: text("fire_state")
+      .$type<"pending" | "submitting" | "accepted" | "uncertain" | "unavailable">()
+      .notNull()
+      .default("pending"),
+    maintenanceRunId: uuid("maintenance_run_id"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    uniqueIndex("finance_answer_continuations_operation_unique").on(
+      table.userId,
+      table.operationId,
+    ),
+    foreignKey({
+      name: "finance_answer_continuations_host_owner_fk",
+      columns: [table.userId, table.automationScheduleId],
+      foreignColumns: [automationHostSchedules.userId, automationHostSchedules.id],
+    }),
+    check(
+      "finance_answer_continuations_fire_state_check",
+      sql`${table.fireState} IN ('pending','submitting','accepted','uncertain','unavailable')`,
+    ),
+  ],
+);
+
+/** Read-only evidence retained when a source transaction or account is removed. */
+export const financeReviewArchives = pgTable(
+  "finance_review_archives",
+  {
+    id: uuid("id").primaryKey(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    firstSeenAt: timestamp("first_seen_at", { withTimezone: true }).notNull(),
+    snapshot: jsonb("snapshot").$type<Record<string, unknown>>().notNull(),
+    context: jsonb("context").$type<Record<string, unknown>>().notNull(),
+    questions: jsonb("questions").$type<Record<string, unknown>[]>().notNull(),
+    answers: jsonb("answers").$type<Record<string, unknown>[]>().notNull(),
+    archivedAt: timestamp("archived_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    index("finance_review_archives_owner_cursor_idx").on(
+      table.userId,
+      table.firstSeenAt.desc(),
+      table.id.desc(),
+    ),
+  ],
+);
+
+/** Retained historical protocol evidence; live execution uses workspaceMaintenanceRuns. */
 export const financeMaintenanceRuns = pgTable(
   "finance_maintenance_runs",
   {
@@ -2976,16 +3754,49 @@ export const financeMaintenanceRuns = pgTable(
         | "failed"
         | "reconciliation"
         | "settled"
+        | "superseded"
       >()
       .notNull()
       .default("deterministic_processing"),
     scope: jsonb("scope").$type<Record<string, unknown>>().notNull(),
+    canonicalRunId: uuid("canonical_run_id"),
+    recovery: jsonb("recovery").$type<{
+      legacyRunId: string;
+      state: "adopted" | "blocked";
+      originalStage: string;
+      originalScope: Record<string, unknown>;
+      throughDate: string | null;
+      reason: string;
+    }>(),
     version: integer("version").notNull().default(1),
     error: jsonb("error").$type<Record<string, unknown>>(),
     settledAt: timestamp("settled_at", { withTimezone: true }),
     ...timestamps,
   },
-  (table) => [index("finance_maintenance_runs_user_stage_idx").on(table.userId, table.stage)],
+  (table) => [
+    index("finance_maintenance_runs_user_stage_idx").on(table.userId, table.stage),
+    check(
+      "finance_maintenance_runs_stage_check",
+      sql`${table.stage} IN ('agent_audit', 'agent_reasoning', 'deterministic_processing', 'failed', 'reconciliation', 'settled', 'superseded')`,
+    ),
+    foreignKey({
+      columns: [table.canonicalRunId, table.userId],
+      foreignColumns: [workspaceMaintenanceRuns.id, workspaceMaintenanceRuns.userId],
+      name: "finance_maintenance_runs_canonical_user_fk",
+    }),
+    check(
+      "finance_maintenance_runs_recovery_check",
+      sql`(
+      (${table.recovery} IS NULL AND ${table.canonicalRunId} IS NULL AND ${table.stage} <> 'superseded')
+      OR (${table.recovery} IS NOT NULL AND ${table.stage} = 'superseded'
+        AND ${table.recovery}->>'legacyRunId' = ${table.id}::text
+        AND ${table.recovery}->'originalScope' = ${table.scope}
+        AND ${table.recovery}->>'originalStage' IN ('deterministic_processing', 'agent_reasoning', 'reconciliation', 'agent_audit')
+        AND ((${table.recovery}->>'state' = 'adopted' AND ${table.canonicalRunId} IS NOT NULL)
+          OR (${table.recovery}->>'state' = 'blocked' AND ${table.canonicalRunId} IS NULL)))
+    ) IS TRUE`,
+    ),
+  ],
 );
 
 export const financeMaintenanceJudgments = pgTable(
@@ -3078,6 +3889,7 @@ export const financeAccountConnections = pgTable(
       .default("pending"),
     accountIds: jsonb("account_ids").$type<string[]>().notNull().default([]),
     externalHandoffUrl: text("external_handoff_url"),
+    encryptedHandoffState: jsonb("encrypted_handoff_state").$type<EncryptedCredentials>(),
     externalHandoffExpiresAt: timestamp("external_handoff_expires_at", { withTimezone: true }),
     lastError: jsonb("last_error").$type<Record<string, unknown>>(),
     version: integer("version").notNull().default(1),
@@ -3129,7 +3941,7 @@ export const financeBudgets = pgTable(
   ],
 );
 
-/** Per-user controls for agent-initiated Finance mutations. */
+/** @deprecated Migration-only source retained for historical rows after the 0083 cutover. */
 export const financeAgentSettings = pgTable("finance_agent_settings", {
   userId: uuid("user_id")
     .primaryKey()
@@ -3159,6 +3971,7 @@ export const financeProfileVersions = pgTable(
     liquidReserves: integer("liquid_reserves_cents"),
     debts: jsonb("debts").$type<Record<string, unknown>[]>().notNull().default([]),
     insurance: jsonb("insurance").$type<Record<string, unknown>[]>().notNull().default([]),
+    planning: jsonb("planning").$type<Record<string, unknown>>(),
     preferences: jsonb("preferences")
       .$type<Record<string, unknown>>()
       .notNull()
@@ -3172,6 +3985,7 @@ export const financeProfileVersions = pgTable(
   },
   (table) => [
     uniqueIndex("finance_profile_versions_user_version_idx").on(table.userId, table.version),
+    uniqueIndex("finance_profile_versions_id_user_idx").on(table.id, table.userId),
     index("finance_profile_versions_user_created_idx").on(table.userId, table.createdAt),
   ],
 );
@@ -3197,6 +4011,7 @@ export const financeBudgetPlans = pgTable(
   },
   (table) => [
     index("finance_budget_plans_user_status_idx").on(table.userId, table.status),
+    uniqueIndex("finance_budget_plans_id_user_idx").on(table.id, table.userId),
     uniqueIndex("finance_budget_plans_user_month_idx").on(table.userId, table.month),
   ],
 );
@@ -3220,7 +4035,10 @@ export const financeGoals = pgTable(
     version: integer("version").notNull().default(1),
     ...timestamps,
   },
-  (table) => [index("finance_goals_user_status_idx").on(table.userId, table.status)],
+  (table) => [
+    index("finance_goals_user_status_idx").on(table.userId, table.status),
+    uniqueIndex("finance_goals_owner_id_idx").on(table.userId, table.id),
+  ],
 );
 
 export const financeBudgetVersions = pgTable(
@@ -3234,6 +4052,7 @@ export const financeBudgetVersions = pgTable(
       .notNull()
       .references(() => users.id, { onDelete: "cascade" }),
     version: integer("version").notNull(),
+    profileVersionId: uuid("profile_version_id"),
     status: text("status")
       .$type<"active" | "incomplete" | "proposed" | "retired">()
       .notNull()
@@ -3253,7 +4072,17 @@ export const financeBudgetVersions = pgTable(
     ...timestamps,
   },
   (table) => [
+    uniqueIndex("finance_budget_versions_id_plan_user_idx").on(
+      table.id,
+      table.planId,
+      table.userId,
+    ),
     uniqueIndex("finance_budget_versions_plan_version_idx").on(table.planId, table.version),
+    foreignKey({
+      columns: [table.profileVersionId, table.userId],
+      foreignColumns: [financeProfileVersions.id, financeProfileVersions.userId],
+      name: "finance_budget_versions_profile_user_fk",
+    }),
     index("finance_budget_versions_user_status_idx").on(
       table.userId,
       table.status,
@@ -3279,6 +4108,10 @@ export const financeBudgetAllocations = pgTable(
     kind: text("kind").$type<"buffer" | "debt" | "goal" | "savings" | "spending">().notNull(),
     amount: integer("amount_cents").notNull(),
     description: text("description"),
+    /** Which part of the budget the line belongs to; null for lines made before groups. */
+    lineGroup: text("line_group").$type<"fixed" | "flexible" | "saving">(),
+    /** A monthly set-aside for a yearly or quarterly bill; rollover settings treat it apart. */
+    setAside: boolean("set_aside").notNull().default(false),
     categoryId: uuid("category_id").references(() => financeCategories.id, {
       onDelete: "set null",
     }),
@@ -3295,6 +4128,14 @@ export const financeBudgetAllocations = pgTable(
       table.allocationKey,
     ),
     index("finance_budget_allocations_user_idx").on(table.userId),
+    check(
+      "finance_budget_allocations_line_group_check",
+      sql`${table.lineGroup} IS NULL OR ${table.lineGroup} IN ('fixed', 'flexible', 'saving')`,
+    ),
+    check(
+      "finance_budget_allocations_set_aside_check",
+      sql`NOT ${table.setAside} OR ${table.kind} = 'spending'`,
+    ),
   ],
 );
 
@@ -3317,9 +4158,16 @@ export const financeSetupSessions = pgTable(
       .notNull()
       .default("collecting_profile"),
     currentQuestionKey: text("current_question_key"),
+    skippedQuestions: jsonb("skipped_questions")
+      .$type<Array<{ questionId: string; profileVersion: number }>>()
+      .notNull()
+      .default([]),
+    questionProfileVersionId: uuid("question_profile_version_id"),
+    proposalProfileVersionId: uuid("proposal_profile_version_id"),
     budgetVersionId: uuid("budget_version_id").references(() => financeBudgetVersions.id, {
       onDelete: "set null",
     }),
+    canonicalMaintenanceRunId: uuid("canonical_maintenance_run_id"),
     maintenanceRunId: uuid("maintenance_run_id").references(() => financeMaintenanceRuns.id, {
       onDelete: "set null",
     }),
@@ -3327,6 +4175,21 @@ export const financeSetupSessions = pgTable(
     ...timestamps,
   },
   (table) => [
+    foreignKey({
+      columns: [table.questionProfileVersionId, table.userId],
+      foreignColumns: [financeProfileVersions.id, financeProfileVersions.userId],
+      name: "finance_setup_sessions_question_profile_user_fk",
+    }),
+    foreignKey({
+      columns: [table.proposalProfileVersionId, table.userId],
+      foreignColumns: [financeProfileVersions.id, financeProfileVersions.userId],
+      name: "finance_setup_sessions_proposal_profile_user_fk",
+    }),
+    foreignKey({
+      columns: [table.canonicalMaintenanceRunId, table.userId],
+      foreignColumns: [workspaceMaintenanceRuns.id, workspaceMaintenanceRuns.userId],
+      name: "finance_setup_sessions_canonical_user_fk",
+    }),
     index("finance_setup_sessions_user_status_idx").on(table.userId, table.status),
     uniqueIndex("finance_setup_sessions_user_active_idx")
       .on(table.userId)
@@ -3442,9 +4305,12 @@ export const financeIncomeStreams = pgTable(
       .$type<"active" | "needs_review" | "paused">()
       .notNull()
       .default("needs_review"),
+    revision: integer("revision").notNull().default(1),
     ...timestamps,
   },
   (table) => [
+    check("finance_income_revision_check", sql`${table.revision} > 0`),
+    uniqueIndex("finance_income_owner_id_idx").on(table.userId, table.id),
     index("finance_income_streams_user_status_idx").on(table.userId, table.status),
     uniqueIndex("finance_income_streams_user_payer_idx").on(table.userId, table.payer),
   ],
@@ -3475,11 +4341,531 @@ export const financeRecurringObligations = pgTable(
       .$type<"active" | "cancelled" | "needs_review" | "paused">()
       .notNull()
       .default("needs_review"),
+    revision: integer("revision").notNull().default(1),
     ...timestamps,
   },
   (table) => [
+    check("finance_recurring_revision_check", sql`${table.revision} > 0`),
+    uniqueIndex("finance_recurring_owner_id_idx").on(table.userId, table.id),
     index("finance_recurring_user_status_idx").on(table.userId, table.status),
     uniqueIndex("finance_recurring_user_merchant_idx").on(table.userId, table.merchant),
+  ],
+);
+
+/**
+ * Bank and card accounts found in connected Mail that aren't linked yet. Only the institution,
+ * the kind of account, the last four digits and a reference to the email are kept, with the
+ * person's answer: connected, not mine or closed. One row per institution and last four.
+ */
+export const financeMailAccountFinds = pgTable(
+  "finance_mail_account_finds",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    mailAccountId: uuid("mail_account_id")
+      .notNull()
+      .references(() => calendarAccounts.id, { onDelete: "cascade" }),
+    findKey: text("find_key").notNull(),
+    institutionKey: text("institution_key").notNull(),
+    institution: text("institution").notNull(),
+    kind: text("kind")
+      .$type<"account" | "checking" | "credit_card" | "investment" | "loan" | "savings">()
+      .notNull(),
+    last4: text("last4"),
+    sender: text("sender").notNull(),
+    remoteThreadId: text("remote_thread_id").notNull(),
+    receivedAt: timestamp("received_at", { withTimezone: true }).notNull(),
+    answer: text("answer").$type<"closed" | "connected" | "not_mine">(),
+    answeredAt: timestamp("answered_at", { withTimezone: true }),
+    revision: integer("revision").notNull().default(1),
+    ...timestamps,
+  },
+  (table) => [
+    check("finance_mail_account_finds_revision_check", sql`${table.revision} > 0`),
+    check(
+      "finance_mail_account_finds_kind_check",
+      sql`${table.kind} IN ('account', 'checking', 'credit_card', 'investment', 'loan', 'savings')`,
+    ),
+    check(
+      "finance_mail_account_finds_answer_check",
+      sql`${table.answer} IS NULL OR ${table.answer} IN ('closed', 'connected', 'not_mine')`,
+    ),
+    check(
+      "finance_mail_account_finds_last4_check",
+      sql`${table.last4} IS NULL OR ${table.last4} ~ '^[0-9]{4}$'`,
+    ),
+    uniqueIndex("finance_mail_account_finds_user_key_idx").on(table.userId, table.findKey),
+  ],
+);
+
+/** Where one mailbox's part of a look through Mail has got to. Never holds message content. */
+export type FinanceMailScanMailboxProgress = {
+  mailAccountId: string;
+  provider: "google" | "icloud";
+  address: string;
+  state: "queued" | "running" | "done" | "failed";
+  examined: number;
+  total: number | null;
+  opened: number;
+  /** Gmail's page token, or the IMAP folder and UID to continue below. */
+  cursor:
+    | string
+    | { folder: number; path: string; uidValidity: string; below: number | null }
+    | null;
+  failure: "reconnect" | "unavailable" | null;
+  /** Consecutive transient failures; the mailbox fails after a few. */
+  attempts: number;
+  /** A provider's rate limit can hold one mailbox back without holding the others. */
+  notBefore: string | null;
+  /** Bodies opened per institution, so one busy sender can't use up the mailbox's budget. */
+  openedByInstitution?: Record<string, number>;
+  /** True when the look stopped at its message or body limit with mail still unread. */
+  capped?: boolean;
+};
+
+/**
+ * A durable look through a person's connected Mail for bank and card accounts. One open run per
+ * person; the scheduler claims it under a lease, works a page per mailbox, and commits progress
+ * and cursors so a run interrupted by a crash or deploy resumes when its lease expires.
+ */
+export const financeMailScanRuns = pgTable(
+  "finance_mail_scan_runs",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    status: text("status").$type<"queued" | "running" | "done" | "failed">().notNull(),
+    mailboxes: jsonb("mailboxes").$type<FinanceMailScanMailboxProgress[]>().notNull(),
+    found: integer("found").notNull().default(0),
+    /** Passes that failed outright; the run fails after a few rather than retrying forever. */
+    passFailures: integer("pass_failures").notNull().default(0),
+    leaseClaimId: uuid("lease_claim_id"),
+    leaseExpiresAt: timestamp("lease_expires_at", { withTimezone: true }),
+    nextAttemptAt: timestamp("next_attempt_at", { withTimezone: true }).notNull(),
+    startedAt: timestamp("started_at", { withTimezone: true }).notNull(),
+    finishedAt: timestamp("finished_at", { withTimezone: true }),
+    ...timestamps,
+  },
+  (table) => [
+    check(
+      "finance_mail_scan_runs_status_check",
+      sql`${table.status} IN ('queued', 'running', 'done', 'failed')`,
+    ),
+    check(
+      "finance_mail_scan_runs_lease_check",
+      sql`(${table.status} = 'running') = (${table.leaseClaimId} IS NOT NULL AND ${table.leaseExpiresAt} IS NOT NULL) AND (${table.leaseClaimId} IS NULL) = (${table.leaseExpiresAt} IS NULL)`,
+    ),
+    check(
+      "finance_mail_scan_runs_finished_check",
+      sql`(${table.status} IN ('done', 'failed')) = (${table.finishedAt} IS NOT NULL)`,
+    ),
+    check("finance_mail_scan_runs_found_check", sql`${table.found} >= 0`),
+    check("finance_mail_scan_runs_pass_failures_check", sql`${table.passFailures} >= 0`),
+    check(
+      "finance_mail_scan_runs_mailboxes_check",
+      sql`jsonb_typeof(${table.mailboxes}) = 'array' AND jsonb_array_length(${table.mailboxes}) <= 20`,
+    ),
+    uniqueIndex("finance_mail_scan_runs_open_user_idx")
+      .on(table.userId)
+      .where(sql`${table.status} IN ('queued', 'running')`),
+    index("finance_mail_scan_runs_due_idx")
+      .on(table.status, table.nextAttemptAt, table.leaseExpiresAt)
+      .where(sql`${table.status} IN ('queued', 'running')`),
+    index("finance_mail_scan_runs_user_created_idx").on(table.userId, table.createdAt),
+  ],
+);
+
+/** Explicit user evidence, immutable except for owner-account erasure. No implicit backfill. */
+export const financePlanningEvidence = pgTable(
+  "finance_planning_evidence",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    goalId: uuid("goal_id"),
+    obligationId: uuid("obligation_id"),
+    sourceRevision: integer("source_revision").notNull(),
+    amountCents: bigint("amount_cents", { mode: "number" }).notNull(),
+    currencyCode: text("currency_code").notNull(),
+    fixedness: text("fixedness").$type<"fixed" | "variable">(),
+    asOf: text("as_of").notNull(),
+    approvalActor: jsonb("approval_actor").$type<{ type: "agent"; id: string }>(),
+    recordedAt: timestamp("recorded_at", { withTimezone: true }).notNull().defaultNow(),
+    actorUserId: uuid("actor_user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    // Snapshot identity deliberately has no FK: deleting an account must not rewrite evidence.
+    boundAccountId: uuid("bound_account_id"),
+    boundCadence: text("bound_cadence").$type<
+      "weekly" | "biweekly" | "semimonthly" | "monthly" | "quarterly" | "yearly" | "irregular"
+    >(),
+  },
+  (table) => [
+    check(
+      "finance_planning_evidence_approval_actor_check",
+      sql`${table.approvalActor} IS NULL OR (jsonb_typeof(${table.approvalActor}) = 'object' AND ${table.approvalActor}->>'type' = 'agent' AND length(${table.approvalActor}->>'id') > 0) IS TRUE`,
+    ),
+    check(
+      "finance_planning_evidence_source_check",
+      sql`(${table.goalId} IS NOT NULL) <> (${table.obligationId} IS NOT NULL)`,
+    ),
+    check("finance_planning_evidence_revision_check", sql`${table.sourceRevision} > 0`),
+    check(
+      "finance_planning_evidence_amount_check",
+      sql`${table.amountCents} BETWEEN 0 AND 10000000000`,
+    ),
+    check("finance_planning_evidence_currency_check", sql`${table.currencyCode} ~ '^[A-Z]{3}$'`),
+    check("finance_planning_evidence_actor_check", sql`${table.actorUserId} = ${table.userId}`),
+    check(
+      "finance_planning_evidence_date_check",
+      sql`${table.asOf} ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$' AND to_char(${table.asOf}::date, 'YYYY-MM-DD') = ${table.asOf}`,
+    ),
+    check(
+      "finance_planning_evidence_binding_check",
+      sql`(${table.obligationId} IS NOT NULL AND ${table.fixedness} IS NOT NULL AND ${table.fixedness} IN ('fixed','variable') AND ${table.boundCadence} IS NOT NULL AND ${table.boundCadence} IN ('weekly','biweekly','semimonthly','monthly','quarterly','yearly','irregular')) OR (${table.goalId} IS NOT NULL AND ${table.fixedness} IS NULL AND ${table.boundAccountId} IS NULL AND ${table.boundCadence} IS NULL)`,
+    ),
+    foreignKey({
+      name: "finance_planning_evidence_goal_owner_fk",
+      columns: [table.userId, table.goalId],
+      foreignColumns: [financeGoals.userId, financeGoals.id],
+    }),
+    foreignKey({
+      name: "finance_planning_evidence_obligation_owner_fk",
+      columns: [table.userId, table.obligationId],
+      foreignColumns: [financeRecurringObligations.userId, financeRecurringObligations.id],
+    }),
+    index("finance_planning_evidence_goal_idx").on(table.userId, table.goalId, table.recordedAt),
+    index("finance_planning_evidence_obligation_idx").on(
+      table.userId,
+      table.obligationId,
+      table.recordedAt,
+    ),
+  ],
+);
+
+/** Immutable schedules, canonical actual references, and explicit cash inclusion evidence. */
+export const financeRecurringScheduleVersions = pgTable(
+  "finance_recurring_schedule_versions",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id")
+      .references(() => users.id, { onDelete: "cascade" })
+      .notNull(),
+    actorUserId: uuid("actor_user_id")
+      .references(() => users.id, { onDelete: "cascade" })
+      .notNull(),
+    approvalActor: jsonb("approval_actor").$type<{ type: "agent"; id: string }>(),
+    recordedAt: timestamp("recorded_at", { withTimezone: true }).notNull().defaultNow(),
+    incomeStreamId: uuid("income_stream_id"),
+    obligationId: uuid("obligation_id"),
+    sourceRevision: integer("source_revision").notNull(),
+    accountId: uuid("account_id"),
+    cadence: text("cadence").notNull(),
+    timezone: text("timezone").notNull(),
+    anchorLocalDate: text("anchor_local_date").notNull(),
+    effectiveFrom: text("effective_from").notNull(),
+    semimonthlyDays: integer("semimonthly_days").array(),
+    amountCents: bigint("amount_cents", { mode: "number" }),
+    amountBasis: text("amount_basis").notNull(),
+    currencyCode: text("currency_code").notNull(),
+    supersedesId: uuid("supersedes_id"),
+  },
+  (table) => [
+    check(
+      "finance_recurring_schedule_versions_approval_actor_check",
+      sql`${table.approvalActor} IS NULL OR (jsonb_typeof(${table.approvalActor}) = 'object' AND ${table.approvalActor}->>'type' = 'agent' AND length(${table.approvalActor}->>'id') > 0) IS TRUE`,
+    ),
+    check(
+      "fin_schedule_source_check",
+      sql`(${table.incomeStreamId} IS NOT NULL) <> (${table.obligationId} IS NOT NULL)`,
+    ),
+    check("fin_schedule_revision_check", sql`${table.sourceRevision} > 0`),
+    check(
+      "fin_schedule_amount_check",
+      sql`${table.amountCents} IS NULL OR ${table.amountCents} BETWEEN 0 AND 10000000000`,
+    ),
+    check(
+      "fin_schedule_basis_check",
+      sql`${table.amountBasis} IN ('fixed','variable','unknown') AND (${table.amountBasis} <> 'fixed' OR ${table.amountCents} IS NOT NULL)`,
+    ),
+    check("fin_schedule_currency_check", sql`${table.currencyCode} ~ '^[A-Z]{3}$'`),
+    check(
+      "fin_schedule_cadence_check",
+      sql`${table.cadence} IN ('weekly','biweekly','semimonthly','monthly','quarterly','yearly','irregular','unknown')`,
+    ),
+    check("fin_schedule_timezone_check", sql`length(btrim(${table.timezone})) BETWEEN 1 AND 100`),
+    check(
+      "fin_schedule_anchor_check",
+      sql`${table.anchorLocalDate} ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$' AND to_char(${table.anchorLocalDate}::date, 'YYYY-MM-DD') = ${table.anchorLocalDate}`,
+    ),
+    check(
+      "fin_schedule_effective_check",
+      sql`${table.effectiveFrom} ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$' AND to_char(${table.effectiveFrom}::date, 'YYYY-MM-DD') = ${table.effectiveFrom}`,
+    ),
+    check(
+      "fin_schedule_slots_check",
+      sql`(${table.cadence} = 'semimonthly' AND ${table.semimonthlyDays} IS NOT NULL AND array_ndims(${table.semimonthlyDays}) = 1 AND array_lower(${table.semimonthlyDays},1) = 1 AND cardinality(${table.semimonthlyDays}) = 2 AND ${table.semimonthlyDays}[1] IS NOT NULL AND ${table.semimonthlyDays}[2] IS NOT NULL AND ${table.semimonthlyDays}[1] BETWEEN 1 AND 31 AND ${table.semimonthlyDays}[2] BETWEEN 1 AND 31 AND ${table.semimonthlyDays}[1] <> ${table.semimonthlyDays}[2]) OR (${table.cadence} <> 'semimonthly' AND ${table.semimonthlyDays} IS NULL)`,
+    ),
+    check("fin_schedule_actor_check", sql`${table.actorUserId} = ${table.userId}`),
+    check(
+      "fin_schedule_self_check",
+      sql`${table.supersedesId} IS NULL OR ${table.supersedesId} <> ${table.id}`,
+    ),
+    foreignKey({
+      name: "fin_schedule_account_fk",
+      columns: [table.userId, table.accountId],
+      foreignColumns: [financeAccounts.userId, financeAccounts.id],
+    }),
+    foreignKey({
+      name: "fin_schedule_income_fk",
+      columns: [table.userId, table.incomeStreamId],
+      foreignColumns: [financeIncomeStreams.userId, financeIncomeStreams.id],
+    }),
+    foreignKey({
+      name: "fin_schedule_obligation_fk",
+      columns: [table.userId, table.obligationId],
+      foreignColumns: [financeRecurringObligations.userId, financeRecurringObligations.id],
+    }),
+    foreignKey({
+      name: "fin_schedule_supersedes_fk",
+      columns: [table.userId, table.supersedesId],
+      foreignColumns: [table.userId, table.id],
+    }),
+    uniqueIndex("fin_schedule_owner_id_idx").on(table.userId, table.id),
+    uniqueIndex("fin_schedule_income_revision_idx").on(
+      table.userId,
+      table.incomeStreamId,
+      table.sourceRevision,
+    ),
+    uniqueIndex("fin_schedule_obligation_revision_idx").on(
+      table.userId,
+      table.obligationId,
+      table.sourceRevision,
+    ),
+    uniqueIndex("fin_schedule_supersedes_idx").on(table.userId, table.supersedesId),
+  ],
+);
+
+export const financeRecurringOccurrences = pgTable(
+  "finance_recurring_occurrences",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id")
+      .references(() => users.id, { onDelete: "cascade" })
+      .notNull(),
+    recordedAt: timestamp("recorded_at", { withTimezone: true }).notNull().defaultNow(),
+    scheduleVersionId: uuid("schedule_version_id").notNull(),
+    localDate: text("local_date").notNull(),
+    slot: integer("slot").notNull(),
+    expectedAmountCents: bigint("expected_amount_cents", { mode: "number" }),
+    currencyCode: text("currency_code").notNull(),
+  },
+  (table) => [
+    check(
+      "fin_occurrence_date_check",
+      sql`${table.localDate} ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$' AND to_char(${table.localDate}::date, 'YYYY-MM-DD') = ${table.localDate}`,
+    ),
+    check("fin_occurrence_slot_check", sql`${table.slot} BETWEEN 0 AND 1`),
+    check(
+      "fin_occurrence_amount_check",
+      sql`${table.expectedAmountCents} IS NULL OR ${table.expectedAmountCents} BETWEEN 0 AND 10000000000`,
+    ),
+    check("fin_occurrence_currency_check", sql`${table.currencyCode} ~ '^[A-Z]{3}$'`),
+    foreignKey({
+      name: "fin_occurrence_version_fk",
+      columns: [table.userId, table.scheduleVersionId],
+      foreignColumns: [
+        financeRecurringScheduleVersions.userId,
+        financeRecurringScheduleVersions.id,
+      ],
+    }),
+    uniqueIndex("fin_occurrence_owner_id_idx").on(table.userId, table.id),
+    uniqueIndex("fin_occurrence_identity_idx").on(
+      table.userId,
+      table.scheduleVersionId,
+      table.localDate,
+      table.slot,
+    ),
+  ],
+);
+
+export const financeOccurrenceMatchEvents = pgTable(
+  "finance_occurrence_match_events",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id")
+      .references(() => users.id, { onDelete: "cascade" })
+      .notNull(),
+    actorUserId: uuid("actor_user_id")
+      .references(() => users.id, { onDelete: "cascade" })
+      .notNull(),
+    approvalActor: jsonb("approval_actor").$type<{ type: "agent"; id: string }>(),
+    recordedAt: timestamp("recorded_at", { withTimezone: true }).notNull().defaultNow(),
+    occurrenceId: uuid("occurrence_id").notNull(),
+    kind: text("kind").notNull(),
+    allocationId: uuid("allocation_id"),
+    incomeTransactionId: uuid("income_transaction_id"),
+    amountCents: bigint("amount_cents", { mode: "number" }).notNull(),
+    currencyCode: text("currency_code").notNull(),
+    allocationRevision: integer("allocation_revision"),
+    transactionRevision: bigint("transaction_revision", { mode: "bigint" }).notNull(),
+    sourceEvidence: jsonb("source_evidence").$type<Record<string, unknown>>().notNull(),
+    rationale: text("rationale").notNull(),
+    reversesMatchId: uuid("reverses_match_id"),
+  },
+  (table) => [
+    check(
+      "finance_occurrence_match_events_approval_actor_check",
+      sql`${table.approvalActor} IS NULL OR (jsonb_typeof(${table.approvalActor}) = 'object' AND ${table.approvalActor}->>'type' = 'agent' AND length(${table.approvalActor}->>'id') > 0) IS TRUE`,
+    ),
+    check("fin_occ_match_kind_check", sql`${table.kind} IN ('match','reverse')`),
+    check(
+      "fin_occ_match_source_check",
+      sql`(${table.kind} = 'match' AND ${table.reversesMatchId} IS NULL AND ((${table.allocationId} IS NOT NULL AND ${table.incomeTransactionId} IS NULL AND ${table.allocationRevision} IS NOT NULL AND ${table.allocationRevision} > 0) OR (${table.incomeTransactionId} IS NOT NULL AND ${table.allocationId} IS NULL AND ${table.allocationRevision} IS NULL))) OR (${table.kind} = 'reverse' AND ${table.reversesMatchId} IS NOT NULL AND ${table.allocationId} IS NULL AND ${table.incomeTransactionId} IS NULL AND ${table.allocationRevision} IS NULL)`,
+    ),
+    check("fin_occ_match_amount_check", sql`${table.amountCents} BETWEEN 1 AND 10000000000`),
+    check("fin_occ_match_revision_check", sql`${table.transactionRevision} > 0`),
+    check("fin_occ_match_currency_check", sql`${table.currencyCode} ~ '^[A-Z]{3}$'`),
+    check("fin_occ_match_evidence_check", sql`jsonb_typeof(${table.sourceEvidence}) = 'object'`),
+    check(
+      "fin_occ_match_rationale_check",
+      sql`length(btrim(${table.rationale})) BETWEEN 1 AND 2000`,
+    ),
+    check("fin_occ_match_actor_check", sql`${table.actorUserId} = ${table.userId}`),
+    check(
+      "fin_occ_match_self_check",
+      sql`${table.reversesMatchId} IS NULL OR ${table.reversesMatchId} <> ${table.id}`,
+    ),
+    foreignKey({
+      name: "fin_occ_match_occurrence_fk",
+      columns: [table.userId, table.occurrenceId],
+      foreignColumns: [financeRecurringOccurrences.userId, financeRecurringOccurrences.id],
+    }),
+    foreignKey({
+      name: "fin_occ_match_allocation_fk",
+      columns: [table.allocationId, table.userId],
+      foreignColumns: [financeTransactionAllocations.id, financeTransactionAllocations.userId],
+    }),
+    foreignKey({
+      name: "fin_occ_match_income_fk",
+      columns: [table.incomeTransactionId, table.userId],
+      foreignColumns: [financeTransactions.id, financeTransactions.userId],
+    }),
+    foreignKey({
+      name: "fin_occ_match_reverses_fk",
+      columns: [table.userId, table.reversesMatchId],
+      foreignColumns: [table.userId, table.id],
+    }),
+    uniqueIndex("fin_occ_match_owner_id_idx").on(table.userId, table.id),
+    uniqueIndex("fin_occ_match_reversal_idx").on(table.userId, table.reversesMatchId),
+  ],
+);
+
+export const financeCashBalanceBases = pgTable(
+  "finance_cash_balance_bases",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id")
+      .references(() => users.id, { onDelete: "cascade" })
+      .notNull(),
+    actorUserId: uuid("actor_user_id")
+      .references(() => users.id, { onDelete: "cascade" })
+      .notNull(),
+    approvalActor: jsonb("approval_actor").$type<{ type: "agent"; id: string }>(),
+    recordedAt: timestamp("recorded_at", { withTimezone: true }).notNull().defaultNow(),
+    accountId: uuid("account_id").notNull(),
+    basisRevision: integer("basis_revision").notNull(),
+    accountContextualRevision: bigint("account_contextual_revision", { mode: "bigint" }).notNull(),
+    kind: text("kind").notNull(),
+    amountCents: bigint("amount_cents", { mode: "number" }).notNull(),
+    currencyCode: text("currency_code").notNull(),
+    asOf: timestamp("as_of", { withTimezone: true }).notNull(),
+    validUntil: timestamp("valid_until", { withTimezone: true }).notNull(),
+    protectedFloorCents: bigint("protected_floor_cents", { mode: "number" }),
+  },
+  (table) => [
+    check(
+      "finance_cash_balance_bases_approval_actor_check",
+      sql`${table.approvalActor} IS NULL OR (jsonb_typeof(${table.approvalActor}) = 'object' AND ${table.approvalActor}->>'type' = 'agent' AND length(${table.approvalActor}->>'id') > 0) IS TRUE`,
+    ),
+    check(
+      "fin_balance_basis_revision_check",
+      sql`${table.basisRevision} > 0 AND ${table.accountContextualRevision} > 0`,
+    ),
+    check("fin_balance_basis_kind_check", sql`${table.kind} IN ('current','available')`),
+    check(
+      "fin_balance_basis_amount_check",
+      sql`${table.amountCents} BETWEEN -10000000000 AND 10000000000`,
+    ),
+    check("fin_balance_basis_currency_check", sql`${table.currencyCode} ~ '^[A-Z]{3}$'`),
+    check("fin_balance_basis_validity_check", sql`${table.validUntil} >= ${table.asOf}`),
+    check(
+      "fin_balance_basis_floor_check",
+      sql`${table.protectedFloorCents} IS NULL OR ${table.protectedFloorCents} BETWEEN 0 AND 10000000000`,
+    ),
+    check("fin_balance_basis_actor_check", sql`${table.actorUserId} = ${table.userId}`),
+    foreignKey({
+      name: "fin_balance_basis_account_fk",
+      columns: [table.userId, table.accountId],
+      foreignColumns: [financeAccounts.userId, financeAccounts.id],
+    }),
+    uniqueIndex("fin_balance_basis_owner_id_idx").on(table.userId, table.id),
+    uniqueIndex("fin_balance_basis_revision_idx").on(
+      table.userId,
+      table.accountId,
+      table.basisRevision,
+    ),
+  ],
+);
+
+export const financeBalanceInclusions = pgTable(
+  "finance_balance_inclusions",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id")
+      .references(() => users.id, { onDelete: "cascade" })
+      .notNull(),
+    recordedAt: timestamp("recorded_at", { withTimezone: true }).notNull().defaultNow(),
+    basisId: uuid("basis_id").notNull(),
+    transactionId: uuid("transaction_id").notNull(),
+    transactionContextualRevision: bigint("transaction_contextual_revision", {
+      mode: "bigint",
+    }).notNull(),
+    reimbursementRelationshipRevision: bigint("reimbursement_relationship_revision", {
+      mode: "bigint",
+    }),
+    reflection: text("reflection").notNull(),
+  },
+  (table) => [
+    check(
+      "fin_balance_inclusion_relationship_revision_check",
+      sql`${table.reimbursementRelationshipRevision} IS NULL OR ${table.reimbursementRelationshipRevision} > 0`,
+    ),
+    check("fin_balance_inclusion_revision_check", sql`${table.transactionContextualRevision} > 0`),
+    check(
+      "fin_balance_inclusion_reflection_check",
+      sql`${table.reflection} IN ('included','not_included')`,
+    ),
+    foreignKey({
+      name: "fin_balance_inclusion_basis_fk",
+      columns: [table.userId, table.basisId],
+      foreignColumns: [financeCashBalanceBases.userId, financeCashBalanceBases.id],
+    }),
+    foreignKey({
+      name: "fin_balance_inclusion_transaction_fk",
+      columns: [table.transactionId, table.userId],
+      foreignColumns: [financeTransactions.id, financeTransactions.userId],
+    }),
+    uniqueIndex("fin_balance_inclusion_owner_id_idx").on(table.userId, table.id),
+    uniqueIndex("fin_balance_inclusion_transaction_idx").on(
+      table.userId,
+      table.basisId,
+      table.transactionId,
+    ),
   ],
 );
 
@@ -3536,21 +4922,34 @@ export const textingConnections = pgTable(
     userId: uuid("user_id")
       .notNull()
       .references(() => users.id, { onDelete: "cascade" }),
-    encryptedPhoneNumber: jsonb("encrypted_phone_number").$type<EncryptedCredentials>().notNull(),
-    phoneFingerprint: text("phone_fingerprint").notNull(),
-    phoneLastFour: text("phone_last_four").notNull(),
-    country: text("country").$type<TextingCountry>().notNull(),
+    encryptedPhoneNumber: jsonb("encrypted_phone_number").$type<EncryptedCredentials>(),
+    phoneFingerprint: text("phone_fingerprint"),
+    phoneLastFour: text("phone_last_four"),
+    country: text("country").$type<TextingCountry>(),
     state: text("state").$type<TextingConnectionState>().notNull().default("active"),
-    consentVersion: text("consent_version").notNull(),
+    consentVersion: text("consent_version"),
     consentEpoch: integer("consent_epoch").notNull().default(1),
     conversationRevision: integer("conversation_revision").notNull().default(0),
-    verifiedAt: timestamp("verified_at", { withTimezone: true }).notNull(),
+    verifiedAt: timestamp("verified_at", { withTimezone: true }),
     optedOutAt: timestamp("opted_out_at", { withTimezone: true }),
     disconnectedAt: timestamp("disconnected_at", { withTimezone: true }),
     ...timestamps,
   },
   (table) => [
+    check(
+      "texting_connections_verified_phone_check",
+      sql`num_nonnulls(
+        ${table.encryptedPhoneNumber}, ${table.phoneFingerprint}, ${table.phoneLastFour},
+        ${table.country}, ${table.consentVersion}, ${table.verifiedAt}
+      ) = 6 OR (
+        ${table.state} = 'disconnected' AND num_nonnulls(
+          ${table.encryptedPhoneNumber}, ${table.phoneFingerprint}, ${table.phoneLastFour},
+          ${table.country}, ${table.consentVersion}, ${table.verifiedAt}
+        ) = 0
+      )`,
+    ),
     uniqueIndex("texting_connections_user_idx").on(table.userId),
+    uniqueIndex("texting_connections_owner_id_idx").on(table.userId, table.id),
     uniqueIndex("texting_connections_active_phone_idx")
       .on(table.phoneFingerprint)
       .where(sql`${table.state} <> 'disconnected'`),
@@ -3592,6 +4991,16 @@ export const textMessages = pgTable(
     userId: uuid("user_id")
       .notNull()
       .references(() => users.id, { onDelete: "cascade" }),
+    workspaces: jsonb("workspaces")
+      .$type<import("@personal-os/domain").TextWorkspace[]>()
+      .notNull()
+      .default([]),
+    senderKind: text("sender_kind").$type<"human" | "agent" | "system">(),
+    replyToMessageIds: jsonb("reply_to_message_ids").$type<string[]>().notNull().default([]),
+    classifiedAt: timestamp("classified_at", { withTimezone: true }),
+    agentRunId: uuid("agent_run_id"),
+    replyKey: text("reply_key"),
+    replyFinal: boolean("reply_final"),
     providerMessageSid: text("provider_message_sid"),
     direction: text("direction").$type<TextMessageDirection>().notNull(),
     status: text("status").$type<TextMessageStatus>().notNull(),
@@ -3604,14 +5013,289 @@ export const textMessages = pgTable(
     seriesTotal: integer("series_total"),
     occurredAt: timestamp("occurred_at", { withTimezone: true }).notNull(),
     occurredAtSource: text("occurred_at_source").$type<TextOccurredAtSource>().notNull(),
+    providerSubmittedAt: timestamp("provider_submitted_at", { withTimezone: true }),
     sentAt: timestamp("sent_at", { withTimezone: true }),
     deliveredAt: timestamp("delivered_at", { withTimezone: true }),
     ...timestamps,
   },
   (table) => [
+    check(
+      "text_messages_provider_submitted_check",
+      sql`${table.providerSubmittedAt} IS NULL OR (${table.direction} = 'outbound' AND ${table.providerMessageSid} IS NOT NULL)`,
+    ),
+    uniqueIndex("text_messages_agent_reply_idx").on(table.userId, table.agentRunId, table.replyKey),
+    check(
+      "text_messages_sender_kind_check",
+      sql`${table.senderKind} IS NULL OR ${table.senderKind} IN ('human','agent','system')`,
+    ),
     uniqueIndex("text_messages_provider_sid_idx").on(table.providerMessageSid),
+    uniqueIndex("text_messages_owner_id_idx").on(table.userId, table.id),
+    uniqueIndex("text_messages_owner_id_connection_idx").on(
+      table.userId,
+      table.id,
+      table.connectionId,
+    ),
     index("text_messages_conversation_idx").on(table.connectionId, table.occurredAt, table.id),
     index("text_messages_user_outbound_idx").on(table.userId, table.direction, table.createdAt),
+  ],
+);
+
+export const managedMailNotices = pgTable(
+  "managed_mail_notices",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    threadId: uuid("thread_id")
+      .notNull()
+      .references(() => mailThreads.id, { onDelete: "cascade" }),
+    actionKey: text("action_key").notNull(),
+    connectionId: uuid("connection_id").notNull(),
+    consentEpoch: integer("consent_epoch").notNull(),
+    dueAt: timestamp("due_at", { withTimezone: true }).notNull(),
+    state: text("state")
+      .$type<"pending" | "suppressed" | "submitted" | "failed">()
+      .notNull()
+      .default("pending"),
+    failures: integer("failures").notNull().default(0),
+    messageId: uuid("message_id"),
+  },
+  (t) => [
+    unique().on(t.userId, t.threadId, t.actionKey),
+    foreignKey({
+      columns: [t.userId, t.connectionId],
+      foreignColumns: [textingConnections.userId, textingConnections.id],
+    }).onDelete("cascade"),
+    foreignKey({
+      columns: [t.userId, t.messageId],
+      foreignColumns: [textMessages.userId, textMessages.id],
+    }),
+    check(
+      "managed_mail_notices_state_check",
+      sql`${t.state} IN ('pending','submitted','suppressed','failed')`,
+    ),
+    index("managed_mail_notices_due_idx").on(t.dueAt, t.id).where(sql`${t.state} = 'pending'`),
+  ],
+);
+export const todayDashboardNotices = pgTable(
+  "today_dashboard_notices",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    date: text("planning_date").notNull(),
+    revision: integer("revision").notNull(),
+    kind: text("kind").$type<"morning" | "weekly" | "plans_changed">().notNull(),
+    connectionId: uuid("connection_id").notNull(),
+    consentEpoch: integer("consent_epoch").notNull(),
+    nextAttemptAt: timestamp("next_attempt_at", { withTimezone: true }),
+    failures: integer("failures").notNull().default(0),
+    state: text("state")
+      .$type<"pending" | "submitted" | "suppressed" | "failed">()
+      .notNull()
+      .default("pending"),
+    messageId: uuid("message_id"),
+  },
+  (t) => [
+    unique().on(t.userId, t.date, t.revision),
+    check(
+      "today_dashboard_notices_kind_check",
+      sql`${t.kind} IN ('morning','weekly','plans_changed')`,
+    ),
+    check(
+      "today_dashboard_notices_state_check",
+      sql`${t.state} IN ('pending','submitted','suppressed','failed')`,
+    ),
+    foreignKey({
+      columns: [t.userId, t.connectionId],
+      foreignColumns: [textingConnections.userId, textingConnections.id],
+    }).onDelete("cascade"),
+    foreignKey({
+      columns: [t.userId, t.messageId],
+      foreignColumns: [textMessages.userId, textMessages.id],
+    }),
+    index("today_dashboard_notices_due_idx")
+      .on(t.nextAttemptAt, t.id)
+      .where(sql`${t.state} = 'pending'`),
+  ],
+);
+
+/** Admission of an inbound message from the signed SMS webhook or authenticated web conversation. The message records its origin. */
+export const textInboundClaims = pgTable(
+  "text_inbound_claims",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    connectionId: uuid("connection_id").notNull(),
+    messageId: uuid("message_id").notNull(),
+    consentEpoch: integer("consent_epoch").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    uniqueIndex("text_inbound_claims_owner_id_idx").on(table.userId, table.id),
+    uniqueIndex("text_inbound_claims_owner_id_connection_idx").on(
+      table.userId,
+      table.id,
+      table.connectionId,
+    ),
+    uniqueIndex("text_inbound_claims_message_idx").on(table.messageId),
+    foreignKey({
+      name: "text_inbound_claims_connection_fk",
+      columns: [table.userId, table.connectionId],
+      foreignColumns: [textingConnections.userId, textingConnections.id],
+    }).onDelete("no action"),
+    foreignKey({
+      name: "text_inbound_claims_message_fk",
+      columns: [table.userId, table.messageId, table.connectionId],
+      foreignColumns: [textMessages.userId, textMessages.id, textMessages.connectionId],
+    }).onDelete("no action"),
+    check("text_inbound_claims_epoch_check", sql`${table.consentEpoch} > 0`),
+  ],
+);
+
+/** Mutable completion state is separate from immutable signed inbound evidence. */
+export const financeSmsCompletions = pgTable(
+  "finance_sms_completions",
+  {
+    claimId: uuid("claim_id").primaryKey(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    connectionId: uuid("connection_id").notNull(),
+    disposition: text("disposition")
+      .$type<"answer_received" | "context_captured" | "clarification_required">()
+      .notNull(),
+    contextId: uuid("context_id"),
+    acknowledgementMessageId: uuid("acknowledgement_message_id"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    foreignKey({
+      name: "finance_sms_completions_claim_fk",
+      columns: [table.userId, table.claimId, table.connectionId],
+      foreignColumns: [
+        textInboundClaims.userId,
+        textInboundClaims.id,
+        textInboundClaims.connectionId,
+      ],
+    }).onDelete("cascade"),
+    foreignKey({
+      name: "finance_sms_completions_context_fk",
+      columns: [table.userId, table.contextId],
+      foreignColumns: [financeContexts.userId, financeContexts.id],
+    }).onDelete("no action"),
+    foreignKey({
+      name: "finance_sms_completions_ack_fk",
+      columns: [table.userId, table.acknowledgementMessageId, table.connectionId],
+      foreignColumns: [textMessages.userId, textMessages.id, textMessages.connectionId],
+    }).onDelete("no action"),
+    check(
+      "finance_sms_completions_disposition_check",
+      sql`${table.disposition} IN ('answer_received','context_captured','clarification_required')`,
+    ),
+    check(
+      "finance_sms_completions_context_check",
+      sql`(${table.disposition}='context_captured')=(${table.contextId} IS NOT NULL)`,
+    ),
+  ],
+);
+
+/** One immutable outbound work item with one stable, independently recoverable child operation. */
+export const textReplyBindings = pgTable(
+  "text_reply_bindings",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    connectionId: uuid("connection_id").notNull(),
+    outboundMessageId: uuid("outbound_message_id").notNull(),
+    consentEpoch: integer("consent_epoch").notNull(),
+    itemNumber: integer("item_number").notNull(),
+    workKind: text("work_kind").$type<"question" | "approval" | "repair">().notNull(),
+    workId: uuid("work_id").notNull(),
+    workRevision: text("work_revision").notNull(),
+    actionRevision: text("action_revision").notNull(),
+    answerMode: text("answer_mode").$type<"choices" | "free_text">().notNull(),
+    answerVocabulary: jsonb("answer_vocabulary").$type<string[]>(),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    operationId: uuid("operation_id").notNull(),
+    inboundClaimId: uuid("inbound_claim_id"),
+    canonicalAnswer: text("canonical_answer"),
+    state: text("state")
+      .$type<
+        | "open"
+        | "expired"
+        | "pending"
+        | "waiting"
+        | "uncertain"
+        | "accepted"
+        | "blocked"
+        | "unavailable"
+      >()
+      .notNull()
+      .default("open"),
+    resultRevision: text("result_revision"),
+    reasonCode: text("reason_code"),
+    ...timestamps,
+  },
+  (table) => [
+    uniqueIndex("text_reply_bindings_owner_id_idx").on(table.userId, table.id),
+    uniqueIndex("text_reply_bindings_operation_idx").on(table.userId, table.operationId),
+    uniqueIndex("text_reply_bindings_outbound_item_idx").on(
+      table.userId,
+      table.outboundMessageId,
+      table.itemNumber,
+    ),
+    uniqueIndex("text_reply_bindings_inbound_item_idx")
+      .on(table.inboundClaimId, table.itemNumber)
+      .where(sql`${table.inboundClaimId} IS NOT NULL`),
+    index("text_reply_bindings_recovery_idx").on(table.state, table.updatedAt),
+    foreignKey({
+      name: "text_reply_bindings_connection_fk",
+      columns: [table.userId, table.connectionId],
+      foreignColumns: [textingConnections.userId, textingConnections.id],
+    }).onDelete("no action"),
+    foreignKey({
+      name: "text_reply_bindings_outbound_fk",
+      columns: [table.userId, table.outboundMessageId, table.connectionId],
+      foreignColumns: [textMessages.userId, textMessages.id, textMessages.connectionId],
+    }).onDelete("no action"),
+    foreignKey({
+      name: "text_reply_bindings_claim_fk",
+      columns: [table.userId, table.inboundClaimId, table.connectionId],
+      foreignColumns: [
+        textInboundClaims.userId,
+        textInboundClaims.id,
+        textInboundClaims.connectionId,
+      ],
+    }).onDelete("no action"),
+    check("text_reply_bindings_epoch_check", sql`${table.consentEpoch} > 0`),
+    check("text_reply_bindings_item_check", sql`${table.itemNumber} BETWEEN 1 AND 3`),
+    check(
+      "text_reply_bindings_work_check",
+      sql`${table.workKind} IN ('question','approval','repair') AND length(${table.workRevision}) BETWEEN 1 AND 200 AND length(${table.actionRevision}) BETWEEN 1 AND 200`,
+    ),
+    check(
+      "text_reply_bindings_state_check",
+      sql`${table.state} IN ('open','expired','pending','waiting','uncertain','accepted','blocked','unavailable')`,
+    ),
+    check(
+      "text_reply_bindings_mode_check",
+      sql`(${table.answerMode} = 'choices' AND ${table.answerVocabulary} IS NOT NULL) OR (${table.answerMode} = 'free_text' AND ${table.answerVocabulary} IS NULL)`,
+    ),
+    check(
+      "text_reply_bindings_vocabulary_check",
+      sql`CASE WHEN ${table.answerVocabulary} IS NULL THEN ${table.answerMode} = 'free_text' WHEN jsonb_typeof(${table.answerVocabulary}) = 'array' THEN jsonb_array_length(${table.answerVocabulary}) BETWEEN 1 AND 8 ELSE false END`,
+    ),
+    check(
+      "text_reply_bindings_attachment_check",
+      sql`(${table.state} IN ('open','expired') AND ${table.inboundClaimId} IS NULL AND ${table.canonicalAnswer} IS NULL AND ${table.resultRevision} IS NULL AND ${table.reasonCode} IS NULL) OR (${table.state} NOT IN ('open','expired') AND ${table.inboundClaimId} IS NOT NULL AND ${table.canonicalAnswer} IS NOT NULL)`,
+    ),
   ],
 );
 
@@ -3629,7 +5313,7 @@ export const textingConsentEvents = pgTable(
         "verified_opt_in" | "provider_stop" | "provider_start" | "provider_block" | "disconnected"
       >()
       .notNull(),
-    source: text("source").$type<"ilo" | "twilio">().notNull(),
+    source: text("source").$type<"nohmi" | "twilio">().notNull(),
     providerEventId: text("provider_event_id"),
     occurredAt: timestamp("occurred_at", { withTimezone: true }).notNull(),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
@@ -3692,5 +5376,2955 @@ export const desktopMailActivity = pgTable(
   (table) => [
     uniqueIndex("desktop_mail_activity_remote_idx").on(table.accountId, table.remoteMessageId),
     index("desktop_mail_activity_user_sequence_idx").on(table.userId, table.sequence),
+  ],
+);
+
+/** Capture pointers and immutable snapshots; migration 0085 defers both cycle FKs. */
+export const financeContexts = pgTable(
+  "finance_contexts",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    currentRevision: bigint("current_revision", { mode: "bigint" }).notNull(),
+    ...timestamps,
+  },
+  (table): PgTableExtraConfigValue[] => [
+    uniqueIndex("finance_contexts_user_id_unique").on(table.userId, table.id),
+    index("finance_contexts_user_updated_idx").on(table.userId, table.updatedAt, table.id),
+    check("finance_contexts_revision_check", sql`${table.currentRevision} > 0`),
+    // Drizzle does not express DEFERRABLE INITIALLY DEFERRED; 0085 supplies it.
+    foreignKey({
+      name: "finance_contexts_current_revision_fk",
+      columns: [table.userId, table.id, table.currentRevision],
+      foreignColumns: [
+        financeContextRevisions.userId,
+        financeContextRevisions.contextId,
+        financeContextRevisions.revision,
+      ],
+    }),
+  ],
+);
+
+export const financeContextRevisions = pgTable(
+  "finance_context_revisions",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id").notNull(),
+    contextId: uuid("context_id").notNull(),
+    revision: bigint("revision", { mode: "bigint" }).notNull(),
+    text: text("text").notNull(),
+    validFrom: timestamp("valid_from", { withTimezone: true }),
+    validThrough: timestamp("valid_through", { withTimezone: true }),
+    participants: jsonb("participants").$type<string[]>().notNull().default([]),
+    paymentChannel: text("payment_channel"),
+    expectedCents: bigint("expected_cents", { mode: "bigint" }),
+    categoryId: uuid("category_id"),
+    transactionIds: jsonb("transaction_ids").$type<string[]>().notNull().default([]),
+    status: text("status").$type<"active" | "expired" | "cancelled">().notNull(),
+    sourceKind: text("source_kind").$type<"app" | "agent" | "sms" | "expiry">().notNull(),
+    actorType: text("actor_type").$type<"user" | "agent" | "system">().notNull(),
+    actorId: text("actor_id").notNull(),
+    requestId: text("request_id").notNull(),
+    operationId: uuid("operation_id"),
+    recordedAt: timestamp("recorded_at", { withTimezone: true }).notNull(),
+  },
+  (table): PgTableExtraConfigValue[] => [
+    uniqueIndex("finance_context_revisions_user_context_revision_unique").on(
+      table.userId,
+      table.contextId,
+      table.revision,
+    ),
+    foreignKey({
+      name: "finance_context_revisions_context_fk",
+      columns: [table.userId, table.contextId],
+      foreignColumns: [financeContexts.userId, financeContexts.id],
+    }).onDelete("cascade"),
+    check("finance_context_revisions_revision_check", sql`${table.revision} > 0`),
+    check(
+      "finance_context_revisions_text_check",
+      sql`char_length(${table.text}) BETWEEN 1 AND 10000 AND ${table.text}=btrim(${table.text})`,
+    ),
+    check(
+      "finance_context_revisions_window_check",
+      sql`${table.validFrom} IS NULL OR ${table.validThrough} IS NULL OR ${table.validFrom} <= ${table.validThrough}`,
+    ),
+    check(
+      "finance_context_revisions_participants_check",
+      sql`COALESCE(finance_context_participants_valid(${table.participants}), false)`,
+    ),
+    check(
+      "finance_context_revisions_payment_check",
+      sql`${table.paymentChannel} IS NULL OR (char_length(${table.paymentChannel}) BETWEEN 1 AND 100 AND ${table.paymentChannel}=btrim(${table.paymentChannel}))`,
+    ),
+    check(
+      "finance_context_revisions_cents_check",
+      sql`${table.expectedCents} IS NULL OR ${table.expectedCents} BETWEEN -9007199254740991 AND 9007199254740991`,
+    ),
+    check("finance_context_revisions_category_check", sql`${table.categoryId} IS NULL`),
+    check(
+      "finance_context_revisions_transactions_check",
+      sql`${table.transactionIds} = '[]'::jsonb`,
+    ),
+    check(
+      "finance_context_revisions_status_check",
+      sql`${table.status} IN ('active','expired','cancelled')`,
+    ),
+    check(
+      "finance_context_revisions_source_check",
+      sql`${table.sourceKind} IN ('app','agent','sms','expiry')`,
+    ),
+    check(
+      "finance_context_revisions_actor_check",
+      sql`${table.actorType} IN ('user','agent','system') AND char_length(${table.actorId}) BETWEEN 1 AND 240`,
+    ),
+    check(
+      "finance_context_revisions_request_check",
+      sql`char_length(${table.requestId}) BETWEEN 1 AND 240`,
+    ),
+    check(
+      "finance_context_revisions_operation_check",
+      sql`(${table.sourceKind}='expiry')=(${table.operationId} IS NULL)`,
+    ),
+    check(
+      "finance_context_revisions_provenance_check",
+      sql`(${table.sourceKind} IN ('app','sms') AND ${table.actorType}='user') OR (${table.sourceKind}='agent' AND ${table.actorType}='agent') OR (${table.sourceKind}='expiry' AND ${table.actorType}='system' AND ${table.actorId}='finance-context-expiry')`,
+    ),
+  ],
+);
+
+function notificationReferenceCheck(column: AnyPgColumn) {
+  return sql`COALESCE(jsonb_typeof(${column}) = 'object'
+    AND ${column} ?& ARRAY['id','domain','kind','revision','actionRevision']
+    AND (${column} - ARRAY['id','domain','kind','revision','actionRevision']) = '{}'::jsonb
+    AND ${column}->>'id' ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+    AND ${column}->>'domain' = 'finances'
+    AND ${column}->>'kind' IN ('question','approval','repair')
+    AND jsonb_typeof(${column}->'revision') = 'string'
+    AND char_length(btrim(${column}->>'revision')) BETWEEN 1 AND 200
+    AND jsonb_typeof(${column}->'actionRevision') = 'string'
+    AND char_length(btrim(${column}->>'actionRevision')) BETWEEN 1 AND 200, false)`;
+}
+
+export const notificationPreferences = pgTable(
+  "notification_preferences",
+  {
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    scope: text("scope").$type<"global" | "finances">().notNull(),
+    revision: integer("revision").notNull(),
+    preferences: jsonb("preferences").$type<NotificationPreferences>().notNull(),
+    ...timestamps,
+  },
+  (table) => [
+    uniqueIndex("notification_preferences_owner_scope_idx").on(table.userId, table.scope),
+    check("notification_preferences_scope_check", sql`${table.scope} IN ('global', 'finances')`),
+    check("notification_preferences_revision_check", sql`${table.revision} > 0`),
+    check(
+      "notification_preferences_value_check",
+      sql`COALESCE(
+    jsonb_typeof(${table.preferences}) = 'object'
+    AND ${table.preferences} ?& ARRAY['enabled','quietMode','quietStartMinute','quietEndMinute','reminderDays','detail']
+    AND (${table.preferences} - ARRAY['enabled','quietMode','quietStartMinute','quietEndMinute','reminderDays','detail']) = '{}'::jsonb
+    AND jsonb_typeof(${table.preferences}->'enabled') = 'boolean'
+    AND ${table.preferences}->>'quietMode' IN ('window','any_time')
+    AND ${table.preferences}->>'detail' IN ('minimal','context')
+    AND (${table.preferences}->>'quietStartMinute')::numeric BETWEEN 0 AND 1439
+    AND mod((${table.preferences}->>'quietStartMinute')::numeric, 1) = 0
+    AND jsonb_typeof(${table.preferences}->'quietStartMinute') = 'number'
+    AND (${table.preferences}->>'quietEndMinute')::numeric BETWEEN 0 AND 1439
+    AND mod((${table.preferences}->>'quietEndMinute')::numeric, 1) = 0
+    AND jsonb_typeof(${table.preferences}->'quietEndMinute') = 'number'
+    AND (${table.preferences}->>'quietMode' = 'any_time' OR ${table.preferences}->>'quietStartMinute' <> ${table.preferences}->>'quietEndMinute')
+    AND (${table.preferences}->'reminderDays' = 'null'::jsonb OR
+      (jsonb_typeof(${table.preferences}->'reminderDays') = 'number' AND (${table.preferences}->>'reminderDays')::numeric BETWEEN 1 AND 365 AND mod((${table.preferences}->>'reminderDays')::numeric, 1) = 0)), false)`,
+    ),
+  ],
+);
+
+export const notificationIntents = pgTable(
+  "notification_intents",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    domain: text("domain").$type<"finances">().notNull(),
+    workId: uuid("work_id").notNull(),
+    work: jsonb("work").$type<FinanceHumanWorkRef>().notNull(),
+    state: text("state").notNull().default("pending"),
+    reason: text("reason"),
+    ...timestamps,
+  },
+  (table) => [
+    uniqueIndex("notification_intents_owner_id_idx").on(table.userId, table.id),
+    uniqueIndex("notification_intents_work_idx").on(table.userId, table.domain, table.workId),
+    check(
+      "notification_intents_work_check",
+      sql`${table.domain} = 'finances' AND ${table.work}->>'domain' = ${table.domain} AND ${table.work}->>'id' = ${table.workId}::text`,
+    ),
+    check(
+      "notification_intents_state_check",
+      sql`${table.state} IN ('pending','deferred','blocked','resolved')`,
+    ),
+    check("notification_intents_ref_check", notificationReferenceCheck(table.work)),
+    index("notification_intents_owner_state_idx").on(table.userId, table.state),
+  ],
+);
+
+export const notificationDeliveryAttempts = pgTable(
+  "notification_delivery_attempts",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    state: text("state").$type<NotificationDeliveryState>().notNull(),
+    reason: text("reason"),
+    claimId: uuid("claim_id").notNull(),
+    generation: integer("generation").notNull().default(1),
+    leaseUntil: timestamp("lease_until", { withTimezone: true }).notNull(),
+    connectionId: uuid("connection_id"),
+    consentEpoch: integer("consent_epoch"),
+    messageId: uuid("message_id"),
+    timeZone: text("time_zone"),
+    timezoneRevision: timestamp("timezone_revision", { withTimezone: true }),
+    submittedAt: timestamp("submitted_at", { withTimezone: true }),
+    ...timestamps,
+  },
+  (table) => [
+    uniqueIndex("notification_attempts_owner_id_idx").on(table.userId, table.id),
+    uniqueIndex("notification_attempts_message_idx").on(table.messageId),
+    foreignKey({
+      columns: [table.userId, table.connectionId],
+      foreignColumns: [textingConnections.userId, textingConnections.id],
+    }),
+    foreignKey({
+      columns: [table.userId, table.messageId],
+      foreignColumns: [textMessages.userId, textMessages.id],
+    }),
+    index("notification_attempts_due_idx").on(table.userId, table.state, table.leaseUntil),
+    check(
+      "notification_attempts_generation_check",
+      sql`${table.generation} > 0 AND ${table.consentEpoch} > 0`,
+    ),
+    check(
+      "notification_attempts_connection_check",
+      sql`${table.connectionId} IS NOT NULL AND ${table.consentEpoch} IS NOT NULL`,
+    ),
+    check(
+      "notification_attempts_state_check",
+      sql`${table.state} IN ('claimed','submitting','accepted','uncertain','failed','suppressed')`,
+    ),
+    check(
+      "notification_attempts_submission_check",
+      sql`${table.state} IN ('claimed','suppressed') OR (${table.messageId} IS NOT NULL AND ${table.connectionId} IS NOT NULL AND ${table.consentEpoch} IS NOT NULL AND ${table.submittedAt} IS NOT NULL AND ${table.timeZone} IS NOT NULL AND ${table.timezoneRevision} IS NOT NULL)`,
+    ),
+  ],
+);
+
+export const notificationAttemptItems = pgTable(
+  "notification_attempt_items",
+  {
+    userId: uuid("user_id").notNull(),
+    attemptId: uuid("attempt_id").notNull(),
+    intentId: uuid("intent_id").notNull(),
+    work: jsonb("work").$type<FinanceHumanWorkRef>().notNull(),
+  },
+  (table) => [
+    uniqueIndex("notification_attempt_items_idx").on(table.attemptId, table.intentId),
+    check("notification_attempt_items_ref_check", notificationReferenceCheck(table.work)),
+    foreignKey({
+      columns: [table.userId, table.attemptId],
+      foreignColumns: [notificationDeliveryAttempts.userId, notificationDeliveryAttempts.id],
+    }).onDelete("cascade"),
+    foreignKey({
+      columns: [table.userId, table.intentId],
+      foreignColumns: [notificationIntents.userId, notificationIntents.id],
+    }).onDelete("cascade"),
+  ],
+);
+
+export const financeBudgetPolicies = pgTable(
+  "finance_budget_policies",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id").notNull(),
+    planId: uuid("plan_id").notNull(),
+    lifecycleRevision: integer("lifecycle_revision").notNull(),
+    state: text("state").notNull(),
+    createdByActorId: text("created_by_actor_id").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+    disabledAt: timestamp("disabled_at", { withTimezone: true }),
+    disabledByActorId: text("disabled_by_actor_id"),
+  },
+  (table) => [
+    check(
+      "finance_budget_policies_scalar_contract_check",
+      sql`finance_budget_policy_json_valid(to_jsonb(id),'uuid') IS TRUE AND finance_budget_policy_json_valid(to_jsonb(user_id),'uuid') IS TRUE AND finance_budget_policy_json_valid(to_jsonb(plan_id),'uuid') IS TRUE AND isfinite(created_at) AND created_at>='0001-01-01T00:00:00Z'::timestamptz AND created_at<'10000-01-01T00:00:00Z'::timestamptz AND isfinite(updated_at) AND updated_at>='0001-01-01T00:00:00Z'::timestamptz AND updated_at<'10000-01-01T00:00:00Z'::timestamptz AND (disabled_at IS NULL OR (isfinite(disabled_at) AND disabled_at>='0001-01-01T00:00:00Z'::timestamptz AND disabled_at<'10000-01-01T00:00:00Z'::timestamptz))`,
+    ),
+    check("finance_budget_policies_revision_check", sql`lifecycle_revision >= 1`),
+    check(
+      "finance_budget_policies_state_check",
+      sql`(state = 'draft' AND disabled_at IS NULL AND disabled_by_actor_id IS NULL) OR (state = 'disabled' AND disabled_at IS NOT NULL AND disabled_by_actor_id IS NOT NULL)`,
+    ),
+    foreignKey({
+      name: "finance_budget_policies_owner_fk",
+      columns: [table.userId],
+      foreignColumns: [users.id],
+    }).onDelete("cascade"),
+    foreignKey({
+      name: "finance_budget_policies_plan_fk",
+      columns: [table.planId, table.userId],
+      foreignColumns: [financeBudgetPlans.id, financeBudgetPlans.userId],
+    }),
+    uniqueIndex("finance_budget_policies_id_plan_user_idx").on(
+      table.id,
+      table.planId,
+      table.userId,
+    ),
+    uniqueIndex("finance_budget_policies_id_user_idx").on(table.id, table.userId),
+    index("finance_budget_policies_user_updated_idx").on(table.userId, table.updatedAt, table.id),
+    index("finance_budget_policies_user_plan_state_idx").on(
+      table.userId,
+      table.planId,
+      table.state,
+    ),
+  ],
+);
+
+export const financeBudgetPolicyVersions = pgTable(
+  "finance_budget_policy_versions",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id").notNull(),
+    policyId: uuid("policy_id").notNull(),
+    planId: uuid("plan_id").notNull(),
+    version: integer("version").notNull(),
+    baselineBudgetVersionId: uuid("baseline_budget_version_id").notNull(),
+    periodMonth: text("period_month").notNull(),
+    periodFrom: text("period_from").notNull(),
+    periodThrough: text("period_through").notNull(),
+    timezone: text("timezone").notNull(),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    perChangeCapCents: integer("per_change_cap_cents").notNull(),
+    monthlyCapCents: integer("monthly_cap_cents").notNull(),
+    currency: text("currency").notNull(),
+    rollover: text("rollover").notNull(),
+    accounting: text("accounting").notNull(),
+    usageScope: text("usage_scope").notNull(),
+    directions: jsonb("directions").$type<FinanceBudgetPolicyTerms["directions"]>().notNull(),
+    protections: jsonb("protections").$type<FinanceBudgetPolicyTerms["protections"]>().notNull(),
+    createdByActorId: text("created_by_actor_id").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    check(
+      "finance_budget_policy_versions_scalar_contract_check",
+      sql`finance_budget_policy_json_valid(to_jsonb(id),'uuid') IS TRUE AND finance_budget_policy_json_valid(to_jsonb(user_id),'uuid') IS TRUE AND finance_budget_policy_json_valid(to_jsonb(policy_id),'uuid') IS TRUE AND finance_budget_policy_json_valid(to_jsonb(plan_id),'uuid') IS TRUE AND finance_budget_policy_json_valid(to_jsonb(baseline_budget_version_id),'uuid') IS TRUE AND isfinite(created_at) AND created_at>='0001-01-01T00:00:00Z'::timestamptz AND created_at<'10000-01-01T00:00:00Z'::timestamptz AND isfinite(expires_at) AND expires_at>='0001-01-01T00:00:00Z'::timestamptz AND expires_at<'10000-01-01T00:00:00Z'::timestamptz`,
+    ),
+    check(
+      "finance_budget_policy_versions_contract_check",
+      sql`finance_budget_policy_json_valid(directions,'directions') IS TRUE AND finance_budget_policy_json_valid(protections,'protections') IS TRUE AND finance_budget_policy_json_valid(jsonb_build_object('from',period_from,'through',period_through,'timezone',timezone),'period') IS TRUE`,
+    ),
+    check("finance_budget_policy_versions_version_check", sql`version >= 1`),
+    check(
+      "finance_budget_policy_versions_period_check",
+      sql`period_month ~ '^[0-9]{4}-(0[1-9]|1[0-2])$' AND period_from = period_month || '-01' AND period_through = to_char((period_from::date + interval '1 month - 1 day'), 'YYYY-MM-DD') AND char_length(timezone) BETWEEN 1 AND 100`,
+    ),
+    check(
+      "finance_budget_policy_versions_caps_check",
+      sql`per_change_cap_cents >= 0 AND monthly_cap_cents >= 0`,
+    ),
+    check(
+      "finance_budget_policy_versions_terms_check",
+      sql`currency = 'USD' AND rollover = 'none' AND accounting = 'gross_positive_allocation_deltas' AND usage_scope = 'user_month_all_policy_versions'`,
+    ),
+    check(
+      "finance_budget_policy_versions_directions_check",
+      sql`jsonb_typeof(directions) = 'array' AND octet_length(directions::text) <= 131072`,
+    ),
+    check(
+      "finance_budget_policy_versions_protections_check",
+      sql`jsonb_typeof(protections) = 'array' AND octet_length(protections::text) <= 131072`,
+    ),
+    check(
+      "finance_budget_policy_versions_entries_check",
+      sql`jsonb_array_length(directions) <= 500 AND jsonb_array_length(protections) <= 500`,
+    ),
+    foreignKey({
+      name: "finance_budget_policy_versions_owner_fk",
+      columns: [table.userId],
+      foreignColumns: [users.id],
+    }).onDelete("cascade"),
+    foreignKey({
+      name: "finance_budget_policy_versions_policy_fk",
+      columns: [table.policyId, table.planId, table.userId],
+      foreignColumns: [
+        financeBudgetPolicies.id,
+        financeBudgetPolicies.planId,
+        financeBudgetPolicies.userId,
+      ],
+    }),
+    foreignKey({
+      name: "finance_budget_policy_versions_baseline_fk",
+      columns: [table.baselineBudgetVersionId, table.planId, table.userId],
+      foreignColumns: [
+        financeBudgetVersions.id,
+        financeBudgetVersions.planId,
+        financeBudgetVersions.userId,
+      ],
+    }),
+    uniqueIndex("finance_budget_policy_versions_id_user_idx").on(table.id, table.userId),
+    uniqueIndex("finance_budget_policy_versions_policy_owner_idx").on(
+      table.id,
+      table.policyId,
+      table.planId,
+      table.userId,
+    ),
+    uniqueIndex("finance_budget_policy_versions_policy_version_idx").on(
+      table.policyId,
+      table.version,
+    ),
+    index("finance_budget_policy_versions_user_policy_version_idx").on(
+      table.userId,
+      table.policyId,
+      table.version,
+    ),
+    index("finance_budget_policy_versions_user_expiry_idx").on(table.userId, table.expiresAt),
+  ],
+);
+
+export const financeBudgetRevisionProposals = pgTable(
+  "finance_budget_revision_proposals",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id").notNull(),
+    policyId: uuid("policy_id").notNull(),
+    policyVersionId: uuid("policy_version_id").notNull(),
+    planId: uuid("plan_id").notNull(),
+    profileVersionId: uuid("profile_version_id"),
+    baselineBudgetVersionId: uuid("baseline_budget_version_id").notNull(),
+    activeBudgetVersionId: uuid("active_budget_version_id"),
+    latestBudgetVersionId: uuid("latest_budget_version_id"),
+    candidateSnapshot: jsonb("candidate_snapshot")
+      .$type<FinanceBudgetPolicyPlanSnapshot>()
+      .notNull(),
+    candidateHash: text("candidate_hash").notNull(),
+    state: text("state").notNull(),
+    lifecycleRevision: integer("lifecycle_revision").notNull(),
+    createdByActorId: text("created_by_actor_id").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+    withdrawnAt: timestamp("withdrawn_at", { withTimezone: true }),
+    withdrawnByActorId: text("withdrawn_by_actor_id"),
+  },
+  (table) => [
+    check(
+      "finance_budget_revision_proposals_scalar_contract_check",
+      sql`finance_budget_policy_json_valid(to_jsonb(id),'uuid') IS TRUE AND finance_budget_policy_json_valid(to_jsonb(user_id),'uuid') IS TRUE AND finance_budget_policy_json_valid(to_jsonb(policy_id),'uuid') IS TRUE AND finance_budget_policy_json_valid(to_jsonb(policy_version_id),'uuid') IS TRUE AND finance_budget_policy_json_valid(to_jsonb(plan_id),'uuid') IS TRUE AND finance_budget_policy_json_valid(to_jsonb(baseline_budget_version_id),'uuid') IS TRUE AND (profile_version_id IS NULL OR (finance_budget_policy_json_valid(to_jsonb(profile_version_id),'uuid') IS TRUE)) AND (active_budget_version_id IS NULL OR (finance_budget_policy_json_valid(to_jsonb(active_budget_version_id),'uuid') IS TRUE)) AND (latest_budget_version_id IS NULL OR (finance_budget_policy_json_valid(to_jsonb(latest_budget_version_id),'uuid') IS TRUE)) AND isfinite(created_at) AND created_at>='0001-01-01T00:00:00Z'::timestamptz AND created_at<'10000-01-01T00:00:00Z'::timestamptz AND isfinite(updated_at) AND updated_at>='0001-01-01T00:00:00Z'::timestamptz AND updated_at<'10000-01-01T00:00:00Z'::timestamptz AND (withdrawn_at IS NULL OR (isfinite(withdrawn_at) AND withdrawn_at>='0001-01-01T00:00:00Z'::timestamptz AND withdrawn_at<'10000-01-01T00:00:00Z'::timestamptz))`,
+    ),
+    check(
+      "finance_budget_revision_proposals_contract_check",
+      sql`finance_budget_policy_json_valid(candidate_snapshot,'plan') IS TRUE AND candidate_snapshot->>'userId'=user_id::text AND candidate_snapshot->>'planId'=plan_id::text`,
+    ),
+    check("finance_budget_revision_proposals_revision_check", sql`lifecycle_revision >= 1`),
+    check(
+      "finance_budget_revision_proposals_state_check",
+      sql`(state = 'inactive' AND withdrawn_at IS NULL AND withdrawn_by_actor_id IS NULL) OR (state = 'withdrawn' AND withdrawn_at IS NOT NULL AND withdrawn_by_actor_id IS NOT NULL)`,
+    ),
+    check(
+      "finance_budget_revision_proposals_candidate_snapshot_check",
+      sql`jsonb_typeof(candidate_snapshot) = 'object' AND octet_length(candidate_snapshot::text) <= 524288`,
+    ),
+    check(
+      "finance_budget_revision_proposals_hash_check",
+      sql`candidate_hash ~ '^sha256:[0-9a-f]{64}$'`,
+    ),
+    foreignKey({
+      name: "finance_budget_revision_proposals_owner_fk",
+      columns: [table.userId],
+      foreignColumns: [users.id],
+    }).onDelete("cascade"),
+    foreignKey({
+      name: "finance_budget_revision_proposals_policy_version_fk",
+      columns: [table.policyVersionId, table.policyId, table.planId, table.userId],
+      foreignColumns: [
+        financeBudgetPolicyVersions.id,
+        financeBudgetPolicyVersions.policyId,
+        financeBudgetPolicyVersions.planId,
+        financeBudgetPolicyVersions.userId,
+      ],
+    }),
+    foreignKey({
+      name: "finance_budget_revision_proposals_plan_fk",
+      columns: [table.planId, table.userId],
+      foreignColumns: [financeBudgetPlans.id, financeBudgetPlans.userId],
+    }),
+    foreignKey({
+      name: "finance_budget_revision_proposals_profile_fk",
+      columns: [table.profileVersionId, table.userId],
+      foreignColumns: [financeProfileVersions.id, financeProfileVersions.userId],
+    }),
+    foreignKey({
+      name: "finance_budget_revision_proposals_baseline_fk",
+      columns: [table.baselineBudgetVersionId, table.planId, table.userId],
+      foreignColumns: [
+        financeBudgetVersions.id,
+        financeBudgetVersions.planId,
+        financeBudgetVersions.userId,
+      ],
+    }),
+    foreignKey({
+      name: "finance_budget_revision_proposals_active_fk",
+      columns: [table.activeBudgetVersionId, table.planId, table.userId],
+      foreignColumns: [
+        financeBudgetVersions.id,
+        financeBudgetVersions.planId,
+        financeBudgetVersions.userId,
+      ],
+    }),
+    foreignKey({
+      name: "finance_budget_revision_proposals_latest_fk",
+      columns: [table.latestBudgetVersionId, table.planId, table.userId],
+      foreignColumns: [
+        financeBudgetVersions.id,
+        financeBudgetVersions.planId,
+        financeBudgetVersions.userId,
+      ],
+    }),
+    uniqueIndex("finance_budget_proposals_version_user_idx").on(
+      table.id,
+      table.policyVersionId,
+      table.userId,
+    ),
+    uniqueIndex("finance_budget_revision_proposals_id_user_idx").on(table.id, table.userId),
+    index("finance_budget_revision_proposals_user_state_created_idx").on(
+      table.userId,
+      table.state,
+      table.createdAt,
+      table.id,
+    ),
+    index("finance_budget_revision_proposals_user_policy_created_idx").on(
+      table.userId,
+      table.policyId,
+      table.createdAt,
+    ),
+  ],
+);
+
+export const financeBudgetPolicyPreviews = pgTable(
+  "finance_budget_policy_previews",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id").notNull(),
+    proposalId: uuid("proposal_id").notNull(),
+    policyVersionId: uuid("policy_version_id").notNull(),
+    policyLifecycleRevision: integer("policy_lifecycle_revision").notNull(),
+    proposalLifecycleRevision: integer("proposal_lifecycle_revision").notNull(),
+    inputSnapshot: jsonb("input_snapshot").$type<FinanceBudgetPolicyEvaluationInput>().notNull(),
+    resultSnapshot: jsonb("result_snapshot").$type<FinanceBudgetPolicyEvaluation>().notNull(),
+    previewHash: text("preview_hash").notNull(),
+    evaluatedAt: timestamp("evaluated_at", { withTimezone: true }).notNull(),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    createdByActorId: text("created_by_actor_id").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    check(
+      "finance_budget_policy_previews_scalar_contract_check",
+      sql`finance_budget_policy_json_valid(to_jsonb(id),'uuid') IS TRUE AND finance_budget_policy_json_valid(to_jsonb(user_id),'uuid') IS TRUE AND finance_budget_policy_json_valid(to_jsonb(proposal_id),'uuid') IS TRUE AND finance_budget_policy_json_valid(to_jsonb(policy_version_id),'uuid') IS TRUE AND isfinite(created_at) AND created_at>='0001-01-01T00:00:00Z'::timestamptz AND created_at<'10000-01-01T00:00:00Z'::timestamptz AND isfinite(evaluated_at) AND evaluated_at>='0001-01-01T00:00:00Z'::timestamptz AND evaluated_at<'10000-01-01T00:00:00Z'::timestamptz AND isfinite(expires_at) AND expires_at>='0001-01-01T00:00:00Z'::timestamptz AND expires_at<'10000-01-01T00:00:00Z'::timestamptz`,
+    ),
+    check(
+      "finance_budget_policy_previews_contract_check",
+      sql`finance_budget_policy_json_valid(input_snapshot,'input') IS TRUE AND finance_budget_policy_json_valid(result_snapshot,'result') IS TRUE AND result_snapshot->'input'=input_snapshot AND (input_snapshot->>'evaluatedAt')::timestamptz=evaluated_at AND expires_at <= (input_snapshot->'terms'->>'expiresAt')::timestamptz AND input_snapshot->'observed'->>'userId'=user_id::text AND input_snapshot->'observed'->'policy'->>'id'=policy_version_id::text`,
+    ),
+    check(
+      "finance_budget_policy_previews_revision_check",
+      sql`policy_lifecycle_revision >= 1 AND proposal_lifecycle_revision >= 1`,
+    ),
+    check("finance_budget_policy_previews_expiry_check", sql`expires_at > evaluated_at`),
+    check(
+      "finance_budget_policy_previews_input_snapshot_check",
+      sql`jsonb_typeof(input_snapshot) = 'object' AND octet_length(input_snapshot::text) <= 2097152`,
+    ),
+    check(
+      "finance_budget_policy_previews_result_snapshot_check",
+      sql`jsonb_typeof(result_snapshot) = 'object' AND octet_length(result_snapshot::text) <= 4194304`,
+    ),
+    check("finance_budget_policy_previews_hash_check", sql`preview_hash ~ '^sha256:[0-9a-f]{64}$'`),
+    check(
+      "finance_budget_policy_previews_execution_check",
+      sql`COALESCE(result_snapshot->'executionAvailable' = 'false'::jsonb AND result_snapshot->>'kind' IN ('hypothetical_preview','denied'), false)`,
+    ),
+    foreignKey({
+      name: "finance_budget_policy_previews_owner_fk",
+      columns: [table.userId],
+      foreignColumns: [users.id],
+    }).onDelete("cascade"),
+    foreignKey({
+      name: "finance_budget_policy_previews_proposal_fk",
+      columns: [table.proposalId, table.policyVersionId, table.userId],
+      foreignColumns: [
+        financeBudgetRevisionProposals.id,
+        financeBudgetRevisionProposals.policyVersionId,
+        financeBudgetRevisionProposals.userId,
+      ],
+    }),
+    foreignKey({
+      name: "finance_budget_policy_previews_policy_version_fk",
+      columns: [table.policyVersionId, table.userId],
+      foreignColumns: [financeBudgetPolicyVersions.id, financeBudgetPolicyVersions.userId],
+    }),
+    uniqueIndex("finance_budget_policy_previews_id_user_idx").on(table.id, table.userId),
+    index("finance_budget_policy_previews_user_proposal_created_idx").on(
+      table.userId,
+      table.proposalId,
+      table.createdAt,
+      table.id,
+    ),
+    index("finance_budget_policy_previews_user_expiry_idx").on(table.userId, table.expiresAt),
+  ],
+);
+
+export const financeBudgetPeriodBaselines = pgTable(
+  "finance_budget_period_baselines",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id").notNull(),
+    planId: uuid("plan_id").notNull(),
+    periodMonth: text("period_month").notNull(),
+    periodFrom: text("period_from").notNull(),
+    periodThrough: text("period_through").notNull(),
+    timezone: text("timezone").notNull(),
+    budgetVersionId: uuid("budget_version_id").notNull(),
+    confirmedByActorId: text("confirmed_by_actor_id").notNull(),
+    confirmedAt: timestamp("confirmed_at", { withTimezone: true }).notNull(),
+  },
+  (table) => [
+    check(
+      "finance_budget_period_baselines_scalar_contract_check",
+      sql`finance_budget_policy_json_valid(to_jsonb(id),'uuid') IS TRUE AND finance_budget_policy_json_valid(to_jsonb(user_id),'uuid') IS TRUE AND finance_budget_policy_json_valid(to_jsonb(plan_id),'uuid') IS TRUE AND finance_budget_policy_json_valid(to_jsonb(budget_version_id),'uuid') IS TRUE AND isfinite(confirmed_at) AND confirmed_at>='0001-01-01T00:00:00Z'::timestamptz AND confirmed_at<'10000-01-01T00:00:00Z'::timestamptz`,
+    ),
+    check(
+      "finance_budget_period_baselines_contract_check",
+      sql`finance_budget_policy_json_valid(jsonb_build_object('from',period_from,'through',period_through,'timezone',timezone),'period') IS TRUE`,
+    ),
+    check(
+      "finance_budget_period_baselines_period_check",
+      sql`period_month ~ '^[0-9]{4}-(0[1-9]|1[0-2])$' AND period_from = period_month || '-01' AND period_through = to_char((period_from::date + interval '1 month - 1 day'), 'YYYY-MM-DD') AND char_length(timezone) BETWEEN 1 AND 100`,
+    ),
+    foreignKey({
+      name: "finance_budget_period_baselines_owner_fk",
+      columns: [table.userId],
+      foreignColumns: [users.id],
+    }).onDelete("cascade"),
+    foreignKey({
+      name: "finance_budget_period_baselines_plan_fk",
+      columns: [table.planId, table.userId],
+      foreignColumns: [financeBudgetPlans.id, financeBudgetPlans.userId],
+    }),
+    foreignKey({
+      name: "finance_budget_period_baselines_budget_fk",
+      columns: [table.budgetVersionId, table.planId, table.userId],
+      foreignColumns: [
+        financeBudgetVersions.id,
+        financeBudgetVersions.planId,
+        financeBudgetVersions.userId,
+      ],
+    }),
+    uniqueIndex("finance_budget_period_baselines_id_user_idx").on(table.id, table.userId),
+    uniqueIndex("finance_budget_period_baselines_user_month_idx").on(
+      table.userId,
+      table.periodMonth,
+    ),
+  ],
+);
+
+/** One explicit human-created purpose question; answering never settles its financial case. */
+export const financeContextualQuestions = pgTable(
+  "finance_contextual_questions",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    subtype: text("subtype").$type<"manual_transaction_purpose_v1">().notNull(),
+    reviewCaseId: uuid("review_case_id").notNull(),
+    transactionId: uuid("transaction_id").notNull(),
+    accountId: uuid("account_id").notNull(),
+    workRevision: bigint("work_revision", { mode: "bigint" }).notNull().default(sql`1`),
+    actionRevision: bigint("action_revision", { mode: "bigint" }).notNull().default(sql`1`),
+    accountRevision: bigint("account_revision", { mode: "bigint" }).notNull(),
+    transactionRevision: bigint("transaction_revision", { mode: "bigint" }).notNull(),
+    reviewRevision: bigint("review_revision", { mode: "bigint" }).notNull(),
+    dependencyAdapterVersion: integer("dependency_adapter_version").notNull().default(1),
+    state: text("state").$type<"open" | "answered" | "invalidated">().notNull().default("open"),
+    prompt: text("prompt").notNull(),
+    disclosure: text("disclosure").$type<"minimal">().notNull().default("minimal"),
+    merchant: text("merchant").notNull(),
+    transactionDate: text("transaction_date").notNull(),
+    amount: integer("amount_cents").notNull(),
+    currencyCode: text("currency_code"),
+    ...timestamps,
+  },
+  (table) => [
+    uniqueIndex("finance_contextual_questions_owner_unique").on(table.userId, table.id),
+    uniqueIndex("finance_contextual_questions_case_unique").on(
+      table.userId,
+      table.reviewCaseId,
+      table.subtype,
+    ),
+    uniqueIndex("finance_contextual_questions_transaction_unique").on(
+      table.userId,
+      table.transactionId,
+      table.subtype,
+    ),
+    foreignKey({
+      name: "finance_contextual_questions_case_fk",
+      columns: [table.userId, table.reviewCaseId, table.transactionId],
+      foreignColumns: [
+        financeReviewCases.userId,
+        financeReviewCases.id,
+        financeReviewCases.transactionId,
+      ],
+    }).onDelete("cascade"),
+    foreignKey({
+      name: "finance_contextual_questions_transaction_fk",
+      columns: [table.userId, table.transactionId, table.accountId],
+      foreignColumns: [
+        financeTransactions.userId,
+        financeTransactions.id,
+        financeTransactions.accountId,
+      ],
+    }).onDelete("cascade"),
+    foreignKey({
+      name: "finance_contextual_questions_account_fk",
+      columns: [table.userId, table.accountId],
+      foreignColumns: [financeAccounts.userId, financeAccounts.id],
+    }).onDelete("cascade"),
+    check(
+      "finance_contextual_questions_subtype_check",
+      sql`${table.subtype} = 'manual_transaction_purpose_v1'`,
+    ),
+    check(
+      "finance_contextual_questions_revisions_check",
+      sql`${table.workRevision} > 0 AND ${table.actionRevision} > 0 AND ${table.accountRevision} > 0 AND ${table.transactionRevision} > 0 AND ${table.reviewRevision} > 0 AND ${table.dependencyAdapterVersion} = 1`,
+    ),
+    check(
+      "finance_contextual_questions_state_check",
+      sql`${table.state} IN ('open','answered','invalidated')`,
+    ),
+    check(
+      "finance_contextual_questions_presentation_check",
+      sql`char_length(${table.prompt}) BETWEEN 1 AND 1000 AND ${table.prompt}=btrim(${table.prompt}) AND ${table.disclosure}='minimal' AND char_length(${table.merchant}) BETWEEN 1 AND 1000 AND ${table.transactionDate} ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$' AND (${table.currencyCode} IS NULL OR ${table.currencyCode} ~ '^[A-Z]{3}$')`,
+    ),
+  ],
+);
+
+export const financeContextualAnswers = pgTable(
+  "finance_contextual_answers",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id").notNull(),
+    questionId: uuid("question_id").notNull(),
+    operationId: uuid("operation_id").notNull(),
+    answeredWorkRevision: bigint("answered_work_revision", { mode: "bigint" }).notNull(),
+    answeredActionRevision: bigint("answered_action_revision", { mode: "bigint" }).notNull(),
+    resultingWorkRevision: bigint("resulting_work_revision", { mode: "bigint" }).notNull(),
+    text: text("text").notNull(),
+    sourceKind: text("source_kind").$type<"app" | "agent" | "sms">().notNull(),
+    sourceMessageId: text("source_message_id"),
+    sourceReplyBindingId: uuid("source_reply_binding_id"),
+    actorType: text("actor_type").$type<"user" | "agent">().notNull(),
+    actorId: text("actor_id").notNull(),
+    requestId: text("request_id").notNull(),
+    recordedAt: timestamp("recorded_at", { withTimezone: true }).notNull(),
+  },
+  (table) => [
+    uniqueIndex("finance_contextual_answers_sms_binding_unique").on(
+      table.userId,
+      table.sourceReplyBindingId,
+    ),
+    uniqueIndex("finance_contextual_answers_operation_unique").on(table.userId, table.operationId),
+    uniqueIndex("finance_contextual_answers_revision_unique").on(
+      table.userId,
+      table.questionId,
+      table.answeredWorkRevision,
+    ),
+    foreignKey({
+      name: "finance_contextual_answers_question_fk",
+      columns: [table.userId, table.questionId],
+      foreignColumns: [financeContextualQuestions.userId, financeContextualQuestions.id],
+    }).onDelete("cascade"),
+    check(
+      "finance_contextual_answers_revisions_check",
+      sql`${table.answeredWorkRevision} > 0 AND ${table.answeredActionRevision} > 0 AND ${table.resultingWorkRevision}::numeric = ${table.answeredWorkRevision}::numeric + 1`,
+    ),
+    check(
+      "finance_contextual_answers_text_check",
+      sql`char_length(${table.text}) BETWEEN 1 AND 10000 AND ${table.text}=btrim(${table.text})`,
+    ),
+    check(
+      "finance_contextual_answers_provenance_check",
+      sql`((((${table.sourceKind}='app' AND ${table.actorType}='user') OR (${table.sourceKind}='agent' AND ${table.actorType}='agent')) AND ${table.sourceMessageId} IS NULL AND ${table.sourceReplyBindingId} IS NULL) OR (${table.sourceKind}='sms' AND ${table.actorType}='user' AND ${table.actorId}=${table.userId}::text AND ${table.sourceMessageId} IS NOT NULL AND ${table.sourceMessageId} ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' AND ${table.sourceReplyBindingId} IS NOT NULL)) AND char_length(${table.actorId}) BETWEEN 1 AND 240 AND char_length(${table.requestId}) BETWEEN 1 AND 240`,
+    ),
+  ],
+);
+
+/** Account-owned ritual definitions; immutable snapshots live with occurrences. */
+export const ritualDefinitions = pgTable(
+  "ritual_definitions",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    /** Today or the workspace that shows the ritual and pre-fills it. */
+    owner: text("owner").notNull().default("today"),
+    /** Built-in identity (one per account), or null for a ritual the person made. */
+    template: text("template"),
+    trigger: text("trigger").notNull().default("schedule"),
+    eventKind: text("event_kind"),
+    /** `next_ritual`, `end_of_day` or an HH:MM wall time. */
+    windowEnds: text("window_ends").notNull().default("next_ritual"),
+    notify: boolean("notify").notNull().default(true),
+    liveActivity: boolean("live_activity").notNull().default(false),
+    data: jsonb("data").$type<import("@personal-os/domain").RitualDefinition>().notNull(),
+  },
+  (t) => [
+    uniqueIndex("ritual_definition_owner_template")
+      .on(t.userId, t.template)
+      .where(sql`${t.template} is not null`),
+    uniqueIndex("ritual_definition_owner_id").on(t.userId, t.id),
+    check(
+      "ritual_definition_owner",
+      sql`${t.owner} in ('today','tasks','calendar','finances','mail')`,
+    ),
+    check(
+      "ritual_definition_template",
+      sql`${t.template} is null or ${t.template} in ('morning','evening','sunday_plan','payday')`,
+    ),
+    check(
+      "ritual_definition_trigger",
+      sql`(${t.trigger} = 'schedule' and ${t.eventKind} is null) or (${t.trigger} = 'event' and ${t.eventKind} in ('paycheck_received'))`,
+    ),
+    check(
+      "ritual_definition_window_ends",
+      sql`${t.windowEnds} in ('next_ritual','end_of_day') or ${t.windowEnds} ~ '^([01][0-9]|2[0-3]):[0-5][0-9]$'`,
+    ),
+  ],
+);
+export const ritualOccurrences = pgTable(
+  "ritual_occurrences",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    ritualId: uuid("ritual_id").notNull(),
+    localDate: text("local_date").notNull(),
+    dueAt: timestamp("due_at", { withTimezone: true }).notNull(),
+    data: jsonb("data").$type<import("@personal-os/domain").RitualOccurrence>().notNull(),
+  },
+  (t) => [
+    uniqueIndex("ritual_occurrence_date").on(t.userId, t.ritualId, t.localDate),
+    uniqueIndex("ritual_occurrence_owner_id").on(t.userId, t.id),
+    foreignKey({
+      columns: [t.userId, t.ritualId],
+      foreignColumns: [ritualDefinitions.userId, ritualDefinitions.id],
+    }).onDelete("cascade"),
+  ],
+);
+export const ritualDefinitionRevisions = pgTable(
+  "ritual_definition_revisions",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id").notNull(),
+    ritualId: uuid("ritual_id").notNull(),
+    revision: integer("revision").notNull(),
+    data: jsonb("data").$type<import("@personal-os/domain").RitualDefinition>().notNull(),
+  },
+  (t) => [
+    uniqueIndex("ritual_definition_revision").on(t.ritualId, t.revision),
+    check("ritual_revision_positive", sql`${t.revision} > 0`),
+    foreignKey({
+      columns: [t.userId, t.ritualId],
+      foreignColumns: [ritualDefinitions.userId, ritualDefinitions.id],
+    }).onDelete("cascade"),
+  ],
+);
+export const ritualResponses = pgTable(
+  "ritual_responses",
+  {
+    id: uuid("id").primaryKey(),
+    userId: uuid("user_id").notNull(),
+    occurrenceId: uuid("occurrence_id").notNull(),
+    requestId: uuid("request_id").notNull(),
+    data: jsonb("data").$type<import("@personal-os/domain").RitualResponse>().notNull(),
+  },
+  (t) => [
+    uniqueIndex("ritual_response_request").on(t.userId, t.requestId),
+    foreignKey({
+      columns: [t.userId, t.occurrenceId],
+      foreignColumns: [ritualOccurrences.userId, ritualOccurrences.id],
+    }).onDelete("cascade"),
+  ],
+);
+export const ritualActions = pgTable(
+  "ritual_actions",
+  {
+    id: uuid("id").primaryKey(),
+    userId: uuid("user_id").notNull(),
+    occurrenceId: uuid("occurrence_id").notNull(),
+    requestId: uuid("request_id").notNull(),
+    kind: text("kind").notNull(),
+    data: jsonb("data").$type<import("@personal-os/domain").RitualAction>().notNull(),
+  },
+  (t) => [
+    uniqueIndex("ritual_action_request_kind").on(t.userId, t.requestId, t.kind),
+    foreignKey({
+      columns: [t.userId, t.occurrenceId],
+      foreignColumns: [ritualOccurrences.userId, ritualOccurrences.id],
+    }).onDelete("cascade"),
+  ],
+);
+export const ritualRequests = pgTable(
+  "ritual_requests",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    requestId: uuid("request_id").notNull(),
+    ritualId: uuid("ritual_id").notNull(),
+    fingerprint: text("fingerprint").notNull(),
+    result: jsonb("result").$type<unknown>().notNull(),
+  },
+  (t) => [
+    uniqueIndex("ritual_request_owner").on(t.userId, t.requestId),
+    foreignKey({
+      columns: [t.userId, t.ritualId],
+      foreignColumns: [ritualDefinitions.userId, ritualDefinitions.id],
+    }).onDelete("cascade"),
+  ],
+);
+
+// Account-owned workspace UI preferences. Domain records and execution policies retain their owners.
+const workspacePreferenceColumns = () => ({
+  userId: uuid("user_id")
+    .primaryKey()
+    .references(() => users.id, { onDelete: "cascade" }),
+  includeArchivedInSearch: boolean("include_archived_in_search").notNull().default(true),
+  revision: integer("revision").notNull().default(1),
+  ...timestamps,
+});
+export const calendarWorkspaceSettings = pgTable(
+  "calendar_workspace_settings",
+  {
+    ...workspacePreferenceColumns(),
+    weekStartsOn: text("week_starts_on").notNull().default("sunday"),
+    defaultEventDurationMinutes: integer("default_event_duration_minutes").notNull().default(60),
+    calendarView: text("calendar_view")
+      .$type<"auto" | "day" | "week" | "month">()
+      .notNull()
+      .default("auto"),
+    showWeekends: boolean("show_weekends").notNull().default(true),
+    // Null until the person chooses; the domain default applies (NOH-190).
+    showTasksAndReminders: boolean("show_tasks_and_reminders"),
+    autoFollowToday: boolean("auto_follow_today").notNull().default(true),
+    snapToFollow: boolean("snap_to_follow").notNull().default(true),
+    followSnapSensitivity: text("follow_snap_sensitivity")
+      .$type<"precise" | "balanced" | "generous">()
+      .notNull()
+      .default("balanced"),
+  },
+  (table) => [
+    check(
+      "calendar_workspace_settings_view_check",
+      sql`${table.calendarView} IN ('auto', 'day', 'week', 'month')`,
+    ),
+    check(
+      "calendar_workspace_settings_snap_check",
+      sql`${table.followSnapSensitivity} IN ('precise', 'balanced', 'generous')`,
+    ),
+    check(
+      "calendar_workspace_settings_week_start_check",
+      sql`${table.weekStartsOn} IN ('sunday', 'monday')`,
+    ),
+    check(
+      "calendar_workspace_settings_duration_check",
+      sql`${table.defaultEventDurationMinutes} BETWEEN 5 AND 1440`,
+    ),
+    check("calendar_workspace_settings_revision_check", sql`${table.revision} > 0`),
+  ],
+);
+export const tasksWorkspaceSettings = pgTable(
+  "tasks_workspace_settings",
+  {
+    ...workspacePreferenceColumns(),
+    defaultCaptureListId: uuid("default_capture_list_id"),
+    showCompletedTasks: boolean("show_completed_tasks").notNull().default(false),
+    taskSort: text("task_sort").notNull().default("default"),
+    taskGroup: text("task_group").notNull().default("none"),
+    taskRowDetails: text("task_row_details")
+      .array()
+      .notNull()
+      .default(sql`ARRAY['estimate']::text[]`),
+    taskContainerSort: text("task_container_sort").notNull().default("updated"),
+    pinnedListIds: uuid("pinned_list_ids").array().notNull().default(sql`ARRAY[]::uuid[]`),
+    pinnedProjectIds: uuid("pinned_project_ids").array().notNull().default(sql`ARRAY[]::uuid[]`),
+  },
+  (table) => [
+    check("tasks_workspace_settings_revision_check", sql`${table.revision} > 0`),
+    check(
+      "tasks_workspace_settings_sort_check",
+      sql`${table.taskSort} IN ('default', 'date', 'reserved', 'priority', 'newest', 'oldest', 'title', 'estimate')`,
+    ),
+    check(
+      "tasks_workspace_settings_group_check",
+      sql`${table.taskGroup} IN ('none', 'date', 'list', 'project')`,
+    ),
+    check(
+      "tasks_workspace_settings_details_check",
+      sql`${table.taskRowDetails} <@ ARRAY['estimate', 'tags', 'notes']::text[] AND cardinality(${table.taskRowDetails}) <= 3`,
+    ),
+    check(
+      "tasks_workspace_settings_container_sort_check",
+      sql`${table.taskContainerSort} IN ('updated', 'name', 'newest', 'target')`,
+    ),
+  ],
+);
+export const mailWorkspaceSettings = pgTable(
+  "mail_workspace_settings",
+  {
+    ...workspacePreferenceColumns(),
+    mailConversationLayout: text("mail_conversation_layout").notNull().default("split"),
+    mailListDensity: text("mail_list_density").notNull().default("comfortable"),
+    swipeLeft: text("swipe_left").notNull().default("archive"),
+    swipeRight: text("swipe_right").notNull().default("unread"),
+    notifyNewMail: boolean("notify_new_mail").notNull().default(false),
+    notifyAgentReply: boolean("notify_agent_reply").notNull().default(false),
+    decisionTexts: boolean("decision_texts").notNull().default(false),
+    notifySummary: boolean("notify_summary").notNull().default(false),
+    mailListWidth: doublePrecision("mail_list_width").notNull().default(34),
+  },
+  (table) => [
+    check(
+      "mail_workspace_settings_layout_check",
+      sql`${table.mailConversationLayout} IN ('split', 'single')`,
+    ),
+    check(
+      "mail_workspace_settings_left_swipe_check",
+      sql`${table.swipeLeft} IN ('archive','unread','snooze','star','none')`,
+    ),
+    check(
+      "mail_workspace_settings_right_swipe_check",
+      sql`${table.swipeRight} IN ('archive','unread','snooze','star','none')`,
+    ),
+    check("mail_workspace_settings_revision_check", sql`${table.revision} > 0`),
+    check(
+      "mail_workspace_settings_density_check",
+      sql`${table.mailListDensity} IN ('compact', 'comfortable', 'expanded')`,
+    ),
+    check("mail_workspace_settings_width_check", sql`${table.mailListWidth} BETWEEN 5 AND 95`),
+  ],
+);
+export const financesWorkspaceSettings = pgTable(
+  "finances_workspace_settings",
+  {
+    ...workspacePreferenceColumns(),
+    spendAccountIds: uuid("spend_account_ids").array(),
+    cashAccountIds: uuid("cash_account_ids").array(),
+    investmentAccountIds: uuid("investment_account_ids").array(),
+    /** The glance's chosen budget categories; null follows the largest flexible budgets. */
+    financeGlanceCategoryIds: uuid("finance_glance_category_ids").array(),
+    financeTransactionView: text("finance_transaction_view").notNull().default("table"),
+    financeTransactionGroup: text("finance_transaction_group").notNull().default("none"),
+    financeManualVisibility: text("finance_manual_visibility").notNull().default("auto"),
+    financeSpendingView: text("finance_spending_view").notNull().default("list"),
+    financeSpendingGrouping: text("finance_spending_grouping").notNull().default("auto"),
+    financeSpendingIncludePending: boolean("finance_spending_include_pending")
+      .notNull()
+      .default(true),
+    financeSpendingIncludeUncategorized: boolean("finance_spending_include_uncategorized")
+      .notNull()
+      .default(true),
+    financeSpendingBasis: text("finance_spending_basis").notNull().default("personal_cost"),
+    financeSpendingSubtractRefunds: boolean("finance_spending_subtract_refunds")
+      .notNull()
+      .default(true),
+    financeSpendingPeriod: text("finance_spending_period").notNull().default("week"),
+    financeRolloverFlexible: text("finance_rollover_flexible").notNull().default("reset"),
+    financeRolloverGoals: text("finance_rollover_goals").notNull().default("carry_over"),
+    financeRolloverSetAsides: text("finance_rollover_set_asides").notNull().default("carry_over"),
+    financeRolloverLeftover: text("finance_rollover_leftover").notNull().default("savings"),
+    // No foreign key: a removed goal stays chosen and month close falls back to savings.
+    financeRolloverLeftoverGoalId: uuid("finance_rollover_leftover_goal_id"),
+    financeRolloverOverrun: text("finance_rollover_overrun")
+      .notNull()
+      .default("lowest_priority_first"),
+    financeCheckInDay: text("finance_check_in_day").notNull().default("sunday"),
+  },
+  (table) => [
+    check("finances_workspace_settings_revision_check", sql`${table.revision} > 0`),
+    check(
+      "finances_manual_visibility_check",
+      sql`${table.financeManualVisibility} IN ('auto','show','hide')`,
+    ),
+    check(
+      "finances_spending_view_check",
+      sql`${table.financeSpendingView} IN ('bubbles','list','trends','rhythm')`,
+    ),
+    check(
+      "finances_spending_grouping_check",
+      sql`${table.financeSpendingGrouping} IN ('auto','buckets','categories')`,
+    ),
+    check(
+      "finances_spending_basis_check",
+      sql`${table.financeSpendingBasis} IN ('personal_cost','full_outflow')`,
+    ),
+    check(
+      "finances_spending_period_check",
+      sql`${table.financeSpendingPeriod} IN ('today','week','month','custom')`,
+    ),
+    check(
+      "finances_transaction_view_check",
+      sql`${table.financeTransactionView} IN ('table', 'cards')`,
+    ),
+    check(
+      "finances_transaction_group_check",
+      sql`${table.financeTransactionGroup} IN ('none', 'date', 'category', 'merchant', 'direction', 'posting')`,
+    ),
+    check(
+      "finances_rollover_modes_check",
+      sql`${table.financeRolloverFlexible} IN ('reset','carry_over') AND ${table.financeRolloverGoals} IN ('reset','carry_over') AND ${table.financeRolloverSetAsides} IN ('reset','carry_over')`,
+    ),
+    check(
+      "finances_rollover_leftover_check",
+      sql`${table.financeRolloverLeftover} IN ('savings','goal')`,
+    ),
+    check(
+      "finances_rollover_overrun_check",
+      sql`${table.financeRolloverOverrun} IN ('lowest_priority_first','protect_goals')`,
+    ),
+    check(
+      "finances_check_in_day_check",
+      sql`${table.financeCheckInDay} IN ('sunday','monday','tuesday','wednesday','thursday','friday','saturday')`,
+    ),
+    check(
+      "finances_glance_category_ids_check",
+      sql`${table.financeGlanceCategoryIds} IS NULL OR cardinality(${table.financeGlanceCategoryIds}) <= 4`,
+    ),
+  ],
+);
+
+/**
+ * The last Finances glance verdict per person. A read that finds a different state records the
+ * change here in the same transaction; a later widget refresh push keys off it.
+ */
+export const financeGlanceVerdicts = pgTable(
+  "finance_glance_verdicts",
+  {
+    userId: uuid("user_id")
+      .primaryKey()
+      .references(() => users.id, { onDelete: "cascade" }),
+    state: text("state").$type<"okay" | "heads_up" | "cant_tell" | "not_set_up">().notNull(),
+    previousState: text("previous_state").$type<"okay" | "heads_up" | "cant_tell" | "not_set_up">(),
+    changedAt: timestamp("changed_at", { withTimezone: true }).notNull(),
+  },
+  (table) => [
+    check(
+      "finance_glance_verdicts_state_check",
+      sql`${table.state} IN ('okay', 'heads_up', 'cant_tell', 'not_set_up')`,
+    ),
+    check(
+      "finance_glance_verdicts_previous_state_check",
+      sql`${table.previousState} IS NULL OR (${table.previousState} IN ('okay', 'heads_up', 'cant_tell', 'not_set_up') AND ${table.previousState} <> ${table.state})`,
+    ),
+  ],
+);
+
+/** Migration-time existing Finance access only; never setup completion or agent capability. */
+export const financeOnboardingLegacyAccess = pgTable(
+  "finance_onboarding_legacy_access",
+  {
+    userId: uuid("user_id")
+      .primaryKey()
+      .references(() => users.id, { onDelete: "cascade" }),
+    grantedAt: timestamp("granted_at", { withTimezone: true }).notNull().defaultNow(),
+    provenance: text("provenance")
+      .$type<"finance_records_at_migration">()
+      .notNull()
+      .default("finance_records_at_migration"),
+  },
+  (table) => [
+    check(
+      "finance_onboarding_legacy_access_provenance_check",
+      sql`${table.provenance} = 'finance_records_at_migration'`,
+    ),
+  ],
+);
+
+/** Host cadence remains outside Personal OS; only explicit tenant-bound references are stored. */
+export const automationHostSchedules = pgTable(
+  "automation_host_schedules",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    authorizationConnectionId: uuid("authorization_connection_id").notNull(),
+    schedule: jsonb("schedule").$type<AutomationHostSchedule>().notNull(),
+    encryptedFireCredentials: jsonb("encrypted_fire_credentials").$type<EncryptedCredentials>(),
+    ...timestamps,
+  },
+  (table) => [
+    uniqueIndex("automation_host_schedules_owner_unique").on(table.userId, table.id),
+    index("automation_host_schedules_connection_idx").on(
+      table.userId,
+      table.authorizationConnectionId,
+    ),
+  ],
+);
+
+export const automationHostPromptIssues = pgTable(
+  "automation_host_prompt_issues",
+  {
+    userId: uuid("user_id").notNull(),
+    scheduleId: uuid("schedule_id").notNull(),
+    templateVersion: integer("template_version").notNull(),
+    scheduleVersionAtIssue: integer("schedule_version_at_issue").notNull(),
+    text: text("text").notNull(),
+    issuedAt: timestamp("issued_at", { withTimezone: true }).notNull(),
+  },
+  (table) => [
+    primaryKey({
+      name: "automation_host_prompt_issues_pkey",
+      columns: [table.userId, table.scheduleId, table.templateVersion],
+    }),
+    foreignKey({
+      name: "automation_host_prompt_issues_owner_fk",
+      columns: [table.userId, table.scheduleId],
+      foreignColumns: [automationHostSchedules.userId, automationHostSchedules.id],
+    }).onDelete("cascade"),
+    check(
+      "automation_host_prompt_issues_template_version_check",
+      sql`${table.templateVersion} > 0`,
+    ),
+    check(
+      "automation_host_prompt_issues_schedule_version_check",
+      sql`${table.scheduleVersionAtIssue} > 0`,
+    ),
+    check("automation_host_prompt_issues_text_check", sql`length(${table.text}) > 0`),
+  ],
+);
+
+/** Durable review of the exact monthly budget scope; confirmation never activates allocations. */
+export const financeBudgetBaselineReviews = pgTable(
+  "finance_budget_baseline_reviews",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    periodMonth: text("period_month").notNull(),
+    planId: uuid("plan_id").notNull(),
+    budgetVersionId: uuid("budget_version_id").notNull(),
+    snapshot: jsonb("snapshot").$type<Record<string, unknown>>().notNull(),
+    fingerprint: text("fingerprint").notNull(),
+    sourceFingerprint: text("source_fingerprint").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull(),
+  },
+  (table) => [
+    uniqueIndex("finance_budget_baseline_reviews_id_user_idx").on(table.id, table.userId),
+    foreignKey({
+      name: "finance_budget_baseline_reviews_version_fk",
+      columns: [table.budgetVersionId, table.planId, table.userId],
+      foreignColumns: [
+        financeBudgetVersions.id,
+        financeBudgetVersions.planId,
+        financeBudgetVersions.userId,
+      ],
+    }),
+    check(
+      "finance_budget_baseline_reviews_month_check",
+      sql`${table.periodMonth} ~ '^[0-9]{4}-(0[1-9]|1[0-2])$'`,
+    ),
+    check(
+      "finance_budget_baseline_reviews_snapshot_check",
+      sql`(jsonb_typeof(${table.snapshot}) = 'object' AND ${table.snapshot}->>'month' = ${table.periodMonth} AND ${table.snapshot}->>'budgetVersionId' = ${table.budgetVersionId}::text AND ${table.snapshot}->>'planId' = ${table.planId}::text) IS TRUE`,
+    ),
+    check(
+      "finance_budget_baseline_reviews_fingerprint_check",
+      sql`${table.fingerprint} ~ '^[a-f0-9]{64}$' AND ${table.sourceFingerprint} ~ '^[a-f0-9]{64}$'`,
+    ),
+  ],
+);
+
+/** One immutable, explicitly human-confirmed account universe and currency per month. */
+export const financeBudgetBaselineQualifications = pgTable(
+  "finance_budget_baseline_qualifications",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    periodMonth: text("period_month").notNull(),
+    reviewId: uuid("review_id").notNull(),
+    snapshot: jsonb("snapshot").$type<Record<string, unknown>>().notNull(),
+    fingerprint: text("fingerprint").notNull(),
+    confirmedByActorType: text("confirmed_by_actor_type")
+      .$type<"user" | "agent">()
+      .notNull()
+      .default("user"),
+    confirmedByActorId: text("confirmed_by_actor_id").notNull(),
+    confirmedAt: timestamp("confirmed_at", { withTimezone: true }).notNull(),
+    qualificationKind: text("qualification_kind").$type<"current" | "retrospective">().notNull(),
+  },
+  (table) => [
+    uniqueIndex("finance_budget_baseline_qualifications_user_month_idx").on(
+      table.userId,
+      table.periodMonth,
+    ),
+    foreignKey({
+      name: "finance_budget_baseline_qualifications_review_fk",
+      columns: [table.reviewId, table.userId],
+      foreignColumns: [financeBudgetBaselineReviews.id, financeBudgetBaselineReviews.userId],
+    }),
+    check(
+      "finance_budget_baseline_qualifications_month_check",
+      sql`${table.periodMonth} ~ '^[0-9]{4}-(0[1-9]|1[0-2])$'`,
+    ),
+    check(
+      "finance_budget_baseline_qualifications_snapshot_check",
+      sql`(jsonb_typeof(${table.snapshot}) = 'object' AND ${table.snapshot}->>'month' = ${table.periodMonth}) IS TRUE`,
+    ),
+    check(
+      "finance_budget_baseline_qualifications_fingerprint_check",
+      sql`${table.fingerprint} ~ '^[a-f0-9]{64}$'`,
+    ),
+    check(
+      "finance_budget_baseline_qualifications_kind_check",
+      sql`${table.qualificationKind} IN ('current', 'retrospective')`,
+    ),
+    check(
+      "finance_budget_baseline_qualifications_actor_check",
+      sql`(${table.confirmedByActorType} = 'user' AND ${table.confirmedByActorId} = ${table.userId}::text) OR (${table.confirmedByActorType} = 'agent' AND length(${table.confirmedByActorId}) > 0)`,
+    ),
+  ],
+);
+
+/** Owner conversation sequences are allocated under the canonical Finance owner lock. */
+export const financeConversations = pgTable(
+  "finance_conversations",
+  {
+    userId: uuid("user_id")
+      .primaryKey()
+      .references(() => users.id, { onDelete: "cascade" }),
+    nextSequence: bigint("next_sequence", { mode: "bigint" }).notNull().default(sql`0`),
+  },
+  (table) => [check("finance_conversations_sequence_check", sql`${table.nextSequence} >= 0`)],
+);
+
+export const financeConversationMessages = pgTable(
+  "finance_conversation_messages",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    sequence: bigint("sequence", { mode: "bigint" }).notNull(),
+    authorKind: text("author_kind").$type<"user" | "agent">().notNull(),
+    text: text("text").notNull(),
+    caseId: uuid("case_id"),
+    caseOwnerId: uuid("case_owner_id"),
+    recordRefs: jsonb("record_refs")
+      .$type<FinanceConversationSendInput["recordRefs"]>()
+      .notNull()
+      .default([]),
+    sourceMessageIds: jsonb("source_message_ids").$type<string[]>().notNull().default([]),
+    runId: uuid("run_id"),
+    sourceOperationId: uuid("source_operation_id"),
+    idempotencyKey: text("idempotency_key").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull(),
+  },
+  (table) => [
+    uniqueIndex("finance_conversation_messages_owner_id_idx").on(table.userId, table.id),
+    uniqueIndex("finance_conversation_messages_sequence_idx").on(table.userId, table.sequence),
+    uniqueIndex("finance_conversation_messages_idempotency_idx").on(
+      table.userId,
+      table.authorKind,
+      table.idempotencyKey,
+    ),
+    foreignKey({
+      name: "finance_conversation_messages_case_fk",
+      columns: [table.caseOwnerId, table.caseId],
+      foreignColumns: [financeReviewCases.userId, financeReviewCases.id],
+    }).onDelete("set null"),
+    foreignKey({
+      name: "finance_conversation_messages_run_fk",
+      columns: [table.runId, table.userId],
+      foreignColumns: [workspaceMaintenanceRuns.id, workspaceMaintenanceRuns.userId],
+    }),
+    uniqueIndex("finance_conversation_messages_operation_idx").on(
+      table.userId,
+      table.sourceOperationId,
+    ),
+    check(
+      "finance_conversation_messages_case_owner_check",
+      sql`(${table.caseId} IS NULL AND ${table.caseOwnerId} IS NULL) OR (${table.caseId} IS NOT NULL AND ${table.caseOwnerId} IS NOT NULL AND ${table.caseOwnerId} = ${table.userId})`,
+    ),
+    check("finance_conversation_messages_sequence_check", sql`${table.sequence} > 0`),
+    check(
+      "finance_conversation_messages_author_check",
+      sql`${table.authorKind} IN ('user', 'agent')`,
+    ),
+    check(
+      "finance_conversation_messages_text_check",
+      sql`length(btrim(${table.text})) BETWEEN 1 AND 10000`,
+    ),
+  ],
+);
+
+export const financeConversationBatches = pgTable(
+  "finance_conversation_batches",
+  {
+    runId: uuid("run_id").primaryKey(),
+    userId: uuid("user_id").notNull(),
+    automationScheduleId: uuid("automation_schedule_id"),
+    authorizationConnectionId: uuid("authorization_connection_id"),
+    cursorKey: text("cursor_key").notNull(),
+    cutoffSequence: bigint("cutoff_sequence", { mode: "bigint" }).notNull(),
+    capturedAt: timestamp("captured_at", { withTimezone: true }).notNull(),
+  },
+  (table) => [
+    uniqueIndex("finance_conversation_batches_owner_run_idx").on(table.userId, table.runId),
+    foreignKey({
+      name: "finance_conversation_batches_run_fk",
+      columns: [table.runId, table.userId],
+      foreignColumns: [workspaceMaintenanceRuns.id, workspaceMaintenanceRuns.userId],
+    }).onDelete("cascade"),
+    foreignKey({
+      name: "finance_conversation_batches_schedule_fk",
+      columns: [table.userId, table.automationScheduleId],
+      foreignColumns: [automationHostSchedules.userId, automationHostSchedules.id],
+    }),
+    check("finance_conversation_batches_cutoff_check", sql`${table.cutoffSequence} >= 0`),
+    check(
+      "finance_conversation_batches_binding_check",
+      sql`(${table.automationScheduleId} IS NULL) = (${table.authorizationConnectionId} IS NULL)`,
+    ),
+  ],
+);
+
+export const financeConversationBatchMessages = pgTable(
+  "finance_conversation_batch_messages",
+  {
+    userId: uuid("user_id").notNull(),
+    runId: uuid("run_id").notNull(),
+    messageId: uuid("message_id").notNull(),
+    deliveredAt: timestamp("delivered_at", { withTimezone: true }),
+    acknowledgedAt: timestamp("acknowledged_at", { withTimezone: true }),
+  },
+  (table) => [
+    primaryKey({ columns: [table.userId, table.runId, table.messageId] }),
+    uniqueIndex("finance_conversation_batch_messages_once_idx").on(table.userId, table.messageId),
+    foreignKey({
+      name: "finance_conversation_batch_messages_batch_fk",
+      columns: [table.userId, table.runId],
+      foreignColumns: [financeConversationBatches.userId, financeConversationBatches.runId],
+    }).onDelete("cascade"),
+    foreignKey({
+      name: "finance_conversation_batch_messages_message_fk",
+      columns: [table.userId, table.messageId],
+      foreignColumns: [financeConversationMessages.userId, financeConversationMessages.id],
+    }),
+    check(
+      "finance_conversation_batch_messages_ack_check",
+      sql`${table.acknowledgedAt} IS NULL OR (${table.deliveredAt} IS NOT NULL AND ${table.acknowledgedAt} >= ${table.deliveredAt})`,
+    ),
+  ],
+);
+
+/** Human rendered cursor is separate from host batch delivery and acknowledgment. */
+export const financeConversationReadCursors = pgTable(
+  "finance_conversation_read_cursors",
+  {
+    userId: uuid("user_id")
+      .primaryKey()
+      .references(() => users.id, { onDelete: "cascade" }),
+    readThroughSequence: bigint("read_through_sequence", { mode: "bigint" })
+      .notNull()
+      .default(sql`0`),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull(),
+  },
+  (table) => [
+    check(
+      "finance_conversation_read_cursors_sequence_check",
+      sql`${table.readThroughSequence} >= 0`,
+    ),
+  ],
+);
+
+export const financeConversationCapabilities = pgTable(
+  "finance_conversation_capabilities",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id").notNull(),
+    automationScheduleId: uuid("automation_schedule_id").notNull(),
+    authorizationConnectionId: uuid("authorization_connection_id").notNull(),
+    protocolVersion: text("protocol_version").notNull(),
+    generation: bigint("generation", { mode: "bigint" }),
+    nonceDigest: text("nonce_digest").notNull(),
+    challengeText: text("challenge_text").notNull(),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    fetchedAt: timestamp("fetched_at", { withTimezone: true }),
+    acknowledgedAt: timestamp("acknowledged_at", { withTimezone: true }),
+    respondedAt: timestamp("responded_at", { withTimezone: true }),
+    verifiedAt: timestamp("verified_at", { withTimezone: true }),
+    response: text("response"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull(),
+  },
+  (table) => [
+    foreignKey({
+      name: "finance_conversation_capabilities_schedule_fk",
+      columns: [table.userId, table.automationScheduleId],
+      foreignColumns: [automationHostSchedules.userId, automationHostSchedules.id],
+    }).onDelete("cascade"),
+    index("finance_conversation_capabilities_binding_idx").on(
+      table.userId,
+      table.automationScheduleId,
+      table.authorizationConnectionId,
+      table.protocolVersion,
+    ),
+    uniqueIndex("finance_conversation_capabilities_generation_idx")
+      .on(
+        table.userId,
+        table.automationScheduleId,
+        table.authorizationConnectionId,
+        table.protocolVersion,
+        table.generation,
+      )
+      .where(sql`${table.generation} IS NOT NULL`),
+    check(
+      "finance_conversation_capabilities_generation_check",
+      sql`${table.generation} IS NULL OR ${table.generation}>0`,
+    ),
+    check(
+      "finance_conversation_capabilities_proof_check",
+      sql`(${table.acknowledgedAt} IS NULL OR ${table.fetchedAt} IS NOT NULL) AND (${table.respondedAt} IS NULL OR ${table.acknowledgedAt} IS NOT NULL) AND (${table.verifiedAt} IS NULL OR (${table.respondedAt} IS NOT NULL AND ${table.response} IS NOT NULL))`,
+    ),
+  ],
+);
+
+/** Causal effect evidence, committed by the existing mutation owner transaction. */
+export const financeConversationEvidence = pgTable(
+  "finance_conversation_evidence",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id").notNull(),
+    runId: uuid("run_id").notNull(),
+    caseId: uuid("case_id"),
+    caseOwnerId: uuid("case_owner_id"),
+    sourceContext: jsonb("source_context").$type<{ caseId: string | null }>().notNull(),
+    actionKey: text("action_key").notNull(),
+    sourceOperationId: uuid("source_operation_id"),
+    sourceMessageIds: jsonb("source_message_ids").$type<string[]>().notNull(),
+    explanation: text("explanation").notNull(),
+    effectRefs: jsonb("effect_refs").$type<Array<{ kind: string; id: string }>>().notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull(),
+  },
+  (table) => [
+    uniqueIndex("finance_conversation_evidence_action_idx").on(table.userId, table.actionKey),
+    uniqueIndex("finance_conversation_evidence_operation_idx").on(
+      table.userId,
+      table.sourceOperationId,
+    ),
+    foreignKey({
+      name: "finance_conversation_evidence_batch_fk",
+      columns: [table.userId, table.runId],
+      foreignColumns: [financeConversationBatches.userId, financeConversationBatches.runId],
+    }).onDelete("cascade"),
+    foreignKey({
+      name: "finance_conversation_evidence_case_fk",
+      columns: [table.caseOwnerId, table.caseId],
+      foreignColumns: [financeReviewCases.userId, financeReviewCases.id],
+    }).onDelete("set null"),
+    check(
+      "finance_conversation_evidence_case_owner_check",
+      sql`(${table.caseId} IS NULL AND ${table.caseOwnerId} IS NULL) OR (${table.caseId} IS NOT NULL AND ${table.caseOwnerId} IS NOT NULL AND ${table.caseOwnerId} = ${table.userId})`,
+    ),
+    check(
+      "finance_conversation_evidence_explanation_check",
+      sql`length(btrim(${table.explanation})) BETWEEN 1 AND 4000`,
+    ),
+  ],
+);
+
+/** Review receipts only; canonical financial values and messaging authority stay with their owners. */
+export const financeOnboardingStates = pgTable(
+  "finance_onboarding_states",
+  {
+    userId: uuid("user_id")
+      .primaryKey()
+      .references(() => users.id, { onDelete: "cascade" }),
+    revision: integer("revision").notNull().default(0),
+    completedAt: timestamp("completed_at", { withTimezone: true }),
+    answers: jsonb("answers")
+      .$type<Array<{ questionId: string; disposition: "answered" | "none" | "unknown" }>>()
+      .notNull()
+      .default(sql`'[]'::jsonb`),
+    displayPreferencesReviewed: boolean("display_preferences_reviewed").notNull().default(false),
+    automationChoice: text("automation_choice").$type<"later" | "now">(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull(),
+  },
+  (table) => [
+    check("finance_onboarding_states_revision_check", sql`${table.revision} >= 0`),
+    check(
+      "finance_onboarding_states_answers_check",
+      sql`jsonb_typeof(${table.answers}) = 'array' AND jsonb_array_length(${table.answers}) <= 100`,
+    ),
+    check(
+      "finance_onboarding_states_choice_check",
+      sql`${table.automationChoice} IS NULL OR ${table.automationChoice} IN ('later', 'now')`,
+    ),
+    check(
+      "finance_onboarding_states_completion_check",
+      sql`${table.completedAt} IS NULL OR (${table.revision} > 0 AND ${table.automationChoice} IS NOT NULL AND ${table.displayPreferencesReviewed})`,
+    ),
+  ],
+);
+
+/** Exact operation responses support owner-scoped replay in the same commit as the state revision. */
+export const financeOnboardingReceipts = pgTable(
+  "finance_onboarding_receipts",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    idempotencyKey: text("idempotency_key").notNull(),
+    operation: text("operation").$type<"save" | "complete">().notNull(),
+    requestHash: text("request_hash").notNull(),
+    result: jsonb("result").$type<Record<string, unknown>>().notNull(),
+    actorType: text("actor_type").$type<ActorType>().notNull(),
+    actorId: text("actor_id"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull(),
+  },
+  (table) => [
+    uniqueIndex("finance_onboarding_receipts_owner_key_idx").on(table.userId, table.idempotencyKey),
+    check(
+      "finance_onboarding_receipts_key_check",
+      sql`length(btrim(${table.idempotencyKey})) BETWEEN 1 AND 200`,
+    ),
+    check(
+      "finance_onboarding_receipts_operation_check",
+      sql`${table.operation} IN ('save', 'complete')`,
+    ),
+    check("finance_onboarding_receipts_hash_check", sql`${table.requestHash} ~ '^[a-f0-9]{64}$'`),
+    check(
+      "finance_onboarding_receipts_result_check",
+      sql`jsonb_typeof(${table.result}) = 'object'`,
+    ),
+  ],
+);
+
+// Endpoint foreign keys below are DEFERRABLE INITIALLY DEFERRED in migration 0123.
+export const financeMaintenanceExecutionBindings = pgTable(
+  "finance_maintenance_execution_bindings",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    runId: uuid("run_id").notNull(),
+    candidateId: uuid("candidate_id").notNull(),
+    candidateRevision: text("candidate_revision").notNull(),
+    submittedFromRevision: text("submitted_from_revision").notNull(),
+    submissionFingerprint: text("submission_fingerprint").notNull(),
+    originalActorId: uuid("original_actor_id").notNull(),
+    currentActorId: uuid("current_actor_id").notNull(),
+    bindingRevision: bigint("binding_revision", { mode: "bigint" }).notNull().default(sql`1`),
+    authorizationConnectionId: uuid("authorization_connection_id").notNull(),
+    automationScheduleId: uuid("automation_schedule_id").notNull(),
+    protocolVersion: text("protocol_version").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull(),
+  },
+  (table) => [
+    uniqueIndex("finance_execution_binding_owner_id_idx").on(table.userId, table.id),
+    uniqueIndex("finance_execution_binding_candidate_idx").on(
+      table.userId,
+      table.candidateId,
+      table.candidateRevision,
+    ),
+    foreignKey({
+      name: "finance_execution_binding_candidate_fk",
+      columns: [table.userId, table.candidateId, table.runId, table.candidateRevision],
+      foreignColumns: [
+        financeMaintenanceCandidates.userId,
+        financeMaintenanceCandidates.id,
+        financeMaintenanceCandidates.runId,
+        financeMaintenanceCandidates.revision,
+      ],
+    }),
+    foreignKey({
+      name: "finance_execution_binding_original_actor_fk",
+      columns: [table.userId, table.originalActorId],
+      foreignColumns: [accessTokens.userId, accessTokens.id],
+    }),
+    foreignKey({
+      name: "finance_execution_binding_current_actor_fk",
+      columns: [table.userId, table.currentActorId],
+      foreignColumns: [accessTokens.userId, accessTokens.id],
+    }),
+    foreignKey({
+      name: "finance_execution_binding_schedule_fk",
+      columns: [table.userId, table.automationScheduleId],
+      foreignColumns: [automationHostSchedules.userId, automationHostSchedules.id],
+    }),
+    check("finance_execution_binding_revision_check", sql`${table.bindingRevision}>0`),
+  ],
+);
+/** Only successful actor refreshes; pending commands use existing actor-bound Finance admission. */
+export const financeMaintenanceExecutionReceipts = pgTable(
+  "finance_maintenance_execution_receipts",
+  {
+    id: uuid("id").primaryKey(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    bindingId: uuid("binding_id").notNull(),
+    fromActorId: uuid("from_actor_id").notNull(),
+    toActorId: uuid("to_actor_id").notNull(),
+    fromRevision: bigint("from_revision", { mode: "bigint" }).notNull(),
+    toRevision: bigint("to_revision", { mode: "bigint" }).notNull(),
+    fingerprint: text("fingerprint").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull(),
+  },
+  (table) => [
+    uniqueIndex("finance_execution_receipt_binding_revision_idx").on(
+      table.userId,
+      table.bindingId,
+      table.toRevision,
+    ),
+    foreignKey({
+      name: "finance_execution_receipt_binding_fk",
+      columns: [table.userId, table.bindingId],
+      foreignColumns: [
+        financeMaintenanceExecutionBindings.userId,
+        financeMaintenanceExecutionBindings.id,
+      ],
+    }),
+    foreignKey({
+      name: "finance_execution_receipt_from_actor_fk",
+      columns: [table.userId, table.fromActorId],
+      foreignColumns: [accessTokens.userId, accessTokens.id],
+    }),
+    foreignKey({
+      name: "finance_execution_receipt_to_actor_fk",
+      columns: [table.userId, table.toActorId],
+      foreignColumns: [accessTokens.userId, accessTokens.id],
+    }),
+    check(
+      "finance_execution_receipt_revision_check",
+      sql`${table.fromRevision}>0 AND ${table.toRevision}=${table.fromRevision}+1`,
+    ),
+  ],
+);
+
+/** Explicit complete transaction intervals, supplied by a statement/import writer. */
+export const financeTransactionCoverage = pgTable(
+  "finance_transaction_coverage",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    accountId: uuid("account_id").notNull(),
+    fromDate: date("from_date").notNull(),
+    throughDate: date("through_date").notNull(),
+    timezone: text("timezone").notNull(),
+    currencyCode: text("currency_code").notNull(),
+    evidenceRef: text("evidence_ref").notNull(),
+    recordedAt: timestamp("recorded_at", { withTimezone: true }).notNull(),
+  },
+  (table) => [
+    foreignKey({
+      name: "finance_transaction_coverage_account_fk",
+      columns: [table.userId, table.accountId],
+      foreignColumns: [financeAccounts.userId, financeAccounts.id],
+    }).onDelete("cascade"),
+    index("finance_transaction_coverage_owner_account_idx").on(table.userId, table.accountId),
+    check(
+      "finance_transaction_coverage_period_check",
+      sql`${table.fromDate} <= ${table.throughDate}`,
+    ),
+    check("finance_transaction_coverage_currency_check", sql`${table.currencyCode} ~ '^[A-Z]{3}$'`),
+    check(
+      "finance_transaction_coverage_evidence_check",
+      sql`length(trim(${table.evidenceRef})) > 0 AND length(trim(${table.timezone})) > 0`,
+    ),
+  ],
+);
+
+/** Shared display identity; connection grouping never grants execution authority. */
+export const agentAccounts = pgTable(
+  "agent_accounts",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    platform: text("platform")
+      .$type<import("@personal-os/domain").AgentPlatform>()
+      .notNull()
+      .default("unknown"),
+    displayName: text("display_name").notNull(),
+    accountLabel: text("account_label"),
+    avatarSeed: uuid("avatar_seed").notNull().defaultRandom(),
+    avatarVersion: integer("avatar_version").$type<1>().notNull().default(1),
+    identitySource: text("identity_source")
+      .$type<"connection" | "user_confirmed">()
+      .notNull()
+      .default("connection"),
+    ...timestamps,
+  },
+  (table) => [
+    uniqueIndex("agent_accounts_owner_unique").on(table.userId, table.id),
+    check(
+      "agent_accounts_platform_check",
+      sql`${table.platform} IN ('claude', 'codex', 'other', 'unknown')`,
+    ),
+    check(
+      "agent_accounts_source_check",
+      sql`${table.identitySource} IN ('connection', 'user_confirmed')`,
+    ),
+    check("agent_accounts_avatar_version_check", sql`${table.avatarVersion} = 1`),
+  ],
+);
+export const agentAccountConnections = pgTable(
+  "agent_account_connections",
+  {
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    authorizationConnectionId: uuid("authorization_connection_id").notNull(),
+    agentAccountId: uuid("agent_account_id").notNull(),
+    ...timestamps,
+  },
+  (table) => [
+    primaryKey({ columns: [table.userId, table.authorizationConnectionId] }),
+    foreignKey({
+      columns: [table.userId, table.agentAccountId],
+      foreignColumns: [agentAccounts.userId, agentAccounts.id],
+      name: "agent_account_connections_owner_fk",
+    }).onDelete("cascade"),
+    index("agent_account_connections_account_idx").on(table.userId, table.agentAccountId),
+  ],
+);
+
+/** Exact accepted manifests and atomic per-item receipts for bounded Finance review work. */
+export const financeReviewBatchRuns = pgTable(
+  "finance_review_batch_runs",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    actorType: text("actor_type").$type<"user" | "agent">().notNull(),
+    actorId: text("actor_id").notNull(),
+    authorizationConnectionId: uuid("authorization_connection_id"),
+    idempotencyKey: text("idempotency_key").notNull(),
+    fingerprint: text("fingerprint").notNull(),
+    manifest: jsonb("manifest").$type<unknown[]>().notNull(),
+    outcomes: jsonb("outcomes").$type<unknown[]>().notNull().default([]),
+    ...timestamps,
+  },
+  (table) => [
+    uniqueIndex("finance_review_batch_runs_owner_id_idx").on(table.userId, table.id),
+    uniqueIndex("finance_review_batch_runs_owner_key_unique").on(
+      table.userId,
+      table.idempotencyKey,
+    ),
+    index("finance_review_batch_runs_owner_created_idx").on(
+      table.userId,
+      table.createdAt,
+      table.id,
+    ),
+    check("finance_review_batch_runs_actor_check", sql`${table.actorType} IN ('user', 'agent')`),
+    check(
+      "finance_review_batch_runs_manifest_check",
+      sql`jsonb_typeof(${table.manifest}) = 'array' AND jsonb_array_length(${table.manifest}) BETWEEN 1 AND 100`,
+    ),
+    check(
+      "finance_review_batch_runs_outcomes_check",
+      sql`jsonb_typeof(${table.outcomes}) = 'array' AND jsonb_array_length(${table.outcomes}) <= jsonb_array_length(${table.manifest})`,
+    ),
+  ],
+);
+
+/** Explicit opt-in: registration alone never starts general SMS execution. */
+export const textingAgentSettings = pgTable(
+  "texting_agent_settings",
+  {
+    userId: uuid("user_id")
+      .primaryKey()
+      .references(() => users.id, { onDelete: "cascade" }),
+    scheduleId: uuid("schedule_id").notNull(),
+    ...timestamps,
+  },
+  (table) => [
+    foreignKey({
+      name: "texting_agent_settings_schedule_fk",
+      columns: [table.userId, table.scheduleId],
+      foreignColumns: [automationHostSchedules.userId, automationHostSchedules.id],
+    }).onDelete("cascade"),
+  ],
+);
+
+export const textingAgentRuns = pgTable(
+  "texting_agent_runs",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    connectionId: uuid("connection_id").notNull(),
+    consentEpoch: integer("consent_epoch").notNull(),
+    scheduleId: uuid("schedule_id").notNull(),
+    authorizationConnectionId: uuid("authorization_connection_id").notNull(),
+    invocationId: uuid("invocation_id"),
+    state: text("state").$type<import("@personal-os/domain").TextingAgentRun["state"]>().notNull(),
+    reason: text("reason"),
+    hostSessionId: text("host_session_id"),
+    hostBindingFingerprint: text("host_binding_fingerprint"),
+    inputMessageIds: jsonb("input_message_ids").$type<string[]>().notNull().default([]),
+    replyMessageId: uuid("reply_message_id"),
+    failureNoticeMessageId: uuid("failure_notice_message_id"),
+    work: jsonb("work")
+      .$type<import("@personal-os/domain").TextingAgentWork[]>()
+      .notNull()
+      .default([]),
+    ...timestamps,
+  },
+  (table) => [
+    uniqueIndex("texting_agent_runs_owner_id_idx").on(table.userId, table.id),
+    uniqueIndex("texting_agent_runs_active_idx")
+      .on(table.userId)
+      .where(sql`${table.state} IN ('submitting','started','running','uncertain')`),
+    index("texting_agent_runs_history_idx").on(table.userId, table.createdAt),
+    foreignKey({
+      name: "texting_agent_runs_connection_fk",
+      columns: [table.userId, table.connectionId],
+      foreignColumns: [textingConnections.userId, textingConnections.id],
+    }),
+    foreignKey({
+      name: "texting_agent_runs_notice_fk",
+      columns: [table.userId, table.failureNoticeMessageId, table.connectionId],
+      foreignColumns: [textMessages.userId, textMessages.id, textMessages.connectionId],
+    }),
+    foreignKey({
+      name: "texting_agent_runs_reply_fk",
+      columns: [table.userId, table.replyMessageId, table.connectionId],
+      foreignColumns: [textMessages.userId, textMessages.id, textMessages.connectionId],
+    }),
+    check(
+      "texting_agent_runs_state_check",
+      sql`${table.state} IN ('submitting','started','running','completed','uncertain','blocked')`,
+    ),
+    check("texting_agent_runs_epoch_check", sql`${table.consentEpoch} > 0`),
+  ],
+);
+
+export const textingAgentQueue = pgTable(
+  "texting_agent_queue",
+  {
+    claimId: uuid("claim_id").primaryKey(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    runId: uuid("run_id"),
+    availableAt: timestamp("available_at", { withTimezone: true }).notNull(),
+    cancelledAt: timestamp("cancelled_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    index("texting_agent_queue_due_idx").on(table.availableAt).where(sql`${table.runId} IS NULL`),
+    foreignKey({
+      name: "texting_agent_queue_claim_fk",
+      columns: [table.userId, table.claimId],
+      foreignColumns: [textInboundClaims.userId, textInboundClaims.id],
+    }).onDelete("cascade"),
+    foreignKey({
+      name: "texting_agent_queue_run_fk",
+      columns: [table.userId, table.runId],
+      foreignColumns: [textingAgentRuns.userId, textingAgentRuns.id],
+    }).onDelete("cascade"),
+  ],
+);
+
+/** Cross-session pending work is independent of the bounded run history projection. */
+export const textingAgentWork = pgTable(
+  "texting_agent_work",
+  {
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    domain: text("domain").notNull(),
+    key: text("key").notNull(),
+    runId: uuid("run_id").notNull(),
+    item: jsonb("item").$type<import("@personal-os/domain").TextingAgentWork>().notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.userId, table.domain, table.key] }),
+    foreignKey({
+      name: "texting_agent_work_run_fk",
+      columns: [table.userId, table.runId],
+      foreignColumns: [textingAgentRuns.userId, textingAgentRuns.id],
+    }).onDelete("cascade"),
+  ],
+);
+
+/** Chat turns are independent of bookkeeping runs and cannot authorize financial effects. */
+export const financeConversationTurns = pgTable(
+  "finance_conversation_turns",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    automationScheduleId: uuid("automation_schedule_id").notNull(),
+    authorizationConnectionId: uuid("authorization_connection_id").notNull(),
+    cutoffSequence: bigint("cutoff_sequence", { mode: "bigint" }).notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull(),
+  },
+  (table) => [
+    uniqueIndex("finance_conversation_turns_owner_id_idx").on(table.userId, table.id),
+    foreignKey({
+      name: "finance_conversation_turns_schedule_fk",
+      columns: [table.userId, table.automationScheduleId],
+      foreignColumns: [automationHostSchedules.userId, automationHostSchedules.id],
+    }),
+    check("finance_conversation_turns_cutoff_check", sql`${table.cutoffSequence} > 0`),
+  ],
+);
+export const financeConversationTurnMessages = pgTable(
+  "finance_conversation_turn_messages",
+  {
+    userId: uuid("user_id").notNull(),
+    turnId: uuid("turn_id").notNull(),
+    messageId: uuid("message_id").notNull(),
+    deliveredAt: timestamp("delivered_at", { withTimezone: true }),
+    acknowledgedAt: timestamp("acknowledged_at", { withTimezone: true }),
+    replyMessageId: uuid("reply_message_id"),
+  },
+  (table) => [
+    primaryKey({ columns: [table.userId, table.turnId, table.messageId] }),
+    uniqueIndex("finance_conversation_turn_messages_once_idx").on(table.userId, table.messageId),
+    foreignKey({
+      name: "finance_conversation_turn_messages_turn_fk",
+      columns: [table.userId, table.turnId],
+      foreignColumns: [financeConversationTurns.userId, financeConversationTurns.id],
+    }).onDelete("cascade"),
+    foreignKey({
+      name: "finance_conversation_turn_messages_source_fk",
+      columns: [table.userId, table.messageId],
+      foreignColumns: [financeConversationMessages.userId, financeConversationMessages.id],
+    }),
+    foreignKey({
+      name: "finance_conversation_turn_messages_reply_fk",
+      columns: [table.userId, table.replyMessageId],
+      foreignColumns: [financeConversationMessages.userId, financeConversationMessages.id],
+    }),
+    check(
+      "finance_conversation_turn_messages_ack_check",
+      sql`${table.acknowledgedAt} IS NULL OR ${table.deliveredAt} IS NOT NULL`,
+    ),
+    check(
+      "finance_conversation_turn_messages_reply_check",
+      sql`${table.replyMessageId} IS NULL OR ${table.deliveredAt} IS NOT NULL`,
+    ),
+  ],
+);
+
+/** Tokens belong to a live human session; deleting that session removes delivery authority. */
+export const nativePushDevices = pgTable(
+  "native_push_devices",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    installationId: uuid("installation_id").notNull().unique(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    sessionId: uuid("session_id")
+      .notNull()
+      .references(() => sessions.id, { onDelete: "cascade" }),
+    encryptedToken: jsonb("encrypted_token").$type<EncryptedCredentials>().notNull(),
+    tokenFingerprint: text("token_fingerprint").notNull().unique(),
+    environment: text("environment").$type<"sandbox" | "production">().notNull(),
+    mailEnabled: boolean("mail_enabled").notNull().default(false),
+    financeEnabled: boolean("finance_enabled").notNull(),
+    revision: integer("revision").notNull().default(1),
+    audience: uuid("audience").notNull().defaultRandom(),
+    enrolledAt: timestamp("enrolled_at", { withTimezone: true }).notNull().defaultNow(),
+    ...timestamps,
+  },
+  (table) => [
+    index("native_push_devices_owner_idx").on(table.userId),
+    check(
+      "native_push_devices_environment_check",
+      sql`${table.environment} IN ('sandbox','production')`,
+    ),
+    check("native_push_devices_revision_check", sql`${table.revision} > 0`),
+  ],
+);
+
+export const nativePushEvents = pgTable(
+  "native_push_events",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    sourceId: uuid("source_id").notNull(),
+    sourceType: text("source_type")
+      .$type<
+        | "mail_chat"
+        | "mail_message"
+        | "mail_reply"
+        | "mail_summary"
+        | "conversation_message"
+        | "maintenance_run"
+        | "contextual_question"
+        | "review_case"
+        | "action_review"
+      >()
+      .notNull()
+      .default("conversation_message"),
+    kind: text("kind").$type<"reply" | "attention" | "activity">().notNull(),
+    sourceRevision: text("source_revision").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    uniqueIndex("native_push_events_source_idx").on(
+      table.userId,
+      table.sourceType,
+      table.sourceId,
+      table.kind,
+      table.sourceRevision,
+    ),
+    check("native_push_events_kind_check", sql`${table.kind} IN ('reply','attention','activity')`),
+  ],
+);
+
+export const nativePushDeliveries = pgTable(
+  "native_push_deliveries",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    eventId: uuid("event_id")
+      .notNull()
+      .references(() => nativePushEvents.id, { onDelete: "cascade" }),
+    deviceId: uuid("device_id")
+      .notNull()
+      .references(() => nativePushDevices.id, { onDelete: "cascade" }),
+    audience: uuid("audience").notNull(),
+    deviceRevision: integer("device_revision").notNull(),
+    state: text("state")
+      .$type<"pending" | "submitting" | "accepted" | "uncertain" | "failed" | "suppressed">()
+      .notNull()
+      .default("pending"),
+    attempts: integer("attempts").notNull().default(0),
+    nextAttemptAt: timestamp("next_attempt_at", { withTimezone: true }).notNull().defaultNow(),
+    leaseUntil: timestamp("lease_until", { withTimezone: true }),
+    outcomeCode: text("outcome_code"),
+    ...timestamps,
+  },
+  (table) => [
+    uniqueIndex("native_push_deliveries_event_device_idx").on(table.eventId, table.deviceId),
+    index("native_push_deliveries_due_idx").on(table.state, table.nextAttemptAt),
+    check(
+      "native_push_deliveries_state_check",
+      sql`${table.state} IN ('pending','submitting','accepted','uncertain','failed','suppressed')`,
+    ),
+    check("native_push_deliveries_attempts_check", sql`${table.attempts} BETWEEN 0 AND 3`),
+  ],
+);
+
+/** Immutable code-controlled instruction delivery with separately reported host acknowledgement. */
+export const financeHostInstructionReceipts = pgTable(
+  "finance_host_instruction_receipts",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    scheduleId: uuid("schedule_id").notNull(),
+    authorizationConnectionId: uuid("authorization_connection_id").notNull(),
+    actorId: uuid("actor_id").notNull(),
+    operationId: uuid("operation_id").notNull(),
+    scheduleVersion: integer("schedule_version").notNull(),
+    instructionVersion: integer("instruction_version").notNull(),
+    text: text("text").notNull(),
+    servedAt: timestamp("served_at", { withTimezone: true }).notNull(),
+    acknowledgedAt: timestamp("acknowledged_at", { withTimezone: true }),
+  },
+  (table) => [
+    uniqueIndex("finance_host_instruction_receipts_operation_idx").on(
+      table.userId,
+      table.scheduleId,
+      table.operationId,
+    ),
+    foreignKey({
+      name: "finance_host_instruction_receipts_schedule_fk",
+      columns: [table.userId, table.scheduleId],
+      foreignColumns: [automationHostSchedules.userId, automationHostSchedules.id],
+    }).onDelete("cascade"),
+    check(
+      "finance_host_instruction_receipts_versions_check",
+      sql`${table.scheduleVersion} > 0 AND ${table.instructionVersion} > 0`,
+    ),
+    check(
+      "finance_host_instruction_receipts_text_check",
+      sql`length(${table.text}) BETWEEN 1 AND 20000`,
+    ),
+  ],
+);
+
+/** Append-only approved scope decisions. They never resolve or delete ledger history. */
+export const financeBudgetStartPolicies = pgTable(
+  "finance_budget_start_policies",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    revision: integer("revision").notNull(),
+    firstMonth: text("first_month"),
+    timezone: text("timezone").notNull(),
+    approvedAt: timestamp("approved_at", { withTimezone: true }).notNull(),
+    approvedBy: text("approved_by").notNull(),
+    previewId: uuid("preview_id").notNull(),
+  },
+  (table) => [
+    uniqueIndex("finance_budget_start_owner_revision").on(table.userId, table.revision),
+    uniqueIndex("finance_budget_start_preview").on(table.previewId),
+    check("finance_budget_start_revision_positive", sql`${table.revision} > 0`),
+    check(
+      "finance_budget_start_month_valid",
+      sql`${table.firstMonth} IS NULL OR ${table.firstMonth} ~ '^[0-9]{4}-(0[1-9]|1[0-2])$'`,
+    ),
+  ],
+);
+export const financeBudgetStartPreviews = pgTable(
+  "finance_budget_start_previews",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    actorId: text("actor_id").notNull(),
+    actorType: text("actor_type").notNull(),
+    idempotencyKey: text("idempotency_key").notNull(),
+    fingerprint: text("fingerprint").notNull(),
+    attention: jsonb("attention").$type<FinanceAttentionSnapshot>().notNull(),
+    projectedAttention: jsonb("projected_attention").$type<FinanceAttentionSnapshot>(),
+    firstMonth: text("first_month"),
+    timezone: text("timezone").notNull(),
+    expectedPolicyRevision: integer("expected_policy_revision").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    uniqueIndex("finance_budget_start_preview_owner_key").on(table.userId, table.idempotencyKey),
+    check("finance_budget_start_preview_revision", sql`${table.expectedPolicyRevision} >= 0`),
+    check("finance_budget_start_preview_actor", sql`${table.actorType} IN ('user', 'agent')`),
+    check(
+      "finance_budget_start_preview_month",
+      sql`${table.firstMonth} IS NULL OR ${table.firstMonth} ~ '^[0-9]{4}-(0[1-9]|1[0-2])$'`,
+    ),
+  ],
+);
+
+/** Durable source-refresh intent; the existing Item scheduler owns provider transport. */
+export const financeEvidenceRefreshRequests = pgTable(
+  "finance_evidence_refresh_requests",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    actorId: text("actor_id").notNull(),
+    actorType: text("actor_type").$type<"user" | "agent">().notNull(),
+    idempotencyKey: text("idempotency_key").notNull(),
+    fingerprint: text("fingerprint").notNull(),
+    period: text("period").notNull(),
+    timezone: text("timezone").notNull(),
+    sources: jsonb("sources")
+      .$type<
+        Array<{
+          accountId: string;
+          accountRevision: string;
+          itemId: string | null;
+          providerAccountId: string | null;
+        }>
+      >()
+      .notNull(),
+    requestedAt: timestamp("requested_at", { withTimezone: true }).notNull(),
+    nextObservationAt: timestamp("next_observation_at", { withTimezone: true }).notNull(),
+    result: jsonb("result")
+      .$type<import("@personal-os/domain").FinanceEvidenceRefresh>()
+      .default(sql`NULL`),
+  },
+  (table) => [
+    uniqueIndex("finance_evidence_refresh_owner_key").on(table.userId, table.idempotencyKey),
+    index("finance_evidence_refresh_pending")
+      .on(table.nextObservationAt)
+      .where(sql`${table.result} IS NULL`),
+  ],
+);
+
+/** Explicit signed opening statements are facts, never fabricated ledger transactions. */
+export const financeOpeningStatements = pgTable(
+  "finance_opening_statements",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    accountId: uuid("account_id").notNull(),
+    month: text("month").notNull(),
+    revision: integer("revision").notNull(),
+    accountRevision: text("account_revision").notNull(),
+    timezone: text("timezone").notNull(),
+    signedOpeningBalanceCents: bigint("signed_opening_balance_cents", { mode: "number" }).notNull(),
+    currencyCode: text("currency_code").notNull(),
+    actorId: uuid("actor_id").notNull(),
+    idempotencyKey: text("idempotency_key").notNull(),
+    fingerprint: text("fingerprint").notNull(),
+    recordedAt: timestamp("recorded_at", { withTimezone: true }).notNull(),
+  },
+  (table) => [
+    foreignKey({
+      name: "finance_opening_statement_account_owner",
+      columns: [table.userId, table.accountId],
+      foreignColumns: [financeAccounts.userId, financeAccounts.id],
+    }).onDelete("cascade"),
+    uniqueIndex("finance_opening_statement_owner_key").on(table.userId, table.idempotencyKey),
+    uniqueIndex("finance_opening_statement_revision").on(
+      table.userId,
+      table.accountId,
+      table.month,
+      table.revision,
+    ),
+    check("finance_opening_statement_owner_actor", sql`${table.actorId} = ${table.userId}`),
+    check("finance_opening_statement_positive_revision", sql`${table.revision} > 0`),
+  ],
+);
+
+/** Immutable before/after effect evidence; corrections append rather than erasing receipts. */
+export const financeReviewBatchEffects = pgTable(
+  "finance_review_batch_effects",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    batchId: uuid("batch_id")
+      .notNull()
+      .references(() => financeReviewBatchRuns.id, { onDelete: "cascade" }),
+    outcomeIndex: integer("outcome_index").notNull(),
+    before: jsonb("before").$type<unknown>().notNull(),
+    after: jsonb("after").$type<unknown>().notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull(),
+    // Whose authority applied this effect. Null predates the column and is never an agent's.
+    appliedByActorType: text("applied_by_actor_type").$type<"user" | "agent">(),
+    appliedByActorId: text("applied_by_actor_id"),
+  },
+  (table) => [
+    uniqueIndex("finance_batch_effect_unique").on(table.batchId, table.outcomeIndex),
+    check(
+      "finance_review_batch_effects_applied_by_actor_type_check",
+      sql`${table.appliedByActorType} IN ('user','agent')`,
+    ),
+  ],
+);
+export const financeReviewBatchCorrections = pgTable(
+  "finance_review_batch_corrections",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    batchId: uuid("batch_id")
+      .notNull()
+      .references(() => financeReviewBatchRuns.id, { onDelete: "cascade" }),
+    actorId: text("actor_id").notNull(),
+    actorType: text("actor_type").$type<"user" | "agent">().notNull(),
+    authorizationConnectionId: uuid("authorization_connection_id"),
+    idempotencyKey: text("idempotency_key").notNull(),
+    fingerprint: text("fingerprint").notNull(),
+    outcomeIndexes: jsonb("outcome_indexes").$type<number[]>().notNull(),
+    outcomes: jsonb("outcomes").$type<unknown[]>().notNull().default([]),
+    ...timestamps,
+  },
+  (table) => [
+    uniqueIndex("finance_batch_correction_owner_key").on(table.userId, table.idempotencyKey),
+  ],
+);
+
+/** Exact owner approval is a bounded durable handoff, never a standing agent grant. */
+export const financeReviewBatchApprovals = pgTable(
+  "finance_review_batch_approvals",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    batchId: uuid("batch_id").notNull(),
+    fingerprint: text("fingerprint").notNull(),
+    approvedBy: uuid("approved_by").notNull(),
+    approvedAt: timestamp("approved_at", { withTimezone: true }).notNull(),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    state: text("state")
+      .$type<
+        | "pending"
+        | "running"
+        | "completed"
+        | "completed_with_exceptions"
+        | "cancelled"
+        | "expired"
+        | "blocked"
+      >()
+      .notNull()
+      .default("pending"),
+    claimId: uuid("claim_id"),
+    leaseUntil: timestamp("lease_until", { withTimezone: true }),
+    nextAttemptAt: timestamp("next_attempt_at", { withTimezone: true }).notNull(),
+    failureCode: text("failure_code"),
+    attempts: integer("attempts").notNull().default(0),
+    failures: integer("failures").notNull().default(0),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull(),
+  },
+  (table) => [
+    uniqueIndex("finance_batch_approval_once_idx").on(table.userId, table.batchId),
+    index("finance_batch_approval_due_idx").on(table.state, table.nextAttemptAt),
+    foreignKey({
+      name: "finance_batch_approval_batch_fk",
+      columns: [table.userId, table.batchId],
+      foreignColumns: [financeReviewBatchRuns.userId, financeReviewBatchRuns.id],
+    }).onDelete("cascade"),
+    check(
+      "finance_review_batch_approvals_state_check",
+      sql`${table.state} IN ('pending','running','completed','completed_with_exceptions','cancelled','expired','blocked')`,
+    ),
+    check("finance_review_batch_approvals_attempts_check", sql`${table.attempts} >= 0`),
+    check("finance_review_batch_approvals_failures_check", sql`${table.failures} >= 0`),
+    check("finance_batch_approval_owner", sql`${table.approvedBy} = ${table.userId}`),
+    check("finance_batch_approval_expiry", sql`${table.expiresAt} > ${table.approvedAt}`),
+  ],
+);
+
+/** The owner's durable "no" to a published card. The target row is never rewritten. */
+export const financeDecisionDeclines = pgTable(
+  "finance_decision_declines",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    targetKind: text("target_kind")
+      .$type<"review_batch" | "budget_start_preview" | "review_batch_undo">()
+      .notNull(),
+    targetId: uuid("target_id").notNull(),
+    declinedBy: uuid("declined_by").notNull(),
+    declinedAt: timestamp("declined_at", { withTimezone: true }).notNull(),
+  },
+  (table) => [
+    uniqueIndex("finance_decision_decline_once_idx").on(
+      table.userId,
+      table.targetKind,
+      table.targetId,
+    ),
+    check(
+      "finance_decision_declines_target_kind_check",
+      sql`${table.targetKind} IN ('review_batch','budget_start_preview','review_batch_undo')`,
+    ),
+    check("finance_decision_decline_owner", sql`${table.declinedBy} = ${table.userId}`),
+  ],
+);
+
+/** Stable account-owned knowledge identity; content lives in immutable revisions. */
+export const knowledgeRecords = pgTable(
+  "knowledge_records",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    revision: integer("revision").notNull().default(1),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    /** When the current revision was written; record-state changes (tags, trash) leave it. */
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+    /** Trash is a record state, not a revision status; all three columns move together. */
+    trashedAt: timestamp("trashed_at", { withTimezone: true }),
+    trashGroupId: uuid("trash_group_id"),
+    statusBeforeTrash: text("status_before_trash"),
+    /** Counts every Trash and restore transition, so Delete now confirms one exact Trash state. */
+    trashVersion: integer("trash_version").notNull().default(0),
+    /** The latest content revision was written by the person, or the person confirmed it. */
+    ownerHeld: boolean("owner_held").notNull().default(false),
+    /** Person-only override; `blocked` hides the record from every agent read. */
+    agentAccess: text("agent_access").$type<"allowed" | "blocked">().notNull().default("allowed"),
+    core: boolean("core").notNull().default(false),
+    lastConfirmedAt: timestamp("last_confirmed_at", { withTimezone: true }),
+  },
+  (table) => [
+    uniqueIndex("knowledge_records_owner_id_idx").on(table.userId, table.id),
+    check("knowledge_records_agent_access", sql`${table.agentAccess} IN ('allowed', 'blocked')`),
+    check("knowledge_records_trash_version", sql`${table.trashVersion} >= 0`),
+    check(
+      "knowledge_records_status_before_trash",
+      sql`${table.statusBeforeTrash} IN ('proposed', 'active', 'disputed', 'superseded', 'archived', 'expired')`,
+    ),
+    index("knowledge_records_trashed_idx")
+      .on(table.trashedAt)
+      .where(sql`${table.trashedAt} IS NOT NULL`),
+    check(
+      "knowledge_records_trash_state",
+      sql`(${table.trashedAt} IS NULL) = (${table.trashGroupId} IS NULL) AND (${table.trashedAt} IS NULL) = (${table.statusBeforeTrash} IS NULL)`,
+    ),
+  ],
+);
+export const knowledgeRevisions = pgTable(
+  "knowledge_revisions",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id").notNull(),
+    recordId: uuid("record_id").notNull(),
+    revision: integer("revision").notNull(),
+    snapshot: jsonb("snapshot")
+      .$type<import("@personal-os/domain").KnowledgeRecordSnapshot>()
+      .notNull(),
+  },
+  (table) => [
+    uniqueIndex("knowledge_revisions_owner_record_revision_idx").on(
+      table.userId,
+      table.recordId,
+      table.revision,
+    ),
+    foreignKey({
+      columns: [table.userId, table.recordId],
+      foreignColumns: [knowledgeRecords.userId, knowledgeRecords.id],
+    }).onDelete("cascade"),
+  ],
+);
+export const knowledgeSources = pgTable(
+  "knowledge_sources",
+  {
+    id: uuid("id").primaryKey(),
+    userId: uuid("user_id").notNull(),
+    recordId: uuid("record_id").notNull(),
+    source: jsonb("source").$type<import("@personal-os/domain").KnowledgeSource>().notNull(),
+  },
+  (table) => [
+    index("knowledge_sources_owner_record_idx").on(table.userId, table.recordId),
+    foreignKey({
+      columns: [table.userId, table.recordId],
+      foreignColumns: [knowledgeRecords.userId, knowledgeRecords.id],
+    }).onDelete("cascade"),
+  ],
+);
+export const knowledgeRelationships = pgTable(
+  "knowledge_relationships",
+  {
+    userId: uuid("user_id").notNull(),
+    recordId: uuid("record_id").notNull(),
+    relatedRecordId: uuid("related_record_id").notNull(),
+  },
+  (table) => [
+    uniqueIndex("knowledge_relationships_pair_idx").on(
+      table.userId,
+      table.recordId,
+      table.relatedRecordId,
+    ),
+    index("knowledge_relationships_owner_related_idx").on(table.userId, table.relatedRecordId),
+    foreignKey({
+      columns: [table.userId, table.recordId],
+      foreignColumns: [knowledgeRecords.userId, knowledgeRecords.id],
+    }).onDelete("cascade"),
+    foreignKey({
+      columns: [table.userId, table.relatedRecordId],
+      foreignColumns: [knowledgeRecords.userId, knowledgeRecords.id],
+    }).onDelete("cascade"),
+  ],
+);
+/** Owner-scoped canonical memory tags. A merged tag keeps its row so undo can restore it. */
+export const knowledgeTags = pgTable(
+  "knowledge_tags",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    uniqueIndex("knowledge_tags_owner_name_idx").on(table.userId, table.name),
+    uniqueIndex("knowledge_tags_owner_id_idx").on(table.userId, table.id),
+  ],
+);
+/** Record tags are record state, not revision content; purge removes them with the record. */
+export const knowledgeRecordTags = pgTable(
+  "knowledge_record_tags",
+  {
+    userId: uuid("user_id").notNull(),
+    recordId: uuid("record_id").notNull(),
+    tagId: uuid("tag_id").notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.userId, table.recordId, table.tagId] }),
+    foreignKey({
+      columns: [table.userId, table.recordId],
+      foreignColumns: [knowledgeRecords.userId, knowledgeRecords.id],
+    }).onDelete("cascade"),
+    foreignKey({
+      columns: [table.userId, table.tagId],
+      foreignColumns: [knowledgeTags.userId, knowledgeTags.id],
+    }).onDelete("cascade"),
+    index("knowledge_record_tags_owner_tag_idx").on(table.userId, table.tagId),
+  ],
+);
+/**
+ * One merge of tag `from_name` into a canonical tag. `record_ids` carried `from` at merge time;
+ * `kept_into_record_ids` already carried the target too, so undo leaves the target on them.
+ * `carried_aliases` resolved to `from` before the merge and are restored to it on undo.
+ */
+export const knowledgeTagMerges = pgTable(
+  "knowledge_tag_merges",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    fromName: text("from_name").notNull(),
+    intoTagId: uuid("into_tag_id").notNull(),
+    actorType: text("actor_type").$type<"user" | "agent">().notNull(),
+    actorId: uuid("actor_id").notNull(),
+    recordIds: uuid("record_ids").array().notNull(),
+    keptIntoRecordIds: uuid("kept_into_record_ids").array().notNull(),
+    /** Aliases of `from` this merge re-pointed to the target; undo points them back. */
+    carriedAliases: text("carried_aliases").array().notNull(),
+    mutationKey: uuid("mutation_key").notNull(),
+    requestHash: text("request_hash").notNull(),
+    undoMutationKey: uuid("undo_mutation_key"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull(),
+    undoneAt: timestamp("undone_at", { withTimezone: true }),
+  },
+  (table) => [
+    uniqueIndex("knowledge_tag_merges_owner_id_idx").on(table.userId, table.id),
+    uniqueIndex("knowledge_tag_merges_owner_key_idx").on(table.userId, table.mutationKey),
+    uniqueIndex("knowledge_tag_merges_owner_undo_key_idx").on(table.userId, table.undoMutationKey),
+    foreignKey({
+      columns: [table.userId, table.intoTagId],
+      foreignColumns: [knowledgeTags.userId, knowledgeTags.id],
+    }).onDelete("cascade"),
+    check("knowledge_tag_merges_actor_check", sql`${table.actorType} IN ('user', 'agent')`),
+    check(
+      "knowledge_tag_merges_undo_state",
+      sql`(${table.undoneAt} IS NULL) = (${table.undoMutationKey} IS NULL)`,
+    ),
+  ],
+);
+/** A merged tag name resolving to its canonical tag; never across owners. */
+export const knowledgeTagAliases = pgTable(
+  "knowledge_tag_aliases",
+  {
+    userId: uuid("user_id").notNull(),
+    alias: text("alias").notNull(),
+    tagId: uuid("tag_id").notNull(),
+    mergeId: uuid("merge_id").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.userId, table.alias] }),
+    foreignKey({
+      columns: [table.userId, table.tagId],
+      foreignColumns: [knowledgeTags.userId, knowledgeTags.id],
+    }).onDelete("cascade"),
+    foreignKey({
+      columns: [table.userId, table.mergeId],
+      foreignColumns: [knowledgeTagMerges.userId, knowledgeTagMerges.id],
+    }).onDelete("cascade"),
+  ],
+);
+/** Operational receipts retain hashes and references, never knowledge values. They outlive
+ * a purged record so a retried mutation stays content-free. */
+export const knowledgeReceipts = pgTable(
+  "knowledge_receipts",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    recordId: uuid("record_id").notNull(),
+    mutationKey: uuid("mutation_key").notNull(),
+    requestHash: text("request_hash").notNull(),
+    actorId: uuid("actor_id").notNull(),
+  },
+  (table) => [uniqueIndex("knowledge_receipts_owner_key_idx").on(table.userId, table.mutationKey)],
+);
+
+/** Content-free remains of a purged record, so references read as forgotten. */
+export const knowledgeTombstones = pgTable(
+  "knowledge_tombstones",
+  {
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    recordId: uuid("record_id").notNull(),
+    trashedAt: timestamp("trashed_at", { withTimezone: true }).notNull(),
+    purgedAt: timestamp("purged_at", { withTimezone: true }).notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.userId, table.recordId] })],
+);
+
+/** Revision-keyed provenance projects legacy snapshots without altering their content. */
+export const knowledgeRevisionMetadata = pgTable(
+  "knowledge_revision_metadata",
+  {
+    userId: uuid("user_id").notNull(),
+    recordId: uuid("record_id").notNull(),
+    revision: integer("revision").notNull(),
+    claimKey: text("claim_key"),
+    metadata: jsonb("metadata")
+      .$type<import("@personal-os/domain").KnowledgeRevisionMetadata>()
+      .notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.userId, table.recordId, table.revision] }),
+    foreignKey({
+      name: "knowledge_revision_metadata_revision_fk",
+      columns: [table.userId, table.recordId, table.revision],
+      foreignColumns: [
+        knowledgeRevisions.userId,
+        knowledgeRevisions.recordId,
+        knowledgeRevisions.revision,
+      ],
+    }).onDelete("cascade"),
+    index("knowledge_revision_metadata_owner_claim_idx").on(
+      table.userId,
+      sql`md5(${table.claimKey})`,
+    ),
+  ],
+);
+
+export const knowledgeOwnerEpochs = pgTable(
+  "knowledge_owner_epochs",
+  {
+    userId: uuid("user_id")
+      .primaryKey()
+      .references(() => users.id, { onDelete: "cascade" }),
+    epoch: bigint("epoch", { mode: "number" }).notNull(),
+  },
+  (table) => [check("knowledge_owner_epochs_positive", sql`${table.epoch} > 0`)],
+);
+
+/** A source can be a copied dependency of many revisions. Ordinary links are kept separately. */
+export const knowledgeDerivations = pgTable(
+  "knowledge_derivations",
+  {
+    userId: uuid("user_id").notNull(),
+    recordId: uuid("record_id").notNull(),
+    revision: integer("revision").notNull(),
+    sourceRecordId: uuid("source_record_id").notNull(),
+    sourceRevision: integer("source_revision").notNull(),
+    kind: text("kind").$type<import("@personal-os/domain").KnowledgeDerivationKind>().notNull(),
+  },
+  (table) => [
+    primaryKey({
+      columns: [
+        table.userId,
+        table.recordId,
+        table.revision,
+        table.sourceRecordId,
+        table.sourceRevision,
+        table.kind,
+      ],
+    }),
+    foreignKey({
+      name: "knowledge_derivations_revision_fk",
+      columns: [table.userId, table.recordId, table.revision],
+      foreignColumns: [
+        knowledgeRevisions.userId,
+        knowledgeRevisions.recordId,
+        knowledgeRevisions.revision,
+      ],
+    }).onDelete("cascade"),
+    foreignKey({
+      name: "knowledge_derivations_source_revision_fk",
+      columns: [table.userId, table.sourceRecordId, table.sourceRevision],
+      foreignColumns: [
+        knowledgeRevisions.userId,
+        knowledgeRevisions.recordId,
+        knowledgeRevisions.revision,
+      ],
+    }).onDelete("cascade"),
+    index("knowledge_derivations_owner_source_idx").on(table.userId, table.sourceRecordId),
+    check(
+      "knowledge_derivations_kind_check",
+      sql`${table.kind} IN ('source_record', 'entity_meaning', 'content_evidence', 'revision_proposal')`,
+    ),
+    check("knowledge_derivations_no_self", sql`${table.recordId} <> ${table.sourceRecordId}`),
+  ],
+);
+
+export const managedMailStatuses = pgTable(
+  "managed_mail_statuses",
+  {
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    writtenAt: timestamp("written_at", { withTimezone: true }).notNull(),
+    message: text("message").notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.userId, t.writtenAt] })],
+);
+
+export const managedMailProfiles = pgTable("managed_mail_profiles", {
+  userId: uuid("user_id")
+    .primaryKey()
+    .references(() => users.id, { onDelete: "cascade" }),
+  profile: jsonb("profile").$type<import("@personal-os/domain").ManagedMailProfile>().notNull(),
+  mutedCategories: jsonb("muted_categories").$type<string[]>().notNull().default([]),
+});
+
+export const managedMailLists = pgTable(
+  "managed_mail_lists",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    kind: text("kind").$type<import("@personal-os/domain").ManagedMailList["kind"]>().notNull(),
+    title: text("title").notNull(),
+    description: text("description").notNull(),
+    enabled: boolean("enabled").notNull(),
+    agentManaged: boolean("agent_managed").notNull().default(true),
+    quietCategory: text("quiet_category"),
+    expiresAt: timestamp("expires_at", { withTimezone: true }),
+    retention: text("retention").$type<"30_days" | "permanent">().notNull(),
+    read: boolean("read").notNull().default(false),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    check(
+      "managed_mail_list_expiry",
+      sql`(${t.retention}='permanent' AND ${t.expiresAt} IS NULL) OR (${t.kind}='custom' AND ${t.retention}='30_days' AND ${t.expiresAt} IS NOT NULL)`,
+    ),
+    index("managed_mail_lists_owner_idx").on(t.userId),
+    uniqueIndex("managed_mail_builtin_idx").on(t.userId, t.kind).where(sql`${t.kind} <> 'custom'`),
+  ],
+);
+export const managedMailLinks = pgTable(
+  "managed_mail_links",
+  {
+    listId: uuid("list_id")
+      .notNull()
+      .references(() => managedMailLists.id, { onDelete: "cascade" }),
+    messageId: uuid("message_id")
+      .notNull()
+      .references(() => mailMessages.id, { onDelete: "cascade" }),
+  },
+  (t) => [
+    primaryKey({ columns: [t.listId, t.messageId] }),
+    index("managed_mail_links_message_idx").on(t.messageId),
+  ],
+);
+export const managedMailDecisions = pgTable(
+  "managed_mail_decisions",
+  {
+    threadId: uuid("thread_id")
+      .primaryKey()
+      .references(() => mailThreads.id, { onDelete: "cascade" }),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    card: jsonb("card").$type<import("@personal-os/domain").ManagedMailDecision>().notNull(),
+    draftId: uuid("draft_id")
+      .unique()
+      .references(() => mailDrafts.id, { onDelete: "restrict" }),
+    draftRevision: timestamp("draft_revision", { withTimezone: true }),
+    sendVersion: integer("send_version"),
+    editedCandidates: jsonb("edited_candidates").$type<string[]>().notNull().default([]),
+  },
+  (t) => [index("managed_mail_decisions_owner_idx").on(t.userId)],
+);
+
+/** A confirmed send keeps its receipt after later conversation revisions. */
+export const managedMailSendReceipts = pgTable(
+  "managed_mail_send_receipts",
+  {
+    threadId: uuid("thread_id")
+      .notNull()
+      .references(() => mailThreads.id, { onDelete: "cascade" }),
+    version: integer("version").notNull(),
+    draftId: uuid("draft_id")
+      .notNull()
+      .references(() => mailDrafts.id, { onDelete: "cascade" }),
+  },
+  (t) => [primaryKey({ columns: [t.threadId, t.version] })],
+);
+
+export const managedMailDismissals = pgTable(
+  "managed_mail_dismissals",
+  {
+    threadId: uuid("thread_id")
+      .notNull()
+      .references(() => mailThreads.id, { onDelete: "cascade" }),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    obligationKey: text("obligation_key").notNull(),
+    category: text("category")
+      .$type<import("@personal-os/domain").ManagedMailDecision["category"]>()
+      .notNull(),
+    sender: text("sender").notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.threadId, t.obligationKey] }),
+    index("managed_mail_dismissals_owner_idx").on(t.userId),
+  ],
+);
+
+// One owner-scoped inbox for each workspace agent. Replies reference exactly one queued message.
+export const workspaceChatMessages = pgTable(
+  "workspace_chat_messages",
+  {
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    workspace: text("workspace").notNull(),
+    id: uuid("id").notNull().defaultRandom(),
+    body: text("body").notNull(),
+    deliveryId: uuid("delivery_id"),
+    deliveryHostId: uuid("delivery_host_id"),
+    deliveryUntil: timestamp("delivery_until", { withTimezone: true }),
+    replyTo: uuid("reply_to"),
+    createdAt: timestamp("created_at", { withTimezone: true, precision: 3 }).notNull().defaultNow(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.userId, t.workspace, t.id] }),
+    unique().on(t.userId, t.workspace, t.replyTo),
+    foreignKey({
+      columns: [t.userId, t.workspace, t.replyTo],
+      foreignColumns: [t.userId, t.workspace, t.id],
+    }),
+    index("workspace_chat_history_idx").on(t.userId, t.workspace, t.createdAt, t.id),
   ],
 );

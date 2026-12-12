@@ -13,6 +13,7 @@ import {
   migrateDatabase,
   users,
 } from "@personal-os/database";
+import { knowledgeMemoryUnavailableHint, personalOsAgentContextSchema } from "@personal-os/domain";
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import { and, eq } from "drizzle-orm";
 import { createAssistantService } from "./assistant-service.js";
@@ -101,6 +102,11 @@ describe.sequential("assistant setup service", () => {
     service = createAssistantService({
       appBaseUrl: "https://app.example.com",
       db: database.db,
+      knowledgeCore: {
+        build: async () => {
+          throw new Error("These callers do not hold knowledge:read.");
+        },
+      },
       now: () => new Date("2026-07-28T15:00:00.000Z"),
       profileRequiresApproval: (domain) => domain === "finances",
       validateProfileSources: async (
@@ -148,6 +154,12 @@ describe.sequential("assistant setup service", () => {
     await container.stop();
   });
 
+  const request = {
+    requestId: "assistant-request",
+    method: "GET",
+    path: "/v1/assistant/context",
+    status: 200,
+  };
   const context = () => ({
     principal: {
       actorId: userId,
@@ -159,7 +171,7 @@ describe.sequential("assistant setup service", () => {
   });
 
   it("returns authoritative agent identity, scopes, readiness, time, and work-surface links", async () => {
-    await expect(service.getContext(context().principal)).resolves.toMatchObject({
+    await expect(service.getContext(context().principal, request)).resolves.toMatchObject({
       access: { grantedScopes: ["calendar:read", "mail:read", "mail:write"] },
       generatedAt: "2026-07-28T15:00:00.000Z",
       identity: { actorType: "agent", displayName: "Setup Test", userId },
@@ -173,6 +185,44 @@ describe.sequential("assistant setup service", () => {
       readiness: { domains: expect.any(Array) },
       time: { timestamp: "2026-07-28T15:00:00.000Z", timezone: "UTC" },
     });
+  });
+
+  it("marks memory unavailable and keeps identity and readiness when the core fails", async () => {
+    const secret = "private-memory-value";
+    const log = vi.fn();
+    const failing = createAssistantService({
+      appBaseUrl: "https://app.example.com",
+      db: database.db,
+      knowledgeCore: {
+        build: async () => {
+          throw new Error(`Invalid memory: ${secret}\n    at ${secret}`);
+        },
+      },
+      log,
+      now: () => new Date("2026-07-28T15:00:00.000Z"),
+      profileRequiresApproval: () => false,
+      validateProfileSources: async () => undefined,
+    });
+    const principal = {
+      ...context().principal,
+      scopes: new Set([...context().principal.scopes, "knowledge:read" as const]),
+    };
+    const result = await failing.getContext(principal, request);
+    expect(result).toMatchObject({
+      identity: { actorType: "agent", displayName: "Setup Test", userId },
+      readiness: { domains: expect.any(Array) },
+    });
+    // Marked, unlike a caller without memory access, whose context omits the section (M4).
+    expect(result.memory).toEqual({ state: "unavailable", hint: knowledgeMemoryUnavailableHint });
+    expect(personalOsAgentContextSchema.parse(result).memory).toEqual(result.memory);
+    expect(log).toHaveBeenCalledExactlyOnceWith({
+      event: "knowledge_core_failed",
+      errorName: "Error",
+      errorStack: expect.stringMatching(/^\s+at /u),
+      durationMs: expect.any(Number),
+      ...request,
+    });
+    expect(JSON.stringify(log.mock.calls)).not.toContain(secret);
   });
 
   it("stores versioned domain profiles and reports scoped setup status", async () => {
@@ -413,6 +463,7 @@ describe.sequential("assistant setup service", () => {
     await expect(service.getSetupStatus(context().principal)).resolves.toMatchObject({
       domains: expect.arrayContaining([
         {
+          approvedProfileApproval: null,
           approvedProfileStatus: null,
           approvedProfileVersion: null,
           canRead: true,
@@ -423,6 +474,7 @@ describe.sequential("assistant setup service", () => {
           profileVersion: 4,
         },
         {
+          approvedProfileApproval: null,
           approvedProfileStatus: null,
           approvedProfileVersion: null,
           canRead: true,
@@ -433,6 +485,7 @@ describe.sequential("assistant setup service", () => {
           profileVersion: null,
         },
         {
+          approvedProfileApproval: null,
           approvedProfileStatus: null,
           approvedProfileVersion: null,
           canRead: false,
@@ -630,6 +683,7 @@ describe.sequential("assistant setup service", () => {
     ).resolves.toMatchObject({
       domains: expect.arrayContaining([
         expect.objectContaining({
+          approvedProfileApproval: null,
           approvedProfileStatus: null,
           domain: "finances",
           profileStatus: "draft",
@@ -797,6 +851,11 @@ describe.sequential("assistant setup service", () => {
     await expect(service.getSetupStatus(financeContext.principal)).resolves.toMatchObject({
       domains: expect.arrayContaining([
         {
+          approvedProfileApproval: {
+            agentId: null,
+            source: "user_instruction",
+            userId: financeUser.id,
+          },
           approvedProfileStatus: "active",
           approvedProfileVersion: 2,
           canRead: true,
@@ -1077,6 +1136,37 @@ describe.sequential("assistant setup service", () => {
     await expect(
       service.listAttentionItems(userId, { domain: "mail", limit: 50, status: "open" }),
     ).resolves.toEqual([expect.objectContaining({ id: item.id, kind: "follow_up" })]);
+    await database.db.insert(attentionItems).values(
+      Array.from({ length: 101 }, (_, index) => ({
+        userId,
+        domain: "mail" as const,
+        kind: "follow_up" as const,
+        importance: "normal" as const,
+        title: `Newer item ${index}`,
+        summary: "Another item.",
+        createdAt: new Date("2099-01-01"),
+      })),
+    );
+    await expect(
+      service.listAttentionItems(userId, { domain: "mail", id: item.id, limit: 1, status: "open" }),
+    ).resolves.toEqual([expect.objectContaining({ id: item.id })]);
+    await expect(
+      service.listAttentionItems(crypto.randomUUID(), {
+        domain: "mail",
+        id: item.id,
+        limit: 1,
+        status: "open",
+      }),
+    ).resolves.toEqual([]);
+    await database.db
+      .delete(attentionItems)
+      .where(
+        and(
+          eq(attentionItems.userId, userId),
+          eq(attentionItems.createdAt, new Date("2099-01-01")),
+        ),
+      );
+
     await expect(
       service.updateAttentionItem(
         "mail",

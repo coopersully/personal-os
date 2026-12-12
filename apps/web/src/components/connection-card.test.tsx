@@ -7,21 +7,19 @@ import { ConnectionCard } from "./connection-card";
 
 describe("ConnectionCard", () => {
   const requiredProps = {
-    identity: <span>EX</span>,
+    account: { label: "Example", provider: "google", email: "person@example.com" },
     state: "ready" as const,
     status: <span>Connected</span>,
-    subtitle: "person@example.com",
     summary: "Ready to sync",
-    title: "Example",
   };
 
-  it("omits the footer when no capability or action slots are provided", () => {
+  it("renders connection identity and health without optional slots", () => {
     const { container } = render(<ConnectionCard {...requiredProps} />);
     expect(screen.getByRole("article")).toHaveAttribute("data-state", "ready");
     expect(container.querySelector(".connection-card__footer")).toBeNull();
   });
 
-  it("renders both optional footer slots", () => {
+  it("renders capabilities and header actions", () => {
     render(
       <ConnectionCard
         {...requiredProps}

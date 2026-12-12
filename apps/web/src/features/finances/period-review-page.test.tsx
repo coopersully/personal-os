@@ -1,3 +1,4 @@
+import { type Action, toast } from "sonner";
 // @vitest-environment jsdom
 import "@testing-library/jest-dom/vitest";
 import type { FinancePeriodReview } from "@personal-os/domain";
@@ -10,7 +11,6 @@ import { FinancePeriodReviewPage } from "./period-review-page.js";
 const api = vi.hoisted(() => ({
   getFinancePeriodReview: vi.fn(),
   maintainFinances: vi.fn(),
-  startFinanceMaintenance: vi.fn(),
 }));
 vi.mock("../../api.js", () => ({
   api,
@@ -136,7 +136,6 @@ describe("Saved Finance period review", () => {
       "/finances/review",
     );
     expect(api.maintainFinances).not.toHaveBeenCalled();
-    expect(api.startFinanceMaintenance).not.toHaveBeenCalled();
   });
 
   it("shows a completed review's recorded empty recommendations and closed evidence", async () => {
@@ -163,9 +162,7 @@ describe("Saved Finance period review", () => {
       new Error("Historical review is temporarily unavailable"),
     );
     mount();
-    expect(await screen.findByRole("alert")).toHaveTextContent(
-      "Historical review is temporarily unavailable",
-    );
+    expect(await screen.findByText("Couldn’t load this material.")).toBeVisible();
     expect(screen.queryByText("2026-08-01 – 2026-08-31")).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Retry" }));
     expect(await screen.findByText("2026-08-01 – 2026-08-31")).toBeVisible();
@@ -174,3 +171,38 @@ describe("Saved Finance period review", () => {
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 });
+
+it("retains a saved review during failed refresh and discloses missing recommendation evidence", async () => {
+  const saved = {
+    ...review,
+    recommendations: [
+      { ...review.recommendations[0], evidence: [], assumptions: [], tradeoffs: [] },
+    ],
+  };
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  client.setQueryData(["finance-period-review", reviewId], saved);
+  api.getFinancePeriodReview
+    .mockRejectedValueOnce(new Error("private refresh failure"))
+    .mockResolvedValue(saved);
+  render(
+    <QueryClientProvider client={client}>
+      <MemoryRouter>
+        <FinancePeriodReviewPage id={reviewId} />
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+  await waitFor(() => expect(toast.error).toHaveBeenCalled());
+  expect(screen.queryByText(/Showing the last available update/)).not.toBeInTheDocument();
+  expect(screen.getByText("2026-08-01 – 2026-08-31")).toBeVisible();
+  expect(screen.getByText("Evidence: No evidence recorded.")).toBeVisible();
+  expect(screen.getByText("Assumptions: None recorded.")).toBeVisible();
+  expect(screen.getByText("Tradeoffs: None recorded.")).toBeVisible();
+  const retryAction = vi.mocked(toast.error).mock.calls.at(-1)?.[1]?.action as Action;
+  retryAction.onClick({} as Parameters<Action["onClick"]>[0]);
+  await waitFor(() =>
+    expect(screen.queryByText(/Showing the last available update/)).not.toBeInTheDocument(),
+  );
+  expect(api.getFinancePeriodReview).toHaveBeenCalledTimes(2);
+});
+
+vi.spyOn(toast, "error");

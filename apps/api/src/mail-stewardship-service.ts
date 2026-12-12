@@ -46,6 +46,7 @@ import { AppError } from "./errors.js";
 import { assessMail, type MailAssessment, type MailAssessmentSnapshot } from "./mail-assessment.js";
 import { MAIL_PLAYBOOK } from "./mail-playbook.js";
 import type { Principal } from "./types.js";
+import { requireWorkspaceExecution } from "./workspace-execution.js";
 
 type MutationContext = { principal: Principal; requestId: string };
 type Options = { db: Database; now: () => Date };
@@ -609,6 +610,7 @@ export function createMailStewardshipService({ db, now }: Options) {
           .orderBy(asc(mailStewardshipQuestions.createdAt)),
       ]);
       return {
+        ...(thread.agentSeenAt && { agentSeenAt: thread.agentSeenAt.toISOString() }),
         disposition: dispositions[0] ? serializeDisposition(dispositions[0]) : null,
         obligations: obligations.map(serializeObligation),
         questions: questions.map(serializeQuestion),
@@ -676,6 +678,7 @@ export function createMailStewardshipService({ db, now }: Options) {
             ...context,
           }),
         );
+        await requireWorkspaceExecution(tx, context.principal, "mail", now());
         return row;
       });
       return serializeObligation(created);
@@ -729,6 +732,7 @@ export function createMailStewardshipService({ db, now }: Options) {
             ...context,
           }),
         );
+        await requireWorkspaceExecution(tx, context.principal, "mail", now());
         return row;
       });
       return serializeObligation(updated);
@@ -795,6 +799,7 @@ export function createMailStewardshipService({ db, now }: Options) {
             ...context,
           }),
         );
+        await requireWorkspaceExecution(tx, context.principal, "mail", now());
         return row;
       });
       return serializeDisposition(created);
@@ -955,6 +960,7 @@ export function createMailStewardshipService({ db, now }: Options) {
             }),
           );
         }
+        await requireWorkspaceExecution(tx, context.principal, "mail", now());
         return row;
       });
       return serializeQuestion(answered);
@@ -1183,6 +1189,7 @@ export function createMailStewardshipService({ db, now }: Options) {
             ...context,
           }),
         );
+        await requireWorkspaceExecution(tx, context.principal, "mail", now());
         return row;
       });
       return serializeFeedback(created);
@@ -1434,6 +1441,17 @@ export function createMailStewardshipService({ db, now }: Options) {
         return created;
       });
       return serializeReview(row);
+    },
+
+    async getQuestion(userId: string, id: string): Promise<MailStewardshipQuestion> {
+      const [question] = await db
+        .select()
+        .from(mailStewardshipQuestions)
+        .where(
+          and(eq(mailStewardshipQuestions.id, id), eq(mailStewardshipQuestions.userId, userId)),
+        );
+      if (!question) throw new AppError("not_found", "The Mail question was not found.");
+      return serializeQuestion(question);
     },
 
     async getReview(userId: string, id: string): Promise<MailReview> {

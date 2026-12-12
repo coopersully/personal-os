@@ -2,15 +2,16 @@ import { createHash } from "node:crypto";
 import {
   type Database,
   domainProfileApprovals,
+  executionPolicySettings,
   financeAccounts,
   financeAgentActionReviews,
-  financeAutomationSettings,
   financeBudgetPlans,
   financeBudgets,
   financeCategoryRules,
   financeIncomeStreams,
   financePeriodReviews,
   financeProfiles,
+  financeProfileVersions,
   financeProviderItems,
   financeRecurringObligations,
   financeReimbursementMatches,
@@ -30,11 +31,16 @@ import {
   financeQuestionSchema,
   financeStatusSchema,
   type MaintenanceScope,
+  projectFinanceInstitutionBranding,
 } from "@personal-os/domain";
 import { and, desc, eq, gte, inArray, or } from "drizzle-orm";
 import type { createAssistantService } from "./assistant-service.js";
 import { AppError } from "./errors.js";
 import { summarizeFinanceAccounts } from "./finance/account-semantics.js";
+import { projectFinanceActionQuestion } from "./finance/action-question-projection.js";
+import { readFinanceAttentionSnapshot } from "./finance/attention-read.js";
+import { budgetPlanningDate, readBudgetPlanContext } from "./finance/budget-plan-projection.js";
+import { findUnverifiedLegacyFinanceEffects } from "./finance/legacy-maintenance-evidence.js";
 import {
   activeAllocationsByTransaction,
   excludedReimbursementCentsByAllocation,
@@ -47,6 +53,7 @@ import { reliableMonthlyCapacity, reliableMonthlyIncome } from "./finance-planni
 import { selectPlausibleReimbursementCredits } from "./finance-reimbursement-candidates.js";
 import { deriveReimbursementStatus } from "./finance-reimbursement-service.js";
 import type { createFinanceService } from "./finance-service.js";
+import { serializeGoal, serializeMotive } from "./goal-serializers.js";
 import type { createGoalsService } from "./goals-service.js";
 import type { WorkspaceMaintenanceService } from "./workspace-maintenance-service.js";
 
@@ -63,6 +70,7 @@ const openRunStatuses = [
   "queued",
   "running",
   "awaiting_approval",
+  "awaiting_agent_challenge",
   "blocked",
   "failed_recoverable",
 ] as const;
@@ -153,6 +161,8 @@ function serializeAccount(
   row: typeof financeAccounts.$inferSelect,
   source?: SynchronizationSource,
   sourceSynchronization?: ReturnType<typeof synchronization>,
+  branding?: FinanceAccount["institutionBranding"],
+  includeArtwork = false,
 ): FinanceAccount {
   const synchronizationSource = source ?? row;
   const legacyPlaid = row.provider === "plaid" && row.providerItemRecordId === null;
@@ -163,6 +173,8 @@ function serializeAccount(
     id: row.id,
     includeInPlanning: row.includeInPlanning,
     institution: row.institution,
+    accountMask: row.providerAccountMask,
+    institutionBranding: projectFinanceInstitutionBranding(branding, includeArtwork),
     kind: row.kind,
     kindSource: row.kindSource,
     lastSyncedAt: legacyPlaid ? null : iso(synchronizationSource.lastSyncedAt),
@@ -188,7 +200,7 @@ export function nextMonth(month: string): string {
 export function transactionIsInScope(
   row: typeof financeTransactions.$inferSelect,
   scope: MaintenanceScope,
-  defaultMonth: string,
+  _defaultMonth: string,
   targetReviewTransactionId: string | null,
 ): boolean {
   if (scope.type === "window") {
@@ -200,40 +212,13 @@ export function transactionIsInScope(
     if (scope.entityType === "finance_review_case") return row.id === targetReviewTransactionId;
     return false;
   }
-  return (
-    row.transactionDate >= `${defaultMonth}-01` &&
-    row.transactionDate < `${nextMonth(defaultMonth)}-01`
-  );
+  return true;
 }
 
 export function latestProfile(rows: Array<typeof financeProfiles.$inferSelect>, date: string) {
   return rows
     .filter((row) => row.effectiveDate <= date)
     .toSorted((left, right) => right.effectiveDate.localeCompare(left.effectiveDate))[0];
-}
-
-function serializeGoal(row: typeof goalRows.$inferSelect) {
-  return {
-    createdAt: row.createdAt.toISOString(),
-    description: row.description,
-    id: row.id,
-    progress: row.progress,
-    status: row.status,
-    targetDate: row.targetDate,
-    title: row.title,
-    updatedAt: row.updatedAt.toISOString(),
-  };
-}
-
-function serializeMotive(row: typeof motiveRows.$inferSelect) {
-  return {
-    createdAt: row.createdAt.toISOString(),
-    detail: row.detail,
-    id: row.id,
-    isActive: row.isActive,
-    title: row.title,
-    updatedAt: row.updatedAt.toISOString(),
-  };
 }
 
 function questionId(code: string) {
@@ -258,14 +243,17 @@ export function createFinanceStatusService({ db, now }: Options) {
       userId: string,
       scope: MaintenanceScope,
       executor?: Parameters<Parameters<Database["transaction"]>[0]>[0],
+      includeArtwork = false,
     ): Promise<FinanceStatus> {
       const asOfDate = now();
       const asOf = asOfDate.toISOString();
-      const currentMonth = asOf.slice(0, 7);
+
       if (scope.type === "target" && !isFinanceTargetType(scope.entityType)) {
         throw new AppError("invalid_request", "The Finance target type is not supported.");
       }
       const read = async (tx: Parameters<Parameters<Database["transaction"]>[0]>[0]) => {
+        const planContext = await readBudgetPlanContext(tx, userId, asOfDate);
+        const currentMonth = planContext.month;
         const accounts = await tx
           .select()
           .from(financeAccounts)
@@ -298,9 +286,9 @@ export function createFinanceStatusService({ db, now }: Options) {
           .orderBy(desc(financeBudgetPlans.updatedAt), desc(financeBudgetPlans.version))
           .limit(1);
         const [automationSettings] = await tx
-          .select({ reviewBypassEnabled: financeAutomationSettings.reviewBypassEnabled })
-          .from(financeAutomationSettings)
-          .where(eq(financeAutomationSettings.userId, userId))
+          .select({ reviewBypassEnabled: executionPolicySettings.reviewBypassEnabled })
+          .from(executionPolicySettings)
+          .where(eq(executionPolicySettings.userId, userId))
           .limit(1);
         const incomeStreams = await tx
           .select()
@@ -367,10 +355,15 @@ export function createFinanceStatusService({ db, now }: Options) {
           .where(
             and(
               eq(financeTransactions.userId, userId),
-              or(
-                gte(financeTransactions.transactionDate, lowerBound),
-                inArray(financeTransactions.id, explicitlyRequiredTransactionIds),
-              ),
+              scope.type === "all_outstanding"
+                ? undefined
+                : or(
+                    gte(financeTransactions.transactionDate, lowerBound),
+                    inArray(financeTransactions.id, explicitlyRequiredTransactionIds),
+                    scope.type === "target" && scope.entityType === "finance_account"
+                      ? eq(financeTransactions.accountId, scope.id)
+                      : undefined,
+                  ),
             ),
           )
           .orderBy(financeTransactions.transactionDate, financeTransactions.id);
@@ -465,6 +458,12 @@ export function createFinanceStatusService({ db, now }: Options) {
           .select()
           .from(financeProfiles)
           .where(eq(financeProfiles.userId, userId));
+        const [canonicalProfile] = await tx
+          .select()
+          .from(financeProfileVersions)
+          .where(eq(financeProfileVersions.userId, userId))
+          .orderBy(desc(financeProfileVersions.version))
+          .limit(1);
         const approvals = await tx
           .select()
           .from(domainProfileApprovals)
@@ -540,8 +539,11 @@ export function createFinanceStatusService({ db, now }: Options) {
         ) {
           throw new AppError("not_found", "The Finance target was not found.");
         }
-        const currentTransactions = transactions.filter((row) =>
-          transactionIsInScope(row, { type: "all_outstanding" }, currentMonth, null),
+        // Backlog coverage is independent of the current accounting month.
+        const currentTransactions = transactions.filter(
+          (row) =>
+            row.transactionDate >= currentMonthStart &&
+            row.transactionDate < `${nextMonth(currentMonth)}-01`,
         );
         const scopedTransactions = transactions.filter((row) =>
           transactionIsInScope(row, scope, currentMonth, targetReview?.transactionId ?? null),
@@ -580,21 +582,41 @@ export function createFinanceStatusService({ db, now }: Options) {
             0,
           ) / 100;
         const activeProfile = latestProfile(profiles, asOf.slice(0, 10));
-        const statedMonthlyIncome =
-          activeProfile?.grossAnnualIncome != null ? activeProfile.grossAnnualIncome / 1200 : null;
+        const incomeProfile = canonicalProfile ?? activeProfile;
+        const householdSize = canonicalProfile
+          ? canonicalProfile.householdSize
+          : activeProfile?.householdSize;
+        // An explicit canonical null must never resurrect stale legacy income.
+        const statedMonthlyIncome = canonicalProfile
+          ? canonicalProfile.expectedMonthlyTakeHome === null
+            ? null
+            : canonicalProfile.expectedMonthlyTakeHome / 100
+          : activeProfile?.grossAnnualIncome != null
+            ? activeProfile.grossAnnualIncome / 1200
+            : null;
         const observedIncome = incomeObserved > 0 ? incomeObserved : null;
-        const budgetTotal =
+        const categoryLimitTotal =
           budgets.length > 0 ? budgets.reduce((sum, row) => sum + row.limit, 0) / 100 : null;
-        const selectedDay = asOfDate.getUTCDate();
+        // Only spending allocations are comparable to forecast spending. Savings and buffers
+        // never become category limits; legacy limits remain separately disclosed.
+        const budgetTotal = planContext.current?.spendingTotal ?? null;
+        const selectedDay = Number(budgetPlanningDate(asOfDate, planContext.timezone).slice(8, 10));
         const daysInMonth = new Date(
           Date.UTC(Number(currentMonth.slice(0, 4)), Number(currentMonth.slice(5, 7)), 0),
         ).getUTCDate();
         const reliableIncomeInput = {
-          expectedNetPay:
-            activeProfile?.expectedNetPay == null ? null : activeProfile.expectedNetPay / 100,
-          expectedNetPayFrequency: activeProfile?.payFrequency ?? null,
+          expectedNetPay: canonicalProfile
+            ? statedMonthlyIncome
+            : activeProfile?.expectedNetPay == null
+              ? null
+              : activeProfile.expectedNetPay / 100,
+          expectedNetPayFrequency: canonicalProfile
+            ? "monthly"
+            : (activeProfile?.payFrequency ?? null),
           grossAnnualIncome:
-            activeProfile?.grossAnnualIncome == null ? null : activeProfile.grossAnnualIncome / 100,
+            canonicalProfile || activeProfile?.grossAnnualIncome == null
+              ? null
+              : activeProfile.grossAnnualIncome / 100,
           observedMonthlyIncome: observedIncome,
           observedIncomeWindow: {
             complete: selectedDay === daysInMonth,
@@ -641,6 +663,10 @@ export function createFinanceStatusService({ db, now }: Options) {
             account.providerItemRecordId
               ? providerItemSynchronizationById.get(account.providerItemRecordId)
               : effectiveSynchronization(account, asOfDate, account.provider === "manual"),
+            account.providerItemRecordId
+              ? providerItemById.get(account.providerItemRecordId)?.institutionBranding
+              : null,
+            includeArtwork,
           ),
         );
         const planningAccountTotals = summarizeFinanceAccounts(serializedAccounts).totals;
@@ -748,20 +774,39 @@ export function createFinanceStatusService({ db, now }: Options) {
               : currentCount > 0
                 ? "partial"
                 : "stale";
-        const blockers = blockedSources.map((source) => ({
+        const legacyEffects = await findUnverifiedLegacyFinanceEffects(tx, userId, scope);
+        const firstLegacyEffect = legacyEffects[0];
+        const blockers: FinanceStatus["freshness"]["blockers"] = blockedSources.map((source) => ({
           code: source.synchronization.failureCode ?? "finance_account_blocked",
           message: source.synchronization.message ?? "A Finance account is blocked.",
           recovery: source.synchronization.recovery,
         }));
+        for (const code of [
+          "legacy_maintenance_unverified",
+          "finance_maintenance_evidence_missing",
+        ] as const) {
+          const effects = legacyEffects.filter((effect) => effect.code === code);
+          const first = effects[0];
+          if (!first) continue;
+          blockers.push({
+            code,
+            message: `${effects.length} Finance effect(s) ${code === "finance_maintenance_evidence_missing" ? "have unresolved maintenance provenance" : "still need an explicit financial decision"}. Review transaction ${first.transactionIds[0]}.`,
+            recovery: `${first.repair.label}: ${first.repair.href}. Notes and clarifications do not verify this financial change.`,
+          });
+        }
         const byReason: Record<string, number> = {};
         for (const review of scopedReviews)
           byReason[review.reason] = (byReason[review.reason] ?? 0) + 1;
-        const needsFirstBudgetFacts = latestBudgetPlan === undefined && budgets.length === 0;
+        const needsFirstBudgetFacts =
+          latestBudgetPlan === undefined &&
+          !planContext.current &&
+          !planContext.previous &&
+          !planContext.upcoming;
         const missingFacts = needsFirstBudgetFacts
           ? [
               ...(monthlyIncome === null ? ["reliable_monthly_income"] : []),
               ...(activeProfile?.monthlyHousingCost == null ? ["monthly_housing_cost"] : []),
-              ...(activeProfile?.householdSize == null ? ["household_size"] : []),
+              ...(householdSize == null ? ["household_size"] : []),
               ...(recurringObligations.length === 0 ? ["recurring_obligations"] : []),
               ...(!hasStatedGoalPriority ? ["goal_priority"] : []),
             ]
@@ -785,7 +830,7 @@ export function createFinanceStatusService({ db, now }: Options) {
                 ),
               ]
             : []),
-          ...(needsFirstBudgetFacts && activeProfile?.householdSize == null
+          ...(needsFirstBudgetFacts && householdSize == null
             ? [
                 planningQuestion(
                   "household_size",
@@ -815,14 +860,18 @@ export function createFinanceStatusService({ db, now }: Options) {
         ];
         const questions = [
           ...planningQuestions,
-          ...actionQuestions.flatMap((row) => {
-            const payload = row.privatePayload as { question: unknown };
-            const parsed = financeQuestionSchema.safeParse({
-              ...(payload.question as Record<string, unknown>),
-              id: row.id,
-            });
-            return parsed.success ? [parsed.data] : [];
-          }),
+          ...(
+            await Promise.all(
+              actionQuestions.map(async (row) => {
+                const payload = row.privatePayload as { question: unknown };
+                const parsed = financeQuestionSchema.safeParse({
+                  ...(payload.question as object),
+                  id: row.id,
+                });
+                return parsed.success ? [await projectFinanceActionQuestion(tx, row)] : [];
+              }),
+            )
+          ).flat(),
         ];
         const latestRun = maintenanceRuns[0];
         const activeRun =
@@ -839,11 +888,15 @@ export function createFinanceStatusService({ db, now }: Options) {
             : null;
         const rulebookInput = {
           accountRoles: { available: false, revisions: [] },
-          activeBudgets: budgets.map((row) => ({
-            id: row.id,
-            month: row.month,
-            updatedAt: row.updatedAt.toISOString(),
-          })),
+          activeBudgets: planContext.current
+            ? [
+                {
+                  id: planContext.current.id,
+                  month: planContext.current.effectiveFrom,
+                  updatedAt: planContext.current.approvedAt,
+                },
+              ]
+            : [],
           activeGoals: goals.map((row) => ({
             id: row.id,
             revision: row.updatedAt.toISOString(),
@@ -882,6 +935,7 @@ export function createFinanceStatusService({ db, now }: Options) {
             row.direction,
           ].join(":");
           return (
+            row.needsReview ||
             row.pending ||
             row.reconciliationStatus === "candidate" ||
             (possibleDuplicateKeys.get(duplicateKey) ?? 0) > 1 ||
@@ -894,20 +948,26 @@ export function createFinanceStatusService({ db, now }: Options) {
           .map((row) => row.transactionDate)
           .toSorted()[0];
         const reconciledThrough =
-          scopedTransactions
-            .filter(
-              (row) =>
-                !unresolvedTransactions.some((unresolved) => unresolved.id === row.id) &&
-                (earliestUnresolvedDate === undefined ||
-                  row.transactionDate < earliestUnresolvedDate),
-            )
-            .at(-1)?.transactionDate ?? null;
+          legacyEffects.length > 0
+            ? null
+            : (scopedTransactions
+                .filter(
+                  (row) =>
+                    !unresolvedTransactions.some((unresolved) => unresolved.id === row.id) &&
+                    (earliestUnresolvedDate === undefined ||
+                      row.transactionDate < earliestUnresolvedDate),
+                )
+                .at(-1)?.transactionDate ?? null);
         const oldestOutstandingAt = outstandingReviews[0]?.createdAt.toISOString() ?? null;
         const work = {
-          actionable: scopedReviews.length,
+          // Review rows are separate obligations; add flags without a corresponding row.
+          actionable:
+            scopedReviews.length +
+            scopedTransactions.filter((row) => row.needsReview && !reviewTransactionIds.has(row.id))
+              .length,
           awaitingApproval: latestRun?.status === "awaiting_approval" ? 1 : 0,
           awaitingInput: questions.length,
-          blocked: blockedCount + (latestRun?.status === "blocked" ? 1 : 0),
+          blocked: blockedCount + legacyEffects.length + (latestRun?.status === "blocked" ? 1 : 0),
           oldestOutstandingAt,
         };
         const evidenceCurrent = freshnessState === "current";
@@ -954,18 +1014,18 @@ export function createFinanceStatusService({ db, now }: Options) {
               ? activeProfile.monthlyHousingCost / 100
               : null;
         const statedIncomeEvidence = {
-          asOf: activeProfile?.updatedAt.toISOString() ?? null,
+          asOf: incomeProfile?.updatedAt.toISOString() ?? null,
           basis: statedMonthlyIncome === null ? "missing" : "user_stated",
           confidence: statedMonthlyIncome === null ? null : "high",
           sourceRefs:
-            activeProfile === undefined
+            incomeProfile === undefined
               ? []
               : [
                   {
                     accountId: null,
                     provider: "local" as const,
-                    remoteId: activeProfile.id,
-                    revision: activeProfile.updatedAt.toISOString(),
+                    remoteId: incomeProfile.id,
+                    revision: incomeProfile.updatedAt.toISOString(),
                     sourceType: "local" as const,
                   },
                 ],
@@ -1002,8 +1062,9 @@ export function createFinanceStatusService({ db, now }: Options) {
             cadence: item.cadence,
           })),
         });
-        const recommendedNextOperation =
-          blockers.length > 0
+        const recommendedNextOperation = firstLegacyEffect
+          ? firstLegacyEffect.repair
+          : blockers.length > 0
             ? {
                 href: "/finances/accounts",
                 label: "Reconnect Finance account",
@@ -1021,6 +1082,7 @@ export function createFinanceStatusService({ db, now }: Options) {
                   operation: "maintain_finances",
                 };
         return financeStatusSchema.parse({
+          attention: await readFinanceAttentionSnapshot(db, userId, asOfDate, tx),
           activeRun,
           asOf,
           details: {
@@ -1042,7 +1104,9 @@ export function createFinanceStatusService({ db, now }: Options) {
             activeGoals: goals.map(serializeGoal),
             activeMotives: motives.map(serializeMotive),
             budget: {
-              approved: budgets.length > 0,
+              approved: planContext.current !== null,
+              planContext,
+              categoryLimitTotal: evidenceCurrent ? categoryLimitTotal : null,
               month: currentMonth,
               total: evidenceCurrent ? budgetTotal : null,
             },
@@ -1061,7 +1125,10 @@ export function createFinanceStatusService({ db, now }: Options) {
               ).length,
               possibleDuplicates: [...possibleDuplicateKeys.values()].filter((count) => count > 1)
                 .length,
-              ready: scopedReviews.length === 0 && unresolvedTransactions.length === 0,
+              ready:
+                legacyEffects.length === 0 &&
+                scopedReviews.length === 0 &&
+                unresolvedTransactions.length === 0,
               reconciledThrough,
               unansweredExceptions: scopedReviews.length,
               uncategorized: scopedTransactions.filter(
@@ -1153,7 +1220,17 @@ export function createFinanceStatusService({ db, now }: Options) {
               unmatchedCredits,
             },
             reviewMode: { reviewBypassEnabled: automationSettings?.reviewBypassEnabled ?? false },
-            review: { byReason, total: scopedReviews.length },
+            review: {
+              byReason,
+              total: scopedReviews.length,
+              coverage: {
+                scope,
+                complete: true,
+                flaggedTransactions: scopedTransactions.filter((row) => row.needsReview).length,
+                outstandingReviewRows: scopedReviews.length,
+                transactionsWithOutstandingReviews: reviewTransactionIds.size,
+              },
+            },
             rulebookVersion,
             wealth: {
               cash,

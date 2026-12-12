@@ -4,11 +4,14 @@ import {
   createDatabaseClient,
   type DatabaseClient,
   migrateDatabase,
+  textInboundClaims,
   textingConnections,
+  textingConsentEvents,
   textingVerificationChallenges,
   textMessages,
   users,
 } from "@personal-os/database";
+import { type StartTextingVerificationInput, textingConsentVersion } from "@personal-os/domain";
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import { eq } from "drizzle-orm";
 import { AppError } from "./errors.js";
@@ -32,7 +35,11 @@ describe.sequential("texting service", () => {
       code === "123456" ? "approved" : code === "000000" ? "failed" : "pending",
     ),
     getMessageOccurredAt: vi.fn(async () => current),
-    sendMessage: vi.fn(async () => ({ sid: `SM${crypto.randomUUID()}`, status: "queued" })),
+    sendMessage: vi.fn(async () => ({
+      sid: `SM${crypto.randomUUID()}`,
+      status: "queued",
+      dateCreated: current,
+    })),
     startVerification: vi.fn(async () => ({ sid: `VE${crypto.randomUUID()}`, status: "pending" })),
     validateWebhook: vi.fn(() => true),
   };
@@ -64,6 +71,295 @@ describe.sequential("texting service", () => {
     await container.stop();
   });
 
+  it("fences missing ownership, duplicate replies, and webhook races before side effects", async () => {
+    const ownerId = crypto.randomUUID();
+    await database.db.insert(users).values({
+      id: ownerId,
+      displayName: "Boundary fixture",
+      email: `${ownerId}@example.com`,
+      passwordHash: "unused",
+    });
+    const provider: TwilioConnector = {
+      ...twilio,
+      startVerification: async () => ({ sid: "VEboundary", status: "pending" }),
+      checkVerification: async () => "approved",
+      getMessageOccurredAt: vi.fn(async () => current),
+      sendMessage: vi.fn(),
+    };
+    const options = {
+      apiBaseUrl: "https://api.example.com",
+      db: database.db,
+      enabled: true,
+      encryptionKey,
+      senderPhoneNumber: "+18885550100",
+      twilio: provider,
+      now: () => current,
+    };
+    const service = createTextingService(options);
+    const owner = { ...principal, userId: ownerId };
+    for (const cursor of ["aroundCursor", "beforeCursor", "afterCursor"] as const)
+      await expect(
+        service.conversation(owner, "UTC", { limit: 50, [cursor]: crypto.randomUUID() }),
+      ).rejects.toMatchObject({ code: "invalid_request" });
+    const prepare = vi.fn();
+    await expect(service.sendNotification(crypto.randomUUID(), prepare)).rejects.toMatchObject({
+      code: "not_found",
+    });
+    expect(prepare).not.toHaveBeenCalled();
+    const challenge = await service.startVerification(ownerId, {
+      consentAccepted: true,
+      consentVersion: textingConsentVersion,
+      country: "US",
+      phoneNumber: "+12125550777",
+    });
+    await service.checkVerification(ownerId, challenge.id, "123456");
+    await expect(service.disconnect(ownerId, principal)).rejects.toMatchObject({
+      code: "forbidden",
+    });
+    expect((await service.getConnection(ownerId)).state).toBe("active");
+    await service.inbound({
+      From: "+12125550777",
+      To: "+18885550199",
+      MessageSid: "SMwrong-destination",
+      Body: "Do not route",
+    });
+    expect((await service.conversation(owner, "UTC", { limit: 50 })).messages).toEqual([]);
+    await service.inbound({
+      From: "+12125550777",
+      MessageSid: "SMboundary-message",
+      Body: "Hello",
+    });
+    const before = await service.conversation(owner, "UTC", { limit: 50 });
+    const target = before.messages[0];
+    if (!target || !before.conversationReceipt) throw new Error("Expected inbound evidence");
+    await expect(
+      service.send(owner, "UTC", {
+        body: "Duplicate reference",
+        contentKind: "concise",
+        conversationReceipt: before.conversationReceipt,
+        replyToMessageIds: [target.id, target.id],
+      }),
+    ).rejects.toMatchObject({ code: "invalid_request" });
+    expect(provider.sendMessage).not.toHaveBeenCalled();
+    await service.updateStatus({
+      MessageSid: "SMunknown-delivery",
+      MessageStatus: "delivered",
+      NumSegments: "1",
+    });
+    expect((await service.conversation(owner, "UTC", { limit: 50 })).messages).toEqual(
+      before.messages,
+    );
+    const disabled = createTextingService({
+      db: database.db,
+      enabled: true,
+      apiBaseUrl: "https://api.example.com",
+      encryptionKey,
+      senderPhoneNumber: "+18885550100",
+    });
+    await expect(
+      disabled.inbound({ From: "+12125550777", MessageSid: "SMno-provider" }),
+    ).rejects.toMatchObject({ code: "service_unavailable" });
+    vi.mocked(provider.getMessageOccurredAt).mockImplementationOnce(async () => {
+      await service.disconnect(ownerId);
+      return current;
+    });
+    await service.inbound({
+      From: "+12125550777",
+      MessageSid: "SMdisconnect-race",
+      Body: "Arrives during disconnect",
+    });
+    const after = await service.conversation(owner, "UTC", { limit: 50 });
+    expect(after.connection.state).toBe("disconnected");
+    expect(after.messages).toEqual(before.messages);
+  });
+
+  it("loads an old anchor with bounded neighbors and rejects foreign or missing anchors", async () => {
+    const ownerId = crypto.randomUUID();
+    await database.db.insert(users).values({
+      id: ownerId,
+      displayName: "Anchor owner",
+      email: `${ownerId}@example.com`,
+      passwordHash: "unused",
+    });
+    const service = createTextingService({
+      apiBaseUrl: "https://api.example.com",
+      db: database.db,
+      enabled: true,
+      encryptionKey,
+      senderPhoneNumber: "+18885550100",
+      twilio,
+    });
+    const challenge = await service.startVerification(ownerId, {
+      consentAccepted: true,
+      consentVersion: textingConsentVersion,
+      country: "US",
+      phoneNumber: "+12125550999",
+    });
+    await service.checkVerification(ownerId, challenge.id, "123456");
+    const connection = await database.db.query.textingConnections.findFirst({
+      where: eq(textingConnections.userId, ownerId),
+    });
+    if (!connection) throw new Error("Expected verified connection");
+    const ids = Array.from({ length: 120 }, () => crypto.randomUUID());
+    await database.db.insert(textMessages).values(
+      ids.map((id, index) => ({
+        id,
+        body: `Anchor fixture ${index}`,
+        connectionId: connection.id,
+        direction: "inbound" as const,
+        occurredAt: new Date(current.getTime() + index * 1000),
+        occurredAtSource: "nohmi" as const,
+        status: "unknown" as const,
+        userId: ownerId,
+        workspaces: ["tasks" as const],
+      })),
+    );
+    const owner = { ...principal, userId: ownerId };
+    const latest = await service.conversation(owner, "UTC", { limit: 50 });
+    expect(latest.messages.some((message) => message.id === ids[30])).toBe(false);
+    const around = await service.conversation(owner, "UTC", { limit: 50, aroundCursor: ids[30] });
+    expect(around.messages.map((message) => message.id)).toEqual(ids.slice(6, 56));
+    expect(around).toMatchObject({
+      conversationReceipt: null,
+      hasEarlierMessages: true,
+      earlierCursor: ids[6],
+      newerCursor: ids[55],
+    });
+    const newest = await service.conversation(owner, "UTC", { limit: 50, aroundCursor: ids[119] });
+    expect(newest.messages.at(-1)?.id).toBe(ids[119]);
+    expect(newest.newerCursor).toBeNull();
+    const single = await service.conversation(owner, "UTC", { limit: 1, aroundCursor: ids[30] });
+    expect(single.messages.map((message) => message.id)).toEqual([ids[30]]);
+    await expect(
+      service.conversation(owner, "UTC", { limit: 50, aroundCursor: ids[30], workspace: "mail" }),
+    ).rejects.toMatchObject({ code: "invalid_request" });
+    await expect(
+      service.conversation(owner, "UTC", { limit: 50, aroundCursor: crypto.randomUUID() }),
+    ).rejects.toMatchObject({ code: "invalid_request" });
+    // A second verified owner cannot retrieve the first owner's anchor.
+    const otherId = crypto.randomUUID();
+    await database.db.insert(users).values({
+      id: otherId,
+      displayName: "Other anchor owner",
+      email: `${otherId}@example.com`,
+      passwordHash: "unused",
+    });
+    const otherChallenge = await service.startVerification(otherId, {
+      consentAccepted: true,
+      consentVersion: textingConsentVersion,
+      country: "US",
+      phoneNumber: "+12125550888",
+    });
+    await service.checkVerification(otherId, otherChallenge.id, "123456");
+    await expect(
+      service.conversation({ ...principal, userId: otherId }, "UTC", {
+        limit: 50,
+        aroundCursor: ids[30],
+      }),
+    ).rejects.toMatchObject({ code: "invalid_request" });
+  });
+
+  it.each([
+    undefined,
+    "2026-09-12",
+  ])("rejects stale consent %s before persistence or provider handoff", async (consentVersion) => {
+    const service = createTextingService({
+      apiBaseUrl: "https://api.example.com",
+      db: database.db,
+      enabled: true,
+      encryptionKey,
+      senderPhoneNumber: "+18885550100",
+      twilio,
+    });
+    const before = await database.db.select().from(textingVerificationChallenges);
+    const providerCalls = vi.mocked(twilio.startVerification).mock.calls.length;
+    await expect(
+      service.startVerification(userId, {
+        consentAccepted: true,
+        consentVersion,
+        country: "US",
+        phoneNumber: "+12125550123",
+      } as unknown as StartTextingVerificationInput),
+    ).rejects.toMatchObject({ code: "invalid_request" });
+    expect(vi.mocked(twilio.startVerification).mock.calls.length).toBe(providerCalls);
+    expect(await database.db.select().from(textingVerificationChallenges)).toEqual(before);
+  });
+
+  it.each([
+    false,
+    true,
+  ])("does not activate a superseded challenge with existing connection %s", async (hasConnection) => {
+    const person = crypto.randomUUID();
+    await database.db.insert(users).values({
+      id: person,
+      displayName: "Race fixture",
+      email: `${person}@example.com`,
+      passwordHash: "unused",
+    });
+    const service = createTextingService({
+      apiBaseUrl: "https://api.example.com",
+      db: database.db,
+      enabled: true,
+      encryptionKey,
+      now: () => current,
+      senderPhoneNumber: "+18885550100",
+      twilio,
+    });
+    const enroll = (lastDigit: number) =>
+      service.startVerification(person, {
+        consentAccepted: true,
+        consentVersion: textingConsentVersion,
+        country: "US",
+        phoneNumber: `+1202555${hasConnection ? "88" : "87"}0${lastDigit}`,
+      });
+    if (hasConnection) {
+      const initial = await enroll(1);
+      await service.checkVerification(person, initial.id, "123456");
+    }
+    const before = await database.db.query.textingConnections.findFirst({
+      where: eq(textingConnections.userId, person),
+    });
+    const eventsBefore = await database.db
+      .select()
+      .from(textingConsentEvents)
+      .where(eq(textingConsentEvents.userId, person));
+    const challenge = await enroll(2);
+    let release: (status: "approved") => void = () => {};
+    let started: () => void = () => {};
+    const checking = new Promise<void>((resolve) => {
+      started = resolve;
+    });
+    vi.mocked(twilio.checkVerification).mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          release = resolve;
+          started();
+        }),
+    );
+    const request = service.checkVerification(person, challenge.id, "123456");
+    const rejected = expect(request).rejects.toMatchObject({ code: "invalid_request" });
+    await checking;
+    await enroll(3);
+    release("approved");
+    await rejected;
+    expect(
+      await database.db.query.textingConnections.findFirst({
+        where: eq(textingConnections.userId, person),
+      }),
+    ).toEqual(before);
+    expect(
+      await database.db
+        .select()
+        .from(textingConsentEvents)
+        .where(eq(textingConsentEvents.userId, person)),
+    ).toEqual(eventsBefore);
+    expect(
+      await database.db.query.textingVerificationChallenges.findFirst({
+        where: eq(textingVerificationChallenges.id, challenge.id),
+      }),
+    ).toMatchObject({ status: "cancelled" });
+  });
+
   it("persists verification before and after the provider handoff", async () => {
     const service = createTextingService({
       apiBaseUrl: "https://api.example.com",
@@ -88,6 +384,7 @@ describe.sequential("texting service", () => {
     );
     const request = service.startVerification("22222222-2222-4222-8222-222222222222", {
       consentAccepted: true,
+      consentVersion: textingConsentVersion,
       country: "US",
       phoneNumber: "+12025550124",
     });
@@ -100,6 +397,7 @@ describe.sequential("texting service", () => {
     await expect(
       service.startVerification("22222222-2222-4222-8222-222222222222", {
         consentAccepted: true,
+        consentVersion: textingConsentVersion,
         country: "US",
         phoneNumber: "+12025550124",
       }),
@@ -116,6 +414,7 @@ describe.sequential("texting service", () => {
     await expect(
       service.startVerification("22222222-2222-4222-8222-222222222222", {
         consentAccepted: true,
+        consentVersion: textingConsentVersion,
         country: "US",
         phoneNumber: "+12025550124",
       }),
@@ -142,6 +441,7 @@ describe.sequential("texting service", () => {
     expect(await service.getConnection(userId)).toMatchObject({ id: null, providerReady: true });
     const challenge = await service.startVerification(userId, {
       consentAccepted: true,
+      consentVersion: textingConsentVersion,
       country: "US",
       phoneNumber: "+1 212 555 0123",
     });
@@ -151,6 +451,7 @@ describe.sequential("texting service", () => {
     ).rejects.toMatchObject({ code: "not_found" });
     const failedChallenge = await service.startVerification(userId, {
       consentAccepted: true,
+      consentVersion: textingConsentVersion,
       country: "US",
       phoneNumber: "+12125550123",
     });
@@ -162,21 +463,51 @@ describe.sequential("texting service", () => {
     });
     const approvedChallenge = await service.startVerification(userId, {
       consentAccepted: true,
+      consentVersion: textingConsentVersion,
       country: "US",
       phoneNumber: "+12125550123",
     });
+    // A deployment between requesting and checking the code must not rewrite consent.
+    await database.db
+      .update(textingVerificationChallenges)
+      .set({ consentVersion: "2026-08-28-v1" })
+      .where(eq(textingVerificationChallenges.id, approvedChallenge.id));
     const connection = await service.checkVerification(userId, approvedChallenge.id, "123456");
+    expect(
+      await database.db.query.textingConnections.findFirst({
+        where: eq(textingConnections.userId, userId),
+      }),
+    ).toMatchObject({ consentVersion: "2026-08-28-v1" });
     expect(connection).toMatchObject({ state: "active", senderPhoneNumber: "+18885550100" });
 
     const empty = await service.conversation(principal, "America/New_York", { limit: 100 });
     expect(empty.currentLocalDateTime).toContain("12:30:00 PM");
     expect(empty.conversationReceipt).toBeTruthy();
+    await expect(
+      service.send(principal, "America/New_York", {
+        body: "Unrelated reference",
+        contentKind: "concise",
+        conversationReceipt: empty.conversationReceipt ?? "",
+        workspaces: ["calendar"],
+        replyToMessageIds: [crypto.randomUUID()],
+      }),
+    ).rejects.toMatchObject({ code: "invalid_request" });
     const sent = await service.send(principal, "America/New_York", {
+      workspaces: ["calendar"],
       body: "The appointment is at 3 PM.",
       contentKind: "concise",
       conversationReceipt: empty.conversationReceipt ?? "",
     });
-    expect(sent.body).toBe("ilo: The appointment is at 3 PM.\nReply STOP to unsubscribe.");
+    expect(sent).toMatchObject({
+      workspaces: ["calendar"],
+      senderKind: principal.actorType === "agent" ? "agent" : "human",
+      classifiedAt: current,
+    });
+    expect(sent.body).toBe("nohmi: The appointment is at 3 PM.\nReply STOP to unsubscribe.");
+    expect(
+      (await database.db.select().from(textMessages).where(eq(textMessages.id, sent.id)))[0]
+        ?.providerSubmittedAt,
+    ).toEqual(current);
     expect(twilio.sendMessage).toHaveBeenCalledWith(
       expect.objectContaining({ to: "+12125550123" }),
     );
@@ -189,6 +520,22 @@ describe.sequential("texting service", () => {
     ).rejects.toMatchObject({ code: "conflict" });
 
     await service.inbound({ Body: "Got it", From: "+12125550123", MessageSid: "SMinbound1" });
+    const signedClaims = await database.db
+      .select()
+      .from(textInboundClaims)
+      .where(eq(textInboundClaims.userId, userId));
+    expect(signedClaims).toHaveLength(1);
+    expect(signedClaims[0]).toMatchObject({
+      connectionId: connection.id,
+      consentEpoch: connection.consentEpoch,
+    });
+    await service.inbound({ Body: "Got it", From: "+12125550123", MessageSid: "SMinbound1" });
+    expect(
+      await database.db
+        .select()
+        .from(textInboundClaims)
+        .where(eq(textInboundClaims.userId, userId)),
+    ).toHaveLength(1);
     const read = await service.conversation(principal, "America/New_York", { limit: 100 });
     expect(read.messages).toHaveLength(2);
     expect(read.messages.every((message) => message.localDateTime.includes("12:30:00 PM"))).toBe(
@@ -265,8 +612,17 @@ describe.sequential("texting service", () => {
       OptOutType: "STOP",
     });
     expect((await service.getConnection(userId)).state).toBe("opted_out");
+    expect(
+      await database.db
+        .select()
+        .from(textInboundClaims)
+        .where(eq(textInboundClaims.userId, userId)),
+    ).toHaveLength(1);
     const stoppedConversation = await service.conversation(principal, "UTC", { limit: 100 });
-    expect(stoppedConversation.messages).toHaveLength(messageCountBeforeStop);
+    expect(stoppedConversation.messages).toHaveLength(messageCountBeforeStop + 1);
+    expect(stoppedConversation.messages.some((message) => message.text === "UNSUBSCRIBE")).toBe(
+      true,
+    );
     await service.inbound({
       Body: "UNSUBSCRIBE",
       From: "+12125550123",
@@ -323,10 +679,20 @@ describe.sequential("texting service", () => {
     expect((await service.getConnection(userId)).state).toBe("disconnected");
     const reconnect = await service.startVerification(userId, {
       consentAccepted: true,
+      consentVersion: textingConsentVersion,
       country: "US",
       phoneNumber: "+12125550123",
     });
+    await database.db
+      .update(textingVerificationChallenges)
+      .set({ consentVersion: "2026-08-28-v1" })
+      .where(eq(textingVerificationChallenges.id, reconnect.id));
     expect((await service.checkVerification(userId, reconnect.id, "123456")).state).toBe("active");
+    expect(
+      await database.db.query.textingConnections.findFirst({
+        where: eq(textingConnections.userId, userId),
+      }),
+    ).toMatchObject({ consentVersion: "2026-08-28-v1" });
     await service.disconnect("22222222-2222-4222-8222-222222222222");
   }, 15_000);
 
@@ -351,10 +717,51 @@ describe.sequential("texting service", () => {
     await expect(
       disabled.startVerification(userId, {
         consentAccepted: true,
+        consentVersion: textingConsentVersion,
         country: "US",
         phoneNumber: "+12125550123",
       }),
     ).rejects.toBeInstanceOf(AppError);
+    const disabledWebhooks = createTextingService({
+      apiBaseUrl: "https://api.example.com",
+      db: database.db,
+      enabled: false,
+      encryptionKey,
+      senderPhoneNumber: "+18885550100",
+      twilio,
+    });
+    const before = (
+      await database.db.select().from(textInboundClaims).where(eq(textInboundClaims.userId, userId))
+    ).length;
+    await disabledWebhooks.inbound({
+      Body: "Ignored while disabled",
+      From: "+12125550123",
+      MessageSid: "SMdisabled-ordinary",
+    });
+    expect(
+      await database.db
+        .select()
+        .from(textInboundClaims)
+        .where(eq(textInboundClaims.userId, userId)),
+    ).toHaveLength(before);
+    vi.mocked(twilio.getMessageOccurredAt).mockResolvedValueOnce(
+      new Date(current.getTime() + 100_000),
+    );
+    await disabledWebhooks.inbound({
+      Body: "STOP",
+      From: "+12125550123",
+      MessageSid: "SMdisabled-stop",
+    });
+    expect((await disabledWebhooks.getConnection(userId)).state).toBe("opted_out");
+    vi.mocked(twilio.getMessageOccurredAt).mockResolvedValueOnce(
+      new Date(current.getTime() + 101_000),
+    );
+    await disabledWebhooks.inbound({
+      Body: "START",
+      From: "+12125550123",
+      MessageSid: "SMdisabled-start",
+    });
+    expect((await disabledWebhooks.getConnection(userId)).state).toBe("active");
   }, 15_000);
 
   it("enforces graduated length reviews, series rules, quotas, and provider blocks", async () => {
@@ -450,6 +857,7 @@ describe.sequential("texting service", () => {
     await service.disconnect(userId);
     const blockedReconnect = await service.startVerification(userId, {
       consentAccepted: true,
+      consentVersion: textingConsentVersion,
       country: "US",
       phoneNumber: "+12125550123",
     });
@@ -461,6 +869,7 @@ describe.sequential("texting service", () => {
     await service.disconnect(userId);
     const activeReconnect = await service.startVerification(userId, {
       consentAccepted: true,
+      consentVersion: textingConsentVersion,
       country: "US",
       phoneNumber: "+12125550123",
     });
@@ -474,7 +883,7 @@ describe.sequential("texting service", () => {
     ).rejects.toThrow("provider unavailable");
     const uncertainMessage = await database.db.query.textMessages.findFirst({
       orderBy: (message, { desc }) => [desc(message.createdAt), desc(message.id)],
-      where: eq(textMessages.body, "ilo: temporary failure"),
+      where: eq(textMessages.body, "nohmi: temporary failure"),
     });
     expect(uncertainMessage?.status).toBe("unknown");
     vi.mocked(twilio.sendMessage).mockRejectedValueOnce({ status: 400 });
@@ -483,11 +892,27 @@ describe.sequential("texting service", () => {
     ).rejects.toMatchObject({ status: 400 });
     expect(
       await database.db.query.textMessages.findFirst({
-        where: eq(textMessages.body, "ilo: definite rejection"),
+        where: eq(textMessages.body, "nohmi: definite rejection"),
       }),
     ).toMatchObject({ status: "failed" });
+    vi.mocked(twilio.sendMessage).mockResolvedValueOnce({
+      sid: "SMinvalidDate",
+      status: "queued",
+      dateCreated: new Date(Number.NaN),
+    });
+    await sendWithFreshRead({ body: "invalid provider date", contentKind: "concise" });
+    expect(
+      await database.db.query.textMessages.findFirst({
+        where: eq(textMessages.providerMessageSid, "SMinvalidDate"),
+      }),
+    ).toMatchObject({ providerSubmittedAt: null });
     vi.mocked(twilio.sendMessage).mockResolvedValueOnce({ sid: "SMaccepted", status: "sent" });
     await sendWithFreshRead({ body: "accepted status", contentKind: "concise" });
+    expect(
+      await database.db.query.textMessages.findFirst({
+        where: eq(textMessages.providerMessageSid, "SMaccepted"),
+      }),
+    ).toMatchObject({ providerSubmittedAt: null });
     await expect(service.inbound({ MessageSid: "SMmissing" })).rejects.toMatchObject({
       code: "invalid_request",
     });
@@ -503,6 +928,7 @@ describe.sequential("texting service", () => {
     ).toMatchObject({ status: "sent" });
     const expired = await service.startVerification(userId, {
       consentAccepted: true,
+      consentVersion: textingConsentVersion,
       country: "US",
       phoneNumber: "+12125550123",
     });
@@ -527,6 +953,7 @@ describe.sequential("texting service", () => {
     });
     const conflict = await service.startVerification("22222222-2222-4222-8222-222222222222", {
       consentAccepted: true,
+      consentVersion: textingConsentVersion,
       country: "US",
       phoneNumber: "+12125550123",
     });
@@ -544,7 +971,7 @@ describe.sequential("texting service", () => {
       connectionId: connection.id,
       direction: "outbound",
       occurredAt: current,
-      occurredAtSource: "ilo",
+      occurredAtSource: "nohmi",
       status: "sent",
       userId,
     });
@@ -560,6 +987,7 @@ describe.sequential("texting service", () => {
     await service.disconnect(userId);
     const reassigned = await service.startVerification("22222222-2222-4222-8222-222222222222", {
       consentAccepted: true,
+      consentVersion: textingConsentVersion,
       country: "US",
       phoneNumber: "+12125550123",
     });

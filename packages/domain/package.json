@@ -9,6 +9,7 @@
     "./calendar": "./src/calendar.ts",
     "./common": "./src/common.ts",
     "./reminder": "./src/reminder.ts",
+    "./setup-release": "./src/personal-os-setup-release.ts",
     "./texting": "./src/texting.ts"
   },
   "scripts": {
@@ -16,6 +17,6 @@
   },
   "dependencies": {
     "libphonenumber-js": "^1.13.12",
-    "zod": "^4.0.5"
+    "zod": "4.6.7"
   }
 }

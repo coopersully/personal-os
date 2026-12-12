@@ -1,8 +1,9 @@
 import type { FinanceActionReview, FinanceQuestion } from "@personal-os/domain";
-import { EmptyState, Spinner } from "@personal-os/ui";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
+import { ContentSkeleton } from "@/components/content-skeleton";
 import { CircleCheckIcon } from "@/components/icons";
+import { MaterialEmpty } from "@/components/material-state";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -17,7 +18,9 @@ import {
   ItemTitle,
 } from "@/components/ui/item";
 import { api } from "../../api.js";
-import { InlineError } from "../../components/async-state.js";
+import { QueryFeedback } from "../../components/async-state.js";
+import { MutationFeedback } from "../../components/mutation-feedback.js";
+import { useFeedbackMutation } from "../../lib/use-feedback-mutation.js";
 
 function label(kind: string) {
   return kind === "maintenance_turn"
@@ -25,47 +28,74 @@ function label(kind: string) {
     : kind.replaceAll("_", " ").replace(/^./u, (value) => value.toUpperCase());
 }
 
-export function FinanceAgentReviewQueue() {
+export function FinanceAgentReviewQueue({
+  questionId,
+  approvalId,
+  onChanged,
+}: {
+  onChanged?: () => Promise<void>;
+  questionId?: string | undefined;
+  approvalId?: string | undefined;
+} = {}) {
   const queryClient = useQueryClient();
   const questions = useQuery({
-    queryFn: () => api.listFinanceQuestions(),
-    queryKey: ["finance-questions"],
+    queryFn: () => api.listFinanceQuestions(50, questionId),
+    queryKey: ["finance-questions", questionId],
+    enabled: approvalId === undefined,
   });
   const reviews = useQuery({
-    queryFn: () => api.listFinanceActionReviews(),
-    queryKey: ["finance-action-reviews"],
+    queryFn: () => api.listFinanceActionReviews(50, approvalId),
+    queryKey: ["finance-action-reviews", approvalId],
+    enabled: questionId === undefined,
   });
   const [answers, setAnswers] = useState<Record<string, string>>({});
   const refresh = async () => {
+    await onChanged?.();
     await Promise.all([
       queryClient.invalidateQueries({ queryKey: ["finance-questions"] }),
       queryClient.invalidateQueries({ queryKey: ["finance-action-reviews"] }),
       queryClient.invalidateQueries({ queryKey: ["finance-status"] }),
+      queryClient.invalidateQueries({ queryKey: ["agent-access-work-items"] }),
     ]);
   };
-  const answer = useMutation({
+  const answer = useFeedbackMutation({
+    feedback: { action: "save this answer", safeToRetry: true, form: true },
     mutationFn: ({ id, value }: { id: string; value: string }) =>
       api.answerFinanceQuestion(id, value),
     onSuccess: refresh,
   });
-  const approve = useMutation({ mutationFn: api.approveFinanceActionReview, onSuccess: refresh });
-  const dismiss = useMutation({ mutationFn: api.dismissFinanceActionReview, onSuccess: refresh });
-  const pendingQuestions = questions.data ?? [];
-  const pendingReviews = (reviews.data ?? []).filter((item) => item.status === "pending");
-  const error = questions.error ?? reviews.error ?? answer.error ?? approve.error ?? dismiss.error;
+  const approve = useFeedbackMutation({
+    feedback: { action: "approve this financial change", safeToRetry: false, form: false },
+    mutationFn: api.approveFinanceActionReview,
+    onSuccess: refresh,
+  });
+  const dismiss = useFeedbackMutation({
+    feedback: { action: "dismiss this financial review", safeToRetry: false, form: false },
+    mutationFn: api.dismissFinanceActionReview,
+    onSuccess: refresh,
+  });
+  const pendingQuestions =
+    approvalId === undefined
+      ? (questions.data ?? []).filter((item) => questionId === undefined || item.id === questionId)
+      : [];
+  const pendingReviews =
+    questionId === undefined
+      ? (reviews.data ?? []).filter(
+          (item) =>
+            item.status === "pending" && (approvalId === undefined || item.id === approvalId),
+        )
+      : [];
+  const loading = questions.isLoading || reviews.isLoading;
+  const targeted = questionId !== undefined || approvalId !== undefined;
 
   return (
     <section aria-label="Agent review work" className="grid gap-4">
-      <div>
-        <h2 className="text-lg font-semibold">Review</h2>
-        <p className="text-sm text-muted-foreground">
-          Questions need your judgment. Approvals already contain a complete proposed change.
-        </p>
-      </div>
-      {error ? <InlineError error={error} /> : null}
-      {questions.isPending || reviews.isPending ? (
-        <Spinner label="Loading Finance review work" />
-      ) : null}
+      <QueryFeedback query={questions} title="Couldn’t load finance questions." />
+      <QueryFeedback query={reviews} title="Couldn’t load finance approvals." />
+      <MutationFeedback feedback={answer.feedback} />
+      <MutationFeedback feedback={approve.feedback} />
+      <MutationFeedback feedback={dismiss.feedback} />
+      {loading ? <ContentSkeleton label="Loading Finance review work" rows={3} /> : null}
       {pendingQuestions.map((question) => (
         <QuestionCard
           answer={answers[question.id] ?? ""}
@@ -85,13 +115,18 @@ export function FinanceAgentReviewQueue() {
           review={review}
         />
       ))}
-      {!questions.isPending &&
-      !reviews.isPending &&
+      {!loading &&
+      !questions.isError &&
+      !reviews.isError &&
       pendingQuestions.length + pendingReviews.length === 0 ? (
-        <EmptyState icon={<CircleCheckIcon />} title="Nothing needs review">
-          Confident work is handled according to your Finance setting. Ambiguous activity will
-          appear here.
-        </EmptyState>
+        <MaterialEmpty
+          icon={<CircleCheckIcon />}
+          title={targeted ? "Requested review unavailable" : "Nothing needs review"}
+        >
+          {targeted
+            ? "This item may have been resolved or may not belong to this account."
+            : "Confident work is handled according to your Finance setting. Ambiguous activity will appear here."}
+        </MaterialEmpty>
       ) : null}
     </section>
   );

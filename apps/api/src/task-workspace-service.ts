@@ -27,6 +27,7 @@ import {
 import { z } from "zod";
 import { AppError } from "./errors.js";
 import { serializeReminder, serializeTask } from "./serialization.js";
+import { memberProjectIds, sharedProjectOwner } from "./task-sharing-access.js";
 
 const cursorSchema = z.object({
   version: z.literal(2),
@@ -105,15 +106,33 @@ export function createTaskWorkspaceService({
           OR (${reminders.taskProjectId} IS NOT NULL AND (
             ${taskProjects.id} IS NULL OR ${taskProjects.availability} <> 'active'
             OR ${taskProjects.lifecycle} <> 'open' OR ${taskProjects.deletedAt} IS NOT NULL))))`;
+          // A shared Project reads from its owner's account. Without a List or Project filter,
+          // active views show your own records not handed to someone else, plus shared Tasks
+          // handed to you.
+          const sharedOwner = query.projectId
+            ? await sharedProjectOwner(transaction, query.projectId, userId)
+            : null;
+          const personal =
+            !query.listId &&
+            !query.projectId &&
+            (query.view === "all" || query.view === "today" || query.view === "upcoming");
           const conditions: SQL[] = [
-            eq(reminders.userId, userId),
+            personal
+              ? sql`((${reminders.userId} = ${userId} AND (${reminders.assigneeUserId} IS NULL
+                  OR ${reminders.assigneeUserId} = ${userId}))
+                OR (${reminders.kind} = 'task' AND ${reminders.assigneeUserId} = ${userId}
+                  AND ${reminders.userId} <> ${userId}
+                  AND ${reminders.taskProjectId} IN ${memberProjectIds(userId)}))`
+              : eq(reminders.userId, sharedOwner ?? userId),
             query.view === "trash" ? isNotNull(reminders.deletedAt) : isNull(reminders.deletedAt),
           ];
           if (query.kind !== "all") conditions.push(eq(reminders.kind, query.kind));
           if (query.listId) conditions.push(eq(reminders.taskListId, query.listId));
           if (query.projectId) conditions.push(eq(reminders.taskProjectId, query.projectId));
           if (query.view === "history")
-            conditions.push(sql`(${lifecycle} <> 'open' OR ${unavailable})`);
+            conditions.push(sql`(${lifecycle} <> 'open' AND (${reminders.kind} <> 'task' OR (
+              ${taskLists.availability} = 'active' AND ${taskLists.deletedAt} IS NULL
+              AND (${reminders.taskProjectId} IS NULL OR (${taskProjects.availability} = 'active' AND ${taskProjects.deletedAt} IS NULL)))))`);
           else if (
             query.view !== "trash" &&
             status !== "archived" &&
@@ -122,6 +141,8 @@ export function createTaskWorkspaceService({
           )
             conditions.push(sql`NOT ${unavailable}`);
           if (status === "archived") conditions.push(unavailable);
+          else if (status === "open_and_completed")
+            conditions.push(or(eq(lifecycle, "open"), eq(lifecycle, "completed"))!);
           else if (status !== "all") conditions.push(eq(lifecycle, status));
 
           let relevantAt: SQL<Date | null> = sql`LEAST(${reminders.dueAt}, ${scheduled})`;
@@ -142,6 +163,7 @@ export function createTaskWorkspaceService({
             relevantAt = sql`COALESCE(${reminders.completedAt}, ${reminders.taskCancelledAt},
           ${taskLists.archivedAt}, ${taskProjects.archivedAt}, ${taskProjects.completedAt}, ${taskProjects.cancelledAt}, ${reminders.updatedAt})`;
 
+          if (query.due === "today") conditions.push(lt(reminders.dueAt, new Date(day.to)));
           if (query.due === "none") conditions.push(isNull(reminders.dueAt));
           if (query.due === "dated") conditions.push(isNotNull(reminders.dueAt));
           if (query.due === "overdue")
@@ -180,27 +202,33 @@ export function createTaskWorkspaceService({
           // Today defaults to overdue deadlines, reserved work, then due-only work.
           // Explicit sorts retain their requested order within the selected display groups.
           const rank =
-            query.view === "today" && query.sort === "default"
-              ? sql<number>`CASE WHEN ${reminders.dueAt} < ${day.from}::timestamptz THEN 0
+            query.sort === "auto"
+              ? sql<number>`CASE WHEN ${lifecycle} = 'open' AND ${reminders.dueAt} >= ${asOf}::timestamptz
+                AND ${reminders.dueAt} <= ${asOf}::timestamptz + interval '10 minutes' THEN 0 ELSE 1 END`
+              : query.view === "today" && query.sort === "default"
+                ? sql<number>`CASE WHEN ${reminders.dueAt} < ${day.from}::timestamptz THEN 0
                 WHEN ${scheduled} >= ${day.from}::timestamptz AND ${scheduled} < ${day.to}::timestamptz THEN 1
                 ELSE 2 END`
-              : sql<number>`CAST(0 AS integer)`;
+                : sql<number>`CAST(0 AS integer)`;
           const value =
-            query.sort === "priority"
-              ? sql<
-                  string | null
-                >`CASE ${reminders.priority} WHEN 'high' THEN '0' WHEN 'medium' THEN '1' ELSE '2' END`
-              : query.sort === "title"
-                ? sql<string | null>`lower(${reminders.title})`
-                : query.sort === "estimate"
-                  ? sql<
-                      string | null
-                    >`CASE WHEN ${reminders.kind} = 'task' THEN lpad(${reminders.estimateMinutes}::text, 4, '0') END`
-                  : query.sort === "newest" || query.sort === "oldest"
-                    ? dateKey(sql`${reminders.createdAt}`)
-                    : query.sort === "reserved"
-                      ? dateKey(scheduled)
-                      : dateKey(relevantAt);
+            query.sort === "auto"
+              ? sql<string>`(CASE ${reminders.priority} WHEN 'high' THEN '0' WHEN 'medium' THEN '1' ELSE '2' END)
+                || COALESCE(${dateKey(sql`${reminders.dueAt}`)}, '9999')`
+              : query.sort === "priority"
+                ? sql<
+                    string | null
+                  >`CASE ${reminders.priority} WHEN 'high' THEN '0' WHEN 'medium' THEN '1' ELSE '2' END`
+                : query.sort === "title"
+                  ? sql<string | null>`lower(${reminders.title})`
+                  : query.sort === "estimate"
+                    ? sql<
+                        string | null
+                      >`CASE WHEN ${reminders.kind} = 'task' THEN lpad(${reminders.estimateMinutes}::text, 4, '0') END`
+                    : query.sort === "newest" || query.sort === "oldest"
+                      ? dateKey(sql`${reminders.createdAt}`)
+                      : query.sort === "reserved"
+                        ? dateKey(scheduled)
+                        : dateKey(relevantAt);
           const missing = sql<number>`CASE WHEN ${value} IS NULL THEN 1 ELSE 0 END`;
           const orderedValue = sql<string>`COALESCE(${value}, '') COLLATE "C"`;
           const id = sql<string>`${reminders.id}::text COLLATE "C"`;
@@ -242,22 +270,28 @@ export function createTaskWorkspaceService({
               .from(reminders)
               .leftJoin(
                 taskLists,
-                and(eq(taskLists.id, reminders.taskListId), eq(taskLists.userId, userId)),
+                and(eq(taskLists.id, reminders.taskListId), eq(taskLists.userId, reminders.userId)),
               )
               .leftJoin(
                 taskProjects,
-                and(eq(taskProjects.id, reminders.taskProjectId), eq(taskProjects.userId, userId)),
+                and(
+                  eq(taskProjects.id, reminders.taskProjectId),
+                  eq(taskProjects.userId, reminders.userId),
+                ),
               );
           const [totalRow] = await transaction
             .select({ total: count() })
             .from(reminders)
             .leftJoin(
               taskLists,
-              and(eq(taskLists.id, reminders.taskListId), eq(taskLists.userId, userId)),
+              and(eq(taskLists.id, reminders.taskListId), eq(taskLists.userId, reminders.userId)),
             )
             .leftJoin(
               taskProjects,
-              and(eq(taskProjects.id, reminders.taskProjectId), eq(taskProjects.userId, userId)),
+              and(
+                eq(taskProjects.id, reminders.taskProjectId),
+                eq(taskProjects.userId, reminders.userId),
+              ),
             )
             .where(and(...conditions));
           const rows = await joined()

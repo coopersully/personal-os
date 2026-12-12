@@ -1,9 +1,51 @@
+import { ConnectedAccount } from "@/components/connected-account";
+import { SidebarCollapseHandle } from "@/components/sidebar-collapse-handle";
+import { DemoDecisions } from "@/features/reviews/demo-decisions";
+import { settingsPath } from "@/features/settings/settings-routes";
+import { DemoConversation, isLocalChatDemo } from "@/features/texting/demo-conversation";
+import { ExpoWorkspaceContext, useExpoWorkspace } from "./components/expo-workspace.js";
+import {
+  DayTimeline,
+  formatTimelineClock,
+  localDateTimeAt,
+  positionTimelineEvents,
+  TimelineAxis,
+  type TimelineEventLayout,
+  type TimelinePositionable,
+  type TodayTimelineDensity,
+  timelineLaneStyle,
+} from "./features/calendar/day-timeline.js";
+import { calendarEventColorStyle } from "./features/calendar/event-color.js";
+import { useCalendarOccurrenceUpdate } from "./features/calendar/occurrence-update.js";
+import { LoginDestination } from "./features/public-site/login-destination";
+import { GoalProgressEditor } from "./features/settings/goal-progress-editor.js";
+import { RecordDateEditor } from "./features/settings/record-date-editor";
+import { settingsParents, settingsRoute } from "./features/settings/settings-routes";
+import { TextConversation } from "./features/texting/conversation.js";
+
+export {
+  positionTimelineEvents,
+  todayTimelineDensity,
+  todayTimelineItemRange,
+  todayTimelineStartMinute,
+} from "./features/calendar/day-timeline.js";
+
 import {
   ApiClientError,
   type CalendarAccount,
   type Session,
   type XBookmarkAccount,
 } from "@personal-os/api-client";
+import {
+  calendarDraftDisposition,
+  calendarEventRevision,
+  calendarOccurrenceReturn,
+  calendarOccurrenceTarget,
+} from "@personal-os/client-features/calendar";
+import {
+  calendarDestinationHref,
+  parseCalendarDestination,
+} from "@personal-os/client-features/navigation";
 import type {
   Calendar,
   CalendarEvent,
@@ -24,6 +66,7 @@ import type {
 } from "@personal-os/domain";
 import {
   addLocalDays,
+  getDefaultWorkspacePreferences,
   localDateAt,
   localDateRange,
   localDateTimeToUtc,
@@ -31,20 +74,21 @@ import {
   parseLocalDate,
   sameLocalDate,
 } from "@personal-os/domain";
-import { Badge, Button, EmptyState, Input, Label, Spinner } from "@personal-os/ui";
-import { type UseQueryResult, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { type UseQueryResult, useQuery, useQueryClient } from "@tanstack/react-query";
 import { isTauri } from "@tauri-apps/api/core";
 import {
+  type ComponentProps,
   type CSSProperties,
+  createContext,
   type FormEvent,
   lazy,
   type DragEvent as ReactDragEvent,
   type KeyboardEvent as ReactKeyboardEvent,
   type ReactNode,
   type PointerEvent as ReactPointerEvent,
-  type UIEvent as ReactUIEvent,
   Suspense,
   useCallback,
+  useContext,
   useDeferredValue,
   useEffect,
   useId,
@@ -56,7 +100,6 @@ import { createPortal } from "react-dom";
 import {
   Link,
   Navigate,
-  NavLink,
   Route,
   Routes,
   useLocation,
@@ -69,6 +112,7 @@ import {
   AccountSelectionTrigger,
   reconnectAccountsLabel,
 } from "@/components/account-selection-trigger";
+import { ActionButton } from "@/components/action-button";
 import {
   EmailField,
   InviteCodeField,
@@ -77,10 +121,12 @@ import {
   PasswordFields,
   TextField,
 } from "@/components/auth-fields";
-import { BrandMark, brandTitle, hasBrandMark, NohmiBrandMark } from "@/components/brand-marks";
+import { BrandMark, brandTitle, hasBrandMark, PersonalOsBrandMark } from "@/components/brand-marks";
 import { BrandPattern } from "@/components/brand-pattern";
 import { ChoiceCardGroup } from "@/components/choice-card-group";
 import { ConnectionCard } from "@/components/connection-card";
+import { DataViewEmpty, DataViewLoading, DataViewRecovery } from "@/components/data-view-state";
+import { DateInput } from "@/components/date-input";
 import { ErrorPage } from "@/components/error-page";
 import {
   EventCard,
@@ -94,18 +140,16 @@ import {
 import {
   ActivityIcon,
   AlertTriangleIcon,
+  ArrowRightIcon,
   BankIcon,
   CalendarIcon,
   CalendarPlusIcon,
   CheckIcon,
   CheckSquareIcon,
   ChevronDownIcon,
-  ChevronLeftIcon,
-  ChevronRightIcon,
   CircleCheckIcon,
   ClockIcon,
   CloudIcon,
-  ColumnsIcon,
   CompassIcon,
   CopyIcon,
   CopyPlusIcon,
@@ -118,23 +162,22 @@ import {
   HouseIcon,
   type Icon,
   ImageIcon,
-  KeyIcon,
   LayersIcon,
   ListChecksIcon,
-  ListTodoIcon,
-  LocationFixedIcon,
   LockIcon,
-  LogOutIcon,
   MailIcon,
   MapPinIcon,
   MonitorIcon,
   MoonIcon,
   PaintBrushIcon,
+  PauseIcon,
   PinIcon,
+  PlayIcon,
   PlugIcon,
   PlusIcon,
   PulseIcon,
   RefreshIcon,
+  ReplyIcon,
   ScissorsIcon,
   SettingsIcon,
   ShieldCheckIcon,
@@ -149,9 +192,36 @@ import {
   XIcon,
 } from "@/components/icons";
 import { LogoMark } from "@/components/logo-mark";
+import { LoadingIndicator } from "@/components/material-state";
+import { NavigationHighlight } from "@/components/navigation-highlight";
 import { OccasionCard } from "@/components/occasion-card";
 import { OfflineState } from "@/components/offline-state";
-import { QuoteCard } from "@/components/quote-card";
+import {
+  ResponsiveDialog as Dialog,
+  ResponsiveDialogContent as DialogContent,
+  ResponsiveDialogDescription as DialogDescription,
+  ResponsiveDialogFooter as DialogFooter,
+  ResponsiveDialogHeader as DialogHeader,
+  ResponsiveDialogTitle as DialogTitle,
+  ResponsiveDialogTrigger as DialogTrigger,
+  ResponsiveDialog,
+  ResponsiveDialogBody,
+  ResponsiveDialogContent,
+  ResponsiveDialogFooter,
+  ResponsiveDialogHeader,
+  ResponsiveDialogTitle,
+} from "@/components/responsive-dialog";
+import { SegmentedControl, SegmentedControlItem } from "@/components/segmented-control";
+import {
+  Field as ShadcnField,
+  FieldContent as ShadcnFieldContent,
+  FieldDescription as ShadcnFieldDescription,
+  FieldGroup as ShadcnFieldGroup,
+  FieldLabel as ShadcnFieldLabel,
+  FieldLegend as ShadcnFieldLegend,
+  FieldSet as ShadcnFieldSet,
+} from "@/components/settings-field";
+import { SidebarItemMeta } from "@/components/sidebar-item-meta";
 import { TodayWorkspaceIcon, todayWeatherIcon } from "@/components/today-workspace-icon";
 import {
   Alert as ShadcnAlert,
@@ -159,23 +229,9 @@ import {
   AlertDescription as ShadcnAlertDescription,
   AlertTitle as ShadcnAlertTitle,
 } from "@/components/ui/alert";
-import {
-  Avatar as ShadcnAvatar,
-  AvatarBadge as ShadcnAvatarBadge,
-  AvatarFallback as ShadcnAvatarFallback,
-  AvatarImage as ShadcnAvatarImage,
-} from "@/components/ui/avatar";
 import { Badge as ShadcnBadge } from "@/components/ui/badge";
 import { Button as ShadcnButton } from "@/components/ui/button";
-import {
-  Card as ShadcnCard,
-  CardAction as ShadcnCardAction,
-  CardContent as ShadcnCardContent,
-  CardDescription as ShadcnCardDescription,
-  CardHeader as ShadcnCardHeader,
-  CardTitle as ShadcnCardTitle,
-} from "@/components/ui/card";
-import { Checkbox as ShadcnCheckbox } from "@/components/ui/checkbox";
+import { Card as ShadcnCard, CardContent as ShadcnCardContent } from "@/components/ui/card";
 import {
   Collapsible as ShadcnCollapsible,
   CollapsibleContent as ShadcnCollapsibleContent,
@@ -209,16 +265,13 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import {
-  Field as ShadcnField,
-  FieldContent as ShadcnFieldContent,
-  FieldDescription as ShadcnFieldDescription,
-  FieldGroup as ShadcnFieldGroup,
-  FieldLabel as ShadcnFieldLabel,
-  FieldLegend as ShadcnFieldLegend,
-  FieldSet as ShadcnFieldSet,
-} from "@/components/ui/field";
 import { Input as ShadcnInput } from "@/components/ui/input";
+import {
+  InputGroup,
+  InputGroupAddon,
+  InputGroupButton,
+  InputGroupInput,
+} from "@/components/ui/input-group";
 import {
   Item as ShadcnItem,
   ItemActions as ShadcnItemActions,
@@ -228,6 +281,7 @@ import {
   ItemMedia as ShadcnItemMedia,
   ItemTitle as ShadcnItemTitle,
 } from "@/components/ui/item";
+import { Label as ShadcnLabel } from "@/components/ui/label";
 import {
   NativeSelectOption,
   NativeSelect as ShadcnNativeSelect,
@@ -250,38 +304,54 @@ import {
 } from "@/components/ui/popover";
 import { ScrollArea as ShadcnScrollArea } from "@/components/ui/scroll-area";
 import {
+  Sidebar as ShadcnSidebar,
   SidebarContent as ShadcnSidebarContent,
   SidebarGroup as ShadcnSidebarGroup,
   SidebarGroupContent as ShadcnSidebarGroupContent,
   SidebarGroupLabel as ShadcnSidebarGroupLabel,
   SidebarHeader as ShadcnSidebarHeader,
   SidebarMenu as ShadcnSidebarMenu,
-  SidebarMenuBadge as ShadcnSidebarMenuBadge,
   SidebarMenuButton as ShadcnSidebarMenuButton,
   SidebarMenuItem as ShadcnSidebarMenuItem,
   SidebarProvider as ShadcnSidebarProvider,
 } from "@/components/ui/sidebar";
+import { Skeleton } from "@/components/ui/skeleton";
 import { Slider as ShadcnSlider } from "@/components/ui/slider";
 import { Toaster } from "@/components/ui/sonner";
 import { Switch as ShadcnSwitch } from "@/components/ui/switch";
 import { Textarea as ShadcnTextarea } from "@/components/ui/textarea";
-import {
-  ToggleGroup as ShadcnToggleGroup,
-  ToggleGroupItem as ShadcnToggleGroupItem,
-} from "@/components/ui/toggle-group";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { WorkspaceLayout } from "@/components/workspace-layout";
+import { AgentChatPane } from "@/features/agent-chat/agent-chat-pane";
 import { ConnectionAuthorizationOutcome } from "@/features/connections/authorization-outcome";
-import { api, errorMessage, isUnauthorized } from "./api.js";
-import { scrollTimelineToMinute } from "./calendar-timeline.js";
-import { InlineError, PageLoading } from "./components/async-state.js";
+import { TaskCreationProgress } from "@/features/tasks/creation-progress";
+import { api, isUnauthorized } from "./api.js";
+import { minuteToTimelinePixels, scrollTimelineToMinute } from "./calendar-timeline.js";
+import { AccountRecoveryDialog } from "./components/account-recovery-dialog.js";
+import { AppRecovery } from "./components/app-recovery";
+import { InlineError, PageLoading, QueryFeedback } from "./components/async-state.js";
+import { AuthFooter } from "./components/auth-footer.js";
+import { useConfirmAction } from "./components/confirm-action.js";
+import { FeedbackForm } from "./components/feedback-form.js";
+import { lazyPage } from "./components/lazy-page.js";
 import { MobileWorkspaceDock } from "./components/mobile-workspace-dock.js";
+import { MutationFeedback } from "./components/mutation-feedback.js";
+import { SettingsRecord, SettingsRecordAction } from "./components/settings-record.js";
 import { WorkspaceAppBar } from "./components/workspace-app-bar.js";
+import {
+  WorkspaceHeaderControlsSlot,
+  WorkspaceTitleSentence,
+} from "./components/workspace-header-controls.js";
 import { WorkspaceIcon, workspaceIdForPath } from "./components/workspace-identity.js";
+import {
+  useNavigationSection,
+  WorkspaceNavigationPage,
+} from "./components/workspace-navigation-page";
 import {
   WorkspaceSecondaryAppBar,
   WorkspaceSecondaryAppBarContent,
 } from "./components/workspace-secondary-app-bar.js";
+import type { WorkspaceSkeletonKind } from "./components/workspace-skeleton.js";
 import { ActivityPage, ActivityTopbarControls } from "./features/activity/page.js";
 import { CalendarFloatingNav } from "./features/calendar/floating-nav.js";
 import {
@@ -290,8 +360,14 @@ import {
   calendarQueryKeys,
   calendarViewFromSearch,
 } from "./features/calendar/page.js";
-import { CalendarStewardshipPage } from "./features/calendar/stewardship-page.js";
+import { useDefaultCalendarId } from "./features/calendar/preferences";
+import { useFollowScroll } from "./features/calendar/use-follow-scroll";
 import {
+  CalendarAppBarControls,
+  CalendarAppBarIdentity,
+} from "./features/calendar/workspace-header.js";
+import {
+  ConnectionCapabilityHealth,
   ConnectionHealthBadge,
   ConnectionHealthDescription,
   connectionHealth,
@@ -299,24 +375,22 @@ import {
 } from "./features/connections/health.js";
 import { useDesktopActions } from "./features/desktop/events.js";
 import { resetDesktopSession } from "./features/desktop/session.js";
-import { DesktopSettingsPanel } from "./features/desktop/settings.js";
+import { FinanceRecoveryReturn } from "./features/finances/finance-recovery-return.js";
 import {
   FinanceSidebarNavigation,
   financeSectionFromPath,
 } from "./features/finances/navigation.js";
-import { FinanceSettings } from "./features/finances/settings.js";
 import {
   MailPage as MailFeaturePage,
   MailSidebar as MailFeatureSidebar,
-  MailTopbarSearch,
 } from "./features/mail/mail.js";
-import { MailStewardshipPage } from "./features/mail/stewardship-page.js";
-import {
-  ReminderRow,
-  RemindersCreateButton,
-  RemindersTopbarControls,
-} from "./features/reminders/page.js";
-import { ReviewsPage } from "./features/reviews/page.js";
+import { MailAppBarControls, MailAppBarTitle } from "./features/mail/workspace-header.js";
+import { isAuthenticationPath } from "./features/public-site/auth-navigation.js";
+import { ProductLanding } from "./features/public-site/landing.js";
+import { RemindersCreateButton } from "./features/reminders/page.js";
+import { ReviewFlowHost } from "./features/reviews/flow.js";
+import { ReviewNavigation } from "./features/reviews/navigation.js";
+import { AccountIdentity, AccountOverview } from "./features/settings/account-overview.js";
 import {
   ConnectedAgentsSettings,
   useWorkspaceSettingsActions,
@@ -324,21 +398,48 @@ import {
   WorkspaceSettings,
   type WorkspaceSettingsActions,
 } from "./features/settings/agent-access.js";
-import {
-  TaskRow,
-  TasksCreateButton,
-  TasksSidebar,
-  TasksTopbarControls,
-} from "./features/tasks/page.js";
+import { ImapConnectDialog } from "./features/settings/imap-connect-dialog.js";
+import { memorySettingsSection } from "./features/settings/manifest.js";
+import { ProfileChoice } from "./features/settings/profile-choice.js";
+import { ProfileInlineField } from "./features/settings/profile-inline-field.js";
+import { ProfileRow, ProfileSection } from "./features/settings/profile-rows.js";
+import { RecordSummaryTrial } from "./features/settings/record-summary-trial.js";
+import { RelatedSettings } from "./features/settings/related-settings.js";
+import { SettingsPageLayout, SettingsSection } from "./features/settings/settings-layout.js";
+import { SettingsSearch, settingsDescriptions } from "./features/settings/settings-search.js";
+import { SetupSettings } from "./features/settings/setup-settings.js";
+import { useSettingsSidebarCounts } from "./features/settings/sidebar-counts.js";
+import { WorkspaceGuidance } from "./features/settings/workspace-guidance";
+import { TasksCreateButton, TasksSidebar } from "./features/tasks/page.js";
 import { TaskDialog } from "./features/tasks/task-dialog.js";
-import { TasksWorkspacePage } from "./features/tasks/workspace-page.js";
+import { TodayCommitmentRow } from "./features/tasks/today-row";
+import { TasksAppBarControls } from "./features/tasks/workspace-header.js";
 import { textingSettingsNavigationItem } from "./features/texting/manifest.js";
-import { TextingSettings } from "./features/texting/page.js";
-import { formatMaterialDateTime, formatOrdinalDate } from "./lib/date-format.js";
-import { notifyError, useErrorNotification } from "./lib/error-notification.js";
+import { CommitmentControls } from "./features/today/commitment-controls";
+import {
+  allCommitmentPages,
+  type CommitmentPeriod,
+  commitmentDate,
+  commitmentRange,
+  scopedCommitments,
+} from "./features/today/commitment-scope";
+import { DueRitualCard } from "./features/tracking/due-ritual-card.js";
+import type { SearchAction } from "./features/workspace-search/catalog.js";
+import { WorkspaceFinder } from "./features/workspace-search/search.js";
+import { useWorkspacePreferences } from "./features/workspace-settings/preferences.js";
+import { WorkspacePreferencesSection } from "./features/workspace-settings/section";
+import { useFadingScrollbars } from "./hooks/use-fading-scrollbars";
+import { useMediaQuery } from "./hooks/use-media-query.js";
+import {
+  formatCalendarDate,
+  formatMaterialDateTime,
+  formatOrdinalDate,
+} from "./lib/date-format.js";
 import { invalidateMaterial } from "./lib/material-queries.js";
+import { SettingsFeedbackContext } from "./lib/settings-feedback.js";
 import { formatRelativeTime } from "./lib/time-format.js";
-import { cn } from "./lib/utils.js";
+import { useFeedbackMutation } from "./lib/use-feedback-mutation.js";
+import { returnDestination, signInRedirect, webNavigation } from "./navigation/destinations.js";
 import {
   navigationOwnerForLocation,
   rendersApplicationShell,
@@ -346,14 +447,14 @@ import {
   workspaceDefinitions,
   workspaceForLocation,
 } from "./navigation/manifest.js";
-import type { MobileWorkspacePage } from "./navigation/mobile-workspace-dock.js";
+import { activeWorkspaceSection, workspaceSectionPages } from "./navigation/workspace-sections";
 import { timeToMinute } from "./time.js";
 
 type Editor =
   | { kind: "calendar" }
   | { draft?: EventDraft; event?: CalendarEvent; kind: "event"; mode?: "details" | "edit" }
   | { kind: "reminder"; reminder?: Reminder }
-  | { kind: "task"; task?: Task }
+  | { kind: "task"; task?: Task; placement?: { listId: string; projectId: string | null } }
   | null;
 
 type CalendarEventMove = { day: LocalDate; event: CalendarEvent; minute: number };
@@ -381,13 +482,54 @@ type CalendarRangeSelection = {
 type CalendarMap = Map<string, Calendar>;
 type ContextSidebarMode = "finances" | "mail" | "settings" | "tasks" | null;
 
-const calendarViews: Array<{ icon: Icon; label: string; value: CalendarView }> = [
-  { icon: CalendarIcon, label: "Day", value: "day" },
-  { icon: ColumnsIcon, label: "Week", value: "week" },
-  { icon: GridIcon, label: "Month", value: "month" },
-];
-
 const RichEventNotes = lazy(() => import("./rich-event-notes.js"));
+// Page bodies load with the route that renders them. The shell (gates, rail, app bar, docked
+// chat) stays in the entry, so an Expo-owned route in the Expo host never fetches them (NOH-144).
+const DemoCardDashboard = lazyPage(() =>
+  import("@/features/today/demo-card-dashboard").then((module) => module.DemoCardDashboard),
+);
+const TextingAgentSettings = lazyPage(() =>
+  import("./features/texting/agent-settings.js").then((module) => module.TextingAgentSettings),
+);
+const FinanceConversationPage = lazyPage(() =>
+  import("@/features/finances/conversation-page").then((module) => module.FinanceConversationPage),
+);
+const MailChatPane = lazyPage(() =>
+  import("@/features/mail/chat-pane").then((module) => module.MailChatPane),
+);
+const ManagedMailPage = lazyPage(() =>
+  import("@/features/mail/managed-page").then((module) => module.ManagedMailPage),
+);
+const DesktopDownloads = lazyPage(() =>
+  import("./features/desktop/downloads.js").then((module) => module.DesktopDownloads),
+);
+const FinanceSettings = lazyPage(() =>
+  import("./features/finances/settings.js").then((module) => module.FinanceSettings),
+);
+const MemoryPage = lazyPage(() =>
+  import("./features/knowledge/page.js").then((module) => module.MemoryPage),
+);
+const TasksWorkspacePage = lazyPage(() =>
+  import("./features/tasks/workspace-page.js").then((module) => module.TasksWorkspacePage),
+);
+const TextingSettings = lazyPage(() =>
+  import("./features/texting/page.js").then((module) => module.TextingSettings),
+);
+const RitualSettings = lazyPage(() =>
+  import("./features/tracking/ritual-settings.js").then((module) => module.RitualSettings),
+);
+// Desktop settings only render inside the Tauri shell (every caller checks `isTauri()`).
+const DesktopSettingsPanelBody = lazyPage(
+  () => import("./features/desktop/settings.js").then((module) => module.DesktopSettingsPanel),
+  true,
+);
+function DesktopSettingsPanel(props: ComponentProps<typeof DesktopSettingsPanelBody>) {
+  return (
+    <Suspense fallback={null}>
+      <DesktopSettingsPanelBody {...props} />
+    </Suspense>
+  );
+}
 const FinanceWorkspacePage = lazy(() =>
   import("./features/finances/workspace-page.js").then((module) => ({
     default: module.FinanceWorkspacePage,
@@ -400,10 +542,8 @@ const SetupPage = lazy(() =>
   import("./features/setup/page.js").then((module) => ({ default: module.SetupPage })),
 );
 
-const calendarHourHeight = 48;
 const calendarMinutesPerDay = 24 * 60;
-const calendarTimelineHeight = 24 * calendarHourHeight;
-const calendarTimeMarks = Array.from({ length: 48 }, (_, index) => index * 30);
+const calendarTimelineHeight = minuteToTimelinePixels(1440);
 const calendarDragType = "application/x-personal-os-calendar-event";
 const calendarDragOffsetType = "application/x-personal-os-calendar-grab-offset-y";
 const calendarDragOffsets = new Map<string, number>();
@@ -414,6 +554,7 @@ const calendarDragMetrics = new Map<
 
 type NavigationItemDefinition = {
   badge?: number | string;
+  count?: number | undefined;
   icon: Icon;
   items?: NavigationItemDefinition[];
   label: string;
@@ -466,13 +607,30 @@ export function selectTodayTasks(
   return { overdue, today: relevantToday };
 }
 export function App() {
+  useFadingScrollbars();
   const location = useLocation();
+  if (location.pathname === "/downloads") {
+    return (
+      <>
+        <Suspense
+          fallback={
+            <main className="center-screen">
+              <LoadingIndicator label="Opening downloads" />
+            </main>
+          }
+        >
+          <DesktopDownloads standalone />
+        </Suspense>
+        <Toaster position="bottom-right" theme="system" />
+      </>
+    );
+  }
   if (ErrorPagePreview && location.pathname === "/dev/errors") {
     return (
       <Suspense
         fallback={
           <main className="center-screen">
-            <Spinner label="Opening preview" />
+            <LoadingIndicator label="Opening preview" />
           </main>
         }
       >
@@ -484,34 +642,116 @@ export function App() {
 }
 
 function SessionApp() {
+  const location = useLocation();
+  const tokens = new URLSearchParams(location.search);
   const me = useQuery({ queryFn: api.getMe, queryKey: ["me"] });
+  return (
+    <>
+      <Toaster
+        theme={typeof window.matchMedia === "function" ? (me.data?.theme ?? "system") : "light"}
+      />
+      <AppRecovery
+        owner={tokens.get("verifyEmail") || tokens.get("resetPassword") ? undefined : me.data?.id}
+        accountBlocked={!me.isSuccess}
+      >
+        <AppContent me={me} />
+      </AppRecovery>
+      <AccountRecoveryDialog
+        query={me}
+        enabled={
+          !isUnauthorized(me.error) &&
+          !tokens.get("verifyEmail") &&
+          !tokens.get("resetPassword") &&
+          (location.pathname !== "/" || isTauri() || Boolean(me.data))
+        }
+      >
+        {isTauri() ? <DesktopSettingsPanel connectionOnly /> : null}
+      </AccountRecoveryDialog>
+    </>
+  );
+}
+
+function AppContent({ me }: { me: UseQueryResult<User> }) {
+  const location = useLocation();
+  const onSignedOut = useContext(ExpoWorkspaceContext)?.onSignedOut;
+  const signedOut = me.isError && isUnauthorized(me.error);
+  useEffect(() => {
+    if (signedOut) onSignedOut?.();
+  }, [signedOut, onSignedOut]);
+  const tokenQuery = new URLSearchParams(location.search);
+  const hasAuthToken = Boolean(tokenQuery.get("verifyEmail") || tokenQuery.get("resetPassword"));
+  if (hasAuthToken) return <AuthScreen />;
+  // The prerendered landing stays on screen while the session check runs, so a visitor never
+  // sees it replaced by a spinner.
+  if (me.isPending && location.pathname === "/" && !isTauri()) return <ProductLanding />;
   if (me.isPending) {
     return (
       <main className="center-screen">
-        <Spinner label="Opening nohmi" />
+        <LoadingIndicator label="Opening nohmi" />
       </main>
     );
   }
-  if (me.isError && isUnauthorized(me.error)) return <AuthScreen />;
-  if (me.isError)
+  if (location.pathname === "/" && !isTauri()) {
+    return me.data ? <Navigate replace to="/today" /> : <ProductLanding />;
+  }
+  if (signedOut) {
+    if (isAuthenticationPath(location.pathname)) return <AuthScreen />;
+    return <Navigate replace to={signInRedirect(location)} />;
+  }
+  if (me.data && isAuthenticationPath(location.pathname)) {
+    return <Navigate replace to={returnDestination(location.search)} />;
+  }
+  if (me.isError && !me.data)
     return (
-      <>
-        <FatalState error={me.error} />
-        {isTauri() ? <DesktopSettingsPanel connectionOnly /> : null}
-      </>
+      <main className="center-screen">
+        <LoadingIndicator label="Waiting for account connection" />
+      </main>
     );
   return (
     <TooltipProvider>
-      <AuthenticatedExperience user={me.data} />
+      <AuthenticatedExperience user={me.data as User} />
     </TooltipProvider>
   );
 }
 
+/** Whether `href` names the same location, ignoring only the order of query keys. */
+function sameWrittenLocation(
+  location: { pathname: string; search: string; hash: string },
+  href: string,
+): boolean {
+  const target = new URL(href, "https://nohmi.invalid");
+  const sorted = (search: string) =>
+    [...new URLSearchParams(search)]
+      .map(([key, value]) => `${key}=${value}`)
+      .sort()
+      .join("&");
+  return (
+    target.pathname === location.pathname &&
+    target.hash === location.hash &&
+    sorted(target.search) === sorted(location.search)
+  );
+}
+
 function AuthenticatedExperience({ user }: { user: User }) {
+  const expo = useContext(ExpoWorkspaceContext);
   useDocumentTheme(user.theme);
   const location = useLocation();
-  const verificationToken = new URLSearchParams(location.search).get("verifyEmail");
-  if (verificationToken) return <EmailVerificationScreen token={verificationToken} />;
+  // The Expo host normalizes on entry through its own dispatch, which keeps screen addresses
+  // such as `/task-editor` that only it serves; the Vite host normalizes here (NOH-156).
+  // The replace runs from an effect so the mounted workspace keeps its state across it.
+  const navigate = useNavigate();
+  const resolution = expo ? null : webNavigation(location);
+  const redirect =
+    resolution?.action === "redirect" && !sameWrittenLocation(location, resolution.href)
+      ? resolution
+      : null;
+  const redirectHref = redirect?.href;
+  const notice = redirect?.notice;
+  useEffect(() => {
+    if (!redirectHref) return;
+    navigate(redirectHref, { replace: true });
+    if (notice) toast.error(notice, { id: "navigation-recovery" });
+  }, [redirectHref, notice, navigate]);
   // A standalone flow owns the whole viewport and must resolve before the
   // redirect that sends unfinished accounts into it, or the redirect chases
   // its own destination and never renders.
@@ -520,7 +760,7 @@ function AuthenticatedExperience({ user }: { user: User }) {
       <Suspense
         fallback={
           <main className="center-screen">
-            <Spinner label="Opening setup" />
+            <LoadingIndicator label="Opening setup" />
           </main>
         }
       >
@@ -531,11 +771,8 @@ function AuthenticatedExperience({ user }: { user: User }) {
   if (user.setup.status === "not_started" || user.setup.status === "in_progress") {
     return <Navigate replace to="/setup" />;
   }
-  return (
-    <ShadcnSidebarProvider className="contents">
-      <AuthenticatedApp user={user} />
-    </ShadcnSidebarProvider>
-  );
+  const content = <AuthenticatedApp user={user} />;
+  return expo ? expo.wrap(user, content) : content;
 }
 
 type DeviceWeatherLocation = {
@@ -548,8 +785,14 @@ function useDeviceWeatherLocation(enabled: boolean): DeviceWeatherLocation {
     coordinates: null,
     status: "pending",
   });
+  // Route changes must not restart a permission request or discard its result.
+  // This latch resets with the authenticated shell, never persists coordinates.
+  const [requested, setRequested] = useState(false);
   useEffect(() => {
-    if (!enabled) return;
+    if (enabled) setRequested(true);
+  }, [enabled]);
+  useEffect(() => {
+    if (!requested) return;
     setLocation({ coordinates: null, status: "pending" });
     if (!("geolocation" in navigator)) {
       setLocation({ coordinates: null, status: "unavailable" });
@@ -575,28 +818,14 @@ function useDeviceWeatherLocation(enabled: boolean): DeviceWeatherLocation {
     return () => {
       active = false;
     };
-  }, [enabled]);
+  }, [requested]);
   return location;
-}
-
-function useMediaQuery(query: string) {
-  const [matches, setMatches] = useState(() => window.matchMedia?.(query).matches ?? false);
-
-  useEffect(() => {
-    const media = window.matchMedia?.(query);
-    if (!media) return;
-    const update = () => setMatches(media.matches);
-    update();
-    media.addEventListener("change", update);
-    return () => media.removeEventListener("change", update);
-  }, [query]);
-
-  return matches;
 }
 
 function AuthScreen() {
   useDocumentTheme("system");
-  const params = new URLSearchParams(window.location.search);
+  const location = useLocation();
+  const params = new URLSearchParams(location.search);
   const verificationToken = params.get("verifyEmail");
   const passwordResetToken = params.get("resetPassword");
   if (verificationToken) return <EmailVerificationScreen token={verificationToken} />;
@@ -607,7 +836,11 @@ function AuthScreen() {
 
 function CredentialsScreen() {
   const queryClient = useQueryClient();
-  const [mode, setMode] = useState<"login" | "recovery" | "register">("login");
+  const location = useLocation();
+  const navigate = useNavigate();
+  const authPath = location.pathname.replace(/\/$/, "");
+  const mode =
+    authPath === "/signup" ? "register" : authPath === "/forgot-password" ? "recovery" : "login";
   const [inviteBlurred, setInviteBlurred] = useState(false);
   const [credentials, setCredentials] = useState({
     confirmPassword: "",
@@ -616,10 +849,28 @@ function CredentialsScreen() {
     inviteCode: "",
     password: "",
   });
-  const invitationValidation = useMutation({
+  const invitationValidation = useFeedbackMutation({
+    feedback: { action: "check this invitation", form: true },
     mutationFn: (inviteCode: string) => api.validateInvitation({ inviteCode }),
   });
-  const mutation = useMutation({
+  const mutation = useFeedbackMutation({
+    feedback: {
+      action:
+        mode === "login"
+          ? "sign in"
+          : mode === "register"
+            ? "create your account"
+            : "send a password reset link",
+      form: true,
+      ...(mode === "recovery"
+        ? {
+            pending: "Sending reset link…",
+            success: "Check your email",
+            successDescription:
+              "If an account exists for that email, a password-reset link is on its way.",
+          }
+        : {}),
+    },
     mutationFn: async () => {
       if (mode === "login") {
         return api.login({ email: credentials.email, password: credentials.password });
@@ -656,7 +907,7 @@ function CredentialsScreen() {
     : credentials.inviteCode.length !== 8
       ? "Enter all eight characters from your invitation."
       : invitationResultIsCurrent && invitationValidation.isError
-        ? errorMessage(invitationValidation.error)
+        ? "Couldn’t check this invitation. Try again."
         : invitationResultIsCurrent &&
             invitationValidation.isSuccess &&
             invitationValidation.data === false
@@ -668,6 +919,18 @@ function CredentialsScreen() {
       : invitationValid
         ? "valid"
         : "idle";
+  const registrationFeedback = useMemo(
+    () =>
+      invitationError && mode === "register"
+        ? {
+            kind: "validation" as const,
+            message: invitationError,
+            persistent: true,
+            fields: { inviteCode: invitationError },
+          }
+        : mutation.feedback,
+    [invitationError, mode, mutation.feedback],
+  );
   const canSubmit =
     mode === "login"
       ? emailValid && credentials.password.length > 0
@@ -693,18 +956,37 @@ function CredentialsScreen() {
       inviteCode: "",
       password: "",
     }));
-    setMode(nextMode);
+    const path =
+      nextMode === "register" ? "/signup" : nextMode === "recovery" ? "/forgot-password" : "/login";
+    navigate(`${path}${location.search}`);
   };
   return (
     <AuthLayout>
-      <form className="auth-form" onSubmit={submit}>
+      <FeedbackForm
+        feedback={registrationFeedback}
+        className="auth-form"
+        onSubmit={submit}
+        validate={() => {
+          const errors: Record<string, string> = {};
+          if (!emailValid) errors.email = "Enter an email address in the format name@example.com.";
+          if (mode === "register") {
+            if (!credentials.displayName.trim()) errors.displayName = "Enter your name.";
+            if (!invitationValid && invitationStatus !== "checking")
+              errors.inviteCode =
+                invitationError ?? "Enter a valid invitation and wait for it to be checked.";
+            if (!passwordValid) errors.password = "Meet each password requirement shown below.";
+            if (!passwordsMatch) errors.confirmPassword = "Passwords must match.";
+          }
+          return errors;
+        }}
+      >
         <div className="auth-form__heading">
           <h2>
             {mode === "login"
               ? "Login"
               : mode === "recovery"
                 ? "Reset your password"
-                : "Redeem Invite Code"}
+                : "Redeem your invite code"}
           </h2>
           {mode !== "login" ? (
             <p>
@@ -714,14 +996,15 @@ function CredentialsScreen() {
             </p>
           ) : null}
         </div>
+        {mode === "login" ? <LoginDestination /> : null}
         {mode === "register" && (
           <>
             <InviteCodeField
-              error={invitationError}
               onBlur={() => {
                 setInviteBlurred(true);
                 if (credentials.inviteCode.length === 8) {
-                  invitationValidation.mutate(credentials.inviteCode);
+                  if (!invitationResultIsCurrent || invitationValidation.isError)
+                    invitationValidation.mutate(credentials.inviteCode);
                 } else {
                   invitationValidation.reset();
                 }
@@ -760,11 +1043,6 @@ function CredentialsScreen() {
           <PasswordFields
             autoComplete={mode === "login" ? "current-password" : "new-password"}
             confirmValue={mode === "register" ? credentials.confirmPassword : undefined}
-            error={
-              mode === "register" && credentials.confirmPassword.length > 0 && !passwordsMatch
-                ? "Passwords must match."
-                : undefined
-            }
             labelAction={
               mode === "login" ? (
                 <button
@@ -784,23 +1062,10 @@ function CredentialsScreen() {
             value={credentials.password}
           />
         ) : null}
-        {mutation.isError && (
-          <p className="form-error" role="alert">
-            {errorMessage(mutation.error)}
-          </p>
-        )}
-        {mutation.isSuccess && mode === "recovery" ? (
-          <p className="form-success" role="status">
-            If an account exists for that email, a password-reset link is on its way.
-          </p>
-        ) : null}
-        <ShadcnButton
-          className="button--wide"
-          disabled={mutation.isPending || !canSubmit}
-          type="submit"
-        >
+
+        <ShadcnButton className="button--wide" disabled={mutation.isPending} type="submit">
           {mutation.isPending ? (
-            <Spinner label="Signing in" />
+            <LoadingIndicator label="Signing in" />
           ) : mode === "login" ? (
             "Log in"
           ) : mode === "recovery" ? (
@@ -823,60 +1088,81 @@ function CredentialsScreen() {
             {mode === "register" ? "Already have an account? Sign in" : "Back to sign in"}
           </button>
         )}
-      </form>
+      </FeedbackForm>
       {isTauri() ? <DesktopSettingsPanel connectionOnly /> : null}
     </AuthLayout>
   );
 }
 
 function EmailVerificationScreen({ token }: { token: string }) {
+  const navigate = useNavigate();
   const queryClient = useQueryClient();
-  const verification = useMutation({
+  const verification = useFeedbackMutation({
+    feedback: {
+      action: "confirm your email",
+      form: true,
+      pending: "Confirming your email…",
+      success: "Email confirmed",
+    },
     mutationFn: () => api.confirmEmailVerification({ token }),
-    onSuccess: (user) => queryClient.setQueryData(["me"], user),
+    onSuccess: (user) => {
+      queryClient.setQueryData(["me"], user);
+      navigate("/today", { replace: true });
+    },
   });
   return (
     <AuthActionShell
       description="Confirm the email address for this nohmi account."
       title="Confirm your email"
     >
-      {verification.isError ? (
-        <p className="form-error">{errorMessage(verification.error)}</p>
-      ) : null}
-      {verification.isSuccess ? (
-        <p className="form-success" role="status">
-          Your email is confirmed. You can close this page or continue using nohmi.
-        </p>
-      ) : (
-        <Button
-          disabled={verification.isPending}
-          onClick={() => verification.mutate()}
-          tone="accent"
-        >
-          {verification.isPending ? <Spinner label="Confirming email" /> : "Confirm email"}
-        </Button>
-      )}
+      <ShadcnButton
+        disabled={verification.isPending || verification.isSuccess}
+        onClick={() => verification.mutate()}
+        type="button"
+      >
+        {verification.isPending ? <LoadingIndicator label="Confirming email" /> : "Confirm email"}
+      </ShadcnButton>
     </AuthActionShell>
   );
 }
 
 function PasswordResetScreen({ token }: { token: string }) {
+  const queryClient = useQueryClient();
   const [complete, setComplete] = useState(false);
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
-  const reset = useMutation({
+  const reset = useFeedbackMutation({
+    feedback: {
+      action: "reset your password",
+      form: true,
+      pending: "Resetting your password…",
+      success: "Password reset",
+      successDescription: "Sign in with your new password.",
+    },
     mutationFn: () => api.resetPassword({ password, token }),
-    onSuccess: () => setComplete(true),
+    onSuccess: async () => {
+      // Reset revokes sessions; discard cached account/workspace data before another login.
+      await queryClient.resetQueries();
+      setComplete(true);
+    },
   });
   const passwordsMatch = confirmPassword.length > 0 && password === confirmPassword;
   return (
     <AuthActionShell title="Choose a new password">
       {complete ? (
-        <p className="form-success" role="status">
-          Your password has been reset. Return to the app to sign in.
-        </p>
+        <Link className="text-button" to="/login">
+          Return to sign in
+        </Link>
       ) : (
-        <form
+        <FeedbackForm
+          feedback={reset.feedback}
+          validate={() => {
+            const errors: Record<string, string> = {};
+            if (!isValidPassword(password))
+              errors.password = "Meet each password requirement shown below.";
+            if (!passwordsMatch) errors.confirmPassword = "Passwords must match.";
+            return errors;
+          }}
           className="auth-form"
           onSubmit={(event) => {
             event.preventDefault();
@@ -886,24 +1172,17 @@ function PasswordResetScreen({ token }: { token: string }) {
           <PasswordFields
             autoComplete="new-password"
             confirmValue={confirmPassword}
-            error={
-              confirmPassword.length > 0 && !passwordsMatch ? "Passwords must match." : undefined
-            }
             label="New password"
             onConfirmValueChange={setConfirmPassword}
             onValueChange={setPassword}
             showRequirements
             value={password}
           />
-          {reset.isError ? <p className="form-error">{errorMessage(reset.error)}</p> : null}
-          <Button
-            disabled={reset.isPending || !isValidPassword(password) || !passwordsMatch}
-            tone="accent"
-            type="submit"
-          >
-            {reset.isPending ? <Spinner label="Resetting password" /> : "Reset password"}
-          </Button>
-        </form>
+
+          <ShadcnButton disabled={reset.isPending} type="submit">
+            {reset.isPending ? <LoadingIndicator label="Resetting password" /> : "Reset password"}
+          </ShadcnButton>
+        </FeedbackForm>
       )}
     </AuthActionShell>
   );
@@ -911,29 +1190,25 @@ function PasswordResetScreen({ token }: { token: string }) {
 
 function AuthLayout({ children }: { children: ReactNode }) {
   return (
-    <>
-      <main className="auth-shell">
-        <div className="auth-entry">
-          <header className="auth-header">
-            <div className="auth-header__brand">
-              <span aria-hidden="true" className="auth-header__symbol">
-                <NohmiBrandMark symbol />
-              </span>
-              <NohmiBrandMark />
-            </div>
-          </header>
-          <section className="auth-form-wrap">{children}</section>
-        </div>
-        <ShadcnCard aria-hidden="true" className="auth-brand-panel">
-          <ShadcnCardContent>
-            <BrandPattern />
-          </ShadcnCardContent>
-        </ShadcnCard>
-      </main>
-      {typeof window.matchMedia === "function" ? (
-        <Toaster position="bottom-right" theme="system" />
-      ) : null}
-    </>
+    <main className="auth-shell">
+      <div className="auth-entry">
+        <header className="auth-header">
+          <Link to="/" aria-label="nohmi home" className="auth-header__brand">
+            <span aria-hidden="true" className="auth-header__symbol">
+              <PersonalOsBrandMark symbol />
+            </span>
+            <PersonalOsBrandMark />
+          </Link>
+        </header>
+        <section className="auth-form-wrap">{children}</section>
+        <AuthFooter />
+      </div>
+      <ShadcnCard aria-hidden="true" className="auth-brand-panel">
+        <ShadcnCardContent>
+          <BrandPattern />
+        </ShadcnCardContent>
+      </ShadcnCard>
+    </main>
   );
 }
 
@@ -959,121 +1234,39 @@ function AuthActionShell({
   );
 }
 
-const mailSidebarWidthStorageKey = "ilo.mail.sidebar-width.v1";
-const collapsedMailSidebarWidth = 48;
-const defaultMailSidebarWidth = 256;
-const minimumMailSidebarWidth = 208;
-const maximumMailSidebarWidth = 360;
-
-function clampExpandedMailSidebarWidth(width: number) {
-  return Math.min(maximumMailSidebarWidth, Math.max(minimumMailSidebarWidth, width));
+const sidebarWidthStorageKey = "nohmi.sidebar-width.v1";
+const collapsedSidebarWidth = 48;
+const defaultSidebarWidth = 256;
+function normalizeSidebarWidth(width: number) {
+  return width < (collapsedSidebarWidth + defaultSidebarWidth) / 2
+    ? collapsedSidebarWidth
+    : defaultSidebarWidth;
 }
 
-function normalizeMailSidebarWidth(width: number) {
-  return width <= collapsedMailSidebarWidth
-    ? collapsedMailSidebarWidth
-    : clampExpandedMailSidebarWidth(width);
-}
-
-function storedMailSidebarWidth() {
+function storedSidebarWidth() {
   try {
-    if (typeof window === "undefined") return defaultMailSidebarWidth;
-    const stored = Number(window.localStorage.getItem(mailSidebarWidthStorageKey));
+    if (typeof window === "undefined") return defaultSidebarWidth;
+    const stored = Number(window.localStorage.getItem(sidebarWidthStorageKey));
     return Number.isFinite(stored) && stored > 0
-      ? normalizeMailSidebarWidth(stored)
-      : defaultMailSidebarWidth;
+      ? normalizeSidebarWidth(stored)
+      : defaultSidebarWidth;
   } catch {
-    return defaultMailSidebarWidth;
+    return defaultSidebarWidth;
   }
 }
 
-function persistMailSidebarWidth(width: number) {
+function persistSidebarWidth(width: number) {
   try {
-    window.localStorage.setItem(mailSidebarWidthStorageKey, String(width));
+    window.localStorage.setItem(sidebarWidthStorageKey, String(width));
   } catch {
     // A browser storage restriction must not prevent layout resizing.
   }
 }
 
-function MailNavigationResizeHandle({
-  onResize,
-  width,
-}: {
-  onResize: (width: number, persist: boolean) => void;
-  width: number;
-}) {
-  const resizeFromKeyboard = (event: ReactKeyboardEvent<HTMLDivElement>) => {
-    const next =
-      event.key === "Home"
-        ? collapsedMailSidebarWidth
-        : event.key === "End"
-          ? maximumMailSidebarWidth
-          : event.key === "ArrowLeft"
-            ? width <= minimumMailSidebarWidth
-              ? collapsedMailSidebarWidth
-              : width - 16
-            : event.key === "ArrowRight"
-              ? width === collapsedMailSidebarWidth
-                ? minimumMailSidebarWidth
-                : width + 16
-              : null;
-    if (next === null) return;
-    event.preventDefault();
-    onResize(next, true);
-  };
-
-  return (
-    <hr
-      aria-label="Resize mail navigation"
-      aria-orientation="vertical"
-      aria-valuemax={maximumMailSidebarWidth}
-      aria-valuemin={collapsedMailSidebarWidth}
-      aria-valuenow={width}
-      className="mail-sidebar-resize-handle"
-      onDoubleClick={() => onResize(defaultMailSidebarWidth, true)}
-      onKeyDown={resizeFromKeyboard}
-      onPointerDown={(event) => {
-        event.preventDefault();
-        const handle = event.currentTarget;
-        const pointerId = event.pointerId;
-        const startX = event.clientX;
-        const startWidth = width;
-        let finalWidth = width;
-        let finished = false;
-        const move = (moveEvent: PointerEvent) => {
-          finalWidth = Math.min(
-            maximumMailSidebarWidth,
-            Math.max(collapsedMailSidebarWidth, startWidth + moveEvent.clientX - startX),
-          );
-          onResize(finalWidth, false);
-        };
-        const finish = () => {
-          if (finished) return;
-          finished = true;
-          handle.removeEventListener("pointermove", move);
-          handle.removeEventListener("pointerup", finish);
-          handle.removeEventListener("pointercancel", finish);
-          handle.removeEventListener("lostpointercapture", finish);
-          window.removeEventListener("blur", finish);
-          if (handle.hasPointerCapture(pointerId)) handle.releasePointerCapture(pointerId);
-          onResize(finalWidth, true);
-          handle.blur();
-        };
-        handle.setPointerCapture(pointerId);
-        handle.addEventListener("pointermove", move);
-        handle.addEventListener("pointerup", finish, { once: true });
-        handle.addEventListener("pointercancel", finish, { once: true });
-        handle.addEventListener("lostpointercapture", finish, { once: true });
-        window.addEventListener("blur", finish, { once: true });
-      }}
-      tabIndex={0}
-    />
-  );
-}
-
 function AuthenticatedApp({ user }: { user: User }) {
-  const queryClient = useQueryClient();
+  const [financeUnreadSessionKey] = useState(() => crypto.randomUUID());
   const [editor, setEditor] = useState<Editor>(null);
+  const handleWorkspaceSearchAction = useWorkspaceSearchAction(setEditor);
   const desktopCapture = useCallback(
     (kind: "task" | "reminder" | "event") => setEditor({ kind }),
     [],
@@ -1081,15 +1274,94 @@ function AuthenticatedApp({ user }: { user: User }) {
   useDesktopActions(desktopCapture);
   const [calendarTodaySnap, setCalendarTodaySnap] = useState(0);
   const [online, setOnline] = useState(navigator.onLine);
+  const [chatTriggerTarget, setChatTriggerTarget] = useState<HTMLDivElement | null>(null);
   const [pinned, setPinned] = useState(false);
-  const [mailSidebarWidth, setMailSidebarWidth] = useState(storedMailSidebarWidth);
-  const mailSidebarState =
-    mailSidebarWidth === collapsedMailSidebarWidth ? "collapsed" : "expanded";
+  const [sidebarWidth, setSidebarWidth] = useState(storedSidebarWidth);
+  const [railCollapsed, setRailCollapsed] = useState(() => {
+    try {
+      return window.localStorage.getItem("nohmi.workspace-rail-collapsed.v1") === "true";
+    } catch {
+      return false;
+    }
+  });
+  const railContainer = useRef<HTMLDivElement>(null);
+  const compactSwitcher = useRef<HTMLDivElement>(null);
+  const pendingRailFocus = useRef(false);
+  const updateRailCollapsed = (collapsed: boolean) => {
+    pendingRailFocus.current =
+      !collapsed || !!railContainer.current?.contains(document.activeElement);
+    setRailCollapsed(collapsed);
+    try {
+      window.localStorage.setItem("nohmi.workspace-rail-collapsed.v1", String(collapsed));
+    } catch {
+      /* Navigation remains usable when storage is unavailable. */
+    }
+  };
+
+  useEffect(() => {
+    if (!pendingRailFocus.current) return;
+    pendingRailFocus.current = false;
+    // Wait for dropdown dismissal focus restoration before focusing the newly
+    // visible navigation. Neither target is allowed to remain in an inert tree.
+    let frame = window.requestAnimationFrame(function focusVisibleNavigation() {
+      const target = railCollapsed
+        ? compactSwitcher.current?.querySelector<HTMLButtonElement>("button")
+        : (railContainer.current?.querySelector<HTMLAnchorElement>('a[aria-current="page"]') ??
+          railContainer.current?.querySelector<HTMLAnchorElement>("a"));
+      if (target && window.getComputedStyle(target).visibility !== "visible") {
+        frame = window.requestAnimationFrame(focusVisibleNavigation);
+        return;
+      }
+      target?.focus();
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [railCollapsed]);
+
+  const sidebarState = sidebarWidth === collapsedSidebarWidth ? "collapsed" : "expanded";
   const location = useLocation();
+  const navigate = useNavigate();
   const shellPathname = normalizeShellPathname(location.pathname);
+  /**
+   * A confirmed edit made from Calendar returns to the date the occurrence now starts on, with
+   * it selected; view, follow and weekend choices are kept. Elsewhere the page stays as it was.
+   */
+  const returnToOccurrence = (saved: CalendarEvent) => {
+    if (location.pathname !== "/calendar") return;
+    const current = parseCalendarDestination("/calendar", new URLSearchParams(location.search));
+    const origin = current?.status === "valid" ? current.destination : {};
+    navigate(
+      calendarDestinationHref(calendarOccurrenceReturn(saved, user.planningTimezone, origin)),
+      { replace: true },
+    );
+  };
+  const isMailInbox =
+    shellPathname === "/mail" && !new URLSearchParams(location.search).has("managed");
   const isMobileWorkspaceDock = useMediaQuery("(max-width: 900px)");
   const activeWorkspace = workspaceForPath(location.pathname);
+  const sectionOwner = activeWorkspace?.id ?? "settings";
+  const sectionPages =
+    navigationOwnerForLocation(location.pathname).kind === "shared-channel"
+      ? []
+      : workspaceSectionPages(sectionOwner, location.search);
+  const navigationSection = sectionPages.find(
+    (page) =>
+      page.kind === "section" && page.id === new URLSearchParams(location.search).get("navigation"),
+  );
+  const hasMobileAppBar = isMobileWorkspaceDock && sectionPages.length > 0;
+  const activeSection =
+    navigationSection?.id ??
+    (sectionOwner === "settings"
+      ? (visibleSettingsNavigation(user.canManageInvitations === true)
+          .find((group) =>
+            group.items.some(
+              (item) => item.id === settingsParent(settingsSectionFromSearch(location.search)),
+            ),
+          )
+          ?.label.toLowerCase() ?? "account")
+      : activeWorkspaceSection(sectionOwner, location.pathname, location.search));
   const isCalendarWorkspace = activeWorkspace?.id === "calendar";
+  const expoWorkspace = useContext(ExpoWorkspaceContext);
+  const isMessageView = shellPathname.endsWith("/messages") || shellPathname === "/agent-chat";
   const isSpatialCalendar = shellPathname === "/calendar";
   const navigationOwner = navigationOwnerForLocation(location.pathname);
   const workspacePath = activeWorkspace?.path ?? null;
@@ -1130,12 +1402,15 @@ function AuthenticatedApp({ user }: { user: User }) {
   // A standalone flow never reaches the shell, so an owner here is either a
   // workspace or the account utility. Today has no contextual navigation.
   const sidebarMode: ContextSidebarMode =
-    navigationOwner.kind !== "workspace"
-      ? "settings"
-      : navigationOwner.workspace === "today" || navigationOwner.workspace === "calendar"
-        ? null
-        : navigationOwner.workspace;
+    navigationOwner.kind === "shared-channel"
+      ? null
+      : navigationOwner.kind !== "workspace"
+        ? "settings"
+        : navigationOwner.workspace === "today" || navigationOwner.workspace === "calendar"
+          ? null
+          : navigationOwner.workspace;
   const workspaceSettingsActions = useWorkspaceSettingsActions(sidebarMode === "settings");
+  const settingsCounts = useSettingsSidebarCounts(sidebarMode === "settings");
   const activeSettingsSection = settingsSectionFromSearch(location.search);
   const pageTitle = workspaceTitleForLocation(shellPathname, location.search);
   const activeFinanceSection = financeSectionFromPath(location.pathname);
@@ -1176,38 +1451,82 @@ function AuthenticatedApp({ user }: { user: User }) {
     setPinned(next);
   };
 
-  const mobileDockLogout = () => {
-    void api
-      .logout()
-      .catch((error) => toast.error(errorMessage(error)))
-      .finally(() => {
-        if (isTauri()) void resetDesktopSession(queryClient);
-        else window.location.assign("/");
-      });
-  };
-  const mobileDockPasswordReset = () => {
-    void api
-      .requestPasswordReset({ email: user.email })
-      .then(() => toast.success(`Password reset link sent to ${user.email}.`))
-      .catch((error) => toast.error(errorMessage(error)));
+  const updateSidebarWidth = (width: number, persist: boolean) => {
+    if (isMobileWorkspaceDock || !sidebarMode) return;
+    const normalized = normalizeSidebarWidth(width);
+    if (
+      normalized === collapsedSidebarWidth &&
+      document.getElementById("app-sidebar")?.contains(document.activeElement)
+    ) {
+      document.querySelector<HTMLElement>('[aria-controls="app-sidebar"]')?.focus();
+    }
+    setSidebarWidth(normalized);
+    if (persist) persistSidebarWidth(normalized);
   };
 
   return (
-    <>
+    <ShadcnSidebarProvider
+      className="contents"
+      open={sidebarState === "expanded"}
+      onOpenChange={(open) => {
+        updateSidebarWidth(open ? defaultSidebarWidth : collapsedSidebarWidth, true);
+      }}
+    >
       <div
-        className={`app-shell${isCalendarWorkspace ? " app-shell--calendar" : sidebarMode === "mail" ? " app-shell--mail" : ""}${isTodayWorkspace && !isMobileWorkspaceDock ? " app-shell--full-width" : ""}`}
-        data-sidebar-state={sidebarMode === "mail" ? mailSidebarState : undefined}
+        className={`app-shell${isCalendarWorkspace && !isMessageView ? " app-shell--calendar" : sidebarMode === "mail" && !isMessageView ? " app-shell--mail" : ""}${(isTodayWorkspace || navigationOwner.kind === "shared-channel" || (isCalendarWorkspace && isMessageView)) && !isMobileWorkspaceDock ? " app-shell--full-width" : ""}`}
+        data-workspace={sectionOwner}
+        data-mobile-app-bar={hasMobileAppBar || undefined}
+        data-rail-collapsed={!isMobileWorkspaceDock && railCollapsed ? "true" : undefined}
+        data-sidebar-state={!isMobileWorkspaceDock && sidebarMode ? sidebarState : undefined}
         style={
-          sidebarMode === "mail"
-            ? ({ "--mail-sidebar-width": `${mailSidebarWidth}px` } as CSSProperties)
-            : undefined
+          sidebarMode ? ({ "--sidebar-width": `${sidebarWidth}px` } as CSSProperties) : undefined
         }
       >
         <a className="skip-link" href="#main-content">
           Skip to main content
         </a>
-        {!isMobileWorkspaceDock && !isCalendarWorkspace && !isTodayWorkspace ? (
-          <aside
+        {!isMobileWorkspaceDock ? (
+          <div
+            ref={railContainer}
+            className="workspace-rail-container"
+            inert={railCollapsed}
+            aria-hidden={railCollapsed}
+          >
+            <WorkspaceRail pathname={shellPathname} user={user} weather={weather.data} />
+            <SidebarCollapseHandle
+              className="workspace-rail-collapse-handle"
+              label="Minimize workspace rail"
+              controls="workspace-rail"
+              collapsedWidth={0}
+              expandedWidth={64}
+              width={64}
+              onResize={(width, persist) => {
+                if (persist) updateRailCollapsed(width < 32);
+              }}
+            />
+          </div>
+        ) : null}
+        {!isMobileWorkspaceDock && shellPathname !== "/today" ? (
+          <div
+            ref={compactSwitcher}
+            className="workspace-switcher-floating"
+            inert={!railCollapsed}
+            aria-hidden={!railCollapsed}
+          >
+            <WorkspaceSwitcher
+              compact
+              onShowRail={() => updateRailCollapsed(false)}
+              onNavigate={closeMobileMenu}
+              pathname={shellPathname}
+              user={user}
+              weather={weather.data}
+            />
+          </div>
+        ) : null}
+        {!isMobileWorkspaceDock && sidebarMode ? (
+          <ShadcnSidebar
+            collapsible="none"
+            role="complementary"
             aria-label={
               navigationOwner.kind !== "workspace"
                 ? "Account utility navigation"
@@ -1216,31 +1535,33 @@ function AuthenticatedApp({ user }: { user: User }) {
                   : "Today Sidebar"
             }
             className={`sidebar${sidebarMode ? " sidebar--context" : ""}`}
-            data-state={sidebarMode === "mail" ? mailSidebarState : "expanded"}
+            data-state={sidebarState}
+            data-workspace={sidebarMode}
             id="app-sidebar"
           >
-            <ShadcnSidebarHeader className="sidebar__header">
-              <WorkspaceSwitcher
-                compact
-                onNavigate={closeMobileMenu}
-                pathname={location.pathname}
-                user={user}
-                weather={weather.data}
-              />
+            <ShadcnSidebarHeader className="workspace-sidebar__header">
+              <span className="truncate text-sm font-semibold">
+                {sidebarMode === "settings" ? "Settings" : activeWorkspace?.label}
+              </span>
             </ShadcnSidebarHeader>
             <ShadcnSidebarContent
               className={`sidebar__content${sidebarMode ? " sidebar__content--context" : " sidebar__content--app"}`}
               key={sidebarMode ?? "application-navigation"}
+              data-direction={routeDirection}
             >
+              <NavigationHighlight selector='[data-sidebar="menu-button"][data-active="true"]' />
               {sidebarMode === "settings" ? (
                 <SettingsSidebarNavigation
                   canManageInvitations={user.canManageInvitations === true}
                   onNavigate={closeMobileMenu}
                   section={activeSettingsSection}
                   workspaceActions={workspaceSettingsActions}
+                  counts={settingsCounts}
                 />
               ) : sidebarMode === "finances" ? (
                 <FinanceSidebarNavigation
+                  ownerId={user.id}
+                  sessionKey={financeUnreadSessionKey}
                   onNavigate={closeMobileMenu}
                   reviewCount={financeInbox.data?.remainingWork.count ?? 0}
                   section={activeFinanceSection}
@@ -1251,41 +1572,37 @@ function AuthenticatedApp({ user }: { user: User }) {
                 <MailFeatureSidebar onNavigate={closeMobileMenu} />
               ) : null}
             </ShadcnSidebarContent>
-          </aside>
+          </ShadcnSidebar>
         ) : null}
-        {!isMobileWorkspaceDock && sidebarMode === "mail" ? (
-          <MailNavigationResizeHandle
-            onResize={(width, persist) => {
-              const normalized = normalizeMailSidebarWidth(width);
-              setMailSidebarWidth(normalized);
-              if (persist) persistMailSidebarWidth(normalized);
-            }}
-            width={mailSidebarWidth}
-          />
+        {!isMobileWorkspaceDock && sidebarMode ? (
+          <SidebarCollapseHandle onResize={updateSidebarWidth} width={sidebarWidth} />
         ) : null}
-        {isMobileWorkspaceDock && !isCalendarWorkspace ? (
+        {hasMobileAppBar ? (
           <MobileWorkspaceDock
-            accountName={workspaceOwnerName(user)}
-            accountSections={settingsSectionPages(
-              user.canManageInvitations === true,
-              workspaceSettingsActions,
-            )}
-            onLogout={mobileDockLogout}
-            onRequestPasswordReset={mobileDockPasswordReset}
-            pathname={shellPathname}
-            {...(sidebarMode === "tasks"
-              ? {
-                  renderWorkspaceNavigation: (onNavigate: () => void) => (
-                    <TasksSidebar onNavigate={onNavigate} />
-                  ),
-                }
-              : {})}
-            planningTimezone={user.planningTimezone}
-            workspaceDefinitions={workspaceDefinitions}
-            weather={weather.data}
+            pages={sectionPages}
+            activeSection={activeSection}
+            workspace={sectionOwner}
           />
         ) : null}
+        <ReviewFlowHost
+          userId={user.id}
+          demo={isLocalChatDemo(user.email)}
+          workspace={
+            shellPathname === "/settings"
+              ? ["mail", "calendar", "tasks", "finances"].includes(activeSettingsSection)
+                ? (activeSettingsSection as "mail" | "calendar" | "tasks" | "finances")
+                : undefined
+              : activeWorkspace?.id === "today"
+                ? undefined
+                : activeWorkspace?.id
+          }
+        />
         <WorkspaceLayout
+          contentMode={
+            !navigationSection && !isMessageView && (isCalendarWorkspace || isMailInbox)
+              ? "panes"
+              : "page"
+          }
           banner={
             !online && (
               <div className="offline-banner">
@@ -1295,33 +1612,108 @@ function AuthenticatedApp({ user }: { user: User }) {
             )
           }
           primaryNavigation={
-            <WorkspaceAppBarForRoute
-              activeSettingsSection={activeSettingsSection}
-              workspaceSwitcher={
-                isCalendarWorkspace || (isTodayWorkspace && !isMobileWorkspaceDock) ? (
-                  <WorkspaceSwitcher
-                    onNavigate={closeMobileMenu}
-                    pathname={location.pathname}
-                    user={user}
-                    weather={weather.data}
-                  />
-                ) : null
-              }
-              onCalendarToday={() => setCalendarTodaySnap((current) => current + 1)}
-              pageTitle={pageTitle}
-              pathname={shellPathname}
-              pinned={pinned}
-              setEditor={setEditor}
-              todayBrief={todayBrief.data}
-              togglePin={togglePin}
-              user={user}
-              weather={weather.data}
-            />
+            navigationSection ? (
+              <WorkspaceAppBar
+                actionsRef={setChatTriggerTarget}
+                workspace={activeWorkspace?.id ?? "account"}
+                identity={
+                  isMobileWorkspaceDock ? (
+                    <WorkspaceSwitcher
+                      compact
+                      onNavigate={closeMobileMenu}
+                      pathname={location.pathname}
+                      user={user}
+                      weather={weather.data}
+                    />
+                  ) : null
+                }
+                title={
+                  <WorkspaceTitleSentence>
+                    <h1>{navigationSection.label}</h1>
+                  </WorkspaceTitleSentence>
+                }
+                context={
+                  activeWorkspace && activeWorkspace.id !== "today" ? (
+                    <WorkspaceFinder
+                      workspace={activeWorkspace.id}
+                      timeZone={user.planningTimezone}
+                      onAction={handleWorkspaceSearchAction}
+                    />
+                  ) : (
+                    <SettingsSearch
+                      groups={searchableSettingsNavigation(user.canManageInvitations === true)}
+                    />
+                  )
+                }
+                attention={
+                  activeWorkspace && activeWorkspace.id !== "today" ? (
+                    <ReviewNavigation workspace={activeWorkspace.id} />
+                  ) : null
+                }
+              />
+            ) : shellPathname === "/settings" ? (
+              <WorkspaceAppBar
+                actionsRef={setChatTriggerTarget}
+                workspace="account"
+                identity={
+                  isMobileWorkspaceDock ? (
+                    <WorkspaceSwitcher
+                      compact
+                      onNavigate={closeMobileMenu}
+                      pathname={location.pathname}
+                      user={user}
+                      weather={weather.data}
+                    />
+                  ) : null
+                }
+                title={
+                  <WorkspaceTitleSentence>
+                    <WorkspaceHeaderControlsSlot placement="title" />
+                  </WorkspaceTitleSentence>
+                }
+              />
+            ) : (
+              <WorkspaceAppBarForRoute
+                actionsRef={setChatTriggerTarget}
+                workspaceSwitcher={
+                  isMobileWorkspaceDock ? (
+                    <WorkspaceSwitcher
+                      compact
+                      onNavigate={closeMobileMenu}
+                      pathname={location.pathname}
+                      user={user}
+                      weather={weather.data}
+                    />
+                  ) : shellPathname === "/today" && railCollapsed ? (
+                    <div ref={compactSwitcher}>
+                      <WorkspaceSwitcher
+                        compact
+                        onShowRail={() => updateRailCollapsed(false)}
+                        onNavigate={closeMobileMenu}
+                        pathname={shellPathname}
+                        user={user}
+                        weather={weather.data}
+                      />
+                    </div>
+                  ) : null
+                }
+                onCalendarToday={() => setCalendarTodaySnap((current) => current + 1)}
+                pageTitle={pageTitle}
+                pathname={shellPathname}
+                pinned={pinned}
+                setEditor={setEditor}
+                todayBrief={todayBrief.data}
+                togglePin={togglePin}
+                user={user}
+                weather={weather.data}
+              />
+            )
           }
         >
           <main
-            className={`content${isSpatialCalendar ? " content--calendar" : sidebarMode === "mail" ? " content--mail" : ""}`}
+            className={`content${!navigationSection && isSpatialCalendar ? " content--calendar" : !navigationSection && isMailInbox ? " content--mail" : ""}`}
             id="main-content"
+            data-fading-scroll={isTodayWorkspace || isMessageView ? "" : undefined}
           >
             <div className="workspace-stage">
               <div
@@ -1329,27 +1721,92 @@ function AuthenticatedApp({ user }: { user: User }) {
                 data-direction={routeDirection}
                 key={activeWorkspace?.path ?? location.pathname}
               >
-                {pageTitle && navigationOwner.kind !== "account-utility" ? (
+                {!navigationSection && pageTitle && navigationOwner.kind !== "account-utility" ? (
                   <h1 className="sr-only">{pageTitle}</h1>
                 ) : null}
-                <WorkspaceRoutes
-                  calendarTodaySnap={calendarTodaySnap}
-                  calendars={calendars.data ?? []}
-                  deviceWeatherLocation={deviceWeatherLocation}
-                  setEditor={setEditor}
-                  todayBrief={todayBrief}
-                  user={user}
-                  weather={weather}
-                />
+                {navigationSection ? (
+                  <WorkspaceNavigationPage
+                    section={navigationSection.id}
+                    shortcuts={
+                      hasMobileAppBar
+                        ? sectionPages
+                            .filter((page) => page.kind === "destination")
+                            .map((page) => page.id)
+                        : []
+                    }
+                  >
+                    {sectionOwner === "tasks" ? (
+                      <TasksSidebar onNavigate={closeMobileMenu} />
+                    ) : sectionOwner === "mail" ? (
+                      <MailFeatureSidebar onNavigate={closeMobileMenu} />
+                    ) : sectionOwner === "finances" ? (
+                      <FinanceSidebarNavigation
+                        ownerId={user.id}
+                        sessionKey={financeUnreadSessionKey}
+                        onNavigate={closeMobileMenu}
+                        reviewCount={financeInbox.data?.remainingWork.count ?? 0}
+                        section={activeFinanceSection}
+                      />
+                    ) : (
+                      <SettingsSidebarNavigation
+                        canManageInvitations={user.canManageInvitations === true}
+                        onNavigate={closeMobileMenu}
+                        section={activeSettingsSection}
+                        workspaceActions={workspaceSettingsActions}
+                        counts={settingsCounts}
+                      />
+                    )}
+                  </WorkspaceNavigationPage>
+                ) : (
+                  <WorkspaceRoutes
+                    calendarTodaySnap={calendarTodaySnap}
+                    calendars={calendars.data ?? []}
+                    deviceWeatherLocation={deviceWeatherLocation}
+                    setEditor={setEditor}
+                    todayBrief={todayBrief}
+                    user={user}
+                    weather={weather}
+                  />
+                )}
               </div>
             </div>
           </main>
         </WorkspaceLayout>
+        {!isMessageView && shellPathname !== "/finances/chat" && (
+          <AgentChatPane
+            workspace={sectionOwner}
+            triggerTarget={chatTriggerTarget}
+            content={
+              sectionOwner === "mail" ? (
+                <Suspense fallback={<PageLoading workspace="mail" />}>
+                  <MailChatPane key={user.id} ownerId={user.id} timeZone={user.planningTimezone} />
+                </Suspense>
+              ) : sectionOwner === "finances" ? (
+                <div className="min-h-0 flex-1 overflow-y-auto px-4">
+                  <Suspense fallback={<PageLoading workspace="finances" />}>
+                    <FinanceConversationPage key={user.id} ownerId={user.id} />
+                  </Suspense>
+                </div>
+              ) : (
+                expoWorkspace?.manager()
+              )
+            }
+            demo={isLocalChatDemo(user.email)}
+            key={`${user.id}:${sectionOwner === "finances" ? "finances" : "default"}`}
+            userId={user.id}
+            timeZone={user.planningTimezone}
+          />
+        )}
         {editor?.kind === "reminder" && (
           <ReminderDialog close={() => setEditor(null)} reminder={editor.reminder} user={user} />
         )}
         {editor?.kind === "task" && (
-          <TaskDialog close={() => setEditor(null)} task={editor.task} user={user} />
+          <TaskDialog
+            close={() => setEditor(null)}
+            task={editor.task}
+            user={user}
+            placement={editor.placement}
+          />
         )}
         {editor?.kind === "event" && editor.event && editor.mode !== "edit" && (
           <EventInspector
@@ -1364,9 +1821,13 @@ function AuthenticatedApp({ user }: { user: User }) {
         )}
         {editor?.kind === "event" && (!editor.event || editor.mode === "edit") && (
           <EventDialog
+            // Each editor request is its own dialog: a quick-add while an event is open must
+            // never inherit that event and save onto it.
+            key={editorInstanceKey(editor)}
             calendars={calendars.data ?? []}
             close={() => setEditor(null)}
             event={editor.event}
+            onSaved={returnToOccurrence}
             user={user}
             {...(editor.draft ? { draft: editor.draft } : {})}
           />
@@ -1375,11 +1836,26 @@ function AuthenticatedApp({ user }: { user: User }) {
           <CalendarDialog close={() => setEditor(null)} user={user} />
         )}
       </div>
-      {typeof window.matchMedia === "function" ? (
-        <Toaster position="bottom-right" theme={user.theme} />
-      ) : null}
-    </>
+    </ShadcnSidebarProvider>
   );
+}
+
+function LegacyReviewRedirect({ workspace }: { workspace: "mail" | "calendar" | "finances" }) {
+  const [params] = useSearchParams();
+  const item = params.get("item") ?? params.get("case");
+  const question = params.get("question");
+  const approval = params.get("approval");
+  const contextual = params.get("contextualQuestion");
+  const id = item
+    ? `finance-review:${item}`
+    : contextual
+      ? `finance-contextual:${contextual}`
+      : question
+        ? `${workspace === "mail" ? "mail-question" : "finance-action"}:${question}`
+        : approval
+          ? `finance-action:${approval}`
+          : "open";
+  return <Navigate replace to={`/${workspace}?review=${encodeURIComponent(id)}`} />;
 }
 
 function WorkspaceRoutes({
@@ -1395,7 +1871,10 @@ function WorkspaceRoutes({
   calendars: Calendar[];
   deviceWeatherLocation: DeviceWeatherLocation;
   setEditor: (editor: Editor) => void;
-  todayBrief: Pick<UseQueryResult<DailyBrief>, "data" | "error" | "isError" | "isPending">;
+  todayBrief: Pick<
+    UseQueryResult<DailyBrief>,
+    "data" | "error" | "isError" | "isPending" | "refetch"
+  >;
   user: User;
   weather: {
     data: WeatherSnapshot | undefined;
@@ -1403,8 +1882,48 @@ function WorkspaceRoutes({
     isPending: boolean;
   };
 }) {
-  return (
+  const expo = useExpoWorkspace();
+  const location = useLocation();
+  const routes = (
     <Routes>
+      {(["calendar", "mail", "tasks", "finances"] as const).map((workspace) => (
+        <Route
+          key={workspace}
+          path={`/${workspace}/decisions`}
+          element={
+            workspace === "mail" ? (
+              <>
+                <ManagedMailPage
+                  view="decisions"
+                  inactiveFallback={
+                    isLocalChatDemo(user.email) ? null : <Navigate replace to="/mail?review=open" />
+                  }
+                />
+                {isLocalChatDemo(user.email) ? (
+                  <DemoDecisions
+                    userId={user.id}
+                    timeZone={user.planningTimezone}
+                    workspace="mail"
+                  />
+                ) : (
+                  <ShadcnButton asChild variant="ghost">
+                    <Link to="/mail?review=open">Review Mail rules and other requests</Link>
+                  </ShadcnButton>
+                )}
+              </>
+            ) : isLocalChatDemo(user.email) ? (
+              <DemoDecisions
+                key={user.id}
+                userId={user.id}
+                timeZone={user.planningTimezone}
+                workspace={workspace}
+              />
+            ) : (
+              <Navigate replace to={`/${workspace}?review=open`} />
+            )
+          }
+        />
+      ))}
       <Route
         path="/today"
         element={
@@ -1422,7 +1941,7 @@ function WorkspaceRoutes({
         path="/calendar"
         element={<CalendarPage setEditor={setEditor} todaySnap={calendarTodaySnap} user={user} />}
       />
-      <Route path="/calendar/review" element={<CalendarStewardshipPage />} />
+      <Route path="/calendar/review" element={<LegacyReviewRedirect workspace="calendar" />} />
       <Route
         path="/reminders"
         element={
@@ -1444,75 +1963,158 @@ function WorkspaceRoutes({
         }
       />
       <Route path="/mail" element={<MailFeaturePage user={user} />} />
-      <Route path="/mail/review" element={<MailStewardshipPage />} />
+      <Route path="/mail/review" element={<LegacyReviewRedirect workspace="mail" />} />
       <Route
         path="/automations"
-        element={<Navigate replace to="/settings?section=workspace-access" />}
+        element={<Navigate replace to="/settings?page=security&subpage=workspace-access" />}
       />
       <Route path="/activity" element={<LegacySettingsRedirect section="activity" />} />
-      <Route path="/reviews" element={<LegacySettingsRedirect section="reviews" />} />
+      <Route
+        path="/reviews"
+        element={
+          isLocalChatDemo(user.email) ? (
+            <DemoDecisions key={user.id} userId={user.id} timeZone={user.planningTimezone} />
+          ) : (
+            <Navigate replace to="/settings?page=profile" />
+          )
+        }
+      />
       <Route path="/goals" element={<LegacySettingsRedirect section="goals" />} />
       <Route path="/motives" element={<LegacySettingsRedirect section="motives" />} />
+      <Route path="/finances/review/*" element={<LegacyReviewRedirect workspace="finances" />} />
       <Route
         path="/finances/profile"
-        element={<Navigate replace to="/settings?section=finances#guidance" />}
+        element={<Navigate replace to="/settings?page=finances#guidance" />}
       />
       <Route
         path="/finances/*"
         element={
           <Suspense fallback={<PageLoading workspace="finances" />}>
-            <FinanceWorkspacePage />
+            <FinanceWorkspacePage ownerId={user.id} />
           </Suspense>
+        }
+      />
+      {(["mail", "tasks", "calendar", "finances"] as const).map((workspace) => (
+        <Route
+          key={workspace}
+          path={`/${workspace}/messages`}
+          element={<LegacyMessagesRedirect workspace={workspace} />}
+        />
+      ))}
+      <Route
+        path="/messages"
+        element={
+          isLocalChatDemo(user.email) ? (
+            <DemoConversation key={user.id} userId={user.id} timeZone={user.planningTimezone} />
+          ) : (
+            <TextConversation key={user.id} userId={user.id} timeZone={user.planningTimezone} />
+          )
         }
       />
       <Route path="/settings" element={<SettingsPage setEditor={setEditor} user={user} />} />
       <Route path="*" element={<Navigate replace to="/today" />} />
     </Routes>
   );
+  const compatibility = (
+    <Suspense fallback={<PageLoading workspace={compatibilitySkeleton(location.pathname)} />}>
+      {routes}
+    </Suspense>
+  );
+  if (!expo) return compatibility;
+  return (
+    <>
+      <div className={expo.active ? "expo-workspace-content" : undefined} hidden={!expo.active}>
+        {expo.workspace.render(expo.active)}
+      </div>
+      {!expo.owned && compatibility}
+    </>
+  );
+}
+
+/** The skeleton shown while a compatibility page's chunk loads. */
+function compatibilitySkeleton(pathname: string): WorkspaceSkeletonKind {
+  const workspace = pathname.split("/")[1];
+  return workspace === "reminders"
+    ? "tasks"
+    : ((["calendar", "finances", "mail", "tasks", "today"] as const).find(
+        (kind) => kind === workspace,
+      ) ?? "generic");
+}
+
+function LegacyMessagesRedirect({ workspace }: { workspace: string }) {
+  const location = useLocation();
+  const params = new URLSearchParams(location.search);
+  params.set("workspace", workspace);
+  return <Navigate replace to={`/messages?${params}${location.hash}`} />;
 }
 
 function LegacySettingsRedirect({ section }: { section: SettingsSectionId }) {
   const location = useLocation();
-  const search = new URLSearchParams(location.search);
-  search.set("section", section);
-  return <Navigate replace to={`/settings?${search.toString()}`} />;
+  // Go straight to the canonical page, keeping the remaining query and the fragment.
+  const search = new URLSearchParams(settingsPath(section).split("?")[1]);
+  const rest = new URLSearchParams(location.search);
+  for (const key of ["section", "page", "subpage"]) rest.delete(key);
+  for (const [key, value] of rest) search.append(key, value);
+  return <Navigate replace to={`/settings?${search}${location.hash}`} />;
 }
 
 function SidebarNavigationItem({
+  contextMenu,
   badge,
+  count,
   icon: Icon,
   isActive: explicitIsActive,
   label,
   onNavigate,
   path,
-}: NavigationItemDefinition & { isActive?: boolean; onNavigate: () => void }) {
+}: NavigationItemDefinition & {
+  isActive?: boolean;
+  onNavigate: () => void;
+  contextMenu?: ReactNode;
+}) {
   const location = useLocation();
   const isActive = explicitIsActive ?? location.pathname === path;
   const workspaceId = workspaceIdForPath(path);
-  return (
+  const row = (
     <ShadcnSidebarMenuItem>
-      <ShadcnSidebarMenuButton className={badge ? "pr-24" : undefined} asChild isActive={isActive}>
-        <NavLink onClick={onNavigate} to={path}>
+      <ShadcnSidebarMenuButton
+        className={badge || count !== undefined ? "sidebar-item-with-meta" : undefined}
+        asChild
+        isActive={isActive}
+        tooltip={label}
+      >
+        <Link onClick={onNavigate} to={path} aria-current={isActive ? "page" : undefined}>
           {workspaceId ? (
             <WorkspaceIcon size="sm" workspace={workspaceId} />
           ) : (
             <NavigationIcon active={isActive} fallback={Icon} label={label} />
           )}
           <span>{label}</span>
-        </NavLink>
+        </Link>
       </ShadcnSidebarMenuButton>
-      {badge ? (
-        <ShadcnSidebarMenuBadge aria-label={`${label}: ${badge}`} role="status">
-          <ShadcnBadge variant="destructive">{badge}</ShadcnBadge>
-        </ShadcnSidebarMenuBadge>
-      ) : null}
+      <SidebarItemMeta attention={Boolean(badge)} count={count} label={label} />
     </ShadcnSidebarMenuItem>
+  );
+  return contextMenu ? (
+    <ContextMenu>
+      <ContextMenuTrigger asChild>{row}</ContextMenuTrigger>
+      <ContextMenuContent>
+        <ContextMenuLabel>{label}</ContextMenuLabel>
+        <ContextMenuSeparator />
+        {contextMenu}
+      </ContextMenuContent>
+    </ContextMenu>
+  ) : (
+    row
   );
 }
 
 const navigationIcons = {
+  Profile: UserCircleIcon,
+  "Security & Access": LockIcon,
+  "Activity Log": PulseIcon,
   Account: UserCircleIcon,
-  "Connected agents": PlugIcon,
+  "Connected Agents": PlugIcon,
   Appearance: PaintBrushIcon,
   Calendar: CalendarIcon,
   Calendars: CalendarIcon,
@@ -1528,7 +2130,7 @@ const navigationIcons = {
   Tasks: ListChecksIcon,
   Today: HouseIcon,
   Wallpaper: ImageIcon,
-  "Workspace access": ShieldCheckIcon,
+  "Workspace Access": ShieldCheckIcon,
   Activity: PulseIcon,
   Reviews: ShieldCheckIcon,
 } as const;
@@ -1555,11 +2157,30 @@ function NavigationIcon({
       />
     );
   }
-  return <OutlineIcon aria-hidden="true" className={className} />;
+  return (
+    <OutlineIcon
+      aria-hidden="true"
+      className={className}
+      weight={active ? "Filled" : "Outline"}
+      data-navigation-icon-weight={active ? "fill" : "regular"}
+    />
+  );
+}
+
+function useWorkspaceSearchAction(setEditor: (editor: Editor) => void) {
+  const navigateSearch = useNavigate();
+  return (action: SearchAction) => {
+    if (action === "new-task") setEditor({ kind: "task" });
+    if (action === "new-reminder") setEditor({ kind: "reminder" });
+    if (action === "new-event") setEditor({ kind: "event" });
+    if (action === "new-message") navigateSearch("/mail?compose=new");
+    if (action === "new-transaction")
+      navigateSearch("/finances/transactions#finance-add-transaction");
+  };
 }
 
 function WorkspaceAppBarForRoute({
-  activeSettingsSection,
+  actionsRef,
   onCalendarToday,
   pageTitle,
   pathname,
@@ -1571,7 +2192,7 @@ function WorkspaceAppBarForRoute({
   weather,
   workspaceSwitcher,
 }: {
-  activeSettingsSection: SettingsSectionId;
+  actionsRef: (element: HTMLDivElement | null) => void;
   onCalendarToday: () => void;
   pageTitle: string | null;
   pathname: string;
@@ -1583,13 +2204,18 @@ function WorkspaceAppBarForRoute({
   weather: WeatherSnapshot | undefined;
   workspaceSwitcher: ReactNode;
 }) {
-  const workspace = workspaceForLocation(pathname)?.id ?? "account";
+  const handleSearchAction = useWorkspaceSearchAction(setEditor);
+  const sharedChannel = navigationOwnerForLocation(pathname).kind === "shared-channel";
+  const workspace = workspaceForLocation(pathname)?.id ?? (sharedChannel ? "messages" : "account");
   const isSpatialCalendar = pathname === "/calendar";
-  const identity = isSpatialCalendar ? (
-    <CalendarAppBarIdentity user={user} workspaceSwitcher={workspaceSwitcher} />
+  const isReviewQueue = pathname.endsWith("/decisions");
+  const isMessages = sharedChannel || pathname.endsWith("/messages");
+  const identity = isReviewQueue ? (
+    <span className="workspace-app-bar__title">Needs review</span>
+  ) : pathname === "/tasks" ? null : isSpatialCalendar ? (
+    <CalendarAppBarIdentity user={user} workspaceSwitcher={null} />
   ) : pathname === "/today" ? (
     <div className="calendar-app-bar__identity-cluster">
-      <div className="calendar-workspace-switcher">{workspaceSwitcher}</div>
       {todayBrief ? (
         <TodayNavigationTitle
           generatedAt={todayBrief.generatedAt}
@@ -1599,10 +2225,8 @@ function WorkspaceAppBarForRoute({
         <span className="workspace-app-bar__title">Today</span>
       )}
     </div>
-  ) : workspace === "mail" ? (
-    <div className="mail-app-bar__identity-cluster">
-      <span className="workspace-app-bar__title">Mail</span>
-    </div>
+  ) : pathname === "/mail" ? (
+    <MailAppBarTitle />
   ) : (
     <span className="workspace-app-bar__title">
       {/* Account routes always supply a page title, so the workspace registry
@@ -1610,72 +2234,197 @@ function WorkspaceAppBarForRoute({
       {pageTitle ?? workspaceDefinitions.find((item) => item.id === workspace)?.label}
     </span>
   );
-  const context = isSpatialCalendar ? (
-    <CalendarAppBarControls onToday={onCalendarToday} user={user} />
-  ) : pathname === "/today" ? (
-    <TodayWeatherTopbar generatedAt={todayBrief?.generatedAt} user={user} weather={weather} />
-  ) : pathname === "/activity" ||
-    (pathname === "/settings" && activeSettingsSection === "activity") ? (
-    <ActivityTopbarControls />
-  ) : pathname === "/reminders" ? (
-    <RemindersTopbarControls />
-  ) : pathname === "/tasks" ? (
-    <TasksTopbarControls />
-  ) : workspace === "mail" ? (
-    <MailAppBarControls />
-  ) : null;
+  const context =
+    isReviewQueue || isMessages ? null : isSpatialCalendar ? (
+      <div className="calendar-header-context">
+        <CalendarAppBarControls
+          search={
+            <WorkspaceFinder
+              workspace="calendar"
+              timeZone={user.planningTimezone}
+              onAction={handleSearchAction}
+            />
+          }
+          accounts={<CalendarAccountsControl />}
+          onToday={onCalendarToday}
+          user={user}
+        />
+      </div>
+    ) : pathname === "/activity" ? (
+      <ActivityTopbarControls />
+    ) : pathname === "/reminders" ? (
+      <WorkspaceFinder workspace="tasks" onAction={handleSearchAction} />
+    ) : pathname === "/tasks" ? (
+      <TasksAppBarControls
+        timeZone={user.planningTimezone}
+        search={<WorkspaceFinder workspace="tasks" onAction={handleSearchAction} />}
+      />
+    ) : workspace === "mail" ? (
+      <MailAppBarControls
+        accounts={<MailAccountsControl />}
+        sync={<MailSyncButton />}
+        search={<WorkspaceFinder workspace="mail" onAction={handleSearchAction} />}
+      />
+    ) : workspace === "finances" ? (
+      <>
+        <WorkspaceFinder workspace="finances" onAction={handleSearchAction} />
+      </>
+    ) : null;
 
   return (
-    <WorkspaceAppBar
-      actions={
-        <>
-          {"__TAURI_INTERNALS__" in window && (
-            <Tooltip>
+    <>
+      <WorkspaceAppBar
+        actionsRef={actionsRef}
+        compact={isMessages}
+        actions={
+          <>
+            {"__TAURI_INTERNALS__" in window && (
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <ShadcnButton
+                    aria-label="Keep window on top"
+                    aria-pressed={pinned}
+                    onClick={togglePin}
+                    size="icon"
+                    variant={pinned ? "secondary" : "ghost"}
+                  >
+                    <PinIcon aria-hidden="true" weight={pinned ? "Filled" : "Outline"} />
+                  </ShadcnButton>
+                </TooltipTrigger>
+                <TooltipContent side="bottom">Keep window on top</TooltipContent>
+              </Tooltip>
+            )}
+          </>
+        }
+        attention={
+          isSpatialCalendar ? (
+            <ReviewNavigation workspace="calendar" />
+          ) : workspace === "mail" || workspace === "tasks" || workspace === "finances" ? (
+            <ReviewNavigation workspace={workspace} />
+          ) : null
+        }
+        context={context}
+        identity={workspaceSwitcher}
+        title={
+          <WorkspaceTitleSentence>
+            {identity}
+            <WorkspaceHeaderControlsSlot placement="title" />
+          </WorkspaceTitleSentence>
+        }
+        workspace={workspace}
+      />
+      {pathname === "/reminders" && !isReviewQueue ? (
+        <RemindersCreateButton onCreate={() => setEditor({ kind: "reminder" })} />
+      ) : null}
+      {workspace === "tasks" && pathname !== "/reminders" && !isReviewQueue && !isMessages ? (
+        <TasksCreateButton
+          floating
+          onCreate={(placement) => setEditor({ kind: "task", ...(placement ? { placement } : {}) })}
+          onCreateReminder={() => setEditor({ kind: "reminder" })}
+        />
+      ) : null}
+    </>
+  );
+}
+
+function WorkspaceRail({
+  pathname,
+  user,
+  weather,
+}: {
+  pathname: string;
+  user: User;
+  weather: WeatherSnapshot | undefined;
+}) {
+  const owner = navigationOwnerForLocation(pathname);
+  return (
+    <nav aria-label="Workspace navigation" className="workspace-rail" id="workspace-rail">
+      <NavigationHighlight selector='.workspace-rail__link[aria-current="page"]' />
+      <div className="workspace-rail__destinations">
+        {workspaceDefinitions.map((workspace) => {
+          const active = owner.kind === "workspace" && owner.workspace === workspace.id;
+          const Icon =
+            workspace.id === "today"
+              ? todayWeatherIcon(weather, user.planningTimezone)
+              : workspace.icon;
+          return (
+            <Tooltip key={workspace.id}>
               <TooltipTrigger asChild>
                 <ShadcnButton
-                  aria-label="Keep window on top"
-                  aria-pressed={pinned}
-                  onClick={togglePin}
+                  asChild
+                  className="workspace-rail__link"
                   size="icon"
-                  variant="ghost"
+                  variant={active ? "secondary" : "ghost"}
                 >
-                  <PinIcon aria-hidden="true" weight={pinned ? "Filled" : "Outline"} />
+                  <Link
+                    aria-current={active ? "page" : undefined}
+                    aria-label={workspace.label}
+                    data-workspace={workspace.id}
+                    to={workspace.path}
+                  >
+                    <Icon aria-hidden="true" weight={active ? "Filled" : "Outline"} />
+                  </Link>
                 </ShadcnButton>
               </TooltipTrigger>
-              <TooltipContent side="bottom">Keep window on top</TooltipContent>
+              <TooltipContent side="right">{workspace.label}</TooltipContent>
             </Tooltip>
-          )}
-          {pathname === "/reminders" ? (
-            <RemindersCreateButton onCreate={() => setEditor({ kind: "reminder" })} />
-          ) : workspace === "tasks" ? (
-            <TasksCreateButton
-              onCreate={() => setEditor({ kind: "task" })}
-              onCreateReminder={() => setEditor({ kind: "reminder" })}
-            />
-          ) : workspace === "calendar" ? null : workspace === "mail" ? (
-            <MailAccountsControl />
-          ) : workspace === "finances" ? (
-            <FinanceAddTransactionButton />
-          ) : workspace === "account" ? null : (
-            <CreateMenu setEditor={setEditor} />
-          )}
-        </>
-      }
-      context={context}
-      identity={identity}
-      workspace={workspace}
-    />
+          );
+        })}
+      </div>
+      <div className="workspace-rail__settings flex flex-col gap-2">
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <ShadcnButton
+              asChild
+              className="workspace-rail__link"
+              size="icon"
+              variant={owner.kind === "shared-channel" ? "secondary" : "ghost"}
+            >
+              <Link
+                aria-current={owner.kind === "shared-channel" ? "page" : undefined}
+                aria-label="Messages"
+                to="/messages"
+              >
+                <ReplyIcon aria-hidden="true" />
+              </Link>
+            </ShadcnButton>
+          </TooltipTrigger>
+          <TooltipContent side="right">Messages</TooltipContent>
+        </Tooltip>
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <ShadcnButton
+              asChild
+              className="workspace-rail__link"
+              size="icon"
+              variant={owner.kind === "account-utility" ? "secondary" : "ghost"}
+            >
+              <Link
+                aria-current={owner.kind === "account-utility" ? "page" : undefined}
+                aria-label="Settings"
+                to="/settings"
+              >
+                <SettingsIcon aria-hidden="true" />
+              </Link>
+            </ShadcnButton>
+          </TooltipTrigger>
+          <TooltipContent side="right">Settings</TooltipContent>
+        </Tooltip>
+      </div>
+    </nav>
   );
 }
 
 function WorkspaceSwitcher({
   compact = false,
+  onShowRail,
   onNavigate,
   pathname,
   user,
   weather: currentWeather,
 }: {
   compact?: boolean;
+  onShowRail?: () => void;
   onNavigate: () => void;
   pathname: string;
   user: User;
@@ -1683,20 +2432,36 @@ function WorkspaceSwitcher({
 }) {
   const workspace = workspaceForPath(pathname);
   const isSettings = pathname === "/settings";
-  const section = isSettings ? "Settings" : (workspace?.label ?? "Home OS");
+  const section =
+    pathname === "/messages" ? "Messages" : isSettings ? "Settings" : (workspace?.label ?? "nohmi");
   const activeWorkspaceId = workspace ? workspaceIdForPath(workspace.path) : undefined;
+  const CurrentWorkspaceIcon = isSettings
+    ? SettingsIcon
+    : workspace?.id === "today"
+      ? todayWeatherIcon(currentWeather, user.planningTimezone)
+      : (workspace?.icon ?? GridIcon);
 
   return (
     <ShadcnSidebarMenu>
       <ShadcnSidebarMenuItem>
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
-            <ShadcnButton
+            <ActionButton
               aria-label="Switch workspace"
-              className="sidebar__workspace-trigger w-full justify-start"
+              data-compact={compact || undefined}
+              className={
+                compact
+                  ? "sidebar__workspace-trigger workspace-navigation-item"
+                  : "sidebar__workspace-trigger w-full justify-start"
+              }
+              data-workspace={compact ? workspace?.id : undefined}
+              data-active={compact ? "true" : undefined}
+              size={compact ? "icon" : "default"}
               variant="secondary"
             >
-              {isSettings ? (
+              {compact ? (
+                <CurrentWorkspaceIcon aria-hidden="true" weight="Filled" />
+              ) : isSettings ? (
                 <SettingsIcon aria-hidden="true" />
               ) : activeWorkspaceId ? (
                 <WorkspaceIcon size="sm" workspace={activeWorkspaceId} />
@@ -1705,14 +2470,16 @@ function WorkspaceSwitcher({
               ) : (
                 <LogoMark compact />
               )}
-              <span>{section}</span>
-              <ChevronDownIcon aria-hidden="true" className="ml-auto" data-icon="inline-end" />
-            </ShadcnButton>
+              {!compact ? <span>{section}</span> : null}
+              {!compact ? (
+                <ChevronDownIcon aria-hidden="true" className="ml-auto" data-icon="inline-end" />
+              ) : null}
+            </ActionButton>
           </DropdownMenuTrigger>
           <DropdownMenuContent
             align="start"
             aria-label="Switch workspace"
-            className={compact ? "w-64" : "w-[--radix-popper-anchor-width]"}
+            className={compact ? "w-56" : "w-[--radix-popper-anchor-width]"}
           >
             <DropdownMenuGroup>
               <WorkspaceMenuItem
@@ -1740,17 +2507,38 @@ function WorkspaceSwitcher({
             <DropdownMenuGroup>
               <DropdownMenuItem asChild>
                 <Link
+                  to="/messages"
+                  onClick={onNavigate}
+                  aria-current={pathname === "/messages" ? "page" : undefined}
+                >
+                  <textingSettingsNavigationItem.icon aria-hidden="true" />
+                  <span>Messages</span>
+                </Link>
+              </DropdownMenuItem>
+              <DropdownMenuItem asChild>
+                <Link
                   aria-current={isSettings ? "page" : undefined}
                   aria-label="Settings"
                   onClick={onNavigate}
                   to="/settings"
                 >
-                  <SettingsIcon aria-hidden="true" />
-                  <span>Settings</span>
+                  <SettingsIcon aria-hidden="true" weight={isSettings ? "Filled" : "Outline"} />
+                  <span className="workspace-navigation-item__label">
+                    <span>Settings</span>
+                    {isSettings ? (
+                      <span className="workspace-navigation-item__current">current workspace</span>
+                    ) : null}
+                  </span>
                   {isSettings ? <CheckIcon aria-hidden="true" className="ml-auto" /> : null}
                 </Link>
               </DropdownMenuItem>
             </DropdownMenuGroup>
+            {onShowRail ? (
+              <>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem onSelect={onShowRail}>Show workspace rail</DropdownMenuItem>
+              </>
+            ) : null}
           </DropdownMenuContent>
         </DropdownMenu>
       </ShadcnSidebarMenuItem>
@@ -1771,143 +2559,54 @@ function WorkspaceMenuItem({
   timeZone: string;
   weather: WeatherSnapshot | undefined;
 }) {
-  const { icon: Icon, label, path } = item;
+  const { label, path } = item;
+  const Icon = item.id === "today" ? todayWeatherIcon(weather, timeZone) : item.icon;
   const isActive = workspaceForPath(pathname)?.path === path;
-  const workspaceId = workspaceIdForPath(path);
   return (
-    <DropdownMenuItem asChild>
-      <Link
-        aria-current={isActive ? "page" : undefined}
-        aria-label={label}
-        onClick={onNavigate}
-        to={path}
-      >
-        {item.id === "today" ? (
-          <TodayWorkspaceIcon timeZone={timeZone} weather={weather} />
-        ) : workspaceId ? (
-          <WorkspaceIcon size="sm" workspace={workspaceId} />
-        ) : (
-          <Icon aria-hidden="true" />
-        )}
-        <span>{label}</span>
-        {isActive ? <CheckIcon aria-hidden="true" className="ml-auto" /> : null}
-      </Link>
-    </DropdownMenuItem>
+    <div className="workspace-picker-row" data-active={isActive || undefined}>
+      <DropdownMenuItem asChild>
+        <Link
+          aria-current={isActive ? "page" : undefined}
+          aria-label={label}
+          className="workspace-navigation-item"
+          data-workspace={item.id}
+          data-active={isActive ? "true" : undefined}
+          onClick={onNavigate}
+          to={path}
+        >
+          <Icon aria-hidden="true" weight={isActive ? "Filled" : "Outline"} />
+          <span className="workspace-navigation-item__label">
+            <span>{label}</span>
+            {isActive ? (
+              <span className="workspace-navigation-item__current">current workspace</span>
+            ) : null}
+          </span>
+        </Link>
+      </DropdownMenuItem>
+      {item.id !== "today" ? (
+        <DropdownMenuItem asChild>
+          <Link
+            className="workspace-picker-settings"
+            aria-label={`${label} settings`}
+            to={settingsPath(item.id)}
+            onClick={onNavigate}
+          >
+            <SettingsIcon aria-hidden="true" />
+          </Link>
+        </DropdownMenuItem>
+      ) : null}
+    </div>
   );
 }
 
-function CreateMenu({ setEditor }: { setEditor: (editor: Editor) => void }) {
-  return (
-    <DropdownMenu>
-      <DropdownMenuTrigger asChild>
-        <ShadcnButton aria-label="Add" size="sm">
-          <PlusIcon aria-hidden="true" data-icon="inline-start" /> <span>Add</span>
-        </ShadcnButton>
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align="end">
-        <DropdownMenuGroup>
-          <DropdownMenuItem onSelect={() => setEditor({ kind: "task" })}>
-            <ListChecksIcon aria-hidden="true" /> Task
-          </DropdownMenuItem>
-          <DropdownMenuItem onSelect={() => setEditor({ kind: "reminder" })}>
-            <ListTodoIcon aria-hidden="true" /> Reminder
-          </DropdownMenuItem>
-          <DropdownMenuItem onSelect={() => setEditor({ kind: "event" })}>
-            <CalendarIcon aria-hidden="true" /> Event
-          </DropdownMenuItem>
-        </DropdownMenuGroup>
-      </DropdownMenuContent>
-    </DropdownMenu>
-  );
-}
-
-function FinanceAddTransactionButton({ onSelect }: { onSelect?: () => void }) {
-  return (
-    <ShadcnButton
-      aria-label="Add transaction"
-      onClick={() => {
-        onSelect?.();
-        window.location.hash = "finance-add-transaction";
-      }}
-      size="sm"
-    >
-      <PlusIcon aria-hidden="true" data-icon="inline-start" /> <span>Add transaction</span>
-    </ShadcnButton>
-  );
-}
-
-type EmptyDayQuote = { author?: string; source?: string; text: string };
-
-const openDayQuotes: EmptyDayQuote[] = [
-  {
-    author: "Marcus Aurelius",
-    source: "Meditations, VII.67",
-    text: "Very little is needed to make a happy life.",
-  },
-  {
-    author: "Henry David Thoreau",
-    source: "Letter to H.G.O. Blake, November 16, 1857",
-    text: "It is not enough to be industrious; so are the ants. What are you industrious about?",
-  },
-  {
-    author: "Seneca",
-    source: "On the Shortness of Life",
-    text: "It is not that we have a short time to live, but that we waste much of it.",
-  },
-  {
-    author: "Ecclesiastes 3:1",
-    source: "KJV",
-    text: "To every thing there is a season, and a time to every purpose under the heaven.",
-  },
-  {
-    author: "Lao Tzu",
-    source: "Tao Te Ching, chapter 37",
-    text: "The Tao does nothing, and yet nothing is left undone.",
-  },
-  {
-    author: "Ovid",
-    text: "Take rest; a field that has rested gives a bountiful crop.",
-  },
-  {
-    author: "Annie Dillard",
-    source: "The Writing Life",
-    text: "How we spend our days is, of course, how we spend our lives.",
-  },
-  {
-    author: "Wendell Berry",
-    source: "The Real Work",
-    text: "The impeded stream is the one that sings.",
-  },
-  {
-    author: "Kurt Vonnegut",
-    source: "A Man Without a Country",
-    text: "If this isn't nice, I don't know what is.",
-  },
-  {
-    author: "Anne Lamott",
-    text: "Almost everything will work again if you unplug it for a few minutes, including you.",
-  },
-  { text: "Nothing on the calendar. That's not a mistake." },
-  { text: "A day with no shape yet." },
-  { text: "Some days are supposed to look like this." },
-  { text: "Unclaimed hours." },
-];
-
-const finishedDayQuotes: EmptyDayQuote[] = [
-  { text: "That's everything. Go be a person." },
-  { text: "Done. Don't go looking for more." },
-  { text: "You closed the loop. Leave it closed." },
-  { text: "Nothing left. This is what finished feels like." },
-  { text: "All handled. Resist the urge to add something." },
-  { text: "Empty by your own doing." },
-  { text: "The list is done being your problem." },
-  { text: "Rest isn't the reward for finishing. It's just what's next." },
-];
-
-function emptyDayQuote(day: LocalDate, allCommitmentsDone: boolean): EmptyDayQuote {
-  const quotes = allCommitmentsDone ? finishedDayQuotes : openDayQuotes;
-  const index = (day.year * 372 + day.month * 31 + day.day) % quotes.length;
-  return quotes[index] as EmptyDayQuote;
+/** After the Today ritual card leaves, focus returns to the page content, never the body. */
+function focusTodayContent() {
+  const main = document.getElementById("main-content");
+  if (!main) return;
+  // Focusable only while focus is placed here, so a mouse click never focuses <main>.
+  main.tabIndex = -1;
+  main.addEventListener("blur", () => main.removeAttribute("tabindex"), { once: true });
+  main.focus({ preventScroll: true });
 }
 
 function TodayPage({
@@ -1918,7 +2617,7 @@ function TodayPage({
   user,
   weather,
 }: {
-  brief: Pick<UseQueryResult<DailyBrief>, "data" | "error" | "isError" | "isPending">;
+  brief: Pick<UseQueryResult<DailyBrief>, "data" | "error" | "isError" | "isPending" | "refetch">;
   calendars: Calendar[];
   deviceWeatherLocation: DeviceWeatherLocation;
   setEditor: (editor: Editor) => void;
@@ -1929,15 +2628,12 @@ function TodayPage({
     isPending: boolean;
   };
 }) {
-  const completedReminders = useQuery({
-    queryFn: () => api.listReminders({ completed: true, limit: 100 }),
-    queryKey: ["reminders", "completed"],
-  });
-  if (brief.isError) return <InlineError error={brief.error} />;
-  if (completedReminders.isError) return <InlineError error={completedReminders.error} />;
-  if (brief.isPending || completedReminders.isPending || !brief.data) {
-    return <PageLoading workspace="today" />;
-  }
+  const mobile = useMediaQuery("(max-width: 767px)");
+  const [scheduleExpanded, setScheduleExpanded] = useState<boolean | null>(null);
+  const expanded = scheduleExpanded ?? !mobile;
+  if (brief.isError && !brief.data)
+    return <InlineError error={brief.error} retry={brief.refetch} />;
+  if (brief.isPending || !brief.data) return <PageLoading workspace="today" />;
   const agenda = brief.data;
   const calendarColorsById = new Map(
     calendars.map((calendar) => [calendar.id, calendar.color] as const),
@@ -1946,12 +2642,6 @@ function TodayPage({
   const today = localDateAt(currentTime, user.planningTimezone);
   const overdueReminders = agenda.overdue.filter((reminder) => reminder.completedAt === null);
   const todayReminders = agenda.today.filter((reminder) => reminder.completedAt === null);
-  const anytimeReminders = agenda.anytime.filter((reminder) => reminder.completedAt === null);
-  const doneToday = completedReminders.data.items.filter(
-    (reminder) =>
-      reminder.completedAt !== null &&
-      sameLocalDate(localDateAt(new Date(reminder.completedAt), user.planningTimezone), today),
-  );
   const openTasks = agenda.tasks.filter(
     (task) => task.lifecycle === "open" && task.deletedAt === null,
   );
@@ -1960,30 +2650,6 @@ function TodayPage({
     currentTime,
     user.planningTimezone,
   );
-  const recommendedTasks = new Map(
-    (agenda.recommendedTasks ?? []).map((recommendation) => [
-      recommendation.task.id,
-      recommendation,
-    ]),
-  );
-  const doneTasksToday = agenda.completedTasks.filter(
-    (task) =>
-      task.completedAt !== null &&
-      sameLocalDate(localDateAt(new Date(task.completedAt), user.planningTimezone), today),
-  );
-  const remainingCount =
-    overdueReminders.length +
-    todayReminders.length +
-    anytimeReminders.length +
-    overdueTasks.length +
-    todayTasks.length;
-  const overdueCommitmentCount = overdueReminders.length + overdueTasks.length;
-  const commitmentCount =
-    overdueCommitmentCount + todayReminders.length + anytimeReminders.length + todayTasks.length;
-  const commitmentSummary =
-    commitmentCount === 0
-      ? "Nothing needs your attention"
-      : `${commitmentCount} ${commitmentCount === 1 ? "thing" : "things"} left${overdueCommitmentCount > 0 ? `, ${overdueCommitmentCount} overdue` : ""}`;
   const remainingTimedEvents = Array.from(
     new Map(
       [...agenda.now, ...(agenda.next ? [agenda.next] : []), ...agenda.laterToday]
@@ -2027,110 +2693,160 @@ function TodayPage({
     timelineItems.length === 0
       ? "Nothing scheduled today"
       : `${timelineItems.length} total ${timelineItems.length === 1 ? "event" : "events"}, ${eventsLeftToday} left today${ongoingEventCount > 0 ? `, ${ongoingEventCount} ongoing` : ""}`;
-  const openDayQuote = emptyDayQuote(today, remainingCount === 0);
-  return (
-    <div className="today-layout" data-page="today">
-      <section className="day-column">
-        <section aria-label="Today's calendar" className="today-schedule">
-          <div className="section-heading today-section-heading">
-            <div className="today-section-heading__copy">
-              <h2>Your timeline</h2>
-              <p className="today-section-heading__description">{eventSummary}</p>
-            </div>
-          </div>
-          <TodayConditions
-            deviceWeatherLocation={deviceWeatherLocation}
-            savedLocation={user.homeLocation}
-            weather={weather}
-          />
-          {agenda.allDay.length > 0 ? (
-            <section aria-label="All-day occasions" className="today-all-day-strip">
-              <ShadcnItemGroup className="today-all-day-strip__events">
+  const nextItem = timelineItems.find((item) => item.material.kind === "event") ?? timelineItems[0];
+  const demo = isLocalChatDemo(user.email);
+  const conditions = weather.data ? (
+    <WeatherConditionsPopoverContent
+      weather={weather.data}
+      generatedAt={agenda.generatedAt}
+      planningTimezone={user.planningTimezone}
+      WeatherIcon={todayWeatherIcon(weather.data, user.planningTimezone)}
+      alertDescription={weather.data.alerts.map((alert) => alert.label).join(" · ")}
+    />
+  ) : (
+    <TodayConditions
+      deviceWeatherLocation={deviceWeatherLocation}
+      savedLocation={user.homeLocation}
+      weather={weather}
+    />
+  );
+
+  const schedule = (
+    <section className="day-column">
+      <ShadcnCollapsible
+        open={expanded}
+        onOpenChange={setScheduleExpanded}
+        aria-label="Today's calendar"
+        role="region"
+        className="today-schedule"
+      >
+        <div className="settings-subsection__label today-section-label">
+          <h2>schedule</h2>
+          <ShadcnCollapsibleTrigger asChild>
+            <ShadcnButton
+              variant="ghost"
+              className="today-schedule-toggle"
+              aria-label={expanded ? "Collapse schedule" : "Expand schedule"}
+            >
+              <span>{expanded ? "show less" : "show schedule"}</span>
+            </ShadcnButton>
+          </ShadcnCollapsibleTrigger>
+        </div>
+        <ShadcnCard className="today-section-card">
+          <ShadcnCardContent className="today-section-content">
+            {timelineItems.length > 0 ? (
+              <p className="today-section-summary">{eventSummary}</p>
+            ) : null}
+            {!expanded ? (
+              <>
                 {agenda.allDay.map((event) => (
                   <TodayAllDayEventCard
+                    key={event.id}
                     calendarColor={calendarColorsById.get(event.calendarId)}
                     event={event}
-                    key={event.id}
                     onEdit={() => setEditor({ event, kind: "event" })}
                     timeZone={user.planningTimezone}
                   />
                 ))}
-              </ShadcnItemGroup>
-            </section>
-          ) : null}
-          {timelineItems.length > 0 ? (
-            <TodayTimeline
-              calendarColorsById={calendarColorsById}
-              currentTime={currentTime}
-              items={timelineItems}
-              onEditTask={(task) => setEditor({ kind: "task", task })}
-              timeZone={user.planningTimezone}
-            />
-          ) : (
-            <QuoteCard
-              {...(openDayQuote.author ? { author: openDayQuote.author } : {})}
-              {...(openDayQuote.source ? { source: openDayQuote.source } : {})}
-              className="today-empty-quote"
-              label="An open calendar"
-              text={openDayQuote.text}
-            />
-          )}
-        </section>
-      </section>
-      <aside aria-labelledby="today-queue-title" className="today-queue">
-        <div className="section-heading today-section-heading">
-          <div className="today-section-heading__copy">
-            <h2 id="today-queue-title">To take care of</h2>
-            <p className="today-section-heading__description">{commitmentSummary}</p>
-          </div>
-          <ShadcnBadge variant="secondary">{commitmentCount}</ShadcnBadge>
-        </div>
-        <TodayCommitmentList
-          anytimeReminders={anytimeReminders}
-          overdueReminders={overdueReminders}
-          overdueTasks={overdueTasks}
-          recommendedTasks={recommendedTasks}
-          setEditor={setEditor}
-          timeZone={user.planningTimezone}
-          todayReminders={todayReminders}
-          todayTasks={todayTasks}
-        />
-        {doneToday.length > 0 || doneTasksToday.length > 0 ? (
-          <ShadcnCollapsible className="today-history">
-            <ShadcnCollapsibleTrigger className="today-history__trigger" type="button">
-              <CircleCheckIcon aria-hidden="true" />
-              <span>Done today</span>
-              <ShadcnBadge variant="secondary">
-                {doneToday.length + doneTasksToday.length}
-              </ShadcnBadge>
-              <ChevronDownIcon aria-hidden="true" />
-            </ShadcnCollapsibleTrigger>
-            <ShadcnCollapsibleContent className="today-history__content">
-              {doneToday.length > 0 ? (
-                <ReminderGroup
-                  label="Completed reminders"
-                  reminders={doneToday}
-                  setEditor={setEditor}
+                {nextItem ? (
+                  <TodayTimeline
+                    preview
+                    calendars={calendars}
+                    calendarColorsById={calendarColorsById}
+                    currentTime={currentTime}
+                    items={[nextItem]}
+                    onEditTask={(task) => setEditor({ kind: "task", task })}
+                    timeZone={user.planningTimezone}
+                  />
+                ) : agenda.allDay.length ? null : (
+                  <DataViewEmpty
+                    icon={CalendarIcon}
+                    title="nothing else scheduled today"
+                    description="your schedule is clear"
+                  />
+                )}
+              </>
+            ) : null}
+            <ShadcnCollapsibleContent>
+              {!demo && conditions}
+              {agenda.allDay.length > 0 ? (
+                <section aria-label="All-day occasions" className="today-all-day-strip">
+                  <ShadcnItemGroup className="today-all-day-strip__events">
+                    {agenda.allDay.map((event) => (
+                      <TodayAllDayEventCard
+                        calendarColor={calendarColorsById.get(event.calendarId)}
+                        event={event}
+                        key={event.id}
+                        onEdit={() => setEditor({ event, kind: "event" })}
+                        timeZone={user.planningTimezone}
+                      />
+                    ))}
+                  </ShadcnItemGroup>
+                </section>
+              ) : null}
+              {timelineItems.length > 0 ? (
+                <TodayTimeline
+                  calendars={calendars}
+                  calendarColorsById={calendarColorsById}
+                  currentTime={currentTime}
+                  items={timelineItems}
+                  onEditTask={(task) => setEditor({ kind: "task", task })}
                   timeZone={user.planningTimezone}
                 />
-              ) : null}
-              {doneTasksToday.length > 0 ? (
-                <TaskGroup
-                  label="Completed tasks"
-                  setEditor={setEditor}
-                  tasks={doneTasksToday}
-                  timeZone={user.planningTimezone}
+              ) : (
+                <DataViewEmpty
+                  icon={CalendarIcon}
+                  title="nothing else scheduled today"
+                  description="your schedule is clear"
                 />
-              ) : null}
+              )}
             </ShadcnCollapsibleContent>
-          </ShadcnCollapsible>
-        ) : null}
-      </aside>
+          </ShadcnCardContent>
+        </ShadcnCard>
+      </ShadcnCollapsible>
+    </section>
+  );
+  const tasks = (
+    <aside aria-labelledby="today-queue-title" className="today-queue">
+      <TodayCommitmentList
+        overdueReminders={overdueReminders}
+        overdueTasks={overdueTasks}
+        now={agenda.generatedAt}
+        setEditor={setEditor}
+        timeZone={user.planningTimezone}
+        todayReminders={todayReminders}
+        todayTasks={todayTasks}
+      />
+    </aside>
+  );
+  const feedback = <QueryFeedback query={brief} title="Couldn’t refresh today’s plan." staleOnly />;
+  if (demo)
+    return (
+      <>
+        {feedback}
+        <DueRitualCard key={user.id} userId={user.id} onSettled={focusTodayContent} />
+        <DemoCardDashboard
+          key={user.id}
+          userId={user.id}
+          timeZone={user.planningTimezone}
+          decisions={<DemoDecisions stack userId={user.id} timeZone={user.planningTimezone} />}
+          schedule={schedule}
+          tasks={tasks}
+          weather={conditions}
+        />
+      </>
+    );
+  return (
+    <div className="today-layout" data-page="today">
+      {feedback}
+      <DueRitualCard key={user.id} userId={user.id} onSettled={focusTodayContent} />
+      {schedule}
+      {tasks}
     </div>
   );
 }
 
-type TodayCommitmentFilter = "all" | "overdue" | "tasks" | "reminders";
+type TodayCommitmentFilter = "all" | "tasks" | "reminders";
 type TodayCommitment =
   | { kind: "task"; overdue: boolean; task: Task }
   | { kind: "reminder"; overdue: boolean; reminder: Reminder };
@@ -2138,19 +2854,17 @@ type TodayCommitment =
 const todayCommitmentsPerPage = 6;
 
 function TodayCommitmentList({
-  anytimeReminders,
+  now,
   overdueReminders,
   overdueTasks,
-  recommendedTasks,
   setEditor,
   timeZone,
   todayReminders,
   todayTasks,
 }: {
-  anytimeReminders: Reminder[];
+  now: string;
   overdueReminders: Reminder[];
   overdueTasks: Task[];
-  recommendedTasks: Map<string, DailyBrief["recommendedTasks"][number]>;
   setEditor: (editor: Editor) => void;
   timeZone: string;
   todayReminders: Reminder[];
@@ -2158,7 +2872,37 @@ function TodayCommitmentList({
 }) {
   const [filter, setFilter] = useState<TodayCommitmentFilter>("all");
   const [requestedPage, setRequestedPage] = useState(1);
-  const commitments: TodayCommitment[] = [
+  const [period, setPeriod] = useState<CommitmentPeriod>("today");
+  const today = commitmentDate(now, timeZone);
+  const [custom, setCustom] = useState({ from: today, through: today });
+  const preferences = useWorkspacePreferences("calendar");
+  const range = commitmentRange(
+    period,
+    today,
+    preferences.data?.preferences.weekStartsOn ?? "monday",
+    custom,
+  );
+  const tasks = useQuery({
+    queryKey: ["tasks", "today-range"],
+    enabled: period !== "today",
+    queryFn: () =>
+      allCommitmentPages((cursor) =>
+        api.listTasks({ lifecycle: "open", limit: 100, ...(cursor ? { cursor } : {}) }),
+      ),
+  });
+  const reminders = useQuery({
+    queryKey: ["reminders", "today-range"],
+    enabled: period !== "today",
+    queryFn: () =>
+      allCommitmentPages((cursor) =>
+        api.listReminders({ completed: false, limit: 100, ...(cursor ? { cursor } : {}) }),
+      ),
+  });
+  const rangePending = period !== "today" && (tasks.isPending || reminders.isPending);
+  const rangeFailed =
+    period !== "today" &&
+    ((tasks.isError && !tasks.data) || (reminders.isError && !reminders.data));
+  const todayCommitments: TodayCommitment[] = [
     ...overdueTasks.map((task) => ({ kind: "task" as const, overdue: true, task })),
     ...overdueReminders.map((reminder) => ({
       kind: "reminder" as const,
@@ -2170,16 +2914,21 @@ function TodayCommitmentList({
       overdue: false,
       reminder,
     })),
-    ...anytimeReminders.map((reminder) => ({
-      kind: "reminder" as const,
-      overdue: false,
-      reminder,
-    })),
     ...todayTasks.map((task) => ({ kind: "task" as const, overdue: false, task })),
   ];
+  const commitments =
+    period === "today"
+      ? todayCommitments
+      : scopedCommitments(
+          tasks.data ?? [],
+          reminders.data ?? [],
+          range,
+          timeZone,
+          now,
+          period !== "custom",
+        );
   const filteredCommitments = commitments.filter((commitment) => {
     if (filter === "all") return true;
-    if (filter === "overdue") return commitment.overdue;
     return filter === "tasks" ? commitment.kind === "task" : commitment.kind === "reminder";
   });
   const pageCount = Math.max(1, Math.ceil(filteredCommitments.length / todayCommitmentsPerPage));
@@ -2198,112 +2947,126 @@ function TodayCommitmentList({
     setRequestedPage(Math.min(Math.max(nextPage, 1), pageCount));
 
   return (
-    <div className="today-commitments">
-      <ShadcnToggleGroup
-        aria-label="Commitment filters"
-        className="today-commitments__filters"
-        onValueChange={selectFilter}
-        size="sm"
-        type="single"
-        value={filter}
-        variant="outline"
-      >
-        <ShadcnToggleGroupItem value="all">All</ShadcnToggleGroupItem>
-        <ShadcnToggleGroupItem value="overdue">Overdue</ShadcnToggleGroupItem>
-        <ShadcnToggleGroupItem value="tasks">Tasks</ShadcnToggleGroupItem>
-        <ShadcnToggleGroupItem value="reminders">Reminders</ShadcnToggleGroupItem>
-      </ShadcnToggleGroup>
-      {visibleCommitments.length > 0 ? (
-        <ShadcnScrollArea aria-label="Commitments" className="today-commitments__scroll">
-          <ShadcnItemGroup aria-label="Commitments" className="today-commitments__list">
-            {visibleCommitments.map((commitment) => {
-              if (commitment.kind === "task") {
-                const recommendation = recommendedTasks.get(commitment.task.id);
-                return (
-                  <TaskRow
-                    compact
-                    className={cn(commitment.overdue && "today-commitment-row--overdue")}
+    <>
+      <CommitmentControls
+        kind={filter}
+        onKind={selectFilter}
+        period={period}
+        range={range}
+        onPeriod={(value) => {
+          setPeriod(value as CommitmentPeriod);
+          setRequestedPage(1);
+        }}
+        onDates={(from, through) => {
+          setCustom({ from, through });
+          setPeriod("custom");
+          setRequestedPage(1);
+        }}
+      />
+      <div className="today-commitments">
+        {period !== "today" ? (
+          <>
+            <QueryFeedback query={tasks} title="Couldn’t refresh tasks." staleOnly />
+            <QueryFeedback query={reminders} title="Couldn’t refresh reminders." staleOnly />
+          </>
+        ) : null}
+        {rangeFailed ? (
+          <InlineError
+            error={tasks.error ?? reminders.error}
+            retry={() => {
+              void tasks.refetch();
+              void reminders.refetch();
+            }}
+          />
+        ) : rangePending ? (
+          <DataViewLoading label="Loading commitments" />
+        ) : visibleCommitments.length > 0 ? (
+          <ShadcnScrollArea aria-label="Commitments" className="today-commitments__scroll">
+            <ShadcnItemGroup aria-label="Commitments" className="today-commitments__list">
+              {visibleCommitments.map((commitment) =>
+                commitment.kind === "task" ? (
+                  <TodayCommitmentRow
                     key={`task:${commitment.task.id}`}
-                    onEdit={() => setEditor({ kind: "task", task: commitment.task })}
-                    {...(recommendation ? { recommendation } : {})}
-                    task={commitment.task}
+                    kind="task"
+                    record={commitment.task}
+                    onOpen={() => setEditor({ kind: "task", task: commitment.task })}
                     timeZone={timeZone}
                   />
-                );
-              }
-              return (
-                <ReminderRow
-                  key={`reminder:${commitment.reminder.id}`}
-                  onEdit={() => setEditor({ kind: "reminder", reminder: commitment.reminder })}
-                  reminder={commitment.reminder}
-                  timeZone={timeZone}
-                />
-              );
-            })}
-          </ShadcnItemGroup>
-        </ShadcnScrollArea>
-      ) : (
-        <EmptyState
-          icon={<CircleCheckIcon />}
-          title={commitments.length === 0 ? "Nothing pulling at you" : "Nothing in this view"}
-        >
-          {commitments.length === 0
-            ? "Add something when it deserves your attention."
-            : "Try another filter."}
-        </EmptyState>
-      )}
-      {filteredCommitments.length > 0 ? (
-        <div className="today-commitments__pagination">
-          <span>
-            {pageStart + 1}–
-            {Math.min(pageStart + todayCommitmentsPerPage, filteredCommitments.length)} of{" "}
-            {filteredCommitments.length}
-          </span>
-          <ShadcnPagination>
-            <ShadcnPaginationContent>
-              <ShadcnPaginationItem>
-                <ShadcnPaginationPrevious
-                  aria-disabled={page === 1}
-                  href="#"
-                  onClick={(event) => {
-                    event.preventDefault();
-                    selectPage(page - 1);
-                  }}
-                  tabIndex={page === 1 ? -1 : undefined}
-                  text="Prev"
-                />
-              </ShadcnPaginationItem>
-              {Array.from({ length: pageCount }, (_, index) => index + 1).map((pageNumber) => (
-                <ShadcnPaginationItem key={pageNumber}>
-                  <ShadcnPaginationLink
-                    aria-label={`Go to page ${pageNumber}`}
+                ) : (
+                  <TodayCommitmentRow
+                    key={`reminder:${commitment.reminder.id}`}
+                    kind="reminder"
+                    record={commitment.reminder}
+                    onOpen={() => setEditor({ kind: "reminder", reminder: commitment.reminder })}
+                    timeZone={timeZone}
+                  />
+                ),
+              )}
+            </ShadcnItemGroup>
+          </ShadcnScrollArea>
+        ) : (
+          <DataViewEmpty
+            icon={CircleCheckIcon}
+            title="nothing in this range"
+            description="choose another date range or commitment type."
+          />
+        )}
+        {!rangePending && !rangeFailed && filteredCommitments.length > 0 ? (
+          <div className="today-commitments__pagination">
+            <span>
+              {pageStart + 1}–
+              {Math.min(pageStart + todayCommitmentsPerPage, filteredCommitments.length)} of{" "}
+              {filteredCommitments.length}
+            </span>
+            <ShadcnPagination>
+              <ShadcnPaginationContent>
+                <ShadcnPaginationItem>
+                  <ShadcnPaginationPrevious
+                    aria-disabled={page === 1}
                     href="#"
-                    isActive={pageNumber === page}
                     onClick={(event) => {
                       event.preventDefault();
-                      selectPage(pageNumber);
+                      selectPage(page - 1);
                     }}
-                  >
-                    {pageNumber}
-                  </ShadcnPaginationLink>
+                    tabIndex={page === 1 ? -1 : undefined}
+                    text="Prev"
+                  />
                 </ShadcnPaginationItem>
-              ))}
-              <ShadcnPaginationItem>
-                <ShadcnPaginationNext
-                  aria-disabled={page === pageCount}
-                  href="#"
-                  onClick={(event) => {
-                    event.preventDefault();
-                    selectPage(page + 1);
-                  }}
-                  tabIndex={page === pageCount ? -1 : undefined}
-                />
-              </ShadcnPaginationItem>
-            </ShadcnPaginationContent>
-          </ShadcnPagination>
-        </div>
-      ) : null}
-    </div>
+                {Array.from(
+                  { length: Math.min(3, pageCount) },
+                  (_, index) => Math.max(1, Math.min(page - 1, pageCount - 2)) + index,
+                ).map((pageNumber) => (
+                  <ShadcnPaginationItem key={pageNumber}>
+                    <ShadcnPaginationLink
+                      aria-label={`Go to page ${pageNumber}`}
+                      href="#"
+                      isActive={pageNumber === page}
+                      onClick={(event) => {
+                        event.preventDefault();
+                        selectPage(pageNumber);
+                      }}
+                    >
+                      {pageNumber}
+                    </ShadcnPaginationLink>
+                  </ShadcnPaginationItem>
+                ))}
+                <ShadcnPaginationItem>
+                  <ShadcnPaginationNext
+                    aria-disabled={page === pageCount}
+                    href="#"
+                    onClick={(event) => {
+                      event.preventDefault();
+                      selectPage(page + 1);
+                    }}
+                    tabIndex={page === pageCount ? -1 : undefined}
+                  />
+                </ShadcnPaginationItem>
+              </ShadcnPaginationContent>
+            </ShadcnPagination>
+          </div>
+        ) : null}
+      </div>
+    </>
   );
 }
 
@@ -2344,68 +3107,6 @@ function TodayConditions({
         </ShadcnItemActions>
       ) : null}
     </ShadcnItem>
-  );
-}
-
-function TodayWeatherTopbar({
-  generatedAt,
-  user,
-  weather,
-}: {
-  generatedAt: string | undefined;
-  user: User;
-  weather: WeatherSnapshot | undefined;
-}) {
-  if (!weather) return null;
-  const WeatherIcon = todayWeatherIcon(weather, user.planningTimezone);
-  const temperature = `${Math.round(weather.temperatureF)}°F`;
-  const alertDescription =
-    weather.alerts.length > 0 ? weather.alerts.map((alert) => alert.label).join(" · ") : null;
-  return (
-    <fieldset aria-label="Today conditions" className="workspace-app-bar__weather">
-      <TodayWeatherPopover
-        content={
-          <WeatherConditionsPopoverContent
-            alertDescription={alertDescription}
-            generatedAt={generatedAt}
-            planningTimezone={user.planningTimezone}
-            weather={weather}
-            WeatherIcon={WeatherIcon}
-          />
-        }
-        contentClassName="weather-popover"
-        description={`Updated ${formatTime(weather.observedAt, user.planningTimezone)}`}
-        showHeader={false}
-        tooltip={`${weather.condition}, ${temperature}`}
-        title={weather.condition}
-      >
-        <ShadcnButton
-          aria-label={`${weather.condition}, ${temperature}`}
-          className="workspace-app-bar__weather-trigger"
-          variant="secondary"
-        >
-          <WeatherIcon aria-hidden="true" />
-          <span>{temperature}</span>
-        </ShadcnButton>
-      </TodayWeatherPopover>
-      <TodayWeatherPopover
-        content={<WeatherLocationPopoverContent weather={weather} />}
-        contentClassName="weather-location-popover"
-        description={weather.location.source === "device" ? "Using this device" : "Home location"}
-        showHeader={false}
-        tooltip={`Weather location: ${weather.location.shortLabel}`}
-        title={weather.location.label}
-      >
-        <ShadcnButton
-          aria-label={`Weather location: ${weather.location.shortLabel}`}
-          className="workspace-app-bar__weather-location"
-          variant="ghost"
-        >
-          <MapPinIcon aria-hidden="true" />
-          <span>{weather.location.shortLabel}</span>
-        </ShadcnButton>
-      </TodayWeatherPopover>
-    </fieldset>
   );
 }
 
@@ -2482,42 +3183,6 @@ export function airQualityDescription(usAqi: number | null): string {
   return "Hazardous";
 }
 
-function WeatherLocationPopoverContent({ weather }: { weather: WeatherSnapshot }) {
-  const { coordinates, label, mapUrl, shortLabel, source } = weather.location;
-  const sourceLabel = source === "device" ? "Using this device" : "Home location";
-  return (
-    <>
-      <div className="weather-location-popover__header">
-        <div className="weather-location-popover__heading">
-          <span>
-            <MapPinIcon aria-hidden="true" />
-            {sourceLabel}
-          </span>
-          <span>{shortLabel}</span>
-        </div>
-        <strong>{label}</strong>
-        <span className="weather-location-popover__coordinates">
-          {formatWeatherCoordinates(coordinates)}
-        </span>
-      </div>
-      <div className="weather-location-popover__map">
-        <iframe loading="lazy" src={weatherMapEmbedUrl(coordinates)} title={`Map of ${label}`} />
-        <a
-          aria-label={`Open ${label} in OpenStreetMap`}
-          href={mapUrl}
-          rel="noreferrer"
-          target="_blank"
-        >
-          <span>
-            <ExternalLinkIcon aria-hidden="true" />
-            Open map
-          </span>
-        </a>
-      </div>
-    </>
-  );
-}
-
 function TodayNavigationTitle({
   generatedAt,
   timeZone,
@@ -2529,7 +3194,8 @@ function TodayNavigationTitle({
   return (
     <h1 className="workspace-app-bar__title">
       <time dateTime={localDateToIso(localDateAt(currentTime, timeZone))}>
-        {formatOrdinalDate(currentTime, timeZone)}
+        <span className="today-title-full">{formatOrdinalDate(currentTime, timeZone)}</span>
+        <span className="today-title-short">today</span>
       </time>
     </h1>
   );
@@ -2537,6 +3203,8 @@ function TodayNavigationTitle({
 
 function workspaceTitleForLocation(pathname: string, search: string): string | null {
   const searchParams = new URLSearchParams(search);
+  if (pathname === "/agent-chat") return "Agent chat";
+  if (pathname.endsWith("/messages")) return "Messages";
   if (pathname === "/calendar/review") return "Calendar review";
   if (pathname === "/calendar") return "Calendar";
   if (pathname === "/reminders") {
@@ -2547,11 +3215,15 @@ function workspaceTitleForLocation(pathname: string, search: string): string | n
   if (pathname === "/mail") return "Mail";
   if (pathname === "/goals") return "Goals";
   if (pathname === "/motives") return "Motives";
-  if (pathname === "/finances") return "Finances";
+  if (pathname === "/finances") return "Overview";
+  if (pathname === "/finances/chat") return "Chat";
+  if (pathname === "/finances/automations") return "Automations";
+  if (pathname === "/finances/activity") return "Activity";
+  if (pathname === "/finances/spending") return "Spending";
   if (pathname === "/finances/accounts") return "Accounts";
-  if (pathname === "/finances/budgets" || pathname === "/finances/plan") return "Plan";
+  if (pathname === "/finances/budgets" || pathname === "/finances/plan") return "Budget";
   if (pathname === "/finances/wealth") return "Wealth";
-  if (pathname === "/finances/setup") return "Financial setup";
+  if (pathname === "/finances/setup") return "Financial profile";
   if (pathname.startsWith("/finances/reviews/")) return "Financial review";
   if (pathname === "/finances/cashflow") return "Cash flow";
   if (pathname === "/finances/health") return "Ledger health";
@@ -2560,48 +3232,18 @@ function workspaceTitleForLocation(pathname: string, search: string): string | n
   if (pathname === "/finances/review/legacy") return "Earlier transaction reviews";
   if (pathname === "/finances/subscriptions") return "Subscriptions";
   if (pathname === "/finances/transactions") return "Transactions";
+  if (pathname === "/messages") return "Messages";
   if (pathname === "/activity") return "Activity";
   if (pathname === "/reviews") return "Reviews";
   if (pathname === "/settings") return settingsSectionLabel(settingsSectionFromSearch(search));
   return null;
 }
 
-function TodayWeatherPopover({
-  children,
-  content,
-  contentClassName,
-  description,
-  showHeader = true,
-  title,
-  tooltip,
-}: {
-  children: ReactNode;
-  content?: ReactNode;
-  contentClassName?: string;
-  description: ReactNode;
-  showHeader?: boolean;
-  title: string;
-  tooltip: string;
-}) {
-  return (
-    <ShadcnPopover>
-      <Tooltip>
-        <ShadcnPopoverTrigger asChild>
-          <TooltipTrigger asChild>{children}</TooltipTrigger>
-        </ShadcnPopoverTrigger>
-        <TooltipContent side="bottom">{tooltip}</TooltipContent>
-      </Tooltip>
-      <ShadcnPopoverContent align="start" className={contentClassName} side="bottom">
-        {showHeader ? (
-          <ShadcnPopoverHeader>
-            <ShadcnPopoverTitle>{title}</ShadcnPopoverTitle>
-            <ShadcnPopoverDescription>{description}</ShadcnPopoverDescription>
-          </ShadcnPopoverHeader>
-        ) : null}
-        {content}
-      </ShadcnPopoverContent>
-    </ShadcnPopover>
-  );
+const CalendarFeedbackRegion = createContext<HTMLElement | null>(null);
+
+function CalendarContextFeedback({ children }: { children: ReactNode }) {
+  const region = useContext(CalendarFeedbackRegion);
+  return region ? createPortal(children, region) : null;
 }
 
 function CalendarPage({
@@ -2613,6 +3255,7 @@ function CalendarPage({
   todaySnap: number;
   user: User;
 }) {
+  const [feedbackRegion, setFeedbackRegion] = useState<HTMLDivElement | null>(null);
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -2623,12 +3266,17 @@ function CalendarPage({
   const [floatingDraft, setFloatingDraft] = useState<EventDraft | null>(null);
   const initializedFollow = useRef(false);
   const requestedView = searchParams.get("view");
-  const defaultView: CalendarView =
-    typeof window.matchMedia === "function" && window.matchMedia("(max-width: 560px)").matches
-      ? "day"
-      : "week";
+  const calendarPreferences = useWorkspacePreferences("calendar");
+
+  const compactCalendar = useMediaQuery("(max-width: 560px)");
+  const responsiveDefaultView: CalendarView = compactCalendar ? "day" : "week";
+  const storedView = calendarPreferences.data?.preferences.calendarView;
+  const defaultView = storedView && storedView !== "auto" ? storedView : responsiveDefaultView;
   const view = calendarViewFromSearch(requestedView, defaultView);
-  const includeWeekends = searchParams.get("weekends") !== "0";
+  const includeWeekends = searchParams.has("weekends")
+    ? searchParams.get("weekends") !== "0"
+    : (calendarPreferences.data?.preferences.showWeekends ??
+      getDefaultWorkspacePreferences("calendar").showWeekends);
   const requestedAnchor = searchParams.get("date");
   const requestedEventId = searchParams.get("event");
   const anchor = /^\d{4}-\d{2}-\d{2}$/.test(requestedAnchor ?? "")
@@ -2642,9 +3290,12 @@ function CalendarPage({
       }
       return next;
     });
+  const weekStartsOn =
+    calendarPreferences.data?.preferences.weekStartsOn ??
+    getDefaultWorkspacePreferences("calendar").weekStartsOn;
   const days = useMemo(
-    () => calendarPeriodDays(view, anchor, includeWeekends),
-    [anchor, includeWeekends, view],
+    () => calendarPeriodDays(view, anchor, includeWeekends, weekStartsOn),
+    [anchor, includeWeekends, view, weekStartsOn],
   );
   const range = useMemo(
     () =>
@@ -2658,6 +3309,12 @@ function CalendarPage({
   const events = useQuery({
     queryFn: () => api.listEvents(range),
     queryKey: calendarQueryKeys.events(view, range.from, range.to),
+  });
+  const visibleLinkedEvent = events.data?.find((event) => event.id === requestedEventId);
+  const linkedEvent = useQuery({
+    queryKey: ["calendar-search-event", requestedEventId],
+    queryFn: () => api.getEvent(requestedEventId as string),
+    enabled: !!requestedEventId && !events.isPending && !visibleLinkedEvent,
   });
   const calendars = useQuery({ queryFn: api.listCalendars, queryKey: calendarQueryKeys.calendars });
   const connectorAccounts = useQuery({
@@ -2674,18 +3331,20 @@ function CalendarPage({
     () => new Map((calendars.data ?? []).map((calendar) => [calendar.id, calendar])),
     [calendars.data],
   );
-  const moveEvent = useMutation({
+  const moveEvent = useFeedbackMutation({
+    feedback: { action: "move this event", safeToRetry: true },
     mutationFn: async (input: CalendarEventMove) => {
       const times = movedEventTimes(input.event, input.day, input.minute, user.planningTimezone);
-      return api.updateEvent(input.event.id, times);
+      // A drag is conditioned on the revision it was dropped from, so a change saved in another
+      // session refuses the move instead of being overwritten; the grid then rolls back.
+      return api.updateEvent(input.event.id, { ...times, ...calendarEventRevision(input.event) });
     },
-    onError: (error, _input, context) => {
+    onError: (_error, _input, context) => {
       if (context) {
         for (const [key, data] of context.snapshots) {
           queryClient.setQueryData(key, data);
         }
       }
-      toast.error("Event couldn’t be moved", { description: errorMessage(error) });
     },
     onMutate: async (input: CalendarEventMove) => {
       await queryClient.cancelQueries({ queryKey: ["events"] });
@@ -2699,7 +3358,13 @@ function CalendarPage({
     onSettled: () => invalidateMaterial(queryClient),
   });
   const today = localDateAt(currentTime, user.planningTimezone);
-  const followToday = sameLocalDate(anchor, today) && searchParams.get("follow") !== "0";
+  const followToday =
+    !calendarPreferences.isPending &&
+    sameLocalDate(anchor, today) &&
+    (searchParams.has("follow")
+      ? searchParams.get("follow") !== "0"
+      : (calendarPreferences.data?.preferences.autoFollowToday ??
+        getDefaultWorkspacePreferences("calendar").autoFollowToday));
   const disableFollowToday = () => updateCalendarState({ follow: "0" });
   const eventsByDay = useMemo(() => {
     const records = events.data ?? [];
@@ -2717,9 +3382,9 @@ function CalendarPage({
   }, [days, events.data, user.planningTimezone]);
 
   useEffect(() => {
-    if (!requestedEventId || !events.data) return;
-    const requestedEvent = events.data.find((event) => event.id === requestedEventId);
-    if (requestedEvent) setInspectedEvent(requestedEvent);
+    const selected = visibleLinkedEvent ?? linkedEvent.data;
+    if (!requestedEventId || !selected) return;
+    setInspectedEvent(selected);
     setSearchParams(
       (current) => {
         const next = new URLSearchParams(current);
@@ -2728,7 +3393,7 @@ function CalendarPage({
       },
       { replace: true },
     );
-  }, [events.data, requestedEventId, setSearchParams]);
+  }, [visibleLinkedEvent, linkedEvent.data, requestedEventId, setSearchParams]);
 
   useEffect(() => {
     const timer = window.setInterval(() => setCurrentTime(new Date()), 60_000);
@@ -2744,7 +3409,7 @@ function CalendarPage({
     toast.warning(`Reconnect ${reconnectingAccounts.length === 1 ? "an account" : "accounts"}`, {
       action: {
         label: "Review connections",
-        onClick: () => navigate("/settings?section=connections"),
+        onClick: () => navigate("/settings?page=connections"),
       },
       description: `${reconnectingAccountLabels} needs authorization before new information can sync.`,
       id: toastId,
@@ -2752,18 +3417,28 @@ function CalendarPage({
   }, [navigate, reconnectingAccountKey, reconnectingAccountLabels, reconnectingAccounts.length]);
 
   useEffect(() => {
-    if (initializedFollow.current) return;
+    if (initializedFollow.current || calendarPreferences.isPending) return;
     initializedFollow.current = true;
-    if (!sameLocalDate(anchor, today)) return;
+    if (!sameLocalDate(anchor, today) || searchParams.has("follow")) return;
     setSearchParams(
       (current) => {
         const next = new URLSearchParams(current);
-        next.set("follow", "1");
+        next.set(
+          "follow",
+          calendarPreferences.data?.preferences.autoFollowToday === false ? "0" : "1",
+        );
         return next;
       },
       { replace: true },
     );
-  }, [anchor, setSearchParams, today]);
+  }, [
+    anchor,
+    setSearchParams,
+    today,
+    searchParams,
+    calendarPreferences.isPending,
+    calendarPreferences.data,
+  ]);
 
   const showDay = (day: LocalDate) => {
     updateCalendarState({ date: localDateToIso(day), view: "day" });
@@ -2796,279 +3471,115 @@ function CalendarPage({
   };
 
   return (
-    <div className="calendar-page">
-      {events.isPending ? (
-        <PageLoading workspace="calendar" />
-      ) : events.isError ? (
-        <InlineError error={events.error} />
-      ) : view === "day" ? (
-        <DayCalendarView
-          currentTime={currentTime}
-          day={days[0] as LocalDate}
-          events={eventsByDay.get(localDateKey(days[0] as LocalDate)) as CalendarEvent[]}
-          calendarsById={calendarsById}
-          clearDrag={clearDrag}
-          dragPreview={dragPreview}
-          draggedEventId={draggedEventId}
-          moveEvent={dropEvent}
-          onCreateRange={setFloatingDraft}
-          setEditor={setCalendarEditor}
-          setDraggedEventId={setDraggedEventId}
-          setDragPreview={setDragPreview}
-          followToday={followToday}
-          key={localDateKey(days[0] as LocalDate)}
-          onExitFollow={disableFollowToday}
-          timeZone={user.planningTimezone}
-          today={today}
-          todaySnap={todaySnap}
-        />
-      ) : view === "week" ? (
-        <WeekCalendarView
-          currentTime={currentTime}
-          days={days}
-          eventsByDay={eventsByDay}
-          calendarsById={calendarsById}
-          clearDrag={clearDrag}
-          dragPreview={dragPreview}
-          draggedEventId={draggedEventId}
-          moveEvent={dropEvent}
-          onCreateRange={setFloatingDraft}
-          setEditor={setCalendarEditor}
-          setDraggedEventId={setDraggedEventId}
-          setDragPreview={setDragPreview}
-          selectedDate={anchor}
-          showDay={showDay}
-          followToday={followToday}
-          key={localDateKey(days[0] as LocalDate)}
-          onExitFollow={disableFollowToday}
-          timeZone={user.planningTimezone}
-          today={today}
-          todaySnap={todaySnap}
-        />
-      ) : (
-        <MonthCalendarView
+    <CalendarFeedbackRegion value={feedbackRegion}>
+      <div className="calendar-page">
+        <div ref={setFeedbackRegion} data-calendar-feedback />
+        <QueryFeedback query={linkedEvent} title="Couldn’t open this event." />
+        <QueryFeedback query={events} title="Couldn’t refresh calendar events." staleOnly />
+        <QueryFeedback query={calendars} title="Couldn’t load calendars." />
+        <QueryFeedback query={connectorAccounts} title="Couldn’t load calendar accounts." />
+        <MutationFeedback feedback={moveEvent.feedback} />
+        {events.isPending ? (
+          <PageLoading workspace="calendar" calendarView={view} />
+        ) : events.isError && !events.data ? (
+          <InlineError
+            error={events.error}
+            title="Couldn’t load calendar events."
+            retry={events.refetch}
+          />
+        ) : view === "day" ? (
+          <DayCalendarView
+            currentTime={currentTime}
+            day={days[0] as LocalDate}
+            events={eventsByDay.get(localDateKey(days[0] as LocalDate)) as CalendarEvent[]}
+            calendarsById={calendarsById}
+            clearDrag={clearDrag}
+            dragPreview={dragPreview}
+            draggedEventId={draggedEventId}
+            moveEvent={dropEvent}
+            onCreateRange={setFloatingDraft}
+            setEditor={setCalendarEditor}
+            setDraggedEventId={setDraggedEventId}
+            setDragPreview={setDragPreview}
+            followToday={followToday}
+            key={localDateKey(days[0] as LocalDate)}
+            onEnterFollow={() => updateCalendarState({ follow: "1" })}
+            onExitFollow={disableFollowToday}
+            timeZone={user.planningTimezone}
+            today={today}
+            todaySnap={todaySnap}
+          />
+        ) : view === "week" ? (
+          <WeekCalendarView
+            currentTime={currentTime}
+            days={days}
+            eventsByDay={eventsByDay}
+            calendarsById={calendarsById}
+            clearDrag={clearDrag}
+            dragPreview={dragPreview}
+            draggedEventId={draggedEventId}
+            moveEvent={dropEvent}
+            onCreateRange={setFloatingDraft}
+            setEditor={setCalendarEditor}
+            setDraggedEventId={setDraggedEventId}
+            setDragPreview={setDragPreview}
+            selectedDate={anchor}
+            showDay={showDay}
+            followToday={followToday}
+            key={localDateKey(days[0] as LocalDate)}
+            onEnterFollow={() => updateCalendarState({ follow: "1" })}
+            onExitFollow={disableFollowToday}
+            timeZone={user.planningTimezone}
+            today={today}
+            todaySnap={todaySnap}
+          />
+        ) : (
+          <MonthCalendarView
+            anchor={anchor}
+            days={days}
+            eventsByDay={eventsByDay}
+            calendarsById={calendarsById}
+            clearDrag={clearDrag}
+            draggedEventId={draggedEventId}
+            moveEvent={dropEvent}
+            setEditor={setCalendarEditor}
+            setDraggedEventId={setDraggedEventId}
+            showDay={showDay}
+            key={localDateKey(anchor)}
+            timeZone={user.planningTimezone}
+            today={today}
+            todaySnap={todaySnap}
+          />
+        )}
+        <CalendarFloatingNav
           anchor={anchor}
-          days={days}
-          eventsByDay={eventsByDay}
-          calendarsById={calendarsById}
-          clearDrag={clearDrag}
-          draggedEventId={draggedEventId}
-          moveEvent={dropEvent}
-          setEditor={setCalendarEditor}
-          setDraggedEventId={setDraggedEventId}
-          showDay={showDay}
-          key={localDateKey(anchor)}
+          calendars={calendars.data ?? []}
+          events={events.data ?? []}
+          {...(floatingDraft ? { draft: floatingDraft } : {})}
+          eventDetails={
+            inspectedEvent ? (
+              <EventInspector
+                calendars={calendars.data ?? []}
+                close={() => setInspectedEvent(null)}
+                edit={() => {
+                  setInspectedEvent(null);
+                  setEditor({ event: inspectedEvent, kind: "event", mode: "edit" });
+                }}
+                event={inspectedEvent}
+                key={inspectedEvent.id}
+                presentation="floating"
+                user={user}
+              />
+            ) : undefined
+          }
+          onNavigate={jumpToDate}
+          onDraftDismiss={() => setFloatingDraft(null)}
           timeZone={user.planningTimezone}
-          today={today}
-          todaySnap={todaySnap}
+          user={user}
         />
-      )}
-      <CalendarFloatingNav
-        anchor={anchor}
-        calendars={calendars.data ?? []}
-        events={events.data ?? []}
-        {...(floatingDraft ? { draft: floatingDraft } : {})}
-        eventDetails={
-          inspectedEvent ? (
-            <EventInspector
-              calendars={calendars.data ?? []}
-              close={() => setInspectedEvent(null)}
-              edit={() => {
-                setInspectedEvent(null);
-                setEditor({ event: inspectedEvent, kind: "event", mode: "edit" });
-              }}
-              event={inspectedEvent}
-              key={inspectedEvent.id}
-              presentation="floating"
-              user={user}
-            />
-          ) : undefined
-        }
-        onNavigate={jumpToDate}
-        onDraftDismiss={() => setFloatingDraft(null)}
-        timeZone={user.planningTimezone}
-        user={user}
-      />
-    </div>
-  );
-}
-
-function CalendarAppBarIdentity({
-  user,
-  workspaceSwitcher,
-}: {
-  user: User;
-  workspaceSwitcher: ReactNode;
-}) {
-  const [searchParams] = useSearchParams();
-  const compactMedia =
-    typeof window.matchMedia === "function" ? window.matchMedia("(max-width: 560px)") : undefined;
-  const defaultView: CalendarView = compactMedia?.matches ? "day" : "week";
-  const view = calendarViewFromSearch(searchParams.get("view"), defaultView);
-  const includeWeekends = searchParams.get("weekends") !== "0";
-  const requestedAnchor = searchParams.get("date");
-  const anchor = /^\d{4}-\d{2}-\d{2}$/.test(requestedAnchor ?? "")
-    ? parseLocalDate(requestedAnchor as string)
-    : localDateAt(new Date(), user.planningTimezone);
-  const days = useMemo(
-    () => calendarPeriodDays(view, anchor, includeWeekends),
-    [anchor, includeWeekends, view],
-  );
-  const start = days[0] as LocalDate;
-  const end = days[days.length - 1] as LocalDate;
-  const title =
-    view === "day"
-      ? formatLocalDate(start, { day: "numeric", month: "long", weekday: "long", year: "numeric" })
-      : view === "week"
-        ? calendarOrientationWeekTitle(start, end)
-        : formatLocalDate(anchor, { month: "long", year: "numeric" });
-  const compactTitle =
-    view === "day"
-      ? formatLocalDate(start, { day: "numeric", month: "short" })
-      : view === "week"
-        ? `${formatLocalDate(start, { month: "short" })} ${start.day}–${end.day}`
-        : formatLocalDate(anchor, { month: "short", year: "numeric" });
-
-  return (
-    <div className="calendar-app-bar__identity-cluster">
-      <div className="calendar-workspace-switcher">{workspaceSwitcher}</div>
-      <div className="calendar-app-bar__orientation">
-        <h2>
-          <span className="calendar-app-bar__title-full">{title}</span>
-          <span aria-hidden="true" className="calendar-app-bar__title-compact">
-            {compactTitle}
-          </span>
-        </h2>
       </div>
-    </div>
+    </CalendarFeedbackRegion>
   );
-}
-
-function calendarOrientationWeekTitle(start: LocalDate, end: LocalDate) {
-  if (start.year === end.year && start.month === end.month) {
-    return `${formatLocalDate(start, { month: "long" })} ${start.day}–${end.day}, ${start.year}`;
-  }
-  if (start.year === end.year) {
-    return `${formatLocalDate(start, { day: "numeric", month: "short" })}–${formatLocalDate(end, { day: "numeric", month: "short" })}, ${start.year}`;
-  }
-  return `${formatLocalDate(start, { day: "numeric", month: "short", year: "numeric" })}–${formatLocalDate(end, { day: "numeric", month: "short", year: "numeric" })}`;
-}
-
-function CalendarAppBarControls({ onToday, user }: { onToday: () => void; user: User }) {
-  const [searchParams, setSearchParams] = useSearchParams();
-  const compactMedia =
-    typeof window.matchMedia === "function" ? window.matchMedia("(max-width: 560px)") : undefined;
-  const defaultView: CalendarView = compactMedia?.matches ? "day" : "week";
-  const requestedView = searchParams.get("view");
-  const view = calendarViewFromSearch(requestedView, defaultView);
-  const requestedAnchor = searchParams.get("date");
-  const anchor = /^\d{4}-\d{2}-\d{2}$/.test(requestedAnchor ?? "")
-    ? parseLocalDate(requestedAnchor as string)
-    : localDateAt(new Date(), user.planningTimezone);
-  const updateCalendarState = (updates: Record<string, null | string>) =>
-    setSearchParams((current) => {
-      const next = new URLSearchParams(current);
-      for (const [key, value] of Object.entries(updates)) {
-        if (value) next.set(key, value);
-        else next.delete(key);
-      }
-      return next;
-    });
-  const movePeriod = (direction: -1 | 1) => {
-    const date =
-      view === "day"
-        ? addLocalDays(anchor, direction)
-        : view === "week"
-          ? addLocalDays(anchor, direction * 7)
-          : addCalendarMonths(anchor, direction);
-    updateCalendarState({ date: localDateToIso(date), follow: "0" });
-  };
-  return (
-    <fieldset className="calendar-app-bar__controls">
-      <legend className="sr-only">Calendar controls</legend>
-      <div className="calendar-app-bar__control-set">
-        <ShadcnToggleGroup
-          aria-label="Calendar view: choose day, week, or month"
-          className="calendar-app-bar__view-switch"
-          data-view={view}
-          onValueChange={(value) => {
-            if (value === "day" || value === "week" || value === "month") {
-              updateCalendarState({ view: value === defaultView ? null : value });
-            }
-          }}
-          type="single"
-          value={view}
-          size="sm"
-          variant="outline"
-          spacing={0}
-        >
-          {calendarViews.map((option) => {
-            const Icon = option.icon;
-            return (
-              <Tooltip key={option.value}>
-                <TooltipTrigger asChild>
-                  <ShadcnToggleGroupItem
-                    aria-label={option.label}
-                    className="calendar-app-bar__view-option"
-                    value={option.value}
-                  >
-                    <Icon aria-hidden="true" data-icon="inline-start" />
-                    <span className="calendar-app-bar__view-label">{option.label}</span>
-                  </ShadcnToggleGroupItem>
-                </TooltipTrigger>
-                <TooltipContent side="bottom">
-                  Show {option.label.toLowerCase()} view
-                </TooltipContent>
-              </Tooltip>
-            );
-          })}
-        </ShadcnToggleGroup>
-        <ShadcnButton
-          aria-label="Today"
-          className="calendar-app-bar__today"
-          onClick={() => {
-            updateCalendarState({
-              date: localDateToIso(localDateAt(new Date(), user.planningTimezone)),
-              follow: "1",
-            });
-            onToday();
-          }}
-          size="sm"
-          variant="outline"
-        >
-          <LocationFixedIcon aria-hidden="true" data-icon="inline-start" />
-          <span>Today</span>
-        </ShadcnButton>
-        <div className="calendar-app-bar__period-navigation">
-          <ShadcnButton
-            aria-label={`Previous ${view}`}
-            onClick={() => movePeriod(-1)}
-            size="icon-sm"
-            variant="ghost"
-          >
-            <ChevronLeftIcon aria-hidden="true" />
-          </ShadcnButton>
-          <ShadcnButton
-            aria-label={`Next ${view}`}
-            onClick={() => movePeriod(1)}
-            size="icon-sm"
-            variant="ghost"
-          >
-            <ChevronRightIcon aria-hidden="true" />
-          </ShadcnButton>
-        </div>
-        <CalendarAccountsControl />
-      </div>
-    </fieldset>
-  );
-}
-
-function addCalendarMonths(date: LocalDate, amount: number): LocalDate {
-  const monthIndex = date.month - 1 + amount;
-  const year = date.year + Math.floor(monthIndex / 12);
-  const month = (((monthIndex % 12) + 12) % 12) + 1;
-  const daysInMonth = new Date(Date.UTC(year, month, 0)).getUTCDate();
-  return { day: Math.min(date.day, daysInMonth), month, year };
 }
 
 function CalendarAccountsControl() {
@@ -3085,7 +3596,7 @@ function CalendarAccountsControl() {
   const attentionCount = enabledAccounts.filter(
     (account) => !["ready", "syncing"].includes(connectionHealth(account).state),
   ).length;
-  const needsAttention = attentionCount > 0;
+  const needsAttention = attentionCount > 0 || accounts.isError || calendars.isError;
   const triggerLabel = `${label}${needsAttention ? ", attention required" : ""}`;
   return (
     <ShadcnPopover>
@@ -3093,13 +3604,14 @@ function CalendarAccountsControl() {
         <AccountSelectionTrigger
           ariaLabel={triggerLabel}
           className="calendar-accounts-trigger"
-          disabled={accounts.isPending || records.length === 0}
-          identities={enabledAccounts.map((account) => ({
-            avatarUrl: account.avatarUrl,
-            fallback: initials(account.label ?? account.email ?? account.provider),
-            id: account.id,
-          }))}
+          disabled={accounts.isPending || calendars.isPending}
           needsAttention={needsAttention}
+          allSynced={
+            enabledAccounts.length > 0 &&
+            enabledAccounts.every((account) =>
+              ["ready", "syncing"].includes(connectionHealth(account).state),
+            )
+          }
           selectedCount={selectedCount}
           totalCount={records.length}
         />
@@ -3108,18 +3620,27 @@ function CalendarAccountsControl() {
         className="calendar-accounts-popover"
         description={label}
         primaryAction={
-          needsAttention ? (
-            <ShadcnButton asChild className="w-full">
-              <Link to="/settings?section=connections">
-                {reconnectAccountsLabel(attentionCount)}
-              </Link>
-            </ShadcnButton>
-          ) : null
-        }
-        secondaryAction={
-          <ShadcnButton asChild className="w-full justify-start" size="sm" variant="ghost">
-            <Link to="/calendar/review">Schedule health</Link>
-          </ShadcnButton>
+          <>
+            {accounts.isError || calendars.isError ? (
+              <ShadcnButton
+                className="w-full"
+                disabled={accounts.isFetching || calendars.isFetching}
+                onClick={() => {
+                  void accounts.refetch();
+                  void calendars.refetch();
+                }}
+              >
+                Retry loading calendars
+              </ShadcnButton>
+            ) : null}
+            {attentionCount > 0 ? (
+              <ShadcnButton asChild className="w-full">
+                <Link to="/settings?page=connections">
+                  {reconnectAccountsLabel(attentionCount)}
+                </Link>
+              </ShadcnButton>
+            ) : null}
+          </>
         }
         title="Calendars"
       >
@@ -3127,11 +3648,21 @@ function CalendarAccountsControl() {
           <p className="calendar-accounts-popover__empty">No calendars are available.</p>
         ) : (
           <ShadcnFieldGroup className="calendar-accounts-popover__list">
-            {groupCalendarsByAccount(enabledAccounts, records).flatMap((group) =>
-              group.calendars.map((calendar) => (
-                <CalendarVisibilitySwitch calendar={calendar} key={calendar.id} />
-              )),
-            )}
+            {groupCalendarsByAccount(enabledAccounts, records).map((group) => (
+              <div key={group.accountId} className="flex min-w-0 flex-col gap-3">
+                <ConnectedAccount
+                  account={{
+                    avatarUrl: group.account?.avatarUrl,
+                    email: group.account?.email,
+                    label: group.label,
+                    provider: group.provider,
+                  }}
+                />
+                {group.calendars.map((calendar) => (
+                  <CalendarVisibilitySwitch calendar={calendar} key={calendar.id} />
+                ))}
+              </div>
+            ))}
           </ShadcnFieldGroup>
         )}
       </AccountSelectionPopoverContent>
@@ -3141,11 +3672,11 @@ function CalendarAccountsControl() {
 
 function CalendarVisibilitySwitch({ calendar }: { calendar: Calendar }) {
   const queryClient = useQueryClient();
-  const mutation = useMutation<Calendar, Error, boolean, { previous: Calendar[] }>({
+  const mutation = useFeedbackMutation<Calendar, Error, boolean, { previous: Calendar[] }>({
+    feedback: { action: "change calendar visibility", safeToRetry: true },
     mutationFn: (selected) => api.setCalendarSelected(calendar.id, selected),
-    onError: (error, _selected, context) => {
+    onError: (_error, _selected, context) => {
       if (context) queryClient.setQueryData(calendarQueryKeys.calendars, context.previous);
-      toast.error(errorMessage(error));
     },
     onMutate: async (selected) => {
       await queryClient.cancelQueries({ queryKey: calendarQueryKeys.calendars });
@@ -3160,23 +3691,26 @@ function CalendarVisibilitySwitch({ calendar }: { calendar: Calendar }) {
     onSettled: () => invalidateMaterial(queryClient),
   });
   return (
-    <ShadcnField orientation="horizontal">
-      <ShadcnFieldLabel htmlFor={`calendar-popover-${calendar.id}`}>
-        <i
-          aria-hidden="true"
-          className="calendar-accounts-popover__color"
-          style={{ background: calendar.color ?? "var(--muted)" }}
+    <>
+      <ShadcnField orientation="horizontal">
+        <ShadcnFieldLabel htmlFor={`calendar-popover-${calendar.id}`}>
+          <i
+            aria-hidden="true"
+            className="calendar-accounts-popover__color"
+            style={{ background: calendar.color ?? "var(--muted)" }}
+          />
+          <span className="truncate">{calendar.name}</span>
+        </ShadcnFieldLabel>
+        <ShadcnSwitch
+          checked={calendar.isSelected}
+          disabled={mutation.isPending}
+          id={`calendar-popover-${calendar.id}`}
+          onCheckedChange={(selected) => mutation.mutate(selected)}
+          size="sm"
         />
-        <span className="truncate">{calendar.name}</span>
-      </ShadcnFieldLabel>
-      <ShadcnSwitch
-        checked={calendar.isSelected}
-        disabled={mutation.isPending}
-        id={`calendar-popover-${calendar.id}`}
-        onCheckedChange={(selected) => mutation.mutate(selected)}
-        size="sm"
-      />
-    </ShadcnField>
+      </ShadcnField>
+      <MutationFeedback feedback={mutation.feedback} />
+    </>
   );
 }
 
@@ -3200,30 +3734,6 @@ function ConnectedServiceMark({ provider }: { provider: string }) {
   return (
     <span className={`connected-service-mark connected-service-mark--${normalizedProvider}`}>
       <BrandMark brand={provider} label={`${label} calendar`} />
-    </span>
-  );
-}
-
-function ConnectedAccountIdentity({
-  avatarUrl,
-  label,
-  provider,
-  size = "sm",
-}: {
-  avatarUrl: string | null | undefined;
-  label: string;
-  provider: string;
-  size?: "default" | "sm";
-}) {
-  return (
-    <span aria-hidden="true" className="connected-account-identity">
-      <ShadcnAvatar size={size}>
-        {avatarUrl ? <ShadcnAvatarImage alt="" src={avatarUrl} /> : null}
-        <ShadcnAvatarFallback>{initials(label)}</ShadcnAvatarFallback>
-        <ShadcnAvatarBadge className="provider-emblem">
-          <CalendarProviderEmblem provider={provider} />
-        </ShadcnAvatarBadge>
-      </ShadcnAvatar>
     </span>
   );
 }
@@ -3272,6 +3782,7 @@ function DayCalendarView({
   followToday,
   moveEvent,
   onCreateRange,
+  onEnterFollow,
   onExitFollow,
   setEditor,
   setDraggedEventId,
@@ -3290,6 +3801,7 @@ function DayCalendarView({
   followToday: boolean;
   moveEvent: (event: CalendarEvent, day: LocalDate, minute: number) => void;
   onCreateRange: (draft: EventDraft) => void;
+  onEnterFollow: () => void;
   onExitFollow: () => void;
   setEditor: (editor: Editor) => void;
   setDraggedEventId: (id: string | null) => void;
@@ -3321,28 +3833,55 @@ function DayCalendarView({
     scrollTimelineToMinute(scrollContainer.current, localDateTimeAt(currentTime, timeZone).minute);
     rememberProgrammaticCalendarScroll(programmaticScrollPosition, scrollContainer.current);
   }, [currentTime, followToday, isToday, timeZone, todaySnap]);
-  const handleScroll = (event: ReactUIEvent<HTMLDivElement>) => {
-    if (!followToday) return;
-    if (consumeProgrammaticCalendarScroll(programmaticScrollPosition, event.currentTarget)) return;
-    const target = Math.max(
-      0,
-      minuteToTimelinePixels(localDateTimeAt(currentTime, timeZone).minute) -
-        event.currentTarget.clientHeight / 2,
-    );
-    if (Math.abs(event.currentTarget.scrollTop - target) > 96) onExitFollow();
-  };
+  const followPreferences = useWorkspacePreferences("calendar");
+  const handleScroll = useFollowScroll({
+    eligible: isToday,
+    following: followToday,
+    minute: localDateTimeAt(currentTime, timeZone).minute,
+    week: false,
+    programmatic: programmaticScrollPosition,
+    snapEnabled:
+      followPreferences.data?.preferences.snapToFollow ??
+      getDefaultWorkspacePreferences("calendar").snapToFollow,
+    sensitivity:
+      followPreferences.data?.preferences.followSnapSensitivity ??
+      getDefaultWorkspacePreferences("calendar").followSnapSensitivity,
+    onEnter: onEnterFollow,
+    onExit: onExitFollow,
+  });
   return (
     <section className={`calendar-day-view${isToday ? " is-today" : ""}`}>
       <WorkspaceSecondaryAppBar
         aria-label="Calendar day navigation"
         placement="inline"
+        data-calendar-axis="top"
         className="calendar-secondary-app-bar calendar-secondary-app-bar--day"
       >
         <WorkspaceSecondaryAppBarContent>
-          <AllDayEvents calendarsById={calendarsById} events={allDayEvents} setEditor={setEditor} />
+          <div className="calendar-all-day-grid">
+            <span className="week-time-corner" data-calendar-axis="corner">
+              All day
+            </span>
+            <CalendarAllDayEvents
+              calendarsById={calendarsById}
+              days={[day]}
+              highlightToday={false}
+              layouts={positionCalendarAllDayEvents(
+                [day],
+                new Map([[localDateKey(day), allDayEvents]]),
+              )}
+              setEditor={setEditor}
+              today={today}
+            />
+          </div>
         </WorkspaceSecondaryAppBarContent>
       </WorkspaceSecondaryAppBar>
-      <div className="calendar-timeline-scroll" onScroll={handleScroll} ref={scrollContainer}>
+      <div
+        data-workspace-scroll=""
+        className="calendar-timeline-scroll"
+        onScroll={handleScroll}
+        ref={scrollContainer}
+      >
         <div className="calendar-time-grid calendar-time-grid--day">
           <TimeAxis />
           <ContextMenu>
@@ -3421,6 +3960,7 @@ function WeekCalendarView({
   followToday,
   moveEvent,
   onCreateRange,
+  onEnterFollow,
   onExitFollow,
   setEditor,
   setDraggedEventId,
@@ -3441,6 +3981,7 @@ function WeekCalendarView({
   followToday: boolean;
   moveEvent: (event: CalendarEvent, day: LocalDate, minute: number) => void;
   onCreateRange: (draft: EventDraft) => void;
+  onEnterFollow: () => void;
   onExitFollow: () => void;
   setEditor: (editor: Editor) => void;
   setDraggedEventId: (id: string | null) => void;
@@ -3477,7 +4018,7 @@ function WeekCalendarView({
     [eventsByDay],
   );
   const allDayLayouts = useMemo(
-    () => positionWeekAllDayEvents(days, eventsByDay),
+    () => positionCalendarAllDayEvents(days, eventsByDay),
     [days, eventsByDay],
   );
   const scrollContainer = useRef<HTMLDivElement>(null);
@@ -3509,33 +4050,34 @@ function WeekCalendarView({
     );
     rememberProgrammaticCalendarScroll(programmaticScrollPosition, container);
   }, [followToday, includesToday, timeZone, todaySnap]);
-  const handleScroll = (event: ReactUIEvent<HTMLDivElement>) => {
-    if (!followToday) return;
-    const container = event.currentTarget;
-    if (consumeProgrammaticCalendarScroll(programmaticScrollPosition, container)) return;
-    const verticalTarget = Math.max(
-      0,
-      minuteToTimelinePixels(localDateTimeAt(currentTime, timeZone).minute) -
-        container.clientHeight / 2,
-    );
-    const todayButton = container.querySelector<HTMLElement>('button[aria-current="date"]');
-    if (!todayButton) return;
-    const containerBounds = container.getBoundingClientRect();
-    const todayBounds = todayButton.getBoundingClientRect();
-    const horizontalDistance = Math.abs(
-      todayBounds.left + todayBounds.width / 2 - (containerBounds.left + container.clientWidth / 2),
-    );
-    if (Math.max(Math.abs(container.scrollTop - verticalTarget), horizontalDistance) > 96) {
-      onExitFollow();
-    }
-  };
+  const followPreferences = useWorkspacePreferences("calendar");
+  const handleScroll = useFollowScroll({
+    eligible: includesToday,
+    following: followToday,
+    minute: localDateTimeAt(currentTime, timeZone).minute,
+    week: true,
+    programmatic: programmaticScrollPosition,
+    snapEnabled:
+      followPreferences.data?.preferences.snapToFollow ??
+      getDefaultWorkspacePreferences("calendar").snapToFollow,
+    sensitivity:
+      followPreferences.data?.preferences.followSnapSensitivity ??
+      getDefaultWorkspacePreferences("calendar").followSnapSensitivity,
+    onEnter: onEnterFollow,
+    onExit: onExitFollow,
+  });
   return (
-    <div className="week-calendar" onScroll={handleScroll} ref={scrollContainer}>
+    <div
+      data-workspace-scroll=""
+      className="week-calendar"
+      onScroll={handleScroll}
+      ref={scrollContainer}
+    >
       <div
         className="week-calendar-grid"
         style={{
-          gridTemplateColumns: `56px repeat(${days.length}, minmax(140px, 1fr))`,
-          minWidth: 56 + days.length * 140,
+          gridTemplateColumns: `var(--calendar-time-gutter-width) repeat(${days.length}, minmax(80px, 1fr))`,
+          minWidth: `calc(var(--calendar-time-gutter-width) + ${days.length * 80}px)`,
         }}
       >
         <WorkspaceSecondaryAppBar
@@ -3546,15 +4088,18 @@ function WeekCalendarView({
           <WorkspaceSecondaryAppBarContent
             className="calendar-secondary-app-bar__week-grid"
             style={{
-              gridTemplateColumns: `56px repeat(${days.length}, minmax(140px, 1fr))`,
+              gridTemplateColumns: `var(--calendar-time-gutter-width) repeat(${days.length}, minmax(80px, 1fr))`,
             }}
           >
-            <div className="week-time-corner">All day</div>
-            <div aria-hidden="true" className="week-all-day-corner" />
+            <div data-calendar-axis="corner" className="week-time-corner">
+              All day
+            </div>
+            <div aria-hidden="true" data-calendar-axis="corner" className="week-all-day-corner" />
             {days.map((day) => {
               const isToday = sameLocalDate(day, today);
               return (
                 <header
+                  data-calendar-axis="top"
                   className={`week-day-header${isToday ? " is-today" : ""}`}
                   key={`header-${localDateKey(day)}`}
                 >
@@ -3578,7 +4123,7 @@ function WeekCalendarView({
                 </header>
               );
             })}
-            <WeekAllDayEvents
+            <CalendarAllDayEvents
               calendarsById={calendarsById}
               days={days}
               layouts={allDayLayouts}
@@ -3656,63 +4201,8 @@ function WeekCalendarView({
   );
 }
 
-type TimelinePositionable = {
-  allDay: boolean;
-  endsAt: string;
-  id: string;
-  startsAt: string;
-};
-
-type TimelineEventLayout<T extends TimelinePositionable = CalendarEvent> = {
-  column: number;
-  columns: number;
-  endMinute: number;
-  event: T;
-  startMinute: number;
-};
-
-type TimelineEventCluster = {
-  endMinute: number;
-  layouts: TimelineEventLayout[];
-  startMinute: number;
-};
-
-function groupTimelineEventLayouts(layouts: TimelineEventLayout[]): TimelineEventCluster[] {
-  const clusters: TimelineEventCluster[] = [];
-  for (const layout of layouts) {
-    const cluster = clusters.at(-1);
-    if (!cluster || layout.startMinute >= cluster.endMinute) {
-      clusters.push({
-        endMinute: layout.endMinute,
-        layouts: [layout],
-        startMinute: layout.startMinute,
-      });
-      continue;
-    }
-    cluster.layouts.push(layout);
-    cluster.endMinute = Math.max(cluster.endMinute, layout.endMinute);
-  }
-  return clusters;
-}
-
 function TimeAxis() {
-  return (
-    <ol
-      aria-hidden="true"
-      className="calendar-time-axis"
-      style={{ height: calendarTimelineHeight }}
-    >
-      {calendarTimeMarks.map((minute) => (
-        <li
-          data-major={minute % 60 === 0}
-          key={minute}
-          style={{ top: minuteToTimelinePixels(minute) }}
-        >
-          {formatMinuteOfDay(minute)}
-        </li>
-      ))}
-    </ol>
-  );
+  return <TimelineAxis />;
 }
 
 function rememberProgrammaticCalendarScroll(
@@ -3721,19 +4211,6 @@ function rememberProgrammaticCalendarScroll(
 ) {
   if (!container) return;
   position.current = { left: container.scrollLeft, top: container.scrollTop };
-}
-
-function consumeProgrammaticCalendarScroll(
-  position: { current: { left: number; top: number } | null },
-  container: HTMLElement,
-) {
-  const expected = position.current;
-  if (!expected) return false;
-  const matches =
-    Math.abs(container.scrollLeft - expected.left) <= 1 &&
-    Math.abs(container.scrollTop - expected.top) <= 1;
-  if (matches) position.current = null;
-  return matches;
 }
 
 function TimelineNow({
@@ -3754,7 +4231,7 @@ function TimelineNow({
         right: spanColumns ? "auto" : undefined,
         top: minuteToTimelinePixels(localDateTimeAt(currentTime, timeZone).minute),
         width: spanColumns
-          ? `calc(56px + ${spanColumns * 100}% + ${Math.max(0, spanColumns - 1)}px)`
+          ? `calc(var(--calendar-time-gutter-width) + ${spanColumns * 100}% + ${Math.max(0, spanColumns - 1)}px)`
           : undefined,
       }}
     >
@@ -3828,7 +4305,10 @@ function CalendarCreateSelection({ selection }: { selection: CalendarRangeSelect
       className="calendar-create-selection"
       role="status"
       style={{
-        height: Math.max(minuteToTimelinePixels(endMinute - startMinute), 12),
+        height: Math.max(
+          minuteToTimelinePixels(Math.min(endMinute, calendarMinutesPerDay) - startMinute),
+          12,
+        ),
         top: minuteToTimelinePixels(startMinute),
       }}
     >
@@ -3840,6 +4320,10 @@ function CalendarCreateSelection({ selection }: { selection: CalendarRangeSelect
 
 function useCalendarRangeSelection(onCreateRange: (draft: EventDraft) => void, timeZone: string) {
   const [selection, setSelection] = useState<CalendarRangeSelection | null>(null);
+  const preferences = useWorkspacePreferences("calendar");
+  const defaultDuration =
+    preferences.data?.preferences.defaultEventDurationMinutes ??
+    getDefaultWorkspacePreferences("calendar").defaultEventDurationMinutes;
   const selectionRef = useRef<CalendarRangeSelection | null>(null);
   const updateSelection = (next: CalendarRangeSelection | null) => {
     selectionRef.current = next;
@@ -3899,6 +4383,7 @@ function useCalendarRangeSelection(onCreateRange: (draft: EventDraft) => void, t
     updateSelection(null);
   };
   const keyDown = (event: ReactKeyboardEvent<HTMLElement>, day: LocalDate) => {
+    if ((event.target as Element).closest(".calendar-timeline-event")) return;
     const current = selectionRef.current;
     if (event.key === "Escape" && current) {
       event.preventDefault();
@@ -3913,7 +4398,7 @@ function useCalendarRangeSelection(onCreateRange: (draft: EventDraft) => void, t
         updateSelection({
           active: true,
           anchorMinute: 9 * 60,
-          currentMinute: 10 * 60,
+          currentMinute: 9 * 60 + defaultDuration,
           day,
           originClientY: 0,
           pointerId: null,
@@ -3928,7 +4413,7 @@ function useCalendarRangeSelection(onCreateRange: (draft: EventDraft) => void, t
     updateSelection({
       ...current,
       currentMinute: Math.min(
-        calendarMinutesPerDay,
+        Math.max(calendarMinutesPerDay, current.anchorMinute + defaultDuration),
         Math.max(0, current.currentMinute + (event.key === "ArrowDown" ? 15 : -15)),
       ),
     });
@@ -3941,10 +4426,6 @@ function useCalendarRangeSelection(onCreateRange: (draft: EventDraft) => void, t
     selection: selection?.active ? selection : null,
     start,
   };
-}
-
-function calendarEventColorStyle(color: string | null | undefined): CSSProperties {
-  return { "--calendar-color": color ?? "#777ce3" } as CSSProperties;
 }
 
 type EventBlockColor = { color: string; id: string; mode: "busy" | "details" };
@@ -4047,7 +4528,6 @@ function TimelineEventCollection({
   draggedEventId,
   layouts,
   onDragEnd,
-  orbitHorizontalInset,
   setDraggedEventId,
   setEditor,
   timeZone,
@@ -4062,29 +4542,19 @@ function TimelineEventCollection({
   setEditor: (editor: Editor) => void;
   timeZone: string;
 }) {
-  return groupTimelineEventLayouts(layouts).map((cluster) => {
-    const shared = {
-      calendarsById,
-      compact,
-      draggedEventId,
-      onDragEnd,
-      ...(orbitHorizontalInset ? { orbitHorizontalInset } : {}),
-      setDraggedEventId,
-      setEditor,
-      timeZone,
-    };
-    if (cluster.layouts.length === 1) {
-      const layout = cluster.layouts[0] as TimelineEventLayout;
-      return <TimelineEventItem {...shared} key={layout.event.id} layout={layout} />;
-    }
-    return (
-      <TimelineOverlapCluster
-        {...shared}
-        cluster={cluster}
-        key={cluster.layouts.map((layout) => layout.event.id).join(":")}
-      />
-    );
-  });
+  return layouts.map((layout) => (
+    <TimelineEventItem
+      calendarsById={calendarsById}
+      compact={compact}
+      draggedEventId={draggedEventId}
+      layout={layout}
+      onDragEnd={onDragEnd}
+      setDraggedEventId={setDraggedEventId}
+      setEditor={setEditor}
+      timeZone={timeZone}
+      key={layout.event.id}
+    />
+  ));
 }
 
 function TimelineEventItem({
@@ -4133,113 +4603,9 @@ function TimelineEventItem({
   );
 }
 
-function TimelineOverlapCluster({
-  calendarsById,
-  cluster,
-  compact,
-  draggedEventId,
-  onDragEnd,
-  orbitHorizontalInset,
-  setDraggedEventId,
-  setEditor,
-  timeZone,
-}: {
-  calendarsById: CalendarMap;
-  cluster: TimelineEventCluster;
-  compact: boolean;
-  draggedEventId: string | null;
-  onDragEnd: () => void;
-  orbitHorizontalInset?: "end" | "start";
-  setDraggedEventId: (id: string | null) => void;
-  setEditor: (editor: Editor) => void;
-  timeZone: string;
-}) {
-  const [expanded, setExpanded] = useState(false);
-  const [hovered, setHovered] = useState(false);
-  const hoverLeaveTimer = useRef<number | null>(null);
-  const toggle = useRef<HTMLButtonElement>(null);
-  const clusterId = useId();
-  const count = cluster.layouts.length;
-  useEffect(
-    () => () => {
-      if (hoverLeaveTimer.current !== null) window.clearTimeout(hoverLeaveTimer.current);
-    },
-    [],
-  );
-  return (
-    <fieldset
-      aria-label={`${count} overlapping events`}
-      className={`calendar-overlap-cluster${expanded ? " is-expanded" : ""}${hovered ? " is-hovered" : ""}`}
-      id={clusterId}
-      onKeyDown={(event) => {
-        const focusedEvent = (event.target as Element).closest(".calendar-timeline-event");
-        if (event.key !== "Escape" || (!expanded && !focusedEvent)) return;
-        event.stopPropagation();
-        setExpanded(false);
-        toggle.current?.focus();
-      }}
-      onPointerEnter={(event) => {
-        if (event.pointerType === "touch") return;
-        if (hoverLeaveTimer.current !== null) window.clearTimeout(hoverLeaveTimer.current);
-        hoverLeaveTimer.current = null;
-        setHovered(true);
-      }}
-      onPointerLeave={(event) => {
-        if (event.pointerType === "touch") return;
-        hoverLeaveTimer.current = window.setTimeout(() => {
-          setHovered(false);
-          hoverLeaveTimer.current = null;
-        }, 160);
-      }}
-      style={
-        {
-          height: Math.max(minuteToTimelinePixels(cluster.endMinute - cluster.startMinute), 48),
-          top: minuteToTimelinePixels(cluster.startMinute),
-          "--overlap-pin-y": `${overlapPinOffset(cluster.startMinute, cluster.endMinute)}px`,
-        } as CSSProperties
-      }
-    >
-      <button
-        aria-controls={clusterId}
-        aria-expanded={expanded}
-        aria-label={`${expanded ? "Collapse" : "Spread"} ${count} overlapping events`}
-        className="calendar-overlap-cluster__toggle"
-        onClick={(event) => {
-          event.stopPropagation();
-          setExpanded((current) => !current);
-        }}
-        ref={toggle}
-        type="button"
-      >
-        <span className="calendar-overlap-cluster__pin-head">{count}</span>
-      </button>
-      {cluster.layouts.map((layout, index) => (
-        <TimelineEventItem
-          calendarsById={calendarsById}
-          compact={compact}
-          draggedEventId={draggedEventId}
-          key={layout.event.id}
-          layout={layout}
-          onDragEnd={onDragEnd}
-          orbit={{
-            clusterEndMinute: cluster.endMinute,
-            clusterStartMinute: cluster.startMinute,
-            index,
-            total: count,
-            ...(orbitHorizontalInset ? { horizontalInset: orbitHorizontalInset } : {}),
-          }}
-          setDraggedEventId={setDraggedEventId}
-          setEditor={setEditor}
-          timeZone={timeZone}
-          topOffsetMinute={cluster.startMinute}
-        />
-      ))}
-    </fieldset>
-  );
-}
-
 function TimelineEvent({
   blockColors,
+  allowDrag = true,
   calendar,
   compact = false,
   layout,
@@ -4250,8 +4616,10 @@ function TimelineEvent({
   isDragging = false,
   timeZone,
   topOffsetMinute = 0,
+  ...buttonProps
 }: {
   blockColors: EventBlockColor[];
+  allowDrag?: boolean;
   calendar: Calendar | undefined;
   compact?: boolean;
   layout: TimelineEventLayout;
@@ -4268,7 +4636,7 @@ function TimelineEvent({
   isDragging?: boolean;
   timeZone: string;
   topOffsetMinute?: number;
-}) {
+} & Omit<ComponentProps<"button">, "onDragEnd">) {
   const { column, endMinute, event, startMinute } = layout;
   const writable = calendar?.isWritable ?? false;
   const [moveBlocked, setMoveBlocked] = useState(false);
@@ -4288,6 +4656,7 @@ function TimelineEvent({
       })
     : null;
   const laneCount = orbit ? Math.max(layout.columns, 1) : 1;
+  const stackInset = orbit && laneCount === 1 ? Math.min(orbit.index * 4, 16) : 0;
   const clearBlockedHoldTimer = () => {
     if (blockedHoldTimer.current === null) return;
     window.clearTimeout(blockedHoldTimer.current);
@@ -4326,8 +4695,9 @@ function TimelineEvent({
     >
       <button
         aria-label={`${formatTime(event.startsAt, timeZone)} ${event.title}`}
-        className={`calendar-timeline-event${compact ? " calendar-timeline-event--compact" : ""}${blockColors.length > 0 ? " has-blocks" : ""}${writable ? " is-draggable" : " is-readonly"}${isDragging ? " is-dragging" : ""}${moveBlocked ? " is-move-blocked" : ""}`}
-        draggable={writable}
+        data-testid="calendar-timeline-event"
+        className={`calendar-timeline-event${compact ? " calendar-timeline-event--compact" : ""}${blockColors.length > 0 ? " has-blocks" : ""}${writable && allowDrag ? " is-draggable" : " is-readonly"}${isDragging ? " is-dragging" : ""}${moveBlocked ? " is-move-blocked" : ""}`}
+        draggable={writable && allowDrag}
         onDragEnd={onDragEnd}
         onDragStart={(dragEvent) => startCalendarDrag(dragEvent, event, setDraggedEventId)}
         onClick={(clickEvent) => {
@@ -4354,23 +4724,26 @@ function TimelineEvent({
             ...calendarEventColorStyle(calendar?.color),
             "--calendar-event-height": `${Math.max(minuteToTimelinePixels(endMinute - startMinute), 18)}px`,
             "--calendar-event-left": orbit
-              ? `calc(${(column / laneCount) * 100}% + 2px)`
-              : `${3 + column * 12}px`,
+              ? `calc(${(column / laneCount) * 100}% + ${2 + stackInset}px)`
+              : timelineLaneStyle(column, layout.columns).left,
             "--calendar-event-top": `${minuteToTimelinePixels(startMinute - topOffsetMinute)}px`,
             "--calendar-event-width": orbit
-              ? `calc(${100 / laneCount}% - 4px)`
-              : `calc(100% - ${6 + column * 12}px)`,
+              ? `calc(${100 / laneCount}% - ${4 + stackInset}px)`
+              : timelineLaneStyle(column, layout.columns).width,
             "--overlap-orbit-rotation": `${orbitPoint?.rotation ?? 0}deg`,
             "--overlap-orbit-width": compact
               ? `clamp(88px, calc(100% - ${Math.abs(orbitPoint?.x ?? 0) * 2 + 6}px), 160px)`
               : `min(320px, calc(100% - ${Math.abs(orbitPoint?.x ?? 0) * 2 + 6}px))`,
             "--overlap-orbit-x": `${orbitPoint?.x ?? 0}px`,
             "--overlap-orbit-y": `${orbitPoint?.y ?? 0}px`,
-            zIndex: 2 + column,
+            zIndex: 2 + (orbit?.index ?? column),
           } as CSSProperties
         }
-        title={writable ? "Drag to reschedule · Open for precise editing" : "Read-only calendar"}
+        title={
+          writable && allowDrag ? "Drag to reschedule · Open for precise editing" : "Open event"
+        }
         type="button"
+        {...buttonProps}
       >
         {blockColors.length > 0 ? (
           <span aria-hidden="true" className="calendar-timeline-event__block-rails">
@@ -4383,7 +4756,7 @@ function TimelineEvent({
             ))}
           </span>
         ) : null}
-        <strong>
+        <strong data-user-content>
           {event.title}
           {event.blocks.length > 0 ? (
             <LockIcon aria-label="Blocks another calendar" className="linked-block-icon" />
@@ -4408,17 +4781,35 @@ function CalendarBlankContextMenu({
   timeZone: string;
 }) {
   const queryClient = useQueryClient();
+  const preferences = useWorkspacePreferences("calendar");
+  const defaultDuration =
+    preferences.data?.preferences.defaultEventDurationMinutes ??
+    getDefaultWorkspacePreferences("calendar").defaultEventDurationMinutes;
   const canPaste = typeof navigator.clipboard?.readText === "function";
   const startsAt = localDateTimeToUtc(day, minute, timeZone).toISOString();
-  const endsAt = localDateTimeToUtc(
-    day,
-    Math.min(minute + 60, calendarMinutesPerDay - 1),
-    timeZone,
-  ).toISOString();
-  const paste = useMutation({
+  const endsAt = new Date(new Date(startsAt).getTime() + defaultDuration * 60_000).toISOString();
+  const paste = useFeedbackMutation({
+    feedback: { action: "paste this event" },
     mutationFn: async () => {
-      const event = parseClipboardCalendarEvent(await navigator.clipboard.readText());
-      if (!event) throw new Error("Copy an event from nohmi before pasting it here.");
+      let event: CalendarEvent | undefined;
+      try {
+        event = parseClipboardCalendarEvent(await navigator.clipboard.readText());
+      } catch {
+        toast.error("Couldn’t read the clipboard. Check clipboard access and try again.", {
+          duration: Number.POSITIVE_INFINITY,
+        });
+        return;
+      }
+      if (
+        !event ||
+        !Number.isFinite(Date.parse(event.startsAt)) ||
+        !Number.isFinite(Date.parse(event.endsAt))
+      ) {
+        toast.error("Copy an event from nohmi before pasting it here.", {
+          duration: Number.POSITIVE_INFINITY,
+        });
+        return;
+      }
       const times = movedEventTimes(event, day, minute, timeZone);
       return api.createEvent({
         allDay: event.allDay,
@@ -4434,16 +4825,21 @@ function CalendarBlankContextMenu({
     onSuccess: () => invalidateMaterial(queryClient),
   });
   return (
-    <ContextMenuContent>
-      <ContextMenuLabel>{formatHour(Math.floor(minute / 60))}</ContextMenuLabel>
-      <ContextMenuSeparator />
-      <ContextMenuItem onSelect={() => onCreateRange({ endsAt, startsAt })}>
-        <CalendarPlusIcon aria-hidden="true" /> New event here
-      </ContextMenuItem>
-      <ContextMenuItem disabled={!canPaste || paste.isPending} onSelect={() => paste.mutate()}>
-        <PlusIcon aria-hidden="true" /> Paste event
-      </ContextMenuItem>
-    </ContextMenuContent>
+    <>
+      <ContextMenuContent>
+        <ContextMenuLabel>{formatHour(Math.floor(minute / 60))}</ContextMenuLabel>
+        <ContextMenuSeparator />
+        <ContextMenuItem onSelect={() => onCreateRange({ endsAt, startsAt })}>
+          <CalendarPlusIcon aria-hidden="true" /> New event here
+        </ContextMenuItem>
+        <ContextMenuItem disabled={!canPaste || paste.isPending} onSelect={() => paste.mutate()}>
+          <PlusIcon aria-hidden="true" /> Paste event
+        </ContextMenuItem>
+      </ContextMenuContent>
+      <CalendarContextFeedback>
+        <MutationFeedback feedback={paste.feedback} />
+      </CalendarContextFeedback>
+    </>
   );
 }
 
@@ -4477,6 +4873,8 @@ function CalendarEventContextMenu({
   event: CalendarEvent;
   timeZone: string;
 }) {
+  const { confirm, confirmation } = useConfirmAction();
+  const triggerRef = useRef<HTMLButtonElement>(null);
   const queryClient = useQueryClient();
   const canCopy = typeof navigator.clipboard?.writeText === "function";
   const calendars = useQuery({ queryFn: api.listCalendars, queryKey: ["calendars"] });
@@ -4487,11 +4885,13 @@ function CalendarEventContextMenu({
       !event.blocks.some((eventBlock) => eventBlock.calendarId === candidate.id) &&
       candidate.isWritable,
   );
-  const remove = useMutation({
+  const remove = useFeedbackMutation({
+    feedback: { action: "delete this event", safeToRetry: false },
     mutationFn: () => api.deleteEvent(event.id),
     onSuccess: () => invalidateMaterial(queryClient),
   });
-  const duplicate = useMutation({
+  const duplicate = useFeedbackMutation({
+    feedback: { action: "duplicate this event" },
     mutationFn: () =>
       api.createEvent({
         allDay: event.allDay,
@@ -4505,116 +4905,118 @@ function CalendarEventContextMenu({
       }),
     onSuccess: () => invalidateMaterial(queryClient),
   });
-  const block = useMutation({
+  const block = useFeedbackMutation({
+    feedback: { action: "block this time" },
     mutationFn: (calendarId: string) =>
       api.createEventBlock(event.id, { calendarId, mode: "busy" }),
     onSuccess: () => invalidateMaterial(queryClient),
   });
-  const copy = async () => navigator.clipboard?.writeText(JSON.stringify(event));
-  const cut = async () => {
-    await copy();
-    remove.mutate();
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(JSON.stringify(event));
+      toast.success("Event copied.");
+      return true;
+    } catch {
+      toast.error("Couldn’t copy this event. Check clipboard access and try again.", {
+        duration: Number.POSITIVE_INFINITY,
+      });
+      return false;
+    }
   };
-  const trigger = <ContextMenuTrigger asChild>{children}</ContextMenuTrigger>;
-  return (
-    <ContextMenu>
-      {blockedMessage ? (
-        <Tooltip open={blockedOpen}>
-          <TooltipTrigger asChild>{trigger}</TooltipTrigger>
-          <TooltipContent className="calendar-move-blocked-tooltip" side="top">
-            {blockedMessage}
-          </TooltipContent>
-        </Tooltip>
-      ) : (
-        trigger
-      )}
-      <ContextMenuContent>
-        <ContextMenuLabel>{event.title}</ContextMenuLabel>
-        <ContextMenuSeparator />
-        <ContextMenuItem disabled={!canCopy} onSelect={copy}>
-          <CopyIcon aria-hidden="true" /> Copy event
-        </ContextMenuItem>
-        <ContextMenuItem disabled={!canCopy || !writable || remove.isPending} onSelect={cut}>
-          <ScissorsIcon aria-hidden="true" /> Cut event
-        </ContextMenuItem>
-        <ContextMenuItem
-          disabled={!writable || duplicate.isPending}
-          onSelect={() => duplicate.mutate()}
-        >
-          <CopyPlusIcon aria-hidden="true" /> Duplicate event
-        </ContextMenuItem>
-        <ContextMenuSub>
-          <ContextMenuSubTrigger disabled={destinations.length === 0 || block.isPending}>
-            <LockIcon aria-hidden="true" /> Block on calendar
-          </ContextMenuSubTrigger>
-          <ContextMenuSubContent>
-            {destinations.map((destination) => (
-              <ContextMenuItem key={destination.id} onSelect={() => block.mutate(destination.id)}>
-                {destination.name}
-              </ContextMenuItem>
-            ))}
-          </ContextMenuSubContent>
-        </ContextMenuSub>
-        <ContextMenuSeparator />
-        <ContextMenuItem
-          disabled={!writable || remove.isPending}
-          onSelect={() => remove.mutate()}
-          variant="destructive"
-        >
-          <TrashIcon aria-hidden="true" /> Delete event
-        </ContextMenuItem>
-      </ContextMenuContent>
-    </ContextMenu>
+  const cut = async () => {
+    if (await copy())
+      confirm({
+        title: "Cut event?",
+        returnFocus: triggerRef.current,
+        description: "The event is copied. Cutting deletes the original from its calendar.",
+        actionLabel: "Cut event",
+        onConfirm: () => remove.mutate(),
+      });
+  };
+  const trigger = (
+    <ContextMenuTrigger ref={triggerRef} asChild>
+      {children}
+    </ContextMenuTrigger>
   );
-}
-
-function AllDayEvents({
-  calendarsById,
-  compact = false,
-  events,
-  setEditor,
-}: {
-  calendarsById: CalendarMap;
-  compact?: boolean;
-  events: CalendarEvent[];
-  setEditor: (editor: Editor) => void;
-}) {
-  if (events.length === 0) return null;
   return (
-    <div className={`calendar-all-day${compact ? " calendar-all-day--compact" : ""}`}>
-      {compact ? null : <span>All day</span>}
-      <div>
-        {events.map((event) => (
-          <button
-            aria-label={`All day ${event.title}`}
-            key={event.id}
-            onClick={() => setEditor({ event, kind: "event" })}
-            style={calendarEventColorStyle(calendarsById.get(event.calendarId)?.color)}
-            type="button"
+    <>
+      <ContextMenu>
+        {blockedMessage ? (
+          <Tooltip open={blockedOpen}>
+            <TooltipTrigger asChild>{trigger}</TooltipTrigger>
+            <TooltipContent className="calendar-move-blocked-tooltip" side="top">
+              {blockedMessage}
+            </TooltipContent>
+          </Tooltip>
+        ) : (
+          trigger
+        )}
+        <ContextMenuContent>
+          <ContextMenuLabel>{event.title}</ContextMenuLabel>
+          <ContextMenuSeparator />
+          <ContextMenuItem disabled={!canCopy} onSelect={copy}>
+            <CopyIcon aria-hidden="true" /> Copy event
+          </ContextMenuItem>
+          <ContextMenuItem disabled={!canCopy || !writable || remove.isPending} onSelect={cut}>
+            <ScissorsIcon aria-hidden="true" /> Cut event
+          </ContextMenuItem>
+          <ContextMenuItem
+            disabled={!writable || duplicate.isPending}
+            onSelect={() => duplicate.mutate()}
           >
-            {event.title}
-            {event.blocks.length > 0 ? (
-              <LockIcon aria-label="Blocks another calendar" className="linked-block-icon" />
-            ) : null}
-          </button>
-        ))}
-      </div>
-    </div>
+            <CopyPlusIcon aria-hidden="true" /> Duplicate event
+          </ContextMenuItem>
+          <ContextMenuSub>
+            <ContextMenuSubTrigger disabled={destinations.length === 0 || block.isPending}>
+              <LockIcon aria-hidden="true" /> Block on calendar
+            </ContextMenuSubTrigger>
+            <ContextMenuSubContent>
+              {destinations.map((destination) => (
+                <ContextMenuItem key={destination.id} onSelect={() => block.mutate(destination.id)}>
+                  {destination.name}
+                </ContextMenuItem>
+              ))}
+            </ContextMenuSubContent>
+          </ContextMenuSub>
+          <ContextMenuSeparator />
+          <ContextMenuItem
+            disabled={!writable || remove.isPending}
+            onSelect={() =>
+              confirm({
+                title: "Delete event?",
+                description: "This permanently deletes the event from its calendar.",
+                actionLabel: "Delete event",
+                onConfirm: () => remove.mutate(),
+              })
+            }
+            variant="destructive"
+          >
+            <TrashIcon aria-hidden="true" /> Delete event
+          </ContextMenuItem>
+        </ContextMenuContent>
+      </ContextMenu>
+      <CalendarContextFeedback>
+        <MutationFeedback feedback={remove.feedback} />
+        <MutationFeedback feedback={duplicate.feedback} />
+        <MutationFeedback feedback={block.feedback} />
+      </CalendarContextFeedback>
+      {confirmation}
+    </>
   );
 }
 
-type WeekAllDayEventLayout = {
+type CalendarAllDayEventLayout = {
   endColumn: number;
   event: CalendarEvent;
   row: number;
   startColumn: number;
 };
 
-function positionWeekAllDayEvents(
+function positionCalendarAllDayEvents(
   days: LocalDate[],
   eventsByDay: Map<string, CalendarEvent[]>,
-): WeekAllDayEventLayout[] {
-  const spans = new Map<string, Omit<WeekAllDayEventLayout, "row">>();
+): CalendarAllDayEventLayout[] {
+  const spans = new Map<string, Omit<CalendarAllDayEventLayout, "row">>();
   days.forEach((day, dayIndex) => {
     for (const event of eventsByDay.get(localDateKey(day)) ?? []) {
       if (!event.allDay) continue;
@@ -4643,23 +5045,23 @@ function positionWeekAllDayEvents(
 
 function weekDaySurface(dayIndex: number, isToday: boolean) {
   if (isToday) {
-    return "color-mix(in srgb, var(--timeline-now) 14%, var(--surface-raised))";
+    return "var(--calendar-today-background)";
   }
-  return dayIndex % 2 === 0
-    ? "color-mix(in srgb, var(--surface-strong) 14%, var(--surface-raised))"
-    : "color-mix(in srgb, var(--surface-strong) 28%, var(--surface-raised))";
+  return dayIndex % 2 === 0 ? "var(--background)" : "var(--calendar-tile-background)";
 }
 
-function WeekAllDayEvents({
+function CalendarAllDayEvents({
   calendarsById,
   days,
   layouts,
+  highlightToday = true,
   setEditor,
   today,
 }: {
   calendarsById: CalendarMap;
   days: LocalDate[];
-  layouts: WeekAllDayEventLayout[];
+  layouts: CalendarAllDayEventLayout[];
+  highlightToday?: boolean;
   setEditor: (editor: Editor) => void;
   today: LocalDate;
 }) {
@@ -4677,11 +5079,13 @@ function WeekAllDayEvents({
       {days.map((day, dayIndex) => (
         <div
           aria-hidden="true"
-          className={`week-all-day-day${sameLocalDate(day, today) ? " is-today" : ""}`}
+          className={`week-all-day-day${highlightToday && sameLocalDate(day, today) ? " is-today" : ""}`}
           key={`all-day-surface-${localDateKey(day)}`}
           style={
             {
-              "--week-day-surface": weekDaySurface(dayIndex, sameLocalDate(day, today)),
+              "--week-day-surface": highlightToday
+                ? weekDaySurface(dayIndex, sameLocalDate(day, today))
+                : "var(--background)",
               gridColumn: dayIndex + 1,
               gridRow: `1 / span ${Math.max(rowCount, 1)}`,
             } as CSSProperties
@@ -4718,21 +5122,13 @@ function WeekAllDayEvents({
             style={
               {
                 ...eventStyle,
-                "--week-all-day-end-surface": weekDaySurface(
-                  endIndex,
-                  sameLocalDate(days[endIndex] as LocalDate, today),
-                ),
-                "--week-all-day-start-surface": weekDaySurface(
-                  startIndex,
-                  sameLocalDate(days[startIndex] as LocalDate, today),
-                ),
                 gridColumn: `${layout.startColumn} / ${layout.endColumn}`,
                 gridRow: layout.row,
               } as CSSProperties
             }
             type="button"
           >
-            <span>{layout.event.title}</span>
+            <span data-user-content>{layout.event.title}</span>
             {layout.event.blocks.length > 0 ? (
               <LockIcon aria-label="Blocks another calendar" className="linked-block-icon" />
             ) : null}
@@ -4796,15 +5192,16 @@ function MonthCalendarView({
     );
   }, [todaySnap]);
   return (
-    <div className="month-calendar" ref={scrollContainer}>
+    <div data-workspace-scroll="" className="month-calendar" ref={scrollContainer}>
       <WorkspaceSecondaryAppBar
         aria-label="Calendar month navigation"
         placement="inline"
+        data-calendar-axis="top"
         className="calendar-secondary-app-bar calendar-secondary-app-bar--month"
       >
         <WorkspaceSecondaryAppBarContent className="month-weekdays" aria-hidden="true">
-          {calendarWeekdayLabels.map((label) => (
-            <span key={label}>{label}</span>
+          {days.slice(0, 7).map((day) => (
+            <span key={localDateKey(day)}>{formatLocalDate(day, { weekday: "short" })}</span>
           ))}
         </WorkspaceSecondaryAppBarContent>
       </WorkspaceSecondaryAppBar>
@@ -4866,7 +5263,7 @@ function MonthCalendarView({
                     <span className="month-event__time">
                       {event.allDay ? "All day" : formatTime(event.startsAt, timeZone)}
                     </span>
-                    <span>{event.title}</span>
+                    <span data-user-content>{event.title}</span>
                     {event.blocks.length > 0 ? (
                       <LockIcon
                         aria-label="Blocks another calendar"
@@ -4887,14 +5284,17 @@ function MonthCalendarView({
   );
 }
 
-function GoalsPage() {
+function GoalsPage({ completedOnly = false }: { completedOnly?: boolean }) {
+  const { confirm, confirmation } = useConfirmAction();
   const queryClient = useQueryClient();
   const goals = useQuery({ queryFn: api.listGoals, queryKey: ["goals"] });
+  const [creating, setCreating] = useState(false);
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
   const [targetDate, setTargetDate] = useState("");
   const refresh = () => queryClient.invalidateQueries({ queryKey: ["goals"] });
-  const create = useMutation({
+  const create = useFeedbackMutation({
+    feedback: { action: "create this goal", form: true },
     mutationFn: () =>
       api.createGoal({
         description: description.trim() || null,
@@ -4903,67 +5303,157 @@ function GoalsPage() {
         title: title.trim(),
       }),
     onSuccess: () => {
+      setCreating(false);
       setTitle("");
       setDescription("");
       setTargetDate("");
       return refresh();
     },
   });
-  const update = useMutation({
+  const update = useFeedbackMutation({
+    feedback: { action: "update this goal", safeToRetry: true },
     mutationFn: ({ id, input }: { id: string; input: Parameters<typeof api.updateGoal>[1] }) =>
       api.updateGoal(id, input),
     onSuccess: refresh,
   });
-  const remove = useMutation({
+  const remove = useFeedbackMutation({
+    feedback: { action: "delete this goal", safeToRetry: false },
     mutationFn: (id: string) => api.deleteGoal(id),
     onSuccess: refresh,
   });
-  if (goals.isPending) return <PageLoading />;
-  if (goals.isError) return <InlineError error={goals.error} />;
+  if (goals.isPending) return <DataViewLoading label="Loading goals" />;
+  if (goals.isError && !goals.data)
+    return (
+      <DataViewRecovery
+        query={goals}
+        title="Couldn’t load goals."
+        unavailableLabel="Goals unavailable"
+      />
+    );
   return (
-    <div className="wide-page flex flex-col gap-6 pb-8">
-      <h1 className="sr-only">Goals</h1>
-      <section className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_22rem]">
-        <ShadcnCard>
-          <ShadcnCardHeader>
-            <ShadcnCardTitle>Active outcomes</ShadcnCardTitle>
-            <ShadcnCardDescription>
-              Keep the list short enough to make tradeoffs clear.
-            </ShadcnCardDescription>
-          </ShadcnCardHeader>
-          <ShadcnCardContent>
-            {goals.data.length === 0 ? (
-              <EmptyState icon={<TargetIcon />} title="Set a direction">
-                Create one outcome you want your daily decisions to support.
-              </EmptyState>
+    <div className="settings-stack">
+      {!completedOnly ? (
+        <h2 className="px-1 text-xs font-medium text-muted-foreground">Goals</h2>
+      ) : null}
+      <DataViewRecovery
+        query={goals}
+        title="Couldn’t refresh goals."
+        unavailableLabel="Goals unavailable"
+      />
+      <Dialog open={creating} onOpenChange={setCreating}>
+        {!completedOnly ? (
+          <SettingsSection
+            layout="rows"
+            title="Active Outcomes"
+            icon={<TargetIcon />}
+            description="Outcomes you’re working toward. Share them as context with authorized agents to help connect daily decisions to what matters to you."
+            action={
+              goals.data.some((goal) => goal.status !== "completed") ? (
+                <DialogTrigger asChild>
+                  <SettingsRecordAction label="Add goal">
+                    <PlusIcon />
+                  </SettingsRecordAction>
+                </DialogTrigger>
+              ) : undefined
+            }
+          >
+            {goals.isError && goals.data.length === 0 ? null : goals.data.filter(
+                (goal) => goal.status !== "completed",
+              ).length === 0 ? (
+              <DataViewEmpty
+                title="No active outcomes"
+                description="Add a goal to give your daily decisions a direction."
+              >
+                <ShadcnButton onClick={() => setCreating(true)}>Add goal</ShadcnButton>
+              </DataViewEmpty>
             ) : (
-              <ShadcnItemGroup>
-                {goals.data.map((goal) => (
+              <ShadcnItemGroup className="gap-0 overflow-hidden rounded-[inherit]">
+                {goals.data
+                  .filter((goal) => goal.status !== "completed")
+                  .map((goal) => (
+                    <GoalItem
+                      goal={goal}
+                      key={goal.id}
+                      onDelete={() =>
+                        confirm({
+                          title: "Delete goal?",
+                          description: "This permanently deletes the goal.",
+                          actionLabel: "Delete goal",
+                          onConfirm: () => remove.mutate(goal.id),
+                        })
+                      }
+                      onUpdate={(input) => update.mutateAsync({ id: goal.id, input })}
+                      pending={update.isPending || remove.isPending}
+                    />
+                  ))}
+              </ShadcnItemGroup>
+            )}
+          </SettingsSection>
+        ) : null}
+        {!completedOnly ? (
+          <div className="flex justify-end">
+            <ShadcnButton asChild variant="secondary" size="sm">
+              <Link to={settingsSectionPath("completed-outcomes")}>
+                Completed Outcomes <ArrowRightIcon aria-hidden="true" />
+              </Link>
+            </ShadcnButton>
+          </div>
+        ) : null}
+        {completedOnly ? (
+          <SettingsSection
+            layout="rows"
+            title="Completed Outcomes"
+            icon={<CheckIcon />}
+            description="Outcomes you’ve finished. Keep them as a record of progress and context you can share with agents, separate from your current priorities."
+          >
+            <ShadcnItemGroup className="gap-0 overflow-hidden rounded-[inherit]">
+              {!goals.isError && !goals.data.some((goal) => goal.status === "completed") ? (
+                <DataViewEmpty
+                  title="No completed outcomes yet"
+                  description="Goals you finish will appear here."
+                />
+              ) : null}
+              {goals.data
+                .filter((goal) => goal.status === "completed")
+                .map((goal) => (
                   <GoalItem
                     goal={goal}
                     key={goal.id}
-                    onDelete={() => remove.mutate(goal.id)}
-                    onUpdate={(input) => update.mutate({ id: goal.id, input })}
+                    onDelete={() =>
+                      confirm({
+                        title: "Delete goal?",
+                        description: "This permanently deletes the goal.",
+                        actionLabel: "Delete goal",
+                        onConfirm: () => remove.mutate(goal.id),
+                      })
+                    }
+                    onUpdate={(input) => update.mutateAsync({ id: goal.id, input })}
                     pending={update.isPending || remove.isPending}
                   />
                 ))}
-              </ShadcnItemGroup>
-            )}
-          </ShadcnCardContent>
-        </ShadcnCard>
-        <ShadcnCard>
-          <ShadcnCardHeader>
-            <ShadcnCardTitle>New goal</ShadcnCardTitle>
-            <ShadcnCardDescription>
-              Describe the outcome, not a long task list.
-            </ShadcnCardDescription>
-          </ShadcnCardHeader>
-          <ShadcnCardContent>
+            </ShadcnItemGroup>
+          </SettingsSection>
+        ) : null}
+        <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle>New goal</DialogTitle>
+            <DialogDescription>Describe the outcome, not a long task list.</DialogDescription>
+          </DialogHeader>
+          <FeedbackForm
+            feedback={create.feedback}
+            validate={() => (title.trim() ? {} : { title: "Enter a goal." })}
+            onSubmit={(event) => {
+              event.preventDefault();
+              create.mutate();
+            }}
+          >
             <ShadcnFieldGroup>
               <ShadcnField>
                 <ShadcnFieldLabel htmlFor="goal-title">Outcome</ShadcnFieldLabel>
                 <ShadcnInput
                   id="goal-title"
+                  name="title"
+                  required
                   onChange={(event) => setTitle(event.target.value)}
                   placeholder="Ship a calmer weekly rhythm"
                   value={title}
@@ -4975,6 +5465,7 @@ function GoalsPage() {
                 </ShadcnFieldLabel>
                 <ShadcnTextarea
                   id="goal-description"
+                  name="description"
                   onChange={(event) => setDescription(event.target.value)}
                   placeholder="Optional context for you and authorized agents"
                   value={description}
@@ -4982,25 +5473,25 @@ function GoalsPage() {
               </ShadcnField>
               <ShadcnField>
                 <ShadcnFieldLabel htmlFor="goal-target-date">Target date</ShadcnFieldLabel>
-                <ShadcnInput
+                <DateInput
                   id="goal-target-date"
-                  onChange={(event) => setTargetDate(event.target.value)}
-                  type="date"
+                  name="targetDate"
+                  onValueChange={setTargetDate}
                   value={targetDate}
                 />
               </ShadcnField>
-              <ShadcnButton
-                disabled={create.isPending || !title.trim()}
-                onClick={() => create.mutate()}
-              >
+              <ShadcnButton disabled={create.isPending} type="submit">
                 <TargetIcon data-icon="inline-start" />
                 Create goal
               </ShadcnButton>
             </ShadcnFieldGroup>
-            {create.isError ? <InlineError error={create.error} /> : null}
-          </ShadcnCardContent>
-        </ShadcnCard>
-      </section>
+          </FeedbackForm>
+        </DialogContent>
+      </Dialog>
+
+      <MutationFeedback feedback={update.feedback} />
+      <MutationFeedback feedback={remove.feedback} />
+      {confirmation}
     </div>
   );
 }
@@ -5013,153 +5504,237 @@ function GoalItem({
 }: {
   goal: Goal;
   onDelete: () => void;
-  onUpdate: (input: Parameters<typeof api.updateGoal>[1]) => void;
+  onUpdate: (input: Parameters<typeof api.updateGoal>[1]) => Promise<unknown>;
   pending: boolean;
 }) {
   return (
-    <ShadcnItem variant="outline">
-      <ShadcnItemContent>
-        <ShadcnItemTitle>{goal.title}</ShadcnItemTitle>
-        <ShadcnItemDescription>
-          {goal.description ?? "No supporting context yet."}
-          {goal.targetDate ? ` · Target ${goal.targetDate}` : ""}
-        </ShadcnItemDescription>
-        <div className="flex items-center gap-2">
-          <ShadcnBadge variant={goal.status === "completed" ? "secondary" : "outline"}>
-            {goal.status}
-          </ShadcnBadge>
-          <ShadcnButton
-            disabled={pending}
-            onClick={() =>
-              onUpdate({
-                progress: Math.min(100, goal.progress + 10),
-                ...(goal.progress >= 90 ? { status: "completed" } : {}),
-              })
-            }
-            size="sm"
-            variant="outline"
-          >
-            {goal.progress}%
-          </ShadcnButton>
+    <RecordSummaryTrial
+      editing={{
+        pending,
+        description: goal.description ?? "",
+        saveTitle: (title) => onUpdate({ title }),
+        saveDescription: (description) => onUpdate({ description: description || null }),
+      }}
+      kind="Goal"
+      title={goal.title}
+      progress={goal.progress}
+      inactive={goal.status === "paused"}
+      completed={goal.status === "completed"}
+      value={null}
+      summary={[
+        goal.status === "paused" ? "Paused" : null,
+        goal.targetDate ? `Target ${formatCalendarDate(goal.targetDate)}` : null,
+      ]
+        .filter(Boolean)
+        .join(" · ")}
+      details={
+        <div className="space-y-5">
+          <dl className="space-y-2 text-sm">
+            <dt className="settings-detail-heading">Target date</dt>
+            <dd className="text-muted-foreground">
+              <RecordDateEditor
+                value={goal.targetDate ?? ""}
+                pending={pending}
+                onSave={(targetDate) => onUpdate({ targetDate: targetDate || null })}
+              />
+            </dd>
+          </dl>
+          <GoalProgressEditor
+            value={goal.progress}
+            pending={pending}
+            onSave={(progress) => {
+              return onUpdate({
+                progress,
+                ...(progress === 100
+                  ? { status: "completed" }
+                  : goal.status === "completed"
+                    ? { status: "active" }
+                    : {}),
+              });
+            }}
+          />
         </div>
-      </ShadcnItemContent>
-      <ShadcnItemActions>
-        <ShadcnButton
-          disabled={pending}
-          onClick={() => onUpdate({ status: goal.status === "paused" ? "active" : "paused" })}
-          size="sm"
-          variant="outline"
-        >
-          {goal.status === "paused" ? "Resume" : "Pause"}
-        </ShadcnButton>
-        <ShadcnButton
-          aria-label={`Remove ${goal.title}`}
-          disabled={pending}
-          onClick={onDelete}
-          size="icon-sm"
-          variant="ghost"
-        >
-          <TrashIcon />
-        </ShadcnButton>
-      </ShadcnItemActions>
-    </ShadcnItem>
+      }
+      description={goal.description ?? "No supporting context yet."}
+      actions={
+        <>
+          <ShadcnButton
+            variant="destructive"
+            aria-label={`Remove ${goal.title}`}
+            disabled={pending}
+            onClick={onDelete}
+          >
+            Delete
+          </ShadcnButton>
+          {goal.status === "active" || goal.status === "paused" ? (
+            <ShadcnButton
+              variant="secondary"
+              disabled={pending}
+              onClick={() => {
+                void onUpdate({ status: goal.status === "paused" ? "active" : "paused" }).catch(
+                  () => {},
+                );
+              }}
+            >
+              {goal.status === "paused" ? (
+                <PlayIcon aria-hidden="true" />
+              ) : (
+                <PauseIcon aria-hidden="true" />
+              )}
+              {goal.status === "paused" ? "Resume" : "Pause"}
+            </ShadcnButton>
+          ) : null}
+        </>
+      }
+    />
   );
 }
 
 function MotivesPage() {
+  const { confirm, confirmation } = useConfirmAction();
   const queryClient = useQueryClient();
   const motives = useQuery({ queryFn: api.listMotives, queryKey: ["motives"] });
+  const [creating, setCreating] = useState(false);
   const [title, setTitle] = useState("");
   const [detail, setDetail] = useState("");
   const refresh = () => queryClient.invalidateQueries({ queryKey: ["motives"] });
-  const create = useMutation({
+  const create = useFeedbackMutation({
+    feedback: { action: "create this motive", form: true },
     mutationFn: () => api.createMotive({ detail: detail.trim() || null, title: title.trim() }),
     onSuccess: () => {
+      setCreating(false);
       setTitle("");
       setDetail("");
       return refresh();
     },
   });
-  const update = useMutation({
+  const update = useFeedbackMutation({
+    feedback: { action: "update this motive", safeToRetry: true },
     mutationFn: ({ id, input }: { id: string; input: Parameters<typeof api.updateMotive>[1] }) =>
       api.updateMotive(id, input),
     onSuccess: refresh,
   });
-  const remove = useMutation({
+  const remove = useFeedbackMutation({
+    feedback: { action: "delete this motive", safeToRetry: false },
     mutationFn: (id: string) => api.deleteMotive(id),
     onSuccess: refresh,
   });
-  if (motives.isPending) return <PageLoading />;
-  if (motives.isError) return <InlineError error={motives.error} />;
+  if (motives.isPending) return <DataViewLoading label="Loading motives" />;
+  if (motives.isError && !motives.data)
+    return (
+      <DataViewRecovery
+        query={motives}
+        title="Couldn’t load motives."
+        unavailableLabel="Motives unavailable"
+      />
+    );
   return (
-    <div className="wide-page flex flex-col gap-6 pb-8">
-      <h1 className="sr-only">Motives</h1>
-      <section className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_22rem]">
-        <ShadcnCard>
-          <ShadcnCardHeader>
-            <ShadcnCardTitle>Decision context</ShadcnCardTitle>
-            <ShadcnCardDescription>
-              Keep only the principles you want surfaced during planning.
-            </ShadcnCardDescription>
-          </ShadcnCardHeader>
-          <ShadcnCardContent>
-            {motives.data.length === 0 ? (
-              <EmptyState icon={<CompassIcon />} title="Name what matters">
-                Add a value or reason that should inform your priorities.
-              </EmptyState>
-            ) : (
-              <ShadcnItemGroup>
-                {motives.data.map((motive) => (
-                  <ShadcnItem key={motive.id} variant="outline">
-                    <ShadcnItemContent>
-                      <ShadcnItemTitle>{motive.title}</ShadcnItemTitle>
-                      <ShadcnItemDescription>
-                        {motive.detail ?? "No additional context."}
-                      </ShadcnItemDescription>
-                    </ShadcnItemContent>
-                    <ShadcnItemActions>
-                      <ShadcnBadge variant={motive.isActive ? "secondary" : "outline"}>
-                        {motive.isActive ? "active" : "paused"}
-                      </ShadcnBadge>
+    <div className="settings-stack">
+      <h2 className="px-1 text-xs font-medium text-muted-foreground">Motives</h2>
+      <DataViewRecovery
+        query={motives}
+        title="Couldn’t refresh motives."
+        unavailableLabel="Motives unavailable"
+      />
+      <Dialog open={creating} onOpenChange={setCreating}>
+        <SettingsSection
+          layout="rows"
+          title="Decision Context"
+          icon={<CompassIcon />}
+          description="Values and reasons behind your priorities. Share this context with authorized agents to help them understand what matters to you."
+          action={
+            motives.data.length ? (
+              <DialogTrigger asChild>
+                <SettingsRecordAction label="Add motive">
+                  <PlusIcon />
+                </SettingsRecordAction>
+              </DialogTrigger>
+            ) : undefined
+          }
+        >
+          {motives.isError && motives.data.length === 0 ? null : motives.data.length === 0 ? (
+            <DataViewEmpty
+              title="No motives yet"
+              description="Add a value or reason behind your priorities."
+            >
+              <ShadcnButton onClick={() => setCreating(true)}>Add motive</ShadcnButton>
+            </DataViewEmpty>
+          ) : (
+            <ShadcnItemGroup className="gap-0 overflow-hidden rounded-[inherit]">
+              {motives.data.map((motive) => (
+                <RecordSummaryTrial
+                  editing={{
+                    pending: update.isPending,
+                    description: motive.detail ?? "",
+                    saveTitle: (title) => update.mutateAsync({ id: motive.id, input: { title } }),
+                    saveDescription: (detail) =>
+                      update.mutateAsync({ id: motive.id, input: { detail: detail || null } }),
+                  }}
+                  inactive={!motive.isActive}
+                  kind="Motive"
+                  key={motive.id}
+                  title={motive.title}
+                  summary={motive.detail}
+                  value={motive.isActive ? null : "Paused"}
+                  description={motive.detail ?? "No additional context."}
+                  actions={
+                    <>
                       <ShadcnButton
+                        variant="destructive"
+                        aria-label={`Remove ${motive.title}`}
+                        disabled={remove.isPending}
+                        onClick={() =>
+                          confirm({
+                            title: "Delete motive?",
+                            description: "This permanently deletes the motive.",
+                            actionLabel: "Delete motive",
+                            onConfirm: () => remove.mutate(motive.id),
+                          })
+                        }
+                      >
+                        Delete
+                      </ShadcnButton>
+                      <ShadcnButton
+                        variant="secondary"
                         disabled={update.isPending}
                         onClick={() =>
                           update.mutate({ id: motive.id, input: { isActive: !motive.isActive } })
                         }
-                        size="sm"
-                        variant="outline"
                       >
+                        {motive.isActive ? (
+                          <PauseIcon aria-hidden="true" />
+                        ) : (
+                          <PlayIcon aria-hidden="true" />
+                        )}
                         {motive.isActive ? "Pause" : "Resume"}
                       </ShadcnButton>
-                      <ShadcnButton
-                        aria-label={`Remove ${motive.title}`}
-                        disabled={remove.isPending}
-                        onClick={() => remove.mutate(motive.id)}
-                        size="icon-sm"
-                        variant="ghost"
-                      >
-                        <TrashIcon />
-                      </ShadcnButton>
-                    </ShadcnItemActions>
-                  </ShadcnItem>
-                ))}
-              </ShadcnItemGroup>
-            )}
-          </ShadcnCardContent>
-        </ShadcnCard>
-        <ShadcnCard>
-          <ShadcnCardHeader>
-            <ShadcnCardTitle>New motive</ShadcnCardTitle>
-            <ShadcnCardDescription>
-              Use a value, identity, or reason—not a task.
-            </ShadcnCardDescription>
-          </ShadcnCardHeader>
-          <ShadcnCardContent>
+                    </>
+                  }
+                />
+              ))}
+            </ShadcnItemGroup>
+          )}
+        </SettingsSection>
+        <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle>New motive</DialogTitle>
+            <DialogDescription>Use a value, identity, or reason—not a task.</DialogDescription>
+          </DialogHeader>
+          <FeedbackForm
+            feedback={create.feedback}
+            validate={() => (title.trim() ? {} : { title: "Enter a motive." })}
+            onSubmit={(event) => {
+              event.preventDefault();
+              create.mutate();
+            }}
+          >
             <ShadcnFieldGroup>
               <ShadcnField>
                 <ShadcnFieldLabel htmlFor="motive-title">Motive</ShadcnFieldLabel>
                 <ShadcnInput
                   id="motive-title"
+                  name="title"
+                  required
                   onChange={(event) => setTitle(event.target.value)}
                   placeholder="Protect focused time"
                   value={title}
@@ -5169,43 +5744,24 @@ function MotivesPage() {
                 <ShadcnFieldLabel htmlFor="motive-detail">Context</ShadcnFieldLabel>
                 <ShadcnTextarea
                   id="motive-detail"
+                  name="detail"
                   onChange={(event) => setDetail(event.target.value)}
                   placeholder="Optional explanation for future decisions"
                   value={detail}
                 />
               </ShadcnField>
-              <ShadcnButton
-                disabled={create.isPending || !title.trim()}
-                onClick={() => create.mutate()}
-              >
+              <ShadcnButton disabled={create.isPending} type="submit">
                 <CompassIcon data-icon="inline-start" />
                 Create motive
               </ShadcnButton>
             </ShadcnFieldGroup>
-            {create.isError ? <InlineError error={create.error} /> : null}
-          </ShadcnCardContent>
-        </ShadcnCard>
-      </section>
-    </div>
-  );
-}
+          </FeedbackForm>
+        </DialogContent>
+      </Dialog>
 
-function MailAppBarControls() {
-  const [params, setParams] = useSearchParams();
-  return (
-    <div className="mail-app-bar__controls">
-      <MailTopbarSearch
-        onSearch={(query) =>
-          setParams((current) => {
-            const next = new URLSearchParams(current);
-            query ? next.set("q", query) : next.delete("q");
-            next.delete("thread");
-            return next;
-          })
-        }
-        search={params.get("q")?.trim() ?? ""}
-      />
-      <MailSyncButton />
+      <MutationFeedback feedback={update.feedback} />
+      <MutationFeedback feedback={remove.feedback} />
+      {confirmation}
     </div>
   );
 }
@@ -5227,7 +5783,7 @@ function MailAccountsControl() {
   const attentionCount = enabledAccounts.filter(
     (account) => !["ready", "syncing"].includes(connectionHealth(account).state),
   ).length;
-  const needsAttention = attentionCount > 0;
+  const needsAttention = attentionCount > 0 || accounts.isError;
   const triggerLabel = accounts.isPending
     ? "Loading mail accounts"
     : `${label}${needsAttention ? ", attention required" : ""}`;
@@ -5255,13 +5811,14 @@ function MailAccountsControl() {
         <AccountSelectionTrigger
           ariaLabel={triggerLabel}
           className="mail-accounts-trigger"
-          disabled={accounts.isPending || enabledAccounts.length === 0}
-          identities={enabledAccounts.map((account) => ({
-            avatarUrl: account.avatarUrl,
-            fallback: initials(account.label || account.email || account.provider),
-            id: account.id,
-          }))}
+          disabled={accounts.isPending}
           needsAttention={needsAttention}
+          allSynced={
+            enabledAccounts.length > 0 &&
+            enabledAccounts.every((account) =>
+              ["ready", "syncing"].includes(connectionHealth(account).state),
+            )
+          }
           selectedCount={selectedIds.size}
           totalCount={enabledAccounts.length}
         />
@@ -5270,13 +5827,24 @@ function MailAccountsControl() {
         className="mail-accounts-popover"
         description={label}
         primaryAction={
-          needsAttention ? (
-            <ShadcnButton asChild className="w-full">
-              <Link to="/settings?section=connections">
-                {reconnectAccountsLabel(attentionCount)}
-              </Link>
-            </ShadcnButton>
-          ) : null
+          <>
+            {accounts.isError ? (
+              <ShadcnButton
+                className="w-full"
+                disabled={accounts.isFetching}
+                onClick={() => void accounts.refetch()}
+              >
+                Retry loading mail accounts
+              </ShadcnButton>
+            ) : null}
+            {attentionCount > 0 ? (
+              <ShadcnButton asChild className="w-full">
+                <Link to="/settings?page=connections">
+                  {reconnectAccountsLabel(attentionCount)}
+                </Link>
+              </ShadcnButton>
+            ) : null}
+          </>
         }
         title="Mail accounts"
       >
@@ -5291,7 +5859,7 @@ function MailAccountsControl() {
                 key={account.id}
                 orientation="horizontal"
               >
-                <ShadcnCheckbox
+                <ShadcnSwitch
                   aria-label={`${selected ? "Hide" : "Show"} ${accountLabel}`}
                   checked={selected}
                   disabled={selected && selectedIds.size === 1}
@@ -5299,18 +5867,7 @@ function MailAccountsControl() {
                   onCheckedChange={(checked) => setAccountVisible(account.id, checked === true)}
                 />
                 <ShadcnFieldLabel htmlFor={`mail-account-${account.id}`}>
-                  <ShadcnAvatar size="sm">
-                    {account.avatarUrl ? (
-                      <ShadcnAvatarImage alt="" src={account.avatarUrl} />
-                    ) : null}
-                    <ShadcnAvatarFallback>{initials(accountLabel)}</ShadcnAvatarFallback>
-                  </ShadcnAvatar>
-                  <span className="mail-account-visibility__copy">
-                    <strong>{accountLabel}</strong>
-                    <small>
-                      {account.email || brandTitle(account.provider) || account.provider}
-                    </small>
-                  </span>
+                  <ConnectedAccount account={account} />
                 </ShadcnFieldLabel>
                 <MailAccountHealthIndicator
                   accountLabel={brandTitle(account.provider) || accountLabel}
@@ -5389,43 +5946,137 @@ function MailSyncButton({
     : nextSyncAt
       ? `Next ${formatRelative(nextSyncAt)}`
       : "Next sync not scheduled";
-  const sync = useMutation({
-    mutationFn: () => Promise.all(enabledAccounts.map((account) => api.syncConnector(account.id))),
-    onError: notifyError,
-    onSuccess: () =>
-      Promise.all([
+  const [detailsOpen, setDetailsOpen] = useState(false);
+  const [failedAccountIds, setFailedAccountIds] = useState<string[]>([]);
+  const partialSyncSummary = useRef<string | null>(null);
+  const pendingSyncAccounts = useRef(new Set<string>());
+  const sync = useFeedbackMutation({
+    feedback: { action: "sync mail accounts", safeToRetry: true },
+    onMutate: () => {
+      setDetailsOpen(false);
+      partialSyncSummary.current = null;
+    },
+    onError: () => setDetailsOpen(true),
+    onFeedback: (feedback) => {
+      if (partialSyncSummary.current)
+        toast.error(feedback.message, {
+          ...(feedback.toastId ? { id: feedback.toastId } : {}),
+          description: partialSyncSummary.current,
+          duration: Number.POSITIVE_INFINITY,
+        });
+    },
+    onSuccess: ({ pending }) =>
+      toast.success(
+        pending
+          ? "Updates saved. Mail synchronization will continue automatically."
+          : "Mail accounts synced.",
+      ),
+    mutationFn: async () => {
+      const targets = failedAccountIds.length
+        ? enabledAccounts.filter((account) => failedAccountIds.includes(account.id))
+        : enabledAccounts;
+      const results = await Promise.allSettled(
+        targets.map((account) => api.syncConnector(account.id)),
+      );
+      const failures = results.flatMap((result, index) => {
+        const account = targets[index];
+        return result.status === "rejected" && account
+          ? [{ id: account.id, error: result.reason as unknown }]
+          : [];
+      });
+      setFailedAccountIds(failures.map((failure) => failure.id));
+      if (!failedAccountIds.length) pendingSyncAccounts.current.clear();
+      let completed = 0;
+      let continuing = 0;
+      results.forEach((result, index) => {
+        const account = targets[index];
+        if (result.status !== "fulfilled" || !account) return;
+        if (result.value.pending) {
+          pendingSyncAccounts.current.add(account.id);
+          continuing++;
+        } else {
+          pendingSyncAccounts.current.delete(account.id);
+          completed++;
+        }
+      });
+      partialSyncSummary.current = failures.length
+        ? `${completed} of ${targets.length} mail accounts synced. ${continuing} will continue automatically. ${failures.length} ${failures.length === 1 ? "account needs" : "accounts need"} another attempt.`
+        : null;
+      if (failures.length) {
+        const authenticationFailure = failures.find(
+          ({ error }) => error instanceof ApiClientError && error.status === 401,
+        );
+        throw authenticationFailure?.error ?? failures[0]?.error;
+      }
+      return { pending: pendingSyncAccounts.current.size > 0 };
+    },
+    onSettled: () =>
+      Promise.allSettled([
         queryClient.invalidateQueries({ queryKey: ["connectors"] }),
         queryClient.invalidateQueries({ queryKey: ["mailboxes"] }),
         queryClient.invalidateQueries({ queryKey: ["mail-threads"] }),
       ]),
   });
 
+  const hasSyncDetails = Boolean(
+    accounts.isError || sync.feedback?.persistent || failedAccountIds.length,
+  );
+  useEffect(() => {
+    if (!hasSyncDetails) setDetailsOpen(false);
+  }, [hasSyncDetails]);
+
   return (
     <div className="mail-sync-control">
-      {accounts.isPending || enabledAccounts.length === 0 ? null : (
-        <small className="mail-sync-control__timing">
-          <span>{lastSyncLabel}</span>
-          <span>{nextSyncLabel}</span>
-        </small>
+      {hasSyncDetails && (
+        <ShadcnPopover open={detailsOpen} onOpenChange={setDetailsOpen}>
+          <ShadcnPopoverTrigger asChild>
+            <ActionButton aria-label="Mail sync details" size="icon-sm" variant="ghost">
+              <AlertTriangleIcon aria-hidden="true" />
+            </ActionButton>
+          </ShadcnPopoverTrigger>
+          <ShadcnPopoverContent className="space-y-3" align="end">
+            <ShadcnPopoverHeader>
+              <ShadcnPopoverTitle>Mail sync needs attention</ShadcnPopoverTitle>
+            </ShadcnPopoverHeader>
+            <QueryFeedback query={accounts} title="Couldn’t load mail accounts." />
+            <MutationFeedback feedback={sync.feedback} />
+          </ShadcnPopoverContent>
+        </ShadcnPopover>
       )}
-      <ShadcnButton
-        aria-label="Sync all mail accounts"
-        disabled={accounts.isPending || enabledAccounts.length === 0 || sync.isPending}
-        onClick={() => {
-          onSelect?.();
-          sync.mutate();
-        }}
-        size="sm"
-        variant={variant}
-      >
-        <RefreshIcon aria-hidden="true" className={sync.isPending ? "spin" : ""} />
-        <span>{sync.isPending ? "Syncing…" : "Sync"}</span>
-      </ShadcnButton>
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <ShadcnButton
+            className="mail-sync-control__action"
+            aria-label={
+              failedAccountIds.length ? "Retry failed mail accounts" : "Sync all mail accounts"
+            }
+            disabled={accounts.isPending || enabledAccounts.length === 0 || sync.isPending}
+            onClick={() => {
+              onSelect?.();
+              sync.mutate();
+            }}
+            size="icon-sm"
+            variant={variant}
+          >
+            <RefreshIcon aria-hidden="true" className={sync.isPending ? "spin" : ""} />
+          </ShadcnButton>
+        </TooltipTrigger>
+        <TooltipContent>
+          <p>{lastSyncLabel}</p>
+          <p>{nextSyncLabel}</p>
+        </TooltipContent>
+      </Tooltip>
     </div>
   );
 }
 
 type SettingsSectionId =
+  | "ritual-morning"
+  | "ritual-evening"
+  | "ritual-history"
+  | "completed-outcomes"
+  | "security"
+  | "setup"
   | "activity"
   | "agent-connections"
   | "appearance"
@@ -5436,6 +6087,7 @@ type SettingsSectionId =
   | "invitations"
   | "mail"
   | "motives"
+  | "memory"
   | "profile"
   | "reviews"
   | "sessions"
@@ -5445,76 +6097,91 @@ type SettingsSectionId =
   | "desktop"
   | "pet"
   | "notifications"
+  | "rituals"
   | "workspace-access";
 
+const secondarySettings: Array<{
+  icon: Icon;
+  id: SettingsSectionId;
+  label: string;
+  parent: SettingsSectionId;
+}> = [
+  { icon: SunIcon, id: "ritual-morning", label: "Morning", parent: "rituals" },
+  { icon: MoonIcon, id: "ritual-evening", label: "Evening", parent: "rituals" },
+  { icon: ActivityIcon, id: "ritual-history", label: "History", parent: "rituals" },
+  { icon: CheckIcon, id: "completed-outcomes", label: "Completed Outcomes", parent: "goals" },
+  { icon: SparklesIcon, id: "setup", label: "Setup", parent: "profile" },
+  { icon: PlugIcon, id: "agent-connections", label: "Connected Agents", parent: "connections" },
+  { icon: ShieldCheckIcon, id: "workspace-access", label: "Workspace Access", parent: "security" },
+  { icon: LockIcon, id: "sessions", label: "Signed-In Devices", parent: "security" },
+  { icon: UserIcon, id: "invitations", label: "Invitations", parent: "security" },
+];
 const settingsNavigation: Array<{
   items: Array<{ icon: Icon; id: SettingsSectionId; label: string }>;
   label: string;
 }> = [
   {
     label: "Account",
-    items: [{ icon: UserIcon, id: "profile", label: "Account" }],
+    items: [
+      { icon: UserIcon, id: "profile", label: "Profile" },
+      { icon: CloudIcon, id: "connections", label: "Connections" },
+      { icon: LockIcon, id: "security", label: "Security & Access" },
+      { icon: ActivityIcon, id: "activity", label: "Activity Log" },
+    ],
   },
   {
     label: "Personal",
     items: [
-      { icon: TargetIcon, id: "goals", label: "Goals" },
-      { icon: CompassIcon, id: "motives", label: "Motives" },
-      { icon: ShieldCheckIcon, id: "reviews", label: "Reviews" },
+      memorySettingsSection,
+      { icon: TargetIcon, id: "goals", label: "Goals & Motives" },
+      { icon: SparklesIcon, id: "rituals", label: "Rituals" },
     ],
-  },
-  {
-    label: "Experience",
-    items: [
-      { icon: PaintBrushIcon, id: "appearance", label: "Appearance" },
-      { icon: ImageIcon, id: "wallpaper", label: "Wallpaper" },
-    ],
-  },
-  {
-    label: "Desktop",
-    items: [
-      { icon: MonitorIcon, id: "desktop", label: "Desktop app" },
-      { icon: SparklesIcon, id: "pet", label: "Desktop pet" },
-      { icon: PulseIcon, id: "notifications", label: "Notifications" },
-    ],
-  },
-  {
-    label: "History & access",
-    items: [
-      { icon: ActivityIcon, id: "activity", label: "Activity" },
-      { icon: LockIcon, id: "sessions", label: "Sessions" },
-      { icon: UserIcon, id: "invitations", label: "Invitations" },
-    ],
-  },
-  {
-    label: "Sources",
-    items: [{ icon: CloudIcon, id: "connections", label: "Connections" }],
   },
   {
     label: "Workspaces",
     items: [
-      { icon: MailIcon, id: "mail", label: "Mail" },
-      { icon: BankIcon, id: "finances", label: "Finances" },
       { icon: CalendarIcon, id: "calendar", label: "Calendar" },
       { icon: ListChecksIcon, id: "tasks", label: "Tasks" },
+      { icon: MailIcon, id: "mail", label: "Mail" },
+      { icon: BankIcon, id: "finances", label: "Finances" },
     ],
   },
   {
-    label: "Agents",
+    label: "App",
     items: [
-      { icon: PlugIcon, id: "agent-connections", label: "Connected agents" },
-      { icon: ShieldCheckIcon, id: "workspace-access", label: "Workspace access" },
-      { ...textingSettingsNavigationItem, id: "texting" },
+      { icon: PaintBrushIcon, id: "appearance", label: "Appearance" },
+      { icon: PulseIcon, id: "notifications", label: "Notifications" },
+      { ...textingSettingsNavigationItem, id: "texting", label: "Texting" },
+      { icon: ImageIcon, id: "wallpaper", label: "Wallpaper" },
+      { icon: MonitorIcon, id: "desktop", label: "Desktop App" },
+      { icon: SparklesIcon, id: "pet", label: "Desktop Pet" },
     ],
   },
 ];
-
-const settingsSectionIds = new Set<SettingsSectionId>(
-  settingsNavigation.flatMap((group) => group.items.map((item) => item.id)),
-);
+const settingsSectionIds = new Set<SettingsSectionId>([
+  ...settingsNavigation.flatMap((group) => group.items.map((item) => item.id)),
+  ...secondarySettings.map((item) => item.id),
+  "reviews",
+]);
+function settingsParent(section: SettingsSectionId): SettingsSectionId {
+  return (settingsParents[section] as SettingsSectionId | undefined) ?? section;
+}
+function searchableSettingsNavigation(canManageInvitations: boolean) {
+  return [
+    ...visibleSettingsNavigation(canManageInvitations),
+    {
+      label: "More settings",
+      items: secondarySettings.filter(
+        (item) =>
+          (item.id !== "invitations" || canManageInvitations) &&
+          (!["wallpaper", "pet"].includes(item.id) || isTauri()),
+      ),
+    },
+  ];
+}
 
 function settingsSectionFromSearch(search: string): SettingsSectionId {
-  const requestedSection = new URLSearchParams(search).get("section");
+  const requestedSection = settingsRoute(search);
   return requestedSection === "account"
     ? "profile"
     : requestedSection === "calendars"
@@ -5527,13 +6194,14 @@ function settingsSectionFromSearch(search: string): SettingsSectionId {
 }
 
 export function settingsSectionPath(section: SettingsSectionId): string {
-  return `/settings?section=${section}`;
+  return settingsPath(section);
 }
 
 function settingsSectionLabel(section: SettingsSectionId): string {
   return (
-    settingsNavigation.flatMap((group) => group.items).find((item) => item.id === section)?.label ??
-    "Settings"
+    [...settingsNavigation.flatMap((group) => group.items), ...secondarySettings].find(
+      (item) => item.id === section,
+    )?.label ?? "Settings"
   );
 }
 
@@ -5546,28 +6214,10 @@ function visibleSettingsNavigation(canManageInvitations: boolean) {
         (item) =>
           (item.id !== "invitations" || canManageInvitations) &&
           (item.id !== "wallpaper" || isTauri()) &&
-          (isTauri() || !["desktop", "pet", "notifications"].includes(item.id)),
+          (isTauri() || !["pet", "notifications"].includes(item.id)),
       ),
     }))
     .filter((group) => group.items.length > 0);
-}
-
-/** The narrow-layout dock lists the same sections as the sidebar, flattened. */
-function settingsSectionPages(
-  canManageInvitations: boolean,
-  workspaceActions: WorkspaceSettingsActions,
-): MobileWorkspacePage[] {
-  return visibleSettingsNavigation(canManageInvitations).flatMap((group) =>
-    group.items.map(({ icon, id, label }) => {
-      const badge = workspaceActionBadge(id, workspaceActions);
-      return {
-        ...(badge ? { badge } : {}),
-        icon,
-        label,
-        path: settingsSectionPath(id),
-      };
-    }),
-  );
 }
 
 function workspaceActionBadge(
@@ -5585,126 +6235,303 @@ function SettingsSidebarNavigation({
   onNavigate,
   section,
   workspaceActions,
+  counts,
 }: {
   canManageInvitations: boolean;
   onNavigate: () => void;
   section: SettingsSectionId;
   workspaceActions: WorkspaceSettingsActions;
+  counts: ReturnType<typeof useSettingsSidebarCounts>;
 }) {
+  const navigationSection = useNavigationSection();
   return (
     <>
-      {visibleSettingsNavigation(canManageInvitations).map((group) => (
-        <ShadcnSidebarGroup key={group.label}>
-          <ShadcnSidebarGroupLabel>{group.label}</ShadcnSidebarGroupLabel>
-          <ShadcnSidebarGroupContent>
-            <nav aria-label={group.label}>
-              <ShadcnSidebarMenu>
-                {group.items.map(({ icon, id, label }) => {
-                  const badge = workspaceActionBadge(id, workspaceActions);
-                  return (
-                    <SidebarNavigationItem
-                      {...(badge ? { badge } : {})}
-                      icon={icon}
-                      isActive={section === id}
-                      key={id}
-                      label={label}
-                      onNavigate={onNavigate}
-                      path={settingsSectionPath(id)}
-                    />
-                  );
-                })}
-                {group.label === "Account" ? (
-                  <ShadcnSidebarMenuItem>
-                    <ShadcnSidebarMenuButton asChild>
-                      <Link onClick={onNavigate} to="/setup">
-                        <SparklesIcon aria-hidden="true" />
-                        <span>Setup</span>
-                      </Link>
-                    </ShadcnSidebarMenuButton>
-                  </ShadcnSidebarMenuItem>
-                ) : null}
-              </ShadcnSidebarMenu>
-            </nav>
-          </ShadcnSidebarGroupContent>
-        </ShadcnSidebarGroup>
-      ))}
+      {visibleSettingsNavigation(canManageInvitations)
+        .filter((group) => !navigationSection || group.label.toLowerCase() === navigationSection)
+        .map((group) => (
+          <ShadcnSidebarGroup key={group.label}>
+            <ShadcnSidebarGroupLabel>{group.label}</ShadcnSidebarGroupLabel>
+            <ShadcnSidebarGroupContent>
+              <nav aria-label={group.label}>
+                <ShadcnSidebarMenu>
+                  {group.items.map(({ icon, id, label }) => {
+                    const badge = workspaceActionBadge(id, workspaceActions);
+                    return (
+                      <SidebarNavigationItem
+                        {...(badge ? { badge } : {})}
+                        count={
+                          id === "connections" ||
+                          id === "agent-connections" ||
+                          id === "goals" ||
+                          id === "motives"
+                            ? counts[id]
+                            : undefined
+                        }
+                        contextMenu={
+                          secondarySettings.some(
+                            (child) =>
+                              child.parent === id &&
+                              (child.id !== "invitations" || canManageInvitations),
+                          )
+                            ? secondarySettings
+                                .filter(
+                                  (child) =>
+                                    child.parent === id &&
+                                    (child.id !== "invitations" || canManageInvitations),
+                                )
+                                .map(({ id: childId, label: childLabel, icon: ChildIcon }) => (
+                                  <ContextMenuItem key={childId} asChild>
+                                    <Link to={settingsSectionPath(childId)} onClick={onNavigate}>
+                                      <ChildIcon aria-hidden="true" />
+                                      {childLabel}
+                                    </Link>
+                                  </ContextMenuItem>
+                                ))
+                            : undefined
+                        }
+                        icon={icon}
+                        isActive={settingsParent(section) === id}
+                        key={id}
+                        label={label}
+                        onNavigate={onNavigate}
+                        path={settingsSectionPath(id)}
+                      />
+                    );
+                  })}
+                </ShadcnSidebarMenu>
+              </nav>
+            </ShadcnSidebarGroupContent>
+          </ShadcnSidebarGroup>
+        ))}
     </>
   );
 }
 
-function SettingsPage({ setEditor, user }: { setEditor: (editor: Editor) => void; user: User }) {
+function SettingsPage(props: { setEditor: (editor: Editor) => void; user: User }) {
+  return (
+    <SettingsFeedbackContext.Provider value={true}>
+      <SettingsPageContent {...props} />
+    </SettingsFeedbackContext.Provider>
+  );
+}
+
+function SettingsPageContent({
+  setEditor,
+  user,
+}: {
+  setEditor: (editor: Editor) => void;
+  user: User;
+}) {
   const location = useLocation();
-  const requestedSection = new URLSearchParams(location.search).get("section");
-  if (requestedSection === "agents" || requestedSection === "automations") {
-    const next = new URLSearchParams(location.search);
-    next.set("section", "workspace-access");
-    return <Navigate replace to={`/settings?${next.toString()}`} />;
-  }
-  if (requestedSection === "calendars") {
-    const next = new URLSearchParams(location.search);
-    next.set("section", "calendar");
-    return <Navigate replace to={`/settings?${next.toString()}`} />;
-  }
   const section = settingsSectionFromSearch(location.search);
+  const canonical = new URLSearchParams(location.search);
+  const destination = new URLSearchParams(settingsSectionPath(section).split("?")[1]);
+  canonical.delete("section");
+  canonical.delete("page");
+  canonical.delete("subpage");
+  for (const [key, value] of canonical) destination.append(key, value);
+  if (location.search !== `?${destination}`) {
+    return <Navigate replace to={`/settings?${destination}${location.hash}`} />;
+  }
+  const legacyRule = new URLSearchParams(location.search).get("reviewRule");
+  if (section === "mail" && legacyRule)
+    return (
+      <Navigate
+        replace
+        to={`/settings?page=mail&review=${encodeURIComponent(`mail-rule:${legacyRule}`)}`}
+      />
+    );
+  if (section === "reviews") {
+    const next = new URLSearchParams(location.search);
+    next.delete("section");
+    next.delete("page");
+    next.delete("subpage");
+    return <Navigate replace to={`/reviews${next.size ? `?${next}` : ""}`} />;
+  }
   if (section === "wallpaper" && !isTauri()) {
-    return <Navigate replace to="/settings?section=appearance" />;
+    return <Navigate replace to="/settings?page=appearance" />;
+  }
+  if (["pet", "notifications"].includes(section) && !isTauri()) {
+    return <Navigate replace to="/settings?page=desktop" />;
   }
   if (section === "invitations" && user.canManageInvitations !== true) {
-    return <Navigate replace to="/settings?section=profile" />;
+    return <Navigate replace to="/settings?page=profile" />;
   }
   return (
-    <div className="narrow-page settings-page">
-      <section aria-live="polite" className="settings-panel" key={section}>
-        {section === "mail" ? <WorkspaceSettings domain="mail" /> : null}
-        {section === "finances" ? (
-          <div className="flex flex-col gap-6">
-            <WorkspaceSettings domain="finances" />
-            <FinanceSettings />
-          </div>
-        ) : null}
-        {section === "calendar" ? (
-          <div className="flex flex-col gap-6">
-            <WorkspaceSettings domain="calendar" />
-            <CalendarsSettings setEditor={setEditor} />
-          </div>
-        ) : null}
-        {section === "tasks" ? <WorkspaceSettings domain="tasks" /> : null}
-        {section === "connections" ? <ConnectorsSettings /> : null}
-        {section === "agent-connections" ? <ConnectedAgentsSettings /> : null}
-        {section === "workspace-access" ? <WorkspaceAccessSettings /> : null}
-        {section === "activity" ? <ActivityPage /> : null}
-        {section === "appearance" ? <ThemeSettings user={user} /> : null}
-        {section === "goals" ? <GoalsPage /> : null}
-        {section === "motives" ? <MotivesPage /> : null}
-        {section === "profile" ? <ProfileSettings user={user} /> : null}
-        {section === "reviews" ? <ReviewsPage /> : null}
-        {section === "invitations" ? <InvitationsSettings /> : null}
-        {section === "sessions" ? <SessionsSettings /> : null}
-        {section === "texting" ? <TextingSettings /> : null}
-        {section === "wallpaper" ? <PinterestWallpaperSettingsPanel /> : null}
-        {isTauri() &&
-        (section === "desktop" || section === "pet" || section === "notifications") ? (
-          <DesktopSettingsPanel section={section} />
-        ) : null}
-      </section>
-    </div>
+    <SettingsPageLayout
+      key={section}
+      back={
+        settingsParent(section) !== section
+          ? {
+              to: settingsSectionPath(settingsParent(section)),
+              label: `Back to ${settingsSectionLabel(settingsParent(section))}`,
+            }
+          : undefined
+      }
+      section={section}
+      actions={
+        section === "calendar" ||
+        section === "tasks" ||
+        section === "mail" ||
+        section === "finances" ? (
+          <ReviewNavigation workspace={section} />
+        ) : undefined
+      }
+      title={settingsSectionLabel(section)}
+      description={settingsDescriptions[section]}
+      search={
+        <SettingsSearch groups={searchableSettingsNavigation(user.canManageInvitations === true)} />
+      }
+    >
+      <FinanceRecoveryReturn />
+      {section === "memory" ? <MemoryPage ownerId={user.id} /> : null}
+      {section === "mail" ? (
+        <div className="settings-stack">
+          <WorkspacePreferencesSection workspace="mail" />
+          {isTauri() ? <DesktopSettingsPanel section="mail" /> : null}
+          <WorkspaceSettings domain="mail" />
+        </div>
+      ) : null}
+      {section === "finances" ? (
+        <div className="settings-stack">
+          <WorkspacePreferencesSection workspace="finances" />
+          {isTauri() ? <DesktopSettingsPanel section="finances" /> : null}
+          <FinanceSettings />
+          <WorkspaceSettings domain="finances" />
+        </div>
+      ) : null}
+      {section === "calendar" ? (
+        <div className="settings-stack">
+          <WorkspacePreferencesSection workspace="calendar" />
+          {isTauri() ? <DesktopSettingsPanel section="calendar" /> : null}
+          <CalendarsSettings setEditor={setEditor} />
+          <WorkspaceGuidance domain="calendar" />
+          <WorkspaceSettings domain="calendar" />
+        </div>
+      ) : null}
+      {section === "tasks" ? (
+        <div className="settings-stack">
+          <WorkspacePreferencesSection workspace="tasks" />
+          {isTauri() ? <DesktopSettingsPanel section="tasks" /> : null}
+          <WorkspaceSettings domain="tasks" />
+        </div>
+      ) : null}
+      {section === "connections" ? (
+        <div className="settings-stack">
+          <ConnectorsSettings />
+          <RelatedSettings
+            title="Assistants"
+            items={[
+              {
+                label: "Connected Agents",
+                description: "Manage assistant connections, credentials, and granted permissions.",
+                section: "agent-connections",
+              },
+            ]}
+          />
+        </div>
+      ) : null}
+      {section === "security" ? (
+        <div className="settings-stack">
+          <ProfileSecurity user={user} />
+          <RelatedSettings
+            title="Access"
+            items={[
+              {
+                label: "Signed-In Devices",
+                description: "Review active sessions and revoke devices you no longer use.",
+                section: "sessions",
+              },
+              {
+                label: "Workspace Access",
+                description: "Inspect permissions by workspace and manage approval policy.",
+                section: "workspace-access",
+              },
+              ...(user.canManageInvitations
+                ? [
+                    {
+                      label: "Invitations",
+                      description: "Manage invitations to nohmi.",
+                      section: "invitations",
+                    },
+                  ]
+                : []),
+            ]}
+          />
+        </div>
+      ) : null}
+      {section === "agent-connections" ? <ConnectedAgentsSettings /> : null}
+      {section === "workspace-access" ? <WorkspaceAccessSettings /> : null}
+      {section === "activity" ? <ActivityPage /> : null}
+      {section === "appearance" ? (
+        <div className="settings-stack">
+          <ThemeSettings user={user} />
+        </div>
+      ) : null}
+      {section === "rituals" ? (
+        <RitualSettings view="overview" timeZone={user.planningTimezone} />
+      ) : null}
+      {section === "ritual-morning" ? (
+        <RitualSettings view="morning" content="checklist" timeZone={user.planningTimezone} />
+      ) : null}
+      {section === "ritual-evening" ? (
+        <RitualSettings view="evening" content="checklist" timeZone={user.planningTimezone} />
+      ) : null}
+      {section === "ritual-history" ? (
+        <RitualSettings view="history" timeZone={user.planningTimezone} />
+      ) : null}
+      {section === "completed-outcomes" ? <GoalsPage completedOnly /> : null}
+      {section === "goals" ? (
+        <div className="settings-stack">
+          <GoalsPage />
+          <MotivesPage />
+        </div>
+      ) : null}
+      {section === "profile" ? <ProfileSettings user={user} /> : null}
+      {section === "setup" ? <SetupSettings user={user} /> : null}
+      {section === "invitations" ? <InvitationsSettings /> : null}
+      {section === "sessions" ? <SessionsSettings /> : null}
+      {section === "texting" ? (
+        <>
+          <TextingAgentSettings key={user.id} userId={user.id} />
+          <TextingSettings />
+        </>
+      ) : null}
+      {section === "desktop" && !isTauri() ? <DesktopDownloads /> : null}
+      {section === "wallpaper" ? <PinterestWallpaperSettingsPanel /> : null}
+      {isTauri() && (section === "desktop" || section === "pet" || section === "notifications") ? (
+        <DesktopSettingsPanel section={section} />
+      ) : null}
+    </SettingsPageLayout>
   );
 }
 
 function CalendarsSettings({ setEditor }: { setEditor: (editor: Editor) => void }) {
+  const { confirm, confirmation } = useConfirmAction();
   const queryClient = useQueryClient();
   const query = useQuery({ queryFn: api.listCalendars, queryKey: ["calendars"] });
   const accounts = useQuery({ queryFn: api.listConnectors, queryKey: ["connectors"] });
-  const selected = useMutation({
+  const selected = useFeedbackMutation({
+    feedback: { action: "change calendar visibility", safeToRetry: true },
     mutationFn: ({ id, value }: { id: string; value: boolean }) =>
       api.setCalendarSelected(id, value),
     onSuccess: () => invalidateMaterial(queryClient),
   });
-  const remove = useMutation({
+  const remove = useFeedbackMutation({
+    feedback: { action: "delete this calendar", safeToRetry: false },
     mutationFn: api.deleteCalendar,
     onSuccess: () => invalidateMaterial(queryClient),
   });
   const calendarGroups = groupCalendarsByAccount(accounts.data ?? [], query.data ?? []);
+  if (query.isPending) return <DataViewLoading label="Loading calendar sources" />;
+  if (query.isError && !query.data)
+    return (
+      <DataViewRecovery
+        query={query}
+        title="Couldn’t load calendars."
+        unavailableLabel="Calendar sources unavailable"
+      />
+    );
   return (
     <SettingsSection
       action={
@@ -5714,104 +6541,107 @@ function CalendarsSettings({ setEditor }: { setEditor: (editor: Editor) => void 
       }
       description="Choose what appears in your unified view."
       title="Calendar sources"
+      layout="rows"
     >
+      <DataViewRecovery
+        query={query}
+        title="Couldn’t load calendars."
+        unavailableLabel="Calendar sources unavailable"
+      />
+      <DataViewRecovery
+        query={accounts}
+        title="Couldn’t load connected accounts."
+        unavailableLabel="Connected accounts unavailable"
+      />
       {calendarGroups.length ? (
-        <ShadcnItemGroup className="calendar-settings__groups">
+        <div>
           {calendarGroups.map((group) => (
-            <section className="calendar-settings__group" key={group.accountId}>
-              <ShadcnItem className="calendar-settings__account" size="sm">
-                <ShadcnItemMedia variant="default">
-                  <ConnectedAccountIdentity
-                    avatarUrl={group.account?.avatarUrl}
-                    label={group.label}
-                    provider={group.provider}
-                    size="default"
-                  />
-                </ShadcnItemMedia>
-                <ShadcnItemContent>
-                  <ShadcnItemTitle>{group.label}</ShadcnItemTitle>
-                  <ShadcnItemDescription>
-                    {group.account?.email && group.account.email !== group.label
-                      ? group.account.email
-                      : `${group.calendars.length} calendar${group.calendars.length === 1 ? "" : "s"}`}
-                  </ShadcnItemDescription>
-                </ShadcnItemContent>
-                <ShadcnItemActions>
-                  <span className="calendar-settings__count">
-                    {group.calendars.filter((calendar) => calendar.isSelected).length}/
-                    {group.calendars.length}
-                  </span>
-                </ShadcnItemActions>
-              </ShadcnItem>
-              <ShadcnItemGroup className="calendar-settings__calendars">
+            <section
+              key={group.accountId}
+              className="border-b border-(--settings-divider-color) last:border-b-0"
+            >
+              <div className="settings-subsection__header flex min-w-0 items-center gap-3 p-4">
+                <ConnectedAccount
+                  account={{
+                    avatarUrl: group.account?.avatarUrl,
+                    email: group.account?.email,
+                    label: group.label,
+                    provider: group.provider,
+                  }}
+                />
+                <span className="shrink-0 text-xs text-muted-foreground">
+                  {group.calendars.filter((calendar) => calendar.isSelected).length} /{" "}
+                  {group.calendars.length}
+                </span>
+              </div>
+              <ShadcnFieldGroup>
                 {group.calendars.map((calendar) => (
-                  <ShadcnItem className="calendar-settings__calendar" key={calendar.id} size="sm">
-                    <ShadcnItemMedia variant="default">
-                      <ShadcnCheckbox
-                        aria-label={
-                          calendar.isSelected ? `Hide ${calendar.name}` : `Show ${calendar.name}`
-                        }
-                        checked={calendar.isSelected}
-                        className="calendar-settings__checkbox data-checked:border-(--calendar-color) data-checked:bg-(--calendar-color)"
-                        disabled={selected.isPending}
-                        onCheckedChange={(checked) =>
-                          selected.mutate({ id: calendar.id, value: checked === true })
-                        }
-                        style={
-                          {
-                            "--calendar-color": calendar.color ?? "var(--primary)",
-                          } as CSSProperties
-                        }
-                      />
-                    </ShadcnItemMedia>
-                    <ShadcnItemContent>
-                      <ShadcnItemTitle>
-                        {calendar.name}
-                        {!calendar.isWritable ? (
-                          <ExternalLinkIcon
-                            aria-label="Subscribed calendar"
-                            className="calendar-settings__calendar-external"
-                            role="img"
-                          />
-                        ) : null}
-                      </ShadcnItemTitle>
-                      <ShadcnItemDescription>
-                        {calendar.provider === "local"
-                          ? "nohmi calendar"
-                          : calendar.provider === "icloud"
-                            ? "iCloud Calendar"
-                            : "Google Calendar"}{" "}
-                        · {calendar.isWritable ? "Writable" : "Subscribed"}
-                      </ShadcnItemDescription>
-                    </ShadcnItemContent>
-                    {calendar.provider === "local" ? (
-                      <ShadcnItemActions>
-                        <ShadcnButton
+                  <ShadcnField key={calendar.id} orientation="horizontal">
+                    <ShadcnFieldLabel htmlFor={`calendar-visible-${calendar.id}`}>
+                      {calendar.name}
+                      {!calendar.isWritable ? (
+                        <ExternalLinkIcon
+                          aria-label="Subscribed calendar"
+                          className="size-4 text-muted-foreground"
+                          role="img"
+                        />
+                      ) : null}
+                    </ShadcnFieldLabel>
+                    <div data-settings-row-actions="" className="flex shrink-0 items-center gap-3">
+                      {calendar.provider === "local" ? (
+                        <ActionButton
                           aria-label={`Delete ${calendar.name}`}
                           disabled={remove.isPending}
-                          onClick={() => remove.mutate(calendar.id)}
+                          onClick={() =>
+                            confirm({
+                              title: "Delete calendar?",
+                              description:
+                                "This permanently deletes this local calendar and its events.",
+                              actionLabel: "Delete calendar",
+                              onConfirm: () => remove.mutate(calendar.id),
+                            })
+                          }
                           size="icon"
                           type="button"
                           variant="ghost"
                         >
                           <TrashIcon />
-                        </ShadcnButton>
-                      </ShadcnItemActions>
-                    ) : null}
-                  </ShadcnItem>
+                        </ActionButton>
+                      ) : null}
+                      <ShadcnSwitch
+                        id={`calendar-visible-${calendar.id}`}
+                        aria-label={
+                          calendar.isSelected ? `Hide ${calendar.name}` : `Show ${calendar.name}`
+                        }
+                        checked={calendar.isSelected}
+                        disabled={selected.isPending}
+                        onCheckedChange={(checked) =>
+                          selected.mutate({ id: calendar.id, value: checked === true })
+                        }
+                      />
+                    </div>
+                  </ShadcnField>
                 ))}
-              </ShadcnItemGroup>
+              </ShadcnFieldGroup>
             </section>
           ))}
-        </ShadcnItemGroup>
-      ) : (
-        <p className="settings-empty">No calendars are available.</p>
-      )}
+        </div>
+      ) : !query.isError ? (
+        <DataViewEmpty
+          title="No calendar sources"
+          description="Add a local calendar or connect an account to choose what appears."
+        />
+      ) : null}
+
+      <MutationFeedback feedback={selected.feedback} />
+      <MutationFeedback feedback={remove.feedback} />
+      {confirmation}
     </SettingsSection>
   );
 }
 
 function ConnectorsSettings() {
+  const { confirm, confirmation } = useConfirmAction();
   const queryClient = useQueryClient();
   const query = useQuery({
     queryFn: api.listConnectors,
@@ -5828,11 +6658,14 @@ function ConnectorsSettings() {
     queryKey: ["x-bookmarks", "folders"],
   });
   const [showICloud, setShowICloud] = useState(false);
+  const [showImap, setShowImap] = useState(false);
+  const [icloudStep, setICloudStep] = useState<1 | 2>(1);
   const [connectMenuOpen, setConnectMenuOpen] = useState(false);
   const [icloudReconnectAccount, setICloudReconnectAccount] = useState<CalendarAccount | null>(
     null,
   );
-  const googleConnect = useMutation({
+  const googleConnect = useFeedbackMutation({
+    feedback: { action: "connect Google", safeToRetry: true },
     mutationFn: async ({ accountId }: { accountId?: string }) => {
       const url = await api.getGoogleAuthorizationUrl({
         ...(accountId ? { accountId } : {}),
@@ -5845,7 +6678,8 @@ function ConnectorsSettings() {
       window.location.assign(url);
     },
   });
-  const xConnect = useMutation({
+  const xConnect = useFeedbackMutation({
+    feedback: { action: "connect X bookmarks", safeToRetry: true },
     mutationFn: async () => {
       const url = await api.getXBookmarkAuthorizationUrl();
       if (isTauri()) {
@@ -5861,19 +6695,23 @@ function ConnectorsSettings() {
       queryClient.invalidateQueries({ queryKey: ["x-bookmarks", "account"] }),
       queryClient.invalidateQueries({ queryKey: ["x-bookmarks", "folders"] }),
     ]);
-  const selectXFolder = useMutation({
+  const selectXFolder = useFeedbackMutation({
+    feedback: { action: "select this bookmark folder", safeToRetry: true },
     mutationFn: api.selectXBookmarkFolder,
     onSuccess: refreshXBookmarks,
   });
-  const syncXBookmarks = useMutation({
+  const syncXBookmarks = useFeedbackMutation({
+    feedback: { action: "sync your bookmarks", safeToRetry: true },
     mutationFn: api.syncXBookmarks,
     onSuccess: refreshXBookmarks,
   });
-  const disconnectXBookmarks = useMutation({
+  const disconnectXBookmarks = useFeedbackMutation({
+    feedback: { action: "disconnect X bookmarks", safeToRetry: false },
     mutationFn: api.deleteXBookmarkAccount,
     onSuccess: refreshXBookmarks,
   });
-  const icloudConnect = useMutation({
+  const icloudConnect = useFeedbackMutation({
+    feedback: { action: "connect iCloud", form: true },
     mutationFn: (form: FormData) =>
       api.connectICloud({
         appSpecificPassword: String(form.get("appSpecificPassword")),
@@ -5892,17 +6730,23 @@ function ConnectorsSettings() {
       ]);
     },
   });
-  const sync = useMutation({
+  const sync = useFeedbackMutation({
+    feedback: { action: "sync this account", safeToRetry: true },
     mutationFn: api.syncConnector,
-    onError: (error) => toast.error(errorMessage(error)),
     onSettled: () =>
       Promise.all([
         queryClient.invalidateQueries({ queryKey: ["connectors"] }),
         invalidateMaterial(queryClient),
       ]),
-    onSuccess: () => toast.success("Connection synced."),
+    onSuccess: (result) =>
+      toast.success(
+        result.pending
+          ? "Updates saved. Mail synchronization will continue automatically."
+          : "Connection synced.",
+      ),
   });
-  const disconnect = useMutation({
+  const disconnect = useFeedbackMutation({
+    feedback: { action: "disconnect this account", safeToRetry: false },
     mutationFn: api.deleteConnector,
     onSuccess: () =>
       Promise.all([
@@ -5910,6 +6754,15 @@ function ConnectorsSettings() {
         invalidateMaterial(queryClient),
       ]),
   });
+  if (query.isPending) return <DataViewLoading label="Loading connections" />;
+  if (query.isError && !query.data)
+    return (
+      <DataViewRecovery
+        query={query}
+        title="Couldn’t load connections."
+        unavailableLabel="Connections unavailable"
+      />
+    );
   return (
     <SettingsSection
       action={
@@ -5933,11 +6786,16 @@ function ConnectorsSettings() {
               <DropdownMenuItem
                 onSelect={() => {
                   setICloudReconnectAccount(null);
+                  setICloudStep(1);
                   setShowICloud(true);
                 }}
               >
                 <CalendarProviderEmblem provider="icloud" />
                 iCloud
+              </DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => setShowImap(true)}>
+                <MailIcon aria-hidden="true" />
+                Other mailbox (IMAP)
               </DropdownMenuItem>
               <DropdownMenuItem disabled={xConnect.isPending} onSelect={() => xConnect.mutate()}>
                 <ExternalLinkIcon aria-hidden="true" />X bookmarks
@@ -5966,105 +6824,163 @@ function ConnectorsSettings() {
           else setConnectMenuOpen(true);
         }}
       />
-      {googleConnect.error && <SettingsError error={googleConnect.error} />}
-      {xConnect.error && <SettingsError error={xConnect.error} />}
-      {selectXFolder.error && <SettingsError error={selectXFolder.error} />}
-      {syncXBookmarks.error && <SettingsError error={syncXBookmarks.error} />}
-      {disconnectXBookmarks.error && <SettingsError error={disconnectXBookmarks.error} />}
-      {icloudConnect.error && <SettingsError error={icloudConnect.error} />}
-      {disconnect.error && <SettingsError error={disconnect.error} />}
-      {showICloud ? (
-        <form
-          className="icloud-connect-panel"
-          onSubmit={(event) => {
-            event.preventDefault();
-            icloudConnect.mutate(new FormData(event.currentTarget));
-          }}
-        >
-          <ShadcnAlert>
-            <CloudIcon />
-            <ShadcnAlertTitle>Add iCloud</ShadcnAlertTitle>
-            <ShadcnAlertDescription>
-              Use an app-specific password—not your Apple Account password. It is encrypted and can
-              be revoked from Apple at any time.
-            </ShadcnAlertDescription>
-          </ShadcnAlert>
-          <ShadcnFieldGroup className="icloud-connect-panel__fields">
-            <ShadcnField>
-              <ShadcnFieldLabel htmlFor="icloud-email">Apple Account email</ShadcnFieldLabel>
-              <ShadcnInput
-                autoComplete="email"
-                id="icloud-email"
-                name="email"
-                placeholder="name@icloud.com"
-                defaultValue={icloudReconnectAccount?.email ?? ""}
-                required
-                type="email"
-              />
-            </ShadcnField>
-            <ShadcnField>
-              <ShadcnFieldLabel htmlFor="icloud-app-password">
-                App-specific password
-              </ShadcnFieldLabel>
-              <ShadcnInput
-                autoComplete="off"
-                id="icloud-app-password"
-                name="appSpecificPassword"
-                placeholder="xxxx-xxxx-xxxx-xxxx"
-                required
-                type="password"
-              />
-            </ShadcnField>
-          </ShadcnFieldGroup>
-          <ShadcnFieldSet>
-            <ShadcnFieldLegend variant="label">Services to connect</ShadcnFieldLegend>
-            <ShadcnFieldGroup className="icloud-service-options">
-              <ShadcnField orientation="horizontal">
-                <ShadcnCheckbox defaultChecked id="icloud-mail" name="mail" />
-                <ShadcnFieldContent>
-                  <ShadcnFieldLabel htmlFor="icloud-mail">Mail</ShadcnFieldLabel>
-                  <ShadcnFieldDescription>
-                    Read mailboxes and message content through IMAP.
-                  </ShadcnFieldDescription>
-                </ShadcnFieldContent>
-              </ShadcnField>
-              <ShadcnField orientation="horizontal">
-                <ShadcnCheckbox defaultChecked id="icloud-calendar" name="calendar" />
-                <ShadcnFieldContent>
-                  <ShadcnFieldLabel htmlFor="icloud-calendar">Calendar</ShadcnFieldLabel>
-                  <ShadcnFieldDescription>
-                    Read and edit calendars through CalDAV.
-                  </ShadcnFieldDescription>
-                </ShadcnFieldContent>
-              </ShadcnField>
-            </ShadcnFieldGroup>
-          </ShadcnFieldSet>
-          <div className="icloud-connect-panel__footer">
-            <a href="https://account.apple.com/account/manage" rel="noreferrer" target="_blank">
-              Create an app-specific password <ExternalLinkIcon className="size-[13px]" />
-            </a>
-            <div>
-              <ShadcnButton
-                onClick={() => {
-                  setShowICloud(false);
-                  setICloudReconnectAccount(null);
-                }}
-                type="button"
-                variant="ghost"
-              >
-                Cancel
-              </ShadcnButton>
-              <ShadcnButton disabled={icloudConnect.isPending} type="submit">
-                {icloudConnect.isPending ? "Connecting iCloud" : "Add iCloud"}
-              </ShadcnButton>
+      <DataViewRecovery
+        query={query}
+        title="Couldn’t load connected accounts."
+        unavailableLabel="Connections unavailable"
+      />
+      <DataViewRecovery
+        query={xAccount}
+        title="Couldn’t load X bookmarks account."
+        unavailableLabel="X bookmarks unavailable"
+      />
+      <DataViewRecovery
+        query={xFolders}
+        title="Couldn’t load bookmark folders."
+        unavailableLabel="Bookmark folders unavailable"
+      />
+      <ImapConnectDialog
+        onConnected={() =>
+          Promise.all([
+            queryClient.invalidateQueries({ queryKey: ["connectors"] }),
+            queryClient.invalidateQueries({ queryKey: ["mailboxes"] }),
+            queryClient.invalidateQueries({ queryKey: ["mail-threads"] }),
+          ])
+        }
+        onOpenChange={setShowImap}
+        open={showImap}
+      />
+      <Dialog
+        open={showICloud}
+        onOpenChange={(open) => {
+          if (!icloudConnect.isPending) setShowICloud(open);
+        }}
+      >
+        <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle>Add iCloud</DialogTitle>
+            <DialogDescription>
+              {icloudStep === 1
+                ? "Step 1 of 2 · Enter your Apple Account credentials."
+                : "Step 2 of 2 · Choose services to connect."}
+            </DialogDescription>
+          </DialogHeader>
+          <FeedbackForm
+            feedback={icloudConnect.feedback}
+            className="icloud-connect-panel"
+            onSubmit={(event) => {
+              event.preventDefault();
+              if (icloudStep === 1) setICloudStep(2);
+              else icloudConnect.mutate(new FormData(event.currentTarget));
+            }}
+          >
+            <ShadcnAlert>
+              <CloudIcon />
+              <ShadcnAlertDescription>
+                Use an app-specific password—not your Apple Account password. It is encrypted and
+                can be revoked from Apple at any time.
+              </ShadcnAlertDescription>
+            </ShadcnAlert>
+            <fieldset hidden={icloudStep !== 1}>
+              <ShadcnFieldGroup className="icloud-connect-panel__fields">
+                <ShadcnField>
+                  <ShadcnFieldLabel htmlFor="icloud-email">Apple Account email</ShadcnFieldLabel>
+                  <ShadcnInput
+                    autoComplete="email"
+                    id="icloud-email"
+                    name="email"
+                    placeholder="name@icloud.com"
+                    defaultValue={icloudReconnectAccount?.email ?? ""}
+                    required
+                    type="email"
+                  />
+                </ShadcnField>
+                <ShadcnField>
+                  <ShadcnFieldLabel htmlFor="icloud-app-password">
+                    App-specific password
+                  </ShadcnFieldLabel>
+                  <ShadcnInput
+                    autoComplete="off"
+                    id="icloud-app-password"
+                    name="appSpecificPassword"
+                    placeholder="xxxx-xxxx-xxxx-xxxx"
+                    required
+                    type="password"
+                  />
+                </ShadcnField>
+              </ShadcnFieldGroup>
+            </fieldset>
+            <ShadcnFieldSet hidden={icloudStep !== 2}>
+              <ShadcnFieldLegend variant="label">Services to connect</ShadcnFieldLegend>
+              <ShadcnFieldGroup className="icloud-service-options">
+                <ShadcnField orientation="horizontal">
+                  <ShadcnSwitch defaultChecked id="icloud-mail" name="mail" />
+                  <ShadcnFieldContent>
+                    <ShadcnFieldLabel htmlFor="icloud-mail">Mail</ShadcnFieldLabel>
+                    <ShadcnFieldDescription>
+                      Read mailboxes and message content through IMAP.
+                    </ShadcnFieldDescription>
+                  </ShadcnFieldContent>
+                </ShadcnField>
+                <ShadcnField orientation="horizontal">
+                  <ShadcnSwitch defaultChecked id="icloud-calendar" name="calendar" />
+                  <ShadcnFieldContent>
+                    <ShadcnFieldLabel htmlFor="icloud-calendar">Calendar</ShadcnFieldLabel>
+                    <ShadcnFieldDescription>
+                      Read and edit calendars through CalDAV.
+                    </ShadcnFieldDescription>
+                  </ShadcnFieldContent>
+                </ShadcnField>
+              </ShadcnFieldGroup>
+            </ShadcnFieldSet>
+            <div className="icloud-connect-panel__footer">
+              <a href="https://account.apple.com/account/manage" rel="noreferrer" target="_blank">
+                Create an app-specific password <ExternalLinkIcon className="size-[13px]" />
+              </a>
+              <div>
+                <ShadcnButton
+                  onClick={() => {
+                    setShowICloud(false);
+                    setICloudReconnectAccount(null);
+                  }}
+                  type="button"
+                  variant="ghost"
+                >
+                  Cancel
+                </ShadcnButton>
+                {icloudStep === 2 ? (
+                  <ShadcnButton
+                    type="button"
+                    variant="secondary"
+                    disabled={icloudConnect.isPending}
+                    onClick={() => setICloudStep(1)}
+                  >
+                    Back
+                  </ShadcnButton>
+                ) : null}
+                <ShadcnButton disabled={icloudConnect.isPending} type="submit">
+                  {icloudConnect.isPending
+                    ? "Connecting iCloud"
+                    : icloudStep === 1
+                      ? "Continue"
+                      : "Add iCloud"}
+                </ShadcnButton>
+              </div>
             </div>
-          </div>
-        </form>
-      ) : null}
+          </FeedbackForm>
+        </DialogContent>
+      </Dialog>
       {xAccount.data ? (
         <XBookmarksConnectorRow
           account={xAccount.data}
-          disconnect={() => disconnectXBookmarks.mutate()}
+          disconnect={() =>
+            confirm({
+              title: "Disconnect X bookmarks?",
+              description: "This stops syncing your X bookmarks.",
+              actionLabel: "Disconnect X bookmarks",
+              onConfirm: () => disconnectXBookmarks.mutate(),
+            })
+          }
           folders={xFolders.data ?? []}
           selectFolder={(folderId) => selectXFolder.mutate(folderId)}
           sync={() => syncXBookmarks.mutate()}
@@ -6076,7 +6992,14 @@ function ConnectorsSettings() {
           {query.data.map((account) => (
             <ConnectorRow
               account={account}
-              disconnect={() => disconnect.mutate(account.id)}
+              disconnect={() =>
+                confirm({
+                  title: "Disconnect account?",
+                  description: "This stops syncing this account with nohmi.",
+                  actionLabel: "Disconnect account",
+                  onConfirm: () => disconnect.mutate(account.id),
+                })
+              }
               {...(account.provider === "google" && !account.mailEnabled
                 ? { enableMail: () => googleConnect.mutate({ accountId: account.id }) }
                 : {})}
@@ -6088,6 +7011,7 @@ function ConnectorsSettings() {
                         googleConnect.mutate({ accountId: account.id });
                       } else {
                         setICloudReconnectAccount(account);
+                        setICloudStep(1);
                         setShowICloud(true);
                       }
                     },
@@ -6098,11 +7022,21 @@ function ConnectorsSettings() {
             />
           ))}
         </ShadcnItemGroup>
-      ) : (
-        <p className="settings-empty">
-          No external calendars connected. Your local calendar already works.
-        </p>
-      )}
+      ) : !query.isError && xAccount.isSuccess && !xAccount.data ? (
+        <DataViewEmpty
+          title="No connected accounts"
+          description="Your local calendar works without a connection. Use Connect when you want to add an account."
+        />
+      ) : null}
+
+      <MutationFeedback feedback={googleConnect.feedback} />
+      <MutationFeedback feedback={xConnect.feedback} />
+      <MutationFeedback feedback={selectXFolder.feedback} />
+      <MutationFeedback feedback={syncXBookmarks.feedback} />
+      <MutationFeedback feedback={disconnectXBookmarks.feedback} />
+      <MutationFeedback feedback={sync.feedback} />
+      <MutationFeedback feedback={disconnect.feedback} />
+      {confirmation}
     </SettingsSection>
   );
 }
@@ -6123,7 +7057,7 @@ function XBookmarksConnectorRow({
   syncing: boolean;
 }) {
   return (
-    <ShadcnItem variant="outline">
+    <ShadcnItem variant="secondary">
       <ShadcnItemMedia className="provider-icon" variant="icon">
         𝕏
       </ShadcnItemMedia>
@@ -6138,21 +7072,21 @@ function XBookmarksConnectorRow({
         </ShadcnItemDescription>
         <div className="capability-badges">
           <ShadcnBadge variant="secondary">Read-only bookmarks</ShadcnBadge>
-          <select
+          <ShadcnNativeSelect
             aria-label="X bookmark folder"
             disabled={syncing || !folders.length}
             onChange={(event) => selectFolder(event.target.value)}
             value={account.selectedFolderId ?? ""}
           >
-            <option disabled value="">
+            <NativeSelectOption disabled value="">
               Choose a folder
-            </option>
+            </NativeSelectOption>
             {folders.map((folder) => (
-              <option key={folder.id} value={folder.remoteFolderId}>
+              <NativeSelectOption key={folder.id} value={folder.remoteFolderId}>
                 {folder.name}
-              </option>
+              </NativeSelectOption>
             ))}
-          </select>
+          </ShadcnNativeSelect>
         </div>
       </ShadcnItemContent>
       <ShadcnItemActions>
@@ -6163,7 +7097,7 @@ function XBookmarksConnectorRow({
               ? "Syncing"
               : "Ready"}
         </ShadcnBadge>
-        <ShadcnButton
+        <ActionButton
           aria-label={`Sync X bookmarks for ${account.username}`}
           disabled={syncing || !account.selectedFolderId}
           onClick={sync}
@@ -6172,8 +7106,8 @@ function XBookmarksConnectorRow({
           variant="ghost"
         >
           <RefreshIcon className={syncing ? "spin" : ""} />
-        </ShadcnButton>
-        <ShadcnButton
+        </ActionButton>
+        <ActionButton
           aria-label={`Disconnect X bookmarks for ${account.username}`}
           onClick={disconnect}
           size="icon"
@@ -6181,21 +7115,26 @@ function XBookmarksConnectorRow({
           variant="ghost"
         >
           <TrashIcon />
-        </ShadcnButton>
+        </ActionButton>
       </ShadcnItemActions>
     </ShadcnItem>
   );
 }
 
-async function applyPinterestWallpaper(settings: PinterestWallpaperSettings): Promise<string[]> {
-  const pins = await api.listPinterestPins(
-    12,
-    isTauri()
-      ? localDateToIso(localDateAt(new Date(), Intl.DateTimeFormat().resolvedOptions().timeZone))
-      : undefined,
-  );
-  if (pins.length < 4) {
-    throw new Error("This board needs at least four image Pins to make a collage.");
+async function applyPinterestWallpaper(
+  settings: PinterestWallpaperSettings,
+  selectedPins?: PinterestPin[],
+): Promise<string[]> {
+  const pins =
+    selectedPins ??
+    (await api.listPinterestPins(
+      12,
+      isTauri()
+        ? localDateToIso(localDateAt(new Date(), Intl.DateTimeFormat().resolvedOptions().timeZone))
+        : undefined,
+    ));
+  if (!pins.length) {
+    throw new Error("This board has no usable image Pins. Your wallpaper has not changed.");
   }
   if (!isTauri()) {
     throw new Error("Pinterest wallpaper is available in the nohmi desktop app.");
@@ -6281,15 +7220,38 @@ function PinterestWallpaperSettingsPanel() {
   return <PinterestWallpaperDesktopSettingsPanel />;
 }
 
+function wallpaperPlanningDate() {
+  return localDateToIso(localDateAt(new Date(), Intl.DateTimeFormat().resolvedOptions().timeZone));
+}
+
 function PinterestWallpaperDesktopSettingsPanel() {
+  const { confirm, confirmation } = useConfirmAction();
   const queryClient = useQueryClient();
+  type WallpaperPatch = Partial<Omit<PinterestWallpaperSettings, "lastAppliedAt">>;
+  const pendingSettings = useRef<WallpaperPatch>({});
+  const [planningDate, setPlanningDate] = useState(wallpaperPlanningDate);
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout>;
+    const updateDay = () => {
+      setPlanningDate(wallpaperPlanningDate());
+      const midnight = new Date();
+      midnight.setHours(24, 0, 0, 0);
+      timer = setTimeout(updateDay, Math.max(1, midnight.getTime() - Date.now()));
+    };
+    updateDay();
+    return () => clearTimeout(timer);
+  }, []);
   const settings = useQuery({
-    queryFn: api.getPinterestWallpaperSettings ?? unavailablePinterestWallpaperSettings,
+    queryFn: async () => ({
+      ...(await (api.getPinterestWallpaperSettings ?? unavailablePinterestWallpaperSettings)()),
+      ...pendingSettings.current,
+    }),
     queryKey: ["pinterest-wallpaper"],
     retry: false,
   });
   const [boardUrl, setBoardUrl] = useState("");
-  const [appliedImages, setAppliedImages] = useState<string[]>([]);
+  const boardEdited = useRef(false);
+  const [previewReady, setPreviewReady] = useState(false);
   const [backgroundColor, setBackgroundColor] = useState("#ffffff");
   const [cornerRadius, setCornerRadius] = useState(0);
   const [frameSpacing, setFrameSpacing] = useState(16);
@@ -6302,7 +7264,7 @@ function PinterestWallpaperDesktopSettingsPanel() {
   const [showDesktopOverlay, setShowDesktopOverlay] = useState(true);
   const [tileSize, setTileSize] = useState(64);
   useEffect(() => {
-    setBoardUrl(settings.data?.boardUrl ?? "");
+    if (!boardEdited.current) setBoardUrl(settings.data?.boardUrl ?? "");
     setBackgroundColor(settings.data?.backgroundColor ?? "#ffffff");
     setCornerRadius(settings.data?.cornerRadius ?? 0);
     setFrameSpacing(settings.data?.frameSpacing ?? 16);
@@ -6320,27 +7282,40 @@ function PinterestWallpaperDesktopSettingsPanel() {
       queryClient.invalidateQueries({ queryKey: ["pinterest-wallpaper-preview"] }),
     ]);
   };
-  const update = useMutation({
+  const saveBoard = useFeedbackMutation({
+    scope: { id: "pinterest-wallpaper-settings" },
+    feedback: { action: "save this board URL", form: true, safeToRetry: true },
     mutationFn: api.updatePinterestWallpaperSettings,
-    onMutate: (input) => {
-      const previous = queryClient.getQueryData<PinterestWallpaperSettings>([
-        "pinterest-wallpaper",
-      ]);
-      if (previous) {
-        const changed = Object.fromEntries(
-          Object.entries(input).filter(([, inputValue]) => inputValue !== undefined),
-        ) as Partial<PinterestWallpaperSettings>;
-        queryClient.setQueryData<PinterestWallpaperSettings>(["pinterest-wallpaper"], {
-          ...previous,
-          ...changed,
-        });
-      }
-      return { previous };
+    onSuccess: async (next) => {
+      boardEdited.current = false;
+      queryClient.setQueryData(["pinterest-wallpaper"], { ...next, ...pendingSettings.current });
+      await invalidate();
     },
-    onError: (_error, _input, context) => {
-      if (context?.previous) {
-        queryClient.setQueryData(["pinterest-wallpaper"], context.previous);
-      }
+  });
+  const update = useFeedbackMutation({
+    scope: { id: "pinterest-wallpaper-settings" },
+    feedback: { action: "save wallpaper settings", safeToRetry: true },
+    mutationFn: async (_input: WallpaperPatch) => {
+      const patch = { ...pendingSettings.current };
+      await api.updatePinterestWallpaperSettings(patch);
+      return patch;
+    },
+    onMutate: (input) => {
+      const changed = Object.fromEntries(
+        Object.entries(input).filter(([, inputValue]) => inputValue !== undefined),
+      ) as WallpaperPatch;
+      pendingSettings.current = { ...pendingSettings.current, ...changed };
+      queryClient.setQueryData<PinterestWallpaperSettings>(["pinterest-wallpaper"], (previous) =>
+        previous ? { ...previous, ...changed } : previous,
+      );
+    },
+    onSuccess: (patch) => {
+      // Acknowledging an older write must not discard edits queued while it ran.
+      pendingSettings.current = Object.fromEntries(
+        Object.entries(pendingSettings.current).filter(
+          ([key, value]) => patch[key as keyof WallpaperPatch] !== value,
+        ),
+      ) as WallpaperPatch;
     },
     onSettled: async () => {
       await queryClient.invalidateQueries({ queryKey: ["pinterest-wallpaper"] });
@@ -6361,34 +7336,27 @@ function PinterestWallpaperDesktopSettingsPanel() {
     setPaddingTop(values.paddingTop);
     update.mutate(values);
   };
-  const apply = useMutation({
+  const apply = useFeedbackMutation({
+    feedback: {
+      action: "refresh the wallpaper",
+      safeToRetry: true,
+      success: "Wallpaper refreshed.",
+    },
     mutationFn: () => {
       if (!settings.data) throw new Error("Wallpaper settings are still loading.");
-      return applyPinterestWallpaper(settings.data);
+      if (!previewReady || !preview.data?.length)
+        throw new Error("Wait for a valid wallpaper preview before refreshing.");
+      return applyPinterestWallpaper(settings.data, preview.data);
     },
-    onSuccess: async (images) => {
-      setAppliedImages(images);
+    onSuccess: async () => {
       await invalidate();
-      toast.success("Wallpaper refreshed.");
     },
-    onError: (error) => toast.error(errorMessage(error)),
   });
   const value = settings.data;
-  const dailyBackdropTimestamp = value?.lastAppliedAt
-    ? new Date(value.lastAppliedAt).getTime()
-    : Date.now();
   const preview = useQuery({
     enabled: Boolean(value?.boardUrl),
-    queryFn: () =>
-      api.listPinterestPins(
-        12,
-        isTauri()
-          ? localDateToIso(
-              localDateAt(new Date(), Intl.DateTimeFormat().resolvedOptions().timeZone),
-            )
-          : undefined,
-      ),
-    queryKey: ["pinterest-wallpaper-preview", value?.boardUrl],
+    queryFn: () => api.listPinterestPins(12, isTauri() ? planningDate : undefined),
+    queryKey: ["pinterest-wallpaper-preview", value?.boardUrl, planningDate],
     retry: false,
   });
   const desktopEnvironment = useQuery({
@@ -6397,112 +7365,65 @@ function PinterestWallpaperDesktopSettingsPanel() {
     queryKey: ["desktop-preview-environment"],
     retry: false,
   });
-  return (
-    <SettingsSection
-      action={
-        <ShadcnButton
-          disabled={!value?.boardUrl || apply.isPending || update.isPending}
-          onClick={() => apply.mutate()}
-        >
-          <RefreshIcon data-icon="inline-start" className="size-[15px]" />
-          {apply.isPending ? "Refreshing" : "Refresh now"}
-        </ShadcnButton>
-      }
-      description="Paste a public board URL and nohmi will compose a fresh tiled collage from its Pins each day."
-      title="Pinterest wallpaper"
-    >
-      {settings.error ? <SettingsError error={settings.error} /> : null}
-      {update.error ? <SettingsError error={update.error} /> : null}
-      {preview.error ? <SettingsError error={preview.error} /> : null}
-      <ShadcnFieldGroup className="pinterest-wallpaper__controls">
-        <ShadcnField>
-          <ShadcnFieldLabel htmlFor="pinterest-board-url">Public board URL</ShadcnFieldLabel>
-          <ShadcnInput
-            autoComplete="url"
-            id="pinterest-board-url"
-            onBlur={() => update.mutate({ boardUrl: boardUrl.trim() || null })}
-            onChange={(event) => setBoardUrl(event.target.value)}
-            placeholder="https://www.pinterest.com/name/board-name/"
-            type="url"
-            value={boardUrl}
-          />
-          <ShadcnFieldDescription>
-            The board must be public. If Pinterest only exposes a few Pins, nohmi repeats them to
-            complete the collage.
-          </ShadcnFieldDescription>
-        </ShadcnField>
-        <ShadcnField orientation="horizontal">
-          <ShadcnCheckbox
-            checked={value?.enabled ?? false}
-            disabled={!value?.boardUrl || update.isPending}
-            id="pinterest-daily"
-            onCheckedChange={(checked) => update.mutate({ enabled: checked === true })}
-          />
+  const adjustments = (
+    <>
+      <SettingsSection layout="rows" title="Layout">
+        <ShadcnField className="wallpaper-choice-row">
           <ShadcnFieldContent>
-            <ShadcnFieldLabel htmlFor="pinterest-daily">Refresh every day</ShadcnFieldLabel>
+            <ShadcnFieldLabel>Layout</ShadcnFieldLabel>
             <ShadcnFieldDescription>
-              A new collage is applied at 8:00 AM while nohmi is running, and catches up when you
-              next open it.
+              Grid tiles the frame. Stack overlaps repeated photos across the frame.
             </ShadcnFieldDescription>
           </ShadcnFieldContent>
-        </ShadcnField>
-        <ShadcnField>
-          <ShadcnFieldLabel>Layout</ShadcnFieldLabel>
-          <ShadcnToggleGroup
+          <SegmentedControl
             aria-label="Wallpaper layout"
             onValueChange={(next) => {
               if (next === "grid" || next === "stack") update.mutate({ layout: next });
             }}
-            size="sm"
-            type="single"
             value={value?.layout ?? "grid"}
-            variant="outline"
           >
-            <ShadcnToggleGroupItem aria-label="Tiled grid" value="grid">
+            <SegmentedControlItem aria-label="Tiled grid" value="grid">
               <GridIcon data-icon="inline-start" className="size-[15px]" /> Grid
-            </ShadcnToggleGroupItem>
-            <ShadcnToggleGroupItem aria-label="Overlapping stack" value="stack">
+            </SegmentedControlItem>
+            <SegmentedControlItem aria-label="Overlapping stack" value="stack">
               <LayersIcon data-icon="inline-start" className="size-[15px]" /> Stack
-            </ShadcnToggleGroupItem>
-          </ShadcnToggleGroup>
-          <ShadcnFieldDescription>
-            Grid keeps every image tidy. Stack layers them like pinned photos.
-          </ShadcnFieldDescription>
+            </SegmentedControlItem>
+          </SegmentedControl>
         </ShadcnField>
-      </ShadcnFieldGroup>
-      <ShadcnFieldSet className="pinterest-wallpaper__fieldset">
-        <ShadcnFieldLegend>Appearance</ShadcnFieldLegend>
-        <ShadcnFieldDescription>
-          Tune how the board’s images are cropped, spaced, and presented.
-        </ShadcnFieldDescription>
+      </SettingsSection>
+      <SettingsSection layout="rows" title="Appearance">
         <ShadcnFieldGroup className="pinterest-wallpaper__controls">
-          <ShadcnField>
-            <ShadcnFieldLabel>Mosaic fit</ShadcnFieldLabel>
-            <ShadcnToggleGroup
+          <ShadcnField className="wallpaper-choice-row">
+            <ShadcnFieldContent>
+              <ShadcnFieldLabel>Mosaic fit</ShadcnFieldLabel>
+              <ShadcnFieldDescription>
+                Preserve keeps image proportions, trimming photos at the frame edges. Fill crops
+                each photo into an even grid. Both repeat your Pins to fill the available space.
+              </ShadcnFieldDescription>
+            </ShadcnFieldContent>
+            <SegmentedControl
               aria-label="Mosaic fit"
               onValueChange={(next) => {
                 if (next === "preserve" || next === "fill") update.mutate({ mosaicFit: next });
               }}
-              size="sm"
-              type="single"
               value={value?.mosaicFit ?? "preserve"}
-              variant="outline"
             >
-              <ShadcnToggleGroupItem aria-label="Preserve image shapes" value="preserve">
+              <SegmentedControlItem aria-label="Preserve image shapes" value="preserve">
                 Preserve images
-              </ShadcnToggleGroupItem>
-              <ShadcnToggleGroupItem aria-label="Fill the rectangular frame" value="fill">
+              </SegmentedControlItem>
+              <SegmentedControlItem aria-label="Fill the rectangular frame" value="fill">
                 Fill frame
-              </ShadcnToggleGroupItem>
-            </ShadcnToggleGroup>
-            <ShadcnFieldDescription>
-              Preserve keeps every image uncropped and centers the clean mosaic. Fill makes an exact
-              rectangle with equal edges by allowing a small, centered crop.
-            </ShadcnFieldDescription>
+              </SegmentedControlItem>
+            </SegmentedControl>
           </ShadcnField>
-          <ShadcnField>
-            <ShadcnFieldLabel>Backdrop</ShadcnFieldLabel>
-            <ShadcnToggleGroup
+          <ShadcnField className="wallpaper-choice-row">
+            <ShadcnFieldContent>
+              <ShadcnFieldLabel>Backdrop</ShadcnFieldLabel>
+              <ShadcnFieldDescription>
+                Matched samples your images. Daily uses one color from a fixed palette each day.
+              </ShadcnFieldDescription>
+            </ShadcnFieldContent>
+            <SegmentedControl
               aria-label="Wallpaper backdrop"
               onValueChange={(next) => {
                 if (
@@ -6514,24 +7435,21 @@ function PinterestWallpaperDesktopSettingsPanel() {
                   update.mutate({ backgroundMode: next });
                 }
               }}
-              size="sm"
-              type="single"
               value={value?.backgroundMode ?? "white"}
-              variant="outline"
             >
-              <ShadcnToggleGroupItem aria-label="White backdrop" value="white">
+              <SegmentedControlItem aria-label="White backdrop" value="white">
                 White
-              </ShadcnToggleGroupItem>
-              <ShadcnToggleGroupItem aria-label="Custom backdrop" value="custom">
+              </SegmentedControlItem>
+              <SegmentedControlItem aria-label="Custom backdrop" value="custom">
                 Custom
-              </ShadcnToggleGroupItem>
-              <ShadcnToggleGroupItem aria-label="Color-matched backdrop" value="matched">
+              </SegmentedControlItem>
+              <SegmentedControlItem aria-label="Color-matched backdrop" value="matched">
                 Matched
-              </ShadcnToggleGroupItem>
-              <ShadcnToggleGroupItem aria-label="Daily random backdrop" value="random">
+              </SegmentedControlItem>
+              <SegmentedControlItem aria-label="Daily random backdrop" value="random">
                 Daily
-              </ShadcnToggleGroupItem>
-            </ShadcnToggleGroup>
+              </SegmentedControlItem>
+            </SegmentedControl>
             {value?.backgroundMode === "custom" ? (
               <ShadcnInput
                 aria-label="Custom backdrop color"
@@ -6542,26 +7460,25 @@ function PinterestWallpaperDesktopSettingsPanel() {
                 value={backgroundColor}
               />
             ) : null}
-            <ShadcnFieldDescription>
-              Match samples the board’s colors; Daily picks a fresh complementary color each
-              refresh.
-            </ShadcnFieldDescription>
           </ShadcnField>
           <ShadcnField>
             <ShadcnFieldLabel htmlFor="pinterest-tile-size">
-              Image size · {tileSize}%
+              Image size · {Math.round(((tileSize - 32) / 64) * 100)}
             </ShadcnFieldLabel>
             <ShadcnSlider
               id="pinterest-tile-size"
-              max={96}
-              min={32}
-              onValueChange={(next) => setTileSize(next[0] ?? 64)}
-              onValueCommit={(next) => update.mutate({ tileSize: next[0] ?? 64 })}
-              step={4}
-              value={[tileSize]}
+              aria-label="Image size"
+              max={100}
+              min={0}
+              onValueChange={(next) => setTileSize(32 + Math.round((next[0] ?? 50) * 0.64))}
+              onValueCommit={(next) =>
+                update.mutate({ tileSize: 32 + Math.round((next[0] ?? 50) * 0.64) })
+              }
+              step={100 / 64}
+              value={[((tileSize - 32) / 64) * 100]}
             />
             <ShadcnFieldDescription>
-              Small shows more Pins; large lets each one breathe.
+              Small fits more columns; large fits fewer. Images repeat to fill the frame.
             </ShadcnFieldDescription>
           </ShadcnField>
           <ShadcnField>
@@ -6570,6 +7487,7 @@ function PinterestWallpaperDesktopSettingsPanel() {
             </ShadcnFieldLabel>
             <ShadcnSlider
               id="pinterest-rotation"
+              aria-label="Rotation"
               max={16}
               min={0}
               onValueChange={(next) => setRotationDegrees(next[0] ?? 0)}
@@ -6578,15 +7496,16 @@ function PinterestWallpaperDesktopSettingsPanel() {
               value={[rotationDegrees]}
             />
             <ShadcnFieldDescription>
-              Add a little tilt, especially nice with the stacked layout.
+              Alternate photos tilt by this angle. Gaps reveal the backdrop.
             </ShadcnFieldDescription>
           </ShadcnField>
           <ShadcnField>
             <ShadcnFieldLabel htmlFor="pinterest-frame-spacing">
-              Image gap · {frameSpacing}px
+              {value?.layout === "stack" ? "Tile spacing" : "Image gap"} · {frameSpacing}px
             </ShadcnFieldLabel>
             <ShadcnSlider
               id="pinterest-frame-spacing"
+              aria-label="Image spacing"
               max={72}
               min={0}
               onValueChange={(next) => setFrameSpacing(next[0] ?? 16)}
@@ -6595,7 +7514,9 @@ function PinterestWallpaperDesktopSettingsPanel() {
               value={[frameSpacing]}
             />
             <ShadcnFieldDescription>
-              The space between images. The backdrop color shows through here.
+              {value?.layout === "stack"
+                ? "Space between tile positions. Stacked photos overlap their tiles."
+                : "The space between images. The backdrop color shows through here."}
             </ShadcnFieldDescription>
           </ShadcnField>
           <ShadcnField>
@@ -6604,6 +7525,7 @@ function PinterestWallpaperDesktopSettingsPanel() {
             </ShadcnFieldLabel>
             <ShadcnSlider
               id="pinterest-corner-radius"
+              aria-label="Image corners"
               max={80}
               min={0}
               onValueChange={(next) => setCornerRadius(next[0] ?? 0)}
@@ -6611,20 +7533,14 @@ function PinterestWallpaperDesktopSettingsPanel() {
               step={2}
               value={[cornerRadius]}
             />
-            <ShadcnFieldDescription>
-              Round each image while keeping its full shape intact.
-            </ShadcnFieldDescription>
+            <ShadcnFieldDescription>Round the corners of each photo.</ShadcnFieldDescription>
           </ShadcnField>
         </ShadcnFieldGroup>
-      </ShadcnFieldSet>
-      <ShadcnFieldSet className="pinterest-wallpaper__fieldset">
-        <ShadcnFieldLegend>Framing</ShadcnFieldLegend>
-        <ShadcnFieldDescription>
-          Control the canvas around the collage and its desktop preview guides.
-        </ShadcnFieldDescription>
+      </SettingsSection>
+      <SettingsSection layout="rows" title="Framing">
         <ShadcnFieldGroup className="pinterest-wallpaper__controls">
           <ShadcnField orientation="horizontal">
-            <ShadcnCheckbox
+            <ShadcnSwitch
               checked={paddingLinked}
               id="pinterest-padding-linked"
               onCheckedChange={(checked) => {
@@ -6661,6 +7577,7 @@ function PinterestWallpaperDesktopSettingsPanel() {
               </ShadcnFieldLabel>
               <ShadcnSlider
                 id="pinterest-padding-top"
+                aria-label="Edge padding"
                 max={240}
                 min={0}
                 onValueChange={(next) => {
@@ -6694,6 +7611,7 @@ function PinterestWallpaperDesktopSettingsPanel() {
                   </ShadcnFieldLabel>
                   <ShadcnSlider
                     id={`pinterest-padding-${edge}`}
+                    aria-label={`${label} padding`}
                     max={240}
                     min={0}
                     onValueChange={(next) => {
@@ -6719,7 +7637,7 @@ function PinterestWallpaperDesktopSettingsPanel() {
           )}
           {desktopEnvironment.data ? (
             <ShadcnField orientation="horizontal">
-              <ShadcnCheckbox
+              <ShadcnSwitch
                 checked={showDesktopOverlay}
                 id="pinterest-desktop-overlay"
                 onCheckedChange={(checked) => setShowDesktopOverlay(checked === true)}
@@ -6737,58 +7655,169 @@ function PinterestWallpaperDesktopSettingsPanel() {
             </ShadcnField>
           ) : null}
         </ShadcnFieldGroup>
-      </ShadcnFieldSet>
-      {value?.boardUrl ? (
-        <PinterestWallpaperPreview
-          backgroundColor={backgroundColor}
-          backgroundMode={value.backgroundMode}
-          cornerRadius={cornerRadius}
-          layout={value.layout}
-          mosaicFit={value.mosaicFit}
-          pins={
-            preview.data ??
-            appliedImages.map((imageUrl, index) => ({ id: String(index), imageUrl, title: null }))
+      </SettingsSection>
+    </>
+  );
+  const wallpaperPreview = (
+    <PinterestWallpaperPreview
+      backgroundColor={backgroundColor}
+      backgroundMode={value?.backgroundMode ?? "white"}
+      cornerRadius={cornerRadius}
+      layout={value?.layout ?? "grid"}
+      mosaicFit={value?.mosaicFit ?? "preserve"}
+      pins={preview.data ?? []}
+      onReadyChange={setPreviewReady}
+      frameSpacing={frameSpacing}
+      paddingBottom={paddingBottom}
+      paddingEnd={paddingEnd}
+      paddingStart={paddingStart}
+      paddingTop={paddingTop}
+      rotationDegrees={rotationDegrees}
+      showDesktopOverlay={showDesktopOverlay}
+      {...(desktopEnvironment.data ? { desktopEnvironment: desktopEnvironment.data } : {})}
+      previewError={preview.error ? preview.error.message : null}
+      tileSize={tileSize}
+    />
+  );
+  return (
+    <div className="wallpaper-editor">
+      <div className="wallpaper-editor__preview">
+        <SettingsSection
+          title="Preview"
+          description="Primary display"
+          action={
+            <div className="flex items-center gap-1">
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <ShadcnButton
+                    aria-label={apply.isPending ? "Refreshing wallpaper" : "Refresh wallpaper"}
+                    size="icon-sm"
+                    variant="ghost"
+                    disabled={
+                      !value?.boardUrl ||
+                      boardUrl.trim() !== value.boardUrl ||
+                      !previewReady ||
+                      apply.isPending ||
+                      update.isPending ||
+                      update.isError ||
+                      saveBoard.isPending
+                    }
+                    onClick={() =>
+                      confirm({
+                        title: "Refresh wallpaper?",
+                        description:
+                          "Apply the previewed collage to this computer’s desktop wallpaper.",
+                        actionLabel: "Refresh",
+                        onConfirm: () => apply.mutate(),
+                      })
+                    }
+                  >
+                    <RefreshIcon aria-hidden="true" />
+                  </ShadcnButton>
+                </TooltipTrigger>
+                <TooltipContent>Refresh wallpaper</TooltipContent>
+              </Tooltip>
+            </div>
           }
-          frameSpacing={frameSpacing}
-          paddingBottom={paddingBottom}
-          paddingEnd={paddingEnd}
-          paddingStart={paddingStart}
-          paddingTop={paddingTop}
-          rotationDegrees={rotationDegrees}
-          {...(showDesktopOverlay && desktopEnvironment.data
-            ? { desktopEnvironment: desktopEnvironment.data }
-            : {})}
-          dailyBackdropTimestamp={dailyBackdropTimestamp}
-          previewError={preview.error ? errorMessage(preview.error) : null}
-          tileSize={tileSize}
-        />
-      ) : null}
-    </SettingsSection>
+        >
+          {wallpaperPreview}
+          <MutationFeedback feedback={apply.feedback} />
+        </SettingsSection>
+      </div>
+      <div className="wallpaper-editor__settings settings-stack">
+        <SettingsSection
+          layout="rows"
+          description="Paste a public board URL and nohmi will compose a fresh tiled collage from its Pins each day."
+          title="Pinterest wallpaper"
+        >
+          <QueryFeedback query={settings} title="Couldn’t load wallpaper settings." />
+          <QueryFeedback query={preview} title="Couldn’t load wallpaper preview." />
+          <QueryFeedback query={desktopEnvironment} title="Couldn’t load desktop settings." />
+
+          <ShadcnFieldGroup className="pinterest-wallpaper__controls">
+            <FeedbackForm
+              feedback={saveBoard.feedback}
+              onSubmit={(event) => {
+                event.preventDefault();
+                if (!saveBoard.isPending) saveBoard.mutate({ boardUrl: boardUrl.trim() || null });
+              }}
+            >
+              <ShadcnField>
+                <ShadcnFieldLabel htmlFor="pinterest-board-url">Public board URL</ShadcnFieldLabel>
+                <InputGroup>
+                  <InputGroupInput
+                    autoComplete="url"
+                    id="pinterest-board-url"
+                    name="boardUrl"
+                    disabled={saveBoard.isPending}
+                    onChange={(event) => {
+                      boardEdited.current = true;
+                      setBoardUrl(event.target.value);
+                    }}
+                    placeholder="https://www.pinterest.com/name/board-name/"
+                    type="url"
+                    value={boardUrl}
+                  />
+                  <InputGroupAddon align="inline-end">
+                    <Tooltip>
+                      <TooltipTrigger asChild>
+                        <InputGroupButton
+                          aria-label="Save board"
+                          type="submit"
+                          size="icon-xs"
+                          disabled={saveBoard.isPending}
+                        >
+                          <CheckIcon aria-hidden="true" />
+                        </InputGroupButton>
+                      </TooltipTrigger>
+                      <TooltipContent>Save board</TooltipContent>
+                    </Tooltip>
+                  </InputGroupAddon>
+                </InputGroup>
+                <ShadcnFieldDescription>
+                  The board must be public. If Pinterest only exposes a few Pins, nohmi repeats them
+                  to complete the collage.
+                </ShadcnFieldDescription>
+              </ShadcnField>
+            </FeedbackForm>
+            <ShadcnField orientation="horizontal">
+              <ShadcnSwitch
+                checked={value?.enabled ?? false}
+                disabled={!value?.boardUrl || update.isPending}
+                id="pinterest-daily"
+                onCheckedChange={(checked) => update.mutate({ enabled: checked === true })}
+              />
+              <ShadcnFieldContent>
+                <ShadcnFieldLabel htmlFor="pinterest-daily">Refresh every day</ShadcnFieldLabel>
+                <ShadcnFieldDescription>
+                  A new collage is applied at 8:00 AM while nohmi is running, and catches up when
+                  you next open it.
+                </ShadcnFieldDescription>
+              </ShadcnFieldContent>
+            </ShadcnField>
+          </ShadcnFieldGroup>
+
+          {confirmation}
+
+          <MutationFeedback feedback={update.feedback} />
+        </SettingsSection>
+        {adjustments}
+      </div>
+    </div>
   );
 }
 
 function PinterestWallpaperPreview({
-  backgroundColor,
-  backgroundMode,
-  cornerRadius,
-  dailyBackdropTimestamp,
-  frameSpacing,
-  layout,
-  mosaicFit,
-  paddingBottom,
-  paddingEnd,
-  paddingStart,
-  paddingTop,
   pins,
   previewError,
-  rotationDegrees,
   desktopEnvironment,
-  tileSize,
+  showDesktopOverlay,
+  onReadyChange,
+  ...appearance
 }: {
   backgroundColor: string;
   backgroundMode: PinterestWallpaperSettings["backgroundMode"];
   cornerRadius: number;
-  dailyBackdropTimestamp: number;
   frameSpacing: number;
   layout: PinterestWallpaperSettings["layout"];
   mosaicFit: PinterestWallpaperSettings["mosaicFit"];
@@ -6800,119 +7829,77 @@ function PinterestWallpaperPreview({
   previewError: string | null;
   rotationDegrees: number;
   desktopEnvironment?: DesktopPreviewEnvironment;
+  showDesktopOverlay: boolean;
   tileSize: number;
+  onReadyChange: (ready: boolean) => void;
 }) {
-  const [imageRatios, setImageRatios] = useState<Record<string, number>>({});
-  const imagePins = pins.slice(0, layout === "stack" ? 6 : 12);
-  const columns = Math.max(2, Math.min(5, Math.round(7 - tileSize / 18)));
-  const gridColumns = imagePins.length
-    ? Array.from({ length: columns }, (_, column) =>
-        imagePins.filter((_pin, index) => index % columns === column),
-      )
-    : [];
-  const stackPositions = [
-    [3, 10],
-    [39, 6],
-    [17, 34],
-    [51, 40],
-    [0, 53],
-    [33, 61],
-  ];
-  const cardSize = Math.round(32 + tileSize * 0.48);
+  const request = JSON.stringify({
+    ...appearance,
+    boardLabel: "Pinterest",
+    imageUrls: pins.map((pin) => pin.imageUrl),
+  });
+  const [settledRequest, setSettledRequest] = useState(request);
+  useEffect(() => {
+    const timer = setTimeout(() => setSettledRequest(request), 250);
+    return () => clearTimeout(timer);
+  }, [request]);
+  const rendered = useQuery({
+    queryKey: ["native-wallpaper-preview", settledRequest, desktopEnvironment?.screen],
+    placeholderData: (previous) => previous,
+    enabled: isTauri() && pins.length > 0 && !previewError && request === settledRequest,
+    queryFn: async () => {
+      const { invoke } = await import("@tauri-apps/api/core");
+      try {
+        const image = await invoke<string>("preview_pinterest_wallpaper", {
+          request: JSON.parse(settledRequest),
+        });
+        if (typeof image !== "string" || !image.startsWith("data:image/png;base64,")) {
+          throw new Error("The desktop app could not render this wallpaper preview.");
+        }
+        return image;
+      } catch (error) {
+        throw error instanceof Error ? error : new Error(String(error));
+      }
+    },
+    retry: false,
+    gcTime: 0,
+    staleTime: 0,
+  });
+  const ready = Boolean(
+    rendered.data &&
+      !rendered.error &&
+      !rendered.isPlaceholderData &&
+      !rendered.isFetching &&
+      request === settledRequest &&
+      !previewError,
+  );
+  useEffect(() => {
+    onReadyChange(ready);
+  }, [onReadyChange, ready]);
+  const error = previewError ?? rendered.error?.message;
+  const visibleImage = !error && pins.length ? rendered.data : undefined;
   return (
     <section aria-label="Wallpaper preview" className="pinterest-wallpaper-preview">
-      <div className="pinterest-wallpaper-preview__heading">
-        <span>Live preview</span>
-        <small>
-          {imagePins.length ? `${imagePins.length} Pins shown` : "Previewing your layout"}
-        </small>
-      </div>
-      <div
-        className={`pinterest-wallpaper-preview__canvas pinterest-wallpaper-preview__canvas--${layout} pinterest-wallpaper-preview__canvas--${mosaicFit}`}
-        style={
-          {
-            "--wallpaper-background": previewBackground(
-              backgroundMode,
-              backgroundColor,
-              dailyBackdropTimestamp,
-            ),
-            "--wallpaper-gap": `${frameSpacing}px`,
-            "--wallpaper-padding-bottom": `${paddingBottom}px`,
-            "--wallpaper-padding-end": `${paddingEnd}px`,
-            "--wallpaper-padding-start": `${paddingStart}px`,
-            "--wallpaper-padding-top": `${paddingTop}px`,
-            "--wallpaper-radius": `${cornerRadius}px`,
-          } as React.CSSProperties
-        }
-      >
-        {previewError ? (
-          <PinterestWallpaperPlaceholder error={previewError} layout={layout} />
-        ) : !imagePins.length ? (
-          <PinterestWallpaperPlaceholder layout={layout} />
-        ) : layout === "grid" ? (
-          gridColumns.map((columnPins, columnIndex) => {
-            const columnRatio = columnPins.reduce(
-              (total, pin) => total + (imageRatios[pin.id] ?? 1),
-              0,
-            );
-            return (
-              <div
-                className="pinterest-wallpaper-preview__column"
-                key={columnPins.map((pin) => pin.id).join(":")}
-                style={{ flexGrow: 1 / Math.max(columnRatio, 0.1) }}
-              >
-                {columnPins.map((pin, index) => {
-                  const direction = (index + columnIndex) % 2 === 0 ? -1 : 1;
-                  return (
-                    <img
-                      alt=""
-                      className="pinterest-wallpaper-preview__tile"
-                      key={pin.id}
-                      onLoad={(event) => {
-                        const image = event.currentTarget;
-                        if (!image.naturalWidth || !image.naturalHeight) return;
-                        const ratio = image.naturalHeight / image.naturalWidth;
-                        setImageRatios((current) =>
-                          current[pin.id] === ratio ? current : { ...current, [pin.id]: ratio },
-                        );
-                      }}
-                      src={pin.imageUrl}
-                      style={
-                        {
-                          "--wallpaper-rotation": `${direction * rotationDegrees * 0.15}deg`,
-                        } as React.CSSProperties
-                      }
-                    />
-                  );
-                })}
-              </div>
-            );
-          })
+      <QueryFeedback query={{ ...rendered, data: undefined }} title="Couldn’t render wallpaper." />
+      <div className="pinterest-wallpaper-preview__canvas" aria-busy={rendered.isFetching}>
+        {visibleImage ? (
+          <img
+            alt="Wallpaper rendered for your display"
+            src={visibleImage}
+            className="block h-auto w-full"
+          />
+        ) : error ? (
+          <div className="aspect-video bg-muted" aria-hidden="true" />
+        ) : pins.length ? (
+          <Skeleton className="aspect-video w-full" />
         ) : (
-          imagePins.map((pin, index) => {
-            const [left, top] = stackPositions[index % stackPositions.length] ?? [0, 0];
-            const direction = index % 2 === 0 ? -1 : 1;
-            const rotation =
-              layout === "stack" ? direction * rotationDegrees : direction * rotationDegrees * 0.15;
-            return (
-              <img
-                alt=""
-                className="pinterest-wallpaper-preview__tile"
-                key={pin.id}
-                src={pin.imageUrl}
-                style={
-                  {
-                    "--wallpaper-left": `${left}%`,
-                    "--wallpaper-rotation": `${rotation}deg`,
-                    "--wallpaper-size": `${cardSize}%`,
-                    "--wallpaper-top": `${top}%`,
-                  } as React.CSSProperties
-                }
-              />
-            );
-          })
+          <p className="p-4 text-sm text-muted-foreground">
+            Save a public Pinterest board to preview its images.
+          </p>
         )}
-        {desktopEnvironment ? <DesktopSafeAreaOverlay environment={desktopEnvironment} /> : null}
+        {visibleImage && showDesktopOverlay && desktopEnvironment ? (
+          <DesktopSafeAreaOverlay environment={desktopEnvironment} />
+        ) : null}
       </div>
     </section>
   );
@@ -6941,60 +7928,6 @@ function DesktopSafeAreaOverlay({ environment }: { environment: DesktopPreviewEn
   );
 }
 
-function PinterestWallpaperPlaceholder({
-  error,
-  layout,
-}: {
-  error?: string;
-  layout: PinterestWallpaperSettings["layout"];
-}) {
-  const tiles = ["sun", "leaf", "mountain", "stars", "wave", "cloud", "flower", "moon"];
-  return (
-    <div
-      aria-label={
-        error
-          ? "Pinterest image preview could not load"
-          : "Illustrated wallpaper placeholder while Pinterest images load"
-      }
-      className={`pinterest-wallpaper-placeholder pinterest-wallpaper-placeholder--${layout}`}
-      role="img"
-    >
-      {tiles.map((tile) => (
-        <div className="pinterest-wallpaper-placeholder__tile" key={tile}>
-          <ImageIcon aria-hidden="true" className="size-5" />
-          <span>Image</span>
-        </div>
-      ))}
-      <p aria-live="polite">
-        {error ? "Pinterest images could not load." : "Loading Pinterest images…"}
-      </p>
-    </div>
-  );
-}
-
-function previewBackground(
-  mode: PinterestWallpaperSettings["backgroundMode"],
-  customColor: string,
-  timestamp: number,
-): string {
-  if (mode === "custom") return customColor;
-  if (mode === "matched") return "#e4ddd8";
-  if (mode === "random") return pinterestDailyBackdrop(timestamp);
-  return "#ffffff";
-}
-
-function pinterestDailyBackdrop(timestamp: number): string {
-  const palette = ["#DCE8F2", "#E9DFD0", "#DCE9DC", "#EEE0EA", "#F0E5D3", "#E1E2F1"];
-  // Native application uses this device's current date, independently of another Mac's stamp.
-  const current = new Date();
-  const day = isTauri()
-    ? Math.floor(
-        Date.UTC(current.getFullYear(), current.getMonth(), current.getDate()) / 86_400_000,
-      )
-    : Math.floor(timestamp / 86_400_000);
-  return palette[((day % palette.length) + palette.length) % palette.length] ?? "#ffffff";
-}
-
 function ConnectorRow({
   account,
   disconnect,
@@ -7016,31 +7949,16 @@ function ConnectorRow({
       actions={
         <>
           {reconnect ? (
-            <ShadcnButton onClick={reconnect} size="sm" type="button">
-              Reconnect
-            </ShadcnButton>
+            <SettingsRecordAction label="Reconnect" onClick={reconnect}>
+              <RefreshIcon />
+            </SettingsRecordAction>
           ) : null}
-          <ShadcnButton
-            aria-label={`Sync ${account.label}`}
-            disabled={syncing}
-            onClick={sync}
-            size="sm"
-            type="button"
-            variant="outline"
-          >
+          <SettingsRecordAction label={`Sync ${account.label}`} disabled={syncing} onClick={sync}>
             <RefreshIcon aria-hidden="true" className={syncing ? "spin" : ""} />
-            {syncing ? "Syncing" : "Sync now"}
-          </ShadcnButton>
-          <ShadcnButton
-            aria-label={`Disconnect ${account.label}`}
-            onClick={disconnect}
-            size="sm"
-            type="button"
-            variant="ghost"
-          >
+          </SettingsRecordAction>
+          <SettingsRecordAction label={`Disconnect ${account.label}`} onClick={disconnect}>
             <TrashIcon aria-hidden="true" />
-            Remove
-          </ShadcnButton>
+          </SettingsRecordAction>
         </>
       }
       capabilities={
@@ -7058,27 +7976,26 @@ function ConnectorRow({
           </div>
         </>
       }
-      identity={
-        <ConnectedAccountIdentity
-          avatarUrl={account.avatarUrl}
-          label={account.label}
-          provider={account.provider}
-          size="default"
-        />
-      }
+      account={account}
       state={health.state}
       status={<ConnectionHealthBadge health={health} />}
-      subtitle={account.email ?? "Connected account"}
       summary={
         <>
           <strong>{connectionHealthTitle(health.state)}</strong>
           <span>
             <ConnectionHealthDescription health={health} lastSyncedAt={account.lastSyncedAt} />
           </span>
-          <small>{connectionHealthGuidance(health.state)}</small>
+          {account.capabilities && Object.keys(account.capabilities).length > 0 ? (
+            <ConnectionCapabilityHealth
+              capabilities={account.capabilities}
+              enabled={{ calendar: account.calendarEnabled, mail: account.mailEnabled }}
+              fallback={{ health, lastSyncedAt: account.lastSyncedAt }}
+            />
+          ) : (
+            <small>{connectionHealthGuidance(health.state)}</small>
+          )}
         </>
       }
-      title={account.label}
     />
   );
 }
@@ -7094,7 +8011,7 @@ function connectionHealthTitle(state: ReturnType<typeof connectionHealth>["state
 function connectionHealthGuidance(state: ReturnType<typeof connectionHealth>["state"]) {
   if (state === "syncing") return "New information will appear when this sync finishes.";
   if (state === "retrying") return "No action is needed while automatic retries continue.";
-  if (state === "reconnect") return "Use Reconnect below to restore access.";
+  if (state === "reconnect") return "Use Reconnect to restore access.";
   if (state === "service_attention") return "No action is needed. We’ll keep retrying.";
   return "You can sync now whenever you want to check for new information.";
 }
@@ -7145,35 +8062,185 @@ function ConnectorCapabilityBadge({
 
 function ProfileSettings({ user }: { user: User }) {
   const queryClient = useQueryClient();
-  const [homeLocation, setHomeLocation] = useState<HomeLocation | null>(user.homeLocation);
-  const [homeLocationValid, setHomeLocationValid] = useState(true);
-  const [planningTimezone, setPlanningTimezone] = useState(user.planningTimezone);
-  const update = useMutation({
-    mutationFn: (input: {
-      displayName: string;
-      email: string;
-      planningTimezone: string;
-      homeLocation: HomeLocation | null;
-      workdayEndMinute: number;
-      workdayStartMinute: number;
-    }) => api.updateUser(input),
+  const [firstName, lastName] = splitProfileName(user.displayName);
+  const saveQueue = useRef<Promise<unknown>>(Promise.resolve());
+  const save = (
+    input:
+      | Parameters<typeof api.updateUser>[0]
+      | ((current: User) => Parameters<typeof api.updateUser>[0]),
+  ) => {
+    const saving = saveQueue.current
+      .catch(() => {})
+      .then(async () => {
+        const current = queryClient.getQueryData<User>(["me"]) ?? user;
+        const nextUser = await api.updateUser(typeof input === "function" ? input(current) : input);
+        queryClient.setQueryData(["me"], nextUser);
+        return nextUser;
+      });
+    saveQueue.current = saving;
+    return saving;
+  };
+  const saveName = (part: 0 | 1, value: string) =>
+    save((current) => {
+      const names = splitProfileName(current.displayName);
+      names[part] = value;
+      return { displayName: names.filter(Boolean).join(" ") };
+    });
+  const update = useFeedbackMutation({
+    feedback: { action: "save your profile", form: true },
+    mutationFn: (input: Parameters<typeof api.updateUser>[0]) => save(input),
     onSuccess: (nextUser) => {
       queryClient.setQueryData(["me"], nextUser);
-      toast.success("Profile saved.");
     },
   });
-  const resendVerification = useMutation({
+  const resend = useFeedbackMutation({
+    feedback: {
+      action: "send a confirmation email",
+      safeToRetry: true,
+      success: "Confirmation email sent.",
+    },
     mutationFn: api.resendEmailVerification,
-    onSuccess: () => toast.success("Confirmation email sent."),
   });
-  const passwordReset = useMutation({
+  return (
+    <div className="settings-stack">
+      <ProfileSection title="Profile">
+        <AccountIdentity user={user} />
+        <ProfileInlineField
+          id="profile-first-name"
+          label="First name"
+          value={firstName}
+          autoComplete="given-name"
+          required
+          fieldName="displayName"
+          validate={(value) => (value ? undefined : "Enter your first name.")}
+          save={(value) => saveName(0, value)}
+        />
+        <ProfileInlineField
+          id="profile-last-name"
+          label="Last name"
+          value={lastName}
+          autoComplete="family-name"
+          fieldName="displayName"
+          save={(value) => saveName(1, value)}
+        />
+        <ProfileInlineField
+          id="profile-email"
+          label="Email"
+          value={user.email}
+          type="email"
+          autoComplete="email"
+          required
+          fieldName="email"
+          save={(value) => save({ email: value })}
+        >
+          {!user.emailVerified ? (
+            <div className="flex items-center justify-end gap-2">
+              <span className="text-xs text-muted-foreground">Confirmation needed</span>
+              <ShadcnButton
+                type="button"
+                size="sm"
+                variant="secondary"
+                disabled={resend.isPending}
+                onClick={() => resend.mutate()}
+              >
+                Resend confirmation
+              </ShadcnButton>
+            </div>
+          ) : null}
+        </ProfileInlineField>
+        <TextingSettings profile inline />
+      </ProfileSection>
+      <ProfileSection title="Daily defaults">
+        <ProfileChoice
+          id="profile-workday-start"
+          label="Day start"
+          value={minuteToTime(user.workdayStartMinute)}
+          kind="time"
+          validate={(value) =>
+            timeToMinute(value) >= user.workdayEndMinute
+              ? "Day start must be before day end."
+              : undefined
+          }
+          save={(value) => save({ workdayStartMinute: timeToMinute(value) })}
+        />
+        <ProfileChoice
+          id="profile-workday-end"
+          label="Day end"
+          value={minuteToTime(user.workdayEndMinute)}
+          kind="time"
+          validate={(value) =>
+            timeToMinute(value) <= user.workdayStartMinute
+              ? "Day end must be after day start."
+              : undefined
+          }
+          save={(value) => save({ workdayEndMinute: timeToMinute(value) })}
+        />
+        <div className="settings-inline-row px-4 py-0">
+          <HomeLocationField
+            savedLocation={user.homeLocation}
+            onChange={() => {}}
+            onValidityChange={() => {}}
+            onCommit={(location) =>
+              update.mutate({
+                homeLocation: location,
+                ...(location?.timezone ? { planningTimezone: location.timezone } : {}),
+              })
+            }
+          />
+        </div>
+        <ProfileChoice
+          id="profile-timezone"
+          label="Time zone"
+          kind="zone"
+          value={user.planningTimezone}
+          save={(value) => save({ planningTimezone: value })}
+        />
+      </ProfileSection>
+      <AccountOverview />
+      <ProfileSection title="Account">
+        <ProfileRow
+          icon={
+            <span className="profile-destination-icon">
+              <SparklesIcon weight="Filled" />
+            </span>
+          }
+          label="Setup"
+          to="/settings?page=profile&subpage=setup"
+        />
+        <ProfileRow
+          icon={
+            <span className="profile-destination-icon">
+              <LockIcon weight="Filled" />
+            </span>
+          }
+          label="Security & Access"
+          to="/settings?page=security"
+        />
+      </ProfileSection>
+    </div>
+  );
+}
+
+function ProfileSecurity({ user }: { user: User }) {
+  const [action, setAction] = useState<"password" | null>(null);
+  const queryClient = useQueryClient();
+  const { confirm, confirmation } = useConfirmAction();
+  const passwordReset = useFeedbackMutation({
+    feedback: { action: "send a password reset link", safeToRetry: true },
     mutationFn: () => api.requestPasswordReset({ email: user.email }),
-    onError: (error) => toast.error(errorMessage(error)),
-    onSuccess: () => toast.success(`Password reset link sent to ${user.email}.`),
+    onSuccess: () => {
+      setAction(null);
+      toast.success(`Password reset link sent to ${user.email}.`);
+    },
   });
-  const logout = useMutation({
+  const logout = useFeedbackMutation({
+    feedback: {
+      action: "log out",
+      safeToRetry: true,
+      pending: "Logging out…",
+      success: "Logged out.",
+    },
     mutationFn: api.logout,
-    onError: (error) => toast.error(errorMessage(error)),
     onSuccess: () => {
       if (isTauri()) {
         void resetDesktopSession(queryClient);
@@ -7183,197 +8250,53 @@ function ProfileSettings({ user }: { user: User }) {
       window.location.assign("/");
     },
   });
-  const timeZones = Array.from(
-    new Set([
-      planningTimezone,
-      user.planningTimezone,
-      "America/New_York",
-      "America/Chicago",
-      "America/Denver",
-      "America/Los_Angeles",
-      "Europe/London",
-      "UTC",
-    ]),
-  );
-  const [firstName, lastName] = splitProfileName(user.displayName);
   return (
-    <SettingsSection
-      description="Your identity and local time are used to personalize the workspace and schedule material correctly."
-      title="Account"
-    >
-      <div className="flex flex-col gap-6">
-        <form
-          className="profile-form"
-          onSubmit={(event) => {
-            event.preventDefault();
-            const form = new FormData(event.currentTarget);
-            update.mutate({
-              displayName: [form.get("firstName"), form.get("lastName")]
-                .map((value) => String(value).trim())
-                .filter(Boolean)
-                .join(" "),
-              email: String(form.get("email")),
-              planningTimezone,
-              homeLocation,
-              workdayEndMinute: timeToMinute(String(form.get("workdayEnd"))),
-              workdayStartMinute: timeToMinute(String(form.get("workdayStart"))),
-            });
-          }}
-        >
-          {!user.emailVerified ? (
-            <ShadcnAlert role="status" variant="warning">
-              <MailIcon />
-              <ShadcnAlertTitle>Email confirmation needed</ShadcnAlertTitle>
-              <ShadcnAlertDescription>
-                Confirm this address to keep account recovery available and unlock connected
-                accounts.
-              </ShadcnAlertDescription>
-              <ShadcnAlertAction>
-                <ShadcnButton
-                  disabled={resendVerification.isPending}
-                  onClick={() => resendVerification.mutate()}
-                  type="button"
-                  variant="outline"
-                >
-                  {resendVerification.isPending ? "Sending…" : "Resend confirmation"}
-                </ShadcnButton>
-              </ShadcnAlertAction>
-            </ShadcnAlert>
-          ) : null}
-          <ShadcnFieldGroup className="form-grid">
-            <ShadcnField>
-              <ShadcnFieldLabel htmlFor="profile-first-name">First name</ShadcnFieldLabel>
-              <ShadcnInput
-                autoComplete="given-name"
-                defaultValue={firstName}
-                id="profile-first-name"
-                name="firstName"
-                required
-              />
-            </ShadcnField>
-            <ShadcnField>
-              <ShadcnFieldLabel htmlFor="profile-last-name">Last name</ShadcnFieldLabel>
-              <ShadcnInput
-                autoComplete="family-name"
-                defaultValue={lastName}
-                id="profile-last-name"
-                name="lastName"
-              />
-            </ShadcnField>
-            <ShadcnField>
-              <ShadcnFieldLabel htmlFor="profile-email">Email</ShadcnFieldLabel>
-              <ShadcnInput
-                autoComplete="email"
-                defaultValue={user.email}
-                id="profile-email"
-                name="email"
-                required
-                type="email"
-              />
-            </ShadcnField>
-            <ShadcnField>
-              <ShadcnFieldLabel htmlFor="profile-workday-start">
-                Planning day starts
-              </ShadcnFieldLabel>
-              <ShadcnInput
-                defaultValue={minuteToTime(user.workdayStartMinute)}
-                id="profile-workday-start"
-                name="workdayStart"
-                required
-                type="time"
-              />
-            </ShadcnField>
-            <ShadcnField>
-              <ShadcnFieldLabel htmlFor="profile-workday-end">Planning day ends</ShadcnFieldLabel>
-              <ShadcnInput
-                defaultValue={minuteToTime(user.workdayEndMinute)}
-                id="profile-workday-end"
-                name="workdayEnd"
-                required
-                type="time"
-              />
-            </ShadcnField>
-            <HomeLocationField
-              key={user.updatedAt}
-              savedLocation={user.homeLocation}
-              onChange={(location) => {
-                setHomeLocation(location);
-                if (location?.timezone) setPlanningTimezone(location.timezone);
-              }}
-              onValidityChange={setHomeLocationValid}
-            />
-            <ShadcnField className="profile-form__full-row">
-              <ShadcnFieldLabel htmlFor="profile-timezone">Planning time zone</ShadcnFieldLabel>
-              <ShadcnNativeSelect
-                id="profile-timezone"
-                name="planningTimezone"
-                onChange={(event) => setPlanningTimezone(event.target.value)}
-                value={planningTimezone}
-              >
-                {timeZones.map((timeZone) => (
-                  <NativeSelectOption key={timeZone} value={timeZone}>
-                    {timeZone.replace("_", " ")}
-                  </NativeSelectOption>
-                ))}
-              </ShadcnNativeSelect>
-              <ShadcnFieldDescription>
-                Home Location supplies this default. Choose a different zone when your planning day
-                should stay anchored elsewhere.
-              </ShadcnFieldDescription>
-            </ShadcnField>
-          </ShadcnFieldGroup>
-          {update.isError ? <SettingsError error={update.error} /> : null}
-          {resendVerification.isError ? <SettingsError error={resendVerification.error} /> : null}
-          <ShadcnButton disabled={update.isPending || !homeLocationValid} type="submit">
-            {update.isPending ? "Saving profile…" : "Save profile"}
-          </ShadcnButton>
-        </form>
-        <ShadcnItemGroup aria-label="Account actions">
-          <ShadcnItem size="sm">
-            <ShadcnItemMedia variant="icon">
-              <KeyIcon aria-hidden="true" />
-            </ShadcnItemMedia>
-            <ShadcnItemContent>
-              <ShadcnItemTitle>Change password</ShadcnItemTitle>
-              <ShadcnItemDescription>
-                We’ll email you a secure link to choose a new password.
-              </ShadcnItemDescription>
-            </ShadcnItemContent>
-            <ShadcnItemActions>
-              <ShadcnButton
-                disabled={passwordReset.isPending}
-                onClick={() => passwordReset.mutate()}
-                size="sm"
-                type="button"
-                variant="secondary"
-              >
-                {passwordReset.isPending ? "Sending…" : "Send link"}
-              </ShadcnButton>
-            </ShadcnItemActions>
-          </ShadcnItem>
-          <ShadcnItem size="sm">
-            <ShadcnItemMedia variant="icon">
-              <LogOutIcon aria-hidden="true" />
-            </ShadcnItemMedia>
-            <ShadcnItemContent>
-              <ShadcnItemTitle>Log out</ShadcnItemTitle>
-              <ShadcnItemDescription>End this session on this device.</ShadcnItemDescription>
-            </ShadcnItemContent>
-            <ShadcnItemActions>
-              <ShadcnButton
-                disabled={logout.isPending}
-                onClick={() => logout.mutate()}
-                size="sm"
-                type="button"
-                variant="destructive"
-              >
-                {logout.isPending ? "Logging out…" : "Log out"}
-              </ShadcnButton>
-            </ShadcnItemActions>
-          </ShadcnItem>
-        </ShadcnItemGroup>
-      </div>
-    </SettingsSection>
+    <div className="settings-stack">
+      <ProfileSection title="Security">
+        <ProfileRow label="Password" value="Change" onClick={() => setAction("password")} />
+        <ProfileRow
+          label={logout.isPending ? "Logging out…" : "Log out"}
+          ariaLabel="Log out"
+          variant="danger"
+          disabled={logout.isPending}
+          onClick={() =>
+            confirm({
+              title: "Log out?",
+              description:
+                "You’ll be logged out on this device. You can sign in again at any time.",
+              actionLabel: "Log out",
+              onConfirm: () => logout.mutate(),
+            })
+          }
+        />
+      </ProfileSection>
+      <Dialog
+        open={action !== null}
+        onOpenChange={(open) => {
+          if (!open) setAction(null);
+        }}
+      >
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Change password</DialogTitle>
+            <DialogDescription>
+              {`We’ll send a secure password reset link to ${user.email}.`}
+            </DialogDescription>
+          </DialogHeader>
+          <div className="flex justify-end gap-2">
+            <ShadcnButton variant="secondary" onClick={() => setAction(null)}>
+              Cancel
+            </ShadcnButton>
+            <ShadcnButton disabled={passwordReset.isPending} onClick={() => passwordReset.mutate()}>
+              {passwordReset.isPending ? "Sending…" : "Send link"}
+            </ShadcnButton>
+          </div>
+        </DialogContent>
+      </Dialog>
+      {confirmation}
+      <MutationFeedback feedback={passwordReset.feedback} />
+      <MutationFeedback feedback={logout.feedback} />
+    </div>
   );
 }
 
@@ -7383,10 +8306,12 @@ function splitProfileName(displayName: string): [firstName: string, lastName: st
 }
 
 function HomeLocationField({
+  onCommit,
   onChange,
   onValidityChange,
   savedLocation,
 }: {
+  onCommit: (location: WeatherLocationOption | null) => void;
   onChange: (location: WeatherLocationOption | null) => void;
   onValidityChange: (valid: boolean) => void;
   savedLocation: HomeLocation | null;
@@ -7417,11 +8342,9 @@ function HomeLocationField({
     return [selectedLocation, ...results];
   }, [locations.data, selectedLocation]);
   const query = searchValue.trim();
-  const fieldInvalid =
-    query.length > 0 && selectedLocation === null && savedLocation?.label !== query;
   return (
-    <ShadcnField data-invalid={fieldInvalid || undefined}>
-      <ShadcnFieldLabel htmlFor="profile-home-location">Home Location</ShadcnFieldLabel>
+    <ShadcnField orientation="horizontal" className="justify-between">
+      <ShadcnFieldLabel htmlFor="profile-home-location">Home</ShadcnFieldLabel>
       <Combobox
         autoHighlight
         filter={null}
@@ -7466,6 +8389,7 @@ function HomeLocationField({
             setOpen(false);
           }
           onChange(nextValue);
+          if (reason === "item-press" || reason === "clear-press") onCommit(nextValue);
           onValidityChange(
             nextValue !== null || reason === "clear-press" || reason === "input-clear",
           );
@@ -7474,13 +8398,21 @@ function HomeLocationField({
         value={selectedLocation}
       >
         <ComboboxInput
-          aria-describedby="profile-home-location-description"
-          aria-invalid={fieldInvalid || undefined}
+          className="settings-value-input"
+          name="homeLocation"
           autoComplete="off"
           id="profile-home-location"
           placeholder="Search by city, ZIP, or region"
-          showClear
-        />
+          onBlur={() => {
+            if (!searchValue.trim() && savedLocation) onCommit(null);
+          }}
+          showClear={false}
+          showTrigger={false}
+        >
+          <InputGroupAddon align="inline-start">
+            <MapPinIcon aria-hidden="true" />
+          </InputGroupAddon>
+        </ComboboxInput>
         <ComboboxContent aria-busy={locations.isFetching || undefined}>
           {query.length < 2 ? (
             <p className="px-2 py-2 text-sm text-muted-foreground">Type at least two characters.</p>
@@ -7489,9 +8421,11 @@ function HomeLocationField({
             <p className="px-2 py-2 text-sm text-muted-foreground">Searching places…</p>
           ) : null}
           {locations.isError ? (
-            <p className="px-2 py-2 text-sm text-destructive" role="alert">
-              {errorMessage(locations.error)}
-            </p>
+            <InlineError
+              error={locations.error}
+              title="Couldn’t search for places."
+              retry={locations.refetch}
+            />
           ) : null}
           <ComboboxEmpty>
             {query.length >= 2 && !locations.isFetching && !locations.isError
@@ -7507,64 +8441,110 @@ function HomeLocationField({
           </ComboboxList>
         </ComboboxContent>
       </Combobox>
-      <ShadcnFieldDescription id="profile-home-location-description">
-        Used when this device cannot share its location.
-      </ShadcnFieldDescription>
     </ShadcnField>
   );
 }
 
 function InvitationsSettings() {
   const queryClient = useQueryClient();
+  const [creating, setCreating] = useState(false);
   const invitations = useQuery({ queryFn: api.listInvitations, queryKey: ["invitations"] });
   const [latestCode, setLatestCode] = useState<string | null>(null);
-  const create = useMutation({
+  const create = useFeedbackMutation({
+    feedback: { action: "create this invitation", form: true },
     mutationFn: (form: FormData) =>
       api.createInvitation({
         ...(String(form.get("email")).trim() ? { email: String(form.get("email")).trim() } : {}),
         expiresInDays: Number(form.get("expiresInDays")),
       }),
     onSuccess: (invitation) => {
+      setCreating(false);
       setLatestCode(invitation.code);
       void queryClient.invalidateQueries({ queryKey: ["invitations"] });
     },
   });
   const copyLatestCode = async () => {
     if (!latestCode || !navigator.clipboard) return;
-    await navigator.clipboard.writeText(latestCode);
+    try {
+      await navigator.clipboard.writeText(latestCode);
+      toast.success("Invitation copied.");
+    } catch {
+      toast.error("Couldn’t copy the invitation. Select and copy the code instead.", {
+        duration: Number.POSITIVE_INFINITY,
+      });
+    }
   };
   return (
     <SettingsSection
       description="Issue single-use invitation codes for the private beta. The code is shown only once, so copy it before you leave this page."
       title="Invitations"
+      layout="rows"
+      action={
+        <ShadcnButton
+          type="button"
+          disabled={invitations.isPending || (invitations.isError && !invitations.data)}
+          onClick={() => setCreating(true)}
+        >
+          <PlusIcon />
+          New invitation
+        </ShadcnButton>
+      }
     >
-      {invitations.isError ? (
-        <SettingsError error={invitations.error} />
-      ) : (
+      <DataViewRecovery
+        query={invitations}
+        title="Couldn’t load invitations."
+        unavailableLabel="Invitations unavailable"
+      />
+      {!invitations.isError || invitations.data ? (
         <>
-          <form
-            className="profile-form"
-            onSubmit={(event) => {
-              event.preventDefault();
-              create.mutate(new FormData(event.currentTarget));
+          <Dialog
+            open={creating}
+            onOpenChange={(open) => {
+              if (!create.isPending) setCreating(open);
             }}
           >
-            <ShadcnFieldGroup className="form-grid">
-              <EmailField id="invite-email" label="Friend’s email (optional)" name="email" />
-              <ShadcnField>
-                <ShadcnFieldLabel htmlFor="invite-expiry">Expires after</ShadcnFieldLabel>
-                <ShadcnNativeSelect defaultValue="14" id="invite-expiry" name="expiresInDays">
-                  <NativeSelectOption value="7">7 days</NativeSelectOption>
-                  <NativeSelectOption value="14">14 days</NativeSelectOption>
-                  <NativeSelectOption value="30">30 days</NativeSelectOption>
-                </ShadcnNativeSelect>
-              </ShadcnField>
-            </ShadcnFieldGroup>
-            {create.isError ? <SettingsError error={create.error} /> : null}
-            <ShadcnButton disabled={create.isPending} type="submit">
-              {create.isPending ? "Creating invitation…" : "Create invitation"}
-            </ShadcnButton>
-          </form>
+            <DialogContent showCloseButton={false}>
+              <DialogHeader>
+                <DialogTitle>New invitation</DialogTitle>
+                <DialogDescription>Choose a recipient and expiry.</DialogDescription>
+              </DialogHeader>
+              <FeedbackForm
+                feedback={create.feedback}
+                className="profile-form"
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  create.mutate(new FormData(event.currentTarget));
+                }}
+              >
+                <ResponsiveDialogBody>
+                  <ShadcnFieldGroup className="form-grid">
+                    <EmailField id="invite-email" label="Friend’s email (optional)" name="email" />
+                    <ShadcnField>
+                      <ShadcnFieldLabel htmlFor="invite-expiry">Expires after</ShadcnFieldLabel>
+                      <ShadcnNativeSelect defaultValue="14" id="invite-expiry" name="expiresInDays">
+                        <NativeSelectOption value="7">7 days</NativeSelectOption>
+                        <NativeSelectOption value="14">14 days</NativeSelectOption>
+                        <NativeSelectOption value="30">30 days</NativeSelectOption>
+                      </ShadcnNativeSelect>
+                    </ShadcnField>
+                  </ShadcnFieldGroup>
+                </ResponsiveDialogBody>
+                <DialogFooter>
+                  <ShadcnButton
+                    type="button"
+                    variant="secondary"
+                    disabled={create.isPending}
+                    onClick={() => setCreating(false)}
+                  >
+                    Cancel
+                  </ShadcnButton>
+                  <ShadcnButton disabled={create.isPending} type="submit">
+                    {create.isPending ? "Creating invitation…" : "Create invitation"}
+                  </ShadcnButton>
+                </DialogFooter>
+              </FeedbackForm>
+            </DialogContent>
+          </Dialog>
           {latestCode ? (
             <ShadcnAlert>
               <CircleCheckIcon />
@@ -7579,16 +8559,22 @@ function InvitationsSettings() {
               </ShadcnAlertAction>
             </ShadcnAlert>
           ) : null}
-          {invitations.isLoading ? <Spinner label="Loading invitations" /> : null}
+          {invitations.isLoading ? <DataViewLoading label="Loading invitations" /> : null}
+          {invitations.data?.length === 0 && !invitations.isError ? (
+            <DataViewEmpty
+              title="No invitations yet"
+              description="Create an invitation when you’re ready to invite someone."
+            />
+          ) : null}
           {invitations.data?.length ? (
-            <div className="settings-list">
+            <ShadcnFieldGroup>
               {invitations.data.map((invitation) => (
                 <InvitationRow invitation={invitation} key={invitation.id} />
               ))}
-            </div>
+            </ShadcnFieldGroup>
           ) : null}
         </>
-      )}
+      ) : null}
     </SettingsSection>
   );
 }
@@ -7596,38 +8582,74 @@ function InvitationsSettings() {
 function InvitationRow({ invitation }: { invitation: Invitation }) {
   const expired = new Date(invitation.expiresAt).getTime() <= Date.now();
   return (
-    <ShadcnItem>
-      <ShadcnItemContent>
-        <ShadcnItemTitle>{invitation.email ?? "Unassigned invitation"}</ShadcnItemTitle>
-        <ShadcnItemDescription>
-          {invitation.redeemedAt
-            ? `Redeemed ${formatRelative(invitation.redeemedAt)}`
-            : expired
-              ? "Expired"
-              : `Expires ${formatRelative(invitation.expiresAt)}`}
-        </ShadcnItemDescription>
-      </ShadcnItemContent>
-    </ShadcnItem>
+    <div className="settings-navigation-row flex min-w-0 items-center justify-between gap-6 text-sm">
+      <span className="min-w-0 truncate font-medium">
+        {invitation.email ?? "Unassigned invitation"}
+      </span>
+      <span className="shrink-0 text-xs text-muted-foreground">
+        {invitation.redeemedAt
+          ? `Redeemed ${formatRelative(invitation.redeemedAt)}`
+          : expired
+            ? "Expired"
+            : `Expires ${formatRelative(invitation.expiresAt)}`}
+      </span>
+    </div>
   );
 }
 
 function SessionsSettings() {
+  const { confirm, confirmation } = useConfirmAction();
   const queryClient = useQueryClient();
   const sessions = useQuery({ queryFn: api.listSessions, queryKey: ["sessions"] });
-  const revoke = useMutation({
+  const revoke = useFeedbackMutation({
+    feedback: { action: "revoke this session", safeToRetry: false },
     mutationFn: api.revokeSession,
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ["sessions"] }),
   });
+  if (sessions.isPending) return <DataViewLoading label="Loading devices" />;
+  if (sessions.isError && !sessions.data)
+    return (
+      <DataViewRecovery
+        query={sessions}
+        title="Couldn’t load devices."
+        unavailableLabel="Devices unavailable"
+      />
+    );
   return (
     <SettingsSection
       description="Devices with an active sign-in to your nohmi account. Revoke access you no longer recognize."
       title="Sessions"
     >
+      <DataViewRecovery
+        query={sessions}
+        title="Couldn’t load devices."
+        unavailableLabel="Devices unavailable"
+      />
+      {!sessions.isError && sessions.data?.length === 0 ? (
+        <DataViewEmpty
+          title="No signed-in devices"
+          description="Devices with an active sign-in will appear here."
+        />
+      ) : null}
       <ShadcnItemGroup>
         {sessions.data?.map((session) => (
-          <SessionRow key={session.id} revoke={() => revoke.mutate(session.id)} session={session} />
+          <SessionRow
+            key={session.id}
+            revoke={() =>
+              confirm({
+                title: "Revoke session?",
+                description: "This device will need to sign in again.",
+                actionLabel: "Revoke session",
+                onConfirm: () => revoke.mutate(session.id),
+              })
+            }
+            session={session}
+          />
         ))}
       </ShadcnItemGroup>
+
+      <MutationFeedback feedback={revoke.feedback} />
+      {confirmation}
     </SettingsSection>
   );
 }
@@ -7656,7 +8678,8 @@ const appearanceThemes: Array<{
 
 function ThemeSettings({ user }: { user: User }) {
   const queryClient = useQueryClient();
-  const updateTheme = useMutation({
+  const updateTheme = useFeedbackMutation({
+    feedback: { action: "save your appearance", safeToRetry: true },
     mutationFn: (input: { theme: Theme }) => api.updateUser(input),
     onSuccess: (nextUser) => queryClient.setQueryData(["me"], nextUser),
   });
@@ -7678,7 +8701,8 @@ function ThemeSettings({ user }: { user: User }) {
           value={user.theme}
         />
       </ShadcnFieldSet>
-      {updateTheme.isError ? <SettingsError error={updateTheme.error} /> : null}
+
+      <MutationFeedback feedback={updateTheme.feedback} />
     </SettingsSection>
   );
 }
@@ -7725,136 +8749,29 @@ function useDocumentTheme(theme: Theme) {
 
 function SessionRow({ revoke, session }: { revoke: () => void; session: Session }) {
   return (
-    <ShadcnItem variant="outline">
-      <ShadcnItemMedia className="provider-icon" variant="icon">
-        <UserIcon className="size-4" />
-      </ShadcnItemMedia>
-      <ShadcnItemContent>
-        <ShadcnItemTitle>
-          {session.userAgent?.split(" ").slice(0, 3).join(" ") ?? "Unknown device"}
-        </ShadcnItemTitle>
-        <ShadcnItemDescription>
-          {session.ipAddress ?? "Local"} · Active {formatRelative(session.lastSeenAt)}
-        </ShadcnItemDescription>
-      </ShadcnItemContent>
-      <ShadcnItemActions>
-        <ShadcnButton
-          aria-label="Revoke session"
-          onClick={revoke}
-          size="icon"
-          type="button"
-          variant="ghost"
-        >
+    <SettingsRecord
+      title={session.userAgent?.split(" ").slice(0, 3).join(" ") ?? "Unknown device"}
+      leading={<UserIcon className="size-4" />}
+      metadata={
+        <>
+          <ShadcnBadge variant="secondary">{session.ipAddress ?? "Local"}</ShadcnBadge>
+          <span>
+            Active{" "}
+            <time
+              dateTime={session.lastSeenAt}
+              title={new Date(session.lastSeenAt).toLocaleString()}
+            >
+              {formatRelative(session.lastSeenAt)}
+            </time>
+          </span>
+        </>
+      }
+      actions={
+        <SettingsRecordAction label="Revoke session" onClick={revoke}>
           <TrashIcon />
-        </ShadcnButton>
-      </ShadcnItemActions>
-    </ShadcnItem>
-  );
-}
-
-function SettingsSection({
-  action,
-  children,
-  description,
-  title,
-}: {
-  action?: ReactNode;
-  children: ReactNode;
-  description?: string;
-  title: string;
-}) {
-  return (
-    <ShadcnCard className="settings-section">
-      <ShadcnCardHeader>
-        <ShadcnCardTitle>
-          <h2>{title}</h2>
-        </ShadcnCardTitle>
-        {description ? <ShadcnCardDescription>{description}</ShadcnCardDescription> : null}
-        {action ? <ShadcnCardAction>{action}</ShadcnCardAction> : null}
-      </ShadcnCardHeader>
-      <ShadcnCardContent className="settings-section__body">{children}</ShadcnCardContent>
-    </ShadcnCard>
-  );
-}
-
-function SettingsError({ error }: { error: unknown }) {
-  useErrorNotification(error);
-  return (
-    <ShadcnAlert variant="destructive">
-      <XIcon />
-      <ShadcnAlertTitle>Something needs attention</ShadcnAlertTitle>
-      <ShadcnAlertDescription>{errorMessage(error)}</ShadcnAlertDescription>
-    </ShadcnAlert>
-  );
-}
-
-function ReminderGroup({
-  label,
-  reminders,
-  setEditor,
-  timeZone,
-}: {
-  label: string;
-  reminders: Reminder[];
-  setEditor: (editor: Editor) => void;
-  timeZone: string;
-}) {
-  return (
-    <section className="reminder-group">
-      <h3>
-        {label}
-        <span>{reminders.length}</span>
-      </h3>
-      <ShadcnItemGroup>
-        {reminders.map((reminder) => (
-          <ReminderRow
-            key={reminder.id}
-            onEdit={() => setEditor({ kind: "reminder", reminder })}
-            reminder={reminder}
-            timeZone={timeZone}
-          />
-        ))}
-      </ShadcnItemGroup>
-    </section>
-  );
-}
-
-function TaskGroup({
-  label,
-  overdue = false,
-  recommendations,
-  setEditor,
-  tasks,
-  timeZone,
-}: {
-  label: string;
-  overdue?: boolean;
-  recommendations?: Map<string, DailyBrief["recommendedTasks"][number]>;
-  setEditor: (editor: Editor) => void;
-  tasks: Task[];
-  timeZone: string;
-}) {
-  return (
-    <section className={cn("reminder-group", overdue && "reminder-group--overdue")}>
-      <h3>
-        {label}
-        <span>{tasks.length}</span>
-      </h3>
-      <ShadcnItemGroup>
-        {tasks.map((task) => {
-          const recommendation = recommendations?.get(task.id);
-          return (
-            <TaskRow
-              key={task.id}
-              onEdit={() => setEditor({ kind: "task", task })}
-              {...(recommendation ? { recommendation } : {})}
-              task={task}
-              timeZone={timeZone}
-            />
-          );
-        })}
-      </ShadcnItemGroup>
-    </section>
+        </SettingsRecordAction>
+      }
+    />
   );
 }
 
@@ -7865,6 +8782,9 @@ export function TodayEventCard({
   event,
   layoutStyle,
   timeZone,
+  timelineLayout,
+  timelineStartMinute,
+  calendar,
 }: {
   calendarColor: string | null | undefined;
   currentTime?: Date;
@@ -7872,6 +8792,9 @@ export function TodayEventCard({
   event: CalendarEvent;
   layoutStyle?: CSSProperties;
   timeZone: string;
+  timelineLayout?: TimelineEventLayout;
+  timelineStartMinute?: number;
+  calendar?: Calendar | undefined;
 }) {
   const navigate = useNavigate();
   const eventLabel = `${event.allDay ? "All day" : formatTime(event.startsAt, timeZone)} ${event.title}`;
@@ -7902,44 +8825,61 @@ export function TodayEventCard({
   };
   return (
     <DropdownMenu>
-      <EventCard
-        className="today-timeline__event"
-        data-density={density}
-        role="listitem"
-        style={{ ...calendarEventColorStyle(calendarColor), ...layoutStyle }}
-        tone="calendar"
-      >
-        <EventCardContent>
-          <DropdownMenuTrigger asChild>
-            <EventCardPrimaryAction
-              aria-label={`${eventLabel}. Open quick actions`}
-              className="today-timeline__event-action"
-            >
-              <EventCardBody>
-                <EventCardTitle>
-                  <span className="min-w-0 truncate">{event.title}</span>
-                  {minutesUntilStart !== null || minutesRemaining !== null ? (
-                    <EventCardTitleMeta>
-                      {minutesUntilStart !== null
-                        ? `in ${formatMinutes(minutesUntilStart)}`
-                        : `${formatMinutes(minutesRemaining ?? 0)} left`}
-                    </EventCardTitleMeta>
+      {timelineLayout ? (
+        <DropdownMenuTrigger asChild>
+          <TimelineEvent
+            calendar={calendar}
+            layout={timelineLayout}
+            blockColors={[]}
+            allowDrag={false}
+            onEdit={() => {}}
+            onDragEnd={() => {}}
+            setDraggedEventId={() => {}}
+            timeZone={timeZone}
+            topOffsetMinute={timelineStartMinute ?? 0}
+            aria-label={`${eventLabel}. Open quick actions`}
+          />
+        </DropdownMenuTrigger>
+      ) : (
+        <EventCard
+          className="today-timeline__event"
+          data-density={density}
+          role="listitem"
+          style={{ ...calendarEventColorStyle(calendarColor), ...layoutStyle }}
+          tone="calendar"
+        >
+          <EventCardContent>
+            <DropdownMenuTrigger asChild>
+              <EventCardPrimaryAction
+                aria-label={`${eventLabel}. Open quick actions`}
+                className="today-timeline__event-action"
+              >
+                <EventCardBody>
+                  <EventCardTitle>
+                    <span className="min-w-0 truncate">{event.title}</span>
+                    {minutesUntilStart !== null || minutesRemaining !== null ? (
+                      <EventCardTitleMeta>
+                        {minutesUntilStart !== null
+                          ? `in ${formatMinutes(minutesUntilStart)}`
+                          : `${formatMinutes(minutesRemaining ?? 0)} left`}
+                      </EventCardTitleMeta>
+                    ) : null}
+                    {event.blocks.length > 0 ? (
+                      <LockIcon aria-label="Blocks another calendar" />
+                    ) : null}
+                  </EventCardTitle>
+                  <EventCardDescription>
+                    {formatTimelineTimeRange(event, timeZone)}
+                  </EventCardDescription>
+                  {event.location ? (
+                    <EventCardDescription>{event.location}</EventCardDescription>
                   ) : null}
-                  {event.blocks.length > 0 ? (
-                    <LockIcon aria-label="Blocks another calendar" />
-                  ) : null}
-                </EventCardTitle>
-                <EventCardDescription>
-                  {formatTimelineTimeRange(event, timeZone)}
-                </EventCardDescription>
-                {event.location ? (
-                  <EventCardDescription>{event.location}</EventCardDescription>
-                ) : null}
-              </EventCardBody>
-            </EventCardPrimaryAction>
-          </DropdownMenuTrigger>
-        </EventCardContent>
-      </EventCard>
+                </EventCardBody>
+              </EventCardPrimaryAction>
+            </DropdownMenuTrigger>
+          </EventCardContent>
+        </EventCard>
+      )}
       <DropdownMenuContent className="today-event-menu" align="start">
         <DropdownMenuGroup>
           <DropdownMenuItem onSelect={viewInCalendar}>
@@ -8050,154 +8990,63 @@ export function TodayTaskTimelineCard({
   );
 }
 
-const todayTimelinePixelsPerMinute = 1.5;
-type TodayTimelineDensity = "compact" | "full" | "short";
-
-export function todayTimelineStartMinute(currentMinute: number): number {
-  return Math.floor(currentMinute / 15) * 15;
-}
-
-export function todayTimelineItemRange(startMinute: number, endMinute: number) {
-  const start = Math.floor(startMinute / 15) * 15;
-  const end = Math.max(start + 15, Math.ceil(endMinute / 15) * 15);
-  return { end, start };
-}
-
-export function todayTimelineDensity(durationMinutes: number): TodayTimelineDensity {
-  if (durationMinutes <= 15) return "compact";
-  if (durationMinutes <= 30) return "short";
-  return "full";
-}
-
 function TodayTimeline({
-  calendarColorsById,
+  calendars,
   currentTime,
   items,
   onEditTask,
   timeZone,
+  preview = false,
 }: {
+  calendars: Calendar[];
   calendarColorsById: Map<string, string | null>;
   currentTime: Date;
   items: TodayTimelineItem[];
   onEditTask: (task: Task) => void;
   timeZone: string;
+  preview?: boolean;
 }) {
-  const day = localDateAt(currentTime, timeZone);
-  const currentMinute = localDateTimeAt(currentTime, timeZone).minute;
-  const startMinute = todayTimelineStartMinute(currentMinute);
-  const layouts = positionTimelineEvents(items, day, timeZone);
-  const endMinute = Math.max(
-    startMinute,
-    ...layouts.map((layout) => todayTimelineItemRange(layout.startMinute, layout.endMinute).end),
-  );
-  const height = Math.max(
-    15 * todayTimelinePixelsPerMinute,
-    (endMinute - startMinute) * todayTimelinePixelsPerMinute,
-  );
-  const firstHourMinute = Math.ceil(startMinute / 60) * 60;
-  const hourTicks =
-    firstHourMinute > endMinute
-      ? []
-      : Array.from(
-          { length: Math.floor((endMinute - firstHourMinute) / 60) + 1 },
-          (_, index) => firstHourMinute + index * 60,
-        );
-  const minorTicks = Array.from(
-    { length: Math.floor((endMinute - startMinute) / 15) + 1 },
-    (_, index) => startMinute + index * 15,
-  ).filter((minute) => minute % 60 !== 0);
-  const gridTicks = Array.from(
-    { length: Math.floor((endMinute - startMinute) / 15) + 1 },
-    (_, index) => startMinute + index * 15,
-  );
-
   return (
-    // biome-ignore lint/a11y/useSemanticElements: The timeline interleaves its decorative time axis with event list items.
-    <div className="today-timeline" role="list" style={{ height }}>
-      <div aria-hidden="true" className="today-timeline__axis">
-        <span className="today-timeline__line" />
-        {hourTicks.map((minute) => (
-          <span
-            className="today-timeline__tick"
-            key={minute}
-            style={{ top: (minute - startMinute) * todayTimelinePixelsPerMinute }}
-          >
-            <span>{formatHour(Math.floor(minute / 60) % 24)}</span>
-            <i />
-          </span>
-        ))}
-        {minorTicks.map((minute) => (
-          <i
-            className="today-timeline__minor-tick"
-            data-half-hour={minute % 60 === 30 ? "true" : "false"}
-            data-slot="today-timeline-minor-tick"
-            key={minute}
-            style={{ top: (minute - startMinute) * todayTimelinePixelsPerMinute }}
+    <DayTimeline
+      currentTime={currentTime}
+      items={items}
+      timeZone={timeZone}
+      preview={preview}
+      renderItem={(item, layoutStyle, density, layout, startMinute) =>
+        item.material.kind === "event" ? (
+          <TodayEventCard
+            key={item.id}
+            calendarColor={
+              calendars.find(
+                (calendar) =>
+                  item.material.kind === "event" && calendar.id === item.material.event.calendarId,
+              )?.color
+            }
+            calendar={calendars.find(
+              (calendar) =>
+                item.material.kind === "event" && calendar.id === item.material.event.calendarId,
+            )}
+            density={density}
+            event={item.material.event}
+            timeZone={timeZone}
+            timelineLayout={{ ...layout, event: item.material.event }}
+            timelineStartMinute={startMinute}
           />
-        ))}
-        {endMinute % 15 === 0 ? null : <i className="today-timeline__end-cap" />}
-      </div>
-      <div
-        aria-label={`Current time ${formatTime(currentTime.toISOString(), timeZone)}`}
-        className="calendar-now-line today-timeline__now"
-        role="timer"
-        style={{ top: (currentMinute - startMinute) * todayTimelinePixelsPerMinute }}
-      >
-        <span>{formatTime(currentTime.toISOString(), timeZone)}</span>
-        <i />
-      </div>
-      <div className="today-timeline__track">
-        <div aria-hidden="true" className="today-timeline__grid">
-          {gridTicks.map((minute) => (
-            <i
-              data-half-hour={minute % 60 === 30 ? "true" : "false"}
-              data-major={minute % 60 === 0 ? "true" : "false"}
-              data-slot="today-timeline-grid-line"
-              key={minute}
-              style={{ top: (minute - startMinute) * todayTimelinePixelsPerMinute }}
-            />
-          ))}
-        </div>
-        {layouts.map((layout) => {
-          const snappedRange = todayTimelineItemRange(layout.startMinute, layout.endMinute);
-          const visibleStartMinute = Math.max(startMinute, snappedRange.start);
-          const visibleEndMinute = Math.max(visibleStartMinute + 15, snappedRange.end);
-          const visibleDurationMinutes = visibleEndMinute - visibleStartMinute;
-          const columnGap = 8;
-          const layoutStyle = {
-            height: visibleDurationMinutes * todayTimelinePixelsPerMinute,
-            left: `calc(${(layout.column / layout.columns) * 100}% + ${layout.column === 0 ? 0 : columnGap / 2}px)`,
-            top: (visibleStartMinute - startMinute) * todayTimelinePixelsPerMinute,
-            width: `calc(${100 / layout.columns}% - ${layout.columns === 1 ? 0 : columnGap / 2}px)`,
-          } satisfies CSSProperties;
-          const { material } = layout.event;
-          if (material.kind === "event") {
-            return (
-              <TodayEventCard
-                calendarColor={calendarColorsById.get(material.event.calendarId)}
-                currentTime={currentTime}
-                density={todayTimelineDensity(visibleDurationMinutes)}
-                event={material.event}
-                key={layout.event.id}
-                layoutStyle={layoutStyle}
-                timeZone={timeZone}
-              />
-            );
-          }
-          return (
-            <TodayTaskTimelineCard
-              currentTime={currentTime}
-              density={todayTimelineDensity(visibleDurationMinutes)}
-              item={layout.event}
-              key={layout.event.id}
-              layoutStyle={layoutStyle}
-              onEdit={() => onEditTask(material.task)}
-              timeZone={timeZone}
-            />
-          );
-        })}
-      </div>
-    </div>
+        ) : (
+          <TodayTaskTimelineCard
+            key={item.id}
+            currentTime={currentTime}
+            density={density}
+            item={item}
+            layoutStyle={layoutStyle}
+            onEdit={() => {
+              if (item.material.kind === "task") onEditTask(item.material.task);
+            }}
+            timeZone={timeZone}
+          />
+        )
+      }
+    />
   );
 }
 
@@ -8244,7 +9093,8 @@ function ReminderDialog({
   user: User;
 }) {
   const queryClient = useQueryClient();
-  const mutation = useMutation({
+  const mutation = useFeedbackMutation({
+    feedback: { action: "save this reminder", form: true },
     mutationFn: (input: {
       dueAt: string | null;
       notes: string | null;
@@ -8273,47 +9123,73 @@ function ReminderDialog({
     });
   };
   return (
-    <Modal
-      close={close}
-      eyebrow="Reminder"
-      title={reminder ? "Refine reminder" : "Hold onto something"}
-    >
-      <form className="editor-form" onSubmit={submit}>
-        <Field
-          autoFocus
-          defaultValue={reminder?.title}
-          label="What needs attention?"
-          name="title"
-          required
-        />
-        <div className="form-grid">
-          <Field
-            defaultValue={toDateTimeLocal(reminder?.dueAt, user.planningTimezone)}
-            label="Deadline"
-            name="dueAt"
-            type="datetime-local"
-          />
-          <label className="field">
-            <span>Priority</span>
-            <select defaultValue={reminder?.priority ?? "medium"} name="priority">
-              <option value="low">Low</option>
-              <option value="medium">Medium</option>
-              <option value="high">High</option>
-            </select>
-          </label>
+    <ResponsiveDialog open onOpenChange={(open) => !open && close()}>
+      <ResponsiveDialogContent>
+        <ResponsiveDialogHeader>
+          <ResponsiveDialogTitle>
+            {reminder ? "Refine reminder" : "Create a reminder"}
+          </ResponsiveDialogTitle>
+          {!reminder ? <TaskCreationProgress step={2} total={2} /> : null}
+        </ResponsiveDialogHeader>
+        <div data-responsive-slot="layout">
+          <FeedbackForm feedback={mutation.feedback} onSubmit={submit}>
+            <ResponsiveDialogBody>
+              <ShadcnFieldGroup>
+                <ShadcnField>
+                  <ShadcnFieldLabel htmlFor="reminder-title">
+                    What needs attention?
+                  </ShadcnFieldLabel>
+                  <ShadcnInput
+                    autoFocus
+                    id="reminder-title"
+                    defaultValue={reminder?.title}
+                    name="title"
+                    required
+                  />
+                </ShadcnField>
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                  <ShadcnField>
+                    <ShadcnFieldLabel htmlFor="reminder-deadline">Deadline</ShadcnFieldLabel>
+                    <ShadcnInput
+                      id="reminder-deadline"
+                      defaultValue={toDateTimeLocal(reminder?.dueAt, user.planningTimezone)}
+                      name="dueAt"
+                      type="datetime-local"
+                    />
+                  </ShadcnField>
+                  <ShadcnField>
+                    <ShadcnFieldLabel htmlFor="reminder-priority">Priority</ShadcnFieldLabel>
+                    <ShadcnNativeSelect
+                      id="reminder-priority"
+                      defaultValue={reminder?.priority ?? "medium"}
+                      name="priority"
+                    >
+                      <NativeSelectOption value="low">Low</NativeSelectOption>
+                      <NativeSelectOption value="medium">Medium</NativeSelectOption>
+                      <NativeSelectOption value="high">High</NativeSelectOption>
+                    </ShadcnNativeSelect>
+                  </ShadcnField>
+                </div>
+                <ShadcnField>
+                  <ShadcnFieldLabel htmlFor="reminder-notes">Notes</ShadcnFieldLabel>
+                  <ShadcnTextarea
+                    id="reminder-notes"
+                    defaultValue={reminder?.notes ?? ""}
+                    name="notes"
+                    rows={4}
+                  />
+                </ShadcnField>
+              </ShadcnFieldGroup>
+            </ResponsiveDialogBody>
+            <ResponsiveDialogFooter className="mt-5">
+              <ShadcnButton disabled={mutation.isPending} type="submit" variant="secondary">
+                {mutation.isPending ? "Saving…" : reminder ? "Save changes" : "Create reminder"}
+              </ShadcnButton>
+            </ResponsiveDialogFooter>
+          </FeedbackForm>
         </div>
-        <label className="field">
-          <span>Notes</span>
-          <textarea defaultValue={reminder?.notes ?? ""} name="notes" rows={4} />
-        </label>
-        <FormActions
-          close={close}
-          error={mutation.error}
-          pending={mutation.isPending}
-          submitLabel={reminder ? "Save changes" : "Create reminder"}
-        />
-      </form>
-    </Modal>
+      </ResponsiveDialogContent>
+    </ResponsiveDialog>
   );
 }
 
@@ -8333,7 +9209,6 @@ function EventInspector({
   user: User;
 }) {
   const queryClient = useQueryClient();
-  const sheetRef = useRef<HTMLDivElement>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [blocks, setBlocks] = useState(event.blocks);
   const [currentTime, setCurrentTime] = useState(() => new Date());
@@ -8364,7 +9239,8 @@ function EventInspector({
   const blockDestinations = calendars.filter(
     (record) => !sourceCalendarIds.has(record.id) && record.isWritable,
   );
-  const remove = useMutation({
+  const remove = useFeedbackMutation({
+    feedback: { action: "delete this event", safeToRetry: false },
     mutationFn: () => api.deleteEvent(event.id),
     onSuccess: async () => {
       await invalidateMaterial(queryClient);
@@ -8377,7 +9253,8 @@ function EventInspector({
       ...updatedBlocks,
     ]);
   };
-  const changeBlock = useMutation({
+  const changeBlock = useFeedbackMutation({
+    feedback: { action: "change this event’s availability", safeToRetry: true },
     mutationFn: async (input: {
       blocks: CalendarEvent["blocks"];
       calendarId: string;
@@ -8417,32 +9294,32 @@ function EventInspector({
     onError: () => invalidateMaterial(queryClient),
   });
   useEffect(() => {
-    const handleEscape = (keyboardEvent: KeyboardEvent) => {
-      if (keyboardEvent.key === "Escape") close();
-    };
-    window.addEventListener("keydown", handleEscape);
-    return () => window.removeEventListener("keydown", handleEscape);
-  }, [close]);
-  useEffect(() => {
     const timer = window.setInterval(() => setCurrentTime(new Date()), 60_000);
     return () => window.clearInterval(timer);
   }, []);
-  useDialogFocus(sheetRef);
   const content = (
     <>
       <header className="event-sheet__header">
         <div className="event-sheet__calendar">
           <i aria-hidden="true" style={{ background: calendar?.color ?? "#777ce3" }} />
           <span>{calendar?.name ?? "Calendar"}</span>
-          <Badge>{event.provider}</Badge>
+          <ShadcnBadge variant="secondary">{event.provider}</ShadcnBadge>
         </div>
-        <Button aria-label="Close event details" onClick={close} tone="ghost">
+        <ShadcnButton
+          aria-label="Close event details"
+          onClick={close}
+          size="icon"
+          type="button"
+          variant="ghost"
+        >
           <XIcon aria-hidden="true" className="size-[19px]" />
-        </Button>
+        </ShadcnButton>
       </header>
-      <div className="event-sheet__body">
+      <ResponsiveDialogBody className="event-sheet__body">
         <div className="event-sheet__title">
-          <h2 id="event-sheet-title">{event.title}</h2>
+          <h2 data-user-content id="event-sheet-title">
+            {event.title}
+          </h2>
           {presentation === "floating" ? (
             <div className="event-details-card__schedule">
               <span>
@@ -8565,11 +9442,7 @@ function EventInspector({
             </div>
           ) : null}
         </dl>
-        {changeBlock.isError ? (
-          <p className="form-error" role="alert">
-            {errorMessage(changeBlock.error)}
-          </p>
-        ) : null}
+        <MutationFeedback feedback={changeBlock.feedback} />
         <section className="event-sheet__notes" aria-labelledby="event-notes-title">
           <h3 id="event-notes-title">
             <FileTextIcon aria-hidden="true" className="size-4" /> Notes
@@ -8590,71 +9463,54 @@ function EventInspector({
               : "This event is stored in nohmi and available to authorized agents."}
           </span>
         </div>
-        {remove.isError ? (
-          <p className="form-error" role="alert">
-            {errorMessage(remove.error)}
-          </p>
-        ) : null}
-      </div>
-      <footer className="event-sheet__actions">
+        <MutationFeedback feedback={remove.feedback} />
+      </ResponsiveDialogBody>
+      <ResponsiveDialogFooter className="event-sheet__actions">
         {confirmDelete ? (
           <div className="event-sheet__confirm">
             <span>Delete this event everywhere?</span>
-            <Button onClick={() => setConfirmDelete(false)}>Keep Event</Button>
-            <Button disabled={remove.isPending} onClick={() => remove.mutate()} tone="danger">
-              {remove.isPending ? <Spinner label="Deleting" /> : "Delete Event"}
-            </Button>
+            <ShadcnButton onClick={() => setConfirmDelete(false)} type="button" variant="secondary">
+              Keep Event
+            </ShadcnButton>
+            <ShadcnButton
+              disabled={remove.isPending}
+              onClick={() => remove.mutate()}
+              type="button"
+              variant="destructive"
+            >
+              {remove.isPending ? <LoadingIndicator label="Deleting" /> : "Delete Event"}
+            </ShadcnButton>
           </div>
         ) : (
           <>
-            <Button
+            <ShadcnButton
               disabled={!calendar?.isWritable}
               onClick={() => setConfirmDelete(true)}
-              tone="danger"
+              type="button"
+              variant="destructive"
             >
               <TrashIcon aria-hidden="true" className="size-[15px]" /> Delete
-            </Button>
-            <Button disabled={!calendar?.isWritable} onClick={edit} tone="accent">
+            </ShadcnButton>
+            <ShadcnButton disabled={!calendar?.isWritable} onClick={edit} type="button">
               <EditIcon aria-hidden="true" className="size-[15px]" /> Edit Event
-            </Button>
+            </ShadcnButton>
           </>
         )}
-      </footer>
+      </ResponsiveDialogFooter>
     </>
   );
-  if (presentation === "floating") {
-    return (
-      <ShadcnCard
-        aria-labelledby="event-sheet-title"
-        className="calendar-floating-nav__composer is-calendar-colored event-details-card"
-        ref={sheetRef}
-        role="dialog"
-        style={{ "--calendar-color": calendar?.color ?? "#777ce3" } as CSSProperties}
-        tabIndex={-1}
-      >
-        {content}
-      </ShadcnCard>
-    );
-  }
+
   return (
-    <div className="event-sheet-backdrop">
-      <button
-        aria-label="Close event details"
-        className="event-sheet-dismiss"
-        onClick={close}
-        type="button"
-      />
-      <div
-        aria-labelledby="event-sheet-title"
-        aria-modal="true"
-        className="event-sheet"
-        ref={sheetRef}
-        role="dialog"
-        tabIndex={-1}
+    <ResponsiveDialog open onOpenChange={(open) => !open && close()}>
+      <ResponsiveDialogContent
+        className="event-details-dialog sm:max-w-lg"
+        showCloseButton={false}
+        aria-describedby={undefined}
       >
+        <ResponsiveDialogTitle className="sr-only">Event details</ResponsiveDialogTitle>
         {content}
-      </div>
-    </div>
+      </ResponsiveDialogContent>
+    </ResponsiveDialog>
   );
 }
 
@@ -8717,14 +9573,14 @@ function EventVisibilityList({
       <li>
         <ShadcnPopover onOpenChange={setOpen} open={open}>
           <ShadcnPopoverTrigger asChild>
-            <ShadcnButton
+            <ActionButton
               aria-label={`Add calendar to ${status}`}
               disabled={disabled || availableCalendars.length === 0}
               size="icon-xs"
               variant="outline"
             >
               <PlusIcon aria-hidden="true" />
-            </ShadcnButton>
+            </ActionButton>
           </ShadcnPopoverTrigger>
           <ShadcnPopoverContent align="start" className="event-visibility-popover">
             <ShadcnPopoverHeader>
@@ -8760,22 +9616,81 @@ function EventVisibilityList({
   );
 }
 
-function EventDialog({
+const editorInstances = new WeakMap<object, number>();
+let nextEditorInstance = 0;
+/** A stable key per editor request object, so each request mounts a fresh dialog. */
+export function editorInstanceKey(editor: object) {
+  let key = editorInstances.get(editor);
+  if (key === undefined) {
+    key = ++nextEditorInstance;
+    editorInstances.set(editor, key);
+  }
+  return key;
+}
+
+export function EventDialog({
   calendars,
   close,
   draft,
-  event,
+  event: opened,
+  onSaved,
   user,
 }: {
   calendars: Calendar[];
   close: () => void;
   draft?: EventDraft;
   event: CalendarEvent | undefined;
+  /** Receives the record the API confirmed for an edit, so the caller can return to it. */
+  onSaved?: (event: CalendarEvent) => void;
   user: User;
 }) {
   const queryClient = useQueryClient();
+  // The draft keeps the revision it opened with, so a change saved in another session is a
+  // conflict rather than something this save silently overwrites. Reload rebases it.
+  const [event, setEvent] = useState(opened);
+  const [revision, setRevision] = useState(0);
+  const [locked, setLocked] = useState(false);
+  const occurrence = useCalendarOccurrenceUpdate({
+    reload: (current) => {
+      setEvent(current);
+      setStartValue(toDateTimeLocal(current.startsAt, user.planningTimezone));
+      setEndValue(toDateTimeLocal(current.endsAt, user.planningTimezone));
+      setLocked(false);
+      setRevision((value) => value + 1);
+    },
+  });
+  const preferences = useWorkspacePreferences("calendar");
+  const defaultDuration =
+    preferences.data?.preferences.defaultEventDurationMinutes ??
+    getDefaultWorkspacePreferences("calendar").defaultEventDurationMinutes;
+  const defaultCalendarId = useDefaultCalendarId();
+  const [selectedCalendarId, setSelectedCalendarId] = useState<string | null>(null);
+  const [startValue, setStartValue] = useState(() =>
+    toDateTimeLocal(draft?.startsAt ?? event?.startsAt, user.planningTimezone, 1),
+  );
+  const defaultEnd = useCallback(
+    () =>
+      toDateTimeLocal(
+        new Date(
+          Date.parse(dateTimeLocalToIso(startValue, user.planningTimezone)) +
+            defaultDuration * 60_000,
+        ).toISOString(),
+        user.planningTimezone,
+      ),
+    [defaultDuration, startValue, user.planningTimezone],
+  );
+  const [endValue, setEndValue] = useState(() =>
+    draft?.endsAt || event?.endsAt
+      ? toDateTimeLocal(draft?.endsAt ?? event?.endsAt, user.planningTimezone)
+      : defaultEnd(),
+  );
+  const endEdited = useRef(false);
+  useEffect(() => {
+    if (!event && !draft && !endEdited.current && startValue) setEndValue(defaultEnd());
+  }, [defaultEnd, event, draft, startValue]);
   const writable = calendars.filter((calendar) => calendar.isWritable);
-  const mutation = useMutation({
+  const mutation = useFeedbackMutation({
+    feedback: { action: "save this event", form: true },
     mutationFn: (input: {
       allDay: boolean;
       calendarId: string;
@@ -8785,7 +9700,7 @@ function EventDialog({
       startsAt: string;
       timezone: string;
       title: string;
-    }) => (event ? api.updateEvent(event.id, input) : api.createEvent(input)),
+    }) => api.createEvent(input),
     onSuccess: async () => {
       await invalidateMaterial(queryClient);
       close();
@@ -8794,6 +9709,29 @@ function EventDialog({
   const submit = (formEvent: FormEvent<HTMLFormElement>) => {
     formEvent.preventDefault();
     const form = new FormData(formEvent.currentTarget);
+    if (event) {
+      void occurrence
+        .save(calendarOccurrenceTarget(event), event, {
+          title: String(form.get("title")),
+          location: nullable(form.get("location")),
+          notes: nullable(form.get("notes")),
+          timing: {
+            allDay: form.get("allDay") === "on",
+            startsAt: dateTimeLocalToIso(String(form.get("startsAt")), user.planningTimezone),
+            endsAt: dateTimeLocalToIso(String(form.get("endsAt")), user.planningTimezone),
+            timezone: user.planningTimezone,
+          },
+        })
+        .then((outcome) => {
+          if (!outcome) return;
+          const disposition = calendarDraftDisposition(outcome);
+          if (disposition === "locked") setLocked(true);
+          if (outcome.kind !== "saved") return;
+          onSaved?.(outcome.event);
+          close();
+        });
+      return;
+    }
     mutation.mutate({
       allDay: form.get("allDay") === "on",
       calendarId: String(form.get("calendarId")),
@@ -8811,75 +9749,97 @@ function EventDialog({
       eyebrow="Calendar"
       title={event ? "Refine event" : "Shape a block of time"}
     >
-      <form className="editor-form" onSubmit={submit}>
-        <Field autoFocus defaultValue={event?.title} label="Event" name="title" required />
-        <label className="field">
-          <span>Calendar</span>
-          <select
-            defaultValue={event?.calendarId ?? writable[0]?.id}
-            disabled={Boolean(event)}
-            name="calendarId"
-            required
-          >
-            {writable.map((calendar) => (
-              <option key={calendar.id} value={calendar.id}>
-                {calendar.name} · {calendar.provider}
-              </option>
-            ))}
-          </select>
-        </label>
-        <div className="form-grid">
-          <Field
-            defaultValue={toDateTimeLocal(
-              draft?.startsAt ?? event?.startsAt,
-              user.planningTimezone,
-              1,
-            )}
-            label="Starts"
-            name="startsAt"
-            type="datetime-local"
-            required
-          />
-          <Field
-            defaultValue={toDateTimeLocal(draft?.endsAt ?? event?.endsAt, user.planningTimezone, 2)}
-            label="Ends"
-            name="endsAt"
-            type="datetime-local"
-            required
-          />
-        </div>
-        <div className="form-grid">
-          <Field defaultValue={event?.location ?? ""} label="Location" name="location" />
-          <label className="check-field">
-            <input defaultChecked={event?.allDay} name="allDay" type="checkbox" /> All day
+      <FeedbackForm
+        key={revision}
+        feedback={event ? occurrence.feedback : mutation.feedback}
+        validate={(form) => {
+          const values = new FormData(form);
+          return String(values.get("endsAt")) <= String(values.get("startsAt"))
+            ? { endsAt: "End time must be after start time." }
+            : {};
+        }}
+        className="editor-form"
+        onSubmit={submit}
+      >
+        <ResponsiveDialogBody>
+          <Field autoFocus defaultValue={event?.title} label="Event" name="title" required />
+          <label className="field">
+            <span>Calendar</span>
+            <select
+              value={
+                event?.calendarId ??
+                selectedCalendarId ??
+                writable.find((calendar) => calendar.id === defaultCalendarId)?.id ??
+                writable[0]?.id ??
+                ""
+              }
+              onChange={(changeEvent) => setSelectedCalendarId(changeEvent.target.value)}
+              disabled={Boolean(event)}
+              name="calendarId"
+              required
+            >
+              {writable.map((calendar) => (
+                <option key={calendar.id} value={calendar.id}>
+                  {calendar.name} · {calendar.provider}
+                </option>
+              ))}
+            </select>
           </label>
-        </div>
-        <label className="field">
-          <span>Notes</span>
-          <textarea
-            aria-describedby="event-notes-help"
-            defaultValue={event?.notes ?? ""}
-            name="notes"
-            rows={5}
-          />
-          <small className="field-help" id="event-notes-help">
-            Markdown and safe HTML render in event details and stay intact when synced.
-          </small>
-        </label>
+          <div className="form-grid">
+            <Field
+              value={startValue}
+              onChange={(changeEvent) => setStartValue(changeEvent.target.value)}
+              label="Starts"
+              name="startsAt"
+              type="datetime-local"
+              required
+            />
+            <Field
+              value={endValue}
+              onChange={(changeEvent) => {
+                endEdited.current = true;
+                setEndValue(changeEvent.target.value);
+              }}
+              label="Ends"
+              name="endsAt"
+              type="datetime-local"
+              required
+            />
+          </div>
+          <div className="form-grid">
+            <Field defaultValue={event?.location ?? ""} label="Location" name="location" />
+            <label className="check-field">
+              <input defaultChecked={event?.allDay} name="allDay" type="checkbox" /> All day
+            </label>
+          </div>
+          <label className="field">
+            <span>Notes</span>
+            <textarea
+              aria-describedby="event-notes-help"
+              defaultValue={event?.notes ?? ""}
+              name="notes"
+              rows={5}
+            />
+            <small className="field-help" id="event-notes-help">
+              Markdown and safe HTML render in event details and stay intact when synced.
+            </small>
+          </label>
+        </ResponsiveDialogBody>
         <FormActions
           close={close}
-          error={mutation.error}
-          pending={mutation.isPending}
+          disabled={locked}
+          pending={mutation.isPending || occurrence.pending}
           submitLabel={event ? "Save changes" : "Create event"}
         />
-      </form>
+      </FeedbackForm>
     </Modal>
   );
 }
 
 function CalendarDialog({ close, user }: { close: () => void; user: User }) {
   const queryClient = useQueryClient();
-  const mutation = useMutation({
+  const mutation = useFeedbackMutation({
+    feedback: { action: "create this calendar", form: true },
     mutationFn: (form: FormData) =>
       api.createCalendar({
         color: String(form.get("color")),
@@ -8893,22 +9853,20 @@ function CalendarDialog({ close, user }: { close: () => void; user: User }) {
   });
   return (
     <Modal close={close} eyebrow="Local calendar" title="Create a new material">
-      <form
+      <FeedbackForm
+        feedback={mutation.feedback}
         className="editor-form"
         onSubmit={(event) => {
           event.preventDefault();
           mutation.mutate(new FormData(event.currentTarget));
         }}
       >
-        <Field autoFocus label="Calendar name" name="name" required />
-        <Field defaultValue="#7c8cff" label="Color" name="color" type="color" required />
-        <FormActions
-          close={close}
-          error={mutation.error}
-          pending={mutation.isPending}
-          submitLabel="Create calendar"
-        />
-      </form>
+        <ResponsiveDialogBody>
+          <Field autoFocus label="Calendar name" name="name" required />
+          <Field defaultValue="#7c8cff" label="Color" name="color" type="color" required />
+        </ResponsiveDialogBody>
+        <FormActions close={close} pending={mutation.isPending} submitLabel="Create calendar" />
+      </FeedbackForm>
     </Modal>
   );
 }
@@ -8924,76 +9882,40 @@ function Modal({
   eyebrow: string;
   title: string;
 }) {
-  const modalRef = useRef<HTMLElement>(null);
-  useEffect(() => {
-    const handleEscape = (event: KeyboardEvent) => {
-      if (event.key === "Escape") close();
-    };
-    window.addEventListener("keydown", handleEscape);
-    return () => window.removeEventListener("keydown", handleEscape);
-  }, [close]);
-  useDialogFocus(modalRef);
   return (
-    <div className="modal-backdrop">
-      <button aria-label="Close dialog" className="modal-dismiss" onClick={close} type="button" />
-      <section
-        aria-labelledby="modal-title"
-        aria-modal="true"
-        className="modal"
-        ref={modalRef}
-        role="dialog"
-        tabIndex={-1}
-      >
-        <header>
-          <div>
-            <p className="eyebrow">{eyebrow}</p>
-            <h2 id="modal-title">{title}</h2>
-          </div>
-          <Button aria-label="Close" onClick={close} tone="ghost">
-            <XIcon className="size-[19px]" />
-          </Button>
-        </header>
+    <ResponsiveDialog open onOpenChange={(open) => !open && close()}>
+      <ResponsiveDialogContent className="sm:max-w-lg" aria-describedby={undefined}>
+        <ResponsiveDialogHeader>
+          <p className="eyebrow">{eyebrow}</p>
+          <ResponsiveDialogTitle>{title}</ResponsiveDialogTitle>
+        </ResponsiveDialogHeader>
         {children}
-      </section>
-    </div>
+      </ResponsiveDialogContent>
+    </ResponsiveDialog>
   );
-}
-
-function useDialogFocus(container: { current: HTMLElement | null }) {
-  useEffect(() => {
-    const previouslyFocused = document.activeElement as HTMLElement;
-    const dialog = container.current as HTMLElement;
-    dialog.focus();
-    return () => previouslyFocused.focus();
-  }, [container]);
 }
 
 function FormActions({
   close,
-  error,
+  disabled = false,
   pending,
   submitLabel,
 }: {
   close: () => void;
-  error: unknown;
+  /** The draft is kept but cannot be sent as it is, for example after a conflict. */
+  disabled?: boolean;
   pending: boolean;
   submitLabel: string;
 }) {
-  useErrorNotification(error);
   return (
-    <>
-      {error && (
-        <p className="form-error" role="alert">
-          {errorMessage(error)}
-        </p>
-      )}
-      <div className="form-actions">
-        <Button onClick={close}>Cancel</Button>
-        <Button disabled={pending} tone="accent" type="submit">
-          {pending ? <Spinner label="Saving" /> : submitLabel}
-        </Button>
-      </div>
-    </>
+    <ResponsiveDialogFooter className="form-actions">
+      <ShadcnButton onClick={close} type="button" variant="secondary">
+        Cancel
+      </ShadcnButton>
+      <ShadcnButton disabled={pending || disabled} type="submit">
+        {pending ? <LoadingIndicator label="Saving" /> : submitLabel}
+      </ShadcnButton>
+    </ResponsiveDialogFooter>
   );
 }
 
@@ -9004,24 +9926,21 @@ function Field({
   const generatedId = useId();
   const fieldId = props.id ?? generatedId;
   return (
-    <Label className="field" htmlFor={fieldId}>
+    <ShadcnLabel className="field items-stretch font-normal leading-normal" htmlFor={fieldId}>
       <span>{label}</span>
-      <Input {...props} id={fieldId} />
-    </Label>
+      <ShadcnInput {...props} id={fieldId} />
+    </ShadcnLabel>
   );
 }
 
 export function FatalState({ error }: { error: unknown }) {
-  if (error instanceof TypeError) {
-    return <OfflineState />;
-  }
-  const status = error instanceof ApiClientError ? error.status : 500;
-  return (
-    <ErrorPage
-      kind={status === 403 ? "403" : status === 404 ? "404" : status === 503 ? "503" : "500"}
-    />
-  );
+  if (error instanceof TypeError) return <OfflineState development={false} />;
+  if (error instanceof ApiClientError && error.status === 403) return <ErrorPage kind="403" />;
+  if (error instanceof ApiClientError && error.status === 404) return <ErrorPage kind="404" />;
+  if (error instanceof ApiClientError && error.status === 503) return <ErrorPage kind="503" />;
+  return <ErrorPage kind="500" />;
 }
+
 export function initials(name: string) {
   return name
     .split(/\s+/)
@@ -9074,9 +9993,7 @@ export function dateTimeLocalToIso(value: string, timeZone: string): string {
   ).toISOString();
 }
 function formatTime(value: string, timeZone: string) {
-  return new Intl.DateTimeFormat("en", { hour: "numeric", minute: "2-digit", timeZone }).format(
-    new Date(value),
-  );
+  return formatTimelineClock(value, timeZone);
 }
 
 export function formatTimelineTimeRange(event: CalendarEvent, timeZone: string) {
@@ -9087,26 +10004,6 @@ export function formatTimelineTimeRange(event: CalendarEvent, timeZone: string) 
   }
   return `${start} ${formatTimeZoneName(new Date(event.startsAt), timeZone)}–${end} ${formatTimeZoneName(new Date(event.endsAt), timeZone)}`;
 }
-function formatWeatherCoordinates(coordinates: WeatherCoordinates) {
-  return `${coordinates.latitude.toFixed(4)}, ${coordinates.longitude.toFixed(4)}`;
-}
-
-function weatherMapEmbedUrl(coordinates: WeatherCoordinates) {
-  const latitudeSpan = 0.035;
-  const longitudeSpan = 0.05;
-  const parameters = new URLSearchParams({
-    bbox: [
-      coordinates.longitude - longitudeSpan,
-      coordinates.latitude - latitudeSpan,
-      coordinates.longitude + longitudeSpan,
-      coordinates.latitude + latitudeSpan,
-    ].join(","),
-    layer: "mapnik",
-    marker: `${coordinates.latitude},${coordinates.longitude}`,
-  });
-  return `https://www.openstreetmap.org/export/embed.html?${parameters.toString()}`;
-}
-
 export function weatherSkyPeriod(observedAt: string, timeZone: string) {
   const hour = Number(
     new Intl.DateTimeFormat("en", { hour: "numeric", hourCycle: "h23", timeZone }).format(
@@ -9153,7 +10050,6 @@ export function formatMinutes(value: number) {
 export function minuteToTime(value: number) {
   return `${String(Math.floor(value / 60)).padStart(2, "0")}:${String(value % 60).padStart(2, "0")}`;
 }
-const calendarWeekdayLabels = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
 function formatLocalDate(date: LocalDate, options: Intl.DateTimeFormatOptions): string {
   return new Intl.DateTimeFormat("en", { ...options, timeZone: "UTC" }).format(
@@ -9373,96 +10269,6 @@ function differenceInLocalDays(from: LocalDate, to: LocalDate): number {
     (Date.UTC(to.year, to.month - 1, to.day) - Date.UTC(from.year, from.month - 1, from.day)) /
       86_400_000,
   );
-}
-
-function localDateTimeAt(value: Date | string, timeZone: string) {
-  const values = Object.fromEntries(
-    new Intl.DateTimeFormat("en", {
-      day: "numeric",
-      hour: "numeric",
-      hourCycle: "h23",
-      minute: "numeric",
-      month: "numeric",
-      second: "numeric",
-      timeZone,
-      year: "numeric",
-    })
-      .formatToParts(new Date(value))
-      .map((part) => [part.type, part.value]),
-  );
-  return {
-    date: {
-      day: Number(values.day),
-      month: Number(values.month),
-      year: Number(values.year),
-    } satisfies LocalDate,
-    minute: Number(values.hour) * 60 + Number(values.minute) + Number(values.second) / 60,
-  };
-}
-
-function minuteToTimelinePixels(minute: number): number {
-  return (minute / 60) * calendarHourHeight;
-}
-
-export function positionTimelineEvents<T extends TimelinePositionable>(
-  events: T[],
-  day: LocalDate,
-  timeZone: string,
-): TimelineEventLayout<T>[] {
-  const intervals = events
-    .filter((event) => !event.allDay)
-    .map((event) => {
-      const start = localDateTimeAt(event.startsAt, timeZone);
-      const end = localDateTimeAt(event.endsAt, timeZone);
-      const startMinute = sameLocalDate(start.date, day) ? start.minute : 0;
-      const endMinute = sameLocalDate(end.date, day) ? end.minute : calendarMinutesPerDay;
-      const elapsedMinutes = Math.max(
-        15,
-        (new Date(event.endsAt).getTime() - new Date(event.startsAt).getTime()) / 60_000,
-      );
-      return {
-        endMinute: Math.min(
-          calendarMinutesPerDay,
-          Math.max(endMinute, startMinute + elapsedMinutes),
-        ),
-        event,
-        startMinute: Math.max(0, startMinute),
-      };
-    })
-    .sort(
-      (left, right) =>
-        left.startMinute - right.startMinute ||
-        left.endMinute - right.endMinute ||
-        left.event.id.localeCompare(right.event.id),
-    );
-  const layouts: TimelineEventLayout<T>[] = [];
-  let cluster: typeof intervals = [];
-  let clusterEnd = -Infinity;
-  const layoutCluster = () => {
-    const columnEnds: number[] = [];
-    for (const interval of cluster) {
-      const column = columnEnds.findIndex((endMinute) => endMinute <= interval.startMinute);
-      const resolvedColumn = column === -1 ? columnEnds.length : column;
-      columnEnds[resolvedColumn] = interval.endMinute;
-      layouts.push({ ...interval, column: resolvedColumn, columns: 0 });
-    }
-    const columns = columnEnds.length;
-    for (let index = layouts.length - cluster.length; index < layouts.length; index += 1) {
-      const layout = layouts[index];
-      if (layout) layouts[index] = { ...layout, columns };
-    }
-  };
-  for (const interval of intervals) {
-    if (cluster.length > 0 && interval.startMinute >= clusterEnd) {
-      layoutCluster();
-      cluster = [];
-      clusterEnd = -Infinity;
-    }
-    cluster.push(interval);
-    clusterEnd = Math.max(clusterEnd, interval.endMinute);
-  }
-  if (cluster.length > 0) layoutCluster();
-  return layouts;
 }
 
 function formatHour(hour: number): string {

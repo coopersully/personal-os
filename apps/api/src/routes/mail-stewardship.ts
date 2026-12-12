@@ -1,33 +1,41 @@
+import type { Database } from "@personal-os/database";
 import {
   answerMailQuestionInputSchema,
   createMailObligationInputSchema,
   createMailStewardshipFeedbackInputSchema,
   idSchema,
-  maintenanceRequestSchema,
+  mailMaintenanceRequestSchema,
   previewMailResponseBriefInputSchema,
   setMailDispositionInputSchema,
   updateMailObligationInputSchema,
 } from "@personal-os/domain";
 import type { Context, Hono } from "hono";
+import type { KnowledgeWorkflowMemory } from "../knowledge/workflow-memory.js";
 import type { MailMaintenanceService } from "../mail-maintenance-service.js";
 import type { MailStewardshipService } from "../mail-stewardship-service.js";
 import type { AppEnv, Principal } from "../types.js";
-import { parseBody, parseOptionalBody, requireFeatureAccess, requireHuman } from "./support.js";
+import { requireWorkspaceExecutionRoute } from "../workspace-execution.js";
+import { parseBody, parseOptionalBody, requireFeatureAccess } from "./support.js";
 
 type MutationContext = { principal: Principal; requestId: string };
 type MailStewardshipRouteOptions = {
   app: Hono<AppEnv>;
+  db?: Database;
   maintenance: MailMaintenanceService;
   mutationContext: (context: Context<AppEnv>) => MutationContext;
   stewardship: MailStewardshipService;
+  /** Loads Mail memory into maintenance responses; absent, the section reads as null. */
+  workflowMemory?: KnowledgeWorkflowMemory;
 };
 
 /** Register Mail's server-owned stewardship intents and surgical operations. */
 export function registerMailStewardshipRoutes({
   app,
   maintenance,
+  db,
   mutationContext,
   stewardship,
+  workflowMemory,
 }: MailStewardshipRouteOptions) {
   const requireMailAccess = requireFeatureAccess("mail");
   app.use("/v1/mail/status", requireMailAccess);
@@ -41,23 +49,37 @@ export function registerMailStewardshipRoutes({
   app.use("/v1/mail/obligations/*", requireMailAccess);
   app.use("/v1/mail/questions/*", requireMailAccess);
   app.use("/v1/mail/feedback", requireMailAccess);
-  app.use("/v1/mail/threads/*/disposition", requireHuman);
-  app.use("/v1/mail/threads/*/obligations", requireHuman);
-  app.use("/v1/mail/obligations/*", requireHuman);
-  app.use("/v1/mail/questions/*", requireHuman);
-  app.use("/v1/mail/feedback", requireHuman);
+  app.use("/v1/mail/threads/*/disposition", requireWorkspaceExecutionRoute(db, "mail"));
+  app.use("/v1/mail/threads/*/obligations", requireWorkspaceExecutionRoute(db, "mail"));
+  app.use("/v1/mail/obligations/*", requireWorkspaceExecutionRoute(db, "mail"));
+  app.use("/v1/mail/questions/*", (context, next) =>
+    context.req.method === "GET"
+      ? next()
+      : requireWorkspaceExecutionRoute(db, "mail")(context, next),
+  );
+  app.use("/v1/mail/feedback", requireWorkspaceExecutionRoute(db, "mail"));
 
   app.get("/v1/mail/status", async (context) =>
     context.json({ status: await stewardship.getStatus(context.get("principal").userId) }),
   );
-  app.post("/v1/mail/maintenance", async (context) =>
-    context.json(
-      await maintenance.maintain(
-        context.get("principal").userId,
-        await parseOptionalBody(context, maintenanceRequestSchema),
-      ),
-    ),
-  );
+  // Mail has no start/resume split: every request begins or resumes one turn, so every
+  // response carries the memory section.
+  app.post("/v1/mail/maintenance", async (context) => {
+    const principal = context.get("principal");
+    const result = await maintenance.maintain(
+      principal.userId,
+      await parseOptionalBody(context, mailMaintenanceRequestSchema),
+      principal,
+    );
+    const memory =
+      (await workflowMemory?.(principal, "mail", {
+        requestId: context.get("requestId"),
+        method: context.req.method,
+        path: context.req.path,
+        status: 200,
+      })) ?? null;
+    return context.json({ ...result, memory });
+  });
   app.get("/v1/mail/maintenance/:id", async (context) =>
     context.json({
       run: await maintenance.getRun(
@@ -121,6 +143,14 @@ export function registerMailStewardshipRoutes({
         idSchema.parse(context.req.param("id")),
         await parseBody(context, updateMailObligationInputSchema),
         mutationContext(context),
+      ),
+    }),
+  );
+  app.get("/v1/mail/questions/:id", async (context) =>
+    context.json({
+      question: await stewardship.getQuestion(
+        context.get("principal").userId,
+        idSchema.parse(context.req.param("id")),
       ),
     }),
   );

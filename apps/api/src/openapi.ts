@@ -1,8 +1,81 @@
-import { taskWorkspacePageSchema } from "@personal-os/domain";
+import {
+  agentAccountLinkSchema,
+  agentAccountRegistrationSchema,
+  agentAccountSchema,
+  agentAccountUpdateSchema,
+  applyFinanceBudgetStartInputSchema,
+  approveFinanceReviewBatchInputSchema,
+  automationHostScheduleSchema,
+  confirmFinanceOpeningStatementInputSchema,
+  createManagedMailListSchema,
+  executeFinanceReviewBatchInputSchema,
+  financeAttentionSnapshotSchema,
+  financeBudgetRolloverResponseSchema,
+  financeBudgetStartPolicySchema,
+  financeBudgetStartPreviewSchema,
+  financeConversationAgentCardInputSchema,
+  financeConversationHistoryPageSchema,
+  financeConversationMessageSchema,
+  financeDecisionDeclineSchema,
+  financeEvidenceRefreshSchema,
+  financeGlanceResponseSchema,
+  financeMaintenanceInputSchema,
+  financeMaintenancePayloadSchema,
+  financeOpeningPositionSchema,
+  financeOpeningStatementSchema,
+  financeReviewBacklogAssessmentSchema,
+  financeReviewBacklogPageSchema,
+  financeReviewBatchContinuationSchema,
+  financeReviewBatchRunSchema,
+  financeReviewBatchUndoSchema,
+  financeToolResultSchema,
+  idSchema,
+  loadManagedMailHostSchema,
+  mailInboxStatusSchema,
+  mailMaintenanceRequestSchema,
+  maintenanceRunStatusSchema,
+  managedMailCalibrationCandidateSchema,
+  managedMailDecisionSchema,
+  managedMailListSchema,
+  managedMailProfileSchema,
+  managedMailStateSchema,
+  morningTimeSchema,
+  prepareFinanceEvidenceRefreshInputSchema,
+  previewFinanceBudgetStartInputSchema,
+  previewFinanceReviewBatchInputSchema,
+  previewFinanceReviewBatchUndoInputSchema,
+  publishMailStatusSchema,
+  registerManagedMailHostSchema,
+  resetFinanceNotificationPreferencesSchema,
+  ritualActionInputSchema,
+  ritualDefinitionInputSchema,
+  ritualResponseInputSchema,
+  sendManagedMailDecisionSchema,
+  specialistPromptSchema,
+  specialistResultSchema,
+  taskWorkspacePageSchema,
+  textingRoutineRegistrationSchema,
+  todayGlanceSchema,
+  todayPreferenceSchema,
+  todayPublicationSchema,
+  updateManagedMailDecisionSchema,
+  updateManagedMailListSchema,
+  updateManagedMailProfileSchema,
+  updateWorkspaceSettingsSchema,
+  upsertManagedMailDecisionSchema,
+  weeklyPreferenceSchema,
+  workspaceSettingsSchema,
+} from "@personal-os/domain";
 import { z } from "zod";
 
 export function createOpenApiDocument(apiBaseUrl: string) {
   const security = [{ bearerAuth: [] }, { cookieAuth: [] }, { sessionAuth: [] }];
+  const specialistWorkspaceParameter = {
+    in: "path",
+    name: "workspace",
+    required: true,
+    schema: { type: "string", enum: ["tasks", "calendar", "mail", "finances"] },
+  };
   const taskReadScope = ["tasks:read"];
   const taskWriteScope = ["tasks:write"];
   const taskIdParameter = {
@@ -36,145 +109,221 @@ export function createOpenApiDocument(apiBaseUrl: string) {
     responses: { [status]: { description } },
     "x-required-scopes": taskWriteScope,
   });
+  const workspaceOperation = (
+    description: string,
+    response: string,
+    scopes: string[],
+    input?: string,
+    status = 200,
+    id = false,
+  ) => ({
+    description,
+    security,
+    "x-required-scopes": scopes,
+    ...(id ? { parameters: [taskIdParameter] } : {}),
+    ...(input ? { requestBody: jsonRequest(input) } : {}),
+    responses: {
+      [status]: {
+        description,
+        content: { "application/json": { schema: { $ref: `#/components/schemas/${response}` } } },
+      },
+      403: { description: "Authorization unavailable" },
+      409: {
+        description: "Current evidence or intent changed; inspect saved state before retrying",
+      },
+    },
+  });
+  const financeMaintenanceResultSchema = z.toJSONSchema(financeToolResultSchema, { io: "input" });
   return {
     components: {
       schemas: {
+        TodayGlanceResponse: z.toJSONSchema(z.object({ glance: todayGlanceSchema })),
+        MailMaintenanceRequest: z.toJSONSchema(mailMaintenanceRequestSchema, { io: "input" }),
+        MailStatusHistory: z.toJSONSchema(
+          z.object({ statuses: z.array(mailInboxStatusSchema), nextBefore: z.string().nullable() }),
+        ),
+        MailPublishedStatus: z.toJSONSchema(z.object({ status: mailInboxStatusSchema })),
+        PublishMailStatus: z.toJSONSchema(publishMailStatusSchema),
+        ManagedMailState: z.toJSONSchema(managedMailStateSchema, { io: "input" }),
+        ManagedMailProfile: z.toJSONSchema(z.object({ profile: managedMailProfileSchema }), {
+          io: "input",
+        }),
+        ManagedMailList: z.toJSONSchema(z.object({ list: managedMailListSchema }), { io: "input" }),
+        ManagedMailCalibration: z.toJSONSchema(
+          z.object({ candidates: z.array(managedMailCalibrationCandidateSchema) }),
+        ),
+        ManagedMailDecision: z.toJSONSchema(z.object({ decision: managedMailDecisionSchema }), {
+          io: "input",
+        }),
+        ManagedMailDecisionLookup: z.toJSONSchema(
+          z.object({ decision: managedMailDecisionSchema.nullable() }),
+          { io: "input" },
+        ),
+        ManagedMailSetup: z.toJSONSchema(
+          z.object({ bootstrap: z.string(), schedules: z.array(automationHostScheduleSchema) }),
+          { io: "input" },
+        ),
+        CancelManagedMailHost: z.toJSONSchema(z.object({ expectedVersion: z.int().positive() })),
+        CancelledManagedMailHost: z.toJSONSchema(
+          z.object({ schedule: automationHostScheduleSchema, retiredRunId: idSchema.nullable() }),
+          { io: "input" },
+        ),
+        ManagedMailHost: z.toJSONSchema(
+          z.object({ bootstrap: z.string(), schedule: automationHostScheduleSchema }),
+          { io: "input" },
+        ),
+        ManagedMailInstructions: z.toJSONSchema(
+          z.object({
+            instructions: z.string(),
+            version: z.int(),
+            schedule: automationHostScheduleSchema,
+          }),
+          { io: "input" },
+        ),
+        MailChatPage: z.toJSONSchema(
+          z.object({
+            upkeepConnected: z.boolean(),
+            ready: z.literal(true),
+            local: z.literal(false),
+            thinking: z.literal(false),
+            queued: z.int(),
+            before: idSchema.nullable(),
+            messages: z.array(
+              z.object({
+                id: idSchema,
+                text: z.string(),
+                direction: z.enum(["outbound", "inbound"]),
+              }),
+            ),
+          }),
+        ),
+        MailChatInput: z.toJSONSchema(
+          z.object({ id: idSchema, text: z.string().min(1).max(1600) }),
+        ),
+        MailChatReceipt: z.toJSONSchema(z.object({ id: idSchema })),
+        MailChatTurn: z.toJSONSchema(
+          z.object({
+            scheduleId: idSchema,
+            expectedVersion: z.int().positive(),
+            waitSeconds: z.int().min(0).max(10).optional(),
+            reply: z
+              .object({
+                deliveryId: idSchema,
+                messageId: idSchema,
+                text: z.string().min(1).max(4000),
+              })
+              .optional(),
+          }),
+        ),
+        MailChatPending: z.toJSONSchema(
+          z.object({
+            recent: z
+              .array(z.object({ id: idSchema, text: z.string(), replyTo: idSchema.nullable() }))
+              .optional(),
+            pending: z.array(z.object({ id: idSchema, text: z.string(), deliveryId: idSchema })),
+          }),
+        ),
+        ManagedMailLink: z.toJSONSchema(z.object({ messageId: idSchema })),
+        ManagedMailRead: z.toJSONSchema(
+          z.object({
+            read: z.boolean().optional(),
+            expectedUpdatedAt: z.iso.datetime().optional(),
+          }),
+        ),
+        RegisterManagedMailHost: z.toJSONSchema(registerManagedMailHostSchema, { io: "input" }),
+        LoadManagedMailHost: z.toJSONSchema(loadManagedMailHostSchema, { io: "input" }),
+        CreateManagedMailList: z.toJSONSchema(createManagedMailListSchema, { io: "input" }),
+        UpdateManagedMailList: z.toJSONSchema(updateManagedMailListSchema, { io: "input" }),
+        UpdateManagedMailProfile: z.toJSONSchema(updateManagedMailProfileSchema, { io: "input" }),
+        UpsertManagedMailDecision: z.toJSONSchema(upsertManagedMailDecisionSchema, { io: "input" }),
+        UpdateManagedMailDecision: z.toJSONSchema(updateManagedMailDecisionSchema, { io: "input" }),
+        SendManagedMailDecision: z.toJSONSchema(sendManagedMailDecisionSchema, { io: "input" }),
+        MorningTime: z.toJSONSchema(morningTimeSchema, { io: "input" }),
+        TodayPreference: z.toJSONSchema(todayPreferenceSchema.or(weeklyPreferenceSchema), {
+          io: "input",
+        }),
+        TodayPublication: z.toJSONSchema(todayPublicationSchema, { io: "input" }),
+        SpecialistPrompt: z.toJSONSchema(specialistPromptSchema, { io: "input" }),
+        SpecialistResult: z.toJSONSchema(specialistResultSchema, { io: "input" }),
+        FinanceAttention: z.toJSONSchema(financeAttentionSnapshotSchema, { io: "input" }),
+        FinanceGlance: z.toJSONSchema(financeGlanceResponseSchema, { io: "input" }),
+        FinanceBudgetStart: z.toJSONSchema(financeBudgetStartPolicySchema.nullable(), {
+          io: "input",
+        }),
+        FinanceBudgetStartPreview: z.toJSONSchema(financeBudgetStartPreviewSchema, { io: "input" }),
+        PreviewFinanceBudgetStart: z.toJSONSchema(previewFinanceBudgetStartInputSchema, {
+          io: "input",
+        }),
+        ApplyFinanceBudgetStart: z.toJSONSchema(applyFinanceBudgetStartInputSchema, {
+          io: "input",
+        }),
+        FinanceOpeningPosition: z.toJSONSchema(financeOpeningPositionSchema, { io: "input" }),
+        FinanceBudgetRollover: z.toJSONSchema(financeBudgetRolloverResponseSchema, {
+          io: "input",
+        }),
+        ConfirmFinanceOpeningStatement: z.toJSONSchema(confirmFinanceOpeningStatementInputSchema, {
+          io: "input",
+        }),
+        FinanceOpeningStatement: z.toJSONSchema(financeOpeningStatementSchema, { io: "input" }),
+        PrepareFinanceEvidenceRefresh: z.toJSONSchema(prepareFinanceEvidenceRefreshInputSchema, {
+          io: "input",
+        }),
+        FinanceEvidenceRefresh: z.toJSONSchema(financeEvidenceRefreshSchema, { io: "input" }),
+        PreviewFinanceBatchUndo: z.toJSONSchema(previewFinanceReviewBatchUndoInputSchema, {
+          io: "input",
+        }),
+        FinanceBatchUndo: z.toJSONSchema(financeReviewBatchUndoSchema, { io: "input" }),
+        ApproveFinanceBatch: z.toJSONSchema(approveFinanceReviewBatchInputSchema, { io: "input" }),
+        FinanceBatchContinuation: z.toJSONSchema(financeReviewBatchContinuationSchema.nullable(), {
+          io: "input",
+        }),
+        FinanceDecisionDecline: z.toJSONSchema(financeDecisionDeclineSchema, { io: "input" }),
+        FinanceAgentCardInput: z.toJSONSchema(financeConversationAgentCardInputSchema, {
+          io: "input",
+        }),
+        FinanceAgentCardResult: z.toJSONSchema(
+          z.object({ message: financeConversationMessageSchema }),
+          { io: "input" },
+        ),
+        FinanceChatHistory: z.toJSONSchema(financeConversationHistoryPageSchema, { io: "input" }),
+
+        FinanceReviewBacklog: z.toJSONSchema(financeReviewBacklogAssessmentSchema, { io: "input" }),
+        FinanceReviewBacklogPage: z.toJSONSchema(financeReviewBacklogPageSchema, { io: "input" }),
+        FinanceReviewBatch: z.toJSONSchema(financeReviewBatchRunSchema, { io: "input" }),
+        PreviewFinanceReviewBatch: z.toJSONSchema(previewFinanceReviewBatchInputSchema, {
+          io: "input",
+        }),
+        ExecuteFinanceReviewBatch: z.toJSONSchema(executeFinanceReviewBatchInputSchema, {
+          io: "input",
+        }),
+
+        AgentAccount: z.toJSONSchema(agentAccountSchema),
+        AgentAccountRegistration: z.toJSONSchema(agentAccountRegistrationSchema),
+        AgentAccountUpdate: z.toJSONSchema(agentAccountUpdateSchema),
+        AgentAccountLink: z.toJSONSchema(agentAccountLinkSchema),
+        RitualDefinitionInput: z.toJSONSchema(ritualDefinitionInputSchema, { io: "input" }),
+        RitualResponseInput: z.toJSONSchema(ritualResponseInputSchema, { io: "input" }),
+        RitualActionInput: z.toJSONSchema(ritualActionInputSchema, { io: "input" }),
         TaskWorkspacePage: z.toJSONSchema(taskWorkspacePageSchema, { io: "input" }),
-        FinanceMaintenanceRequest: {
+        FinanceMaintenanceHistoryPage: {
           properties: {
-            scope: { $ref: "#/components/schemas/MaintenanceScope" },
+            items: {
+              items: { $ref: "#/components/schemas/FinanceMaintenancePayload" },
+              type: "array",
+            },
+            nextCursor: z.toJSONSchema(idSchema.nullable(), { io: "input" }),
           },
+          required: ["items", "nextCursor"],
           type: "object",
         },
+        FinanceMaintenanceInput: z.toJSONSchema(financeMaintenanceInputSchema, { io: "input" }),
+        FinanceMaintenancePayload: z.toJSONSchema(financeMaintenancePayloadSchema, { io: "input" }),
         FinanceMaintenanceResult: {
+          ...financeMaintenanceResultSchema,
           properties: {
-            applied: {
-              properties: {
-                categorizations: { minimum: 0, type: "integer" },
-                transfers: { minimum: 0, type: "integer" },
-              },
-              required: ["categorizations", "transfers"],
-              type: "object",
-            },
-            asOf: { format: "date-time", type: "string" },
-            health: {
-              properties: {
-                applicability: { enum: ["not_run", "applied", "skipped_scoped"], type: "string" },
-                confidence: {
-                  enum: ["insufficient", "provisional", "reliable"],
-                  type: "string",
-                },
-                refreshed: { type: "boolean" },
-              },
-              required: ["applicability", "confidence", "refreshed"],
-              type: "object",
-            },
-            questions: {
-              properties: {
-                created: { minimum: 0, type: "integer" },
-                total: { minimum: 0, type: "integer" },
-              },
-              required: ["created", "total"],
-              type: "object",
-            },
-            verification: {
-              properties: {
-                duplicateActions: { minimum: 0, type: "integer" },
-                freshness: {
-                  enum: ["current", "stale", "partial", "unavailable"],
-                  type: "string",
-                },
-                state: {
-                  enum: ["clean", "needs_work", "needs_input", "blocked"],
-                  type: "string",
-                },
-              },
-              required: ["duplicateActions", "freshness", "state"],
-              type: "object",
-            },
+            ...financeMaintenanceResultSchema.properties,
+            data: { $ref: "#/components/schemas/FinanceMaintenancePayload" },
           },
-          required: ["applied", "asOf", "health", "questions", "verification"],
-          type: "object",
-        },
-        FinanceMaintenanceRunResponse: {
-          properties: { run: { $ref: "#/components/schemas/MaintenanceRun" } },
-          required: ["run"],
-          type: "object",
-        },
-        MaintenanceFailureResult: {
-          properties: {
-            code: { type: "string" },
-            message: { type: "string" },
-          },
-          required: ["code", "message"],
-          type: "object",
-        },
-        MaintenanceRun: {
-          properties: {
-            id: { format: "uuid", type: "string" },
-            rulebookVersion: { type: "string" },
-            scope: { $ref: "#/components/schemas/MaintenanceScope" },
-            settledResult: {
-              anyOf: [
-                { $ref: "#/components/schemas/FinanceMaintenanceResult" },
-                { $ref: "#/components/schemas/MaintenanceFailureResult" },
-                { type: "null" },
-              ],
-            },
-            status: {
-              enum: [
-                "queued",
-                "running",
-                "completed",
-                "completed_with_questions",
-                "awaiting_approval",
-                "blocked",
-                "failed_recoverable",
-                "failed_terminal",
-              ],
-              type: "string",
-            },
-          },
-          required: ["id", "rulebookVersion", "scope", "settledResult", "status"],
-          type: "object",
-        },
-        MaintenanceScope: {
-          discriminator: {
-            mapping: {
-              all_outstanding: "#/components/schemas/MaintenanceScopeAllOutstanding",
-              target: "#/components/schemas/MaintenanceScopeTarget",
-              window: "#/components/schemas/MaintenanceScopeWindow",
-            },
-            propertyName: "type",
-          },
-          oneOf: [
-            { $ref: "#/components/schemas/MaintenanceScopeAllOutstanding" },
-            { $ref: "#/components/schemas/MaintenanceScopeWindow" },
-            { $ref: "#/components/schemas/MaintenanceScopeTarget" },
-          ],
-        },
-        MaintenanceScopeAllOutstanding: {
-          properties: { type: { const: "all_outstanding" } },
-          required: ["type"],
-          type: "object",
-        },
-        MaintenanceScopeTarget: {
-          properties: {
-            entityType: { type: "string" },
-            id: { format: "uuid", type: "string" },
-            type: { const: "target" },
-          },
-          required: ["type", "entityType", "id"],
-          type: "object",
-        },
-        MaintenanceScopeWindow: {
-          properties: {
-            end: { format: "date", type: "string" },
-            start: { format: "date", type: "string" },
-            type: { const: "window" },
-          },
-          required: ["type", "start", "end"],
-          type: "object",
         },
         TaskListArchiveInput: {
           additionalProperties: false,
@@ -365,8 +514,539 @@ export function createOpenApiDocument(apiBaseUrl: string) {
     },
     openapi: "3.1.0",
     paths: {
+      "/v1/finances/attention": {
+        get: workspaceOperation(
+          "Canonical maintained-period attention and readiness",
+          "FinanceAttention",
+          ["finances:read"],
+        ),
+      },
+      "/v1/finances/glance": {
+        get: workspaceOperation(
+          "One Finances verdict for widgets and Siri, served with Cache-Control: no-store: okay, heads up, can't tell or not set up, with one plain reason and no account numbers or charge list. Each read also records the verdict, storing the previous state when it changes",
+          "FinanceGlance",
+          ["finances:read"],
+        ),
+      },
+      "/v1/finances/budget-start": {
+        get: workspaceOperation("Approved first maintained month or null", "FinanceBudgetStart", [
+          "finances:read",
+        ]),
+      },
+      "/v1/finances/budget-start/previews": {
+        post: workspaceOperation(
+          "Exact before/after visibility preview without financial effects",
+          "FinanceBudgetStartPreview",
+          ["finances:read", "finances:write"],
+          "PreviewFinanceBudgetStart",
+          201,
+        ),
+      },
+      "/v1/finances/budget-start/previews/{id}": {
+        get: workspaceOperation(
+          "Owner or originating agent preview",
+          "FinanceBudgetStartPreview",
+          ["finances:read"],
+          undefined,
+          200,
+          true,
+        ),
+      },
+      "/v1/finances/budget-start/approve": {
+        post: workspaceOperation(
+          "Authenticated owner approval only; no agent self-approval",
+          "FinanceBudgetStart",
+          ["finances:write"],
+          "ApplyFinanceBudgetStart",
+        ),
+      },
+      "/v1/finances/budget-start/previews/{id}/decline": {
+        post: workspaceOperation(
+          "Authenticated owner decline only; the preview can no longer be approved",
+          "FinanceDecisionDecline",
+          ["finances:read", "finances:write"],
+          undefined,
+          200,
+          true,
+        ),
+      },
+      "/v1/finances/budget/rollover": {
+        get: {
+          ...workspaceOperation(
+            "A closed month by the owner's rollover settings: each line's carry, overrun coverage in give-way order, uncovered overrun (never borrowed from next month), the leftover destination and what carried into this month",
+            "FinanceBudgetRollover",
+            ["finances:read"],
+          ),
+          parameters: [queryParameter("month", { type: "string", pattern: "^[0-9]{4}-[0-9]{2}$" })],
+        },
+      },
+      "/v1/finances/opening-position": {
+        get: {
+          ...workspaceOperation(
+            "Qualified opening balances and exact missing evidence",
+            "FinanceOpeningPosition",
+            ["finances:read"],
+          ),
+          parameters: [
+            {
+              ...queryParameter("month", { type: "string", pattern: "^[0-9]{4}-[0-9]{2}$" }),
+              required: true,
+            },
+          ],
+        },
+      },
+      "/v1/finances/opening-statements": {
+        post: workspaceOperation(
+          "Owner confirms explicit opening evidence; never rewrites current balance",
+          "FinanceOpeningStatement",
+          ["finances:write"],
+          "ConfirmFinanceOpeningStatement",
+          201,
+        ),
+      },
+      "/v1/finances/evidence-refresh": {
+        post: workspaceOperation(
+          "Persist exact-source refresh through existing provider scheduler",
+          "FinanceEvidenceRefresh",
+          ["finances:read", "finances:write", "finances:maintain"],
+          "PrepareFinanceEvidenceRefresh",
+          202,
+        ),
+      },
+      "/v1/finances/evidence-refresh/{id}": {
+        get: workspaceOperation(
+          "Timestamped refresh receipt; freshness is separate from coverage",
+          "FinanceEvidenceRefresh",
+          ["finances:read"],
+          undefined,
+          200,
+          true,
+        ),
+      },
+      "/v1/finances/review-batch-corrections": {
+        post: workspaceOperation(
+          "Exact revision-safe compensating preview",
+          "FinanceBatchUndo",
+          ["finances:read", "finances:write"],
+          "PreviewFinanceBatchUndo",
+          201,
+        ),
+      },
+      "/v1/finances/review-batch-corrections/{id}": {
+        get: workspaceOperation(
+          "Saved correction outcomes",
+          "FinanceBatchUndo",
+          ["finances:read"],
+          undefined,
+          200,
+          true,
+        ),
+      },
+      "/v1/finances/review-batch-corrections/{id}/execute": {
+        post: workspaceOperation(
+          "Owner execution, or the agent whose own authority applied every targeted effect",
+          "FinanceBatchUndo",
+          ["finances:read", "finances:write"],
+          "ExecuteFinanceReviewBatch",
+          200,
+          true,
+        ),
+      },
+      "/v1/finances/review-batch-corrections/{id}/decline": {
+        post: workspaceOperation(
+          "Authenticated owner decline only; the correction can no longer be applied",
+          "FinanceDecisionDecline",
+          ["finances:read", "finances:write"],
+          undefined,
+          200,
+          true,
+        ),
+      },
+      "/v1/finances/review-batches/{id}/decline": {
+        post: workspaceOperation(
+          "Authenticated owner decline of an unapproved batch; approved batches are cancelled instead",
+          "FinanceDecisionDecline",
+          ["finances:read", "finances:write"],
+          undefined,
+          200,
+          true,
+        ),
+      },
+      "/v1/finances/review-batches/{id}/approval": {
+        get: workspaceOperation(
+          "Durable exact-batch continuation state or null",
+          "FinanceBatchContinuation",
+          ["finances:read"],
+          undefined,
+          200,
+          true,
+        ),
+        post: workspaceOperation(
+          "Owner-only bounded one-batch approval; accepted is not executed",
+          "FinanceBatchContinuation",
+          ["finances:read", "finances:write"],
+          "ApproveFinanceBatch",
+          202,
+          true,
+        ),
+      },
+      "/v1/finances/review-batches/{id}/approval/cancel": {
+        post: workspaceOperation(
+          "Owner cancellation stops uncommitted work; applied effects remain",
+          "FinanceBatchContinuation",
+          ["finances:write"],
+          undefined,
+          200,
+          true,
+        ),
+      },
+      "/v1/finances/conversation/agent/messages": {
+        get: {
+          ...workspaceOperation(
+            "Bounded shared chat history for an authorized agent; no read acknowledgment",
+            "FinanceChatHistory",
+            ["finances:read"],
+          ),
+          parameters: [
+            queryParameter("after", { type: "string" }),
+            queryParameter("before", { type: "string" }),
+            queryParameter("latest", { type: "string", enum: ["true"] }),
+            queryParameter("limit", { type: "integer", minimum: 1, maximum: 100 }),
+          ],
+        },
+      },
+      "/v1/finances/conversation/agent/cards": {
+        post: workspaceOperation(
+          "Attributed linked annotation; never a human message or financial authorization",
+          "FinanceAgentCardResult",
+          ["finances:read", "finances:write", "finances:maintain"],
+          "FinanceAgentCardInput",
+          201,
+        ),
+      },
+
+      "/v1/finances/review-backlog": {
+        get: {
+          security,
+          "x-required-scopes": ["finances:read"],
+          responses: {
+            200: {
+              description: "Complete historical assessment; flags and cases counted separately",
+              content: {
+                "application/json": {
+                  schema: { $ref: "#/components/schemas/FinanceReviewBacklog" },
+                },
+              },
+            },
+          },
+        },
+      },
+      "/v1/finances/review-backlog/items": {
+        get: {
+          security,
+          "x-required-scopes": ["finances:read"],
+          parameters: [
+            ...paginationParameters,
+            queryParameter("group", {
+              type: "string",
+              enum: [
+                "roundups",
+                "internal_movements",
+                "card_payments",
+                "ambiguous_payments",
+                "other_categorization",
+              ],
+            }),
+          ],
+          responses: {
+            200: {
+              description: "Snapshot-bound evidence page",
+              content: {
+                "application/json": {
+                  schema: { $ref: "#/components/schemas/FinanceReviewBacklogPage" },
+                },
+              },
+            },
+            409: { description: "Evidence changed; restart pagination" },
+          },
+        },
+      },
+      "/v1/finances/review-batches": {
+        get: {
+          security,
+          "x-required-scopes": ["finances:read"],
+          parameters: [queryParameter("limit", { type: "integer", minimum: 1, maximum: 50 })],
+          responses: {
+            200: {
+              description: "Recent batches visible to this owner or originating agent",
+              content: {
+                "application/json": {
+                  schema: {
+                    type: "array",
+                    items: { $ref: "#/components/schemas/FinanceReviewBatch" },
+                  },
+                },
+              },
+            },
+          },
+        },
+        post: {
+          security,
+          "x-required-scopes": ["finances:read", "finances:write"],
+          requestBody: jsonRequest("PreviewFinanceReviewBatch"),
+          responses: {
+            201: {
+              description: "Durably saved exact manifest, without applying its decisions",
+              content: {
+                "application/json": { schema: { $ref: "#/components/schemas/FinanceReviewBatch" } },
+              },
+            },
+            409: { description: "Stale evidence or reused key with another manifest" },
+          },
+        },
+      },
+      "/v1/finances/review-batches/{id}": {
+        get: {
+          security,
+          "x-required-scopes": ["finances:read"],
+          parameters: [taskIdParameter],
+          responses: {
+            200: {
+              description: "Persisted decisions and per-item outcomes",
+              content: {
+                "application/json": { schema: { $ref: "#/components/schemas/FinanceReviewBatch" } },
+              },
+            },
+            404: { description: "Batch not visible to this authorization" },
+          },
+        },
+      },
+      "/v1/finances/review-batches/{id}/execute": {
+        post: {
+          security,
+          "x-required-scopes": ["finances:read", "finances:write"],
+          description:
+            "Owner confirmation or originating agent with finances:execute and current execution policy. Authority is rechecked for every item.",
+          parameters: [taskIdParameter],
+          requestBody: jsonRequest("ExecuteFinanceReviewBatch"),
+          responses: {
+            200: {
+              description:
+                "At most ten decisions processed; pending and exception outcomes remain explicit",
+              content: {
+                "application/json": { schema: { $ref: "#/components/schemas/FinanceReviewBatch" } },
+              },
+            },
+            403: { description: "Execution authority unavailable or revoked" },
+            409: { description: "Manifest fingerprint changed" },
+          },
+        },
+      },
+      "/v1/agent-accounts": {
+        get: {
+          security: [{ cookieAuth: [] }, { sessionAuth: [] }],
+          summary: "List the owner's shared agent profiles and connections",
+          responses: {
+            200: { description: "Owner-scoped directory" },
+            403: { description: "Human session required" },
+          },
+        },
+      },
+      "/v1/agent-accounts/current": {
+        get: {
+          security: [{ bearerAuth: [] }],
+          summary: "Read the authenticated connection's agent identity",
+          responses: { 200: { description: "Agent account or null" } },
+        },
+        post: {
+          security: [{ bearerAuth: [] }],
+          summary: "Register or reuse the authenticated connection's identity",
+          requestBody: jsonRequest("AgentAccountRegistration"),
+          responses: { 200: { description: "Idempotently registered agent account" } },
+        },
+      },
+      "/v1/agent-accounts/{id}": {
+        patch: {
+          security: [{ cookieAuth: [] }, { sessionAuth: [] }],
+          parameters: [taskIdParameter],
+          summary: "Update an owner-controlled agent profile",
+          requestBody: jsonRequest("AgentAccountUpdate"),
+          responses: { 200: { description: "Updated profile; connection authority unchanged" } },
+        },
+      },
+      "/v1/agent-accounts/connections/{id}": {
+        put: {
+          security: [{ cookieAuth: [] }, { sessionAuth: [] }],
+          parameters: [taskIdParameter],
+          summary: "Link a connection to an account or create a separate identity",
+          requestBody: jsonRequest("AgentAccountLink"),
+          responses: { 200: { description: "Linked account; connection authority unchanged" } },
+        },
+      },
+      "/v1/workspaces/{workspace}/search": {
+        get: {
+          security,
+          summary: "Search all available synced workspace content, independent of view filters",
+          parameters: [
+            {
+              name: "workspace",
+              in: "path",
+              required: true,
+              schema: { type: "string", enum: ["calendar", "tasks", "mail", "finances"] },
+            },
+            {
+              name: "q",
+              in: "query",
+              required: true,
+              schema: { type: "string", minLength: 1, maxLength: 200 },
+            },
+            {
+              name: "offset",
+              in: "query",
+              schema: { type: "integer", minimum: 0, maximum: 10000 },
+            },
+            {
+              name: "limit",
+              in: "query",
+              schema: { type: "integer", minimum: 1, maximum: 50, default: 20 },
+            },
+            { name: "includeArchived", in: "query", schema: { type: "boolean", default: true } },
+            {
+              name: "kind",
+              in: "query",
+              schema: { type: "string", enum: ["all", "content", "reviews"], default: "all" },
+            },
+          ],
+          responses: {
+            200: {
+              description:
+                "Ranked items with bounded previews, internal destinations, nextOffset, synced coverage and any unavailable review source",
+            },
+            400: { description: "Invalid search" },
+            401: { description: "Authentication required" },
+            403: { description: "Workspace read scope required" },
+          },
+        },
+      },
+      "/v1/texting/agent/connections": {
+        get: {
+          security: [{ cookieAuth: [] }, { sessionAuth: [] }],
+          summary: "List the owner’s connections with texting read, write, and execute access",
+          responses: { 200: { description: "Eligible connection IDs and labels" } },
+        },
+      },
+      "/v1/texting/agent/routine": {
+        put: {
+          security: [{ cookieAuth: [] }, { sessionAuth: [] }],
+          summary: "Register the owner’s Claude reply routine",
+          requestBody: {
+            required: true,
+            content: {
+              "application/json": {
+                schema: z.toJSONSchema(textingRoutineRegistrationSchema),
+              },
+            },
+          },
+          responses: {
+            200: { description: "Registered routine ID" },
+            403: { description: "Owner session and eligible connection required" },
+          },
+        },
+      },
+      "/v1/texting/notifications/preferences/finances": {
+        delete: {
+          security,
+          summary: "Reset Finance notification overrides to global preferences; human session only",
+          requestBody: {
+            required: true,
+            content: {
+              "application/json": {
+                schema: z.toJSONSchema(resetFinanceNotificationPreferencesSchema),
+              },
+            },
+          },
+          responses: {
+            200: {
+              description: "Finance now inherits global notification preferences",
+              content: {
+                "application/json": {
+                  schema: {
+                    type: "object",
+                    properties: { scope: { const: "finances" }, inherited: { const: true } },
+                    required: ["scope", "inherited"],
+                  },
+                },
+              },
+            },
+            403: { description: "Interactive Texting write and Finance read access required" },
+            409: { description: "Override missing or revision changed" },
+          },
+        },
+      },
+      "/v1/workspaces/{workspace}/settings": {
+        parameters: [
+          {
+            name: "workspace",
+            in: "path",
+            required: true,
+            schema: { type: "string", enum: ["calendar", "tasks", "mail", "finances"] },
+          },
+        ],
+        get: {
+          security,
+          summary: "Read account-owned workspace preferences",
+          responses: {
+            200: {
+              description:
+                "Resolved workspace-specific preferences and revision; revision zero denotes untouched defaults",
+              content: { "application/json": { schema: z.toJSONSchema(workspaceSettingsSchema) } },
+            },
+          },
+        },
+        patch: {
+          security,
+          summary: "Update preferences with optimistic concurrency; human session only",
+          requestBody: {
+            required: true,
+            content: {
+              "application/json": {
+                schema: z.toJSONSchema(updateWorkspaceSettingsSchema, { io: "input" }),
+              },
+            },
+          },
+          responses: {
+            200: {
+              description: "Saved preferences and incremented revision",
+              content: { "application/json": { schema: z.toJSONSchema(workspaceSettingsSchema) } },
+            },
+            403: { description: "Interactive workspace write access required" },
+            409: { description: "Preferences changed; reload before retrying" },
+          },
+        },
+      },
+      "/v1/desktop-release": {
+        get: {
+          summary: "Published official desktop installers and release notes",
+          security: [],
+          responses: {
+            200: {
+              description:
+                "Available, not_published, unavailable or disabled for self-hosted deployments; only available includes release metadata",
+            },
+          },
+        },
+      },
       "/health/live": { get: { responses: { 200: { description: "Process is alive" } } } },
-      "/health/ready": { get: { responses: { 200: { description: "Dependencies are ready" } } } },
+      "/health/ready": {
+        get: {
+          responses: {
+            200: {
+              description:
+                "Dependencies are ready; archived production builds include their public source revision",
+            },
+          },
+        },
+      },
       "/v1/auth/register": { post: { responses: { 201: { description: "Account created" } } } },
       "/v1/auth/invitations/validate": {
         post: { responses: { 200: { description: "Invitation validity checked" } } },
@@ -431,6 +1111,150 @@ export function createOpenApiDocument(apiBaseUrl: string) {
           },
         },
       },
+      "/v1/today/dashboard": {
+        get: {
+          security,
+          summary: "Read the current planning day, card slots, preferences and revision",
+          responses: {
+            200: {
+              description:
+                "Owner dashboard; cross-workspace summaries are redacted when source grants are incomplete",
+            },
+          },
+        },
+        put: {
+          security,
+          summary: "Publish or refresh the daily layout",
+          requestBody: jsonRequest("TodayPublication"),
+          responses: {
+            200: { description: "Persisted dashboard" },
+            409: { description: "Stale date, revision or publication state" },
+          },
+        },
+      },
+      "/v1/today/glance": {
+        get: {
+          security,
+          summary:
+            "Read the shared Today glance: verdict, needs-you rows, checklist, next event, money line, handled count and per-source coverage",
+          responses: {
+            200: {
+              description:
+                "Glance payload; sources the caller cannot read report no_access and contribute no rows",
+              content: {
+                "application/json": {
+                  schema: { $ref: "#/components/schemas/TodayGlanceResponse" },
+                },
+              },
+            },
+            403: { description: "Requires today:read" },
+          },
+        },
+      },
+      "/v1/today/morning-time": {
+        patch: {
+          security,
+          summary: "Set the daily brief hour in the user's planning timezone",
+          requestBody: jsonRequest("MorningTime"),
+          responses: {
+            200: { description: "Updated dashboard and morning hour" },
+            403: { description: "Human session required" },
+            409: { description: "Dashboard changed" },
+          },
+        },
+      },
+      "/v1/today/preferences": {
+        patch: {
+          security,
+          summary: "Save one interactive dashboard preference",
+          requestBody: jsonRequest("TodayPreference"),
+          responses: {
+            200: { description: "Resolved dashboard" },
+            409: { description: "Dashboard changed" },
+          },
+        },
+      },
+      "/v1/today/weekly-review": {
+        get: {
+          security,
+          parameters: [queryParameter("periodStart", { type: "string", format: "date" })],
+          responses: {
+            200: {
+              description:
+                "Latest check-in or saved period with source-scoped counts and observations",
+            },
+          },
+        },
+        post: {
+          security,
+          responses: {
+            200: {
+              description: "Immutable snapshot for the latest completed Sunday–Saturday period",
+            },
+          },
+        },
+      },
+      "/v1/today/weekly-review/carry-forward": {
+        post: {
+          security,
+          summary: "Create the owner's chosen weekly follow-up once",
+          requestBody: {
+            required: true,
+            content: {
+              "application/json": {
+                schema: {
+                  type: "object",
+                  required: ["periodStart", "kind"],
+                  properties: {
+                    periodStart: { type: "string", format: "date" },
+                    kind: { enum: ["tasks", "reminders"] },
+                  },
+                },
+              },
+            },
+          },
+          responses: {
+            200: { description: "Saved follow-up task" },
+            409: { description: "No unfinished commitments in this check-in" },
+          },
+        },
+      },
+      "/v1/today/specialists/{workspace}/requests": {
+        parameters: [specialistWorkspaceParameter],
+        get: {
+          security,
+          responses: { 200: { description: "Latest 50 requests in the authorized workspace" } },
+        },
+        post: {
+          security,
+          requestBody: jsonRequest("SpecialistPrompt"),
+          responses: {
+            200: { description: "Queued request or exact replay" },
+            409: { description: "Request ID reused with different data" },
+          },
+        },
+      },
+      "/v1/today/specialists/{workspace}/requests/{id}/claim": {
+        parameters: [specialistWorkspaceParameter, taskIdParameter],
+        post: {
+          security,
+          responses: {
+            200: { description: "Five-minute claim" },
+            409: { description: "Request already claimed or answered" },
+          },
+        },
+      },
+      "/v1/today/specialists/{workspace}/requests/{id}/result": {
+        parameters: [specialistWorkspaceParameter, taskIdParameter],
+        put: {
+          security,
+          requestBody: jsonRequest("SpecialistResult"),
+          responses: {
+            200: { description: "Saved specialist answer" },
+            409: { description: "Stale claim or conflicting answer" },
+          },
+        },
+      },
       "/v1/daily-brief": {
         get: { security, responses: { 200: { description: "Time-aware daily brief" } } },
       },
@@ -481,14 +1305,46 @@ export function createOpenApiDocument(apiBaseUrl: string) {
         },
       },
       "/v1/finances/maintenance": {
+        get: {
+          parameters: [
+            queryParameter("cursor", { format: "uuid", type: "string" }),
+            queryParameter("limit", { default: 20, maximum: 100, minimum: 1, type: "integer" }),
+            queryParameter("status", {
+              enum: maintenanceRunStatusSchema.options,
+              type: "string",
+            }),
+          ],
+          responses: {
+            200: {
+              content: {
+                "application/json": {
+                  schema: { $ref: "#/components/schemas/FinanceMaintenanceHistoryPage" },
+                },
+              },
+              description: "Owned Finance maintenance history",
+            },
+            403: { description: "The caller lacks finances:read" },
+            404: { description: "Finance maintenance history cursor not found for this user" },
+          },
+          security,
+        },
         post: {
           requestBody: {
             content: {
               "application/json": {
                 examples: {
-                  allOutstanding: { value: { scope: { type: "all_outstanding" } } },
+                  allOutstanding: {
+                    value: { operation: "start", scope: { type: "all_outstanding" } },
+                  },
+                  resume: {
+                    value: {
+                      operation: "resume",
+                      runId: "11111111-1111-4111-8111-111111111111",
+                    },
+                  },
                   target: {
                     value: {
+                      operation: "start",
                       scope: {
                         entityType: "finance_transaction",
                         id: "11111111-1111-4111-8111-111111111111",
@@ -498,25 +1354,27 @@ export function createOpenApiDocument(apiBaseUrl: string) {
                   },
                   window: {
                     value: {
+                      operation: "start",
                       scope: { end: "2026-08-15", start: "2026-08-01", type: "window" },
                     },
                   },
                 },
-                schema: { $ref: "#/components/schemas/FinanceMaintenanceRequest" },
+                schema: { $ref: "#/components/schemas/FinanceMaintenanceInput" },
               },
             },
-            required: false,
+            required: true,
           },
           responses: {
-            202: {
+            200: {
               content: {
                 "application/json": {
-                  schema: { $ref: "#/components/schemas/FinanceMaintenanceRunResponse" },
+                  schema: { $ref: "#/components/schemas/FinanceMaintenanceResult" },
                 },
               },
-              description: "Finance maintenance run durably accepted for background work",
+              description: "Finance maintenance result with current durable run state",
             },
             403: { description: "The caller lacks finances:maintain" },
+            404: { description: "Finance maintenance run not found for this user" },
             409: { description: "A conflicting Finance maintenance run or rulebook is active" },
           },
           security,
@@ -531,15 +1389,248 @@ export function createOpenApiDocument(apiBaseUrl: string) {
             200: {
               content: {
                 "application/json": {
-                  schema: { $ref: "#/components/schemas/FinanceMaintenanceRunResponse" },
+                  schema: { $ref: "#/components/schemas/FinanceMaintenancePayload" },
                 },
               },
-              description: "Owned Finance maintenance run",
+              description: "Owned Finance maintenance payload",
             },
             403: { description: "The caller lacks finances:read" },
             404: { description: "Finance maintenance run not found for this user" },
           },
           security,
+        },
+      },
+      "/v1/mail/managed/statuses": {
+        get: {
+          ...workspaceOperation(
+            "Read inbox status history",
+            "MailStatusHistory",
+            ["mail:read"],
+            undefined,
+            200,
+            false,
+          ),
+          parameters: [
+            { name: "before", in: "query", schema: { type: "string", format: "date-time" } },
+          ],
+        },
+        post: workspaceOperation(
+          "Publish the hourly inbox status",
+          "MailPublishedStatus",
+          ["mail:read", "mail:write"],
+          "PublishMailStatus",
+          200,
+          false,
+        ),
+      },
+      "/v1/mail/chat": {
+        get: workspaceOperation(
+          "Read Mail chat",
+          "MailChatPage",
+          ["mail:read"],
+          undefined,
+          200,
+          true,
+        ),
+      },
+      "/v1/mail/chat/messages": {
+        post: workspaceOperation(
+          "Queue a message for the Mail agent",
+          "MailChatReceipt",
+          ["mail:read"],
+          "MailChatInput",
+          201,
+          true,
+        ),
+      },
+      "/v1/mail/chat/turn": {
+        post: workspaceOperation(
+          "Read or answer queued Mail chat",
+          "MailChatPending",
+          ["mail:read", "mail:write"],
+          "MailChatTurn",
+          200,
+          false,
+        ),
+      },
+      "/v1/mail/managed/state": {
+        get: workspaceOperation(
+          "Read managed Mail state",
+          "ManagedMailState",
+          ["mail:read"],
+          undefined,
+          200,
+          false,
+        ),
+      },
+      "/v1/mail/managed/calibration": {
+        get: workspaceOperation(
+          "Owner reads recent inbox conversations for the setup check",
+          "ManagedMailCalibration",
+          ["mail:read"],
+          undefined,
+          200,
+          false,
+        ),
+      },
+      "/v1/mail/managed/hosts": {
+        get: workspaceOperation(
+          "Read external Mail schedules and install instructions",
+          "ManagedMailSetup",
+          ["mail:read"],
+          undefined,
+          200,
+          false,
+        ),
+        post: workspaceOperation(
+          "Register the calling external Mail host",
+          "ManagedMailHost",
+          ["mail:read", "mail:write"],
+          "RegisterManagedMailHost",
+          200,
+          false,
+        ),
+      },
+      "/v1/mail/managed/hosts/{id}/cancel": {
+        post: workspaceOperation(
+          "Owner disconnects a Mail host and retires its abandoned run",
+          "CancelledManagedMailHost",
+          ["mail:write"],
+          "CancelManagedMailHost",
+          200,
+          true,
+        ),
+      },
+      "/v1/mail/managed/hosts/instructions": {
+        post: workspaceOperation(
+          "Record this invocation and load fresh host instructions",
+          "ManagedMailInstructions",
+          ["mail:read", "mail:write"],
+          "LoadManagedMailHost",
+          200,
+          false,
+        ),
+      },
+      "/v1/mail/managed/profile": {
+        patch: workspaceOperation(
+          "Owner updates the managed Mail profile",
+          "ManagedMailProfile",
+          ["mail:write"],
+          "UpdateManagedMailProfile",
+          200,
+          false,
+        ),
+      },
+      "/v1/mail/managed/lists": {
+        post: workspaceOperation(
+          "Create a managed list",
+          "ManagedMailList",
+          ["mail:read", "mail:write"],
+          "CreateManagedMailList",
+          201,
+          false,
+        ),
+      },
+      "/v1/mail/managed/lists/{id}": {
+        patch: workspaceOperation(
+          "Update a managed list",
+          "ManagedMailList",
+          ["mail:read", "mail:write"],
+          "UpdateManagedMailList",
+          200,
+          true,
+        ),
+        delete: {
+          parameters: [taskIdParameter],
+          security,
+          "x-required-scopes": ["mail:write"],
+          responses: { 204: { description: "Owner deleted the managed list" } },
+        },
+      },
+      "/v1/mail/managed/lists/{id}/messages": {
+        post: workspaceOperation(
+          "File one owned message",
+          "ManagedMailList",
+          ["mail:read", "mail:write"],
+          "ManagedMailLink",
+          200,
+          true,
+        ),
+      },
+      "/v1/mail/managed/lists/{id}/read": {
+        patch: workspaceOperation(
+          "Owner updates a list read state",
+          "ManagedMailList",
+          ["mail:write"],
+          "ManagedMailRead",
+          200,
+          true,
+        ),
+      },
+      "/v1/mail/managed/decisions/{id}": {
+        get: workspaceOperation(
+          "Read one thread decision",
+          "ManagedMailDecisionLookup",
+          ["mail:read"],
+          undefined,
+          200,
+          true,
+        ),
+        put: workspaceOperation(
+          "Prepare a versioned Mail decision",
+          "ManagedMailDecision",
+          ["mail:read", "mail:write"],
+          "UpsertManagedMailDecision",
+          200,
+          true,
+        ),
+        patch: workspaceOperation(
+          "Owner responds to a Mail decision",
+          "ManagedMailDecision",
+          ["mail:write"],
+          "UpdateManagedMailDecision",
+          200,
+          true,
+        ),
+      },
+      "/v1/mail/managed/decisions/{id}/send": {
+        post: workspaceOperation(
+          "Owner sends an exact reviewed reply",
+          "ManagedMailDecision",
+          ["mail:write"],
+          "SendManagedMailDecision",
+          200,
+          true,
+        ),
+      },
+      "/v1/mail/managed/preferences/{id}": {
+        delete: {
+          ...workspaceOperation("Owner removes an adopted Mail preference", "ManagedMailProfile", [
+            "mail:write",
+          ]),
+          parameters: [{ ...taskIdParameter, schema: { type: "string" } }],
+        },
+      },
+      "/v1/mail/managed/suggestions/{id}/adopt": {
+        post: {
+          ...workspaceOperation(
+            "Owner adopts a suggested Mail preference",
+            "ManagedMailProfile",
+            ["mail:write"],
+            undefined,
+            200,
+            false,
+          ),
+          parameters: [{ ...taskIdParameter, schema: { type: "string" } }],
+        },
+      },
+      "/v1/mail/managed/lists/{id}/messages/{messageId}": {
+        delete: {
+          ...workspaceOperation("Remove one local membership", "ManagedMailList", [
+            "mail:read",
+            "mail:write",
+          ]),
+          parameters: [taskIdParameter, { ...taskIdParameter, name: "messageId" }],
         },
       },
       "/v1/mail/status": {
@@ -550,6 +1641,7 @@ export function createOpenApiDocument(apiBaseUrl: string) {
       },
       "/v1/mail/maintenance": {
         post: {
+          requestBody: jsonRequest("MailMaintenanceRequest", false),
           security,
           responses: {
             200: { description: "Durable Mail maintenance result with honest settlement" },
@@ -735,7 +1827,7 @@ export function createOpenApiDocument(apiBaseUrl: string) {
             }),
             queryParameter("status", {
               type: "string",
-              enum: ["all", "open", "completed", "cancelled", "archived"],
+              enum: ["all", "open", "open_and_completed", "completed", "cancelled", "archived"],
             }),
             queryParameter("listId", { format: "uuid", type: "string" }),
             queryParameter("projectId", { format: "uuid", type: "string" }),
@@ -886,6 +1978,26 @@ export function createOpenApiDocument(apiBaseUrl: string) {
           responses: { 201: { description: "Immutable Calendar review created" } },
         },
       },
+      "/v1/calendars/today": {
+        get: {
+          security,
+          parameters: [
+            {
+              name: "privacy",
+              in: "query",
+              required: false,
+              description:
+                "full (default) or redacted; redacted shows private events only as busy time",
+              schema: { type: "string", enum: ["full", "redacted"], default: "full" },
+            },
+          ],
+          responses: {
+            200: {
+              description: "Next commitment, rest of today, this week's deadlines, free time",
+            },
+          },
+        },
+      },
       "/v1/calendars/status": {
         get: { security, responses: { 200: { description: "Calendar stewardship status" } } },
       },
@@ -974,8 +2086,58 @@ export function createOpenApiDocument(apiBaseUrl: string) {
       "/v1/connectors/icloud": {
         post: { security, responses: { 201: { description: "iCloud connected" } } },
       },
+      "/v1/connectors/imap": {
+        post: {
+          security,
+          responses: {
+            201: { description: "IMAP mailbox verified and connected" },
+            422: { description: "The mail server rejected the settings or login" },
+            503: { description: "The mail server could not be reached" },
+          },
+        },
+      },
+      "/v1/connectors/imap/test": {
+        post: {
+          security,
+          responses: {
+            200: { description: "IMAP and SMTP sign-in succeeded; nothing was saved" },
+            422: { description: "The mail server rejected the settings or login" },
+            503: { description: "The mail server could not be reached" },
+          },
+        },
+      },
       "/v1/connectors/{id}/sync": {
-        post: { security, responses: { 200: { description: "Connection synchronized" } } },
+        post: {
+          security,
+          responses: {
+            200: {
+              description: "Synchronization pass completed; pending work continues at nextSyncAt",
+              content: {
+                "application/json": {
+                  schema: {
+                    type: "object",
+                    required: ["result"],
+                    properties: {
+                      result: {
+                        type: "object",
+                        required: ["changed"],
+                        properties: {
+                          changed: { type: "integer", minimum: 0 },
+                          pending: { type: "boolean", default: false },
+                          nextSyncAt: {
+                            type: ["string", "null"],
+                            format: "date-time",
+                            default: null,
+                          },
+                        },
+                      },
+                    },
+                  },
+                },
+              },
+            },
+          },
+        },
       },
       "/v1/connectors/{id}": {
         delete: { security, responses: { 204: { description: "Connection removed" } } },
@@ -1009,10 +2171,24 @@ export function createOpenApiDocument(apiBaseUrl: string) {
         get: { security, responses: { 200: { description: "Source-aware Mail setup context" } } },
       },
       "/v1/mail/drafts": {
-        get: { security, responses: { 200: { description: "Owned Mail drafts and send state" } } },
+        get: {
+          security,
+          parameters: [queryParameter("threadId", { format: "uuid", type: "string" })],
+          responses: {
+            200: {
+              description:
+                "Owned Mail drafts and send state; threadId lists only that conversation's drafts. A draft a managed Mail decision owns carries managedDecision: true and is edited from that decision.",
+            },
+          },
+        },
         post: {
           security,
-          responses: { 201: { description: "Durable Mail draft created" } },
+          responses: {
+            201: {
+              description:
+                "Durable Mail draft created. An optional clientRequestId makes the create retryable: the same identity, account and content returns the original draft; other content is a 409 conflict.",
+            },
+          },
         },
       },
       "/v1/mail/drafts/{id}": {
@@ -1029,6 +2205,12 @@ export function createOpenApiDocument(apiBaseUrl: string) {
         post: {
           security,
           responses: { 204: { description: "Exact confirmed draft submitted once" } },
+        },
+      },
+      "/v1/mail/thread-summaries": {
+        get: {
+          security,
+          responses: { 200: { description: "Body-free mail conversation summaries" } },
         },
       },
       "/v1/mail/threads": {
@@ -1050,8 +2232,81 @@ export function createOpenApiDocument(apiBaseUrl: string) {
       "/v1/mail/threads/{id}/messages": {
         get: { security, responses: { 200: { description: "Mail conversation messages" } } },
       },
+      "/v1/mail/inbox-summary": {
+        get: {
+          security,
+          responses: {
+            200: { description: "Plain-rule inbox counts: need a reply, waiting, filed today" },
+          },
+        },
+      },
+      "/v1/mail/glance": {
+        get: {
+          security,
+          parameters: [queryParameter("accountIds", { type: "string" })],
+          responses: {
+            200: {
+              description:
+                "Versioned widget and voice glance: who needs a reply, who you are waiting on, the next new sender and handled today",
+            },
+          },
+        },
+      },
+      "/v1/mail/recap": {
+        get: {
+          security,
+          responses: {
+            200: { description: "Filed, archived, snoozed and drafted without the person today" },
+          },
+        },
+      },
+      "/v1/mail/recap/undo": {
+        post: { security, responses: { 200: { description: "Recap item undone" } } },
+      },
+      "/v1/mail/senders/screening": {
+        get: {
+          security,
+          responses: { 200: { description: "Newest new sender waiting for a yes/no answer" } },
+        },
+      },
+      "/v1/mail/senders/screened": {
+        get: { security, responses: { 200: { description: "Answered senders, newest first" } } },
+      },
+      "/v1/mail/senders/screen": {
+        put: {
+          security,
+          responses: {
+            200: { description: "Sender let in, screened out, or returned to unanswered" },
+          },
+        },
+      },
+      "/v1/mail/learning": {
+        get: {
+          security,
+          responses: {
+            200: { description: "Learned sender habits, domain suggestions and accepted rules" },
+          },
+        },
+      },
+      "/v1/mail/learning/answer": {
+        post: {
+          security,
+          responses: {
+            200: { description: "Suggestion answered, habit or rule removed, or answer undone" },
+          },
+        },
+      },
+      "/v1/mail/threads/{id}/keep-in-inbox": {
+        post: {
+          security,
+          responses: {
+            200: { description: "Conversation kept in the inbox, or returned to the rules" },
+          },
+        },
+      },
       "/v1/mail/threads/{id}/snooze": {
         post: { security, responses: { 204: { description: "Mail conversation snoozed" } } },
+        delete: { security, responses: { 204: { description: "Mail conversation snooze ended" } } },
       },
       "/v1/mail/rules": {
         get: { security, responses: { 200: { description: "Mail rules" } } },
@@ -1097,6 +2352,95 @@ export function createOpenApiDocument(apiBaseUrl: string) {
       },
       "/v1/assistant/attention/{domain}/{id}": {
         patch: { security, responses: { 200: { description: "Attention item updated" } } },
+      },
+      "/v1/rituals": {
+        get: {
+          security,
+          parameters: [],
+          "x-required-scopes": ["tracking:read"],
+          responses: { 200: { description: "Ritual definitions" } },
+        },
+      },
+      "/v1/rituals/current": {
+        get: {
+          security,
+          parameters: [],
+          "x-required-scopes": ["tracking:read"],
+          responses: { 200: { description: "Current reconciled ritual" } },
+        },
+      },
+      "/v1/rituals/history": {
+        get: {
+          security,
+          parameters: [
+            ...paginationParameters,
+            queryParameter("ritualId", { type: "string", format: "uuid" }),
+            queryParameter("dateFrom", { type: "string", format: "date" }),
+            queryParameter("dateTo", { type: "string", format: "date" }),
+            queryParameter("status", {
+              type: "string",
+              enum: ["pending", "completed", "skipped", "missed", "cancelled_configuration"],
+            }),
+            queryParameter("search", { type: "string", maxLength: 200 }),
+            queryParameter("sort", { type: "string", enum: ["newest", "oldest"] }),
+          ],
+          "x-required-scopes": ["tracking:read"],
+          responses: { 200: { description: "Paginated ritual history" } },
+        },
+      },
+      "/v1/rituals/export": {
+        get: {
+          security,
+          parameters: [],
+          "x-required-scopes": ["tracking:read"],
+          responses: { 200: { description: "Private ritual export; interactive user only" } },
+        },
+      },
+      "/v1/rituals/{id}": {
+        put: {
+          security,
+          requestBody: jsonRequest("RitualDefinitionInput"),
+          parameters: [
+            { in: "path", name: "id", required: true, schema: { type: "string", format: "uuid" } },
+          ],
+          "x-required-scopes": ["tracking:read", "tracking:write"],
+          responses: { 200: { description: "Revision-bound ritual configuration" } },
+        },
+      },
+      "/v1/rituals/occurrences/{id}/responses/{stepId}": {
+        put: {
+          security,
+          requestBody: jsonRequest("RitualResponseInput"),
+          parameters: [
+            { in: "path", name: "id", required: true, schema: { type: "string" } },
+            { in: "path", name: "stepId", required: true, schema: { type: "string" } },
+          ],
+          "x-required-scopes": ["tracking:read", "tracking:write"],
+          responses: { 200: { description: "Save draft or submitted ritual response" } },
+        },
+      },
+      "/v1/rituals/occurrences/{id}/actions": {
+        post: {
+          security,
+          requestBody: jsonRequest("RitualActionInput"),
+          parameters: [{ in: "path", name: "id", required: true, schema: { type: "string" } }],
+          "x-required-scopes": ["tracking:read", "tracking:write"],
+          responses: {
+            200: { description: "Skip, undo a skip, or complete with optional follow-up" },
+          },
+        },
+      },
+      "/v1/rituals/{id}/data": {
+        delete: {
+          security,
+          parameters: [
+            { in: "path", name: "id", required: true, schema: { type: "string", format: "uuid" } },
+          ],
+          "x-required-scopes": ["tracking:read", "tracking:write"],
+          responses: {
+            204: { description: "Delete ritual and its history; interactive user only" },
+          },
+        },
       },
       "/v1/audit": { get: { security, responses: { 200: { description: "Activity history" } } } },
     },

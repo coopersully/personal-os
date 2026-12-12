@@ -15,6 +15,7 @@ export const financeReviewReasonSchema = z.enum([
   "recurring_status",
   "budget_variance",
   "profile_fact",
+  "card_purpose_mismatch",
 ]);
 export type FinanceReviewReason = z.infer<typeof financeReviewReasonSchema>;
 

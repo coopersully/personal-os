@@ -11,6 +11,7 @@ import type {
 
 const reviewReasonLabels: Record<FinanceReviewReason, string> = {
   budget_variance: "The observed spending differs from the budget.",
+  card_purpose_mismatch: "The charge doesn’t fit what its card is for.",
   category_ambiguity: "The transaction category is ambiguous.",
   merchant_identity: "The merchant identity is uncertain.",
   missing_provenance: "The transaction is missing source provenance.",

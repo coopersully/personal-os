@@ -24,13 +24,18 @@ import type {
   ReviseFinanceBudgetInput,
   UpdateFinancialProfileInput,
 } from "@personal-os/domain";
-import { getFinanceBudgetApprovalReadiness } from "@personal-os/domain";
+import {
+  financeBudgetRolloverResponseSchema,
+  getFinanceBudgetApprovalReadiness,
+} from "@personal-os/domain";
 import { and, desc, eq, inArray } from "drizzle-orm";
 import { auditValues } from "../audit.js";
 import { AppError } from "../errors.js";
 import { decimalToCents } from "./amounts.js";
+import { createFinanceBudgetBaselineQualificationService } from "./baseline-qualification-service.js";
 import { requireBudgetApproval } from "./budget-authority.js";
 import { readBudgetPlanContext } from "./budget-plan-projection.js";
+import { readFinanceBudgetRollover, shiftFinanceMonth } from "./budget-rollover-service.js";
 import { budgetRoomCommunication } from "./budget-room.js";
 import { readFinanceBudgetRoom } from "./budget-room-service.js";
 import {
@@ -178,6 +183,7 @@ export function createProfileBudgetService({ db, now, executor: transaction }: O
       const base = {
         amount: fromCents(allocation.amount),
         ...(allocation.description ? { description: allocation.description } : {}),
+        ...(allocation.lineGroup ? { group: allocation.lineGroup } : {}),
         key: allocation.allocationKey,
       };
       if (allocation.kind === "spending") {
@@ -186,6 +192,7 @@ export function createProfileBudgetService({ db, now, executor: transaction }: O
           ...(allocation.categoryId ? { categoryId: allocation.categoryId } : {}),
           kind: "spending",
           ...(allocation.legacyCategory ? { legacyCategory: allocation.legacyCategory } : {}),
+          ...(allocation.setAside ? { setAside: true } : {}),
         };
       }
       if (allocation.kind === "debt") {
@@ -214,6 +221,7 @@ export function createProfileBudgetService({ db, now, executor: transaction }: O
       assumptions: row.assumptions,
       balanceDelta: fromCents(row.balanceDelta),
       createdAt: row.createdAt.toISOString(),
+      createdByActorType: row.createdByActorType ?? null,
       effectiveFrom: row.effectiveFrom,
       expectedResources: fromCents(row.expectedResources),
       id: row.id,
@@ -313,6 +321,7 @@ export function createProfileBudgetService({ db, now, executor: transaction }: O
             budgetVersionId: version.id,
             categoryId: allocation.kind === "spending" ? (allocation.categoryId ?? null) : null,
             description: allocation.description ?? null,
+            lineGroup: allocation.group ?? null,
             goalId:
               allocation.kind === "goal" || allocation.kind === "savings"
                 ? (allocation.goalId ?? null)
@@ -320,6 +329,7 @@ export function createProfileBudgetService({ db, now, executor: transaction }: O
             kind: allocation.kind,
             legacyCategory:
               allocation.kind === "spending" ? (allocation.legacyCategory ?? null) : null,
+            setAside: allocation.kind === "spending" && allocation.setAside === true,
             userId: context.userId,
           })),
         );
@@ -700,6 +710,37 @@ export function createProfileBudgetService({ db, now, executor: transaction }: O
             ...withFinanceBudgetPresentation(status),
             planContext,
           };
+        },
+        { accessMode: "read only", isolationLevel: "repeatable read" },
+      );
+    },
+
+    /** A closed month by the person's rollover settings; defaults to last month. */
+    async getFinanceBudgetRollover(userId: string, month?: string) {
+      return db.transaction(
+        async (tx) => {
+          const asOf = now();
+          const planContext = await readBudgetPlanContext(tx, userId, asOf);
+          const qualification = await createFinanceBudgetBaselineQualificationService({
+            db,
+            now: () => asOf,
+          }).getQualification(userId, planContext.month, tx);
+          const read = await readFinanceBudgetRollover({
+            db,
+            tx,
+            userId,
+            asOf,
+            accountIds:
+              qualification.state === "qualified" ? qualification.qualification.accountIds : null,
+          });
+          const selected = month ?? shiftFinanceMonth(read.currentMonth, -1);
+          if (selected >= read.currentMonth)
+            throw new AppError("invalid_request", "Choose a month that has already closed.");
+          return financeBudgetRolloverResponseSchema.parse({
+            ...read,
+            month: selected,
+            close: read.months.find((row) => row.month === selected) ?? null,
+          });
         },
         { accessMode: "read only", isolationLevel: "repeatable read" },
       );

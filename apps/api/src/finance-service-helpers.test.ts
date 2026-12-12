@@ -158,6 +158,19 @@ describe("Finance service deterministic helpers", () => {
     expect(daysInCalendarMonth("2026")).toBe(31);
     expect(daysInCalendarMonth("")).toBe(31);
     expect(budgetPaceDates("week", "2026-08-19")).toHaveLength(7);
+    // 2026-08-19 is a Wednesday; a week starts on the person's check-in day.
+    expect(budgetPaceDates("week", "2026-08-19")[0]).toBe("2026-08-16");
+    expect(budgetPaceDates("week", "2026-08-19", 1)[0]).toBe("2026-08-17");
+    expect(budgetPaceDates("week", "2026-08-19", 3)).toEqual([
+      "2026-08-19",
+      "2026-08-20",
+      "2026-08-21",
+      "2026-08-22",
+      "2026-08-23",
+      "2026-08-24",
+      "2026-08-25",
+    ]);
+    expect(budgetPaceDates("week", "2026-08-19", 4)[0]).toBe("2026-08-13");
     expect(budgetPaceDates("month", "2026-02-11")).toHaveLength(28);
     expect(budgetPaceDates("year", "2026-08-19")).toHaveLength(365);
     expect(categorization("Trader Joe's")).toEqual({

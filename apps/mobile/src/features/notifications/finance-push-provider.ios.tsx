@@ -14,6 +14,8 @@ const Context = createContext<{
   enabled: boolean;
   pending: boolean;
   mailEnabled: boolean;
+  /** False when this build has no APNs environment, so push can never start. */
+  supported: boolean;
   change: (enabled: boolean, channel?: "finance" | "mail") => void;
 } | null>(null);
 const originScope = encodeURIComponent(mobileApiOrigin).replace(/%/g, "_");
@@ -67,6 +69,9 @@ export function FinancePushProvider({ children }: PropsWithChildren) {
   const { state, session } = useAuth();
   const owner = state.status === "signedIn" ? state.user.id : null;
   const epoch = session.epoch();
+  const apnsEnvironment: unknown = Constants.expoConfig?.extra?.apnsEnvironment;
+  const supported =
+    owner !== null && (apnsEnvironment === "sandbox" || apnsEnvironment === "production");
   const [mailEnabled, setMailEnabled] = useState(false);
   const [enabled, setEnabled] = useState(false);
   const [pending, setPending] = useState(false);
@@ -250,10 +255,18 @@ export function FinancePushProvider({ children }: PropsWithChildren) {
       });
   }
   return (
-    <Context.Provider value={{ enabled, mailEnabled, pending: pending || !controller, change }}>
+    <Context.Provider
+      value={{ enabled, mailEnabled, pending: pending || !controller, supported, change }}
+    >
       {children}
     </Context.Provider>
   );
+}
+/** This iPhone's notification state, for setup flows that offer to turn it on. */
+/** Push state for flows that offer it, or null when this build cannot deliver push at all. */
+export function useFinancePush() {
+  const state = useContext(Context);
+  return state?.supported ? state : null;
 }
 export function FinancePushSettings() {
   const state = useContext(Context);

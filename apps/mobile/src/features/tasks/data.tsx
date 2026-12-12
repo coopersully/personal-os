@@ -101,6 +101,15 @@ export function useTaskResources() {
   return { lists, projects, settings };
 }
 /**
+ * Calendar's today answer counts dated tasks (must-dos, deadlines, free time), so a task change
+ * rereads it too. Its key is `["calendar", owner, epoch, "today"]`.
+ */
+export function refreshCalendarToday(client: QueryClient) {
+  return client.invalidateQueries({
+    predicate: ({ queryKey }) => queryKey[0] === "calendar" && queryKey[3] === "today",
+  });
+}
+/**
  * Rereads the task workspace after a confirmed change. Native editor sheets remain mounted
  * while dismissing, so their snapshots are marked stale but a just-trashed record is not
  * refetched until the editor opens again. Navigation counts are one read per row; they catch
@@ -108,6 +117,7 @@ export function useTaskResources() {
  * change, so it is dropped before the counts are read again.
  */
 export async function refreshTaskReads(client: QueryClient) {
+  void refreshCalendarToday(client);
   await client.invalidateQueries({ queryKey: ["tasks"], refetchType: "none" });
   await client.refetchQueries({
     queryKey: ["tasks"],

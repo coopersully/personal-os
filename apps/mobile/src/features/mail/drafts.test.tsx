@@ -1648,6 +1648,29 @@ it("reopens in the browser the revision saved on the iPhone, and saves against i
   expect(h.create).toHaveBeenCalledTimes(1);
 });
 
+it("opens a saved draft a link names instead of starting a new reply", async () => {
+  const saved = draft({
+    threadId: "thread-1",
+    subject: "Re: Board packet",
+    body: "Yes to Thursday.",
+  });
+  render(
+    wrap(
+      <MailReader
+        thread={thread}
+        compose
+        inline
+        replying={{ open: true, set: vi.fn(), draft: saved }}
+        onViewed={vi.fn()}
+        close={vi.fn()}
+      />,
+    ),
+  );
+  await waitFor(() => expect(composer()).toBeTruthy());
+  expect((composer() as HTMLTextAreaElement).value).toBe("Yes to Thursday.");
+  expect(field("Subject").value).toBe("Re: Board packet");
+});
+
 it("opens the reply the address asks for once, and clears the address when it closes", async () => {
   const set = vi.fn();
   const view = render(

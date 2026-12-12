@@ -11,9 +11,11 @@ import type {
   CreateEventInput,
   EventBlockMode,
   LocalDate,
+  TaskWorkspaceItem,
   UpdateEventInput,
 } from "@personal-os/domain";
 import {
+  calendarShowsTasksAndRemindersByDefault,
   getDefaultWorkspacePreferences,
   localDateAt,
   localDateToIso,
@@ -95,6 +97,89 @@ export function useCalendarLayoutPreferences() {
     showWeekends: preferences?.showWeekends ?? defaults.showWeekends,
     autoFollowToday: preferences?.autoFollowToday ?? defaults.autoFollowToday,
   };
+}
+
+/**
+ * Whether Calendar shows dated tasks and reminders beside events (NOH-190): the account's saved
+ * choice, shared with Settings, and one tap to flip it. The flip shows at once and is saved like
+ * any preference; a refused save puts the old choice back with one Sonner error.
+ */
+export function useTasksInCalendar() {
+  const { api, epoch, owner } = useCalendarScope();
+  const cache = useQueryClient();
+  const settings = useSettingsResource("workspace-calendar", (client) =>
+    client.getWorkspaceSettings("calendar"),
+  );
+  const key = ["settings", owner, epoch, "workspace-calendar"];
+  // Nothing shows until the saved choice is known, so an account that turned them off sees no flash.
+  const shown =
+    !!settings.data &&
+    (settings.data.preferences.showTasksAndReminders ?? calendarShowsTasksAndRemindersByDefault);
+  const busy = useRef(false);
+  const toggle = async () => {
+    const current = settings.data;
+    if (!current || busy.current) return;
+    busy.current = true;
+    const next = !shown;
+    cache.setQueryData(key, {
+      ...current,
+      preferences: { ...current.preferences, showTasksAndReminders: next },
+    });
+    try {
+      cache.setQueryData(
+        key,
+        await api.updateWorkspaceSettings("calendar", {
+          expectedRevision: current.revision,
+          preferences: { showTasksAndReminders: next },
+        }),
+      );
+    } catch (error) {
+      cache.setQueryData(key, current);
+      actionToast(
+        next ? "Couldn’t show tasks and reminders" : "Couldn’t hide tasks and reminders",
+      ).error(errorMessage(error));
+    } finally {
+      busy.current = false;
+    }
+  };
+  return { ready: !!settings.data, shown, toggle };
+}
+
+/**
+ * Open and completed tasks and reminders due within `days` local days from `from`. Tasks own
+ * them; the read lives under the Tasks cache root, so any Tasks change rereads it.
+ */
+export function useCalendarTaskItems(from: LocalDate | null, days: number, enabled: boolean) {
+  const { api, epoch, owner, timeZone } = useCalendarScope();
+  const range = from && timeZone ? calendarRange(from, days, timeZone) : null;
+  return useQuery({
+    queryKey: ["tasks", "calendar", owner, epoch, range?.from, range?.to],
+    queryFn: async () => {
+      if (!range) throw new Error("Your account timezone is unavailable.");
+      const items: TaskWorkspaceItem[] = [];
+      let cursor: string | undefined;
+      // A bounded range; five pages of 100 is far beyond one week of dated items.
+      for (let page = 0; page < 5; page += 1) {
+        const result = await api.listTaskWorkspace({
+          view: "all",
+          kind: "all",
+          status: "open_and_completed",
+          due: "dated",
+          dueAfter: range.from,
+          dueBefore: range.to,
+          sort: "date",
+          limit: 100,
+          ...(cursor ? { cursor } : {}),
+        });
+        items.push(...result.items);
+        if (!result.nextCursor) break;
+        cursor = result.nextCursor;
+      }
+      return items;
+    },
+    enabled: !!owner && !!range && enabled,
+    placeholderData: keepPreviousData,
+  });
 }
 
 /** What a new event starts from: the account's event length and approved default calendar. */
@@ -184,8 +269,33 @@ export function useEventOccurrence(event: CalendarEvent | undefined) {
   return { read, event: merged };
 }
 
+/**
+ * Calendar's today answer: the next commitment, the rest of today, this week's deadlines and
+ * free time, computed by the API from every shown calendar with repeating events expanded.
+ */
+export function useCalendarToday(enabled = true) {
+  const { api, epoch, owner } = useCalendarScope();
+  return useQuery({
+    queryKey: ["calendar", owner, epoch, "today"],
+    queryFn: () => api.getCalendarToday(),
+    enabled: !!owner && enabled,
+    // The next commitment moves as the day does.
+    refetchInterval: 5 * 60_000,
+  });
+}
+
+/** The current time, advanced every half minute while mounted. */
+export function useNow(intervalMs = 30_000) {
+  const [now, setNow] = useState(() => new Date());
+  useEffect(() => {
+    const timer = setInterval(() => setNow(new Date()), intervalMs);
+    return () => clearInterval(timer);
+  }, [intervalMs]);
+  return now;
+}
+
 /** One bounded read of `days` local days; the server returns only shown calendars. */
-export function useCalendarEvents(from: LocalDate | null, days: number) {
+export function useCalendarEvents(from: LocalDate | null, days: number, enabled = true) {
   const { api, epoch, owner, timeZone } = useCalendarScope();
   const range = from && timeZone ? calendarRange(from, days, timeZone) : null;
   return useQuery({
@@ -194,7 +304,7 @@ export function useCalendarEvents(from: LocalDate | null, days: number) {
       if (!range) throw new Error("Your account timezone is unavailable.");
       return api.listEvents(range);
     },
-    enabled: !!owner && !!range,
+    enabled: !!owner && !!range && enabled,
     // Moving to another week or view keeps the last events on screen until the new ones arrive.
     placeholderData: keepPreviousData,
   });

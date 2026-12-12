@@ -16,7 +16,7 @@ import { type QueryClient, useQueryClient } from "@tanstack/react-query";
 import { useRef, useState } from "react";
 import { actionToast, dismissToast } from "../../components/action-toast";
 import { refreshDueAlerts } from "../notifications/events";
-import { errorMessage, refreshTaskReads, useTaskApi } from "./data";
+import { errorMessage, refreshCalendarToday, refreshTaskReads, useTaskApi } from "./data";
 import { applyTaskCachePlan, useDiscardReplacedTaskScope, useTaskQueryScope } from "./task-query";
 
 /**
@@ -40,18 +40,15 @@ type Target = Pick<Task, "id" | "revision">;
 /** Undo stays available for ten seconds, per the Expo feedback rules. */
 export const TASK_COMPLETION_UNDO_MS = 10_000;
 
-/** Today's task projections for one account; counts live under the shared `["tasks"]` root. */
-const todayKeys = (accountId: string) => [
-  ["today", accountId, "tasks"],
-  ["today", accountId, "overdue"],
-  ["today", accountId, "brief"],
-];
+/** Today's glance for one account; counts live under the shared `["tasks"]` root. */
+const todayKeys = (accountId: string) => [["today", accountId, "glance"]];
 
 async function refreshProjections(client: QueryClient, scope: TaskQueryScope) {
   refreshDueAlerts();
-  await Promise.all(
-    todayKeys(scope.accountId).map((queryKey) => client.invalidateQueries({ queryKey })),
-  );
+  await Promise.all([
+    ...todayKeys(scope.accountId).map((queryKey) => client.invalidateQueries({ queryKey })),
+    refreshCalendarToday(client),
+  ]);
 }
 
 /**

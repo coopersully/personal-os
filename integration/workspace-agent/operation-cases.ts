@@ -2,6 +2,35 @@
  * A missing ordinary operation must get an adapter; it cannot be waived by the inventory test.
  */
 export const workspaceApiExceptions = {
+  getFinanceSetupDraft: {
+    kind: "owner_interaction",
+    reason:
+      "The setup draft drives the owner's guided confirmation screens. Agents read the same pay, bills and accounts through the guided setup and recurring tools.",
+  },
+  confirmFinanceSetupDraft: {
+    kind: "owner_interaction",
+    reason:
+      "Only the owner confirms or fixes what nohmi found during setup. Agents change pay and bills through their own reviewed tools.",
+  },
+  addFinanceSetupBill: {
+    kind: "owner_interaction",
+    reason:
+      "The owner adds a repeating charge setup missed from their own transactions. Agents add and change bills through the reviewed recurring tools.",
+  },
+  getFinanceMailAccounts: {
+    kind: "owner_interaction",
+    reason:
+      "Accounts found in the owner's Mail drive their own setup screen. Agents read linked accounts through the account tools and Mail through the Mail tools.",
+  },
+  scanFinanceMailAccounts: {
+    kind: "owner_interaction",
+    reason:
+      "The owner starts a background look through their own mailboxes during setup. Agents search Mail through the Mail tools.",
+  },
+  answerFinanceMailAccount: {
+    kind: "owner_interaction",
+    reason: "Only the owner says whether a found account is theirs or closed.",
+  },
   updateManagedMailProfile: {
     kind: "owner_consent",
     reason:
@@ -102,6 +131,12 @@ export const workspaceApiExceptions = {
     kind: "owner_consent",
     reason:
       "Only the authenticated human may confirm the account balance basis and historical inclusion statement; agents cannot manufacture this evidence.",
+  },
+  getFinanceBudgetRollover: {
+    kind: "equivalent",
+    tool: "maintain_finances",
+    reason:
+      "A start returns monthlyWork.rollover: the owner's rollover settings, last month's close by those settings and what carried into this month. get_finance_budget_status adds the carry to each category's remaining amount.",
   },
   listFinanceRecurringOccurrences: {
     kind: "equivalent",

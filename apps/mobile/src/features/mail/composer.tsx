@@ -120,16 +120,12 @@ export function MailComposer({
     if (result.draft) adopt(result.draft);
     setUnknown(result.state === "unknown");
   };
-  const guard: ComposerGuard = (proceed) => {
-    if (writes.pending) return;
-    if (dirty)
-      confirm(
-        "Discard changes?",
-        "What you typed since the last save will be lost.",
-        proceed,
-        true,
-      );
-    else proceed();
+  const guard: ComposerGuard = (proceed, decline) => {
+    if (writes.pending) return decline?.();
+    if (!dirty) return proceed();
+    const ask = ["Discard changes?", "What you typed since the last save will be lost."] as const;
+    if (decline) confirm(...ask, proceed, true, decline);
+    else confirm(...ask, proceed, true);
   };
   const leave = () => guard(close);
   const latestGuard = useRef(guard);
@@ -137,7 +133,7 @@ export function MailComposer({
   // biome-ignore lint/correctness/useExhaustiveDependencies: registered once per composer.
   useEffect(() => {
     if (!onGuard) return;
-    onGuard((proceed) => latestGuard.current(proceed));
+    onGuard((proceed, decline) => latestGuard.current(proceed, decline));
     return () => onGuard(null);
   }, []);
 

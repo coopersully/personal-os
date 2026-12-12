@@ -1,13 +1,18 @@
 // @vitest-environment jsdom
 import { ApiClientError } from "@personal-os/api-client";
-import { render, screen } from "@testing-library/react";
+import { cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { toast } from "sonner";
-import { describe, expect, it, vi } from "vitest";
+import { type Action, toast } from "sonner";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { InlineError, PageLoading, QueryFeedback } from "./async-state.js";
 
+vi.mock("sonner", () => ({ toast: { error: vi.fn(), dismiss: vi.fn() } }));
+afterEach(() => {
+  cleanup();
+  vi.clearAllMocks();
+});
 describe("query feedback", () => {
-  it("names initial load failure safely and retains an actionable retry", async () => {
+  it("announces safe failures through Sonner and retains initial recovery inside the content region", async () => {
     const retry = vi.fn();
     render(
       <InlineError
@@ -16,21 +21,23 @@ describe("query feedback", () => {
         retry={retry}
       />,
     );
-    expect(screen.getByRole("status")).toHaveTextContent("Couldn’t load your calendar.");
-    expect(screen.getByRole("status")).toHaveTextContent("check your connection");
+    expect(toast.error).toHaveBeenCalledWith("Couldn’t load your calendar.", expect.any(Object));
+    expect(screen.getByRole("region")).toHaveTextContent("check your connection");
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(screen.queryByRole("status")).not.toBeInTheDocument();
     expect(screen.queryByText(/SQL credentials/)).not.toBeInTheDocument();
     await userEvent.setup().click(screen.getByRole("button", { name: "Try again" }));
     expect(retry).toHaveBeenCalledOnce();
   });
-  it("uses safe default copy for unexpected non-error values without inventing a retry control", () => {
+  it("uses safe default copy for unexpected values without inventing retry", () => {
     render(<InlineError error={{ internal: "secret" }} />);
-    expect(screen.getByRole("status")).toHaveTextContent("Couldn’t load this material.");
+    expect(screen.getByRole("region")).toHaveTextContent("Couldn’t load this material.");
     expect(screen.queryByRole("button")).not.toBeInTheDocument();
   });
   it.each([
-    [401, "Your session has expired. Sign in again to continue."],
-    [403, "You don’t have access to this material. Check the account’s permissions."],
-  ])("explains HTTP %s access blockers even when existing data is stale", (status, message) => {
+    [401, "Your session has expired."],
+    [403, "You don’t have access"],
+  ])("explains initial HTTP %s blockers safely", (status, message) => {
     render(
       <InlineError
         error={
@@ -40,66 +47,70 @@ describe("query feedback", () => {
             message: "private diagnostic",
           })
         }
-        stale
       />,
     );
-    expect(screen.getByRole("status")).toHaveTextContent(message);
+    expect(screen.getByRole("region")).toHaveTextContent(String(message));
     expect(screen.queryByText(/private diagnostic/)).not.toBeInTheDocument();
-    expect(screen.queryByText(/Try refreshing/)).not.toBeInTheDocument();
   });
-  it("retains stale data and sends refresh failures to Sonner without any layout node", async () => {
-    const feedback = vi.spyOn(toast, "error");
-    const promise = vi.spyOn(toast, "promise");
-    const refetch = vi.fn().mockResolvedValue({ isError: false });
-    const { container, rerender } = render(
-      <QueryFeedback
-        query={{ isError: true, error: new Error("secret"), data: [], refetch }}
-        title="Couldn’t refresh your calendar."
-      />,
+  it("never inserts stale refresh feedback into the layout and offers retry in Sonner", () => {
+    const refetch = vi.fn();
+    const view = render(
+      <>
+        <p>Saved event</p>
+        <QueryFeedback
+          query={{ isError: true, error: new Error("secret"), data: [], refetch }}
+          title="Couldn’t refresh your calendar."
+        />
+      </>,
     );
-    expect(container).toBeEmptyDOMElement();
-    expect(feedback).toHaveBeenCalledWith(
+    expect(view.container.innerHTML).toBe("<p>Saved event</p>");
+    expect(toast.error).toHaveBeenCalledWith(
       "Couldn’t refresh your calendar.",
-      expect.objectContaining({
-        description: "Showing the last available update.",
-        action: expect.objectContaining({ label: "Try again" }),
-      }),
+      expect.objectContaining({ action: expect.objectContaining({ label: "Try again" }) }),
     );
-    const options = feedback.mock.calls.at(-1)?.[1];
-    const action = options?.action;
-    if (action && typeof action === "object" && "onClick" in action) action.onClick({} as never);
+    const action = vi.mocked(toast.error).mock.calls[0]?.[1]?.action as Action;
+    action.onClick({} as Parameters<Action["onClick"]>[0]);
     expect(refetch).toHaveBeenCalledOnce();
-    expect(promise).toHaveBeenCalled();
-    rerender(
+  });
+  it("hides stale-only initial failures and clears recovered feedback", () => {
+    const failed = { isError: true, error: new Error("secret") };
+    const view = render(<QueryFeedback query={failed} title="Couldn’t load notes." staleOnly />);
+    expect(view.container).toBeEmptyDOMElement();
+    expect(toast.error).not.toHaveBeenCalled();
+    view.rerender(
+      <QueryFeedback query={{ ...failed, data: null }} title="Couldn’t refresh notes." staleOnly />,
+    );
+    expect(toast.error).toHaveBeenCalledOnce();
+    expect(view.container).toBeEmptyDOMElement();
+    view.rerender(
       <QueryFeedback
-        query={{ isError: false, error: null, data: [] }}
-        title="Couldn’t refresh your calendar."
+        query={{ ...failed, data: [], isError: false }}
+        title="Couldn’t load notes."
       />,
     );
-    expect(container).toBeEmptyDOMElement();
-    vi.restoreAllMocks();
+    expect(toast.dismiss).toHaveBeenCalled();
   });
-  it("announces initial failures through Sonner, while stale-only ignores initial failures", () => {
-    const feedback = vi.spyOn(toast, "error");
-    const failed = { isError: true, error: new Error("secret") };
-    const { container, rerender } = render(
-      <QueryFeedback query={failed} title="Couldn’t load notes." staleOnly />,
-    );
-    expect(feedback).not.toHaveBeenCalled();
-    rerender(<QueryFeedback query={failed} title="Couldn’t load notes." />);
-    expect(feedback).toHaveBeenCalledWith(
-      "Couldn’t load notes.",
-      expect.objectContaining({ description: "Try again in a moment." }),
-    );
-    expect(container).toBeEmptyDOMElement();
-    vi.restoreAllMocks();
-  });
-  it("makes loading perceivable to assistive technology", () => {
+  it("makes loading perceivable", () => {
     render(<PageLoading />);
     expect(screen.getByRole("status", { name: "Loading content" })).toHaveAttribute(
       "aria-busy",
       "true",
     );
-    expect(screen.getAllByRole("status").length).toBeGreaterThan(0);
   });
+});
+
+it("keeps initial navigation errors entirely out of layout with a toast retry", () => {
+  const retry = vi.fn();
+  const view = render(
+    <QueryFeedback
+      query={{ isError: true, error: new Error("offline"), refetch: retry }}
+      title="Couldn’t load navigation."
+      toastOnly
+    />,
+  );
+  expect(view.container).toBeEmptyDOMElement();
+  expect(toast.error).toHaveBeenCalledWith(
+    "Couldn’t load navigation.",
+    expect.objectContaining({ action: expect.objectContaining({ label: "Try again" }) }),
+  );
 });

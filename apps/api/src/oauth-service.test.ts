@@ -1,11 +1,11 @@
 import { createHash } from "node:crypto";
-import type { Database } from "@personal-os/database";
+import { type Database, users } from "@personal-os/database";
 import type { AccessScope } from "@personal-os/domain";
 import { createOAuthService } from "./oauth-service.js";
 
 const serviceOptions = {
   now: () => new Date("2026-07-21T12:00:00.000Z"),
-  resource: "https://mcp.ilo.coopersully.me/mcp",
+  resource: "https://mcp.nohmi.example/mcp",
 };
 
 describe("OAuth authorized clients", () => {
@@ -169,7 +169,18 @@ describe("OAuth authorized clients", () => {
     const set = vi.fn(() => ({ where }));
     const update = vi.fn(() => ({ set }));
     const transaction = vi.fn(async (run: (value: { update: typeof update }) => Promise<void>) =>
-      run({ update, execute: vi.fn().mockResolvedValue(undefined) } as { update: typeof update }),
+      run({
+        update,
+        execute: vi.fn().mockResolvedValue(undefined),
+        select: () => ({
+          from: () => ({
+            where: () => ({
+              for: () => ({ limit: async () => [{ id: "user-1" }] }),
+              orderBy: () => ({ for: async () => [] }),
+            }),
+          }),
+        }),
+      } as { update: typeof update }),
     );
     const db = { transaction } as unknown as Database;
     const now = new Date("2026-07-21T12:00:00.000Z");
@@ -190,6 +201,10 @@ describe("OAuth authorized clients", () => {
   it("parses defaults, removes duplicates, and rejects empty or unsupported scopes", () => {
     const service = createOAuthService({ db: {} as Database, ...serviceOptions });
 
+    expect(service.parseScopes("knowledge:read knowledge:write knowledge:read")).toEqual([
+      "knowledge:read",
+      "knowledge:write",
+    ]);
     expect(service.parseScopes(undefined)).toContain("bookmarks:read");
     expect(service.parseScopes(undefined)).toContain("mail:write");
     expect(service.parseScopes(undefined)).not.toContain("finances:maintain");
@@ -207,6 +222,31 @@ describe("OAuth authorized clients", () => {
     expect(() => service.parseScopes("automations:write")).toThrow(
       "requested scopes are not supported",
     );
+  });
+
+  it("rejects saving memory without reading it, as personal access tokens do", () => {
+    const service = createOAuthService({ db: {} as Database, ...serviceOptions });
+
+    expect(() => service.parseScopes("tasks:read knowledge:write")).toThrow(
+      expect.objectContaining({
+        code: "invalid_request",
+        message: "The knowledge:write scope requires knowledge:read.",
+      }),
+    );
+    expect(service.parseScopes("knowledge:write knowledge:read")).toEqual([
+      "knowledge:write",
+      "knowledge:read",
+    ]);
+  });
+
+  it("default_oauth_scopes_include_memory", () => {
+    const service = createOAuthService({ db: {} as Database, ...serviceOptions });
+    const defaults = service.parseScopes(undefined);
+
+    expect(defaults).toEqual(expect.arrayContaining(["knowledge:read", "knowledge:write"]));
+    // Memory joins the defaults without widening any workspace authority.
+    expect(defaults.filter((scope) => scope.endsWith(":execute"))).toEqual([]);
+    expect(defaults).not.toContain("finances:maintain");
   });
 
   it("accepts secure and loopback redirects while rejecting fragments and insecure hosts", async () => {
@@ -325,6 +365,16 @@ describe("OAuth authorized clients", () => {
             }),
           }),
         }),
+        transaction: async (run: (tx: unknown) => unknown) =>
+          run({
+            execute: vi.fn(),
+            select: () => ({
+              from: () => ({
+                where: () => ({ for: () => ({ limit: async () => [{ id: "user-1" }] }) }),
+              }),
+            }),
+            update: () => ({ set: () => ({ where: () => ({ returning: async () => used }) }) }),
+          }),
       }) as unknown as Database;
 
     await expect(
@@ -358,9 +408,13 @@ describe("OAuth authorized clients", () => {
     const createDb = (selectResults: unknown[][], replaced: unknown[]) => {
       const executor = {
         select: () => ({
-          from: () => ({
+          from: (table: unknown) => ({
             where: () => ({
               limit: async () => selectResults.shift() ?? [],
+              for: () => ({
+                limit: async () =>
+                  table === users ? [{ id: "user-1" }] : (selectResults.shift() ?? []),
+              }),
             }),
           }),
         }),
@@ -425,6 +479,18 @@ describe("OAuth authorized clients", () => {
       }),
     } as unknown as Database;
 
+    Object.assign(db, {
+      transaction: async (run: (tx: unknown) => unknown) =>
+        run({
+          ...db,
+          execute: vi.fn(),
+          select: () => ({
+            from: () => ({
+              where: () => ({ for: () => ({ limit: async () => [{ id: "user-1" }] }) }),
+            }),
+          }),
+        }),
+    });
     await expect(
       createOAuthService({ db, ...serviceOptions }).exchangeCode({
         clientId: "client-1",

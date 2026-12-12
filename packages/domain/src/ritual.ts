@@ -1,8 +1,25 @@
 import { z } from "zod";
+import { isoDateTimeSchema } from "./common.js";
 import { addLocalDays, localDateAt, localDateTimeToUtc, localDateToIso } from "./time.js";
 
 const key = z.string().min(1).max(100);
-const instant = z.iso.datetime({ offset: true });
+const instant = isoDateTimeSchema;
+const wallTime = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/);
+/**
+ * Ask is a question you answer. Show is a live, read-only view of one source. Decide is a short
+ * stack of yes/no decisions from one source, done when you tap Done. A missing type is Ask.
+ */
+export const ritualStepTypes = ["ask", "show", "decide"] as const;
+export type RitualStepType = (typeof ritualStepTypes)[number];
+/** The sources each step type can read, as the owning workspaces publish them. */
+export const ritualStepSources = {
+  show: ["today.glance", "finances.left_to_spend"],
+  decide: ["today.needs_you", "finances.open_questions"],
+} as const;
+export type RitualStepSource =
+  | (typeof ritualStepSources.show)[number]
+  | (typeof ritualStepSources.decide)[number];
+const ritualStepSourceSchema = z.enum([...ritualStepSources.show, ...ritualStepSources.decide]);
 export const ritualStepSchema = z
   .object({
     id: key.refine(
@@ -11,45 +28,161 @@ export const ritualStepSchema = z
     ),
     label: z.string().trim().min(1).max(240),
     kind: z.enum(["checkbox", "short_text", "time", "date", "number", "multiple_choice"]),
+    optional: z.boolean().optional(),
+    // Sunday = 0. Omission preserves the original everyday behavior.
+    days: z
+      .array(z.number().int().min(0).max(6))
+      .min(1)
+      .max(7)
+      .refine((days) => new Set(days).size === days.length, "Choose distinct days.")
+      .optional(),
     options: z.array(z.string().trim().min(1).max(240)).min(2).max(12).optional(),
+    type: z.enum(ritualStepTypes).optional(),
+    source: ritualStepSourceSchema.optional(),
   })
   .refine(
     (step) =>
       step.kind !== "multiple_choice" ||
       (step.options !== undefined && new Set(step.options).size === step.options.length),
     "Multiple choice needs 2–12 distinct options",
-  );
+  )
+  .refine((step) => {
+    const type = step.type ?? "ask";
+    if (type === "ask") return step.source === undefined;
+    // Show and Decide steps are stored as checkboxes so every client can hold their state.
+    return (
+      step.kind === "checkbox" &&
+      step.source !== undefined &&
+      (ritualStepSources[type] as readonly string[]).includes(step.source)
+    );
+  }, "Show and Decide steps need one of their own sources; Ask steps have none");
 export type RitualStep = z.infer<typeof ritualStepSchema>;
-export const ritualDefinitionInputSchema = z.object({
-  requestId: z.uuid(),
-  deviceId: key,
-  expectedRevision: z.number().int().min(0),
-  kind: z.enum(["morning", "night"]),
-  title: z.string().trim().min(1).max(240),
-  enabled: z.boolean(),
-  time: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/),
-  timeZone: z
-    .string()
-    .max(100)
-    .refine((v) => {
-      try {
-        new Intl.DateTimeFormat("en", { timeZone: v });
-        return true;
-      } catch {
-        return false;
-      }
-    }, "Choose a valid time zone."),
-  steps: z
-    .array(ritualStepSchema)
-    .min(1)
-    .max(20)
-    .refine((v) => new Set(v.map((s) => s.id)).size === v.length, "Step IDs must be unique."),
-});
-export type RitualDefinitionInput = z.infer<typeof ritualDefinitionInputSchema>;
-export type RitualDefinition = Omit<
-  RitualDefinitionInput,
-  "requestId" | "deviceId" | "expectedRevision"
-> & { id: string; revision: number; enabledAt: string };
+/** Today or one workspace owns a ritual: its card shows there and its agent pre-fills it. */
+export const ritualOwners = ["today", "tasks", "calendar", "finances", "mail"] as const;
+export type RitualOwner = (typeof ritualOwners)[number];
+/** Built-in ritual identities. At most one definition per template exists for an account. */
+export const ritualTemplates = ["morning", "evening", "sunday_plan", "payday"] as const;
+export type RitualTemplate = (typeof ritualTemplates)[number];
+export const ritualEventKinds = ["paycheck_received"] as const;
+export type RitualEventKind = (typeof ritualEventKinds)[number];
+/** How long a due ritual stays open: until the next ritual, the end of its day, or a wall time. */
+export const ritualWindowEndsSchema = z.union([z.enum(["next_ritual", "end_of_day"]), wallTime]);
+export type RitualWindowEnds = z.infer<typeof ritualWindowEndsSchema>;
+/** Most rituals; more steps are allowed, with a quiet suggestion in the editor. */
+export const ritualSuggestedStepLimit = 7;
+export const ritualMaximumEnabled = 10;
+/** Live Activity is on by default only for these templates. */
+export function ritualLiveActivityDefault(template: RitualTemplate | null | undefined): boolean {
+  return (
+    template === "morning" ||
+    template === "evening" ||
+    template === "sunday_plan" ||
+    template === "payday"
+  );
+}
+export const ritualDefinitionInputSchema = z
+  .object({
+    requestId: z.uuid(),
+    deviceId: key,
+    expectedRevision: z.number().int().min(0),
+    owner: z.enum(ritualOwners),
+    template: z.enum(ritualTemplates).nullable(),
+    title: z.string().trim().min(1).max(240),
+    enabled: z.boolean(),
+    trigger: z.enum(["schedule", "event"]).optional(),
+    eventKind: z.enum(ritualEventKinds).nullable().optional(),
+    time: wallTime,
+    windowEnds: ritualWindowEndsSchema.optional(),
+    reminderTime: wallTime.optional(),
+    notify: z.boolean().optional(),
+    liveActivity: z.boolean().optional(),
+    timeZone: z
+      .string()
+      .max(100)
+      .refine((v) => {
+        try {
+          new Intl.DateTimeFormat("en", { timeZone: v });
+          return true;
+        } catch {
+          return false;
+        }
+      }, "Choose a valid time zone."),
+    steps: z
+      .array(ritualStepSchema)
+      .min(1)
+      .max(20)
+      .refine((v) => new Set(v.map((s) => s.id)).size === v.length, "Step IDs must be unique."),
+  })
+  .refine(
+    (input) =>
+      (input.trigger === "event") === (input.eventKind !== undefined && input.eventKind !== null),
+    "An event ritual needs an event, and a scheduled ritual has none.",
+  );
+export type RitualDefinitionInput = z.input<typeof ritualDefinitionInputSchema>;
+export type RitualDefinition = {
+  id: string;
+  revision: number;
+  enabledAt: string;
+  owner: RitualOwner;
+  template: RitualTemplate | null;
+  title: string;
+  enabled: boolean;
+  trigger: "schedule" | "event";
+  eventKind: RitualEventKind | null;
+  time: string;
+  windowEnds: RitualWindowEnds;
+  reminderTime?: string;
+  notify: boolean;
+  liveActivity: boolean;
+  timeZone: string;
+  steps: RitualStep[];
+};
+/** Resolve optional input fields to the stored definition shape. */
+export function normalizeRitualDefinitionInput(
+  input: RitualDefinitionInput,
+): Omit<RitualDefinition, "id" | "revision" | "enabledAt"> {
+  const trigger = input.trigger ?? "schedule";
+  return {
+    owner: input.owner,
+    template: input.template,
+    title: input.title,
+    enabled: input.enabled,
+    trigger,
+    eventKind: trigger === "event" ? (input.eventKind ?? null) : null,
+    time: input.time,
+    windowEnds: input.windowEnds ?? "next_ritual",
+    ...(input.reminderTime ? { reminderTime: input.reminderTime } : {}),
+    notify: input.notify ?? true,
+    liveActivity: input.liveActivity ?? ritualLiveActivityDefault(input.template),
+    timeZone: input.timeZone,
+    steps: input.steps,
+  };
+}
+/** The owner as people read it: "Ritual · Tasks". */
+export function ritualOwnerLabel(owner: RitualOwner): string {
+  return {
+    today: "Today",
+    tasks: "Tasks",
+    calendar: "Calendar",
+    finances: "Finances",
+    mail: "Mail",
+  }[owner];
+}
+/** The editor's one quiet line from the 8th step on; it never blocks saving. */
+export function ritualStepSuggestion(stepCount: number): string | null {
+  return stepCount > ritualSuggestedStepLimit
+    ? "Rituals over 7 steps usually take more than two minutes."
+    : null;
+}
+/** Morning or evening light for a ritual's sky and sound, from its template or its time. */
+export function ritualPhase(
+  definition: Pick<RitualDefinition, "template" | "time">,
+): "morning" | "evening" {
+  if (definition.template === "morning") return "morning";
+  if (definition.template === "evening") return "evening";
+  const hour = Number(definition.time.slice(0, 2));
+  return hour >= 4 && hour < 15 ? "morning" : "evening";
+}
 export type RitualWindow = {
   ritualId: string;
   definitionRevision: number;
@@ -71,12 +204,14 @@ export type RitualAction = {
   id: string;
   requestId: string;
   deviceId: string;
+  /** Snooze kinds are legacy history: read, never written. */
   kind:
     | "snooze_pressed"
     | "snooze_confirmed"
     | "snooze_cancelled"
     | "skip_pressed"
     | "skip_applied"
+    | "skip_undone"
     | "complete_applied";
   observedAt: string;
   recordedAt: string;
@@ -89,8 +224,13 @@ export type RitualOccurrence = RitualWindow & {
   definition: RitualDefinition;
   status: "pending" | "completed" | "skipped" | "missed" | "cancelled_configuration";
   revision: number;
-  snoozedUntil: string | null;
   settledAt: string | null;
+  optionalFollowUp?: {
+    dueAt: string;
+    stepIds: string[];
+    // Absent while a desktop completion is queued for synchronization.
+    reminderIds?: string[];
+  };
   responses: RitualResponse[];
   actions: RitualAction[];
 };
@@ -100,7 +240,7 @@ export type RitualState = {
   current: RitualOccurrence | null;
   upcoming?: RitualOccurrence[];
   serverNow: string;
-  snoozeCount: number;
+  streakCount?: number;
   syncStatus: "saved" | "queued" | "conflict";
 };
 const mutation = {
@@ -117,25 +257,14 @@ export const ritualResponseInputSchema = z.object({
 export type RitualResponseInput = z.infer<typeof ritualResponseInputSchema>;
 export const ritualActionInputSchema = z.object({
   ...mutation,
-  kind: z.enum(["snooze", "confirm_snooze", "cancel_snooze", "skip", "complete"]),
-  challengeId: z.uuid().optional(),
-  displayedCount: z.number().int().min(0).optional(),
-  requireConfirmation: z.boolean().optional(),
-  historyUnavailable: z.boolean().optional(),
+  /** `undo_skip` reopens a ritual skipped moments ago, while its window is still open. */
+  kind: z.enum(["skip", "undo_skip", "complete"]),
+  optionalReminderAt: instant.optional(),
 });
 export type RitualActionInput = z.infer<typeof ritualActionInputSchema>;
-export type RitualActionResult =
-  | { outcome: "applied" | "conflict"; state: RitualState }
-  | {
-      outcome: "confirmation_required";
-      count: number;
-      historyUnavailable?: boolean;
-      challengeId: string;
-      state: RitualState;
-    };
-export function requiresSnoozeConfirmation(priorConfirmedCount: number) {
-  return priorConfirmedCount >= 2;
-}
+export type RitualActionResult = { outcome: "applied" | "conflict"; state: RitualState };
+/** Skip can be undone for this long, matching the Sonner Undo window. */
+export const ritualSkipUndoMs = 10_000;
 
 // Resolve gaps to the first valid wall minute and overlaps to the earlier instant.
 // A bounded search around the existing zone converter avoids assumed fixed offsets.
@@ -175,8 +304,9 @@ function boundary(definition: RitualDefinition, date: ReturnType<typeof localDat
   return value;
 }
 function ritualWindows(definitions: RitualDefinition[], now: string, days: number): RitualWindow[] {
-  const windows: Omit<RitualWindow, "expiresAt">[] = [];
-  for (const definition of definitions.filter((d) => d.enabled)) {
+  const windows: (Omit<RitualWindow, "expiresAt"> & { endsAt: string | null })[] = [];
+  // Event-triggered rituals have no schedule; their occurrences start from the event.
+  for (const definition of definitions.filter((d) => d.enabled && d.trigger !== "event")) {
     const date = localDateAt(new Date(now), definition.timeZone);
     for (let delta = -2; delta <= days + 2; delta++) {
       const local = addLocalDays(date, delta);
@@ -188,23 +318,39 @@ function ritualWindows(definitions: RitualDefinition[], now: string, days: numbe
         scheduledLocalDate: localDateToIso(local),
         timeZone: definition.timeZone,
         dueAt,
+        endsAt: ritualWindowEnd(definition, local),
       });
     }
   }
   windows.sort((a, b) => a.dueAt.localeCompare(b.dueAt) || a.ritualId.localeCompare(b.ritualId));
-  return windows
-    .slice(0, -1)
-    .map((window, index) => ({ ...window, expiresAt: windows[index + 1]?.dueAt ?? window.dueAt }));
+  return windows.slice(0, -1).map(({ endsAt, ...window }, index) => {
+    const next = windows[index + 1]?.dueAt ?? window.dueAt;
+    return { ...window, expiresAt: endsAt && endsAt < next ? endsAt : next };
+  });
+}
+/** The definition's own end of window, or null when it lasts until the next ritual. */
+function ritualWindowEnd(
+  definition: RitualDefinition,
+  local: ReturnType<typeof localDateAt>,
+): string | null {
+  const ends = definition.windowEnds ?? "next_ritual";
+  if (ends === "next_ritual") return null;
+  if (ends === "end_of_day")
+    return boundary({ ...definition, time: "00:00" }, addLocalDays(local, 1));
+  return boundary(
+    { ...definition, time: ends },
+    ends > definition.time ? local : addLocalDays(local, 1),
+  );
 }
 export function currentRitualWindow(
   definitions: RitualDefinition[],
   now: string,
 ): RitualWindow | null {
-  return (
-    ritualWindows(definitions, now, 1)
-      .filter((w) => Date.parse(w.dueAt) <= Date.parse(now))
-      .at(-1) ?? null
-  );
+  const window = ritualWindows(definitions, now, 1)
+    .filter((w) => Date.parse(w.dueAt) <= Date.parse(now))
+    .at(-1);
+  // A window that ended early (end of day or a set time) leaves nothing due.
+  return window && Date.parse(window.expiresAt) > Date.parse(now) ? window : null;
 }
 export function upcomingRitualWindows(
   definitions: RitualDefinition[],
@@ -239,10 +385,107 @@ export function ritualAnswerIsValid(step: RitualStep, value: string | boolean): 
   if (step.kind === "multiple_choice") return step.options?.includes(value) ?? false;
   return true;
 }
+export function ritualStepType(step: Pick<RitualStep, "type">): RitualStepType {
+  return step.type ?? "ask";
+}
+/** A Show step is always answered; Ask and Decide steps need a submitted, valid answer. */
+export function ritualStepAnswered(
+  step: RitualStep,
+  response: Pick<RitualResponse, "submitted" | "value"> | undefined,
+): boolean {
+  if (ritualStepType(step) === "show") return true;
+  return response?.submitted === true && ritualAnswerIsValid(step, response.value);
+}
 export function ritualIsAnswered(occurrence: RitualOccurrence): boolean {
   const values = latestRitualResponses(occurrence);
-  return occurrence.definition.steps.every((step) => {
-    const response = values[step.id];
-    return response?.submitted && ritualAnswerIsValid(step, response.value);
-  });
+  return occurrence.definition.steps.every(
+    (step) => step.optional || ritualStepAnswered(step, values[step.id]),
+  );
+}
+
+/** Every step, optional ones included, has a submitted answer: the ritual finishes by itself. */
+export function ritualIsFullyAnswered(occurrence: RitualOccurrence): boolean {
+  const values = latestRitualResponses(occurrence);
+  return occurrence.definition.steps.every((step) => ritualStepAnswered(step, values[step.id]));
+}
+
+/** Resolve the checklist once, at its scheduled local date, for immutable daily history. */
+export function ritualDefinitionForDate(
+  definition: RitualDefinition,
+  date: string,
+): RitualDefinition {
+  const weekday = new Date(`${date}T12:00:00Z`).getUTCDay();
+  return {
+    ...definition,
+    steps: definition.steps.filter((step) => !step.days || step.days.includes(weekday)),
+  };
+}
+
+export function unfinishedOptionalRitualSteps(occurrence: RitualOccurrence): RitualStep[] {
+  const answers = latestRitualResponses(occurrence);
+  return occurrence.definition.steps.filter(
+    (step) => step.optional && !ritualStepAnswered(step, answers[step.id]),
+  );
+}
+
+export function defaultRitualReminderTime(
+  definition: Pick<RitualDefinition, "template" | "time" | "reminderTime">,
+): string {
+  return definition.reminderTime ?? (ritualPhase(definition) === "morning" ? "12:00" : "22:00");
+}
+
+/** Next wall-clock occurrence; the UI explicitly labels a next-day reminder. */
+export function nextRitualReminderAt(
+  definition: RitualDefinition,
+  time: string,
+  now: string,
+): string | null {
+  if (!wallTime.safeParse(time).success) return null;
+  const date = localDateAt(new Date(now), definition.timeZone);
+  const today = boundary({ ...definition, time }, date);
+  return Date.parse(today) > Date.parse(now)
+    ? today
+    : boundary({ ...definition, time }, addLocalDays(date, 1));
+}
+
+/** Counts consecutive completed scheduled days, leaving today's pending ritual open. */
+export function ritualStreakCount(
+  definition: RitualDefinition,
+  current: Pick<RitualOccurrence, "scheduledLocalDate" | "status">,
+  history: { scheduledLocalDate: string; status: RitualOccurrence["status"]; hasSteps: boolean }[],
+): number {
+  const byDate = new Map(history.map((entry) => [entry.scheduledLocalDate, entry]));
+  const dates = history.map((entry) => entry.scheduledLocalDate).sort();
+  const first = dates[0];
+  if (!first) return 0;
+  let date = current.scheduledLocalDate;
+  let count = 0;
+  while (date >= first) {
+    const entry = byDate.get(date);
+    const pendingToday = date === current.scheduledLocalDate && current.status === "pending";
+    if (!pendingToday) {
+      if (entry?.hasSteps) {
+        if (entry.status !== "completed") break;
+        count++;
+      } else if (!entry && ritualDefinitionForDate(definition, date).steps.length) break;
+    }
+    const previous = new Date(`${date}T12:00:00Z`);
+    previous.setUTCDate(previous.getUTCDate() - 1);
+    date = previous.toISOString().slice(0, 10);
+  }
+  return count;
+}
+
+/** A client can present a pending ritual only during its active window. */
+export function ritualShouldPresent(
+  occurrence: Pick<RitualOccurrence, "status" | "dueAt" | "expiresAt"> | null,
+  now: string,
+): boolean {
+  const at = Date.parse(now);
+  return (
+    occurrence !== null &&
+    occurrence.status === "pending" &&
+    Date.parse(occurrence.dueAt) <= at &&
+    Date.parse(occurrence.expiresAt) > at
+  );
 }

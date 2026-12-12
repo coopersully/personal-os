@@ -4,8 +4,12 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
+import { toast } from "sonner";
 import { FinanceHostSettings } from "./host-settings.js";
 
+vi.mock("sonner", () => ({
+  toast: { loading: vi.fn(() => "notification"), success: vi.fn(), error: vi.fn() },
+}));
 const mocks = vi.hoisted(() => ({
   listAutomationHostSchedules: vi.fn(),
   listAutomationHostConnections: vi.fn(),
@@ -27,7 +31,17 @@ function schedule(
   state = "setup_pending",
 ) {
   return {
-    schedule: { id, label: "My Finance host", hostSurface: surface, state, version: 3 },
+    schedule: {
+      id,
+      label: "My Finance host",
+      hostSurface: surface,
+      state,
+      version: 3,
+      trigger:
+        surface === "claude_code_routine"
+          ? { type: "event", expectedMaximumLatencyMinutes: 5 }
+          : { type: "recurring", recurrence: { everyMinutes: 5, timeZone: "America/New_York" } },
+    },
     health: { state },
   };
 }
@@ -86,9 +100,7 @@ it("binds the exact setup version and lets unfinished setup be cancelled", async
   mocks.listAutomationHostSchedules.mockResolvedValue([schedule()]);
   const user = userEvent.setup();
   show();
-  expect(((await screen.findByLabelText("Host prompt")) as HTMLTextAreaElement).value).toContain(
-    "operation start",
-  );
+  await screen.findByRole("button", { name: "Instructions" });
   await user.type(screen.getByLabelText("Host automation identifier"), "original-host");
   await user.type(screen.getByLabelText("Next host run"), "2026-12-20T15:00");
   await user.click(screen.getByRole("button", { name: "Bind host" }));
@@ -128,7 +140,13 @@ it("clears the encrypted trigger input after save and surfaces stale-version rej
     new Error("The host schedule state changed."),
   );
   await user.click(screen.getByRole("button", { name: "Revoke continuation access" }));
-  expect(await screen.findByRole("alert")).toHaveTextContent("The host schedule state changed.");
+  await waitFor(() =>
+    expect(toast.error).toHaveBeenCalledWith(
+      "The host schedule state changed.",
+      expect.any(Object),
+    ),
+  );
+  expect(screen.queryByText("The host schedule state changed.")).not.toBeInTheDocument();
 });
 it("shows waiting answers and ambiguous delivery without suggesting an automatic retry", async () => {
   mocks.listAutomationHostSchedules.mockResolvedValue([schedule("codex_desktop", "active")]);
@@ -229,21 +247,45 @@ it("keeps uncertain delivery fenced until human inspection and shows a stale-rec
     }),
   );
   await user.click(button);
-  expect(await screen.findByRole("alert")).toHaveTextContent(
-    "Delivery changed. Reload before recovery.",
+  await waitFor(() =>
+    expect(toast.error).toHaveBeenCalledWith(
+      "Delivery changed. Reload before recovery.",
+      expect.any(Object),
+    ),
   );
+  expect(screen.queryByText("Delivery changed. Reload before recovery.")).not.toBeInTheDocument();
   expect(mocks.reconcileFinanceHostDelivery).toHaveBeenCalledTimes(1);
   expect(mocks.bindFinanceAnswerContinuation).not.toHaveBeenCalled();
 });
 
-it("binds Claude setup without inventing a next scheduled slot", async () => {
-  mocks.listAutomationHostSchedules.mockResolvedValue([schedule("claude_code_routine")]);
+it.each([
+  "event",
+  "scheduled",
+])("binds Claude %s setup without inventing a next scheduled slot", async (type) => {
+  const pending = schedule("claude_code_routine");
+  mocks.listAutomationHostSchedules.mockResolvedValue([
+    {
+      ...pending,
+      schedule: {
+        ...pending.schedule,
+        trigger:
+          type === "scheduled"
+            ? { type, localTimes: ["08:00", "20:00"], timeZone: "America/New_York" }
+            : pending.schedule.trigger,
+      },
+    },
+  ]);
   const user = userEvent.setup();
   show();
   await user.type(
     await screen.findByLabelText("Host automation identifier"),
     "trig_abcdefghijklmno",
   );
+  if (type === "scheduled")
+    expect(
+      screen.getByText(/Create a Claude schedule at 08:00 and 20:00 in America\/New_York/),
+    ).toBeInTheDocument();
+  expect(screen.queryByLabelText("Routine API trigger token")).not.toBeInTheDocument();
   expect(screen.queryByLabelText("Next host run")).not.toBeInTheDocument();
   await user.click(screen.getByRole("button", { name: "Bind host" }));
   await waitFor(() =>
@@ -302,11 +344,80 @@ it("preserves a safe visible failure when a host write rejects without an Error 
   const user = userEvent.setup();
   show();
   await user.click(await screen.findByRole("button", { name: "Revoke continuation access" }));
-  expect(await screen.findByRole("alert")).toHaveTextContent(
-    "The host change could not be saved. Reload its status.",
+  await waitFor(() =>
+    expect(toast.error).toHaveBeenCalledWith(
+      "The host change could not be saved. Reload its status.",
+      expect.any(Object),
+    ),
   );
+  expect(
+    screen.queryByText("The host change could not be saved. Reload its status."),
+  ).not.toBeInTheDocument();
   expect(mocks.revokeAutomationHostSchedule).toHaveBeenCalledWith(id, {
     expectedVersion: 3,
     expectedState: "paused",
   });
+});
+
+it("prepares a scheduled-only host with explicit timezone and daily times", async () => {
+  const user = userEvent.setup();
+  show();
+  await user.selectOptions(await screen.findByLabelText("Authorized host connection"), id);
+  await user.selectOptions(screen.getByLabelText("Host"), "claude_code_routine");
+  await user.selectOptions(screen.getByLabelText("Trigger"), "scheduled");
+  await user.clear(screen.getByLabelText("Timezone"));
+  await user.type(screen.getByLabelText("Timezone"), "America/New_York");
+  await user.clear(screen.getByLabelText("Daily local times (HH:mm, comma-separated)"));
+  await user.type(
+    screen.getByLabelText("Daily local times (HH:mm, comma-separated)"),
+    "07:30, 19:45",
+  );
+  await user.click(screen.getByRole("button", { name: "Prepare host setup" }));
+  await waitFor(() =>
+    expect(mocks.createAutomationHostSchedule).toHaveBeenCalledWith(
+      expect.objectContaining({
+        hostSurface: "claude_code_routine",
+        trigger: {
+          type: "scheduled",
+          localTimes: ["07:30", "19:45"],
+          timeZone: "America/New_York",
+        },
+      }),
+    ),
+  );
+});
+
+it.each([
+  "scheduled",
+  "event",
+] as const)("accepts optional API credentials for an active Claude %s host", async (type) => {
+  const active = schedule("claude_code_routine", "active");
+  mocks.listAutomationHostSchedules.mockResolvedValue([
+    {
+      ...active,
+      schedule: {
+        ...active.schedule,
+        trigger:
+          type === "scheduled"
+            ? { type, localTimes: ["08:00", "20:00"], timeZone: "America/New_York" }
+            : { type, expectedMaximumLatencyMinutes: 5 },
+      },
+    },
+  ]);
+  show();
+  expect(await screen.findByRole("region", { name: "My Finance host" })).toBeInTheDocument();
+  const user = userEvent.setup();
+  const token = screen.getByLabelText("Routine API trigger token");
+  expect(token).toHaveAttribute("type", "password");
+  if (type === "scheduled")
+    expect(screen.getByText(/scheduled Finance runs continue unchanged/)).toBeVisible();
+  await user.type(token, "optional-trigger-token");
+  await user.click(screen.getByRole("button", { name: "Save trigger token" }));
+  await waitFor(() => expect(token).toHaveValue(""));
+  expect(mocks.saveAutomationHostFireToken).toHaveBeenCalledWith(id, {
+    token: "optional-trigger-token",
+    expectedVersion: 3,
+  });
+  expect(mocks.bindAutomationHostSchedule).not.toHaveBeenCalled();
+  expect(mocks.createAutomationHostSchedule).not.toHaveBeenCalled();
 });

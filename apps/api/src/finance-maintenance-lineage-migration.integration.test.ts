@@ -1,10 +1,10 @@
 import { rm } from "node:fs/promises";
-import { resolve } from "node:path";
 import { createDatabaseClient, migrateDatabase } from "@personal-os/database";
+import { historicalMigrations } from "@personal-os/database/historical-migrations.fixture";
 import { PostgreSqlContainer } from "@testcontainers/postgresql";
 import { migrationsWithout } from "./test-migrations.js";
 
-const migrationsFolder = resolve(process.cwd(), "packages/database/migrations");
+const migrationsFolder = historicalMigrations();
 const migrationTag = "0082_finance_maintenance_lineage";
 
 describe.sequential("Finance maintenance lineage migration", () => {
@@ -140,7 +140,18 @@ describe.sequential("Finance maintenance lineage migration", () => {
       const expected = structuredClone(before);
       for (const table of ["finance_accounts", "finance_transactions"]) {
         expected[table] = (before[table] ?? []).map(({ record }) => ({
-          record: { ...record, contextual_revision: 1 },
+          record: {
+            ...record,
+            contextual_revision: 1,
+            ...(table === "finance_transactions"
+              ? { reimbursement_relationship_revision: 1, reimbursement_relationship_state: [] }
+              : {
+                  provider_institution_id: null,
+                  provider_account_mask: null,
+                  provider_persistent_account_id: null,
+                  provider_account_name: null,
+                }),
+          },
         }));
       }
       expect(await historicalRows()).toEqual(expected);

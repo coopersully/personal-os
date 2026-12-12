@@ -8,7 +8,7 @@ import {
   workspaceMaintenanceRuns,
 } from "@personal-os/database";
 import { and, asc, eq, gt, inArray, sql } from "drizzle-orm";
-import { activeHostConnectionGrant } from "./automation-host-grant.js";
+import { activeHostConnectionGrant, financeHostSchedule } from "./automation-host-grant.js";
 import { reconcileFinanceContinuations } from "./finance/continuation-reconciliation.js";
 import { decryptJson } from "./security.js";
 import type { RequestLog } from "./types.js";
@@ -37,6 +37,7 @@ export function createFinanceHostDispatcher(options: {
           automationHostSchedules,
           and(
             eq(automationHostSchedules.id, financeAnswerContinuations.automationScheduleId),
+            financeHostSchedule,
             eq(automationHostSchedules.userId, financeAnswerContinuations.userId),
           ),
         )
@@ -55,6 +56,7 @@ export function createFinanceHostDispatcher(options: {
             eq(financeAnswerContinuations.state, "pending"),
             eq(financeAnswerContinuations.fireState, "pending"),
             sql`${automationHostSchedules.schedule}->>'hostSurface' = 'claude_code_routine'`,
+            sql`${automationHostSchedules.schedule}->'trigger'->>'type' = 'event'`,
             sql`${automationHostSchedules.schedule}->>'state' = 'active'`,
             sql`${automationHostSchedules.encryptedFireCredentials} IS NOT NULL`,
             sql`EXISTS (SELECT 1 FROM access_tokens WHERE access_tokens.user_id = ${automationHostSchedules.userId} AND access_tokens.authorization_connection_id = ${automationHostSchedules.authorizationConnectionId} AND ${activeHostConnectionGrant(now())} AND access_tokens.scopes @> '["finances:maintain"]'::jsonb)`,
@@ -116,6 +118,7 @@ export function createFinanceHostDispatcher(options: {
           .where(
             and(
               eq(automationHostSchedules.id, initial.id),
+              financeHostSchedule,
               eq(automationHostSchedules.userId, continuation.userId),
             ),
           )
@@ -123,6 +126,7 @@ export function createFinanceHostDispatcher(options: {
         if (
           schedule?.schedule.state !== "active" ||
           schedule.schedule.hostSurface !== "claude_code_routine" ||
+          schedule.schedule.trigger.type !== "event" ||
           !schedule.encryptedFireCredentials ||
           !/^trig_[A-Za-z0-9]{10,100}$/.test(schedule.schedule.hostAutomationId)
         )
@@ -257,6 +261,7 @@ export function createFinanceHostDispatcher(options: {
           .where(
             and(
               eq(automationHostSchedules.id, prepared.scheduleId),
+              financeHostSchedule,
               eq(automationHostSchedules.userId, continuation.userId),
             ),
           )

@@ -1,4 +1,3 @@
-import { expectQueryToast, watchQueryFeedback } from "../../../test-support/query-feedback";
 // @vitest-environment jsdom
 import "@testing-library/jest-dom/vitest";
 import type { AgentAccessWorkItem } from "@personal-os/domain";
@@ -19,6 +18,9 @@ const mocks = vi.hoisted(() => ({
   getMailReview: vi.fn(),
   getMailQuestion: vi.fn(),
   answerMailQuestion: vi.fn(),
+  getFinanceReviewQueue: vi.fn(),
+  getFinanceCategories: vi.fn(),
+  resolveFinanceReview: vi.fn(),
   listAttentionItems: vi.fn(),
   updateAttentionItem: vi.fn(),
 }));
@@ -57,6 +59,7 @@ it("shows the rule condition and future action even when there are no matching c
     {
       id: "rule",
       name: "Newsletter cleanup",
+      version: 2,
       sourceIds: ["account"],
       condition: { field: "sender", operator: "contains", value: "newsletter.example" },
       actions: [{ type: "trash", afterDays: 7 }],
@@ -68,9 +71,9 @@ it("shows the rule condition and future action even when there are no matching c
   mocks.activateMailRule.mockResolvedValue({});
   const changed = setup("mail-rule:rule");
   expect(await screen.findByText(/newsletter\.example/)).toBeVisible();
-  expect(screen.getByText(/recoverable Trash after 7 days/)).toBeVisible();
-  expect(screen.getByRole("button", { name: "Activate reviewed rule" })).toBeEnabled();
-  await userEvent.click(screen.getByRole("button", { name: "Activate reviewed rule" }));
+  expect(screen.getByText(/Move to Trash after 7 days \(recoverable\)/)).toBeVisible();
+  expect(screen.getByRole("button", { name: "Turn on rule" })).toBeEnabled();
+  await userEvent.click(screen.getByRole("button", { name: "Turn on rule" }));
   expect(mocks.activateMailRule).toHaveBeenCalledWith("rule", {
     expectedCandidateIds: [],
     expectedPreviewFingerprint: "reviewed-fingerprint",
@@ -130,7 +133,7 @@ it("blocks attention writes when the requested item disappeared", async () => {
 it("blocks attention writes when its current revision cannot be loaded", async () => {
   mocks.listAttentionItems.mockRejectedValue(new Error("Unavailable"));
   setup("attention:older");
-  await expectQueryToast("Couldn’t load the current item.");
+  expect(await screen.findByText("Couldn’t load the current item.")).toBeVisible();
   expect(screen.getByRole("button", { name: "Mark resolved" })).toBeDisabled();
   expect(screen.getByRole("button", { name: "Dismiss" })).toBeDisabled();
   expect(mocks.updateAttentionItem).not.toHaveBeenCalled();
@@ -230,6 +233,7 @@ it("shows bounded rule evidence and activates only the reviewed candidate snapsh
     {
       id: "bounded",
       name: "Bounded newsletter cleanup",
+      version: 3,
       sourceIds: ["missing"],
       condition: { field: "sender", operator: "contains", value: "news@example.com" },
       actions: [{ type: "mark_read" }, { type: "trash", afterDays: 7 }],
@@ -241,13 +245,14 @@ it("shows bounded rule evidence and activates only the reviewed candidate snapsh
   mocks.activateMailRule.mockResolvedValue({});
   const changed = setup("mail-rule:bounded");
   expect(await screen.findByText(/\(No subject\)/)).toBeVisible();
-  expect(screen.getByText(/Rule scope: Unknown account/)).toBeVisible();
-  expect(screen.getByText(/more than 100 exist/)).toBeVisible();
-  expect(screen.getByText(/mark read immediately; recoverable Trash after 7 days/)).toBeVisible();
-  expect(
-    screen.getByText(/mark read — due now, recoverable Trash after 7d — retained until due/),
-  ).toBeVisible();
-  const activate = screen.getByRole("button", { name: "Activate reviewed rule" });
+  expect(screen.getByText("Unknown account")).toBeVisible();
+  expect(screen.getByText(/Only the latest 100/)).toBeVisible();
+  expect(screen.getByText("If")).toBeVisible();
+  expect(screen.getByText("Then")).toBeVisible();
+  expect(screen.getByText("Mark as read right away")).toBeVisible();
+  expect(screen.getByText("Move to Trash after 7 days (recoverable)")).toBeVisible();
+  expect(screen.getByText("Move to Trash after 7 days (recoverable) · Waiting")).toBeVisible();
+  const activate = screen.getByRole("button", { name: "Turn on rule" });
   await waitFor(() => expect(activate).toBeEnabled());
   await userEvent.click(activate);
   expect(mocks.activateMailRule).toHaveBeenCalledWith("bounded", {
@@ -289,10 +294,63 @@ it("does not answer an exact Mail question that has already been closed", async 
 it("exposes a failed exact-question lookup without offering an answer", async () => {
   mocks.getMailQuestion.mockRejectedValue(new Error("Question unavailable"));
   setup("mail-question:failed");
-  await expectQueryToast("Couldn’t load the Mail question.");
+  expect(await screen.findByText("Couldn’t load the Mail question.")).toBeVisible();
   expect(screen.queryByRole("textbox", { name: "Your answer" })).not.toBeInTheDocument();
   expect(mocks.answerMailQuestion).not.toHaveBeenCalled();
 });
 
-beforeEach(watchQueryFeedback);
-afterEach(() => vi.restoreAllMocks());
+it.each([
+  "approve",
+  "confirm_transfer",
+  "recategorize",
+])("guards the transaction revision when choosing %s", async (action) => {
+  const transfer = action !== "approve";
+  mocks.getFinanceReviewQueue.mockResolvedValue([
+    {
+      id: "older",
+      reason: transfer ? "possible_transfer" : "unknown_merchant",
+      rationale: "Check this deposit",
+      transaction: {
+        merchant: "Print store",
+        amount: 40,
+        currencyCode: "USD",
+        date: "2026-11-21",
+        direction: "income",
+        updatedAt: "revision-4",
+        categoryId: transfer ? null : "business",
+      },
+    },
+  ]);
+  mocks.getFinanceCategories.mockResolvedValue([{ id: "business", name: "Business" }]);
+  const changed = setup("finance-review:older", {
+    to: "/finances/review/legacy?item=older",
+    label: "Review",
+  });
+  await screen.findByText("Print store");
+  if (action === "recategorize") {
+    await userEvent.click(screen.getByRole("combobox", { name: "Category" }));
+    await userEvent.click(await screen.findByRole("option", { name: "Business" }));
+    expect(screen.getByRole("button", { name: "Save category" })).toBeDisabled();
+    await userEvent.selectOptions(
+      screen.getByRole("combobox", { name: "Money direction" }),
+      "expense",
+    );
+  }
+  const label =
+    action === "approve"
+      ? "Approve category"
+      : action === "confirm_transfer"
+        ? "Confirm transfer"
+        : "Save category";
+  await userEvent.click(screen.getByRole("button", { name: label }));
+  await waitFor(() => expect(changed).toHaveBeenCalledOnce());
+  expect(mocks.resolveFinanceReview).toHaveBeenCalledWith("older", {
+    action,
+    expectedTransactionUpdatedAt: "revision-4",
+    learnMerchant: "never",
+    rationale: null,
+    ...(action === "recategorize"
+      ? { categoryId: "business", nonTransferDirection: "expense" }
+      : {}),
+  });
+});

@@ -4,6 +4,14 @@ Every pull request must be small enough to understand, accurate in its descripti
 merge. Read the diff and infer intent; never invent context that the request, Linear issue, docs, or
 code do not support.
 
+Apply the [acceptance contract](acceptance-contract.md) and [code standards](code-standards.md).
+New and materially changed behavior must meet the applicable standards; any migration exception
+must be explicitly approved, scoped, owned and time- or release-bounded. Record applicable gate
+and standard IDs, evidence, unresolved gaps and exception references in the existing PR/review
+record. Legacy divergence alone does not justify new violations or unrelated wholesale rewrites.
+The acceptance contract distinguishes merge readiness from production acceptance; current shipping
+tools are not evidence that every new policy gate is mechanically enforced.
+
 ## Work identity
 
 Every repository PR must be traceable to concrete work in the live `Nohmi` Linear Project. Resolve
@@ -12,7 +20,7 @@ Linear link on each issue. Never use `{TEAM}-NEW`, route repository work to anot
 silently leave it unprojected.
 
 Use one primary issue key in a new branch name when possible:
-`cooper/coo-123-short-description`. One PR may advance multiple independently shippable issues, but
+`cooper/noh-123-short-description`. One PR may advance multiple independently shippable issues, but
 its Work map must link all of them and explain each contribution. Do not add issue keys to the PR
 title merely as decoration.
 
@@ -63,7 +71,7 @@ One or two sentences that stand alone: what changed and why it matters.
 
 - Project: [Nohmi](<live-project-url>) — how this PR advances it.
 - Milestone: [Milestone](<live-milestone-url>) — contribution. <!-- omit when absent -->
-- Task: [COO-123](<live-issue-url>) — how this PR advances or completes it.
+- Task: [NOH-123](<live-issue-url>) — how this PR advances or completes it.
 - Reference: [Current doc](<path-or-url>) — the rule, contract, or behavior needed for review.
 - Related: prior PR, discussion, design, incident, or source artifact — only when it changes review.
 
@@ -133,7 +141,9 @@ Nohmi Linear coverage.
 - Link the live Nohmi Project, milestone when present, and every direct issue in the PR body.
 - After the PR URL exists, add it through Linear's structured link or attachment field on every
   direct issue. A URL only in a comment or description is incomplete.
-- Keep draft and open PR work `In Progress` while the live workspace has no review-specific status.
+- Keep drafts `In Progress` and use the live `In Review` status for review-ready work when available.
+- For an open PR with a legacy Work map, verify each current issue by title, scope, and linked
+  evidence before updating the map and backlink. Keep the existing branch name.
 - Add at most one concise Linear comment for a material scope, progress, verification, or blocker
   event; metadata-only linking belongs in the audit ledger.
 - Re-read both systems before handoff and confirm project, milestone, task coverage, branch,
@@ -151,9 +161,11 @@ See [work-context.md](work-context.md) for the ownership and two-phase synchroni
 - Use the repository catch-up workflow for a published branch; do not rewrite shared history merely
   to become current.
 - Use `create-pr` so Linear is resolved before PR creation and linked afterward.
-- Run `pnpm lint` before pushing; use `pnpm format` only to fix formatting, then review its diff.
-- Run `pnpm verify` before requesting review unless a maintainer explicitly approves a narrower
-  check.
+- Use changed-file formatting/lint and affected contract checks during iteration; full lint remains
+  in the final verification set. Format only owned changed files and inspect the diff.
+- Follow [the development handbook](development-handbook.md): draft publication and early review
+  use focused evidence; after review convergence, obtain complete verification on the frozen committed
+  candidate before merge. Reuse valid local or equivalent hosted evidence, never waive missing stages.
 - Verify changed behavior with focused tests as well as the required suite.
 - For UI work, state the immediate user job and apply
   [`docs/design/governance.md`](../design/governance.md): diagnose before editing, change the

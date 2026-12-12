@@ -1,15 +1,16 @@
 import type { DailyBrief, Task, TaskList, TaskProject, TaskSystemView } from "@personal-os/domain";
 import { localDateTimeToUtc, parseLocalDate } from "@personal-os/domain";
-import { EmptyState } from "@personal-os/ui";
 import {
   type InfiniteData,
   useInfiniteQuery,
+  useQueries,
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
 import { type FormEvent, useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
+import { FilterChip, FilterTrigger } from "@/components/data-view-controls";
 import {
   ChevronRightIcon,
   EyeIcon,
@@ -17,8 +18,8 @@ import {
   MoreHorizontalIcon,
   SearchIcon,
   TrashIcon,
-  XIcon,
 } from "@/components/icons";
+import { MaterialEmpty } from "@/components/material-state";
 import {
   ResponsiveDialog,
   ResponsiveDialogBody,
@@ -103,10 +104,57 @@ export function TasksTopbarControls() {
 export function TasksSidebar({ onNavigate }: { onNavigate: () => void }) {
   const lists = useQuery({ queryFn: listAllTaskLists, queryKey: ["task-lists"] });
   const projects = useQuery({ queryFn: listAllTaskProjects, queryKey: ["task-projects"] });
+  const inboxId = lists.data?.items.find((list) => list.kind === "inbox")?.id;
+  const scopes = ["inbox", "today", "upcoming", "all", "history", "trash"] as const;
+  const totals = useQueries({
+    queries: scopes.map((scope) => ({
+      queryKey: ["tasks", "navigation", scope, scope === "inbox" ? inboxId : null],
+      enabled: scope !== "inbox" || Boolean(inboxId),
+      queryFn: () =>
+        api.listTaskWorkspace({
+          limit: 1,
+          ...(scope === "inbox"
+            ? {
+                view: "all" as const,
+                ...(inboxId ? { listId: inboxId } : {}),
+                kind: "task" as const,
+              }
+            : { view: scope }),
+        }),
+      staleTime: 30_000,
+      refetchInterval: 60_000,
+    })),
+  });
+  const counts = Object.fromEntries(
+    scopes.map((scope, index) => [scope, totals[index]?.data?.total]),
+  );
+  counts.lists = lists.data?.items.filter((list) => list.availability === "active").length;
+  counts.projects = projects.data?.items.filter(
+    (project) =>
+      project.availability === "active" &&
+      project.lifecycle === "open" &&
+      lists.data?.items.some(
+        (list) => list.id === project.listId && list.availability === "active",
+      ),
+  ).length;
+  counts.archive =
+    lists.isSuccess && projects.isSuccess
+      ? lists.data.items.filter((list) => list.availability === "archived").length +
+        projects.data.items.filter(
+          (project) =>
+            !project.deletedAt &&
+            !lists.data.items.find((list) => list.id === project.listId)?.deletedAt &&
+            (project.availability === "archived" ||
+              project.lifecycle !== "open" ||
+              lists.data.items.find((list) => list.id === project.listId)?.availability ===
+                "archived"),
+        ).length
+      : undefined;
   const activeLists = lists.data?.items.filter((list) => list.availability === "active") ?? [];
   const activeListIds = new Set(activeLists.map((list) => list.id));
   return (
     <TaskNavigation
+      counts={counts}
       lists={activeLists}
       projects={
         projects.data?.items.filter(
@@ -345,15 +393,15 @@ export function TasksPage({
           search ||
           Object.keys(taskTimingFiltersFromParams(searchParams)).length > 0 ||
           lifecycleFilter ? (
-            <EmptyState icon={<SearchIcon />} title="No matching tasks">
+            <MaterialEmpty icon={<SearchIcon />} title="No matching tasks">
               {search
                 ? "Try another title or note."
                 : "Try a different filter or clear the current filters."}
-            </EmptyState>
+            </MaterialEmpty>
           ) : (
-            <EmptyState icon={<ListChecksIcon />} title="Nothing here yet">
+            <MaterialEmpty icon={<ListChecksIcon />} title="Nothing here yet">
               {taskEmptyCopy[emptyKey]}
-            </EmptyState>
+            </MaterialEmpty>
           )
         ) : (
           <ItemGroup>
@@ -505,7 +553,12 @@ function DependencyFailure({
 }) {
   return (
     <div className="flex flex-col items-start gap-2 px-2">
-      <InlineError error={error} title={`Couldn’t load ${name.toLowerCase()}.`} />
+      <InlineError
+        error={error}
+        title={`Couldn’t load ${name.toLowerCase()}.`}
+        retry={retry}
+        toastOnly
+      />
       <Button onClick={retry} size="sm" variant="ghost">
         Retry {name}
       </Button>
@@ -597,13 +650,13 @@ export function TaskRow({
   const description = taskDescription(task, list, project, !dense);
   return (
     <TaskItem
-      className={cn(className, dense && "task-workspace-row min-h-0 items-center")}
+      className={cn(className, dense && "task-workspace-row min-h-0 items-start")}
       data-completed={isCompleted}
       data-status={recommendation?.urgency === "next" ? "next" : undefined}
       data-priority={task.priority}
       size={dense ? "xs" : "default"}
     >
-      <TaskItemCompletion className={dense ? "self-center pt-0" : undefined}>
+      <TaskItemCompletion>
         {task.lifecycle === "cancelled" || isTrashed ? null : (
           <Checkbox
             aria-label={`${isCompleted ? "Reopen" : "Complete"} ${task.title}`}
@@ -711,7 +764,7 @@ export function TaskRow({
       ) : null}
       {task.lifecycle !== "open" || isTrashed ? (
         <TaskItemMetadata>
-          <span className="text-[0.625rem] font-medium tracking-[0.08em] text-muted-foreground uppercase">
+          <span className="text-[0.625rem] font-medium tracking-[0.08em] text-muted-foreground">
             {taskLifecycleLabel(task)}
           </span>
         </TaskItemMetadata>
@@ -769,33 +822,26 @@ function TaskFilterChips({
       {active.map((key) => {
         const label = `${taskTimingFilterLabel(key)} ${formatMaterialDateTime(searchParams.get(key) as string, timeZone)}`;
         return (
-          <Button
+          <FilterChip
             key={key}
+            label={label}
             aria-label={`Remove ${label}`}
-            onClick={() => remove(key)}
-            size="xs"
-            variant="secondary"
-            className="max-w-full"
-          >
-            <span className="truncate">{label}</span>
-            <XIcon aria-hidden="true" data-icon="inline-end" />
-          </Button>
+            onRemove={() => remove(key)}
+          />
         );
       })}
       {lifecycle ? (
-        <Button
+        <FilterChip
+          label={
+            lifecycle === "completed"
+              ? "Completed"
+              : lifecycle === "cancelled"
+                ? "Cancelled"
+                : "Open"
+          }
           aria-label={`Remove ${lifecycle} filter`}
-          onClick={() => remove("lifecycle")}
-          size="xs"
-          variant="secondary"
-        >
-          {lifecycle === "completed"
-            ? "Completed"
-            : lifecycle === "cancelled"
-              ? "Cancelled"
-              : "Open"}
-          <XIcon aria-hidden="true" data-icon="inline-end" />
-        </Button>
+          onRemove={() => remove("lifecycle")}
+        />
       ) : null}
     </fieldset>
   );
@@ -849,9 +895,12 @@ function TaskFilters({
       }}
     >
       <ResponsiveDialogTrigger asChild>
-        <Button size="sm" variant="outline">
-          Filters{activeCount > 0 ? ` (${activeCount})` : ""}
-        </Button>
+        <FilterTrigger
+          label="Filters"
+          active={activeCount > 0}
+          count={activeCount}
+          aria-label={activeCount ? `Filters (${activeCount})` : "Filters"}
+        />
       </ResponsiveDialogTrigger>
       <ResponsiveDialogContent aria-describedby={undefined}>
         <ResponsiveDialogHeader>

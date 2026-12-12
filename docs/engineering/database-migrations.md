@@ -27,6 +27,34 @@ shared, preview, staging, or production database, it is immutable. Add a new
 migration for every correction; never edit, delete, reorder, or renumber an
 applied/published migration or its journal entry.
 
+### PostgreSQL 17 schema baseline
+
+Cooper approved the naming-cutover archive on December 4, 2026. The database
+maintainers own this one-time archive of the original migration directory through
+[release `f567b7b3`](https://github.com/coopersully/personal-os/tree/f567b7b378a5c3d3d2080fd06ab3b379e5ac54d8/packages/database/migrations).
+The commit preserves the SQL, hashes, snapshots and original journal ordering.
+Tests for migrations in that release read the exact committed files. The exception
+covers only that archive and ends when the verified baseline is deployed.
+New active migrations follow the append-only rule.
+
+The new baseline contains the public schema built by that history on PostgreSQL 17.
+It runs only on a database with an empty public schema and no migration rows.
+The complete 175-entry archived ledger and the documented 171-entry production
+ledger both qualify for adoption in their exact recorded order. The four absent
+entries in production represent reconciled parallel task and Finance changes. A
+historical task repair recorded its reconciliation after later migrations. Active source keeps the historical
+hashes and timestamps so startup can validate either form before appending a
+baseline receipt. Existing history and application rows are preserved. An
+unrecognized or incomplete history fails closed. Finish the archived release in
+an isolated rehearsal before moving that database to the current release.
+
+The baseline receipt uses the first timestamp after the terminal archived
+migration. The previous deployed API can read the database during rollback
+because the receipt adds no application tables or columns to an adopted database.
+Keep the normal single migration-capable writer and use the controller's
+encrypted pre-switch backup. Concurrent baseline startup in a disposable
+database is covered by an advisory transaction lock.
+
 Feature branches resolve numbering while catching up with `main`. The migration
 journal is integration-owned, so coordinate conflicts rather than independently
 rewriting its history.
@@ -63,19 +91,3 @@ rather than assuming it can run inside Drizzle's transactional migration runner.
 This policy applies to every domain. A product-specific architecture decision
 may explain a particular migration's invariants, but it does not override the
 append-only history rule.
-
-## Parallel 0112 lineage reconciliation
-
-The Today branch and connector-health release independently published `0112_today_preferences`
-and `0112_connector_capability_health` with ordinal 117 and different timestamps. Both SQL files
-and complete journal entries remain immutable, including that historical ordinal collision.
-Drizzle's runtime migrator consumes tag, timestamp and SQL hash; it does not use the ordinal.
-The merged journal retains both branch histories and appends
-`0113_connector_capability_health_reconciliation` at the next array ordinal.
-
-A database that already applied the later Today timestamp would skip the earlier connector
-migration, so the reconciliation adds the nullable capability column with `IF NOT EXISTS`.
-Fresh and current-main databases retain both capabilities, while earlier Today databases preserve
-their saved preferences. Integration coverage initializes each lineage, applies the merged chain
-and repeats it to verify idempotency and data preservation. Do not renumber either published 0112
-entry to make the historical metadata look cleaner.

@@ -1,0 +1,598 @@
+// @vitest-environment jsdom
+
+import type { User } from "@personal-os/domain";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import type { PropsWithChildren } from "react";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { ExpoBrowserShell } from "./browser-shell";
+
+vi.mock("react", async () => {
+  const { createRequire } = await import("node:module");
+  return createRequire(`${process.cwd()}/package.json`)("react");
+});
+vi.mock("@tanstack/react-query", async () => {
+  const { createRequire } = await import("node:module");
+  return createRequire(`${process.cwd()}/apps/web/package.json`)("@tanstack/react-query");
+});
+const h = vi.hoisted(() => ({
+  path: "/tasks",
+  params: {} as Record<string, string>,
+  width: 1280,
+  replace: vi.fn(),
+  navigate: vi.fn(),
+  push: vi.fn(),
+  webClear: vi.fn(),
+  webClients: 0,
+  resetDraft: vi.fn(),
+  me: (() => new Response(null, { status: 500 })) as () => Response,
+  routes: {} as Record<string, () => Response>,
+  toast: {
+    loading: vi.fn(() => "toast-id"),
+    success: vi.fn(),
+    error: vi.fn(),
+    dismiss: vi.fn(),
+  },
+  noticeError: vi.fn(),
+  financeBadge: undefined as { value: string; label: string } | undefined,
+  mailHosts: undefined as { schedules: { state: string }[] } | undefined,
+}));
+vi.mock("react-native", async () => ({
+  ...(await import("../../../test/native")),
+  useWindowDimensions: () => ({ width: h.width, height: 800, fontScale: 1, scale: 2 }),
+}));
+vi.mock("react-native-gesture-handler", () => ({
+  GestureHandlerRootView: ({ children }: PropsWithChildren) => <>{children}</>,
+}));
+vi.mock("expo-router", () => ({
+  router: { replace: h.replace, navigate: h.navigate, push: h.push },
+  usePathname: () => h.path,
+  useUnstableGlobalHref: () => {
+    const query = new URLSearchParams(h.params).toString();
+    return query ? `${h.path}?${query}` : h.path;
+  },
+}));
+vi.mock("sonner-native", () => ({ toast: h.toast }));
+vi.mock("expo/fetch", () => ({ fetch: vi.fn() }));
+vi.mock("../auth/storage", () => ({ sessionStorage: vi.fn() }));
+vi.mock("../auth/query-lifecycle", () => ({ bindForegroundRefresh: () => () => {} }));
+vi.mock("../../components/action-toast", () => ({
+  actionToast: (title: string) => ({
+    error: (description: string) => h.noticeError(title, description),
+  }),
+}));
+vi.mock("../../components/app-toaster", () => ({ AppToaster: () => <p>toaster</p> }));
+vi.mock("../../components/icons", () => ({
+  Icon: ({ name, filled }: { name: string; filled?: boolean }) => (
+    <span data-icon={name} data-filled={String(!!filled)} />
+  ),
+}));
+vi.mock("../../components/workspace-header", () => ({
+  WorkspaceHeader: () => <p>workspace header</p>,
+}));
+vi.mock("../../components/workspace-dock", () => ({ WorkspaceDock: () => <p>page dock</p> }));
+vi.mock("../../navigation/workspace-motion", () => ({
+  WorkspaceMotion: ({ children }: PropsWithChildren) => <>{children}</>,
+  useWorkspaceMotion: () => null,
+  regionMotion: () => ({}),
+  workspaceOrder: ["index", "tasks", "mail", "finances", "calendar"],
+}));
+vi.mock("../tasks/data", async () => {
+  const { QueryClient, QueryClientProvider } = await import("@tanstack/react-query");
+  const { useState } = await import("react");
+  return {
+    MobileDataProvider: ({ children }: PropsWithChildren) => {
+      const [client] = useState(() => new QueryClient());
+      return <QueryClientProvider client={client}>{children}</QueryClientProvider>;
+    },
+  };
+});
+vi.mock("../finances/conversation-unread", () => ({ useAssistantBadge: () => h.financeBadge }));
+vi.mock("../mail/data", () => ({ useMailUpkeep: () => ({ data: h.mailHosts }) }));
+vi.mock("../manager/conversation-draft", () => ({ resetManagerDraft: h.resetDraft }));
+vi.mock("../auth/sign-in", async () => {
+  const { useAuth } = await import("../auth/context");
+  return {
+    SignIn: () => {
+      const { session } = useAuth();
+      return (
+        <button
+          type="button"
+          onClick={() => void session.login({ email: "person@example.test", password: "secret" })}
+        >
+          Sign in
+        </button>
+      );
+    },
+  };
+});
+vi.mock("../manager/conversation", () => ({
+  ManagerConversation: ({ embedded }: { embedded?: boolean }) => (
+    <textarea aria-label="Message agent" data-embedded={String(!!embedded)} />
+  ),
+}));
+vi.mock("@personal-os/web/expo-host", () => ({
+  createWebQueryClient: () => {
+    h.webClients += 1;
+    return { clear: h.webClear };
+  },
+  ExpoWebHost: ({
+    router,
+    workspace,
+  }: {
+    router: { location: string; navigate: (href: string, options: { replace: boolean }) => void };
+    workspace: { manager(): unknown; enter(href: string): void; onSignedOut(): void };
+  }) => (
+    <section aria-label="web host" data-location={router.location}>
+      <button type="button" onClick={() => router.navigate("/today", { replace: false })}>
+        web link
+      </button>
+      <button type="button" onClick={() => workspace.enter("/tasks?review=open")}>
+        web enter
+      </button>
+      <button type="button" onClick={() => workspace.onSignedOut()}>
+        web sign out
+      </button>
+      {workspace.manager() as React.ReactNode}
+    </section>
+  ),
+}));
+vi.mock("@personal-os/web/renderer", () => ({
+  RendererContext: ({
+    location,
+    navigate,
+    children,
+  }: PropsWithChildren<{
+    location: string;
+    navigate: (href: string, options: { replace: boolean }) => void;
+  }>) => (
+    <div data-testid="renderer" data-location={location}>
+      <button type="button" onClick={() => navigate("/tasks?view=all", { replace: false })}>
+        renderer push
+      </button>
+      <button type="button" onClick={() => navigate("/tasks?review=open", { replace: true })}>
+        renderer alias
+      </button>
+      <button type="button" onClick={() => navigate("/goals", { replace: false })}>
+        renderer web link
+      </button>
+      {children}
+    </div>
+  ),
+}));
+
+const account = (overrides: Partial<User> = {}) =>
+  ({
+    id: "owner",
+    displayName: "Test Person",
+    theme: "light",
+    setup: { status: "complete" },
+    ...overrides,
+  }) as User;
+const json = (status: number, body?: unknown) =>
+  new Response(body === undefined ? null : JSON.stringify(body), {
+    status,
+    headers: { "content-type": "application/json" },
+  });
+const unauthorized = () => json(401, { error: { code: "unauthorized", message: "No" } });
+
+beforeEach(() => {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (input: RequestInfo | URL) => {
+      const url = new URL(
+        typeof input === "string" ? input : input instanceof URL ? input : input.url,
+      );
+      if (url.pathname === "/v1/me") return h.me();
+      const route = h.routes[url.pathname];
+      if (!route) throw new Error(`Unexpected request ${url.pathname}`);
+      return route();
+    }),
+  );
+});
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+  vi.clearAllMocks();
+  h.path = "/tasks";
+  h.params = {};
+  h.width = 1280;
+  h.routes = {};
+  h.financeBadge = undefined;
+  h.mailHosts = undefined;
+  h.webClients = 0;
+  window.localStorage.clear();
+  document.documentElement.className = "";
+});
+
+function shell(entry?: Parameters<typeof ExpoBrowserShell>[0]["entry"]) {
+  return render(
+    <ExpoBrowserShell entry={entry}>
+      <p>routed screen</p>
+    </ExpoBrowserShell>,
+  );
+}
+
+it("checks the session first, then sends a signed-out visit to sign-in with its return target", async () => {
+  h.me = unauthorized;
+  h.params = { view: "all" };
+  shell();
+  expect(screen.getByRole("progressbar")).toBeInTheDocument();
+  await waitFor(() =>
+    expect(h.replace).toHaveBeenCalledWith(`/login?next=${encodeURIComponent("/tasks?view=all")}`),
+  );
+  expect(screen.queryByText("routed screen")).toBeNull();
+  expect(screen.getByText("toaster")).toBeInTheDocument();
+});
+
+it("signs in on the sign-in screen and returns to the target in the shell", async () => {
+  h.me = unauthorized;
+  h.path = "/login";
+  h.params = { next: "/tasks" };
+  h.routes["/v1/auth/login"] = () => json(200, { sessionToken: "cookie", user: account() });
+  const view = shell();
+  fireEvent.click(await screen.findByRole("button", { name: "Sign in" }));
+  await waitFor(() => expect(h.replace).toHaveBeenCalledWith("/tasks"));
+  h.path = "/tasks";
+  h.params = {};
+  view.rerender(
+    <ExpoBrowserShell>
+      <p>routed screen</p>
+    </ExpoBrowserShell>,
+  );
+  expect(await screen.findByText("routed screen")).toBeInTheDocument();
+});
+
+it("opens registration in the web host under the same history, keeping the return target", async () => {
+  h.me = unauthorized;
+  h.path = "/login";
+  window.history.replaceState(null, "", "/login?next=%2Ftasks");
+  const view = shell();
+  fireEvent.click(await screen.findByRole("link", { name: "Have an invite? Create an account" }));
+  expect(h.push).toHaveBeenCalledWith("/signup?next=%2Ftasks");
+  window.history.replaceState(null, "", "/");
+  h.path = "/signup";
+  h.params = { next: "/tasks" };
+  view.rerender(
+    <ExpoBrowserShell>
+      <p>routed screen</p>
+    </ExpoBrowserShell>,
+  );
+  // A public web page opens without waiting for the account, and has no manager.
+  expect(await screen.findByRole("region", { name: "web host" })).toHaveAttribute(
+    "data-location",
+    "/signup?next=%2Ftasks",
+  );
+  expect(screen.queryByRole("textbox", { name: "Message agent" })).toBeNull();
+});
+
+it("confirms an email from its link with Sonner progress, then opens Today", async () => {
+  h.me = unauthorized;
+  h.path = "/";
+  h.params = { verifyEmail: "secret" };
+  h.routes["/v1/auth/email-verification/confirm"] = () => json(200, { user: account() });
+  shell();
+  expect(await screen.findByRole("heading", { name: "Confirm your email" })).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Confirm email" }));
+  await waitFor(() => expect(h.replace).toHaveBeenCalledWith("/today"));
+  expect(h.toast.loading).toHaveBeenCalledWith("Confirming your email…");
+  expect(h.toast.success).toHaveBeenCalledWith("Email confirmed", { id: "toast-id" });
+  expect(screen.queryByRole("status")).toBeNull();
+});
+
+it("reports an expired verification link through Sonner only", async () => {
+  h.me = unauthorized;
+  h.path = "/";
+  h.params = { verifyEmail: "secret" };
+  h.routes["/v1/auth/email-verification/confirm"] = () =>
+    json(400, { error: { code: "invalid", message: "Expired" } });
+  shell();
+  fireEvent.click(await screen.findByRole("button", { name: "Confirm email" }));
+  await waitFor(() =>
+    expect(h.toast.error).toHaveBeenCalledWith("Couldn’t confirm your email", {
+      id: "toast-id",
+      description: "This link is invalid or has expired.",
+    }),
+  );
+  expect(screen.queryByText("This link is invalid or has expired.")).toBeNull();
+});
+
+it("resets a password from its link, rejecting weak or mismatched input first", async () => {
+  h.me = unauthorized;
+  h.path = "/";
+  h.params = { resetPassword: "secret" };
+  h.routes["/v1/auth/password-reset"] = () => json(204);
+  shell();
+  const password = await screen.findByLabelText("New password");
+  const confirmation = screen.getByLabelText("Confirm password");
+  const submit = screen.getByRole("button", { name: "Reset password" });
+  fireEvent.change(password, { target: { value: "short" } });
+  fireEvent.click(submit);
+  // Correctable input is explained beside its field, never by a toast.
+  expect(screen.getByText(/^Use between \d+ and \d+ characters\.$/)).toBeVisible();
+  fireEvent.change(password, { target: { value: "N3w-password!" } });
+  fireEvent.change(confirmation, { target: { value: "N3w-password?" } });
+  fireEvent.click(submit);
+  expect(screen.getByText("Passwords must match.")).toBeVisible();
+  expect(h.toast.error).not.toHaveBeenCalled();
+  expect(h.toast.loading).not.toHaveBeenCalled();
+  fireEvent.change(confirmation, { target: { value: "N3w-password!" } });
+  expect(screen.queryByText("Passwords must match.")).toBeNull();
+  fireEvent.click(submit);
+  await waitFor(() => expect(h.replace).toHaveBeenCalledWith("/login"));
+  expect(h.toast.success).toHaveBeenCalledWith("Password reset", {
+    id: "toast-id",
+    description: "Sign in with your new password.",
+  });
+});
+
+it("sends an unfinished account to setup, which the web host renders", async () => {
+  h.me = () => json(200, { user: account({ setup: { status: "in_progress" } as User["setup"] }) });
+  const view = shell();
+  await waitFor(() => expect(h.replace).toHaveBeenCalledWith("/setup"));
+  h.path = "/setup";
+  view.rerender(
+    <ExpoBrowserShell>
+      <p>routed screen</p>
+    </ExpoBrowserShell>,
+  );
+  expect(await screen.findByRole("region", { name: "web host" })).toHaveAttribute(
+    "data-location",
+    "/setup",
+  );
+  expect(screen.queryByText("routed screen")).toBeNull();
+});
+
+it("renders a web-only location in the lazily loaded web host under Expo Router's history", async () => {
+  h.me = () => json(200, { user: account() });
+  h.path = "/settings";
+  h.params = { page: "security" };
+  const view = shell();
+  const host = await screen.findByRole("region", { name: "web host" });
+  expect(host).toHaveAttribute("data-location", "/settings?page=security");
+  expect(screen.queryByText("routed screen")).toBeNull();
+  // The web host's manager pane is the shell's Expo conversation.
+  expect(screen.getByRole("textbox", { name: "Message agent" })).toHaveAttribute(
+    "data-embedded",
+    "true",
+  );
+  // Its navigations go through Expo Router and the central dispatch.
+  fireEvent.click(screen.getByRole("button", { name: "web link" }));
+  expect(h.push).toHaveBeenCalledWith("/today");
+  fireEvent.click(screen.getByRole("button", { name: "web enter" }));
+  expect(h.replace).toHaveBeenCalledWith("/tasks/decisions");
+  // Back to an Expo route: the frame returns and the same web cache serves the next web page.
+  h.path = "/tasks";
+  h.params = {};
+  view.rerender(
+    <ExpoBrowserShell>
+      <p>routed screen</p>
+    </ExpoBrowserShell>,
+  );
+  expect(await screen.findByText("routed screen")).toBeInTheDocument();
+  h.path = "/settings";
+  h.params = { page: "profile" };
+  view.rerender(
+    <ExpoBrowserShell>
+      <p>routed screen</p>
+    </ExpoBrowserShell>,
+  );
+  await screen.findByRole("region", { name: "web host" });
+  expect(h.webClients).toBe(1);
+  expect(h.webClear).not.toHaveBeenCalled();
+});
+
+it("re-reads the account when the web host signs out, and clears the web cache", async () => {
+  h.me = () => json(200, { user: account() });
+  h.path = "/settings";
+  h.params = { page: "security" };
+  shell();
+  await screen.findByRole("region", { name: "web host" });
+  h.me = unauthorized;
+  fireEvent.click(screen.getByRole("button", { name: "web sign out" }));
+  await waitFor(() => expect(h.resetDraft).toHaveBeenCalled());
+  expect(h.webClear).toHaveBeenCalled();
+  await waitFor(() =>
+    expect(h.replace).toHaveBeenCalledWith(
+      `/login?next=${encodeURIComponent("/settings?page=security")}`,
+    ),
+  );
+});
+
+it("offers account recovery while the account is unreachable and retries with Sonner", async () => {
+  h.me = () => json(503, { error: { code: "unavailable", message: "Down" } });
+  shell();
+  expect(await screen.findByRole("alert", { name: "Reconnect to your account" })).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+  await waitFor(() =>
+    expect(h.toast.error).toHaveBeenCalledWith("Couldn’t reconnect to your account.", {
+      id: "toast-id",
+      duration: Number.POSITIVE_INFINITY,
+    }),
+  );
+  h.me = () => json(200, { user: account() });
+  fireEvent.click(await screen.findByRole("button", { name: "Try again" }));
+  expect(await screen.findByText("routed screen")).toBeInTheDocument();
+});
+
+it("blocks a signed-in account whose revalidation fails, until a retry succeeds", async () => {
+  h.me = () => json(200, { user: account() });
+  shell();
+  expect(await screen.findByText("routed screen")).toBeInTheDocument();
+  h.me = () => json(503, { error: { code: "unavailable", message: "Down" } });
+  act(() => {
+    window.dispatchEvent(new Event("focus"));
+  });
+  expect(await screen.findByRole("alert", { name: "Reconnect to your account" })).toBeVisible();
+  expect(screen.getByText("routed screen")).toBeInTheDocument();
+  h.me = () => json(200, { user: account() });
+  fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+  await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
+  expect(h.toast.dismiss).toHaveBeenCalledWith("toast-id");
+});
+
+it("applies the account theme to the document and resets on sign-out", async () => {
+  h.me = () => json(200, { user: account({ theme: "dark" }) });
+  shell();
+  await screen.findByText("routed screen");
+  expect(document.documentElement).toHaveClass("dark");
+  expect(document.documentElement.style.colorScheme).toBe("dark");
+  h.routes["/v1/tasks"] = unauthorized;
+  // Any owned request the API rejects ends the session in place.
+  h.me = unauthorized;
+  act(() => {
+    window.dispatchEvent(new Event("focus"));
+  });
+  await waitFor(() => expect(h.resetDraft).toHaveBeenCalled());
+  await waitFor(() =>
+    expect(h.replace).toHaveBeenCalledWith(`/login?next=${encodeURIComponent("/tasks")}`),
+  );
+  expect(screen.queryByText("routed screen")).toBeNull();
+});
+
+it("replaces a legacy entry link and shows its recovery notice once the account is open", async () => {
+  h.me = () => json(200, { user: account() });
+  shell({ owner: "expo", href: "/tasks", replace: true, notice: "This link can’t be opened." });
+  expect(h.replace).toHaveBeenCalledWith("/tasks");
+  await screen.findByText("routed screen");
+  expect(h.noticeError).toHaveBeenCalledExactlyOnceWith("Open link", "This link can’t be opened.");
+});
+
+it("draws the rail and the workspace's page sidebar on a wide window", async () => {
+  h.me = () => json(200, { user: account() });
+  shell();
+  const rail = await screen.findByRole("navigation", { name: "Workspace navigation" });
+  const links = Array.from(rail.querySelectorAll('[role="link"]')).map((link) =>
+    link.getAttribute("aria-label"),
+  );
+  expect(links).toEqual(["today", "tasks", "mail", "finances", "calendar", "Messages", "Settings"]);
+  expect(screen.getByRole("link", { name: "tasks" }).querySelector("[data-icon]")).toHaveAttribute(
+    "data-filled",
+    "true",
+  );
+  expect(screen.getByRole("navigation", { name: "tasks pages" })).toBeInTheDocument();
+  expect(screen.getByRole("link", { name: "projects" })).toBeInTheDocument();
+  expect(screen.getByText("workspace header")).toBeInTheDocument();
+  expect(screen.queryByText("page dock")).toBeNull();
+  fireEvent.click(screen.getByRole("link", { name: "mail" }));
+  expect(h.push).toHaveBeenCalledWith("/mail");
+  fireEvent.click(screen.getByRole("link", { name: "today" }));
+  expect(h.push).toHaveBeenLastCalledWith("/today");
+  fireEvent.click(screen.getByRole("link", { name: "projects" }));
+  expect(h.push).toHaveBeenLastCalledWith("/tasks/projects");
+  // Settings renders in the web host, but under the same history.
+  fireEvent.click(screen.getByRole("link", { name: "Settings" }));
+  expect(h.replace).toHaveBeenCalledWith(expect.stringMatching(/^\/settings\?page=/));
+});
+
+it("shows Finance counts and Mail decisions in the sidebar like the iPhone dock", async () => {
+  h.me = () => json(200, { user: account() });
+  h.path = "/finances/spending";
+  h.financeBadge = { value: "3", label: "3 unread messages" };
+  const view = shell();
+  expect(
+    await screen.findByRole("link", { name: "assistant, 3 unread messages" }),
+  ).toHaveTextContent("3");
+  expect(
+    screen.getByRole("link", { name: "spending" }).querySelector("[data-icon]"),
+  ).toHaveAttribute("data-filled", "true");
+  view.unmount();
+  h.path = "/mail";
+  const mail = shell();
+  await screen.findByRole("navigation", { name: "mail pages" });
+  expect(screen.queryByRole("link", { name: "Decisions" })).toBeNull();
+  mail.unmount();
+  h.mailHosts = { schedules: [{ state: "active" }] };
+  shell();
+  expect(await screen.findByRole("link", { name: "Decisions" })).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("link", { name: "Chat" }));
+  expect(h.push).toHaveBeenCalledWith("/mail/chat");
+});
+
+it("uses the iPhone app bar and page dock on a narrow window", async () => {
+  h.me = () => json(200, { user: account() });
+  h.width = 390;
+  const view = shell();
+  expect(await screen.findByText("page dock")).toBeInTheDocument();
+  expect(screen.getByText("workspace header")).toBeInTheDocument();
+  expect(screen.queryByRole("navigation", { name: "Workspace navigation" })).toBeNull();
+  view.unmount();
+  // Today and Calendar have no pages, so no dock.
+  h.path = "/today";
+  shell();
+  await screen.findByText("routed screen");
+  expect(screen.queryByText("page dock")).toBeNull();
+});
+
+it("gives web components Expo's location and routes their navigations through Expo", async () => {
+  h.me = () => json(200, { user: account() });
+  h.params = { view: "today" };
+  shell();
+  expect(await screen.findByTestId("renderer")).toHaveAttribute(
+    "data-location",
+    "/tasks?view=today",
+  );
+  fireEvent.click(screen.getByRole("button", { name: "renderer push" }));
+  expect(h.push).toHaveBeenCalledWith("/tasks?view=all");
+  fireEvent.click(screen.getByRole("button", { name: "renderer alias" }));
+  expect(h.replace).toHaveBeenCalledWith("/tasks/decisions");
+  fireEvent.click(screen.getByRole("button", { name: "renderer web link" }));
+  expect(h.replace).toHaveBeenCalledWith("/settings?page=goals");
+});
+
+it("docks the manager pane beside the routed screen on a wide window, with an app-bar toggle", async () => {
+  window.localStorage.removeItem("agent-chat-hidden");
+  h.me = () => json(200, { user: account() });
+  const view = shell();
+  const pane = await screen.findByRole("complementary", { name: "Agent chat" });
+  expect(pane).toContainElement(screen.getByRole("textbox", { name: "Message agent" }));
+  expect(pane).not.toContainElement(screen.getByText("routed screen"));
+  const toggle = screen.getByRole("button", { name: "Hide agent chat" });
+  expect(toggle).toHaveAttribute("aria-expanded", "true");
+  // Moving between routes keeps the same pane (and its draft) mounted.
+  const draft = screen.getByRole("textbox", { name: "Message agent" });
+  h.path = "/mail";
+  view.rerender(
+    <ExpoBrowserShell>
+      <p>routed screen</p>
+    </ExpoBrowserShell>,
+  );
+  expect(screen.getByRole("textbox", { name: "Message agent" })).toBe(draft);
+  fireEvent.click(toggle);
+  expect(screen.queryByRole("complementary", { name: "Agent chat" })).toBeNull();
+  expect(window.localStorage.getItem("agent-chat-hidden")).toBe("true");
+  fireEvent.click(screen.getByRole("button", { name: "Open agent chat" }));
+  expect(await screen.findByRole("complementary", { name: "Agent chat" })).toBeVisible();
+  // The conversation screens are the chat themselves: no second pane.
+  h.path = "/agent-chat";
+  view.rerender(
+    <ExpoBrowserShell>
+      <p>routed screen</p>
+    </ExpoBrowserShell>,
+  );
+  expect(screen.queryByRole("complementary", { name: "Agent chat" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Hide agent chat" })).toBeNull();
+});
+
+it("opens the full conversation from the app bar on a narrow window", async () => {
+  window.localStorage.removeItem("agent-chat-hidden");
+  h.me = () => json(200, { user: account() });
+  h.width = 390;
+  shell();
+  await screen.findByText("routed screen");
+  expect(screen.queryByRole("complementary", { name: "Agent chat" })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Open agent chat" }));
+  expect(h.push).toHaveBeenCalledWith("/messages");
+});
+
+it("clears the web cache when another account signs in", async () => {
+  h.me = () => json(200, { user: account() });
+  h.path = "/settings";
+  h.params = { page: "security" };
+  shell();
+  await screen.findByRole("region", { name: "web host" });
+  h.me = () => json(200, { user: account({ id: "other" }) });
+  act(() => {
+    window.dispatchEvent(new Event("focus"));
+  });
+  await waitFor(() => expect(h.webClear).toHaveBeenCalled());
+});

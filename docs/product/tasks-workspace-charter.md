@@ -80,7 +80,7 @@ without changing the required hierarchy or source-of-truth contract.
 | Reviewer | Identify structural conflicts, stale assumptions, and recovery needs with source and revision evidence | nohmi audit, policy, and optimistic-concurrency contracts | Does not claim professional certification or infer success from process completion |
 
 The research interpretation and source links live in
-[the ontology specification](../superpowers/specs/2026-08-12-tasks-tracking-ontology-classification-design.md#research-interpretation).
+[the ontology specification](../implementation/specs/2026-08-12-tasks-tracking-ontology-classification-design.md#research-interpretation).
 The playbook is a versioned product contract; it must not move into MCP descriptions, a host prompt,
 or model memory.
 
@@ -100,6 +100,19 @@ The shipped foundation can establish only structural conditions:
 These checks are not yet a domain status result. Tasks does not ship persisted health, stale-decision
 checks, questions, a latest review artifact, or the terminal statuses `maintained`,
 `maintained_with_questions`, `blocked`, and `failed`. No current API or MCP tool may claim them.
+
+## Daily review projection
+
+The shared Tasks read projection supports `due=today` for deadlines before the end of the
+person's current planning day, including overdue deadlines and excluding undated items.
+Within each selected display group, `sort=auto` puts open items due in the next ten minutes first, then orders each urgency group
+by priority, then deadline (dated before undated), and stable identity. Pagination retains the
+initial observation time.
+These are query options, not persisted workspace preferences or automatic changes to records.
+
+History contains completed/cancelled items in active containers. Archived container contents
+remain separate from History; Trash contains deleted items. The API keeps these distinctions
+consistent for web, mobile and MCP callers.
 
 ## 5. Surgical operations
 

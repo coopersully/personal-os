@@ -1,3 +1,4 @@
+import { type Action, toast } from "sonner";
 // @vitest-environment jsdom
 import "@testing-library/jest-dom/vitest";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -5,6 +6,11 @@ import { screen, render as testingRender, waitFor } from "@testing-library/react
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, useLocation } from "react-router-dom";
 import { FinanceLinkedTransaction, FinanceTransactionControls } from "./transaction-controls.js";
+
+const workspaceReadiness = vi.hoisted(() => vi.fn());
+vi.mock("./use-finance-workspace-readiness", () => ({
+  useFinanceWorkspaceReadiness: workspaceReadiness,
+}));
 
 const api = vi.hoisted(() => ({
   getFinanceTransaction: vi.fn(),
@@ -17,6 +23,16 @@ const api = vi.hoisted(() => ({
     preferences: input.preferences,
   })),
 }));
+beforeEach(() => {
+  workspaceReadiness.mockReturnValue({
+    manualCreationVisible: true,
+    readiness: { workspaceAccessible: true },
+    isPending: false,
+    isError: false,
+    error: null,
+    reload: vi.fn(),
+  });
+});
 function render(ui: React.ReactNode) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
@@ -47,17 +63,16 @@ it("applies transaction filters from the header and clears only filter parameter
   expect(screen.getByLabelText("Location")).toHaveTextContent("reviewState=resolved");
   expect(screen.getByLabelText("Location")).not.toHaveTextContent("review=resolved");
   expect(screen.getByLabelText("Location")).not.toHaveTextContent("transactionId");
-  expect(
-    screen.getByRole("button", { name: "Filters (3 active)" }).querySelector("[data-slot=badge]"),
-  ).toHaveTextContent("3");
+  expect(screen.getByRole("button", { name: "Filters (3 active)" })).toHaveTextContent("3");
   await user.click(screen.getByRole("button", { name: "Filters (3 active)" }));
   expect(screen.getByLabelText("Search")).toHaveValue("groceries");
   expect(screen.getByLabelText("Review")).toHaveValue("resolved");
   await user.click(screen.getByRole("button", { name: "Clear filters" }));
   expect(screen.getByLabelText("Location")).toHaveTextContent("?sortBy=amount");
-  expect(
-    screen.getByRole("button", { name: "Filters" }).querySelector("[data-slot=badge]"),
-  ).toBeNull();
+  expect(screen.getByRole("button", { name: "Filters" })).toHaveAttribute(
+    "data-filter-active",
+    "false",
+  );
 });
 it("exposes mutually exclusive sort choices in the header", async () => {
   const onSort = vi.fn();
@@ -143,12 +158,14 @@ it("retains a pending source and its original merchant through a failed backgrou
       </MemoryRouter>
     </QueryClientProvider>,
   );
-  expect(await screen.findByText(/Showing the last available update/)).toBeVisible();
+  await waitFor(() => expect(toast.error).toHaveBeenCalled());
+  expect(screen.queryByText(/Showing the last available update/)).not.toBeInTheDocument();
   expect(screen.getByText("Pending")).toBeVisible();
   expect(screen.getByText(/MARKET 123 POS/)).toBeVisible();
   await userEvent.click(screen.getByRole("button", { name: "Categorize" }));
   expect(onCategorize).toHaveBeenCalledWith(record);
-  await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+  const retryAction = vi.mocked(toast.error).mock.calls.at(-1)?.[1]?.action as Action;
+  retryAction.onClick({} as Parameters<Action["onClick"]>[0]);
   await waitFor(() =>
     expect(screen.queryByText(/Showing the last available update/)).not.toBeInTheDocument(),
   );
@@ -178,6 +195,9 @@ it("switches views without clearing filters and groups transaction creation acti
       preferences: { financeTransactionView: "cards" },
     }),
   );
+  expect(
+    screen.getByRole("button", { name: "Add in Transactions" }).closest(".floating-action-region"),
+  ).toHaveAttribute("data-align", "end");
   await user.click(screen.getByRole("button", { name: "Add in Transactions" }));
   expect(screen.getByRole("menuitem", { name: "Add transaction" })).toHaveAttribute(
     "href",
@@ -242,3 +262,74 @@ it("restores saved view and grouping and saves an explicit ungrouped choice", as
     }),
   );
 });
+
+it.each([
+  null,
+  "GENERAL_MERCHANDISE",
+])("resolves the linked source category ID before legacy text %s without changing its native amount", async (category) => {
+  api.getFinanceTransaction.mockResolvedValue({
+    outcome: "completed",
+    data: {
+      id: "source",
+      merchant: "Canonical source",
+      amount: 24,
+      date: "2026-09-03",
+      categoryId: "food",
+      category,
+      direction: "expense",
+      pending: false,
+    },
+  });
+  render(
+    <MemoryRouter>
+      <FinanceLinkedTransaction
+        id="source"
+        categories={[
+          {
+            id: "food",
+            name: "Meals & groceries",
+            color: null,
+            group: "Spending",
+            isSystem: false,
+            slug: "food",
+          },
+        ]}
+        categoryReadState="ready"
+        onBreakdown={vi.fn()}
+        onCategorize={vi.fn()}
+      />
+    </MemoryRouter>,
+  );
+  expect(await screen.findByText("Meals & groceries")).toBeVisible();
+  expect(screen.queryByText("Shopping")).not.toBeInTheDocument();
+  expect(screen.getByText(/\$24.00/)).toBeVisible();
+});
+it("keeps a linked source with loading taxonomy distinct from uncategorized", async () => {
+  api.getFinanceTransaction.mockResolvedValue({
+    outcome: "completed",
+    data: {
+      id: "source",
+      merchant: "Canonical source",
+      amount: 24,
+      date: "2026-09-03",
+      categoryId: "food",
+      category: null,
+      direction: "expense",
+      pending: false,
+    },
+  });
+  render(
+    <MemoryRouter>
+      <FinanceLinkedTransaction
+        id="source"
+        categoryReadState="loading"
+        onBreakdown={vi.fn()}
+        onCategorize={vi.fn()}
+      />
+    </MemoryRouter>,
+  );
+  expect(await screen.findByText("Loading category…")).toBeVisible();
+  expect(screen.queryByText("Uncategorized")).not.toBeInTheDocument();
+});
+
+vi.spyOn(toast, "error");

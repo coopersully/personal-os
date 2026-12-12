@@ -1,5 +1,7 @@
 import type {
   AccessScope,
+  AgentAccount,
+  AutomationHostPromptIssue,
   AutomationHostSchedule,
   AutomationHostScheduleBindInput,
   AutomationHostScheduleCancelInput,
@@ -8,13 +10,30 @@ import type {
   AutomationHostScheduleObservationInput,
   AutomationHostScheduleRevokeInput,
   AutomationHostScheduleUpdateInput,
+  FinanceConversationReadiness,
+  FinanceHostInstructionDelivery,
+  FinanceHostInstructionReceipt,
+  FinanceHostInstructionSummary,
 } from "@personal-os/domain";
 
 type Request = <T>(path: string, init?: RequestInit) => Promise<T>;
 export type HostScheduleStatus = {
+  agentAccount?: AgentAccount | null;
   schedule: AutomationHostSchedule;
   health: AutomationHostScheduleHealth;
   connectionAvailable?: boolean;
+  prompt?: {
+    externalAdoption: "unknown";
+    latestIssued: AutomationHostPromptIssue | null;
+    currentTemplateVersion: number;
+    upgradeAvailable: boolean;
+  };
+  instructions?: FinanceHostInstructionSummary;
+  chatCapability?: {
+    state: FinanceConversationReadiness["messageCapability"];
+    reason: FinanceConversationReadiness["reason"];
+    canSend: boolean;
+  };
 };
 export type FinanceContinuation = {
   id: string;
@@ -25,10 +44,59 @@ export type FinanceContinuation = {
 export function createAutomationHostApi(request: Request) {
   const path = (id: string) => `/v1/automation-hosts/${encodeURIComponent(id)}`;
   return {
+    loadFinanceHostInstructions: (id: string, input: { operationId: string }) =>
+      request<FinanceHostInstructionDelivery>(`${path(id)}/instructions`, {
+        method: "POST",
+        body: JSON.stringify(input),
+      }),
+    acknowledgeFinanceHostInstructions: (
+      id: string,
+      input: { receiptId: string; instructionVersion: number },
+    ) =>
+      request<FinanceHostInstructionReceipt>(`${path(id)}/instructions/acknowledgments`, {
+        method: "POST",
+        body: JSON.stringify(input),
+      }),
+    getFinanceHostInstructionHistory: (
+      id: string,
+      input: { before?: string; limit?: number } = {},
+    ) => {
+      const query = new URLSearchParams();
+      if (input.before) query.set("before", input.before);
+      if (input.limit !== undefined) query.set("limit", String(input.limit));
+      return request<{ receipts: FinanceHostInstructionReceipt[]; nextCursor: string | null }>(
+        `${path(id)}/instructions/history${query.size ? `?${query}` : ""}`,
+      );
+    },
+    getAutomationHostPromptHistory: (
+      id: string,
+      input: { beforeVersion?: number; limit?: number } = {},
+    ) => {
+      const query = new URLSearchParams();
+      if (input.beforeVersion !== undefined)
+        query.set("beforeVersion", String(input.beforeVersion));
+      if (input.limit !== undefined) query.set("limit", String(input.limit));
+      return request<{
+        issues: AutomationHostPromptIssue[];
+        nextCursor: number | null;
+        currentTemplateVersion: number;
+      }>(`${path(id)}/prompts${query.size ? `?${query}` : ""}`);
+    },
+    getAutomationHostPrompt: (id: string, templateVersion: number) =>
+      request<AutomationHostPromptIssue>(`${path(id)}/prompts/${templateVersion}`),
+    issueAutomationHostPrompt: (
+      id: string,
+      templateVersion: number,
+      input: { expectedScheduleVersion: number },
+    ) =>
+      request<AutomationHostPromptIssue>(`${path(id)}/prompts/${templateVersion}`, {
+        method: "PUT",
+        body: JSON.stringify(input),
+      }),
     listAutomationHostConnections: () =>
-      request<{ id: string; label: string; scopes: AccessScope[] }[]>(
-        "/v1/automation-hosts/connections",
-      ),
+      request<
+        { id: string; label: string; scopes: AccessScope[]; agentAccount?: AgentAccount | null }[]
+      >("/v1/automation-hosts/connections"),
     listAutomationHostSchedules: () => request<HostScheduleStatus[]>("/v1/automation-hosts"),
     createAutomationHostSchedule: (input: AutomationHostScheduleCreateInput) =>
       request<HostScheduleStatus>("/v1/automation-hosts", {

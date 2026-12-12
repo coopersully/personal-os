@@ -20,6 +20,9 @@ Nohmi adds two private modules:
   success and failure paths. This addresses upstream issue
   https://github.com/tauri-apps/plugins-workspace/issues/3505.
 
+The Windows-only `zip` dependency is raised from 4 to 9.0.5 to clear
+GHSA advisories against zip <= 9.0.4; `ZipArchive::new` and `extract` are unchanged.
+
 Timeouts, version checks, URL checks and signature verification are unchanged.
 Native CI runs these tests alongside the upstream signed-version tests.
 

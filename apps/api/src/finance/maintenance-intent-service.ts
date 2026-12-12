@@ -1,6 +1,7 @@
 import { isDeepStrictEqual } from "node:util";
 import {
   accessTokens,
+  auditEvents,
   automationHostSchedules,
   type Database,
   financeAccounts,
@@ -45,17 +46,27 @@ import {
   or,
   sql,
 } from "drizzle-orm";
+import { auditValues } from "../audit.js";
+import { financeHostSchedule } from "../automation-host-grant.js";
 import { AppError } from "../errors.js";
 import type { FinanceMaintenanceService } from "../finance-maintenance-service.js";
 import type { FinanceStatusService } from "../finance-status-service.js";
 import type { Principal } from "../types.js";
 import { createWorkspaceMaintenanceService } from "../workspace-maintenance-service.js";
 import { reconcileFinanceContinuations } from "./continuation-reconciliation.js";
+import {
+  captureFinanceConversationBatch,
+  hasUsableFinanceConversationConsumer,
+  postgresConversationBatchStore,
+} from "./conversation-service.js";
+import { guardFinanceExecutionTransaction } from "./execution-owner-guard.js";
 import { requireHostRunAuthority } from "./host-run-authority.js";
 import {
   createLegacyFinanceMaintenanceService,
   legacyMaintenanceScope,
 } from "./maintenance-service.js";
+import { readFinanceMonthlyWork } from "./monthly-work.js";
+import { canRecoverFinancePreflight } from "./preflight-recovery.js";
 
 type Transaction = Parameters<Parameters<Database["transaction"]>[0]>[0];
 type Options = {
@@ -285,20 +296,40 @@ export function createFinanceMaintenanceIntentService({
               arguments: { operation: "resume", runId: run.id },
               reason: "Resume the accepted challenge handoff and settle its exact candidate.",
             }
-        : run && ["queued", "running", "blocked", "failed_recoverable"].includes(run.status)
+        : run && ["queued", "running", "failed_recoverable"].includes(run.status)
           ? {
               tool: "maintain_finances",
               arguments: { operation: "resume", runId: run.id },
               reason: "Resume this durable run; committed steps are retained.",
             }
-          : null;
-    return { run, challengeId, nextAction, recovery };
+          : run?.status === "blocked"
+            ? {
+                tool: "get_finance_status",
+                arguments: { scope: run.scope },
+                reason:
+                  "Inspect current source and financial blockers before resuming. Legacy action questions use answer_finance_question; contextual question IDs are a separate family.",
+              }
+            : null;
+    const conversationBatch = run
+      ? await postgresConversationBatchStore.findBatch(db as unknown as Transaction, userId, run.id)
+      : null;
+    return {
+      run,
+      challengeId,
+      nextAction,
+      recovery,
+      conversationBatch,
+      monthlyWork: await readFinanceMonthlyWork(db, userId, now()),
+    };
   }
   function result(data: FinanceMaintenancePayload): FinanceToolResult<FinanceMaintenancePayload> {
-    const completed = data.run?.status === "completed";
-    const inputRequired =
-      !data.run ||
-      ["completed_with_questions", "blocked", "awaiting_approval"].includes(data.run.status);
+    const monthly = data.monthlyWork?.enabled ? data.monthlyWork : null;
+    const completed =
+      data.run?.status === "completed" && (!monthly || monthly.attention.budgetReady);
+    const inputRequired = monthly
+      ? monthly.attention.activeDecisionCount > 0
+      : !data.run ||
+        ["completed_with_questions", "blocked", "awaiting_approval"].includes(data.run.status);
     const failed = data.run?.status === "failed_terminal";
     return {
       schemaVersion: 1,
@@ -316,7 +347,16 @@ export function createFinanceMaintenanceIntentService({
                   ? "The Finance candidate is ready for a complete evidence challenge."
                   : "Finance maintenance is saved. Its current state and remaining work are available below.",
         optionalDetails: [],
-        requiredDisclosures: [],
+        requiredDisclosures:
+          monthly && !monthly.attention.budgetReady
+            ? [
+                {
+                  importance: "important",
+                  message:
+                    "The current month is not budget-ready. The monthly assessment is independent of the retained maintenance run.",
+                },
+              ]
+            : [],
       },
       outcome: completed
         ? "completed"
@@ -326,16 +366,54 @@ export function createFinanceMaintenanceIntentService({
             ? "user_input_required"
             : "work_remaining",
       remainingWork: {
-        categories: completed ? [] : ["finance_maintenance"],
-        count: completed ? 0 : 1,
+        categories: completed
+          ? []
+          : [
+              "finance_maintenance",
+              ...(monthly && !monthly.attention.readiness.budgetApproved
+                ? ["current_month_budget"]
+                : []),
+            ],
+        count: completed ? 0 : 1 + (monthly && !monthly.attention.readiness.budgetApproved ? 1 : 0),
       },
       ...(data.nextAction ? { nextAction: data.nextAction } : {}),
     };
   }
-  async function resumeBlocked(tx: Transaction, row: typeof workspaceMaintenanceRuns.$inferSelect) {
+  async function resumeBlocked(
+    tx: Transaction,
+    row: typeof workspaceMaintenanceRuns.$inferSelect,
+    principal: Principal,
+  ) {
     if (row.status !== "blocked") return row;
     const observed = await status.getFinanceStatus(row.userId, row.scope, tx);
-    if (observed.state === "blocked" || observed.freshness.blockers.length > 0) return row;
+    const remainsBlocked = observed.state === "blocked" || observed.freshness.blockers.length > 0;
+    if (row.rulebookVersion !== observed.details.rulebookVersion) {
+      if (!(await canRecoverFinancePreflight(tx, row))) return row;
+      await tx.insert(auditEvents).values(
+        auditValues({
+          action: "finance.maintenance_preflight_recovered",
+          entityId: row.id,
+          entityType: "workspace_maintenance_run",
+          principal,
+          requestId: `finance-preflight-recovery:${row.id}`,
+          before: { rulebookVersion: row.rulebookVersion, status: row.status },
+          after: {
+            rulebookVersion: observed.details.rulebookVersion,
+            status: remainsBlocked ? "blocked" : "queued",
+          },
+        }),
+      );
+      const [updated] = await tx
+        .update(workspaceMaintenanceRuns)
+        .set({
+          rulebookVersion: observed.details.rulebookVersion,
+        })
+        .where(eq(workspaceMaintenanceRuns.id, row.id))
+        .returning();
+      if (!updated) throw new AppError("conflict", "The Finance run changed during recovery.");
+      row = updated;
+    }
+    if (remainsBlocked) return row;
     await createWorkspaceMaintenanceService({ db: tx as unknown as Database, now }).requeue({
       runId: row.id,
       expectedStatus: "blocked",
@@ -348,7 +426,39 @@ export function createFinanceMaintenanceIntentService({
   async function resolveRun(input: FinanceMaintenanceInput, principal: Principal) {
     const userId = principal.userId;
     return db.transaction(async (tx) => {
+      await guardFinanceExecutionTransaction(tx, userId, {
+        actorIds: principal.actorType === "agent" ? [principal.actorId] : [],
+        hostSchedules: true,
+      });
       await lock(tx, userId);
+      async function bindConversation(
+        run: MaintenanceRun | null,
+        recovery: FinanceMaintenanceRecovery | null,
+        captureNew = false,
+      ) {
+        if (run) {
+          const row = await ownedRun(tx, userId, run.id);
+          if (!row)
+            throw new AppError("conflict", "The Finance run changed before message capture.");
+          await requireHostRunAuthority(tx, row, principal, now());
+          const existingBatch = await postgresConversationBatchStore.findBatch(tx, userId, row.id);
+          if (
+            existingBatch ||
+            (captureNew && (await hasUsableFinanceConversationConsumer(tx, row, principal, now())))
+          )
+            await captureFinanceConversationBatch({
+              tx,
+              store: postgresConversationBatchStore,
+              userId,
+              runId: row.id,
+              automationScheduleId: row.automationScheduleId,
+              authorizationConnectionId: row.authorizationConnectionId,
+              now: now(),
+            });
+          return { run: runValue(row), recovery };
+        }
+        return { run, recovery };
+      }
       let scheduleId: string | null = null;
       if (
         (input.operation === "start" && input.automationScheduleId) ||
@@ -361,6 +471,7 @@ export function createFinanceMaintenanceIntentService({
           .from(automationHostSchedules)
           .where(
             and(
+              financeHostSchedule,
               eq(automationHostSchedules.userId, userId),
               eq(automationHostSchedules.id, scheduleId),
             ),
@@ -422,7 +533,7 @@ export function createFinanceMaintenanceIntentService({
           const existing = await ownedRun(tx, userId, continuation.maintenanceRunId);
           if (!existing)
             throw new AppError("conflict", "The saved continuation run is unavailable.");
-          return { run: runValue(existing), recovery: null };
+          return bindConversation(runValue(existing), null);
         }
         const [transaction] = await tx
           .select()
@@ -537,9 +648,26 @@ export function createFinanceMaintenanceIntentService({
           .update(financeAnswerContinuations)
           .set({ state: "accepted", maintenanceRunId: run.id, updatedAt: now() })
           .where(eq(financeAnswerContinuations.id, continuation.id));
-        return { run, recovery: null };
+        return bindConversation(run, null, !previousRun);
       }
       if (input.operation === "start") {
+        let recoveredUnboundPreflight = false;
+        if (previousRun && isDeepStrictEqual(previousRun.scope, input.scope)) {
+          await requireHostRunAuthority(tx, previousRun, principal, now());
+          const unboundPreflight =
+            !previousRun.automationScheduleId &&
+            !previousRun.authorizationConnectionId &&
+            (await canRecoverFinancePreflight(tx, previousRun));
+          if (
+            scheduleId &&
+            previousRun.automationScheduleId &&
+            previousRun.automationScheduleId !== scheduleId
+          )
+            throw new AppError("conflict", "The current run belongs to a different host schedule.");
+          const recovered = await resumeBlocked(tx, previousRun, principal);
+          if (recovered.status === "blocked") return bindConversation(runValue(recovered), null);
+          recoveredUnboundPreflight = unboundPreflight && recovered.status === "queued";
+        }
         const observed = await status.getFinanceStatus(userId, input.scope, tx);
         const run = await createWorkspaceMaintenanceService({
           db: tx as unknown as Database,
@@ -551,6 +679,7 @@ export function createFinanceMaintenanceIntentService({
         if (scheduleId) {
           if (
             previousRun &&
+            !recoveredUnboundPreflight &&
             (row.automationScheduleId !== scheduleId ||
               row.authorizationConnectionId !== principal.authorizationConnectionId)
           )
@@ -563,16 +692,16 @@ export function createFinanceMaintenanceIntentService({
             })
             .where(eq(workspaceMaintenanceRuns.id, row.id));
         }
-        const resumed = await resumeBlocked(tx, row);
+        const resumed = await resumeBlocked(tx, row, principal);
         await reconcileSetup(tx, resumed, true);
-        return { run: runValue(resumed), recovery: null };
+        return bindConversation(runValue(resumed), null, !previousRun || recoveredUnboundPreflight);
       }
       const current = await ownedRun(tx, userId, input.runId);
       if (current) {
         await requireHostRunAuthority(tx, current, principal, now());
-        const resumed = await resumeBlocked(tx, current);
+        const resumed = await resumeBlocked(tx, current, principal);
         await reconcileSetup(tx, resumed, true);
-        return { run: runValue(resumed), recovery: null };
+        return bindConversation(runValue(resumed), null);
       }
       const [legacy] = await tx
         .select()
@@ -596,13 +725,13 @@ export function createFinanceMaintenanceIntentService({
           );
         if (adopted) {
           await requireHostRunAuthority(tx, adopted, principal, now());
-          adopted = await resumeBlocked(tx, adopted);
+          adopted = await resumeBlocked(tx, adopted, principal);
           await reconcileSetup(tx, adopted, true);
         }
-        return {
-          run: adopted ? runValue(adopted) : null,
-          recovery: legacy.recovery as FinanceMaintenanceRecovery,
-        };
+        return bindConversation(
+          adopted ? runValue(adopted) : null,
+          legacy.recovery as FinanceMaintenanceRecovery,
+        );
       }
       if (["settled", "failed"].includes(legacy.stage))
         return { run: null, recovery: historicalRecovery(legacy) };
@@ -674,12 +803,12 @@ export function createFinanceMaintenanceIntentService({
       if (run) {
         const row = await ownedRun(tx, userId, run.id);
         if (row) {
-          const resumed = await resumeBlocked(tx, row);
+          const resumed = await resumeBlocked(tx, row, principal);
           run = runValue(resumed);
           await reconcileSetup(tx, resumed, true);
         }
       }
-      return { run, recovery };
+      return bindConversation(run, recovery, !previousRun);
     });
   }
   return {

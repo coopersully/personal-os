@@ -190,7 +190,10 @@ it("shows today's shared timeline before tasks, including an ongoing overnight e
   mount();
   const event = await screen.findByText("Overnight coverage");
   const task = screen.getByText("Review the draft");
-  expect(event.closest(".today-timeline")).not.toBeNull();
+  const timeline = event.closest('[role="list"]');
+  expect(timeline).toHaveClass("calendar-time-grid", "today-calendar-grid");
+  expect(timeline?.querySelector('[data-calendar-axis="left"]')).toBeInTheDocument();
+  expect(screen.getByRole("timer", { name: /^Current time / })).toBeInTheDocument();
   expect(event.compareDocumentPosition(task) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 });
 it("reports pin and resize failures through Sonner", async () => {
@@ -308,7 +311,7 @@ it("shows due rituals first and opens the canonical occurrence without unpinning
             rituals: [
               {
                 id: "morning-1",
-                kind: "morning",
+                title: "Good morning",
                 status: "Ready",
                 logicalDate: "2026-10-11",
                 urgent: true,
@@ -318,7 +321,7 @@ it("shows due rituals first and opens the canonical occurrence without unpinning
               },
               {
                 id: "night-1",
-                kind: "night",
+                title: "Good evening",
                 status: "Completed",
                 logicalDate: "2026-10-10",
                 urgent: false,
@@ -332,7 +335,7 @@ it("shows due rituals first and opens the canonical occurrence without unpinning
       : undefined,
   );
   mount();
-  const open = await screen.findByRole("button", { name: "Open morning ritual" });
+  const open = await screen.findByRole("button", { name: "Open Good morning" });
   expect(screen.getByText("Completed")).toBeInTheDocument();
   fireEvent.click(open);
   await waitFor(() =>
@@ -388,7 +391,7 @@ it("disables cached actions and marks ritual status stale after a refresh failur
         rituals: [
           {
             id: "r",
-            kind: "morning",
+            title: "Good morning",
             logicalDate: "2026-10-11",
             status: "Ready",
             urgent: true,
@@ -402,13 +405,13 @@ it("disables cached actions and marks ritual status stale after a refresh failur
   });
   mount(client);
   expect(await screen.findByRole("checkbox")).toBeEnabled();
-  expect(await screen.findByRole("button", { name: "Open morning ritual" })).toBeEnabled();
+  expect(await screen.findByRole("button", { name: "Open Good morning" })).toBeEnabled();
   failed = true;
   await act(async () => {
     await client.refetchQueries({ queryKey: ["pet-snapshot"] });
   });
   await waitFor(() => expect(screen.getByRole("checkbox")).toBeDisabled());
-  expect(screen.getByRole("button", { name: "Open morning ritual" })).toBeDisabled();
+  expect(screen.getByRole("button", { name: "Open Good morning" })).toBeDisabled();
   expect(screen.getByText("Status needs refreshing")).toBeInTheDocument();
   expect(screen.queryByText("Ready")).not.toBeInTheDocument();
   expect(toast.error).toHaveBeenCalled();
@@ -798,10 +801,11 @@ it("uses calendar colors for shared timed and all-day cards in one scroll area",
     screen.getByRole("button", { name: /All day Planning day/ }).closest("li"),
   ).toBeInTheDocument();
   expect(container.querySelectorAll('[data-slot="scroll-area-viewport"]')).toHaveLength(1);
-  expect(container.querySelector(".today-timeline")?.parentElement).not.toHaveClass(
-    "overflow-y-auto",
-    "max-h-72",
-  );
+  const timeline = container.querySelector(".today-calendar-grid");
+  expect(timeline).toBeInTheDocument();
+  expect(timed?.closest('[role="list"]')).toBe(timeline);
+  expect(timeline?.parentElement).not.toHaveClass("overflow-y-auto", "max-h-72");
+  expect(timeline?.querySelector('[data-slot="scroll-area-viewport"]')).toBeNull();
   const pin = screen.getByRole("button", { name: "Pin quick access" });
   expect(pin).toHaveAttribute("data-variant", "ghost");
   fireEvent.click(pin);

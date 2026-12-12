@@ -2,10 +2,12 @@ import argparse
 import json
 import re
 import sys
+import subprocess
 from pathlib import Path
 
+from acceptance import review_problems, sha
+
 PENDING = {"IN_PROGRESS", "PENDING", "QUEUED", "WAITING"}
-FAILED = {"ACTION_REQUIRED", "CANCELLED", "ERROR", "FAILURE", "STALE", "TIMED_OUT"}
 GITHUB_MERGE_STATES = {
     "BEHIND",
     "BLOCKED",
@@ -34,17 +36,152 @@ def check_state(check):
     return status, conclusion
 
 
+FULL_COVERAGE = {
+    "repository": ["Repository contracts"],
+    "lint": ["Lint and format"],
+    "types-tests-coverage-builds": ["Node quality"],
+    "browser": [f"Browser acceptance ({project}, {shard}/6)"
+                for project in ("desktop-chromium", "mobile-chromium") for shard in range(1, 7)],
+}
+FULL_SOURCE_JOBS = ["Classify changes", "Source verification",
+                    "Desktop (macos-15)", "Desktop (windows-latest)",
+                    *(name for group in FULL_COVERAGE.values() for name in group)]
+
+
 def equivalent_job_names(coverage):
-    gates = {"repository", "lint", "types-tests-coverage-builds", "browser"}
-    if not isinstance(coverage, dict) or set(coverage) != gates:
+    if not isinstance(coverage, dict) or set(coverage) != set(FULL_COVERAGE):
         return None
-    names = []
-    for value in coverage.values():
+    for key, expected in FULL_COVERAGE.items():
+        value = coverage[key]
         group = [value] if isinstance(value, str) else value
-        if not isinstance(group, list) or not group or any(not isinstance(n, str) or not n for n in group):
+        if not isinstance(group, list) or len(group) != len(expected) or sorted(group, key=str) != sorted(expected):
             return None
-        names.extend(group)
-    return names if len(names) == len(set(names)) else None
+    return list(FULL_SOURCE_JOBS)
+
+
+def source_integration_matches(observation, receipt):
+    source_sha, live_sha = receipt.get("mergeSha"), observation.get("mergeSha")
+    if (not sha(source_sha) or not sha(live_sha)
+            or receipt.get("workflowSha") != source_sha):
+        return False
+    if source_sha == live_sha:
+        return "mergeCommitEvidence" not in observation
+    evidence = observation.get("mergeCommitEvidence")
+    if (not isinstance(evidence, dict)
+            or set(evidence) != {"provider", "repository", "sourceCommit", "liveCommit"}
+            or evidence.get("provider") != "github-rest"
+            or evidence.get("repository") != observation.get("repository")):
+        return False
+    trees = []
+    for key, expected in (("sourceCommit", source_sha), ("liveCommit", live_sha)):
+        commit = evidence.get(key)
+        if (not isinstance(commit, dict)
+                or set(commit) != {"sha", "treeSha", "parentShas", "url"}
+                or commit.get("sha") != expected or not sha(commit.get("treeSha"))
+                or commit.get("parentShas") != [observation.get("baseSha"), observation.get("headSha")]
+                or commit.get("url") != f"https://api.github.com/repos/{observation.get('repository')}/git/commits/{expected}"):
+            return False
+        trees.append(commit["treeSha"])
+    return trees[0] == trees[1]
+
+
+def source_observation_matches(observation, pr, verification):
+    """Consume the bounded shared observer; green commit contexts alone cannot bind a PR attempt."""
+    if not isinstance(observation, dict):
+        return False
+    receipt = observation.get("receipt") or {}
+    artifact = observation.get("artifact") or {}
+    if not isinstance(receipt, dict) or not isinstance(artifact, dict):
+        return False
+    scope = receipt.get("scope") or {}
+    if not isinstance(scope, dict):
+        return False
+    bools = "prose_only full repo node database browser desktop containers dependencies".split()
+    if (set(scope) != set(bools + ["changed_packages"])
+            or any(type(scope.get(key)) is not bool for key in bools)
+            or scope.get("changed_packages") != []):
+        return False
+    full = scope["full"] and all(not scope[key] for key in bools if key != "full")
+    prose = (scope["prose_only"] and scope["repo"]
+             and all(not scope[key] for key in bools if key not in {"prose_only", "repo"}))
+    if not (full or prose):
+        return False
+    expected = FULL_SOURCE_JOBS if full else ["Classify changes", "Repository contracts", "Source verification"]
+    jobs = observation.get("jobs")
+    if (not isinstance(jobs, list) or len(jobs) != len(expected)
+            or sorted(j.get("name", "") for j in jobs if isinstance(j, dict)) != sorted(expected)
+            or any(type(j.get("id")) is not int or j["id"] <= 0 or j.get("conclusion") != "success" for j in jobs)):
+        return False
+    if (observation.get("state") != "success" or observation.get("stable") is not True
+            or observation.get("schemaVersion") != 1
+            or type(artifact.get("id")) is not int or artifact["id"] <= 0
+            or not re.fullmatch(r"sha256:[a-f0-9]{64}", str(artifact.get("digest")))
+            or any(type(observation.get(key)) is not int or observation[key] <= 0
+                   for key in ("workflowId", "runId", "runAttempt"))
+            or observation.get("event") != "pull_request"
+            or receipt.get("event") != "pull_request"):
+        return False
+    for field in ("headSha", "baseSha", "number", "bodySha256", "mergeSha", "repository", "repositoryId", "baseRef"):
+        if observation.get(field) != pr.get(field) or pr.get(field) is None:
+            return False
+    if not re.fullmatch(r"[a-f0-9]{64}", str(pr.get("bodySha256"))):
+        return False
+    for field in ("headSha", "baseSha", "number", "repository", "repositoryId", "baseRef",
+                  "runId", "runAttempt", "forceFull"):
+        if receipt.get(field) != observation.get(field) or receipt.get(field) is None:
+            return False
+    if (type(receipt.get("forceFull")) is not bool
+            or receipt.get("schemaVersion") != 1
+            or type(receipt.get("number")) is not int or receipt["number"] < 1
+            or type(receipt.get("repositoryId")) is not int or receipt["repositoryId"] < 1
+            or not re.fullmatch(r"[\w.-]+/[\w.-]+", str(receipt.get("repository")))
+            or not re.fullmatch(r"[a-f0-9]{40}", str(receipt.get("mergeSha")))
+            or not source_integration_matches(observation, receipt)
+            or receipt.get("workflowRef") != f"{receipt['repository']}/.github/workflows/ci.yml@refs/pull/{receipt['number']}/merge"):
+        return False
+    if any(not re.fullmatch(r"[a-f0-9]{64}", str(receipt.get(field)))
+           for field in ("workflowSha256", "classifierSha256")):
+        return False
+    source = verification.get("sourceRun")
+    return not source or all(source.get(key) == observation.get(key)
+                             for key in ("headSha", "baseSha", "workflowId", "runId", "runAttempt", "event"))
+
+
+def prose_verification(verification, pr, checks, expected):
+    """Recompute from Git, not caller-supplied scope booleans or path lists."""
+    source = verification.get("sourceRun") or {}
+    names = ["Classify changes", "Repository contracts", "Source verification"]
+    if (verification.get("baseSha") != pr["baseSha"]
+        or source.get("headSha") != pr["headSha"] or source.get("baseSha") != pr["baseSha"]
+        or source.get("event") != "pull_request"
+        or any(type(source.get(k)) is not int or source[k] <= 0
+               for k in ("workflowId", "runId", "runAttempt"))
+        or not all(name in expected for name in names)):
+        return False
+    for name in names:
+        matches = [c for c in checks if c.get("name") == name]
+        if (len(matches) != 1 or check_state(matches[0]) != ("COMPLETED", "SUCCESS")
+            or matches[0].get("appId") != 15368
+            or any(matches[0].get(k) != source[k] for k in ("workflowId", "runId", "runAttempt", "event"))):
+            return False
+    root = Path(__file__).resolve().parents[4]
+    try:
+        current = subprocess.run(["git", "rev-parse", "HEAD"], cwd=root, check=True,
+                                 capture_output=True, text=True, timeout=15).stdout.strip()
+        if current != pr["headSha"]:
+            return False
+        classifier = root / ".github/scripts/ci-scope.mjs"
+        committed = subprocess.run(["git", "show", f"{pr['headSha']}:.github/scripts/ci-scope.mjs"],
+                                   cwd=root, check=True, capture_output=True, timeout=15).stdout
+        if classifier.read_bytes() != committed:
+            return False
+        output = subprocess.run(["node", str(root / ".github/scripts/ci-scope.mjs"),
+                                 "--base", pr["baseSha"], "--head", pr["headSha"], "--json"],
+                                cwd=root, check=True, capture_output=True, text=True, timeout=30)
+        scope = json.loads(output.stdout)
+        return scope.get("prose_only") is True and verification.get("scope") == scope
+    except (OSError, subprocess.SubprocessError, ValueError):
+        return False
 
 
 def current_attempts(checks):
@@ -67,6 +204,25 @@ def current_attempts(checks):
         latest = max(c.get("runAttempt", 0) for c in group)
         selected.extend(c for c in group if c.get("runAttempt", 0) == latest)
     return selected
+
+
+def one_result_per_workflow(group):
+    """Accept one result, or one proven current result from each distinct workflow.
+
+    Branch protection may require a context that several workflows report (for
+    example the source CI run and a metadata revalidation run); GitHub then needs
+    the latest result from each workflow to pass. Unproven or same-workflow
+    duplicates stay ambiguous. Success of every member is checked separately.
+    """
+    if len(group) == 1:
+        return True
+    if not group:
+        return False
+    fields = ("workflowId", "runId", "runAttempt")
+    if not all(all(type(c.get(k)) is int and c[k] > 0 for k in fields) and c.get("event")
+               for c in group):
+        return False
+    return len({c["workflowId"] for c in group}) == len(group)
 
 
 def evaluate(state):
@@ -104,7 +260,6 @@ def evaluate(state):
         "base": "evidenceHeadSha",
         "verification": "headSha",
         "ci": "headSha",
-        "codeRabbit": "headSha",
         "feedback": "headSha",
         "selfReview": "headSha",
         "linear": "headSha",
@@ -167,7 +322,6 @@ def evaluate(state):
         )
 
     feedback = state.get("feedback") or {}
-    rabbit = state.get("codeRabbit") or {}
     if feedback.get("collectionComplete") is not True:
         return result(
             "BLOCK",
@@ -175,18 +329,6 @@ def evaluate(state):
             ["feedback_collection_incomplete"],
             ["Complete review feedback collection is unverified"],
         )
-    rabbit_status = str(rabbit.get("status") or "MISSING").upper()
-    if rabbit_status not in PENDING | FAILED | {"SUCCESS", "MISSING"}:
-        return result("BLOCK", head, ["coderabbit_status_unverified"],
-                      ["CodeRabbit status is unsupported; substantive success is required"])
-    if rabbit_status == "SUCCESS" and rabbit.get("coverageVerified") is not True:
-        return result(
-            "BLOCK",
-            head,
-            ["coderabbit_coverage_unverified"],
-            ["Current-diff CodeRabbit coverage is unverified"],
-        )
-
     ci = state.get("ci") or {}
     checks = ci.get("checks") or []
     required = ci.get("expectedRequiredChecks") or []
@@ -257,6 +399,9 @@ def evaluate(state):
         )
 
     verification = state.get("verification") or {}
+    if not source_observation_matches((state.get("ci") or {}).get("sourceObservation"), pr, verification):
+        remediation_codes.append("source_observation_unverified")
+        remediation_reasons.append("Current live PR/body and exact successful source-attempt receipt/jobs are unverified")
     full_verified = verification.get("pnpmVerify") == "SUCCESS"
     if verification.get("mode") == "hosted":
         names = equivalent_job_names(verification.get("equivalentChecks"))
@@ -268,6 +413,8 @@ def evaluate(state):
                         for c in checks) for name in names)
             and verification.get("localOnlyComplete") is True
         )
+    if verification.get("mode") == "prose":
+        full_verified = prose_verification(verification, pr, checks, expected)
     failures = verification.get("localFailures", [])
     failures_resolved = isinstance(failures, list) and all(
         isinstance(f, dict) and f.get("classification") in {"fixed", "environment"}
@@ -279,7 +426,7 @@ def evaluate(state):
     if verification.get("focused") != "SUCCESS" or not full_verified or not failures_resolved:
         remediation_codes.append("verification_incomplete")
         remediation_reasons.append(
-            "Candidate needs complete local or equivalent hosted verification and diagnosed failures"
+            "Candidate needs policy-complete verification (full or Git-verified prose) and diagnosed failures"
         )
 
     metadata = state.get("metadata") or {}
@@ -327,7 +474,8 @@ def evaluate(state):
     by_name = {}
     for check in checks:
         by_name.setdefault(check.get("name"), []).append(check)
-    missing = [name for name in expected if len(by_name.get(name, [])) != 1]
+    missing = [name for name in expected
+               if not one_result_per_workflow(by_name.get(name, []))]
     if missing:
         remediation_codes.append("required_checks_missing")
         remediation_reasons.append(
@@ -353,32 +501,16 @@ def evaluate(state):
             f"Checks are not successful: {', '.join(sorted(set(failed_checks)))}"
         )
 
-    rabbit_status = str(rabbit.get("status") or "MISSING").upper()
-    rabbit_findings = rabbit.get("actionableFindings")
-    if ((type(rabbit_findings) is int and rabbit_findings > 0)
-            or (rabbit_status == "SUCCESS"
-                and (type(rabbit_findings) is not int or rabbit_findings != 0))):
-        remediation_codes.append("coderabbit_findings")
-        remediation_reasons.append("CodeRabbit has actionable findings")
-    if rabbit_status in FAILED:
-        remediation_codes.append("coderabbit_failed")
-        remediation_reasons.append("CodeRabbit did not complete successfully")
-    elif rabbit_status == "MISSING":
-        remediation_codes.append("coderabbit_missing")
-        remediation_reasons.append("Request substantive CodeRabbit review for the current head")
-
     if remediation_codes:
         return result("REMEDIATE", head, remediation_codes, remediation_reasons)
     approval_pending = (feedback.get("requiredApprovalsSatisfied") is not True
                         or feedback.get("approvalsCurrent") is not True)
-    if pending_checks or rabbit_status in PENDING or approval_pending:
+    if pending_checks or approval_pending:
         reasons = []
         if approval_pending:
             reasons.append("Waiting for eligible current approval; never manufacture approval")
         if pending_checks:
             reasons.append(f"Checks pending: {', '.join(sorted(set(pending_checks)))}")
-        if rabbit_status in PENDING:
-            reasons.append("CodeRabbit is pending")
         return result("WAIT", head, ["external_checks_pending"], reasons)
     if pr.get("mergeable") not in {"MERGEABLE", "UNKNOWN"}:
         return result(
@@ -394,6 +526,10 @@ def evaluate(state):
             ["mergeability_pending"],
             ["GitHub is still calculating mergeability"],
         )
+
+    acceptance_errors = review_problems(state)
+    if acceptance_errors:
+        return result("BLOCK", head, ["acceptance_incomplete"], acceptance_errors)
 
     if merge.get("normalMergeAllowed") is True:
         if pr.get("mergeStateStatus") != "CLEAN":

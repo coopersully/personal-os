@@ -1,10 +1,13 @@
 {
   "$schema": "https://biomejs.dev/schemas/2.5.3/schema.json",
+  "vcs": { "enabled": true, "clientKind": "git", "useIgnoreFile": true },
   "files": {
     "includes": [
       "**",
       "!**/coverage",
       "!**/dist",
+      "!docs/design/library/specimens.js",
+      "!docs/design/library/components.css",
       "!**/node_modules",
       "!packages/database/migrations/meta",
       "!**/playwright-report",
@@ -13,16 +16,26 @@
       "!.superpowers",
       "!.context",
       "!apps/desktop/src-tauri/gen",
+      "!apps/mobile/ios",
+      "!apps/mobile/android",
+      "!apps/mobile/build",
+      "!apps/mobile/.expo",
       "!apps/desktop/src-tauri/vendor",
       "!apps/web/dev-dist",
+      "!apps/web/public/docs",
       "!apps/web/src/components/ui",
       "!apps/web/src/styles.css",
       "!**/macos/.build",
       "!**/macos/build",
-      "!.codex/run",
-      "!apps/web/public/maplibre"
+      "!.codex/run"
     ]
   },
+  "overrides": [
+    {
+      "includes": ["docs/design/library/preview.css"],
+      "css": { "parser": { "tailwindDirectives": true } }
+    }
+  ],
   "formatter": {
     "enabled": true,
     "indentStyle": "space",

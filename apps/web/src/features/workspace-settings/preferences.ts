@@ -1,18 +1,8 @@
-import type {
-  WorkspaceSettings as DomainSettings,
-  Workspace as DomainWorkspace,
-  TodayPreferences,
-  TodaySettings,
-  WorkspacePreferencesMap,
-} from "@personal-os/domain";
-
-// Presentation stores share save mechanics without extending domain authority or workspaceSchema.
-type Workspace = DomainWorkspace | "today";
-type PreferenceMap = WorkspacePreferencesMap & { today: TodayPreferences };
-type WorkspacePreferences<W extends Workspace> = PreferenceMap[W];
-type SettingsMap = { [W in DomainWorkspace]: DomainSettings<W> } & { today: TodaySettings };
-type WorkspaceSettings<W extends Workspace> = SettingsMap[W];
-
+import {
+  type WorkspaceSettingsChangedDetail,
+  workspaceSettingsChangedEvent,
+} from "@personal-os/client-features/query";
+import type { Workspace, WorkspacePreferences, WorkspaceSettings } from "@personal-os/domain";
 import {
   type MutateOptions,
   type QueryClient,
@@ -33,6 +23,12 @@ import {
 
 export const workspaceSettingsKey = (workspace: Workspace) =>
   ["workspace-settings", workspace] as const;
+/** Expo screens in this window keep their own copy of the settings; tell them to re-read it. */
+function announceWorkspaceSettingsChanged(workspace: Workspace) {
+  if (typeof window === "undefined") return;
+  const detail: WorkspaceSettingsChangedDetail = { workspace };
+  window.dispatchEvent(new CustomEvent(workspaceSettingsChangedEvent, { detail }));
+}
 export function useWorkspacePreferences<W extends Workspace>(workspace: W) {
   const cache = useQueryClient();
   const session = usePreferenceSession(cache);
@@ -42,11 +38,7 @@ export function useWorkspacePreferences<W extends Workspace>(workspace: W) {
     queryFn: async () => {
       const started = { ...preferenceSession(cache) };
       if (!started.owner) throw new Error("Load your account before reading preferences.");
-      const settings = (
-        workspace === "today"
-          ? await api.getTodaySettings()
-          : await api.getWorkspaceSettings(workspace)
-      ) as WorkspaceSettings<W>;
+      const settings = await api.getWorkspaceSettings(workspace);
       if (!sameSession(cache, started))
         throw new Error("Your account session changed. Reload preferences.");
       return settings;
@@ -58,6 +50,7 @@ export type WorkspacePreferenceChange<W extends Workspace> =
   | Partial<WorkspacePreferences<W>>
   | ((current: WorkspacePreferences<W>) => Partial<WorkspacePreferences<W>>);
 type SaveAttempt<W extends Workspace> = {
+  toastId?: string | undefined;
   change: WorkspacePreferenceChange<W>;
   observed: WorkspaceSettings<W> | undefined;
   attempted?: Partial<WorkspacePreferences<W>>;
@@ -75,6 +68,7 @@ type SaveQueue = {
   advances: Map<number, WorkspaceSettings<Workspace>>;
 };
 type PreferenceRecovery<W extends Workspace> = {
+  toastId?: string | undefined;
   attempted: Partial<WorkspacePreferences<W>>;
   fieldSequences: Record<string, number>;
   fieldOutcomes: Record<string, "conflict" | "uncertain" | "rejected">;
@@ -156,7 +150,14 @@ export function useSaveWorkspacePreferences<W extends Workspace>(workspace: W) {
   );
   const mutation = useFeedbackMutation({
     scope: { id: `workspace-settings:${identity}:${session.epoch}:${workspace}` },
-    feedback: { action: "save workspace preferences", safeToRetry: false },
+    feedback: {
+      action: "save workspace preferences",
+      safeToRetry: false,
+      errorPosition: "top-center",
+    },
+    onFeedback: (feedback, attempt) => {
+      attempt.toastId = feedback.toastId;
+    },
     mutationFn: async (attempt: SaveAttempt<W>) => {
       const { change, observed, queue: saves } = attempt;
       if (!sameSession(cache, attempt.session))
@@ -179,17 +180,10 @@ export function useSaveWorkspacePreferences<W extends Workspace>(workspace: W) {
           ? change(current.preferences as WorkspacePreferences<W>)
           : change;
       attempt.attempted = preferences;
-      const data = (
-        workspace === "today"
-          ? await api.updateTodaySettings({
-              expectedRevision: current.revision,
-              preferences: preferences as Partial<TodayPreferences>,
-            })
-          : await api.updateWorkspaceSettings(workspace, {
-              expectedRevision: current.revision,
-              preferences: preferences as never,
-            })
-      ) as WorkspaceSettings<W>;
+      const data = await api.updateWorkspaceSettings(workspace, {
+        expectedRevision: current.revision,
+        preferences,
+      });
       if (sameSession(cache, attempt.session)) saves.advances.set(current.revision, data);
       return data;
     },
@@ -229,6 +223,7 @@ export function useSaveWorkspacePreferences<W extends Workspace>(workspace: W) {
       await cache.cancelQueries({ queryKey: workspaceSettingsKey(workspace) });
       if (!sameSession(cache, attempt.session)) return;
       cache.setQueryData(workspaceSettingsKey(workspace), data);
+      announceWorkspaceSettingsChanged(workspace);
       if (workspace === "finances")
         void cache.invalidateQueries({ queryKey: ["finance-configuration"] });
     },
@@ -258,6 +253,7 @@ export function useSaveWorkspacePreferences<W extends Workspace>(workspace: W) {
           }
           return Object.keys(attempted).length
             ? {
+                toastId: attempt.toastId,
                 attempted,
                 fieldSequences,
                 fieldOutcomes,
@@ -267,6 +263,7 @@ export function useSaveWorkspacePreferences<W extends Workspace>(workspace: W) {
         });
       if (!currentOwner()) return;
       void cache.invalidateQueries({ queryKey: workspaceSettingsKey(workspace) });
+      announceWorkspaceSettingsChanged(workspace);
     },
     onSettled: (_data, _error, attempt) => {
       changePending(attempt.queue, -1);

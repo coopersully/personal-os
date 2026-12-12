@@ -1,4 +1,6 @@
 import { Card, CardContent, CardDescription, CardHeader } from "../../components/ui/card.js";
+import { guideChapters } from "./guide-pages.js";
+import { GuideChapters, GuideContent, GuideNavigation } from "./guide-visuals.js";
 import { PublicSiteLayout, publicContainer, publicDocuments } from "./layout.js";
 
 export function PublicDocument({
@@ -14,6 +16,53 @@ export function PublicDocument({
   eyebrow: string;
   content: string;
 }) {
+  const guide = slug === "docs";
+  const chapters = guide ? guideChapters(content) : [];
+  const manifesto = slug === "manifesto";
+  const editorial = guide || manifesto || ["about", "support"].includes(slug);
+  if (editorial) {
+    return (
+      <PublicSiteLayout>
+        <main
+          id="content"
+          tabIndex={-1}
+          className={`public-editorial${manifesto ? " public-manifesto" : ""}${guide ? " public-guide" : ""}`}
+        >
+          <header className="public-editorial-hero">
+            <div className={publicContainer}>
+              <div className="public-editorial-heading">
+                <p className="public-eyebrow">{eyebrow}</p>
+                <h1>{title}</h1>
+                <p>{intro}</p>
+              </div>
+            </div>
+          </header>
+          <div className={`${publicContainer} public-editorial-body`}>
+            {manifesto ? null : guide ? (
+              <GuideNavigation chapters={chapters} />
+            ) : (
+              <nav aria-label="document navigation" className="public-editorial-nav">
+                {publicDocuments
+                  .filter(({ slug: path }) => ["about", "docs", "support"].includes(path))
+                  .map(({ slug: path, label }) => (
+                    <a
+                      key={path}
+                      href={`/${path}/`}
+                      aria-current={slug === path ? "page" : undefined}
+                    >
+                      {label}
+                    </a>
+                  ))}
+              </nav>
+            )}
+            <div className="min-w-0">
+              {guide ? <GuideChapters chapters={chapters} /> : <GuideContent content={content} />}
+            </div>
+          </div>
+        </main>
+      </PublicSiteLayout>
+    );
+  }
   return (
     <PublicSiteLayout>
       <div
@@ -22,11 +71,11 @@ export function PublicDocument({
         <aside>
           <Card>
             <CardHeader>
-              <p className="font-medium">Explore nohmi</p>
+              <p className="font-medium">explore nohmi</p>
             </CardHeader>
             <CardContent>
               <nav
-                aria-label="Document navigation"
+                aria-label="document navigation"
                 className="grid grid-cols-2 gap-1 lg:flex lg:flex-col"
               >
                 {publicDocuments.map(({ slug: path, label }) => (

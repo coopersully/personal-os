@@ -1,4 +1,3 @@
-import { expectQueryToast, watchQueryFeedback } from "../../../test-support/query-feedback";
 // @vitest-environment jsdom
 import "@testing-library/jest-dom/vitest";
 import type { MailReview, MailStatus, MailStewardshipQuestion } from "@personal-os/domain";
@@ -6,6 +5,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
+import { Toaster } from "sonner";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MailStewardshipPage } from "./stewardship-page.js";
 
@@ -137,6 +137,7 @@ function renderPage(
     <QueryClientProvider client={client}>
       <MemoryRouter initialEntries={[route]}>
         <main>
+          <Toaster />
           <MailStewardshipPage {...props} />
         </main>
       </MemoryRouter>
@@ -300,7 +301,7 @@ describe("Mail workspace stewardship", () => {
   it("keeps status and maintenance failures visible", async () => {
     mocks.getMailStatus.mockRejectedValueOnce(new Error("Status unavailable"));
     const first = renderPage("/mail/review");
-    await expectQueryToast("Couldn’t load mail stewardship.");
+    expect(await screen.findByText("Couldn’t load mail stewardship.")).toBeVisible();
     first.unmount();
 
     mocks.getMailStatus.mockResolvedValue({
@@ -318,6 +319,3 @@ describe("Mail workspace stewardship", () => {
     expect(screen.getByRole("heading", { name: "Clean" })).toBeVisible();
   });
 });
-
-beforeEach(watchQueryFeedback);
-afterEach(() => vi.restoreAllMocks());

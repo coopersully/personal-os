@@ -72,6 +72,34 @@ It should not contain the domain procedure, personal profile, category rules, co
 thresholds, provider credentials, or a promise that the host will remember prior runs. Those belong
 to nohmi's API-owned playbook, User Knowledge, rulebook, and run state.
 
+### Current server instructions
+
+Approved target policy (November 10, 2026): Finance schedules save a stable bootstrap that loads
+current approved, API-owned instructions at every invocation. The workflow version is independent
+of the bootstrap version. Loading or acknowledging a new workflow never changes the host's cadence,
+schedule identity, grants or financial approval policy. If current instructions cannot be loaded or
+acknowledged, the invocation stops and reports the failure instead of running cached procedures.
+
+nohmi records exact served instructions and the original credential's explicit adoption report
+separately from issued setup prompts. Neither issuance, delivery nor acknowledgment proves that the
+host followed instructions. Historical receipts remain bounded and pageable. Only server-controlled
+workflow text supplies instructions; chat content and other source evidence cannot expand authority.
+Existing routines need one explicit bootstrap upgrade; subsequent approved server workflow changes
+should not require repeated manual prompt updates.
+
+Fresh Finance conversation processing is independent of an unchanged bookkeeping blocker. The
+original verified host receives a bounded, immutable turn, acknowledges exact delivery and commits
+causal replies before advancing to later messages. Acknowledgment alone is not a reply or completion.
+Conversation turns do not rebind old maintenance runs, refresh financial evidence cutoffs, grant
+financial execution authority or imply that any ledger action happened. This policy is a target
+contract; code, migrations, tests and post-deploy host evidence establish delivered behavior.
+
+Finance Chat replies lead with a short result or one concrete question. Structured references open
+owned records, the exact saved budget proposal, or the exact grouped review in the app. The person
+reviews both transfer legs before applying a group and approves a budget by its displayed version.
+A draft can be revised before approval. Inbox cleanup counts only resolved work. Exceptions remain
+visible and retain their source evidence for a later decision.
+
 ## Invocation and recovery contract
 
 1. Authenticate with least-privilege workspace and knowledge-purpose scopes.
@@ -132,9 +160,11 @@ connection loses authority for it. Host state is checked by the person, never in
 missing response.
 
 
-The setup prompt targets a five-minute Codex check interval and a five-minute Claude continuation
-budget. These are declarations, not measured delivery proof. Codex requires its machine and app to
-be available; Claude requires a configured routine, live connector permissions, and a valid trigger.
+The event-continuation setup targets a five-minute Codex check interval and a five-minute Claude
+API-event continuation budget. Scheduled-only Claude routines instead wait for their next local
+scheduled invocation, potentially hours later. These are declarations, not measured delivery proof.
+Codex requires its machine and app to be available; Claude requires a configured routine and live
+connector permissions. Only API-event routines require an API trigger and bearer.
 Unconfirmed routine delivery directs the person to inspect the owning host without automatic
 re-firing. A host may resume the saved answer through its normal polling path. Finance SMS release
 remains subject to the separate host trials and measured acceptance budget in the Finance MVP.
@@ -177,7 +207,8 @@ does not certify another. Channels and session-scoped loops also require a runni
 do not satisfy continuation after the original process ends.
 
 The domain contract currently recognizes only `codex_desktop` with a recurring trigger and
-`claude_code_routine` with an event trigger. A create declaration carries a stable, nohmi-owned
+`claude_code_routine` with either an event trigger or a scheduled daily-local-times trigger.
+A create declaration carries a stable, nohmi-owned
 tenant authorization-connection ID and requested scopes. That ID must resolve to durable tenant
 authorization state; it is not an OAuth access-token row, refreshed credential record, or external
 `mcp_client_*` identifier. The schema checks only the shape of the ID and request. Before any record
@@ -234,5 +265,80 @@ transport outcomes without recording credentials, routine IDs, answers or provid
 Routine dispatch claims one exact answer per host session. Other cases remain pending while a
 session is unobserved or its case run remains open. A new answer for the same original waiting
 case can wake its bound routine; it cannot adopt an unrelated open run. Human movement of an
-existing run is offered only for a polling Codex schedule, since an event-only Claude routine
+existing run remains offered only for a polling Codex schedule. Scheduled Claude declarations do
+not yet support this cross-host run-replacement operation; an event-only Claude routine
 would otherwise receive no wakeup. Ending a schedule clears its stored encrypted trigger token.
+
+## Shared agent identity
+
+Automation presentation uses the account-level identity defined in [Shared agent accounts](agent-accounts.md).
+Several surfaces or connections may share that identity after owner-confirmed linking. The schedule's
+original authorization connection remains its execution and continuation boundary; profile grouping
+never transfers that authority. Finance registration ensures an identity on the authorized connection,
+then shares its name and avatar with settings and activity across the account.
+
+
+## Scheduled-only Claude registration
+
+The current application contract accepts `trigger: { type: "scheduled", localTimes: ["08:00",
+"20:00"], timeZone: "America/New_York" }` on `claude_code_routine`. It permits one to eight distinct
+24-hour `HH:mm` daily times and validates the IANA timezone. This is a bounded daily declaration,
+not an interval, cron parser, or nohmi scheduler. No database migration is needed: the existing
+validated schedule JSON carries the additional trigger variant.
+
+Setup keeps the existing authenticated owner, original authorization connection, effective scopes,
+agent identity, lifecycle version guards and audit. Create remains `setup_pending`; the person
+configures the actual routine in Claude and binds its routine identifier. Scheduled routines do not
+need an API trigger ID or API trigger bearer. The API rejects saving trigger credentials for this
+variant, and both dispatcher selection and locked dispatch validation exclude it. Existing event
+registrations retain their trigger-ID validation, encrypted credentials and dispatch behavior.
+
+At bind the server projects the next future daily slot from the declared timezone wall times.
+An active observation advances an outstanding slot only with explicit `invocationObserved: true`
+evidence from the original authenticated routine, timestamped at or after that slot. Generic
+active-state checks do not prove invocation. The next slot is derived from `observedAt`, never
+receipt time; backward observations are rejected. A 07:59 observation received at 08:01 therefore
+retains the outstanding 08:00 slot. Clients cannot supply `nextExpectedAt` for Claude. The 08:00
+and 20:00 New York slots change UTC offsets across DST, preserving local time. A nonexistent spring
+wall time is skipped; a repeated autumn wall time uses its first occurrence. This defines nohmi's
+observation expectation, not a guarantee about the provider's DST execution policy. Pausing clears
+the slot; observing resume derives a fresh slot from that observation timestamp. Reads never advance it: missed invocations remain
+overdue until new evidence arrives. The API health `expectationBasis` distinguishes `declared_cadence` projections from Codex
+`host_reported` slots, and the UI labels projected starts explicitly. Neither establishes verified
+provider configuration or execution. Health allows **15 minutes** after the expected slot for provider
+jitter. Health is not proof of successful financial work.
+
+Saved answers remain durable continuations. The original authorized routine reads them with
+`get_finance_continuations` and continues them at its next scheduled invocation. No API wake-up is
+sent; the UI and version 3 issued prompt state this latency. Previously issued prompts remain
+immutable and are not silently installed or replaced in the external host.
+
+### Boundary evidence and remaining launch proof
+
+On 2026-10-24 an agent directly inspected Claude's native **New routine → Schedule → Custom** UI
+and confirmed that it accepts
+`CRON_TZ=America/New_York 0 8,20 * * *` and warns that :00 starts can be several minutes late. This
+was an unsaved provider configuration; no production nohmi registration or routine was created.
+[Official Claude routine documentation](https://code.claude.com/docs/en/routines) describes schedule
+and API triggers separately. Provider UI acceptance is not unattended execution evidence.
+
+Claude owns scheduling, runtime availability, timezone execution and connector authorization.
+The boundary uses the existing authenticated HTTPS MCP/API connection; no new outbound endpoint,
+port, secret or worker is introduced. A revoked/expired grant denies observations and maintenance;
+a paused, missed or unavailable provider invocation leaves durable answers waiting. The person
+repairs the owning routine and reauthorizes its original connection as needed. The existing run
+and continuation guards handle repeated invocations.
+
+The current authorized individual-routine outcome is to configure the user's actual twice-daily
+routine, register it in nohmi under its authorized connection, complete a real run, and verify its
+next run in the provider. The parent outcome owner owns that setup and its evidence. The unsaved UI
+inspection above does not establish completion of those steps.
+
+Broader platform launch certification remains pending separately: observing both daily slots
+(including realistic lateness), verifying unattended connector scopes and an answer continuation,
+and inspecting recovery after a missed invocation. These are pending platform launch probes, not
+additional acceptance requirements for the individual routine setup. Do not invent personal
+questions to manufacture answer-continuation QA evidence. Local DST, lifecycle,
+authenticated-adapter and no-dispatch tests do not certify those provider capabilities, and neither
+individual routine setup nor a successful real run establishes broad Claude or SMS launch
+certification.

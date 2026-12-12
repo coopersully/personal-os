@@ -34,6 +34,30 @@ const forbiddenPatterns = [
 
 const stylesheet = await readFile(resolve(root, "styles.css"), "utf8");
 const stylesheetForDecorativeChecks = stylesheet
+  // The blocked conversation blurs its contents behind the consent notice.
+  .replace(/(\.chat-lock-backdrop\s*\{\s*)backdrop-filter: blur\(4px\);/g, "$1")
+  // The approved mobile edge fade extends blur around the floating pill.
+  // Only these exact declarations on its decorative sibling are exempt.
+  .replace(/\.workspace-app-bar-backdrop\s*\{[^}]*\}/g, (block) =>
+    block
+      .replace(/background: linear-gradient\(to bottom, transparent, var\(--background\)\);/g, "")
+      .replace(/(?:-webkit-)?backdrop-filter: blur\(20px\);/g, "")
+      .replace(
+        /(?:-webkit-)?mask-image: linear-gradient\(to bottom, transparent, black 70%\);/g,
+        "",
+      ),
+  )
+  // Cooper approved matching translucent app bars and shared floating action pills.
+  .replace(
+    /(\.(?:workspace-app-bar|floating-actions)\s*\{[^}]*?)-webkit-backdrop-filter: blur\(20px\);\s*backdrop-filter: blur\(20px\);/g,
+    "$1",
+  )
+  // The mobile app bar uses the same approved surface treatment.
+  // Keep the exception bound to this selector and these exact blur declarations.
+  .replace(
+    /(\.workspace-dock\.workspace-app-tabs\s*\{[^}]*?)-webkit-backdrop-filter: blur\(20px\);\s*backdrop-filter: blur\(20px\);/g,
+    "$1",
+  )
   // A flat autofill repaint masks the browser's forced background, not elevation.
   // Allow only this exact declaration within the autofill selector.
   .replace(
@@ -56,20 +80,9 @@ const stylesheetForDecorativeChecks = stylesheet
     /(\.setup-navigation__fade\s*\{\s*)background: linear-gradient\(to bottom, transparent, var\(--canvas\) 62%\);/g,
     "$1",
   );
-// Ritual previews mirror the explicitly approved native sunrise/moonlight backdrop.
-// Keep this exception restricted to those two selectors and their exact colors.
-const stylesheetForRitualChecks = stylesheetForDecorativeChecks
-  .replace(
-    /(\.ritual-browser-preview\s*\{\s*)background: radial-gradient\(ellipse at 50% 100%, rgb\(255 210 64 \/ 65%\), transparent 65%\), rgb\(38 79 133\);/g,
-    "$1",
-  )
-  .replace(
-    /(\.ritual-browser-preview\[data-ritual-kind="night"\]\s*\{\s*)background: radial-gradient\(ellipse at 50% 0%, rgb\(240 248 255 \/ 65%\), transparent 65%\), rgb\(9 18 48\);/g,
-    "$1",
-  );
-// Approved Today weather backgrounds use only existing semantic sky tokens.
-const stylesheetForTodayChecks = stylesheetForRitualChecks.replace(
-  /(\.today-background--weather\[data-period="(morning|day|evening|night)"\]\s*\{\s*)background: linear-gradient\(145deg, var\(--weather-sky-\2-start\), var\(--background\)\);/g,
+// The approved shared ritual glow is bounded to its decorative sky layer.
+const stylesheetForRitualChecks = stylesheetForDecorativeChecks.replace(
+  /(\.ritual-glow\s*\{[^}]*?)background: radial-gradient\(ellipse at 50% 50%, var\(--ritual-glow-color\) 0%, transparent 65%\);/g,
   "$1",
 );
 const stylesheetPatterns = [
@@ -138,8 +151,8 @@ for (const path of await sourceFiles(root)) {
 }
 
 for (const { name, pattern } of stylesheetPatterns) {
-  for (const match of stylesheetForTodayChecks.matchAll(pattern)) {
-    const line = stylesheetForTodayChecks.slice(0, match.index).split("\n").length;
+  for (const match of stylesheetForRitualChecks.matchAll(pattern)) {
+    const line = stylesheetForRitualChecks.slice(0, match.index).split("\n").length;
     violations.push(`apps/web/src/styles.css:${line} ${name}: ${match[0]}`);
   }
 }

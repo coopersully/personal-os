@@ -17,12 +17,14 @@ import {
   financeCategories,
   financeCategoryRules,
   financeClassificationDecisions,
+  financeContextualQuestions,
   financeEconomicEvents,
   financeEventTransactions,
   financeIncomeStreams,
   financeMaintenanceCandidateItems,
   financeMaintenanceCandidates,
   financeMerchants,
+  financeMutationRecords,
   financeProfiles,
   financeProviderItems,
   financeRecurringObligations,
@@ -63,6 +65,7 @@ import type {
   FinanceMaintenanceCandidateItemDraft,
   FinanceOverview,
   FinanceProfile,
+  FinanceProviderTransactionEvidenceInput,
   FinanceReceiptReview,
   FinanceReceiptReviewInput,
   FinanceRecurringObligation,
@@ -74,6 +77,7 @@ import type {
   FinanceTransactionQuery,
   FinanceWealthSummary,
   MaintenanceScope,
+  ManageFinanceRecurringItemInput,
   MaterialSourceReference,
   MergeFinanceMerchantsInput,
   ReconcileFinanceReimbursementInput,
@@ -89,12 +93,20 @@ import type {
   UpsertFinanceAttentionItemInput,
 } from "@personal-os/domain";
 import {
+  classifyFinanceSpendingAccounts,
+  type FinanceProviderSourceAdmissionResult,
+  financeCheckInDayIndex,
   financeDomainProfileSchema,
   financeMaintenanceCandidateItemDraftSchema,
   financeMaintenanceCandidateItemPageSchema,
   financeMaintenanceCandidateItemProjectionSchema,
   financeMaintenanceCandidateSchema,
+  financeProviderSourceActionInputSchema,
+  financeProviderSourceAdmissionResultSchema,
+  financeReviewBatchDecisionSchema,
   financeReviewReasonSchema,
+  financeSpendingAssumptionText,
+  financeTransferPairDecisionSchema,
   idSchema,
   localDateAt,
   localDateToIso,
@@ -113,34 +125,69 @@ import {
   like,
   lt,
   lte,
+  ne,
   or,
   sql,
 } from "drizzle-orm";
 import { auditValues } from "./audit.js";
 import { requireDatabaseRecord } from "./database.js";
 import { AppError } from "./errors.js";
+import { financeProviderDuplicateGroups } from "./finance/account-duplicate-service.js";
 import { summarizeFinanceAccounts } from "./finance/account-semantics.js";
 import {
   createFinanceAccountService,
   serializeFinanceAccountRows,
 } from "./finance/account-service.js";
+import { activeAllocationEvidence } from "./finance/allocation-evidence.js";
+import {
+  assertCashflowAccountMayBeDeleted,
+  createFinanceBalanceBasisService,
+} from "./finance/balance-basis-service.js";
+import { restoreFinanceBatchEffect } from "./finance/batch-effect-state.js";
+import {
+  type FinanceBudgetApproval,
+  requireActiveBudgetAuthority,
+} from "./finance/budget-authority.js";
 import { createFinanceBudgetBucketService } from "./finance/budget-bucket-service.js";
+import { readFinanceRolloverSettings } from "./finance/budget-rollover-service.js";
+import { isCreditCardPaymentMovement, settledCardPaymentIds } from "./finance/card-payment.js";
+import { cardPurposeReviewReason } from "./finance/card-purpose-review.js";
 import { readFinanceConfiguration } from "./finance/configuration-service.js";
 import { createFinanceConnectionHandoffService } from "./finance/connection-handoff-service.js";
 import {
+  executeFinanceAdmittedMutation,
   executeFinanceIdempotently,
   type FinanceMutationContext,
+  loadFinanceAuthorization,
+  readFinanceAdmittedReceipt,
   requireFinanceExecution,
+  type FinanceTransaction as SourceAdmissionTransaction,
 } from "./finance/context.js";
+import {
+  contextualSubtype,
+  lockContextualTransaction,
+} from "./finance/contextual-question-store.js";
+import { mirrorNewMaintenanceReviewQuestion } from "./finance/conversation-review-mirror.js";
+import type { FinanceExecutionFence } from "./finance/execution-binding.js";
+import { assertFinanceDerivedCompletionClaim } from "./finance/execution-claim-fence.js";
+import { guardFinanceExecutionTransaction } from "./finance/execution-owner-guard.js";
 import { createInboxService } from "./finance/inbox-service.js";
 import { createFinanceLedgerService } from "./finance/ledger-service.js";
 import { supersedeFinanceMaintenanceLineage } from "./finance/maintenance-rebuild.js";
 import { normalizedMerchant, titleCaseMerchant } from "./finance/merchant-identity.js";
 import { createFinanceMerchantService } from "./finance/merchant-service.js";
+import {
+  createFinancePlanningEvidenceService,
+  requirePlanningConfirmation,
+} from "./finance/planning-evidence-service.js";
 import { createProfileBudgetService } from "./finance/profile-budget-service.js";
 import { appendFinanceProfile } from "./finance/profile-writer.js";
+import { createFinanceProviderTransactionEvidenceService } from "./finance/provider-transaction-evidence-service.js";
+import { createFinanceRecurringOccurrenceService } from "./finance/recurring-occurrence-service.js";
+import { createFinanceRecurringScheduleService } from "./finance/recurring-schedule-service.js";
 import { issueMaintenanceReviewQuestion } from "./finance/review-action-service.js";
 import { createSetupService } from "./finance/setup-service.js";
+import { readTransferPairEvidence } from "./finance/transfer-pair-evidence.js";
 import {
   financeCandidateActionFingerprint,
   stableFinanceActionInput,
@@ -170,6 +217,7 @@ import {
 import { selectPlausibleReimbursementCredits } from "./finance-reimbursement-candidates.js";
 import { lockReimbursementTopology } from "./finance-reimbursement-locks.js";
 import { createFinanceReimbursementService } from "./finance-reimbursement-service.js";
+import { decryptJson } from "./security.js";
 import { auditAttentionItemMetadata, serializeAttentionItem } from "./serialization.js";
 import type { Principal, RequestLog } from "./types.js";
 import { requireWorkspaceExecution } from "./workspace-execution.js";
@@ -184,6 +232,16 @@ type MaintenanceMutationAttribution = {
   runId: string;
 };
 type MutationContext = {
+  /** Internal exact-case scope, constructed only by the validated batch service. */
+  financeReviewBatchScope?: {
+    transactionId: string;
+    reviewId: string | null;
+    transferReview?: boolean;
+    ownerConfirmedTransferPair?: boolean;
+    transferCounterpart?: { transactionId: string; revision: string };
+  };
+  financeExecution?: FinanceExecutionFence;
+  financeBudgetApproval?: FinanceBudgetApproval;
   /** Internal action-service capability; never derived from a token or MCP input. */
   financePreparedAction?: boolean;
   /** Canonical intent already admitted with explicit execution authority. */
@@ -200,6 +258,9 @@ type Options = {
   now: () => Date;
   onProposalSnapshotRead?: () => Promise<void>;
   plaid?: PlaidConnector;
+  plaidEnvironment?: "sandbox" | "development" | "production";
+  /** Added to a Link token only when the iPhone app asks for one. */
+  plaidIosRedirectUri?: string;
   providerItems?: ReturnType<typeof createFinanceProviderItemService>;
   searchReceiptCandidates?: (
     userId: string,
@@ -234,6 +295,16 @@ export type FinanceSyncHealthInitializationResult = {
 
 const financeMaintenanceClaimMs = 2 * 60_000;
 const financeSyncBatchLimit = 25;
+/** Provider categories for everyday spending, which the bill finder never treats as a bill. */
+const everydayProviderCategories = new Set([
+  "FOOD_AND_DRINK",
+  "GENERAL_MERCHANDISE",
+  "ENTERTAINMENT",
+  "PERSONAL_CARE",
+  "TRAVEL",
+]);
+const everydayCategoryNames =
+  /^(groceries|dining|restaurants?|food( and drink)?|coffee( shops?)?|shopping|entertainment|personal care|travel)$/i;
 
 const categoryRules: Array<[RegExp, string]> = [
   [/uber|lyft|mta|transit|amtrak|airlines/i, "Transportation"],
@@ -351,11 +422,12 @@ export function daysInCalendarMonth(month: string) {
   return new Date(Date.UTC(year ?? 0, monthNumber ?? 0, 0)).getUTCDate();
 }
 
-export function budgetPaceDates(period: FinanceBudgetPacePeriod, today: string) {
+/** Pace dates; a week starts on the person's check-in day (0 = Sunday). */
+export function budgetPaceDates(period: FinanceBudgetPacePeriod, today: string, weekStartsOn = 0) {
   const month = today.slice(0, 7);
   const start =
     period === "week"
-      ? dateAfter(today, -new Date(`${today}T12:00:00Z`).getUTCDay())
+      ? dateAfter(today, -((new Date(`${today}T12:00:00Z`).getUTCDay() - weekStartsOn + 7) % 7))
       : period === "month"
         ? `${month}-01`
         : `${today.slice(0, 4)}-01-01`;
@@ -492,16 +564,32 @@ export function providerConfidence(value: PlaidCategoryConfidence) {
 export function providerNeedsReview(value: PlaidCategoryConfidence) {
   return value === "LOW" || value === "MEDIUM" || value === "UNKNOWN" || value === undefined;
 }
+/**
+ * Income may carry the provider's `INCOME` category or the ledger's own `Income` category, so
+ * match it without regard to case. Treating a categorized paycheck as a refund would subtract it
+ * from spending.
+ */
+export function isIncomeCategory(category: string | null) {
+  return category?.toUpperCase() === "INCOME";
+}
+
 export function isRefundOrReversal(row: typeof financeTransactions.$inferSelect) {
   return (
     row.direction === "income" &&
-    row.category !== "INCOME" &&
+    !isIncomeCategory(row.category) &&
     row.category !== "OTHER" &&
     row.category !== transferCategory
   );
 }
-export function budgetImpact(row: typeof financeTransactions.$inferSelect, includePending = false) {
+export { isCreditCardPaymentMovement };
+export function budgetImpact(
+  row: typeof financeTransactions.$inferSelect,
+  includePending = false,
+  /** True when `settledCardPaymentIds` found this row pays a card whose purchases are observed. */
+  cardPaymentSettled = false,
+) {
   if (row.pending && !includePending) return 0;
+  if (isCreditCardPaymentMovement(row, cardPaymentSettled)) return 0;
   if (row.direction === "expense") return row.amount;
   return isRefundOrReversal(row) ? -row.amount : 0;
 }
@@ -511,8 +599,9 @@ function personalBudgetImpact(
   includePending = false,
   excludedReimbursementByAllocation: ReadonlyMap<string, number> = new Map(),
   matchedReimbursementByCredit: ReadonlyMap<string, number> = new Map(),
+  cardPaymentSettled = false,
 ) {
-  const grossImpact = budgetImpact(row, includePending);
+  const grossImpact = budgetImpact(row, includePending, cardPaymentSettled);
   if (grossImpact === 0) return 0;
   const matchedCredit = matchedReimbursementByCredit.get(row.id) ?? 0;
   const personalAmount =
@@ -703,6 +792,7 @@ function budget(row: typeof financeBudgets.$inferSelect): FinanceBudget {
 }
 function accountAuditSnapshot(value: FinanceAccount) {
   return {
+    currencyCode: value.currencyCode,
     id: value.id,
     kind: value.kind,
     provider: value.provider,
@@ -745,6 +835,8 @@ export function createFinanceService({
   now,
   onProposalSnapshotRead,
   plaid,
+  plaidEnvironment,
+  plaidIosRedirectUri,
   providerItems: configuredProviderItems,
   searchReceiptCandidates,
 }: Options) {
@@ -754,6 +846,14 @@ export function createFinanceService({
   const inbox = createInboxService({ db, now });
   const canonicalLedger = createFinanceLedgerService({ db, now });
   const planning = createProfileBudgetService({ db, now });
+  const recurringSchedules = createFinanceRecurringScheduleService({ db, now });
+  const recurringOccurrences = createFinanceRecurringOccurrenceService({ db, now });
+  const balanceBases = createFinanceBalanceBasisService({
+    db,
+    now,
+    readOccurrences: recurringOccurrences.listFinanceRecurringOccurrences,
+  });
+  const planningEvidence = createFinancePlanningEvidenceService({ db, now });
   const setup = createSetupService({ db, now, planning });
   function legacyMutationContext(context: FinanceMutationContext): MutationContext {
     return {
@@ -772,13 +872,139 @@ export function createFinanceService({
     createFinanceProviderItemService({
       db,
       ...(encryptionKey ? { encryptionKey } : {}),
+      ...(plaid ? { plaid } : {}),
       now,
     });
+  const providerTransactionEvidence = createFinanceProviderTransactionEvidenceService({
+    db,
+    now,
+    providerItems: {
+      readTransactionHistory: (input) => providerItems.readTransactionHistory(input, plaid),
+    },
+  });
+  type SourceAcquisition = Awaited<
+    ReturnType<typeof providerTransactionEvidence.acquireSourceFacts>
+  >;
+  type SourceInput = ReturnType<typeof financeProviderSourceActionInputSchema.parse>;
+  type SourceContext = { principal: Principal; requestId: string; sourceFactsSessionHash?: string };
+  const activeSourceAdmissions = new Set<string>();
+  const sourceDigest = (value: unknown) =>
+    `sha256:${createHash("sha256")
+      .update(
+        stableFinanceActionInput(
+          JSON.parse(
+            JSON.stringify(value, (_, child) =>
+              typeof child === "bigint" ? child.toString() : child,
+            ),
+          ),
+        ),
+      )
+      .digest("hex")}`;
+  const sourceOperation = (input: SourceInput, sourceHash: string, principal: Principal) => ({
+    idempotencyKey: input.idempotencyKey,
+    operation: "finance.transaction.admit_source_facts",
+    payload: { actionKind: "transaction", input, sourceHash },
+    sourceKind: principal.actorType === "agent" ? ("agent" as const) : ("app" as const),
+  });
+  async function sourceAuthority(tx: SourceAdmissionTransaction, context: SourceContext) {
+    if (!context.principal.scopes.has("finances:write"))
+      throw new AppError("forbidden", "Finance source admission requires finances:write.");
+    await providerTransactionEvidence.assertCurrentAuthority(
+      context.principal,
+      tx,
+      context.sourceFactsSessionHash,
+    );
+    const authorization = await loadFinanceAuthorization({
+      db: tx,
+      principal: context.principal,
+      requestId: context.requestId,
+    });
+    await requireFinanceExecution(tx, authorization, now());
+    return authorization;
+  }
+  async function lockSourceAdmission(
+    tx: SourceAdmissionTransaction,
+    input: SourceInput,
+    context: SourceContext,
+  ) {
+    await guardFinanceExecutionTransaction(tx, context.principal.userId, {
+      actorIds: context.principal.actorType === "agent" ? [context.principal.actorId] : [],
+      connectionIds: context.principal.authorizationConnectionId
+        ? [context.principal.authorizationConnectionId]
+        : [],
+    });
+    const authorization = await sourceAuthority(tx, context);
+    await tx.execute(
+      sql`select pg_advisory_xact_lock(hashtextextended(${`finance-provider-topology:${context.principal.userId}`}, 0))`,
+    );
+    for (const id of input.targets.map((target) => target.transactionId).sort())
+      await tx.execute(
+        sql`select pg_advisory_xact_lock(hashtextextended(${`transaction:${id}`}, 0))`,
+      );
+    return authorization;
+  }
+  async function sourceReplay(
+    tx: SourceAdmissionTransaction,
+    input: SourceInput,
+    context: SourceContext,
+    authorization: FinanceMutationContext,
+  ) {
+    await tx.execute(
+      sql`select pg_advisory_xact_lock(hashtextextended(${`finance-mutation:${context.principal.userId}:${input.idempotencyKey}`}, 0))`,
+    );
+    const existing = await tx.query.financeMutationRecords.findFirst({
+      where: and(
+        eq(financeMutationRecords.userId, context.principal.userId),
+        eq(financeMutationRecords.idempotencyKey, input.idempotencyKey),
+      ),
+    });
+    if (!existing) return null;
+    if (
+      existing.actorType !== context.principal.actorType ||
+      existing.actorId !== context.principal.actorId ||
+      existing.operation !== "finance.transaction.admit_source_facts"
+    )
+      throw new AppError(
+        "invalid_request",
+        "That idempotency key belongs to different Finance work.",
+      );
+    if (existing.status !== "completed" || !existing.response)
+      throw new AppError("conflict", "Source admission is already in progress or failed.");
+    const parsed = financeProviderSourceAdmissionResultSchema.safeParse(existing.response);
+    if (!parsed.success) throw new AppError("conflict", "The source admission receipt is invalid.");
+    await readFinanceAdmittedReceipt(
+      tx,
+      authorization,
+      sourceOperation(input, parsed.data.sourceHash, context.principal),
+    );
+    const audits = await tx
+      .select()
+      .from(auditEvents)
+      .where(
+        and(
+          eq(auditEvents.userId, context.principal.userId),
+          eq(auditEvents.entityId, existing.id),
+          eq(auditEvents.action, "finance.source_facts_admitted"),
+        ),
+      );
+    const audit = audits.length === 1 ? audits[0] : undefined;
+    if (
+      !audit ||
+      audit.actorId !== context.principal.actorId ||
+      audit.actorType !== context.principal.actorType ||
+      audit.after?.sourceHash !== parsed.data.sourceHash ||
+      audit.after?.responseHash !== sourceDigest(parsed.data)
+    )
+      throw new AppError("conflict", "The source admission audit does not match its receipt.");
+    return parsed.data;
+  }
   const accountHandoff = createFinanceConnectionHandoffService({
     db,
     ...(log ? { log } : {}),
     now,
     accounts: canonicalAccounts,
+    findDuplicateAccounts: (userId, metadata) =>
+      providerItems.findDuplicateAccounts(userId, metadata),
     ...(encryptionKey ? { encryptionKey } : {}),
     ...(plaid ? { plaid } : {}),
     preparePersistence: async (item, context) => {
@@ -830,8 +1056,11 @@ export function createFinanceService({
     }
   }
 
-  async function serializeAccounts(rows: Array<typeof financeAccounts.$inferSelect>) {
-    return serializeFinanceAccountRows(db, rows);
+  async function serializeAccounts(
+    rows: Array<typeof financeAccounts.$inferSelect>,
+    includeArtwork = false,
+  ) {
+    return serializeFinanceAccountRows(db, rows, includeArtwork);
   }
   async function reimbursementProjection(
     userId: string,
@@ -1657,6 +1886,7 @@ export function createFinanceService({
       .from(financeClassificationDecisions)
       .where(
         and(
+          isNull(financeClassificationDecisions.retractedAt),
           eq(financeClassificationDecisions.userId, userId),
           eq(financeClassificationDecisions.merchantId, merchantId),
         ),
@@ -1706,6 +1936,7 @@ export function createFinanceService({
       .from(financeClassificationDecisions)
       .where(
         and(
+          isNull(financeClassificationDecisions.retractedAt),
           eq(financeClassificationDecisions.userId, userId),
           eq(financeClassificationDecisions.merchantId, merchantId),
           inArray(financeClassificationDecisions.outcome, ["confirmed", "corrected"]),
@@ -2246,6 +2477,60 @@ export function createFinanceService({
     }
     return plaid;
   }
+  /**
+   * Card-payment rows dated in [from, to] that settle a card whose purchases are observed.
+   * The account filter mirrors `observesCardPurchases`; rows a few days outside the range
+   * are read so a payment and its receipt can pair across a month boundary.
+   */
+  async function settledCardPayments(
+    userId: string,
+    from: string,
+    to: string,
+    executor: FinanceReadExecutor = db,
+  ) {
+    const cards = await executor
+      .select({ id: financeAccounts.id })
+      .from(financeAccounts)
+      .where(
+        and(
+          eq(financeAccounts.userId, userId),
+          eq(financeAccounts.kind, "debt"),
+          eq(financeAccounts.includeInPlanning, true),
+          eq(financeAccounts.providerType, "credit"),
+          eq(financeAccounts.status, "connected"),
+        ),
+      );
+    if (cards.length === 0) return new Set<string>();
+    const cardIds = cards.map((card) => card.id);
+    const shift = (date: string, days: number) =>
+      new Date(Date.parse(`${date.slice(0, 10)}T00:00:00Z`) + days * 86_400_000)
+        .toISOString()
+        .slice(0, 10);
+    const rows = await executor
+      .select({
+        accountId: financeTransactions.accountId,
+        amount: financeTransactions.amount,
+        category: financeTransactions.category,
+        categorySource: financeTransactions.categorySource,
+        direction: financeTransactions.direction,
+        id: financeTransactions.id,
+        providerCategoryDetailed: financeTransactions.providerCategoryDetailed,
+        transactionDate: financeTransactions.transactionDate,
+      })
+      .from(financeTransactions)
+      .where(
+        and(
+          eq(financeTransactions.userId, userId),
+          gte(financeTransactions.transactionDate, shift(from, -5)),
+          lte(financeTransactions.transactionDate, shift(to, 5)),
+          or(
+            eq(financeTransactions.providerCategoryDetailed, "LOAN_PAYMENTS_CREDIT_CARD_PAYMENT"),
+            inArray(financeTransactions.accountId, cardIds),
+          ),
+        ),
+      );
+    return settledCardPaymentIds(rows, new Set(cardIds));
+  }
   async function ownedAccount(userId: string, id: string, executor: FinanceReadExecutor = db) {
     const [row] = await executor
       .select()
@@ -2440,12 +2725,129 @@ export function createFinanceService({
     });
   }
 
+  /**
+   * Spent per budget line: expenses count, refunds and reversals subtract, card payments that
+   * settle observed card purchases do not count. Pending charges count only when asked for.
+   */
+  async function budgetProjection(
+    userId: string,
+    month: string,
+    { includePending = false }: { includePending?: boolean } = {},
+  ) {
+    const settled = await settledCardPayments(userId, `${month}-01`, `${nextMonth(month)}-01`);
+    const [budgets, allocations, transactions] = await Promise.all([
+      db
+        .select()
+        .from(financeBudgets)
+        .where(and(eq(financeBudgets.userId, userId), eq(financeBudgets.month, month)))
+        .orderBy(financeBudgets.category),
+      db
+        .select({
+          allocation: financeTransactionAllocations,
+          category: financeCategories,
+          transaction: financeTransactions,
+        })
+        .from(financeTransactionAllocations)
+        .innerJoin(
+          financeTransactions,
+          eq(financeTransactions.id, financeTransactionAllocations.transactionId),
+        )
+        .innerJoin(
+          financeCategories,
+          eq(financeCategories.id, financeTransactionAllocations.categoryId),
+        )
+        .where(
+          and(
+            eq(financeTransactionAllocations.userId, userId),
+            eq(financeTransactions.userId, userId),
+            gte(financeTransactions.transactionDate, `${month}-01`),
+            lt(financeTransactions.transactionDate, `${nextMonth(month)}-01`),
+          ),
+        ),
+      db
+        .select()
+        .from(financeTransactions)
+        .where(
+          and(
+            eq(financeTransactions.userId, userId),
+            gte(financeTransactions.transactionDate, `${month}-01`),
+            lt(financeTransactions.transactionDate, `${nextMonth(month)}-01`),
+          ),
+        ),
+    ]);
+    const allocationTransactionIds = new Set(allocations.map((item) => item.transaction.id));
+    const reimbursement = await reimbursementProjection(
+      userId,
+      allocations.map((item) => item.allocation.id),
+    );
+    return budgets.map((item) => {
+      const transactionIds = new Set<string>();
+      const allocationSpent = allocations
+        .filter(
+          ({ allocation, category }) =>
+            allocation.state === "active" && category.name === item.category,
+        )
+        .reduce((sum, { allocation, transaction }) => {
+          const personalAmount =
+            allocation.treatment === "personal"
+              ? allocation.amount
+              : Math.max(
+                  0,
+                  allocation.amount - (reimbursement.excludedByAllocation.get(allocation.id) ?? 0),
+                );
+          if (
+            personalAmount > 0 &&
+            budgetImpact(transaction, includePending, settled.has(transaction.id)) !== 0
+          )
+            transactionIds.add(transaction.id);
+          return (
+            sum +
+            (budgetImpact(transaction, includePending, settled.has(transaction.id)) < 0
+              ? -personalAmount
+              : budgetImpact(transaction, includePending, settled.has(transaction.id)) > 0
+                ? personalAmount
+                : 0)
+          );
+        }, 0);
+      const legacySpent = transactions
+        .filter(
+          (transaction) =>
+            !allocationTransactionIds.has(transaction.id) && transaction.category === item.category,
+        )
+        .reduce((sum, transaction) => {
+          const impact = budgetImpact(transaction, includePending, settled.has(transaction.id));
+          if (impact !== 0) transactionIds.add(transaction.id);
+          return sum + impact;
+        }, 0);
+      const spent = allocationSpent + legacySpent;
+      return {
+        transactionIds: [...transactionIds],
+        budget: budget(item),
+        remaining: (item.limit - spent) / 100,
+        spent: spent / 100,
+      };
+    });
+  }
+
   async function listTransactionsPage(
     userId: string,
     query: TransactionListQuery,
     executor: FinanceReadExecutor = db,
   ) {
     const conditions = [eq(financeTransactions.userId, userId)];
+    if (query.budgetId) {
+      const [selected] = await executor
+        .select()
+        .from(financeBudgets)
+        .where(and(eq(financeBudgets.id, query.budgetId), eq(financeBudgets.userId, userId)))
+        .limit(1);
+      if (!selected) throw new AppError("not_found", "Budget not found.");
+      const projection = (await budgetProjection(userId, selected.month)).find(
+        (item) => item.budget.id === selected.id,
+      );
+      const ids = projection?.transactionIds ?? [];
+      conditions.push(ids.length ? inArray(financeTransactions.id, ids) : sql`false`);
+    }
     const sortBy = query.sortBy ?? "date";
     const sortDirection = query.sortDirection ?? "desc";
     if (query.accountId) conditions.push(eq(financeTransactions.accountId, query.accountId));
@@ -2558,8 +2960,9 @@ export function createFinanceService({
     executor: FinanceReviewExecutor = db,
     context?: MutationContext,
     source?: MaterialSourceReference,
+    reviewPolicy?: "preserve_open_context_rationale",
   ) {
-    const [existing] = await executor
+    const existingQuery = executor
       .select()
       .from(financeReviewCases)
       .where(
@@ -2567,10 +2970,13 @@ export function createFinanceService({
           eq(financeReviewCases.transactionId, transactionId),
           eq(financeReviewCases.userId, userId),
           inArray(financeReviewCases.status, ["deferred", "open"]),
+          // A card-purpose question is its own case; never repurpose it.
+          ne(financeReviewCases.reason, cardPurposeReviewReason),
         ),
       )
       .orderBy(desc(financeReviewCases.updatedAt))
       .limit(1);
+    const [existing] = await (reviewPolicy ? existingQuery.for("update") : existingQuery);
     if (existing) {
       if (
         existing.reason === reason &&
@@ -2578,6 +2984,37 @@ export function createFinanceService({
         existing.rationale === rationale
       ) {
         return existing;
+      }
+      if (
+        reviewPolicy === "preserve_open_context_rationale" &&
+        existing.reason === reason &&
+        existing.suggestedCategoryId === suggestedCategoryId
+      ) {
+        // The background caller already holds owner/account/transaction locks in canonical order.
+        // Hold review and exact native ownership through commit, including the absent-question case.
+        const [openContext] = await executor
+          .select({ id: financeContextualQuestions.id })
+          .from(financeContextualQuestions)
+          .innerJoin(
+            financeTransactions,
+            and(
+              eq(financeTransactions.id, transactionId),
+              eq(financeTransactions.userId, userId),
+              eq(financeContextualQuestions.accountId, financeTransactions.accountId),
+            ),
+          )
+          .where(
+            and(
+              eq(financeContextualQuestions.userId, userId),
+              eq(financeContextualQuestions.transactionId, transactionId),
+              eq(financeContextualQuestions.reviewCaseId, existing.id),
+              eq(financeContextualQuestions.subtype, contextualSubtype),
+              eq(financeContextualQuestions.state, "open"),
+            ),
+          )
+          .limit(1)
+          .for("share");
+        if (openContext) return existing;
       }
       const [updated] = await executor
         .update(financeReviewCases)
@@ -2709,10 +3146,26 @@ export function createFinanceService({
     } = {},
     executor?: FinanceActionWriteExecutor,
   ) {
+    const batchScope = context.financeReviewBatchScope;
+    if (
+      batchScope &&
+      (!executor ||
+        batchScope.transactionId !== decision.transactionId ||
+        batchScope.reviewId !== (options.requiredReviewId ?? null))
+    )
+      throw new AppError(
+        "invalid_request",
+        "The internal Finance batch scope does not match the writer.",
+      );
     const readExecutor = executor ?? db;
     // Direct ledger editing has its own prepared-action contract. Resolving a
     // categorization review must still match current server-owned evidence.
+    const exactTransferReviewExecution =
+      options.reviewedExecution === true &&
+      batchScope?.transferReview === true &&
+      !!options.requiredReviewId;
     const directLedgerExecution = options.reviewedExecution === true && !options.requiredReviewId;
+    const explicitExecution = directLedgerExecution || exactTransferReviewExecution;
     if (options.reviewedExecution)
       await requireWorkspaceExecution(readExecutor, context.principal, "finances", now());
     const before = await ownedTransaction(
@@ -2743,7 +3196,7 @@ export function createFinanceService({
     );
     let confidence = decision.confidence;
     let agentProposal: FinanceCategorizationProposal | null = null;
-    if (!directLedgerExecution && (source === "agent" || source === "rule")) {
+    if (!explicitExecution && (source === "agent" || source === "rule")) {
       const proposal = await categorizationProposal(
         context.principal.userId,
         beforeValue,
@@ -2766,7 +3219,11 @@ export function createFinanceService({
       if (source === "agent") agentProposal = proposal;
     }
     const canApply =
-      directLedgerExecution || source !== "agent" || agentProposal?.meetsPolicyThreshold === true;
+      explicitExecution || source !== "agent" || agentProposal?.meetsPolicyThreshold === true;
+    // A batch cannot rewrite an unrelated question into a categorization question.
+    // Its durable item receipt carries the policy-required follow-up instead.
+    if (!canApply && batchScope)
+      return { applied: false, replayed: false, threshold, transaction: beforeValue };
     if (!canApply) {
       const defer = async (tx: FinanceActionWriteExecutor) => {
         await assertMaintenanceClaim(tx, context);
@@ -2870,6 +3327,7 @@ export function createFinanceService({
           .from(financeClassificationDecisions)
           .where(
             and(
+              isNull(financeClassificationDecisions.retractedAt),
               eq(financeClassificationDecisions.transactionId, before.id),
               eq(financeClassificationDecisions.userId, context.principal.userId),
               eq(financeClassificationDecisions.categoryId, category.id),
@@ -3003,7 +3461,7 @@ export function createFinanceService({
         .where(eq(financeCategories.userId, context.principal.userId))
         .orderBy(financeCategories.id)
         .for("update");
-      if (!directLedgerExecution && (source === "agent" || source === "rule")) {
+      if (!explicitExecution && (source === "agent" || source === "rule")) {
         const currentProposal = await categorizationProposal(
           context.principal.userId,
           transaction(current),
@@ -3026,7 +3484,7 @@ export function createFinanceService({
         threshold = currentProposal.threshold;
       }
       const mustProtectAmbiguousTransfer =
-        !directLedgerExecution && (source === "rule" || source === "agent");
+        !explicitExecution && (source === "rule" || source === "agent");
       const [protectedReview] = mustProtectAmbiguousTransfer
         ? await tx
             .select({ id: financeReviewCases.id })
@@ -3059,6 +3517,23 @@ export function createFinanceService({
       if (!current.pending) {
         await assertAllocationsMayBeReplaced(tx, context.principal.userId, current.id);
       }
+      const outstandingReviews = batchScope
+        ? await tx
+            .select({ id: financeReviewCases.id })
+            .from(financeReviewCases)
+            .where(
+              and(
+                eq(financeReviewCases.userId, context.principal.userId),
+                eq(financeReviewCases.transactionId, before.id),
+                inArray(financeReviewCases.status, ["deferred", "open"]),
+              ),
+            )
+            .orderBy(financeReviewCases.id)
+            .for("update")
+        : [];
+      const preserveReviewFlag = outstandingReviews.some(
+        (review) => review.id !== batchScope?.reviewId,
+      );
       const [updated] = await tx
         .update(financeTransactions)
         .set({
@@ -3069,7 +3544,7 @@ export function createFinanceService({
           categoryRationale: decision.rationale,
           categorySource: source,
           direction: options.direction,
-          needsReview: false,
+          needsReview: preserveReviewFlag,
           reconciliationStatus: options.reconciliationStatus,
           transferGroupId: options.reconciliationStatus === "not_applicable" ? null : undefined,
           updatedAt: now(),
@@ -3090,6 +3565,7 @@ export function createFinanceService({
           .where(
             and(
               eq(financeTransactionAllocations.transactionId, updated.id),
+              eq(financeTransactionAllocations.userId, context.principal.userId),
               eq(financeTransactionAllocations.state, "active"),
             ),
           );
@@ -3122,6 +3598,12 @@ export function createFinanceService({
         .where(
           and(
             eq(financeReviewCases.transactionId, before.id),
+            eq(financeReviewCases.userId, context.principal.userId),
+            batchScope
+              ? batchScope.reviewId
+                ? eq(financeReviewCases.id, batchScope.reviewId)
+                : sql`false`
+              : undefined,
             inArray(financeReviewCases.status, ["deferred", "open"]),
           ),
         );
@@ -3144,6 +3626,16 @@ export function createFinanceService({
           action: options.auditAction ?? "finance.transaction_categorized",
           after: {
             ...transactionAuditSnapshot(after),
+            ...(options.auditAction === "finance.transfer_confirmed" &&
+            batchScope?.transferCounterpart
+              ? {
+                  confirmedTransferPair: {
+                    transactionRevision: updated.contextualRevision.toString(),
+                    counterpartTransactionId: batchScope.transferCounterpart.transactionId,
+                    counterpartRevision: batchScope.transferCounterpart.revision,
+                  },
+                }
+              : {}),
             ...(maintenanceSource ? maintenanceAuditAttribution(context, maintenanceSource) : {}),
           },
           before: transactionAuditSnapshot(beforeValue),
@@ -3307,6 +3799,7 @@ export function createFinanceService({
   const incomeStreamValue = (
     row: typeof financeIncomeStreams.$inferSelect,
   ): FinanceIncomeStream => ({
+    revision: row.revision,
     accountId: row.accountId,
     cadence: row.cadence,
     confidence: row.confidence / 10_000,
@@ -3322,6 +3815,7 @@ export function createFinanceService({
   const recurringValue = (
     row: typeof financeRecurringObligations.$inferSelect,
   ): FinanceRecurringObligation => ({
+    revision: row.revision,
     accountId: row.accountId,
     cadence: row.cadence,
     confidence: row.confidence / 10_000,
@@ -3352,6 +3846,16 @@ export function createFinanceService({
       /netflix|spotify|adobe|apple\.com\/bill|icloud|youtube|hulu|disney|amazon prime|dropbox|notion|chatgpt|github/i.test(
         row.merchant,
       )
+    );
+  }
+  /**
+   * Everyday spending: groceries, restaurants, shopping and the like. Regular charges here are
+   * habits, not bills, so the bill finder never infers a bill from them.
+   */
+  function isEverydaySpending(row: typeof financeTransactions.$inferSelect) {
+    return (
+      everydayProviderCategories.has(row.providerCategory ?? "") ||
+      everydayCategoryNames.test(row.category?.trim() ?? "")
     );
   }
   async function openAlert(
@@ -3486,7 +3990,11 @@ export function createFinanceService({
             ? [existing[0]]
             : await executor
                 .update(financeIncomeStreams)
-                .set({ ...values, updatedAt: now() })
+                .set({
+                  ...values,
+                  revision: sql`${financeIncomeStreams.revision} + 1`,
+                  updatedAt: now(),
+                })
                 .where(eq(financeIncomeStreams.id, existing[0].id))
                 .returning()
           : await executor
@@ -3546,9 +4054,84 @@ export function createFinanceService({
           await financeTransactionSource(userId, last, executor),
         );
     }
+    // Bills already known, matched by normalized merchant or merchant identity rather than
+    // exact text, so "RENT" and "rent" are one bill.
+    const knownObligations = await executor
+      .select()
+      .from(financeRecurringObligations)
+      .where(eq(financeRecurringObligations.userId, userId));
     for (const [merchant, rows] of expensesByMerchant) {
       const cadence = cadenceFromDates(rows.map((row) => row.transactionDate));
       if (!cadence || cadence.cadence === "irregular") continue;
+      const lastRow = rows.at(-1);
+      const matches = knownObligations
+        .filter(
+          (row) =>
+            normalizedMerchant(row.merchant) === merchant ||
+            Boolean(lastRow?.merchantId && row.merchantId === lastRow.merchantId),
+        )
+        // A stable order: what the person confirmed first, then open bills before withdrawn
+        // ones, then the oldest. Otherwise row order could pick a withdrawn bill on one refresh
+        // and its open twin on the next, flipping both every time.
+        .sort(
+          (a, b) =>
+            Number(a.source === "inferred") - Number(b.source === "inferred") ||
+            Number(a.status === "cancelled") - Number(b.status === "cancelled") ||
+            a.createdAt.getTime() - b.createdAt.getTime() ||
+            a.id.localeCompare(b.id),
+        );
+      const everyday =
+        lastRow !== undefined &&
+        !isSubscription(lastRow) &&
+        rows.filter(isEverydaySpending).length * 2 >= rows.length;
+      // An inferred bill still waiting for review is withdrawn when it's everyday spending, or when
+      // it repeats a bill the person already has; what the person confirmed always stays.
+      const confirmed = matches.some((row) => row.source === "user");
+      const withdrawn = matches.filter(
+        (row, index) =>
+          row.source === "inferred" &&
+          row.status === "needs_review" &&
+          (everyday || confirmed || index > 0),
+      );
+      if (withdrawn.length || everyday) {
+        for (const row of withdrawn) {
+          await executor
+            .update(financeRecurringObligations)
+            .set({
+              status: "cancelled",
+              revision: sql`${financeRecurringObligations.revision} + 1`,
+              updatedAt: now(),
+            })
+            .where(eq(financeRecurringObligations.id, row.id));
+          if (context?.maintenance && lastRow) {
+            const source = await financeTransactionSource(userId, lastRow, executor);
+            await executor.insert(auditEvents).values(
+              auditValues({
+                action: "finance.recurring_refreshed",
+                after: {
+                  accountId: row.accountId,
+                  cadence: row.cadence,
+                  expectedAmount: row.expectedAmount,
+                  source: row.source,
+                  status: "cancelled",
+                  ...maintenanceAuditAttribution(context, source),
+                },
+                before: {
+                  accountId: row.accountId,
+                  cadence: row.cadence,
+                  expectedAmount: row.expectedAmount,
+                  source: row.source,
+                  status: row.status,
+                },
+                entityId: row.id,
+                entityType: "finance_recurring_obligation",
+                ...context,
+              }),
+            );
+          }
+        }
+        if (everyday) continue;
+      }
       const amounts = rows.map((row) => row.amount);
       const expectedAmount = Math.round(
         amounts.reduce((total, amount) => total + amount, 0) / amounts.length,
@@ -3561,16 +4144,7 @@ export function createFinanceService({
         rows.length >= 4 &&
         Math.max(...amounts) - Math.min(...amounts) <= tolerance * 2;
       const confidence = highConfidence ? 9700 : 8200;
-      const existing = await executor
-        .select()
-        .from(financeRecurringObligations)
-        .where(
-          and(
-            eq(financeRecurringObligations.userId, userId),
-            eq(financeRecurringObligations.merchant, merchant),
-          ),
-        )
-        .limit(1);
+      const existing = matches.slice(0, 1);
       const kind = isSubscription(last)
         ? ("subscription" as const)
         : /rent|mortgage|insurance|utility|electric|water|internet|loan/i.test(last.merchant)
@@ -3605,7 +4179,11 @@ export function createFinanceService({
             ? [existing[0]]
             : await executor
                 .update(financeRecurringObligations)
-                .set({ ...values, updatedAt: now() })
+                .set({
+                  ...values,
+                  revision: sql`${financeRecurringObligations.revision} + 1`,
+                  updatedAt: now(),
+                })
                 .where(eq(financeRecurringObligations.id, existing[0].id))
                 .returning()
           : await executor
@@ -3715,7 +4293,7 @@ export function createFinanceService({
           const sourceTransaction = stream
             ? incomeByPayer.get(stream.payer)?.at(-1)
             : obligation
-              ? expensesByMerchant.get(obligation.merchant)?.at(-1)
+              ? expensesByMerchant.get(normalizedMerchant(obligation.merchant))?.at(-1)
               : undefined;
           const source = sourceTransaction
             ? await financeTransactionSource(userId, sourceTransaction, executor)
@@ -3800,11 +4378,11 @@ export function createFinanceService({
           },
           executor,
           context,
-          expensesByMerchant.get(obligation.merchant)?.at(-1)
+          expensesByMerchant.get(normalizedMerchant(obligation.merchant))?.at(-1)
             ? await financeTransactionSource(
                 userId,
                 expensesByMerchant
-                  .get(obligation.merchant)
+                  .get(normalizedMerchant(obligation.merchant))
                   ?.at(-1) as typeof financeTransactions.$inferSelect,
                 executor,
               )
@@ -3860,6 +4438,154 @@ export function createFinanceService({
     resolveScopeAccountId: maintenanceScopeAccountId,
   });
   return {
+    /** Transaction-action orchestration: replay first; provider read outside locks; one guarded commit. */
+    async runProviderSourceAdmission(
+      rawInput: SourceInput,
+      context: SourceContext,
+      apply: (
+        tx: SourceAdmissionTransaction,
+        acquisition: SourceAcquisition,
+        sourceHash: string,
+      ) => Promise<unknown>,
+    ): Promise<FinanceProviderSourceAdmissionResult> {
+      const input = financeProviderSourceActionInputSchema.parse(rawInput);
+      const replay = await db.transaction(async (tx) => {
+        const authorization = await lockSourceAdmission(tx, input, context);
+        return sourceReplay(tx, input, context, authorization);
+      });
+      if (replay) return replay;
+      const activeKey = `${context.principal.userId}:${input.idempotencyKey}`;
+      if (activeSourceAdmissions.has(activeKey))
+        throw new AppError("conflict", "Source admission is already in progress.");
+      activeSourceAdmissions.add(activeKey);
+      try {
+        const acquisition = await providerTransactionEvidence.acquireSourceFacts(
+          context.principal,
+          input.targets,
+          context.sourceFactsSessionHash,
+        );
+        const sourceHash = sourceDigest(acquisition);
+        return await db.transaction(async (tx) => {
+          const authorization = await lockSourceAdmission(tx, input, context);
+          const committed = await sourceReplay(tx, input, context, authorization);
+          if (committed) return committed;
+          const result = await executeFinanceAdmittedMutation(
+            tx,
+            authorization,
+            sourceOperation(input, sourceHash, context.principal),
+            async () => {
+              await providerTransactionEvidence.revalidateSourceFacts(
+                context.principal,
+                input.targets,
+                acquisition,
+                tx,
+                context.sourceFactsSessionHash,
+              );
+              return { state: "admitted", prepared: acquisition };
+            },
+            async () => {
+              const entries = await apply(tx, acquisition, sourceHash);
+              if (!Array.isArray(entries))
+                throw new AppError(
+                  "internal_error",
+                  "Source admission returned an invalid result.",
+                );
+              const response = financeProviderSourceAdmissionResultSchema.parse({
+                sourceHash,
+                observedAt: acquisition.observedAt,
+                providerUpdatedAt: acquisition.providerUpdatedAt,
+                snapshotConsistency: "not_atomic",
+                entries: financeProviderSourceAdmissionResultSchema.shape.entries.element
+                  .omit({ source: true })
+                  .array()
+                  .parse(entries)
+                  .map((entry) => {
+                    const fact = acquisition.facts.find(
+                      (fact) => fact.transactionId === entry.transactionId,
+                    );
+                    if (!fact)
+                      throw new AppError("internal_error", "A source admission target was lost.");
+                    return {
+                      ...entry,
+                      source: {
+                        amount: fact.sourceAmount,
+                        currencyCode: fact.currencyCode,
+                        date: fact.date,
+                      },
+                    };
+                  }),
+              });
+              const receipt = await tx.query.financeMutationRecords.findFirst({
+                where: and(
+                  eq(financeMutationRecords.userId, context.principal.userId),
+                  eq(financeMutationRecords.idempotencyKey, input.idempotencyKey),
+                ),
+              });
+              if (!receipt)
+                throw new AppError("internal_error", "Source admission receipt was not created.");
+              await tx.insert(auditEvents).values({
+                userId: context.principal.userId,
+                actorId: context.principal.actorId,
+                actorType: context.principal.actorType,
+                requestId: context.requestId,
+                entityType: "finance_source_admission",
+                entityId: receipt.id,
+                action: "finance.source_facts_admitted",
+                before: {
+                  entries: response.entries.map((entry) => ({
+                    transactionId: entry.transactionId,
+                    ...entry.before,
+                  })),
+                },
+                after: {
+                  sourceHash,
+                  responseHash: sourceDigest(response),
+                  entries: response.entries.map((entry) => ({
+                    transactionId: entry.transactionId,
+                    ...entry.after,
+                  })),
+                },
+              });
+              await sourceAuthority(tx, context);
+              return response;
+            },
+          );
+          await sourceAuthority(tx, context);
+          return financeProviderSourceAdmissionResultSchema.parse(result);
+        });
+      } finally {
+        activeSourceAdmissions.delete(activeKey);
+      }
+    },
+    async applyProviderSourceFacts(
+      acquisition: SourceAcquisition,
+      sourceHash: string,
+      input: SourceInput,
+      context: SourceContext,
+      tx: SourceAdmissionTransaction,
+    ) {
+      const authorization = await sourceAuthority(tx, context);
+      await providerTransactionEvidence.revalidateSourceFacts(
+        context.principal,
+        input.targets,
+        acquisition,
+        tx,
+        context.sourceFactsSessionHash,
+      );
+      return canonicalLedger.admitProviderSourceFacts(
+        acquisition.facts,
+        sourceHash,
+        authorization,
+        tx,
+      );
+    },
+    readFinanceProviderTransactionEvidence(
+      principal: Principal,
+      input: FinanceProviderTransactionEvidenceInput,
+      sessionTokenHash?: string,
+    ) {
+      return providerTransactionEvidence.read(principal, input, sessionTokenHash);
+    },
     async reviewReceipt(
       userId: string,
       transactionId: string,
@@ -3928,13 +4654,130 @@ export function createFinanceService({
     mutateFinanceBudgetBucket: budgetBuckets.mutate,
     updateFinanceAccount: canonicalAccounts.update,
     disconnectFinanceAccount: canonicalAccounts.disconnect,
+    previewFinanceAccountDuplicate: canonicalAccounts.previewDuplicate,
+    resolveFinanceAccountDuplicate: canonicalAccounts.resolveDuplicate,
     getFinanceTransaction: canonicalLedger.getTransaction,
     removeFinanceTransaction: canonicalLedger.removeTransaction,
     splitFinanceTransaction: canonicalLedger.splitTransaction,
     classifyFinanceTransactions: canonicalLedger.classifyTransactions,
     linkFinanceTransactions: canonicalLedger.linkTransactions,
+    async restoreReviewBatchEffect(
+      before: unknown,
+      after: unknown,
+      context: MutationContext,
+      executor: FinanceActionWriteExecutor,
+    ) {
+      if (!context.financeReviewBatchScope)
+        throw new AppError("forbidden", "An exact Finance batch is required.");
+      await requireWorkspaceExecution(executor, context.principal, "finances", now());
+      return restoreFinanceBatchEffect(executor, before, after, context, now(), (id) =>
+        assertAllocationsMayBeReplaced(executor, context.principal.userId, id),
+      );
+    },
+    async applyVerifiedTransferPair(
+      raw: unknown,
+      context: MutationContext,
+      executor: FinanceActionWriteExecutor,
+    ) {
+      if (!context.financeReviewBatchScope || !executor)
+        throw new AppError("forbidden", "An exact Finance batch is required.");
+      const decision = financeTransferPairDecisionSchema.parse(raw);
+      if (
+        context.principal.actorType !== "user" ||
+        context.principal.actorId !== context.principal.userId ||
+        !context.financeReviewBatchScope.ownerConfirmedTransferPair
+      )
+        throw new AppError(
+          "forbidden",
+          "A matching candidate is not proof of an internal transfer. Ask the owner to confirm both displayed legs.",
+        );
+      await requireWorkspaceExecution(executor, context.principal, "finances", now());
+      const proof = await readTransferPairEvidence(
+        executor,
+        context.principal.userId,
+        decision,
+        now(),
+        true,
+      );
+      const category = await categoryForName(context.principal.userId, "Transfers", executor);
+      for (const review of proof.cases.filter((row) => row.reason === "possible_transfer")) {
+        await executor
+          .update(financeReviewCases)
+          .set({ status: "resolved", resolvedAt: now(), updatedAt: now() })
+          .where(eq(financeReviewCases.id, review.id));
+        await executor.insert(auditEvents).values(
+          auditValues({
+            action: "finance.review_resolved",
+            entityType: "finance_review_case",
+            entityId: review.id,
+            before: { status: review.status, reason: review.reason },
+            after: {
+              status: "resolved",
+              reason: review.reason,
+              pair: proof.pair.map((row) => row.id),
+            },
+            ...context,
+          }),
+        );
+      }
+      const result = [];
+      const transferGroupId = randomUUID();
+      for (const leg of proof.pair) {
+        const other = proof.pair.find((row) => row.id !== leg.id);
+        if (!other) throw new AppError("internal_error", "The transfer counterpart is missing.");
+        result.push(
+          await applyCategorization(
+            {
+              transactionId: leg.id,
+              expectedTransactionUpdatedAt: leg.updatedAt.toISOString(),
+              categoryId: category.id,
+              confidence: 1,
+              learnMerchant: "never",
+              rationale: decision.rationale,
+            },
+            {
+              ...context,
+              financeReviewBatchScope: {
+                transactionId: leg.id,
+                reviewId: null,
+                transferReview: true,
+                transferCounterpart: {
+                  transactionId: other.id,
+                  revision: other.contextualRevision.toString(),
+                },
+              },
+            },
+            context.principal.actorType === "user" ? "user" : "agent",
+            "confirmed",
+            {
+              auditAction: "finance.transfer_confirmed",
+              direction: "transfer",
+              reconciliationStatus: "confirmed",
+              reviewedExecution: true,
+            },
+            executor,
+          ),
+        );
+      }
+      await executor
+        .update(financeTransactions)
+        .set({ transferGroupId })
+        .where(
+          and(
+            eq(financeTransactions.userId, context.principal.userId),
+            inArray(
+              financeTransactions.id,
+              proof.pair.map((leg) => leg.id),
+            ),
+          ),
+        );
+      return result;
+    },
     ...inbox,
     ...planning,
+    ...recurringSchedules,
+    ...recurringOccurrences,
+    ...balanceBases,
     ...setup,
     async getFinanceConfiguration(userId: string, requestId: string = randomUUID()) {
       const boundedRead = <T>(read: (executor: Database) => Promise<T>) =>
@@ -4117,6 +4960,9 @@ export function createFinanceService({
       return serializeAttentionItem(saved);
     },
 
+    plaidEnvironment() {
+      return plaidEnvironment ?? null;
+    },
     plaidAvailable() {
       return Boolean(plaid);
     },
@@ -4171,7 +5017,10 @@ export function createFinanceService({
         );
       }
     },
-    async getGuidedSetupContext(userId: string): Promise<FinanceGuidedSetupContext> {
+    async getGuidedSetupContext(
+      userId: string,
+      includeArtwork = false,
+    ): Promise<FinanceGuidedSetupContext> {
       const snapshotTime = now();
       const [user] = await db
         .select({ planningTimezone: users.planningTimezone })
@@ -4241,6 +5090,7 @@ export function createFinanceService({
       const reviewReasons: FinanceGuidedSetupContext["reviewSummary"]["reasons"] = {
         ambiguous_merchant: 0,
         amount_changed: 0,
+        card_purpose_mismatch: 0,
         low_confidence: 0,
         one_time: 0,
         possible_duplicate: 0,
@@ -4279,7 +5129,7 @@ export function createFinanceService({
         unavailableReason: available ? null : unavailableReason,
       });
       return {
-        accountSources: await serializeAccounts(accountRows),
+        accountSources: await serializeAccounts(accountRows, includeArtwork),
         alertSummary: {
           open: alerts.length,
           warnings: alerts.filter((item) => item.severity === "warning").length,
@@ -4552,7 +5402,12 @@ export function createFinanceService({
       if (!before) throw new AppError("not_found", "The income stream was not found.");
       const [row] = await executor
         .update(financeIncomeStreams)
-        .set({ source: "user", status: input.status, updatedAt: now() })
+        .set({
+          source: "user",
+          status: input.status,
+          revision: sql`${financeIncomeStreams.revision} + 1`,
+          updatedAt: now(),
+        })
         .where(eq(financeIncomeStreams.id, id))
         .returning();
       const value = incomeStreamValue(
@@ -4609,6 +5464,7 @@ export function createFinanceService({
         .set({
           source: context.principal.actorType === "user" ? "user" : before.source,
           status: input.status,
+          revision: sql`${financeRecurringObligations.revision} + 1`,
           updatedAt: now(),
         })
         .where(eq(financeRecurringObligations.id, id))
@@ -4687,7 +5543,12 @@ export function createFinanceService({
       );
       return value;
     },
-    async getForecast(userId: string): Promise<FinanceForecast> {
+    /**
+     * What Safe to spend rests on: the spending accounts, the horizon (the saved next payday,
+     * else the earliest expected pay), and the forecast's lowest balance through it. The
+     * Finances page and the Finances glance both read this, so they never disagree.
+     */
+    async getSafeToSpendBasis(userId: string) {
       const asOf = now();
       const [profile, accounts, streams, obligations] = await Promise.all([
         this.getProfile(userId, asOf.toISOString().slice(0, 10)),
@@ -4708,9 +5569,22 @@ export function createFinanceService({
             ),
           ),
       ]);
-      const cash = accounts
-        .filter((account) => account.kind === "cash")
-        .reduce((total, account) => total + (account.balance ?? 0), 0);
+      // Safe to spend starts from spending accounts only: savings, vaults and accounts left out
+      // of planning are not money to spend before payday.
+      const split = classifyFinanceSpendingAccounts(
+        accounts.map((account) => ({
+          id: account.id,
+          name: account.name,
+          kind: account.kind,
+          provider: account.provider,
+          providerSubtype: account.providerSubtype,
+          connectionId: account.providerItemRecordId ?? account.providerItemId ?? null,
+          includeInPlanning: account.includeInPlanning,
+        })),
+      );
+      const spending = new Set(split.spendingIds);
+      const spendingAccounts = accounts.filter((account) => spending.has(account.id));
+      const cash = spendingAccounts.reduce((total, account) => total + (account.balance ?? 0), 0);
       const horizon =
         profile?.nextPayday ??
         streams
@@ -4718,6 +5592,11 @@ export function createFinanceService({
           .filter((date): date is string => Boolean(date))
           .sort()[0] ??
         null;
+      const obligationEvents = obligations.map((obligation) => ({
+        amount: obligation.expectedAmount,
+        date: obligation.nextExpectedDate,
+        kind: "obligation" as const,
+      }));
       const forecast = forecastCashflow({
         asOf: asOf.toISOString(),
         cash,
@@ -4727,12 +5606,26 @@ export function createFinanceService({
           date: stream.nextExpectedDate,
           kind: "income" as const,
         })),
-        obligations: obligations.map((obligation) => ({
-          amount: obligation.expectedAmount,
-          date: obligation.nextExpectedDate,
-          kind: "obligation" as const,
-        })),
+        obligations: obligationEvents,
       });
+      const today = asOf.toISOString().slice(0, 10);
+      return {
+        asOf,
+        horizon,
+        split,
+        accounts,
+        spendingAccounts,
+        forecast,
+        obligationsBeforeHorizon: obligationEvents.filter(
+          (event) =>
+            event.date !== null &&
+            event.date >= today &&
+            (horizon === null || event.date <= horizon),
+        ).length,
+      };
+    },
+    async getForecast(userId: string): Promise<FinanceForecast> {
+      const { asOf, split, forecast } = await this.getSafeToSpendBasis(userId);
       return {
         asOf: asOf.toISOString(),
         lowestProjectedBalance: forecast.lowestBalance / 100,
@@ -4745,6 +5638,7 @@ export function createFinanceService({
         safeToSpend: Math.max(0, forecast.lowestBalance) / 100,
         upcomingIncome: forecast.upcomingIncome / 100,
         upcomingObligations: forecast.upcomingObligations / 100,
+        spendingAssumptions: split.assumptions.map(financeSpendingAssumptionText),
       };
     },
     async refreshCashflowInsights(
@@ -4775,16 +5669,196 @@ export function createFinanceService({
       for (const userId of userIds) await refreshCashflowIntelligence(userId);
       return { processed: userIds.length };
     },
-    async createPlaidLinkToken(userId: string) {
+    async createPlaidLinkToken(userId: string, accountId?: string, client?: "ios") {
+      let accessToken: string | undefined;
+      if (accountId) {
+        const item = await providerItems.resolveItemForAccount(userId, accountId);
+        if (!encryptionKey || !item.providerItemId)
+          throw new AppError(
+            "conflict",
+            "This bank connection needs recovery before reconnecting.",
+          );
+        const credentials = decryptJson(item.encryptedCredentials, encryptionKey);
+        if (
+          typeof credentials !== "object" ||
+          credentials === null ||
+          !("accessToken" in credentials) ||
+          typeof credentials.accessToken !== "string" ||
+          !credentials.accessToken
+        )
+          throw new AppError(
+            "conflict",
+            "This bank connection needs recovery before reconnecting.",
+          );
+        accessToken = credentials.accessToken;
+      }
       return getPlaid().createLinkToken({
+        ...(accessToken ? { accessToken } : {}),
         clientName: "nohmi",
         countryCodes: ["US"],
         language: "en",
         linkCustomizationName: "default",
         products: ["transactions"],
+        // Plaid requires a return address for bank OAuth in a native iOS app, in update mode too.
+        ...(client === "ios" && plaidIosRedirectUri ? { redirectUri: plaidIosRedirectUri } : {}),
         transactions: { daysRequested: 730 },
         userId,
       });
+    },
+    async completePlaidReconnect(
+      accountId: string,
+      input: { idempotencyKey: string },
+      context: FinanceMutationContext,
+    ) {
+      await requireFinanceExecution(db, context, now());
+      return executeFinanceIdempotently(
+        db,
+        context,
+        {
+          operation: "finance.account.reconnect",
+          requireUserAdmission: true,
+          idempotencyKey: input.idempotencyKey,
+          payload: { accountId },
+        },
+        async (tx) => {
+          await requireFinanceExecution(tx, context, now());
+          await tx.execute(
+            sql`select pg_advisory_xact_lock(hashtextextended(${`finance-provider-topology:${context.userId}`}, 0))`,
+          );
+          const item = await providerItems.resolveItemForAccount(context.userId, accountId);
+          const [lockedItem] = await tx
+            .select()
+            .from(financeProviderItems)
+            .where(
+              and(
+                eq(financeProviderItems.id, item.id),
+                eq(financeProviderItems.userId, context.userId),
+              ),
+            )
+            .for("update");
+          const accounts = await tx
+            .select()
+            .from(financeAccounts)
+            .where(
+              and(
+                eq(financeAccounts.providerItemRecordId, item.id),
+                eq(financeAccounts.userId, context.userId),
+              ),
+            )
+            .orderBy(financeAccounts.id)
+            .for("update");
+          const account = accounts.find((candidate) => candidate.id === accountId);
+          if (
+            !lockedItem ||
+            !account?.providerAccountId ||
+            !lockedItem.providerItemId ||
+            !encryptionKey
+          )
+            throw new AppError(
+              "conflict",
+              "This bank connection needs recovery before reconnecting.",
+            );
+          if (
+            (lockedItem.syncClaimId &&
+              lockedItem.syncClaimExpiresAt &&
+              lockedItem.syncClaimExpiresAt > now()) ||
+            accounts.some(
+              (candidate) =>
+                candidate.syncClaimId &&
+                candidate.syncClaimExpiresAt &&
+                candidate.syncClaimExpiresAt > now(),
+            )
+          )
+            throw new AppError(
+              "conflict",
+              "This bank connection is synchronizing. Retry reconnect completion shortly.",
+            );
+          const credentials = decryptJson(lockedItem.encryptedCredentials, encryptionKey);
+          if (
+            typeof credentials !== "object" ||
+            credentials === null ||
+            !("accessToken" in credentials) ||
+            typeof credentials.accessToken !== "string" ||
+            !credentials.accessToken
+          )
+            throw new AppError(
+              "conflict",
+              "This bank connection needs recovery before reconnecting.",
+            );
+          const provider = getPlaid();
+          const verifiedItem = await provider.getItem(credentials.accessToken);
+          if (verifiedItem.itemId !== lockedItem.providerItemId)
+            throw new AppError(
+              "conflict",
+              "The bank authorization does not match the existing connection.",
+            );
+          const snapshots = await provider.getAccounts(credentials.accessToken);
+          const snapshot = snapshots.find(
+            (remote) => remote.accountId === account.providerAccountId,
+          );
+          if (!snapshot)
+            throw new AppError(
+              "conflict",
+              "The selected account is unavailable in this bank authorization.",
+            );
+          await requireFinanceExecution(tx, context, now());
+          const reset = {
+            nextSyncAt: now(),
+            syncState: "stale" as const,
+            syncError: null,
+            syncErrorCategory: null,
+            syncErrorCode: null,
+            syncFailureCount: 0,
+            syncRecovery: null,
+            syncClaimId: null,
+            syncClaimExpiresAt: null,
+            updatedAt: now(),
+          };
+          await tx
+            .update(financeProviderItems)
+            .set({
+              ...reset,
+              syncClaimOwner: null,
+              syncClaimGeneration: null,
+              syncClaimStartedAt: null,
+            })
+            .where(eq(financeProviderItems.id, lockedItem.id));
+          await tx
+            .update(financeAccounts)
+            .set(reset)
+            .where(
+              inArray(
+                financeAccounts.id,
+                accounts.map((candidate) => candidate.id),
+              ),
+            );
+          await tx
+            .update(financeAccounts)
+            .set({
+              status: "connected",
+              providerInstitutionId: snapshot.institutionId ?? null,
+              providerAccountMask: snapshot.mask ?? null,
+              providerPersistentAccountId: snapshot.persistentAccountId ?? null,
+              providerAccountName: snapshot.name,
+            })
+            .where(eq(financeAccounts.id, accountId));
+          await tx.insert(auditEvents).values(
+            auditValues({
+              action: "finance.plaid_reconnected",
+              before: null,
+              after: { id: accountId, synchronizationScheduled: true },
+              entityId: accountId,
+              entityType: "finance_account",
+              ...legacyMutationContext(context),
+            }),
+          );
+          return {
+            accountId,
+            authorizationVerified: true as const,
+            synchronizationScheduled: true as const,
+          };
+        },
+      );
     },
     startFinanceAccountConnection: accountHandoff.start,
     completeFinanceAccountConnection: accountHandoff.complete,
@@ -4793,18 +5867,62 @@ export function createFinanceService({
       context: MutationContext,
     ): Promise<FinanceAccount[]> {
       const plaid = getPlaid();
+      if (input.metadata) {
+        const duplicateIds = await providerItems.findDuplicateAccounts(
+          context.principal.userId,
+          input.metadata.accounts.map((account) => ({
+            ...account,
+            institutionId: input.metadata?.institutionId,
+          })),
+        );
+        if (duplicateIds.length > 0)
+          throw new AppError(
+            "conflict",
+            "These bank accounts are already connected. Review existing accounts before reconnecting.",
+            {
+              reason: "duplicate_bank_accounts",
+              accountIds: duplicateIds,
+            },
+          );
+      }
+      const authorization = await loadFinanceAuthorization({ db, ...context });
+      await requireFinanceExecution(db, authorization, now());
+      if (!encryptionKey)
+        throw new AppError("service_unavailable", "Bank credential storage is unavailable.");
       const { accessToken, itemId } = await plaid.exchangePublicToken(input.publicToken);
-      const accounts = await plaid.getAccounts(accessToken);
-      return providerItems.upsertConnection({
-        accessToken,
-        accounts,
-        context,
-        institution: input.institution ?? "Plaid",
-        itemId,
-        prepareTransaction: async (transaction) => {
-          await ensureCategories(context.principal.userId, transaction);
-        },
-      });
+      const connectionId = await accountHandoff.retainExchange(
+        { accessToken, itemId, institution: input.institution ?? "Plaid" },
+        authorization,
+      );
+      try {
+        const completed = await accountHandoff.complete(connectionId, authorization);
+        const rows = await db
+          .select()
+          .from(financeAccounts)
+          .where(
+            and(
+              eq(financeAccounts.userId, context.principal.userId),
+              inArray(financeAccounts.id, completed.data.accountIds),
+            ),
+          );
+        return serializeAccounts(rows);
+      } catch (error) {
+        throw new AppError(
+          error instanceof AppError ? error.code : "service_unavailable",
+          error instanceof AppError
+            ? error.message
+            : "Bank authorization was retained securely. Retry completion to save its accounts.",
+          {
+            ...(error instanceof AppError &&
+            typeof error.details === "object" &&
+            error.details !== null
+              ? error.details
+              : {}),
+            connectionId,
+            recovery: "complete_connection",
+          },
+        );
+      }
     },
     async syncPlaidAccount(
       id: string,
@@ -4982,9 +6100,23 @@ export function createFinanceService({
       await assertMaintenanceScopeOwned(userId, scope);
       if (scope.type !== "all_outstanding") return { refreshed: false };
       if (context?.maintenanceClaim) {
+        const claim = context.maintenanceClaim;
         await db.transaction(async (tx) => {
+          await guardFinanceExecutionTransaction(tx, userId, {
+            runIds: [claim.runId],
+          });
+          if (context.financeExecution)
+            await assertFinanceDerivedCompletionClaim(tx, userId, claim.runId, {
+              claimId: claim.claimId,
+              financeExecution: context.financeExecution,
+            });
           await assertMaintenanceClaim(tx, context);
           await refreshCashflowIntelligence(userId, tx, context);
+          if (context.financeExecution)
+            await assertFinanceDerivedCompletionClaim(tx, userId, claim.runId, {
+              claimId: claim.claimId,
+              financeExecution: context.financeExecution,
+            });
         });
       } else {
         await refreshCashflowIntelligence(userId);
@@ -5506,23 +6638,31 @@ export function createFinanceService({
             financeRecurringObligations.displayName,
           ),
       ]);
+      const latest = await planningEvidence.listLatestEvidence(userId, {
+        goalIds: [],
+        obligationIds: obligations.map((row) => row.id),
+      });
+      const evidenceById = new Map(
+        latest.flatMap((entry) =>
+          entry.kind === "obligation" ? [[entry.sourceId, entry] as const] : [],
+        ),
+      );
       return canonicalResult(
         {
           income: income.map(incomeStreamValue),
-          obligations: obligations.map(recurringValue),
+          obligations: obligations.map((row) => ({
+            ...recurringValue(row),
+            planningEvidence: evidenceById.get(row.id) ?? null,
+          })),
         },
         `Found ${income.length + obligations.length} recurring Finance items.`,
       );
     },
     async manageFinanceRecurringItem(
-      input: {
-        idempotencyKey: string;
-        itemId: string;
-        itemType: "income" | "obligation";
-        operation: "pause" | "resume" | "cancel";
-      },
+      input: ManageFinanceRecurringItemInput,
       context: FinanceMutationContext,
     ) {
+      if (input.operation === "confirm_cost") requirePlanningConfirmation(context);
       return executeFinanceIdempotently(
         db,
         context,
@@ -5532,6 +6672,27 @@ export function createFinanceService({
           payload: input,
         },
         async (tx) => {
+          if (input.operation === "confirm_cost") {
+            const {
+              itemId,
+              itemType: _itemType,
+              operation: _operation,
+              idempotencyKey: _key,
+              ...statement
+            } = input;
+            const { source, evidence } = await planningEvidence.confirmObligation({
+              tx,
+              context,
+              input: { ...statement, obligationId: itemId },
+            });
+            return canonicalResult(
+              {
+                ...recurringValue(source),
+                planningEvidence: evidence.kind === "obligation" ? evidence : null,
+              },
+              "Planning cost evidence recorded from your statement.",
+            );
+          }
           const auditContext = legacyMutationContext(context);
           if (input.itemType === "income") {
             if (input.operation === "cancel")
@@ -5585,90 +6746,14 @@ export function createFinanceService({
     ) {
       return merchants.mergeMerchants(input, context, executor);
     },
-    async getBudgetStatus(userId: string, month = now().toISOString().slice(0, 7)) {
-      const [budgets, allocations, transactions] = await Promise.all([
-        db
-          .select()
-          .from(financeBudgets)
-          .where(and(eq(financeBudgets.userId, userId), eq(financeBudgets.month, month)))
-          .orderBy(financeBudgets.category),
-        db
-          .select({
-            allocation: financeTransactionAllocations,
-            category: financeCategories,
-            transaction: financeTransactions,
-          })
-          .from(financeTransactionAllocations)
-          .innerJoin(
-            financeTransactions,
-            eq(financeTransactions.id, financeTransactionAllocations.transactionId),
-          )
-          .innerJoin(
-            financeCategories,
-            eq(financeCategories.id, financeTransactionAllocations.categoryId),
-          )
-          .where(
-            and(
-              eq(financeTransactionAllocations.userId, userId),
-              eq(financeTransactions.userId, userId),
-              gte(financeTransactions.transactionDate, `${month}-01`),
-              lt(financeTransactions.transactionDate, `${nextMonth(month)}-01`),
-            ),
-          ),
-        db
-          .select()
-          .from(financeTransactions)
-          .where(
-            and(
-              eq(financeTransactions.userId, userId),
-              gte(financeTransactions.transactionDate, `${month}-01`),
-              lt(financeTransactions.transactionDate, `${nextMonth(month)}-01`),
-            ),
-          ),
-      ]);
-      const allocationTransactionIds = new Set(allocations.map((item) => item.transaction.id));
-      const reimbursement = await reimbursementProjection(
-        userId,
-        allocations.map((item) => item.allocation.id),
+    async getBudgetStatus(
+      userId: string,
+      month = now().toISOString().slice(0, 7),
+      options: { includePending?: boolean } = {},
+    ) {
+      return (await budgetProjection(userId, month, options)).map(
+        ({ transactionIds: _ids, ...status }) => status,
       );
-      return budgets.map((item) => {
-        const allocationSpent = allocations
-          .filter(
-            ({ allocation, category }) =>
-              allocation.state === "active" && category.name === item.category,
-          )
-          .reduce((sum, { allocation, transaction }) => {
-            const personalAmount =
-              allocation.treatment === "personal"
-                ? allocation.amount
-                : Math.max(
-                    0,
-                    allocation.amount -
-                      (reimbursement.excludedByAllocation.get(allocation.id) ?? 0),
-                  );
-            return (
-              sum +
-              (budgetImpact(transaction) < 0
-                ? -personalAmount
-                : budgetImpact(transaction) > 0
-                  ? personalAmount
-                  : 0)
-            );
-          }, 0);
-        const legacySpent = transactions
-          .filter(
-            (transaction) =>
-              !allocationTransactionIds.has(transaction.id) &&
-              transaction.category === item.category,
-          )
-          .reduce((sum, transaction) => sum + budgetImpact(transaction), 0);
-        const spent = allocationSpent + legacySpent;
-        return {
-          budget: budget(item),
-          remaining: (item.limit - spent) / 100,
-          spent: spent / 100,
-        };
-      });
     },
     async listTransactions(userId: string, query: TransactionListQuery) {
       return listTransactionsPage(userId, query);
@@ -5703,6 +6788,23 @@ export function createFinanceService({
             transaction: await enrichTransaction(current),
           };
         }),
+      );
+    },
+    async qualifyBatchCategorization(raw: unknown, userId: string, executor: FinanceReadExecutor) {
+      const decision = financeReviewBatchDecisionSchema.parse(raw);
+      if (decision.kind !== "categorization") return false;
+      const row = await ownedTransaction(userId, decision.transactionId, executor);
+      if (
+        row.contextualRevision.toString() !== decision.expectedTransactionRevision ||
+        row.updatedAt.toISOString() !== decision.expectedTransactionUpdatedAt
+      )
+        return false;
+      const proposal = await categorizationProposal(userId, transaction(row), undefined, executor);
+      return (
+        proposal.meetsPolicyThreshold &&
+        proposal.suggestionBasis === "transaction_evidence" &&
+        proposal.suggestedCategory?.id === decision.categoryId &&
+        proposal.confidence === decision.confidence
       );
     },
     async proposeCategorizations(
@@ -5832,7 +6934,13 @@ export function createFinanceService({
       userId: string;
     }) {
       return db.transaction(async (tx) => {
+        await guardFinanceExecutionTransaction(tx, input.userId, { runIds: [input.runId] });
         await assertMaintenanceClaim(tx, input.context);
+        if (input.context.financeExecution && input.context.maintenanceClaim)
+          await assertFinanceDerivedCompletionClaim(tx, input.userId, input.runId, {
+            claimId: input.context.maintenanceClaim.claimId,
+            financeExecution: input.context.financeExecution,
+          });
         const [candidate] = await tx
           .select({ id: financeMaintenanceCandidates.id })
           .from(financeMaintenanceCandidates)
@@ -6136,15 +7244,36 @@ export function createFinanceService({
             },
             tx,
           );
-          await issueMaintenanceReviewQuestion(tx, input.userId, projectedReview.id);
+          const newlyIssued = await issueMaintenanceReviewQuestion(
+            tx,
+            input.userId,
+            projectedReview.id,
+          );
+          if (newlyIssued)
+            await mirrorNewMaintenanceReviewQuestion(tx, {
+              userId: input.userId,
+              runId: input.runId,
+              candidateId: candidate.id,
+              candidateItemId: item.id,
+              candidateRevision: input.candidateRevision,
+              review: newlyIssued.review,
+              request: newlyIssued.request,
+              requestId: input.context.requestId,
+            });
           activeReviewIds.add(projectedReview.id);
         }
+        if (input.context.financeExecution && input.context.maintenanceClaim)
+          await assertFinanceDerivedCompletionClaim(tx, input.userId, input.runId, {
+            claimId: input.context.maintenanceClaim.claimId,
+            financeExecution: input.context.financeExecution,
+          });
         return { created: items.length, total: activeReviewIds.size };
       });
     },
     async beginMaintenanceCandidatePreparation(input: { runId: string; userId: string }) {
       return db.transaction(async (tx) => {
         await tx.execute(sql`set transaction isolation level repeatable read`);
+        await guardFinanceExecutionTransaction(tx, input.userId, { runIds: [input.runId] });
         const [run] = await tx
           .select({ id: workspaceMaintenanceRuns.id, scope: workspaceMaintenanceRuns.scope })
           .from(workspaceMaintenanceRuns)
@@ -6220,6 +7349,7 @@ export function createFinanceService({
     }) {
       const items = input.items.map(normalizeCandidateDraft);
       return db.transaction(async (tx) => {
+        await guardFinanceExecutionTransaction(tx, input.userId, { runIds: [input.runId] });
         const [run] = await tx
           .select({ id: workspaceMaintenanceRuns.id })
           .from(workspaceMaintenanceRuns)
@@ -6310,6 +7440,7 @@ export function createFinanceService({
     async finalizeMaintenanceCandidatePreparation(input: { runId: string; userId: string }) {
       return db.transaction(async (tx) => {
         await tx.execute(sql`set transaction isolation level repeatable read`);
+        await guardFinanceExecutionTransaction(tx, input.userId, { runIds: [input.runId] });
         const [run] = await tx
           .select({ id: workspaceMaintenanceRuns.id, scope: workspaceMaintenanceRuns.scope })
           .from(workspaceMaintenanceRuns)
@@ -7194,7 +8325,7 @@ export function createFinanceService({
           unmatchedAmount <= 0 ||
           isProviderTransfer(credit.category) ||
           /\b(?:salary|payroll|paycheck)\b/i.test(credit.merchant) ||
-          credit.category === "INCOME" ||
+          isIncomeCategory(credit.category) ||
           isRefundOrReversal(credit)
         )
           continue;
@@ -7245,12 +8376,18 @@ export function createFinanceService({
         total: scopedReviews.length,
       };
     },
-    async resolveReview(id: string, input: FinanceReviewDecisionInput, context: MutationContext) {
+    async resolveReview(
+      id: string,
+      input: FinanceReviewDecisionInput,
+      context: MutationContext,
+      executor?: FinanceActionWriteExecutor,
+    ) {
+      const readExecutor = executor ?? db;
       const reviewedExecution =
         context.principal.actorType === "agent" && context.principal.scopes.has("finances:execute");
       if (reviewedExecution)
-        await requireWorkspaceExecution(db, context.principal, "finances", now());
-      const [review] = await db
+        await requireWorkspaceExecution(readExecutor, context.principal, "finances", now());
+      const [review] = await readExecutor
         .select()
         .from(financeReviewCases)
         .where(
@@ -7306,7 +8443,7 @@ export function createFinanceService({
       }
       if (input.action === "defer") {
         if (review.status === "deferred") return { deferred: true };
-        await db.transaction(async (tx) => {
+        const defer = async (tx: FinanceActionWriteExecutor) => {
           if (reviewedExecution)
             await requireWorkspaceExecution(tx, context.principal, "finances", now());
           const [updated] = await tx
@@ -7336,7 +8473,9 @@ export function createFinanceService({
               ...context,
             }),
           );
-        });
+        };
+        if (executor) await defer(executor);
+        else await db.transaction(defer);
         return { deferred: true };
       }
       if (input.expectedTransactionUpdatedAt === undefined) {
@@ -7345,7 +8484,197 @@ export function createFinanceService({
           "Resolving a Finance review requires the displayed transaction revision.",
         );
       }
-      const current = await ownedTransaction(context.principal.userId, review.transactionId);
+      const current = await ownedTransaction(
+        context.principal.userId,
+        review.transactionId,
+        readExecutor,
+      );
+      if (input.action === "approve") {
+        const existing = await activeAllocationEvidence(readExecutor, current);
+        if (existing.hasHistory) {
+          // An accepted single-category proposal cannot authorize an existing multi-category split.
+          if (
+            !["agent", "user"].includes(context.principal.actorType) ||
+            !context.principal.scopes.has("finances:write")
+          )
+            throw new AppError(
+              "forbidden",
+              "Approving a saved breakdown requires a user or scoped agent session.",
+            );
+          if (input.learnMerchant === "always")
+            throw new AppError(
+              "invalid_request",
+              "A saved breakdown cannot become a single merchant category rule.",
+            );
+          const scope = context.financeReviewBatchScope;
+          if (
+            scope &&
+            (!executor ||
+              scope.transactionId !== current.id ||
+              scope.reviewId !== review.id ||
+              scope.transferReview)
+          )
+            throw new AppError(
+              "invalid_request",
+              "The internal Finance batch scope does not match the saved breakdown review.",
+            );
+          const approve = async (tx: FinanceActionWriteExecutor) => {
+            if (reviewedExecution)
+              await requireWorkspaceExecution(tx, context.principal, "finances", now());
+            await lockReimbursementTopology(tx, context.principal.userId);
+            await assertMaintenanceClaim(tx, context);
+            const [parent] = await tx
+              .select()
+              .from(financeTransactions)
+              .where(
+                and(
+                  eq(financeTransactions.id, current.id),
+                  eq(financeTransactions.userId, context.principal.userId),
+                ),
+              )
+              .for("update")
+              .limit(1);
+            if (!parent || parent.updatedAt.toISOString() !== input.expectedTransactionUpdatedAt)
+              throw new AppError(
+                "conflict",
+                "The transaction changed while its saved breakdown was being reviewed.",
+              );
+            const reviews = await tx
+              .select()
+              .from(financeReviewCases)
+              .where(
+                and(
+                  eq(financeReviewCases.userId, context.principal.userId),
+                  eq(financeReviewCases.transactionId, parent.id),
+                  inArray(financeReviewCases.status, ["deferred", "open"]),
+                ),
+              )
+              .orderBy(financeReviewCases.id)
+              .for("update");
+            const target = reviews.find((item) => item.id === review.id);
+            if (!target || target.contextualRevision !== review.contextualRevision)
+              throw new AppError(
+                "conflict",
+                "The finance review case changed before the decision was applied.",
+              );
+            if (
+              ![
+                "ambiguous_merchant",
+                "card_purpose_mismatch",
+                "low_confidence",
+                "unknown_merchant",
+              ].includes(target.reason) ||
+              ![
+                "card_purpose_mismatch",
+                "category_ambiguity",
+                "merchant_identity",
+                "missing_provenance",
+              ].includes(target.reasonCode)
+            )
+              throw new AppError(
+                "invalid_request",
+                "This review needs its own evidence-specific resolution.",
+              );
+            const evidence = await activeAllocationEvidence(tx, parent);
+            if (!evidence.complete)
+              throw new AppError(
+                "invalid_request",
+                "A complete current saved breakdown is required before this review can be approved.",
+              );
+            let threshold = 1;
+            if (context.principal.actorType === "agent") {
+              const allocation = evidence.allocations[0];
+              if (
+                evidence.allocations.length !== 1 ||
+                !allocation ||
+                parent.categoryId !== allocation.categoryId ||
+                reviews.some((item) => item.reason === "possible_transfer")
+              )
+                throw new AppError(
+                  "forbidden",
+                  "An agent category proposal cannot approve a multi-category or ambiguous-transfer breakdown.",
+                );
+              await tx
+                .select({ id: financeCategories.id })
+                .from(financeCategories)
+                .where(eq(financeCategories.userId, context.principal.userId))
+                .orderBy(financeCategories.id)
+                .for("update");
+              const proposal = await categorizationProposal(
+                context.principal.userId,
+                transaction(parent),
+                undefined,
+                tx,
+              );
+              if (
+                proposal.suggestedCategory?.id !== allocation.categoryId ||
+                proposal.confidence !== input.confidence ||
+                proposal.suggestionBasis !== "transaction_evidence"
+              )
+                throw new AppError(
+                  "conflict",
+                  "The accepted categorization no longer matches the server proposal.",
+                );
+              threshold = proposal.threshold;
+              if (!proposal.meetsPolicyThreshold)
+                return {
+                  applied: false,
+                  replayed: false,
+                  threshold,
+                  transaction: await enrichTransaction(parent, tx),
+                };
+            }
+            await tx
+              .update(financeReviewCases)
+              .set({ resolvedAt: now(), status: "resolved", updatedAt: now() })
+              .where(eq(financeReviewCases.id, target.id));
+            const [updated] = await tx
+              .update(financeTransactions)
+              .set({ needsReview: reviews.some((item) => item.id !== target.id), updatedAt: now() })
+              .where(eq(financeTransactions.id, parent.id))
+              .returning();
+            if (!updated)
+              throw new AppError(
+                "conflict",
+                "The transaction changed while its saved breakdown was being reviewed.",
+              );
+            const after = await enrichTransaction(updated, tx);
+            const source = context.maintenance
+              ? await financeTransactionSource(context.principal.userId, parent, tx)
+              : null;
+            await tx.insert(auditEvents).values(
+              auditValues({
+                action: "finance.transaction_categorized",
+                before: transactionAuditSnapshot(transaction(parent)),
+                after: {
+                  ...transactionAuditSnapshot(after),
+                  reviewId: target.id,
+                  allocations: evidence.allocations.map(transactionAllocation),
+                  rationale: input.rationale,
+                  ...(source ? maintenanceAuditAttribution(context, source) : {}),
+                },
+                entityId: parent.id,
+                entityType: "finance_transaction",
+                ...context,
+              }),
+            );
+            return { applied: true, replayed: false, threshold, transaction: after };
+          };
+          // Supplied executors retain their caller's admission/guard contract, as above.
+          return executor
+            ? approve(executor)
+            : db.transaction(async (tx) => {
+                await guardFinanceExecutionTransaction(tx, context.principal.userId, {
+                  actorIds:
+                    context.principal.actorType === "agent" ? [context.principal.actorId] : [],
+                  connectionIds: context.principal.authorizationConnectionId
+                    ? [context.principal.authorizationConnectionId]
+                    : [],
+                });
+                return approve(tx);
+              });
+        }
+      }
       // Signed provider direction is authoritative when available; the user
       // choice is only the fallback for legacy/manual rows without provenance.
       const nonTransferDirection =
@@ -7366,7 +8695,7 @@ export function createFinanceService({
         input.action === "approve"
           ? (current.categoryId ?? review.suggestedCategoryId)
           : input.action === "confirm_transfer"
-            ? (await categoryForName(context.principal.userId, "Transfers")).id
+            ? (await categoryForName(context.principal.userId, "Transfers", readExecutor)).id
             : input.categoryId;
       if (!categoryId)
         throw new AppError("invalid_request", "Choose a category before resolving this review.");
@@ -7404,6 +8733,7 @@ export function createFinanceService({
                 reviewedExecution,
               }
             : { requiredReviewId: review.id, reviewedExecution },
+        executor,
       );
       return result;
     },
@@ -7414,6 +8744,36 @@ export function createFinanceService({
         .where(or(isNull(financeTransactions.merchantId), isNull(financeTransactions.categoryId)))
         .orderBy(desc(financeTransactions.createdAt))
         .limit(limit);
+      class BusyContextualParent extends Error {
+        constructor(cause: unknown) {
+          super("The Finance learning parent is busy.", { cause });
+        }
+      }
+      function isKnownParentBusy(error: unknown): boolean {
+        const seen = new Set<object>();
+        let current: unknown = error;
+        let busy = false;
+        try {
+          for (let depth = 0; depth < 16; depth += 1) {
+            if (typeof current !== "object" || current === null || seen.has(current)) return false;
+            seen.add(current);
+            if ("code" in current) {
+              const code: unknown = current.code;
+              if (code !== "55P03") return false;
+              busy = true;
+            }
+            const cause: unknown = "cause" in current ? current.cause : undefined;
+            if (cause === undefined) return busy;
+            current = cause;
+          }
+        } catch {
+          return false;
+        }
+        return false;
+      }
+      const selected = rows.length;
+      let completed = 0;
+      let deferred = 0;
       for (const row of rows) {
         const enriched = await persistTransactionEnrichment(row);
         if (enriched.merchantId !== row.merchantId || enriched.categoryId !== row.categoryId) {
@@ -7437,16 +8797,51 @@ export function createFinanceService({
             }),
           );
         }
-        if (enriched.categoryId === null)
-          await putInReview(
-            row.id,
-            row.userId,
-            "unknown_merchant",
-            null,
-            "Backfilled without a confident category.",
-          );
+        if (enriched.categoryId === null) {
+          try {
+            await db.transaction(async (tx) => {
+              await guardFinanceExecutionTransaction(tx, row.userId, { hostSchedules: true });
+              const parent = await (async () => {
+                try {
+                  return await lockContextualTransaction(tx, row.userId, row.id, true);
+                } catch (error) {
+                  if (isKnownParentBusy(error)) throw new BusyContextualParent(error);
+                  throw error;
+                }
+              })();
+              if (!parent)
+                throw new AppError("not_found", "The Finance transaction is unavailable.");
+              // A split deliberately has no parent category. Its complete native allocations
+              // already supply categorization evidence; do not overwrite an unrelated review.
+              if (
+                parent.transaction.categoryId !== null ||
+                (await activeAllocationEvidence(tx, parent.transaction)).complete
+              )
+                return;
+              return putInReview(
+                row.id,
+                row.userId,
+                "unknown_merchant",
+                null,
+                "Backfilled without a confident category.",
+                tx,
+                undefined,
+                undefined,
+                "preserve_open_context_rationale",
+              );
+            });
+          } catch (error) {
+            // A rejected native transaction has rolled back before this boundary.
+            if (!(error instanceof BusyContextualParent)) throw error;
+            deferred += 1;
+            continue;
+          }
+        }
+        completed += 1;
       }
-      return { processed: rows.length };
+      if (completed + deferred !== selected)
+        throw new Error("Finance learning completion accounting is inconsistent.");
+      return { processed: completed };
     },
     async createAccount(input: CreateFinanceAccountInput, context: MutationContext) {
       const row = await db.transaction(async (tx) => {
@@ -7458,6 +8853,7 @@ export function createFinanceService({
               .insert(financeAccounts)
               .values({
                 balance: input.balance === null ? null : toCents(input.balance),
+                currencyCode: input.currencyCode ?? null,
                 institution: input.institution,
                 kind: input.kind ?? "cash",
                 kindSource: "user",
@@ -7492,6 +8888,13 @@ export function createFinanceService({
       context: MutationContext,
       executor?: FinanceActionWriteExecutor,
     ) {
+      const approval = await requireActiveBudgetAuthority(input, context, executor);
+      if (!executor) {
+        throw new AppError(
+          "forbidden",
+          "Submit this budget allocation as an exact prepared action before applying it.",
+        );
+      }
       const write = async (tx: FinanceActionWriteExecutor) => {
         // A single category budget shares the monthly replacement/capacity
         // surface with a complete plan. Use the same transaction-scoped lock
@@ -7541,26 +8944,59 @@ export function createFinanceService({
           if (!membership)
             throw new AppError("invalid_request", "The budget category is not in that bucket.");
         }
+        const [before] = input.budgetId
+          ? await tx
+              .select()
+              .from(financeBudgets)
+              .where(
+                and(
+                  eq(financeBudgets.id, input.budgetId),
+                  eq(financeBudgets.userId, context.principal.userId),
+                  eq(financeBudgets.month, input.month),
+                  eq(financeBudgets.category, categoryName),
+                ),
+              )
+              .limit(1)
+          : [];
+        if (
+          input.budgetId &&
+          (!before || before.updatedAt.toISOString() !== input.expectedBudgetUpdatedAt)
+        )
+          throw new AppError(
+            "conflict",
+            "This budget changed. Reload it before editing the limit.",
+          );
         const created = requireDatabaseRecord(
-          (
-            await tx
-              .insert(financeBudgets)
-              .values({
-                bucketId: input.bucketId,
-                category: categoryName,
-                limit: toCents(input.limit),
-                month: input.month,
-                userId: context.principal.userId,
-              })
-              .returning()
-          )[0],
-          "The budget could not be created.",
+          (before
+            ? await tx
+                .update(financeBudgets)
+                .set({ limit: toCents(input.limit), updatedAt: now() })
+                .where(eq(financeBudgets.id, before.id))
+                .returning()
+            : await tx
+                .insert(financeBudgets)
+                .values({
+                  bucketId: input.bucketId,
+                  category: categoryName,
+                  limit: toCents(input.limit),
+                  month: input.month,
+                  userId: context.principal.userId,
+                })
+                .returning())[0],
+          "The budget could not be saved.",
         );
         await tx.insert(auditEvents).values(
           auditValues({
-            action: "finance.budget_created",
-            after: { id: created.id, updatedAt: created.updatedAt.toISOString() },
-            before: null,
+            action: before ? "finance.budget_updated" : "finance.budget_created",
+            after: {
+              ...approval,
+              id: created.id,
+              category: created.category,
+              limitCents: created.limit,
+              month: created.month,
+              updatedAt: created.updatedAt.toISOString(),
+            },
+            before: before ? budget(before) : null,
             entityId: created.id,
             entityType: "finance_budget",
             ...context,
@@ -7568,7 +9004,7 @@ export function createFinanceService({
         );
         return created;
       };
-      const row = executor ? await write(executor) : await db.transaction(write);
+      const row = await write(executor);
       return budget(row);
     },
     async setBudgetPlan(
@@ -7576,6 +9012,13 @@ export function createFinanceService({
       context: MutationContext,
       executor?: FinanceActionWriteExecutor,
     ): Promise<FinanceBudgetPlan> {
+      const approval = await requireActiveBudgetAuthority(input, context, executor);
+      if (!executor) {
+        throw new AppError(
+          "forbidden",
+          "Submit this budget plan as an exact prepared action before applying it.",
+        );
+      }
       const write = async (tx: FinanceActionWriteExecutor) => {
         await tx.execute(
           sql`select pg_advisory_xact_lock(hashtextextended(${`finance-budget-plan:${context.principal.userId}:${input.month}`}, 0))`,
@@ -7722,6 +9165,11 @@ export function createFinanceService({
           auditValues({
             action: "finance.budget_plan_set",
             after: {
+              ...approval,
+              allocations: input.allocations.map(({ categoryId, limit }) => ({
+                categoryId,
+                limitCents: toCents(limit),
+              })),
               allocationCount: input.allocations.length,
               assumptionsCount: input.assumptions.length,
               goalCount: input.goalIds.length,
@@ -7731,6 +9179,10 @@ export function createFinanceService({
               planVersion: storedPlan.version,
             },
             before: {
+              allocations: currentBudgets.map(({ category, limit }) => ({
+                category,
+                limitCents: limit,
+              })),
               allocationCount: currentBudgets.length,
               month: input.month,
               priorAllocationCount: currentBudgets.length,
@@ -7742,8 +9194,7 @@ export function createFinanceService({
           }),
         );
       };
-      if (executor) await write(executor);
-      else await db.transaction(write);
+      await write(executor);
       return input;
     },
     async createTransaction(
@@ -8093,6 +9544,7 @@ export function createFinanceService({
           )
           .orderBy(financeTransactions.id)
           .for("update");
+        await assertCashflowAccountMayBeDeleted(tx, context.principal.userId, before.id);
         await assertAccountMayBeDeleted(tx, context.principal.userId, before.id);
         for (let offset = 0; offset < ownedTransactions.length; offset += 1_000) {
           const transactionIds = ownedTransactions
@@ -8172,9 +9624,11 @@ export function createFinanceService({
       period: FinanceBudgetPacePeriod,
     ): Promise<FinanceBudgetPace> {
       const today = now().toISOString().slice(0, 10);
-      const dates = budgetPaceDates(period, today);
+      const { checkInDay } = await readFinanceRolloverSettings(db, userId);
+      const dates = budgetPaceDates(period, today, financeCheckInDayIndex(checkInDay));
       const months = new Set(dates.map((date) => date.slice(0, 7)));
       const startDate = `${[...months].toSorted()[0] ?? today.slice(0, 7)}-01`;
+      const settled = await settledCardPayments(userId, startDate, today);
       const [budgets, transactions] = await Promise.all([
         db.select().from(financeBudgets).where(eq(financeBudgets.userId, userId)),
         db
@@ -8220,6 +9674,7 @@ export function createFinanceService({
           false,
           reimbursement.excludedByAllocation,
           reimbursement.matchedByCredit,
+          settled.has(item.id),
         );
         if (impact === 0) continue;
         spendingByDate.set(
@@ -8274,6 +9729,7 @@ export function createFinanceService({
       accountIds?: string[],
     ): Promise<FinanceOverview> {
       const month = requestedMonth ?? now().toISOString().slice(0, 7);
+      const settled = await settledCardPayments(userId, `${month}-01`, `${nextMonth(month)}-01`);
       const [accounts, budgets, transactions, monthlyTransactions] = await Promise.all([
         db
           .select()
@@ -8339,6 +9795,7 @@ export function createFinanceService({
             false,
             reimbursement.excludedByAllocation,
             reimbursement.matchedByCredit,
+            settled.has(item.id),
           ),
         0,
       );
@@ -8354,6 +9811,7 @@ export function createFinanceService({
                   true,
                   reimbursement.excludedByAllocation,
                   reimbursement.matchedByCredit,
+                  settled.has(item.id),
                 ),
               )
             : sum,
@@ -8361,7 +9819,7 @@ export function createFinanceService({
       );
       const refunds = scopedTransactions.reduce(
         (sum, item) =>
-          isRefundOrReversal(item)
+          isRefundOrReversal(item) && !isCreditCardPaymentMovement(item, settled.has(item.id))
             ? sum - (reimbursement.matchedByCredit.get(item.id) ?? 0) + item.amount
             : sum,
         0,
@@ -8411,11 +9869,12 @@ export function createFinanceService({
       ]);
       const { accountSemantics, totals } = summarizeFinanceAccounts(
         await serializeAccounts(accounts),
+        financeProviderDuplicateGroups(accounts),
       );
       const matchedCredit = matchedReimbursementCentsByCredit(matches);
       const observedAnnualIncome =
         income
-          .filter((item) => item.direction === "income" && item.category === "INCOME")
+          .filter((item) => item.direction === "income" && isIncomeCategory(item.category))
           .reduce(
             (sum, item) => sum + Math.max(0, item.amount - (matchedCredit.get(item.id) ?? 0)),
             0,
@@ -8608,6 +10067,7 @@ export function createFinanceService({
             .from(financeClassificationDecisions)
             .where(
               and(
+                isNull(financeClassificationDecisions.retractedAt),
                 eq(financeClassificationDecisions.userId, context.principal.userId),
                 eq(financeClassificationDecisions.merchantId, merchant.id),
                 inArray(financeClassificationDecisions.outcome, ["confirmed", "corrected"]),
@@ -8809,7 +10269,12 @@ export function createFinanceService({
               outcome: financeClassificationDecisions.outcome,
             })
             .from(financeClassificationDecisions)
-            .where(eq(financeClassificationDecisions.merchantId, before.merchantId));
+            .where(
+              and(
+                eq(financeClassificationDecisions.merchantId, before.merchantId),
+                isNull(financeClassificationDecisions.retractedAt),
+              ),
+            );
           const evaluation = evaluateMerchantEvidence({
             ...(merchant ? { behavior: merchant.behavior } : {}),
             merchantName: before.merchant,
@@ -9033,6 +10498,29 @@ export function createFinanceService({
       const write = async (tx: FinanceActionWriteExecutor) => {
         await lockReimbursementTopology(tx, context.principal.userId);
         const before = await ownedTransaction(context.principal.userId, id, tx);
+        if (input.date !== undefined) {
+          // A date is ledger evidence: only a manually entered transaction's date
+          // may change, and only against the revision the editor displayed.
+          if (input.expectedTransactionUpdatedAt === undefined)
+            throw new AppError(
+              "invalid_request",
+              "A date change needs the transaction's current revision.",
+            );
+          if (context.principal.actorType === "agent" && input.category !== undefined)
+            throw new AppError(
+              "invalid_request",
+              "Change a transaction's date separately from an agent categorization.",
+            );
+          const [source] = await tx
+            .select({ provider: financeAccounts.provider })
+            .from(financeAccounts)
+            .where(eq(financeAccounts.id, before.accountId))
+            .limit(1);
+          if (source?.provider !== "manual")
+            throw new AppError("invalid_request", "Dates on synced transactions can't be changed.");
+          if (before.updatedAt.toISOString() !== input.expectedTransactionUpdatedAt)
+            throw new AppError("conflict", "The transaction changed; reload it before editing.");
+        }
         if (context.financeReviewedExecution) {
           await requireWorkspaceExecution(tx, context.principal, "finances", now());
           if (
@@ -9111,7 +10599,7 @@ export function createFinanceService({
           .limit(1);
         if (!current) throw new AppError("not_found", "The transaction was not found.");
         if (
-          context.financeReviewedExecution &&
+          (context.financeReviewedExecution || input.date !== undefined) &&
           input.expectedTransactionUpdatedAt !== undefined &&
           current.updatedAt.toISOString() !== input.expectedTransactionUpdatedAt
         )
@@ -9133,12 +10621,19 @@ export function createFinanceService({
             .orderBy(financeCategories.id)
             .for("update");
         }
+        // The request names the date `date`; the column is `transactionDate`.
+        const { date, ...fields } = input;
+        const dateChange =
+          date === undefined || date === current.transactionDate
+            ? null
+            : { after: date, before: current.transactionDate };
         const updated = requireDatabaseRecord(
           (
             await tx
               .update(financeTransactions)
               .set({
-                ...input,
+                ...fields,
+                transactionDate: date,
                 categoryConfidence:
                   input.category === undefined
                     ? undefined
@@ -9201,10 +10696,26 @@ export function createFinanceService({
                 : "finance.transaction_categorized",
             after:
               input.category === undefined
-                ? { changedFields: ["notes"] }
-                : transactionAuditSnapshot(transaction(updated)),
+                ? {
+                    changedFields: [
+                      ...(input.notes === undefined ? [] : ["notes"]),
+                      ...(dateChange ? ["date"] : []),
+                    ],
+                    ...(dateChange ? { date: dateChange.after } : {}),
+                  }
+                : {
+                    ...transactionAuditSnapshot(transaction(updated)),
+                    ...(dateChange ? { date: dateChange.after } : {}),
+                  },
             before:
-              input.category === undefined ? null : transactionAuditSnapshot(transaction(current)),
+              input.category === undefined
+                ? dateChange
+                  ? { date: dateChange.before }
+                  : null
+                : {
+                    ...transactionAuditSnapshot(transaction(current)),
+                    ...(dateChange ? { date: dateChange.before } : {}),
+                  },
             entityId: updated.id,
             entityType: "finance_transaction",
             ...context,
@@ -9259,6 +10770,7 @@ export function createFinanceService({
               });
           }
         }
+        if (dateChange) await refreshCashflowIntelligence(context.principal.userId, tx);
         return enrichTransaction(updated, tx);
       };
       return executor ? write(executor) : db.transaction(write);

@@ -5,6 +5,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
+import { toast } from "sonner";
 import { SidebarProvider } from "@/components/ui/sidebar";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import {
@@ -28,6 +29,7 @@ const mocks = vi.hoisted(() => ({
   listTaskProjects: vi.fn(),
   completeTask: vi.fn(),
   completeReminder: vi.fn(),
+  getMe: vi.fn().mockResolvedValue({ id: "user-a" }),
   getTask: vi.fn(),
   getReminder: vi.fn(),
   listTasks: vi.fn(),
@@ -167,6 +169,7 @@ it("creates tasks with placement and opens reminders from the shared plus", asyn
 });
 
 it("filters inactive sidebar containers and recovers each navigation dependency", async () => {
+  const notice = vi.spyOn(toast, "error");
   mocks.listTaskLists.mockResolvedValueOnce({
     items: [
       { id: "inbox", name: "Inbox", kind: "inbox", availability: "active" },
@@ -208,12 +211,17 @@ it("filters inactive sidebar containers and recovers each navigation dependency"
   mocks.listTaskLists.mockRejectedValueOnce(new Error("Lists offline"));
   mocks.listTaskProjects.mockRejectedValueOnce(new Error("Projects offline"));
   const user = setupSidebar();
-  expect(await screen.findByText("Couldn’t load lists.")).toBeVisible();
-  expect(screen.getByText("Couldn’t load projects.")).toBeVisible();
+  await waitFor(() => {
+    expect(notice).toHaveBeenCalledWith("Couldn’t load lists.", expect.any(Object));
+    expect(notice).toHaveBeenCalledWith("Couldn’t load projects.", expect.any(Object));
+  });
+  expect(screen.queryByText(/Couldn’t load/)).not.toBeInTheDocument();
+  expect(screen.queryByRole("status")).not.toBeInTheDocument();
   await user.click(screen.getByRole("button", { name: "Retry Lists" }));
   await user.click(screen.getByRole("button", { name: "Retry Projects" }));
   expect(mocks.listTaskLists).toHaveBeenCalledTimes(3);
   expect(mocks.listTaskProjects).toHaveBeenCalledTimes(3);
+  notice.mockRestore();
 });
 it("shows exact partial batch failures and never labels them all successful", async () => {
   mocks.completeTask.mockResolvedValue(task.record);
@@ -228,7 +236,7 @@ it("shows exact partial batch failures and never labels them all successful", as
       name: "Complete",
     }),
   );
-  expect(await screen.findByText("1 updated, 1 not changed.")).toBeInTheDocument();
+  expect(await screen.findByText("1 updated, 1 not changed")).toBeInTheDocument();
   expect(screen.getByText(/Call Sam: Couldn’t confirm/)).toBeInTheDocument();
 });
 
@@ -653,7 +661,7 @@ it("renders grouped workspace fallbacks and every contextual empty message", asy
 
   for (const [path, copy] of [
     ["/tasks?view=today", "Nothing is due or reserved for today."],
-    ["/tasks?view=history", "Completed items and archived context will appear here."],
+    ["/tasks?view=history", "Completed and cancelled items will appear here."],
     ["/tasks?view=trash", "Removed items stay here until you restore them."],
     ["/tasks?view=all&q=missing", "Try another filter or search."],
   ] as const) {
@@ -923,4 +931,38 @@ it.each([
   setupLegacy("/tasks?archive=project&project=launch");
   expect(await screen.findByText("Nothing here yet")).toBeVisible();
   expect(mocks.listTasks).toHaveBeenCalledWith(expect.objectContaining({ projectId: "launch" }));
+});
+
+it("completes one listed task through the shared contract with one Sonner toast", async () => {
+  const loading = vi.spyOn(toast, "loading").mockReturnValue("completion");
+  const success = vi.spyOn(toast, "success");
+  mocks.completeTask.mockResolvedValue({ ...task.record, lifecycle: "completed", revision: 3 });
+  const { browser } = setup("/tasks?list=inbox");
+  await browser.click(await screen.findByRole("checkbox", { name: "Complete Plan trip" }));
+  await waitFor(() =>
+    expect(success).toHaveBeenCalledExactlyOnceWith("Task completed.", { id: "completion" }),
+  );
+  expect(loading).toHaveBeenCalledWith("Completing task…");
+  expect(mocks.completeTask).toHaveBeenCalledExactlyOnceWith("t", { expectedRevision: 2 });
+  expect(screen.queryByText(/updated/)).not.toBeInTheDocument();
+  loading.mockRestore();
+  success.mockRestore();
+});
+
+it("names a task deleted elsewhere in the completion toast, not inline", async () => {
+  const error = vi.spyOn(toast, "error");
+  const { ApiClientError } = await import("@personal-os/api-client");
+  mocks.completeTask.mockRejectedValue(
+    new ApiClientError({ status: 404, code: "not_found", message: "Missing" }),
+  );
+  const { browser } = setup();
+  await browser.click(await screen.findByRole("checkbox", { name: "Complete Plan trip" }));
+  await waitFor(() =>
+    expect(error).toHaveBeenCalledWith(
+      "This task is no longer available.",
+      expect.objectContaining({ duration: Number.POSITIVE_INFINITY }),
+    ),
+  );
+  expect(screen.queryByText("This task is no longer available.")).not.toBeInTheDocument();
+  error.mockRestore();
 });

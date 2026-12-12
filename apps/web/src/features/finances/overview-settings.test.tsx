@@ -17,7 +17,15 @@ const configuration = (name = "Everyday checking") =>
     accounts: {
       state: "loaded",
       value: {
-        accounts: [{ id: "00000000-0000-4000-8000-000000000123", name, kind: "cash", balance: 20 }],
+        accounts: [
+          {
+            id: "00000000-0000-4000-8000-000000000123",
+            name,
+            institution: "Fixture Credit Union",
+            kind: "cash",
+            balance: 20,
+          },
+        ],
       },
     },
   }) as unknown as FinanceConfiguration;
@@ -90,8 +98,7 @@ it("opens truthful view selections without a snapshot, retains conflict after re
   await screen.findByText("Latest: Everyday checking");
   expect(update).toHaveBeenCalledTimes(1);
   fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
-  await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
-  fireEvent.click(screen.getByRole("button", { name: "Review unsaved account selections" }));
+  expect(screen.getByRole("dialog")).toBeVisible();
   expect(screen.getByText("Your change: None selected")).toBeVisible();
   fireEvent.click(screen.getByRole("button", { name: "Reapply reviewed change" }));
   await waitFor(() => expect(update).toHaveBeenCalledTimes(2));
@@ -151,7 +158,7 @@ it("discovers another hook's retained attempt without opening view settings firs
   await screen.findByText("Your change: None selected");
   expect(screen.getByRole("link", { name: "Open Finance settings" })).toHaveAttribute(
     "href",
-    "/settings?section=finances",
+    "/settings?page=finances",
   );
   fireEvent.click(screen.getByRole("button", { name: "Refresh latest settings" }));
   await screen.findByText("Latest: Everyday checking");
@@ -215,10 +222,12 @@ it("keeps non-account preference recovery visible without offering an unrelated 
   expect(
     screen.queryByRole("button", { name: "Review unsaved account selections" }),
   ).not.toBeInTheDocument();
-  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  expect(
+    screen.getByRole("dialog", { name: "Workspace preference change has not been confirmed." }),
+  ).toBeVisible();
   expect(screen.getByRole("link", { name: "Open Finance settings" })).toHaveAttribute(
     "href",
-    "/settings?section=finances",
+    "/settings?page=finances",
   );
   expect(screen.getByRole("button", { name: "Refresh latest settings" })).toBeEnabled();
   expect(update).toHaveBeenCalledTimes(1);
@@ -257,7 +266,9 @@ it("replays a non-account cross-hook intent with unavailable account names witho
     expect(screen.getByRole("button", { name: "Reapply reviewed change" })).toBeEnabled(),
   );
   expect(update).toHaveBeenCalledTimes(1);
-  expect(screen.getByRole("button", { name: "Spending account view selections" })).toBeDisabled();
+  expect(
+    screen.queryByRole("button", { name: "Spending account view selections", hidden: true }),
+  ).not.toBeInTheDocument();
   expect(
     screen.queryByRole("button", { name: "Review unsaved account selections" }),
   ).not.toBeInTheDocument();
@@ -294,6 +305,8 @@ it.each([
   fireEvent.click(screen.getByRole("button", { name: "Refresh latest settings" }));
   await screen.findByText("Latest: All eligible accounts (including newly added accounts)");
   expect(screen.getByRole("button", { name: "Reapply reviewed change" })).toBeDisabled();
-  expect(screen.getByRole("button", { name: "Spending account view selections" })).toBeDisabled();
+  expect(
+    screen.queryByRole("button", { name: "Spending account view selections", hidden: true }),
+  ).not.toBeInTheDocument();
   expect(update).toHaveBeenCalledTimes(1);
 });

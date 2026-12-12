@@ -7,9 +7,10 @@ import {
   parseLocalDate,
   type User,
 } from "@personal-os/domain";
-import { type ReactNode, useMemo } from "react";
+import { type ReactNode, useContext, useMemo } from "react";
 import { useSearchParams } from "react-router-dom";
 import { ActionButton as ShadcnButton } from "@/components/action-button";
+import { ExpoWorkspaceContext } from "@/components/expo-workspace";
 import {
   CalendarIcon,
   ChevronLeftIcon,
@@ -30,6 +31,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { WorkspaceHeaderControls } from "@/components/workspace-header-controls";
 import { useMediaQuery } from "@/hooks/use-media-query";
 import {
   useSaveWorkspacePreferences,
@@ -57,7 +59,11 @@ export function CalendarAppBarIdentity({
   const storedView = preferences.data?.preferences.calendarView;
   const defaultView: CalendarView =
     storedView && storedView !== "auto" ? storedView : compactCalendar ? "day" : "week";
-  const view = calendarViewFromSearch(searchParams.get("view"), defaultView);
+  const expo = useContext(ExpoWorkspaceContext);
+  const view =
+    searchParams.get("view") === "agenda" && expo?.owns("/calendar", searchParams.toString())
+      ? "day"
+      : calendarViewFromSearch(searchParams.get("view"), defaultView);
   const includeWeekends = searchParams.has("weekends")
     ? searchParams.get("weekends") !== "0"
     : (preferences.data?.preferences.showWeekends ??
@@ -87,6 +93,14 @@ export function CalendarAppBarIdentity({
       : view === "week"
         ? `${formatLocalDate(start, { month: "short" })} ${start.day}–${start.month === end.month ? "" : `${formatLocalDate(end, { month: "short" })} `}${end.day}`
         : formatLocalDate(anchor, { month: "short", year: "numeric" });
+  // Expo's Calendar names its date or period in its own large title, as on iPhone, so the shell
+  // header keeps only the workspace name instead of repeating it.
+  if (expo?.owns("/calendar", searchParams.toString()))
+    return workspaceSwitcher ? (
+      <div className="calendar-app-bar__identity-cluster">
+        <div className="calendar-workspace-switcher">{workspaceSwitcher}</div>
+      </div>
+    ) : null;
 
   return (
     <div className="calendar-app-bar__identity-cluster">
@@ -119,11 +133,14 @@ export function CalendarAppBarControls({
   onToday,
   user,
   accounts,
+  search,
 }: {
   onToday: () => void;
   user: User;
   accounts: ReactNode;
+  search?: ReactNode;
 }) {
+  const expo = useContext(ExpoWorkspaceContext);
   const saveCalendarView = useSaveWorkspacePreferences("calendar");
   const [searchParams, setSearchParams] = useSearchParams();
   const compactCalendar = useMediaQuery("(max-width: 560px)");
@@ -157,6 +174,10 @@ export function CalendarAppBarControls({
     updateCalendarState({ date: localDateToIso(date), follow: "0" });
   };
   const selectView = (value: string) => {
+    if (value === "agenda" && expo) {
+      updateCalendarState({ view: "agenda", follow: null, weekends: null });
+      return;
+    }
     if (value === "day" || value === "week" || value === "month") {
       updateCalendarState({ view: value });
       saveCalendarView.mutate({ calendarView: value });
@@ -169,77 +190,18 @@ export function CalendarAppBarControls({
     });
     onToday();
   };
-  const ViewIcon = calendarViews.find((option) => option.value === view)?.icon ?? CalendarIcon;
+  if (expo?.owns("/calendar", searchParams.toString()))
+    return (
+      <>
+        {search}
+        <WorkspaceHeaderControls label="Calendar accounts">{accounts}</WorkspaceHeaderControls>
+      </>
+    );
   return (
-    <fieldset className="calendar-app-bar__controls">
-      <legend className="sr-only">Calendar controls</legend>
-      {!saveCalendarView.recovery ? (
-        <MutationFeedback feedback={saveCalendarView.feedback} />
-      ) : null}
-      <WorkspacePreferenceRecovery workspace="calendar" />
-      <div className="calendar-app-bar__control-set">
-        <div className="calendar-app-bar__compact-view">
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <ShadcnButton aria-label={`Calendar view: ${view}`} size="icon" variant="ghost">
-                <ViewIcon aria-hidden="true" />
-              </ShadcnButton>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end">
-              <DropdownMenuRadioGroup value={view} onValueChange={selectView}>
-                {calendarViews.map((option) => (
-                  <DropdownMenuRadioItem
-                    key={option.value}
-                    value={option.value}
-                    disabled={saveCalendarView.isPending || !!saveCalendarView.recovery}
-                  >
-                    <option.icon aria-hidden="true" />
-                    {option.label}
-                  </DropdownMenuRadioItem>
-                ))}
-              </DropdownMenuRadioGroup>
-              {compactPeriodNavigation ? (
-                <>
-                  <DropdownMenuSeparator />
-                  <DropdownMenuGroup>
-                    <DropdownMenuItem onSelect={goToToday}>
-                      <LocationFixedIcon aria-hidden="true" />
-                      Today
-                    </DropdownMenuItem>
-                    <DropdownMenuItem onSelect={() => movePeriod(-1)}>
-                      <ChevronLeftIcon aria-hidden="true" />
-                      Previous {view}
-                    </DropdownMenuItem>
-                    <DropdownMenuItem onSelect={() => movePeriod(1)}>
-                      <ChevronRightIcon aria-hidden="true" />
-                      Next {view}
-                    </DropdownMenuItem>
-                  </DropdownMenuGroup>
-                </>
-              ) : null}
-            </DropdownMenuContent>
-          </DropdownMenu>
-        </div>
-        {accounts}
-        <div className="calendar-app-bar__period-navigation">
-          <ShadcnButton
-            aria-label="Today"
-            aria-pressed={
-              (searchParams.has("follow")
-                ? searchParams.get("follow") !== "0"
-                : (preferences.data?.preferences.autoFollowToday ??
-                  getDefaultWorkspacePreferences("calendar").autoFollowToday)) &&
-              (!requestedAnchor ||
-                requestedAnchor === localDateToIso(localDateAt(new Date(), user.planningTimezone)))
-            }
-            title="Follow today"
-            className="calendar-app-bar__today"
-            onClick={goToToday}
-            size="icon"
-            variant="ghost"
-          >
-            <LocationFixedIcon aria-hidden="true" data-icon="inline-start" />
-          </ShadcnButton>
+    <>
+      <WorkspaceHeaderControls label="Calendar period">
+        <div className="calendar-header-period-arrows">
+          {" "}
           <ShadcnButton
             aria-label={`Previous ${view}`}
             onClick={() => movePeriod(-1)}
@@ -257,8 +219,91 @@ export function CalendarAppBarControls({
             <ChevronRightIcon aria-hidden="true" />
           </ShadcnButton>
         </div>
-      </div>
-    </fieldset>
+      </WorkspaceHeaderControls>
+      {search}
+      <WorkspaceHeaderControls label="Calendar page controls">
+        <fieldset className="calendar-app-bar__controls">
+          <legend className="sr-only">Calendar controls</legend>
+          {!saveCalendarView.recovery ? (
+            <MutationFeedback feedback={saveCalendarView.feedback} />
+          ) : null}
+          <WorkspacePreferenceRecovery workspace="calendar" />
+          <div className="calendar-app-bar__control-set">
+            <WorkspaceHeaderControls label="Calendar title view" placement="title">
+              <span>in</span>
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <ShadcnButton aria-label={`Calendar view: ${view}`} size="sm" variant="ghost">
+                    {view} view
+                  </ShadcnButton>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end">
+                  <DropdownMenuRadioGroup value={view} onValueChange={selectView}>
+                    {calendarViews.map((option) => (
+                      <DropdownMenuRadioItem
+                        key={option.value}
+                        value={option.value}
+                        disabled={saveCalendarView.isPending || !!saveCalendarView.recovery}
+                      >
+                        <option.icon aria-hidden="true" />
+                        {option.label}
+                      </DropdownMenuRadioItem>
+                    ))}
+                    {expo && (
+                      <DropdownMenuRadioItem value="agenda">
+                        <CalendarIcon aria-hidden="true" />
+                        Agenda
+                      </DropdownMenuRadioItem>
+                    )}
+                  </DropdownMenuRadioGroup>
+                  {compactPeriodNavigation ? (
+                    <>
+                      <DropdownMenuSeparator />
+                      <DropdownMenuGroup>
+                        <DropdownMenuItem onSelect={goToToday}>
+                          <LocationFixedIcon aria-hidden="true" />
+                          Today
+                        </DropdownMenuItem>
+                        <DropdownMenuItem onSelect={() => movePeriod(-1)}>
+                          <ChevronLeftIcon aria-hidden="true" />
+                          Previous {view}
+                        </DropdownMenuItem>
+                        <DropdownMenuItem onSelect={() => movePeriod(1)}>
+                          <ChevronRightIcon aria-hidden="true" />
+                          Next {view}
+                        </DropdownMenuItem>
+                      </DropdownMenuGroup>
+                    </>
+                  ) : null}
+                </DropdownMenuContent>
+              </DropdownMenu>
+            </WorkspaceHeaderControls>
+            {accounts}
+            <div className="calendar-app-bar__period-navigation">
+              <ShadcnButton
+                aria-label="Today"
+                aria-pressed={
+                  (searchParams.has("follow")
+                    ? searchParams.get("follow") !== "0"
+                    : (preferences.data?.preferences.autoFollowToday ??
+                      getDefaultWorkspacePreferences("calendar").autoFollowToday)) &&
+                  (!requestedAnchor ||
+                    requestedAnchor ===
+                      localDateToIso(localDateAt(new Date(), user.planningTimezone)))
+                }
+                title="Follow today"
+                className="calendar-app-bar__today"
+                onClick={goToToday}
+                size="icon"
+                variant="ghost"
+              >
+                <LocationFixedIcon aria-hidden="true" data-icon="inline-start" />
+              </ShadcnButton>
+            </div>
+          </div>
+        </fieldset>
+      </WorkspaceHeaderControls>
+    </>
   );
 }
 

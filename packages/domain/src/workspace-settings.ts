@@ -30,11 +30,41 @@ export const financeTransactionGroupPreferenceSchema = z.enum([
   "direction",
   "posting",
 ]);
+/** Whether a budget line's unspent money moves into next month or starts fresh. */
+export const financeRolloverModeSchema = z.enum(["reset", "carry_over"]);
+export type FinanceRolloverMode = z.infer<typeof financeRolloverModeSchema>;
+/** Where unspent money that doesn't carry over goes when a month closes. */
+export const financeRolloverLeftoverSchema = z.enum(["savings", "goal"]);
+/** Which lines give way when a month runs over. Fixed bills and set-asides never do. */
+export const financeRolloverOverrunSchema = z.enum(["lowest_priority_first", "protect_goals"]);
+export const financeCheckInDaySchema = z.enum([
+  "sunday",
+  "monday",
+  "tuesday",
+  "wednesday",
+  "thursday",
+  "friday",
+  "saturday",
+]);
+export type FinanceCheckInDay = z.infer<typeof financeCheckInDaySchema>;
 const ids = z
   .array(z.uuid())
   .max(100)
   .refine((values) => new Set(values).size === values.length, "Choose each item once.");
+/** Up to four Finance categories the glance shows; null follows the largest flexible budgets. */
+export const financeGlanceCategoryIdsPreferenceSchema = z
+  .array(z.uuid())
+  .max(4)
+  .refine((values) => new Set(values).size === values.length, "Choose each item once.");
 const common = { includeArchivedInSearch: z.boolean().default(true) };
+
+/**
+ * Whether Calendar shows dated tasks and reminders beside events until the person chooses
+ * (NOH-190). Cooper decided on Dec 6, 2026 that they show by default, with a one-tap off switch.
+ * This is the default's one source: an account that has not chosen stores nothing, so changing
+ * this constant changes what it sees.
+ */
+export const calendarShowsTasksAndRemindersByDefault = true;
 export const workspacePreferenceSchemas = {
   calendar: z
     .object({
@@ -46,6 +76,7 @@ export const workspacePreferenceSchemas = {
       followSnapSensitivity: z.enum(["precise", "balanced", "generous"]).default("balanced"),
       weekStartsOn: z.enum(["sunday", "monday"]).default("sunday"),
       defaultEventDurationMinutes: z.number().int().min(5).max(1440).default(60),
+      showTasksAndReminders: z.boolean().default(calendarShowsTasksAndRemindersByDefault),
     })
     .strict(),
   tasks: z
@@ -66,6 +97,12 @@ export const workspacePreferenceSchemas = {
       ...common,
       mailConversationLayout: z.enum(["split", "single"]).default("split"),
       mailListDensity: mailListDensityPreferenceSchema.default("comfortable"),
+      swipeLeft: z.enum(["archive", "unread", "snooze", "star", "none"]).default("archive"),
+      swipeRight: z.enum(["archive", "unread", "snooze", "star", "none"]).default("unread"),
+      notifyNewMail: z.boolean().default(false),
+      notifyAgentReply: z.boolean().default(false),
+      decisionTexts: z.boolean().default(false),
+      notifySummary: z.boolean().default(false),
       mailListWidth: mailListWidthPreferenceSchema.default(34),
     })
     .strict(),
@@ -73,11 +110,28 @@ export const workspacePreferenceSchemas = {
     .object({
       ...common,
       financeTransactionView: financeTransactionViewPreferenceSchema.default("table"),
+      financeManualVisibility: z.enum(["auto", "show", "hide"]).default("auto"),
+      financeSpendingView: z.enum(["bubbles", "list", "trends", "rhythm"]).default("list"),
+      financeSpendingGrouping: z.enum(["auto", "buckets", "categories"]).default("auto"),
+      financeSpendingIncludePending: z.boolean().default(true),
+      financeSpendingIncludeUncategorized: z.boolean().default(true),
+      financeSpendingBasis: z.enum(["personal_cost", "full_outflow"]).default("personal_cost"),
+      financeSpendingSubtractRefunds: z.boolean().default(true),
+      financeSpendingPeriod: z.enum(["today", "week", "month", "custom"]).default("week"),
       financeTransactionGroup: financeTransactionGroupPreferenceSchema.default("none"),
       // null follows all eligible accounts; [] is an explicit empty selection.
       spendAccountIds: ids.nullable().default(null),
       cashAccountIds: ids.nullable().default(null),
       investmentAccountIds: ids.nullable().default(null),
+      financeGlanceCategoryIds: financeGlanceCategoryIdsPreferenceSchema.nullable().default(null),
+      financeRolloverFlexible: financeRolloverModeSchema.default("reset"),
+      financeRolloverGoals: financeRolloverModeSchema.default("carry_over"),
+      financeRolloverSetAsides: financeRolloverModeSchema.default("carry_over"),
+      financeRolloverLeftover: financeRolloverLeftoverSchema.default("savings"),
+      // The goal leftover goes to when financeRolloverLeftover is "goal"; savings when it's gone.
+      financeRolloverLeftoverGoalId: z.uuid().nullable().default(null),
+      financeRolloverOverrun: financeRolloverOverrunSchema.default("lowest_priority_first"),
+      financeCheckInDay: financeCheckInDaySchema.default("sunday"),
     })
     .strict(),
 };
@@ -158,7 +212,10 @@ export function resolveWorkspaceSettings<W extends Workspace>(
   const preferences =
     workspace === "tasks" && Array.isArray(row?.taskRowDetails)
       ? { ...row, taskRowDetails: [...new Set(row.taskRowDetails)] }
-      : row;
+      : workspace === "calendar" && row?.showTasksAndReminders === null
+        ? // Not chosen yet: the product default applies.
+          { ...row, showTasksAndReminders: undefined }
+        : row;
   return {
     workspace,
     revision: row?.revision ?? 0,

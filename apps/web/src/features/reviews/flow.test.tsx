@@ -1,9 +1,9 @@
-import { expectQueryToast, watchQueryFeedback } from "../../../test-support/query-feedback";
+import { renderWithFeedback as render } from "@/test-utils/feedback";
 // @vitest-environment jsdom
 import "@testing-library/jest-dom/vitest";
 import type { AgentAccessDomain } from "@personal-os/domain";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, render, screen, waitFor } from "@testing-library/react";
+import { act, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, useLocation } from "react-router-dom";
 import { loadReviewSession, ReviewFlowHost } from "./flow.js";
@@ -46,7 +46,7 @@ function setup(path = "/calendar?review=open", workspace: AgentAccessDomain = "c
   render(
     <QueryClientProvider client={client}>
       <MemoryRouter initialEntries={[path]}>
-        <ReviewFlowHost workspace={workspace} />
+        <ReviewFlowHost userId="review-owner" workspace={workspace} />
         <Location />
       </MemoryRouter>
     </QueryClientProvider>,
@@ -126,9 +126,7 @@ it("reopens an answered Finance context link read-only after it leaves outstandi
     },
   });
   setup(`/finances?review=finance-contextual:${id}`, "finances");
-  expect(
-    await screen.findByText("Context saved. The financial review remains open."),
-  ).toBeVisible();
+  expect(await screen.findByText("Answered · financial review open")).toBeVisible();
   expect(mocks.getFinanceContextualQuestion).toHaveBeenCalledWith(id);
   expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
   expect(screen.queryByText("Protect travel time")).not.toBeInTheDocument();
@@ -185,7 +183,7 @@ it.each([
   render(
     <QueryClientProvider client={new QueryClient()}>
       <MemoryRouter initialEntries={[`/finances/transactions?pending=pending&review=${review}`]}>
-        <ReviewFlowHost workspace="finances" />
+        <ReviewFlowHost userId="review-owner" workspace="finances" />
       </MemoryRouter>
     </QueryClientProvider>,
   );
@@ -330,7 +328,7 @@ it("does not expose a partial first page as a complete session when the next pag
     return { items: [first], nextCursor: "next", unavailableDomains: [] };
   });
   setup();
-  await expectQueryToast("Couldn’t load your review session.");
+  expect(await screen.findByText("Couldn’t load your review session.")).toBeVisible();
   expect(screen.queryByText("Protect travel time")).not.toBeInTheDocument();
 });
 
@@ -374,5 +372,38 @@ it.each([
   expect(client.getQueryState(["me"])?.isInvalidated).toBe(false);
 });
 
-beforeEach(watchQueryFeedback);
-afterEach(() => vi.restoreAllMocks());
+it("keeps the active review available during an unrelated save and locks its navigation during its own write", async () => {
+  const client = setup();
+  const accountSave = Promise.withResolvers<void>();
+  const answer = Promise.withResolvers<void>();
+  const accountWrite = client
+    .getMutationCache()
+    .build(client, { mutationKey: ["budget-settings"], mutationFn: () => accountSave.promise })
+    .execute(undefined);
+  mocks.updateAttentionItem.mockImplementation(async () => {
+    await answer.promise;
+    pending = [second];
+    return {};
+  });
+  try {
+    const resolve = await screen.findByRole("button", { name: "Mark resolved" });
+    expect(screen.getByRole("button", { name: "Later" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Close" })).toBeVisible();
+    await userEvent.click(resolve);
+    await waitFor(() => expect(screen.getByRole("button", { name: "Later" })).toBeDisabled());
+    expect(screen.getByRole("button", { name: "Check status" })).toBeDisabled();
+    expect(screen.queryByRole("button", { name: "Close" })).toBeNull();
+    await userEvent.keyboard("{Escape}");
+    expect(screen.getByRole("dialog")).toBeVisible();
+    answer.resolve();
+    await screen.findByText("Confirm meeting time");
+    expect(screen.getByRole("button", { name: "Later" })).toBeEnabled();
+    await userEvent.click(screen.getByRole("button", { name: "Close" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(client.isMutating()).toBe(1);
+  } finally {
+    answer.resolve();
+    accountSave.resolve();
+    await act(() => accountWrite);
+  }
+});

@@ -7,6 +7,10 @@ export const WorkspaceSecondarySlotContext = createContext<HTMLElement | null | 
 
 export const WorkspaceHeaderSlotContext = createContext<
   | {
+      workspaceTarget: HTMLElement | null;
+      setWorkspaceTarget: Dispatch<SetStateAction<HTMLDivElement | null>>;
+      titleTarget: HTMLElement | null;
+      setTitleTarget: Dispatch<SetStateAction<HTMLDivElement | null>>;
       target: HTMLElement | null;
       leadingTarget: HTMLElement | null;
       setLeadingTarget: Dispatch<SetStateAction<HTMLDivElement | null>>;
@@ -20,20 +24,28 @@ export const WorkspaceHeaderSlotContext = createContext<
  * page workspaces use the shell/document scroller. Spatial axes stay inline.
  */
 export function WorkspaceLayout({
+  banner,
   children,
   primaryNavigation,
   contentMode = "page",
 }: {
   contentMode?: "page" | "panes";
+  banner?: ReactNode;
   children: ReactNode;
   primaryNavigation: ReactNode;
 }) {
   const [secondarySlot, setSecondarySlot] = useState<HTMLDivElement | null>(null);
   const [leadingSlot, setLeadingSlot] = useState<HTMLDivElement | null>(null);
+  const [workspaceSlot, setWorkspaceSlot] = useState<HTMLDivElement | null>(null);
+  const [titleSlot, setTitleSlot] = useState<HTMLDivElement | null>(null);
   const [headerSlot, setHeaderSlot] = useState<HTMLDivElement | null>(null);
   return (
     <WorkspaceHeaderSlotContext.Provider
       value={{
+        workspaceTarget: workspaceSlot,
+        setWorkspaceTarget: setWorkspaceSlot,
+        titleTarget: titleSlot,
+        setTitleTarget: setTitleSlot,
         target: headerSlot,
         setTarget: setHeaderSlot,
         leadingTarget: leadingSlot,
@@ -43,6 +55,7 @@ export function WorkspaceLayout({
       <WorkspaceSecondarySlotContext.Provider value={secondarySlot}>
         <div className="workspace" data-content-mode={contentMode}>
           <div className="workspace-chrome">
+            {banner}
             {primaryNavigation}
             <div
               className="workspace-secondary-slot"

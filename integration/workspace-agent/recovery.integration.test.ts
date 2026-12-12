@@ -1,9 +1,13 @@
+import { randomUUID } from "node:crypto";
 import {
   auditEvents,
+  automationHostPromptIssues,
   financeAnswerContinuations,
   workspaceMaintenanceRuns,
 } from "@personal-os/database";
+import type { FinanceHostInstructionDelivery } from "@personal-os/domain";
 import { eq, sql } from "drizzle-orm";
+import { FINANCE_AUTOMATION_PROMPT_VERSION as currentPromptVersion } from "../../apps/api/src/finance/automation-prompts.js";
 import { createMcpWorkspaceFixture, type WorkspaceFixture } from "./fixture.js";
 
 describe("connection-bound host controls", () => {
@@ -13,6 +17,83 @@ describe("connection-bound host controls", () => {
   }, 120_000);
   afterAll(async () => {
     await f?.close();
+  });
+  it("creates and observes scheduled-only Claude through authenticated MCP and HTTP", async () => {
+    await f.setBypass(true);
+    const a = await f.connectAgent([
+      "finances:read",
+      "finances:write",
+      "finances:execute",
+      "finances:maintain",
+    ]);
+    const [connection] = await a.api.listAutomationHostConnections();
+    if (!connection) throw new Error("Missing authorized connection");
+    const created = await a.client.callTool({
+      name: "create_automation_host_schedule",
+      arguments: {
+        label: "Twice daily Claude",
+        hostSurface: "claude_code_routine",
+        tenantAuthorizationConnectionId: connection.id,
+        requestedScopes: ["finances:maintain"],
+        trigger: {
+          type: "scheduled",
+          localTimes: ["08:00", "20:00"],
+          timeZone: "America/New_York",
+        },
+      },
+    });
+    expect(created.isError, JSON.stringify(created)).not.toBe(true);
+    const { result } = created.structuredContent as { result: { schedule: { id: string } } };
+    const bound = await a.api.bindAutomationHostSchedule(result.schedule.id, {
+      hostSurface: "claude_code_routine",
+      hostAutomationId: "native-scheduled-routine",
+      expectedState: "setup_pending",
+      expectedVersion: 1,
+    });
+    expect(bound.schedule.nextExpectedAt).not.toBeNull();
+    expect(bound.prompt?.latestIssued?.text).toContain("load_finance_host_instructions");
+    const loaded = await a.client.callTool({
+      name: "load_finance_host_instructions",
+      arguments: { scheduleId: result.schedule.id, operationId: randomUUID() },
+    });
+    expect(loaded.isError, JSON.stringify(loaded)).not.toBe(true);
+    const instructions = (loaded.structuredContent as { result: FinanceHostInstructionDelivery })
+      .result;
+    expect(instructions.scheduleId).toBe(result.schedule.id);
+    expect(instructions.scheduleVersion).toBe(bound.schedule.version);
+    expect(instructions.acknowledgedAt).toBeNull();
+    expect(instructions.text).toContain("No API trigger or trigger bearer is required");
+    expect(instructions.text).toContain("begin_finance_conversation_turn");
+    const adopted = await a.client.callTool({
+      name: "acknowledge_finance_host_instructions",
+      arguments: {
+        scheduleId: result.schedule.id,
+        receiptId: instructions.receiptId,
+        instructionVersion: instructions.instructionVersion,
+      },
+    });
+    expect(adopted.isError, JSON.stringify(adopted)).not.toBe(true);
+    expect(adopted.structuredContent).toMatchObject({
+      result: { receiptId: instructions.receiptId, acknowledgedAt: expect.any(String) },
+    });
+
+    const observation = await a.client.callTool({
+      name: "observe_finance_host_schedule",
+      arguments: {
+        scheduleId: result.schedule.id,
+        observation: {
+          hostSurface: "claude_code_routine",
+          expectedState: "active",
+          expectedVersion: 2,
+          observedState: "active",
+          observedAt: "2026-10-11T15:00:00Z",
+        },
+      },
+    });
+    expect(observation.isError, JSON.stringify(observation)).not.toBe(true);
+    expect(observation.structuredContent).toMatchObject({
+      result: { schedule: { state: "active", version: 3 }, health: { state: "expected" } },
+    });
   });
   it("manages only the caller's existing host connection", async () => {
     await f.setBypass(true);
@@ -81,7 +162,25 @@ describe("connection-bound host controls", () => {
     const scheduleAudit = await f.db.query.auditEvents.findMany({
       where: eq(auditEvents.entityId, created.schedule.id),
     });
-    expect(scheduleAudit).toHaveLength(3);
+    const lifecycleAudit = scheduleAudit.filter((event) =>
+      ["finance.host_schedule.created", "finance.host_schedule.changed"].includes(event.action),
+    );
+    expect(lifecycleAudit).toHaveLength(3);
+    const promptAudit = scheduleAudit.filter(
+      (event) => event.action === "finance.host_prompt.issued",
+    );
+    expect(promptAudit).toEqual([
+      expect.objectContaining({
+        userId: f.owner.id,
+        actorType: "agent",
+        actorId: a.credential.id,
+        entityType: "automation_host_schedule",
+        entityId: created.schedule.id,
+        before: null,
+        after: { templateVersion: currentPromptVersion, scheduleVersionAtIssue: 1 },
+      }),
+    ]);
+    expect(scheduleAudit).toHaveLength(lifecycleAudit.length + promptAudit.length);
     expect(
       scheduleAudit.every(
         (event) => event.actorType === "agent" && event.actorId === a.credential.id,
@@ -273,5 +372,109 @@ describe("connection-bound host controls", () => {
       expectedState: "active",
     });
     expect(revoked).toMatchObject({ schedule: { state: "revoked" } });
+  });
+  it("reads and issues exact host prompts through the original authenticated MCP connection", async () => {
+    await f.setBypass(true);
+    const scopes = [
+      "finances:read",
+      "finances:maintain",
+      "finances:write",
+      "finances:execute",
+    ] as const;
+    const a = await f.connectAgent([...scopes]);
+    const b = await f.connectAgent([...scopes]);
+    const [connection] = await a.api.listAutomationHostConnections();
+    if (!connection) throw new Error("Original host connection fixture missing");
+    const created = await a.api.createAutomationHostSchedule({
+      tenantAuthorizationConnectionId: connection.id,
+      label: "Prompt adapter fixture",
+      requestedScopes: ["finances:maintain"],
+      hostSurface: "codex_desktop",
+      trigger: {
+        type: "recurring",
+        recurrence: { type: "interval", everyMinutes: 60, timeZone: "America/New_York" },
+      },
+    });
+    const scheduleId = created.schedule.id;
+    const original = created.prompt?.latestIssued;
+    expect(original).toBeDefined();
+    const exact = await a.client.callTool({
+      name: "get_finance_host_prompt",
+      arguments: { scheduleId, templateVersion: currentPromptVersion },
+    });
+    expect(exact.isError, JSON.stringify(exact)).not.toBe(true);
+    expect(exact.structuredContent).toMatchObject({ result: original });
+    const history = await a.client.callTool({
+      name: "get_finance_host_prompt_history",
+      arguments: { scheduleId, limit: 1 },
+    });
+    expect(history.structuredContent).toMatchObject({
+      result: {
+        issues: [original],
+        nextCursor: null,
+        currentTemplateVersion: currentPromptVersion,
+      },
+    });
+    const empty = await a.client.callTool({
+      name: "get_finance_host_prompt_history",
+      arguments: { scheduleId, beforeVersion: currentPromptVersion, limit: 1 },
+    });
+    expect(empty.structuredContent).toMatchObject({ result: { issues: [], nextCursor: null } });
+    for (const name of [
+      "get_finance_host_prompt",
+      "get_finance_host_prompt_history",
+      "issue_finance_host_prompt",
+    ]) {
+      const alien = await b.client.callTool({
+        name,
+        arguments: {
+          scheduleId,
+          ...(name === "get_finance_host_prompt_history"
+            ? {}
+            : { templateVersion: currentPromptVersion }),
+          ...(name === "issue_finance_host_prompt" ? { expectedScheduleVersion: 1 } : {}),
+        },
+      });
+      expect(alien.isError).toBe(true);
+      expect(alien.structuredContent).toMatchObject({ error: { code: "forbidden" } });
+    }
+    // Simulate a pre-expansion registry without fabricated issued history, then exercise first issuance.
+    await f.db
+      .delete(automationHostPromptIssues)
+      .where(eq(automationHostPromptIssues.scheduleId, scheduleId));
+    await f.setBypass(false);
+    const denied = await a.client.callTool({
+      name: "issue_finance_host_prompt",
+      arguments: { scheduleId, templateVersion: currentPromptVersion, expectedScheduleVersion: 1 },
+    });
+    expect(denied.isError).toBe(true);
+    expect(denied.structuredContent).toMatchObject({ error: { code: "forbidden" } });
+    await f.setBypass(true);
+    const issued = await a.client.callTool({
+      name: "issue_finance_host_prompt",
+      arguments: { scheduleId, templateVersion: currentPromptVersion, expectedScheduleVersion: 1 },
+    });
+    expect(issued.isError, JSON.stringify(issued)).not.toBe(true);
+    expect(issued.structuredContent).toMatchObject({
+      result: {
+        scheduleId,
+        templateVersion: currentPromptVersion,
+        scheduleVersionAtIssue: 1,
+        text: original?.text,
+      },
+    });
+    const replay = await a.client.callTool({
+      name: "issue_finance_host_prompt",
+      arguments: { scheduleId, templateVersion: currentPromptVersion, expectedScheduleVersion: 1 },
+    });
+    expect((replay.structuredContent as { result: unknown }).result).toEqual(
+      (issued.structuredContent as { result: unknown }).result,
+    );
+    const readonly = await f.connectAgent([...scopes], { readOnly: true });
+    const discovered = await readonly.client.listTools();
+    expect(discovered.tools.map((tool) => tool.name)).toEqual(
+      expect.arrayContaining(["get_finance_host_prompt", "get_finance_host_prompt_history"]),
+    );
+    expect(discovered.tools.map((tool) => tool.name)).not.toContain("issue_finance_host_prompt");
   });
 });

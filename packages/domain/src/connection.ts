@@ -27,6 +27,7 @@ export const connectorSubscriptionKindSchema = z.enum([
   "google_calendar_list",
   "google_calendar_events",
   "icloud_mail_idle",
+  "imap_mail_idle",
 ]);
 export type ConnectorSubscriptionKind = z.infer<typeof connectorSubscriptionKindSchema>;
 
@@ -98,3 +99,10 @@ export const connectorCapabilitySyncSchema = z.object({
 });
 export type ConnectorCapabilitySync = z.infer<typeof connectorCapabilitySyncSchema>;
 export type ConnectorCapabilities = Partial<Record<"calendar" | "mail", ConnectorCapabilitySync>>;
+
+export const connectorSyncResultSchema = z.object({
+  changed: z.number().int().nonnegative(),
+  pending: z.boolean().default(false),
+  nextSyncAt: isoDateTimeSchema.nullable().default(null),
+});
+export type ConnectorSyncResult = z.infer<typeof connectorSyncResultSchema>;

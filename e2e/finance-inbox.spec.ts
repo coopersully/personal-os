@@ -1,18 +1,18 @@
 import { expect, test } from "@playwright/test";
 import { qaFixtureAccounts } from "../apps/api/src/qa-fixtures.js";
 
-const demoAccount = qaFixtureAccounts.find((account) => account.key === "demo-full");
-if (!demoAccount) throw new Error("The demo-full QA fixture is required.");
+const standardAccount = qaFixtureAccounts.find((account) => account.key === "qa-loaded");
+if (!standardAccount) throw new Error("The loaded QA fixture is required.");
 
 test("Finance outstanding items open with context and retain notes for maintenance", async ({
   page,
   isMobile,
 }, testInfo) => {
   await page.goto("/login");
-  await page.getByLabel("Email").fill(demoAccount.email);
-  await page.getByLabel("Password", { exact: true }).fill(demoAccount.password);
+  await page.getByLabel("Email").fill(standardAccount.email);
+  await page.getByLabel("Password", { exact: true }).fill(standardAccount.password);
   await page.getByRole("button", { name: "Log in" }).click();
-  await expect(page.getByRole("heading", { name: "Your commitments" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "up next" })).toBeVisible();
 
   const transactionId = "33333333-3333-4333-8333-333333333333";
   const caseId = "44444444-4444-4444-8444-444444444444";
@@ -140,9 +140,7 @@ test("Finance outstanding items open with context and retain notes for maintenan
     true,
   );
   await dialog.getByRole("button", { name: "Save answer" }).click();
-  await expect(
-    dialog.getByText("Note saved · awaiting maintenance", { exact: true }),
-  ).toBeVisible();
+  await expect(dialog.getByText("Note awaiting maintenance", { exact: true })).toBeVisible();
   await expect(
     dialog.getByText("Your update was checked. This item still needs review."),
   ).toBeVisible();
@@ -159,9 +157,7 @@ test("Finance outstanding items open with context and retain notes for maintenan
   await expect(page).not.toHaveURL(/review=/);
   await page.reload();
   await openReview.click();
-  await expect(
-    dialog.getByText("Note saved · awaiting maintenance", { exact: true }),
-  ).toBeVisible();
+  await expect(dialog.getByText("Note awaiting maintenance", { exact: true })).toBeVisible();
   await expect(
     dialog.getByText("Weekly transfer to my investment account", { exact: true }),
   ).toBeVisible();

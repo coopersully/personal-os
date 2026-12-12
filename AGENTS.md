@@ -7,8 +7,13 @@ personal agent skills and routine definitions. Keep changes small, explicit, and
 
 ## Product Spelling
 
-- The internal repository, package, and infrastructure name is `personal-os`.
+- The internal application name is `Personal OS`. Use `personal-os` for repository, package,
+  infrastructure and machine identifiers, `PersonalOs` / `personalOs` in code, and `PERSONAL_OS`
+  for constants and environment variables.
 - The user-facing product name is `nohmi`, always lowercase, including at the start of a sentence.
+- This applies to signed-in screens, accessibility labels, notifications, exports, native/PWA
+  display names and agent-facing copy. Follow `docs/product/naming.md` and the CS-15 Product
+  identity section in `docs/engineering/code-standards.md` when implementing or reviewing names.
 - Do not introduce former product names in paths, prose, protocol identifiers, examples, fixtures,
   or agent guidance. The target contains none; remaining current runtime identifiers require an
   explicit hard-cutover migration rather than new compatibility aliases.
@@ -25,13 +30,55 @@ personal agent skills and routine definitions. Keep changes small, explicit, and
 - When a product conversation settles a durable decision, update the nearest canonical document in
   the same documentation change and keep target scope separate from implementation claims.
 
+## Product Design
+
+- Every workspace and feature should feel inevitable. Before proposing or reviewing what a
+  feature does, read `docs/design/principles.md` (and `docs/design/brand-kit.md` for anything
+  about how nohmi looks or sounds): benchmark the best apps in the category, keep
+  what they do well, denoise the person's life, and make each decision a yes or no.
+- Use the `nohmi-feature-design` skill to design a workspace or feature and `nohmi-brainstorm`
+  to explore ideas with Cooper.
+- Domain skills carry the product intent for specific areas: `nohmi-agent-chat` (agent chat,
+  per-workspace channels, automations, async replies), `nohmi-memory`, and `nohmi-rituals`
+  (rituals and Today).
+
+## Merge authority
+
+Cooper grants standing authority to the assigned nohmi oversight outcome owner to carry assigned
+work and its necessary bounded prerequisites through review, verification and normal protected
+merge. Record that source and scope once; do not request separate per-PR or prerequisite merge
+permission. Review your own work and delegated implementation before accepting it. Self-review
+never substitutes for applicable independent review, eligible approvals or live branch protections.
+
+Honor a read-only, plan-only, draft-only or no-merge instruction, later pause/revocation, and genuine
+scope limits. Ordinary contribution owners outside an oversight assignment still need explicit merge
+intent such as “get this merged” or “ship it”; preserve an existing grant without asking again.
+Assigned workers never merge; their outcome orchestrator owns acceptance and merge. The automation
+head never merges. No bypass or deferred auto-merge.
+
+Choose reasonable scope-consistent defaults and continue authorized work without routine
+clarification. Ask only when indispensable information cannot be obtained from context or an
+explicit platform approval is required; identify the specific missing fact or approval. A necessary
+bounded prerequisite is part of the assigned outcome, not a reason to ask for merge permission again.
+
 ## Linear Routing
 
-- This repository belongs exclusively to the `Nohmi` Project in the Cooper Sullivan Linear workspace.
+- All skills and installed nohmi role/context wrappers follow the canonical lifecycle in
+  `docs/engineering/work-context.md`; it covers implementation, documentation, prerequisite repair
+  and review fixes. Helper invocation does not exempt assigned durable work.
+- Implementation and durable repository changes MUST be tracked in Linear from intake through
+  completion. Match/create the direct Nohmi issue before implementation when possible; reconcile
+  already-started work immediately. Update material scope, progress, blockers, PR links and final
+  acceptance without repetitive status comments. This standing instruction authorizes bounded
+  in-project tracking for assigned work; it does not authorize unrelated taxonomy or assignment changes.
+  Pure discussion/read-only review needs no new issue unless it yields assigned follow-up work.
+  If Linear is unavailable or ambiguous, preserve work and report the tracking gap; no merge until
+  traceability is restored. Do not silently skip tracking.
+- This repository belongs exclusively to the `Nohmi` Project in the dedicated `nohmi` Linear workspace (`https://linear.app/nohmi`), team `NOH`. Select and verify the workspace before resolving the project.
 - Any Linear issue created from this repository, its branches, commits, pull requests, docs, or task history must be created directly in the live `Nohmi` Project. Repository-derived updates may target only issues already assigned to that Project.
 - Never route repository work to `Cooper Sullivan Games`, `Notepad++ for Mac`, `Portfolio`, `Upper Thought`, another Project, or no Project.
 - Resolve the unique live `Nohmi` Project identifier before every write. If it is missing or ambiguous, fail closed: make no Linear mutation and report the configuration gap.
-- Do not use Linear's `{TEAM}-NEW` GitHub magic-word flow from this repository because the shared team key does not encode product identity. Create and validate the Nohmi issue first, then link only that existing issue ID in a branch or pull request.
+- Do not use Linear's `{TEAM}-NEW` GitHub magic-word flow from this repository because the team key alone does not guarantee project placement. Create and validate the Nohmi issue first, then link only that existing issue ID in a branch or pull request.
 - Before opening or materially refining a pull request, use the repository `create-pr` workflow. Resolve or create the direct Nohmi issue before PR creation, include the required Work map in the PR body, then add the resulting PR as a structured link on every direct Linear issue.
 - An open PR keeps its direct issues `In Progress` unless live Linear metadata exposes a compatible review status. The PR title, body, branch, Linear links, status, and audit record must agree before handoff.
 - Workspace-wide read-only portfolio questions are allowed, but repository-scoped skills and automations must filter their issue results to the `Nohmi` Project.
@@ -42,12 +89,13 @@ personal agent skills and routine definitions. Keep changes small, explicit, and
   maps and assigns work; orchestrators own acceptance and merging; implementation workers own
   every code change, fix, test, and conflict resolution.
 - Keep the head and outcome orchestrators in persistent tasks; use implementation and independent
-  read-only review subagents by default, with explicit worktree isolation for writable work.
-  Standalone workers are exceptions for independent scheduling, user collaboration, or host needs.
+  read-only review subagents, with one dedicated implementation chat per direct issue and explicit
+  worktree isolation for writable work.
+  Scoped subagents assist the issue owner; new user-owned chats still require explicit creation authority.
 - A head or orchestrator never implements, and a worker never merges or enables auto-merge.
   These boundaries remain in force when invoking another skill, including `ship-it`.
 - Only an assigned orchestrator with user-authorized merge scope may merge after all documented
-  gates pass, including current CodeRabbit coverage and zero unresolved review threads.
+  gates pass, including current independent deep-review acceptance and zero unresolved review threads.
 - Ordinary contribution tasks retain their existing workflows unless assigned a network role.
 
 ## Codex Local Environment
@@ -70,7 +118,15 @@ personal agent skills and routine definitions. Keep changes small, explicit, and
 
 ## Validation
 
-Run the deterministic verification action before opening a pull request:
+Apply `docs/engineering/acceptance-contract.md` and `docs/engineering/code-standards.md` to new
+and materially changed behavior. Record evidence for applicable requirements; migration exceptions
+require explicit approval, bounded scope, an owner and an exit condition. These documents define
+policy, not proof that all gates are already automated. Preserve existing role and merge boundaries.
+
+Use `docs/engineering/development-handbook.md` to select the next required step and reuse valid
+evidence. Run policy-complete verification on the frozen candidate after review convergence and before
+merge; only the Git-verified prose exception in `delivery-verification.md` may omit full stages.
+Draft publication and early review use focused checks. The complete local command remains:
 
 ```bash
 pnpm verify
@@ -86,20 +142,13 @@ This includes repository mirror checks, lint, type checking, coverage enforcemen
   success, or failure message. `role="status"` and asynchronous native completion do not exempt it.
 - For an asynchronous action, update one Sonner toast from loading to the confirmed outcome.
   OS acceptance is not proof that a notification banner appeared; say exactly what is confirmed.
+- Cooper's explicit native pull-to-refresh exception: use the standard refreshing spinner and
+  one Sonner error on failure, with no loading or success toast. Keep explicit refresh commands
+  and other discrete actions on the normal Sonner lifecycle.
 - Successful background autosaves stay silent. Actual permission/configuration state and field
   correction/retry controls may remain beside settings; they do not replace Sonner error feedback.
 - Regression tests must assert Sonner delivery AND the absence of inline action-result copy.
   Follow `docs/design/feedback.md`; this rule takes precedence over generic inline-alert guidance.
-
-## Frontend Feedback Placement
-
-- NEVER insert alerts, error banners, loading/status rows, or diagnostic cards into a bento grid,
-  top navigation, workspace rail, or sidebar. A different element or warning button is no exception.
-- Essential account/page reads failing, even with cached data, use one shared blocking error screen
-  and recovery action. Optional refresh failures use deduplicated Sonner; loading keeps allocated
-  component geometry or uses a shared page loading boundary. Bento children are product cards only.
-- Test cached outages and recovery, and assert the absence of feedback items in those surfaces.
-  Follow `docs/design/feedback.md`; these rules override generic contextual Alert guidance.
 
 ## Frontend Icons
 

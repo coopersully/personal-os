@@ -1,152 +1,160 @@
-import { Link } from "react-router-dom";
 import { Button } from "../../components/ui/button.js";
-import { Card, CardContent, CardHeader, CardTitle } from "../../components/ui/card.js";
-import { Separator } from "../../components/ui/separator.js";
-import { WorkspaceIcon, workspaceIdentities } from "../../components/workspace-identity.js";
-import { PublicSiteLayout, publicContainer } from "./layout.js";
+import { AskDemo } from "./ask-demo.js";
+import { DeviceFrame, DeviceScreen } from "./device-screen.js";
+import { PublicSiteLayout } from "./layout.js";
+import { ProductPreviews } from "./product-previews.js";
 
-const workspaces = [
+const steps = [
   {
-    id: "mail",
-    headline: "One inbox for all your accounts.",
-    description:
-      "Read and reply across accounts. Your agent can organize messages, draft replies, and flag conversations that need you.",
-    connection:
-      "Turn messages into tasks and events. Use receipts to explain transactions in Finances, with links back to the email.",
+    title: "Connect once.",
+    body: "Bring in your mail, calendars and accounts. Each workspace has its own short setup.",
   },
   {
-    id: "tasks",
-    headline: "Plan around the time you have.",
-    description:
-      "Capture commitments and break projects into next steps. Your agent helps estimate and prioritize the work around your goals and energy.",
-    connection:
-      "Use Calendar to find time for tasks and adjust the plan when your schedule changes.",
+    title: "Agents do the upkeep.",
+    body: "An agent you choose sorts, files and plans, then shows you what it did.",
   },
   {
-    id: "calendar",
-    headline: "Work and personal schedules together.",
-    description:
-      "See events once and protect your availability across calendars. Your agent can identify conflicts and leave time for focused work, travel, and breaks.",
-    connection:
-      "Plan with invitations from Mail and priorities from Tasks, respecting your working hours and existing commitments.",
+    title: "You answer yes or no.",
+    body: "When something needs you, it arrives as one question with the recommended answer first.",
   },
-  {
-    id: "finances",
-    headline: "Accounts, spending, and a budget.",
-    description:
-      "Your agent categorizes transactions and proposes a budget based on your income, obligations, and goals. Get guidance grounded in financial planning and bookkeeping.",
-    connection:
-      "With your permission, check receipts in Mail to resolve unclear charges. Track your budget and get optional texts when something needs attention.",
-  },
-] as const;
+];
 
 export function ProductLanding() {
   return (
     <PublicSiteLayout contentId="product-content">
-      <main id="product-content" tabIndex={-1} className={publicContainer}>
-        <section className="flex max-w-3xl flex-col items-start gap-6 py-12 sm:py-16">
-          <h1 className="text-5xl font-medium tracking-tight sm:text-7xl">
-            Mail, tasks, calendar, and money.
-          </h1>
-          <p className="max-w-2xl text-xl leading-relaxed text-muted-foreground">
-            Manage them in nohmi, with help from agents you choose.
-          </p>
-          <div className="flex flex-wrap items-center gap-4">
-            <Button asChild size="lg">
-              <Link to="/signup">Sign up</Link>
-            </Button>
-            <Button asChild size="lg" variant="secondary">
-              <a href="/about/">About nohmi</a>
-            </Button>
+      <main id="product-content" tabIndex={-1} className="public-landing">
+        <section className="site-hero" aria-labelledby="product-heading">
+          <h1 id="product-heading">a little less to keep in your head.</h1>
+          <p>Mail, tasks, calendar and money in one place. Agents do the upkeep.</p>
+          <Button asChild size="lg">
+            <a href="/signup">use invite code</a>
+          </Button>
+          <div className="site-tile site-stage">
+            <DeviceScreen
+              workspace="finances"
+              device="tablet"
+              alt=""
+              eager
+              className="site-stage__tablet"
+            />
+            <DeviceScreen
+              workspace="mail"
+              device="laptop"
+              alt="The Mail workspace on a laptop, with Finances on a tablet and Tasks on a phone."
+              eager
+              priority
+              className="site-stage__laptop"
+            />
+            <DeviceScreen
+              workspace="tasks"
+              device="phone"
+              alt=""
+              eager
+              className="site-stage__phone"
+            />
           </div>
-          <p className="text-sm text-muted-foreground">
-            Have an invitation code? Enter it when signing up.
-          </p>
         </section>
-        <section
-          aria-labelledby="workspaces-heading"
-          className="flex flex-col gap-6 pb-12 sm:pb-16"
-        >
-          <h2 id="workspaces-heading" className="text-3xl font-medium tracking-tight">
-            Four connected workspaces.
+
+        <section className="site-tile site-split" aria-labelledby="ask-heading">
+          <div className="site-split__copy">
+            <p className="site-label">the ask · example</p>
+            <h2 id="ask-heading">One question at a time.</h2>
+            <p>Every ask is a yes or no, with the answer nohmi would pick listed first.</p>
+          </div>
+          <div className="site-split__object">
+            <DeviceFrame device="phone" live>
+              <div className="device-screen__capture">
+                <AskDemo />
+              </div>
+            </DeviceFrame>
+          </div>
+        </section>
+
+        <section className="site-tile site-tile--ink site-split" aria-labelledby="glance-heading">
+          <div className="site-split__object">
+            <DeviceFrame device="phone">
+              <div
+                className="device-screen__capture lock-glance"
+                role="img"
+                aria-label="A lock screen at 2:10 with one nohmi notification: Nothing needs you. 14 emails sorted, 3 charges filed."
+              >
+                <span className="lock-glance__date">Saturday, December 5</span>
+                <span className="lock-glance__time">2:10</span>
+                <span className="lock-glance__note">
+                  <span>nohmi · now</span>
+                  <strong>Nothing needs you.</strong>
+                  <span>14 emails sorted, 3 charges filed.</span>
+                </span>
+              </div>
+            </DeviceFrame>
+          </div>
+          <div className="site-split__copy">
+            <p className="site-label">the glance · example</p>
+            <h2 id="glance-heading">Nothing needs you.</h2>
+            <p>
+              The best answer is one you never open the app for. nohmi shows what it handled and
+              says what it couldn’t.
+            </p>
+          </div>
+        </section>
+
+        <ProductPreviews />
+
+        <section className="site-steps" aria-labelledby="steps-heading">
+          <h2 id="steps-heading" className="sr-only">
+            How it works
           </h2>
-          <p className="max-w-3xl text-lg leading-relaxed text-muted-foreground">
-            We’re building connected workspaces for you and your agents to use the same records.
-          </p>
-          <div className="grid gap-6 md:grid-cols-2">
-            {workspaces.map(({ id, headline, description, connection }) => (
-              <Card key={id}>
-                <CardHeader className="gap-4">
-                  <WorkspaceIcon workspace={id} size="lg" />
-                  <CardTitle>
-                    <h3>{workspaceIdentities[id].label}</h3>
-                  </CardTitle>
-                </CardHeader>
-                <CardContent className="flex flex-col gap-4">
-                  <p className="text-xl font-medium tracking-tight">{headline}</p>
-                  <p className="leading-relaxed text-muted-foreground">{description}</p>
-                  <p className="leading-relaxed text-muted-foreground">{connection}</p>
-                </CardContent>
-              </Card>
+          <ol>
+            {steps.map(({ title, body }, index) => (
+              <li className="site-tile" key={title}>
+                <span className="site-label">{`0${index + 1}`}</span>
+                <h3>{title}</h3>
+                <p>{body}</p>
+              </li>
             ))}
-          </div>
-          <div className="grid gap-4 rounded-xl bg-secondary p-6 sm:p-8 md:grid-cols-[1fr_1.5fr] md:gap-8">
-            <h3 className="text-2xl font-medium tracking-tight">Run a routine.</h3>
-            <div className="flex flex-col gap-4 leading-relaxed text-muted-foreground">
-              <p>
-                Schedule recurring work in your agent app. Review mail and plan your day each
-                morning, or reconcile transactions and check your budget each week.
-              </p>
-              <p>
-                Your agent follows the rules you approve and asks when it needs your judgment.
-                Answer in nohmi or by optional text, then resume the work. Changes stay recorded.
-              </p>
-            </div>
-          </div>
+          </ol>
         </section>
-        <section
-          aria-labelledby="agency-heading"
-          className="grid gap-8 pb-12 sm:pb-16 lg:grid-cols-[1fr_1.4fr] lg:gap-12"
-        >
-          <div className="flex flex-col items-start gap-6">
-            <h2 id="agency-heading" className="max-w-sm text-4xl font-medium tracking-tight">
-              Choose what agents can do.
-            </h2>
-            <Button asChild variant="secondary">
-              <a href="/data-use/">Your data and agent access</a>
-            </Button>
-          </div>
-          <Card>
-            <CardHeader className="gap-4">
-              <CardTitle>
-                <h3>Set access.</h3>
-              </CardTitle>
-              <p className="leading-relaxed text-muted-foreground">
-                Choose which services to connect and what each agent can access. Revoke access at
-                any time.
-              </p>
-            </CardHeader>
-            <CardContent className="flex flex-col gap-6">
-              <Separator />
-              <div className="flex flex-col gap-2">
-                <h3 className="font-medium">Review changes.</h3>
-                <p className="leading-relaxed text-muted-foreground">
-                  See what your agents changed and what still needs you. Available actions depend on
-                  the workflow and connected services.
-                </p>
-              </div>
-              <Separator />
-              <div className="flex flex-col items-start gap-3">
-                <h3 className="font-medium">Optional texts.</h3>
-                <p className="leading-relaxed text-muted-foreground">
-                  Opt in to updates and questions at your verified number. Text STOP to opt out.
-                </p>
-                <Button asChild variant="link">
-                  <a href="/sms/">How texting works</a>
-                </Button>
-              </div>
-            </CardContent>
-          </Card>
+
+        <div className="site-pair">
+          <section className="site-tile" aria-labelledby="agent-heading">
+            <h2 id="agent-heading">You set the access.</h2>
+            <p>
+              Choose what an agent can read and do, one workspace at a time. Take it back whenever
+              you like.
+            </p>
+            <a className="site-link" href="/data-use/">
+              data and agent access
+            </a>
+          </section>
+          <section className="site-tile" aria-labelledby="hooks-heading">
+            <h2 id="hooks-heading">No hooks.</h2>
+            <p>No streaks, no red badges, no guilt. Skipping a day costs you nothing.</p>
+            <a className="site-link" href="/manifesto/">
+              read the manifesto
+            </a>
+          </section>
+        </div>
+
+        <figure className="site-photo">
+          <img
+            src="/brand/pottery.webp"
+            width={1400}
+            height={933}
+            alt="A potter shapes the rim of a vessel on the wheel."
+            loading="lazy"
+            decoding="async"
+          />
+          <figcaption>Saturday, 2:10 PM. Nothing needs you.</figcaption>
+        </figure>
+
+        <section className="site-invite" aria-labelledby="invite-heading">
+          <h2 id="invite-heading">have an invite code?</h2>
+          <Button asChild size="lg">
+            <a href="/signup">use invite code</a>
+          </Button>
+          <p className="site-label">
+            nohmi is in alpha. Some of what’s shown here is where it’s headed.
+          </p>
         </section>
       </main>
     </PublicSiteLayout>

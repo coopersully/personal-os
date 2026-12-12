@@ -1,22 +1,42 @@
 import { z } from "zod";
-import { idSchema, isoDateTimeSchema } from "../common.js";
+import { actorTypeSchema, idSchema, isoDateTimeSchema } from "../common.js";
 import { financeMutationMetaSchema, financePositiveMoneySchema } from "./common.js";
+import {
+  financeConfirmGoalPlanningEvidenceInputSchema,
+  financeGoalPlanningEvidenceSchema,
+} from "./planning-evidence.js";
 
 export const financeMonthSchema = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/);
 
 export const financeBudgetResourceSchema = z.object({
   amount: financePositiveMoneySchema,
   description: z.string().trim().min(1).max(500).optional(),
-  key: z.string().trim().min(1).max(120),
+  key: z
+    .string()
+    .trim()
+    .min(1)
+    .max(120)
+    .refine((value) => value.length <= 120, "Use at most 120 characters."),
   kind: z.enum(["income", "reserve_draw", "borrowing", "other"]),
   sourceId: idSchema.optional(),
 });
 export type FinanceBudgetResource = z.infer<typeof financeBudgetResourceSchema>;
 
+/** The part of a budget a line belongs to: bills, everyday spending, or money set aside. */
+export const financeBudgetLineGroupSchema = z.enum(["fixed", "flexible", "saving"]);
+export type FinanceBudgetLineGroup = z.infer<typeof financeBudgetLineGroupSchema>;
+
 const allocationBase = z.object({
   amount: financePositiveMoneySchema,
+  /** Why the line is this amount, in plain words. */
   description: z.string().trim().min(1).max(500).optional(),
-  key: z.string().trim().min(1).max(120),
+  group: financeBudgetLineGroupSchema.optional(),
+  key: z
+    .string()
+    .trim()
+    .min(1)
+    .max(120)
+    .refine((value) => value.length <= 120, "Use at most 120 characters."),
 });
 
 export const financeBudgetAllocationSchema = z.discriminatedUnion("kind", [
@@ -24,6 +44,8 @@ export const financeBudgetAllocationSchema = z.discriminatedUnion("kind", [
     categoryId: idSchema.optional(),
     kind: z.literal("spending"),
     legacyCategory: z.string().trim().min(1).max(240).optional(),
+    /** Money put aside each month for a yearly or quarterly bill; rollover settings treat it apart. */
+    setAside: z.boolean().optional(),
   }),
   allocationBase.extend({ goalId: idSchema.optional(), kind: z.literal("savings") }),
   allocationBase.extend({ accountId: idSchema, kind: z.literal("debt") }),
@@ -44,6 +66,8 @@ export const financeBudgetVersionSchema = z
     assumptions: z.array(z.string().trim().min(1).max(1_000)).max(100),
     balanceDelta: z.number().finite(),
     createdAt: isoDateTimeSchema,
+    /** Who drafted this version: the person in the app, or an agent such as their Claude. */
+    createdByActorType: actorTypeSchema.nullable().optional(),
     effectiveFrom: financeMonthSchema,
     expectedResources: financePositiveMoneySchema,
     id: idSchema,
@@ -117,6 +141,7 @@ export const approveFinanceBudgetInputSchema = financeMutationMetaSchema.and(
 export type ApproveFinanceBudgetInput = z.infer<typeof approveFinanceBudgetInputSchema>;
 
 export const financeGoalSchema = z.object({
+  planningEvidence: financeGoalPlanningEvidenceSchema.nullable().optional(),
   createdAt: isoDateTimeSchema,
   currentAmount: financePositiveMoneySchema,
   deadline: z.iso.date().nullable(),
@@ -131,6 +156,10 @@ export const financeGoalSchema = z.object({
 export type FinanceGoal = z.infer<typeof financeGoalSchema>;
 
 export const manageFinanceGoalInputSchema = z.discriminatedUnion("operation", [
+  financeConfirmGoalPlanningEvidenceInputSchema.extend({
+    operation: z.literal("confirm_progress"),
+    idempotencyKey: z.string().min(1).max(200),
+  }),
   z.object({
     deadline: z.iso.date().nullable(),
     idempotencyKey: z.string().min(1).max(200),

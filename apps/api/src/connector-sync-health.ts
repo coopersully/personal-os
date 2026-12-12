@@ -1,7 +1,11 @@
-import { ConnectorError } from "@personal-os/connectors";
+import {
+  ConnectorError,
+  type TransportDiagnostics,
+  transportDiagnostics,
+} from "@personal-os/connectors";
 import type {
-  CalendarProvider,
   ConnectedAccountHealth,
+  ConnectorAccountProvider,
   ConnectorCapabilities,
   ConnectorFailureCategory,
   ConnectorSyncRecovery,
@@ -9,9 +13,11 @@ import type {
 } from "@personal-os/domain";
 import { AppError } from "./errors.js";
 
-type ExternalConnectorProvider = Extract<CalendarProvider, "google" | "icloud"> | "plaid";
+type ExternalConnectorProvider =
+  | Extract<ConnectorAccountProvider, "google" | "icloud" | "imap">
+  | "plaid";
 
-export type ConnectorSyncFailure = {
+export type ConnectorSyncFailure = TransportDiagnostics & {
   category: ConnectorFailureCategory;
   code: string;
   message: string;
@@ -32,6 +38,8 @@ export function classifyConnectorSyncFailure(
           ? "operator"
           : "automatic";
     return {
+      transportCode: error.transportCode,
+      transportPhase: error.transportPhase,
       category: error.category,
       code: error.code,
       message:
@@ -44,6 +52,7 @@ export function classifyConnectorSyncFailure(
     };
   }
   return {
+    ...transportDiagnostics(error),
     category: "unknown",
     code: "connector_unknown_failure",
     message: `${providerLabel(provider)} is temporarily unavailable. nohmi will retry automatically.`,
@@ -68,9 +77,26 @@ export function connectorRetryAt(input: {
   return new Date(input.now.getTime() + Math.max(policyDelayMs, providerDelayMs));
 }
 
+// Older releases persisted complete application-authored messages. Normalize only those
+// templates so provider names and unrelated stored diagnostics are preserved.
+function currentHealth(health: ConnectedAccountHealth): ConnectedAccountHealth {
+  const message = health.message
+    ?.replace(
+      /^((?:This connection|Synchronization) was interrupted\.|(?:Google|iCloud|Plaid) (?:is temporarily unavailable|is not configured correctly|could not find a connected resource|returned an unexpected response)\.) [a-z]+ ((?:will retry automatically|is resolving this)\.)$/i,
+      "$1 nohmi $2",
+    )
+    .replace(
+      /^(Google|iCloud|Plaid) is temporarily rate-limiting ([a-z]+)\. \2 will retry automatically\.$/i,
+      "$1 is temporarily rate-limiting nohmi. nohmi will retry automatically.",
+    );
+  return message === health.message || message === undefined ? health : { ...health, message };
+}
+
 export function connectionHealthForAccount(
   account: {
     syncCapabilities?: ConnectorCapabilities | null;
+    calendarEnabled?: boolean;
+    mailEnabled?: boolean;
     nextSyncAt: Date | null;
     syncError: string | null;
     syncRecovery: ConnectorSyncRecovery | null;
@@ -79,7 +105,7 @@ export function connectionHealthForAccount(
   capability?: "calendar" | "mail",
 ): ConnectedAccountHealth {
   const scoped = capability ? account.syncCapabilities?.[capability] : null;
-  if (scoped && account.syncStatus !== "syncing") return scoped.health;
+  if (scoped && account.syncStatus !== "syncing") return currentHealth(scoped.health);
   const escalated = Object.values(account.syncCapabilities ?? {}).find(
     (value) => value.health.state === "service_attention" && value.health.recovery === "automatic",
   );
@@ -89,7 +115,24 @@ export function connectionHealthForAccount(
     account.syncRecovery === "automatic" &&
     escalated
   ) {
-    return { ...escalated.health, nextSyncAt: account.nextSyncAt?.toISOString() ?? null };
+    return currentHealth({
+      ...escalated.health,
+      nextSyncAt: account.nextSyncAt?.toISOString() ?? null,
+    });
+  }
+  if (!capability && account.syncStatus !== "syncing" && account.syncRecovery === null) {
+    const enabled = Object.entries(account.syncCapabilities ?? {})
+      .filter(([name]) =>
+        name === "mail" ? account.mailEnabled !== false : account.calendarEnabled !== false,
+      )
+      .map(([, value]) => value);
+    const unavailable =
+      enabled.find((value) => value.health.state === "reconnect") ??
+      enabled.find((value) => value.health.state === "service_attention") ??
+      enabled.find((value) => value.health.state === "retrying");
+    if (unavailable) return currentHealth(unavailable.health);
+    const pending = enabled.find((value) => value.health.state === "syncing");
+    if (pending) return currentHealth(pending.health);
   }
   const state =
     account.syncStatus === "syncing"
@@ -101,15 +144,12 @@ export function connectionHealthForAccount(
           : account.syncRecovery === "automatic"
             ? "retrying"
             : "ready";
-  return {
-    message:
-      state === "ready" || state === "syncing"
-        ? null
-        : (account.syncError?.replace(/\b(?:ilo|nohmi)\b/gi, "nohmi") ?? null),
+  return currentHealth({
+    message: state === "ready" || state === "syncing" ? null : account.syncError,
     nextSyncAt: account.nextSyncAt?.toISOString() ?? null,
     recovery: account.syncRecovery,
     state,
-  };
+  });
 }
 
 export function connectorSyncAppError(
@@ -137,6 +177,9 @@ function safeConnectorMessage(
   recovery: ConnectorSyncRecovery,
 ): string {
   const label = providerLabel(provider);
+  if (recovery === "reconnect" && category === "configuration") {
+    return `${label} settings need attention. Update the connection to resume syncing.`;
+  }
   if (recovery === "reconnect") {
     return `${label} authorization is no longer valid. Reconnect to resume syncing.`;
   }
@@ -158,6 +201,7 @@ function safeConnectorMessage(
 function providerLabel(provider: ExternalConnectorProvider): string {
   if (provider === "google") return "Google";
   if (provider === "plaid") return "Plaid";
+  if (provider === "imap") return "The mail server";
   return "iCloud";
 }
 

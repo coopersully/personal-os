@@ -1,14 +1,12 @@
 import { randomUUID } from "node:crypto";
 import { rm } from "node:fs/promises";
-import { resolve } from "node:path";
 import {
   createDatabaseClient,
   type DatabaseClient,
-  financeAccounts,
-  financeTransactions,
   migrateDatabase,
   users,
 } from "@personal-os/database";
+import { historicalMigrations } from "@personal-os/database/historical-migrations.fixture";
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import { migrationsWithout } from "../test-migrations.js";
 
@@ -16,7 +14,7 @@ describe("Finance SMS provenance migration", () => {
   let container: StartedPostgreSqlContainer;
   let database: DatabaseClient;
   let previous: string;
-  const folder = resolve(process.cwd(), "packages/database/migrations");
+  const folder = historicalMigrations();
   beforeAll(async () => {
     previous = await migrationsWithout(folder, "finance-sms-before-", [
       "0092_finance_sms_answer_provenance",
@@ -38,23 +36,24 @@ describe("Finance SMS provenance migration", () => {
       displayName: "Migration",
       passwordHash: "unused",
     });
-    const [account] = await database.db
-      .insert(financeAccounts)
-      .values({ userId, provider: "manual", institution: "Cash", name: "Cash" })
-      .returning();
+    // Seed only columns published before 0092, independently of today's ORM schema.
+    const {
+      rows: [account],
+    } = await database.pool.query<{ id: string }>(
+      "INSERT INTO finance_accounts (user_id,provider,institution,name) VALUES ($1,'manual','Cash','Cash') RETURNING id",
+      [userId],
+    );
     if (!account) throw new Error("account");
     for (const source of ["app", "agent"]) {
-      const [transaction] = await database.db
-        .insert(financeTransactions)
-        .values({
-          userId,
-          accountId: account.id,
-          amount: 500,
-          merchant: "Legacy",
-          direction: "expense",
-          transactionDate: "2026-09-23",
-        })
-        .returning();
+      // The historical schema predates current reimbursement relationship columns.
+      const {
+        rows: [transaction],
+      } = await database.pool.query<{ id: string }>(
+        `INSERT INTO finance_transactions
+          (user_id, account_id, amount_cents, merchant, direction, transaction_date)
+         VALUES ($1, $2, 500, 'Legacy', 'expense', '2026-09-23') RETURNING id`,
+        [userId, account.id],
+      );
       if (!transaction) throw new Error("transaction");
       // Seed the published pre-0092 schema directly. Today's service also writes
       // action-authority columns introduced by later migrations.

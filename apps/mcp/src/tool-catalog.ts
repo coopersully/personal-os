@@ -4,7 +4,7 @@ import {
   type FinancePresentationKind,
 } from "@personal-os/domain";
 
-export const iloToolStages = [
+export const personalOsToolStages = [
   "context",
   "inspect",
   "prepare",
@@ -12,23 +12,28 @@ export const iloToolStages = [
   "verify",
   "recover",
 ] as const;
-export type IloToolStage = (typeof iloToolStages)[number];
+export type PersonalOsToolStage = (typeof personalOsToolStages)[number];
 
-export const iloToolPolicies = ["read_only", "preview", "approve_each", "approved_rule"] as const;
-export type IloToolPolicy = (typeof iloToolPolicies)[number];
+export const personalOsToolPolicies = [
+  "read_only",
+  "preview",
+  "approve_each",
+  "approved_rule",
+] as const;
+export type PersonalOsToolPolicy = (typeof personalOsToolPolicies)[number];
 
-export type IloToolDefinition = {
+export type PersonalOsToolDefinition = {
   compatibility?: boolean;
   destructive?: boolean;
   domain: string;
   idempotent?: boolean;
   openWorld?: boolean;
-  policy: IloToolPolicy;
+  policy: PersonalOsToolPolicy;
   presentation?: FinancePresentationKind;
   readOnly: boolean;
   requiredScopes: readonly AccessScope[];
   scopeMatch?: "any" | "all";
-  stage: IloToolStage;
+  stage: PersonalOsToolStage;
 };
 
 const allScopes = accessScopeSchema.options;
@@ -45,9 +50,9 @@ const domainWriteScopes = allScopes.filter(
 function read(
   domain: string,
   requiredScopes: readonly AccessScope[],
-  stage: IloToolStage = "inspect",
-  options: Pick<IloToolDefinition, "openWorld" | "presentation"> = {},
-): IloToolDefinition {
+  stage: PersonalOsToolStage = "inspect",
+  options: Pick<PersonalOsToolDefinition, "openWorld" | "presentation"> = {},
+): PersonalOsToolDefinition {
   return {
     domain,
     scopeMatch: domain === "assistant" ? "any" : "all",
@@ -62,8 +67,8 @@ function read(
 function preview(
   domain: string,
   requiredScopes: readonly AccessScope[],
-  options: Pick<IloToolDefinition, "openWorld" | "presentation"> = {},
-): IloToolDefinition {
+  options: Pick<PersonalOsToolDefinition, "openWorld" | "presentation"> = {},
+): PersonalOsToolDefinition {
   return {
     domain,
     scopeMatch: domain === "assistant" ? "any" : "all",
@@ -81,11 +86,11 @@ function write(
   requiredScopes: readonly AccessScope[],
   options: Partial<
     Pick<
-      IloToolDefinition,
+      PersonalOsToolDefinition,
       "destructive" | "idempotent" | "openWorld" | "policy" | "presentation" | "stage"
     >
   > = {},
-): IloToolDefinition {
+): PersonalOsToolDefinition {
   return {
     domain,
     scopeMatch: domain === "assistant" ? "any" : "all",
@@ -101,10 +106,12 @@ function write(
 }
 
 /**
- * The single discoverability and safety registry for nohmi's MCP surface.
+ * The single discoverability and safety registry for Personal OS's MCP surface.
  * Feature modules own behavior; this catalog owns how that behavior is exposed.
  */
-export const iloToolCatalog = {
+export const personalOsToolCatalog = {
+  get_agent_account: read("assistant", []),
+  register_agent_account: write("assistant", [], { idempotent: true, openWorld: false }),
   get_finance_profile: read("finances", ["finances:read"]),
   disconnect_texting: write("texting", ["texting:write", "texting:execute"], {
     policy: "approved_rule",
@@ -190,6 +197,10 @@ export const iloToolCatalog = {
     ["finances:read", "finances:maintain", "finances:write", "finances:execute"],
     { policy: "approved_rule", stage: "recover" },
   ),
+  get_notification_attempt: {
+    ...read("texting", ["texting:read", "finances:read"], "inspect", { openWorld: false }),
+    scopeMatch: "all",
+  },
   get_notification_settings: read("texting", ["texting:read", "finances:read"]),
   get_texting_connection: read("texting", ["texting:read"]),
   update_notification_settings: write(
@@ -222,6 +233,60 @@ export const iloToolCatalog = {
     policy: "approved_rule",
   }),
   search_finance: read("finances", ["finances:read"]),
+  get_finance_chat: read("finances", ["finances:read"]),
+  publish_finance_chat_card: write(
+    "finances",
+    ["finances:read", "finances:write", "finances:maintain"],
+    { policy: "preview", stage: "prepare", idempotent: true },
+  ),
+  get_finance_review_batch_continuation: read("finances", ["finances:read"], "verify"),
+  get_finance_attention: read("finances", ["finances:read"]),
+  get_finance_glance: read("finances", ["finances:read"]),
+  get_finance_budget_start: read("finances", ["finances:read"]),
+  get_finance_budget_start_preview: read("finances", ["finances:read"]),
+  get_finance_opening_position: read("finances", ["finances:read"]),
+  get_finance_evidence_refresh: read("finances", ["finances:read"], "verify"),
+  get_finance_review_batch_undo: read("finances", ["finances:read"], "verify"),
+  preview_finance_budget_start: write("finances", ["finances:read", "finances:write"], {
+    policy: "preview",
+    stage: "prepare",
+    idempotent: true,
+  }),
+  prepare_finance_evidence_refresh: write(
+    "finances",
+    ["finances:read", "finances:write", "finances:maintain"],
+    { policy: "preview", stage: "recover", idempotent: true },
+  ),
+  preview_finance_review_batch_undo: write("finances", ["finances:read", "finances:write"], {
+    policy: "preview",
+    stage: "prepare",
+    idempotent: true,
+  }),
+  execute_finance_review_batch_undo: write(
+    "finances",
+    ["finances:read", "finances:write", "finances:execute"],
+    { policy: "approved_rule", idempotent: false },
+  ),
+  get_finance_review_backlog: read("finances", ["finances:read"]),
+  list_finance_review_backlog_items: read("finances", ["finances:read"]),
+  qualify_finance_maintenance_work: read("finances", ["finances:read"], "prepare", {
+    openWorld: false,
+  }),
+  get_finance_review_batch: read("finances", ["finances:read"], "verify"),
+  list_finance_review_batches: read("finances", ["finances:read"], "recover"),
+  preview_finance_review_batch: write("finances", ["finances:read", "finances:write"], {
+    policy: "preview",
+    stage: "prepare",
+    idempotent: true,
+  }),
+  execute_finance_review_batch: write(
+    "finances",
+    ["finances:read", "finances:write", "finances:execute"],
+    {
+      policy: "approved_rule",
+      idempotent: false,
+    },
+  ),
   get_finance_budget_policy: read("finances", ["finances:read"]),
   create_finance_budget_policy: write("finances", ["finances:write", "finances:execute"], {
     policy: "approved_rule",
@@ -291,8 +356,8 @@ export const iloToolCatalog = {
   create_mail_stewardship_feedback: write("mail", ["mail:write", "mail:execute"], {
     policy: "approved_rule",
   }),
-  get_ilo_context: read("assistant", [], "context"),
-  get_ilo_setup: read("assistant", [], "context"),
+  get_nohmi_context: read("assistant", [], "context"),
+  get_nohmi_setup: read("assistant", [], "context"),
   get_agent_setup_status: { ...read("assistant", [], "context"), compatibility: true },
   get_domain_profile: read("assistant", domainReadScopes),
   save_domain_profile: write("assistant", domainWriteScopes),
@@ -306,6 +371,7 @@ export const iloToolCatalog = {
   update_task_list: write("tasks", ["tasks:write"]),
   archive_task_list: write("tasks", ["tasks:write"], { destructive: true }),
   list_task_projects: read("tasks", ["tasks:read"]),
+  list_shared_projects: read("tasks", ["tasks:read"]),
   get_task_project: read("tasks", ["tasks:read"]),
   create_task_project: write("tasks", ["tasks:write"], { idempotent: true }),
   update_task_project: write("tasks", ["tasks:write"]),
@@ -320,18 +386,54 @@ export const iloToolCatalog = {
   create_task: write("tasks", ["tasks:write"], { idempotent: true }),
   update_task: write("tasks", ["tasks:write"]),
   complete_task: write("tasks", ["tasks:write"]),
+  assign_task: write("tasks", ["tasks:write"]),
   reopen_task: write("tasks", ["tasks:write"]),
   cancel_task: write("tasks", ["tasks:write"]),
   trash_task: write("tasks", ["tasks:write"], { destructive: true }),
   restore_task: write("tasks", ["tasks:write"]),
   preview_task_move: preview("tasks", ["tasks:read"]),
   move_task: write("tasks", ["tasks:write"], { destructive: true }),
+  save_knowledge: write("knowledge", ["knowledge:read", "knowledge:write"], {
+    policy: "approved_rule",
+    idempotent: true,
+  }),
+  get_knowledge: read("knowledge", ["knowledge:read"]),
+  update_knowledge: write("knowledge", ["knowledge:read", "knowledge:write"], {
+    policy: "approved_rule",
+    destructive: true,
+  }),
+  search_user_knowledge: read("knowledge", ["knowledge:read"]),
+  merge_knowledge_tags: write("knowledge", ["knowledge:read", "knowledge:write"], {
+    policy: "approved_rule",
+    idempotent: true,
+  }),
+  get_context_for_intent: read("knowledge", ["knowledge:read"], "context"),
   list_goals: read("goals", ["goals:read"]),
   create_goal: write("goals", ["goals:write"]),
   update_goal: write("goals", ["goals:write"]),
   list_motives: read("goals", ["goals:read"]),
   create_motive: write("goals", ["goals:write"]),
   list_activity: read("activity", ["audit:read"], "verify"),
+  list_specialist_requests: read("today", ["today:delegate"]),
+  ask_workspace_specialist: write("today", ["today:delegate", "today:publish"], {
+    policy: "approved_rule",
+    idempotent: true,
+  }),
+  claim_specialist_request: write("today", ["today:delegate"], { policy: "approved_rule" }),
+  answer_specialist_request: write("today", ["today:delegate"], {
+    policy: "approved_rule",
+    idempotent: true,
+  }),
+  get_weekly_check_in: read("today", ["today:read"]),
+  save_weekly_check_in: write("today", ["today:read", "today:publish"], {
+    policy: "approved_rule",
+  }),
+  get_today_dashboard: read("today", ["today:read"]),
+  get_today_glance: read("today", ["today:read"]),
+  propose_schedule_decision: write("today", ["today:publish"], { policy: "approved_rule" }),
+  publish_today_dashboard: write("today", ["today:read", "today:publish"], {
+    policy: "approved_rule",
+  }),
   get_daily_brief: read("today", ["automations:read"], "context"),
 
   create_calendar: write("calendar", ["calendar:write"], { policy: "approved_rule" }),
@@ -343,6 +445,7 @@ export const iloToolCatalog = {
   set_calendar_selection: write("calendar", ["calendar:write"], { policy: "approved_rule" }),
   get_calendar_status: read("calendar", ["calendar:read"]),
   get_calendar_review: read("calendar", ["calendar:read"]),
+  get_calendar_today: read("calendar", ["calendar:read"]),
   list_calendars: read("calendar", ["calendar:read"]),
   list_events: read("calendar", ["calendar:read"]),
   get_event: read("calendar", ["calendar:read"]),
@@ -364,6 +467,7 @@ export const iloToolCatalog = {
 
   list_mailboxes: read("mail", ["mail:read"]),
   get_mail_setup_context: read("mail", ["mail:read"], "context"),
+  get_mail_navigation_counts: read("mail", ["mail:read"]),
   list_mail: read("mail", ["mail:read"]),
   read_mail: read("mail", ["mail:read"]),
   list_mail_rules: read("mail", ["mail:read"]),
@@ -371,10 +475,38 @@ export const iloToolCatalog = {
   review_mail_rule: read("mail", ["mail:read"], "verify"),
   update_mail: write("mail", ["mail:write"], { openWorld: true }),
   bulk_update_mail: write("mail", ["mail:write"], { openWorld: true }),
+  get_mail_rule_summary: read("mail", ["mail:read"]),
+  get_mail_glance: read("mail", ["mail:read"]),
+  get_mail_recap: read("mail", ["mail:read"]),
+  undo_mail_recap_item: write("mail", ["mail:write"], { openWorld: true }),
+  get_mail_learning: read("mail", ["mail:read"]),
+  answer_mail_learning: write("mail", ["mail:write"]),
+  get_mail_sender_screening: read("mail", ["mail:read"]),
+  list_screened_mail_senders: read("mail", ["mail:read"]),
+  screen_mail_sender: write("mail", ["mail:write"]),
+  keep_mail_in_inbox: write("mail", ["mail:write"]),
   snooze_mail: write("mail", ["mail:write"]),
+  unsnooze_mail: write("mail", ["mail:write"]),
   create_mail_attention_item: write("mail", ["mail:write"]),
   create_mail_rule: write("mail", ["mail:write"], { openWorld: true }),
   update_mail_rule: write("mail", ["mail:write"]),
+  get_managed_mail_decision: read("mail", ["mail:read"]),
+  remove_managed_mail_list_message: write("mail", ["mail:read", "mail:write"]),
+  list_mail_inbox_statuses: read("mail", ["mail:read"]),
+  get_managed_mail_state: read("mail", ["mail:read"]),
+  get_managed_mail_host_setup: read("mail", ["mail:read"]),
+  register_managed_mail_host: write("mail", ["mail:read", "mail:write"]),
+  process_mail_chat: write("mail", ["mail:read", "mail:write"]),
+  load_mail_host_instructions: write("mail", ["mail:read", "mail:write"]),
+  publish_mail_inbox_status: write("mail", ["mail:read", "mail:write"], {
+    policy: "approved_rule",
+    idempotent: true,
+  }),
+
+  create_managed_mail_list: write("mail", ["mail:read", "mail:write"]),
+  update_managed_mail_list: write("mail", ["mail:read", "mail:write"]),
+  add_managed_mail_list_message: write("mail", ["mail:read", "mail:write"]),
+  put_managed_mail_decision: write("mail", ["mail:read", "mail:write"]),
   get_mail_status: {
     ...read("mail", ["mail:read"]),
     idempotent: true,
@@ -414,6 +546,13 @@ export const iloToolCatalog = {
   create_finance_category: write("finances", ["finances:write", "finances:execute"], {
     policy: "approved_rule",
   }),
+  get_finance_account_duplicate_preview: preview("finances", ["finances:read"]),
+  resolve_finance_account_duplicate: write("finances", ["finances:write", "finances:execute"], {
+    policy: "approved_rule",
+    destructive: true,
+    idempotent: true,
+    openWorld: false,
+  }),
   disconnect_finance_account: write("finances", ["finances:write", "finances:execute"], {
     policy: "approved_rule",
     destructive: true,
@@ -438,7 +577,99 @@ export const iloToolCatalog = {
     destructive: true,
     policy: "approve_each",
   }),
+  admit_finance_provider_source_facts: write(
+    "finances",
+    ["finances:read", "finances:write", "finances:execute"],
+    { policy: "approved_rule", openWorld: true, idempotent: true },
+  ),
+  read_finance_provider_transaction_evidence: read("finances", ["finances:read"], "inspect", {
+    openWorld: true,
+  }),
+  get_finance_spending: read("finances", ["finances:read"], "inspect", { openWorld: false }),
+  list_finance_spending_transactions: read("finances", ["finances:read"], "inspect", {
+    openWorld: false,
+  }),
   get_finance_continuations: read("finances", ["finances:maintain"]),
+  get_finance_conversation_evidence: read(
+    "finances",
+    ["finances:maintain", "finances:write", "finances:execute"],
+    "inspect",
+    { openWorld: false },
+  ),
+  begin_finance_conversation_turn: write(
+    "finances",
+    ["finances:maintain", "finances:write", "finances:execute"],
+    { policy: "approved_rule", stage: "inspect", idempotent: true, openWorld: false },
+  ),
+  acknowledge_finance_conversation_turn: write(
+    "finances",
+    ["finances:maintain", "finances:write", "finances:execute"],
+    { policy: "approved_rule", stage: "verify", idempotent: true, openWorld: false },
+  ),
+  reply_to_finance_conversation_turn: write(
+    "finances",
+    ["finances:maintain", "finances:write", "finances:execute"],
+    { policy: "approved_rule", stage: "commit", idempotent: true, openWorld: false },
+  ),
+  get_finance_conversation_batch: write(
+    "finances",
+    ["finances:maintain", "finances:write", "finances:execute"],
+    { policy: "approved_rule", stage: "inspect", idempotent: true, openWorld: false },
+  ),
+  acknowledge_finance_conversation_batch: write(
+    "finances",
+    ["finances:maintain", "finances:write", "finances:execute"],
+    { policy: "approved_rule", stage: "verify", idempotent: true, openWorld: false },
+  ),
+  reply_to_finance_conversation_batch: write(
+    "finances",
+    ["finances:maintain", "finances:write", "finances:execute"],
+    { policy: "approved_rule", stage: "commit", idempotent: true, openWorld: false },
+  ),
+  exchange_finance_conversation_challenge: write(
+    "finances",
+    ["finances:maintain", "finances:write", "finances:execute"],
+    { policy: "approved_rule", stage: "verify", idempotent: true, openWorld: false },
+  ),
+  load_finance_host_instructions: write(
+    "finances",
+    ["finances:maintain", "finances:write", "finances:execute"],
+    { policy: "approved_rule", stage: "inspect", idempotent: true, openWorld: false },
+  ),
+  acknowledge_finance_host_instructions: write(
+    "finances",
+    ["finances:maintain", "finances:write", "finances:execute"],
+    { policy: "approved_rule", stage: "verify", idempotent: true, openWorld: false },
+  ),
+  get_finance_host_instruction_history: read(
+    "finances",
+    ["finances:maintain", "finances:write", "finances:execute"],
+    "inspect",
+    { openWorld: false },
+  ),
+  get_finance_host_prompt_history: read("finances", ["finances:maintain"], "inspect", {
+    openWorld: false,
+  }),
+  get_finance_host_prompt: read("finances", ["finances:maintain"], "inspect", { openWorld: false }),
+  issue_finance_host_prompt: write(
+    "finances",
+    ["finances:maintain", "finances:write", "finances:execute"],
+    {
+      policy: "approved_rule",
+      idempotent: true,
+      openWorld: false,
+      stage: "prepare",
+    },
+  ),
+  get_finance_budget_baseline_qualification: read("finances", ["finances:read"], "inspect", {
+    openWorld: false,
+  }),
+  prepare_finance_budget_baseline_qualification: write("finances", ["finances:write"], {
+    policy: "preview",
+    stage: "prepare",
+    idempotent: true,
+    openWorld: false,
+  }),
   observe_finance_host_schedule: write("finances", ["finances:maintain"], {
     policy: "approved_rule",
   }),
@@ -502,7 +733,31 @@ export const iloToolCatalog = {
   }),
   get_finance_overview: read("finances", ["finances:read"], "context"),
   create_finance_attention_item: write("finances", ["finances:write"]),
+  get_finance_onboarding: read("finances", ["finances:read"], "inspect", { openWorld: false }),
+  save_finance_onboarding_answers: write("finances", ["finances:write", "finances:execute"], {
+    policy: "approved_rule",
+    stage: "commit",
+    idempotent: true,
+    openWorld: false,
+  }),
+  complete_finance_onboarding: write("finances", ["finances:write", "finances:execute"], {
+    policy: "approved_rule",
+    stage: "commit",
+    idempotent: true,
+    openWorld: false,
+  }),
   setup_finances: write("finances", ["finances:write"], { policy: "approved_rule" }),
+  get_finance_maintenance_execution_authorization: read(
+    "finances",
+    ["finances:maintain", "finances:write", "finances:execute"],
+    "inspect",
+    { openWorld: false },
+  ),
+  refresh_finance_maintenance_execution_authorization: write(
+    "finances",
+    ["finances:maintain", "finances:write", "finances:execute"],
+    { policy: "approved_rule", stage: "commit", idempotent: true, openWorld: false },
+  ),
   get_finance_maintenance_history: read("finances", ["finances:read"]),
   get_financial_profile: read("finances", ["finances:read"]),
   update_financial_profile: write("finances", ["finances:write"], {
@@ -603,6 +858,27 @@ export const iloToolCatalog = {
   list_x_bookmarks: read("bookmarks", ["bookmarks:read"]),
   sync_x_bookmarks: write("bookmarks", ["bookmarks:read"], { openWorld: true }),
 
+  claim_texting_agent_run: {
+    ...write("texting", ["texting:read", "texting:write", "texting:execute"], {
+      openWorld: false,
+      policy: "approved_rule",
+    }),
+    scopeMatch: "all",
+  },
+  checkpoint_texting_agent_run: {
+    ...write("texting", ["texting:read", "texting:write", "texting:execute"], {
+      openWorld: false,
+      policy: "approved_rule",
+    }),
+    scopeMatch: "all",
+  },
+  reply_to_texting_agent_run: {
+    ...write("texting", ["texting:read", "texting:write", "texting:execute"], {
+      openWorld: true,
+      policy: "approved_rule",
+    }),
+    scopeMatch: "all",
+  },
   read_text_conversation: read("texting", ["texting:read"]),
   get_texting_finance_reply_status: {
     ...read("texting", ["texting:read", "finances:read"]),
@@ -612,12 +888,12 @@ export const iloToolCatalog = {
     openWorld: true,
     policy: "approved_rule",
   }),
-} satisfies Record<string, IloToolDefinition>;
+} satisfies Record<string, PersonalOsToolDefinition>;
 
-export type IloToolName = keyof typeof iloToolCatalog;
+export type PersonalOsToolName = keyof typeof personalOsToolCatalog;
 
 export function canDiscoverTool(
-  definition: IloToolDefinition,
+  definition: PersonalOsToolDefinition,
   scopes: ReadonlySet<AccessScope>,
   readOnly: boolean,
   includeCompatibility = false,
@@ -634,8 +910,8 @@ export function availableToolNames(
   scopes: ReadonlySet<AccessScope>,
   readOnly: boolean,
   includeCompatibility = false,
-): IloToolName[] {
-  return (Object.entries(iloToolCatalog) as [IloToolName, IloToolDefinition][])
+): PersonalOsToolName[] {
+  return (Object.entries(personalOsToolCatalog) as [PersonalOsToolName, PersonalOsToolDefinition][])
     .filter(([, definition]) => canDiscoverTool(definition, scopes, readOnly, includeCompatibility))
     .map(([name]) => name);
 }

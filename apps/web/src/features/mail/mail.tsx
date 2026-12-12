@@ -1,5 +1,6 @@
 import { getDefaultWorkspacePreferences } from "@personal-os/domain";
 import { MessageAttachments } from "@/components/message-attachments";
+import { useNavigationShortcuts } from "@/components/workspace-navigation-page";
 import { WorkspacePreferenceRecovery } from "../workspace-settings/save-recovery";
 
 export { formatAttachmentSize } from "@/components/message-attachments";
@@ -8,6 +9,7 @@ import type { MailAddress, MailDraft, MailMessage, MailThread, User } from "@per
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Link, useLocation, useSearchParams } from "react-router-dom";
+import { ContentSkeleton } from "@/components/content-skeleton";
 import {
   ArchiveIcon,
   ArrowLeftIcon,
@@ -18,7 +20,6 @@ import {
   EyeOffIcon,
   ForwardIcon,
   InboxIcon,
-  ListChecksIcon,
   MailIcon,
   MoreHorizontalIcon,
   ReplyIcon,
@@ -39,9 +40,6 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
-  DropdownMenuLabel,
-  DropdownMenuRadioGroup,
-  DropdownMenuRadioItem,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "../../components/ui/dropdown-menu.js";
@@ -63,7 +61,6 @@ import {
   SidebarMenuButton,
   SidebarMenuItem,
 } from "../../components/ui/sidebar.js";
-import { Tooltip, TooltipContent, TooltipTrigger } from "../../components/ui/tooltip.js";
 import {
   WorkspaceSecondaryAppBar,
   WorkspaceSecondaryAppBarActions,
@@ -72,9 +69,12 @@ import {
 import { WorkspaceSkeleton } from "../../components/workspace-skeleton.js";
 import { formatRelativeTime } from "../../lib/time-format.js";
 import { useFeedbackMutation } from "../../lib/use-feedback-mutation.js";
-import { ConnectionRecoveryAlert, visibleConnectorRefreshInterval } from "../connections/health.js";
+import { visibleConnectorRefreshInterval } from "../connections/health.js";
 import { type ComposeIntent, FloatingMailComposer } from "./floating-compose.js";
 import { useMailLayoutPreferences } from "./layout-preferences";
+import { AddMessageToList } from "./managed-lists";
+import { managedMailViews } from "./managed-navigation";
+import { ManagedMailPage } from "./managed-page";
 
 export const mailListScopes = ["all", "unread", "starred", "snoozed", "sent", "drafts"] as const;
 export type MailListScope = (typeof mailListScopes)[number];
@@ -124,11 +124,6 @@ export function mailReplyRecipient(
   );
 }
 
-function inboxUnreadCount(items: Array<{ role: string; unreadCount: number }>) {
-  return items
-    .filter((mailbox) => mailbox.role === "inbox")
-    .reduce((sum, mailbox) => sum + mailbox.unreadCount, 0);
-}
 export const relative = formatRelativeTime;
 export const mailListDensities = ["compact", "comfortable", "expanded"] as const;
 export type MailListDensity = (typeof mailListDensities)[number];
@@ -215,6 +210,11 @@ function mailDate(value: string, timeZone: string) {
 
 export function MailSidebar({ onNavigate }: { onNavigate: () => void }) {
   const [params] = useSearchParams();
+  const hosts = useQuery({
+    queryKey: ["managed-mail-hosts"],
+    queryFn: api.getManagedMailHostSetup,
+  });
+  const active = hosts.data?.schedules.some((schedule) => schedule.state === "active");
   const accounts = useQuery({
     queryFn: api.listConnectors,
     queryKey: ["connectors"],
@@ -229,7 +229,6 @@ export function MailSidebar({ onNavigate }: { onNavigate: () => void }) {
     () => accounts.data?.filter((account) => account.mailEnabled) ?? [],
     [accounts.data],
   );
-  const totalInboxUnread = inboxUnreadCount(mailboxes.data ?? []);
   const listScope = mailListScopeFromSearch(params);
   const selectedAccountIds = params.getAll("account");
   return (
@@ -240,11 +239,12 @@ export function MailSidebar({ onNavigate }: { onNavigate: () => void }) {
           <QueryFeedback query={accounts} title="Couldn’t refresh mail accounts." staleOnly />
           <QueryFeedback query={mailboxes} title="Couldn’t refresh mailboxes." staleOnly />
           {accounts.isPending || mailboxes.isPending ? (
-            <p className="context-sidebar__empty">Loading mailboxes…</p>
+            <ContentSkeleton label="Loading mailboxes…" shape="settings" rows={2} />
           ) : (accounts.isError && !accounts.data) || (mailboxes.isError && !mailboxes.data) ? (
             <QueryFeedback
-              query={accounts.isError ? accounts : mailboxes}
+              query={accounts.isError && !accounts.data ? accounts : mailboxes}
               title="Couldn’t load mailboxes."
+              toastOnly
             />
           ) : enabled.length === 0 ? (
             <p className="context-sidebar__empty">Connect a mailbox in Settings to see it here.</p>
@@ -254,10 +254,22 @@ export function MailSidebar({ onNavigate }: { onNavigate: () => void }) {
                 listScope={listScope}
                 onNavigate={onNavigate}
                 selectedAccountIds={selectedAccountIds}
-                unreadCount={totalInboxUnread}
               />
             </SidebarMenu>
           )}
+          <SidebarMenu>
+            {Object.entries(managedMailViews)
+              .filter(([view]) => view !== "decisions" || active)
+              .map(([view, title]) => (
+                <SidebarMenuItem key={view}>
+                  <SidebarMenuButton asChild isActive={params.get("managed") === view}>
+                    <Link to={`/mail?managed=${view}`} onClick={onNavigate}>
+                      {view === "setup" && hosts.isSuccess && !active ? "Add an agent" : title}
+                    </Link>
+                  </SidebarMenuButton>
+                </SidebarMenuItem>
+              ))}
+          </SidebarMenu>
         </nav>
       </SidebarGroupContent>
     </SidebarGroup>
@@ -266,6 +278,17 @@ export function MailSidebar({ onNavigate }: { onNavigate: () => void }) {
 
 /* v8 ignore start -- asynchronous view-state variants are covered by browser acceptance tests */
 export function MailPage({ user }: { user: User }) {
+  const [params] = useSearchParams();
+  const view = params.get("managed");
+  return view === "lists" || view === "decisions" || view === "setup" ? (
+    <ManagedMailPage view={view} key={user.id} />
+  ) : (
+    <MailInbox user={user} />
+  );
+}
+
+function MailInbox({ user }: { user: User }) {
+  const { hash } = useLocation();
   const client = useQueryClient();
   const { confirm, confirmation } = useConfirmAction();
   const [params, setParams] = useSearchParams();
@@ -356,6 +379,43 @@ export function MailPage({ user }: { user: User }) {
     queryFn: () => api.listMailMessages(selected?.id as string),
     queryKey: ["mail-messages", selected?.id],
   });
+  /** A reply to the open conversation: to the other party of its latest message. */
+  const replyIntent = (): ComposeIntent | null => {
+    if (!selected) return null;
+    const accountAddress = setup.data?.accounts
+      .find((account) => account.accountId === selected.accountId)
+      ?.email?.toLowerCase();
+    const latestMessage = messages.data?.at(-1);
+    const replyRecipient = mailReplyRecipient(latestMessage, accountAddress, selected.from);
+    if (!replyRecipient) return null;
+    return {
+      accountId: selected.accountId,
+      subject: selected.subject.startsWith("Re:") ? selected.subject : `Re: ${selected.subject}`,
+      threadId: selected.id,
+      to: replyRecipient.address,
+    };
+  };
+  // `compose=reply` (a desktop widget's nudge) opens a reply on the linked conversation once it
+  // and its messages are loaded; nothing is sent. A conversation that cannot be read opens alone.
+  const replyLinked = params.get("compose") === "reply";
+  const opened = !!selected && selected.id === selectedId;
+  const replyReady = opened && messages.isSuccess && setup.isSuccess;
+  const replySettled = replyReady || (opened && (messages.isError || setup.isError));
+  const linkedReply = useRef(replyIntent);
+  linkedReply.current = replyIntent;
+  useEffect(() => {
+    if (!replyLinked || (selectedId && !replySettled && !loaded.isError)) return;
+    const intent = replyReady ? linkedReply.current() : null;
+    if (intent) setComposeIntent(intent);
+    setParams(
+      (current) => {
+        const next = new URLSearchParams(current);
+        next.delete("compose");
+        return next;
+      },
+      { replace: true },
+    );
+  }, [replyLinked, replyReady, replySettled, selectedId, loaded.isError, setParams]);
   const updateThread = useFeedbackMutation({
     feedback: { action: "update the conversation", safeToRetry: true },
     mutationFn: ({
@@ -397,7 +457,7 @@ export function MailPage({ user }: { user: User }) {
             </EmptyHeader>
             <EmptyContent>
               <Button asChild>
-                <Link to="/settings?section=connections">Connect a mailbox</Link>
+                <Link to="/settings?page=connections">Connect a mailbox</Link>
               </Button>
             </EmptyContent>
           </Empty>
@@ -423,12 +483,6 @@ export function MailPage({ user }: { user: User }) {
             ? `${(drafts.data ?? []).filter((draft) => draft.sendStatus !== "sent").length} drafts`
             : `${threads.data?.length ?? 0} conversations`
         }
-        layoutDisabled={!layoutSettings.isSuccess || saveLayout.isPending || !!saveLayout.recovery}
-        conversationLayout={conversationLayout}
-        setConversationLayout={(mailConversationLayout) =>
-          saveLayout.mutate({ mailConversationLayout })
-        }
-        density={density}
         forward={() => {
           if (!selected) return;
           setComposeIntent({
@@ -442,26 +496,10 @@ export function MailPage({ user }: { user: User }) {
         listScope={listScope}
         pending={updateThread.isPending || snoozeThread.isPending}
         reply={() => {
-          if (!selected) return;
-          const accountAddress = setup.data?.accounts
-            .find((account) => account.accountId === selected.accountId)
-            ?.email?.toLowerCase();
-          const latestMessage = messages.data?.at(-1);
-          const replyRecipient = mailReplyRecipient(latestMessage, accountAddress, selected.from);
-          if (!replyRecipient) return;
-          setComposeIntent({
-            accountId: selected.accountId,
-            subject: selected.subject.startsWith("Re:")
-              ? selected.subject
-              : `Re: ${selected.subject}`,
-            threadId: selected.id,
-            to: replyRecipient.address,
-          });
+          const intent = replyIntent();
+          if (intent) setComposeIntent(intent);
         }}
         selected={selected}
-        setDensity={(nextDensity) => {
-          saveLayout.mutate({ mailListDensity: nextDensity });
-        }}
         snooze={() => {
           if (selected) snoozeThread.mutate(selected.id);
         }}
@@ -515,8 +553,11 @@ export function MailPage({ user }: { user: User }) {
           orientation="horizontal"
         >
           <ResizablePanel defaultSize="34%" id="mail-list" minSize="280px">
-            <section aria-label="Conversations" className="mail-thread-list">
-              <ConnectionRecoveryAlert accounts={enabled} />
+            <section
+              aria-label="Conversations"
+              data-workspace-scroll=""
+              className="mail-thread-list"
+            >
               {listScope === "drafts" ? (
                 drafts.isPending ? (
                   <PageLoading />
@@ -568,12 +609,14 @@ export function MailPage({ user }: { user: User }) {
             withHandle
           />
           <ResizablePanel defaultSize="66%" id="mail-reader" minSize="360px">
-            <section aria-label="Message reader" className="mail-reader">
+            <section aria-label="Message reader" data-workspace-scroll="" className="mail-reader">
               <QueryFeedback query={loaded} title="Couldn’t load the conversation." />
               <QueryFeedback query={messages} title="Couldn’t load conversation messages." />
               {selected ? (
                 <Reader
                   key={selected.id}
+                  allowManagedLists
+                  targetMessage={hash.startsWith("#message-") ? hash.slice("#message-".length) : ""}
                   messages={messages.data ?? []}
                   loadingMessages={messages.isPending}
                   ownAddresses={[
@@ -615,7 +658,7 @@ export function MailPage({ user }: { user: User }) {
   );
 }
 
-function MailDraftList({
+export function MailDraftList({
   drafts,
   openDraft,
   reconcile,
@@ -674,16 +717,11 @@ function MailSecondaryNavigation({
   archive,
   back,
   countLabel,
-  conversationLayout,
-  setConversationLayout,
-  layoutDisabled,
-  density,
   pending,
   forward,
   listScope,
   reply,
   selected,
-  setDensity,
   snooze,
   toggleStar,
   toggleUnread,
@@ -692,23 +730,22 @@ function MailSecondaryNavigation({
   archive: () => void;
   back: () => void;
   countLabel: string;
-  conversationLayout: "split" | "single";
-  layoutDisabled: boolean;
-  setConversationLayout: (layout: "split" | "single") => void;
-  density: MailListDensity;
   pending: boolean;
   forward: () => void;
   listScope: MailListScope;
   reply: () => void;
   selected: MailThread | undefined;
-  setDensity: (density: MailListDensity) => void;
   snooze: () => void;
   toggleStar: () => void;
   toggleUnread: () => void;
   trash: () => void;
 }) {
   return (
-    <WorkspaceSecondaryAppBar aria-label="Mail controls" className="mail-secondary-nav">
+    <WorkspaceSecondaryAppBar
+      enabled={!!selected}
+      aria-label="Mail controls"
+      className="mail-secondary-nav"
+    >
       <WorkspaceSecondaryAppBarLeading className="mail-secondary-nav__leading">
         <span>{countLabel}</span>
         {listScope === "all" ? null : <Badge>{listScope}</Badge>}
@@ -831,63 +868,42 @@ function MailSecondaryNavigation({
             </DropdownMenuContent>
           </DropdownMenu>
         </div>
-        <DropdownMenu>
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <DropdownMenuTrigger asChild>
-                <Button
-                  disabled={layoutDisabled}
-                  aria-label="Message list layout"
-                  className="mail-secondary-nav__density"
-                  size="icon"
-                  variant="ghost"
-                >
-                  <ListChecksIcon aria-hidden="true" />
-                </Button>
-              </DropdownMenuTrigger>
-            </TooltipTrigger>
-            <TooltipContent>Message list layout</TooltipContent>
-          </Tooltip>
-          <DropdownMenuContent align="end" className="mail-density-menu">
-            <DropdownMenuLabel>Conversation layout</DropdownMenuLabel>
-            <DropdownMenuRadioGroup
-              value={conversationLayout}
-              onValueChange={(value) => setConversationLayout(value as "split" | "single")}
-            >
-              <DropdownMenuRadioItem value="split">Split view</DropdownMenuRadioItem>
-              <DropdownMenuRadioItem value="single">Full-width view</DropdownMenuRadioItem>
-            </DropdownMenuRadioGroup>
-            <DropdownMenuSeparator />
-            <DropdownMenuLabel>Conversation density</DropdownMenuLabel>
-            <DropdownMenuRadioGroup
-              onValueChange={(value) => setDensity(value as MailListDensity)}
-              value={density}
-            >
-              {mailListDensities.map((option) => (
-                <DropdownMenuRadioItem key={option} value={option}>
-                  {option.charAt(0).toUpperCase() + option.slice(1)}
-                </DropdownMenuRadioItem>
-              ))}
-            </DropdownMenuRadioGroup>
-          </DropdownMenuContent>
-        </DropdownMenu>
       </WorkspaceSecondaryAppBarActions>
     </WorkspaceSecondaryAppBar>
   );
 }
 
-function UnifiedMailDestinations({
+export function UnifiedMailDestinations({
   listScope,
   onNavigate,
   selectedAccountIds,
-  unreadCount,
 }: {
   listScope: MailListScope;
   onNavigate: () => void;
   selectedAccountIds: string[];
-  unreadCount: number;
 }) {
-  const isMailbox = useLocation().pathname === "/mail";
+  const navigationShortcuts = useNavigationShortcuts();
+  const queryClient = useQueryClient();
+  useEffect(
+    () =>
+      queryClient.getQueryCache().subscribe((event) => {
+        if (
+          event.type === "updated" &&
+          event.query.queryKey[0] === "mail-drafts" &&
+          event.action.type === "success"
+        )
+          void queryClient.invalidateQueries({ queryKey: ["mail-threads", "navigation-counts"] });
+      }),
+    [queryClient],
+  );
+  const counts = useQuery({
+    queryKey: ["mail-threads", "navigation-counts", selectedAccountIds],
+    queryFn: () => api.getMailNavigationCounts(selectedAccountIds),
+    refetchInterval: 60_000,
+  });
+  const location = useLocation();
+  const isMailbox =
+    location.pathname === "/mail" && !new URLSearchParams(location.search).has("managed");
   const scopes: Array<{ icon: typeof MailIcon; label: string; value: MailListScope }> = [
     { icon: InboxIcon, label: "Inbox", value: "all" },
     { icon: EyeIcon, label: "Unread", value: "unread" },
@@ -899,44 +915,43 @@ function UnifiedMailDestinations({
 
   return (
     <>
-      {scopes.map(({ icon: Icon, label, value }) => {
-        const query = new URLSearchParams();
-        const params = mailListScopeParams(value);
-        if (params.unread) query.set("unread", params.unread);
-        if (params.view) query.set("view", params.view);
-        for (const accountId of selectedAccountIds) query.append("account", accountId);
-        const suffix = query.size ? `?${query.toString()}` : "";
-        return (
-          <SidebarMenuItem key={value}>
-            <SidebarMenuButton
-              className={value === "all" && unreadCount > 0 ? "sidebar-item-with-meta" : undefined}
-              asChild
-              isActive={isMailbox && listScope === value}
-              tooltip={label}
-            >
-              <Link
-                aria-label={value === "all" && unreadCount > 0 ? `${label} ${unreadCount}` : label}
-                onClick={onNavigate}
-                to={`/mail${suffix}`}
+      {scopes
+        .filter(({ value }) => value !== "all" || !navigationShortcuts.includes("inbox"))
+        .map(({ icon: Icon, label, value }) => {
+          const query = new URLSearchParams();
+          const params = mailListScopeParams(value);
+          if (params.unread) query.set("unread", params.unread);
+          if (params.view) query.set("view", params.view);
+          for (const accountId of selectedAccountIds) query.append("account", accountId);
+          const suffix = query.size ? `?${query.toString()}` : "";
+          return (
+            <SidebarMenuItem key={value}>
+              <SidebarMenuButton
+                className="sidebar-item-with-meta"
+                asChild
+                isActive={isMailbox && listScope === value}
+                tooltip={label}
               >
-                <Icon
-                  aria-hidden="true"
-                  weight={isMailbox && listScope === value ? "Filled" : "Outline"}
-                />
-                <span>{label}</span>
-              </Link>
-            </SidebarMenuButton>
-            {value === "all" && unreadCount > 0 ? (
-              <SidebarItemMeta count={unreadCount} label="Unread inbox messages" />
-            ) : null}
-          </SidebarMenuItem>
-        );
-      })}
+                <Link aria-label={label} onClick={onNavigate} to={`/mail${suffix}`}>
+                  <Icon
+                    aria-hidden="true"
+                    weight={isMailbox && listScope === value ? "Filled" : "Outline"}
+                  />
+                  <span>{label}</span>
+                </Link>
+              </SidebarMenuButton>
+              <SidebarItemMeta
+                count={counts.data?.[value]}
+                label={value === "drafts" ? "Drafts" : `${label} conversations`}
+              />
+            </SidebarMenuItem>
+          );
+        })}
     </>
   );
 }
 /* v8 ignore stop */
-function ThreadRow({
+export function ThreadRow({
   active,
   density,
   select,
@@ -980,12 +995,16 @@ function ThreadRow({
 }
 export function Reader({
   ownAddresses = [],
+  allowManagedLists = false,
+  targetMessage = "",
   loadingMessages = false,
   messages,
   thread,
   timeZone,
 }: {
   messages: MailMessage[];
+  allowManagedLists?: boolean;
+  targetMessage?: string;
   ownAddresses?: string[];
   loadingMessages?: boolean;
   thread: MailThread;
@@ -1020,6 +1039,9 @@ export function Reader({
   const [messagesAbove, setMessagesAbove] = useState(0);
   const previousMessageRef = useRef<HTMLElement | null>(null);
   const historyHeaderRef = useRef<HTMLElement | null>(null);
+  // The message the reader opened at stays at the top until the person moves the reader, so a
+  // later reflow (a larger text size, a taller header, late content) does not leave it behind.
+  const openedAtRef = useRef<HTMLElement | null>(null);
   useLayoutEffect(() => {
     const article = articleRef.current;
     const viewport = article?.closest<HTMLElement>(".mail-reader");
@@ -1034,33 +1056,46 @@ export function Reader({
       previousMessageRef.current = above.at(-1) ?? null;
       setMessagesAbove(above.length);
     };
+    const align = (message: HTMLElement) => {
+      viewport.scrollTop +=
+        message.getBoundingClientRect().top - viewport.getBoundingClientRect().top - scrollOffset();
+    };
     const resize = () => {
       article.style.setProperty("--reader-height", `${viewport.clientHeight}px`);
       article.style.setProperty("--reader-history-height", `${scrollOffset()}px`);
       article.style.setProperty("--last-message-height", `${latest?.offsetHeight ?? 0}px`);
+      if (openedAtRef.current?.isConnected) align(openedAtRef.current);
       updateMessagesAbove();
+    };
+    // Only the person's own scrolling releases the opening position.
+    const release = () => {
+      openedAtRef.current = null;
     };
     resize();
     const observer = typeof ResizeObserver !== "undefined" ? new ResizeObserver(resize) : null;
     observer?.observe(viewport);
     if (historyHeaderRef.current) observer?.observe(historyHeaderRef.current);
     if (latest) observer?.observe(latest);
-    if (!loadingMessages && initializedThread.current !== thread.id) {
-      const latest = article.querySelector<HTMLElement>(".mail-reader__message:last-child");
-      if (latest)
-        viewport.scrollTop +=
-          latest.getBoundingClientRect().top -
-          viewport.getBoundingClientRect().top -
-          scrollOffset();
-      initializedThread.current = thread.id;
+    const selection = thread.id + targetMessage;
+    if (!loadingMessages && initializedThread.current !== selection) {
+      const selected =
+        [...article.querySelectorAll<HTMLElement>(".mail-reader__message")].find(
+          (node) => node.id === "message-" + targetMessage,
+        ) ?? latest;
+      openedAtRef.current = selected ?? null;
+      if (selected) align(selected);
+      initializedThread.current = selection;
     }
     updateMessagesAbove();
     viewport.addEventListener("scroll", updateMessagesAbove, { passive: true });
+    const releases = ["wheel", "touchstart", "pointerdown", "keydown"] as const;
+    for (const event of releases) viewport.addEventListener(event, release, { passive: true });
     return () => {
       observer?.disconnect();
       viewport.removeEventListener("scroll", updateMessagesAbove);
+      for (const event of releases) viewport.removeEventListener(event, release);
     };
-  }, [thread.id, loadingMessages, latestMessageId]);
+  }, [thread.id, loadingMessages, latestMessageId, targetMessage]);
 
   function toggleMessage(messageId: string) {
     setCollapsedMessageIds((current) => {
@@ -1113,6 +1148,7 @@ export function Reader({
         return (
           <section
             className="mail-reader__message"
+            id={"message-" + message.id}
             data-direction={outgoing ? "outgoing" : "incoming"}
             aria-label={`${outgoing ? "Sent by you" : `Received from ${senderName}`}`}
             data-collapsed={collapsed}
@@ -1174,6 +1210,9 @@ export function Reader({
             {!collapsed ? (
               <div className="mail-reader__message-content">
                 <pre>{message.bodyText || "This message has no plain-text body."}</pre>
+                {allowManagedLists && messages.some((item) => item.id === message.id) && (
+                  <AddMessageToList messageId={message.id} />
+                )}
                 <MessageAttachments
                   attachments={message.attachments}
                   load={(attachmentId, signal) =>

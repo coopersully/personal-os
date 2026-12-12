@@ -2,6 +2,204 @@
  * A missing ordinary operation must get an adapter; it cannot be waived by the inventory test.
  */
 export const workspaceApiExceptions = {
+  getFinanceSetupDraft: {
+    kind: "owner_interaction",
+    reason:
+      "The setup draft drives the owner's guided confirmation screens. Agents read the same pay, bills and accounts through the guided setup and recurring tools.",
+  },
+  confirmFinanceSetupDraft: {
+    kind: "owner_interaction",
+    reason:
+      "Only the owner confirms or fixes what nohmi found during setup. Agents change pay and bills through their own reviewed tools.",
+  },
+  addFinanceSetupBill: {
+    kind: "owner_interaction",
+    reason:
+      "The owner adds a repeating charge setup missed from their own transactions. Agents add and change bills through the reviewed recurring tools.",
+  },
+  getFinanceMailAccounts: {
+    kind: "owner_interaction",
+    reason:
+      "Accounts found in the owner's Mail drive their own setup screen. Agents read linked accounts through the account tools and Mail through the Mail tools.",
+  },
+  scanFinanceMailAccounts: {
+    kind: "owner_interaction",
+    reason:
+      "The owner starts a background look through their own mailboxes during setup. Agents search Mail through the Mail tools.",
+  },
+  answerFinanceMailAccount: {
+    kind: "owner_interaction",
+    reason: "Only the owner says whether a found account is theirs or closed.",
+  },
+  updateManagedMailProfile: {
+    kind: "owner_consent",
+    reason:
+      "The owner chooses Mail goals, enabled lists, setup completion, and notification preferences.",
+  },
+  getManagedMailCalibration: {
+    kind: "owner_interaction",
+    reason:
+      "The setup check shows the owner recent conversations to confirm or correct; agents read the saved answers through get_managed_mail_state.",
+  },
+  cancelManagedMailHost: {
+    kind: "owner_consent",
+    reason:
+      "Only the owner can disconnect a registered external host and retire its abandoned Mail run.",
+  },
+  deleteManagedMailList: {
+    kind: "owner_interaction",
+    reason:
+      "Only the owner may delete a complete managed list and its memberships. Agents can remove individual stale memberships.",
+  },
+  markManagedMailListRead: {
+    kind: "owner_interaction",
+    reason: "Only the owner marks their private list read or unread.",
+  },
+  updateManagedMailDecision: {
+    kind: "owner_interaction",
+    reason:
+      "These actions record the owner's edit, snooze, dismissal or resolution against a reviewed decision.",
+  },
+  sendManagedMailDecision: {
+    kind: "owner_consent",
+    reason: "The owner chooses the exact response to send; preparation has no delivery authority.",
+  },
+  removeManagedMailPreference: {
+    kind: "owner_consent",
+    reason: "Only the owner can remove an adopted Mail preference.",
+  },
+  adoptManagedMailSuggestion: {
+    kind: "owner_consent",
+    reason: "Only the owner may turn repeated feedback into a standing preference.",
+  },
+  declineMailRule: {
+    kind: "owner_consent",
+    reason:
+      "The signed-in person declines a proposed Mail rule against its current version. Agents may propose rules and inspect evidence.",
+  },
+  getManagerConversation: {
+    kind: "owner_interaction",
+    reason:
+      "The shared manager transcript and delivery state belong to the signed-in person. Hosts consume their claimed messages through the texting protocol.",
+  },
+  postManagerMessage: {
+    kind: "owner_interaction",
+    reason:
+      "The signed-in person authors manager messages and typed decision replies. Agents deliver their own response against a host claim.",
+  },
+  postConversationMessage: {
+    kind: "owner_interaction",
+    reason:
+      "Only the signed-in person can post a human message to the SMS conversation from the app.",
+  },
+  getTextingAgentStatus: {
+    kind: "owner_interaction",
+    reason:
+      "Human-only routine settings and paginated recovery history; agents claim one exact run with original connection authority.",
+  },
+  listTextingAgentConnections: {
+    kind: "owner_interaction",
+    reason:
+      "The signed-in owner selects an eligible connection when setting up their reply routine.",
+  },
+  registerTextingRoutine: {
+    kind: "owner_consent",
+    reason:
+      "Only the signed-in owner may bind a Claude trigger credential to their texting connection.",
+  },
+  configureTextingAgent: {
+    kind: "owner_consent",
+    reason:
+      "Only the human opts into automatic SMS wakes and confirms subscription-only billing configuration.",
+  },
+  recoverTextingAgentRun: {
+    kind: "owner_interaction",
+    reason:
+      "Only the human confirms the provider session is stopped or retries a definitely rejected request.",
+  },
+  confirmFinanceRecurringSchedule: {
+    kind: "owner_consent",
+    reason:
+      "Only the authenticated human may record an explicit recurring schedule statement; agent projection reads cannot provide that consent.",
+  },
+  manageFinanceOccurrenceMatch: {
+    kind: "owner_consent",
+    reason:
+      "Only the authenticated human may confirm or reverse an occurrence match against exact source revisions; agent read context cannot mutate match evidence.",
+  },
+  confirmFinanceBalanceBasis: {
+    kind: "owner_consent",
+    reason:
+      "Only the authenticated human may confirm the account balance basis and historical inclusion statement; agents cannot manufacture this evidence.",
+  },
+  getFinanceBudgetRollover: {
+    kind: "equivalent",
+    tool: "maintain_finances",
+    reason:
+      "A start returns monthlyWork.rollover: the owner's rollover settings, last month's close by those settings and what carried into this month. get_finance_budget_status adds the carry to each category's remaining amount.",
+  },
+  listFinanceRecurringOccurrences: {
+    kind: "equivalent",
+    tool: "get_finance_cashflow",
+    reason:
+      "An explicit window returns the exact canonical recurring-occurrence view as qualifiedCashflow.schedule, including match history and unavailable sources.",
+  },
+  getFinanceConversationUnread: {
+    kind: "owner_interaction",
+    reason:
+      "Only the human reads agent-message attention above their own rendered cursor; agent delivery ACK never marks messages read or exposes live private history.",
+  },
+  getFinanceActivityEvidence: {
+    kind: "owner_interaction",
+    reason:
+      "Bounded private Activity audit/source evidence belongs to the authenticated human; agent financial readback is separately bound to original run authority.",
+  },
+  getFinanceConversationMessageContext: {
+    kind: "owner_interaction",
+    reason:
+      "Only the authenticated human resolves a bounded owner-scoped source message in Chat; agents consume original run batches and cannot inspect live history through source links.",
+  },
+  listFinanceActivity: {
+    kind: "owner_interaction",
+    reason:
+      "Private causal Activity history belongs to the human owner; agents receive only run-bound evidence and cannot inspect the live conversation through Activity.",
+  },
+  getFinanceConversationHostReadiness: {
+    kind: "owner_interaction",
+    reason:
+      "The human inspects the selected host original-connection proof; hosts complete only an actually issued protocol challenge and cannot self-report verification.",
+  },
+  getFinanceConversationReadiness: {
+    kind: "owner_interaction",
+    reason:
+      "The human UI reads its own sending readiness; hosts prove capability through the challenge exchange and consume only an existing run batch.",
+  },
+  getFinanceConversationHistory: {
+    kind: "owner_interaction",
+    reason:
+      "Live conversation history belongs to the human owner; agents receive only the fixed batch captured by canonical maintenance, never a pre-start queue scan.",
+  },
+  sendFinanceConversationMessage: {
+    kind: "owner_interaction",
+    reason:
+      "Only the authenticated human composes user messages; agent replies are bound to delivered source messages in an existing run.",
+  },
+  markFinanceConversationRendered: {
+    kind: "owner_interaction",
+    reason:
+      "Only the human UI can advance its rendered read cursor; agent delivery acknowledgment is a separate operation and cannot mark messages read.",
+  },
+  issueFinanceConversationChallenge: {
+    kind: "owner_interaction",
+    reason:
+      "Only the human initiates a capability challenge for the chosen host; an agent may exchange an issued challenge but cannot manufacture human intent.",
+  },
+
+  confirmFinanceBudgetBaselineQualification: {
+    kind: "owner_consent",
+    reason:
+      "Only an authenticated human may confirm the exact reviewed baseline fingerprint; agent preparation cannot provide owner consent or activate a budget.",
+  },
   saveAutomationHostFireToken: {
     kind: "owner_consent",
     reason:
@@ -24,6 +222,12 @@ export const workspaceApiExceptions = {
     tool: "start_finance_account_connection",
     reason:
       "Web-only raw-token bootstrap; MCP returns a hosted provider URL. Provider login and MFA belong to the owner.",
+  },
+  completePlaidReconnect: {
+    kind: "provider_consent",
+    tool: "start_finance_account_connection",
+    reason:
+      "Completes the owner's web-only existing-Item update-mode consent; provider login and MFA remain with the owner.",
   },
   exchangePlaidToken: {
     kind: "equivalent",
@@ -52,6 +256,12 @@ export const workspaceApiExceptions = {
     reason:
       "Canonical ledger edit and classification operations replace the portal compatibility endpoint; category learning remains an explicit separate decision.",
   },
+  listMailThreadSummaries: {
+    kind: "equivalent",
+    tool: "list_mail",
+    reason:
+      "list_mail returns the same owner-scoped threads through the full thread contract; the body-free summary projection exists only so native lists can cache rows without message content.",
+  },
   deleteEvent: {
     kind: "equivalent",
     tool: "delete_event",
@@ -75,6 +285,18 @@ export const workspaceApiExceptions = {
 } as const;
 
 export const runtimeScenarios = [
+  {
+    id: "finance-qualified-cashflow",
+    file: "cashflow-window.integration.test.ts",
+    purpose:
+      "Authenticated explicit-window cash flow, exact account scope, unknown qualification and human-statement read boundaries",
+  },
+  {
+    id: "finance-conversation",
+    file: "conversation.integration.test.ts",
+    purpose:
+      "Authenticated original-host message proof, fixed-batch delivery, exact acknowledgment, causal reply, separate human rendered state and authority loss",
+  },
   {
     id: "finance-ledger",
     file: "ledger.integration.test.ts",

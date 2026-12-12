@@ -2,16 +2,22 @@ import { randomUUID } from "node:crypto";
 import {
   accessTokens,
   auditEvents,
+  automationHostPromptIssues,
   automationHostSchedules,
   type Database,
   financeAnswerContinuations,
   financeContextualAnswers,
+  financeMaintenanceExecutionBindings,
   financeReviewAnswers,
   users,
   workspaceMaintenanceRuns,
 } from "@personal-os/database";
 import {
   type AutomationHostSchedule,
+  type AutomationHostScheduleObservationInput,
+  automationHostPromptIssueInputSchema,
+  automationHostPromptIssueSchema,
+  automationHostPromptPageInputSchema,
   automationHostScheduleBindInputSchema,
   automationHostScheduleCancelInputSchema,
   automationHostScheduleCreateInputSchema,
@@ -19,13 +25,29 @@ import {
   automationHostScheduleRevokeInputSchema,
   automationHostScheduleSchema,
   automationHostScheduleUpdateInputSchema,
+  nextScheduledAutomationHostSlot,
   observeAutomationHostScheduleHealth,
+  utcIsoDateTimeSchema,
 } from "@personal-os/domain";
-import { and, eq, inArray, isNull, or, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, lt, or, sql } from "drizzle-orm";
 import { z } from "zod";
-import { activeHostConnectionGrant } from "./automation-host-grant.js";
+import { ensureAgentAccount, findAgentAccount } from "./agent-account-service.js";
+import { activeHostConnectionGrant, financeHostSchedule } from "./automation-host-grant.js";
 import { AppError } from "./errors.js";
+import {
+  FINANCE_AUTOMATION_PROMPT_VERSION,
+  renderFinanceAutomationPrompt,
+} from "./finance/automation-prompts.js";
 import { reconcileFinanceContinuations } from "./finance/continuation-reconciliation.js";
+import { createFinanceConversationService } from "./finance/conversation-persistence.js";
+import {
+  financeExecutionTokenSnapshot,
+  guardFinanceExecutionTransaction,
+} from "./finance/execution-owner-guard.js";
+import {
+  createFinanceHostInstructionService,
+  readFinanceHostInstructionSummary,
+} from "./finance/host-instructions-service.js";
 import { encryptJson } from "./security.js";
 import type { Principal } from "./types.js";
 import { requireWorkspaceExecution } from "./workspace-execution.js";
@@ -68,6 +90,7 @@ export function createAutomationHostService(options: {
       .where(
         and(
           eq(accessTokens.userId, userId),
+          inArray(accessTokens.id, financeExecutionTokenSnapshot(tx, userId)),
           eq(accessTokens.authorizationConnectionId, connectionId),
           activeHostConnectionGrant(now()),
         ),
@@ -83,6 +106,7 @@ export function createAutomationHostService(options: {
       .from(automationHostSchedules)
       .where(
         and(
+          financeHostSchedule,
           eq(automationHostSchedules.userId, principal.userId),
           eq(automationHostSchedules.id, id),
         ),
@@ -92,10 +116,88 @@ export function createAutomationHostService(options: {
     requireConnection(principal, row.authorizationConnectionId);
     return row;
   }
-  const result = (schedule: AutomationHostSchedule) => ({
-    schedule,
-    health: observeAutomationHostScheduleHealth(schedule, now()),
-  });
+  const promptValue = (row: typeof automationHostPromptIssues.$inferSelect) =>
+    automationHostPromptIssueSchema.parse({
+      scheduleId: row.scheduleId,
+      templateVersion: row.templateVersion,
+      scheduleVersionAtIssue: row.scheduleVersionAtIssue,
+      text: row.text,
+      issuedAt: row.issuedAt.toISOString(),
+    });
+  async function result(
+    schedule: AutomationHostSchedule,
+    userId: string,
+    tx: Database | Tx = db,
+    knownLatest?: typeof automationHostPromptIssues.$inferSelect | null,
+  ) {
+    const latest =
+      knownLatest !== undefined
+        ? knownLatest
+        : (
+            await tx
+              .select()
+              .from(automationHostPromptIssues)
+              .where(
+                and(
+                  eq(automationHostPromptIssues.scheduleId, schedule.id),
+                  eq(automationHostPromptIssues.userId, userId),
+                ),
+              )
+              .orderBy(desc(automationHostPromptIssues.templateVersion))
+              .limit(1)
+          )[0];
+    const readiness = await createFinanceConversationService({ db, now }).getHostReadiness(
+      userId,
+      schedule.id,
+      tx === db ? undefined : (tx as Tx),
+    );
+    return {
+      schedule,
+      agentAccount: await findAgentAccount(tx, userId, schedule.tenantAuthorizationConnectionId),
+      health: observeAutomationHostScheduleHealth(schedule, now()),
+      prompt: {
+        externalAdoption: "unknown" as const,
+        latestIssued: latest ? promptValue(latest) : null,
+        currentTemplateVersion: FINANCE_AUTOMATION_PROMPT_VERSION,
+        upgradeAvailable: !latest || latest.templateVersion < FINANCE_AUTOMATION_PROMPT_VERSION,
+      },
+      instructions: await readFinanceHostInstructionSummary(tx, userId, schedule.id),
+      chatCapability: {
+        state: readiness.messageCapability,
+        reason: readiness.reason,
+        canSend: readiness.canSend,
+      },
+    };
+  }
+  async function insertPrompt(tx: Tx, principal: Principal, schedule: AutomationHostSchedule) {
+    const [issue] = await tx
+      .insert(automationHostPromptIssues)
+      .values({
+        userId: principal.userId,
+        scheduleId: schedule.id,
+        templateVersion: FINANCE_AUTOMATION_PROMPT_VERSION,
+        scheduleVersionAtIssue: schedule.version,
+        text: renderFinanceAutomationPrompt(schedule),
+        issuedAt: now(),
+      })
+      .returning();
+    if (!issue) throw new AppError("conflict", "The prompt could not be issued.");
+    await tx.insert(auditEvents).values({
+      userId: principal.userId,
+      actorType: principal.actorType,
+      actorId: principal.actorId,
+      requestId: randomUUID(),
+      action: "finance.host_prompt.issued",
+      entityType: "automation_host_schedule",
+      entityId: schedule.id,
+      before: null,
+      after: {
+        templateVersion: issue.templateVersion,
+        scheduleVersionAtIssue: issue.scheduleVersionAtIssue,
+      },
+    });
+    return promptValue(issue);
+  }
   function scheduleAudit(schedule: AutomationHostSchedule) {
     return {
       state: schedule.state,
@@ -109,6 +211,7 @@ export function createAutomationHostService(options: {
     principal: Principal,
     after: AutomationHostSchedule,
     before: AutomationHostSchedule | null,
+    observation?: AutomationHostScheduleObservationInput,
   ) {
     await tx.insert(auditEvents).values({
       userId: principal.userId,
@@ -119,7 +222,10 @@ export function createAutomationHostService(options: {
       entityId: after.id,
       entityType: "automation_host_schedule",
       before: before ? scheduleAudit(before) : null,
-      after: scheduleAudit(after),
+      after: {
+        ...scheduleAudit(after),
+        ...(observation ? { observation, nextExpectedAt: after.nextExpectedAt } : {}),
+      },
     });
   }
   async function change(
@@ -128,8 +234,16 @@ export function createAutomationHostService(options: {
     expectedVersion: number,
     apply: (schedule: AutomationHostSchedule, tx: Tx) => Promise<AutomationHostSchedule>,
     requiresExecution = true,
+    observation?: AutomationHostScheduleObservationInput,
   ) {
     return db.transaction(async (tx) => {
+      await guardFinanceExecutionTransaction(tx, principal.userId, {
+        actorIds: principal.actorType === "agent" ? [principal.actorId] : [],
+        connectionIds: principal.authorizationConnectionId
+          ? [principal.authorizationConnectionId]
+          : [],
+        hostSchedules: true,
+      });
       const row = await owned(tx, principal, id);
       if (row.schedule.version !== expectedVersion)
         throw new AppError("conflict", "The host schedule changed. Reload it before continuing.");
@@ -145,11 +259,114 @@ export function createAutomationHostService(options: {
             : {}),
         })
         .where(eq(automationHostSchedules.id, row.id));
-      await recordScheduleChange(tx, principal, updated, row.schedule);
-      return result(updated);
+      await recordScheduleChange(tx, principal, updated, row.schedule, observation);
+      return result(updated, principal.userId, tx);
     });
   }
   return {
+    ...createFinanceHostInstructionService({ db, now }),
+    async promptHistory(principal: Principal, id: string, raw: unknown) {
+      await authorizeHost(principal);
+      const input = automationHostPromptPageInputSchema.parse(raw);
+      return db.transaction(async (tx) => {
+        await guardFinanceExecutionTransaction(tx, principal.userId, {
+          actorIds: principal.actorType === "agent" ? [principal.actorId] : [],
+          connectionIds: principal.authorizationConnectionId
+            ? [principal.authorizationConnectionId]
+            : [],
+          hostSchedules: true,
+        });
+        await owned(tx, principal, id);
+        const rows = await tx
+          .select()
+          .from(automationHostPromptIssues)
+          .where(
+            and(
+              eq(automationHostPromptIssues.userId, principal.userId),
+              eq(automationHostPromptIssues.scheduleId, id),
+              input.beforeVersion
+                ? lt(automationHostPromptIssues.templateVersion, input.beforeVersion)
+                : undefined,
+            ),
+          )
+          .orderBy(desc(automationHostPromptIssues.templateVersion))
+          .limit(input.limit + 1);
+        const issues = rows.slice(0, input.limit).map(promptValue);
+        return {
+          issues,
+          nextCursor: rows.length > input.limit ? (issues.at(-1)?.templateVersion ?? null) : null,
+          currentTemplateVersion: FINANCE_AUTOMATION_PROMPT_VERSION,
+        };
+      });
+    },
+    async getPrompt(principal: Principal, id: string, templateVersion: number) {
+      await authorizeHost(principal);
+      z.int().positive().parse(templateVersion);
+      return db.transaction(async (tx) => {
+        await guardFinanceExecutionTransaction(tx, principal.userId, {
+          actorIds: principal.actorType === "agent" ? [principal.actorId] : [],
+          connectionIds: principal.authorizationConnectionId
+            ? [principal.authorizationConnectionId]
+            : [],
+          hostSchedules: true,
+        });
+        await owned(tx, principal, id);
+        const [issue] = await tx
+          .select()
+          .from(automationHostPromptIssues)
+          .where(
+            and(
+              eq(automationHostPromptIssues.userId, principal.userId),
+              eq(automationHostPromptIssues.scheduleId, id),
+              eq(automationHostPromptIssues.templateVersion, templateVersion),
+            ),
+          );
+        if (!issue) throw new AppError("not_found", "Issued prompt not found.");
+        return promptValue(issue);
+      });
+    },
+    async issuePrompt(principal: Principal, id: string, templateVersion: number, raw: unknown) {
+      await authorizeHost(principal);
+      z.int().positive().parse(templateVersion);
+      const input = automationHostPromptIssueInputSchema.parse(raw);
+      return db.transaction(async (tx) => {
+        await guardFinanceExecutionTransaction(tx, principal.userId, {
+          actorIds: principal.actorType === "agent" ? [principal.actorId] : [],
+          connectionIds: principal.authorizationConnectionId
+            ? [principal.authorizationConnectionId]
+            : [],
+          hostSchedules: true,
+        });
+        const row = await owned(tx, principal, id);
+        const [existing] = await tx
+          .select()
+          .from(automationHostPromptIssues)
+          .where(
+            and(
+              eq(automationHostPromptIssues.userId, principal.userId),
+              eq(automationHostPromptIssues.scheduleId, id),
+              eq(automationHostPromptIssues.templateVersion, templateVersion),
+            ),
+          );
+        // A replay is a read of immutable evidence, even after a later lifecycle/version change.
+        if (existing) return promptValue(existing);
+        if (templateVersion !== FINANCE_AUTOMATION_PROMPT_VERSION)
+          throw new AppError(
+            "conflict",
+            "This prompt template is unavailable. Reload the current version.",
+          );
+        if (row.schedule.version !== input.expectedScheduleVersion)
+          throw new AppError(
+            "conflict",
+            "The host schedule changed. Reload it before issuing a prompt.",
+          );
+        if (["cancelled", "revoked"].includes(row.schedule.state))
+          throw new AppError("conflict", "This host setup has ended.");
+        await liveGrant(tx, principal.userId, row.authorizationConnectionId);
+        await requireWorkspaceExecution(tx, principal, "finances", now());
+        return insertPrompt(tx, principal, row.schedule);
+      });
+    },
     async pendingAnswers(principal: Principal, cursorId?: string) {
       await authorizeHost(principal);
       const [cursor] = cursorId
@@ -240,12 +457,19 @@ export function createAutomationHostService(options: {
           scheduleId: z.uuid(),
           expectedScheduleId: z.uuid(),
           expectedConnectionId: z.uuid(),
-          expectedUpdatedAt: z.iso.datetime(),
+          expectedUpdatedAt: utcIsoDateTimeSchema,
           hostChecked: z.literal(true),
         })
         .strict()
         .parse(raw);
       return db.transaction(async (tx) => {
+        await guardFinanceExecutionTransaction(tx, principal.userId, {
+          actorIds: principal.actorType === "agent" ? [principal.actorId] : [],
+          connectionIds: principal.authorizationConnectionId
+            ? [principal.authorizationConnectionId]
+            : [],
+          hostSchedules: true,
+        });
         await tx
           .select({ id: users.id })
           .from(users)
@@ -291,6 +515,34 @@ export function createAutomationHostService(options: {
           requireConnection(principal, run.authorizationConnectionId ?? "");
           await requireWorkspaceExecution(tx, principal, "finances", now());
         }
+        const [executionBinding] = await tx
+          .select({
+            id: financeMaintenanceExecutionBindings.id,
+            scheduleId: financeMaintenanceExecutionBindings.automationScheduleId,
+            connectionId: financeMaintenanceExecutionBindings.authorizationConnectionId,
+          })
+          .from(financeMaintenanceExecutionBindings)
+          .where(
+            and(
+              eq(financeMaintenanceExecutionBindings.userId, principal.userId),
+              eq(financeMaintenanceExecutionBindings.runId, run.id),
+            ),
+          )
+          .limit(1)
+          .for("share");
+        if (executionBinding) {
+          if (
+            run.automationScheduleId !== schedule.id ||
+            run.authorizationConnectionId !== schedule.authorizationConnectionId ||
+            executionBinding.scheduleId !== schedule.id ||
+            executionBinding.connectionId !== schedule.authorizationConnectionId
+          )
+            throw new AppError(
+              "conflict",
+              "This submitted Finance candidate must retain its original host. Refresh its execution authorization instead.",
+            );
+          return { id: run.id };
+        }
         await tx
           .update(workspaceMaintenanceRuns)
           .set({
@@ -334,10 +586,17 @@ export function createAutomationHostService(options: {
     async reconcileDelivery(principal: Principal, id: string, raw: unknown) {
       await authorizeHost(principal, true);
       const input = z
-        .object({ expectedUpdatedAt: z.iso.datetime(), hostChecked: z.literal(true) })
+        .object({ expectedUpdatedAt: utcIsoDateTimeSchema, hostChecked: z.literal(true) })
         .strict()
         .parse(raw);
       return db.transaction(async (tx) => {
+        await guardFinanceExecutionTransaction(tx, principal.userId, {
+          actorIds: principal.actorType === "agent" ? [principal.actorId] : [],
+          connectionIds: principal.authorizationConnectionId
+            ? [principal.authorizationConnectionId]
+            : [],
+          hostSchedules: true,
+        });
         await tx
           .select({ id: users.id })
           .from(users)
@@ -379,6 +638,7 @@ export function createAutomationHostService(options: {
                 .from(automationHostSchedules)
                 .where(
                   and(
+                    financeHostSchedule,
                     eq(automationHostSchedules.userId, principal.userId),
                     eq(automationHostSchedules.id, answer.automationScheduleId),
                   ),
@@ -419,6 +679,13 @@ export function createAutomationHostService(options: {
     async bindAnswer(principal: Principal, id: string, scheduleId: string) {
       await authorizeHost(principal, true);
       return db.transaction(async (tx) => {
+        await guardFinanceExecutionTransaction(tx, principal.userId, {
+          actorIds: principal.actorType === "agent" ? [principal.actorId] : [],
+          connectionIds: principal.authorizationConnectionId
+            ? [principal.authorizationConnectionId]
+            : [],
+          hostSchedules: true,
+        });
         const schedule = await owned(tx, principal, scheduleId);
         if (schedule.schedule.state !== "active")
           throw new AppError("conflict", "Choose an active host schedule.");
@@ -473,6 +740,13 @@ export function createAutomationHostService(options: {
     },
     async continuations(principal: Principal, id: string, cursorId?: string) {
       return db.transaction(async (tx) => {
+        await guardFinanceExecutionTransaction(tx, principal.userId, {
+          actorIds: principal.actorType === "agent" ? [principal.actorId] : [],
+          connectionIds: principal.authorizationConnectionId
+            ? [principal.authorizationConnectionId]
+            : [],
+          hostSchedules: true,
+        });
         const schedule = await owned(tx, principal, id);
         if (
           principal.actorType !== "agent" ||
@@ -554,7 +828,7 @@ export function createAutomationHostService(options: {
           details.push({ ...row, answer: answer ?? null });
         }
         return {
-          ...result(schedule.schedule),
+          ...(await result(schedule.schedule, principal.userId, tx)),
           continuations: details,
           hasMore: rows.length > 100,
           nextCursor: rows.length > 100 ? (details.at(-1)?.id ?? null) : null,
@@ -578,7 +852,7 @@ export function createAutomationHostService(options: {
               : undefined,
           ),
         );
-      return [
+      const connections = [
         ...new Map(
           tokens
             .filter((token) => token.scopes.includes("finances:maintain"))
@@ -588,6 +862,12 @@ export function createAutomationHostService(options: {
             ]),
         ).values(),
       ];
+      return Promise.all(
+        connections.map(async (connection) => ({
+          ...connection,
+          agentAccount: await findAgentAccount(db, principal.userId, connection.id),
+        })),
+      );
     },
     async list(principal: Principal) {
       await authorizeHost(principal);
@@ -596,6 +876,7 @@ export function createAutomationHostService(options: {
         .from(automationHostSchedules)
         .where(
           and(
+            financeHostSchedule,
             eq(automationHostSchedules.userId, principal.userId),
             principal.actorType === "agent"
               ? eq(
@@ -620,16 +901,42 @@ export function createAutomationHostService(options: {
               : undefined,
           ),
         );
-      return rows.map((row) => ({
-        ...result(row.schedule),
-        connectionAvailable: tokens.some(
-          (token) =>
-            token.authorizationConnectionId === row.authorizationConnectionId &&
-            token.scopes.includes("finances:maintain"),
-        ),
-      }));
+      const latestIssues = rows.length
+        ? await db
+            .selectDistinctOn([automationHostPromptIssues.scheduleId])
+            .from(automationHostPromptIssues)
+            .where(
+              and(
+                eq(automationHostPromptIssues.userId, principal.userId),
+                inArray(
+                  automationHostPromptIssues.scheduleId,
+                  rows.map((row) => row.id),
+                ),
+              ),
+            )
+            .orderBy(
+              automationHostPromptIssues.scheduleId,
+              desc(automationHostPromptIssues.templateVersion),
+            )
+        : [];
+      const latestBySchedule = new Map(latestIssues.map((issue) => [issue.scheduleId, issue]));
+      return Promise.all(
+        rows.map(async (row) => ({
+          ...(await result(
+            row.schedule,
+            principal.userId,
+            db,
+            latestBySchedule.get(row.id) ?? null,
+          )),
+          connectionAvailable: tokens.some(
+            (token) =>
+              token.authorizationConnectionId === row.authorizationConnectionId &&
+              token.scopes.includes("finances:maintain"),
+          ),
+        })),
+      );
     },
-    async create(principal: Principal, raw: unknown) {
+    async create(principal: Principal, raw: unknown, requestId: string = randomUUID()) {
       await authorizeHost(principal, true);
       const input = automationHostScheduleCreateInputSchema.parse(raw);
       requireConnection(principal, input.tenantAuthorizationConnectionId);
@@ -639,6 +946,14 @@ export function createAutomationHostService(options: {
       )
         throw new AppError("forbidden", "A schedule cannot expand the caller's scopes.");
       return db.transaction(async (tx) => {
+        await guardFinanceExecutionTransaction(tx, principal.userId, {
+          actorIds: principal.actorType === "agent" ? [principal.actorId] : [],
+          connectionIds: [
+            input.tenantAuthorizationConnectionId,
+            ...(principal.authorizationConnectionId ? [principal.authorizationConnectionId] : []),
+          ],
+          hostSchedules: true,
+        });
         const tokens = await liveGrant(tx, principal.userId, input.tenantAuthorizationConnectionId);
         if (
           !tokens.some((token) =>
@@ -646,6 +961,17 @@ export function createAutomationHostService(options: {
           )
         )
           throw new AppError("forbidden", "The host connection does not grant these scopes.");
+        await ensureAgentAccount(
+          tx,
+          { principal, requestId },
+          input.tenantAuthorizationConnectionId,
+          input.hostSurface.startsWith("claude")
+            ? "claude"
+            : input.hostSurface.startsWith("codex")
+              ? "codex"
+              : "other",
+          now(),
+        );
         const schedule = automationHostScheduleSchema.parse({
           id: randomUUID(),
           tenantAuthorizationConnectionId: input.tenantAuthorizationConnectionId,
@@ -669,7 +995,8 @@ export function createAutomationHostService(options: {
           schedule,
         });
         await recordScheduleChange(tx, principal, schedule, null);
-        return result(schedule);
+        await insertPrompt(tx, principal, schedule);
+        return result(schedule, principal.userId, tx);
       });
     },
     async bind(principal: Principal, id: string, raw: unknown) {
@@ -680,6 +1007,7 @@ export function createAutomationHostService(options: {
           throw new AppError("conflict", "This host schedule cannot be bound.");
         if (
           input.hostSurface === "claude_code_routine" &&
+          schedule.trigger.type === "event" &&
           !/^trig_[A-Za-z0-9]{10,100}$/.test(input.hostAutomationId)
         )
           throw new AppError("invalid_request", "Use the Claude routine's API trigger ID.");
@@ -691,7 +1019,12 @@ export function createAutomationHostService(options: {
           ...schedule,
           state: "active",
           hostAutomationId: input.hostAutomationId,
-          nextExpectedAt: input.hostSurface === "codex_desktop" ? input.nextExpectedAt : null,
+          nextExpectedAt:
+            input.hostSurface === "codex_desktop"
+              ? input.nextExpectedAt
+              : schedule.trigger.type === "scheduled"
+                ? nextScheduledAutomationHostSlot(schedule.trigger, now())
+                : null,
           version: schedule.version + 1,
           updatedAt: now().toISOString(),
         });
@@ -715,16 +1048,44 @@ export function createAutomationHostService(options: {
           await liveGrant(tx, principal.userId, schedule.tenantAuthorizationConnectionId);
           if (Math.abs(new Date(input.observedAt).getTime() - now().getTime()) > 5 * 60_000)
             throw new AppError("invalid_request", "The host observation must be current.");
+          if (
+            schedule.trigger.type === "scheduled" &&
+            schedule.lastObservedAt !== null &&
+            new Date(input.observedAt) < new Date(schedule.lastObservedAt)
+          )
+            throw new AppError("invalid_request", "Host observations must not move backward.");
+          if (
+            input.hostSurface === "claude_code_routine" &&
+            input.observedState === "active" &&
+            input.invocationObserved &&
+            schedule.trigger.type !== "scheduled"
+          )
+            throw new AppError(
+              "invalid_request",
+              "Invocation evidence applies only to scheduled routines.",
+            );
+          const scheduledNext =
+            schedule.trigger.type === "scheduled" && input.observedState === "active"
+              ? schedule.state === "paused" ||
+                (input.hostSurface === "claude_code_routine" &&
+                  input.invocationObserved &&
+                  schedule.nextExpectedAt !== null &&
+                  new Date(input.observedAt) >= new Date(schedule.nextExpectedAt))
+                ? nextScheduledAutomationHostSlot(schedule.trigger, new Date(input.observedAt))
+                : schedule.nextExpectedAt
+              : null;
           return automationHostScheduleSchema.parse({
             ...schedule,
             state: input.observedState,
             lastObservedAt: input.observedAt,
-            nextExpectedAt: input.hostSurface === "codex_desktop" ? input.nextExpectedAt : null,
+            nextExpectedAt:
+              input.hostSurface === "codex_desktop" ? input.nextExpectedAt : scheduledNext,
             version: schedule.version + 1,
             updatedAt: now().toISOString(),
           });
         },
         false,
+        input,
       );
     },
     async update(principal: Principal, id: string, raw: unknown) {
@@ -775,10 +1136,18 @@ export function createAutomationHostService(options: {
       if (!/^sk-ant-oat01-[A-Za-z0-9_-]{10,500}$/.test(token))
         throw new AppError("invalid_request", "Use the routine's API trigger token.");
       return db.transaction(async (tx) => {
+        await guardFinanceExecutionTransaction(tx, principal.userId, {
+          actorIds: principal.actorType === "agent" ? [principal.actorId] : [],
+          connectionIds: principal.authorizationConnectionId
+            ? [principal.authorizationConnectionId]
+            : [],
+          hostSchedules: true,
+        });
         const row = await owned(tx, principal, id);
         if (
           row.schedule.version !== expectedVersion ||
           row.schedule.hostSurface !== "claude_code_routine" ||
+          (row.schedule.trigger.type !== "event" && row.schedule.trigger.type !== "scheduled") ||
           row.schedule.state !== "active" ||
           !/^trig_[A-Za-z0-9]{10,100}$/.test(row.schedule.hostAutomationId)
         )
@@ -800,7 +1169,7 @@ export function createAutomationHostService(options: {
             updatedAt: now(),
           })
           .where(eq(automationHostSchedules.id, id));
-        return result(schedule);
+        return result(schedule, principal.userId, tx);
       });
     },
   };

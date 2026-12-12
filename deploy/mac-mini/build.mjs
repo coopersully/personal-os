@@ -1,9 +1,9 @@
 #!/usr/bin/env node
 import { existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
-import { homedir, tmpdir } from "node:os";
+import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { run } from "./commands.mjs";
-import { privateFile, writePrivate } from "./safety.mjs";
+import { writePrivate } from "./safety.mjs";
 
 // Build clean committed source, never an operator's ignored .env or dirty tree.
 process.umask(0o077);
@@ -25,17 +25,9 @@ try {
     throw new Error("Build requires the explicit dedicated nohmi-production Docker socket.");
   const env = { ...process.env, DOCKER_HOST: dockerHost };
   delete env.DOCKER_CONTEXT;
-  // launchd's sudo boundary does not preserve arbitrary environment variables.
-  // Read the dedicated account's optional public basemap key on every build.
-  const cartoKeyPath = join(homedir(), "nohmi-production", "carto-api-key");
-  if (existsSync(cartoKeyPath)) {
-    const key = privateFile(cartoKeyPath).trim();
-    if (!key || /\s/.test(key)) throw new Error("CARTO key file must contain one nonempty token.");
-    env.VITE_CARTO_API_KEY = key;
-  }
   if ((await run("git", ["-C", repository, "rev-parse", `${revision}^{commit}`])) !== revision)
     throw new Error("Release must resolve to the exact supplied commit.");
-  temporary = mkdtempSync(join(tmpdir(), "ilo-release-build-"));
+  temporary = mkdtempSync(join(tmpdir(), "personal-os-release-build-"));
   const source = join(temporary, "source");
   mkdirSync(source);
   const archive = join(temporary, "source.tar");
@@ -46,7 +38,7 @@ try {
   const images = {};
   for (const name of ["api", "mcp", "web"]) {
     console.log(`Building ${name} from ${revision} (private output capture).`);
-    const tag = `ilo-local/${name}:${revision}`;
+    const tag = `personal-os-local/${name}:${revision}`;
     await run(
       "docker",
       [
@@ -61,8 +53,12 @@ try {
         `org.opencontainers.image.revision=${revision}`,
         "--build-arg",
         "VITE_API_BASE_URL=https://nohmi-api.coopersully.me",
+        // Production keeps the Vite output until the Expo cutover is approved; the release
+        // candidate (the Dockerfile default) is the stamped Expo web export.
         "--build-arg",
-        "VITE_CARTO_API_KEY",
+        "WEB_OUTPUT=vite",
+        "--build-arg",
+        `PERSONAL_OS_RELEASE_SHA=${revision}`,
         "-t",
         tag,
         source,

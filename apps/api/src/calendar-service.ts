@@ -42,6 +42,7 @@ import {
   isNull,
   lt,
   or,
+  type SQL,
   sql,
 } from "drizzle-orm";
 import { auditValues } from "./audit.js";
@@ -1419,7 +1420,25 @@ export function createCalendarService({
         });
     },
 
-    async listEvents(userId: string, query: EventListQuery): Promise<CalendarEvent[]> {
+    /**
+     * `includeRepeating` also returns every repeating series that starts before `to`, wherever
+     * its first occurrence ended, so a caller can expand its occurrences in the range.
+     */
+    async listEvents(
+      userId: string,
+      query: EventListQuery,
+      options: { includeRepeating?: boolean } = {},
+    ): Promise<CalendarEvent[]> {
+      // Legacy Google DATE mirrors can be offset by a source-zone day. Select
+      // a bounded candidate margin, then repair before exact filtering and deduplication.
+      const candidateFrom = new Date(new Date(query.from).getTime() - 2 * 86400000);
+      const candidateTo = new Date(new Date(query.to).getTime() + 2 * 86400000);
+      const endsAfterFrom = options.includeRepeating
+        ? (or(
+            gt(calendarEvents.endsAt, candidateFrom),
+            sql`jsonb_array_length(${calendarEvents.recurrence}) > 0`,
+          ) as SQL)
+        : gt(calendarEvents.endsAt, candidateFrom);
       const calendarConditions = [eq(calendars.userId, userId), isNull(calendars.deletedAt)];
       if (query.calendarIds) {
         calendarConditions.push(inArray(calendars.id, query.calendarIds));
@@ -1444,21 +1463,20 @@ export function createCalendarService({
       const accountIdByCalendarId = new Map(
         allCalendarRecords.map((calendar) => [calendar.id, calendar.accountId]),
       );
-      // Legacy Google DATE mirrors can be offset by a source-zone day. Select
-      // a bounded candidate margin, then repair before exact filtering and deduplication.
-      const candidateFrom = new Date(new Date(query.from).getTime() - 2 * 86400000);
-      const candidateTo = new Date(new Date(query.to).getTime() + 2 * 86400000);
       const repairAndFilter = (records: Array<{ event: typeof calendarEvents.$inferSelect }>) =>
         records
           .map(({ event }) => ({ ...event, ...repairCalendarAllDayRange(event) }))
           .filter(
-            (event) => event.startsAt < new Date(query.to) && event.endsAt > new Date(query.from),
+            (event) =>
+              event.startsAt < new Date(query.to) &&
+              (event.endsAt > new Date(query.from) ||
+                (options.includeRepeating && event.recurrence.length > 0)),
           );
       const conditions = [
         eq(calendarEvents.userId, userId),
         isNull(calendarEvents.deletedAt),
         lt(calendarEvents.startsAt, candidateTo),
-        gt(calendarEvents.endsAt, candidateFrom),
+        endsAfterFrom,
         inArray(calendarEvents.calendarId, calendarIds),
       ];
       if (query.query) {
@@ -1503,7 +1521,7 @@ export function createCalendarService({
             isNull(calendarEvents.blockSourceEventId),
             isNull(calendarEvents.deletedAt),
             lt(calendarEvents.startsAt, candidateTo),
-            gt(calendarEvents.endsAt, candidateFrom),
+            endsAfterFrom,
           ),
         );
       const selectedCalendarPriority = new Map(
@@ -1903,6 +1921,7 @@ export function createCalendarService({
       id: string,
       input: UpdateEventInput,
       context: MutationContext,
+      confirmDecision?: (tx: DatabaseTransaction) => Promise<void>,
     ): Promise<CalendarEvent> {
       requireAgentMutationRevisions(context, input, [
         "expectedBlockUpdatedAtById",
@@ -1914,6 +1933,17 @@ export function createCalendarService({
       assertExpectedUpdatedAt(before, expectedUpdatedAt);
       const calendar = await findCalendar(context.principal.userId, before.calendarId);
       requireWritable(calendar);
+      if (
+        confirmDecision &&
+        (calendar.provider !== "local" ||
+          before.provider !== "local" ||
+          before.remoteEventId ||
+          before.allDay ||
+          before.status === "cancelled" ||
+          before.attendees.length ||
+          before.recurrence.length)
+      )
+        throw new AppError("conflict", "Open this event in Calendar to review it.");
       const startsAt = changes.startsAt ? new Date(changes.startsAt) : before.startsAt;
       const endsAt = changes.endsAt ? new Date(changes.endsAt) : before.endsAt;
       if (endsAt <= startsAt) {
@@ -2055,6 +2085,7 @@ export function createCalendarService({
               reconciled.block.id,
             );
           }
+          await confirmDecision?.(transaction);
           return updated;
         }),
       );

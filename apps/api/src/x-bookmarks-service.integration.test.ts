@@ -106,7 +106,7 @@ describe.sequential("X Bookmarks service", () => {
     expect(x.exchangeCode).toHaveBeenCalledWith(
       "code",
       expect.stringMatching(/^pkce_/),
-      "https://api.ilo.invalid/v1/x-bookmarks/callback",
+      "https://api.nohmi.invalid/v1/x-bookmarks/callback",
     );
     expect(await service.folders(userId)).toEqual(
       expect.arrayContaining([

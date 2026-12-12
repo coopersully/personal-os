@@ -9,11 +9,12 @@ the [role and merge contract](docs/engineering/autonomous-development.md).
 > trademark terms are available in [COMMERCIAL.md](COMMERCIAL.md) and
 > [TRADEMARKS.md](TRADEMARKS.md).
 
-nohmi is an autonomous exoskeleton for power users in an increasingly agentic and online world. It
-gives the person ownership of their data, workflows, and agent authority, learns how their life
-works, and helps authorized agents act as capable copilots rather than disconnected chat sessions.
+nohmi is a personal harness: context, tools, and controls built around a person. It connects
+mail, tasks, calendar, and finances so the person can work directly and choose what to delegate
+to agents. The target is ownership of their data, workflows, knowledge, and agent authority;
+current implementation is documented separately below.
 
-The internal repository and infrastructure name is `personal-os`; `nohmi` is the user-facing product
+The internal application name is Personal OS (`personal-os` in repository and infrastructure identifiers); `nohmi` is the user-facing product
 name and is always lowercase.
 
 ## Product model
@@ -119,7 +120,10 @@ The checked-in Codex environment exposes deterministic actions backed by one lif
 - **Test** enforces the repository's coverage floor: 95% statements/functions/lines and 94% branches.
 - **E2E** runs the desktop and mobile Playwright acceptance suite.
 - **Verify** runs mirror checks, lint, types, coverage, every production build, and E2E acceptance tests.
-- **Build** builds all applications and packages, including the native desktop bundles.
+- **Build** uses Turborepo to build API, MCP, Vite web, and the Expo iOS/web export. Desktop packaging has its own release commands.
+- **Typecheck** runs the root integration and E2E TypeScript projects and the workspace checks.
+- **Expo Route Tests** checks local renderer selection and compatibility fallbacks. **Expo E2E** exercises the Expo workstation in desktop and phone Chromium with a real test database.
+- **Lint** runs Biome and the repository contract checks. **Format Workspace** writes Biome formatting across supported files in this checkout. Use `pnpm format:check` for a read-only check, or `pnpm exec biome format --write path/to/file.ts` for a single file. The root `biome.json` defines the shared rules and file exclusions.
 
 Playwright uses local web `5174` and API `8797` by default. See
 [local development](docs/local-development.md) for supported port overrides and isolated test

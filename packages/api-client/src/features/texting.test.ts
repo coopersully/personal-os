@@ -84,3 +84,76 @@ it("resets only the Finance notification override with its revision", async () =
     body: JSON.stringify({ expectedRevision: 3 }),
   });
 });
+
+it("uses a separate exact notification GET with no-store and cannot turn the ID into owner/query authority", async () => {
+  const { createApiClient } = await import("../client.js");
+  const fetch = vi
+    .fn<typeof globalThis.fetch>()
+    .mockResolvedValue(Response.json({ id: "safe-reference" }));
+  const api = createApiClient({
+    baseUrl: "https://api.example.test",
+    token: "inspection-token",
+    fetch,
+  });
+  await api.getNotificationAttempt("11111111-1111-4111-8111-111111111111?ownerId=foreign/record");
+  expect(fetch).toHaveBeenCalledTimes(1);
+  const [url, init] = fetch.mock.calls[0] ?? [];
+  expect(url).toBe(
+    "https://api.example.test/v1/texting/notifications/attempts/11111111-1111-4111-8111-111111111111%3FownerId%3Dforeign%2Frecord",
+  );
+  expect(init?.cache).toBe("no-store");
+  expect(init?.method ?? "GET").toBe("GET");
+  expect(init?.body).toBeUndefined();
+});
+
+it("maps the bounded Texting agent protocol to owner-authenticated endpoints", async () => {
+  const request = vi.fn(async () => ({})) as unknown as Parameters<
+    typeof createTextingApiClient
+  >[0];
+  const api = createTextingApiClient(request, () => "");
+  await api.getTextingAgentStatus();
+  expect(request).toHaveBeenLastCalledWith("/v1/texting/agent", { cache: "no-store" });
+  await api.listTextingAgentConnections();
+  expect(request).toHaveBeenLastCalledWith("/v1/texting/agent/connections", { cache: "no-store" });
+  const registration = {
+    connectionId: crypto.randomUUID(),
+    triggerId: "trig_12345678901",
+    token: "fixture",
+  };
+  await api.registerTextingRoutine(registration);
+  expect(request).toHaveBeenLastCalledWith("/v1/texting/agent/routine", {
+    method: "PUT",
+    body: JSON.stringify(registration),
+  });
+  await api.configureTextingAgent({ scheduleId: null });
+  expect(request).toHaveBeenLastCalledWith("/v1/texting/agent", {
+    method: "PUT",
+    body: '{"scheduleId":null}',
+  });
+  const invocationId = crypto.randomUUID();
+  await api.claimTextingAgentRun("run/id", { invocationId });
+  expect(request).toHaveBeenLastCalledWith("/v1/texting/agent/runs/run%2Fid/claim", {
+    method: "POST",
+    body: JSON.stringify({ invocationId }),
+  });
+  await api.checkpointTextingAgentRun("run", { invocationId, work: [] });
+  expect(request).toHaveBeenLastCalledWith("/v1/texting/agent/runs/run/checkpoint", {
+    method: "POST",
+    body: JSON.stringify({ invocationId, work: [] }),
+  });
+  await api.replyToTextingAgentRun("run", {
+    invocationId,
+    body: "Your reply",
+    workspaces: ["tasks"],
+    replyToMessageIds: [invocationId],
+  });
+  expect(request).toHaveBeenLastCalledWith("/v1/texting/agent/runs/run/reply", {
+    method: "POST",
+    body: JSON.stringify({
+      invocationId,
+      body: "Your reply",
+      workspaces: ["tasks"],
+      replyToMessageIds: [invocationId],
+    }),
+  });
+});

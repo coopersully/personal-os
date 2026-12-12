@@ -1,11 +1,16 @@
+import { useQuery } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
 import {
+  ActivityIcon,
+  AgentIcon,
   BankIcon,
+  CircleAlertIcon,
   DollarIcon,
   GridIcon,
   type Icon,
   LockIcon,
   ReceiptIcon,
+  ReplyIcon,
   ShieldCheckIcon,
   TargetIcon,
   WalletIcon,
@@ -16,13 +21,24 @@ import {
   SidebarGroupContent,
   SidebarGroupLabel,
   SidebarMenu,
+  SidebarMenuBadge,
   SidebarMenuButton,
   SidebarMenuItem,
 } from "@/components/ui/sidebar";
+import {
+  useNavigationSection,
+  useNavigationShortcuts,
+} from "@/components/workspace-navigation-page";
+import { api } from "../../api.js";
 import { financeAccountNeedsAttention, financeProfileNeedsAttention } from "./attention";
 import { useFinanceConfiguration } from "./use-finance-configuration.js";
+import { useFinanceConversationUnread } from "./use-finance-conversation-unread.js";
 
 export type FinanceSection =
+  | "messages"
+  | "chat"
+  | "automations"
+  | "activity"
   | "accounts"
   | "budgets"
   | "cashflow"
@@ -35,7 +51,8 @@ export type FinanceSection =
   | "decisions"
   | "review"
   | "subscriptions"
-  | "transactions";
+  | "transactions"
+  | "spending";
 
 const navigation: Array<{
   items: Array<{ icon: Icon; id: FinanceSection; label: string }>;
@@ -46,6 +63,7 @@ const navigation: Array<{
     items: [
       { icon: GridIcon, id: "overview", label: "Overview" },
       { icon: ReceiptIcon, id: "transactions", label: "Transactions" },
+      { icon: DollarIcon, id: "spending", label: "Spending" },
       { icon: BankIcon, id: "accounts", label: "Accounts" },
     ],
   },
@@ -57,7 +75,15 @@ const navigation: Array<{
       { icon: TargetIcon, id: "wealth", label: "Wealth" },
     ],
   },
-  { label: "Manage", items: [{ icon: ShieldCheckIcon, id: "setup", label: "Financial profile" }] },
+  {
+    label: "Manage",
+    items: [
+      { icon: ReplyIcon, id: "chat", label: "Chat" },
+      { icon: AgentIcon, id: "automations", label: "Automations" },
+      { icon: ActivityIcon, id: "activity", label: "Activity" },
+      { icon: ShieldCheckIcon, id: "setup", label: "Financial profile" },
+    ],
+  },
 ];
 
 export function financeSectionFromPath(pathname: string): FinanceSection {
@@ -66,6 +92,10 @@ export function financeSectionFromPath(pathname: string): FinanceSection {
   if (section === "reviews") return "overview";
   return (
     [
+      "messages",
+      "chat",
+      "automations",
+      "activity",
       "decisions",
       "accounts",
       "budgets",
@@ -79,6 +109,7 @@ export function financeSectionFromPath(pathname: string): FinanceSection {
       "review",
       "subscriptions",
       "transactions",
+      "spending",
     ] as const
   ).some((item) => item === section)
     ? (section as FinanceSection)
@@ -95,14 +126,27 @@ function financeNavigationActive(section: FinanceSection, destination: FinanceSe
 
 export function FinanceSidebarNavigation({
   onNavigate,
+  ownerId,
+  sessionKey,
   reviewCount,
   section,
 }: {
   onNavigate: () => void;
+  ownerId: string;
+  sessionKey: string;
   reviewCount: number;
   section: FinanceSection;
 }) {
+  const navigationSection = useNavigationSection();
+  const navigationShortcuts = useNavigationShortcuts();
   const configuration = useFinanceConfiguration();
+  const unread = useFinanceConversationUnread(ownerId, sessionKey);
+  const unreadCount = BigInt(unread?.unreadCount ?? "0");
+  const readiness = useQuery({
+    queryKey: ["finance-conversation-readiness", ownerId],
+    queryFn: () => api.getFinanceConversationReadiness(),
+    refetchInterval: 30_000,
+  });
   const accounts =
     configuration.data?.accounts?.state === "loaded"
       ? configuration.data.accounts.value?.accounts
@@ -110,68 +154,123 @@ export function FinanceSidebarNavigation({
   const profile = configuration.data?.profile;
   const budget = configuration.data?.budget;
   const budgetNeedsInput = configuration.data?.capabilities.budget.state === "needs_input";
-  return navigation.map((group) => (
-    <div key={group.label}>
-      <SidebarGroup>
-        <SidebarGroupLabel>{group.label}</SidebarGroupLabel>
-        <SidebarGroupContent>
-          <nav aria-label={group.label}>
-            <SidebarMenu>
-              {group.items.map(({ icon: Icon, id, label }) => {
-                const attention =
-                  id === "accounts"
-                    ? accounts?.some((account) => financeAccountNeedsAttention(account)) ||
-                      Boolean(
-                        configuration.data?.accounts?.state === "loaded" &&
-                          configuration.data.accounts.value?.accountSemantics
-                            ?.possibleDuplicateGroups.length,
-                      )
-                    : id === "setup"
-                      ? profile?.state === "loaded" && financeProfileNeedsAttention(profile.value)
-                      : id === "plan"
-                        ? budgetNeedsInput ||
-                          (budget?.state === "loaded" && budget.value?.status !== "active")
-                        : false;
-                const count = id === "accounts" ? accounts?.length : undefined;
-                return (
-                  <SidebarMenuItem key={id}>
-                    <SidebarMenuButton
-                      className={
-                        attention || count !== undefined ? "sidebar-item-with-meta" : undefined
-                      }
-                      asChild
-                      isActive={financeNavigationActive(section, id)}
-                      tooltip={label}
-                    >
-                      <Link
-                        aria-current={financeNavigationActive(section, id) ? "page" : undefined}
-                        aria-label={
-                          id === "review" && reviewCount > 0 ? `${label} ${reviewCount}` : label
-                        }
-                        onClick={onNavigate}
-                        to={id === "overview" ? "/finances" : `/finances/${id}`}
-                      >
-                        <Icon
-                          aria-hidden="true"
-                          weight={financeNavigationActive(section, id) ? "Filled" : "Outline"}
-                        />
-                        <span>{label}</span>
-                        {id === "plan" && budgetNeedsInput ? (
-                          <LockIcon
-                            aria-label="Prerequisites required"
-                            className="ml-auto size-3.5 text-muted-foreground"
-                          />
+  return navigation
+    .filter((group) => !navigationSection || group.label.toLowerCase() === navigationSection)
+    .map((group) => (
+      <div key={group.label}>
+        <SidebarGroup>
+          <SidebarGroupLabel>{group.label}</SidebarGroupLabel>
+          <SidebarGroupContent>
+            <nav aria-label={group.label}>
+              <SidebarMenu>
+                {group.items
+                  .filter((item) => !navigationShortcuts.includes(item.id))
+                  .map(({ icon: Icon, id, label }) => {
+                    const attention =
+                      id === "accounts"
+                        ? accounts?.some((account) => financeAccountNeedsAttention(account)) ||
+                          Boolean(
+                            configuration.data?.accounts?.state === "loaded" &&
+                              configuration.data.accounts.value?.accountSemantics
+                                ?.possibleDuplicateGroups.length,
+                          )
+                        : id === "setup"
+                          ? profile?.state === "loaded" &&
+                            financeProfileNeedsAttention(profile.value)
+                          : id === "plan"
+                            ? budgetNeedsInput ||
+                              (budget?.state === "loaded" && budget.value?.status !== "active")
+                            : false;
+                    const count = id === "accounts" ? accounts?.length : undefined;
+                    const locked =
+                      (id === "plan" && budgetNeedsInput) ||
+                      (id === "chat" && readiness.data?.canSend !== true);
+                    return (
+                      <SidebarMenuItem key={id} data-locked={locked || undefined}>
+                        <SidebarMenuButton
+                          className={
+                            locked ||
+                            attention ||
+                            count !== undefined ||
+                            (id === "chat" && unreadCount > 0n)
+                              ? "sidebar-item-with-meta"
+                              : undefined
+                          }
+                          asChild
+                          isActive={financeNavigationActive(section, id)}
+                          tooltip={label}
+                        >
+                          <Link
+                            aria-current={financeNavigationActive(section, id) ? "page" : undefined}
+                            aria-label={
+                              id === "review" && reviewCount > 0 ? `${label} ${reviewCount}` : label
+                            }
+                            aria-describedby={
+                              navigationSection && (id === "chat" || id === "automations")
+                                ? `finance-navigation-${id}-description`
+                                : undefined
+                            }
+                            onClick={onNavigate}
+                            to={id === "overview" ? "/finances" : `/finances/${id}`}
+                          >
+                            <Icon
+                              aria-hidden="true"
+                              weight={financeNavigationActive(section, id) ? "Filled" : "Outline"}
+                            />
+                            <span className="workspace-navigation-label">
+                              <span>{label}</span>
+                              {navigationSection && (id === "chat" || id === "automations") ? (
+                                <span
+                                  id={`finance-navigation-${id}-description`}
+                                  className="workspace-navigation-description"
+                                >
+                                  {id === "chat"
+                                    ? "Discuss your finances with your finance assistant."
+                                    : "Manage recurring financial checks and actions."}
+                                </span>
+                              ) : null}
+                            </span>
+                          </Link>
+                        </SidebarMenuButton>
+                        {locked ? (
+                          <SidebarMenuBadge className="sidebar-item-lock">
+                            <LockIcon
+                              aria-label={
+                                id === "chat"
+                                  ? "Chat verification required"
+                                  : "Prerequisites required"
+                              }
+                              className="size-3.5 text-muted-foreground"
+                            />
+                          </SidebarMenuBadge>
                         ) : null}
-                      </Link>
-                    </SidebarMenuButton>
-                    <SidebarItemMeta label={label} attention={Boolean(attention)} count={count} />
-                  </SidebarMenuItem>
-                );
-              })}
-            </SidebarMenu>
-          </nav>
-        </SidebarGroupContent>
-      </SidebarGroup>
-    </div>
-  ));
+                        {id === "chat" && unreadCount > 0n ? (
+                          <SidebarMenuBadge
+                            role="group"
+                            aria-label={`Chat: ${unreadCount} unread messages`}
+                            className="sidebar-item-meta"
+                          >
+                            <CircleAlertIcon
+                              aria-label="Unread messages need attention"
+                              className="size-3"
+                            />
+                            <span aria-hidden="true">
+                              {unreadCount > 99n ? "99+" : unreadCount.toString()}
+                            </span>
+                          </SidebarMenuBadge>
+                        ) : null}
+                        <SidebarItemMeta
+                          label={label}
+                          attention={Boolean(attention)}
+                          count={count}
+                        />
+                      </SidebarMenuItem>
+                    );
+                  })}
+              </SidebarMenu>
+            </nav>
+          </SidebarGroupContent>
+        </SidebarGroup>
+      </div>
+    ));
 }

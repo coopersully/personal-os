@@ -1,21 +1,21 @@
 import { randomUUID } from "node:crypto";
 import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { join } from "node:path";
 import {
   createDatabaseClient,
-  financeAccounts,
   financeReviewArchives,
   financeTransactions,
   migrateDatabase,
   users,
 } from "@personal-os/database";
+import { historicalMigrations } from "@personal-os/database/historical-migrations.fixture";
 import { PostgreSqlContainer } from "@testcontainers/postgresql";
 import { eq } from "drizzle-orm";
 import { createInboxService } from "./inbox-service.js";
 
 it("upgrades a database that already applied the first published 0105 archive", async () => {
-  const migrations = resolve(process.cwd(), "packages/database/migrations");
+  const migrations = historicalMigrations();
   const journal = JSON.parse(await readFile(join(migrations, "meta/_journal.json"), "utf8")) as {
     entries: Array<{ tag: string }>;
   };
@@ -59,24 +59,25 @@ it("upgrades a database that already applied the first published 0105 archive", 
       })
       .returning();
     if (!owner) throw new Error("Archive upgrade owner was not created.");
-    const [account] = await database.db
-      .insert(financeAccounts)
-      .values({ institution: "Test bank", name: "Checking", provider: "manual", userId: owner.id })
-      .returning();
+    // The fixture is pinned to 0105; avoid current ORM insert/returning columns.
+    const {
+      rows: [account],
+    } = await database.pool.query<{ id: string }>(
+      "INSERT INTO finance_accounts (user_id,institution,name,provider) VALUES ($1,'Test bank','Checking','manual') RETURNING id",
+      [owner.id],
+    );
     if (!account) throw new Error("Archive upgrade account was not created.");
-    const transactions = await database.db
-      .insert(financeTransactions)
-      .values(
-        ["Before upgrade", "After upgrade"].map((merchant) => ({
-          accountId: account.id,
-          amount: 1200,
-          direction: "expense" as const,
-          merchant,
-          transactionDate: "2026-10-08",
-          userId: owner.id,
-        })),
-      )
-      .returning();
+    // Seed only columns published in the original 0105 schema.
+    const transactions: { id: string }[] = [];
+    for (const merchant of ["Before upgrade", "After upgrade"]) {
+      const result = await database.pool.query<{ id: string }>(
+        `INSERT INTO finance_transactions
+          (user_id, account_id, amount_cents, direction, merchant, transaction_date)
+         VALUES ($1, $2, 1200, 'expense', $3, '2026-10-08') RETURNING id`,
+        [owner.id, account.id, merchant],
+      );
+      transactions.push(...result.rows);
+    }
     if (!transactions[0] || !transactions[1]) throw new Error("Transactions were not created.");
     // The fixture is deliberately still on original 0105. Use only its columns;
     // the current ORM schema also contains fields introduced by later migrations.

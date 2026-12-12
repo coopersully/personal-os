@@ -1,50 +1,5 @@
 # Feedback and validation
 
-## Feedback placement is a hard constraint
-
-**Never insert an Alert, error banner, loading/status row, or diagnostic card into a bento
-layout, workspace rail, sidebar, or top navigation.** Those surfaces own content and navigation;
-request failures must not change their children, spacing, order, or dimensions. A different tag,
-`role="status"`, warning-colored button, or ordinary Card wrapping the message does not exempt it.
-
-Essential account/page reads failing, including background refresh with cached material, replace
-the affected screen with one shared blocking error surface and one recovery action. A broad outage
-must never become a stack of independent warnings over stale interactive content. Keep mounted
-observers/drafts inaccessible behind the boundary so recovery can complete without losing edits.
-
-Isolated optional refresh failures use deduplicated Sonner feedback, retaining the component's
-allocated geometry; initial loading uses a reserved skeleton within the owning component or a
-shared page loading boundary. Never add a loading item to a grid. Unknown counts stay unknown
-inside the normal count slot; navigation labels remain destinations, never failure/progress copy.
-Actual connector recovery work may be represented as ordinary actionable product content, but a
-failed request to check connectors must never manufacture an attention card. Detailed diagnostic
-states belong in the relevant labelled detail/settings surface.
-
-Regression coverage must exercise cached-data outages, recovery, isolated optional failures, and
-verify that no alert/status item appears in the grid, rail, sidebar, or navigation. These placement
-constraints override the generic contextual Alert guidance below.
-
-## Stable asynchronous layout
-
-Accepted UX rule, 2026-10-12: loading and refreshing belong inside the component that owns the
-data. Preserve its identity, placement, focus and allocated space. Initial loading uses an in-place
-skeleton or busy treatment; refreshing retains usable content with an accessible freshness/busy
-indication. Do not insert and remove temporary page-body rows for header-owned data, replace usable
-content with a page spinner, or move sibling content solely to report request progress.
-
-Independent values load independently: location can remain usable when weather is unavailable.
-No-data, denied and failed states retain an actionable component surface. Never label unchecked or
-partially checked data as empty or healthy. Real material changes may change layout; transient
-request-status chrome should not. This rule does not suppress persistent problems requiring action.
-
-Discrete action results and settings errors still use Sonner, and successful background autosaves
-stay silent. Skeletons and busy indicators are not action-result messages. Include regression checks
-for retained controls/content, no temporary body status row, stable focus and in-place recovery.
-
-The [Today refinement spec](../superpowers/specs/2026-10-12-today-refinements-design.md) applies this
-rule to weather, location and supporting cards; this statement is target UX policy, not a claim that
-every existing screen has been migrated.
-
 This is nohmi's toast-first feedback policy, informed by the sources below and a
 source-code review on 2026-09-30. It defines the intended standard; the audit
 records implementation gaps. The implementation notes below distinguish the original audit from the resulting shared behavior.
@@ -52,6 +7,36 @@ records implementation gaps. The implementation notes below distinguish the orig
 Successful background autosaves are silent. Never render a persistent “All changes
 saved” message or idle success checkmark. Temporary saving feedback may disappear
 when complete; validation failures and retry remain visible until resolved.
+
+## Stable workspace geometry
+
+Action outcomes never introduce in-flow Alerts, status paragraphs, rows, or cards into a
+workspace, record, navigation bar, sidebar, or bento grid. The mutation hook delivers errors
+through Sonner across the app, including uncertain writes; legacy/custom mutation callers use
+`MutationFeedback` as an out-of-flow announcement adapter. Never replay a mutation from a
+generic error message. Keep field corrections, drafts, idempotency identities and domain retry
+controls in their existing owners. Background autosave success remains silent.
+
+Read errors use the signed-in read recovery queue, including finance coverage and secondary
+reads. Partial domain availability that still has usable records uses a Sonner notice with an explicit
+retry action; keep the available records, pagination and filters usable. Feature code must use `QueryFeedback` instead of a custom load-error Alert so the shared
+owner can suppress duplicates. Domain recovery that needs explicit review (partial batch results,
+conflicting settings, uncertain approval) registers a `RecoveryRequest`. Its shared queue presents
+one desktop dialog/mobile drawer at a time and waits behind account/read/connection recovery.
+Source content remains mounted. A decision surface clears only its own initial action toast
+by attempt ID, so duplicate feedback cannot cover its values or actions on a small screen. Never
+clear unrelated toasts. Include companion lookup/configuration retries in that surface; do not leave the only repair
+control behind its inert underlay. Domain controls decide whether to refresh, accept the latest
+state, or reapply an explicitly reviewed change; generic recovery never decides to write.
+
+Dynamic navigation attention affordances reserve their geometry before a failure. Details stay
+in a popover or recovery surface. Persisted record facts, readiness constraints and field correction
+are still content; do not erase them as though they were transient action feedback. Test both the
+Sonner/recovery delivery and absence of in-flow feedback, and visually compare workspace geometry
+before/during/after failures on mobile and desktop, including an unsaved draft and a failed retry.
+Component tests of these paths use the test-only `renderWithFeedback` outlet; full-app tests
+already have a Toaster and must not mount a duplicate. Assert action messages in Sonner rather
+than searching inside the editor or workspace container.
 
 ## Mandatory settings feedback contract
 
@@ -64,13 +49,76 @@ or waiting for an asynchronous OS callback does not make inline action feedback 
 Use one toast per action: loading → confirmed result. Native submission is only acceptance,
 not proof of visible delivery or audible sound. Keep diagnostic next steps in the toast's
 `description` or action. Do not replay a success toast from cached status when opening a page.
-Errors always reach Sonner, including validation, load, autosave, and native failures; deduplicate
+Errors reach Sonner, including validation, local load, autosave, and native failures; deduplicate
 unchanged polling failures. Background autosave success stays silent.
 
+Routine native pull-to-refresh is Cooper's explicit exception: retain the native refreshing
+spinner, stay silent on success, and announce a failure once through Sonner. Do not add a loading
+or success toast for that gesture. When several reads belong to one refresh, keep error feedback
+owned until all those reads settle so they produce one result; unrelated read errors remain
+visible. Explicit refresh commands and other discrete actions retain their normal toast lifecycle.
+
 Field correction/retry controls and actual configuration/permission state may remain inline.
-They supplement required Sonner error announcements; they are not an alternative. These settings
-rules override the generic surface defaults below. Tests must verify the Sonner call and verify
-that the same action-result message is absent from the page content.
+They supplement Sonner announcements, not replace them. Initial dataset failures use a bounded,
+neutral availability/retry region inside the owning content area. Cached refresh failures preserve
+existing content and use one deduplicated Sonner error with a retry action; never insert a new
+freshness/error row, banner, or Alert into workspace chrome, navigation, sidebars, or bento layout.
+Do not shift or cover neighboring content to announce a failed read. Useful domain warnings and
+always-present source timestamps remain content, not action feedback.
+Navigation/sidebar reads use shared `toastOnly` feedback even for initial failures; bounded
+initial recovery regions belong inside data content, never in workspace chrome. Preserve a
+compact existing menu retry when useful. If several reads fail, target the query whose missing
+data blocks the action, not a different failed read that still has retained data.
+
+Account verification is the deliberate blocking exception: when the account read fails for a
+non-authentication reason, show the shared recovery dialog above the existing layout. It has no
+close control, outside dismissal, or Escape dismissal; keep it open throughout retry until the
+account query confirms success. A failed manual retry updates one loading Sonner toast to an error.
+Never duplicate the initial dialog explanation in a toast. Preserve native server configuration
+inside this recovery path. Authoritative 401 handling still clears private state and routes to
+sign-in; password-reset/email-verification flows and the anonymous public landing remain usable.
+Authenticated read/load failures share this recovery surface app-wide: desktop dialog, mobile
+drawer. Keep one interruption at a time, with account verification first, failed reads next, and
+connection reminders last. Retry only failed reads and keep the gate open through pending work
+until the authoritative queries succeed. Keep drafts and existing layout mounted. Never replay a
+mutation with an uncertain outcome. Authentication, permission, missing-resource, and validation
+responses follow their sign-in/access/correction flows rather than an unresolvable Retry gate.
+Installation-owned background checks stay outside this signed-in data gate. The initial recovery
+explanation belongs in the dialog; manual retry failures update one loading-to-error Sonner toast.
+Retry preserves the failed request’s scope, including the direction of a paginated “load more”
+request; refreshing page one is not recovery for a failed next page.
+Keep keyboard focus on Retry while it is pending and after a failed attempt. Mark it busy and
+unavailable, and guard duplicate activation, without removing the focused control from tab order.
+Place recovery-action Sonner feedback at the top center so it cannot cover a mobile drawer’s
+title or retry controls.
+
+Check connected-account health as soon as a signed-in session opens, regardless of workspace.
+Use server-projected aggregate and enabled-capability health: reconnect, service attention, and
+automatic retry delays warrant a reminder; ready and ordinary syncing do not. Do not infer a failure
+from an old sync timestamp alone, or invent a freshness deadline in the renderer. Describe automatic
+recovery honestly rather than telling users to reconnect when credentials are still valid.
+
+Connection reminders require an explicit **Review connections** or **Snooze for 15 minutes** decision;
+no X, Escape, backdrop, or swipe dismissal. Review opens the repair destination and temporarily
+snoozes the reminder so it cannot obstruct repair. Store only account IDs, health-state keys, and
+expiry times in session storage, scoped to the signed-in owner and app origin. A new account or
+changed failure state surfaces immediately; repaired states clear their snooze. Recheck expiry on
+return from a hidden tab and after the timer expires. Storage failure must still allow an in-memory
+snooze. Never present a snooze as repair or permanently suppress an unresolved problem.
+
+The app shell owns this queue and the shared `RecoverySurface`; feature pages must not repeat
+connection banners. Domain adapters must use existing authoritative health contracts; providers
+without a health projection need one before they can participate. These gates concern reads and
+connection readiness, not every ordinary action or field-validation failure.
+Recovery also owns modal priority. Shared Dialog, Drawer, and Sheet roots defer newly opening
+page overlays until recovery finishes; an already-open editor stays mounted beneath recovery
+and keeps its draft. Recovery’s own nested repair dialogs remain available. Do not solve this
+with arbitrary delays, competing z-index values, or dismissing the user’s editor.
+
+Successful absence uses Empty; failed reads never masquerade as an empty collection. Follow the
+[data-page state matrix](system.md#data-page-state-and-recovery-contract).
+Tests verify Sonner delivery, no layout-shifting error insertion, retained data, and confirmed
+recovery. These rules override generic surface defaults below.
 
 ## Definitions and selection
 
@@ -109,7 +157,7 @@ Apply these questions in order:
 | Recoverable action failure: save, refresh, copy, or delete fails with a known safe retry path | Sonner error; retain values, actual saved state, and the original action | “Couldn’t refresh the wallpaper. Try again.” |
 | Unsaved or uncertain result: work remains unsaved, or the operation may have succeeded despite a timeout | Persistent unsaved/checking state and recovery; optional single toast to announce failure | “Couldn’t confirm the change. Check the event before retrying.” |
 | Conflict: another change prevents safely applying this edit | Persistent form/section message with resolution | “This event changed. Reload it before saving.” Preserve the draft |
-| Load failure: initial data cannot be displayed | Error state in the affected region, with Retry | “Couldn’t load your calendar.” Never show an empty-success state |
+| Signed-in read failure: initial data cannot be displayed | Shared read recovery queue (desktop dialog/mobile drawer), with Retry | “Couldn’t load your calendar.” Never show an empty-success state |
 | Stale/background failure: refresh fails but previous data exists | Retain data for transport/server failures with freshness/status; never retain data denied by 401/403 | “Showing the last update. Reconnect Google Calendar.” Avoid polling toasts |
 | Capability/access/authentication: permissions, verification, or connection blocks work | Persistent contextual Alert or sign-in state | “Confirm your email to connect accounts.” |
 | Temporary service limit: a rate limit or outage blocks repeated attempts | Toast for an isolated failure; persistent status if blocking continues | State a retry time only when known; do not encourage immediate retry loops |
@@ -147,7 +195,8 @@ uncertain disconnect, refresh its state before offering another action.
 
 ## Sonner behavior and message quality
 
-- Use one mounted Toaster available to each application flow that emits toasts.
+- Use one mounted Toaster available to each application flow that emits toasts. Mount it before
+  content that can emit feedback from effects, so initial errors reach an active subscriber.
   The shared feedback layer owns positioning, durations, dismissal, and styling;
   features own the action-specific language and recovery.
 - Start with 5 seconds for short success/info messages as a product default,
@@ -270,3 +319,12 @@ their affected material, and each action has one notification owner. Uncertain
 mail creation stops automatic retries while retaining the draft for reconciliation.
 Concurrent mutation attempts cannot dismiss newer outcome feedback. Failed logout
 retains the session and recovery action.
+
+### Explaining recovery choices
+
+Use Shadcn Items to group a saved/attempted value comparison and to explain each recovery
+choice beside its action. Keep the read-only refresh step in the comparison area. Final choices
+belong in the footer, with their own concise consequence descriptions: reapply on the left as a
+secondary action, keep the latest saved values on the right as the primary safe choice. Stack in
+that order on phones. Neither choice becomes available until the latest values have been reviewed;
+this presentation must not weaken revision checks or automatically replay a write.

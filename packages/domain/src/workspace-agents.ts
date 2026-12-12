@@ -1,3 +1,9 @@
+import type { AccessScope } from "./auth.js";
+import type {
+  AutomationHostSurface,
+  AutomationHostTrigger,
+} from "./automation-host-continuation.js";
+
 /**
  * One registry of nohmi's agents: one hourly upkeep agent per workspace plus the coordinator.
  * Each workspace owns what its agent does; this registry only says which agents exist, what each
@@ -10,27 +16,32 @@ export type WorkspaceAgentKey = (typeof workspaceAgentKeys)[number];
 /** How a host's granted scopes are matched to an agent. */
 type HostScopeRule =
   /** The host's scopes include this one scope (Finance's original rule). */
-  | { kind: "includes"; scope: string }
+  | { readonly kind: "includes"; readonly scope: AccessScope }
   /** The host's scopes are exactly this set, in any order. */
-  | { kind: "exact"; scopes: readonly string[] };
+  | { readonly kind: "exact"; readonly scopes: readonly AccessScope[] };
 
-type HostTriggerKind = "recurring" | "scheduled" | "event";
+type HostTriggerKind = AutomationHostTrigger["type"];
 
 export type WorkspaceAgentDefinition = {
-  key: WorkspaceAgentKey;
+  readonly key: WorkspaceAgentKey;
   /** The one name the agent speaks as in its channel. Lowercase per brand rules. */
-  name: string;
+  readonly name: string;
   /** What this agent alone owns. Other agents read these records but never write them. */
-  owns: readonly string[];
+  readonly owns: readonly string[];
   /**
    * How an automation host is recognized as this agent, and which triggers it may use.
    * Null until the agent's registration slice lands; such an agent cannot hold a schedule yet.
    */
-  host: { scopes: HostScopeRule; triggers: readonly HostTriggerKind[] } | null;
+  readonly host: {
+    readonly scopes: HostScopeRule;
+    readonly triggers: readonly HostTriggerKind[];
+  } | null;
 };
 
 export const managedMailHostScopes = ["mail:read", "mail:write"] as const;
 export const textingAgentScopes = ["texting:read", "texting:write", "texting:execute"] as const;
+
+const mailScopeRule = { kind: "exact", scopes: managedMailHostScopes } as const;
 
 export const workspaceAgents: Readonly<Record<WorkspaceAgentKey, WorkspaceAgentDefinition>> = {
   finances: {
@@ -47,7 +58,7 @@ export const workspaceAgents: Readonly<Record<WorkspaceAgentKey, WorkspaceAgentD
     name: "mail",
     owns: ["what to answer, file or archive", "the person's inbox goal"],
     host: {
-      scopes: { kind: "exact", scopes: managedMailHostScopes },
+      scopes: mailScopeRule,
       triggers: ["recurring", "scheduled"],
     },
   },
@@ -79,10 +90,10 @@ export const workspaceAgents: Readonly<Record<WorkspaceAgentKey, WorkspaceAgentD
  * recognition rule until the coordinator takes over the main chat.
  */
 const textingRoutineHost = {
-  scopes: { kind: "exact", scopes: textingAgentScopes } as HostScopeRule,
-  triggers: ["event"] as const,
-  surface: "claude_code_routine" as const,
-};
+  scopes: { kind: "exact", scopes: textingAgentScopes },
+  trigger: "event",
+  surface: "claude_code_routine",
+} as const;
 
 function matchesScopes(rule: HostScopeRule, scopes: readonly string[]) {
   if (rule.kind === "includes") return scopes.includes(rule.scope);
@@ -90,7 +101,7 @@ function matchesScopes(rule: HostScopeRule, scopes: readonly string[]) {
 }
 
 export function isManagedMailHostScopeSet(scopes: readonly string[]) {
-  return matchesScopes({ kind: "exact", scopes: managedMailHostScopes }, scopes);
+  return matchesScopes(mailScopeRule, scopes);
 }
 
 export function isTextingRoutineScopeSet(scopes: readonly string[]) {
@@ -100,14 +111,15 @@ export function isTextingRoutineScopeSet(scopes: readonly string[]) {
 export type AutomationHostOwner = WorkspaceAgentKey | "texting";
 
 /**
- * Which agent an automation host belongs to, from its granted scopes, trigger and surface.
+ * Classify scopes after the schedule schema validates the surface/trigger pair and removes
+ * duplicate scopes. This does not validate a schedule or authorize any action.
  * Agents are checked in registry order, so a host holding `finances:maintain` stays Finance's.
  * Returns null when no agent accepts this combination.
  */
 export function automationHostOwner(host: {
   effectiveScopes: readonly string[];
   trigger: { type: HostTriggerKind };
-  hostSurface: string;
+  hostSurface: AutomationHostSurface;
 }): AutomationHostOwner | null {
   for (const key of workspaceAgentKeys) {
     const rule = workspaceAgents[key].host;
@@ -120,8 +132,8 @@ export function automationHostOwner(host: {
   }
   if (
     host.hostSurface === textingRoutineHost.surface &&
-    textingRoutineHost.triggers.includes(host.trigger.type as "event") &&
-    matchesScopes(textingRoutineHost.scopes, host.effectiveScopes)
+    host.trigger.type === textingRoutineHost.trigger &&
+    isTextingRoutineScopeSet(host.effectiveScopes)
   ) {
     return "texting";
   }

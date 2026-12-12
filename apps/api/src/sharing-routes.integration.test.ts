@@ -25,6 +25,8 @@ describe.sequential("sharing routes", () => {
   let sam: Api;
   let priya: Api;
   let agent: Api;
+  let ownerHost: Api;
+  let memberHost: Api;
   let samId: string;
   let priyaId: string;
 
@@ -75,6 +77,15 @@ describe.sequential("sharing routes", () => {
       scopes: ["tasks:read", "tasks:write"],
     });
     agent = createApiClient({ baseUrl: config.apiBaseUrl, token: token.token, fetch });
+    async function tasksHost(id: string) {
+      const grant = await auth.createAccessToken(id, {
+        name: "Tasks host",
+        scopes: ["tasks:read", "today:publish"],
+      });
+      return createApiClient({ baseUrl: config.apiBaseUrl, token: grant.token, fetch });
+    }
+    ownerHost = await tasksHost(a.id);
+    memberHost = await tasksHost(s.id);
   }, 120_000);
   afterAll(async () => {
     await database?.close();
@@ -114,6 +125,30 @@ describe.sequential("sharing routes", () => {
       expectedRevision: task.revision,
     });
     expect(assigned).toMatchObject({ assigneeUserId: samId, createdByUserId: samId });
+
+    // Neither member nor owner can move this member-created shared task to a private list.
+    const stale = {
+      kind: "stale" as const,
+      id: crypto.randomUUID(),
+      taskId: task.id,
+      expectedSourceRevision: String(assigned.revision),
+      reason: "Still wanted?",
+    };
+    for (const host of [ownerHost, memberHost]) {
+      await expect(host.createTaskSuggestion(stale)).rejects.toMatchObject({ status: 409 });
+    }
+    await expect(
+      memberHost.createScheduleProposal({
+        workspace: "tasks",
+        id: crypto.randomUUID(),
+        sourceId: task.id,
+        expectedSourceRevision: String(assigned.revision),
+        scheduledAt: "2026-12-20T12:00:00Z",
+        reason: "Plan the move",
+      }),
+    ).rejects.toMatchObject({ status: 409 });
+    expect(await sam.listTaskSuggestions()).toEqual([]);
+    expect(await avery.listTaskSuggestions()).toEqual([]);
 
     const friends = await avery.listFriends();
     expect(friends.friends.map((friend) => friend.userId)).toEqual([samId]);

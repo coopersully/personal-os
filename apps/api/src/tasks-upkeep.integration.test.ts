@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { resolve } from "node:path";
+import { createApiClient } from "@personal-os/api-client";
 import {
   accessTokens,
   auditEvents,
@@ -12,12 +13,15 @@ import {
   reminders,
   taskLists,
   users,
+  workspaceScheduleProposals,
 } from "@personal-os/database";
 import type { AccessScope, ScheduleProposal, TaskSuggestion } from "@personal-os/domain";
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import { and, eq, isNull } from "drizzle-orm";
 import { Hono } from "hono";
+import { createApp } from "./app.js";
 import { createCalendarService } from "./calendar-service.js";
+import { loadConfig } from "./config.js";
 import { errorResponse } from "./errors.js";
 import { loadQaFixtures, qaFixtureAccounts } from "./qa-fixtures.js";
 import { registerScheduleProposals } from "./routes/schedule-proposals.js";
@@ -89,7 +93,27 @@ describe.sequential("Tasks upkeep", () => {
       hosts.register({ ...agent, scopes: new Set<AccessScope>(["tasks:read"]) }, input, "narrow"),
     ).rejects.toMatchObject({ code: "forbidden" });
 
-    const registered = await hosts.register(agent, input, "register");
+    const config = loadConfig({
+      NODE_ENV: "test",
+      APP_BASE_URL: "http://localhost:8081",
+      API_BASE_URL: "http://localhost:8787",
+      DATABASE_URL: container.getConnectionUri(),
+      APP_ENCRYPTION_KEY: Buffer.alloc(32, 1).toString("base64"),
+      GOOGLE_REDIRECT_URI: "http://localhost:8787/v1/connectors/google/callback",
+      X_REDIRECT_URI: "http://localhost:8787/v1/x-bookmarks/callback",
+      REGISTRATION_MODE: "open",
+    });
+    const app = createApp({ config, db: database.db, now: () => at, log: () => {} });
+    const api = createApiClient({
+      baseUrl: config.apiBaseUrl,
+      token: actorId,
+      fetch: async (input, init) => app.request(new Request(input, init)),
+    });
+    const registered = await api.registerTasksHost(input);
+    expect((await api.listTasks({ lifecycle: "open" })).items).toEqual([]);
+    await expect(api.cancelTasksHost(registered.schedule.id, 1)).rejects.toMatchObject({
+      status: 403,
+    });
     expect(registered.schedule).toMatchObject({
       state: "active",
       label: "Tasks upkeep",
@@ -110,6 +134,22 @@ describe.sequential("Tasks upkeep", () => {
       expect.objectContaining({ id: registered.schedule.id, state: "active" }),
     ]);
 
+    expect(registered.bootstrap).toContain("list_tasks");
+    expect(registered.bootstrap).not.toContain("list_task_workspace");
+    expect(registered.bootstrap).toContain("report_tasks_check");
+    expect(registered.schedule.lastObservedAt).toBeNull();
+    const report = {
+      scheduleId: registered.schedule.id,
+      expectedVersion: 1,
+      observedAt: at.toISOString(),
+    };
+    await expect(hosts.report(human, report, "owner")).rejects.toMatchObject({ code: "forbidden" });
+    await expect(
+      hosts.report(agent, { ...report, observedAt: new Date(+at + 1).toISOString() }, "future"),
+    ).rejects.toMatchObject({ code: "invalid_request" });
+    const result = await api.reportTasksCheck(report);
+    expect(await hosts.report(agent, report, "retry")).toEqual(result);
+    expect((await hosts.setup(human)).schedules[0]?.lastObservedAt).toBe(report.observedAt);
     // A revoked grant reads as revoked, so agent surfaces disappear with it.
     await database.db
       .update(accessTokens)
@@ -118,6 +158,9 @@ describe.sequential("Tasks upkeep", () => {
     expect((await hosts.setup(human)).schedules).toEqual([
       expect.objectContaining({ state: "revoked" }),
     ]);
+    await expect(hosts.report(agent, report, "revoked")).rejects.toMatchObject({
+      code: "forbidden",
+    });
     await database.db
       .update(accessTokens)
       .set({ revokedAt: null })
@@ -130,13 +173,16 @@ describe.sequential("Tasks upkeep", () => {
       code: "conflict",
     });
     const cancelled = await hosts.cancel(human, registered.schedule.id, 1, "disconnect");
+    await expect(hosts.report(agent, report, "disconnected")).rejects.toMatchObject({
+      code: "conflict",
+    });
     expect(cancelled.schedule).toMatchObject({ state: "revoked", version: 2 });
     expect(await hosts.cancel(human, registered.schedule.id, 1, "repeat")).toEqual(cancelled);
     expect(
-      (await database.db.select().from(auditEvents).where(eq(auditEvents.userId, userId))).map(
-        (event) => event.action,
-      ),
-    ).toEqual(["tasks.host.register", "tasks.host.disconnect"]);
+      (await database.db.select().from(auditEvents).where(eq(auditEvents.userId, userId)))
+        .map((event) => event.action)
+        .filter((action) => action.startsWith("tasks.host.")),
+    ).toEqual(["tasks.host.register", "tasks.host.check", "tasks.host.disconnect"]);
   });
 
   it("undoes a skipped or accepted Tasks decision and refuses once the task moved on", async () => {
@@ -254,6 +300,18 @@ describe.sequential("Tasks upkeep", () => {
         headers: { "Content-Type": "application/json" },
         ...(body === undefined ? {} : { body: JSON.stringify(body) }),
       });
+    const reject = async () => {
+      throw Error("No provider calls");
+    };
+    const calendar = createCalendarService({
+      db: database.db,
+      now: () => at,
+      connectedEvents: { create: reject, delete: reject, update: reject },
+    });
+    registerScheduleProposals(app, { db: database.db, tasks, calendar, now: () => at });
+    await database.db
+      .delete(workspaceScheduleProposals)
+      .where(eq(workspaceScheduleProposals.userId, owner));
     const [message] = await database.db
       .select({ id: mailMessages.id, subject: mailThreads.subject })
       .from(mailMessages)
@@ -324,7 +382,12 @@ describe.sequential("Tasks upkeep", () => {
       expectedSourceRevision: String(stale.revision),
       reason: "Untouched since September.",
     };
+    const other = { ...ask, id: randomUUID() };
+    const race = await Promise.all([send("", ask), send("", other)]);
+    expect(race.map((r) => r.status).sort()).toEqual([200, 409]);
+    if (race[1].ok) ask.id = other.id;
     expect((await send("", ask)).status).toBe(200);
+    expect((await send("", { ...ask, reason: "Different request" })).status).toBe(409);
     // The same task is not asked about twice.
     expect((await send("", { ...ask, id: randomUUID() })).status).toBe(409);
     expect((await send(`/${ask.id}/answer`, { choice: "decline" })).status).toBe(200);
@@ -395,9 +458,28 @@ describe.sequential("Tasks upkeep", () => {
       expectedSourceRevision: String(row.revision),
       reason: "Untouched for weeks.",
     });
-    expect((await send("", card(candidates[0] as never))).status).toBe(200);
-    const full = await send("", card(candidates[1] as never));
-    expect(full.status).toBe(409);
-    expect(JSON.stringify(await full.json())).toContain("already waiting");
+    const [first, second] = candidates;
+    if (!first || !second) throw Error("Missing tasks");
+    const schedule = {
+      workspace: "tasks",
+      sourceId: first.id,
+      expectedSourceRevision: String(first.revision),
+      id: randomUUID(),
+      scheduledAt: "2026-12-19T12:00:00Z",
+      reason: "A free hour",
+    };
+    const propose = () =>
+      app.request("/v1/decisions/schedule/tasks", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(schedule),
+      });
+    const offer = card(second);
+    const outcomes = await Promise.all([propose(), send("", offer)]);
+    expect(outcomes.map((r) => r.status).sort()).toEqual([200, 409]);
+    expect(JSON.stringify(await outcomes.find((r) => !r.ok)?.json())).toContain("already waiting");
+    expect((await send("/" + found.id + "/undo", {})).status).toBe(409);
+    const retry = outcomes[0]?.ok ? await propose() : await send("", offer);
+    expect(retry.status).toBe(200);
   });
 });

@@ -23,10 +23,10 @@ export function useTasksUpkeep(poll = false) {
     queryKey: tasksUpkeepKey(state.user?.id),
     queryFn: () => session.api().getTasksHostSetup(),
     enabled: signedIn,
-    refetchInterval: poll ? 5000 : false,
+    refetchInterval: poll ? 5000 : 60_000,
     meta: { scopedReadFeedback: true },
   });
-  return { ...query, installed: tasksUpkeepInstalled(query.data?.schedules) };
+  return { ...query, installed: !query.isError && tasksUpkeepInstalled(query.data?.schedules) };
 }
 
 export const lastCheck = (value: string) =>
@@ -42,7 +42,9 @@ export function TasksUpkeepStatus() {
   const t = useTheme();
   const upkeep = useTasksUpkeep();
   if (!upkeep.installed) return null;
-  const active = upkeep.data?.schedules.find((schedule) => schedule.state === "active");
+  const active = upkeep.data?.schedules
+    .filter((schedule) => schedule.state === "active")
+    .sort((a, b) => (b.lastObservedAt ?? "").localeCompare(a.lastObservedAt ?? ""))[0];
   return (
     <Text
       testID="tasks-upkeep-status"

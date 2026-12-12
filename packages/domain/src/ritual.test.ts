@@ -318,9 +318,8 @@ describe("ritual edges", () => {
     const night = { ...definition("night", "06:00"), id: "a-night" };
     const windows = upcomingRitualWindows([definition("morning"), night], "2026-09-29T12:00:00Z");
     expect(windows.slice(0, 2).map((window) => window.ritualId)).toEqual(["a-night", "morning"]);
-    expect(
-      ritualDefinitionInputSchema.safeParse({ ...valid, timeZone: "Mars/Olympus" }).success,
-    ).toBe(false);
+    const invalid = ritualDefinitionInputSchema.safeParse({ ...valid, timeZone: "Mars/Olympus" });
+    expect(invalid.error?.issues.map((issue) => issue.path)).toEqual([["timeZone"]]);
   });
 });
 

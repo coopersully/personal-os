@@ -86,7 +86,11 @@ describe.sequential("Finance accounts found in Mail", () => {
    * linked credit union off the reviewed list, and a scripted gateway: each mailbox answers its
    * pages in order.
    */
-  async function fixture({ icloud = false, linkCreditUnion = true } = {}) {
+  async function fixture({
+    icloud = false,
+    linkCreditUnion = true,
+    gmailId = crypto.randomUUID(),
+  } = {}) {
     const db = database.db;
     let clock = start;
     const owner = required(
@@ -106,6 +110,7 @@ describe.sequential("Finance accounts found in Mail", () => {
       .insert(calendarAccounts)
       .values([
         {
+          id: gmailId,
           userId: owner.id,
           provider: "google" as const,
           label: "Personal",
@@ -239,7 +244,8 @@ describe.sequential("Finance accounts found in Mail", () => {
   }
 
   it("looks in the background, page by page, and keeps only the bank, kind, last four and a reference", async () => {
-    const f = await fixture();
+    // The mailbox UUID deliberately contains the same digits as the card below.
+    const f = await fixture({ gmailId: "99110000-0000-4000-8000-000000000000" });
     f.script(
       f.gmail.id,
       page(
@@ -360,13 +366,38 @@ describe.sequential("Finance accounts found in Mail", () => {
       .select()
       .from(financeMailScanRuns)
       .where(eq(financeMailScanRuns.userId, f.owner.id));
-    // The run keeps progress and a cursor, never what an email said. Generated ids and times
-    // are left out: a random UUID can contain "9911" by chance.
-    const kept = Object.entries(run ?? {}).filter(
-      ([key, value]) => !/(^id|Id|At)$/u.test(key) && !(value instanceof Date),
-    );
-    expect(kept.length).toBeGreaterThan(0);
-    expect(JSON.stringify(Object.fromEntries(kept))).not.toMatch(/9911|statement|Fwd/i);
+    // Reject extra fields (including message content) at every level of the saved run.
+    expect(run).toStrictEqual({
+      id: expect.any(String),
+      userId: f.owner.id,
+      status: "done",
+      found: 2,
+      passFailures: 0,
+      leaseClaimId: null,
+      leaseExpiresAt: null,
+      nextAttemptAt: expect.any(Date),
+      startedAt: start,
+      finishedAt: expect.any(Date),
+      createdAt: start,
+      updatedAt: expect.any(Date),
+      mailboxes: [
+        {
+          mailAccountId: f.gmail.id,
+          provider: "google",
+          address: "owner@gmail.com",
+          state: "done",
+          examined: 240,
+          total: 240,
+          opened: 6,
+          openedByInstitution: { chase: 3, ally: 1, capital_one: 1 },
+          cursor: null,
+          failure: null,
+          attempts: 0,
+          notBefore: null,
+          capped: false,
+        },
+      ],
+    });
   });
 
   it("opens a body only from a known bank, a reviewed credit union or the owner's own linked bank", async () => {

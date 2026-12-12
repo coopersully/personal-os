@@ -80,6 +80,10 @@ struct ChecklistCompletion {
   let id: String
   let version: String
 
+  static func fingerprint(kind: String, id: String, version: String) -> String {
+    nativeFingerprint("\(kind)|\(id)|\(version)")
+  }
+
   func matches(_ snapshot: NativeSnapshot) -> Bool {
     guard snapshot.serverUrl == origin, snapshot.accountId == account, !version.isEmpty else {
       return false

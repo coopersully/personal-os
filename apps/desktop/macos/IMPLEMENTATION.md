@@ -24,9 +24,12 @@ shared Keychain session and changed identities require a host refresh. The exten
 `/v1/me` and the current record, then posts `expectedRevision` for a task or `completed: true`
 and `expectedUpdatedAt` for a reminder. Requests stay on the configured origin with redirects
 disabled, 15-second request and 20-second resource limits and no automatic application retry.
-Only server confirmation permits removing the matching row under the snapshot lock. A timeout
-can follow a successful write. Reopen nohmi for a fresh snapshot before retrying. WidgetKit
-controls delivery of requested timeline entries.
+Only server confirmation permits removing the matching row under the snapshot lock.
+The widget stores a fingerprint of the kind, ID and completed version while the same
+account's filtered brief still includes that version. Replaying a cached brief cannot
+restore the row. The marker expires when the version changes, the record leaves the
+filtered brief or the account changes. A timeout can follow a successful write. Reopen
+nohmi for a fresh snapshot before retrying. WidgetKit controls delivery of requested timeline entries.
 
 ## Bridge integration
 

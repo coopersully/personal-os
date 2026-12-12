@@ -222,7 +222,30 @@ struct WidgetSnapshotFileStore {
     defer { flock(descriptor, LOCK_UN) }
     return try operation()
   }
-  func write(_ snapshot: NativeSnapshot) throws { try locked { try writeUnlocked(snapshot) } }
+  func write(_ snapshot: NativeSnapshot) throws {
+    try locked {
+      // A failed poll or settings change can republish the host's pre-completion brief.
+      // Never carry the old rows themselves across a workspace or account change.
+      var next = snapshot
+      next.completedChecklistVersions = nil
+      if let previous = readUnlocked(), previous.identity == next.identity,
+        let completed = previous.completedChecklistVersions, !completed.isEmpty
+      {
+        var replayed = Set<String>()
+        func suppress(_ item: WorkItem, kind: String) -> Bool {
+          guard let version = item.completionVersion else { return false }
+          let key = ChecklistCompletion.fingerprint(kind: kind, id: item.id, version: version)
+          guard completed.contains(key) else { return false }
+          replayed.insert(key)
+          return true
+        }
+        next.tasks.removeAll { suppress($0, kind: "task") }
+        next.reminders.removeAll { suppress($0, kind: "reminder") }
+        next.completedChecklistVersions = replayed.isEmpty ? nil : replayed
+      }
+      try writeUnlocked(next)
+    }
+  }
   private func writeUnlocked(_ snapshot: NativeSnapshot) throws {
     let data = try JSONEncoder().encode(snapshot)
     guard data.count <= 256 * 1024 else {
@@ -258,6 +281,9 @@ struct WidgetSnapshotFileStore {
       } else {
         throw NativeError.message("Invalid completed widget item")
       }
+      let key = ChecklistCompletion.fingerprint(
+        kind: completion.kind, id: completion.id, version: completion.version)
+      latest.completedChecklistVersions = (latest.completedChecklistVersions ?? []).union([key])
       try writeUnlocked(latest)
     }
   }

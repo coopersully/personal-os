@@ -9,6 +9,7 @@
 - [x] Order actual instants, include reserved work, roll earlier work forward and mark only elapsed task deadlines.
 - [x] Refresh at deadlines and planning midnight without dropping existing timeline events.
 - [x] Send the correct completion payload per kind. Guard against stale rows, account switches and failed requests.
+- [x] Keep a confirmed row out of repeated cached briefs, while allowing a real reopen.
 - [x] Verify snapshot safety, date boundaries, widget declarations and generated intent metadata.
 - [ ] Check all sizes and completion with a provisioned host.
 - [x] Review the full diff, publish to the existing draft and check CI.
@@ -58,3 +59,23 @@ snapshot-based and does not add a history surface or change other platforms.
 - [ ] Retry `python3 .codex/scripts/verification-runner.py -- bash apps/desktop/macos/scripts/build-widgets.sh`
   when shared capacity is available. Admission repeatedly exited 75 before the optimized
   extension could link. The successful metadata check used type checking only.
+
+## December 12 follow-up
+
+- [Node shard 1 of 6](https://github.com/coopersully/personal-os/actions/runs/48999823791/job/150758455415)
+  on `a40f8233` ran 2,013 tests. Only the mobile Today Mail retry assertion failed at
+  `apps/mobile/src/features/briefing/live-data.test.tsx:642`. The background refresh toast
+  arrived after the source-specific error. The mobile implementation and test match main
+  `409f1dad` byte for byte. No web or shared checklist test failed in this job.
+- `CI=1 pnpm exec vitest run apps/mobile/src/features/briefing/live-data.test.tsx -t 'reports a Retry whose reread fails' --maxWorkers=1`
+  reproduced that assertion locally. The mobile Today owner needs to reconcile the two
+  feedback paths. The Mac change leaves that source and the separate tracking gate alone.
+- A Mac regression test independently reproduced a completed task and reminder reappearing
+  when the host replayed its last brief. Exact version fingerprints now survive those
+  replays inside the existing locked snapshot. No title or session credential is retained
+  in the fingerprint. Reopening the item, hiding the workspace or changing accounts
+  retires it.
+- Before the fix, `swift test --package-path apps/desktop/macos -j 1 --filter NativeTests.testChecklistHostReplay`
+  failed for both kinds. After the fix,
+  `swift test --package-path apps/desktop/macos -j 1 --filter 'NativeTests.test(Checklist|Today|Widget|SharedLock|RevokedWidget|Logout|LatePrevious|Privacy|OldWidget)'`
+  passed all 21 selected tests.

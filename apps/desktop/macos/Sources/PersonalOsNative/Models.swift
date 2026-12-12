@@ -137,6 +137,8 @@ struct NativeSnapshot: Codable {
   /// only through `filtered(workspaces:)`, so an App Group snapshot without it (written by an
   /// earlier build, or never filtered) keeps Finance widgets closed rather than guessing.
   var financesVisible: Bool? = nil
+  /// Local to widget storage. Retain only versions the host is still replaying.
+  var completedChecklistVersions: Set<String>? = nil
   var identity: String { "\(serverUrl)|\(accountId)" }
   var calendar: Calendar {
     var c = Calendar(identifier: .gregorian)

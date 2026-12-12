@@ -167,6 +167,62 @@ extension NativeTests {
     }
   }
 
+  func testChecklistHostReplayCannotRestoreAConfirmedVersion() throws {
+    for kind in ["task", "reminder"] {
+      let (original, action) = fixture(kind)
+      let (_, store) = try temporaryStore()
+      try store.write(original)
+      try store.removeCompleted(action)
+
+      // The host still has the pre-tap brief on a failed poll or settings refresh.
+      var replay = original
+      replay.stale = true
+      try store.write(replay)
+      let stale = try XCTUnwrap(store.read())
+      XCTAssertTrue(stale.stale)
+      XCTAssertFalse(action.matches(stale))
+      XCTAssertEqual(stale.tasks.count + stale.reminders.count, 1)
+
+      replay.stale = false
+      replay.generatedAt = "2026-09-08T16:00:30Z"
+      try store.write(replay)
+      XCTAssertFalse(action.matches(try XCTUnwrap(store.read())))
+
+      // A real reopen has a new concurrency token even with the same record ID.
+      replay.tasks[0].revision = 5
+      replay.reminders[0].updatedAt = replay.generatedAt
+      try store.write(replay)
+      let reopened = try XCTUnwrap(store.read())
+      XCTAssertNil(reopened.completedChecklistVersions)
+      XCTAssertEqual(reopened.tasks.first?.revision, 5)
+      XCTAssertEqual(reopened.reminders.first?.updatedAt, replay.generatedAt)
+    }
+  }
+
+  func testChecklistCompletionMarkersRetireWithWorkspaceVisibility() throws {
+    let (original, action) = fixture()
+    let (_, store) = try temporaryStore()
+    try store.write(original)
+    try store.removeCompleted(action)
+    XCTAssertEqual(store.read()?.completedChecklistVersions?.count, 1)
+    try store.write(original.filtered(workspaces: ["reminders"], now: now))
+    let filtered = try XCTUnwrap(store.read())
+    XCTAssertNil(filtered.completedChecklistVersions)
+    XCTAssertTrue(filtered.tasks.isEmpty)
+    XCTAssertEqual(filtered.reminders.count, 1)
+  }
+
+  func testChecklistCompletionCannotHideAnotherAccountsRow() throws {
+    let (original, action) = fixture()
+    let (_, store) = try temporaryStore()
+    try store.write(original)
+    try store.removeCompleted(action)
+    var replacement = original
+    replacement.accountId = "replacement"
+    try store.write(replacement)
+    XCTAssertEqual(store.read()?.tasks.first?.id, action.id)
+  }
+
   func testChecklistLateResponseCannotEraseReplacementOrReopenedTask() throws {
     let (s, action) = fixture()
     let (_, store) = try temporaryStore()

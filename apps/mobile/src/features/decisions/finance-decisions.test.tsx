@@ -389,31 +389,33 @@ it("offers a ten-second Undo on a Tasks answer and reports a refused undo in the
   );
   expect(screen.queryByText("Undone")).toBeNull();
 });
+const taskSuggestions = () => [
+  {
+    kind: "create",
+    id: "found",
+    title: "Return the signed lease",
+    notes: null,
+    dueAt: null,
+    reason: "The landlord asked for it by Friday.",
+    source: { messageId: "m", threadId: "t", subject: "Lease renewal", sender: "Dana" },
+    createdTaskId: null,
+    status: "pending",
+  },
+  {
+    kind: "stale",
+    id: "stale",
+    taskId: "00000000-0000-4000-8000-000000000184",
+    title: "Learn the cello",
+    expectedSourceRevision: "3",
+    reason: "Untouched since September.",
+    previousListId: null,
+    previousProjectId: null,
+    status: "pending",
+  },
+];
+
 it("asks yes or no on a task found in Mail and on a stale task, each with a ten-second Undo", async () => {
-  h.listTaskSuggestions.mockResolvedValue([
-    {
-      kind: "create",
-      id: "found",
-      title: "Return the signed lease",
-      notes: null,
-      dueAt: null,
-      reason: "The landlord asked for it by Friday.",
-      source: { messageId: "m", threadId: "t", subject: "Lease renewal", sender: "Dana" },
-      createdTaskId: null,
-      status: "pending",
-    },
-    {
-      kind: "stale",
-      id: "stale",
-      taskId: "00000000-0000-4000-8000-000000000184",
-      title: "Learn the cello",
-      expectedSourceRevision: "3",
-      reason: "Untouched since September.",
-      previousListId: null,
-      previousProjectId: null,
-      status: "pending",
-    },
-  ]);
+  h.listTaskSuggestions.mockResolvedValue(taskSuggestions());
   h.listScheduleProposals.mockResolvedValue([]);
   render(
     <QueryClientProvider
@@ -805,13 +807,16 @@ it("keeps unrelated Mail and stale suggestions out of the weekly plan", async ()
   h.listScheduleProposals.mockResolvedValue([]);
   h.listTaskSuggestions.mockClear();
   const empty = vi.fn();
+  // Returning from the full Tasks queue leaves suggestions in the same query cache.
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  client.setQueryData(["decisions", "demo", "task-suggestions"], taskSuggestions());
   render(
-    <QueryClientProvider
-      client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
-    >
+    <QueryClientProvider client={client}>
       <FinanceDecisions workspace="tasks" scheduleOnly onEmptyChange={empty} />
     </QueryClientProvider>,
   );
   await waitFor(() => expect(empty).toHaveBeenCalledWith(true));
   expect(h.listTaskSuggestions).not.toHaveBeenCalled();
+  expect(screen.queryByText("Learn the cello")).toBeNull();
+  expect(screen.queryByText("Return the signed lease")).toBeNull();
 });

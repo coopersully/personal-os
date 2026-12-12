@@ -3,6 +3,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { RitualSourceStep } from "./ritual-source-step.js";
 import { WeeklyPlan } from "./weekly-plan.js";
 
 const h = vi.hoisted(() => ({
@@ -61,9 +62,12 @@ it("shows one non-deferred schedule at a time and offers Undo on Skip", async ()
     expect(screen.getByRole("button", { name: /Skip/ }).hasAttribute("disabled")).toBe(false),
   );
   await act(async () => {
-    h.toast.success.mock.calls[0]?.[1].action.onClick();
+    const undo = h.toast.success.mock.calls[0]?.[1].action.onClick;
+    undo();
+    undo();
   });
   await waitFor(() => expect(h.api.undoScheduleProposal).toHaveBeenCalledWith("tasks", "first"));
+  expect(h.api.undoScheduleProposal).toHaveBeenCalledTimes(1);
 });
 it("keeps a rejected schedule visible and reports a single error", async () => {
   h.api.getScheduleProposal.mockResolvedValue({ status: "pending" });
@@ -83,6 +87,7 @@ it("only reads editable candidates without a host and offers seven future mornin
       { kind: "task", readOnly: true, record: { title: "Private" } },
     ],
   });
+  h.api.updateTask.mockResolvedValue({ revision: 4 });
   mount();
   await screen.findByText("Dental visit");
   expect(h.api.listScheduleProposals).not.toHaveBeenCalled();
@@ -94,4 +99,76 @@ it("only reads editable candidates without a host and offers seven future mornin
   fireEvent.click(first);
   await waitFor(() => expect(h.api.updateTask).toHaveBeenCalled());
   expect(Date.parse(h.api.updateTask.mock.calls[0]?.[1].scheduledAt)).toBeGreaterThan(Date.now());
+  await waitFor(() => expect(first.closest("fieldset")?.disabled).toBe(false));
+  await act(async () => {
+    h.toast.success.mock.calls[0]?.[1].action.onClick();
+  });
+  expect(h.api.updateTask).toHaveBeenLastCalledWith("a", {
+    scheduledAt: null,
+    expectedRevision: 4,
+  });
+});
+
+it("retries failed host discovery without exposing manual tasks or deferred cards", async () => {
+  h.api.getTasksHostSetup.mockRejectedValueOnce(Error("offline"));
+  h.api.listScheduleProposals.mockResolvedValue([{ id: "later" }]);
+  mount();
+  fireEvent.click(await screen.findByRole("button", { name: "Retry loading plan" }));
+  expect(await screen.findByText("Nothing left to plan.")).toBeVisible();
+  expect(h.api.listTaskWorkspace).not.toHaveBeenCalled();
+  expect(h.api.answerScheduleProposal).not.toHaveBeenCalled();
+});
+it("leaves a completed manual plan empty", async () => {
+  h.api.getTasksHostSetup.mockResolvedValue({ schedules: [] });
+  h.api.listTaskWorkspace.mockResolvedValue({ items: [] });
+  mount();
+  expect(await screen.findByText("Nothing left to plan.")).toBeVisible();
+  expect(h.api.listScheduleProposals).not.toHaveBeenCalled();
+});
+
+it("keeps a completed Decide step closed without reading a glance or any queue", () => {
+  const load = vi.fn();
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <RitualSourceStep
+        step={{
+          id: "plan",
+          label: "Plan this week",
+          kind: "checkbox",
+          type: "decide",
+          source: "tasks.weekly_plan",
+        }}
+        timeZone="UTC"
+        occurrenceId="weekly"
+        load={load}
+        done
+        disabled={false}
+        onDone={vi.fn()}
+      />
+    </QueryClientProvider>,
+  );
+  expect(screen.getByRole("button", { name: "Decided" })).toBeDisabled();
+  expect(load).not.toHaveBeenCalled();
+  expect(h.api.getTasksHostSetup).not.toHaveBeenCalled();
+});
+
+it("shows the proposed start without inventing a finish when the slot has no end", async () => {
+  h.api.listScheduleProposals.mockResolvedValue([
+    {
+      id: "open",
+      title: "Book visit",
+      scheduledAt: "2027-01-04T10:00:00Z",
+      endsAt: null,
+      reason: "Free morning",
+      sourceId: "visit",
+    },
+  ]);
+  mount();
+  const summary = await screen.findByText(/Free morning/);
+  expect(summary).toHaveTextContent(/10:00/);
+  expect(summary).not.toHaveTextContent(" – ");
+  expect(screen.getByRole("link", { name: /Edit task/ })).toHaveAttribute(
+    "href",
+    "/tasks?task=visit",
+  );
 });

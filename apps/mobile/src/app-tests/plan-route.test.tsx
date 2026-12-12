@@ -10,9 +10,9 @@ vi.mock("react", async () => {
 });
 vi.mock("react-native", () => import("../../test/native"));
 vi.mock("../features/auth/context", () => ({ useOptionalAuth: () => undefined }));
-const tasksUpkeep = vi.hoisted(() => ({ installed: true }));
+const tasksUpkeep = vi.hoisted(() => ({ installed: true, isPending: false, isError: false }));
 vi.mock("../features/tasks/upkeep", () => ({
-  useTasksUpkeep: () => ({ isPending: false, installed: tasksUpkeep.installed }),
+  useTasksUpkeep: () => tasksUpkeep,
 }));
 vi.mock("../features/tasks/manual-plan", () => ({ ManualPlan: () => <p>Manual plan</p> }));
 vi.mock("../components/screen", () => ({
@@ -22,14 +22,16 @@ vi.mock("../features/decisions/finance-decisions", () => ({
   WorkspaceDecisions: ({
     workspace,
     list,
+    scheduleOnly,
     onEmptyChange,
   }: {
     workspace?: string;
     list?: boolean;
+    scheduleOnly?: boolean;
     onEmptyChange?: (empty: boolean) => void;
   }) => (
     <button type="button" onClick={() => onEmptyChange?.(true)}>
-      {workspace} {list ? "list" : "one card at a time"}
+      {workspace} {scheduleOnly ? "schedules" : "all"} {list ? "list" : "one card at a time"}
     </button>
   ),
 }));
@@ -38,7 +40,7 @@ afterEach(cleanup);
 it("shows this week's Tasks proposals one card at a time, then a plain end", () => {
   render(<PlanThisWeek />);
   expect(screen.getByText(/Swipe right to reserve the time, left to skip/)).toBeVisible();
-  fireEvent.click(screen.getByRole("button", { name: "tasks one card at a time" }));
+  fireEvent.click(screen.getByRole("button", { name: "tasks schedules one card at a time" }));
   expect(screen.getByText("Nothing left to plan.")).toBeVisible();
 });
 
@@ -50,5 +52,23 @@ it("plans the week by hand until a Tasks agent is registered", () => {
     expect(screen.queryByText(/one card at a time/)).toBeNull();
   } finally {
     tasksUpkeep.installed = true;
+  }
+});
+
+it("keeps both planners closed until host setup is known", () => {
+  tasksUpkeep.isPending = true;
+  try {
+    const view = render(<PlanThisWeek />);
+    expect(screen.getByText("Loading plan…")).toBeVisible();
+    expect(screen.queryByRole("button")).toBeNull();
+    tasksUpkeep.isPending = false;
+    tasksUpkeep.isError = true;
+    view.rerender(<PlanThisWeek />);
+    expect(screen.getByText("Tasks are unavailable right now.")).toBeVisible();
+    expect(screen.queryByText("Manual plan")).toBeNull();
+    expect(screen.queryByRole("button")).toBeNull();
+  } finally {
+    tasksUpkeep.isPending = false;
+    tasksUpkeep.isError = false;
   }
 });

@@ -532,9 +532,16 @@ it("opens the Sunday schedule queue only after the ritual is opened", async () =
     },
   ]);
   h.api.getCurrentRitual.mockResolvedValue(state(plan));
+  h.api.saveRitualResponse.mockResolvedValue(
+    state({ ...plan, responses: [response("plan", true)] }),
+  );
   mount();
   await screen.findByRole("button", { name: "Open morning" });
   expect(screen.queryByText("Schedule-only plan")).toBeNull();
   await openSheet();
   expect(screen.getByText("Schedule-only plan")).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: "Done deciding" }));
+  expect(await screen.findByText("Decided")).toBeVisible();
+  expect(screen.queryByText("Schedule-only plan")).toBeNull();
+  expect(saved(0)[1]).toBe("plan");
 });

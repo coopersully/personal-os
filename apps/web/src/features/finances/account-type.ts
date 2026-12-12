@@ -1,4 +1,5 @@
 import type { FinanceAccount } from "@personal-os/domain";
+import { formatAccountMoney } from "./format";
 
 type AccountTypeSource = Pick<FinanceAccount, "kind" | "providerSubtype"> &
   Partial<Pick<FinanceAccount, "providerType">>;
@@ -50,14 +51,6 @@ export function financeAccountTypeLabel(account: AccountTypeSource) {
 
 /** Missing currency stays missing; never silently format an account balance as USD. */
 export function financeAccountBalance(account: Pick<FinanceAccount, "balance" | "currencyCode">) {
-  if (account.balance === null) return "Balance unavailable";
-  return account.currencyCode
-    ? new Intl.NumberFormat(undefined, {
-        style: "currency",
-        currency: account.currencyCode,
-      }).format(account.balance)
-    : account.balance.toLocaleString(undefined, {
-        minimumFractionDigits: 2,
-        maximumFractionDigits: 2,
-      });
+  if (account.balance == null) return "Balance unavailable";
+  return formatAccountMoney(account.balance, account.currencyCode);
 }

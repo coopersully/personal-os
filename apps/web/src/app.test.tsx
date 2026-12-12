@@ -9467,7 +9467,7 @@ describe("Personal OS web app", () => {
     settingsView.unmount();
   });
 
-  it("shows pending mutations, desktop pinning, redirects, and page-level alternatives", async () => {
+  it("shows pending login and redirects desktop to a pinnable Today briefing", async () => {
     mocks.getMe.mockRejectedValueOnce(new Error("unauthorized"));
     let rejectLogin: (error: Error) => void = () => undefined;
     mocks.login.mockReturnValueOnce(
@@ -9545,7 +9545,10 @@ describe("Personal OS web app", () => {
       desktopView.unmount();
       Reflect.deleteProperty(window, "__TAURI_INTERNALS__");
     }
+  }, 15_000);
 
+  it("recovers failed reads and shows empty Reminders and Activity after redirects", async () => {
+    const browser = userEvent.setup();
     mocks.listEvents.mockRejectedValueOnce(new Error("week unavailable"));
     const calendarView = setup("/calendar");
     expect(await readRecovery()).toBeInTheDocument();
@@ -9587,7 +9590,10 @@ describe("Personal OS web app", () => {
     const emptyActivityView = setup("/activity");
     expect(await screen.findByText("No activity yet")).toBeInTheDocument();
     emptyActivityView.unmount();
+  }, 15_000);
 
+  it("keeps Calendar edits disabled while calendars load", async () => {
+    const browser = userEvent.setup();
     mocks.listEvents.mockResolvedValue([event]);
     mocks.listReminders.mockResolvedValue({ items: [reminder], nextCursor: null });
     mocks.listCalendars.mockReturnValueOnce(new Promise(() => undefined));
@@ -9604,7 +9610,10 @@ describe("Personal OS web app", () => {
     expect(await screen.findByLabelText("Description")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Create event" })).toBeDisabled();
     calendarPendingView.unmount();
+  }, 15_000);
 
+  it("shows pending reminder creation from Today and connector sync in Settings", async () => {
+    const browser = userEvent.setup();
     mocks.listCalendars.mockResolvedValue([calendar, googleCalendar, nullColorCalendar]);
     let resolveReminder: (value: typeof reminder) => void = () => undefined;
     mocks.createReminder.mockReturnValueOnce(

@@ -88,6 +88,23 @@ These are branch changes and the tests that exercise them. The audit preserves t
 - The first leg of a transfer may have been deleted with its account. Identify historical orphans from a surviving posting. Preserve ambiguous links, conflicting receipts and unsupported splits for review.
 - A successful response from a bank, Mail, messaging or host test double cannot establish a live integration. Keep external acceptance separate from database and client regression results.
 
+### Further implementation review
+
+| Counterexample | Required behavior and check |
+| --- | --- |
+| A batch has 100 transaction decisions and one permanent merchant rule. | The first page has no approval proof. Inspect the effect on future charges on page two. A new charge or replacement rule invalidates the old preview. Two decisions at the same merchant use one pre-write snapshot in either order. Recheck both direct and maintenance reviews. |
+| The customer closes setup after creation or approval committed, before the response arrived. Confirming the same bills again would increment their revisions. | Look up the original attempt by owner before revisiting bills. Use an authenticated receipt read and recheck the live plan and its evidence. Never authorize from the local marker. Exercise both native secure storage and browser reload, including an account switch. |
+| Two saves land in the same millisecond. A second editor has a stale category, date, note, split or merchant preview. | Check the salary row for the requested effective date. Advance the saved revision, preserve the draft, show the latest record and require an explicit comparison before retry. Refresh rule evidence independently when only the merchant history changed. |
+| A completed payroll switch is followed by Resume in Cash Flow. A stale background job tries to cancel a bill the person kept. | Check all persisted pay links while holding the source locks in setup order. Require unlinking an ended source before resuming it. Keep legitimate concurrent and split pay. Require the displayed bill revision on human and automated changes. |
+| A five-day card settlement window in UTC spans six local calendar days. | Compare both legs in the planning zone. Resolve related accounts and date boundaries before deciding what can settle a bill, then restrict the displayed rows to the original selection. |
+| Two valid bank sign-ins swap callback tokens. A duplicate response is lost before or after exchange. | Verify the callback against the initiating session and the provider’s result for that exact Link. Replays return the same recovery choice, including review of existing accounts after a duplicate. Keep unknown past sync intervals open through reconnect. |
+
+### Verification evidence and limits
+
+- The migration test starts with main’s 19 entries through 0186, an advanced provider cursor and a missing account with a posted purchase. It runs through 0196, clears the connection error and migrates again. The original journal prefix and purchase survive, with one open history gap. Concurrent fresh starts and both supported historical ledgers also pass on PostgreSQL 17.
+- During iteration, the 26 desktop and mobile Chromium Finance cases and 170 macOS Swift tests passed. The browser storage recovery test uses jsdom. The mobile walkthrough used synthetic data in an iPhone simulator, with numeric and date keyboards and enlarged text. A saved gross salary of $145,000 and biweekly deposits of $4,764.81 reopened with an estimated $125,000 annual take-home. Gross salary did not set the forecast.
+- These are local observations at the indicated stages. Confirm [direct Link result availability](../../engineering/external-boundary-reliability.md) with the provider configuration for each target. Live device delivery, production history and external service acceptance remain rollout checks.
+
 ### Historical recovery and rollout
 
 1. Back up the target database. Verify journal lineage against the target main revision and rehearse the upgrade against a representative copy. Keep historical rows and published migrations intact. Deploy compatible readers and the stricter API before exposing new client actions. Older clients may need an update to provide edit revisions, evidence or review proofs.

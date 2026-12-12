@@ -1,7 +1,7 @@
 # Pull Request Rubric
 
 Every pull request must be small enough to understand, accurate in its description, and safe to
-merge. Read the diff and infer intent; never invent context that the request, Linear issue, docs, or
+merge. Read the diff and infer intent; never invent context that the request, task record, docs, or
 code do not support.
 
 Apply the [acceptance contract](acceptance-contract.md) and [code standards](code-standards.md).
@@ -14,29 +14,23 @@ tools are not evidence that every new policy gate is mechanically enforced.
 
 ## Work identity
 
-Every repository PR must be traceable to concrete work in the live `Nohmi` Linear Project. Resolve
-or create every direct issue before opening the PR, then add the returned PR URL as a structured
-Linear link on each issue. Never use `{TEAM}-NEW`, route repository work to another Project, or
-silently leave it unprojected.
-
-Use one primary issue key in a new branch name when possible:
-`cooper/noh-123-short-description`. One PR may advance multiple independently shippable issues, but
-its Work map must link all of them and explain each contribution. Do not add issue keys to the PR
-title merely as decoration.
+Follow [work context](work-context.md). Link the Markdown checklist and describe this PR’s
+contribution. Several PRs can advance the same effort. Use a concise `cooper/<subject>` branch.
+Existing nohmi issue links remain valid. Linear access and synchronization are optional.
 
 ## Non-negotiable merge gates
 
 Before a PR is ready for review or merge:
 
-1. **PR Work map validation**, inside **CI required**, must validate the submitted PR body against the live Nohmi Project URL and at
-   least one concrete, internally consistent `COO-*` issue link.
+1. **PR Work map validation** inside **CI required** must pass. Check the linked record
+   and the acceptance scope against the actual change.
 2. **CI required** and every selected scoped job must pass. This includes repository contracts,
    lint and formatting, types, coverage at the configured floor, production builds, browser
    acceptance, native desktop compilation, and infrastructure checks when affected.
 3. New behavior has focused tests for its success, failure, and user-facing paths; a global coverage
    percentage is not a substitute.
 4. The PR accurately describes why the change is needed, what changed, exact validation,
-   documentation impact, linked Linear work, and known risks.
+   documentation impact, linked work, and known risks.
 5. Behavior, API, authorization, MCP, connector, synchronization, deployment, and operational
    changes update the nearest current documentation in the same PR.
 6. The diff excludes unrelated formatting, refactors, generated output, secrets, and user-owned
@@ -69,9 +63,8 @@ One or two sentences that stand alone: what changed and why it matters.
 
 ## Work map
 
-- Project: [Nohmi](<live-project-url>) — how this PR advances it.
-- Milestone: [Milestone](<live-milestone-url>) — contribution. <!-- omit when absent -->
-- Task: [NOH-123](<live-issue-url>) — how this PR advances or completes it.
+- Project: nohmi — how this PR advances the project.
+- Task: [Work tracking](https://github.com/coopersully/personal-os/blob/main/docs/issues/markdown-work-tracking.md) — validate checklist links.
 - Reference: [Current doc](<path-or-url>) — the rule, contract, or behavior needed for review.
 - Related: prior PR, discussion, design, incident, or source artifact — only when it changes review.
 
@@ -121,38 +114,9 @@ callback/webhook, network path, scheduled handoff, or production-only capability
 - Intentional non-goals, breaking changes, migration/rollout risks, or deferred work
 ```
 
-Omit optional rows and subsections when empty. Add one `Task` row per direct Linear issue and one to
-three current references. **Boundary analysis** is conditionally required for the changes it names.
-Use `N/A` only for a required statement with no supported content.
-
-If Linear was explicitly skipped, unavailable, or ambiguous, record the blocker in the Work map,
-keep the PR draft, and never fabricate a link. The merge-gate check remains intentionally red until
-real Nohmi coverage exists.
-
-## Linear work map
-
-Linear owns delivery work; current repository docs own durable product and engineering truth; the
-PR is a reviewer snapshot. GitHub issues may supply historical or source evidence but do not replace
-Nohmi Linear coverage.
-
-- Search active and completed Nohmi issues before creating one.
-- Prefer a confident existing issue over a duplicate.
-- Create one issue only for concrete, durable, independently shippable work.
-- Link the live Nohmi Project, milestone when present, and every direct issue in the PR body.
-- After the PR URL exists, add it through Linear's structured link or attachment field on every
-  direct issue. A URL only in a comment or description is incomplete.
-- Keep drafts `In Progress` and use the live `In Review` status for review-ready work when available.
-- For an open PR with a legacy Work map, verify each current issue by title, scope, and linked
-  evidence before updating the map and backlink. Keep the existing branch name.
-- Add at most one concise Linear comment for a material scope, progress, verification, or blocker
-  event; metadata-only linking belongs in the audit ledger.
-- Re-read both systems before handoff and confirm project, milestone, task coverage, branch,
-  backlinks, and status agree.
-- Link one to three current docs needed for review, not a reading list.
-- Never copy private conversations, secrets, PII, local-only URLs, or restricted payloads into
-  Linear or GitHub.
-
-See [work-context.md](work-context.md) for the ownership and two-phase synchronization model.
+Follow the [Work map format](work-context.md#required-pr-work-map). Include one to three current
+references. Boundary analysis is required when applicable. Keep private information out of public
+artifacts. Verify existing issue links only as described in the tracking contract.
 
 ## Author checklist
 
@@ -160,7 +124,7 @@ See [work-context.md](work-context.md) for the ownership and two-phase synchroni
 - Start from current `main` in a dedicated `cooper/` branch or worktree; never push to `main`.
 - Use the repository catch-up workflow for a published branch; do not rewrite shared history merely
   to become current.
-- Use `create-pr` so Linear is resolved before PR creation and linked afterward.
+- Use `create-pr` to verify the checklist and Work map before and after publication.
 - Use changed-file formatting/lint and affected contract checks during iteration; full lint remains
   in the final verification set. Format only owned changed files and inspect the diff.
 - Follow [the development handbook](development-handbook.md): draft publication and early review
@@ -174,7 +138,7 @@ See [work-context.md](work-context.md) for the ownership and two-phase synchroni
 - For every changed external dependency, complete the boundary reasoning in
   [`external-boundary-reliability.md`](external-boundary-reliability.md). Separate configuration,
   authority, reachability, bounded execution, recovery, observation, and actual verification.
-- Re-read the pushed PR, checks, and direct Linear issues; do not report local intent as live state.
+- Re-read the pushed PR, checks, and linked tasks; do not report local intent as live state.
 
 ## Review checklist
 
@@ -196,8 +160,7 @@ omitting only empty non-PR sections:
 1. `## Result` — the outcome in one or two sentences.
 2. `## Pull request` — include `[Open PR #<number> — <title>](<url>)`, with draft/open state, base,
    and head. For multiple PRs, use a table whose PR column links every PR.
-3. `## Linear` — list the Nohmi Project, milestone when present, every direct issue, final status,
-   structured backlink result, audit path, skipped ambiguity, and unavailable tool.
+3. `## Tracking` — link the checklist and summarize completed and outstanding work.
 4. `## Artifacts` — link every GitHub artifact created, updated, inspected for a decision, or
    blocking completion. Use action labels such as `[Open check](<url>)`, `[Open review](<url>)`,
    `[Open thread](<url>)`, or `[Open commit](<url>)`; never leave bare URLs or raw IDs.

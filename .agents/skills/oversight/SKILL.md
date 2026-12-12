@@ -1,6 +1,6 @@
 ---
 name: oversight
-description: Coordinate nohmi epics and delivery across Linear issues, PRs and existing owners. Use when running outcome oversight, adoption, heartbeats or bounded portfolio routing in Codex or Claude Code, not implementation or skill maintenance.
+description: Coordinate nohmi epics and delivery across tracked tasks, PRs and existing owners. Use when running outcome oversight, adoption, heartbeats or bounded portfolio routing in Codex or Claude Code, not implementation or skill maintenance.
 ---
 
 # nohmi oversight
@@ -17,6 +17,13 @@ monitoring for scheduled checks, reporting for substantive status, and portfolio
 Chat, sidebar-section, archive and heartbeat steps are host-neutral; map each to the current host
 with [host tools](references/host-tools.md). An unsupported action is a reported gap, never simulated.
 
+## Task identity
+
+Follow [work context](../../../docs/engineering/work-context.md). Throughout this skill and its
+references, issue and epic identities include Markdown paths and headings. Use a short subject
+for a Markdown-only chat. Skip all Linear steps unless requested. No external identity, status,
+quota or backlink blocks dispatch or delivery. Preserve owner checks and private receipts.
+
 ## Working loop
 
 Recover the agreed outcome, decisions, acceptance, owners, grants, pauses and next triggers from
@@ -32,19 +39,19 @@ for issue loading, connector routing and Nohmi's existing verification admission
 **Complete this gate first, on fresh starts and resumes, before implementation dispatch or claiming
 that oversight is established.** Read-only context gathering may proceed while setup is incomplete.
 An oversight assignment authorizes the bounded workstream sidebar organization, chat naming and
-Nohmi issue/link setup below; honor explicit read-only or narrower limits without claiming completion.
+Markdown setup below; honor explicit read-only or narrower limits without claiming completion.
 This setup grant does not authorize new chats, unrelated/shared-chat changes or scheduling.
 Completion archival follows the separate standing grant in [portfolio](references/portfolio.md).
 
 1. **Get context and inspect owners.** Read [agent context](../../../docs/engineering/agent-context.md),
-   relevant canonical requirements, live issues/PRs and the current work/instructions of existing
+   relevant canonical requirements, current checklists and PRs and the current work/instructions of existing
    chats. Establish scope, acceptance, settled decisions, grants, current owners and dependencies.
 2. **Create or reuse the outcome section.** Using the host's sidebar section/group tools, inspect
    live sections and memberships first.
    Reuse the section already serving this outcome; create one only when none matches. Save its actual
    ID and name. A similar title alone does not prove shared ownership.
-3. **Resolve and link work.** Resolve the unique live Nohmi Project; match existing direct issues or
-   create the missing bounded issues before dispatch. Record issue links, human/implementation/
+3. **Resolve and link work.** Reuse the Markdown effort and identify each assigned section.
+   Create a checklist if missing before dispatch. Record issue links, human/implementation/
    acceptance owners, dependencies, related existing scopes and chat identities/links. Preserve
    completed scopes and existing assignments; do not create duplicate tracking or reopen settled work.
 4. **Name and place relevant chats.** Use verified live identities and the host's chat/session
@@ -53,17 +60,17 @@ Completion archival follows the separate standing grant in [portfolio](reference
    chats. Preserve explicit user titles; reference unrelated or shared chats and their owners without renaming or moving them.
    Titles and placement never prove checkout ownership or transfer it.
 5. **Verify and retain receipts.** Read back tool results for section membership, chat names and
-   issue links/ownership. Save their identifiers, source receipts, any protected-chat exclusions and
+   task links and ownership. Save their identifiers, source receipts, any protected-chat exclusions and
    setup gaps in one authoritative existing setup record, not a new ledger. For network/epic work,
    this is the outcome entry in the existing private network registry. For ordinary oversight without
    that registry, use the existing coordination checkpoint and record its locator before dispatch.
-   The direct issue retains scope/status, public work/chat links, ownership/dependencies and the setup
-   record's locator or owner-access reference; it does not duplicate raw host receipts or private state.
-   Update the authoritative setup record after each verified setup change, then reconcile the issue's
-   links/ownership/reference before dispatch. On resume, follow that reference and reconcile with live
+   The checklist retains scope, status, public links, owners and dependencies. Keep private
+   setup references and chat IDs in the applicable private setup record.
+   Update the authoritative setup record after each verified setup change, then reconcile the checklist's
+   links and ownership before dispatch. On resume, follow that reference and reconcile with live
    tools; stale or unavailable records remain gaps rather than fallback authority for repeat writes.
    Only verified coverage of all applicable steps satisfies this gate; an intention or tool call
-   alone does not. Report the direct issue link and setup result before implementation dispatch.
+   alone does not. Report the checklist path and heading and setup result before implementation dispatch.
 
 On resume/adoption, reconcile the saved identifiers against live state and repair only missing or
 changed setup. Do not repeat successful writes, create another section/issue/chat, or restart accepted
@@ -98,7 +105,7 @@ still complete the kickoff gate above before dispatch.
 - Name oversight chats exactly `👀 - <epic name>` from their verified Nohmi epic parent,
   for example `👀 - Development speed`. Cooper’s October 27 exception supersedes the older
   issue-prefix convention for oversight only; retain its parent mapping across child work and phases.
-  Ordinary children use `ISSUE-ID - Issue name` from their verified direct issue, for example
+  Markdown-only children use a short subject. Children with verified keys use `ISSUE-ID - Issue name` from their verified direct issue, for example
   `COO-159 - Development tooling`. Aim for 2–5 concrete, context-inclusive words for issue and PR names. PR titles follow the
   direct issue name, retaining mandatory repository syntax.
   Keep phases, progress, PR links and blockers in records. Reconcile changed issue mappings/names
@@ -134,19 +141,18 @@ replace current repository requirements. Installed-file adoption still needs its
 ## Establish the baseline
 
 Start with [agent context](../../../docs/engineering/agent-context.md), the relevant canonical product
-contract, live Nohmi issues, PRs and existing owners. Use the
+contract, current checklist sections, PRs and existing owners. Use the
 [development handbook](../../../docs/engineering/development-handbook.md) to select the next missing
 step. Its offline planner is decision support, not an executor or proof of readiness.
 
 Map outcome → direct issue(s) → PR/head/base → actual checkout/branch → human owner → implementation
 executor → acceptance gate. Titles and idle status do not establish ownership or abandonment.
 Distinguish current, historical and superseded slices. Read adjacent shared contracts for collisions
-without absorbing neighboring work. Resolve the unique live Nohmi Project before every tracker write;
-use repository `linear-context` and `linear-work-sync`, deduplicate and verify receipts. The standing
-repository grant covers bounded tracking of assigned durable work, not unrelated taxonomy or owners.
+without absorbing neighboring work. Resolve the unique live Nohmi Project before every optional Linear write;
+use repository `linear-context` and `linear-work-sync`, deduplicate and verify receipts. Keep external sync opt-in and preserve existing owners and taxonomy.
 
 Retain scope, decisions and rationale, acceptance, deadlines with their milestone (merged, deployed
-or accepted), dependencies, grants, source gaps and next triggers in existing Linear/coordination
+or accepted), dependencies, grants, source gaps and next triggers in existing checklist/coordination
 records. Do not create a parallel ledger. Separate facts, inference, targets and measured results.
 For multi-owner admission use [epic delivery](../../../docs/engineering/epic-delivery.md); one coherent
 owner needs no extra composition worker or rolling integration branch.
@@ -205,7 +211,7 @@ verification after review convergence on the frozen candidate. Follow
 path-only planning or speculative evidence reuse never grants that exception. Do not repeat full suites for each reviewer or metadata edit.
 
 Require completed applicable final-file native format/import checks, bundled fixture invariant
-review and validated live-backed Work maps before the worker triggers hosted publication. Follow
+review and validated Work maps before the worker triggers hosted publication. Follow
 the authoring and inventory rules in verification efficiency, including actual verify:pr/Jest
 argv/ancestry and Docker state. Approve finite conditional stages with named bounds and stops once;
 do not add per-stage scheduling questions or fresh unchanged-input lint merely for a new commit/base.

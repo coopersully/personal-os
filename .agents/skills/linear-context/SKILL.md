@@ -5,27 +5,20 @@ description: Use when working with Nohmi Linear issues, projects, cycles, PR lin
 
 # Nohmi Linear Context
 
-Use Linear as Nohmi's live work tracker and this repository's current documentation and code as the
-source of truth for product and implementation details. Before reading or updating Linear, read
-[references/workspace-conventions.md](references/workspace-conventions.md).
+Use only when Linear is requested. [Markdown](../../../docs/engineering/work-context.md)
+owns delivery tracking. No Linear read, write or backlink is a PR or merge prerequisite.
+Before accessing Linear read [workspace conventions](references/workspace-conventions.md).
 
-For PR- or branch-linked work, also read `docs/engineering/pr-rubric.md`,
-`docs/engineering/work-context.md`, and the nearest current product or architecture document.
-Linear should link to durable context rather than duplicate it.
+## Operating rules
 
-## Operating Rules
-
-- Read Linear first for work state, ownership, priority, status, and issue/PR coverage.
 - Treat this repository as Nohmi-only. Repository-scoped reads filter to the unique live `Nohmi`
   Project, and repository-derived writes may not target another Project or an unprojected issue.
 - Resolve teams, statuses, labels, users, projects, and cycles with live Linear tools. Never guess
   identifiers or assume the checked-in snapshot is current.
 - Prefer a confident existing issue over a duplicate. If multiple issues plausibly match, report the
   ambiguity and do not write.
-- Follow the canonical [tracking lifecycle](../../../docs/engineering/work-context.md#mandatory-tracking-lifecycle)
-  for assigned durable work. The standing repository grant covers bounded issue reuse/creation and
-  material updates without repeated approval. Pure discussion/read-only review remains read-only;
-  unrelated assignment, taxonomy or other mutations need their own authority.
+- When authorized to sync, use one issue per larger effort. Group related PRs, steps and
+  acceptance checks. Split only when ownership or acceptance is independent.
 - Preserve the current human assignee unless the user requests a change. Do not assign work to an
   agent account merely because an agent performs the implementation.
 - Select and verify the dedicated `nohmi` workspace first. Every repository issue must belong to the

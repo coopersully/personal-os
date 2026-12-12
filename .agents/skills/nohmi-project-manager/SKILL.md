@@ -60,13 +60,11 @@ resolved feedback and provider protections still apply. Merged, deployed and acc
 
 ## Sources and continuity
 
-Use Linear for live Nohmi issues/relations, GitHub for PR/check/review facts and the host's
+Use Markdown for task scope and dependencies, GitHub for PR/check/review facts and the host's
 chat/session tools for chat ownership and lifecycle; map each action to Codex or Claude Code with
 [host tools](references/host-tools.md). Report an action the host lacks as a gap; never simulate it. Use authenticated CLI fallback when needed after verifying repository
-identity. Finish relevant pagination; missing sources are not empty results. Follow repository
-linear-context and work-context: resolve unique live Nohmi Project before each write, reuse direct
-issues, preserve human assignments/priorities and verify effects. Tracker updates reflect material
-changes; a heartbeat alone does not justify another Linear comment.
+identity. Finish relevant pagination; missing sources are not empty results. Follow work-context. Use Linear only on request and verify the Nohmi Project
+before any Linear write. Treat checklist paths and headings as task identities.
 
 Recover the existing manager continuity from the one state directory resolved in
 [host tools](references/host-tools.md#manager-state-location) (`~/.codex/nohmi-network/project-manager`

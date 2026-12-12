@@ -17,7 +17,7 @@ do not replace the reviewed source head with main and accidentally reuse review 
    the pending provider; do not rerun local verification or request another review on an unchanged
    candidate. Controller failure or unavailable provenance is a specific blocker. Diagnose before
    retrying; never mutate production just to make the receipt green.
-4. Reconcile Linear only to the full issue acceptance scope. Save the sanitized state described in
+4. Reconcile the checklist against the full acceptance scope. Save the sanitized state described in
    acceptance-state.md. Run `python3 .agents/skills/ship-it/scripts/acceptance.py --state <state.json>`.
    `WAIT` retains ownership; `BLOCK` requires evidence/recovery. `SHIPPED` requires production proof
    and reconciliation. `COMPLETE_NO_DEPLOY` applies only to independently reviewed non-runtime scope.

@@ -23,7 +23,7 @@ The planner reuses `verification-plan.mjs` and the existing CI dependency classi
 - `contribute`: track, implement, review and publish; no merge authority implied.
 - `deliver`: continue through complete final verification and the role-preserving handoff gates.
 
-Implementation/durable changes require Nohmi Linear tracking under the standing repository grant.
+Track durable changes in a [Markdown checklist](work-context.md). Linear is optional.
 A request to build, track, test, publish and merge safely may supply the remaining scoped grants together.
 For assigned oversight outcomes, Cooper's standing authority in `AGENTS.md` includes normal protected
 merge of the outcome and necessary bounded prerequisites after review and verification. The outcome
@@ -54,12 +54,12 @@ failures and next triggers in the existing checkpoint; they do not become passin
 | Step | Output and owning workflow | Skip/reuse and recovery |
 | --- | --- | --- |
 | understand | Compact outcome brief: observable behavior, non-goals, criteria, decisions and scope of authorization; `agent-context.md` routes product truth | Reuse agreed conversation/issue criteria. Ask only about unresolved choices affecting the result. |
-| track | Existing or new direct Nohmi issue, verified project and scope; `linear-work-sync` | Reuse correct existing tracking. Ambiguous identity blocks writes, not research. |
+| track | Verified outcome and Markdown checklist | Reuse correct existing tracking. Ambiguous identity blocks writes, not research. |
 | plan | Owners, dependency milestones, shared paths, integration acceptance and verification; `oversight` / `epic-delivery.md` | Ordinary local contribution needs no separate plan artifact. Required for coordinated work and explicit planning. |
 | implement | Scoped code/docs/tests, intentional diff, owner self-review; applicable implementation skill | Reuse completed work; preserve dirty work and existing ownership. Route repairs back to its worker. |
 | verify-focused | Behavior regression, affected consumer types, changed-file lint and relevant contract/platform checks; `personal-os-testing` | Reuse receipts with matching inputs. Failed check gets bounded diagnosis, not blind full-suite retries. |
 | review | Independent requirement/standard dispositions; `deep-review` | Reassess changed concerns and consumers; retain valid coverage. Self-review cannot fill independent acceptance. |
-| publish | Same PR created/refined with consistent Work map and Linear backlinks; `create-pr` | Reuse an existing PR; refresh only affected metadata. Publication is not proof of acceptance. |
+| publish | Same PR created/refined with consistent Work map and task links; `create-pr` | Reuse an existing PR; refresh only affected metadata. Publication is not proof of acceptance. |
 | verify-final | Complete frozen-candidate local or equivalent hosted verification; `delivery-verification.md` | Reuse the complete matching set. Missing selected stages fail; only the Git-verified prose exception may omit full stages. |
 | deliver | Live protected merge, production or non-runtime acceptance and reconciliation; `handoff` | Historical completion is reusable only for that outcome. Refresh live gates before any new effect. |
 

@@ -8,7 +8,7 @@ Existing implementation progress does not excuse missing setup; repair it before
 
 | Evidence | Next action within recorded authority |
 | --- | --- |
-| Fresh oversight start | Gather context/owners, reuse/create outcome section, resolve/link direct issues and dependencies, name/place dedicated chats, verify and retain receipts before dispatch |
+| Fresh oversight start | Gather context/owners, reuse/create outcome section, link assigned checklist sections and dependencies, name/place dedicated chats, verify and retain receipts before dispatch |
 | Resumed oversight has missing setup | Reconcile live identities and repair only gaps; preserve completed setup and existing owners; no dispatch or setup-complete claim until verified |
 | Section/issues already match the outcome | Reuse their IDs and links; verify membership/names/ownership rather than duplicate writes |
 | Relevant chat is shared or belongs to another outcome | Retain its owner/title/placement; link it as a dependency and record the protected-chat exclusion |

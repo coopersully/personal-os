@@ -101,11 +101,13 @@ import {
   financeMaintenanceCandidateItemPageSchema,
   financeMaintenanceCandidateItemProjectionSchema,
   financeMaintenanceCandidateSchema,
+  financeOwnedBalanceCents,
   financeProviderSourceActionInputSchema,
   financeProviderSourceAdmissionResultSchema,
   financeReviewBatchDecisionSchema,
   financeReviewReasonSchema,
   financeSetupNextDateAfter,
+  financeSpendingAccount,
   financeSpendingAssumptionText,
   financeTransferPairDecisionSchema,
   idSchema,
@@ -5714,20 +5716,18 @@ export function createFinanceService({
       ]);
       // Safe to spend starts from spending accounts only: savings, vaults and accounts left out
       // of planning are not money to spend before payday.
-      const split = classifyFinanceSpendingAccounts(
-        accounts.map((account) => ({
-          id: account.id,
-          name: account.name,
-          kind: account.kind,
-          provider: account.provider,
-          providerSubtype: account.providerSubtype,
-          connectionId: account.providerItemRecordId ?? account.providerItemId ?? null,
-          includeInPlanning: account.includeInPlanning,
-        })),
-      );
+      const split = classifyFinanceSpendingAccounts(accounts.map(financeSpendingAccount));
       const spending = new Set(split.spendingIds);
       const spendingAccounts = accounts.filter((account) => spending.has(account.id));
-      const cash = spendingAccounts.reduce((total, account) => total + (account.balance ?? 0), 0);
+      const cash = spendingAccounts.reduce(
+        (total, account) =>
+          total +
+          (financeOwnedBalanceCents(
+            account.balance,
+            account.ownershipType === "unknown" ? null : account.ownershipShareBps,
+          ) ?? 0),
+        0,
+      );
       const today = asOf.toISOString().slice(0, 10);
       const profilePayday = profile?.nextPayday;
       const horizon =
@@ -10037,7 +10037,6 @@ export function createFinanceService({
         monthlyIncome,
         plannedThisMonth,
         monthlyPlanRemaining: annualIncome > 0 ? monthlyIncome - plannedThisMonth : null,
-        netWorth: totals.cash + totals.investments + totals.otherAssets - totals.debt,
         observedAnnualIncome,
         statedAnnualIncome,
       };

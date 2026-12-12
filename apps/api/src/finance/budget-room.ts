@@ -65,15 +65,7 @@ export type BudgetRoom = {
  * cash account is passed so a vault in scope still sees the checking account on its connection.
  */
 export function budgetRoomFunding(
-  accounts: readonly {
-    id: string;
-    name: string;
-    kind: string;
-    provider: string;
-    providerSubtype: string | null;
-    connectionId: string | null;
-    includeInPlanning: boolean;
-  }[],
+  accounts: readonly import("@personal-os/domain").FinanceSpendingAccountInput[],
   scopeAccountIds: readonly string[],
 ) {
   const inScope = new Set(scopeAccountIds);

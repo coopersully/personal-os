@@ -518,9 +518,8 @@ export function createFinanceAccountService(input: { db: Database; now: () => Da
           eq(financeAccounts.providerItemRecordId, financeProviderItems.id),
         )
         .where(eq(financeAccounts.userId, userId));
-      const matching = serializeAccountPairs(pairs, includeArtwork).filter((item) =>
-        accountMatchesQuery(item, query),
-      );
+      const siblings = serializeAccountPairs(pairs, includeArtwork);
+      const matching = siblings.filter((item) => accountMatchesQuery(item, query));
       const { accountSemantics, totals } = summarizeFinanceAccounts(
         matching,
         financeProviderDuplicateGroups(pairs.map((pair) => pair.account)),
@@ -530,7 +529,7 @@ export function createFinanceAccountService(input: { db: Database; now: () => Da
           ? matching
           : matching.filter((item) => item.includeInPlanning),
         accountSemantics,
-        balances: financeAccountBalances(matching, accountSemantics),
+        balances: financeAccountBalances(matching, accountSemantics, siblings),
         totals,
       };
     },

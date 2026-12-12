@@ -1,13 +1,16 @@
 import { createHash } from "node:crypto";
 import {
   classifyFinanceSpendingAccounts,
+  type FinanceAccountRole,
   type FinanceMoneyFact,
   type FinanceMoneyFactReasonCode,
   type FinancePositionEvidence,
   type FinanceRevisionRef,
   financeMoneyFactSchema,
+  financeOwnedBalanceCents,
   financePositionEvidenceSchema,
   financeRevisionRefSchema,
+  financeSpendingAccount,
 } from "@personal-os/domain";
 import { type RecognitionInput, recognizeFinanceActivity } from "./recognition.js";
 
@@ -17,6 +20,7 @@ export type PositionAccount = RecognitionInput["accounts"][number] & {
   name?: string | null;
   /** "manual" for accounts the person entered; any other value is a synced provider. */
   provider: string;
+  confirmedRole?: FinanceAccountRole | null;
   providerSubtype?: string | null;
   connectionId?: string | null;
   reasons: FinanceMoneyFactReasonCode[];
@@ -112,17 +116,7 @@ export function buildFinancePosition(input: PositionInput) {
   const sourceReasons = accounts.flatMap((account) => account.reasons);
   if (accounts.length === 0) sourceReasons.push("source_unavailable");
   // Classify over every planning account so a vault in scope still sees its checking sibling.
-  const split = classifyFinanceSpendingAccounts(
-    input.accounts.map((account) => ({
-      id: account.id,
-      name: account.name ?? null,
-      kind: account.kind,
-      provider: account.provider,
-      providerSubtype: account.providerSubtype ?? null,
-      connectionId: account.connectionId ?? null,
-      includeInPlanning: account.includeInPlanning,
-    })),
-  );
+  const split = classifyFinanceSpendingAccounts(input.accounts.map(financeSpendingAccount));
   const balanceFact = (
     kinds: PositionAccount["kind"][],
     only?: readonly string[],
@@ -140,13 +134,17 @@ export function buildFinancePosition(input: PositionInput) {
         reasons.push(account.balance === null ? "source_unavailable" : "unsupported_account_type");
         continue;
       }
-      if (account.ownershipType === "unknown" || account.ownershipShareBps === null) {
-        reasons.push("incomplete_evidence");
-      }
-      const share = account.ownershipShareBps ?? 10_000;
-      cents += Math.round(
-        ((account.kind === "debt" ? Math.abs(account.balance) : account.balance) * share) / 10_000,
+      if (!Number.isSafeInteger(account.balance)) throw new Error("Invalid balance in cents.");
+      const owned = financeOwnedBalanceCents(
+        account.balance,
+        account.ownershipType === "unknown" ? null : account.ownershipShareBps,
       );
+      if (owned === null || !Number.isSafeInteger(cents + owned)) {
+        reasons.push("incomplete_evidence");
+        supported = false;
+        continue;
+      }
+      cents += owned;
     }
     if (accounts.length === 0) reasons.push("source_unavailable");
     return fact(

@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { idSchema } from "../common.js";
 import { type FinanceAccountRole, financeAccountRoleKind } from "./account-role.js";
-import { classifyFinanceSpendingAccounts } from "./spending-accounts.js";
+import { classifyFinanceSpendingAccounts, financeSpendingAccount } from "./spending-accounts.js";
 
 /**
  * The guided Finances setup draft: what nohmi found in synced accounts, offered back to the
@@ -408,16 +408,7 @@ function classifySetupDeposits(accounts: readonly FinanceSetupAccount[]) {
           (account.providerType === "depository" || account.providerType === null)),
   );
   const split = classifyFinanceSpendingAccounts(
-    deposits.map((account) => ({
-      id: account.id,
-      name: account.name ?? null,
-      kind: account.kind,
-      provider: "synced",
-      providerSubtype: account.providerSubtype ?? null,
-      connectionId: account.connectionId ?? null,
-      includeInPlanning: account.includeInPlanning,
-      confirmedRole: account.confirmedRole ?? null,
-    })),
+    deposits.map((account) => financeSpendingAccount({ ...account, provider: "synced" })),
   );
   return { deposits, split };
 }

@@ -172,6 +172,7 @@ export function createFinancePositionService(input: { db: Database; now: () => D
             name: row.name,
             provider: row.provider,
             providerSubtype: row.providerSubtype,
+            confirmedRole: row.confirmedRole,
             ownershipShareBps: row.ownershipShareBps,
             ownershipType: row.ownershipType,
             reasons,

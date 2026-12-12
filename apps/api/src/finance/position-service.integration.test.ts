@@ -413,7 +413,7 @@ describe.sequential("Finance position persistence boundary", () => {
         quality: "qualified",
         reasons: ["source_unavailable", "stale_evidence"],
       });
-      expect(failed.debt).toMatchObject({ cents: 2_000, quality: "verified", reasons: [] });
+      expect(failed.debt).toMatchObject({ cents: -2_000, quality: "verified", reasons: [] });
       expect(failed.revision).not.toBe(healthy.revision);
       expect(failed.spendable.cents).toBeNull();
     }
@@ -479,7 +479,7 @@ describe.sequential("Finance position persistence boundary", () => {
       .where(eq(financeAccounts.id, linked.id));
     const recovered = await service.readPosition(owner.id, dates);
     expect(recovered.cash).toMatchObject({ quality: "verified", reasons: [] });
-    expect(recovered.debt.cents).toBe(2_000);
+    expect(recovered.debt.cents).toBe(-2_000);
   });
   it("preserves exactly 100 requested accounts and reports an explicit omitted-all limit", async () => {
     const [owner] = await database.db

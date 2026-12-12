@@ -17,6 +17,7 @@ import {
   financeTransactionCoverage,
 } from "@personal-os/database";
 import type { FinanceBudgetPlanContext, FinanceBudgetVersion } from "@personal-os/domain";
+import { financeSpendingAccount } from "@personal-os/domain";
 import { and, eq } from "drizzle-orm";
 import { AppError } from "../errors.js";
 import {
@@ -132,19 +133,14 @@ export async function readFinanceBudgetRoom(input: {
       kind: financeAccounts.kind,
       provider: financeAccounts.provider,
       providerSubtype: financeAccounts.providerSubtype,
+      confirmedRole: financeAccounts.confirmedRole,
       providerItemRecordId: financeAccounts.providerItemRecordId,
       providerItemId: financeAccounts.providerItemId,
       includeInPlanning: financeAccounts.includeInPlanning,
     })
     .from(financeAccounts)
     .where(and(eq(financeAccounts.userId, userId), eq(financeAccounts.kind, "cash")));
-  const funding = budgetRoomFunding(
-    accounts.map(({ providerItemRecordId, providerItemId, ...row }) => ({
-      ...row,
-      connectionId: providerItemRecordId ?? providerItemId ?? null,
-    })),
-    scope.accountIds,
-  );
+  const funding = budgetRoomFunding(accounts.map(financeSpendingAccount), scope.accountIds);
   sources.fundingAccountIds = funding.accountIds;
   sources.fundingAssumptions = funding.assumptions;
   sources.spending = await createFinanceSpendingService({ db, now }).readSpending(

@@ -180,6 +180,23 @@ describe.sequential("Finances glance", () => {
     const rentBill = await bill(person.id, account.id, "Rent", rent, "2026-12-08");
     return { person, account, rentBill };
   }
+  it("keeps overlapping Today reads available when a bill changes the verdict", async () => {
+    const { person, rentBill } = await ready();
+    const read = () => service().getFinanceGlance(person.id);
+    await expect(read()).resolves.toMatchObject({ state: "okay" });
+    await database.db
+      .update(financeRecurringObligations)
+      .set({ expectedAmount: 300_000 })
+      .where(eq(financeRecurringObligations.id, rentBill.id));
+    const results = await Promise.all(Array.from({ length: 6 }, read));
+    for (const result of results) {
+      expect(result).toMatchObject({
+        state: "heads_up",
+        leftToSpend: { amountCents: -50_000, untilDate: "2026-12-11" },
+        lastVerdictChange: { from: "okay", to: "heads_up" },
+      });
+    }
+  });
   it("reserves an unpaid bill after midnight in the owner's zone across all payday views", async () => {
     const { person, account, rentBill } = await ready(300_000);
     const db = database.db;

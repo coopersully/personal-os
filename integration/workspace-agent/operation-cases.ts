@@ -2,6 +2,16 @@
  * A missing ordinary operation must get an adapter; it cannot be waived by the inventory test.
  */
 export const workspaceApiExceptions = {
+  listRecoverableFinanceConnections: {
+    kind: "owner_interaction",
+    reason:
+      "Connection receipts let the owner resume an interrupted bank authorization from their signed-in client.",
+  },
+  getFinanceConversationReceipt: {
+    kind: "owner_interaction",
+    reason:
+      "Only the sending client may recover its pending chat submission by its private intent key.",
+  },
   getFinanceSetupDraft: {
     kind: "owner_interaction",
     reason:

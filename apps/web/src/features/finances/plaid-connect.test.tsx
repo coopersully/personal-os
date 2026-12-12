@@ -42,12 +42,27 @@ async function expectToast(type: "success" | "error", message: string) {
   ).not.toBeInTheDocument();
 }
 
-async function setup(accountId?: string) {
+async function setup(accountId?: string, resume = false) {
+  vi.spyOn(api, "listRecoverableFinanceConnections")
+    .mockResolvedValueOnce(
+      resume
+        ? [
+            {
+              id: "receipt",
+              createdAt: "2026-12-11T10:00:00Z",
+              expiresAt: "2026-12-12T10:00:00Z",
+              busy: false,
+            },
+          ]
+        : [],
+    )
+    .mockResolvedValue([]);
   vi.spyOn(api, "getPlaidStatus").mockResolvedValue({ available: true });
   const exchange = vi.spyOn(api, "exchangePlaidToken").mockResolvedValue([]);
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   });
+  client.setQueryData(["me"], { id: "owner" });
   render(
     <QueryClientProvider client={client}>
       <section aria-label="Bank connection controls">
@@ -170,4 +185,35 @@ it("replays the same reconnect receipt after an uncertain HTTP 503 response", as
   await waitFor(() => expect(complete).toHaveBeenCalledTimes(2));
   await expectToast("success", reconnectSuccess);
   expect(complete.mock.calls[1]?.[1]).toBe(complete.mock.calls[0]?.[1]);
+});
+
+it("finishes a saved authorization in a fresh session without opening Link or exchanging again", async () => {
+  const complete = vi
+    .spyOn(api, "completeFinanceAccountConnection")
+    .mockResolvedValue({ data: { status: "connected" } } as never);
+  const exchange = await setup(undefined, true);
+  const resume = await screen.findByRole("button", { name: /Finish connecting bank/ });
+  act(() => resume.click());
+  await expectToast("success", "Bank connected.");
+  expect(complete).toHaveBeenCalledExactlyOnceWith("receipt");
+  expect(exchange).not.toHaveBeenCalled();
+  expect(screen.queryByRole("button", { name: /Finish connecting bank/ })).toBeNull();
+});
+
+it("distinguishes a terminal duplicate from a saved authorization without inline feedback", async () => {
+  const exchange = await setup();
+  exchange.mockRejectedValueOnce(
+    new ApiClientError({
+      code: "conflict",
+      status: 409,
+      message: "Already connected",
+      details: { reason: "duplicate_bank_accounts" },
+    }),
+  );
+  act(() => link.onSuccess("synthetic-public", {}));
+  await expectToast(
+    "error",
+    "These bank accounts are already connected. Review your existing accounts.",
+  );
+  expect(screen.queryByRole("button", { name: /Finish connecting bank/ })).toBeNull();
 });

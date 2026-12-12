@@ -1031,6 +1031,11 @@ export function createFinanceApi(request: FinanceRequest) {
       }
       return request(`/v1/finances/transactions${search.size ? `?${search}` : ""}`);
     },
+    async listRecoverableFinanceConnections(): Promise<
+      Array<{ id: string; createdAt: string; expiresAt: string; busy: boolean }>
+    > {
+      return request("/v1/finances/account-connections");
+    },
     async getFinanceAccountConnection(
       id: string,
     ): Promise<FinanceToolResult<FinanceAccountConnection>> {

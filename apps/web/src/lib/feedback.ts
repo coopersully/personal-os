@@ -94,6 +94,18 @@ export function classifyMutationError(
       error.status === 409 &&
       error.details &&
       typeof error.details === "object" &&
+      "reason" in error.details &&
+      error.details.reason === "duplicate_bank_accounts"
+    )
+      return {
+        ...base,
+        kind: "conflict",
+        message: "These bank accounts are already connected. Review your existing accounts.",
+      };
+    if (
+      error.status === 409 &&
+      error.details &&
+      typeof error.details === "object" &&
       "code" in error.details
     ) {
       const nameCorrections: Record<string, string> = {

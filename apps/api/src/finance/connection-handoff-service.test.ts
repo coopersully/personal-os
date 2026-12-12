@@ -452,7 +452,7 @@ describe("Finance hosted connection completion unit contracts", () => {
     expect(test.exchangePublicToken).not.toHaveBeenCalled();
   });
 
-  it("retains exchanged credentials and reports a nonretryable authoritative duplicate conflict", async () => {
+  it("disposes of exchanged credentials on a terminal duplicate conflict", async () => {
     const test = harness({
       encryptedHandoffState: encryptJson(
         { phase: "exchanged", accessToken: "synthetic-access", itemId: "synthetic-item" },
@@ -470,10 +470,24 @@ describe("Finance hosted connection completion unit contracts", () => {
     });
     expect(test.row.status).toBe("failed");
     expect(test.row.lastError).toMatchObject({ code: "duplicate_bank_accounts", retryable: false });
-    expect(test.row.encryptedHandoffState).not.toBeNull();
+    expect(test.row.encryptedHandoffState).toBeNull();
     expect(test.exchangePublicToken).not.toHaveBeenCalled();
   });
 
+  it("erases expired retained consent before making a provider read", async () => {
+    const test = harness({
+      externalHandoffUrl: null,
+      externalHandoffExpiresAt: at,
+      encryptedHandoffState: encryptJson(
+        { phase: "exchanged", accessToken: "synthetic", itemId: "item" },
+        key,
+      ),
+    });
+    await expect(test.service.complete(connectionId, context)).rejects.toThrow("expired");
+    expect(test.row.encryptedHandoffState).toBeNull();
+    expect(test.row.status).toBe("needs_reauth");
+    expect(test.preparePersistence).not.toHaveBeenCalled();
+  });
   it("retains exchanged credentials for account-persistence recovery while returning the original failure", async () => {
     const test = harness({
       encryptedHandoffState: encryptJson(
@@ -587,7 +601,7 @@ describe("Finance hosted connection completion unit contracts", () => {
     test.lockedReads.push([{ ...test.row, status: "connected" }]);
     await test.service.complete(connectionId, context);
     expect(test.persist).not.toHaveBeenCalled();
-    expect(test.writes).toEqual([]);
+    expect(test.writes).toMatchObject([{ lastError: { code: "completion_in_progress" } }]);
     expect(test.getConnection).toHaveBeenCalledWith(owner, connectionId);
   });
 

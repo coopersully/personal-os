@@ -50,6 +50,8 @@ import { financeProviderSourceAdmissionResultSchema } from "@personal-os/domain"
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import { createExecutionPolicyService } from "./execution-policy-service.js";
+import { createFinanceAccountService } from "./finance/account-service.js";
+import { createFinanceConnectionHandoffService } from "./finance/connection-handoff-service.js";
 import { loadFinanceAuthorization } from "./finance/context.js";
 import { financeActionFingerprint, stableFinanceActionInput } from "./finance-action-identity.js";
 import { createFinanceActionService } from "./finance-action-service.js";
@@ -4129,7 +4131,7 @@ describe.sequential("finance service", () => {
     await database.db.delete(users).where(eq(users.id, userId));
   });
 
-  it("retains direct Plaid exchanges across duplicate and account-read failures without repeating consent", async () => {
+  it("disposes of duplicates and recovers retained direct Plaid exchanges without repeating consent", async () => {
     const ownerId = crypto.randomUUID();
     await database.db.insert(users).values({
       id: ownerId,
@@ -4186,7 +4188,7 @@ describe.sequential("finance service", () => {
       code: "conflict",
       details: {
         reason: "duplicate_bank_accounts",
-        recovery: "complete_connection",
+        recovery: "review_existing_accounts",
         connectionId: expect.any(String),
       },
     });
@@ -4195,13 +4197,8 @@ describe.sequential("finance service", () => {
       .from(financeAccountConnections)
       .where(eq(financeAccountConnections.userId, ownerId));
     const duplicateReceipt = retained.find((row) => row.status === "failed");
-    if (!duplicateReceipt?.encryptedHandoffState)
-      throw new Error("Missing retained duplicate exchange");
-    expect(decryptJson(duplicateReceipt.encryptedHandoffState, key)).toMatchObject({
-      phase: "exchanged",
-      accessToken: "access-duplicate",
-      itemId: "item-duplicate",
-    });
+    if (!duplicateReceipt) throw new Error("Missing terminal duplicate receipt");
+    expect(duplicateReceipt.encryptedHandoffState).toBeNull();
     expect(JSON.stringify(duplicate)).not.toContain("access-duplicate");
     const outsider = await loadFinanceAuthorization({
       db: database.db,
@@ -4263,7 +4260,23 @@ describe.sequential("finance service", () => {
         mask: "9999",
       },
     ]);
+    expect(await service.listRecoverableFinanceConnections(userId)).toEqual([]);
+    expect(await service.listRecoverableFinanceConnections(ownerId)).toEqual([
+      {
+        id: pending.id,
+        createdAt: now.toISOString(),
+        expiresAt: new Date(now.getTime() + 86400000).toISOString(),
+        busy: false,
+      },
+    ]);
+    const results = await Promise.allSettled([
+      service.completeFinanceAccountConnection(pending.id, authorization),
+      service.completeFinanceAccountConnection(pending.id, authorization),
+    ]);
     const completed = await service.completeFinanceAccountConnection(pending.id, authorization);
+    expect(results.some((result) => result.status === "fulfilled")).toBe(true);
+    expect(getAccounts).toHaveBeenCalledTimes(4);
+    expect(await service.listRecoverableFinanceConnections(ownerId)).toEqual([]);
     expect(completed.data.status).toBe("connected");
     expect(completed.data.accountIds).toHaveLength(1);
     const [settled] = await database.db
@@ -4272,6 +4285,31 @@ describe.sequential("finance service", () => {
       .where(eq(financeAccountConnections.id, pending.id));
     expect(settled?.encryptedHandoffState).toBeNull();
     expect(exchangePublicToken).toHaveBeenCalledTimes(3);
+    const [abandoned] = await database.db
+      .insert(financeAccountConnections)
+      .values({
+        provider: "plaid",
+        userId: ownerId,
+        status: "pending",
+        encryptedHandoffState: pending.encryptedHandoffState,
+        externalHandoffExpiresAt: now,
+      })
+      .returning();
+    if (!abandoned) throw new Error("Missing abandoned receipt");
+    expect(await service.listRecoverableFinanceConnections(ownerId)).toEqual([]);
+    await createFinanceConnectionHandoffService({
+      db: database.db,
+      now: () => now,
+      accounts: createFinanceAccountService({ db: database.db, now: () => now }),
+      preparePersistence: async () => {
+        throw new Error("Cleanup must be local");
+      },
+    }).expireAbandoned();
+    expect(
+      await database.db.query.financeAccountConnections.findFirst({
+        where: eq(financeAccountConnections.id, abandoned.id),
+      }),
+    ).toMatchObject({ status: "needs_reauth", encryptedHandoffState: null });
     await database.pool.query(`CREATE SEQUENCE direct_receipt_failures;
       CREATE FUNCTION reject_direct_receipt() RETURNS trigger AS $$ BEGIN
         PERFORM nextval('direct_receipt_failures');

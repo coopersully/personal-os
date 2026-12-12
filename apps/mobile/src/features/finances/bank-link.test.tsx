@@ -42,6 +42,8 @@ const h = vi.hoisted(() => ({
   api: {
     listFinanceAccounts: vi.fn(),
     listFinanceTransactions: vi.fn(),
+    listRecoverableFinanceConnections: vi.fn(),
+    completeFinanceAccountConnection: vi.fn(),
     getPlaidStatus: vi.fn(),
     getPlaidLinkToken: vi.fn(),
     exchangePlaidToken: vi.fn(),
@@ -255,6 +257,7 @@ beforeEach(() => {
   });
   h.api.listFinanceAccounts.mockResolvedValue(accounts([linked]));
   h.api.listFinanceTransactions.mockResolvedValue({ items: [], nextCursor: null });
+  h.api.listRecoverableFinanceConnections.mockResolvedValue([]);
   h.api.getPlaidStatus.mockResolvedValue({ available: true, environment: "sandbox" });
   h.api.getPlaidLinkToken.mockResolvedValue("link-sandbox-token");
 });
@@ -660,5 +663,21 @@ it("does not say nothing changed when a finished bank sign-in cannot be recorded
     expect.anything(),
   );
   expect(h.success).not.toHaveBeenCalled();
+  expectNoInlineResult();
+});
+
+it("recovers a retained bank connection after reopening Accounts without exchanging consent", async () => {
+  h.api.listRecoverableFinanceConnections.mockResolvedValueOnce([
+    { id: "receipt", createdAt: "2026-12-11T10:00:00Z", busy: false },
+  ]);
+  h.api.completeFinanceAccountConnection.mockResolvedValue({ data: { status: "connected" } });
+  mount(<FinanceAccountsScreen />);
+  fireEvent.click(await screen.findByRole("button", { name: /Finish connecting bank/ }));
+  await waitFor(() =>
+    expect(h.success).toHaveBeenCalledWith("Bank connected.", { id: "feedback" }),
+  );
+  expect(h.api.completeFinanceAccountConnection).toHaveBeenCalledExactlyOnceWith("receipt");
+  expect(h.api.exchangePlaidToken).not.toHaveBeenCalled();
+  expect(h.link.open).not.toHaveBeenCalled();
   expectNoInlineResult();
 });

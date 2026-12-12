@@ -1,21 +1,27 @@
 import {
   ApiClientError,
   approveCompleteFinanceReview,
+  encodeFinanceAnswer,
+  type FinanceAnswerDraft,
+  financeAnswerLabel,
+  financeAnswerOptions,
   financeEvidenceLabels,
+  isAccountAnswer,
   loadCompleteFinanceReview,
   needsFinanceManifest,
 } from "@personal-os/api-client";
-import type { FinanceActionReview } from "@personal-os/domain";
-import { useQueryClient } from "@tanstack/react-query";
+import type { FinanceActionReview, FinanceQuestion } from "@personal-os/domain";
+import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
-import { View } from "react-native";
+import { TextInput, View } from "react-native";
 import { toast } from "sonner-native";
 import { Action, Actions } from "../../components/forms/form-rows";
 import { SettingsAccentProvider } from "../../components/settings-accent";
+import { useTheme } from "../../theme";
 import { useFinance, useFinanceRead } from "./data";
 import { confirmedRejection, financeWriteFailure, revokedAccess } from "./mutations";
 import { financeLabel } from "./presentation";
-import { Card, Copy, ReadState, Section } from "./ui";
+import { Card, Copy, FinanceRow, ReadState, Section } from "./ui";
 
 const shownChanges = 5;
 const reviewTitle = (review: FinanceActionReview) =>
@@ -23,34 +29,244 @@ const reviewTitle = (review: FinanceActionReview) =>
     ? "Maintained finances"
     : financeLabel(review.actionKind);
 
-/** Changes an agent prepared that wait for the person's approval, decided outside chat. */
-export function ActionReviews() {
-  // The list holds every status, newest first; the API's largest page keeps an older
-  // pending review from falling behind newer applied and dismissed ones.
-  const query = useFinanceRead(["action-reviews"], (api) => api.listFinanceActionReviews(200));
-  const waiting = (query.data ?? []).filter((review) => review.status === "pending");
+/** A notification targets its exact row even after another device decides it. */
+export function ActionReviews({
+  approvalId,
+  questionId,
+}: {
+  approvalId?: string;
+  questionId?: string;
+} = {}) {
+  const { owner, api } = useFinance();
+  const targeted = !!(approvalId || questionId);
+  const reviews = ["finances", owner, "action-reviews", approvalId];
+  const query = useInfiniteQuery({
+    queryKey: reviews,
+    meta: { scopedReadFeedback: true },
+    enabled: !!owner && (!targeted || !!approvalId),
+    initialPageParam: undefined as string | undefined,
+    queryFn: ({ pageParam }) =>
+      approvalId
+        ? api.listFinanceActionReviews(1, approvalId)
+        : pageParam
+          ? api.listFinanceActionReviews(200, undefined, pageParam)
+          : api.listFinanceActionReviews(200),
+    getNextPageParam: (page) => (page.length === 200 ? page.at(-1)?.id : undefined),
+  });
+  const questions = useInfiniteQuery({
+    queryKey: ["finances", owner, "action-questions", questionId],
+    meta: { scopedReadFeedback: true },
+    enabled: !!owner && (!targeted || !!questionId),
+    initialPageParam: undefined as string | undefined,
+    queryFn: ({ pageParam }) =>
+      api.listFinanceQuestions(questionId ? 1 : 50, questionId, pageParam),
+    getNextPageParam: (page) => (page.length === 50 ? page.at(-1)?.id : undefined),
+  });
+  const waiting = query.isEnabled
+    ? (query.data?.pages.flat() ?? []).filter((review) =>
+        approvalId ? review.id === approvalId : review.status === "pending",
+      )
+    : [];
+  const prompts = questions.isEnabled
+    ? (questions.data?.pages.flat() ?? []).filter(
+        (question) => !questionId || question.id === questionId,
+      )
+    : [];
   return (
-    <Section title="Approvals">
-      <ReadState query={query}>
-        <View style={{ gap: 12 }}>
-          {waiting.length ? (
-            waiting.map((review) => (
-              <ActionReviewCard key={review.id} review={review} readAt={query.dataUpdatedAt} />
-            ))
-          ) : (
-            <Copy secondary>No changes waiting for your approval.</Copy>
-          )}
-        </View>
-      </ReadState>
+    <Section title={targeted ? "Requested review" : "Questions and approvals"}>
+      {questions.isEnabled && (
+        <ReadState query={questions}>
+          <View style={{ gap: 12 }}>
+            {prompts.map((question) =>
+              question.resolution ? (
+                <Copy secondary key={question.id}>
+                  This question was already {question.resolution}.
+                </Copy>
+              ) : (
+                <ActionQuestion
+                  key={JSON.stringify([owner, question.id, question.revision])}
+                  question={question}
+                />
+              ),
+            )}
+            {questions.hasNextPage && (
+              <FinanceRow
+                title="More questions"
+                onPress={questions.isFetching ? undefined : () => void questions.fetchNextPage()}
+              />
+            )}
+          </View>
+        </ReadState>
+      )}
+      {query.isEnabled && (
+        <ReadState query={query}>
+          <View style={{ gap: 12 }}>
+            {waiting.map((review) =>
+              review.status === "pending" ? (
+                <ActionReviewCard
+                  key={review.id}
+                  reviews={reviews}
+                  review={review}
+                  readAt={query.dataUpdatedAt}
+                />
+              ) : (
+                <Copy key={review.id} secondary>
+                  This review was already {review.status}.
+                </Copy>
+              ),
+            )}
+            {!targeted && !waiting.length && (
+              <Copy secondary>No changes waiting for your approval.</Copy>
+            )}
+            {query.hasNextPage && (
+              <FinanceRow
+                title="More approvals"
+                onPress={query.isFetching ? undefined : () => void query.fetchNextPage()}
+              />
+            )}
+          </View>
+        </ReadState>
+      )}
+      {targeted &&
+        !waiting.length &&
+        !prompts.length &&
+        !query.isLoading &&
+        !questions.isLoading &&
+        !query.isError &&
+        !questions.isError && (
+          <Copy secondary>This review is unavailable. It may have expired or been replaced.</Copy>
+        )}
     </Section>
+  );
+}
+
+function ActionQuestion({ question }: { question: FinanceQuestion }) {
+  const { owner, api } = useFinance();
+  const t = useTheme();
+  const queryClient = useQueryClient();
+  const [draft, setDraft] = useState<FinanceAnswerDraft>({});
+  const [pending, setPending] = useState(false);
+  const busy = useRef(false);
+  const live = useRef(true);
+  useEffect(() => {
+    live.current = true;
+    return () => {
+      live.current = false;
+    };
+  }, []);
+  const needsAccounts = question.expectedAnswer.some(isAccountAnswer);
+  const accounts = useFinanceRead(["accounts"], (api) => api.listFinanceAccounts(), needsAccounts);
+  const value = encodeFinanceAnswer(question, draft, accounts.data?.accounts);
+  async function submit() {
+    if (!owner || busy.current || !value || !question.revision) return;
+    busy.current = true;
+    setPending(true);
+    const id = toast.loading("Saving your answer…");
+    try {
+      const outcome = await api.answerFinanceQuestion(question.id, value, question.revision);
+      if (!live.current) return void toast.dismiss(id);
+      if (outcome.status === "pending_review" || outcome.status === "applied") {
+        setDraft({});
+        toast.success(
+          outcome.status === "pending_review"
+            ? "Answer saved. Approval is still required."
+            : "Answer saved and applied.",
+          { id },
+        );
+      } else
+        toast.info("This question needs more information. Check the requested fields.", { id });
+    } catch (error) {
+      if (!live.current) return void toast.dismiss(id);
+      toast.error(
+        error instanceof ApiClientError && error.status === 409
+          ? "This question changed. Check the current fields before answering."
+          : "Couldn’t confirm your answer. Check the latest question before trying again.",
+        { id },
+      );
+    } finally {
+      void queryClient.invalidateQueries({ queryKey: ["finances", owner] });
+      void queryClient.invalidateQueries({ queryKey: ["decisions", owner] });
+      busy.current = false;
+      if (live.current) setPending(false);
+    }
+  }
+  return (
+    <Card>
+      <Copy>{question.prompt}</Copy>
+      <Copy secondary>{question.why}</Copy>
+      {needsAccounts && <ReadState query={accounts}>{null}</ReadState>}
+      {!question.revision || !question.expectedAnswer.length ? (
+        <Copy secondary>Review the source records with your Finance agent before continuing.</Copy>
+      ) : (
+        <SettingsAccentProvider workspace="finances">
+          {question.expectedAnswer.map((field) => {
+            const options = financeAnswerOptions(question, field, accounts.data?.accounts);
+            const raw = draft[field.name];
+            const set = (value: string | null) =>
+              setDraft((current) => ({ ...current, [field.name]: value }));
+            const label = financeAnswerLabel(field);
+            const structured = field.type === "object" || field.type === "object_array";
+            return (
+              <View key={field.name} style={{ gap: 8 }}>
+                <Copy>
+                  {label}
+                  {field.required ? "" : " (optional)"}
+                </Copy>
+                {options ? (
+                  options.map((option) => (
+                    <FinanceRow
+                      key={option.value}
+                      title={option.label}
+                      value={raw === option.value ? "Selected" : undefined}
+                      onPress={pending ? undefined : () => set(option.value)}
+                    />
+                  ))
+                ) : (
+                  <TextInput
+                    accessibilityLabel={label}
+                    value={raw ?? ""}
+                    maxLength={4000}
+                    multiline={structured}
+                    keyboardType={field.type === "number" ? "decimal-pad" : "default"}
+                    placeholder={
+                      field.type === "string_array"
+                        ? "Separate values with commas"
+                        : structured
+                          ? field.type === "object"
+                            ? "JSON object"
+                            : "JSON list of objects"
+                          : field.example
+                    }
+                    editable={!pending && raw !== null}
+                    onChangeText={set}
+                    style={{ color: t.ink, minHeight: 44, fontSize: 17 }}
+                  />
+                )}
+                {field.nullable && (
+                  <FinanceRow
+                    title={raw === null ? "Enter a value" : "Leave unset"}
+                    onPress={pending ? undefined : () => set(raw === null ? "" : null)}
+                  />
+                )}
+              </View>
+            );
+          })}
+          <Actions inset={false}>
+            <Action label="Answer" disabled={pending || !value} onPress={() => void submit()} />
+          </Actions>
+        </SettingsAccentProvider>
+      )}
+    </Card>
   );
 }
 
 function ActionReviewCard({
   review: summary,
+  reviews,
   readAt,
 }: {
   review: FinanceActionReview;
+  reviews: readonly unknown[];
   /** When the reviews were last read successfully. */
   readAt: number;
 }) {
@@ -80,7 +296,6 @@ function ActionReviewCard({
   const current = () => active.current && currentOwner.current === owner;
   const title = reviewTitle(review);
   const [showAll, setShowAll] = useState(false);
-  const reviews = ["finances", owner, "action-reviews"];
   // How many reads had succeeded when the outcome was found unconfirmed. Only a read that
   // succeeds after that settles the doubt: the check below, or a Retry after it failed.
   const uncertainAfter = useRef<number | null>(null);

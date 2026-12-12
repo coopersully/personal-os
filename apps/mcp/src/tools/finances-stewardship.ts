@@ -36,8 +36,10 @@ const writeAnnotations = {
 
 /** Advanced Finance stewardship tools added on main without duplicating the canonical ledger surface. */
 export function registerFinanceStewardshipTools(server: McpServer, api: PersonalOsApiClient) {
+  const expectedQuestionRevision = z.string().regex(/^[0-9a-f]{64}$/);
   const answerFinanceQuestionInput = z
     .object({
+      expectedQuestionRevision,
       answer: z.union([
         z.string().trim().min(1).max(4_000),
         financeReimbursementQuestionAnswerSchema,
@@ -47,13 +49,15 @@ export function registerFinanceStewardshipTools(server: McpServer, api: Personal
     .strict();
   const answerFinanceQuestion = async ({
     id: questionId,
+    expectedQuestionRevision: revision,
     answer,
   }: z.infer<typeof answerFinanceQuestionInput>) =>
-    apiResult(() => api.answerFinanceQuestion(questionId, answer));
+    apiResult(() => api.answerFinanceQuestion(questionId, answer, revision));
   const legacyFinanceReviewInput = z.union([
     answerFinanceQuestionInput,
     z
       .object({
+        expectedQuestionRevision,
         categoryId: id,
         confidence: z.number().min(0).max(1).default(1),
         expectedTransactionUpdatedAt: utcIsoDateTimeSchema,
@@ -234,7 +238,7 @@ export function registerFinanceStewardshipTools(server: McpServer, api: Personal
     {
       annotations: writeAnnotations,
       description:
-        "Answer a bounded Finance question with evidence from the person. This never changes Finance review bypass and never approves or dismisses a queued action.",
+        "Use the current question revision from list_finance_questions as expectedQuestionRevision. Send a JSON string matching expectedAnswer fields or a typed reimbursement. needs_input still requires more evidence. This never changes Finance review bypass and never approves or dismisses a queued action.",
       inputSchema: answerFinanceQuestionInput,
       title: "Answer Finance question",
     },
@@ -268,6 +272,7 @@ export function registerFinanceStewardshipTools(server: McpServer, api: Personal
                   },
                 ],
               }),
+              input.expectedQuestionRevision,
             ),
           ),
   );

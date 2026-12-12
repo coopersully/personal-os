@@ -28,6 +28,7 @@ import { Item, ItemContent, ItemGroup, ItemMedia, ItemTitle } from "@/components
 import { Textarea } from "@/components/ui/textarea";
 import { useFeedbackMutation } from "@/lib/use-feedback-mutation";
 import { requireFinanceResult } from "../finances/position-material";
+import { financeReviewResult } from "../finances/review-result";
 import { TransactionSummary } from "../finances/transaction-summary";
 import { ReviewActions } from "./review-actions";
 import { SwipeDecisionCard } from "./swipe-decision-card";
@@ -94,7 +95,7 @@ async function loadDecision(item: AgentAccessWorkItem): Promise<Decision> {
   if (item.id.startsWith("finance-action:")) {
     if (item.action?.to.includes("question=")) {
       const question = (await api.listFinanceQuestions(50, id)).find((q) => q.id === id);
-      if (!question) throw Error("This question is no longer open.");
+      if (!question || question.resolution) throw Error("This question is no longer open.");
       return {
         title: question.prompt,
         reason: question.why,
@@ -262,16 +263,34 @@ export function FinanceDecisionCard({ item, userId, onChanged, ...card }: Props)
     ]);
   }
   const mutation = useFeedbackMutation({
-    feedback: { action: "save this decision", safeToRetry: false, form: false },
+    feedback: {
+      action: "save this decision",
+      pending: "Saving this decision…",
+      safeToRetry: false,
+      form: false,
+    },
     mutationFn: async (side: "accept" | "decline") => {
       const run = decision?.[side];
       if (!run) throw Error("Refresh this decision.");
       const signature = JSON.stringify([item.id, item.updatedAt, decision.proposal, side]);
       if (command.current.signature !== signature)
         command.current = { signature, key: crypto.randomUUID() };
-      await run(command.current.key);
+      return run(command.current.key);
     },
-    onSuccess: refresh,
+    resultFeedback: (outcome, side) =>
+      item.id.startsWith("finance-action:")
+        ? financeReviewResult(outcome, side === "accept" ? "approve" : "dismiss")
+        : undefined,
+    onSuccess: async (outcome, side) => {
+      if (
+        item.id.startsWith("finance-action:") &&
+        !financeReviewResult(outcome, side === "accept" ? "approve" : "dismiss").resolved
+      ) {
+        await query.refetch();
+        return;
+      }
+      await refresh();
+    },
   });
   const saveNote = useFeedbackMutation({
     feedback: { action: "save this note", safeToRetry: false, form: true },

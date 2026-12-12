@@ -55,7 +55,11 @@ it("opens Finance review and notification links on their Expo screens (NOH-163)"
       `?review=finance-review:${id}`,
       `/finance-chat-reference?id=${id}&kind=review_case`,
     ],
-    ["/finances", `?review=finance-action:${id}`, "/finances/assistant?view=For+you"],
+    [
+      "/finances",
+      `?review=finance-action:${id}`,
+      `/finances/assistant?view=For+you&review=finance-action%3A${id}`,
+    ],
     ["/finances", "?review=open", "/finances/assistant?view=For+you"],
     ["/finances/activity", "", "/finances/assistant?view=Activity"],
     ["/finances/reviews", "", "/finances"],

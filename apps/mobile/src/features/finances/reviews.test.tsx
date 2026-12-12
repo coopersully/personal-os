@@ -43,6 +43,8 @@ const h = vi.hoisted(() => ({
     updateFinanceTransaction: vi.fn(),
     getFinanceStatus: vi.fn(),
     listFinanceActionReviews: vi.fn(),
+    listFinanceQuestions: vi.fn(),
+    answerFinanceQuestion: vi.fn(),
     approveFinanceActionReview: vi.fn(),
     dismissFinanceActionReview: vi.fn(),
     getFinancePeriodReview: vi.fn(),
@@ -478,6 +480,7 @@ beforeEach(() => {
   h.api.getFinanceStatus.mockResolvedValue(
     status({ id: "pr-1", status: "completed", completedAt: "2026-11-02T12:00:00.000Z" }),
   );
+  h.api.listFinanceQuestions.mockResolvedValue([]);
   h.api.listFinanceActionReviews.mockResolvedValue([actionReview]);
   h.api.getFinancePeriodReview.mockResolvedValue(periodReview);
   h.api.getFinanceReviewBacklog.mockResolvedValue(backlog);
@@ -1853,4 +1856,44 @@ it("says access ended when an action review approval is refused for permission",
   expect(h.success).not.toHaveBeenCalled();
   // The card is not held: the refusal is definitive and the list is read again.
   expect(button("Approve Categorization").disabled).toBe(false);
+});
+
+it("resolves the exact terminal approval outside the pending list", async () => {
+  const id = "11111111-1111-4111-8111-111111111111";
+  h.params = { view: "For you", review: `finance-approval:${id}` };
+  h.api.listFinanceActionReviews.mockResolvedValue([{ ...actionReview, id, status: "dismissed" }]);
+  mount(<FinanceAssistantScreen />);
+  expect(await screen.findByText("This review was already dismissed.")).toBeTruthy();
+  expect(h.api.listFinanceActionReviews).toHaveBeenCalledWith(1, id);
+  expect(h.api.listFinanceQuestions).not.toHaveBeenCalled();
+});
+it("retains an exact typed Finance answer on needs_input without reporting success", async () => {
+  const id = "11111111-1111-4111-8111-111111111111";
+  h.params = { view: "For you", review: `finance-question:${id}` };
+  const question = {
+    id,
+    actionKind: "profile",
+    revision: "f".repeat(64),
+    choices: [],
+    why: "Check your income.",
+    prompt: "What is your pay?",
+    expectedAnswer: [{ name: "income", type: "number", required: true }],
+  };
+  h.api.listFinanceQuestions.mockResolvedValue([question]);
+  h.api.answerFinanceQuestion.mockResolvedValue({ status: "needs_input", question });
+  mount(<FinanceAssistantScreen />);
+  const field = await screen.findByLabelText("Income");
+  fireEvent.change(field, { target: { value: "ten" } });
+  expect(button("Answer").disabled).toBe(true);
+  fireEvent.change(field, { target: { value: "1500" } });
+  press("Answer");
+  await waitFor(() => expect(h.info).toHaveBeenCalled());
+  expect(h.api.answerFinanceQuestion).toHaveBeenCalledWith(
+    id,
+    JSON.stringify({ income: 1500 }),
+    question.revision,
+  );
+  expect((field as HTMLInputElement).value).toBe("1500");
+  expect(h.success).not.toHaveBeenCalled();
+  expectNoInlineResult();
 });

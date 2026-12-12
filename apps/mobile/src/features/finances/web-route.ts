@@ -1,3 +1,4 @@
+import { financeActionTarget } from "@personal-os/client-features/navigation";
 import { idSchema } from "@personal-os/domain";
 
 /**
@@ -16,7 +17,7 @@ const views: Record<string, View> = {
   "/finances/plan": { fields: { view: ["Budget", "Cash flow", "Wealth"] } },
   // `transactionId` attaches a transaction to the next message (a transaction's "Message nohmi").
   "/finances/assistant": {
-    fields: { view: ["For you", "Conversation", "Activity"], transactionId: "id" },
+    fields: { view: ["For you", "Conversation", "Activity"], transactionId: "id", review: true },
   },
   // `message` is the referenced source message the transcript opens at.
   "/finances/chat": { fields: { message: "id" } },
@@ -33,6 +34,7 @@ export function isExpoFinanceRoute(path: string, search: string) {
   const view = views[path];
   if (!view) return false;
   const params = new URLSearchParams(search);
+  if (params.has("review") && !financeActionTarget(params.get("review") ?? undefined)) return false;
   return (
     (view.required ?? []).every((field) => params.has(field)) &&
     [...params].every(
@@ -77,6 +79,7 @@ export function expoFinanceAlias(path: string, search: string): string | undefin
     return `/finance-chat-reference?${new URLSearchParams({ id, kind: "contextual_question" })}`;
   if (kind === "finance-review")
     return `/finance-chat-reference?${new URLSearchParams({ id, kind: "review_case" })}`;
-  if (kind === "finance-action") return "/finances/assistant?view=For+you";
+  if (financeActionTarget(review))
+    return `/finances/assistant?${new URLSearchParams({ view: "For you", review })}`;
   return undefined;
 }

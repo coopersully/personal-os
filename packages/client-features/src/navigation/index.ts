@@ -25,6 +25,7 @@ export {
 export {
   type FinanceDestination,
   type FinanceSection,
+  financeActionTarget,
   financeAssistantViews,
   financeDestinationHref,
   financePeriods,

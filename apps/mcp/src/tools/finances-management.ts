@@ -128,34 +128,37 @@ export function registerFinanceManagementTools(server: McpServer, api: PersonalO
     {
       title: "List finance questions",
       description:
-        "Read bounded outstanding Finance questions, including the evidence required to answer each. Requires finances:read.",
+        "Read bounded outstanding Finance questions, including the evidence required to answer each. On full pages pass the last ID as after. Use questionId alone for an exact lookup, including resolved items. Requires finances:read.",
       inputSchema: {
         limit: z.number().int().min(1).max(200).default(50),
         questionId: idSchema.optional(),
+        after: idSchema.optional(),
       },
     },
-    async ({ limit, questionId }) => apiResult(() => api.listFinanceQuestions(limit, questionId)),
+    async ({ limit, questionId, after }) =>
+      apiResult(() => api.listFinanceQuestions(limit, questionId, after)),
   );
   server.registerTool(
     "list_finance_action_reviews",
     {
       title: "List finance action reviews",
       description:
-        "Inspect Finance action reviews. For maintenance summaries at the 100-change or 100-source limit request manifest with reviewId, follow nextCursor as cursor until approvalProof is returned. Requires finances:read.",
+        "Inspect pending Finance action reviews. On full pages pass the last ID as after. Use reviewId alone to include resolved items. For maintenance summaries at the 100-change or 100-source limit request manifest with reviewId, follow nextCursor as cursor until approvalProof is returned. Requires finances:read.",
       inputSchema: {
         limit: z.number().int().min(1).max(200).default(50),
         reviewId: idSchema.optional(),
+        after: idSchema.optional(),
         manifest: z.boolean().optional(),
         cursor: z.string().min(1).max(256).optional(),
       },
     },
-    async ({ limit, reviewId, manifest, cursor }) => {
+    async ({ limit, reviewId, manifest, cursor, after }) => {
       if (manifest || cursor)
         return apiResult(async () => {
           if (!reviewId) throw new Error("A review ID is required for a manifest.");
           return api.getFinanceReviewManifest(reviewId, cursor);
         });
-      return apiResult(() => api.listFinanceActionReviews(limit, reviewId));
+      return apiResult(() => api.listFinanceActionReviews(limit, reviewId, after));
     },
   );
   server.registerTool(

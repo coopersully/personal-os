@@ -535,8 +535,9 @@ describe.sequential("Finance status service", () => {
       );
     } else {
       // Exact equality also rejects partial references, changed prompts, and foreign metadata.
-      expect(listed).toEqual([question]);
-      expect(statusQuestion).toEqual(question);
+      const projected = { ...question, revision: expect.stringMatching(/^[0-9a-f]{64}$/) };
+      expect(listed).toEqual([projected]);
+      expect(statusQuestion).toEqual(projected);
     }
     expect(
       await database.db

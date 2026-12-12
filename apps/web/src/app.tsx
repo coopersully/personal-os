@@ -1851,9 +1851,9 @@ function LegacyReviewRedirect({ workspace }: { workspace: "mail" | "calendar" | 
     : contextual
       ? `finance-contextual:${contextual}`
       : question
-        ? `${workspace === "mail" ? "mail-question" : "finance-action"}:${question}`
+        ? `${workspace === "mail" ? "mail-question" : "finance-question"}:${question}`
         : approval
-          ? `finance-action:${approval}`
+          ? `finance-approval:${approval}`
           : "open";
   return <Navigate replace to={`/${workspace}?review=${encodeURIComponent(id)}`} />;
 }

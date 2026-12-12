@@ -1966,6 +1966,7 @@ describe("Personal OS MCP server", () => {
     await client.callTool({
       name: "answer_finance_question",
       arguments: {
+        expectedQuestionRevision: "f".repeat(64),
         answer: {
           amount: 220,
           dueDate: null,
@@ -2359,13 +2360,17 @@ describe("Personal OS MCP server", () => {
       expect.objectContaining({ importance: "high", kind: "important" }),
     );
     expect(api.applyFinanceCategorizations).toHaveBeenCalledTimes(1);
-    expect(api.answerFinanceQuestion).toHaveBeenCalledWith(id, {
-      amount: 220,
-      dueDate: null,
-      kind: "reimbursable",
-      payer: "Alex",
-      rationale: "Alex owes their share.",
-    });
+    expect(api.answerFinanceQuestion).toHaveBeenCalledWith(
+      id,
+      {
+        amount: 220,
+        dueDate: null,
+        kind: "reimbursable",
+        payer: "Alex",
+        rationale: "Alex owes their share.",
+      },
+      "f".repeat(64),
+    );
     expect(api.listMailThreads).toHaveBeenCalledWith({
       accountIds: [accountId],
       limit: 100,
@@ -2815,7 +2820,7 @@ describe("Personal OS MCP server", () => {
     });
     expect(api.reconcileFinanceReimbursement).toHaveBeenCalledOnce();
     await client.callTool({
-      arguments: { answer: "Confirmed", id },
+      arguments: { answer: "Confirmed", id, expectedQuestionRevision: "f".repeat(64) },
       name: "resolve_finance_review",
     });
     await client.callTool({
@@ -2827,6 +2832,7 @@ describe("Personal OS MCP server", () => {
         learnMerchant: "suggest",
         rationale: "Known merchant history.",
         transactionId: accountId,
+        expectedQuestionRevision: "f".repeat(64),
       },
       name: "resolve_finance_review",
     });

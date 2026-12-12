@@ -100,6 +100,7 @@ const h = vi.hoisted(() => ({
     listDecisionDeferrals: vi.fn(),
     listTaskWorkspace: vi.fn(),
     listFinanceAccounts: vi.fn(),
+    listRecoverableFinanceConnections: vi.fn().mockResolvedValue([]),
     getFinanceSpending: vi.fn(),
     getWorkspaceSettings: vi.fn(),
     listFinanceActivity: vi.fn(),
@@ -120,6 +121,8 @@ const h = vi.hoisted(() => ({
     listFinanceRecurringOccurrences: vi.fn(),
     listFinanceRecurringObligations: vi.fn().mockResolvedValue([]),
     getFinanceReviewQueue: vi.fn(),
+    listFinanceQuestions: vi.fn(),
+    listFinanceActionReviews: vi.fn(),
     updateFinanceAccount: vi.fn(),
     resolveFinanceReview: vi.fn().mockResolvedValue({ applied: true }),
     getFinanceConversationHistory: vi.fn(),
@@ -403,6 +406,8 @@ beforeEach(() => {
     unavailableSources: [],
   });
   h.api.getFinanceReviewQueue.mockResolvedValue([]);
+  h.api.listFinanceQuestions.mockResolvedValue([]);
+  h.api.listFinanceActionReviews.mockResolvedValue([]);
   h.api.getFinanceConversationHistory.mockResolvedValue({ messages: [], nextCursor: null });
   h.api.getFinanceTransaction.mockResolvedValue({ data: transaction });
   h.api.getFinanceCategories.mockResolvedValue([

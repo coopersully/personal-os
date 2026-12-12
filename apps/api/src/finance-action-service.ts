@@ -47,6 +47,7 @@ import {
   financeProviderSourceActionInputSchema,
   financeReimbursementQuestionAnswerSchema,
   idSchema,
+  isExpectedAnswerValue,
   type MaterialSourceReference,
   manageFinanceBudgetBucketInputSchema,
   mergeFinanceMerchantsInputSchema,
@@ -64,7 +65,10 @@ import {
 import { and, asc, desc, eq, inArray, isNull, ne, sql } from "drizzle-orm";
 import { auditValues } from "./audit.js";
 import { AppError } from "./errors.js";
-import { projectFinanceActionQuestion } from "./finance/action-question-projection.js";
+import {
+  financeQuestionRevision,
+  projectFinanceActionQuestion,
+} from "./finance/action-question-projection.js";
 import { isActiveBudgetAction } from "./finance/budget-authority.js";
 import { commitFinanceCandidateEffects } from "./finance/candidate-effect-receipt.js";
 import { lockFinanceEffectOwner } from "./finance/conversation-causality.js";
@@ -406,39 +410,7 @@ function profileValidationAnswer(input: Record<string, unknown>): ExpectedAnswer
   return (typeof field === "string" ? profileValidationAnswers[field] : undefined) ?? fallback;
 }
 
-export function isExpectedAnswerValue(field: ExpectedAnswer, value: unknown): boolean {
-  if (value === null) return field.nullable;
-  const valid = (() => {
-    switch (field.type) {
-      case "boolean":
-        return typeof value === "boolean";
-      case "number":
-        return typeof value === "number" && Number.isFinite(value);
-      case "object":
-        return value !== null && typeof value === "object" && !Array.isArray(value);
-      case "object_array":
-        return (
-          Array.isArray(value) &&
-          value.every((item) => item !== null && typeof item === "object" && !Array.isArray(item))
-        );
-      case "string":
-        return typeof value === "string" && value.trim().length > 0;
-      case "string_array":
-        return (
-          Array.isArray(value) &&
-          value.every((item) => typeof item === "string" && item.trim().length > 0)
-        );
-    }
-  })();
-  if (!valid) return false;
-  if (!field.choices) return true;
-  if (field.type === "string") return typeof value === "string" && field.choices.includes(value);
-  return (
-    field.type === "string_array" &&
-    Array.isArray(value) &&
-    value.every((item) => typeof item === "string" && field.choices?.includes(item))
-  );
-}
+export { isExpectedAnswerValue };
 
 function question(
   actionKind: SupportedActionKind,
@@ -3352,6 +3324,39 @@ export function createFinanceActionService({
     return { candidateId, status: "committed" as const };
   }
 
+  // Keep the anchor even if another device resolved it. Compare both columns
+  // in PostgreSQL so microsecond timestamps never round-trip through JS.
+  function actionRows(
+    userId: string,
+    questions: boolean,
+    limit: number,
+    id?: string,
+    after?: string,
+  ) {
+    if (id && after)
+      throw new AppError("invalid_request", "Request an exact Finance item or a page.");
+    const rows = financeAgentActionReviews;
+    return db
+      .select()
+      .from(rows)
+      .where(
+        and(
+          eq(rows.userId, userId),
+          questions ? eq(rows.actionKind, "question") : ne(rows.actionKind, "question"),
+          id ? eq(rows.id, id) : eq(rows.status, "pending"),
+          after
+            ? sql`(${rows.createdAt}, ${rows.id}) < (
+        select anchor.created_at, anchor.id from finance_agent_action_reviews as anchor
+        where anchor.id = ${after} and anchor.user_id = ${userId}
+        and (anchor.action_kind = 'question') = ${questions}
+      )`
+            : undefined,
+        ),
+      )
+      .orderBy(desc(rows.createdAt), desc(rows.id))
+      .limit(limit);
+  }
+
   return {
     prepare,
     async prepareMaintenanceCandidateDraft(
@@ -3732,7 +3737,10 @@ export function createFinanceActionService({
           .onConflictDoNothing()
           .returning();
         if (stored)
-          return { question: { ...prepared.question, id: stored.id }, status: "needs_input" };
+          return {
+            question: await projectFinanceActionQuestion(db, stored),
+            status: "needs_input",
+          };
         const [existing] = await db
           .select()
           .from(financeAgentActionReviews)
@@ -3752,8 +3760,10 @@ export function createFinanceActionService({
           )
           .limit(1);
         if (!existing) throw new Error("The Finance question could not be saved.");
-        const payload = existing.privatePayload as { question: FinanceQuestion };
-        return { question: { ...payload.question, id: existing.id }, status: "needs_input" };
+        return {
+          question: await projectFinanceActionQuestion(db, existing),
+          status: "needs_input",
+        };
       }
       // Human legacy allocation submissions also need a durable review identity and
       // source revision; authentication alone cannot make a delayed PUT fresh.
@@ -3856,36 +3866,19 @@ export function createFinanceActionService({
         .orderBy(asc(financeMaintenanceCandidateItems.ordinal));
       return reviewManifest(review, items, principal, reviewSigningKey, now()).page(cursor);
     },
-    async listReviews(userId: string, limit = 50, id?: string) {
-      const rows = await db
-        .select()
-        .from(financeAgentActionReviews)
-        .where(
-          and(
-            eq(financeAgentActionReviews.userId, userId),
-            id ? eq(financeAgentActionReviews.id, id) : undefined,
-            ne(financeAgentActionReviews.actionKind, "question"),
-          ),
-        )
-        .orderBy(desc(financeAgentActionReviews.createdAt))
-        .limit(limit);
-      return rows.map(reviewFromRow);
+    async listReviews(userId: string, limit = 50, id?: string, after?: string) {
+      return (await actionRows(userId, false, limit, id, after)).map(reviewFromRow);
     },
-    async listQuestions(userId: string, limit = 50, id?: string) {
-      const rows = await db
-        .select()
-        .from(financeAgentActionReviews)
-        .where(
-          and(
-            eq(financeAgentActionReviews.userId, userId),
-            id ? eq(financeAgentActionReviews.id, id) : undefined,
-            eq(financeAgentActionReviews.actionKind, "question"),
-            eq(financeAgentActionReviews.status, "pending"),
-          ),
-        )
-        .orderBy(desc(financeAgentActionReviews.createdAt))
-        .limit(limit);
-      return Promise.all(rows.map((row) => projectFinanceActionQuestion(db, row)));
+    async listQuestions(userId: string, limit = 50, id?: string, after?: string) {
+      const rows = await actionRows(userId, true, limit, id, after);
+      return Promise.all(
+        rows.map(async (row): Promise<FinanceQuestion> => {
+          const question = await projectFinanceActionQuestion(db, row);
+          return row.status === "pending"
+            ? question
+            : { ...question, resolution: row.privatePayload.outcome ? "answered" : row.status };
+        }),
+      );
     },
     async approve<T>(
       id: string,
@@ -4157,7 +4150,11 @@ export function createFinanceActionService({
         return reviewFromRow(review);
       });
     },
-    async answerQuestion(id: string, answer: string, context: MutationContext) {
+    async answerQuestion(
+      id: string,
+      answer: string,
+      context: MutationContext & { expectedQuestionRevision?: string },
+    ) {
       const answerValue = answer.trim();
       if (answerValue.length === 0 || answerValue.length > 4_000) {
         throw new AppError("invalid_request", "Provide a bounded Finance question answer.");
@@ -4209,6 +4206,7 @@ export function createFinanceActionService({
           throw new AppError("conflict", "The Finance question changed before it was answered.");
         const payload = review.privatePayload as {
           answer?: string;
+          answerRevision?: string;
           candidate?: Record<string, unknown>;
           maintenanceAnswerAuthority?: "same_user_finances_write";
           original: { actionKind: unknown; input: Record<string, unknown> };
@@ -4228,6 +4226,16 @@ export function createFinanceActionService({
             "Agents can answer only their own referenced Finance questions.",
           );
         }
+        const revision = financeQuestionRevision(review);
+        if (
+          context.expectedQuestionRevision &&
+          context.expectedQuestionRevision !==
+            (review.status === "pending" ? revision : payload.answerRevision)
+        )
+          throw new AppError(
+            "conflict",
+            "This Finance question changed. Check the current fields before answering.",
+          );
         if (review.status !== "pending") {
           if (payload.answer && payload.outcome) {
             try {
@@ -4242,7 +4250,12 @@ export function createFinanceActionService({
         const originalActionKind = supportedActionKind(payload.original.actionKind);
         const actionContext = requestingAgentContext(context, review.requestingAgentId);
         const expected = payload.question.expectedAnswer;
-        const retryQuestion = { ...payload.question, expectedAnswer: expected, id: review.id };
+        const retryQuestion = {
+          ...payload.question,
+          expectedAnswer: expected,
+          id: review.id,
+          revision,
+        };
         if (!suppliedAnswer) {
           return { question: retryQuestion, status: "needs_input" as const };
         }
@@ -4279,7 +4292,7 @@ export function createFinanceActionService({
         let outcome: FinanceActionOutcome<unknown>;
         if ("status" in prepared) {
           const nextQuestion = { ...prepared.question, id: review.id };
-          await tx
+          const [updated] = await tx
             .update(financeAgentActionReviews)
             .set({
               privatePayload: {
@@ -4290,9 +4303,11 @@ export function createFinanceActionService({
                 },
                 question: nextQuestion,
               },
-              updatedAt: now(),
+              updatedAt: new Date(Math.max(now().getTime(), review.updatedAt.getTime() + 1)),
             })
-            .where(eq(financeAgentActionReviews.id, review.id));
+            .where(eq(financeAgentActionReviews.id, review.id))
+            .returning();
+          if (!updated) throw new AppError("conflict", "This Finance question changed.");
           await tx.insert(auditEvents).values(
             auditValues({
               action: "finance.question_answered",
@@ -4303,7 +4318,10 @@ export function createFinanceActionService({
               ...context,
             }),
           );
-          return { question: nextQuestion, status: "needs_input" };
+          return {
+            question: await projectFinanceActionQuestion(tx, updated),
+            status: "needs_input",
+          };
         } else if (!(await readBypass(tx, context.principal.userId, true))) {
           outcome = {
             review: (await queue(prepared, actionContext, tx)) as FinancePendingActionReview,
@@ -4319,7 +4337,12 @@ export function createFinanceActionService({
         await tx
           .update(financeAgentActionReviews)
           .set({
-            privatePayload: { ...payload, answer: canonicalAnswer, outcome },
+            privatePayload: {
+              ...payload,
+              answer: canonicalAnswer,
+              answerRevision: revision,
+              outcome,
+            },
             status: "superseded",
             updatedAt: now(),
           })

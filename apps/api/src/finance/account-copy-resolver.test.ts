@@ -14,6 +14,7 @@ const synced = new Date("2026-12-06T17:32:38.574Z");
 function row(id: string, overrides: Partial<Row> = {}): Row {
   return {
     balance: 0,
+    confirmedRole: null,
     contextualRevision: 1n,
     createdAt: synced,
     currencyCode: "USD",
@@ -28,8 +29,10 @@ function row(id: string, overrides: Partial<Row> = {}): Row {
     mergedIntoAccountId: null,
     name: "Discover it chrome Card",
     nextSyncAt: null,
+    notes: null,
     ownershipShareBps: null,
     ownershipType: "unknown",
+    parentAccountId: null,
     provider: "plaid",
     providerAccountId: `remote-${id}`,
     providerAccountMask: null,
@@ -40,6 +43,7 @@ function row(id: string, overrides: Partial<Row> = {}): Row {
     providerPersistentAccountId: null,
     providerSubtype: "credit card",
     providerType: "credit",
+    purposeCategoryId: null,
     status: "needs_reauth",
     syncClaimExpiresAt: null,
     syncClaimId: null,

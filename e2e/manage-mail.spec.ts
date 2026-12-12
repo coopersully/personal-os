@@ -49,10 +49,13 @@ test("configure Manage Mail, fill a proposed reply, and keep it for tomorrow", a
   await page.getByRole("button", { name: "Log in" }).click();
   await expect(page.getByRole("heading", { name: "up next" })).toBeVisible();
   await page.goto("/mail?managed=setup");
-  await expect(page.getByLabel("Profile", { exact: true })).toHaveValue("balanced");
-  await page.getByLabel("Flag emails").selectOption("proactive");
+  const interrupt = page.getByLabel("How often should I interrupt you?");
+  await expect(interrupt).toHaveValue("when_it_cant_wait");
+  await interrupt.selectOption("as_it_happens");
   await page.getByRole("button", { name: "Save settings" }).click();
-  await expect.poll(async () => (await api.getManagedMailState()).profile.flag).toBe("proactive");
+  await expect
+    .poll(async () => (await api.getManagedMailState()).profile.interrupt)
+    .toBe("as_it_happens");
 
   const [thread] = await api.listMailThreads();
   if (!thread) throw new Error("Fixture inbox is empty");

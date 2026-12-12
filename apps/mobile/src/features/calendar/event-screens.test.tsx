@@ -135,7 +135,11 @@ const refused = (status: number, message: string) =>
 let client: QueryClient;
 function mount(node: ReactNode) {
   client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
-  return render(<QueryClientProvider client={client}>{node}</QueryClientProvider>);
+  const view = render(<QueryClientProvider client={client}>{node}</QueryClientProvider>);
+  // Calendar opens on Next; these screens are about Day and Agenda, one tap away.
+  const day = view.queryAllByRole("button", { name: "Day" })[0];
+  if (day) fireEvent.click(day);
+  return view;
 }
 const button = (name: string | RegExp) => screen.getByRole("button", { name });
 const press = (name: string | RegExp) => fireEvent.click(button(name));

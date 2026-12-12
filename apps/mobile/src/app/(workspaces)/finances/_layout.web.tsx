@@ -2,7 +2,7 @@ import {
   FinanceWorkspaceAccess,
   RendererLink,
   useRendererLocation,
-} from "@personal-os/web/expo-host";
+} from "@personal-os/web/renderer";
 import { Navigator, Slot } from "expo-router";
 import { useContext } from "react";
 import { View } from "react-native";

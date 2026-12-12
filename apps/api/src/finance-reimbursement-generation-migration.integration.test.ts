@@ -1,7 +1,9 @@
 import { rm } from "node:fs/promises";
-import { resolve } from "node:path";
 import { createDatabaseClient, type DatabaseClient, migrateDatabase } from "@personal-os/database";
-import { historicalMigrations } from "@personal-os/database/historical-migrations.fixture";
+import {
+  currentMigrations,
+  historicalMigrations,
+} from "@personal-os/database/historical-migrations.fixture";
 import { PostgreSqlContainer } from "@testcontainers/postgresql";
 import { describe, expect, it } from "vitest";
 import { createFinanceReimbursementService } from "./finance-reimbursement-service.js";
@@ -103,9 +105,8 @@ describe.sequential("Populated reimbursement relationship generation migration",
         reimbursement_relationship_state: [],
       });
       await migrateDatabase(database.db, migrationsFolder);
-      // Adopt the schema baseline and apply the active migrations after it.
-      await migrateDatabase(database.db, resolve(process.cwd(), "packages/database/migrations"));
       expect((await read(f.credit)).reimbursement_relationship_revision).toBe("1");
+      await migrateDatabase(database.db, currentMigrations());
       const principal: Principal = {
         userId: f.owner,
         actorId: f.owner,

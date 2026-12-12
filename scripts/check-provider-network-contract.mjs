@@ -42,6 +42,29 @@ if (!/requireTLS:\s*true/.test(smtpTransportOptions)) {
 if (!/connectionTimeout:\s*PROVIDER_REQUEST_TIMEOUT_MS/.test(smtpTransportOptions)) {
   throw new Error("iCloud SMTP must use the shared provider connection timeout.");
 }
+const mailServerTransport = icloud.match(
+  /function createMailServerSmtpTransport[\s\S]*?nodemailer\.createTransport\(\{(?<options>[\s\S]*?)\n\s*\}\);/,
+)?.groups?.options;
+if (
+  !mailServerTransport ||
+  !/requireTLS:\s*!implicitTls/.test(mailServerTransport) ||
+  !/secure:\s*implicitTls/.test(mailServerTransport) ||
+  !/servername:\s*server\.host/.test(mailServerTransport) ||
+  !/connectionTimeout:\s*PROVIDER_REQUEST_TIMEOUT_MS/.test(mailServerTransport)
+) {
+  throw new Error(
+    "Generic SMTP must use TLS or required STARTTLS, verify the configured host and use the shared timeout.",
+  );
+}
+if (
+  !/doSTARTTLS:\s*true/.test(icloud) ||
+  !/servername:\s*server\.host/.test(icloud) ||
+  !/async function pinned[\s\S]*?resolveMailServerEndpoint/.test(icloud)
+) {
+  throw new Error(
+    "Generic IMAP must require STARTTLS or TLS, verify the configured host and pin a resolved public address.",
+  );
+}
 rejectContract(mailMcp, /["'](?:create_mail_draft|send_mail)["']/, "Mail delivery MCP tools");
 
 if (!/PROVIDER_REQUEST_TIMEOUT_MS\s*=\s*[\d_]+/.test(providerHttp)) {

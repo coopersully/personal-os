@@ -10,6 +10,7 @@ export * from "./finance/glance.js";
 export * from "./finance/mail-accounts.js";
 export * from "./finance/setup-draft.js";
 export * from "./finance/setup-planning.js";
+export * from "./finance/transfer-ladder.js";
 
 import {
   attentionItemImportanceSchema,
@@ -1122,6 +1123,14 @@ export const financeLedgerHealthSchema = z.object({
   possibleDuplicates: z.number().int().nonnegative(),
   staleAccounts: z.number().int().nonnegative(),
   unresolvedReviews: z.number().int().nonnegative(),
+  /** What the transfer ladder would resolve in the open backlog now, per rung; nothing applied. */
+  transferLadder: z
+    .object({
+      candidates: z.number().int().nonnegative(),
+      resolvable: z.record(z.string(), z.number().int().nonnegative()),
+      remaining: z.number().int().nonnegative(),
+    })
+    .optional(),
 });
 export type FinanceLedgerHealth = z.infer<typeof financeLedgerHealthSchema>;
 

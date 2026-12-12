@@ -76,6 +76,11 @@ export type FinanceRecognitionQualification = {
 };
 
 export type FinanceActivityRecognition = {
+  /**
+   * Movement that may be a transfer between the person's own accounts and is not resolved yet.
+   * It counts as neither income nor spending until it is matched or classified.
+   */
+  unclassifiedMovementCents: number;
   grossPostedExpenseCents: number;
   investmentContributionsCents: number;
   observedIncomeCents: number;
@@ -535,6 +540,7 @@ function recognize(input: RecognitionInput): {
   let pendingExposureCents = 0;
   let postedSpendCents = 0;
   let refundCreditsCents = 0;
+  let unclassifiedMovementCents = 0;
 
   for (const transaction of transactions) {
     if (!inPeriod(transaction)) continue;
@@ -552,6 +558,12 @@ function recognize(input: RecognitionInput): {
       continue;
     }
     if (transferTransactionIds.has(transaction.id)) continue;
+    // A possible own-account transfer is never income or spending by its provider direction.
+    if (transaction.reconciliationStatus === "candidate") {
+      if (!transaction.pending)
+        unclassifiedMovementCents += ownedCents(transaction.amount, account);
+      continue;
+    }
 
     const transactionDirection = direction(transaction);
     const ownedAmount = ownedCents(transaction.amount, account);
@@ -654,6 +666,7 @@ function recognize(input: RecognitionInput): {
         reimbursementExpectedCents - reimbursementReceivedCents,
       ),
       reimbursementReceivedCents,
+      unclassifiedMovementCents,
     },
   };
 }

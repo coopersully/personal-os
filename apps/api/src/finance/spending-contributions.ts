@@ -161,6 +161,8 @@ export function projectFinanceSpending(
       evidence.excludedTransactionIds.has(transaction.id) ||
       evidence.transferTransactionIds.has(transaction.id) ||
       transaction.direction === "transfer" ||
+      // An unresolved possible transfer is not spending until it is matched or classified.
+      transaction.reconciliationStatus === "candidate" ||
       settledCardPayments.has(transaction.id)
     )
       continue;

@@ -67,7 +67,7 @@ export function createFinanceNotificationDispatcher(options: {
        UNION ALL
        SELECT user_id,work_id AS id,work->>'revision' AS revision,work->>'actionRevision' AS action_revision,work->>'kind' AS kind,2 AS source FROM notification_intents WHERE state IN ('pending','deferred','blocked') AND work->>'kind' IN ('question','approval','repair') AND (work->>'kind'='repair' OR (work->>'revision' ~ '^[1-9][0-9]{0,18}$' AND work->>'actionRevision' ~ '^[1-9][0-9]{0,18}$'))
        UNION ALL
-       SELECT user_id,id,floor(extract(epoch FROM updated_at)*1000)::bigint::text AS revision,floor(extract(epoch FROM updated_at)*1000)::bigint::text AS action_revision,'approval'::text AS kind,0 AS source FROM finance_agent_action_reviews WHERE status='pending'
+       SELECT user_id,id,floor(extract(epoch FROM updated_at)*1000)::bigint::text AS revision,floor(extract(epoch FROM updated_at)*1000)::bigint::text AS action_revision,CASE WHEN action_kind='question' THEN 'question' ELSE 'approval' END AS kind,0 AS source FROM finance_agent_action_reviews WHERE status='pending'
        UNION ALL
        SELECT user_id,id,id::text AS revision,'1' AS action_revision,'repair'::text AS kind,0 AS source FROM workspace_maintenance_runs r
        WHERE domain='finances' AND status IN ('blocked','failed_terminal')

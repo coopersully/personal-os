@@ -52,7 +52,7 @@ beforeEach(() => {
   h.motion = true;
 });
 afterEach(cleanup);
-it("keeps hero bounds fixed and delegates native iOS horizontal motion to native navigation", () => {
+it("keeps hero bounds fixed and delegates iOS page motion to the workspace stack", () => {
   h.platform.OS = "ios";
   const onScroll = vi.fn();
   render(
@@ -75,7 +75,7 @@ it("keeps hero bounds fixed and delegates native iOS horizontal motion to native
     expect.arrayContaining([expect.objectContaining({ paddingTop: 0, paddingBottom: 34 })]),
   );
 });
-it("clears the floating native tab bar on iPhone tab pages and nowhere else", () => {
+it("clears the floating dock on iPhone tab pages and nowhere else", () => {
   const bottom = () =>
     (h.scroll.contentContainerStyle as { paddingBottom?: number }[]).at(-1)?.paddingBottom;
   h.platform.OS = "ios";

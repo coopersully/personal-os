@@ -117,8 +117,8 @@ target). The workspace page bar is the shared `WorkspaceDock`: icons on the page
 blurred page-color backdrop, with no glass capsule (see `../mobile-frontend.md`). Cooper explicitly requested icons only;
 hide visual labels while retaining accessible tab names. This is a deliberate deviation from
 Apple's recommendation to include visible tab labels, not a claim that icon-only tabs satisfy
-every HIG recommendation. Preserve stable destinations and selected icon variants. Web keeps
-visible labels and shares the same screens and record presentation.
+every HIG recommendation. Preserve stable destinations and selected icon variants. Wide web layouts keep
+visible sidebar labels. Narrow web layouts use the same icon-only dock.
 
 The first TestFlight UI increment is an explicitly labeled **sample day**, with normal, quiet and
 interrupted-monitoring scenarios in preview settings. It performs no provider reads, monitoring,

@@ -1,14 +1,9 @@
 import { Stack, useGlobalSearchParams, usePathname } from "expo-router";
 import { type RefObject, useEffect, useRef, useState } from "react";
 import { Platform, View } from "react-native";
-import { SafeAreaInsetsContext, useSafeAreaInsets } from "react-native-safe-area-context";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { WorkspaceAddButton } from "../../components/workspace-add-button";
-import {
-  dockBottomPadding,
-  dockRowHeight,
-  hasWorkspaceDock,
-  WorkspaceDock,
-} from "../../components/workspace-dock";
+import { DockInsets, hasWorkspaceDock, WorkspaceDock } from "../../components/workspace-dock";
 import { WorkspaceHeader } from "../../components/workspace-header";
 import {
   WorkspaceHeaderInset,
@@ -30,6 +25,8 @@ export default function WorkspaceLayout() {
 function WorkspaceFrame() {
   const theme = useTheme();
   const insets = useSafeAreaInsets();
+  // iPhone Mail owns its dock alongside the selected inboxes and Compose action.
+  const localMail = usePathname().split("/")[1] === "mail" && Platform.OS === "ios";
   const report = useRef<(visible: boolean) => void>(() => {});
   return (
     <WorkspaceMotion>
@@ -54,23 +51,20 @@ function WorkspaceFrame() {
         </View>
         <WorkspaceHeroVisibility.Provider value={report}>
           <WorkspaceHeaderInset.Provider value={insets.top + 76}>
-            <WorkspacePages />
+            <WorkspacePages localMail={localMail} />
           </WorkspaceHeaderInset.Provider>
         </WorkspaceHeroVisibility.Provider>
-        <WorkspaceDock />
+        {!localMail && <WorkspaceDock />}
       </View>
     </WorkspaceMotion>
   );
 }
 
-function WorkspacePages() {
+function WorkspacePages({ localMail }: { localMail: boolean }) {
   const theme = useTheme();
-  const insets = useSafeAreaInsets();
   const docked = hasWorkspaceDock(usePathname());
-  // Pages scroll under the dock; its row joins the bottom inset so last rows clear it.
-  const bottom = docked ? dockRowHeight + dockBottomPadding(insets.bottom) : insets.bottom;
   return (
-    <SafeAreaInsetsContext.Provider value={{ ...insets, bottom }}>
+    <DockInsets enabled={docked && !localMail}>
       <View style={{ flex: 1, overflow: "hidden" }}>
         <Stack
           screenOptions={{
@@ -82,7 +76,7 @@ function WorkspacePages() {
         />
         <WorkspaceAddButton browserOwnsTaskCapture={Platform.OS === "web"} />
       </View>
-    </SafeAreaInsetsContext.Provider>
+    </DockInsets>
   );
 }
 

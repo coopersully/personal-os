@@ -41,7 +41,8 @@ export function Screen({
   const insets = useSafeAreaInsets();
   const headerInset = useWorkspaceHeaderInset();
   // The dock already joins the bottom inset; iPhone dock pages keep extra room past its fade.
-  const tabBarInset = tabBar && Platform.OS === "ios" ? tabBarClearance : undefined;
+  const tabBarInset =
+    tabBar && Platform.OS === "ios" ? Math.max(tabBarClearance, insets.bottom) : undefined;
   return (
     <View
       style={{

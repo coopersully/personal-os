@@ -36,6 +36,7 @@ const h = vi.hoisted(() => ({
   params: {} as { accountSearch?: string; mailSearch?: string },
   accessibilityTap: undefined as undefined | (() => void),
   platform: { OS: "web" },
+  bottom: 34,
   reduced: false,
   navigate: vi.fn(),
   replace: vi.fn(),
@@ -64,7 +65,7 @@ vi.mock("expo-router", () => ({
   Stack: () => <div data-testid="page-stack" />,
 }));
 vi.mock("react-native-safe-area-context", () => ({
-  useSafeAreaInsets: () => ({ top: 44, bottom: 34 }),
+  useSafeAreaInsets: () => ({ top: 44, bottom: h.bottom }),
   SafeAreaInsetsContext: {
     Provider: ({ children, value }: PropsWithChildren<{ value: { bottom: number } }>) => (
       <div data-testid="page-insets" data-bottom={value.bottom}>
@@ -128,6 +129,9 @@ vi.mock("react-native", async () => {
     useEffect(() => {
       onLayout?.();
     }, [onLayout]);
+    if ("pointerEvents" in props && props.pointerEvents === "box-none" && "style" in props) {
+      return <div style={Object.assign({}, ...[props.style].flat())}>{children}</div>;
+    }
     return <native.View {...props}>{children}</native.View>;
   }
   function Button(
@@ -202,6 +206,7 @@ beforeEach(() => {
   h.path = "/";
   h.params = {};
   h.platform.OS = "web";
+  h.bottom = 34;
   h.reduced = false;
   h.responders = [];
   h.animations = [];
@@ -832,4 +837,31 @@ it("leaves Settings transitions to the native stack and resets workspace motion 
     </WorkspaceMotion>,
   );
   expect(h.animations).toHaveLength(count + 1);
+});
+
+it("leaves the iPhone Mail dock and its inset to Mail alone", () => {
+  h.platform.OS = "ios";
+  h.path = "/mail/chat";
+  render(
+    <MobileDataProvider>
+      <WorkspaceLayout />
+    </MobileDataProvider>,
+  );
+  expect(screen.queryByRole("tablist")).toBeNull();
+  expect(screen.getByTestId("page-insets")).toHaveAttribute("data-bottom", "34");
+});
+
+it.each([
+  0, 4, 34,
+])("reserves the web row in flow at a %i-point inset and keeps blur off the composer", (bottom) => {
+  h.bottom = bottom;
+  h.path = "/finances/assistant";
+  const view = render(<WorkspaceDock />);
+  const slot = () => screen.getByTestId("page-bar-backdrop").parentElement;
+  const reserved = 52 + Math.max(8, bottom);
+  expect(slot()).toHaveStyle({ height: `${reserved}px`, marginTop: "0px" });
+  expect(slot()).not.toHaveStyle({ position: "absolute" });
+  h.path = "/finances/spending";
+  view.rerender(<WorkspaceDock />);
+  expect(slot()).toHaveStyle({ height: `${reserved + 56}px`, marginTop: "-56px" });
 });

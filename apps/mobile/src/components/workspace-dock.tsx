@@ -1,13 +1,13 @@
 import * as Haptics from "expo-haptics";
 import { router, usePathname } from "expo-router";
-import { type ComponentRef, useRef, useState } from "react";
+import { type ComponentRef, type PropsWithChildren, useRef, useState } from "react";
 import { Animated, Platform, Pressable, StyleSheet, Text, View } from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { SafeAreaInsetsContext, useSafeAreaInsets } from "react-native-safe-area-context";
 import { useAssistantBadge } from "../features/finances/conversation-unread";
 import { useMailUpkeep } from "../features/mail/data";
 import { useStablePan } from "../navigation/use-stable-pan";
 import { regionMotion, useWorkspaceMotion } from "../navigation/workspace-motion";
-import { workspacePages } from "../navigation/workspace-pages";
+import { type WorkspacePageDefinition, workspacePages } from "../navigation/workspace-pages";
 import { useTheme, workspaceColor } from "../theme";
 import { Icon } from "./icons";
 import { PageBarBackdrop } from "./page-bar-backdrop";
@@ -16,17 +16,17 @@ import { PageBarBackdrop } from "./page-bar-backdrop";
 type DockBadge = { value: string; label: string };
 
 /** Height of the icon row; the page fade starts above it. */
-export const dockRowHeight = 52;
+const dockRowHeight = 52;
 const fadeAbove = 56;
 
 /** Space under the icons: the home indicator on iPhone, a small margin elsewhere. */
-export function dockBottomPadding(bottomInset: number) {
+function dockBottomPadding(bottomInset: number) {
   return Platform.OS === "ios" ? bottomInset : Math.max(bottomInset, 8);
 }
 
 /** Whether the current workspace shows the dock, so pages can clear it. */
 export function hasWorkspaceDock(path: string) {
-  return path.split("/")[1] in workspacePages;
+  return Object.hasOwn(workspacePages, path.split("/")[1]);
 }
 
 /** Icons on the page itself: no material, border or capsule, only a fade of the page behind. */
@@ -44,22 +44,39 @@ function FinanceDock() {
   const unread = useAssistantBadge();
   return <Dock badges={unread ? { assistant: unread } : undefined} />;
 }
-function Dock({
+/** The native page content clears the row, but the dock itself uses the physical inset. */
+export function DockInsets({ children, enabled = true }: PropsWithChildren<{ enabled?: boolean }>) {
+  const insets = useSafeAreaInsets();
+  const bottom = enabled ? dockRowHeight + dockBottomPadding(insets.bottom) : insets.bottom;
+  return (
+    <SafeAreaInsetsContext.Provider value={{ ...insets, bottom }}>
+      {children}
+    </SafeAreaInsetsContext.Provider>
+  );
+}
+
+export function Dock({
   hideDecisions = false,
   badges,
+  composeEnabled,
 }: {
   hideDecisions?: boolean;
+  composeEnabled?: boolean;
   badges?: Partial<Record<string, DockBadge>>;
 }) {
   const theme = useTheme();
   const insets = useSafeAreaInsets();
   const path = usePathname();
   const owner = path.split("/")[1] as keyof typeof workspacePages;
-  const pages = hideDecisions
+  const destinations = hideDecisions
     ? workspacePages[owner]?.filter((p) => p.name !== "review")
     : workspacePages[owner];
-  const page = path.split("/")[2] || "index";
-  const selected = page;
+  const pages: readonly WorkspacePageDefinition[] | undefined =
+    composeEnabled === undefined || owner !== "mail"
+      ? destinations
+      : [...destinations, { name: "compose", label: "New message", icon: "add" }];
+  const disabled = (name: string) => name === "compose" && !composeEnabled;
+  const selected = path.split("/")[2] || "index";
   const motion = useWorkspaceMotion();
   const row = useRef<ComponentRef<typeof View>>(null);
   const bounds = useRef({ x: 0, y: 0, width: 0, height: 0 });
@@ -78,7 +95,8 @@ function Dock({
             Math.floor(((x - rect.x) / rect.width) * (pages?.length ?? 1)),
           )
         : -1;
-    const next = pages?.[index]?.name ?? null;
+    const name = pages?.[index]?.name;
+    const next = name && !disabled(name) ? name : null;
     if (next && candidate.current !== next && Platform.OS !== "web")
       void Haptics.selectionAsync().catch(() => {});
     candidate.current = next;
@@ -104,10 +122,17 @@ function Dock({
   const active = dragged ?? selected;
   if (!pages) return null;
   const bottom = dockBottomPadding(insets.bottom);
+  // Never draw a blur over the pinned message field, even when taps pass through.
+  const overlap = selected === "assistant" || selected === "chat" ? 0 : fadeAbove;
   return (
     <View
       pointerEvents="box-none"
-      style={[styles.slot, { height: dockRowHeight + bottom + fadeAbove }]}
+      style={[
+        Platform.OS === "web"
+          ? { marginTop: -overlap, justifyContent: "flex-end", flexShrink: 0 }
+          : styles.slot,
+        { height: dockRowHeight + bottom + overlap },
+      ]}
     >
       <PageBarBackdrop color={theme.canvas} dark={theme.dark} />
       <Animated.View
@@ -131,14 +156,22 @@ function Dock({
           return (
             <Pressable
               key={page.name}
+              disabled={disabled(page.name)}
               accessibilityRole="tab"
               accessibilityLabel={badge ? `${page.label}, ${badge.label}` : page.label}
-              accessibilityState={{ selected: selected === page.name }}
+              accessibilityState={{
+                disabled: disabled(page.name),
+                selected: selected === page.name,
+              }}
               aria-selected={selected === page.name}
               onPress={() =>
                 router.navigate(page.name === "index" ? `/${owner}` : `/${owner}/${page.name}`)
               }
-              style={({ pressed }) => [styles.item, pressed && { opacity: 0.6 }]}
+              style={({ pressed }) => [
+                styles.item,
+                disabled(page.name) && { opacity: 0.4 },
+                pressed && { opacity: 0.6 },
+              ]}
             >
               <View>
                 <Icon

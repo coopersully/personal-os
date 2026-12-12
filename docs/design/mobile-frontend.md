@@ -40,11 +40,10 @@ Switching workspaces replaces the workspace root. A horizontal back swipe never 
 horizontal relationship. Animate contents inside stable search/body/tab-bar bounds, not the
 entire shell flying away. Keep transitions brief and responsive to rapid selection; interrupt
 rather than queue them. Respect Reduce Motion, avoid loading flashes and keep existing content
-visible during refresh. System tab-bar animation takes precedence over custom motion.
+visible during refresh. On iPhone the shared page stack moves inside the fixed shell.
 
 Workspace-specific tab definitions belong to the navigation registry. Selected icons use the
-solid counterpart and workspace color; unselected icons retain outline and neutral color. Keep
-standard Apple tab labels where supported. Never replace working native dragging with a mock.
+solid counterpart and workspace color; unselected icons retain outline and neutral color. Give each icon an accessible name and selected state. Support drag selection with haptic feedback on native devices.
 
 ## Components, geometry and identity
 
@@ -179,7 +178,7 @@ drawn like a completed one.
 Preserve Dynamic Type, meaningful accessible labels, checked/selected/disabled states, keyboard
 avoidance, safe areas and sufficient contrast. Color and haptics supplement text/shape, never carry
 meaning alone. Verify creation/editing, populated/empty/long content, modal cancellation, rapid
-navigation, native tab dragging, filter clearing, conflicts and recovery. Never claim native
+navigation, dock dragging, filter clearing, conflicts and recovery. Never claim native
 visual acceptance from web preview or unit tests alone.
 
 Notification permission is contextual and user initiated. Use standard OS permission/settings
@@ -775,7 +774,7 @@ source disagrees with its kind, is shown as text. Further evidence loads on requ
 Sonner toast and is refused whole if it does not continue the loaded evidence; evidence the account
 may no longer read is dropped from the screen.
 
-The Assistant tab carries the unread count of the Finance conversation as a native tab badge, named
+The Assistant tab carries the unread count of the Finance conversation as a dock badge, named
 for a screen reader ("assistant, 3 unread messages"), and the conversation row says the same. An
 unknown count shows no badge; it is never shown as zero. The conversation is recorded as read
 through its latest loaded message when the transcript is on screen at that message, however many
@@ -1350,11 +1349,13 @@ The workspace search header floats above page content without an opaque full-wid
 Keep its native Liquid Glass capsule and reserve its safe-area-plus-header height inside page content
 so initial headings never sit under the controls. Shared Screen and virtualized Tasks lists use the
 same header inset; scrolling content and decorative backgrounds can pass behind the fixed header.
-Pages scroll under the workspace dock. The workspace layout adds the dock's icon row to the bottom
-safe-area inset it gives its pages, so anything that pads by `useSafeAreaInsets().bottom` clears the
-dock on every platform; the five Finances pages also pass `tabBar` to the shared `Screen` for 100
-points of room past the fade on iPhone. Routes that open above the workspace, such as Finances
-details and editors, do not.
+Native pages scroll under the workspace dock. The page inset includes the icon row and the
+physical safe area once. The five Finances pages reserve at least 100 points on iPhone.
+Mail on iPhone owns a single dock so it can show the selected inboxes’ unread count, pending
+Decisions when enabled, Chat and New message. Disable New message without a sender.
+Narrow browser windows reserve the icon row in normal flow as the visible viewport changes.
+The fade can overlap scrolling lists. On Assistant and Chat it stays clear of the composer.
+Wide browser windows keep their sidebar. Details and editors above the workspace have no dock.
 Keep the glass material's system appearance stable during scrolling; adapt foreground contrast
 without changing the navigator or scroll surface's identity.
 

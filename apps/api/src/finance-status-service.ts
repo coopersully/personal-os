@@ -18,6 +18,7 @@ import {
   financeReimbursements,
   financeReviewCases,
   financeTransactionAllocations,
+  financeTransactionCoverage,
   financeTransactions,
   goals as goalRows,
   motives as motiveRows,
@@ -29,15 +30,18 @@ import {
   financeGuidedPreferencesSchema,
   financeQuestionSchema,
   financeStatusSchema,
+  isFinanceExportProvider,
   type MaintenanceScope,
 } from "@personal-os/domain";
-import { and, desc, eq, gte, inArray, or } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, lte, or } from "drizzle-orm";
 import type { createAssistantService } from "./assistant-service.js";
 import { AppError } from "./errors.js";
 import {
   effectiveSynchronization,
+  isFinanceAccountSourceIdentified,
   serializeFinanceAccount,
 } from "./finance/account-source-current.js";
+import { spendingPeriodVerification } from "./finance/spending-coverage.js";
 
 export { effectiveSynchronization, synchronization } from "./finance/account-source-current.js";
 
@@ -602,6 +606,46 @@ export function createFinanceStatusService({ db, now }: Options) {
         const planningDebtAccounts = serializedAccounts.filter(
           (account) => account.includeInPlanning && account.kind === "debt",
         );
+        // Verification may cover the report window without establishing a
+        // live balance. Keep the account and all live metrics stale.
+        const verifiedExports = new Map<string, string>();
+        const exports = accounts.filter(
+          (row) =>
+            row.includeInPlanning &&
+            isFinanceExportProvider(row.provider) &&
+            isFinanceAccountSourceIdentified(row, undefined),
+        );
+        if (scope.type === "window" && exports.length) {
+          const end = scope.end < through ? scope.end : through;
+          const c = financeTransactionCoverage;
+          const intervals = await tx
+            .select()
+            .from(c)
+            .where(
+              and(
+                eq(c.userId, userId),
+                inArray(
+                  c.accountId,
+                  exports.map((row) => row.id),
+                ),
+                lte(c.fromDate, end),
+                gte(c.throughDate, scope.start),
+                eq(c.timezone, planContext.timezone),
+              ),
+            );
+          for (const account of exports) {
+            const at = spendingPeriodVerification({
+              account,
+              userId,
+              from: scope.start,
+              through: end,
+              timezone: planContext.timezone,
+              asOf,
+              intervals,
+            });
+            if (at) verifiedExports.set(account.id, at);
+          }
+        }
         // Count a shared failure once, but split a missing sibling from healthy
         // members. Retired records remain inspectable without gating planning.
         const grouped = new Map<
@@ -646,10 +690,16 @@ export function createFinanceStatusService({ db, now }: Options) {
         );
         const evidenceCutoff =
           sourceSynchronizations
-            .filter((source) => source.synchronization.state === "current")
+            .filter(
+              (source) =>
+                source.synchronization.state === "current" ||
+                source.accountIds.every((id) => verifiedExports.has(id)),
+            )
             .map((source) => {
               if (source.synchronization.lastSuccessAt !== null)
                 return source.synchronization.lastSuccessAt;
+              const verified = verifiedExports.get(source.accountIds[0] ?? "");
+              if (verified) return verified;
               // Manual sources have no provider success timestamp. Their local record revision is
               // the only honest cutoff, and the oldest account revision remains conservative.
               return (
@@ -712,15 +762,18 @@ export function createFinanceStatusService({ db, now }: Options) {
           (source) =>
             source.synchronization.state !== "blocked" &&
             source.accountIds.some(
-              (accountId) => accounts.find((account) => account.id === accountId)?.balance !== null,
+              (accountId) =>
+                verifiedExports.has(accountId) ||
+                accounts.find((account) => account.id === accountId)?.balance !== null,
             ),
         ).length;
+        const reportCurrentCount = currentCount + verifiedExports.size;
         const freshnessState =
           usableCount === 0
             ? "unavailable"
-            : currentCount === sourceSynchronizations.length
+            : reportCurrentCount === sourceSynchronizations.length
               ? "current"
-              : currentCount > 0
+              : reportCurrentCount > 0
                 ? "partial"
                 : "stale";
         const legacyEffects = await findUnverifiedLegacyFinanceEffects(tx, userId, scope);
@@ -919,7 +972,7 @@ export function createFinanceStatusService({ db, now }: Options) {
           blocked: blockedCount + legacyEffects.length + (latestRun?.status === "blocked" ? 1 : 0),
           oldestOutstandingAt,
         };
-        const evidenceCurrent = freshnessState === "current";
+        const evidenceCurrent = freshnessState === "current" && verifiedExports.size === 0;
         const state =
           blockers.length > 0
             ? "blocked"
@@ -1086,8 +1139,8 @@ export function createFinanceStatusService({ db, now }: Options) {
               ).length,
             },
             evidence: {
-              cutoff: evidenceCurrent ? evidenceCutoff : null,
-              current: evidenceCurrent,
+              cutoff: freshnessState === "current" ? evidenceCutoff : null,
+              current: freshnessState === "current",
             },
             health,
             income: {

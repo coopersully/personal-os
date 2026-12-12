@@ -1,6 +1,10 @@
 import { z } from "zod";
 import type { FinanceAccount, FinanceAccountSemantics } from "../finance.js";
-import { classifyFinanceSpendingAccounts, financeSpendingAccount } from "./spending-accounts.js";
+import {
+  classifyFinanceSpendingAccounts,
+  financeSpendingAccount,
+  isFinanceExportProvider,
+} from "./spending-accounts.js";
 
 export const accountBalanceMetricSchema = z.object({
   amount: z.number().finite().nullable(),
@@ -93,7 +97,10 @@ export function financeAccountBalances(
     const add = (reason: BalanceReason, ids: string[]) => {
       if (ids.length) issues.push({ reason, accountIds: ids });
     };
-    if (!included.length)
+    if (
+      !included.length ||
+      (only && included.every((account) => isFinanceExportProvider(account.provider)))
+    )
       return { amount: null, currency: null, issues: [{ reason: "no_accounts", accountIds: [] }] };
     // With no spending account to read, unknown cash types make the figure unknown, not zero.
     if (only === split.spendingIds && !selected.length)

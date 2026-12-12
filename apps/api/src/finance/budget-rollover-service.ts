@@ -21,16 +21,21 @@ import {
   financeRolloverLineIdentity,
   financeRolloverSettings,
   financeSetupChargeIsBill,
+  isFinanceExportProvider,
   projectFinanceRolloverChain,
   resolveWorkspaceSettings,
 } from "@personal-os/domain";
 import { and, eq, gte, inArray, lte } from "drizzle-orm";
-import { isFinanceAccountSourceCurrent } from "./account-source-current.js";
+import {
+  isFinanceAccountSourceCurrent,
+  isFinanceAccountSourceIdentified,
+} from "./account-source-current.js";
 import { approvedBudgetVersion, latestBudgetApprovalFirst } from "./applicable-budget.js";
 import { budgetPlanningDate } from "./budget-plan-projection.js";
 import type { FinanceTransaction } from "./context.js";
 import { createFinanceRecurringOccurrenceService } from "./recurring-occurrence-service.js";
 import { projectFinanceSpending } from "./spending-contributions.js";
+import { spendingPeriodVerification } from "./spending-coverage.js";
 import { loadFinanceSpendingEvidence } from "./spending-evidence.js";
 
 /** Closed months reach back at most this far; older carry is not reconstructed. */
@@ -175,11 +180,20 @@ export async function readFinanceBudgetRollover(input: {
         (account) =>
           account.includeInPlanning &&
           account.currencyCode === "USD" &&
-          isFinanceAccountSourceCurrent(
-            account,
-            items.find((item) => item.id === account.providerItemRecordId),
-            asOf,
-          ),
+          (isFinanceExportProvider(account.provider)
+            ? isFinanceAccountSourceIdentified(account, undefined) &&
+              spendingPeriodVerification({
+                account,
+                userId,
+                ...scope,
+                asOf: asOf.toISOString(),
+                intervals: ledger.coverageIntervals,
+              }) !== null
+            : isFinanceAccountSourceCurrent(
+                account,
+                items.find((item) => item.id === account.providerItemRecordId),
+                asOf,
+              )),
       );
     evidence = { coverage: spending.coverage, freshness: fresh ? "current" : "unavailable" };
     for (const bin of spending.bins) {

@@ -1,5 +1,12 @@
 import type { FinanceAccountRole } from "./account-role.js";
 
+/** Wallet exports are owner-maintained records, never live bank connections. */
+export function isFinanceExportProvider(
+  provider: string,
+): provider is "paypal" | "venmo" | "zelle" {
+  return provider === "paypal" || provider === "venmo" || provider === "zelle";
+}
+
 /**
  * Which cash accounts hold money to spend. One rule for every money-to-spend figure: safe to
  * spend, budget funding, position spendable and the spending side of cash balances. Totals such
@@ -11,6 +18,7 @@ import type { FinanceAccountRole } from "./account-role.js";
  *   reserve when its connection also has checking; alone, it is counted and named.
  * - A synced cash account of unknown type is left out and named; it never silently counts.
  * - A manual cash account counts as the person entered it.
+ * - An export has transaction evidence only and cannot establish available cash.
  * - A role the person confirmed wins over the synced type: checking is spending money, savings
  *   and vaults are reserves, and any other confirmed role is neither.
  * - Accounts left out of planning, and accounts whose kind is not cash, are not placed in either
@@ -21,7 +29,7 @@ export type FinanceSpendingAccountInput = {
   id: string;
   name?: string | null;
   kind: string;
-  /** "manual" for accounts the person entered; any other value is a synced provider. */
+  /** Bank connection, manually tracked account or imported wallet. */
   provider: string;
   providerSubtype?: string | null;
   /** The bank connection the account arrived through; vaults share their checking's. */
@@ -82,7 +90,11 @@ export function classifyFinanceSpendingAccounts(
   accounts: readonly FinanceSpendingAccountInput[],
 ): FinanceSpendingAccounts {
   const allCash = accounts
-    .filter((account) => account.confirmedRole || account.kind === "cash")
+    .filter(
+      (account) =>
+        !isFinanceExportProvider(account.provider) &&
+        (account.confirmedRole || account.kind === "cash"),
+    )
     .map((account) => ({
       account,
       subtype: normalizeFinanceProviderSubtype(account.providerSubtype),

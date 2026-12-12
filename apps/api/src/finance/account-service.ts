@@ -5,6 +5,7 @@ import {
   financeAccounts,
   financeCategories,
   financeProviderItems,
+  financeTransactions,
 } from "@personal-os/database";
 import type {
   FinanceAccount,
@@ -19,6 +20,7 @@ import type {
 import {
   financeAccountBalances,
   financeAccountRoleKind,
+  isFinanceExportProvider,
   suggestFinanceAccountStructure,
 } from "@personal-os/domain";
 import { and, eq, inArray, or, sql } from "drizzle-orm";
@@ -28,7 +30,10 @@ import {
   inspectFinanceAccountDuplicate,
 } from "./account-duplicate-service.js";
 import { accountMatchesQuery, summarizeFinanceAccounts } from "./account-semantics.js";
-import { serializeFinanceAccount } from "./account-source-current.js";
+import {
+  isFinanceAccountSourceIdentified,
+  serializeFinanceAccount,
+} from "./account-source-current.js";
 import { reconcileCardPurposeReviews } from "./card-purpose-review.js";
 import {
   executeFinanceIdempotently,
@@ -41,6 +46,7 @@ import { providerHistoryGaps } from "./provider-history-gaps.js";
 type AccountChange = {
   expectedUpdatedAt?: string | undefined;
   balance?: number | null | undefined;
+  currencyCode?: string | undefined;
   includeInPlanning?: boolean | undefined;
   institution?: string | undefined;
   kind?: "cash" | "investment" | "debt" | "other" | undefined;
@@ -72,6 +78,7 @@ function accountAudit(row: typeof financeAccounts.$inferSelect) {
   return {
     id: row.id,
     kind: row.kind,
+    currencyCode: row.currencyCode,
     includeInPlanning: row.includeInPlanning,
     kindSource: row.kindSource,
     confirmedRole: row.confirmedRole,
@@ -462,7 +469,7 @@ export function createFinanceAccountService(input: { db: Database; now: () => Da
             // Keep remote identity so a later consented reconnect reuses ledger history.
             providerItemId: null,
             providerItemRecordId: null,
-            status: before.provider === "manual" ? "manual" : "needs_reauth",
+            status: before.provider === "plaid" ? "needs_reauth" : "manual",
             syncCursor: null,
             syncClaimId: null,
             syncClaimExpiresAt: null,
@@ -590,6 +597,41 @@ export function createFinanceAccountService(input: { db: Database; now: () => Da
               "This account changed. Reload it before saving your changes.",
             );
           }
+          if (change.currencyCode !== undefined) {
+            if (context.actorType !== "user" || context.actorId !== context.userId)
+              throw new AppError(
+                "forbidden",
+                "Only the account owner can confirm an export currency.",
+              );
+            if (
+              !change.expectedUpdatedAt ||
+              before.currencyCode !== null ||
+              !isFinanceExportProvider(before.provider) ||
+              !isFinanceAccountSourceIdentified(before, undefined)
+            )
+              throw new AppError(
+                "conflict",
+                "Only an export account without a currency can be identified. Reload the account.",
+              );
+            // Imports take the same account lock. Unknown currency was common on
+            // older files. Never reinterpret evidence with an explicit unit.
+            const [conflict] = await tx
+              .select({ id: financeTransactions.id })
+              .from(financeTransactions)
+              .where(
+                and(
+                  eq(financeTransactions.userId, context.userId),
+                  eq(financeTransactions.accountId, id),
+                  sql`${financeTransactions.currencyCode} <> ${change.currencyCode}`,
+                ),
+              )
+              .limit(1);
+            if (conflict)
+              throw new AppError(
+                "conflict",
+                "The currency conflicts with imported transactions. Check the original export.",
+              );
+          }
           const ownershipType = change.ownershipType ?? before.ownershipType;
           const ownershipShareBps =
             change.ownershipShare === undefined
@@ -608,6 +650,7 @@ export function createFinanceAccountService(input: { db: Database; now: () => Da
           const [updated] = await tx
             .update(financeAccounts)
             .set({
+              currencyCode: change.currencyCode,
               balance:
                 change.balance === undefined
                   ? undefined

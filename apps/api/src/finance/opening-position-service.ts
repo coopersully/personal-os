@@ -12,6 +12,7 @@ import {
 import {
   confirmFinanceOpeningStatementInputSchema,
   financeMonthSchema,
+  isFinanceExportProvider,
   qualifyFinanceOpeningPosition,
 } from "@personal-os/domain";
 import { and, desc, eq, gte, lt, lte } from "drizzle-orm";
@@ -213,14 +214,17 @@ export function createFinanceOpeningPositionService({
                   .slice(0, 10)
               : null;
             const item = items.find((row) => row.id === account.providerItemRecordId);
-            const sourceCurrent = historicalBoundary
-              ? isFinanceAccountSourceIdentified(account, item)
-              : isFinanceAccountSourceCurrent(account, item, now());
+            // An owner-supplied opening statement and full movement coverage
+            // establish a historical boundary without a live wallet balance.
+            const sourceCurrent =
+              historicalBoundary || isFinanceExportProvider(account.provider)
+                ? isFinanceAccountSourceIdentified(account, item)
+                : isFinanceAccountSourceCurrent(account, item, now());
             return {
               accountId: account.id,
               identityKey:
-                account.provider === "manual"
-                  ? `manual:${account.id}`
+                account.provider !== "plaid"
+                  ? `${account.provider}:${account.id}`
                   : account.providerPersistentAccountId
                     ? `plaid:${account.providerPersistentAccountId}`
                     : null,
@@ -245,14 +249,20 @@ export function createFinanceOpeningPositionService({
                 .map((row) => {
                   const direction =
                     row.providerDirection ??
-                    (account.provider === "manual" && row.direction !== "transfer"
+                    (account.provider !== "plaid" && row.direction !== "transfer"
                       ? row.direction
                       : null);
                   return {
                     id: row.id,
                     date: row.transactionDate,
                     pending: row.pending,
-                    evidenceComplete: row.currencyCode === "USD" && row.amount >= 0 && !!direction,
+                    evidenceComplete:
+                      (row.currencyCode ??
+                        (isFinanceExportProvider(account.provider)
+                          ? account.currencyCode
+                          : null)) === "USD" &&
+                      row.amount >= 0 &&
+                      !!direction,
                     signedBalanceDeltaCents:
                       direction === "income"
                         ? row.amount

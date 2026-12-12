@@ -13,9 +13,11 @@ import {
   type FinanceStatementAction,
   type FinanceStatementResult,
   financeStatementActionSchema,
+  isFinanceExportProvider,
 } from "@personal-os/domain";
 import { and, desc, eq, isNull, lt, sql } from "drizzle-orm";
 import { AppError } from "../errors.js";
+import { isFinanceAccountSourceIdentified } from "./account-source-current.js";
 import { financeSpendingLocalDate } from "./spending-local-date.js";
 
 /** A human can certify a specific bank statement only after comparing its
@@ -121,7 +123,9 @@ export function createStatementCoverageService({ db, now }: { db: Database; now:
         if (
           input.timezone !== owner.timezone ||
           input.currencyCode !== account.currencyCode ||
-          account.status === "needs_reauth"
+          (isFinanceExportProvider(account.provider)
+            ? !isFinanceAccountSourceIdentified(account, item)
+            : account.status === "needs_reauth")
         )
           throw new AppError(
             "conflict",

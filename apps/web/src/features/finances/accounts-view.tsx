@@ -31,6 +31,7 @@ const viewParams = [
   "accountSort",
 ] as const;
 function stateLabel(account: FinanceAccount) {
+  if (account.provider !== "plaid" && account.provider !== "manual") return "CSV imports";
   if (account.status === "needs_reauth") return "Reconnect required";
   if (account.provider === "manual" || account.status === "manual") return "Manually tracked";
   return { current: "Current", stale: "Stale", retrying: "Retrying", blocked: "Blocked" }[
@@ -110,8 +111,8 @@ export function FinanceAccountsView({
         (value("accountState") === "attention"
           ? attention(account)
           : value("accountState") === "manual"
-            ? account.provider === "manual"
-            : account.provider !== "manual" &&
+            ? account.provider !== "plaid"
+            : account.provider === "plaid" &&
               account.status !== "manual" &&
               account.synchronization.state === "current" &&
               !financeAccountNeedsConnectionAttention(account))) &&

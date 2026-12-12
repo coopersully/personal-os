@@ -310,6 +310,7 @@ export function FinancesPage() {
   const [institution, setInstitution] = useState("");
   const [accountName, setAccountName] = useState("");
   const [balance, setBalance] = useState("");
+  const [accountCurrency, setAccountCurrency] = useState("");
   const [accountProvider, setAccountProvider] = useState<"manual" | "paypal" | "venmo" | "zelle">(
     "manual",
   );
@@ -440,12 +441,14 @@ export function FinancesPage() {
         kind: accountKind,
         name: accountName.trim(),
         provider: accountProvider,
+        currencyCode: accountCurrency || null,
       }),
     onSuccess: () => {
       setInstitution("");
       setAccountName("");
       setBalance("");
       setAccountProvider("manual");
+      setAccountCurrency("");
       setAccountKind("cash");
       setShowAccountForm(false);
       return refresh();
@@ -1515,6 +1518,20 @@ export function FinancesPage() {
                       <NativeSelectOption value="debt">Debt or credit</NativeSelectOption>
                       <NativeSelectOption value="other">Other asset</NativeSelectOption>
                     </ShadcnNativeSelect>
+                  </ShadcnField>
+                  <ShadcnField>
+                    <ShadcnFieldLabel htmlFor="finance-account-currency">
+                      Currency code
+                    </ShadcnFieldLabel>
+                    <ShadcnInput
+                      id="finance-account-currency"
+                      name="currencyCode"
+                      value={accountCurrency}
+                      maxLength={3}
+                      pattern="[A-Z]{3}"
+                      placeholder="Optional"
+                      onChange={(event) => setAccountCurrency(event.target.value.toUpperCase())}
+                    />
                   </ShadcnField>
                   <FinanceTextField
                     id="finance-balance"

@@ -16,6 +16,7 @@ import {
   type FinancePositionReadScope,
   financePositionEvidenceSchema,
   financeProvenanceSchema,
+  isFinanceExportProvider,
 } from "@personal-os/domain";
 import { and, eq, gte, inArray, lte } from "drizzle-orm";
 import { AppError } from "../errors.js";
@@ -24,7 +25,7 @@ import type { FinanceTransaction } from "./context.js";
 import { buildFinancePosition, type PositionAccount, positionRevision } from "./position.js";
 import type { RecognitionInput } from "./recognition.js";
 import { requireScopedLedgerScope, type ScopedFinanceLedger } from "./scoped-ledger-reader.js";
-import { spendingDateCoverage } from "./spending-coverage.js";
+import { spendingPeriodVerification } from "./spending-coverage.js";
 
 /** Read-only producer. Authenticated composition supplies userId, never a request payload. */
 export function createFinancePositionService(input: { db: Database; now: () => Date }) {
@@ -151,7 +152,7 @@ export function createFinancePositionService(input: { db: Database; now: () => D
               : (item ?? row);
           const reasons: PositionAccount["reasons"] = [];
           if (
-            row.status === "needs_reauth" ||
+            (!isFinanceExportProvider(row.provider) && row.status === "needs_reauth") ||
             sync.syncState === "blocked" ||
             sync.syncState === "retrying"
           )
@@ -175,7 +176,7 @@ export function createFinancePositionService(input: { db: Database; now: () => D
             providerSubtype: row.providerSubtype,
             confirmedRole: row.confirmedRole,
             providerType: row.providerType,
-            status: row.status,
+            status: isFinanceExportProvider(row.provider) ? "manual" : row.status,
             ownershipShareBps: row.ownershipShareBps,
             ownershipType: row.ownershipType,
             reasons,
@@ -209,37 +210,20 @@ export function createFinancePositionService(input: { db: Database; now: () => D
           group.push(row);
           coverageByAccount.set(row.accountId, group);
         }
-        // Merge explicit intervals, without scanning every requested calendar day
-        // or repeatedly comparing every account against every coverage row.
-        const from = Date.parse(`${scope.from}T00:00:00Z`);
-        const through = Date.parse(`${observedThrough}T00:00:00Z`);
         const completeCoverage =
-          scope.from <= observedThrough &&
           planningAccounts.length > 0 &&
-          planningAccounts.every((account) => {
-            let coveredThrough = from - 86_400_000;
-            const intervals = (coverageByAccount.get(account.id) ?? []).toSorted((a, b) =>
-              a.fromDate.localeCompare(b.fromDate),
-            );
-            for (const row of intervals) {
-              if (
-                spendingDateCoverage({
-                  userId,
-                  accounts: [account],
-                  date: row.fromDate,
-                  timezone: owner.timezone,
-                  asOf,
-                  intervals: [row],
-                }) !== "complete"
-              )
-                continue;
-              const start = Date.parse(`${row.fromDate}T00:00:00Z`);
-              if (start > coveredThrough + 86_400_000) return false;
-              coveredThrough = Math.max(coveredThrough, Date.parse(`${row.throughDate}T00:00:00Z`));
-              if (coveredThrough >= through) return true;
-            }
-            return false;
-          });
+          planningAccounts.every(
+            (account) =>
+              spendingPeriodVerification({
+                account,
+                userId,
+                from: scope.from,
+                through: observedThrough,
+                timezone: owner.timezone,
+                asOf,
+                intervals: coverageByAccount.get(account.id) ?? [],
+              }) !== null,
+          );
         const eventById = new Map(events.map((event) => [event.id, event]));
         const relationships: RecognitionInput["relationships"] = rows.flatMap((row) => {
           const event = eventById.get(row.economicEventId);

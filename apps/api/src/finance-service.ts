@@ -8833,7 +8833,7 @@ export function createFinanceService({
                 ownershipShareBps: 10_000,
                 ownershipType: "individual",
                 provider: input.provider,
-                status: input.provider === "manual" ? "manual" : "needs_reauth",
+                status: input.provider === "plaid" ? "needs_reauth" : "manual",
                 syncState: input.provider === "manual" ? "current" : "stale",
                 userId: context.principal.userId,
               })

@@ -4,12 +4,13 @@ export const csvProviders: Record<CsvProvider, string> = {
   venmo: "Venmo",
   zelle: "Zelle",
 };
-export const isCsvProvider = (value: string): value is CsvProvider =>
-  Object.hasOwn(csvProviders, value);
+
+import { isFinanceExportProvider as isCsvProvider } from "@personal-os/domain";
+
+export { isCsvProvider };
 
 /**
- * A PayPal, Venmo or Zelle account is kept by hand and fed by CSV imports. The server files it
- * under a status meant for connected accounts, but there is nothing to connect or reconnect.
+ * Export accounts have no bank connection, even on older snapshots with a reconnect status.
  */
 export const csvFed = (account: { provider: string }) => isCsvProvider(account.provider);
 export const csvSourceLabel = (provider: string) =>

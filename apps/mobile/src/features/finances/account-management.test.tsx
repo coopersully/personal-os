@@ -1015,6 +1015,28 @@ it("looks for an unconfirmed service account under the service it was sent with"
   expect(h.api.createFinanceAccount).toHaveBeenCalledTimes(1);
 });
 
+it("lets the owner identify a legacy export currency against the displayed account revision", async () => {
+  const wallet = {
+    ...manual,
+    id: "00000000-0000-4000-8000-0000000000c2",
+    provider: "venmo",
+    currencyCode: null,
+  };
+  h.params = { id: wallet.id };
+  h.api.listFinanceAccounts.mockResolvedValue(accounts([wallet]));
+  h.api.updateFinanceAccount.mockResolvedValue(completed({ ...wallet, currencyCode: "USD" }));
+  mount(<FinanceAccountEditor />);
+  await screen.findByLabelText("Currency");
+  type("Currency", "usd");
+  press("Save changes");
+  await waitFor(() =>
+    expect(h.api.updateFinanceAccount).toHaveBeenCalledWith(
+      wallet.id,
+      expect.objectContaining({ currencyCode: "USD", expectedUpdatedAt: wallet.updatedAt }),
+    ),
+  );
+});
+
 it("does not call a CSV account's balance an institution's", async () => {
   const venmo = { ...manual, id: "00000000-0000-4000-8000-0000000000c6", provider: "venmo" };
   h.params = { id: venmo.id };
@@ -1031,7 +1053,7 @@ it("presents a CSV account as kept by hand, never as needing a reconnect", async
     name: "Venmo wallet",
     institution: "Venmo",
     provider: "venmo",
-    // The server files a CSV account under a connection status it can never leave.
+    // Legacy snapshots used a bank connection status for CSV accounts.
     status: "needs_reauth",
     balance: null,
     lastSyncedAt: null,

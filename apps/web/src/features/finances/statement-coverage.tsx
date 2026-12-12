@@ -1,6 +1,11 @@
-import type { FinanceStatementAction, FinanceStatementResult } from "@personal-os/domain";
+import {
+  type FinanceStatementAction,
+  type FinanceStatementResult,
+  isFinanceExportProvider,
+} from "@personal-os/domain";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
+import { Link } from "react-router-dom";
 import { api } from "@/api";
 import { QueryFeedback } from "@/components/async-state";
 import { Button } from "@/components/ui/button";
@@ -29,13 +34,13 @@ export function StatementCoverage({ owner, timezone }: { owner: string; timezone
           select(null);
         }}
       >
-        {open ? "Close statements" : "Check a bank statement"}
+        {open ? "Close statements" : "Check a statement"}
       </Button>
       {open && (
         <>
           <p>
-            Verify spending history by comparing all posted transactions with your USD statement.
-            Dates use {timezone}.
+            Compare all posted transactions with a USD statement or complete CSV export. Dates use{" "}
+            {timezone}.
           </p>
           <QueryFeedback query={accounts} title="Couldn’t load accounts." />
           {chosen ? (
@@ -43,12 +48,20 @@ export function StatementCoverage({ owner, timezone }: { owner: string; timezone
               <Button className="self-start" variant="outline" onClick={() => select(null)}>
                 {chosen.name} · Change account
               </Button>
-              <StatementForm
-                key={chosen.id}
-                owner={owner}
-                timezone={timezone}
-                accountId={chosen.id}
-              />
+              {isFinanceExportProvider(chosen.provider) && chosen.currencyCode === null ? (
+                <Button asChild variant="outline" className="self-start">
+                  <Link to={`/finances/accounts?accountId=${chosen.id}`}>
+                    Set the export currency first
+                  </Link>
+                </Button>
+              ) : (
+                <StatementForm
+                  key={chosen.id}
+                  owner={owner}
+                  timezone={timezone}
+                  accountId={chosen.id}
+                />
+              )}
             </>
           ) : (
             <div className="flex flex-wrap gap-2">

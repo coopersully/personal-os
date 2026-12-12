@@ -1585,7 +1585,7 @@ it("requires the displayed comparison to confirm a bank statement", async () => 
         : null,
   }));
   mount(<FinanceSpendingScreen />);
-  fireEvent.click(await screen.findByRole("button", { name: /Check a bank statement/ }));
+  fireEvent.click(await screen.findByRole("button", { name: /Check a statement/ }));
   fireEvent.click(await screen.findByRole("button", { name: /My account/ }));
   fireEvent.change(await screen.findByLabelText("Statement label"), {
     target: { value: "Test receipt" },

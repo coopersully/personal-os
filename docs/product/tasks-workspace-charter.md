@@ -2,7 +2,7 @@
 
 **Status:** Approved direction; living ledger and surgical foundation implemented
 
-**Last reconciled:** 2026-09-10
+**Last reconciled:** 2026-12-12 (workspace direction only)
 
 This charter applies the [workspace stewardship model](./workspace-stewardship.md) to the
 existing Tasks workspace. The two approved 2026-08-12 Tasks and Tracking specifications remain the
@@ -11,16 +11,16 @@ actually ships and what a future maintenance slice must still prove.
 
 ## 1. Purpose and promise
 
-- **Workspace:** Tasks, covering the person's finite commitments. Reminders remain a separate
-  compatibility domain, and repeated observations or habits belong to the planned Tracking
-  workspace.
-- **Direction decided 2026-12-07 (target, not shipped):** goals, motives, routines and habits fold
-  into Tasks, replacing the planned separate Tracking workspace. Tasks becomes the workspace for the
-  person's intentions: why (motives), what they want (goals), what they will do (Projects and
-  Tasks), and what repeats (routines and habits). Where this charter assigns habits or repeated
-  observations to Tracking, read that as a future part of Tasks. Rituals stay in Today and
-  remembered facts stay in User Knowledge. Nothing in this direction is implemented by the current
-  foundation; see [master design 6.6](master-design.md#66-tracking-goals-motives-and-habits).
+- **Current scope.** Tasks covers finite commitments. Standalone reminders remain a
+  separate compatibility domain.
+- **December 7 target, not shipped.** Tasks will also cover goals, motives, routines and habits.
+  This replaces the August proposal for a separate Tracking workspace. The day’s list stays first,
+  with one line of goal context on a task. The tab keeps the name Tasks until goals ship there.
+  User Knowledge keeps remembered facts and preferences. See
+  [master design 6.6](master-design.md#66-tracking-goals-motives-and-habits).
+- **Rituals.** Under the [December 8 decisions](../design/redesigns/rituals/spec.md), due cards
+  appear in Today and in the owning workspace. Today owns morning and evening, Tasks owns the
+  Sunday plan and Finances owns the payday stack.
 - **User outcome:** The person can capture, organize, schedule, complete, cancel, trash, restore,
   and query finite work without confusing lifecycle, time, location, or delivery prompts.
 - **Steward promise:** Keep the person's commitment ledger structurally trustworthy and make every
@@ -83,7 +83,7 @@ without changing the required hierarchy or source-of-truth contract.
 | --- | --- | --- | --- |
 | Project manager | Keep finite outcomes separate from next actions; preserve explicit List and Project context | Approved ontology and the GTD planning hierarchy cited there | Does not infer organizational meaning that the person did not supply |
 | Prioritization and workload planner | Distinguish deadline from reserved time; support executable plans and honest Today capacity | Implementation-intention and plan-formation research cited by the ontology | Does not silently choose priorities, dates, or schedules |
-| Behavior-change designer | Use prompts as optional cognitive offloading and keep habits/repeated observations in Tracking | Reminder and habit research cited by the ontology | Does not impose streaks, fixed habit-formation periods, wellness claims, or diagnosis |
+| Behavior-change designer | Use prompts as optional cognitive offloading and distinguish habits and repeated observations from finite tasks | Reminder and habit research cited by the ontology | Does not impose streaks, fixed habit-formation periods, wellness claims, or diagnosis |
 | Reviewer | Identify structural conflicts, stale assumptions, and recovery needs with source and revision evidence | nohmi audit, policy, and optimistic-concurrency contracts | Does not claim professional certification or infer success from process completion |
 
 The research interpretation and source links live in
@@ -193,8 +193,8 @@ authenticated public API. There is intentionally no high-level Tasks status or m
 current discovery.
 
 Integration owns composition roots, Today composition, global navigation, shared maintenance
-infrastructure, the migration journal, and eventual physical Task extraction. Tracking owns future
-repeated observations, habits, check-ins, and related goals. Reminders owns current standalone
+infrastructure, the migration journal, and eventual physical Task extraction. The Tasks workspace will
+include repeated observations, habits, check-ins and related goals. Reminders owns the standalone
 Reminder lifecycle until Prompt persistence and a reviewed migration exist.
 
 ## 10. Acceptance evidence
@@ -206,5 +206,5 @@ restore fallback, complete pagination, canonical URLs, and recovery UI.
 
 This evidence does not prove production maintenance because no maintenance turn exists. The
 compatibility observation gate, classifier/golden-corpus execution, recurrence, Prompt persistence,
-Reminder conversion, Tracking, physical extraction, and a production-observed Tasks maintenance
-run remain explicit follow-ups.
+Reminder conversion, tracking within Tasks, physical extraction, and a production-observed Tasks
+maintenance run remain explicit follow-ups.

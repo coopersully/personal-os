@@ -253,6 +253,11 @@ can shape a draft or a suggestion; learning and list membership cannot authorize
 
 ## Tasks
 
+**Future scope (December 7, 2026).** Goals, motives, routines and habits will join Tasks.
+The day’s list stays first, with a single line of goal context on a task. The tab keeps the name
+Tasks until goals ship there. See [master design 6.6](master-design.md#66-tracking-goals-motives-and-habits)
+for the distinction between intentions, remembered context and rituals.
+
 On Expo mobile, the native tab order is Today, Projects, Lists, Browse. Projects and Lists
 are first-class destinations with separate horizontal pinned rows above their directories.
 Pins use the shared workspace preferences; there is no separate Pinned tab. Browse contains

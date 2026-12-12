@@ -613,6 +613,65 @@ describe.sequential("daily morning briefing notification", () => {
     expect(await database.db.select().from(nativePushEvents)).toHaveLength(1);
   });
 
+  it("suppresses a retry moved into a missing final hour without stranding its claim", async () => {
+    const principal = await owner();
+    await database.db
+      .update(users)
+      .set({ planningTimezone: "America/Nuuk" })
+      .where(eq(users.id, principal.userId));
+    const changeTime = async (minute: number) => {
+      const response = await routes(principal).request("/v1/today/morning-briefing", {
+        method: "PATCH",
+        body: JSON.stringify({ minute }),
+        headers: { "content-type": "application/json" },
+      });
+      expect(response.status).toBe(200);
+    };
+    // 22:58 local. A retry is due one minute before the jump from 22:59 to midnight.
+    clock = new Date("2027-03-28T00:58:00Z");
+    await changeTime(22 * 60 + 58);
+    providerResult = "retryable";
+    await tick();
+    expect(await deliveries()).toEqual([{ state: "pending", outcome: "retryable" }]);
+
+    await changeTime(23 * 60 + 30);
+    providerResult = "accepted";
+    clock = new Date("2027-03-28T00:59:00Z");
+    await tick();
+    expect(await deliveries()).toEqual([
+      { state: "suppressed", outcome: "authority_or_source_changed" },
+    ]);
+    clock = new Date("2027-03-28T01:00:00Z");
+    await tick();
+    expect(transport).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps one delivery when independent workers race through both occurrences of 01:30", async () => {
+    const principal = await owner();
+    await database.db
+      .insert(todayDashboardSettings)
+      .values({ userId: principal.userId, morningMinute: 90 });
+    // Each tick constructs a distinct runtime, so singleflight cannot mask a duplicate.
+    clock = new Date("2027-11-07T05:30:00Z");
+    providerResult = "retryable";
+    await Promise.all([tick(), tick()]);
+    expect(transport).toHaveBeenCalledTimes(1);
+    expect(await deliveries()).toEqual([{ state: "pending", outcome: "retryable" }]);
+
+    // A restart during the repeated hour may retry the same delivery, never enqueue another.
+    clock = new Date("2027-11-07T06:30:00Z");
+    providerResult = "accepted";
+    await Promise.all([tick(), tick()]);
+    clock = new Date("2027-11-07T06:32:00Z");
+    await tick();
+    expect(transport).toHaveBeenCalledTimes(2);
+    expect(transport.mock.calls[1]?.[0].id).toBe(transport.mock.calls[0]?.[0].id);
+    expect(await deliveries()).toEqual([{ state: "accepted", outcome: "accepted" }]);
+    expect(await database.db.select().from(nativePushEvents)).toMatchObject([
+      { sourceRevision: "2027-11-07" },
+    ]);
+  });
+
   it("sends nothing when the set-up check fails, even to a new account, and retries", async () => {
     realPath = true;
     setupFails = true;

@@ -121,6 +121,7 @@ export function morningBriefingDueDate(
   const clock = localClockAt(instant, timeZone);
   if (!clock) return null;
   const start = scheduledLocalInstant(parseLocalDate(clock.date), minute, timeZone);
+  if (start === null) return null;
   const elapsed = instant.getTime() - Date.parse(start);
   return elapsed >= 0 && elapsed < graceMinutes * 60_000 ? clock.date : null;
 }

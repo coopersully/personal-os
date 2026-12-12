@@ -15,6 +15,8 @@ Sources are [Today decisions 8 and 17 and setup](../../design/pages/today.md),
 - [x] Check mounted setup, accessibility, delivery routing and agent permissions.
 - [x] Run lint, types and builds, review final changes and update the existing PR.
 - [x] Verify fresh migrations and the upgrade from 0186.
+- [x] Verify missing and repeated times with competing dispatchers and a stub transport.
+- [ ] Resolve the PR metadata dependency through [PR #575 — Markdown tracking](https://github.com/coopersully/personal-os/pull/575).
 - [ ] Before merge, recheck migration order against live main, review and full verification.
 - [ ] Before release, verify real device presentation and routing separately from APNs acceptance.
 
@@ -90,6 +92,24 @@ lands first, reconcile against that predecessor with the integration owner, pres
 history and rerun both migration paths. Do not apply competing chains to the same database.
 
 ## Verification
+
+### December 12 clock changes and duplicate delivery
+
+- The Nuuk clock skips from 22:59 to midnight on March 27, 2027. Both the domain test
+  and an outbox retry moved to 23:30 reproduced an exception before the fix. A date with
+  no valid minute remaining now has no briefing due. A pending retry is suppressed and
+  never carried into the next date. The next day's normal schedule still applies.
+- Lord Howe's half-hour jump starts the grace window at 02:30 for a skipped 02:15.
+  In New York, two independent runtimes competed at both occurrences of 01:30. One
+  retryable attempt and one accepted attempt shared one event and delivery ID.
+  A later pass made no further submission. All provider responses were synthetic.
+- Single-worker Vitest passed 130 tests across five files. The briefing integration
+  suite passed 35, the push runtime 5, Today setup 17, rituals 58 and time utilities 15.
+  Biome and focused TypeScript diagnostics passed for all five changed TypeScript files.
+  Normal and domain import checks and the local Work map check passed. Hosted PR
+  metadata remains a separate gate. No real notifications or builds ran in this pass.
+
+### Initial publication
 
 - The three original audit probes passed on replay after failing before the fixes. They
   covered leaving setup after the morning answer, three failed offline picker writes and

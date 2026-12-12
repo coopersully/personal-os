@@ -143,7 +143,12 @@ export function localDateTimeToUtc(date: LocalDate, minuteOfDay: number, timeZon
 // Resolve gaps to the first valid wall minute and overlaps to the earlier instant.
 // A bounded search around the existing zone converter avoids assumed fixed offsets.
 const boundaryCache = new Map<string, string>();
-export function scheduledLocalInstant(date: LocalDate, target: number, timeZone: string): string {
+/** Null when a forward jump skips the rest of the requested local date. */
+export function scheduledLocalInstant(
+  date: LocalDate,
+  target: number,
+  timeZone: string,
+): string | null {
   const dateKey = localDateToIso(date),
     cacheKey = `${timeZone}/${dateKey}/${target}`;
   const cached = boundaryCache.get(cacheKey);
@@ -170,7 +175,7 @@ export function scheduledLocalInstant(date: LocalDate, target: number, timeZone:
       if (wall === target) break;
     }
   }
-  if (best === undefined) throw new Error("Cannot resolve local schedule.");
+  if (best === undefined) return null;
   const value = new Date(best).toISOString();
   if (boundaryCache.size > 2048) boundaryCache.clear();
   boundaryCache.set(cacheKey, value);

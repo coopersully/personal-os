@@ -268,7 +268,9 @@ export const ritualSkipUndoMs = 10_000;
 
 function boundary(definition: RitualDefinition, date: ReturnType<typeof localDateAt>): string {
   const [hour, minute] = definition.time.split(":").map(Number);
-  return scheduledLocalInstant(date, (hour ?? 0) * 60 + (minute ?? 0), definition.timeZone);
+  const start = scheduledLocalInstant(date, (hour ?? 0) * 60 + (minute ?? 0), definition.timeZone);
+  if (start === null) throw new Error("Cannot resolve local schedule.");
+  return start;
 }
 function ritualWindows(definitions: RitualDefinition[], now: string, days: number): RitualWindow[] {
   const windows: (Omit<RitualWindow, "expiresAt"> & { endsAt: string | null })[] = [];

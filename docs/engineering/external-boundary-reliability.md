@@ -382,7 +382,9 @@ the `morning_hour` that times the dashboard and Mail digest) has arrived in its
 planning time zone and commits one `native_push_events` row of source type `today_briefing` whose
 revision is the local date. Discovery excludes existing dates and unknown PostgreSQL zones.
 Near clock changes it admits additional candidates for the shared scheduling rule. A skipped time
-starts at the first valid minute after the gap. A repeated time starts at the earlier occurrence.
+starts at the first valid minute after the gap on that date. If the gap lasts until midnight,
+there is no briefing for that date and pending retries are suppressed. A repeated time starts
+at the earlier occurrence.
 Both discovery and submission require the same local date and fewer than three elapsed hours
 since that instant. The unique event key prevents another event on retries or restarts.
 Finance and Mail deliveries get their own page of up to 25 before up to 25 briefing deliveries.

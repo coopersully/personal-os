@@ -97,6 +97,25 @@ describe("morningBriefingDueDate", () => {
     expect(morningBriefingDueDate(new Date("2027-03-14T10:00:00Z"), zone, 150)).toBeNull();
   });
 
+  it("skips a missing final hour instead of carrying it into tomorrow", () => {
+    // In Nuuk, March 27 ends at 22:59. There is no 23:30 or later minute on that date.
+    const due = (instant: string) =>
+      morningBriefingDueDate(new Date(instant), "America/Nuuk", 23 * 60 + 30);
+    expect(due("2027-03-28T00:59:00Z")).toBeNull();
+    expect(due("2027-03-28T01:00:00Z")).toBeNull();
+    expect(due("2027-03-29T00:30:00Z")).toBe("2027-03-28");
+  });
+
+  it("uses the first real minute and elapsed cutoff when the clock jumps only 30 minutes", () => {
+    const due = (instant: string) =>
+      morningBriefingDueDate(new Date(instant), "Australia/Lord_Howe", 2 * 60 + 15);
+    // 01:59 advances directly to 02:30.
+    expect(due("2027-10-02T15:29:00Z")).toBeNull();
+    expect(due("2027-10-02T15:30:00Z")).toBe("2027-10-03");
+    expect(due("2027-10-02T18:29:59Z")).toBe("2027-10-03");
+    expect(due("2027-10-02T18:30:00Z")).toBeNull();
+  });
+
   it("is never due for an unusable time zone", () => {
     expect(localClockAt(new Date(), "Not/AZone")).toBeNull();
     expect(morningBriefingDueDate(new Date(), "Not/AZone", 0)).toBeNull();

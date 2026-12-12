@@ -25,7 +25,7 @@ import {
   todayGlanceSchema,
   todayGlanceVerdict,
 } from "@personal-os/domain";
-import { AppError } from "./errors.js";
+
 import { defaultFinanceHealthPolicy } from "./finance-health.js";
 import type { Principal } from "./types.js";
 
@@ -60,6 +60,7 @@ export type TodayGlanceCommitment = {
   id: string;
   title: string;
   dueAt: string | null;
+  done?: boolean;
   /** Reserved time; tasks only. */
   scheduledAt: string | null;
 };
@@ -76,10 +77,11 @@ export type TodayGlanceRange = { from: string; to: string };
 
 export type TodayGlanceServiceOptions = {
   now: () => Date;
-  /** Open tasks due before the end of today or reserved today (the Tasks "today" view). */
-  listTasks: (userId: string) => Promise<TodayGlanceCommitment[]>;
-  /** Open reminders due before `dueBefore`. */
-  listReminders: (userId: string, dueBefore: string) => Promise<TodayGlanceCommitment[]>;
+  listTasks: (
+    userId: string,
+    day: TodayGlanceRange,
+    includeDone: boolean,
+  ) => Promise<TodayGlanceCommitment[]>;
   listCalendars: (userId: string) => Promise<Calendar[]>;
   listEvents: (userId: string, range: TodayGlanceRange) => Promise<CalendarEvent[]>;
   /** Mail-enabled provider accounts, with the health and last sync Mail reports for each. */
@@ -138,6 +140,7 @@ export function createTodayGlanceService(options: TodayGlanceServiceOptions) {
     principal: Principal,
     timeZone: string,
     requestId: string,
+    includeDone = false,
   ): Promise<TodayGlance> {
     const current = now();
     const generatedAt = current.toISOString();
@@ -169,7 +172,7 @@ export function createTodayGlanceService(options: TodayGlanceServiceOptions) {
     const skip = <T>(): Promise<SourceRead<T> | null> => Promise.resolve(null);
     const [tasks, calendar, mail, finances, agent] = await Promise.all([
       readable("tasks")
-        ? read("tasks", () => readTasks(userId, today.to))
+        ? read("tasks", () => options.listTasks(userId, today, includeDone))
         : skip<TodayGlanceCommitment[]>(),
       readable("calendar")
         ? read("calendar", () => readCalendar(userId, today))
@@ -193,12 +196,13 @@ export function createTodayGlanceService(options: TodayGlanceServiceOptions) {
     let money: TodayGlanceMoney | null = null;
     let handledCount = 0;
 
+    const open = tasks?.ok ? tasks.value.filter((row) => !row.done) : [];
     if (!tasks) sources.push(noAccess("tasks"));
     else if (!tasks.ok) sources.push(failed("tasks"));
     else {
       // Tasks and Reminders are nohmi's own records, read directly, so they are always current.
       sources.push({ checkedAt: generatedAt, coverage: "covered", workspace: "tasks" });
-      items.push(...commitmentItems(tasks.value, current, today, timeZone));
+      items.push(...commitmentItems(open, current, today, timeZone));
     }
 
     if (!calendar) sources.push(noAccess("calendar"));
@@ -262,16 +266,26 @@ export function createTodayGlanceService(options: TodayGlanceServiceOptions) {
     const needsYou = orderTodayGlanceItems(items).slice(0, TODAY_GLANCE_NEEDS_YOU_LIMIT);
     // A record already in "needs you" is not repeated in the checklist.
     const shown = new Set(needsYou.map((item) => item.id));
-    const checklist: TodayGlanceChecklistItem[] =
-      tasks?.ok === true
-        ? todayChecklistSeam(
-            tasks.value.filter((commitment) => !shown.has(`${commitment.kind}:${commitment.id}`)),
-            today,
-          )
-        : [];
+    const checklist = todayChecklist(
+      open.filter((row) => !shown.has(`${row.kind}:${row.id}`)),
+      today,
+      current,
+    );
+    // Deadlines already count in Needs you, including those beyond its display limit.
+    const reservedOnly = open.filter(
+      (row) =>
+        row.scheduledAt &&
+        Date.parse(row.scheduledAt) < Date.parse(today.to) &&
+        (!row.dueAt || Date.parse(row.dueAt) >= Date.parse(today.to)),
+    ).length;
+    const doneToday =
+      includeDone && tasks?.ok
+        ? tasks.value.filter((row) => row.done).map((row) => checklistRow(row, true))
+        : undefined;
     return todayGlanceSchema.parse({
       agentConnected,
       checklist,
+      ...(doneToday ? { doneToday } : {}),
       generatedAt,
       handledCount,
       money,
@@ -279,17 +293,9 @@ export function createTodayGlanceService(options: TodayGlanceServiceOptions) {
       nextEvent,
       sources,
       timeZone,
-      verdict: todayGlanceVerdict(sources, items.length + uncountedItems),
+      verdict: todayGlanceVerdict(sources, items.length + uncountedItems + reservedOnly),
       version: TODAY_GLANCE_VERSION,
     });
-  }
-
-  async function readTasks(userId: string, endOfToday: string) {
-    const [tasks, reminders] = await Promise.all([
-      options.listTasks(userId),
-      options.listReminders(userId, endOfToday),
-    ]);
-    return [...tasks, ...reminders];
   }
 
   async function readCalendar(userId: string, today: TodayGlanceRange) {
@@ -327,31 +333,6 @@ export function createTodayGlanceService(options: TodayGlanceServiceOptions) {
   }
 
   return { glance };
-}
-
-const maximumPagesPerSource = 20;
-
-/**
- * Reads every page of a cursor-paged list. A repeated cursor or more than twenty pages (2,000 rows
- * at the usual page size) is a fault, so the source is marked failed rather than silently cut.
- */
-export async function collectPages<T>(
-  page: (cursor: string | null) => Promise<{ items: T[]; nextCursor: string | null }>,
-): Promise<T[]> {
-  const items: T[] = [];
-  const seen = new Set<string>();
-  let cursor: string | null = null;
-  for (let index = 0; index < maximumPagesPerSource; index += 1) {
-    const result = await page(cursor);
-    items.push(...result.items);
-    if (result.nextCursor === null) return items;
-    if (seen.has(result.nextCursor)) {
-      throw new AppError("internal_error", "A Today source returned a repeated cursor.");
-    }
-    seen.add(result.nextCursor);
-    cursor = result.nextCursor;
-  }
-  throw new AppError("internal_error", `A Today source exceeded ${maximumPagesPerSource} pages.`);
 }
 
 function noAccess(workspace: TodayGlanceWorkspace): TodayGlanceSource {
@@ -497,34 +478,35 @@ function commitmentItems(
   });
 }
 
-/**
- * The Tasks daily-checklist seam: up to three open tasks or reminders due or reserved today, in
- * time order. It must switch to the Tasks daily checklist API when that lands (NOH-186); Today
- * should then show the person's chosen checklist rather than deriving one.
- */
-export function todayChecklistSeam(
+function checklistRow(row: TodayGlanceCommitment, done: boolean): TodayGlanceChecklistItem {
+  return {
+    done,
+    id: `${row.kind}:${row.id}`,
+    kind: row.kind,
+    path: commitmentPath(row),
+    recordId: row.id,
+    title: row.title,
+  };
+}
+
+/** Roll reservations forward without moving their stored time or obscuring a missed deadline. */
+export function todayChecklist(
   commitments: readonly TodayGlanceCommitment[],
   today: TodayGlanceRange,
+  current: Date,
 ): TodayGlanceChecklistItem[] {
-  const from = Date.parse(today.from);
-  const to = Date.parse(today.to);
-  const within = (value: string | null) =>
-    value !== null && Date.parse(value) >= from && Date.parse(value) < to;
+  const from = Date.parse(today.from),
+    end = Date.parse(today.to);
   return commitments
-    .flatMap((commitment) => {
-      const at = [commitment.scheduledAt, commitment.dueAt].find(within);
-      return at ? [{ at: Date.parse(at), commitment }] : [];
+    .flatMap((row) => {
+      const due = row.dueAt ? Date.parse(row.dueAt) : Infinity;
+      const reserved = row.scheduledAt ? Math.max(from, Date.parse(row.scheduledAt)) : Infinity;
+      const at = Math.min(due, reserved);
+      return at < end ? [{ row, at, late: due < current.getTime() }] : [];
     })
     .sort((left, right) => left.at - right.at)
     .slice(0, TODAY_GLANCE_CHECKLIST_LIMIT)
-    .map(({ commitment }) => ({
-      done: false,
-      id: `${commitment.kind}:${commitment.id}`,
-      kind: commitment.kind,
-      path: commitmentPath(commitment),
-      recordId: commitment.id,
-      title: commitment.title,
-    }));
+    .map(({ row, late }) => ({ ...checklistRow(row, false), ...(late ? { late: true } : {}) }));
 }
 
 function commitmentPath(commitment: TodayGlanceCommitment) {

@@ -1,6 +1,7 @@
 import { applyScheduleDecision } from "@personal-os/api-client/decisions";
 import {
   dayWords,
+  localDayRange,
   type Reminder,
   type Task,
   type TodayGlance,
@@ -105,12 +106,19 @@ export function useTodayData() {
   }, [owner]);
   const glance = useQuery({
     queryKey: glanceKey(owner),
-    queryFn: () => api.getTodayGlance(),
+    queryFn: () => api.getTodayGlance({ includeDone: true }),
     enabled: !!owner,
     staleTime: 30_000,
     refetchInterval: 60_000,
     meta: { scopedReadFeedback: true },
   });
+  const day = glance.data && localDayRange(new Date(), glance.data.timeZone);
+  const currentDay =
+    !!day &&
+    !!glance.data &&
+    Date.parse(glance.data.generatedAt) >= Date.parse(day.from) &&
+    Date.parse(glance.data.generatedAt) < Date.parse(day.to) &&
+    glance.data.timeZone === state.user?.planningTimezone;
   const latest = useRef(glance);
   latest.current = glance;
   const reread = () => client.invalidateQueries({ queryKey: glanceKey(owner) });
@@ -376,6 +384,8 @@ export function useTodayData() {
 
   return {
     owner,
+    doneToday: currentDay ? glance.data?.doneToday : undefined,
+    staleGlance: glance.isError || !currentDay,
     glance: glance.data as TodayGlance | undefined,
     loading: glance.isPending && !!owner,
     loadFailed: glance.isError && !glance.data,

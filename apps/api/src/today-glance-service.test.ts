@@ -11,13 +11,12 @@ import type {
 import { accessScopeSchema } from "@personal-os/domain";
 import { describe, expect, it, vi } from "vitest";
 import {
-  collectPages,
   createTodayGlanceService,
   providerCoverage,
   TODAY_GLANCE_STALE_AFTER_MS,
   type TodayGlanceCommitment,
   type TodayGlanceServiceOptions,
-  todayChecklistSeam,
+  todayChecklist,
 } from "./today-glance-service.js";
 import type { Principal } from "./types.js";
 
@@ -188,7 +187,6 @@ function options(overrides: Partial<TodayGlanceServiceOptions> = {}): TodayGlanc
     listEvents: vi.fn(async () => []),
     listFinanceAccounts: vi.fn(async () => []),
     listMailAccounts: vi.fn(async () => []),
-    listReminders: vi.fn(async () => []),
     listScheduleDecisions: vi.fn(async () => []),
     listTasks: vi.fn(async () => []),
     mailGlance: vi.fn(mailGlance([], { handledToday: 0, needReply: 0 })),
@@ -237,8 +235,8 @@ describe("createTodayGlanceService", () => {
         [mailThread(20, "2026-12-05T12:00:00.000Z"), mailThread(21, "2026-12-06T12:00:00.000Z")],
         { handledToday: 12, needReply: 4 },
       ),
-      listReminders: async () => [reminder(10, "2026-12-07T14:00:00.000Z")],
       listTasks: async () => [
+        reminder(10, "2026-12-07T14:00:00.000Z"),
         task(1, "2026-12-07T20:00:00.000Z"),
         task(2, "2026-12-06T13:00:00.000Z"),
         task(3, "2026-12-07T17:00:00.000Z"),
@@ -253,8 +251,8 @@ describe("createTodayGlanceService", () => {
       [`task:${uuid(1)}`, "timed_today"],
       [`mail_thread:${uuid(20)}`, "due_today"],
     ]);
-    // Four task rows plus Mail's full total of four, not only the two rows returned.
-    expect(result.verdict).toMatchObject({ count: 8, kind: "needs_you" });
+    // Four deadlines and a reservation plus Mail's full total of four, not only the two rows returned.
+    expect(result.verdict).toMatchObject({ count: 9, kind: "needs_you" });
     expect(result.handledCount).toBe(12);
     expect(result.needsYou[0]).toMatchObject({
       action: "complete",
@@ -288,11 +286,12 @@ describe("createTodayGlanceService", () => {
       task(5, "2026-12-07T23:00:00.000Z"),
       task(6, "2026-12-08T13:00:00.000Z"),
     ];
-    expect(todayChecklistSeam(commitments, today).map((item) => item.id)).toEqual([
+    expect(todayChecklist(commitments, today, current).map((item) => item.id)).toEqual([
+      `task:${uuid(3)}`,
       `task:${uuid(2)}`,
       `reminder:${uuid(4)}`,
-      `task:${uuid(1)}`,
     ]);
+    expect(todayChecklist(commitments, today, current)[0]?.late).toBe(true);
     const result = await glance({ listTasks: async () => commitments.slice(0, 3) });
     // Task 1 is due later today and Task 3 is overdue, so both are already in "needs you".
     expect(result.checklist).toEqual([
@@ -309,8 +308,8 @@ describe("createTodayGlanceService", () => {
 
   it("never repeats a needs-you record in the checklist", async () => {
     const result = await glance({
-      listReminders: async () => [reminder(10, "2026-12-07T20:00:00.000Z")],
       listTasks: async () => [
+        reminder(10, "2026-12-07T20:00:00.000Z"),
         task(1, "2026-12-07T18:00:00.000Z", "2026-12-07T16:00:00.000Z"),
         task(2, null, "2026-12-07T17:00:00.000Z"),
       ],
@@ -597,7 +596,6 @@ describe("createTodayGlanceService", () => {
       tasks: "no_access",
     });
     expect(fakes.listTasks).not.toHaveBeenCalled();
-    expect(fakes.listReminders).not.toHaveBeenCalled();
     expect(fakes.listCalendars).not.toHaveBeenCalled();
     expect(fakes.listEvents).not.toHaveBeenCalled();
     expect(fakes.listMailAccounts).not.toHaveBeenCalled();
@@ -615,8 +613,10 @@ describe("createTodayGlanceService", () => {
 
   it("covers Tasks only with both task and reminder grants, still showing what it can read", async () => {
     const fakes = options({
-      listReminders: async () => [reminder(10, "2026-12-07T14:00:00.000Z")],
-      listTasks: async () => [task(1, "2026-12-07T13:00:00.000Z")],
+      listTasks: async () => [
+        reminder(10, "2026-12-07T14:00:00.000Z"),
+        task(1, "2026-12-07T13:00:00.000Z"),
+      ],
     });
     const service = createTodayGlanceService(fakes);
     const remindersOnly = await service.glance(
@@ -747,24 +747,14 @@ describe("providerCoverage", () => {
   });
 });
 
-describe("collectPages", () => {
-  it("follows cursors and rejects a repeated cursor or a runaway list", async () => {
-    const pages = [
-      { items: [1, 2], nextCursor: "a" },
-      { items: [3], nextCursor: null },
-    ];
-    expect(
-      await collectPages(async (cursor) => pages[cursor ? 1 : 0] as (typeof pages)[0]),
-    ).toEqual([1, 2, 3]);
-    await expect(collectPages(async () => ({ items: [1], nextCursor: "same" }))).rejects.toThrow(
-      "repeated cursor",
-    );
-    let page = 0;
-    await expect(
-      collectPages(async () => {
-        page += 1;
-        return { items: [], nextCursor: `page-${page}` };
-      }),
-    ).rejects.toThrow("exceeded 20 pages");
+it("rolls yesterday forward, counts it once and keeps a due reminder in Needs you", async () => {
+  const result = await glance({
+    listTasks: async () => [
+      task(1, null, "2026-12-06T16:00:00.000Z"),
+      reminder(2, "2026-12-07T18:00:00.000Z"),
+    ],
   });
+  expect(result.needsYou.map((row) => row.id)).toEqual([`reminder:${uuid(2)}`]);
+  expect(result.checklist.map((row) => row.id)).toEqual([`task:${uuid(1)}`]);
+  expect(result.verdict.count).toBe(2);
 });

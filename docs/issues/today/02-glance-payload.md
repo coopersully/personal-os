@@ -12,7 +12,10 @@ A versioned `TodayGlance` domain type (`packages/domain/src/today-glance.ts`). `
 
 - the verdict;
 - up to 5 needs-you items in fixed order: overdue, timed today, due today;
-- up to 3 checklist items;
+- up to 3 open checklist items. The expanded screen requests `?includeDone=true` to add
+  `doneToday` for the planning day. Both Tasks and Reminders grants are required. Other callers
+  keep the compact version 1 shape. An optional `late` flag marks a missed deadline on a row
+  outside Needs you;
 - the next event with a leave-by time;
 - the money line;
 - the handled count;
@@ -90,7 +93,9 @@ A versioned `TodayGlance` domain type (`packages/domain/src/today-glance.ts`). `
 - Decision rows cover schedule proposals only. Mail, Finance and rule decisions need a server-side
   decision queue.
 - Finance reviews add no rows yet.
-- The checklist uses `todayChecklistSeam` until the Tasks daily checklist (NOH-186, #470) lands.
+- [Daily checklist](../pr-470-daily-checklist.md) uses one Tasks workspace snapshot. Count
+  outstanding reservations once, including carryover, even when they have no deadline. If more
+  than 2,000 records match, report failed Tasks coverage instead of returning partial results.
 - `handledCount` counts Mail only: rule-filed mail and agent archives, snoozes and drafts.
 - Done at the main catch-up: Today reads Mail through Mail's `glance()`. The Today-side
   `needsReplyThreads` and `needReplyRule` are gone; Mail's `ruleViews` is the one rule owner, and

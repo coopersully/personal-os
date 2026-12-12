@@ -151,8 +151,13 @@ vi.mock("react-native", () => {
     );
   };
   return {
+    AccessibilityInfo: {
+      isReduceMotionEnabled: async () => false,
+      addEventListener: () => ({ remove: () => {} }),
+    },
     Animated: {
       Value: class {
+        setValue() {}
         interpolate() {
           return 0;
         }

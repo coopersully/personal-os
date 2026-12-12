@@ -83,11 +83,24 @@ describe.sequential("schema baseline migration", () => {
       await expect(
         client.pool.query(insert, [owners[0], randomUUID(), null]),
       ).rejects.toMatchObject({ code: "23514", constraint: "task_suggestions_source_check" });
+
+      const staleId = randomUUID();
+      await client.pool.query(
+        "INSERT INTO task_suggestions(user_id,id,kind,suggestion) VALUES($1,$2,'stale','{}')",
+        [owners[0], staleId],
+      );
+      await migrateDatabase(client.db, current);
+      expect((await client.pool.query(ledger)).rows).toEqual(after);
+      const stale = await client.pool.query(
+        "SELECT user_id, kind FROM task_suggestions WHERE id = $1",
+        [staleId],
+      );
+      expect(stale.rows).toEqual([{ user_id: owners[0], kind: "stale" }]);
     } finally {
       await client.close();
       await rm(folder, { recursive: true, force: true });
     }
-  });
+  }, 30000);
 
   it("initializes the application schema exactly once on concurrent starts", async () => {
     const client = await newDatabase("baseline_fresh");

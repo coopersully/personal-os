@@ -26,6 +26,7 @@ import {
 } from "../../components/workspace-header-inset";
 import { radius, spacing, useTheme, workspaceColor } from "../../theme";
 import { useAuth } from "../auth/context";
+import { CompletionRow, DailyChecklist } from "./daily-checklist";
 import {
   distinctChecklist,
   glanceClock,
@@ -163,30 +164,42 @@ function NeedsYou({ glance, data }: { glance: TodayGlance; data: Data }) {
     .filter((item) => item.kind !== "decision")
     .slice(0, TODAY_GLANCE_NEEDS_YOU_LIMIT);
   if (!rows.length) return null;
-  const more = glance.verdict.count - glance.needsYou.length;
+  const more =
+    glance.verdict.count -
+    glance.needsYou.length -
+    distinctChecklist(glance).filter((row) => !row.done).length;
   return (
     <Section title="Needs you">
-      {rows.map((item) => (
-        <Row
-          key={item.id}
-          icon={workspaceIcon[item.workspace]}
-          color={workspaceColor(t, item.workspace)}
-          title={item.title}
-          context={item.context}
-          reason={glance.agentConnected ? item.reason : null}
-          onPress={() => openGlancePath(item.path)}
-          check={
-            item.action === "complete" ? (
-              <CheckButton
-                label={`Complete ${item.title}`}
-                checked={false}
-                disabled={data.pending}
-                onPress={() => void data.complete(item)}
-              />
-            ) : undefined
-          }
-        />
-      ))}
+      {rows.map((item) => {
+        const row = (check?: () => void) => (
+          <Row
+            key={item.id}
+            icon={workspaceIcon[item.workspace]}
+            color={workspaceColor(t, item.workspace)}
+            title={item.title}
+            context={item.context}
+            reason={glance.agentConnected ? item.reason : null}
+            onPress={() => openGlancePath(item.path)}
+            check={
+              check ? (
+                <CheckButton
+                  label={`Complete ${item.title}`}
+                  checked={false}
+                  disabled={data.pending}
+                  onPress={check}
+                />
+              ) : undefined
+            }
+          />
+        );
+        return item.action === "complete" ? (
+          <CompletionRow key={item.id} complete={() => data.complete(item)}>
+            {row}
+          </CompletionRow>
+        ) : (
+          row()
+        );
+      })}
       {more > 0 && (
         <Text style={{ color: t.secondary, fontSize: 13, padding: spacing.md, paddingTop: 0 }}>
           {more} more in your workspaces
@@ -238,26 +251,49 @@ function DecisionStack({ glance, data }: { glance: TodayGlance; data: Data }) {
 /** The Tasks daily checklist, minus any record already shown under Needs you. */
 function Checklist({ items, data }: { items: TodayGlanceChecklistItem[]; data: Data }) {
   const t = useTheme();
-  if (!items.length) return null;
+  const open = items.filter((item) => !item.done).slice(0, TODAY_GLANCE_CHECKLIST_LIMIT);
+  const done = items.filter((item) => item.done);
+  for (const item of data.doneToday ?? []) {
+    if (
+      !items.some((row) => row.recordId === item.recordId) &&
+      !data.glance?.needsYou.some((row) => row.recordId === item.recordId)
+    )
+      done.push(item);
+  }
+  if (!open.length && !done.length) return null;
+  const covered = data.glance?.sources.some(
+    (source) => source.workspace === "tasks" && source.coverage === "covered",
+  );
   return (
     <Section title="Daily checklist">
-      {items.slice(0, TODAY_GLANCE_CHECKLIST_LIMIT).map((item) => (
-        <Row
-          key={item.id}
-          icon={item.kind === "reminder" ? "notification" : "tasks"}
-          color={workspaceColor(t, "tasks")}
-          title={item.title}
-          onPress={() => openGlancePath(item.path)}
-          check={
-            <CheckButton
-              label={`${item.done ? "Reopen" : "Complete"} ${item.title}`}
-              checked={item.done}
-              disabled={data.pending}
-              onPress={() => void data.toggleChecklist(item)}
-            />
-          }
-        />
-      ))}
+      <DailyChecklist
+        open={open}
+        done={done}
+        cleared={
+          !!covered &&
+          !data.staleGlance &&
+          !data.glance?.needsYou.some((row) => row.action === "complete")
+        }
+        complete={data.toggleChecklist}
+        renderRow={(item, check) => (
+          <Row
+            key={item.id}
+            icon={item.kind === "reminder" ? "notification" : "tasks"}
+            color={workspaceColor(t, "tasks")}
+            title={item.title}
+            context={item.late ? "Late" : null}
+            onPress={() => openGlancePath(item.path)}
+            check={
+              <CheckButton
+                label={`${item.done ? "Reopen" : "Complete"} ${item.title}`}
+                checked={item.done}
+                disabled={data.pending}
+                onPress={check}
+              />
+            }
+          />
+        )}
+      />
     </Section>
   );
 }
@@ -389,11 +425,14 @@ export default function TodayHome() {
         />
       </Screen>
     );
-  const verdict = glance
-    ? todayGlanceVerdictLine(glance.verdict, glance.timeZone, new Date())
-    : data.loadFailed
-      ? "Today couldn’t load"
-      : "Checking your day…";
+  const verdict =
+    glance && data.staleGlance && glance.verdict.kind === "clear"
+      ? "Today needs a refresh"
+      : glance
+        ? todayGlanceVerdictLine(glance.verdict, glance.timeZone, new Date())
+        : data.loadFailed
+          ? "Today couldn’t load"
+          : "Checking your day…";
   return (
     <Screen
       chrome

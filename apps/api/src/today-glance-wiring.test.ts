@@ -62,8 +62,7 @@ function dependencies(
       listSetupContext: vi.fn(async () => ({ accounts: [] })),
     } as never,
     now: () => current,
-    reminders: { list: vi.fn(async () => ({ items: [], nextCursor: null })) } as never,
-    tasks: { list: vi.fn(async () => ({ items: [], nextCursor: null })) } as never,
+    taskWorkspace: { dailyChecklist: vi.fn(async () => []) },
     ...overrides,
   };
 }

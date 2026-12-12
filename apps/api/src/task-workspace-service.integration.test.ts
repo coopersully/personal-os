@@ -8,7 +8,12 @@ import {
   taskProjects,
   users,
 } from "@personal-os/database";
-import { type AccessScope, taskWorkspaceQuerySchema } from "@personal-os/domain";
+import {
+  type AccessScope,
+  localDayRange,
+  taskListQuerySchema,
+  taskWorkspaceQuerySchema,
+} from "@personal-os/domain";
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import { eq } from "drizzle-orm";
 import { Hono } from "hono";
@@ -213,6 +218,69 @@ describe.sequential("shared task workspace PostgreSQL projection", () => {
     ]);
   });
 
+  it.each([
+    ["2026-03-08T15:00:00Z", "2026-03-08T05:00:00Z", "2026-03-09T04:00:00Z"],
+    ["2026-11-01T15:00:00Z", "2026-11-01T04:00:00Z", "2026-11-02T05:00:00Z"],
+  ])("keeps both boundaries of the planning day %s and all 51 completions", async (now, start, end) => {
+    const day = localDayRange(new Date(now), "America/New_York");
+    const before = new Date(Date.parse(start) - 1);
+    await insert("Carry", { kind: "task", scheduledAt: before });
+    await insert("Archived", { kind: "task", scheduledAt: before, taskListId: archivedListId });
+    await insert("Deleted", { kind: "task", scheduledAt: before, deletedAt: before });
+    await insert("Later", { kind: "task", scheduledAt: new Date(end) });
+    await insert("Yesterday", { completedAt: before });
+    await insert("Tomorrow", { completedAt: new Date(end) });
+    await database.db.insert(reminders).values(
+      Array.from({ length: 51 }, (_, i) => ({
+        title: `Done ${i}`,
+        userId,
+        completedAt: i === 0 ? new Date(start) : new Date(Date.parse(end) - i),
+      })),
+    );
+    const rows = await service.dailyChecklist(userId, day, true);
+    expect(rows.filter((row) => row.done)).toHaveLength(51);
+    expect(rows.filter((row) => row.done).every((row) => row.title.startsWith("Done "))).toBe(true);
+    expect(rows.filter((row) => !row.done)).toMatchObject([
+      { title: "Carry", scheduledAt: before.toISOString() },
+    ]);
+    expect(await service.dailyChecklist(userId, day, false)).toMatchObject([{ title: "Carry" }]);
+  });
+
+  it("paginates the task-only views without reusing stale reservation dates", async () => {
+    const tasks = createTaskService({
+      db: database.db,
+      now: () => instant,
+      movePreviewSecret: "test",
+    });
+    const past = new Date("2026-09-01T12:00:00Z");
+    await insert("Carry", { kind: "task", scheduledAt: past });
+    await insert("Later due", {
+      kind: "task",
+      scheduledAt: past,
+      dueAt: new Date("2026-09-05T12:00:00Z"),
+    });
+    await insert("Tonight", { kind: "task", scheduledAt: new Date("2026-09-03T03:00:00Z") });
+    await insert("Earlier due", { kind: "task", dueAt: new Date("2026-09-04T12:00:00Z") });
+    await insert("Last due", { kind: "task", dueAt: new Date("2026-09-06T12:00:00Z") });
+    async function titles(view: "today" | "upcoming") {
+      const names: string[] = [];
+      let cursor: string | undefined;
+      for (let page = 0; page < 5; page++) {
+        const result = await tasks.list(
+          userId,
+          taskListQuerySchema.parse({ view, limit: 1, cursor }),
+        );
+        names.push(...result.items.map((row) => row.title));
+        if (!result.nextCursor) break;
+        cursor = result.nextCursor;
+      }
+      return names;
+    }
+    const today = await titles("today");
+    expect(today.slice(0, 2).sort()).toEqual(["Carry", "Later due"]);
+    expect(today.slice(2)).toEqual(["Tonight"]);
+    expect(await titles("upcoming")).toEqual(["Earlier due", "Later due", "Last due"]);
+  });
   it("paginates mixed Today default results in overdue, reserved, then due-today tiers", async () => {
     await insert("Overdue reminder", { dueAt: new Date("2026-09-01T10:00:00-04:00") });
     await insert("Overdue task with reservation", {

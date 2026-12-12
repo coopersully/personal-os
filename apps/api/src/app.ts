@@ -1776,8 +1776,7 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
       log: dependencies.log,
       mail,
       now,
-      reminders,
-      tasks,
+      taskWorkspace,
     }),
   });
   registerWorkspaceSearchRoutes({

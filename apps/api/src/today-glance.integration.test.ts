@@ -8,6 +8,7 @@ import {
   mailMessages,
   mailThreads,
   migrateDatabase,
+  reminders,
 } from "@personal-os/database";
 import { type TodayGlance, upsertManagedMailDecisionSchema } from "@personal-os/domain";
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
@@ -136,6 +137,28 @@ describe.sequential("Today glance", () => {
     Object.fromEntries(glance.sources.map((source) => [source.workspace, source.coverage]));
 
   describe("GET /v1/today/glance", () => {
+    it("includes done records only on request with both grants for this owner", async () => {
+      const owner = await register("checklist");
+      const other = await register("other-checklist");
+      await client.db
+        .insert(reminders)
+        .values(
+          [owner, other].map(({ userId }) => ({ userId, title: userId, completedAt: current })),
+        );
+      const read = async (headers: Record<string, string>) => {
+        const response = await app.request("/v1/today/glance?includeDone=true", { headers });
+        expect(response.status).toBe(200);
+        return ((await response.json()) as { glance: TodayGlance }).glance;
+      };
+      expect((await readGlance(owner.session)).body.glance.doneToday).toBeUndefined();
+      expect((await read(owner.session)).doneToday).toMatchObject([
+        { title: owner.userId, done: true },
+      ]);
+      expect(
+        (await read(await owner.token(["today:read", "reminders:read"]))).doneToday,
+      ).toBeUndefined();
+    });
+
     it("requires today:read", async () => {
       const owner = await register("scope-owner");
       const response = await readGlance(await owner.token(["tasks:read", "reminders:read"]));

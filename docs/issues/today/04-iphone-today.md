@@ -11,7 +11,10 @@ iPhone Today reads only the glance. It shows, in order:
 - the verdict line;
 - needs you (up to 5 rows, tasks and reminders checkable in place with Undo);
 - the daily checklist (up to 3 items, checkable in place). A record already in needs you is left
-  out of the checklist on the client too, so it never shows twice;
+  out of the checklist on the client too, so it never shows twice. The expanded glance includes
+  the planning day's completions under a collapsed Done today control. The list stays hidden on
+  an empty day. Only fresh, covered Tasks data with completions and no remaining work earns
+  “Nothing left for today.” Both sections use the same check feedback and respect reduced motion;
 - the next event with "Leave by …" or "Starts …";
 - the money line and the handled count;
 - a coverage footer: "Checked 6:10", "Not connected · Add Mail", "Couldn't check · Retry", and
@@ -76,7 +79,6 @@ streak. There is no faithful inverse, so Skip shows one Sonner result without Un
 
 - Ritual pre-fill with an agent has no API.
 - Handled for you is a count only.
-- The checklist follows the glance seam until the Tasks daily checklist lands.
 - The ritual card should call `syncRitualLiveActivity` from #518 once both have landed.
 - Skip Undo needs an un-skip ritual action in the API (restore the occurrence to pending and its
   streak).

@@ -1,6 +1,6 @@
 ---
 name: pr-shepherd
-description: Runs one bounded maintenance pass on a single nohmi PR. It collects CI, base, feedback and Linear state, then takes at most one action. Use when babysitting, shepherding or checking a specific PR's merge readiness.
+description: Runs one bounded maintenance pass on a single nohmi PR. It checks CI, base, feedback and task links, then takes at most one action. Use when babysitting, shepherding or checking a specific PR's merge readiness.
 ---
 
 # PR Shepherd
@@ -17,7 +17,7 @@ polls indefinitely, or schedules itself.
 - Treat workflows, manifests, lockfiles, agent instructions, skills, security configuration, and
   migrations as protected surfaces requiring human direction before an unattended push.
 - Stop when the work requires broader product behavior, reviewer-intent override, or unrelated code.
-- Read `docs/engineering/pr-rubric.md`, `../linear-context/SKILL.md`, and
+- Read `AGENTS.md`, `docs/engineering/pr-rubric.md`, `../linear-context/SKILL.md`, and
   `../linear-work-sync/SKILL.md` before tracker judgment or mutation.
 
 ## Collect and plan

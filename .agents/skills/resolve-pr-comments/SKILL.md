@@ -23,7 +23,7 @@ override or scope expansion. Thread resolution after a verified pushed fix needs
 
 1. Run `gh pr view --json number,url,headRefName,baseRefName,title,author`.
 2. Stop if the current branch has no open PR.
-3. Read `docs/engineering/pr-rubric.md`, `docs/engineering/work-context.md`,
+3. Read `AGENTS.md`, `docs/engineering/pr-rubric.md`, `docs/engineering/work-context.md`,
    `../linear-context/SKILL.md`, the applicable repo-local skills, and current docs named by or
    relevant to the feedback.
 

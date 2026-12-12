@@ -1,6 +1,6 @@
 ---
 name: create-pr
-description: Opens or materially refines one nohmi pull request so the diff, docs, PR body Work map and Nohmi Linear issues agree. Use when publishing a branch as a PR or rewriting an existing PR's title, body or scope. Never merges; delivery belongs to handoff.
+description: Opens or materially refines one nohmi pull request so the diff, docs, Work map and task records agree. Use when publishing a branch as a PR or rewriting an existing PR's title, body or scope. Never merges. Delivery belongs to handoff.
 ---
 
 # Create a nohmi Pull Request

@@ -13,7 +13,7 @@ diffs or mutate GitHub.
 1. Resolve the repository and list every open PR, including drafts and Dependabot.
 2. Gather compact metadata first: number, title, URL, author, draft, base/head, timestamps,
    mergeability, review decision, labels, and check rollup.
-3. Read `docs/engineering/pr-rubric.md`, and `../linear-context/SKILL.md`. For every
+3. Read `AGENTS.md`, `docs/engineering/pr-rubric.md`, and `../linear-context/SKILL.md`. For every
    human-authored PR, validate the Nohmi Project and direct issue links in its Work map against the
    issues' structured PR backlinks and live statuses.
 4. For non-draft human-authored PRs, gather unresolved review threads and the latest human review,

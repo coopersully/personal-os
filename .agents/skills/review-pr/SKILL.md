@@ -17,7 +17,7 @@ to ordinary reviews too; do not claim AC-03 from author self-review or a bot alo
 1. Resolve the PR and fetch live metadata, files, commits, issue relationships, checks, reviews, and
    review threads through the GitHub app or `gh`.
 2. Read the full patch and surrounding code for every possible finding.
-3. Read `docs/engineering/pr-rubric.md`, `docs/engineering/work-context.md`,
+3. Read `AGENTS.md`, `docs/engineering/pr-rubric.md`, `docs/engineering/work-context.md`,
    `../linear-context/SKILL.md`, `../personal-os-knowledge-base/SKILL.md`, the current docs it routes to,
    and applicable implementation/testing skills.
 4. Build a concise context: intent, linked Nohmi issue acceptance/status, Work map and reciprocal

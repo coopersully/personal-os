@@ -1,14 +1,19 @@
 ---
 name: linear-views
-description: Shows read-only Nohmi Linear tables with status counts and PR links. Use for open defects or bug triage, my tasks or assigned backlog, and active sprint or cycle progress, including status-filtered requests.
+description: Shows read-only Nohmi Linear tables with status counts and PR links. Use only for explicit Linear requests about bugs, my tasks, assigned backlog or current sprint and cycle progress, or a direct linear-views invocation.
 argument-hint: "(bugs | mine | cycle) [status]"
 ---
 
 # Nohmi Linear views
 
-Choose `bugs`, `mine` or `cycle` from `$ARGUMENTS` or the request. Ask which view if unclear.
-Keep these views read-only. Route explicit issue changes to `linear-work-sync` and multi-issue
-hygiene audits to `linear-janitor`.
+Use this view only when the user requests Linear or invokes `linear-views` directly.
+Generic requests for tasks, bugs or progress stay with the requested source or repository
+checklist. A Linear link in a checklist is not permission to query or sync it.
+
+Choose `bugs`, `mine` or `cycle` from `$ARGUMENTS` or the request. Ask which view if unclear
+before any lookup. Keep views read-only. Only an explicit Linear sync request belongs to
+`linear-work-sync`. Use `linear-janitor` for a requested Linear hygiene sweep across efforts.
+Several PR links on one issue are valid and do not trigger either workflow.
 
 Follow [linear-context](../linear-context/SKILL.md) and its workspace conventions. Verify the
 nohmi workspace, NOH team and unique live Nohmi Project before reading issues. Stop on missing

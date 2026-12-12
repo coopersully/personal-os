@@ -1,6 +1,6 @@
 ---
 name: linear-context
-description: Holds the Nohmi Linear workspace conventions, routing rules and audit requirements that every Linear read or write from this repository follows. Use before any Nohmi Linear issue, project, status, label, cycle or PR-link operation.
+description: Explains Nohmi Linear workspace conventions and routing. Use for explicitly requested Linear operations involving issues, projects, statuses, labels, cycles or PR links.
 ---
 
 # Nohmi Linear Context

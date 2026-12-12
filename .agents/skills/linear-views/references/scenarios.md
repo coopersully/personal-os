@@ -14,7 +14,8 @@ In Progress is started. The only type labels here are Bug and Feature.
 | 2 | F. Foreign defect | A | Done | Bug | 99 | none |
 
 Repeat A on page two with the same ID. Give D urgent priority and A no priority.
-E has no defect evidence. Compare the following expected results with the skill's output.
+E has no defect evidence. For the following view examples assume an explicit `linear-views`
+invocation. Compare the results with the expected output.
 
 - “Triage open bugs” returns D then A. Mark A as fallback and show both structured links.
   “bugs Done” returns C alone. B has an explicit non-bug type.
@@ -27,5 +28,13 @@ E has no defect evidence. Compare the following expected results with the skill'
   cycle yields 0/0 and N/A. No active cycle stops with the prescribed message.
 - Fail the second page. Expect an incomplete result without totals. Remove the unique project
   match or provide two matches. Expect no issue query. Never display F.
-- A bare invocation asks which view. An explicit request to update one issue routes to
-  `linear-work-sync`. A sweep of stale Nohmi issue links routes to `linear-janitor`.
+- A bare invocation asks which view before any lookup. A's two PR links must never trigger a
+  repair, split the issue or increase the count.
+
+## Routing without an active view
+
+- “Show my tasks” and “Triage the open bugs in this checklist” use repository records without
+  accessing Linear, even if the checklist contains a historical Linear link.
+- “Show my Linear tasks” selects `mine` without authorizing writes. “Sync these two related PRs
+  to Linear” selects `linear-work-sync` for a single effort. Separate ownership or independent
+  acceptance can justify a split. A requested Linear hygiene sweep selects `linear-janitor`.

@@ -18,7 +18,7 @@ Treat base synchronization as engineering work, not a mechanical Git operation.
 
 ## Workflow
 
-1. Read `docs/engineering/pr-rubric.md`, `docs/engineering/work-context.md`,
+1. Read `AGENTS.md`, `docs/engineering/pr-rubric.md`, `docs/engineering/work-context.md`,
    `../linear-context/SKILL.md`, and `../linear-work-sync/SKILL.md` for a published PR.
 2. Run `git status -sb`; resolve branch, upstream, PR URL, base, draft state, and head SHA.
 3. Fetch the base. Inspect incoming commits, paths, and diff before integration.

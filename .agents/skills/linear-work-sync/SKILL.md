@@ -1,6 +1,6 @@
 ---
 name: linear-work-sync
-description: Creates or updates Nohmi Linear issues from concrete work (task, branch, PR or change list) and adds structured PR backlinks in one audited pass. Use when tracking work in Linear, syncing a PR to its issues, or repairing a Work map/backlink mismatch for one piece of work.
+description: Syncs one Nohmi effort and its related PRs to Linear. Use only when asked to sync to Linear or repair Linear backlinks. Group related work under one issue unless ownership or acceptance is independent.
 ---
 
 # Nohmi Linear Work Sync

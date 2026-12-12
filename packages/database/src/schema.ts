@@ -6183,13 +6183,39 @@ export const ritualDefinitions = pgTable(
     userId: uuid("user_id")
       .notNull()
       .references(() => users.id, { onDelete: "cascade" }),
-    kind: text("kind").notNull(),
+    /** Today or the workspace that shows the ritual and pre-fills it. */
+    owner: text("owner").notNull().default("today"),
+    /** Built-in identity (one per account), or null for a ritual the person made. */
+    template: text("template"),
+    trigger: text("trigger").notNull().default("schedule"),
+    eventKind: text("event_kind"),
+    /** `next_ritual`, `end_of_day` or an HH:MM wall time. */
+    windowEnds: text("window_ends").notNull().default("next_ritual"),
+    notify: boolean("notify").notNull().default(true),
+    liveActivity: boolean("live_activity").notNull().default(false),
     data: jsonb("data").$type<import("@personal-os/domain").RitualDefinition>().notNull(),
   },
   (t) => [
-    uniqueIndex("ritual_definition_owner_kind").on(t.userId, t.kind),
+    uniqueIndex("ritual_definition_owner_template")
+      .on(t.userId, t.template)
+      .where(sql`${t.template} is not null`),
     uniqueIndex("ritual_definition_owner_id").on(t.userId, t.id),
-    check("ritual_kind", sql`${t.kind} in ('morning','night')`),
+    check(
+      "ritual_definition_owner",
+      sql`${t.owner} in ('today','tasks','calendar','finances','mail')`,
+    ),
+    check(
+      "ritual_definition_template",
+      sql`${t.template} is null or ${t.template} in ('morning','evening','sunday_plan','payday')`,
+    ),
+    check(
+      "ritual_definition_trigger",
+      sql`(${t.trigger} = 'schedule' and ${t.eventKind} is null) or (${t.trigger} = 'event' and ${t.eventKind} in ('paycheck_received'))`,
+    ),
+    check(
+      "ritual_definition_window_ends",
+      sql`${t.windowEnds} in ('next_ritual','end_of_day') or ${t.windowEnds} ~ '^([01][0-9]|2[0-3]):[0-5][0-9]$'`,
+    ),
   ],
 );
 export const ritualOccurrences = pgTable(

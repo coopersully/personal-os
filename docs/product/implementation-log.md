@@ -1,5 +1,71 @@
 # nohmi — Implementation Log
 
+## 2026-12-11 — Ritual Show and Decide steps (NOH-59)
+
+Steps 4 and 5 of the [rituals spec](../design/redesigns/rituals/spec.md) build order, first slice.
+A ritual step is now Ask (a question, as before), Show or Decide. A missing type is Ask, so stored
+rituals need no migration.
+
+- **Show** is a live, read-only view of one source, always answered. Sources: "Today at a glance"
+  (`today.glance`, from `GET /v1/today/glance`) and "Left to spend and the next bill"
+  (`finances.left_to_spend`, from `GET /v1/finances/glance`). The API refuses an answer to a Show
+  step.
+- **Decide** lists what waits on you in one source, each row opening the real record, and is done
+  when you tap Done deciding. Sources: "What needs you today" (`today.needs_you`) and "Open Finance
+  questions" (`finances.open_questions`). Answering the cards themselves still happens where they
+  live; the shared decision card inside the ritual comes with the shared card work.
+- Show and Decide steps are stored as checkbox steps with a `type` and `source`, so the Mac's
+  offline queue keeps working; the Mac counts a Show step as answered.
+- `ritualSourceView` in the domain package turns each published answer into the step's lines, so
+  web, iPhone and the Mac show the same thing. The web Today card, the Mac's Today card and the
+  iPhone ritual sheet read live data; the Mac's opt-in floating window points to nohmi instead.
+- Web and iPhone editors offer Ask, Show or Decide per step, with the source to show or decide on.
+- Not in this slice: Tasks and Calendar sources (they follow the stacked-draft rule), moving the
+  Sunday plan and payday onto rituals, and the payday event trigger they need.
+## 2026-12-11 — Ritual Live Activity on iPhone (NOH-59, NOH-271)
+
+A due ritual can show as a Live Activity on the Lock Screen and in the Dynamic Island: "Morning
+check-in · ready · 3 steps", and "Whenever you're ready." once its window passes. It shows only when
+the ritual's Live Activity setting is on (by default for the morning, evening, Sunday plan and
+payday templates). The Today ritual card starts it, keeps its step count current and ends it when
+the ritual is done, skipped or over. A tap opens `personal-os://today?ritual=due`. There is no
+countdown, streak or missed-day wording. The activity lives in the shared widget target; the local
+Expo module `modules/ritual-activity` talks to ActivityKit, and the app declares
+`NSSupportsLiveActivities`. This replaces draft #518, rebuilt on main without its #517 base.
+
+- Verified by Swift tests for the attributes' encoding and wording (Mac package), an iOS 17
+  simulator type-check of the widget target, and mobile tests for the bridge and the card wiring.
+  Not run on a simulator or device.
+
+## 2026-12-11 — Rituals become general definitions (NOH-59)
+
+[NOH-59](https://linear.app/nohmi/issue/NOH-59) step 1 of the [rituals spec](../design/redesigns/rituals/spec.md)
+build order. This is a hard cutover: the API, web, iPhone and Mac clients change together and an
+older installed client cannot read the new shape.
+
+- **Definitions:** a ritual has an owner workspace (Today, Tasks, Calendar, Finances or Mail), an
+  optional template (morning, evening, Sunday plan, payday), a schedule or event trigger, when its
+  window ends, and notification and Live Activity switches (Live Activity on by default for the
+  four templates). The one-morning/one-night limit and the `kind` column are gone; at most one
+  definition per template, up to ten enabled, and no two scheduled rituals at the same minute.
+  Rituals are saved at `PUT /v1/rituals/:id` and their data deleted at
+  `DELETE /v1/rituals/:id/data`; history filters by `ritualId`.
+- **Migration 0186:** renames stored `night` to `evening` with no alias, rewrites the definition,
+  revision and occurrence JSON, and drops `snoozedUntil` from stored occurrences.
+- **Steps:** up to 20; from the eighth step the editor shows a quiet note that long rituals take
+  more than two minutes. A ritual finishes on its own when every step, optional ones included, has
+  a submitted answer. Done stays available with a "remind me later" choice when only optional steps
+  are left.
+- **Snooze** is removed from the domain, the API and the Mac offline queue. **Skip** is one tap
+  with a ten-second Sonner Undo (`undo_skip`, recorded as `skip_undone`) while the window is open;
+  an offline skip on the Mac has no Undo.
+- **Sky:** the web ritual sky uses the iPhone sky presentation (gradient and haze from the shared
+  `ritualSkyPresentation`); the canvas clouds and atmosphere layers are removed.
+
+- Verified with domain, API integration (including a migration test from the old shape), web,
+  iPhone, Rust and Swift ritual tests. Not verified against production data or on an installed
+  iPhone build.
+
 ## 2026-12-10 — Friends and shared projects in Tasks
 
 A Project can be shared with up to 8 people ([spec](../specs/friends-and-shared-projects.md),
@@ -33,6 +99,37 @@ rectangular Lock Screen widget says "may be outdated" on a cached answer. The sh
 registers Mail's and Calendar's widgets together, and the app has four App Shortcuts of its ten.
 Verified by an iPhone simulator build of the widget extension; not yet seen on a device, and no
 Siri phrase has been spoken. Open follow-ups are in `calendar-widgets-siri-tracking.md`.
+
+## 2026-12-07 — Due rituals become a Today card on web and opt-in on macOS (NOH-59, PR #509, merged December 11)
+
+[NOH-59](https://linear.app/nohmi/issue/NOH-59) replaces the ritual takeover in the browser and the
+macOS app. A due ritual never opens by itself and never covers the screen. The December 8 ritual
+decisions ([spec](../design/redesigns/rituals/spec.md)) adjusted the first draft:
+
+- **Web:** nothing floats. A due ritual is a card at the top of Today (`DueRitualCard`, which Today
+  renders); Open shows the steps in place inside the card and Close returns to it. The floating
+  card, its eight anchors and the full-viewport dashboard are gone, and other pages show no ritual.
+- **macOS:** the small floating card in the lower-right corner of the primary display (no backdrop,
+  no focus stealing, grows into the checklist when opened) is now the desktop setting "Show due
+  rituals on the desktop", off by default and saved with the other desktop settings. It replaces
+  the old per-account Enable/Pause control for automatic rituals, so anyone who had chosen Enable
+  there is reset to off until they turn the new setting on. A ritual the person opens from quick
+  access starts as the checklist, and minimizing it while the setting is off closes it rather than
+  leaving a floating card. The unused decorative sky-frame bridge is removed. The menu bar dot and
+  "Morning check-in" row belong to the Today menu in #513 and are not in this change.
+- **Skip** is one tap with no dialog. One Sonner toast goes from loading to the same result on the
+  card and in the steps (the queued copy when it waits to sync on the Mac). The ritual API has no
+  un-skip, so there is no Undo. After the card's own skip or completion, focus moves to the Today
+  content.
+- **Streak** stays as a quiet number with no warnings; the seven-day strip and the "7 days" badge
+  in ritual settings are removed. Snooze, the
+  30-second skip hold and the 72-hour snooze/skip counts are gone from both screens. Server ritual
+  actions are unchanged.
+
+- Verified with web unit tests, native Swift ritual tests, the desktop shell's Rust ritual tests and
+  the rituals Playwright spec (desktop and mobile Chromium), which ran against the adjusted card.
+  Not verified on a Mac running the installed app, on multiple displays or Spaces, or with
+  VoiceOver.
 
 ## 2026-12-07 — Today glance: server endpoint and MCP tool
 

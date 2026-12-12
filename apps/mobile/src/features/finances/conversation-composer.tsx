@@ -1,4 +1,4 @@
-import { useQueryClient } from "@tanstack/react-query";
+import { skipToken, useQuery, useQueryClient } from "@tanstack/react-query";
 import { randomUUID } from "expo-crypto";
 import { router, useLocalSearchParams } from "expo-router";
 import { useEffect, useRef, useState } from "react";
@@ -6,6 +6,7 @@ import { ActivityIndicator, Pressable, Text, TextInput, View } from "react-nativ
 import { toast } from "sonner-native";
 import { Icon } from "../../components/icons";
 import { radius, spacing, useTheme, workspaceColor } from "../../theme";
+import { useAuth } from "../auth/context";
 import { categoryIcon } from "./category-presentation";
 import { useFinance, useFinanceRead } from "./data";
 import { financeLabel, recordAmount } from "./presentation";
@@ -32,9 +33,66 @@ export function ConversationComposer() {
     api.getFinanceConversationReadiness(),
   );
   const t = useTheme();
-  const [text, setText] = useState("");
+  const { session } = useAuth();
+  const epoch = session.epoch();
+  // The authenticated QueryClient is cleared on sign-out. Do not put a message in storage.
+  const draftKey = ["finance-message-draft", owner, epoch];
+  type Draft = { text: string; keys: Record<string, string> };
+  const local = useQuery<Draft>({
+    queryKey: draftKey,
+    queryFn: skipToken,
+    enabled: false,
+    gcTime: Infinity,
+    initialData: () => ({ text: "", keys: {} }),
+  });
+  // Keep the controlled input synchronous with keystrokes. Query observers publish in batches.
+  const [text, setValue] = useState(local.data?.text ?? "");
+  const setText = (value: string) => {
+    setValue(value);
+    client.setQueryData<Draft>(draftKey, (old) => (old ? { ...old, text: value } : undefined));
+  };
+  useEffect(() => {
+    if (local.data?.text === "") setValue("");
+  }, [local.data?.text]);
+  const identity = JSON.stringify([text.trim(), transactionId]);
+  const retryKey = client.getQueryData<Draft>(draftKey)?.keys[identity];
   const [pending, setPending] = useState(false);
-  const attempt = useRef<{ text: string; key: string; transactionId?: string } | null>(null);
+  const settle = (key: string) => {
+    if (session.epoch() !== epoch) return;
+    client.setQueryData<Draft>(draftKey, (old) => {
+      if (!old || old.keys[identity] !== key) return old;
+      const keys = { ...old.keys };
+      delete keys[identity];
+      return { keys, text: old.text === text ? "" : old.text };
+    });
+    void client.invalidateQueries({ queryKey: ["finances", owner, "conversation"] });
+  };
+  // A lost response can be recovered even after fifty newer messages. A miss or
+  // failed read never authorizes creating a second key for the same draft.
+  useQuery({
+    queryKey: [...draftKey, "receipt", retryKey],
+    enabled: !!retryKey && !pending,
+    queryFn: async () => {
+      if (!retryKey) return false;
+      const message = await api.getFinanceConversationReceipt(retryKey);
+      const ref = message?.recordRefs[0];
+      if (
+        !message ||
+        message.text !== text.trim() ||
+        message.caseId !== null ||
+        (transactionId
+          ? message.recordRefs.length !== 1 ||
+            ref?.kind !== "transaction" ||
+            ref.id !== transactionId
+          : message.recordRefs.length > 0)
+      )
+        return false;
+      settle(retryKey);
+      return true;
+    },
+    retry: false,
+    staleTime: 0,
+  });
   const busy = useRef(false);
   const active = useRef(owner);
   useEffect(() => {
@@ -53,13 +111,10 @@ export function ConversationComposer() {
       attachmentBlocked
     )
       return;
-    if (
-      !attempt.current ||
-      attempt.current.text !== text.trim() ||
-      attempt.current.transactionId !== transactionId
-    )
-      attempt.current = { text: text.trim(), key: randomUUID(), transactionId };
-    const current = attempt.current;
+    const current = { key: retryKey ?? randomUUID(), text: text.trim(), transactionId };
+    client.setQueryData<Draft>(draftKey, (old) =>
+      old ? { ...old, keys: { ...old.keys, [identity]: current.key } } : undefined,
+    );
     busy.current = true;
     setPending(true);
     const id = toast.loading("Sending message…");
@@ -72,15 +127,14 @@ export function ConversationComposer() {
           ? [{ kind: "transaction", id: current.transactionId }]
           : [],
       });
-      if (active.current !== owner) {
+      settle(current.key);
+      if (active.current !== owner || session.epoch() !== epoch) {
         toast.dismiss(id);
         return;
       }
-      setText("");
+      setValue("");
       if (current.transactionId) removeAttachment();
-      attempt.current = null;
       toast.success("Message sent", { id });
-      void client.invalidateQueries({ queryKey: ["finances", owner, "conversation"] });
     } catch {
       if (active.current === owner)
         toast.error("Couldn’t confirm delivery. Your draft is saved here; try sending again.", {

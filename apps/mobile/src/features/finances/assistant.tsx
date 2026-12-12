@@ -16,16 +16,26 @@ import { Card, Copy, FinanceRow, FinanceScreen, ReadState, Section, Segments } f
 
 function Activity({ onConversation }: { onConversation: () => void }) {
   const { api, owner } = useFinance();
+  const [deliveries, setDeliveries] = useState(false);
   const [opened, setOpened] = useState<FinanceActivityEntry | null>(null);
   const query = useInfiniteQuery({
     meta: { scopedReadFeedback: true },
-    queryKey: ["finances", owner, "activity"],
+    queryKey: ["finances", owner, "activity", deliveries],
     enabled: !!owner,
     initialPageParam: undefined as string | undefined,
-    queryFn: ({ pageParam }) => api.listFinanceActivity({ cursor: pageParam, limit: 25 }),
+    queryFn: ({ pageParam }) =>
+      api.listFinanceActivity({
+        cursor: pageParam,
+        limit: 25,
+        ...(deliveries ? { includeNotificationDeliveries: true } : {}),
+      }),
     getNextPageParam: (page) => page.nextCursor ?? undefined,
   });
   const rows = query.data?.pages.flatMap((page) => page.entries) ?? [];
+  const partial = query.data?.pages.some((page) => page.coverage?.state === "partial");
+  const incomplete = query.data?.pages.some((page) =>
+    page.coverage?.reasons.includes("committed_receipts_with_incomplete_evidence_not_projected"),
+  );
   // The opened entry is the one that was read; a later refresh does not swap its evidence.
   if (opened)
     return (
@@ -37,8 +47,22 @@ function Activity({ onConversation }: { onConversation: () => void }) {
       />
     );
   return (
-    <ReadState query={{ ...query, feedbackKey: JSON.stringify(["finances", owner, "activity"]) }}>
+    <ReadState
+      query={{ ...query, feedbackKey: JSON.stringify(["finances", owner, "activity", deliveries]) }}
+    >
       <Card>
+        <FinanceRow
+          title={deliveries ? "Hide notification deliveries" : "Include notification deliveries"}
+          onPress={() => setDeliveries(!deliveries)}
+        />
+        {partial && (
+          <Copy secondary>
+            Some activity is missing. This history covers supported records with source evidence.
+          </Copy>
+        )}
+        {incomplete && (
+          <Copy secondary>Some saved changes have incomplete evidence and are omitted.</Copy>
+        )}
         {rows.length ? (
           rows.map((entry) => (
             <FinanceRow
@@ -57,7 +81,13 @@ function Activity({ onConversation }: { onConversation: () => void }) {
             />
           ))
         ) : (
-          <Copy secondary>No recorded activity yet.</Copy>
+          <Copy secondary>
+            {query.hasNextPage
+              ? "No entries to show on this page. Older activity may be available."
+              : partial
+                ? "No entries in the available history."
+                : "No recorded activity yet."}
+          </Copy>
         )}
         {query.hasNextPage && (
           <FinanceRow
@@ -137,7 +167,7 @@ export function FinanceAssistantScreen() {
       {mode === "Conversation" ? (
         <Conversation key={owner} />
       ) : mode === "Activity" ? (
-        <Activity onConversation={openConversation} />
+        <Activity key={owner} onConversation={openConversation} />
       ) : (
         <>
           <Attention />

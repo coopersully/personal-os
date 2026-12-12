@@ -115,6 +115,7 @@ const h = vi.hoisted(() => ({
     getFinanceBudgetRollover: vi.fn(),
     getFinanceConversationReadiness: vi.fn().mockResolvedValue({ canSend: true }),
     sendFinanceConversationMessage: vi.fn().mockResolvedValue({ id: "sent" }),
+    getFinanceConversationReceipt: vi.fn().mockResolvedValue(null),
     listFinanceGoals: vi.fn(),
     listFinanceRecurringOccurrences: vi.fn(),
     listFinanceRecurringObligations: vi.fn().mockResolvedValue([]),
@@ -1423,14 +1424,27 @@ it("offers timezone recovery instead of a disabled query spinner", async () => {
 it("sends a conversation message with a retained key after uncertain delivery", async () => {
   h.params = { view: "Conversation" };
   h.api.sendFinanceConversationMessage.mockRejectedValueOnce(new Error("offline"));
-  mount(<FinanceAssistantScreen />);
+  const view = mount(<FinanceAssistantScreen />);
   fireEvent.change(await screen.findByLabelText("Message nohmi"), {
     target: { value: "Review my budget" },
   });
   fireEvent.click(screen.getByRole("button", { name: "Send message" }));
   await waitFor(() => expect(h.error).toHaveBeenCalled());
   const first = h.api.sendFinanceConversationMessage.mock.calls[0][0];
-  expect(screen.getByLabelText("Message nohmi")).toHaveProperty("value", "Review my budget");
+  await waitFor(() =>
+    expect(h.api.getFinanceConversationReceipt).toHaveBeenCalledWith(first.idempotencyKey),
+  );
+  view.rerender(
+    <QueryClientProvider client={view.client}>
+      <div />
+    </QueryClientProvider>,
+  );
+  view.rerender(
+    <QueryClientProvider client={view.client}>
+      <FinanceAssistantScreen />
+    </QueryClientProvider>,
+  );
+  expect(await screen.findByLabelText("Message nohmi")).toHaveProperty("value", "Review my budget");
   fireEvent.click(screen.getByRole("button", { name: "Send message" }));
   await waitFor(() => expect(h.success).toHaveBeenCalledWith("Message sent", expect.anything()));
   expect(h.api.sendFinanceConversationMessage.mock.calls[1][0]).toEqual(first);
@@ -3949,4 +3963,64 @@ it("places source messages among loaded history by sequence, once each", () => {
       (message) => message.id,
     ),
   ).toEqual(["b", "c"]);
+});
+
+it("recovers an exact message receipt and generates a new key for a deliberate repeat", async () => {
+  h.params = { view: "Conversation" };
+  h.api.sendFinanceConversationMessage
+    .mockRejectedValueOnce(new Error("lost"))
+    .mockResolvedValueOnce({ id: "second" });
+  h.api.getFinanceConversationReceipt.mockResolvedValueOnce({
+    text: "Again",
+    caseId: null,
+    recordRefs: [],
+  });
+  mount(<FinanceAssistantScreen />);
+  const field = await screen.findByLabelText("Message nohmi");
+  fireEvent.change(field, { target: { value: "Again" } });
+  fireEvent.click(screen.getByRole("button", { name: "Send message" }));
+  await waitFor(() => expect(h.api.getFinanceConversationReceipt).toHaveBeenCalled());
+  await waitFor(() => expect(field).toHaveProperty("value", ""));
+  fireEvent.change(field, { target: { value: "Again" } });
+  fireEvent.click(screen.getByRole("button", { name: "Send message" }));
+  await waitFor(() => expect(h.api.sendFinanceConversationMessage).toHaveBeenCalledTimes(2));
+  expect(h.api.sendFinanceConversationMessage.mock.calls[0][0].idempotencyKey).not.toBe(
+    h.api.sendFinanceConversationMessage.mock.calls[1][0].idempotencyKey,
+  );
+});
+
+it("qualifies an empty partial activity page and restarts the cursor when including deliveries", async () => {
+  h.params = { view: "Activity" };
+  const coverage = {
+    state: "partial",
+    reasons: ["committed_receipts_with_incomplete_evidence_not_projected"],
+  };
+  h.api.listFinanceActivity
+    .mockResolvedValueOnce({ entries: [], coverage, nextCursor: "more" })
+    .mockResolvedValueOnce({ entries: [], coverage, nextCursor: null })
+    .mockResolvedValueOnce({
+      entries: [
+        {
+          id: "event",
+          kind: "notification_delivery",
+          action: "Reminder sent",
+          explanation: "Notification",
+          status: "delivered",
+        },
+      ],
+      coverage,
+      nextCursor: null,
+    });
+  mount(<FinanceAssistantScreen />);
+  await screen.findByText(/Some activity is missing/);
+  expect(screen.queryByText("No recorded activity yet.")).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: /Load more activity/ }));
+  await screen.findByText("No entries in the available history.");
+  fireEvent.click(screen.getByRole("button", { name: /Include notification deliveries/ }));
+  await screen.findByText("Reminder sent");
+  expect(h.api.listFinanceActivity).toHaveBeenLastCalledWith({
+    limit: 25,
+    cursor: undefined,
+    includeNotificationDeliveries: true,
+  });
 });

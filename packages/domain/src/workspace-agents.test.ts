@@ -144,6 +144,34 @@ describe("stored schedule compatibility", () => {
     expect(automationHostOwner(reply)).toBe("texting");
   });
 
+  it("uses stored scopes even when a display label suggests a different owner", () => {
+    for (const label of ["Manage Mail", "Mail agent", "Finance"]) {
+      const mail = automationHostScheduleSchema.parse({
+        ...scheduled,
+        label,
+        effectiveScopes: ["mail:write", "mail:read"],
+      });
+      expect(automationHostOwner(mail)).toBe("mail");
+
+      const unrecognized = { ...mail, effectiveScopes: ["mail:read", "tasks:read"] };
+      expect(automationHostOwner(unrecognized)).toBeNull();
+      expect(automationHostScheduleSchema.safeParse(unrecognized).success).toBe(false);
+    }
+  });
+
+  it("never treats a mixed Finance event as a dedicated texting routine", () => {
+    const mixed = automationHostScheduleSchema.parse({
+      ...event,
+      effectiveScopes: [...textingAgentScopes, "finances:maintain"],
+    });
+    expect(automationHostOwner(mixed)).toBe("finances");
+    expect(isTextingRoutineScopeSet(mixed.effectiveScopes)).toBe(false);
+
+    const extra = [...textingAgentScopes, "mail:read"];
+    expect(automationHostOwner(host(extra, "event"))).toBeNull();
+    expect(isTextingRoutineScopeSet(extra)).toBe(false);
+  });
+
   it("reports invalid grants on effectiveScopes even when the schedule itself is valid", () => {
     for (const [schedule, effectiveScopes] of [
       [scheduled, ["finances:read"]],

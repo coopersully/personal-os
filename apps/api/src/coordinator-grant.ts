@@ -1,9 +1,13 @@
 import { accessTokens, automationHostSchedules, type Database } from "@personal-os/database";
 import { coordinatorHostScopes, isCoordinatorHostScopeSet } from "@personal-os/domain";
 import { and, eq, sql } from "drizzle-orm";
-import { activeHostConnectionGrant } from "./automation-host-grant.js";
+import { activeHostConnectionGrant, workspaceHostSchedules } from "./automation-host-grant.js";
 import type { Principal } from "./types.js";
 
+const coordinatorSchedules = workspaceHostSchedules({
+  key: "coordinator",
+  scopes: coordinatorHostScopes,
+});
 const expected = JSON.stringify(coordinatorHostScopes);
 export const coordinatorGrantScopes = sql`${accessTokens.scopes} @> ${expected}::jsonb AND ${accessTokens.scopes} <@ ${expected}::jsonb`;
 
@@ -44,8 +48,7 @@ export async function activeCoordinator(
         activeHostConnectionGrant(now),
         coordinatorGrantScopes,
         sql`${automationHostSchedules.schedule}->>'state' = 'active'`,
-        sql`${automationHostSchedules.schedule}->'effectiveScopes' @> ${expected}::jsonb`,
-        sql`${automationHostSchedules.schedule}->'effectiveScopes' <@ ${expected}::jsonb`,
+        coordinatorSchedules,
       ),
     )
     .limit(1)

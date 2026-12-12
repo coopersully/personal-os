@@ -128,6 +128,20 @@ describe("Coordinator host", () => {
       api.askSpecialist("tasks", crypto.randomUUID(), "Check the deadline"),
     ).rejects.toMatchObject({ status: 403 });
     await stored([...coordinatorHostScopes].reverse());
+    const surface = (value: string) =>
+      f.db
+        .update(automationHostSchedules)
+        .set({
+          schedule: sql`jsonb_set(schedule, '{hostSurface}', ${JSON.stringify(value)}::jsonb)`,
+        })
+        .where(eq(automationHostSchedules.id, schedule.id));
+    // A scheduled Claude grant cannot become a Codex host by changing only its surface.
+    await surface("codex_desktop");
+    await expect(
+      api.askSpecialist("tasks", crypto.randomUUID(), "Mismatched host"),
+    ).rejects.toMatchObject({ status: 403 });
+    expect((await api.getCoordinatorHostSetup()).schedules).toEqual([]);
+    await surface(input.hostSurface);
     expect((await api.registerCoordinatorHost(input)).schedule.id).toBe(schedule.id);
     const load = { scheduleId: schedule.id, expectedVersion: schedule.version };
     for (let i = 0; i < 2; i++)

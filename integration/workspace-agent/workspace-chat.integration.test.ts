@@ -160,6 +160,101 @@ describe("Shared workspace channel", () => {
     ).toBe(0);
   });
 
+  it("resumes an expired delivery without accepting stale or cross-channel replies", async () => {
+    const id = crypto.randomUUID();
+    const host = crypto.randomUUID();
+    const start = new Date("2026-12-12T12:00:00Z");
+    const expires = new Date(start.getTime() + 120_000);
+    const owner = f.otherOwner.id;
+    // The message ID is unique only inside one owner's workspace.
+    const neighbors = [
+      [f.owner.id, "calendar", "Other owner"],
+      [owner, "finances", "Other workspace"],
+    ] as const;
+    await f.db.transaction((tx) => workspaceChat(tx, owner, "calendar").send(id, "Schedule"));
+    for (const [user, workspace, text] of neighbors) {
+      await f.db.transaction((tx) => workspaceChat(tx, user, workspace).send(id, text));
+    }
+    const claim = (at: Date) =>
+      f.db.transaction((tx) => workspaceChat(tx, owner, "calendar").claim(host, at));
+    const reply = (delivery: string, at: Date, text = "Confirmed") =>
+      f.db.transaction((tx) =>
+        workspaceChat(tx, owner, "calendar").reply(host, delivery, id, text, at),
+      );
+    const [first] = await claim(start);
+    if (!first) throw new Error("Missing first delivery");
+    expect(first).toMatchObject({ id, text: "Schedule" });
+    expect(await claim(new Date(expires.getTime() - 1))).toEqual([]);
+    await expect(reply(first.deliveryId, expires)).rejects.toMatchObject({ code: "conflict" });
+    const [next] = await claim(expires);
+    if (!next) throw new Error("Missing resumed delivery");
+    expect(next.deliveryId).not.toBe(first.deliveryId);
+    await expect(reply(first.deliveryId, expires)).rejects.toMatchObject({ code: "conflict" });
+    for (const [user, workspace] of neighbors) {
+      await expect(
+        f.db.transaction((tx) =>
+          workspaceChat(tx, user, workspace).reply(
+            host,
+            next.deliveryId,
+            id,
+            "Wrong channel",
+            expires,
+          ),
+        ),
+      ).rejects.toMatchObject({ code: "conflict" });
+    }
+    const receipt = await reply(next.deliveryId, expires);
+    const later = new Date(expires.getTime() + 120_000);
+    expect(await reply(next.deliveryId, later)).toEqual(receipt);
+    await expect(reply(next.deliveryId, later, "Changed")).rejects.toMatchObject({
+      code: "conflict",
+    });
+    expect(await claim(later)).toEqual([]);
+    for (const [user, workspace, text] of neighbors) {
+      expect(
+        await f.db.transaction((tx) => workspaceChat(tx, user, workspace).claim(host, expires)),
+      ).toEqual([expect.objectContaining({ id, text })]);
+    }
+  });
+
+  it("resumes tied history exactly once and rejects another owner's or workspace's cursor", async () => {
+    const owner = f.otherOwner.id;
+    const ids = Array.from({ length: 62 }, () => crypto.randomUUID()).sort();
+    const createdAt = new Date("2020-01-01T10:00:00.123Z");
+    await f.db.insert(workspaceChatMessages).values(
+      ids.map((id) => ({
+        userId: owner,
+        workspace: "mail",
+        id,
+        body: id,
+        authorKind: "agent" as const,
+        createdAt,
+      })),
+    );
+    const history = (before?: string) =>
+      f.db.transaction((tx) => workspaceChat(tx, owner, "mail").history(before));
+    const latest = await history();
+    expect(latest.messages.map((m) => m.id)).toEqual(ids.slice(2));
+    const cursor = latest.before;
+    if (!cursor) throw new Error("Missing history cursor");
+    expect(cursor).toBe(ids[2]);
+    await f.db.transaction((tx) =>
+      workspaceChat(tx, owner, "mail").send(crypto.randomUUID(), "New arrival"),
+    );
+    const older = await history(cursor);
+    expect(older.messages.map((m) => m.id)).toEqual(ids.slice(0, 2));
+    expect(older.before).toBeNull();
+    expect(older.queued).toBe(1);
+    for (const [user, workspace] of [
+      [f.owner.id, "mail"],
+      [owner, "tasks"],
+    ] as const) {
+      await expect(
+        f.db.transaction((tx) => workspaceChat(tx, user, workspace).history(cursor)),
+      ).rejects.toMatchObject({ code: "not_found" });
+    }
+  });
+
   it("marks the person's messages and rejects an agent reply stored as the person", async () => {
     const id = crypto.randomUUID();
     await f.db.transaction((tx) => workspaceChat(tx, f.owner.id, "tasks").send(id, "Hello"));

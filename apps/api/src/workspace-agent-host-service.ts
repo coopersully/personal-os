@@ -20,7 +20,7 @@ import {
 } from "@personal-os/domain";
 import { and, eq, gt, inArray, isNull, or, sql } from "drizzle-orm";
 import { auditValues } from "./audit.js";
-import { activeHostConnectionGrant } from "./automation-host-grant.js";
+import { activeHostConnectionGrant, workspaceHostSchedules } from "./automation-host-grant.js";
 import { coordinatorGrantScopes } from "./coordinator-grant.js";
 import { AppError } from "./errors.js";
 import type { Principal } from "./types.js";
@@ -69,13 +69,7 @@ export function createWorkspaceAgentHostService(
   now: () => Date,
   config: WorkspaceAgentHostConfig,
 ) {
-  // The registry recognizes exact sets. JSONB array equality would miss reordered grants.
-  const storedScopes = sql`${automationHostSchedules.schedule}->'effectiveScopes'`;
-  const requiredScopes = sql`${JSON.stringify(config.scopes)}::jsonb`;
-  const agentSchedules = and(
-    sql`${storedScopes} @> ${requiredScopes}`,
-    sql`${storedScopes} <@ ${requiredScopes}`,
-  );
+  const agentSchedules = workspaceHostSchedules(config);
   // This signal only shortens an existing host wait. PostgreSQL remains authoritative.
   const chatArrivals = new EventEmitter();
   function ownWorkspace(): SpecialistWorkspace {

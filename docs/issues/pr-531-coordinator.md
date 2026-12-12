@@ -62,3 +62,11 @@ Both branches added the same two MCP names. A single registration now selects th
 - [x] `pnpm --filter @personal-os/domain typecheck` reproduced TS2339 and TS2345 at the three reported permission resolver lines, then passed after the fix. The earlier integration-only compiler check missed the package failure. Use the domain compiler check for future registry edits.
 - [x] Type the lookup with the existing `AgentOperationDefinition` contract. Select its optional Coordinator variant for global operations and retain the registered definition otherwise. No grant, capability or workspace selection changed.
 - [x] `pnpm exec vitest run --maxWorkers=1 packages/domain/src/{agent-operation-definitions,agent-permissions,workspace-agents}.test.ts` passed 144/144. `pnpm exec biome check packages/domain/src/agent-permissions.ts` passed. Hosted verification of the new head remains open alongside [PR #575 — Markdown tracking](https://github.com/coopersully/personal-os/pull/575).
+
+## December 12 stored schedule guard
+
+- [x] Integrate [PR #530 — Finance chat](https://github.com/coopersully/personal-os/pull/530) at `764887776cbfe015767c8099e7bbc6bad33b25b8` into the Coordinator draft. The parent owns the database ledger and all upstream fixtures.
+- [x] Use the same registry ownership, surface and trigger checks for host setup, delegation and Today ranking. Keep exact unordered scope matching. A stored Claude schedule relabelled as Codex must disappear from setup and lose delegation until restored.
+- [x] `pnpm exec vitest run --maxWorkers=1 integration/workspace-agent/{coordinator,mail}.integration.test.ts packages/domain/src/{workspace-agents,agent-operation-definitions}.test.ts` passed 55/55 across four files, including rejected mismatched hosts, restored scheduled delegation, owner cancellation and ranking fallback.
+- [x] `pnpm exec tsc --noEmit -p integration/tsconfig.json` and `pnpm --filter @personal-os/domain typecheck` passed. Biome passed on the four edited TypeScript files with four informational suggestions. `git diff --cached --check 76488777` passed and the database diff against that parent is empty.
+- [ ] Keep Finance chat first in the stack. Hosted verification and independent review remain open.

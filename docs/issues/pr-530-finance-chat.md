@@ -89,3 +89,35 @@ CI=1 pnpm exec vitest run --maxWorkers=1 --minWorkers=1 apps/api/src/finance-cha
 - AC-03–06 remain open. Shared verification admission returned 75 on 40 retries.
   Full verification, independent review, and production-scale lock timing are outstanding.
   AC-07 requires later deployment evidence. No live backfill or release was performed.
+
+## December 12 recovery and read isolation check
+
+- [x] Closed the connection pool after a conflicting batch and reopened it against the same
+  PostgreSQL 17.5 fixture. Startup preserved the last committed checkpoint. Replaying all five
+  messages produced no duplicates. The next scan returned zero and left the checkpoint intact.
+  A live insert differing only in linked records rolled back without replacing the existing row.
+- [x] Compared Finance service history before copying and after replay. Sequence order stayed
+  unchanged. The other owner saw only their own Finance transcript. Channel reads resolved a
+  shared ID by owner and workspace and rejected foreign pagination cursors.
+- [x] On the branch containing channel parent `65054d9d`,
+  `CI=1 GOMAXPROCS=1 pnpm exec vitest run --maxWorkers=1 --minWorkers=1 apps/api/src/finance-channel-copy.integration.test.ts integration/workspace-agent/workspace-chat.integration.test.ts`
+  passed 7/7. `pnpm exec biome check apps/api/src/finance-channel-copy.integration.test.ts`
+  passed. Targeted TypeScript syntactic and semantic diagnostics returned zero.
+- [x] Integrated [PR #529 — Agent channels](https://github.com/coopersully/personal-os/pull/529)
+  at `3ef23d970879e5a0807b56e2f84d901e71418eac` into `3d87c38e`. The host service is
+  byte-identical to the parent. The journal still appends only Finance 0188 after authors 0187.
+- [x] The combined stack passed 31/31 focused cases with the standard PostgreSQL 17.5
+  Testcontainers fixtures. The first command passed 3 Finance copy, 8 Mail, 13 registry
+  and 6 channel tests. The second passed the authenticated Finance conversation case.
+  The third passed both files.
+
+```bash
+CI=1 GOMAXPROCS=1 pnpm exec vitest run --maxWorkers=1 --minWorkers=1 apps/api/src/finance-channel-copy.integration.test.ts integration/workspace-agent/mail.integration.test.ts packages/domain/src/workspace-agents.test.ts integration/workspace-agent/workspace-chat.integration.test.ts
+CI=1 GOMAXPROCS=1 pnpm exec vitest run --maxWorkers=1 --minWorkers=1 integration/workspace-agent/conversation.integration.test.ts
+pnpm exec biome check apps/api/src/finance-channel-copy.integration.test.ts integration/workspace-agent/workspace-chat.integration.test.ts
+```
+
+The host rejected mismatched grants. Incompatible stored schedules stayed out of setup and
+returned 404 for turns and instructions. Reconnect, replay, cross-owner cursor rejection and
+Finance transcript isolation passed with these guards. No live backfill or reader cutover.
+Tracking policy remains with [PR #575 — Markdown tracking](https://github.com/coopersully/personal-os/pull/575).

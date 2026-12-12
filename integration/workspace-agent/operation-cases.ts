@@ -235,6 +235,17 @@ export const workspaceApiExceptions = {
     reason:
       "MCP polls provider-confirmed consent and exchanges the token server-side; no provider secrets enter agent arguments.",
   },
+  previewFinanceImport: {
+    kind: "equivalent",
+    tool: "import_finance_transactions",
+    reason: "previewOnly runs the same account-scoped overlap and settlement inspection.",
+  },
+  previewFinanceRule: {
+    kind: "equivalent",
+    tool: "list_finance_rules",
+    reason:
+      "The preview argument inspects the same future rule and returns its revision for confirmation.",
+  },
   importFinanceCsv: {
     kind: "equivalent",
     tool: "import_finance_transactions",

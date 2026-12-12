@@ -59,6 +59,8 @@ describe("Finance ledger and goal workflows through MCP", () => {
     }
     await call("answer_finance_review", {
       reviewId: review!.id,
+      expectedRevision: review!.contextualRevision.toString(),
+      expectedTransactionRevision: row!.contextualRevision.toString(),
       answer: "The fixture receipt describes a meal",
       resolution: {
         type: "classify_transaction",
@@ -76,6 +78,7 @@ describe("Finance ledger and goal workflows through MCP", () => {
     await call("set_finance_transaction_breakdown", {
       id: row!.id,
       expectedTransactionUpdatedAt: current.updatedAt,
+      expectedEditRevision: current.editRevision,
       rationale: "The receipt identifies personal and reimbursable portions",
       allocations: [
         { amount: 8, categoryId: category.id, rationale: "Personal meal", treatment: "personal" },
@@ -155,7 +158,7 @@ describe("Finance ledger and goal workflows through MCP", () => {
     const input = {
       accountId: account.id,
       provider: "paypal",
-      csv: "Date,Name,Amount,Transaction ID\n10/10/2026,Merchant Alpha,4.25,fixture-import-1\n10/10/2026,Merchant Beta,4.25,fixture-import-2",
+      csv: "Date,Name,Amount,Currency,Transaction ID\n10/10/2026,Merchant Alpha,4.25,USD,fixture-import-1\n10/10/2026,Merchant Beta,4.25,USD,fixture-import-2",
       idempotencyKey: crypto.randomUUID(),
     };
     expect(await call("import_finance_transactions", input)).toMatchObject({
@@ -170,13 +173,15 @@ describe("Finance ledger and goal workflows through MCP", () => {
     const receipt = await call("review_finance_receipt", { id: rows[0]!.id, searchMail: false });
     expect(JSON.stringify(receipt)).toContain("not_requested");
     const category = await api.createFinanceCategory({ name: "Imported fixture category" });
+    const imported = (await call("get_finance_transaction", { transactionId: rows[0]!.id })).data;
     const proposed = await call("apply_finance_categorizations", {
       decisions: [
         {
           transactionId: rows[0]!.id,
           categoryId: category.id,
           confidence: 1,
-          expectedTransactionUpdatedAt: rows[0]!.updatedAt.toISOString(),
+          expectedTransactionUpdatedAt: imported.updatedAt,
+          expectedEditRevision: imported.editRevision,
           rationale: "Fixture imported receipt identifies the category",
           learnMerchant: "never",
         },
@@ -274,7 +279,10 @@ describe("Finance ledger and goal workflows through MCP", () => {
       .where(eq(financeTransactions.accountId, String(account.id)));
     expect(rows).toHaveLength(1);
     const transactionId = rows[0]!.id;
+    const first = await call("get_finance_transaction", { transactionId });
     const noteInput = {
+      expectedTransactionUpdatedAt: first.updatedAt,
+      expectedEditRevision: first.editRevision,
       transactionId,
       notes: "Receipt checked",
       idempotencyKey: crypto.randomUUID(),
@@ -299,7 +307,8 @@ describe("Finance ledger and goal workflows through MCP", () => {
       arguments: {
         transactionId,
         category: null,
-        expectedTransactionUpdatedAt: rows[0]!.updatedAt.toISOString(),
+        expectedTransactionUpdatedAt: first.updatedAt,
+        expectedEditRevision: first.editRevision,
         idempotencyKey: crypto.randomUUID(),
       },
     });
@@ -308,8 +317,10 @@ describe("Finance ledger and goal workflows through MCP", () => {
       transactionId,
       category: null,
       expectedTransactionUpdatedAt: beforeClear.updatedAt,
+      expectedEditRevision: beforeClear.editRevision,
       idempotencyKey: crypto.randomUUID(),
     });
+    const cleared = await call("get_finance_transaction", { transactionId });
     await call("classify_finance_transactions", {
       classifications: [
         {
@@ -317,6 +328,8 @@ describe("Finance ledger and goal workflows through MCP", () => {
           categoryId: food.id,
           confidence: 1,
           meaning: "Groceries",
+          expectedTransactionUpdatedAt: cleared.updatedAt,
+          expectedEditRevision: cleared.editRevision,
           rationale: "Fixture receipt identifies groceries",
         },
       ],
@@ -331,6 +344,7 @@ describe("Finance ledger and goal workflows through MCP", () => {
       confidence: 1,
       rationale: "The fixture receipt identifies groceries",
       expectedTransactionUpdatedAt: classified.updatedAt,
+      expectedEditRevision: classified.editRevision,
       learnMerchant: false,
       idempotencyKey: crypto.randomUUID(),
     });
@@ -344,6 +358,8 @@ describe("Finance ledger and goal workflows through MCP", () => {
       arguments: {
         transactionId,
         expectedVersion: classified.version,
+        expectedTransactionUpdatedAt: classified.updatedAt,
+        expectedEditRevision: classified.editRevision,
         parts: [
           { amount: 12, categoryId: food.id, meaning: "Food", notes: null },
           { amount: 8, categoryId: supplies.id, meaning: "Supplies", notes: null },
@@ -356,6 +372,8 @@ describe("Finance ledger and goal workflows through MCP", () => {
     const split = await call("split_finance_transaction", {
       transactionId,
       expectedVersion: current.version,
+      expectedTransactionUpdatedAt: current.updatedAt,
+      expectedEditRevision: current.editRevision,
       parts: [
         { amount: 12, categoryId: food.id, meaning: "Food", notes: null },
         { amount: 8, categoryId: supplies.id, meaning: "Supplies", notes: null },

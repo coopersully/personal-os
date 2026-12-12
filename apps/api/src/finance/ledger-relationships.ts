@@ -64,7 +64,12 @@ export async function retireLedgerEvents(
   userId: string,
   eventIds: string[],
   at: Date,
-  reason: "provider_removed" | "provider_corrected" | "account_deleted" | "converted_split",
+  reason:
+    | "provider_removed"
+    | "provider_corrected"
+    | "account_deleted"
+    | "missing_leg"
+    | "converted_split",
 ) {
   const disposition = { retiredAt: at, retirementReason: reason };
   const history = await tx
@@ -99,7 +104,7 @@ export async function retireLedgerEvents(
 }
 /** A partial match reserves the whole source row against a competing
  * whole-row transfer. Callers hold the owner topology lock when writing. */
-async function reimbursementReservations(
+export async function reimbursementReservations(
   tx: Pick<Database, "select">,
   userId: string,
   ids: string[],

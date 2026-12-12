@@ -3,12 +3,15 @@ import {
   auditEvents,
   createDatabaseClient,
   financeAccounts,
+  financeBudgets,
   financeCategories,
   financeEconomicEvents,
   financeMembershipHistory,
+  financeReimbursements,
   financeRelationshipHistory,
   financeReviewCases,
   financeTransactionAllocations,
+  financeTransactionCoverage,
   financeTransactionRelationships,
   financeTransactionRevisions,
   financeTransactions,
@@ -19,6 +22,7 @@ import { PostgreSqlContainer } from "@testcontainers/postgresql";
 import { eq } from "drizzle-orm";
 import { expect, it } from "vitest";
 import { lockReimbursementTopology } from "../finance-reimbursement-locks.js";
+import { createFinanceService } from "../finance-service.js";
 import { activeLinks, linkLedgerTransactions, provenance } from "./ledger-relationships.js";
 import { repairFinanceLedger } from "./ledger-repair.js";
 import { reviewedLegs } from "./link-evidence.test-support.js";
@@ -295,6 +299,100 @@ it("retires every version once and releases the survivor for relinking after ban
       state: "complete",
       ledger: { relationships: [{ id: newLink.id }] },
     });
+
+    // Simulate a historical account cascade. Only the *second* leg survives.
+    await db.delete(financeTransactions).where(eq(financeTransactions.id, debit));
+    const at = new Date("2026-11-20T12:00:00Z");
+    const service = createFinanceService({ db, now: () => at });
+    await db
+      .insert(financeBudgets)
+      .values({ userId, category: "Books", month: "2026-11", limit: 12525 });
+    await db.insert(financeTransactionCoverage).values({
+      userId,
+      accountId,
+      fromDate: "2026-11-01",
+      throughDate: "2026-11-19",
+      currencyCode: "USD",
+      timezone: "UTC",
+      evidenceRef: "Statement",
+      recordedAt: at,
+    });
+    await expect(service.getBudgetStatus(userId)).rejects.toThrow(
+      "Some related ledger entries need review",
+    );
+    await expect(service.getGuidedSetupContext(userId)).resolves.toMatchObject({
+      budgetSummary: { month: "2026-11", count: 1, planned: 125.25 },
+    });
+    const initial = await repairFinanceLedger(db, userId);
+    expect(initial).toMatchObject({ inspected: 1, retiredOrphans: 1, reviews: 1 });
+    expect(await activeLinks(db, userId, [replacement])).toEqual([newLink]);
+    await db
+      .update(financeTransactions)
+      .set({ notes: "Corrected" })
+      .where(eq(financeTransactions.id, replacement));
+    await expect(repairFinanceLedger(db, userId, { revision: initial.revision })).rejects.toThrow(
+      "historical evidence changed",
+    );
+    const next = await repairFinanceLedger(db, userId);
+    for (let attempt = 0; attempt < 2; attempt++)
+      expect(await repairFinanceLedger(db, userId, { revision: next.revision })).toEqual(next);
+    expect(await activeLinks(db, userId, [replacement])).toEqual([]);
+    expect(await db.select().from(financeTransactions)).toMatchObject([
+      {
+        id: replacement,
+        needsReview: true,
+        reconciliationStatus: "not_applicable",
+        direction: "income",
+        amount: 1000,
+      },
+    ]);
+    expect(await db.select().from(financeTransactionCoverage)).toHaveLength(1);
+    expect(await db.select().from(financeReviewCases)).toHaveLength(1);
+    await expect(service.getBudgetStatus(userId)).resolves.toHaveLength(1);
+    await expect(repairFinanceLedger(db, userId)).resolves.toMatchObject({
+      inspected: 0,
+      retiredOrphans: 0,
+    });
+
+    // A competing live claim is not permission to reopen an expense. Keep it
+    // and the orphan in place, report the conflict and leave unrelated days alone.
+    const contested = crypto.randomUUID();
+    const categoryId = crypto.randomUUID();
+    const allocationId = crypto.randomUUID();
+    await db.insert(financeTransactions).values({
+      ...shared,
+      id: contested,
+      direction: "expense",
+      transactionDate: "2026-10-01",
+    });
+    await db
+      .insert(financeCategories)
+      .values({ userId, id: categoryId, name: "Meals", slug: "meals", group: "needs" });
+    await db.insert(financeTransactionAllocations).values({
+      id: allocationId,
+      transactionId: contested,
+      userId,
+      categoryId,
+      amount: 1000,
+      allocationOrder: 0,
+      treatment: "reimbursable",
+    });
+    await db
+      .insert(financeReimbursements)
+      .values({ userId, allocationId, expectedAmount: 1000, rationale: "Shared dinner." });
+    await db.insert(financeTransactionRelationships).values({
+      ...newLink,
+      id: crypto.randomUUID(),
+      transactionIds: [contested, crypto.randomUUID()],
+    });
+    const occupied = await repairFinanceLedger(db, userId);
+    expect(occupied).toMatchObject({ inspected: 1, retiredOrphans: 0, reviews: 1 });
+    await repairFinanceLedger(db, userId, { revision: occupied.revision });
+    expect(await activeLinks(db, userId, [contested])).toHaveLength(1);
+    expect(await db.select().from(financeReimbursements)).toMatchObject([
+      { expectedAmount: 1000, receivedAmount: 0, revision: 1 },
+    ]);
+    expect(await db.select().from(financeTransactionCoverage)).toHaveLength(1);
   } finally {
     await client.close();
     await pg.stop();

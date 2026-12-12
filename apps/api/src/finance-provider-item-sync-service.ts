@@ -55,6 +55,8 @@ import type { Principal, RequestLog } from "./types.js";
 import { requireWorkspaceExecution } from "./workspace-execution.js";
 
 export type FinanceProviderItemSyncContext = {
+  /** Ordinary scheduler selections may go stale while another claim settles. */
+  requireDue?: boolean;
   evidenceRefreshRequestId?: string;
   maintenance?: {
     idempotencyKey: string;
@@ -419,6 +421,7 @@ export function createFinanceProviderItemSyncService(options: Options) {
             eq(financeProviderItems.userId, context.principal.userId),
             eq(financeProviderItems.provider, "plaid"),
             claimableFailureState(),
+            context.requireDue ? lte(financeProviderItems.nextSyncAt, now()) : undefined,
             or(
               isNull(financeProviderItems.syncClaimId),
               sql`${financeProviderItems.syncClaimExpiresAt} <= NOW()`,
@@ -1588,7 +1591,7 @@ export function createFinanceProviderItemSyncService(options: Options) {
   }
 
   /**
-   * Durably asks the scheduler to sync now. Only `next_sync_at` and `sync_requested_at` change:
+   * Durably asks the scheduler to sync now. Only scheduling metadata changes:
    * no provider request runs here and no transaction is written. Backoff and repair states keep
    * their own schedule, and an Item whose claim is in flight is marked to run again after it.
    */
@@ -1714,7 +1717,15 @@ export function createFinanceProviderItemSyncService(options: Options) {
         cursor += 1;
         if (!entry) continue;
         try {
-          await synchronizeItem(entry.item.id, entry.accountId, contextFor(entry), onProgress);
+          await synchronizeItem(
+            entry.item.id,
+            entry.accountId,
+            {
+              ...contextFor(entry),
+              requireDue: !entry.refresh,
+            },
+            onProgress,
+          );
           result.succeeded += 1;
           if (entry.item.syncFailureCount > 0) result.recovered += 1;
         } catch (error) {

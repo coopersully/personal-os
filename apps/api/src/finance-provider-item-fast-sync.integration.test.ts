@@ -119,9 +119,14 @@ describe.sequential("Finance fast sync requests", () => {
     return { item, providerItemId, userId };
   }
 
-  function service(provider: PlaidConnector = plaid(), log?: (entry: RequestLog) => void) {
+  function service(
+    provider: PlaidConnector = plaid(),
+    log?: (entry: RequestLog) => void,
+    beforeClaim?: () => Promise<void>,
+  ) {
     return createFinanceProviderItemSyncService({
       db: database.db,
+      ...(beforeClaim ? { assertMaintenanceClaim: beforeClaim } : {}),
       encryptionKey: key,
       ...(log ? { log } : {}),
       now: () => now,
@@ -250,6 +255,27 @@ describe.sequential("Finance fast sync requests", () => {
     expect(calls).toBe(2);
     expect(afterSecond.nextSyncAt).toEqual(later);
     expect(afterSecond.syncRequestedAt).toBeNull();
+  });
+
+  it("rechecks the due time if another worker finishes after selection", async () => {
+    await database.db.update(financeProviderItems).set({ nextSyncAt: null });
+    const created = await fixture();
+    const syncTransactions = vi.fn(async () => emptyPage("only-once"));
+    const provider = plaid({ getAccounts: accountsFor(created.providerItemId), syncTransactions });
+    const winner = service(provider);
+    const requests = await Promise.all([
+      winner.requestSyncForUser(created.userId),
+      winner.requestSyncForUser(created.userId),
+    ]);
+    expect(requests.map((result) => result.requested).sort()).toEqual([0, 1]);
+    const beforeClaim = vi.fn().mockImplementationOnce(async () => {
+      expect(await winner.syncDueItems()).toMatchObject({ succeeded: 1 });
+    });
+    expect(await service(provider, undefined, beforeClaim).syncDueItems()).toMatchObject({
+      skipped: 1,
+    });
+    expect(syncTransactions).toHaveBeenCalledTimes(1);
+    expect((await item(created.item.id)).nextSyncAt).toEqual(later);
   });
 
   const liveClaim = {

@@ -184,6 +184,28 @@ html.mac-glass .workspace-rail-container > .workspace-rail {
 .mac-glass .mail-page {
   container: mac-mail / inline-size;
 }
+.mac-glass .mail-thread-row:focus-visible {
+  background: var(--accent);
+  border-bottom-color: var(--foreground);
+}
+.mac-glass .mail-secondary-nav button:focus-visible,
+.mac-glass .week-day-timeline .calendar-timeline-event:focus-visible {
+  border-color: var(--foreground);
+}
+.mac-glass .calendar-timeline-event--compact {
+  container-type: inline-size;
+}
+@container (width < 4rem) {
+  .mac-glass .calendar-timeline-event--compact > strong {
+    display: block;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+  .mac-glass .calendar-timeline-event--compact > :is(span:not([aria-hidden]), small) {
+    display: none;
+  }
+}
 @container mac-mail (width < 641px) {
   .mac-glass .mail-workspace [data-slot="resizable-panel"] {
     min-width: 100%;

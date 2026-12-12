@@ -3719,6 +3719,25 @@ describe("Personal OS web app", () => {
     expect(localStorage.getItem("nohmi.workspace-rail-collapsed.v1")).toBe("false");
   });
 
+  it("keeps the Mac sidebar keyboard handle reachable with the workspace rail hidden", async () => {
+    vi.stubGlobal("webkit", { messageHandlers: { nohmiGlass: { postMessage: vi.fn() } } });
+    localStorage.setItem("nohmi.workspace-rail-collapsed.v1", "true");
+    const browser = userEvent.setup();
+    setup("/tasks");
+    const collapse = await screen.findByRole("button", { name: "Collapse sidebar" });
+    act(() => collapse.focus());
+    await browser.keyboard("{Enter}");
+    const handle = screen.getByRole("separator", { name: "Collapse or show sidebar" });
+    expect(handle).toHaveFocus();
+    expect(handle).toHaveAttribute("aria-valuetext", "Collapsed");
+    await browser.keyboard("{ArrowRight}");
+    expect(handle).toHaveAttribute("aria-valuetext", "Expanded");
+    expect(screen.getByRole("button", { name: "Collapse sidebar" })).toHaveAttribute(
+      "aria-expanded",
+      "true",
+    );
+  });
+
   it("preserves a legacy chat link’s preview and message anchor in the shared view", async () => {
     const view = setup("/tasks/messages?preview=messages#message-demo-five");
     await waitFor(() =>
@@ -6651,6 +6670,27 @@ describe("Personal OS web app", () => {
     finances.unmount();
   });
 
+  it("moves focus to Back only when the Mac reader hides its row and returns to the opener", async () => {
+    vi.stubGlobal("webkit", { messageHandlers: { nohmiGlass: { postMessage: vi.fn() } } });
+    const browser = userEvent.setup();
+    setup("/mail");
+    const row = await screen.findByRole("button", { name: /Project update/ });
+    const rects = vi.spyOn(row, "getClientRects");
+    rects.mockReturnValue([new DOMRect(0, 0, 280, 60)] as unknown as DOMRectList);
+    row.focus();
+    await browser.keyboard("{Enter}");
+    const back = await screen.findByRole("button", { name: "Back to conversations" });
+    expect(row).toHaveFocus();
+    await browser.click(back);
+    expect(row).toHaveFocus();
+
+    rects.mockReturnValue([] as unknown as DOMRectList);
+    await browser.keyboard("{Enter}");
+    expect(await screen.findByRole("button", { name: "Back to conversations" })).toHaveFocus();
+    await browser.keyboard("{Enter}");
+    expect(row).toHaveFocus();
+  });
+
   it("switches Mail list scopes without retaining a selected conversation", async () => {
     const browser = userEvent.setup();
     const view = setup("/mail?thread=f1000000-0000-4000-8000-000000000136");
@@ -7849,6 +7889,42 @@ describe("Personal OS web app", () => {
     expect(screen.queryByRole("button", { name: /Spread.*overlapping/ })).not.toBeInTheDocument();
     await userEvent.setup().click(first);
     expect(await screen.findByRole("dialog")).toBeInTheDocument();
+  });
+
+  it("previews each overlapping Mac appointment without opening or moving it", async () => {
+    vi.stubGlobal("webkit", { messageHandlers: { nohmiGlass: { postMessage: vi.fn() } } });
+    const browser = userEvent.setup();
+    mocks.listEvents.mockResolvedValue(
+      Array.from({ length: 5 }, (_, index) => ({
+        ...event,
+        id: `event-${index}`,
+        title: `Planning session ${index + 1}`,
+      })),
+    );
+    const { container } = setup("/calendar?date=2026-07-13&view=week");
+    const first = await screen.findByRole("button", { name: "1:00 PM Planning session 1" });
+    const grid = container.querySelector<HTMLElement>(".week-calendar-grid");
+    const dates = container.querySelector<HTMLElement>(".calendar-secondary-app-bar__week-grid");
+    expect(grid?.style.gridTemplateColumns).toContain("minmax(131px, 1fr)");
+    expect(dates?.style.gridTemplateColumns).toBe(grid?.style.gridTemplateColumns);
+    expect(first).toHaveStyle({ "--calendar-event-width": "calc(20% - 2px)" });
+    act(() => first.focus());
+    const preview = await screen.findByRole("tooltip");
+    expect(preview).toHaveTextContent("Planning session 1");
+    expect(preview).toHaveTextContent("1:00 PM–2:00 PM");
+    await browser.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("tooltip")).toBeNull());
+    expect(first).toHaveFocus();
+    expect(screen.queryByRole("dialog")).toBeNull();
+    await browser.tab();
+    expect(await screen.findByRole("tooltip")).toHaveTextContent("Planning session 2");
+    await browser.keyboard("{Enter}");
+    expect(await screen.findByRole("dialog")).toHaveTextContent("Planning session 2");
+    await browser.keyboard("{Escape}");
+    const second = screen.getByRole("button", { name: "1:00 PM Planning session 2" });
+    await waitFor(() => expect(second).toHaveFocus());
+    await browser.tab();
+    expect(screen.getByRole("button", { name: "1:00 PM Planning session 3" })).toHaveFocus();
   });
 
   it("clamps overlap orbits inside the timeline at day boundaries", () => {
@@ -10219,7 +10295,7 @@ describe("Personal OS web app", () => {
     settingsView.unmount();
   });
 
-  it("shows pending mutations, desktop pinning, redirects, and page-level alternatives", async () => {
+  it("reports the eventual failure of a pending sign-in", async () => {
     mocks.getMe.mockRejectedValueOnce(new Error("unauthorized"));
     let rejectLogin: (error: Error) => void = () => undefined;
     mocks.login.mockReturnValueOnce(
@@ -10238,8 +10314,11 @@ describe("Personal OS web app", () => {
       await screen.findByText(/Couldn’t confirm whether we could sign in/),
     ).toBeInTheDocument();
     authView.unmount();
+  });
 
-    Object.defineProperty(window, "__TAURI_INTERNALS__", { configurable: true, value: {} });
+  it("redirects to Today and supports desktop listeners and pinning", async () => {
+    const browser = userEvent.setup();
+    vi.stubGlobal("__TAURI_INTERNALS__", {});
     const desktopView = setup("/unknown");
     const readiness = () => ({
       route: desktopView.location.value,
@@ -10293,9 +10372,10 @@ describe("Personal OS web app", () => {
       );
     } finally {
       desktopView.unmount();
-      Reflect.deleteProperty(window, "__TAURI_INTERNALS__");
     }
+  }, 15_000);
 
+  it("offers recovery for failed calendar and reminder reads", async () => {
     mocks.listEvents.mockRejectedValueOnce(new Error("week unavailable"));
     const calendarView = setup("/calendar");
     expect(await readRecovery()).toBeInTheDocument();
@@ -10305,7 +10385,10 @@ describe("Personal OS web app", () => {
     const remindersErrorView = setup("/reminders");
     expect(await readRecovery()).toBeInTheDocument();
     remindersErrorView.unmount();
+  });
 
+  it("applies completed reminder filters to empty History", async () => {
+    const browser = userEvent.setup();
     mocks.listReminders.mockResolvedValue({ items: [], nextCursor: null });
     const remindersView = setup("/reminders");
     expect(await screen.findByText("No matching items")).toBeInTheDocument();
@@ -10325,7 +10408,9 @@ describe("Personal OS web app", () => {
       limit: 50,
     });
     remindersView.unmount();
+  });
 
+  it("preserves legacy activity parameters on failure and handles empty activity", async () => {
     mocks.listActivity.mockRejectedValueOnce(new Error("activity unavailable"));
     const activityView = setup("/activity?q=agent#log");
     expect(await screen.findByText("Activity unavailable")).toBeInTheDocument();
@@ -10337,7 +10422,10 @@ describe("Personal OS web app", () => {
     const emptyActivityView = setup("/activity");
     expect(await screen.findByText("No activity yet")).toBeInTheDocument();
     emptyActivityView.unmount();
+  });
 
+  it("keeps calendar edits and creation disabled until calendars load", async () => {
+    const browser = userEvent.setup();
     mocks.listEvents.mockResolvedValue([event]);
     mocks.listReminders.mockResolvedValue({ items: [reminder], nextCursor: null });
     mocks.listCalendars.mockReturnValueOnce(new Promise(() => undefined));
@@ -10354,8 +10442,10 @@ describe("Personal OS web app", () => {
     expect(await screen.findByLabelText("Description")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Create event" })).toBeDisabled();
     calendarPendingView.unmount();
+  });
 
-    mocks.listCalendars.mockResolvedValue([calendar, googleCalendar, nullColorCalendar]);
+  it("disables reminder submission while creation is pending", async () => {
+    const browser = userEvent.setup();
     let resolveReminder: (value: typeof reminder) => void = () => undefined;
     mocks.createReminder.mockReturnValueOnce(
       new Promise((resolve) => {
@@ -10371,7 +10461,10 @@ describe("Personal OS web app", () => {
     resolveReminder(reminder);
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
     pendingEditorView.unmount();
+  });
 
+  it("shows a pending connector sync in Settings", async () => {
+    const browser = userEvent.setup();
     let resolveSync: (value: ConnectorSyncResult) => void = () => undefined;
     mocks.syncConnector.mockReturnValueOnce(
       new Promise((resolve) => {
@@ -10384,7 +10477,7 @@ describe("Personal OS web app", () => {
     await waitFor(() => expect(syncingView.container.querySelector(".spin")).toBeInTheDocument());
     resolveSync({ changed: 1, pending: false, nextSyncAt: null });
     syncingView.unmount();
-  }, 15_000);
+  });
 
   it("renders the empty branches and catches mutation failures", async () => {
     mocks.getDailyBrief.mockResolvedValue({

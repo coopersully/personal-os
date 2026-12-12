@@ -1,6 +1,7 @@
 # Mac Liquid Glass and desktop UX audit
 
-This file tracks the Mac work in place of Linear by explicit request. The target
+The [Mac follow-up checklist](../issues/pr-562-mac-liquid-glass.md) tracks this
+work in Markdown by explicit request. The target
 is the Tauri main window with its Vite renderer on macOS 26 and later. The audit uses the local full
 demo account in the packaged app. No personal mailbox or hosted account is needed.
 
@@ -85,13 +86,14 @@ All data is synthetic. Screenshots stay local.
   ignore hit testing and accessibility. Until the matching frame is acknowledged,
   web labels stay visible. Invalid geometry clears prior decoration. Disabled,
   obscured, destructive and keyboard-focused actions use the shared rendering.
-- The handler accepts only the main frame from the bundled origin or the
-  development server. Measurements use viewport points adjusted for zoom.
+- The handler accepts only the main frame from the bundled origin. Debug builds
+  also allow the local development server on port 5173. Measurements use viewport
+  points adjusted for zoom.
   Upper bounds are 32 surfaces and 16 KiB of surface data. Only short action
   labels, menu choices, appearance and geometry cross this bridge. No draft
   text, credential, new permission or network destination is required.
 - Navigation occurs only after a valid choice while the trigger is still
-  connected. A dismissed menu leaves the current page in place. A failed
+  connected and available. A dismissed menu leaves the current page in place. A failed
   menu request reports an error through Sonner. Existing editors, account
   checks and confirmation paths own any later mutation.
 - Chat defaults are per device for Calendar, Mail and Settings. Tasks and
@@ -102,7 +104,33 @@ All data is synthetic. Screenshots stay local.
   after expansion is a programmatic change. Only an actual resize by the user
   updates the preference.
 
-## Verification and limits
+## Follow-up checks
+
+The original captures describe the first published draft. They exposed three
+additional cases worth exercising in the packaged window.
+
+- **Week view.** Keep the five overlapping appointments in equal lanes. Hover
+  or focus one to see its title and time, press Escape to dismiss the preview,
+  then open it with Return. On the first keyboard walkthrough, dismissing
+  details left focus on the document. After the fix, Escape returned to
+  the event and Tab continued to the next event twice in succession.
+  Read-only hold feedback takes priority. A very
+  crowded week can require horizontal scrolling to preserve target width.
+- **Mail.** With chat open, press Return on a conversation. The first draft
+  dropped focus to the document. Check that Back receives focus and returns
+  to that row. With both panes visible, opening the row keeps focus there.
+- **Sidebar.** Minimize the rail, then collapse the sidebar from its header.
+  The button disappears. Focus must move to the persistent separator so
+  ArrowRight can restore the sidebar.
+
+During rapid resizing the same geometry can recur before a reply arrives.
+Compare native acknowledgements by request identity. Only a matching success
+can cover the current button. A rejection leaves the web label visible and
+allows the next layout change to retry. A menu error must not clear unrelated
+native controls. The operating system owns the menu lifetime. Decorations have
+no durable effect and depend on no network request.
+
+## Original verification and limits
 
 | Check | Observed result |
 | --- | --- |
@@ -118,7 +146,8 @@ real project task. Full candidate verification and independent acceptance remain
 merge steps. A local debug build cannot prove signed-release behavior or older
 macOS compatibility. Check system contrast preferences, a full VoiceOver pass
 and the signed app at release. AppKit appearance, WebKit transparency and
-geometry during continuous resizing are the main platform risks. Five events
-sharing a day and start time still need selection for full titles. The demo
+geometry during continuous resizing are the main platform risks. The original
+build needed selection for full titles in a crowded week. The follow-up
+adds the title and time preview described above. The demo
 has no live sender, so compose recovery and mocked transport tests are the
 mail evidence. No provider delivery was attempted.

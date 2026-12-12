@@ -28,6 +28,11 @@ it("navigates only for a selection on the still-mounted trigger", async () => {
   expect(run).not.toHaveBeenCalled();
   await showGlassMenu(button, items);
   expect(run).toHaveBeenCalledOnce();
+  const collapsed = showGlassMenu(button, items);
+  button.setAttribute("inert", "");
+  await collapsed;
+  expect(run).toHaveBeenCalledOnce();
+  button.removeAttribute("inert");
   const pending = showGlassMenu(button, items);
   button.remove();
   await pending;
@@ -75,6 +80,12 @@ it("focuses workspace search on Command-F and leaves dialogs alone", () => {
   expect(document.activeElement).toBe(field);
   expect(field.selectionEnd).toBe(7);
   field.blur();
+  field.disabled = true;
+  expect(find()).toBe(true);
+  field.disabled = false;
+  field.setAttribute("inert", "");
+  expect(find()).toBe(true);
+  field.removeAttribute("inert");
   document.body.appendChild(document.createElement("div")).setAttribute("role", "dialog");
   expect(find()).toBe(true);
   expect(document.activeElement).not.toBe(field);
@@ -90,7 +101,7 @@ it("decorates visible actions once, then releases them when obscured or disabled
   const postMessage = vi.fn().mockResolvedValue(true);
   vi.stubGlobal("webkit", { messageHandlers: { nohmiGlass: { postMessage } } });
   const button = document.body.appendChild(document.createElement("button"));
-  button.dataset.macAction = "New";
+  button.dataset.macAction = "Create";
   button.getBoundingClientRect = () => new DOMRect(100, 100, 80, 40);
   button.checkVisibility = () => true;
   const original = document.elementFromPoint;
@@ -108,7 +119,7 @@ it("decorates visible actions once, then releases them when obscured or disabled
         width: 80,
         height: 40,
         radius: 20,
-        title: "New",
+        title: "Create",
         primary: true,
         pressed: false,
       },
@@ -121,8 +132,12 @@ it("decorates visible actions once, then releases them when obscured or disabled
     await Promise.resolve();
     expect(button.hasAttribute("data-mac-covered")).toBe(false);
     expect(postMessage.mock.lastCall?.[0].frames).toEqual([]);
-    button.disabled = true;
     document.elementFromPoint = () => button;
+    button.dataset.macAction = "private input";
+    sync();
+    expect(postMessage.mock.lastCall?.[0].frames).toEqual([]);
+    button.dataset.macAction = "Create";
+    button.disabled = true;
     sync();
     expect(button.hasAttribute("data-mac-covered")).toBe(false);
     button.remove();
@@ -130,6 +145,61 @@ it("decorates visible actions once, then releases them when obscured or disabled
   } finally {
     document.elementFromPoint = original;
     dispose?.();
+  }
+});
+
+it("keeps labels visible through a resize back to the old dimensions and a refused frame", async () => {
+  let render = () => {};
+  vi.stubGlobal("requestAnimationFrame", (callback: () => void) => {
+    render = callback;
+    return 1;
+  });
+  const replies: ((accepted: boolean) => void)[] = [];
+  const postMessage = vi.fn(() => new Promise<boolean>((resolve) => replies.push(resolve)));
+  vi.stubGlobal("webkit", { messageHandlers: { nohmiGlass: { postMessage } } });
+  const original = document.elementFromPoint;
+  let x = 10;
+  function addButton() {
+    const button = document.body.appendChild(document.createElement("button"));
+    button.dataset.macAction = "Compose";
+    button.getBoundingClientRect = () => new DOMRect(x, 100, 100, 40);
+    button.checkVisibility = () => true;
+    document.elementFromPoint = () => button;
+    return button;
+  }
+  const button = addButton();
+  const dispose = installGlass();
+  try {
+    render();
+    x = 20;
+    render();
+    x = 10;
+    render();
+    replies[0]?.(true);
+    await Promise.resolve();
+    expect(button.hasAttribute("data-mac-covered")).toBe(false);
+    button.remove();
+    const replacement = addButton();
+    render();
+    replies[2]?.(true);
+    await Promise.resolve();
+    expect(replacement.hasAttribute("data-mac-covered")).toBe(true);
+    replies[1]?.(false);
+    await Promise.resolve();
+    expect(replacement.hasAttribute("data-mac-covered")).toBe(true);
+    x = 30;
+    render();
+    expect(replacement.hasAttribute("data-mac-covered")).toBe(false);
+    replies[3]?.(false);
+    await Promise.resolve();
+    render();
+    expect(postMessage).toHaveBeenCalledTimes(5);
+    replies[4]?.(true);
+    await Promise.resolve();
+    expect(replacement.hasAttribute("data-mac-covered")).toBe(true);
+  } finally {
+    dispose?.();
+    document.elementFromPoint = original;
   }
 });
 

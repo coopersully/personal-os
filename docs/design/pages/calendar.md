@@ -97,6 +97,13 @@ and verify matching computed backgrounds and column alignment in both themes.
   including transitive overlap groups. Reuse a free lane when an event ends exactly
   as another starts. Preserve event time/duration and accessible individual targets;
   there is no stacked/spread interaction.
+- In a Mac week with native glass, reserve at least 24 points of width per
+  appointment and keep the date rail aligned with the timeline. Allow the week
+  to scroll horizontally when needed. Hovering or focusing an overlapping
+  appointment shows its full title and time range without moving the appointment.
+  Escape dismisses the preview. Enter opens the event. Closing its details
+  returns focus to the same appointment if it is still present. Tab continues
+  to the next appointment.
 - Vertical day separation remains visible. Horizontal rules communicate time,
   not card boundaries. Week timelines alternate between two subtle
   neutral row-style surfaces so adjacent days read as distinct tiles. Today
@@ -110,8 +117,10 @@ and verify matching computed backgrounds and column alignment in both themes.
   into the scrolling timeline so content recedes without a hard edge. The fade
   remains translucent and paints behind header and all-day material; navigation
   content itself stays fully opaque and sharp.
-- A bottom-right floating pill owns date jump and event creation at every
-  viewport width. Search stays in the top navigation. Its resting surface uses
+- In Mac windows with native glass above 900 px, Choose date and New event
+  sit in the header beside period navigation so they clear the last day.
+  Elsewhere a bottom-right floating pill owns date jump and event creation.
+  Search stays in the top navigation. The pill's resting surface uses
   the shared translucent navigation treatment, with both actions inheriting its
   foreground. Each action transforms the pill in place. Creation exposes the
   standard event fields without launching a second surface.
@@ -275,6 +284,6 @@ time formatting, and spatial event rendering. Today clips the grid to its remain
 day; collapsed mode shows one timed event and all-day cards with the same styling.
 Calendar previous/next precede search on desktop; the phone view menu retains them.
 
-The floating Calendar actions sit at the bottom right at every viewport width and contain Choose date
-and Create event. Search belongs to the top navigation and is not repeated in that pill.
-Phone controls stay in the same bottom-right floating surface. Do not relocate create/date actions into the header or show a duplicate day/week/month dock; the selectable title phrase owns view switching.
+The [Mac toolbar exception](../system.md) applies only above 900 px. Phone controls
+stay in the bottom-right floating surface with Choose date and Create event.
+Search stays in the top navigation and the selectable title phrase owns view switching.

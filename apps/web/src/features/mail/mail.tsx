@@ -7,7 +7,7 @@ export { formatAttachmentSize } from "@/components/message-attachments";
 
 import type { MailAddress, MailDraft, MailMessage, MailThread, User } from "@personal-os/domain";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { type Ref, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Link, useLocation, useSearchParams } from "react-router-dom";
 import { ContentSkeleton } from "@/components/content-skeleton";
 import {
@@ -70,6 +70,7 @@ import { WorkspaceSkeleton } from "../../components/workspace-skeleton.js";
 import { formatRelativeTime } from "../../lib/time-format.js";
 import { useFeedbackMutation } from "../../lib/use-feedback-mutation.js";
 import { visibleConnectorRefreshInterval } from "../connections/health.js";
+import { hasGlass } from "../desktop/glass";
 import { type ComposeIntent, FloatingMailComposer } from "./floating-compose.js";
 import { useMacMailSplit, useMailLayoutPreferences } from "./layout-preferences";
 import { AddMessageToList } from "./managed-lists";
@@ -305,6 +306,21 @@ function MailInbox({ user }: { user: User }) {
   const mailboxId = params.get("mailbox");
   const accountIds = params.getAll("account");
   const selectedId = params.get("thread");
+  const backButton = useRef<HTMLButtonElement>(null);
+  const opener = useRef<{ row: HTMLButtonElement; returning: boolean } | null>(null);
+  useLayoutEffect(() => {
+    if (!opener.current) return;
+    const { row, returning } = opener.current;
+    if (!selectedId) {
+      opener.current = null;
+      if (returning || document.activeElement === document.body) row.focus();
+    } else if (!row.isConnected || !row.hasAttribute("aria-current")) {
+      opener.current = null;
+    } else if (!row.getClientRects().length) {
+      // The container query hid the list. Keep the next Tab in the reader.
+      backButton.current?.focus();
+    }
+  }, [selectedId]);
   const search = params.get("q")?.trim() ?? "";
   const listScope = mailListScopeFromSearch(params);
   const [composeIntent, setComposeIntent] = useState<ComposeIntent | null>(null);
@@ -478,7 +494,11 @@ function MailInbox({ user }: { user: User }) {
             ),
           });
         }}
-        back={() => update({ thread: null })}
+        back={() => {
+          if (opener.current) opener.current.returning = true;
+          update({ thread: null });
+        }}
+        backButton={backButton}
         countLabel={
           listScope === "drafts"
             ? `${(drafts.data ?? []).filter((draft) => draft.sendStatus !== "sent").length} drafts`
@@ -598,7 +618,10 @@ function MailInbox({ user }: { user: User }) {
                     active={selected?.id === thread.id}
                     density={density}
                     key={thread.id}
-                    select={() => update({ thread: thread.id })}
+                    select={(row) => {
+                      if (hasGlass()) opener.current = { row, returning: false };
+                      update({ thread: thread.id });
+                    }}
                     thread={thread}
                   />
                 ))
@@ -718,6 +741,7 @@ export function MailDraftList({
 function MailSecondaryNavigation({
   archive,
   back,
+  backButton,
   countLabel,
   pending,
   forward,
@@ -731,6 +755,7 @@ function MailSecondaryNavigation({
 }: {
   archive: () => void;
   back: () => void;
+  backButton: Ref<HTMLButtonElement>;
   countLabel: string;
   pending: boolean;
   forward: () => void;
@@ -759,6 +784,7 @@ function MailSecondaryNavigation({
           data-visible={selected ? "true" : "false"}
         >
           <Button
+            ref={backButton}
             aria-label="Back to conversations"
             disabled={!selected}
             onClick={back}
@@ -961,7 +987,7 @@ export function ThreadRow({
 }: {
   active: boolean;
   density: MailListDensity;
-  select: () => void;
+  select: (row: HTMLButtonElement) => void;
   thread: MailThread;
 }) {
   return (
@@ -970,7 +996,7 @@ export function ThreadRow({
       aria-current={active ? "true" : undefined}
       className={`mail-thread-row${active ? " is-active" : ""}${thread.unread ? " is-unread" : ""}`}
       data-density={density}
-      onClick={select}
+      onClick={(event) => select(event.currentTarget)}
       type="button"
     >
       <span className="mail-thread-row__sender">

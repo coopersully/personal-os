@@ -20,18 +20,23 @@ type MenuItem = { label: string; run: () => void; active?: boolean };
 
 export async function showGlassMenu(anchor: HTMLElement, items: (MenuItem | null)[]) {
   const { left, bottom } = anchor.getBoundingClientRect();
-  const index = await bridge()
-    ?.postMessage({
+  const available = () =>
+    anchor.isConnected && !anchor.closest("[inert], [hidden], [aria-hidden=true], :disabled");
+  if (!available()) return;
+  let index: number | boolean | undefined;
+  try {
+    index = await bridge()?.postMessage({
       ...viewport(),
       x: Math.max(0, left),
       y: Math.min(window.innerHeight, bottom),
       menu: items.map((item) => item?.label ?? ""),
       active: items.findIndex((item) => item?.active),
-    })
-    .catch(() => {
-      if (anchor.isConnected) toast.error("Couldn’t open the menu. Try again.");
     });
-  if (typeof index === "number" && anchor.isConnected) items[index]?.run();
+  } catch {
+    if (available()) toast.error("Couldn’t open the menu. Try again.");
+    return;
+  }
+  if (typeof index === "number" && available()) items[index]?.run();
 }
 
 // A title sits directly on the canvas. Each group has its own material so
@@ -54,7 +59,13 @@ const actions = [
   "[data-responsive-slot=footer] button",
 ].join(",");
 
-const editorLabels = new Set([
+const actionLabels = new Set([
+  "Add",
+  "Compose",
+  "Create",
+  "New event",
+  "New goal",
+  "New reminder",
   "Cancel",
   "Save",
   "Save changes",
@@ -84,7 +95,7 @@ function actionFor(element: Element, rect: DOMRect) {
     return;
   const label = element.getAttribute("data-mac-action");
   const title = label ?? element.textContent?.trim();
-  if (!title || title.length > 40 || (!label && !editorLabels.has(title))) return;
+  if (!title || !actionLabels.has(title)) return;
   return {
     title,
     primary:
@@ -108,7 +119,8 @@ function focusSearch(event: KeyboardEvent) {
   const finder = document.querySelector<HTMLElement>(".workspace-app-bar .workspace-finder");
   const input = finder?.querySelector<HTMLInputElement>("input");
   const target = input ?? finder?.querySelector<HTMLButtonElement>(".workspace-finder-trigger");
-  if (!target?.getClientRects().length) return;
+  if (!target?.getClientRects().length || target.closest("[inert], [aria-hidden=true], :disabled"))
+    return;
   event.preventDefault();
   target.focus();
   target.click();
@@ -126,8 +138,7 @@ export function installGlass() {
   const root = document.documentElement;
   root.classList.add("mac-glass");
   let pending = 0;
-  let pendingKey = "";
-  let displayedKey = "";
+  let current: { key: string; buttons: Set<Element>; accepted: boolean } | undefined;
   const schedule = () => {
     if (!pending) pending = requestAnimationFrame(sync);
   };
@@ -148,7 +159,7 @@ export function installGlass() {
       }
     }
   }
-  function sync() {
+  async function sync() {
     pending = 0;
     if (!window.innerWidth || !window.innerHeight) return;
     const targets = new Set(document.querySelectorAll(`${surfaces},${actions}`));
@@ -183,25 +194,24 @@ export function installGlass() {
     }
     const payload = { ...viewport(), frames, dark: root.classList.contains("dark") };
     const key = JSON.stringify(payload);
-    if (key === pendingKey) {
-      if (key === displayedKey) cover(buttons);
+    if (current?.key === key) {
+      current.buttons = buttons;
+      if (current.accepted) cover(buttons);
       return;
     }
-    pendingKey = key;
-    // Keep visible web labels until AppKit confirms the matching frames.
-    // Late replies must never hide a replacement button or undo a newer layout.
-    void native
-      ?.postMessage(payload)
-      .then((accepted) => {
-        if (key !== pendingKey || accepted !== true) return;
-        displayedKey = key;
-        cover(buttons);
-      })
-      .catch(() => {
-        if (key !== pendingKey) return;
-        pendingKey = displayedKey = "";
-        cover(new Set());
-      });
+    // A resize can return to identical geometry before the first reply.
+    // Only the newest request may hide the current web labels.
+    const request = { key, buttons, accepted: false };
+    current = request;
+    cover(new Set());
+    try {
+      request.accepted = (await native?.postMessage(payload)) === true;
+    } catch {
+      // The native view may have gone away during a resize. Keep the web action.
+    }
+    if (current !== request) return;
+    if (request.accepted) cover(request.buttons);
+    else current = undefined;
   }
   const mutations = new MutationObserver(schedule);
   mutations.observe(root, {
@@ -217,6 +227,7 @@ export function installGlass() {
       "disabled",
       "aria-disabled",
       "aria-hidden",
+      "data-variant",
       "data-state",
       "data-mac-action",
     ],
@@ -241,7 +252,7 @@ export function installGlass() {
     sizes.disconnect();
     for (const event of events) window.removeEventListener(event, schedule, true);
     window.removeEventListener("keydown", focusSearch);
-    pendingKey = "";
+    current = undefined;
     root.classList.remove("mac-glass");
     cover(new Set());
   };

@@ -1,6 +1,18 @@
 import AppKit
 import WebKit
 
+enum GlassOrigin {
+  static func allows(_ url: URL) -> Bool {
+    guard url.host == "localhost", url.user == nil, url.password == nil else { return false }
+    if url.scheme == "tauri" { return url.port == nil }
+    #if DEBUG
+      return url.scheme == "http" && url.port == 5173
+    #else
+      return false
+    #endif
+  }
+}
+
 @_cdecl("personal_os_install_glass")
 @MainActor public func installGlass(_ pointer: UnsafeRawPointer) {
   #if compiler(>=6.2)
@@ -90,14 +102,14 @@ struct GlassSurface: Decodable {
       replyHandler: @escaping (Any?, String?) -> Void
     ) {
       guard message.frameInfo.isMainFrame, let web = message.webView,
-        let url = message.frameInfo.request.url, url.host == "localhost",
-        url.scheme == "tauri" || (url.scheme == "http" && url.port == 5173)
+        let url = message.frameInfo.request.url, GlassOrigin.allows(url)
       else { return replyHandler(nil, "Unknown source") }
-      guard let body = message.body as? [String: Any],
-        let width = body["width"] as? CGFloat, let height = body["height"] as? CGFloat,
+      let body = message.body as? [String: Any] ?? [:]
+      guard let width = body["width"] as? CGFloat, let height = body["height"] as? CGFloat,
         let viewport = GlassViewport(width: width, height: height, bounds: web.bounds)
       else {
-        clear()
+        // A menu request does not replace the last acknowledged decoration.
+        if body["menu"] == nil { clear() }
         return replyHandler(nil, "Invalid viewport")
       }
       if let labels = body["menu"] as? [String] {
@@ -125,7 +137,8 @@ struct GlassSurface: Decodable {
         return replyHandler(choice, nil)
       }
 
-      guard let frames = body["frames"] as? [[String: Any]], frames.count <= 32,
+      guard let parent = web.superview,
+        let frames = body["frames"] as? [[String: Any]], frames.count <= 32,
         JSONSerialization.isValidJSONObject(frames),
         let data = try? JSONSerialization.data(withJSONObject: frames), data.count <= 16384,
         let surfaces = try? JSONDecoder().decode([GlassSurface].self, from: data),
@@ -137,7 +150,7 @@ struct GlassSurface: Decodable {
       let dark = body["dark"] as? Bool == true
       backdrop.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
       backdrop.layer?.backgroundColor = NSColor(white: dark ? 0.09 : 0.965, alpha: 1).cgColor
-      display(surfaces, in: viewport, web: web)
+      display(surfaces, in: viewport, web: web, parent: parent)
       replyHandler(true, nil)
     }
 
@@ -146,8 +159,9 @@ struct GlassSurface: Decodable {
       views.removeAll()
     }
 
-    private func display(_ surfaces: [GlassSurface], in viewport: GlassViewport, web: WKWebView) {
-      guard let parent = web.superview else { return clear() }
+    private func display(
+      _ surfaces: [GlassSurface], in viewport: GlassViewport, web: WKWebView, parent: NSView
+    ) {
       while views.count > surfaces.count { views.removeLast().removeFromSuperview() }
       for (index, surface) in surfaces.enumerated() {
         let action = surface.title != nil

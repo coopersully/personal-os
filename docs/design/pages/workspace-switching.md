@@ -29,6 +29,10 @@ separators before the workspace settings shortcuts and the rail restore action.
 The account initial opens Profile, Connections and Security. Dismissing either
 menu leaves the route alone. The ordinary rail links keep their accessible names.
 When the rail is minimized, reserve space beside the title for the switcher.
+In the Mac window the expanded contextual sidebar adapts between 13 and 16 rem
+except in Settings, which keeps its full width. The header toggle and keyboard
+shortcut share the existing collapse behavior. The keyboard handle remains
+available even if both navigation columns are minimized.
 
 On other hosts the narrow selector is a standard shadcn `DropdownMenu`. It does not preview routes,
 mount destination trees, show live summaries, or move a custom hover indicator.

@@ -6,6 +6,22 @@ import XCTest
 final class GlassTests: XCTestCase {
   private let bounds = CGRect(x: 0, y: 0, width: 1100, height: 800)
 
+  func testAllowsOnlyTheBundledOriginAndDebugDevelopmentServer() throws {
+    XCTAssertTrue(GlassOrigin.allows(try XCTUnwrap(URL(string: "tauri://localhost/tasks"))))
+    for url in [
+      "tauri://localhost:5173", "tauri://other.test", "http://localhost:5174",
+      "https://localhost:5173", "http://other.test:5173", "tauri://name@localhost/tasks",
+    ] {
+      XCTAssertFalse(GlassOrigin.allows(try XCTUnwrap(URL(string: url))), url)
+    }
+    let development = try XCTUnwrap(URL(string: "http://localhost:5173/calendar"))
+    #if DEBUG
+      XCTAssertTrue(GlassOrigin.allows(development))
+    #else
+      XCTAssertFalse(GlassOrigin.allows(development))
+    #endif
+  }
+
   func testPlacesChatBelowTitleBarAtBothZoomLevels() throws {
     for scale: CGFloat in [1, 1.25] {
       let viewport = try XCTUnwrap(

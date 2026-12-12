@@ -169,7 +169,7 @@ export async function linkLedgerTransactions(
   input: Pick<LinkFinanceTransactionsInput, "transactionIds" | "relationship" | "rationale">,
   timestamp: Date,
   proof:
-    | { source: "retained_resolution"; eventId: string }
+    | { source: "retained_resolution"; eventId: string; observedAt: Date }
     | {
         source: "reviewed";
         eventId?: string;
@@ -347,7 +347,10 @@ export async function linkLedgerTransactions(
     .insert(financeTransactionRelationships)
     .values({
       economicEventId: event.id,
-      provenance: provenance(context, timestamp),
+      provenance: provenance(
+        context,
+        proof.source === "retained_resolution" ? proof.observedAt : timestamp,
+      ),
       rationale: input.rationale.slice(0, 1000),
       relationship: input.relationship,
       transactionIds: ids,

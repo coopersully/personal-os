@@ -37,7 +37,13 @@ function changed() {
 
 // Never infer a review decision from matching amounts. Require the owner's event,
 // exact submitted pair, answer, actor and original request in the resolved case.
-async function recoverLink(tx: FinanceTransaction, original: Row, link: Link) {
+async function recoverLink(
+  tx: FinanceTransaction,
+  original: Row,
+  link: Link,
+  at: Date,
+  digest: ReturnType<typeof createHash>,
+) {
   const info = link.provenance;
   if (
     link.relationship === "split" ||
@@ -48,7 +54,7 @@ async function recoverLink(tx: FinanceTransaction, original: Row, link: Link) {
     !["user", "agent"].includes(String(info.actorType))
   )
     return false;
-  const [review] = await tx
+  const reviews = await tx
     .select()
     .from(financeReviewCases)
     .where(
@@ -61,9 +67,19 @@ async function recoverLink(tx: FinanceTransaction, original: Row, link: Link) {
         sql`${financeReviewCases.resolutionProvenance}->>'requestId'=${info.requestId}`,
       ),
     )
-    .limit(1)
+    .orderBy(financeReviewCases.id)
+    .limit(2)
     .for("update");
+  // An audit correction can change who authorized this link or when, even
+  // if the resulting pair is identical. Never choose between two histories.
+  digest.update(
+    JSON.stringify(reviews, (_key, value) =>
+      typeof value === "bigint" ? value.toString() : value,
+    ),
+  );
+  const [review] = reviews;
   if (
+    reviews.length !== 1 ||
     !review?.resolvedAt ||
     review.resolvedByActorType !== info.actorType ||
     review.resolutionProvenance?.actorId !== info.actorId ||
@@ -92,8 +108,8 @@ async function recoverLink(tx: FinanceTransaction, original: Row, link: Link) {
       transactionIds: link.transactionIds,
       rationale: link.rationale,
     },
-    review.resolvedAt,
-    { source: "retained_resolution", eventId: link.economicEventId },
+    at,
+    { source: "retained_resolution", eventId: link.economicEventId, observedAt: review.resolvedAt },
   );
   return true;
 }
@@ -446,7 +462,7 @@ export async function repairFinanceLedger(
                 link.relationship === "split"
                   ? convertSplit(savepoint, original, link, parts, now)
                   : parts.length === 1
-                    ? recoverLink(savepoint, original, link)
+                    ? recoverLink(savepoint, original, link, now, digest)
                     : Promise.resolve(false),
               );
             } catch (error) {

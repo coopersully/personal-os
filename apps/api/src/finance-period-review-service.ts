@@ -1,14 +1,13 @@
 import {
   type Database,
   financeAgentActionReviews,
+  financeBudgetAllocations,
   financeLedgerChallengeFindings,
   financeLedgerChallenges,
   financeMaintenanceCandidateItems,
   financeMaintenanceCandidates,
   financePeriodReviews,
-  financeReimbursements,
-  financeTransactionAllocations,
-  financeTransactions,
+  users,
   workspaceMaintenanceRuns,
 } from "@personal-os/database";
 import {
@@ -22,13 +21,17 @@ import {
   financePositionEvidenceCheckpointSchema,
   type MaintenanceScope,
 } from "@personal-os/domain";
-import { and, asc, desc, eq, inArray } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
 import { AppError } from "./errors.js";
+import { selectApplicableBudgetVersion } from "./finance/applicable-budget.js";
+import { budgetPlanningDate } from "./finance/budget-plan-projection.js";
 import {
   assertFinanceDerivedCompletionClaim,
   type FinanceDerivedCompletionClaim,
 } from "./finance/execution-claim-fence.js";
 import { guardFinanceExecutionTransaction } from "./finance/execution-owner-guard.js";
+import { createFinancePositionService } from "./finance/position-service.js";
+import type { RecognitionInput } from "./finance/recognition.js";
 import type { createFinanceService } from "./finance-service.js";
 
 type StatusReader = {
@@ -143,7 +146,12 @@ export function createFinancePeriodReviewService({ db, finances, status }: Optio
             )
             .limit(1);
           if (existing) return serialize(existing);
-          const observed = await status.getFinanceStatus(userId, run.scope, tx);
+          const period = periodFor(run.scope, canonicalPosition);
+          const observed = await status.getFinanceStatus(
+            userId,
+            { type: "window", start: period.start, end: period.end },
+            tx,
+          );
           if (
             observed.freshness.state !== "current" ||
             observed.freshness.blockers.length > 0 ||
@@ -153,7 +161,6 @@ export function createFinancePeriodReviewService({ db, finances, status }: Optio
               "conflict",
               "Finance verification is not current enough to publish.",
             );
-          const period = periodFor(run.scope, canonicalPosition);
           if (
             run.scope.type === "all_outstanding" &&
             observed.details.budget.month !== period.start.slice(0, 7)
@@ -218,14 +225,37 @@ export function createFinancePeriodReviewService({ db, finances, status }: Optio
             .select()
             .from(financeLedgerChallengeFindings)
             .where(eq(financeLedgerChallengeFindings.challengeId, challenge.id));
-          const transactions = await tx
-            .select()
-            .from(financeTransactions)
-            .where(eq(financeTransactions.userId, userId));
-          const allocations = await tx
-            .select()
-            .from(financeTransactionAllocations)
-            .where(eq(financeTransactionAllocations.userId, userId));
+          // Revalidate after commitment, in the same repeatable read used for
+          // publication. The maintenance worker's preflight happened outside it.
+          const cutoff = new Date(observed.asOf);
+          const [owner] = await tx
+            .select({ timezone: users.planningTimezone })
+            .from(users)
+            .where(eq(users.id, userId));
+          if (!owner) throw new AppError("not_found", "The Finance owner was not found.");
+          const today = budgetPlanningDate(cutoff, owner.timezone);
+          const through = today < period.end ? today : period.end;
+          if (through < period.start)
+            throw new AppError("conflict", "This review period has not started.");
+          const captured: { input?: RecognitionInput } = {};
+          const { position, activity } = await createFinancePositionService({
+            db,
+            now: () => cutoff,
+          }).readSnapshot(userId, canonicalPosition.scope, tx, undefined, (input) => {
+            captured.input = input;
+          });
+          if (position.revision !== canonicalPosition.revision || !captured.input)
+            throw new AppError(
+              "conflict",
+              "The Finance position changed before publication. Verify this period again.",
+            );
+          const transactions = captured.input.transactions.filter(
+            (row) => row.transactionDate >= period.start && row.transactionDate <= through,
+          );
+          const transactionIds = new Set(transactions.map((row) => row.id));
+          const allocations = captured.input.allocations.filter((row) =>
+            transactionIds.has(row.transactionId),
+          );
           const activeByTransaction = new Map<string, number>();
           for (const allocation of allocations) {
             if (allocation.state !== "active") continue;
@@ -239,10 +269,10 @@ export function createFinancePeriodReviewService({ db, finances, status }: Optio
             if (total !== undefined && total !== transaction.amount)
               throw new AppError("conflict", "A Finance allocation total is inconsistent.");
           }
-          const reimbursements = await tx
-            .select()
-            .from(financeReimbursements)
-            .where(eq(financeReimbursements.userId, userId));
+          const allocationIds = new Set(allocations.map((row) => row.id));
+          const reimbursements = captured.input.reimbursements.filter((row) =>
+            allocationIds.has(row.allocationId),
+          );
           if (reimbursements.some((row) => row.receivedAmount > row.expectedAmount))
             throw new AppError("conflict", "A reimbursement exceeds its expected amount.");
           const reviews = await tx
@@ -256,6 +286,7 @@ export function createFinancePeriodReviewService({ db, finances, status }: Optio
                 items,
                 candidate.discoveryRevision,
                 tx,
+                captured.input,
               )
             : null;
           if (
@@ -267,31 +298,84 @@ export function createFinancePeriodReviewService({ db, finances, status }: Optio
               "conflict",
               "The challenged Finance candidate no longer matches current ledger evidence.",
             );
-          const projection = financeCandidateLedgerProjectionSchema.parse(
+          financeCandidateLedgerProjectionSchema.parse(
             actualSnapshot?.projection ?? candidate.projection,
           );
-          const cash = observed.details.wealth.cash;
-          const net = observed.details.cashFlow.net;
-          const closing = cash;
-          const opening = cash === null || net === null ? null : cash - net;
-          const income = observed.details.income.monthly;
-          const personal = projection.personalSpending;
+          const hasActivitySource = captured.input.accounts.some(
+            (account) => account.currencyCode === "USD",
+          );
+          const qualified =
+            !hasActivitySource ||
+            position.postedSpend.quality !== "verified" ||
+            activity.qualifications.length > 0;
+          const proposal = hasActivitySource ? actualSnapshot?.proposedPeriod : undefined;
+          const income = hasActivitySource ? activity.observedIncomeCents / 100 : null;
+          const personal = hasActivitySource ? activity.postedSpendCents / 100 : null;
+          const month = period.start.slice(0, 7);
+          const approved =
+            period.start === `${month}-01` && period.end === finalDayOfMonth(month)
+              ? await selectApplicableBudgetVersion(tx, userId, month)
+              : undefined;
+          const limits = approved
+            ? await tx
+                .select({ amount: financeBudgetAllocations.amount })
+                .from(financeBudgetAllocations)
+                .where(
+                  and(
+                    eq(financeBudgetAllocations.userId, userId),
+                    eq(financeBudgetAllocations.budgetVersionId, approved.id),
+                    eq(financeBudgetAllocations.kind, "spending"),
+                  ),
+                )
+            : [];
+          const [previous] = await tx
+            .select({ id: financePeriodReviews.id })
+            .from(financePeriodReviews)
+            .where(
+              and(
+                eq(financePeriodReviews.userId, userId),
+                eq(financePeriodReviews.periodStart, period.start),
+                eq(financePeriodReviews.periodEnd, period.end),
+                sql`${financePeriodReviews.report} #> '{position,evidence,scope,accountIds}' = ${JSON.stringify(canonicalPosition.scope.accountIds)}::jsonb`,
+              ),
+            )
+            .orderBy(desc(financePeriodReviews.createdAt), desc(financePeriodReviews.id))
+            .limit(1);
           const questions =
             items.filter((item) => item.disposition === "question").length +
             observed.details.questions.length;
           const report = {
+            basis: {
+              through,
+              currency: "USD",
+              timezone: owner.timezone,
+              sourceCutoff: observed.details.evidence.cutoff,
+              qualified,
+              supersedesReviewId: previous?.id ?? null,
+            },
+            ...(proposal
+              ? {
+                  proposed: {
+                    personal: proposal.personalCents / 100,
+                    personalDelta: (proposal.personalCents - activity.postedSpendCents) / 100,
+                    gross: proposal.grossCents / 100,
+                    income: proposal.incomeCents / 100,
+                  },
+                }
+              : {}),
             challenge: {
               checked: (challenge.coverage as { checked?: string[] }).checked ?? [],
               findings: findings.length,
               observations: findings.filter((finding) => finding.kind === "observation").length,
             },
-            closeReadiness: questionReview
-              ? { ...observed.details.closeReadiness, ready: false }
-              : observed.details.closeReadiness,
+            closeReadiness:
+              questionReview || qualified
+                ? { ...observed.details.closeReadiness, ready: false }
+                : observed.details.closeReadiness,
             goalsAndDebt: {
-              activeGoals: observed.details.activeGoals.length,
-              debt: observed.details.wealth.debt,
-              netWorth: observed.details.wealth.netWorth,
+              activeGoals: today === through ? observed.details.activeGoals.length : null,
+              debt: null,
+              netWorth: null,
             },
             income,
             monitoring: {
@@ -300,15 +384,21 @@ export function createFinancePeriodReviewService({ db, finances, status }: Optio
                 "nohmi will monitor new ledger activity and surface evidence gaps instead of guessing.",
             },
             position: {
-              cashLowPoint: observed.details.cashFlow.projectedLowestBalance,
-              closing,
+              // A checkpoint carries revisions and quality, not boundary balances.
+              cashLowPoint: null,
+              closing: null,
               evidence: canonicalPosition,
-              opening,
+              opening: null,
             },
             recommendations: [
               {
                 assumptions: [
-                  "Only posted, current ledger evidence is treated as reliable.",
+                  `Posted USD activity through ${through} in ${owner.timezone}. Opening, closing and low balances require dated balance evidence.`,
+                  ...(qualified
+                    ? [
+                        "Some activity or coverage is unverified. These are provisional observed totals.",
+                      ]
+                    : []),
                   ...(questionReview
                     ? [
                         "The candidate has not committed. Totals reflect the current ledger; prepared changes remain unapplied.",
@@ -317,7 +407,7 @@ export function createFinancePeriodReviewService({ db, finances, status }: Optio
                 ],
                 disposition: questionReview
                   ? "needs_input"
-                  : observed.details.closeReadiness.ready
+                  : observed.details.closeReadiness.ready && !qualified
                     ? "ready"
                     : "monitor",
                 evidence: [
@@ -335,7 +425,7 @@ export function createFinancePeriodReviewService({ db, finances, status }: Optio
                 ],
                 recommendation: questionReview
                   ? "Answer the remaining Finance questions before the candidate can commit or the period can be considered maintained."
-                  : observed.details.closeReadiness.ready
+                  : observed.details.closeReadiness.ready && !qualified
                     ? "Keep the current plan and review new exceptions as they arrive."
                     : "Resolve the remaining ledger exceptions before treating the period as closed.",
                 tradeoffs: ["Waiting for evidence preserves ledger accuracy."],
@@ -343,10 +433,16 @@ export function createFinancePeriodReviewService({ db, finances, status }: Optio
             ],
             reimbursements: observed.details.reimbursements,
             spending: {
-              budgetVariance: projection.budgetVariance,
-              gross: projection.grossCashSpending,
+              budgetVariance:
+                approved && !qualified
+                  ? (activity.postedSpendCents - limits.reduce((sum, row) => sum + row.amount, 0)) /
+                    100
+                  : null,
+              gross: hasActivitySource ? activity.grossPostedExpenseCents / 100 : null,
               personal,
-              savings: income === null ? null : income - personal,
+              savings: qualified
+                ? null
+                : (activity.observedIncomeCents - activity.postedSpendCents) / 100,
             },
             work: {
               approvals: reviews.filter((review) => review.status === "applied").length,
@@ -367,7 +463,7 @@ export function createFinancePeriodReviewService({ db, finances, status }: Optio
           const [created] = await tx
             .insert(financePeriodReviews)
             .values({
-              cutoff: new Date(observed.details.evidence.cutoff ?? observed.asOf),
+              cutoff,
               periodEnd: period.end,
               periodStart: period.start,
               report,

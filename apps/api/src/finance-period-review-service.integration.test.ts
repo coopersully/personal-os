@@ -1,10 +1,15 @@
 import { resolve } from "node:path";
 import {
   createDatabaseClient,
+  financeAccounts,
+  financeCategories,
   financeLedgerChallenges,
   financeMaintenanceCandidateItems,
   financeMaintenanceCandidates,
   financePeriodReviews,
+  financeReimbursements,
+  financeTransactionAllocations,
+  financeTransactions,
   migrateDatabase,
   users,
   workspaceMaintenanceRuns,
@@ -16,8 +21,9 @@ import {
 } from "@personal-os/domain";
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import { eq } from "drizzle-orm";
+import { createFinancePositionService } from "./finance/position-service.js";
 import { createFinancePeriodReviewService } from "./finance-period-review-service.js";
-import type { createFinanceService } from "./finance-service.js";
+import { createFinanceService } from "./finance-service.js";
 
 const now = new Date("2026-08-21T12:00:00.000Z");
 const actualProjection = {
@@ -45,7 +51,7 @@ const snapshot = vi.fn<ReturnType<typeof createFinanceService>["maintenanceCandi
 );
 const finances = { maintenanceCandidateSnapshot: snapshot };
 const verifiedPositionFact = { quality: "verified" as const, reasons: [] };
-const positionCheckpoint: FinancePositionEvidenceCheckpoint = {
+const template: FinancePositionEvidenceCheckpoint = {
   revision: `sha256:${"e".repeat(64)}`,
   scope: { accountIds: [], from: "2026-08-01", through: "2026-08-31" },
   facts: {
@@ -80,6 +86,75 @@ describe.sequential("Finance period review service", () => {
     await container.stop();
   });
 
+  async function activity(userId: string) {
+    const [account] = await database.db
+      .insert(financeAccounts)
+      .values({
+        userId,
+        provider: "manual",
+        status: "manual",
+        name: "Checking",
+        institution: "Fixture",
+        balance: 300000,
+        currencyCode: "USD",
+        ownershipType: "individual",
+        ownershipShareBps: 10000,
+        syncState: "current",
+      })
+      .returning();
+    const [category] = await database.db
+      .insert(financeCategories)
+      .values({ userId, name: "Travel", slug: "travel", group: "Other" })
+      .returning();
+    if (!account || !category) throw new Error("Missing account");
+    const base = {
+      userId,
+      accountId: account.id,
+      currencyCode: "USD",
+      merchant: "Trip",
+      direction: "expense" as const,
+    };
+    const [expense, credit] = await database.db
+      .insert(financeTransactions)
+      .values([
+        { ...base, amount: 10000, transactionDate: "2026-08-15" },
+        { ...base, amount: 2000, transactionDate: "2026-08-17", direction: "income" },
+        { ...base, amount: 90000, transactionDate: "2026-07-30" },
+        { ...base, amount: 50000, transactionDate: "2026-08-28" },
+        { ...base, amount: 40000, transactionDate: "2026-08-18", pending: true },
+      ])
+      .returning();
+    if (!expense || !credit) throw new Error("Missing expense");
+    const [allocation] = await database.db
+      .insert(financeTransactionAllocations)
+      .values({
+        userId,
+        transactionId: expense.id,
+        categoryId: category.id,
+        allocationOrder: 0,
+        amount: 10000,
+        treatment: "reimbursable",
+      })
+      .returning();
+    if (!allocation) throw new Error("Missing allocation");
+    const [claim] = await database.db
+      .insert(financeReimbursements)
+      .values({ userId, allocationId: allocation.id, expectedAmount: 2000, rationale: "Trip" })
+      .returning();
+    if (!claim) throw new Error("Missing reimbursement");
+    const source = createFinancePositionService({ db: database.db, now: () => now });
+    const position = await source.readPosition(userId, {
+      ...template.scope,
+      accountIds: [account.id],
+    });
+    return {
+      positionCheckpoint: { ...template, scope: position.scope, revision: position.revision },
+      credit,
+      claim,
+      account,
+    };
+  }
+
   it("publishes one reproducible review from a committed challenged candidate", async () => {
     const [owner] = await database.db
       .insert(users)
@@ -91,6 +166,7 @@ describe.sequential("Finance period review service", () => {
       })
       .returning();
     if (!owner) throw new Error("Period review owner was not created.");
+    const { positionCheckpoint, account } = await activity(owner.id);
     const rulebookVersion = `sha256:${"a".repeat(64)}`;
     const [run] = await database.db
       .insert(workspaceMaintenanceRuns)
@@ -205,6 +281,12 @@ describe.sequential("Finance period review service", () => {
       code: "invalid_request",
     });
     observed.details.budget.month = "2026-08";
+    await expect(
+      service.createForRun(owner.id, run.id, {
+        ...positionCheckpoint,
+        revision: template.revision,
+      }),
+    ).rejects.toThrow("changed before publication");
     const concurrent = Promise.all([
       service.createForRun(owner.id, run.id, positionCheckpoint),
       service.createForRun(owner.id, run.id, positionCheckpoint),
@@ -213,17 +295,29 @@ describe.sequential("Finance period review service", () => {
     expect(snapshotExecutor).toBeDefined();
     expect(statusReads).toBeGreaterThan(0);
     expect(concurrentReplay).toEqual(first);
+    // A late posting in the same window cannot mutate the saved report.
+    await database.db.insert(financeTransactions).values({
+      userId: owner.id,
+      accountId: account.id,
+      currencyCode: "USD",
+      merchant: "Late deposit",
+      direction: "income",
+      amount: 90000,
+      transactionDate: "2026-08-20",
+    });
     const replay = await service.createForRun(owner.id, run.id, positionCheckpoint);
     expect(replay).toEqual(first);
     expect(first).toMatchObject({
       challenge: { checked: financeLedgerChallengeChecks, findings: 0 },
       period: { end: "2026-08-31", start: "2026-08-01" },
       position: {
-        closing: 3_000,
+        closing: null,
         evidence: positionCheckpoint,
-        opening: 2_500,
+        opening: null,
       },
-      spending: { budgetVariance: -50, gross: 310, personal: 90, savings: 1_910 },
+      income: 20,
+      spending: { budgetVariance: null, gross: 100, personal: 100, savings: null },
+      basis: { through: "2026-08-21", qualified: true },
       status: "completed",
       work: { questions: 0, rulesAndActions: 1 },
     });
@@ -235,6 +329,42 @@ describe.sequential("Finance period review service", () => {
         .from(financePeriodReviews)
         .where(eq(financePeriodReviews.runId, run.id)),
     ).resolves.toHaveLength(1);
+    await database.db
+      .update(workspaceMaintenanceRuns)
+      .set({ status: "completed" })
+      .where(eq(workspaceMaintenanceRuns.id, run.id));
+    const nextRun = crypto.randomUUID();
+    const nextCandidate = crypto.randomUUID();
+    await database.db.insert(workspaceMaintenanceRuns).values({ ...run, id: nextRun });
+    await database.db
+      .insert(financeMaintenanceCandidates)
+      .values({ ...candidate, id: nextCandidate, runId: nextRun });
+    await database.db.insert(financeLedgerChallenges).values({
+      candidateId: nextCandidate,
+      candidateRevision: candidate.revision,
+      coverage: { checked: financeLedgerChallengeChecks, reviewedItemIds: [] },
+      cutoff: now,
+      rubricVersion: "finance-ledger-challenge-v1",
+      runId: nextRun,
+      state: "resolved",
+      submittedAt: now,
+      submittingAgentId: "connected-agent",
+      userId: owner.id,
+    });
+    await expect(service.createForRun(owner.id, nextRun, positionCheckpoint)).rejects.toThrow(
+      "changed before publication",
+    );
+    const current = await createFinancePositionService({
+      db: database.db,
+      now: () => now,
+    }).readPosition(owner.id, positionCheckpoint.scope);
+    await expect(
+      service.createForRun(owner.id, nextRun, {
+        ...positionCheckpoint,
+        revision: current.revision,
+      }),
+    ).resolves.toMatchObject({ basis: { supersedesReviewId: first.id }, income: 920 });
+    await expect(service.getOwned(owner.id, first.id)).resolves.toEqual(first);
   });
 
   it("rejects incomplete packets and post-challenge drift before publishing a qualified question review", async () => {
@@ -248,6 +378,7 @@ describe.sequential("Finance period review service", () => {
       })
       .returning();
     if (!owner) throw new Error("Incomplete period owner was not created.");
+    const { positionCheckpoint, credit, claim, account } = await activity(owner.id);
     const rulebookVersion = `sha256:${"d".repeat(64)}`;
     const observed = {
       asOf: now.toISOString(),
@@ -302,7 +433,7 @@ describe.sequential("Finance period review service", () => {
       .values({
         domain: "finances",
         rulebookVersion,
-        scope: { entityType: "finance_account", id: crypto.randomUUID(), type: "target" },
+        scope: { entityType: "finance_account", id: account.id, type: "target" },
         status: "queued",
         userId: owner.id,
       })
@@ -471,11 +602,19 @@ describe.sequential("Finance period review service", () => {
       .insert(financeMaintenanceCandidateItems)
       .values({
         candidateId: candidate.id,
-        actionKind: "alert",
+        actionKind: "reimbursement",
         disposition: "prepared",
         fingerprint: `sha256:${"4".repeat(64)}`,
         ordinal: 1,
-        privatePayload: { actionKind: "alert", input: { operation: "refresh" } },
+        privatePayload: {
+          actionKind: "reimbursement",
+          input: {
+            operation: "match_credit",
+            amount: 20,
+            reimbursementId: claim.id,
+            creditTransactionId: credit.id,
+          },
+        },
       })
       .returning();
     if (!prepared) throw new Error("Missing prepared action.");
@@ -552,6 +691,7 @@ describe.sequential("Finance period review service", () => {
       ],
       candidate.discoveryRevision,
       expect.anything(),
+      expect.objectContaining({ userId: owner.id }),
     );
     await expect(
       database.db
@@ -559,12 +699,12 @@ describe.sequential("Finance period review service", () => {
         .from(financePeriodReviews)
         .where(eq(financePeriodReviews.runId, run.id)),
     ).resolves.toHaveLength(0);
-    snapshot.mockResolvedValueOnce({
-      assumptions: [],
-      projection: actualProjection,
+    const ledger = createFinanceService({ db: database.db, now: () => now });
+    snapshot.mockImplementationOnce(async (...args) => ({
+      ...(await ledger.maintenanceCandidateSnapshot(...args)),
       revision: candidate.revision,
       sourceRevision: `sha256:${"2".repeat(64)}`,
-    });
+    }));
     const completedWithQuestions = await currentService.createForRun(
       owner.id,
       run.id,
@@ -574,7 +714,8 @@ describe.sequential("Finance period review service", () => {
       challenge: { checked: financeLedgerChallengeChecks, findings: 0, observations: 0 },
       period: { end: "2026-08-31", start: "2026-08-01" },
       position: { closing: null, opening: null },
-      spending: { gross: 30, personal: 20, budgetVariance: -80, savings: null },
+      spending: { gross: 100, personal: 100, budgetVariance: null, savings: null },
+      proposed: { gross: 100, personal: 80, personalDelta: -20, income: 0 },
       status: "completed_with_questions",
       closeReadiness: { ready: false },
       work: { approvals: 0, rulesAndActions: 0, questions: 1 },
@@ -588,6 +729,7 @@ describe.sequential("Finance period review service", () => {
       ],
       null,
       expect.anything(),
+      expect.objectContaining({ userId: owner.id }),
     );
     expect(completedWithQuestions.recommendations[0]).toMatchObject({ disposition: "needs_input" });
     expect(completedWithQuestions.recommendations[0]?.evidence).toContain(
@@ -619,5 +761,10 @@ describe.sequential("Finance period review service", () => {
       .from(financeMaintenanceCandidates)
       .where(eq(financeMaintenanceCandidates.id, candidate.id));
     expect(unchangedCandidate?.state).toBe("challenged");
+    expect(
+      await database.db.query.financeReimbursements.findFirst({
+        where: eq(financeReimbursements.id, claim.id),
+      }),
+    ).toMatchObject({ receivedAmount: 0, status: "expected" });
   });
 });

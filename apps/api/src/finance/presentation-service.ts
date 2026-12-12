@@ -228,6 +228,17 @@ export function buildFinancePeriodReviewResult(
   review: FinancePeriodReview,
 ): FinanceToolResult<FinancePeriodReview> {
   const hasQuestions = review.status === "completed_with_questions";
+  const disclosures = [
+    ...(hasQuestions ? [`${review.work.questions} question(s) remain unresolved.`] : []),
+    ...(review.basis?.qualified
+      ? [`USD activity through ${review.basis.through} is provisional.`]
+      : []),
+    ...(review.proposed
+      ? [
+          `Proposed personal spending is USD ${review.proposed.personal.toFixed(2)}, a change of USD ${review.proposed.personalDelta.toFixed(2)}. It remains unapplied.`,
+        ]
+      : []),
+  ].map((message) => ({ importance: "important" as const, message }));
   return {
     changes: [],
     communication: {
@@ -235,14 +246,7 @@ export function buildFinancePeriodReviewResult(
         ? "The period verification completed with unresolved questions."
         : "The period verification completed.",
       optionalDetails: [],
-      requiredDisclosures: hasQuestions
-        ? [
-            {
-              importance: "important",
-              message: `${review.work.questions} question(s) remain unresolved.`,
-            },
-          ]
-        : [],
+      requiredDisclosures: disclosures,
     },
     data: review,
     outcome: hasQuestions ? "user_input_required" : "completed",
@@ -255,14 +259,7 @@ export function buildFinancePeriodReviewResult(
         { label: "Questions", value: review.work.questions },
         { label: "Rules and actions", value: review.work.rulesAndActions },
       ],
-      disclosures: hasQuestions
-        ? [
-            {
-              importance: "important",
-              message: `${review.work.questions} question(s) remain unresolved.`,
-            },
-          ]
-        : [],
+      disclosures: disclosures,
       eyebrow: "Finance verification",
       kind: "finance_period_verification",
       period: review.period,

@@ -6073,11 +6073,23 @@ describe.sequential("finance service", () => {
     const service = createFinanceService({ db: database.db, now: () => now });
     const context = { principal: financePrincipal(cardUser.id), requestId: "card-payment" };
     const checking = await service.createAccount(
-      { balance: 5000, institution: "Test bank", name: "Checking", provider: "manual" },
+      {
+        balance: 5000,
+        institution: "Test bank",
+        name: "Checking",
+        currencyCode: "USD",
+        provider: "manual",
+      },
       context,
     );
     const card = await service.createAccount(
-      { balance: 300, institution: "Test bank", name: "Card", provider: "manual" },
+      {
+        balance: 300,
+        institution: "Test bank",
+        name: "Card",
+        currencyCode: "USD",
+        provider: "manual",
+      },
       context,
     );
     const observe = (status: "connected" | "needs_reauth") =>

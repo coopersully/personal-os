@@ -7164,7 +7164,7 @@ describe.sequential("finance action service", () => {
         },
         { principal: user(userId), requestId: "expense-race-direct" },
       );
-      await waitForLockWaiter(database.pool, "finance_transactions");
+      await waitForLockWaiter(database.pool, "finance_active_transactions");
       await blocker.query("COMMIT");
       const outcomes = await settleWithoutDeadlock([typedAnswer, replacement]);
       const typedOutcome = outcomes[0];

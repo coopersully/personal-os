@@ -744,6 +744,35 @@ it("opens the date for editing from a manual transaction", async () => {
   });
 });
 
+it("offers a fresh comparison without losing typed notes and saves only the edited field", async () => {
+  h.params = { id: transaction.id };
+  mount(<FinanceTransactionEditor />);
+  await screen.findByLabelText("Notes");
+  type("Notes", "Draft for the trip");
+  const changed = {
+    ...transaction,
+    category: "Travel",
+    notes: "Other device",
+    editRevision: "b".repeat(64),
+  };
+  h.api.getFinanceTransaction.mockResolvedValue({ data: changed });
+  h.api.updateFinanceTransaction
+    .mockRejectedValueOnce(rejection(409))
+    .mockResolvedValue({ ...changed, notes: "Draft for the trip" });
+  press("Save changes");
+  await screen.findByText("Saved note · Other device");
+  expect(screen.getByLabelText("Notes")).toHaveProperty("value", "Draft for the trip");
+  press("Keep my edits on this version");
+  press("Save changes");
+  await waitFor(() =>
+    expect(h.api.updateFinanceTransaction).toHaveBeenLastCalledWith(transaction.id, {
+      notes: "Draft for the trip",
+      expectedEditRevision: changed.editRevision,
+      expectedTransactionUpdatedAt: changed.updatedAt,
+    }),
+  );
+});
+
 it("says why a date change was rejected, and when it could not be confirmed", async () => {
   h.params = { id: transaction.id };
   mount(<FinanceTransactionEditor />);
@@ -754,7 +783,7 @@ it("says why a date change was rejected, and when it could not be confirmed", as
   press("Save changes");
   await waitFor(() =>
     expect(h.error).toHaveBeenLastCalledWith(
-      "This transaction changed elsewhere. Close and reopen it to review the latest version; your draft is still here.",
+      "This transaction changed elsewhere. Review the latest details before saving again.",
       { id: "feedback" },
     ),
   );

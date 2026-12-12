@@ -2826,7 +2826,7 @@ function TodayPage({
         {feedback}
         <DueRitualCard key={user.id} userId={user.id} onSettled={focusTodayContent} />
         <DemoCardDashboard
-          key={user.id}
+          key={`dashboard:${user.id}`}
           userId={user.id}
           timeZone={user.planningTimezone}
           decisions={<DemoDecisions stack userId={user.id} timeZone={user.planningTimezone} />}

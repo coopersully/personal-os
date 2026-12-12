@@ -6,6 +6,7 @@ import { toast } from "sonner-native";
 import { Action, Actions } from "../../components/forms/form-rows";
 import { SettingsAccentProvider } from "../../components/settings-accent";
 import { spacing, useTheme } from "../../theme";
+import { CurrentTransaction } from "./current-transaction";
 import { useFinance } from "./data";
 import { appliedTransaction } from "./mutations";
 import { FinanceRow } from "./ui";
@@ -42,8 +43,12 @@ export function TransactionNotes({ item }: { item: FinanceTransaction }) {
         : current,
     );
   }, [item.notes, item.updatedAt]);
+  const newer =
+    !!draft &&
+    !!item.editRevision &&
+    (draft.editRevision !== item.editRevision || draft.revision !== item.updatedAt);
   async function save() {
-    if (!owner || !draft || busy.current || submitted) return;
+    if (!owner || !draft || newer || busy.current || submitted) return;
     busy.current = true;
     setPending(true);
     const id = toast.loading("Saving note…");
@@ -103,6 +108,20 @@ export function TransactionNotes({ item }: { item: FinanceTransaction }) {
       />
       {draft ? (
         <SettingsAccentProvider workspace="finances">
+          {newer && !submitted && (
+            <CurrentTransaction
+              record={item}
+              pending={pending}
+              accept={() =>
+                setDraft({
+                  ...draft,
+                  baseNotes: item.notes,
+                  revision: item.updatedAt,
+                  editRevision: item.editRevision,
+                })
+              }
+            />
+          )}
           <TextInput
             accessibilityLabel="Transaction note"
             multiline
@@ -140,7 +159,9 @@ export function TransactionNotes({ item }: { item: FinanceTransaction }) {
             <Action
               label="Save"
               accessibilityLabel="Save note"
-              disabled={pending || submitted || (draft.notes.trim() || null) === item.notes}
+              disabled={
+                pending || submitted || newer || (draft.notes.trim() || null) === item.notes
+              }
               onPress={() => void save()}
             />
           </Actions>

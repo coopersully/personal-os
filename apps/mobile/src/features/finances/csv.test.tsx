@@ -567,7 +567,7 @@ it("shows the first rows of a long file and says every row is imported", async (
   await openImport(long);
   await choose();
   expect(await screen.findByText(/60 transactions on Nov 1, 2026\./)).toBeTruthy();
-  expect(screen.getByText("And 10 more. Only new rows will be imported.")).toBeTruthy();
+  expect(screen.getByText("And 10 more. Review the counts above before importing.")).toBeTruthy();
   expect(screen.getByText("Shop 50")).toBeTruthy();
   expect(screen.queryByText("Shop 51")).toBeNull();
   // Without an account currency no currency is shown.

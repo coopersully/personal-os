@@ -320,6 +320,11 @@ describe.sequential("Finance status service", () => {
       month: "2026-10",
       planContext: { current: { id: october.id } },
     });
+    const profile = createProfileBudgetService({ db: database.db, now: () => at });
+    expect(await profile.getFinanceBudgetStatus(userId)).toMatchObject({
+      data: { id: october.id, status: "retired" },
+      planContext: { month: "2026-10", current: { id: october.id } },
+    });
     const empty = await makeUser("No owner budget");
     expect(await readBudgetPlanContext(database.db, empty, at)).toMatchObject({
       current: null,

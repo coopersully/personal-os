@@ -107,7 +107,7 @@ export function projectFinanceBudgetRoom(input: BudgetRoomSources): BudgetRoom {
     context.current.version !== budget.version ||
     context.current.planId !== budget.planId ||
     budget.effectiveFrom !== month ||
-    budget.status !== "active" ||
+    (budget.status !== "active" && budget.status !== "retired") ||
     !budget.approvedAt ||
     budget.balanceDelta !== 0 ||
     budget.expectedResources !== budget.allocatedTotal ||

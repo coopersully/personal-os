@@ -8,7 +8,7 @@ import { useQuery } from "@tanstack/react-query";
 import { randomUUID } from "expo-crypto";
 import { useEffect, useRef, useState } from "react";
 import { ActivityIndicator, Pressable, Text, TextInput, View } from "react-native";
-import { toast } from "sonner-native";
+import { actionToast, dismissToast } from "../../components/action-toast";
 import { Icon } from "../../components/icons";
 import { spacing, useTheme } from "../../theme";
 import { useCurrentSession } from "./budget-write";
@@ -126,7 +126,7 @@ export function AddBillStep({
     keys.current.set(slot, key);
     setPending(true);
     const name = picked.latest.merchant;
-    const id = toast.loading(`Adding ${name}…`);
+    const id = actionToast(`Adding ${name}…`).loading();
     try {
       const result = await api.addFinanceSetupBill({
         idempotencyKey: key,
@@ -134,10 +134,12 @@ export function AddBillStep({
         cadence,
       });
       keys.current.delete(slot);
-      if (!current()) return void toast.dismiss(id);
+      if (!current()) return void dismissToast(id);
       added(result);
       let used = false;
-      toast.success(`${result.restored ? "Brought back" : "Added"} ${result.bill.name} as a bill`, {
+      actionToast(
+        `${result.restored ? "Brought back" : "Added"} ${result.bill.name} as a bill`,
+      ).success({
         id,
         duration: 10_000,
         action: {
@@ -152,36 +154,34 @@ export function AddBillStep({
     } catch (error) {
       const rejected = confirmedRejection(error);
       if (rejected) keys.current.delete(slot);
-      if (!current()) return void toast.dismiss(id);
-      toast.error(
+      if (!current()) return void dismissToast(id);
+      actionToast(
         rejected
           ? `Not added.${rejectionReason(error)}`
           : "Couldn’t confirm it was added. Try again; it won’t be added twice.",
-        { id },
-      );
+      ).error({ id });
     } finally {
       if (current()) setPending(false);
     }
   }
 
   async function undo(result: AddFinanceSetupBillResult) {
-    const id = toast.loading("Undoing…");
+    const id = actionToast("Undoing…").loading();
     try {
       const outcome = await api.updateFinanceRecurringObligation(result.bill.id, {
         status: "cancelled",
       });
       if ("status" in outcome && !("id" in outcome) && outcome.status !== "applied")
         throw new NeedsReview();
-      toast.success(`${result.bill.name} is no longer a bill`, { id });
+      actionToast(`${result.bill.name} is no longer a bill`).success({ id });
     } catch (error) {
-      toast.error(
+      actionToast(
         error instanceof NeedsReview
           ? "Not undone. It needs your review in Finances."
           : confirmedRejection(error)
             ? `Not undone.${rejectionReason(error)}`
             : "Couldn’t confirm it was undone. Check Settings › Finances.",
-        { id },
-      );
+      ).error({ id });
     } finally {
       // This page has closed by now; the flow re-reads the draft whatever the outcome.
       refresh();

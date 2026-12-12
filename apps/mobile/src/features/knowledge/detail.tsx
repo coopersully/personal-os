@@ -10,7 +10,7 @@ import { randomUUID } from "expo-crypto";
 import { Stack } from "expo-router";
 import { type RefObject, useCallback, useLayoutEffect, useRef, useState } from "react";
 import { View } from "react-native";
-import { toast } from "sonner-native";
+import { actionToast } from "../../components/action-toast";
 import { Body, Facts, Heading } from "../../components/detail-content";
 import { editorActionsOptions, editorDismissOptions } from "../../components/editor-header";
 import type { RowAction } from "../../components/row-action-button";
@@ -190,7 +190,9 @@ export function MemoryDetail(props: Props) {
       <MemoryReadState
         {...detail}
         label="memory"
-        retry={() => void detail.reload().catch(() => toast.error("Couldn’t load this memory."))}
+        retry={() =>
+          void detail.reload().catch(() => actionToast("Couldn’t load this memory.").error())
+        }
       />
       {record && (
         <MemoryText>This memory was deleted, so there is nothing left to show.</MemoryText>
@@ -469,7 +471,7 @@ function RecordSession({
               success: input.action === "revise" ? "Memory saved." : "Memory replaced.",
             });
           }}
-          onInvalid={() => toast.error("Check the memory fields and try again.")}
+          onInvalid={() => actionToast("Check the memory fields and try again.").error()}
           layout={(fields, save) => (
             <MemoryBody save={save}>
               {seed && (
@@ -676,7 +678,7 @@ function RecordSession({
               {...target}
               label="memory this would change"
               retry={() =>
-                void target.reload().catch(() => toast.error("Couldn’t load your memory."))
+                void target.reload().catch(() => actionToast("Couldn’t load your memory.").error())
               }
             />
           ) : (
@@ -864,7 +866,7 @@ function History({ api, access, id }: Pick<Props, "api" | "access" | "id">) {
         {...initial}
         label="revision history"
         retry={() =>
-          void initial.reload().catch(() => toast.error("Couldn’t load revision history."))
+          void initial.reload().catch(() => actionToast("Couldn’t load revision history.").error())
         }
       />
       {initial.value &&

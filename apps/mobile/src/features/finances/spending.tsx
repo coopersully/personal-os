@@ -12,7 +12,7 @@ import {
 import { router, useLocalSearchParams } from "expo-router";
 import { useEffect, useState } from "react";
 import { ActivityIndicator, Alert, TextInput, View } from "react-native";
-import { toast } from "sonner-native";
+import { actionToast } from "../../components/action-toast";
 import { FilterChip } from "../../components/filter-chip";
 import { EntityPicker } from "../../components/forms/entity-picker";
 import { Action, Actions } from "../../components/forms/form-rows";
@@ -146,7 +146,7 @@ export function Transactions({
 
   async function reloadTransactions(announce: boolean) {
     setReload("reloading");
-    const id = announce ? toast.loading("Reloading transactions…") : undefined;
+    const id = announce ? actionToast("Reloading transactions…").loading() : undefined;
     // Everything derived from these records is stale; this list's own reload is the one awaited.
     void client.invalidateQueries({ queryKey: ["finances", owner], refetchType: "none" });
     void client.refetchQueries({
@@ -158,11 +158,10 @@ export function Transactions({
     setReload(result.isError ? "failed" : "current");
     // The automatic reload is silent when it works and raises one error when it does not.
     if (result.isError)
-      toast.error(
-        "Transactions could not reload. Reload again before selecting.",
+      actionToast("Transactions could not reload. Reload again before selecting.").error(
         id === undefined ? undefined : { id },
       );
-    else if (id !== undefined) toast.success("Transactions reloaded", { id });
+    else if (id !== undefined) actionToast("Transactions reloaded").success({ id });
   }
   const bulk = useBulkCategorize(() => {
     setSelection(null);
@@ -173,7 +172,7 @@ export function Transactions({
       if (!current) return current;
       if (current.includes(id)) return current.filter((value) => value !== id);
       if (current.length >= selectionLimit) {
-        toast.info(`Select up to ${selectionLimit} transactions at a time.`);
+        actionToast(`Select up to ${selectionLimit} transactions at a time.`).info();
         return current;
       }
       return [...current, id];

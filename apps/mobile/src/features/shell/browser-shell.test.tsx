@@ -55,11 +55,17 @@ vi.mock("sonner-native", () => ({ toast: h.toast }));
 vi.mock("expo/fetch", () => ({ fetch: vi.fn() }));
 vi.mock("../auth/storage", () => ({ sessionStorage: vi.fn() }));
 vi.mock("../auth/query-lifecycle", () => ({ bindForegroundRefresh: () => () => {} }));
-vi.mock("../../components/action-toast", () => ({
-  actionToast: (title: string) => ({
-    error: (description: string) => h.noticeError(title, description),
-  }),
-}));
+vi.mock("../../components/action-toast", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../components/action-toast")>();
+  return {
+    ...actual,
+    // The shell's own entry notice is observed directly; session screens reach the Sonner mock.
+    actionToast: (title: string) =>
+      title === "Open link"
+        ? { error: (description: string) => h.noticeError(title, description) }
+        : actual.actionToast(title),
+  };
+});
 vi.mock("../../components/app-toaster", () => ({ AppToaster: () => <p>toaster</p> }));
 vi.mock("../../components/icons", () => ({
   Icon: ({ name, filled }: { name: string; filled?: boolean }) => (

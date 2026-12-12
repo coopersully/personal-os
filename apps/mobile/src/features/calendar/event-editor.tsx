@@ -4,7 +4,7 @@ import type { Calendar, CalendarEvent, CreateEventInput } from "@personal-os/dom
 import { router, Stack, useLocalSearchParams } from "expo-router";
 import { type ReactNode, useRef, useState } from "react";
 import { ActivityIndicator, Platform, View } from "react-native";
-import { toast } from "sonner-native";
+import { actionToast } from "../../components/action-toast";
 import { editorDismissOptions } from "../../components/editor-header";
 import { EnumChoice } from "../../components/forms/enum-choice";
 import {
@@ -178,7 +178,7 @@ function ExistingEvent({ id, calendars, timeZone }: FormScope & { id: string }) 
         void query.refetch().then((read) => {
           if (read.isSuccess) setSession((current) => current + 1);
           // The draft stays locked and Reload stays offered until a read succeeds.
-          else toast.error("Couldn’t reload this event. Your changes are still here.");
+          else actionToast("Couldn’t reload this event. Your changes are still here.").error();
         })
       }
     />
@@ -240,7 +240,7 @@ function EventForm({
   const save = async () => {
     const problem = draftProblem(draft, timeZone);
     if (problem || !calendar) {
-      toast.error(problem ?? "Choose a calendar before saving.");
+      actionToast(problem ?? "Choose a calendar before saving.").error();
       return;
     }
     if (event) {

@@ -3,7 +3,7 @@ import type { MailStewardshipQuestion } from "@personal-os/domain";
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { Text, View } from "react-native";
-import { toast } from "sonner-native";
+import { actionToast, dismissToast } from "../../components/action-toast";
 import { Action, Actions } from "../../components/forms/form-rows";
 import { InlineOptions } from "../../components/forms/inline-options";
 import { SettingsAccentProvider } from "../../components/settings-accent";
@@ -36,7 +36,7 @@ export function ThreadStewardship({ threadId }: { threadId: string }) {
   useEffect(() => {
     // The conversation stays readable without this, so the failure is a toast and nothing more.
     if (failedAt)
-      toast.error("Couldn’t load what nohmi found in this conversation.", {
+      actionToast("Couldn’t load what nohmi found in this conversation.").error({
         id: `mail-stewardship-${threadId}`,
       });
   }, [failedAt, threadId]);
@@ -54,17 +54,17 @@ export function ThreadStewardship({ threadId }: { threadId: string }) {
     const epoch = session.epoch();
     const current = () => session.epoch() === epoch;
     const id = `mail-answer-${question.id}`;
-    toast.loading("Sending answer…", { id });
+    actionToast("Sending answer…").loading({ id });
     try {
       await api.answerMailQuestion(question.id, {
         answer,
         expectedVersion: question.version,
         generalize: false,
       });
-      if (current()) toast.success("Answer sent", { id });
+      if (current()) actionToast("Answer sent").success({ id });
     } catch (error) {
       // An unknown outcome is never sent again here: the read below shows what was recorded.
-      if (current()) toast.error(answerFailure(error), { id });
+      if (current()) actionToast(answerFailure(error)).error({ id });
       // A question that changed or went away is chosen afresh, never answered from memory.
       if (error instanceof ApiClientError && (error.status === 409 || error.status === 404))
         forget(question.id);
@@ -74,7 +74,7 @@ export function ThreadStewardship({ threadId }: { threadId: string }) {
       // Sending stays off until the question is read again, so an answered one is not re-sent.
       // The toast above already answered for this action, so this read reports nothing itself.
       await found.reread();
-    } else toast.dismiss(id);
+    } else dismissToast(id);
     busy.current = false;
     setSending(false);
   }

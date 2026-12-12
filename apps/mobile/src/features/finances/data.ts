@@ -9,7 +9,14 @@ import { upcomingScope } from "./presentation";
 
 export function useFinance() {
   const { session, state } = useAuth();
-  return { api: session.api(), owner: state.user?.id, timezone: state.user?.planningTimezone };
+  // An Undo can outlive the screen that saved. Logout and reauthentication advance the epoch.
+  const epoch = session.epoch();
+  return {
+    api: session.api(),
+    owner: state.user?.id,
+    timezone: state.user?.planningTimezone,
+    currentSession: () => Boolean(state.user?.id) && session.epoch() === epoch,
+  };
 }
 export function useFinanceRead<T>(
   key: readonly unknown[],

@@ -11,7 +11,7 @@ import {
   type TextInputInstance,
   View,
 } from "react-native";
-import { toast } from "sonner-native";
+import { actionToast, dismissToast } from "../../components/action-toast";
 import { Wordmark } from "../../components/wordmark";
 import { radius, spacing, useTheme } from "../../theme";
 import { AuthField } from "./auth-field";
@@ -38,15 +38,15 @@ export function SignIn() {
     if (missingEmail(email)) return emailInput.current?.focus();
     if (missingPassword(password, recovery)) return passwordInput.current?.focus();
     setBusy(true);
-    const id = toast.loading(recovery ? "Sending recovery email…" : "Signing in…");
+    const id = actionToast(recovery ? "Sending recovery email…" : "Signing in…").loading();
     try {
       if (recovery) {
         await session.recover(email.trim());
-        toast.success("If an account exists, a recovery email is on its way.", { id });
+        actionToast("If an account exists, a recovery email is on its way.").success({ id });
       } else {
         await session.login({ email: email.trim(), password });
         setPassword("");
-        toast.dismiss(id);
+        dismissToast(id);
       }
     } catch (error) {
       const message =
@@ -55,9 +55,11 @@ export function SignIn() {
           : error instanceof ApiClientError && error.status === 429
             ? "Too many attempts. Please try again later."
             : "Couldn’t sign in. Check your connection and try again.";
-      toast.error(recovery ? "Couldn’t send the recovery email. Please try again." : message, {
-        id,
-      });
+      actionToast(recovery ? "Couldn’t send the recovery email. Please try again." : message).error(
+        {
+          id,
+        },
+      );
     } finally {
       setBusy(false);
     }

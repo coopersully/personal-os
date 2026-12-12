@@ -10,7 +10,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { router, Stack, useLocalSearchParams } from "expo-router";
 import { useRef, useState } from "react";
 import { View } from "react-native";
-import { toast } from "sonner-native";
+import { actionToast } from "../../components/action-toast";
 import { editorDismissOptions } from "../../components/editor-header";
 import { SectionItem, SectionNote } from "../../components/forms/form-rows";
 import { FloatingAdd, FormSave } from "../../components/forms/form-save";
@@ -203,7 +203,7 @@ function PersonalEditor({
     if (lock.current) return;
     lock.current = true;
     setPending(true);
-    const id = toast.loading(remove ? "Deleting…" : "Saving…");
+    const id = actionToast(remove ? "Deleting…" : "Saving…").loading();
     try {
       const api = session.api();
       if (remove && record) {
@@ -224,12 +224,12 @@ function PersonalEditor({
           updateMotiveInputSchema.parse(motiveChanges(draft, record as Motive)),
         );
       else await api.createMotive(createMotiveInputSchema.parse(motiveChanges(draft)));
-      toast.success(remove ? "Record deleted" : "Changes saved", { id });
+      actionToast(remove ? "Record deleted" : "Changes saved").success({ id });
       void refresh();
       permitDismiss();
       close();
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Unable to save changes", { id });
+      actionToast(error instanceof Error ? error.message : "Unable to save changes").error({ id });
     } finally {
       lock.current = false;
       setPending(false);

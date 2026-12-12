@@ -9,7 +9,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { router, Stack, usePreventRemove } from "expo-router";
 import { useEffect, useState } from "react";
 import { AppState, Linking } from "react-native";
-import { toast } from "sonner-native";
+import { actionToast } from "../../components/action-toast";
 import { editorDismissOptions } from "../../components/editor-header";
 import { SectionNote } from "../../components/forms/section-content";
 import { holdReadFeedback } from "../../components/read-feedback-scope";
@@ -258,7 +258,7 @@ function Texting() {
                 onPress={() => {
                   const parsed = checkTextingVerificationInputSchema.safeParse({ code });
                   if (!parsed.success) {
-                    toast.error("Enter the verification code.");
+                    actionToast("Enter the verification code.").error();
                     return;
                   }
                   void action
@@ -341,7 +341,9 @@ function Texting() {
                     consentVersion: textingConsentVersion,
                   });
                   if (!parsed.success) {
-                    toast.error(parsed.error.issues[0]?.message ?? "Check your phone and consent.");
+                    actionToast(
+                      parsed.error.issues[0]?.message ?? "Check your phone and consent.",
+                    ).error();
                     return;
                   }
                   void action

@@ -1,7 +1,7 @@
 import { type KnowledgeTagIndex, normalizeKnowledgeTag } from "@personal-os/domain";
 import { randomUUID } from "expo-crypto";
 import { useCallback, useState } from "react";
-import { toast } from "sonner-native";
+import { actionToast } from "../../components/action-toast";
 import { Field, Section } from "../goals/controls";
 import { SettingsActionRow } from "../settings/settings-row";
 import {
@@ -41,7 +41,7 @@ export function MemoryTags({ api, access, retain, changed }: Props) {
   function merge() {
     if (!source) return;
     if (!target || target === source) {
-      toast.error("Enter a different tag name to merge into.");
+      actionToast("Enter a different tag name to merge into.").error();
       return;
     }
     void commands.run({
@@ -91,7 +91,7 @@ export function MemoryTags({ api, access, retain, changed }: Props) {
       <MemoryReadState
         {...index}
         label="tags"
-        retry={() => void index.reload().catch(() => toast.error("Couldn’t load tags."))}
+        retry={() => void index.reload().catch(() => actionToast("Couldn’t load tags.").error())}
         busy={commands.busy}
       />
       {index.value && (

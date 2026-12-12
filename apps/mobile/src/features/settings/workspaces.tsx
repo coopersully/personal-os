@@ -16,7 +16,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { router, Stack, useLocalSearchParams } from "expo-router";
 import { useRef, useState } from "react";
 import { View } from "react-native";
-import { toast } from "sonner-native";
+import { actionToast } from "../../components/action-toast";
 import { editorDismissOptions } from "../../components/editor-header";
 import { FloatingAdd, FormSave } from "../../components/forms/form-save";
 import { SectionNote } from "../../components/forms/section-content";
@@ -237,7 +237,7 @@ function WorkspacePreferencesEditor({ initial }: { initial: WorkspaceSettings })
     // Native picker events can already be queued when the control becomes disabled.
     // Reject before optimism so the displayed value always remains retryable.
     if (saving.current) {
-      toast.error("Your previous choice is still saving. Choose again when it finishes.");
+      actionToast("Your previous choice is still saving. Choose again when it finishes.").error();
       return;
     }
     saving.current = true;

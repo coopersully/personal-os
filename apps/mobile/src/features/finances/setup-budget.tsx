@@ -9,7 +9,7 @@ import type {
 import { router } from "expo-router";
 import { type ReactNode, useEffect } from "react";
 import { Linking, Text, View } from "react-native";
-import { toast } from "sonner-native";
+import { actionToast } from "../../components/action-toast";
 import { Icon } from "../../components/icons";
 import { spacing, useTheme } from "../../theme";
 import { useFinanceRead } from "./data";
@@ -401,7 +401,7 @@ export function BudgetRulesStep({ common, next }: { common: Common; next: () => 
   const { isError, refetch } = settings;
   useEffect(() => {
     if (!isError) return;
-    toast.error("Your rollover settings didn’t load", {
+    actionToast("Your rollover settings didn’t load").error({
       id: "budget-rules",
       action: { label: "Try again", onClick: () => void refetch() },
     });
@@ -488,7 +488,7 @@ export function claudeBudgetPrompt(month: string) {
 /** Opens the person's own Claude with the budget prompt. */
 export function continueWithClaude(month: string) {
   const url = `https://claude.ai/new?q=${encodeURIComponent(claudeBudgetPrompt(month))}`;
-  void Linking.openURL(url).catch(() => toast.error("Couldn’t open Claude."));
+  void Linking.openURL(url).catch(() => actionToast("Couldn’t open Claude.").error());
 }
 
 export function ContinueWithClaude({ month }: { month: string }) {

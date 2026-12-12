@@ -597,14 +597,19 @@ it("creates a category from the editor and selects it for the transaction", asyn
   );
   expect(h.api.createFinanceCategory).toHaveBeenCalledWith({ name: "Pet care" });
   expect(screen.getByRole("button", { name: /Category.*Pet care/ })).toBeTruthy();
+  type("Notes", "Vet");
   // Creating a category does not save the transaction; Save does, with the original revision.
   expect(h.api.updateFinanceTransaction).not.toHaveBeenCalled();
   press("Save changes");
   await waitFor(() => expect(h.api.updateFinanceTransaction).toHaveBeenCalled());
   expect(h.api.updateFinanceTransaction).toHaveBeenCalledWith(transaction.id, {
     category: "Pet care",
+    notes: "Vet",
     expectedTransactionUpdatedAt: transaction.updatedAt,
   });
+  await waitFor(() =>
+    expect(h.success).toHaveBeenLastCalledWith("Transaction updated", { id: "feedback" }),
+  );
   expectNoInlineResult();
 });
 
@@ -654,8 +659,9 @@ it("reports a stale revision when saving an edit and keeps the draft", async () 
   choose("Travel");
   press("Save changes");
   await waitFor(() =>
-    expect(h.error).toHaveBeenCalledWith(expect.stringContaining("changed elsewhere"), {
+    expect(h.error).toHaveBeenCalledWith("Couldn’t save transaction", {
       id: "feedback",
+      description: expect.stringContaining("changed elsewhere"),
     }),
   );
   expect(h.api.updateFinanceTransaction).toHaveBeenCalledWith(
@@ -674,7 +680,11 @@ const synced = { ...transaction, accountId: linked.id };
 
 it("corrects the date of a manual transaction against the revision it was opened with", async () => {
   h.params = { id: transaction.id };
-  h.api.updateFinanceTransaction.mockResolvedValue({ ...transaction, date: "2026-11-02" });
+  h.api.updateFinanceTransaction.mockResolvedValue({
+    ...transaction,
+    date: "2026-11-02",
+    updatedAt: "2026-11-12T09:00:00.000Z",
+  });
   mount(<FinanceTransactionEditor />);
   expect(await screen.findByLabelText(dateLabel)).toHaveProperty("value", "2026-11-10");
   expect(screen.getByRole("button", { name: "Save changes" })).toHaveProperty("disabled", true);
@@ -683,7 +693,10 @@ it("corrects the date of a manual transaction against the revision it was opened
   type(dateLabel, "2026-11-02");
   press("Save changes");
   await waitFor(() =>
-    expect(h.success).toHaveBeenCalledWith("Transaction updated", { id: "feedback" }),
+    expect(h.success).toHaveBeenCalledWith(
+      "Transaction updated",
+      expect.objectContaining({ id: "feedback", duration: 10_000 }),
+    ),
   );
   expect(h.api.updateFinanceTransaction).toHaveBeenCalledExactlyOnceWith(transaction.id, {
     date: "2026-11-02",
@@ -692,6 +705,66 @@ it("corrects the date of a manual transaction against the revision it was opened
   expect(h.loading).toHaveBeenCalledExactlyOnceWith("Saving transaction…");
   expect(h.back).toHaveBeenCalledOnce();
   expectNoInlineResult();
+});
+
+it("undoes a date correction once, against the revision the save produced", async () => {
+  h.params = { id: transaction.id };
+  const saved = { ...transaction, date: "2026-11-02", updatedAt: "2026-11-12T09:00:00.000Z" };
+  h.api.updateFinanceTransaction.mockResolvedValueOnce(saved).mockRejectedValueOnce(rejection(409));
+  mount(<FinanceTransactionEditor />);
+  await screen.findByLabelText(dateLabel);
+  type(dateLabel, "2026-11-02");
+  press("Save changes");
+  await waitFor(() => expect(h.success).toHaveBeenCalledOnce());
+  const action = h.success.mock.calls[0]?.[1].action;
+  action.onClick();
+  action.onClick();
+  // A bare conflict does not establish which guard refused the write.
+  await waitFor(() =>
+    expect(h.error).toHaveBeenCalledWith("Undo", {
+      id: "feedback",
+      action: undefined,
+      description: "This change couldn’t be undone. Nothing was changed.",
+    }),
+  );
+  expect(h.api.updateFinanceTransaction).toHaveBeenCalledTimes(2);
+  expect(h.api.updateFinanceTransaction).toHaveBeenLastCalledWith(transaction.id, {
+    date: "2026-11-10",
+    expectedTransactionUpdatedAt: saved.updatedAt,
+  });
+  expectNoInlineResult();
+  expect(screen.queryByText("This change couldn’t be undone. Nothing was changed.")).toBeNull();
+});
+
+it("restores the date and note together after closing the editor", async () => {
+  h.params = { id: transaction.id };
+  const saved = {
+    ...transaction,
+    date: "2026-11-02",
+    notes: "Lunch",
+    updatedAt: "2026-11-12T09:00:00.000Z",
+  };
+  h.api.updateFinanceTransaction.mockResolvedValueOnce(saved).mockResolvedValueOnce(transaction);
+  const view = mount(<FinanceTransactionEditor />);
+  await screen.findByLabelText(dateLabel);
+  type(dateLabel, saved.date);
+  type("Notes", saved.notes);
+  press("Save changes");
+  await waitFor(() => expect(h.success).toHaveBeenCalledOnce());
+  expectNoInlineResult();
+  const action = h.success.mock.calls[0]?.[1].action;
+  view.unmount();
+  await act(async () => action.onClick());
+  expect(h.api.updateFinanceTransaction).toHaveBeenCalledTimes(2);
+  expect(h.api.updateFinanceTransaction).toHaveBeenLastCalledWith(transaction.id, {
+    notes: null,
+    date: transaction.date,
+    expectedTransactionUpdatedAt: saved.updatedAt,
+  });
+  expect(h.success).toHaveBeenLastCalledWith(
+    "Undo",
+    expect.objectContaining({ id: "feedback", description: "Change undone." }),
+  );
 });
 
 it("keeps the date of a synced transaction read-only", async () => {
@@ -749,10 +822,11 @@ it("says why a date change was rejected, and when it could not be confirmed", as
   h.api.updateFinanceTransaction.mockRejectedValueOnce(rejection(409));
   press("Save changes");
   await waitFor(() =>
-    expect(h.error).toHaveBeenLastCalledWith(
-      "This transaction changed elsewhere. Close and reopen it to review the latest version; your draft is still here.",
-      { id: "feedback" },
-    ),
+    expect(h.error).toHaveBeenLastCalledWith("Couldn’t save transaction", {
+      id: "feedback",
+      description:
+        "This transaction changed elsewhere. Close and reopen it to review the latest version; your draft is still here.",
+    }),
   );
 
   h.api.updateFinanceTransaction.mockRejectedValueOnce(
@@ -764,19 +838,20 @@ it("says why a date change was rejected, and when it could not be confirmed", as
   );
   press("Save changes");
   await waitFor(() =>
-    expect(h.error).toHaveBeenLastCalledWith(
-      "Couldn’t save this transaction. Dates on synced transactions can't be changed.",
-      { id: "feedback" },
-    ),
+    expect(h.error).toHaveBeenLastCalledWith("Couldn’t save transaction", {
+      id: "feedback",
+      description: "Dates on synced transactions can't be changed.",
+    }),
   );
 
   h.api.updateFinanceTransaction.mockRejectedValueOnce(rejection(503));
   press("Save changes");
   await waitFor(() =>
-    expect(h.error).toHaveBeenLastCalledWith(
-      "Couldn’t confirm the save. Your draft is still here. Check the transaction before retrying.",
-      { id: "feedback" },
-    ),
+    expect(h.error).toHaveBeenLastCalledWith("Couldn’t save transaction", {
+      id: "feedback",
+      description:
+        "Couldn’t confirm the save. Your draft is still here. Check the transaction before retrying.",
+    }),
   );
   expect(h.api.updateFinanceTransaction).toHaveBeenCalledTimes(3);
   expect(h.back).not.toHaveBeenCalled();

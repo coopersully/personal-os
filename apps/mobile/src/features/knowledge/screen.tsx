@@ -8,7 +8,7 @@ import {
 import { Stack, useFocusEffect, usePreventRemove } from "expo-router";
 import { type ReactNode, useCallback, useMemo, useRef, useState } from "react";
 import { Keyboard, ScrollView, View } from "react-native";
-import { toast } from "sonner-native";
+import { actionToast } from "../../components/action-toast";
 import { editorDismissOptions } from "../../components/editor-header";
 import { FilterChip } from "../../components/filter-chip";
 import { FloatingAdd } from "../../components/forms/form-save";
@@ -161,7 +161,7 @@ function MemoryVisit({
       recover(error, cursor) {
         if (!(cursor && statusOf(error) === 409)) return false;
         revalidate();
-        toast.error("This memory page changed. Reloading saved memory.");
+        actionToast("This memory page changed. Reloading saved memory.").error();
         return true;
       },
       observe({ epoch }) {
@@ -281,7 +281,7 @@ function AddMemory({
       mode="add"
       disabled={commands.busy}
       onDirty={onDirty}
-      onInvalid={() => toast.error("Check the memory fields and try again.")}
+      onInvalid={() => actionToast("Check the memory fields and try again.").error()}
       onSave={(input) => {
         if ("action" in input) return;
         const { mutationKey: _key, ...body } = input;
@@ -583,7 +583,9 @@ function MemoryListResults({
       <MemoryReadState
         {...list}
         label="saved memory"
-        retry={() => void list.reload().catch(() => toast.error("Couldn’t load saved memory."))}
+        retry={() =>
+          void list.reload().catch(() => actionToast("Couldn’t load saved memory.").error())
+        }
         busy={pending}
       />
       {initial &&

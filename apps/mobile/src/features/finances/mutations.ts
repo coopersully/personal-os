@@ -1,4 +1,5 @@
 import { ApiClientError } from "@personal-os/api-client";
+import type { UndoOutcome } from "../../components/action-toast";
 
 /** A proposed action or a follow-up question is not a saved financial record. */
 export function appliedTransaction<T extends { id: string }>(
@@ -178,3 +179,13 @@ export function revisionConflict(error: unknown): boolean {
 /** The Sonner copy for a refusal that revoked access; the same words on every Finance write. */
 export const revokedAccess =
   "You no longer have permission to change finances. Nothing was changed.";
+
+/** A 409 may be a policy guard. Only a revision receipt proves a later edit. */
+export async function financeUndo(write: () => Promise<boolean>): Promise<UndoOutcome> {
+  try {
+    return (await write()) ? "undone" : "failed";
+  } catch (error) {
+    if (revisionConflict(error)) return "changed";
+    return confirmedRejection(error) ? "refused" : "failed";
+  }
+}

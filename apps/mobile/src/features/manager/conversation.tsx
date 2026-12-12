@@ -32,7 +32,7 @@ import {
   Text,
   View,
 } from "react-native";
-import { toast } from "sonner-native";
+import { actionToast, dismissToast, type ToastId } from "../../components/action-toast";
 import { Collapsible } from "../../components/dashboard-ui";
 import { Icon } from "../../components/icons";
 import { WorkspaceChatQueue } from "../../components/workspace-chat-queue";
@@ -131,16 +131,16 @@ function Conversation({ focused, workspace }: { focused: boolean; workspace: "ma
     if (!focused || !active || retryingHistory.current) return;
     if (history.isError && !historyNotice.current) {
       historyNotice.current = true;
-      toast.error("Couldn’t load the conversation.", { id: historyToastId });
+      actionToast("Couldn’t load the conversation.").error({ id: historyToastId });
     } else if (!history.isError && historyNotice.current) {
       historyNotice.current = false;
-      toast.dismiss(historyToastId);
+      dismissToast(historyToastId);
     }
   }, [focused, active, history.isError, historyToastId]);
   async function retryHistory() {
     if (retryingHistory.current) return;
     retryingHistory.current = true;
-    toast.loading("Loading conversation…", { id: historyToastId });
+    actionToast("Loading conversation…").loading({ id: historyToastId });
     try {
       const result =
         history.isFetchNextPageError && history.hasNextPage
@@ -148,10 +148,10 @@ function Conversation({ focused, workspace }: { focused: boolean; workspace: "ma
           : await history.refetch();
       if (result.isError) throw result.error;
       historyNotice.current = false;
-      toast.success("Conversation refreshed", { id: historyToastId });
+      actionToast("Conversation refreshed").success({ id: historyToastId });
     } catch {
       historyNotice.current = true;
-      toast.error("Couldn’t load the conversation.", { id: historyToastId });
+      actionToast("Couldn’t load the conversation.").error({ id: historyToastId });
     } finally {
       retryingHistory.current = false;
     }
@@ -231,42 +231,46 @@ function Conversation({ focused, workspace }: { focused: boolean; workspace: "ma
   async function send() {
     if (!ready) return;
     if (draft.decision && !draft.attempt && !linked) {
-      toast.info("The decision changed. Unlink your draft or link it to the current decision.");
+      actionToast(
+        "The decision changed. Unlink your draft or link it to the current decision.",
+      ).info();
       return;
     }
     const payload = draft.conversation
       ? formatMailConversation(draft.conversation, draft.text)
       : decisionPrefix(draft.decision) + draft.text.trim();
     if (payload.length > 1600) {
-      toast.info("Shorten your reply or unlink the decision.");
+      actionToast("Shorten your reply or unlink the decision.").info();
       return;
     }
     const message = buffer.begin(randomUUID);
     if (!message) return;
     let sent = false;
     let posting = false;
-    let toastId: ReturnType<typeof toast.loading> | undefined;
+    let toastId: ToastId | undefined;
     try {
       if (!workspace && !message.applied && !draft.conversation) {
         const reply = draft.decision ? null : weeklyReply(message.text, draft.weekly, proposals);
         if (reply === "ambiguous" || reply === "stale") {
-          toast.info(
+          actionToast(
             reply === "ambiguous"
               ? "Choose tasks or reminders in Sunday follow-ups."
               : "Clear your reply and choose a current Sunday follow-up.",
-          );
+          ).info();
           return;
         }
         if (reply) {
           const api = session.api();
-          toastId = toast.loading("Creating follow-up…");
+          toastId = actionToast("Creating follow-up…").loading();
           const current = weeklyReply(
             message.text,
             draft.weekly,
             weeklyProposals(await api.getWeeklyReview()),
           );
           if (!current || typeof current === "string") {
-            toast.info("The check-in changed. Clear your reply and choose again.", { id: toastId });
+            actionToast("The check-in changed. Clear your reply and choose again.").info({
+              id: toastId,
+            });
             await weekly.refetch();
             return;
           }
@@ -280,15 +284,14 @@ function Conversation({ focused, workspace }: { focused: boolean; workspace: "ma
             currentDecision.current,
           );
           if (result === "stale") {
-            toast.info("The decision changed. Check the latest proposal.");
+            actionToast("The decision changed. Check the latest proposal.").info();
             return;
           }
           if (result === "unconfirmed") return;
           message.applied = result === "applied";
         }
       }
-      toastId = toast.loading(
-        "Sending message…",
+      toastId = actionToast("Sending message…").loading(
         toastId === undefined ? undefined : { id: toastId },
       );
       posting = true;
@@ -301,16 +304,14 @@ function Conversation({ focused, workspace }: { focused: boolean; workspace: "ma
       sent = true;
       if (draft.conversation) void client.invalidateQueries({ queryKey: ["mail", owner] });
       follow.current = true;
-      toast.success(
+      actionToast(
         message.applied && weeklyReply(message.text, draft.weekly, draft.weekly)
           ? "Follow-up task ready"
           : "Message sent",
-        { id: toastId },
-      );
+      ).success({ id: toastId });
       await history.refetch();
     } catch {
-      toast.error(
-        "Couldn’t confirm your message. Try sending it again.",
+      actionToast("Couldn’t confirm your message. Try sending it again.").error(
         toastId === undefined ? undefined : { id: toastId },
       );
     } finally {

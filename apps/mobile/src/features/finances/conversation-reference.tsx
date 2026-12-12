@@ -5,7 +5,7 @@ import {
 import { randomUUID } from "expo-crypto";
 import { router, useLocalSearchParams } from "expo-router";
 import { Fragment, useEffect, useRef, useState } from "react";
-import { toast } from "sonner-native";
+import { actionToast, dismissToast } from "../../components/action-toast";
 import { Button } from "../../components/detail-content";
 import { categoryIcon } from "./category-presentation";
 import { ContextualQuestionReference } from "./contextual-answer";
@@ -54,15 +54,15 @@ async function refreshReferenceData(
   active: { current: boolean },
   reads: Array<() => Promise<{ isError: boolean }>>,
 ) {
-  const feedback = toast.loading("Refreshing Finance details…");
+  const feedback = actionToast("Refreshing Finance details…").loading();
   try {
     const results = await Promise.all(reads.map((read) => read()));
     if (results.some((result) => result.isError)) throw new Error("Refresh failed");
-    if (active.current) toast.success("Finance details refreshed", { id: feedback });
-    else toast.dismiss(feedback);
+    if (active.current) actionToast("Finance details refreshed").success({ id: feedback });
+    else dismissToast(feedback);
   } catch {
-    if (active.current) toast.error("Could not refresh Finance details.", { id: feedback });
-    else toast.dismiss(feedback);
+    if (active.current) actionToast("Could not refresh Finance details.").error({ id: feedback });
+    else dismissToast(feedback);
   }
 }
 
@@ -114,7 +114,7 @@ function BudgetReference({ id, versionId }: { id: string; versionId: string }) {
       approval.current = { version: plan.id, key: randomUUID() };
     busy.current = true;
     setPending(true);
-    const feedback = toast.loading("Approving budget…");
+    const feedback = actionToast("Approving budget…").loading();
     try {
       const result = await api.approveFinanceBudget({
         budgetVersionId: plan.id,
@@ -129,14 +129,16 @@ function BudgetReference({ id, versionId }: { id: string; versionId: string }) {
         result.data.version !== plan.version
       )
         throw new Error("Approval was not confirmed.");
-      if (active.current) toast.success("Budget approved", { id: feedback });
-      else toast.dismiss(feedback);
+      if (active.current) actionToast("Budget approved").success({ id: feedback });
+      else dismissToast(feedback);
     } catch {
       if (active.current)
-        toast.error("Could not confirm approval. Review the current proposal before retrying.", {
+        actionToast(
+          "Could not confirm approval. Review the current proposal before retrying.",
+        ).error({
           id: feedback,
         });
-      else toast.dismiss(feedback);
+      else dismissToast(feedback);
     } finally {
       if (active.current) await query.refetch();
       busy.current = false;
@@ -322,7 +324,7 @@ function BatchReference({ id }: { id: string }) {
     cancellation.current = controller;
     busy.current = true;
     setPending(true);
-    const feedback = toast.loading("Applying review decisions…");
+    const feedback = actionToast("Applying review decisions…").loading();
     try {
       const result = await applyReviewedFinanceBatch(
         api,
@@ -333,19 +335,23 @@ function BatchReference({ id }: { id: string }) {
           if (active.current) setConfirmed(receipt);
         },
       );
-      if (!active.current || result.state === "cancelled") toast.dismiss(feedback);
+      if (!active.current || result.state === "cancelled") dismissToast(feedback);
       else if (result.state === "completed")
-        toast.success("Reviewed batch applied", { id: feedback });
+        actionToast("Reviewed batch applied").success({ id: feedback });
       else if (result.state === "needs_review")
-        toast.info("Some decisions need review. Check the saved outcomes.", { id: feedback });
+        actionToast("Some decisions need review. Check the saved outcomes.").info({ id: feedback });
       else
-        toast.info("Batch paused. Review the saved outcomes before continuing.", { id: feedback });
-    } catch {
-      if (active.current && !controller.signal.aborted)
-        toast.error("Could not finish checking the batch. Review saved progress before retrying.", {
+        actionToast("Batch paused. Review the saved outcomes before continuing.").info({
           id: feedback,
         });
-      else toast.dismiss(feedback);
+    } catch {
+      if (active.current && !controller.signal.aborted)
+        actionToast(
+          "Could not finish checking the batch. Review saved progress before retrying.",
+        ).error({
+          id: feedback,
+        });
+      else dismissToast(feedback);
     } finally {
       if (active.current) await query.refetch();
       busy.current = false;

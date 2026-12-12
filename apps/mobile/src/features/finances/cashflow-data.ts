@@ -3,7 +3,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { randomUUID } from "expo-crypto";
 import { router } from "expo-router";
 import { useEffect, useRef, useState } from "react";
-import { toast } from "sonner-native";
+import { actionToast, dismissToast } from "../../components/action-toast";
 import type { RecurringItem, RecurringKind } from "./cashflow-rules";
 import { useFinance, useFinanceRead } from "./data";
 import { confirmedRejection, financeWriteFailure, localToday, revokedAccess } from "./mutations";
@@ -142,9 +142,9 @@ export function useFinanceWrite() {
     setPending(true);
     const current = () => active.current && currentOwner.current === owner;
     const refresh = () => client.invalidateQueries({ queryKey: ["finances", owner] });
-    const id = toast.loading(copy.loading);
+    const id = actionToast(copy.loading).loading();
     const gone = () => {
-      toast.dismiss(id);
+      dismissToast(id);
       return false;
     };
     const payload = JSON.stringify(input);
@@ -156,11 +156,11 @@ export function useFinanceWrite() {
       await refresh();
       if (!current()) return gone();
       if (result.outcome !== "completed") {
-        if (result.outcome === "failed") toast.error(result.communication.headline, { id });
-        else toast.info(result.communication.headline, { id });
+        if (result.outcome === "failed") actionToast(result.communication.headline).error({ id });
+        else actionToast(result.communication.headline).info({ id });
         return false;
       }
-      toast.success(typeof copy.done === "string" ? copy.done : copy.done(result.data as T), {
+      actionToast(typeof copy.done === "string" ? copy.done : copy.done(result.data as T)).success({
         id,
       });
       return true;
@@ -171,7 +171,7 @@ export function useFinanceWrite() {
       // Rejected or unknown, what is on screen may be stale: re-read before the next attempt.
       await refresh();
       if (!current()) return gone();
-      toast.error(
+      actionToast(
         financeWriteFailure(error) === "revoked"
           ? revokedAccess
           : error instanceof ApiClientError && error.status === 409
@@ -181,8 +181,7 @@ export function useFinanceWrite() {
                 ? copy.rejected
                 : copy.rejected(error)
               : copy.unknown,
-        { id },
-      );
+      ).error({ id });
       return false;
     } finally {
       lock.current = false;

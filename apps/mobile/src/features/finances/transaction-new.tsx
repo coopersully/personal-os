@@ -3,7 +3,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { router, Stack } from "expo-router";
 import { useEffect, useRef, useState } from "react";
 import { Alert, TextInput, View } from "react-native";
-import { toast } from "sonner-native";
+import { actionToast, dismissToast } from "../../components/action-toast";
 import { editorDismissOptions } from "../../components/editor-header";
 import { EntityPicker } from "../../components/forms/entity-picker";
 import { EnumChoice } from "../../components/forms/enum-choice";
@@ -138,7 +138,7 @@ export function TransactionCreateForm({ accountId: preset }: { accountId?: strin
     // A toast action can outlive the form or a confirmed add; neither may write again.
     if (!active.current || added.current) {
       // Without an id, dismiss clears every toast, the confirmation of the add included.
-      if (replaces !== undefined) toast.dismiss(replaces);
+      if (replaces !== undefined) dismissToast(replaces);
       return;
     }
     if (
@@ -165,8 +165,7 @@ export function TransactionCreateForm({ accountId: preset }: { accountId?: strin
     setPending(true);
     // An update is merged into the toast it replaces, so the action is cleared explicitly;
     // otherwise Add anyway would stay through progress, success and failure.
-    const id = toast.loading(
-      "Adding transaction…",
+    const id = actionToast("Adding transaction…").loading(
       replaces === undefined ? undefined : { id: replaces, action: undefined },
     );
     try {
@@ -178,31 +177,33 @@ export function TransactionCreateForm({ accountId: preset }: { accountId?: strin
           recorded = await alreadyRecorded(earlier);
         } catch {
           if (current())
-            toast.error("Couldn’t check whether the transaction was added. Try again shortly.", {
+            actionToast(
+              "Couldn’t check whether the transaction was added. Try again shortly.",
+            ).error({
               id,
             });
-          else toast.dismiss(id);
+          else dismissToast(id);
           return;
         }
-        if (!current()) return void toast.dismiss(id);
+        if (!current()) return void dismissToast(id);
         if (recorded) {
           // The earlier attempt's outcome is now known, whatever happens to this draft.
           unconfirmed.current = null;
           await refresh();
-          if (!current()) return void toast.dismiss(id);
+          if (!current()) return void dismissToast(id);
           if (JSON.stringify(attempt) !== JSON.stringify(earlier)) {
             // Any field changed since, category and notes included: closing would drop that edit.
-            toast.info(
+            actionToast(
               `Your earlier attempt already added “${earlier.merchant}”. This changed draft has not been added.`,
-              // The action hands its own toast to the save, which removes the action from it.
-              { id, action: { label: "Add anyway", onClick: () => void latestSave.current(id) } },
-            );
+            ).info({
+              id,
+              action: { label: "Add anyway", onClick: () => void latestSave.current(id) },
+            });
             return;
           }
-          toast.info(
+          actionToast(
             "A matching transaction is already recorded on that account and date, so nothing was added again.",
-            { id },
-          );
+          ).info({ id });
           router.back();
           return;
         }
@@ -212,33 +213,31 @@ export function TransactionCreateForm({ accountId: preset }: { accountId?: strin
       try {
         result = await api.createFinanceTransaction({ ...attempt, categoryConfidence: null });
       } catch (error) {
-        if (!current()) return void toast.dismiss(id);
+        if (!current()) return void dismissToast(id);
         unconfirmed.current = confirmedRejection(error) ? null : attempt;
-        toast.error(
+        actionToast(
           unconfirmed.current
             ? "Couldn’t confirm the transaction was added. Your draft is still here; saving again checks the account first."
             : "Couldn’t add this transaction. Your draft is still here.",
-          { id },
-        );
+        ).error({ id });
         return;
       }
-      if (!current()) return void toast.dismiss(id);
+      if (!current()) return void dismissToast(id);
       if (!appliedTransaction(result)) {
         settled.current = true;
         setSubmitted(true);
-        toast.info(
+        actionToast(
           "status" in result && result.status === "needs_input"
             ? "More input is needed. The transaction has not been added."
             : "Submitted for review. The transaction has not been added.",
-          { id },
-        );
+        ).info({ id });
         return;
       }
       // Confirmed: nothing on this form may add it a second time.
       added.current = true;
       await refresh();
-      if (!current()) return void toast.dismiss(id);
-      toast.success("Transaction added", { id });
+      if (!current()) return void dismissToast(id);
+      actionToast("Transaction added").success({ id });
       router.back();
     } finally {
       lock.current = false;

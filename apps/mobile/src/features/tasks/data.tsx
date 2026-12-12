@@ -28,7 +28,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { toast } from "sonner-native";
+import { actionToast } from "../../components/action-toast";
 import { useAuth } from "../auth/context";
 import {
   bindQueryClientSession,
@@ -50,7 +50,7 @@ export function createMobileQueryClient() {
         if (error instanceof ApiClientError && error.status === 401)
           queryClientSession(client)?.reject();
         if (!query.meta?.scopedReadFeedback && !isReadFeedbackHeld(query))
-          toast.error(errorMessage(error));
+          actionToast(errorMessage(error)).error();
       },
     }),
     defaultOptions: {
@@ -144,7 +144,7 @@ export function useTaskAction() {
     if (lock.current) return false;
     lock.current = true;
     setPending(true);
-    const id = toast.loading(label);
+    const id = actionToast(label).loading();
     try {
       const value = await action();
       refreshDueAlerts();
@@ -156,10 +156,10 @@ export function useTaskAction() {
             onClick: () => {
               if (used) return;
               used = true;
-              const undoId = toast.loading("Undoing…");
+              const undoId = actionToast("Undoing…").loading();
               void undo(value)
-                .then(() => toast.success("Action undone", { id: undoId }))
-                .catch((error: unknown) => toast.error(errorMessage(error), { id: undoId }))
+                .then(() => actionToast("Action undone").success({ id: undoId }))
+                .catch((error: unknown) => actionToast(errorMessage(error)).error({ id: undoId }))
                 .finally(() => {
                   refreshDueAlerts();
                   void refresh();
@@ -168,13 +168,13 @@ export function useTaskAction() {
           }
         : undefined;
       const options = { id, action: undoAction, duration: undoAction ? 10000 : undefined };
-      if (result?.error) toast.error(result.message, options);
-      else toast.success(result?.message ?? "Saved", options);
+      if (result?.error) actionToast(result.message).error(options);
+      else actionToast(result?.message ?? "Saved").success(options);
       onSuccess?.(value);
       await refresh();
       return true;
     } catch (error) {
-      toast.error(errorMessage(error), { id });
+      actionToast(errorMessage(error)).error({ id });
       onError?.(error);
       return false;
     } finally {

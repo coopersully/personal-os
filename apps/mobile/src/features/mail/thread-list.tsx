@@ -3,7 +3,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { router, useLocalSearchParams } from "expo-router";
 import { useContext, useEffect, useRef, useState } from "react";
 import { ActivityIndicator, FlatList, Pressable, Text, View } from "react-native";
-import { toast } from "sonner-native";
+import { actionToast, dismissToast } from "../../components/action-toast";
 import { BackLink } from "../../components/back-link";
 import { Action } from "../../components/forms/form-rows";
 import { GlassSurface } from "../../components/glass-surface";
@@ -196,7 +196,7 @@ export function MailThreadList({
       if (found !== "failed" || !thread || !mailDraft) return;
       const id = "mail-draft-link";
       const failed = () =>
-        toast.error("Couldn’t open the draft.", {
+        actionToast("Couldn’t open the draft.").error({
           id,
           action: { label: "Retry", onClick: () => void retry() },
         });
@@ -204,22 +204,22 @@ export function MailThreadList({
       const stillOpen = () =>
         openedNow.current.id === mailThread && openedNow.current.generation === generation;
       const retry = async () => {
-        if (!stillOpen()) return toast.dismiss(id);
-        toast.loading("Opening the draft…", { id });
+        if (!stillOpen()) return dismissToast(id);
+        actionToast("Opening the draft…").loading({ id });
         let again: MailDraft | undefined;
         try {
           again = await lookup(mailDraft);
         } catch {
-          return stillOpen() ? failed() : toast.dismiss(id);
+          return stillOpen() ? failed() : dismissToast(id);
         }
-        if (!stillOpen()) return toast.dismiss(id);
-        if (!again) return toast.error("That draft was sent or deleted.", { id });
+        if (!stillOpen()) return dismissToast(id);
+        if (!again) return actionToast("That draft was sent or deleted.").error({ id });
         // Success is reported only once the reader has started the draft's composer.
         setNativeReplying({
           draft: again,
           onStarted: (outcome) => {
-            if (outcome === "opened") toast.success("Draft opened", { id });
-            else if (outcome === "kept") toast.info("Kept the reply you’re writing.", { id });
+            if (outcome === "opened") actionToast("Draft opened").success({ id });
+            else if (outcome === "kept") actionToast("Kept the reply you’re writing.").info({ id });
             else failed();
           },
         });

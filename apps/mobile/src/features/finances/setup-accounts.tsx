@@ -11,7 +11,7 @@ import { randomUUID } from "expo-crypto";
 import { router } from "expo-router";
 import { useRef, useState } from "react";
 import { Linking, Pressable, Switch, Text, TextInput, View } from "react-native";
-import { toast } from "sonner-native";
+import { actionToast, dismissToast } from "../../components/action-toast";
 import { Icon } from "../../components/icons";
 import { spacing, useTheme } from "../../theme";
 import { accountKindLabel, accountStructure, accountsInOrder } from "./account-kind";
@@ -79,7 +79,7 @@ export function ConnectAccountsStep({ common }: { common: Common }) {
         accessibilityHint="Opens the Finances guide in your browser"
         onPress={() =>
           void Linking.openURL(financeGuideUrl).catch(() =>
-            toast.error("Couldn’t open the guide", { description: financeGuideUrl }),
+            actionToast("Couldn’t open the guide").error({ description: financeGuideUrl }),
           )
         }
         style={{ minHeight: 44, justifyContent: "center", alignSelf: "center" }}
@@ -319,7 +319,7 @@ export function AccountStep({
     const change = accountChange(account, structure, answer);
     if (!change) return next();
     setSaving(true);
-    const id = toast.loading(`Saving ${account.name}…`);
+    const id = actionToast(`Saving ${account.name}…`).loading();
     // A retry of the same save reuses its key, so it can't apply twice.
     const slot = `save:${account.id}:${account.updatedAt}:${JSON.stringify(change)}`;
     try {
@@ -329,18 +329,18 @@ export function AccountStep({
         idempotencyKey: keyFor(slot),
       });
       keys.current.delete(slot);
-      if (!current()) return void toast.dismiss(id);
+      if (!current()) return void dismissToast(id);
       void client.invalidateQueries({ queryKey: ["finances", owner] });
       if (saved.outcome !== "completed") {
-        if (saved.outcome === "failed") toast.error(saved.communication.headline, { id });
-        else toast.info(saved.communication.headline, { id });
+        if (saved.outcome === "failed") actionToast(saved.communication.headline).error({ id });
+        else actionToast(saved.communication.headline).info({ id });
         return;
       }
       // Undo applies only to the version this save produced, never over a later edit.
       const back = { ...undoOf(account, change), expectedUpdatedAt: saved.data.updatedAt };
       const undoSlot = `undo:${account.id}:${saved.data.updatedAt}`;
       let used = false;
-      toast.success(`Saved ${account.name}`, {
+      actionToast(`Saved ${account.name}`).success({
         id,
         duration: 10_000,
         action: {
@@ -348,22 +348,22 @@ export function AccountStep({
           onClick: () => {
             if (used) return;
             used = true;
-            const undoId = toast.loading(`Undoing ${account.name}…`);
+            const undoId = actionToast(`Undoing ${account.name}…`).loading();
             void api
               .updateFinanceAccount(account.id, { ...back, idempotencyKey: keyFor(undoSlot) })
               .then((undone) => {
                 keys.current.delete(undoSlot);
                 if (undone.outcome === "completed")
-                  toast.success(`${account.name} is back as it was`, { id: undoId });
-                else toast.error(`Not undone. ${undone.communication.headline}`, { id: undoId });
+                  actionToast(`${account.name} is back as it was`).success({ id: undoId });
+                else
+                  actionToast(`Not undone. ${undone.communication.headline}`).error({ id: undoId });
               })
               .catch((error: unknown) =>
-                toast.error(
+                actionToast(
                   confirmedRejection(error)
                     ? `Not undone.${rejectionReason(error)}`
                     : "Couldn’t confirm it was undone. Check the account.",
-                  { id: undoId },
-                ),
+                ).error({ id: undoId }),
               )
               .finally(() => void client.invalidateQueries({ queryKey: ["finances", owner] }));
           },
@@ -372,13 +372,12 @@ export function AccountStep({
       next();
     } catch (error) {
       if (confirmedRejection(error)) keys.current.delete(slot);
-      if (!current()) return void toast.dismiss(id);
-      toast.error(
+      if (!current()) return void dismissToast(id);
+      actionToast(
         confirmedRejection(error)
           ? `${account.name} not saved.${rejectionReason(error)}`
           : `Couldn’t confirm ${account.name} was saved. Try again; it won’t be saved twice.`,
-        { id },
-      );
+      ).error({ id });
     } finally {
       if (current()) setSaving(false);
     }

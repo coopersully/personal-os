@@ -13,7 +13,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { randomUUID } from "expo-crypto";
 import { useRef, useState } from "react";
 import { Text, TextInput, View } from "react-native";
-import { toast } from "sonner-native";
+import { actionToast, dismissToast } from "../../components/action-toast";
 import { spacing, useTheme } from "../../theme";
 import { useAuth } from "../auth/context";
 import { accountStructure } from "./account-kind";
@@ -243,7 +243,7 @@ function withUndo(
   refresh: () => void,
 ) {
   let used = false;
-  toast.success(title, {
+  actionToast(title).success({
     id,
     duration: 10_000,
     action: {
@@ -251,16 +251,15 @@ function withUndo(
       onClick: () => {
         if (used) return;
         used = true;
-        const undoId = toast.loading("Undoing…");
+        const undoId = actionToast("Undoing…").loading();
         void undo()
-          .then(() => toast.success(undone, { id: undoId }))
+          .then(() => actionToast(undone).success({ id: undoId }))
           .catch((error: unknown) =>
-            toast.error(
+            actionToast(
               error instanceof Rejected || confirmedRejection(error)
                 ? `Not undone.${error instanceof Rejected ? ` ${error.message}` : rejectionReason(error)}`
                 : "Couldn’t confirm it was undone. Check Settings › Finances.",
-              { id: undoId },
-            ),
+            ).error({ id: undoId }),
           )
           .finally(refresh);
       },
@@ -312,7 +311,7 @@ export function AboutYouStep({
     const homeChanged = home !== null && home !== payroll?.housingStatus;
     if (!diff && !homeChanged) return next();
     setSaving(true);
-    const id = toast.loading("Saving about you…");
+    const id = actionToast("Saving about you…").loading();
     const slot = `${owner}:about:${JSON.stringify(diff?.changes)}`;
     let saved: FinanceProfileVersion | null = null;
     try {
@@ -323,7 +322,7 @@ export function AboutYouStep({
       }
       const savedHome = homeChanged ? await writeHome(api, payroll, home, timezone ?? "UTC") : null;
       if (savedHome) known.remember({ payroll: savedHome });
-      if (!current()) return void toast.dismiss(id);
+      if (!current()) return void dismissToast(id);
       refresh();
       withUndo(
         id,
@@ -349,12 +348,11 @@ export function AboutYouStep({
       next();
     } catch (error) {
       if (error instanceof Rejected || confirmedRejection(error)) keys.clear(slot);
-      if (!current()) return void toast.dismiss(id);
+      if (!current()) return void dismissToast(id);
       if (saved) refresh();
-      toast.error(
+      actionToast(
         saved ? `${failure(error, "Your home")} The rest was saved.` : failure(error, "About you"),
-        { id },
-      );
+      ).error({ id });
     } finally {
       if (current()) setSaving(false);
     }
@@ -475,7 +473,9 @@ export function GoalsStep({
   async function save() {
     if (!picked.length) return next();
     setSaving(true);
-    const id = toast.loading(picked.length === 1 ? "Adding your goal…" : "Adding your goals…");
+    const id = actionToast(
+      picked.length === 1 ? "Adding your goal…" : "Adding your goals…",
+    ).loading();
     try {
       for (const goal of picked) {
         if (added.current.has(goal.name)) continue;
@@ -502,7 +502,7 @@ export function GoalsStep({
           throw new Rejected(result.communication.headline);
         added.current.set(goal.name, result.data);
       }
-      if (!current()) return void toast.dismiss(id);
+      if (!current()) return void dismissToast(id);
       refresh();
       const goals = [...added.current.values()];
       withUndo(
@@ -524,13 +524,12 @@ export function GoalsStep({
       );
       next();
     } catch (error) {
-      if (!current()) return void toast.dismiss(id);
+      if (!current()) return void dismissToast(id);
       if (added.current.size) refresh();
       const done = added.current.size;
-      toast.error(
+      actionToast(
         `${failure(error, "Goal")}${done ? ` ${done} ${done === 1 ? "was" : "were"} added; saving again adds only the rest.` : ""}`,
-        { id },
-      );
+      ).error({ id });
     } finally {
       if (current()) setSaving(false);
     }
@@ -666,7 +665,7 @@ export function KeepInMindStep({
     const preferences = { ...before, notes: [...before.notes, ...notes].slice(-100) };
     const slot = `${owner}:keep:${JSON.stringify(preferences)}`;
     setSaving(true);
-    const id = toast.loading("Saving what to keep in mind…");
+    const id = actionToast("Saving what to keep in mind…").loading();
     try {
       const saved = await writeProfile(
         api,
@@ -676,7 +675,7 @@ export function KeepInMindStep({
       );
       keys.clear(slot);
       known.remember({ profile: saved });
-      if (!current()) return void toast.dismiss(id);
+      if (!current()) return void dismissToast(id);
       refresh();
       withUndo(
         id,
@@ -692,8 +691,8 @@ export function KeepInMindStep({
       next();
     } catch (error) {
       if (error instanceof Rejected || confirmedRejection(error)) keys.clear(slot);
-      if (!current()) return void toast.dismiss(id);
-      toast.error(failure(error, "Notes"), { id });
+      if (!current()) return void dismissToast(id);
+      actionToast(failure(error, "Notes")).error({ id });
     } finally {
       if (current()) setSaving(false);
     }

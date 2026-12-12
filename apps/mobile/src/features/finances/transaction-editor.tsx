@@ -4,7 +4,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { router, Stack, useLocalSearchParams } from "expo-router";
 import { type ComponentProps, useEffect, useRef, useState } from "react";
 import { Alert, TextInput, View } from "react-native";
-import { toast } from "sonner-native";
+import { actionToast, confirmWithUndo, dismissToast } from "../../components/action-toast";
 import { AppToaster } from "../../components/app-toaster";
 import { editorDismissOptions } from "../../components/editor-header";
 import { EntityPicker } from "../../components/forms/entity-picker";
@@ -16,7 +16,7 @@ import { DateField } from "../tasks/date-field";
 import { CategoryCreate } from "./category-create";
 import { categoryIcon, categoryLabel } from "./category-presentation";
 import { useFinance, useFinanceRead } from "./data";
-import { appliedTransaction, confirmedRejection } from "./mutations";
+import { appliedTransaction, confirmedRejection, financeUndo } from "./mutations";
 import { activeAllocations } from "./splits";
 import { TransactionCreateForm } from "./transaction-new";
 import { TransactionSplitForm } from "./transaction-splits";
@@ -35,7 +35,7 @@ function TransactionForm({
   /** The read that says which kind of account this is; until it answers, the date is unknown. */
   accounts: ComponentProps<typeof ReadState>["query"];
 }) {
-  const { api, owner } = useFinance();
+  const { api, owner, currentSession } = useFinance();
   const client = useQueryClient();
   const t = useTheme();
   const keyboardOffset = useFormKeyboardOffset();
@@ -76,13 +76,13 @@ function TransactionForm({
     const changedNotes = noteValue !== snapshot.notes;
     const changedDate = manualAccount && date !== null && date !== snapshot.date;
     if (!changedCategory && !changedNotes && !changedDate) {
-      toast.info("No changes to save");
+      actionToast("No changes to save").info();
       router.back();
       return;
     }
     lock.current = true;
     setPending(true);
-    const id = toast.loading("Saving transaction…");
+    const id = actionToast("Saving transaction…").loading();
     try {
       const result = await api.updateFinanceTransaction(snapshot.id, {
         ...(changedCategory ? { category } : {}),
@@ -90,41 +90,77 @@ function TransactionForm({
         ...(changedDate ? { date } : {}),
         expectedTransactionUpdatedAt: snapshot.updatedAt,
       });
-      if (!active.current || currentOwner.current !== owner) {
-        toast.dismiss(id);
+      if (!currentSession() || !active.current || currentOwner.current !== owner) {
+        dismissToast(id);
         return;
       }
-      const saved = appliedTransaction(result);
+      const saved = appliedTransaction<FinanceTransaction>(result);
       if (!saved) {
         setSubmitted(true);
-        toast.info(
+        actionToast(
           result && "status" in result && result.status === "needs_input"
-            ? "More input is needed. Your changes have not been applied."
-            : "Submitted for review. Your changes have not been applied.",
-          { id },
-        );
+            ? "More input needed"
+            : "Submitted for review",
+        ).info({ id, description: "Your changes have not been applied." });
         return;
       }
       await client.invalidateQueries({ queryKey: ["finances", owner] });
-      if (!active.current || currentOwner.current !== owner) {
-        toast.dismiss(id);
+      if (!currentSession() || !active.current || currentOwner.current !== owner) {
+        dismissToast(id);
         return;
       }
-      toast.success("Transaction updated", { id });
+      // A category write can close reviews or remove a merchant rule. Never undo only part of a save.
+      const inverse = {
+        ...(changedNotes ? { notes: snapshot.notes } : {}),
+        ...(changedDate ? { date: snapshot.date } : {}),
+      };
+      if (
+        changedCategory ||
+        !saved.updatedAt ||
+        saved.id !== snapshot.id ||
+        saved.updatedAt === snapshot.updatedAt ||
+        (changedNotes && snapshot.notes !== null && snapshot.notes.trim() !== snapshot.notes)
+      )
+        actionToast("Transaction updated").success({ id });
+      else
+        confirmWithUndo(
+          "Transaction updated",
+          { id },
+          {
+            current: currentSession,
+            revert: () =>
+              financeUndo(async () => {
+                const back = appliedTransaction<FinanceTransaction>(
+                  await api.updateFinanceTransaction(snapshot.id, {
+                    ...inverse,
+                    expectedTransactionUpdatedAt: saved.updatedAt,
+                  }),
+                );
+                if (!currentSession()) return false;
+                void client.invalidateQueries({ queryKey: ["finances", owner] });
+                return (
+                  back?.id === snapshot.id &&
+                  (!changedNotes || back.notes === snapshot.notes) &&
+                  (!changedDate || back.date === snapshot.date)
+                );
+              }),
+          },
+        );
       router.back();
     } catch (error) {
-      if (!active.current || currentOwner.current !== owner) {
-        toast.dismiss(id);
+      if (!currentSession() || !active.current || currentOwner.current !== owner) {
+        dismissToast(id);
         return;
       }
-      toast.error(
-        error instanceof ApiClientError && error.status === 409
-          ? "This transaction changed elsewhere. Close and reopen it to review the latest version; your draft is still here."
-          : confirmedRejection(error)
-            ? `Couldn’t save this transaction. ${error.message}`
-            : "Couldn’t confirm the save. Your draft is still here. Check the transaction before retrying.",
-        { id },
-      );
+      actionToast("Couldn’t save transaction").error({
+        id,
+        description:
+          error instanceof ApiClientError && error.status === 409
+            ? "This transaction changed elsewhere. Close and reopen it to review the latest version; your draft is still here."
+            : confirmedRejection(error)
+              ? error.message
+              : "Couldn’t confirm the save. Your draft is still here. Check the transaction before retrying.",
+      });
     } finally {
       lock.current = false;
       if (active.current) setPending(false);

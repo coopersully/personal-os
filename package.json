@@ -28,6 +28,7 @@
     "env:start": "bash ./.codex/scripts/environment.sh start",
     "env:status": "bash ./.codex/scripts/environment.sh status",
     "env:stop": "bash ./.codex/scripts/environment.sh stop",
+    "qa:finance": "tsx scripts/finance-qa.ts",
     "fixtures:list": "tsx scripts/qa-fixtures.ts list",
     "fixtures:load": "bash ./.codex/scripts/environment.sh fixtures",
     "format": "biome format --write .",

@@ -77,11 +77,11 @@ import type { createGoalsService } from "./goals-service.js";
 import type { WorkspaceMaintenanceService } from "./workspace-maintenance-service.js";
 
 type Options = {
-  assistant: ReturnType<typeof createAssistantService>;
+  assistant?: ReturnType<typeof createAssistantService>;
   db: Database;
-  finances: ReturnType<typeof createFinanceService>;
-  goals: ReturnType<typeof createGoalsService>;
-  maintenance: WorkspaceMaintenanceService;
+  finances?: ReturnType<typeof createFinanceService>;
+  goals?: ReturnType<typeof createGoalsService>;
+  maintenance?: WorkspaceMaintenanceService;
   now: () => Date;
 };
 

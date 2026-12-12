@@ -5656,7 +5656,17 @@ describe.sequential("Personal OS API", () => {
     );
     expect(messages).toHaveLength(5);
     // Eleven current records plus 159 transactions across the four completed history months.
-    expect(transactions).toHaveLength(170);
+    expect(transactions).toHaveLength(171);
+    expect(
+      transactions
+        .filter(
+          (row) =>
+            row.merchant === "HARBOR ARTS PAYROLL" && row.transactionDate.startsWith("2026-07"),
+        )
+        .map((row) => row.transactionDate)
+        .sort(),
+    ).toEqual(["2026-07-01", "2026-07-15"]);
+    expect(transactions.every((row) => row.currencyCode === "USD")).toBe(true);
     expect(profiles).toContainEqual(expect.objectContaining({ domain: "mail", status: "active" }));
     expect(emptyTasks).toEqual([]);
     expect(degradedAccounts).toContainEqual(

@@ -155,6 +155,41 @@ describe("financeAccountRoleEdit", () => {
     expect(financeAccountRoleEdit(checking, [checking], draft).changes).toEqual({});
   });
 
+  it("avoids a nested vault when a change leaves one checking account on a connection", () => {
+    const sibling = { ...checking, id: "sibling" };
+    const holder = {
+      ...checking,
+      id: "holder",
+      confirmedRole: null,
+      providerSubtype: "cash management",
+    };
+    const accounts = [checking, sibling, holder];
+    const selection = financeAccountRoleEdit(checking, accounts, {
+      ...draft,
+      role: "vault",
+      parentAccountId: holder.id,
+    });
+    expect(selection.parents.map(({ value }) => value)).toEqual([sibling.id]);
+    expect(selection.selectedParent).toBeNull();
+    const child = {
+      ...checking,
+      id: "child",
+      confirmedRole: "vault",
+      parentAccountId: holder.id,
+    } as const;
+    expect(
+      financeAccountRoleEdit(checking, [...accounts, child], { ...draft, role: "savings" }).problem,
+    ).toMatch(/vault/i);
+    // Moving the would-be parent out of the inferred group makes the change safe.
+    expect(
+      financeAccountRoleEdit(
+        checking,
+        [checking, sibling, { ...holder, confirmedRole: "savings" }, child],
+        { ...draft, role: "savings" },
+      ).problem,
+    ).toBeNull();
+  });
+
   it("excludes inferred vaults, sorts holding accounts naturally, and requires a fresh valid selection", () => {
     const vault = {
       ...checking,

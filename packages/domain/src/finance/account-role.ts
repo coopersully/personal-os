@@ -207,15 +207,67 @@ export const financeAccountRoleOptions = financeAccountRoleSchema.options.map((v
   label: financeAccountRoleNames[value],
 }));
 
+type RoleDraft = {
+  role: FinanceAccountRole | null;
+  kind: FinanceAccountKind;
+  parentAccountId: string | null;
+};
+
+/** Removing a checking sibling can turn a previously unassigned cash-management
+ * account into a vault. Check both the candidate parent and existing children
+ * against the proposed roles, including when an explicit role is cleared. */
+export function financeAccountParentRules(
+  accounts: readonly (StructureSource & Pick<FinanceAccount, "kind">)[],
+  id: string,
+  draft: RoleDraft,
+) {
+  const kind = draft.role ? financeAccountRoleKind(draft.role) : draft.kind;
+  const before = financeAccountStructures(accounts);
+  const after = financeAccountStructures(
+    accounts.map((row) =>
+      row.id === id
+        ? {
+            ...row,
+            confirmedRole: draft.role,
+            parentAccountId: draft.role === "vault" ? draft.parentAccountId : null,
+          }
+        : row,
+    ),
+  );
+  const parentIds = new Set<string>();
+  for (const row of accounts) {
+    if (
+      row.id !== id &&
+      row.kind === "cash" &&
+      before.get(row.id)?.role !== "vault" &&
+      after.get(row.id)?.role !== "vault"
+    )
+      parentIds.add(row.id);
+  }
+  let problem: string | null = null;
+  for (const row of accounts) {
+    const parent = row.parentAccountId;
+    if (row.id === id || !parent) continue;
+    if (parent === id && (kind !== "cash" || after.get(id)?.role === "vault")) {
+      problem = "Move the vaults inside this account before changing its type.";
+      break;
+    }
+    // Only block a newly invalid sibling relationship. Unrelated edits and
+    // repairs of an older invalid grouping must remain possible.
+    if (before.get(parent)?.role !== "vault" && after.get(parent)?.role === "vault") {
+      problem =
+        "This change would put a vault inside another vault. Confirm the holding account’s type first.";
+      break;
+    }
+  }
+  return { parentIds, problem };
+}
+
 /** Bind kind to any explicit role. A vault can only point to a different cash account. */
 export function financeAccountRoleEdit(
   account: RoleEditSource,
   accounts: readonly RoleEditSource[],
-  draft: {
-    role: FinanceAccountRole | null;
-    kind: FinanceAccountKind;
-    parentAccountId: string | null;
-  },
+  draft: RoleDraft,
 ) {
   const role = draft.role ?? account.confirmedRole ?? null;
   const kind = role ? financeAccountRoleKind(role) : draft.kind;
@@ -232,15 +284,14 @@ export function financeAccountRoleEdit(
   const parents: { label: string; value: string }[] = [];
   let problem: string | null = null;
   let selectedParent: string | null = null;
+  const rules = financeAccountParentRules(accounts, account.id, {
+    role,
+    kind,
+    parentAccountId: parent,
+  });
   if (role === "vault") {
-    const structures = financeAccountStructures(accounts);
     for (const other of accounts) {
-      if (
-        other.id === account.id ||
-        other.kind !== "cash" ||
-        structures.get(other.id)?.role === "vault"
-      )
-        continue;
+      if (!rules.parentIds.has(other.id)) continue;
       parents.push({
         label: [other.name, other.institution, other.accountMask ? `••${other.accountMask}` : null]
           .filter(Boolean)
@@ -256,10 +307,5 @@ export function financeAccountRoleEdit(
         ? "Choose the cash account that holds this vault."
         : "Add another cash account before assigning a vault.";
   }
-  if (
-    (role === "vault" || kind !== "cash") &&
-    accounts.some((other) => other.parentAccountId === account.id)
-  )
-    problem = "Move the vaults inside this account before changing its type.";
-  return { changes, parents, problem, selectedParent };
+  return { changes, parents, problem: rules.problem ?? problem, selectedParent };
 }

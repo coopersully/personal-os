@@ -19,9 +19,9 @@ import type {
 } from "@personal-os/domain";
 import {
   financeAccountBalances,
+  financeAccountParentRules,
   financeAccountRoleKind,
   isFinanceExportProvider,
-  suggestFinanceAccountStructure,
 } from "@personal-os/domain";
 import { and, eq, inArray, or, sql } from "drizzle-orm";
 import { AppError } from "../errors.js";
@@ -272,11 +272,11 @@ export function createFinanceAccountService(input: { db: Database; now: () => Da
     const editingStructure = editsAccountStructure(change);
     if (editingStructure && role === "vault" && !parentAccountId)
       throw new AppError("invalid_request", "Choose the cash account that holds this vault.");
-    if (editingStructure && parentAccountId) {
+    if (editingStructure) {
       if (parentAccountId === before.id)
         throw new AppError("invalid_request", "An account can’t sit inside itself.");
-      // A vault the person confirmed, or one nohmi guesses (as the setup screen shows it), can't
-      // hold another vault.
+      // A role change can alter the inferred parents of other accounts on this connection.
+      // The owner topology lock covers this read through the update.
       const owned = await executor
         .select({
           id: financeAccounts.id,
@@ -290,37 +290,23 @@ export function createFinanceAccountService(input: { db: Database; now: () => Da
         })
         .from(financeAccounts)
         .where(eq(financeAccounts.userId, userId));
-      const parent = owned.find((account) => account.id === parentAccountId);
-      if (!parent) throw new AppError("not_found", "That account was not found.");
-      if (parent.kind !== "cash")
-        throw new AppError("invalid_request", "A vault must be inside a cash account.");
-      const structure = suggestFinanceAccountStructure(
+      const rules = financeAccountParentRules(
         owned.map((account) => ({
-          id: account.id,
-          providerType: account.providerType ?? null,
-          providerSubtype: account.providerSubtype ?? null,
-          connectionId: account.providerItemRecordId ?? account.providerItemId ?? null,
-          confirmedRole: account.confirmedRole,
-          parentAccountId: account.parentAccountId,
+          ...account,
+          providerConnectionId: account.providerItemRecordId ?? account.providerItemId ?? null,
         })),
+        before.id,
+        { role, kind: change.kind ?? before.kind, parentAccountId },
       );
-      if (structure.get(parentAccountId)?.role === "vault")
-        throw new AppError("invalid_request", "A vault can’t sit inside another vault.");
-    }
-    const kind = role ? financeAccountRoleKind(role) : (change.kind ?? before.kind);
-    if (editingStructure && (role === "vault" || kind !== "cash")) {
-      const [child] = await executor
-        .select({ id: financeAccounts.id })
-        .from(financeAccounts)
-        .where(
-          and(eq(financeAccounts.userId, userId), eq(financeAccounts.parentAccountId, before.id)),
-        )
-        .limit(1);
-      if (child)
-        throw new AppError(
-          "invalid_request",
-          "Move the vaults inside this account before changing its type.",
-        );
+      if (parentAccountId) {
+        const parent = owned.find((account) => account.id === parentAccountId);
+        if (!parent) throw new AppError("not_found", "That account was not found.");
+        if (parent.kind !== "cash")
+          throw new AppError("invalid_request", "A vault must be inside a cash account.");
+        if (!rules.parentIds.has(parent.id))
+          throw new AppError("invalid_request", "A vault can’t sit inside another vault.");
+      }
+      if (rules.problem) throw new AppError("invalid_request", rules.problem);
     }
     if (change.purposeCategoryId) {
       const [category] = await executor

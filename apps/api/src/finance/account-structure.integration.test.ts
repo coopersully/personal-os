@@ -216,6 +216,59 @@ describe.sequential("Finance account structure", () => {
     });
   });
 
+  it("checks the parent after the proposed role removes a checking sibling", async () => {
+    const { account, update } = await fixture();
+    const bank = { providerItemId: crypto.randomUUID() };
+    const first = await account(bank);
+    const second = await account(bank);
+    const parent = await account({ ...bank, providerSubtype: "cash management" });
+    // With two checking accounts there's no inferred parent. With only one, this
+    // cash-management account would itself become a vault under the other one.
+    await expect(
+      update(first.id, { role: "vault", parentAccountId: parent.id }),
+    ).rejects.toMatchObject({ code: "invalid_request" });
+    await expect(
+      update(first.id, { role: "vault", parentAccountId: second.id }),
+    ).resolves.toMatchObject({ data: { confirmedRole: "vault", parentAccountId: second.id } });
+  });
+
+  it("prevents a role clear from turning a holding account into an inferred vault until the child moves", async () => {
+    const { account, update, vault } = await fixture();
+    const bank = { providerItemId: crypto.randomUUID() };
+    await account(bank);
+    const parent = await account({
+      ...bank,
+      providerSubtype: "cash management",
+      confirmedRole: "savings",
+    });
+    await update(vault.id, { role: "vault", parentAccountId: parent.id });
+    await expect(update(parent.id, { role: null })).rejects.toMatchObject({
+      code: "invalid_request",
+    });
+    await expect(update(vault.id, { role: null, parentAccountId: null })).resolves.toMatchObject({
+      data: { confirmedRole: null, parentAccountId: null },
+    });
+    await expect(update(parent.id, { role: null })).resolves.toMatchObject({
+      data: { confirmedRole: null },
+    });
+  });
+
+  it("serializes a sibling reclassification with a newly assigned vault", async () => {
+    const { account, update, vault } = await fixture();
+    const bank = { providerItemId: crypto.randomUUID() };
+    const first = await account(bank);
+    await account(bank);
+    const holder = await account({ ...bank, providerSubtype: "cash management" });
+    const result = await Promise.allSettled([
+      update(vault.id, { role: "vault", parentAccountId: holder.id }),
+      update(first.id, { role: "savings" }),
+    ]);
+    expect(result.filter((change) => change.status === "fulfilled")).toHaveLength(1);
+    expect(result.find((change) => change.status === "rejected")).toMatchObject({
+      reason: { code: "invalid_request" },
+    });
+  });
+
   it("refuses a parent that nohmi guesses is a vault, as the setup screen shows it", async () => {
     const { account, card, update } = await fixture();
     const bank = { providerItemId: `item-${crypto.randomUUID()}` };

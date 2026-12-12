@@ -3,6 +3,7 @@ import {
   type FinanceAccountRole,
   type FinanceAccountStructure,
   type FinanceCategory,
+  financeAccountParentRules,
   financeAccountRoleChoices,
   financeAccountRoleNames,
 } from "@personal-os/domain";
@@ -323,18 +324,17 @@ export function AccountStep({
         ? { revision: before?.revision ?? account.updatedAt, fields }
         : null;
     });
-  const parents = accounts.filter(
-    (other) =>
-      other.id !== account.id &&
-      other.kind === "cash" &&
-      // A vault, confirmed or guessed, can't hold another one.
-      structures.get(other.id)?.role !== "vault",
-  );
+  const rules = financeAccountParentRules(accounts, account.id, {
+    role: answer.role,
+    kind: account.kind,
+    parentAccountId: answer.parentAccountId,
+  });
+  const parents = accounts.filter((other) => rules.parentIds.has(other.id));
   const needsParent =
     answer.role === "vault" && !parents.some((row) => row.id === answer.parentAccountId);
 
   async function save() {
-    if (stale || saving || needsParent) return;
+    if (stale || saving || needsParent || rules.problem) return;
     const change = accountChange(account, structure, answer);
     if (!change) return next();
     setSaving(true);
@@ -428,7 +428,7 @@ export function AccountStep({
       title={`Account ${position} of ${total}`}
       next={() => void save()}
       nextLabel={position === total ? "Done" : "Next account"}
-      disabled={common.disabled || saving || needsParent || stale}
+      disabled={common.disabled || saving || needsParent || stale || !!rules.problem}
     >
       <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.md }}>
         <InstitutionLogo account={account} />
@@ -462,6 +462,7 @@ export function AccountStep({
         )}
       </Question>
 
+      {rules.problem && <Hint>{rules.problem}</Hint>}
       {answer.role === "vault" && (
         <Question title="Inside which account?" detail="Counted once, as part of it.">
           {parents.length ? (

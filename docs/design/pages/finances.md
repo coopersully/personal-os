@@ -393,12 +393,14 @@ defaults and action boundaries remain in the Finance experience discussion.
 
 ### Accepted direction: approvals and Finance activity
 
-Persisted review bypass supplies standing approval for all Finance application approval gates,
-including budget activation, category allocations, maintenance budgets, and planning confirmations.
-With bypass off, exact changes retain their owner review boundary. Agents require the applicable
-write/execute scopes and keep their actual approval identity; bypass never replaces evidence,
-ownership, source revisions, credential checks, or provider consent. This policy supersedes the
-October 18 budget-specific human approval exception.
+Persisted review bypass supplies standing approval for Finance bookkeeping gates: categories,
+transfers, recurring items, pay and maintenance bookkeeping. It never approves a budget. Budget
+activation, changes to an active budget and baseline confirmation always need the person's approval
+of the exact proposal, in every channel; an agent's budget change queues for them even with bypass
+on (decided December 9, enforced in `apps/api/src/finance/budget-authority.ts` and
+`finance-action-service.ts`). With bypass off, every exact change keeps its owner review boundary.
+Agents require the applicable write/execute scopes and keep their actual approval identity; bypass
+never replaces evidence, ownership, source revisions, credential checks, or provider consent.
 
 Finance Activity exposes canonical human decisions and validated committed candidate-effect
 receipts, with links to supporting messages, audit evidence, and affected records. Proposed,

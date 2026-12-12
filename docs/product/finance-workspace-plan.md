@@ -220,8 +220,9 @@ Budget activation and changes to the active budget always require the person's e
 of the exact proposal. This October 18 decision supersedes the earlier optional automatic budget
 revision allowance. Agents may prepare proposals, but confidence, global bypass, or a previously
 approved adjustment policy cannot substitute for approval of this change. Preserve the baseline
-and do not silently normalize overspending by changing it. Existing policy records remain history;
-the runtime enforcement of this revised target must be verified before claiming it is shipped.
+and do not silently normalize overspending by changing it. Existing policy records remain history.
+An agent's budget changes must wait for the person even when review bypass is enabled. Verify
+the active release before relying on this policy.
 
 A monthly comparison additionally needs an explicit currency, complete account universe, calendar
 month and timezone, and stable allocation identity and amounts. Present this review only when that

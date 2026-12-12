@@ -23,6 +23,12 @@ it.each([
   expect(server.renderToStaticMarkup(react.createElement(Probe))).toBe("<span>ready</span>");
 });
 
-it("keeps root test utilities on the web app's React instance", () => {
-  expect(fromWorkspace(".")("react")).toBe(fromWorkspace("apps/web")("react"));
+it("shares React and the client renderer between web and Testing Library", () => {
+  const root = fromWorkspace(".");
+  const testing = createRequire(root.resolve("@testing-library/react"));
+  const web = fromWorkspace("apps/web");
+  for (const name of ["react", "react-dom", "react-dom/client"]) {
+    expect(root(name)).toBe(web(name));
+    expect(testing(name)).toBe(web(name));
+  }
 });

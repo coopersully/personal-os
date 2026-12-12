@@ -5,7 +5,9 @@
 - [x] Pair runtime, renderer and declarations in root and web. Keep Expo's existing graph.
 - [x] Check both incompatible predecessor combinations and add regression coverage for client startup, server rendering and native parity.
 - [x] Verify frozen installation, lockfile scope, changed-file formatting and lint, and focused type and browser checks.
-- [ ] Run full lint, web and mobile type checks, Vite production build, full browser startup and iOS export under shared admission.
+- [x] Confirm hosted lint, type checks and production builds on the paired dependency graph at `e2a4124f`.
+- [x] Check installed versions against all three lockfile importers and exercise Testing Library's actual React and DOM resolution.
+- [ ] Confirm full browser startup and native device behavior on the final candidate.
 - [x] Review the diff and inspect CI on [PR #565 — Pair React and React DOM 19.2.8 for web and tests](https://github.com/coopersully/personal-os/pull/565).
 - [ ] Obtain complete candidate verification and resolve any outstanding checks before merge.
 
@@ -23,7 +25,13 @@ Markdown tracks this assignment. The current Work map validator requires an issu
 ## Publication review
 
 - AC-02, CS-13 and CS-14. The new tests load real client modules and server-render a hook in root, web and mobile. They also compare root and web React identity. No application code or provider behavior changed.
-- AC-04 and CS-18. `CI=1 node node_modules/vitest/vitest.mjs run .codex/scripts/react-renderers.test.ts apps/web/src/app-entry.test.tsx apps/web/src/expo-host.test.tsx apps/web/src/features/public-site/landing.test.tsx --maxWorkers=1 --minWorkers=1` passed 11/11. The existing app-entry test still emitted an act warning. `node node_modules/typescript/bin/tsc --noEmit --skipLibCheck --module nodenext --target es2022 --strict .codex/scripts/react-renderers.test.ts` passed.
+- AC-04 and CS-18. `CI=1 node node_modules/vitest/vitest.mjs run .codex/scripts/react-renderers.test.ts apps/web/src/app-entry.test.tsx apps/web/src/expo-host.test.tsx apps/web/src/features/public-site/landing.test.tsx --maxWorkers=1 --minWorkers=1` passed 11/11. The original app-entry test emitted an act warning, resolved below. `node node_modules/typescript/bin/tsc --noEmit --skipLibCheck --module nodenext --target es2022 --strict .codex/scripts/react-renderers.test.ts` passed.
 - Chromium mounted the landing AskDemo component with each production runtime pair. Keep and Undo worked without page exceptions. Both installed React Native Fabric variants contain the mobile React version 19.3.0. This leaves full bundle startup, device behavior and release output unverified.
-- The shared verifier repeatedly returned 75 before starting the larger checks. Retry the outstanding checklist when capacity frees up. Initial draft classification and GitGuardian passed. Other jobs were pending or skipped. Full verification and independent review remain outstanding.
-- AC-01. The local PR body check rejected the Markdown task URL because it accepts only Linear issue links. Keep the draft blocked until the tracking requirement is reconciled. No shared gates were changed.
+- Local verification admission returned 75. The [hosted run on e2a4124f](https://github.com/coopersully/personal-os/actions/runs/48999297678) subsequently passed lint, type checks, build, six Node test shards and merged coverage. Browser and desktop jobs were skipped. The required check stopped because draft verification used the fast lane. Full verification and independent review remain outstanding.
+- AC-01. The local PR body check rejected the Markdown task URL because it accepts only Linear issue links. Tracking support depends on [PR #575 — Markdown tracking](https://github.com/coopersully/personal-os/pull/575). This is separate from the draft verification failure.
+
+## December 12 consumer checks
+
+- All 12 manifest specifiers and installed versions matched the root, web and mobile lockfile entries for React, React DOM and both declaration packages. No dependency changes were needed.
+- The regression test now resolves React, React DOM and the client renderer from Testing Library itself and checks identity with web and root. The startup test awaits React's update before asserting the mount.
+- `node node_modules/vitest/vitest.mjs run .codex/scripts/react-renderers.test.ts apps/web/src/app-entry.test.tsx --maxWorkers=1 --minWorkers=1` passed 5/5 before and after. Only the original run warned about a render outside `act`. Biome passed both changed tests and the strict renderer test type check passed again.

@@ -655,6 +655,163 @@ describe.sequential("connector service", () => {
     }
   });
 
+  it("pages a look through Mail per mailbox, saving refreshed credentials and classifying failures", async () => {
+    const [owner] = await database.db
+      .insert(users)
+      .values({
+        displayName: "Scan owner",
+        email: "scan-owner@example.com",
+        passwordHash: "unused",
+        planningTimezone: "UTC",
+      })
+      .returning();
+    if (!owner) throw new Error("Missing scan owner");
+    const [gmail, icloudMail] = await database.db
+      .insert(calendarAccounts)
+      .values([
+        {
+          calendarEnabled: false,
+          email: "scan@gmail.com",
+          encryptedCredentials: encryptJson(credentials, encryptionKey),
+          label: "Gmail",
+          mailEnabled: true,
+          provider: "google",
+          providerAccountId: "scan-gmail",
+          userId: owner.id,
+        },
+        {
+          calendarEnabled: false,
+          email: "scan@icloud.com",
+          encryptedCredentials: encryptJson(
+            { email: "scan@icloud.com", appSpecificPassword: "xxxx-xxxx-xxxx-xxxx" },
+            encryptionKey,
+          ),
+          label: "iCloud",
+          mailEnabled: true,
+          provider: "icloud",
+          providerAccountId: "scan-icloud",
+          userId: owner.id,
+        },
+        {
+          calendarEnabled: false,
+          email: "scan-off@gmail.com",
+          encryptedCredentials: encryptJson(credentials, encryptionKey),
+          label: "Off",
+          mailEnabled: false,
+          provider: "google",
+          providerAccountId: "scan-off",
+          userId: owner.id,
+        },
+      ])
+      .returning();
+    if (!gmail || !icloudMail) throw new Error("Missing scan mailboxes");
+    const logs: unknown[] = [];
+    const refreshed = {
+      ...credentials,
+      accessToken: "scan-renewed",
+      expiresAt: "2099-01-01T00:00:00.000Z",
+    };
+    const scanGoogle = { ...google, scanMailPage: vi.fn() };
+    const scanICloud = { ...icloud, scanMailPage: vi.fn() };
+    const scanner = createConnectorService({
+      db: database.db,
+      encryptionKey,
+      google: scanGoogle,
+      icloud: scanICloud,
+      now: () => timestamp,
+      log: (entry) => logs.push(entry),
+    });
+    const request = {
+      since: timestamp,
+      gmailQuery: "newer_than:1y statement",
+      subjects: ["statement"],
+      senderDomains: ["chase.com"],
+      cursor: null,
+      pageSize: 100,
+      maxBodies: 10,
+      open: () => true,
+    };
+    try {
+      // Both accounts are created at the same instant, so their order falls back to their ids.
+      const mailboxes = await scanner.mailGateway.listScannableMailboxes?.(owner.id);
+      expect(mailboxes).toHaveLength(2);
+      expect(mailboxes).toEqual(
+        expect.arrayContaining([
+          { mailAccountId: gmail.id, provider: "google", address: "scan@gmail.com" },
+          { mailAccountId: icloudMail.id, provider: "icloud", address: "scan@icloud.com" },
+        ]),
+      );
+      const page = { examined: 2, total: 40, opened: [], cursor: "next" };
+      scanGoogle.scanMailPage.mockImplementationOnce(async (_credentials, _query, operation) => {
+        // A refresh mid-page is saved before the next request can use it.
+        await operation?.persistGoogleCredentials?.(refreshed);
+        return { credentials: refreshed, value: page };
+      });
+      await expect(
+        scanner.mailGateway.scanMailboxPage?.(owner.id, gmail.id, { ...request, cursor: "p2" }),
+      ).resolves.toEqual({ ok: true, page });
+      expect(scanGoogle.scanMailPage).toHaveBeenCalledWith(
+        credentials,
+        expect.objectContaining({ gmailQuery: request.gmailQuery, pageToken: "p2" }),
+        expect.objectContaining({ signal: expect.any(AbortSignal) }),
+      );
+      const [saved] = await database.db
+        .select()
+        .from(calendarAccounts)
+        .where(eq(calendarAccounts.id, gmail.id));
+      expect(
+        decryptJson<GoogleCredentials>(saved?.encryptedCredentials as never, encryptionKey),
+      ).toMatchObject({ accessToken: "scan-renewed" });
+
+      const cursor = { folder: 1, path: "Archive", uidValidity: "5", below: 40 };
+      scanICloud.scanMailPage.mockResolvedValueOnce({ ...page, cursor: null });
+      await expect(
+        scanner.mailGateway.scanMailboxPage?.(owner.id, icloudMail.id, { ...request, cursor }),
+      ).resolves.toEqual({ ok: true, page: { ...page, cursor: null } });
+      expect(scanICloud.scanMailPage).toHaveBeenCalledWith(
+        { email: "scan@icloud.com", appSpecificPassword: "xxxx-xxxx-xxxx-xxxx" },
+        expect.objectContaining({ cursor, senderDomains: ["chase.com"] }),
+        expect.anything(),
+      );
+
+      for (const [disposition, recovery, retryAfterMs] of [
+        ["reconnect", "reconnect", null],
+        ["operator", "unavailable", null],
+        ["retry", "retry", 90_000],
+      ] as const) {
+        scanGoogle.scanMailPage.mockRejectedValueOnce(
+          new ConnectorError({
+            category: disposition === "retry" ? "rate_limited" : "authorization",
+            disposition,
+            code: "private-provider-code",
+            message: "private token data",
+            ...(retryAfterMs ? { retryAfterMs } : {}),
+          }),
+        );
+        await expect(
+          scanner.mailGateway.scanMailboxPage?.(owner.id, gmail.id, request),
+        ).resolves.toEqual({ ok: false, recovery, retryAfterMs });
+      }
+      expect(logs.at(-1)).toMatchObject({
+        event: "mail_search_failed",
+        path: "/internal/connectors/mail/scan",
+        accountId: gmail.id,
+      });
+      expect(JSON.stringify(logs)).not.toContain("private");
+      // A mailbox switched off, or another person's, can't be read.
+      for (const mailbox of [gmail.id, crypto.randomUUID()])
+        await expect(
+          scanner.mailGateway.scanMailboxPage?.(
+            mailbox === gmail.id ? userId : owner.id,
+            mailbox,
+            request,
+          ),
+        ).resolves.toEqual({ ok: false, recovery: "unavailable", retryAfterMs: null });
+    } finally {
+      await database.db.delete(users).where(eq(users.id, owner.id));
+    }
+  });
+
   it("preserves safe attachment failure categories and records boundary diagnostics", async () => {
     const [account] = await database.db
       .select()
@@ -2505,6 +2662,7 @@ describe.sequential("connector service", () => {
                   size: 64,
                 },
               ],
+              bodyHtml: "<p><b>Body</b></p>",
               bodyText: "Body",
               cc: [],
               from: { address: "sender@example.com", name: "Sender" },
@@ -2594,7 +2752,11 @@ describe.sequential("connector service", () => {
     await expect(database.db.select().from(mailMessages)).resolves.toEqual(
       expect.arrayContaining([
         expect.objectContaining({ remoteMessageId: "removed-message" }),
-        expect.objectContaining({ remoteMessageId: "ruled-message" }),
+        expect.objectContaining({
+          remoteMessageId: "ruled-message",
+          bodyText: "Body",
+          bodyHtml: "<p><b>Body</b></p>",
+        }),
       ]),
     );
     await expect(database.db.select().from(mailCalendarCommitmentIntakes)).resolves.toEqual(
@@ -4845,7 +5007,7 @@ describe.sequential("connector service", () => {
     expect(google.exchangeCode).toHaveBeenCalledWith(
       "code-1",
       expect.stringMatching(/^pkce_/),
-      "https://api.ilo.invalid/v1/connectors/google/callback",
+      "https://api.nohmi.invalid/v1/connectors/google/callback",
     );
     await expect(service.completeGoogleAuthorization(String(state), "code-again")).resolves.toEqual(
       connected,

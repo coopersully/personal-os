@@ -1,3 +1,4 @@
+import { parseTaskDestination, taskEditorRoute } from "@personal-os/client-features/tasks";
 import type { Href } from "expo-router";
 
 /** Where an accepted nohmi web link opens in the app. */
@@ -8,7 +9,11 @@ export type NativeLink =
   /** A web link the app was handed but has no screen for. */
   | { kind: "unsupported" };
 
-type LinkRoute = { path: string; param: string; open: (id: string) => NativeLink };
+type LinkRoute = {
+  path: string;
+  param: string;
+  open: (id: string, link: URL) => NativeLink | null;
+};
 const screen = (pathname: string, params: Record<string, string>): NativeLink => ({
   kind: "screen",
   href: { pathname, params } as Href,
@@ -19,13 +24,17 @@ const screen = (pathname: string, params: Record<string, string>): NativeLink =>
  * (`apps/web/public/.well-known/apple-app-site-association`) claims exactly these, so a link to
  * anything else stays in the browser.
  */
+/** Task and reminder links follow the shared destination contract, origin included. */
+function taskLink(_id: string, link: URL): NativeLink | null {
+  const parsed = parseTaskDestination(link, { origin: link.origin });
+  if (parsed.status !== "valid") return null;
+  const { pathname, params } = taskEditorRoute(parsed.destination);
+  return screen(pathname, params);
+}
+
 export const linkRoutes: readonly LinkRoute[] = [
-  { path: "/tasks", param: "task", open: (id) => screen("/task-editor", { id, kind: "task" }) },
-  {
-    path: "/reminders",
-    param: "reminder",
-    open: (id) => screen("/task-editor", { id, kind: "reminder" }),
-  },
+  { path: "/tasks", param: "task", open: taskLink },
+  { path: "/reminders", param: "reminder", open: taskLink },
   {
     path: "/finances/transactions",
     param: "transactionId",
@@ -33,6 +42,7 @@ export const linkRoutes: readonly LinkRoute[] = [
   },
   { path: "/calendar", param: "event", open: (id) => screen("/calendar-event", { id }) },
   { path: "/mail", param: "thread", open: (id) => ({ kind: "conversation", id }) },
+  { path: "/join", param: "invite", open: (token) => screen("/project-invite", { token }) },
 ];
 
 /**
@@ -79,5 +89,5 @@ export function nativeLink(url: string, appOrigin: string): NativeLink | null {
   if (!route) return null;
   const ids = link.searchParams.getAll(route.param);
   const id = ids[0];
-  return ids.length === 1 && id && recordId.test(id) ? route.open(id) : null;
+  return ids.length === 1 && id && recordId.test(id) ? route.open(id, link) : null;
 }

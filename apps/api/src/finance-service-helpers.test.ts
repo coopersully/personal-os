@@ -158,6 +158,19 @@ describe("Finance service deterministic helpers", () => {
     expect(daysInCalendarMonth("2026")).toBe(31);
     expect(daysInCalendarMonth("")).toBe(31);
     expect(budgetPaceDates("week", "2026-08-19")).toHaveLength(7);
+    // 2026-08-19 is a Wednesday; a week starts on the person's check-in day.
+    expect(budgetPaceDates("week", "2026-08-19")[0]).toBe("2026-08-16");
+    expect(budgetPaceDates("week", "2026-08-19", 1)[0]).toBe("2026-08-17");
+    expect(budgetPaceDates("week", "2026-08-19", 3)).toEqual([
+      "2026-08-19",
+      "2026-08-20",
+      "2026-08-21",
+      "2026-08-22",
+      "2026-08-23",
+      "2026-08-24",
+      "2026-08-25",
+    ]);
+    expect(budgetPaceDates("week", "2026-08-19", 4)[0]).toBe("2026-08-13");
     expect(budgetPaceDates("month", "2026-02-11")).toHaveLength(28);
     expect(budgetPaceDates("year", "2026-08-19")).toHaveLength(365);
     expect(categorization("Trader Joe's")).toEqual({
@@ -239,6 +252,8 @@ describe("Finance service deterministic helpers", () => {
       ({ amount: 2500, category, direction, pending }) as never;
     expect(isRefundOrReversal(row("income", "Dining"))).toBe(true);
     expect(isRefundOrReversal(row("income", "INCOME"))).toBe(false);
+    expect(isRefundOrReversal(row("income", "Income"))).toBe(false);
+    expect(isRefundOrReversal(row("income", null))).toBe(true);
     expect(isRefundOrReversal(row("income", "OTHER"))).toBe(false);
     expect(isRefundOrReversal(row("income", "Transfers"))).toBe(false);
     expect(isRefundOrReversal(row("expense", "Dining"))).toBe(false);
@@ -246,6 +261,7 @@ describe("Finance service deterministic helpers", () => {
     expect(budgetImpact(row("expense", "Dining", true), true)).toBe(2500);
     expect(budgetImpact(row("income", "Dining"))).toBe(-2500);
     expect(budgetImpact(row("income", "INCOME"))).toBe(0);
+    expect(budgetImpact(row("income", "Income"))).toBe(0);
     expect(budgetImpact(row("income", "Transfers"))).toBe(0);
     expect(budgetImpact(row("expense", "Dining"))).toBe(2500);
   });

@@ -35,6 +35,9 @@ jobs:
     timeout-minutes: 50
     steps:
       - uses: actions/checkout@v7
+        with:
+          # Historical migration fixtures read SQL from its immutable archive commit.
+          fetch-depth: 0
       - uses: pnpm/action-setup@v6
         with:
           version: 11.1.2
@@ -43,8 +46,8 @@ jobs:
           cache: pnpm
           node-version: 22
       - run: pnpm install --frozen-lockfile
+      # The single runner also needs time to convert and publish full-suite coverage.
       - run: pnpm test:coverage
-        timeout-minutes: 30
       - uses: actions/upload-artifact@v7
         with:
           name: coverage-single-${{ github.run_id }}-${{ github.run_attempt }}
@@ -64,6 +67,9 @@ jobs:
         shard: [1, 2, 3, 4, 5, 6]
     steps:
       - uses: actions/checkout@v7
+        with:
+          # Historical migration fixtures read SQL from its immutable archive commit.
+          fetch-depth: 0
       - uses: pnpm/action-setup@v6
         with:
           version: 11.1.2

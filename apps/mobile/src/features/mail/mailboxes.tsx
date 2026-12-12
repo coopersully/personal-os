@@ -1,7 +1,13 @@
 import { router, useLocalSearchParams } from "expo-router";
 import { useState } from "react";
 import { ActivityIndicator, Pressable, Text, View } from "react-native";
-import { Action, Section, SectionItem, SectionNote } from "../../components/forms/form-rows";
+import {
+  Action,
+  NavigationRow,
+  Section,
+  SectionItem,
+  SectionNote,
+} from "../../components/forms/form-rows";
 import { Icon } from "../../components/icons";
 import { RecordRow } from "../../components/record-row";
 import { Screen } from "../../components/screen";
@@ -32,7 +38,17 @@ import { MailThreadList } from "./thread-list";
  * Every connected account's mailboxes. Choosing one shows its conversations in place, and a
  * search typed over the list shows matches from every inbox.
  */
-export function MailboxesScreen() {
+export function MailboxesScreen({
+  draftsOnly = false,
+  inlineDrafts = false,
+  accountIds = [],
+  search = "",
+}: {
+  draftsOnly?: boolean;
+  inlineDrafts?: boolean;
+  accountIds?: string[];
+  search?: string;
+} = {}) {
   const t = useTheme();
   const accounts = useMailAccounts();
   useMailRevalidation();
@@ -43,7 +59,13 @@ export function MailboxesScreen() {
   const restored = useUnconfirmedSendsRestored();
   const [composing, setComposing] = useState<ComposeStart | null>(null);
   // Sent drafts are history the mailbox already shows; only unsent ones need the person.
-  const unsent = drafts.data?.filter((draft) => draftStage(draft) !== "sent");
+  const unsent = drafts.data?.filter(
+    (draft) =>
+      draftStage(draft) !== "sent" &&
+      (!accountIds.length || accountIds.includes(draft.accountId)) &&
+      (!search ||
+        `${draft.subject} ${draftRecipients(draft)}`.toLowerCase().includes(search.toLowerCase())),
+  );
   const { mailSearch = "" } = useLocalSearchParams<{ mailSearch?: string }>();
   // A search belongs to the list it was typed over, so it never follows a mailbox switch.
   const show = (next: MailScope | null) => {
@@ -52,9 +74,74 @@ export function MailboxesScreen() {
   };
   // With no mailbox open, a search has no list of its own, so it runs across all inboxes.
   const shown = scope ?? (mailSearch.trim() ? inboxScope : null);
-  if (shown)
+  if (shown && !draftsOnly && !inlineDrafts)
     return <MailThreadList key={scopeTarget(shown)} scope={shown} onBack={() => show(null)} />;
   const accent = workspaceColor(t, "mail");
+  const draftSection = (
+    <Section title="Drafts">
+      {drafts.isPending || restored.state === "pending" ? (
+        <ActivityIndicator accessibilityLabel="Loading drafts" />
+      ) : !unsent || restored.state === "failed" ? (
+        <SettingsAccentProvider workspace="mail">
+          <View style={{ flexDirection: "row", paddingHorizontal: spacing.sm }}>
+            <Action
+              label="Load drafts"
+              onPress={() =>
+                void retryMailRead(async () => {
+                  const [read, marks] = await Promise.all([drafts.refetch(), restored.retry()]);
+                  return { isError: read.isError || !marks };
+                })
+              }
+            />
+          </View>
+        </SettingsAccentProvider>
+      ) : unsent.length ? (
+        unsent.map((draft) => (
+          <SectionItem key={draft.id}>
+            <RecordRow
+              title={draft.subject || "No subject"}
+              subtitle={draftRecipients(draft)}
+              subtitleLines={1}
+              value={
+                draftStage(draft) === "review" || sendUnconfirmed(owner, draft.id)
+                  ? "Needs review"
+                  : draftStage(draft) === "sending"
+                    ? "Sending"
+                    : undefined
+              }
+              valueTone={
+                draftStage(draft) === "review" || sendUnconfirmed(owner, draft.id)
+                  ? "attention"
+                  : undefined
+              }
+              leading={<Icon name="edit" color={accent} />}
+              accessibilityHint="Opens this draft."
+              onPress={() => setComposing(draftStart(draft))}
+            />
+          </SectionItem>
+        ))
+      ) : (
+        <SectionNote>No drafts. Drafts an agent prepares for you appear here.</SectionNote>
+      )}
+    </Section>
+  );
+  const composer = composing && (
+    <MailComposer key={composing.draft?.id} start={composing} close={() => setComposing(null)} />
+  );
+  if (inlineDrafts)
+    return (
+      <>
+        {draftSection}
+        {composer}
+      </>
+    );
+  if (draftsOnly)
+    return (
+      <Screen chrome onRefresh={() => confirmMailRead(drafts.refetch())}>
+        {draftSection}
+        {composer}
+      </Screen>
+    );
   return (
     <Screen
       chrome
@@ -66,6 +153,13 @@ export function MailboxesScreen() {
         <Text accessibilityRole="header" style={{ color: t.ink, fontSize: 28, fontWeight: "700" }}>
           Mailboxes
         </Text>
+        <Section>
+          <NavigationRow
+            label="Review lists"
+            icon="mail"
+            onPress={() => router.push("/mail/managed")}
+          />
+        </Section>
         {accounts.isPending ? (
           <ActivityIndicator accessibilityLabel="Loading mailboxes" />
         ) : !accounts.data ? (
@@ -105,55 +199,7 @@ export function MailboxesScreen() {
                 />
               </SectionItem>
             </Section>
-            <Section title="Drafts">
-              {drafts.isPending || restored.state === "pending" ? (
-                <ActivityIndicator accessibilityLabel="Loading drafts" />
-              ) : !unsent || restored.state === "failed" ? (
-                <SettingsAccentProvider workspace="mail">
-                  <View style={{ flexDirection: "row", paddingHorizontal: spacing.sm }}>
-                    <Action
-                      label="Load drafts"
-                      onPress={() =>
-                        void retryMailRead(async () => {
-                          const [read, marks] = await Promise.all([
-                            drafts.refetch(),
-                            restored.retry(),
-                          ]);
-                          return { isError: read.isError || !marks };
-                        })
-                      }
-                    />
-                  </View>
-                </SettingsAccentProvider>
-              ) : unsent.length ? (
-                unsent.map((draft) => (
-                  <SectionItem key={draft.id}>
-                    <RecordRow
-                      title={draft.subject || "No subject"}
-                      subtitle={draftRecipients(draft)}
-                      subtitleLines={1}
-                      value={
-                        draftStage(draft) === "review" || sendUnconfirmed(owner, draft.id)
-                          ? "Needs review"
-                          : draftStage(draft) === "sending"
-                            ? "Sending"
-                            : undefined
-                      }
-                      valueTone={
-                        draftStage(draft) === "review" || sendUnconfirmed(owner, draft.id)
-                          ? "attention"
-                          : undefined
-                      }
-                      leading={<Icon name="edit" color={accent} />}
-                      accessibilityHint="Opens this draft."
-                      onPress={() => setComposing(draftStart(draft))}
-                    />
-                  </SectionItem>
-                ))
-              ) : (
-                <SectionNote>No drafts. Drafts an agent prepares for you appear here.</SectionNote>
-              )}
-            </Section>
+            {draftSection}
             {accounts.data.map((account) => (
               <Section
                 key={account.accountId}
@@ -205,13 +251,7 @@ export function MailboxesScreen() {
           </View>
         )}
       </View>
-      {composing && (
-        <MailComposer
-          key={composing.draft?.id}
-          start={composing}
-          close={() => setComposing(null)}
-        />
-      )}
+      {composer}
     </Screen>
   );
 }

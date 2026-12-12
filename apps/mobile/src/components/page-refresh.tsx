@@ -1,5 +1,5 @@
-import { useContext, useEffect, useRef, useState } from "react";
-import { RefreshControl } from "react-native";
+import { type ReactNode, useContext, useEffect, useRef, useState } from "react";
+import { Platform, RefreshControl } from "react-native";
 import { toast } from "sonner-native";
 import { useTheme } from "../theme";
 
@@ -52,13 +52,32 @@ export function PageRefreshControl({
   scope,
   onRefresh,
   offset = 0,
+  children,
 }: {
   scope?: readonly string[];
   onRefresh?: () => Promise<unknown>;
   offset?: number;
+  children?: ReactNode;
+}) {
+  const refresh = usePageRefresh(scope, onRefresh);
+  return (
+    <PageRefreshIndicator refresh={refresh} offset={offset}>
+      {children}
+    </PageRefreshIndicator>
+  );
+}
+export function PageRefreshIndicator({
+  refresh,
+  offset,
+  children,
+}: {
+  refresh: ReturnType<typeof usePageRefresh>;
+  offset: number;
+  children?: ReactNode;
 }) {
   const t = useTheme();
-  const refresh = usePageRefresh(scope, onRefresh);
+  // React Native Web inserts the whole scroll view as the refresh control’s child.
+  if (Platform.OS === "web" && children !== undefined) return <>{children}</>;
   return (
     <RefreshControl
       enabled={refresh.enabled}

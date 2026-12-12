@@ -1,5 +1,5 @@
-import type { ReactNode } from "react";
-import { BRAND_PROMISE } from "../../brand.js";
+import { type ReactNode, useEffect, useRef } from "react";
+import { BRAND_LINE } from "../../brand.js";
 import { PersonalOsBrandMark } from "../../components/brand-marks.js";
 import { Button } from "../../components/ui/button.js";
 import {
@@ -11,6 +11,7 @@ import {
 
 export const publicDocuments = [
   { slug: "about", label: "about" },
+  { slug: "manifesto", label: "manifesto" },
   { slug: "docs", label: "guide" },
   { slug: "privacy", label: "privacy" },
   { slug: "terms", label: "terms" },
@@ -24,6 +25,7 @@ const footerGroups = [
     title: "product",
     links: [
       { href: "/about/", label: "about" },
+      { href: "/manifesto/", label: "manifesto" },
       { href: "/docs/", label: "guide" },
       { href: "/support/", label: "support" },
     ],
@@ -56,12 +58,22 @@ export function PublicSiteLayout({
   children: ReactNode;
   contentId?: string;
 }) {
+  const header = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (window.CSS?.supports?.("animation-timeline: scroll()")) return;
+    const update = () => {
+      if (header.current) header.current.dataset.docked = String(window.scrollY > 32);
+    };
+    update();
+    window.addEventListener("scroll", update, { passive: true });
+    return () => window.removeEventListener("scroll", update);
+  }, []);
   return (
     <div className="public-site flex min-h-svh flex-col bg-background text-foreground">
       <a className="skip-link" href={`#${contentId}`}>
         skip to content
       </a>
-      <header className="public-header">
+      <header ref={header} className="public-header">
         <div className={publicContainer}>
           <div className="public-nav">
             <a href="/" aria-label="nohmi home">
@@ -71,6 +83,9 @@ export function PublicSiteLayout({
               <NavigationMenuList className="flex-wrap gap-1">
                 <NavigationMenuItem>
                   <NavigationMenuLink href="/docs/">guide</NavigationMenuLink>
+                </NavigationMenuItem>
+                <NavigationMenuItem>
+                  <NavigationMenuLink href="/manifesto/">manifesto</NavigationMenuLink>
                 </NavigationMenuItem>
                 <NavigationMenuItem>
                   <Button asChild>
@@ -93,7 +108,7 @@ export function PublicSiteLayout({
               <a href="/" aria-label="nohmi home">
                 <PersonalOsBrandMark />
               </a>
-              <p className="max-w-sm text-sm leading-relaxed">{BRAND_PROMISE}</p>
+              <p className="max-w-sm text-sm leading-relaxed">{BRAND_LINE}</p>
             </div>
             <nav
               aria-label="public documentation"

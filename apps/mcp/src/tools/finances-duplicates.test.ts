@@ -68,7 +68,7 @@ it("forwards exact duplicate comparison and resolution through the typed HTTP cl
     expect(comparison.isError).not.toBe(true);
     expect(comparison.structuredContent).toMatchObject({
       result: preview,
-      _ilo: { domain: "finances", policy: "preview", readOnly: true, stage: "prepare" },
+      _nohmi: { domain: "finances", policy: "preview", readOnly: true, stage: "prepare" },
     });
     expect(comparison.content).toEqual([{ type: "text", text: JSON.stringify(preview, null, 2) }]);
     const input = { keepAccountId, revision, idempotencyKey: "reviewed-duplicate" };
@@ -81,7 +81,7 @@ it("forwards exact duplicate comparison and resolution through the typed HTTP cl
       expect(result.isError).not.toBe(true);
       expect(result.structuredContent).toMatchObject({
         result: resolved,
-        _ilo: { domain: "finances", policy: "approved_rule", readOnly: false, stage: "commit" },
+        _nohmi: { domain: "finances", policy: "approved_rule", readOnly: false, stage: "commit" },
       });
       expect(result.content).toEqual([{ type: "text", text: JSON.stringify(resolved, null, 2) }]);
     }

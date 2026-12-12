@@ -75,6 +75,24 @@ describe("Mail routes", () => {
       app.request(path, { headers: { "content-type": "application/json" }, ...init });
 
     expect((await request("/v1/mail/drafts")).status).toBe(200);
+    expect(mail.listDrafts).toHaveBeenLastCalledWith(id, {});
+    // A decision-owned draft says so; an ordinary one carries no flag.
+    mail.listDrafts.mockResolvedValueOnce([
+      { ...draft, managedDecision: true as const } as never,
+      { ...draft, id: accountId },
+    ]);
+    const listed = (await (await request("/v1/mail/drafts")).json()) as {
+      drafts: Array<{ id: string; managedDecision?: boolean }>;
+    };
+    expect(
+      listed.drafts.map(({ id: draftId, managedDecision }) => [draftId, managedDecision]),
+    ).toEqual([
+      [id, true],
+      [accountId, undefined],
+    ]);
+    expect((await request(`/v1/mail/drafts?threadId=${accountId}`)).status).toBe(200);
+    expect(mail.listDrafts).toHaveBeenLastCalledWith(id, { threadId: accountId });
+    expect((await request("/v1/mail/drafts?threadId=not-a-thread")).status).toBe(400);
     expect(
       (
         await request("/v1/mail/drafts", {
@@ -193,6 +211,10 @@ describe("Mail routes", () => {
     expect((await request("/v1/mailboxes")).status).toBe(200);
     expect((await request("/v1/mail/setup-context")).status).toBe(200);
     expect((await request("/v1/mail/drafts")).status).toBe(200);
+    expect(mail.listDrafts).toHaveBeenLastCalledWith(id, {});
+    expect((await request(`/v1/mail/drafts?threadId=${accountId}`)).status).toBe(200);
+    expect(mail.listDrafts).toHaveBeenLastCalledWith(id, { threadId: accountId });
+    expect((await request("/v1/mail/drafts?threadId=not-a-thread")).status).toBe(400);
     expect((await request("/v1/mail/rules")).status).toBe(200);
     expect((await request("/v1/mail/threads?limit=10")).status).toBe(200);
     const counts = await request(`/v1/mail/counts?accountIds=${accountId}`);
@@ -202,6 +224,14 @@ describe("Mail routes", () => {
 
     expect((await request(`/v1/mail/threads/${id}`)).status).toBe(200);
     expect((await request(`/v1/mail/threads/${id}/messages`)).status).toBe(200);
+    expect(mail.listMessages).toHaveBeenLastCalledWith(id, id, false, false);
+    const rich = await request(`/v1/mail/threads/${id}/messages?format=rich`);
+    expect(rich.headers.get("cache-control")).toBe("no-store");
+    expect(mail.listMessages).toHaveBeenLastCalledWith(id, id, true, false);
+    actorType = "agent";
+    await request(`/v1/mail/threads/${id}/messages`);
+    expect(mail.listMessages).toHaveBeenLastCalledWith(id, id, false, true);
+    actorType = "user";
     expect(
       (
         await request("/v1/mail/rules", {

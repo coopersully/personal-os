@@ -11,7 +11,7 @@
     },
     "ios": {
       "bundleIdentifier": "app.personal-os.mobile",
-      "buildNumber": "12",
+      "buildNumber": "13",
       "appleTeamId": "7J7HDVDCKQ",
       "supportsTablet": false,
       "infoPlist": {
@@ -40,7 +40,9 @@
           "locationFullAccuracyPermission": false,
           "isIosBackgroundLocationEnabled": false
         }
-      ]
+      ],
+      "@bacons/apple-targets",
+      "./plugins/with-app-shortcuts.cjs"
     ],
     "scheme": "personal-os"
   }

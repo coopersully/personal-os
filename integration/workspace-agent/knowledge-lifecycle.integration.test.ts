@@ -157,7 +157,7 @@ describe.sequential("registered memory lifecycle", () => {
     const privateInput = input("private appointment detail", true);
     try {
       const tools = (await first.client.listTools()).tools;
-      expect(await tool(first.client, "get_ilo_context", {})).toMatchObject({
+      expect(await tool(first.client, "get_nohmi_context", {})).toMatchObject({
         mcp: {
           availableTools: expect.arrayContaining([
             "get_context_for_intent",
@@ -168,7 +168,7 @@ describe.sequential("registered memory lifecycle", () => {
       });
       expect(
         tools
-          .filter((entry) => entry._meta?.["ilo/domain"] === "knowledge")
+          .filter((entry) => entry._meta?.["nohmi/domain"] === "knowledge")
           .map(({ name }) => name)
           .sort(),
       ).toEqual([
@@ -458,7 +458,7 @@ describe.sequential("registered memory lifecycle", () => {
     // Agent B holds its own token and starts a fresh session.
     const sessionB = await b.connect();
     try {
-      const context = (await tool(sessionB.client, "get_ilo_context", {})) as {
+      const context = (await tool(sessionB.client, "get_nohmi_context", {})) as {
         memory?: unknown;
         mcp: { memoryGuidance?: string[] };
       };
@@ -511,7 +511,7 @@ describe.sequential("registered memory lifecycle", () => {
       );
       expect(afterTrash.items).toEqual([]);
       const freshCore = knowledgeCoreSchema.parse(
-        ((await tool(sessionB.client, "get_ilo_context", {})) as { memory?: unknown }).memory,
+        ((await tool(sessionB.client, "get_nohmi_context", {})) as { memory?: unknown }).memory,
       );
       expect(freshCore.records).toEqual([]);
       expect(JSON.stringify(freshCore)).not.toContain("Mornings before ten");

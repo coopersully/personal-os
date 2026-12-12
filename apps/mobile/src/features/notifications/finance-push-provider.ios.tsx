@@ -13,7 +13,10 @@ import { createFinancePush, financePushPayload } from "./finance-push";
 const Context = createContext<{
   enabled: boolean;
   pending: boolean;
-  change: (enabled: boolean) => void;
+  mailEnabled: boolean;
+  /** False when this build has no APNs environment, so push can never start. */
+  supported: boolean;
+  change: (enabled: boolean, channel?: "finance" | "mail") => void;
 } | null>(null);
 const originScope = encodeURIComponent(mobileApiOrigin).replace(/%/g, "_");
 const installationKey = `personal-os.finance-push.installation.v1.${originScope}`;
@@ -66,11 +69,16 @@ export function FinancePushProvider({ children }: PropsWithChildren) {
   const { state, session } = useAuth();
   const owner = state.status === "signedIn" ? state.user.id : null;
   const epoch = session.epoch();
+  const apnsEnvironment: unknown = Constants.expoConfig?.extra?.apnsEnvironment;
+  const supported =
+    owner !== null && (apnsEnvironment === "sandbox" || apnsEnvironment === "production");
+  const [mailEnabled, setMailEnabled] = useState(false);
   const [enabled, setEnabled] = useState(false);
   const [pending, setPending] = useState(false);
   const [controller, setController] = useState<ReturnType<typeof createFinancePush> | null>(null);
   useEffect(() => {
     setEnabled(false);
+    setMailEnabled(false);
     setPending(false);
     setController(null);
     // Clear private notifications when entering or leaving an account. Tasks use their own cleanup.
@@ -87,12 +95,14 @@ export function FinancePushProvider({ children }: PropsWithChildren) {
     let live = true;
     const current = () => live && session.epoch() === epoch;
     const key = `personal-os.finance-push.enabled.v1.${originScope}.${owner}`;
+    const mailKey = `personal-os.mail-push.enabled.v1.${originScope}.${owner}`;
+    let mailConsent = false;
     let consent: boolean | null = null;
     let reportedSyncFailure = false;
     const reportSyncFailure = () => {
-      if (!current() || consent === false || reportedSyncFailure) return;
+      if (!current() || (consent === false && !mailConsent) || reportedSyncFailure) return;
       reportedSyncFailure = true;
-      toast.error("Couldn’t sync Finance notifications. Open Notifications settings to retry.", {
+      toast.error("Couldn’t sync iPhone notifications. Open Notifications settings to retry.", {
         id: "finance-push-sync",
       });
     };
@@ -104,6 +114,16 @@ export function FinancePushProvider({ children }: PropsWithChildren) {
       current,
       installationId,
       clearPresented,
+      mail: {
+        read: async () => (await SecureStore.getItemAsync(mailKey)) === "enabled",
+        save: (value) => SecureStore.setItemAsync(mailKey, value ? "enabled" : "disabled"),
+        update: (value) => {
+          if (current()) {
+            mailConsent = value;
+            setMailEnabled(value);
+          }
+        },
+      },
       readEnabled: async () => {
         await cleared;
         return (await SecureStore.getItemAsync(key)) === "enabled";
@@ -126,6 +146,20 @@ export function FinancePushProvider({ children }: PropsWithChildren) {
       },
       token: nativeToken,
       open: (destination, event) => {
+        if (destination === "mail_chat") {
+          router.navigate("/mail/chat");
+          return;
+        }
+        if (destination === "mail_summary" || destination === "mail_inbox") {
+          router.navigate({
+            pathname: "/mail",
+            params:
+              destination === "mail_summary"
+                ? { summary: event.eventId }
+                : { mailThread: event.threadId, notification: event.eventId },
+          });
+          return;
+        }
         if (destination === "finance_attention") {
           router.push({ pathname: "/finance-notification", params: event });
           return;
@@ -156,7 +190,7 @@ export function FinancePushProvider({ children }: PropsWithChildren) {
             void Notifications.clearLastNotificationResponseAsync().catch(() => {});
         })
         .catch(() => {
-          if (current()) toast.error("Couldn’t open Finance. Open nohmi to review it.");
+          if (current()) toast.error("Couldn’t open this notification.");
         });
     };
     const replayResponse = async () => {
@@ -189,20 +223,21 @@ export function FinancePushProvider({ children }: PropsWithChildren) {
       void clearPresented().catch(() => {});
     };
   }, [owner, epoch, session]);
-  function change(value: boolean) {
+  function change(value: boolean, channel: "finance" | "mail" = "finance") {
+    const name = channel === "mail" ? "Mail" : "Finance";
     if (!controller || pending) return;
     setPending(true);
     const id = toast.loading(
-      value ? "Enabling Finance notifications…" : "Disabling Finance notifications…",
+      value ? `Enabling ${name} notifications…` : `Disabling ${name} notifications…`,
     );
     void controller
-      .change(value)
+      .change(value, channel)
       .then(() => {
         if (session.epoch() === epoch)
           toast.success(
             value
-              ? "Finance notifications enabled. iOS controls delivery."
-              : "Finance notifications disabled.",
+              ? `${name} notifications enabled. iOS controls delivery.`
+              : `${name} notifications disabled.`,
             { id },
           );
         else toast.dismiss(id);
@@ -220,10 +255,18 @@ export function FinancePushProvider({ children }: PropsWithChildren) {
       });
   }
   return (
-    <Context.Provider value={{ enabled, pending: pending || !controller, change }}>
+    <Context.Provider
+      value={{ enabled, mailEnabled, pending: pending || !controller, supported, change }}
+    >
       {children}
     </Context.Provider>
   );
+}
+/** This iPhone's notification state, for setup flows that offer to turn it on. */
+/** Push state for flows that offer it, or null when this build cannot deliver push at all. */
+export function useFinancePush() {
+  const state = useContext(Context);
+  return state?.supported ? state : null;
 }
 export function FinancePushSettings() {
   const state = useContext(Context);
@@ -235,6 +278,21 @@ export function FinancePushSettings() {
         value={state.enabled}
         disabled={state.pending}
         onChange={state.change}
+      />
+    </Section>
+  );
+}
+
+export function MailPushSettings() {
+  const state = useContext(Context);
+  if (!state) return null;
+  return (
+    <Section title="This iPhone">
+      <ToggleRow
+        label="Allow Mail notifications"
+        value={state.mailEnabled}
+        disabled={state.pending}
+        onChange={(value) => state.change(value, "mail")}
       />
     </Section>
   );

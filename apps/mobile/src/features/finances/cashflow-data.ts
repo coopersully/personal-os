@@ -6,7 +6,7 @@ import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner-native";
 import type { RecurringItem, RecurringKind } from "./cashflow-rules";
 import { useFinance, useFinanceRead } from "./data";
-import { confirmedRejection, localToday } from "./mutations";
+import { confirmedRejection, financeWriteFailure, localToday, revokedAccess } from "./mutations";
 
 /** Opens a Cash flow page; `view` names it. */
 export const cashflowPage = (view: string, params: Record<string, string> = {}) =>
@@ -172,13 +172,15 @@ export function useFinanceWrite() {
       await refresh();
       if (!current()) return gone();
       toast.error(
-        error instanceof ApiClientError && error.status === 409
-          ? copy.conflict
-          : rejected
-            ? typeof copy.rejected === "string"
-              ? copy.rejected
-              : copy.rejected(error)
-            : copy.unknown,
+        financeWriteFailure(error) === "revoked"
+          ? revokedAccess
+          : error instanceof ApiClientError && error.status === 409
+            ? copy.conflict
+            : rejected
+              ? typeof copy.rejected === "string"
+                ? copy.rejected
+                : copy.rejected(error)
+              : copy.unknown,
         { id },
       );
       return false;

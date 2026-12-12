@@ -14,6 +14,10 @@ import {
   migrateDatabase,
   users,
 } from "@personal-os/database";
+import {
+  currentMigrations,
+  historicalMigrations,
+} from "@personal-os/database/historical-migrations.fixture";
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import { eq, sql } from "drizzle-orm";
 import type { Principal } from "../types.js";
@@ -41,7 +45,7 @@ describe.sequential("Finance preferences and migration-time access", () => {
     container = await new PostgreSqlContainer("postgres:17.5-alpine").start();
     database = createDatabaseClient(container.getConnectionUri());
     staging = await mkdtemp(resolve(tmpdir(), "finance-preferences-migrations-"));
-    const migrations = resolve(process.cwd(), "packages/database/migrations");
+    const migrations = historicalMigrations();
     await cp(migrations, staging, { recursive: true });
     const journalPath = resolve(staging, "meta/_journal.json");
     const journal = JSON.parse(await readFile(journalPath, "utf8"));
@@ -108,6 +112,8 @@ describe.sequential("Finance preferences and migration-time access", () => {
       VALUES (${owner(5)},'plaid','legacy-provider-only','{}'::jsonb)`);
     seededIds = [legacyId, ...additional.map((row) => row.id)];
     await migrateDatabase(database.db, migrations);
+    // Bring the archive up to the current schema, as a deployed database would be.
+    await migrateDatabase(database.db, currentMigrations());
     settings = createWorkspaceSettingsService(database.db);
   }, 120_000);
 
@@ -193,6 +199,60 @@ describe.sequential("Finance preferences and migration-time access", () => {
       ),
     ).rejects.toMatchObject({ code: "conflict" });
     expect(await settings.get(legacyId, "finances")).toEqual(partial);
+  });
+
+  it("saves rollover settings and only the owner's active goal for leftover", async () => {
+    const [mine, theirs] = await database.db
+      .insert(financeGoals)
+      .values([
+        { userId: legacyId, name: "Trip", targetAmount: 50000, priority: "low" },
+        { userId: emptyId, name: "Not mine", targetAmount: 50000, priority: "low" },
+      ])
+      .returning();
+    if (!mine || !theirs) throw new Error("Missing goals");
+    const before = await settings.get(legacyId, "finances");
+    expect(before.preferences).toMatchObject({
+      financeRolloverFlexible: "reset",
+      financeRolloverGoals: "carry_over",
+      financeRolloverSetAsides: "carry_over",
+      financeRolloverLeftover: "savings",
+      financeRolloverLeftoverGoalId: null,
+      financeRolloverOverrun: "lowest_priority_first",
+      financeCheckInDay: "sunday",
+    });
+    const rollover = {
+      financeRolloverFlexible: "carry_over",
+      financeRolloverGoals: "reset",
+      financeRolloverSetAsides: "reset",
+      financeRolloverLeftover: "goal",
+      financeRolloverLeftoverGoalId: mine.id,
+      financeRolloverOverrun: "protect_goals",
+      financeCheckInDay: "thursday",
+    } as const;
+    const saved = await settings.update(
+      "finances",
+      { expectedRevision: before.revision, preferences: rollover },
+      context(legacyId),
+    );
+    expect(saved.preferences).toMatchObject(rollover);
+    expect(await settings.get(legacyId, "finances")).toEqual(saved);
+    for (const goalId of [theirs.id, crypto.randomUUID()])
+      await expect(
+        settings.update(
+          "finances",
+          {
+            expectedRevision: saved.revision,
+            preferences: { financeRolloverLeftoverGoalId: goalId },
+          },
+          context(legacyId),
+        ),
+      ).rejects.toMatchObject({ code: "invalid_request" });
+    await expect(
+      database.pool.query(
+        "UPDATE finances_workspace_settings SET finance_check_in_day='someday' WHERE user_id=$1",
+        [legacyId],
+      ),
+    ).rejects.toThrow(/finances_check_in_day_check/);
   });
 
   it("isolates owners and permits exactly one concurrent expected-revision writer", async () => {

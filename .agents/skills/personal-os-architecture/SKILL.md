@@ -13,6 +13,14 @@ Treat `docs/architecture/0001-system-shape.md` as the system boundary and
 For workspace stewardship, also read `docs/product/workspace-stewardship.md` and
 `docs/architecture/0004-workspace-stewardship.md`.
 
+## Choose the owner
+
+Trace an existing caller from its entry point to the module that makes the decision. Use the
+[placement guide](../../../docs/engineering/code-placement.md) to choose the narrowest owner.
+For an extraction, compare each caller's inputs, failure modes and side effects. Identify one
+caller that could regress and the test that would catch it. Promote a package only when its
+consumers need a separately testable public contract.
+
 ## Place work by responsibility
 
 - Design every surface as multi-user even when a fixture or early deployment contains one account.
@@ -28,7 +36,7 @@ For workspace stewardship, also read `docs/product/workspace-stewardship.md` and
 - Put authenticated product behavior in `apps/api`.
 - Put typed HTTP calls in `packages/api-client`; web, MCP, and tests consume it.
 - Put page composition, query hooks, local view state, and feature-only
-  components in `apps/web/src/features/<domain>`.
+  components in the owning web or Expo feature. Check the [route matrix](../../../docs/engineering/expo-web-migration.md#browser-route-and-release-matrix) for browser changes.
 - Keep `apps/mcp` as a stateless adapter over the public API. Do not duplicate
   business rules there.
 - Keep `apps/*/src/app.*`, `apps/mcp/src/server.ts`, and shared registries thin;

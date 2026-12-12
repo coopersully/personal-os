@@ -1,4 +1,5 @@
 import type { Calendar, CalendarEvent } from "@personal-os/domain";
+import { useContext } from "react";
 import { View } from "react-native";
 import { Action } from "../../components/forms/form-rows";
 import { SectionNote } from "../../components/forms/section-content";
@@ -8,7 +9,7 @@ import { spacing, useTheme } from "../../theme";
 import { useEventsDuring } from "./data";
 import { overlapping, timeCanConflict } from "./event-blocks";
 import { eventWhenLabel } from "./logic";
-import { Card, Copy, openEvent, SectionTitle } from "./ui";
+import { CalendarEventNavigation, Card, Copy, SectionTitle } from "./ui";
 
 /** Both checks follow the Calendar review's rule, and say what that rule leaves out. */
 const unchecked = " Repeating and all-day events aren’t checked.";
@@ -26,6 +27,7 @@ export function EventConflicts({
   timeZone: string;
   calendars: readonly Calendar[] | undefined;
 }) {
+  const openEvent = useContext(CalendarEventNavigation);
   const t = useTheme();
   const read = useEventsDuring(
     timeCanConflict(event) ? { startsAt: event.startsAt, endsAt: event.endsAt } : null,

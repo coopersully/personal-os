@@ -1,5 +1,10 @@
 import { ApiClientError } from "@personal-os/api-client";
 import {
+  staleTaskDestinationRecovery,
+  type TaskDestination,
+  taskDetailQueryOptions,
+} from "@personal-os/client-features/tasks";
+import {
   createReminderInputSchema,
   createTaskInputSchema,
   type Reminder,
@@ -12,19 +17,32 @@ import { randomUUID } from "expo-crypto";
 import { router, Stack, useLocalSearchParams } from "expo-router";
 import { useEffect, useRef, useState } from "react";
 import { Text, View } from "react-native";
+import { toast } from "sonner-native";
 import { AppToaster } from "../../components/app-toaster";
 import { editorActionsOptions, editorDismissOptions } from "../../components/editor-header";
 import { Icon } from "../../components/icons";
 import { useTheme } from "../../theme";
 import { useAuth } from "../auth/context";
-import { actWithUndo, type ItemAction, useTaskAction, useTaskApi, useTaskResources } from "./data";
+import { SharedTaskSection } from "../sharing/assign";
+import { useSharedProject } from "../sharing/data";
+import {
+  actWithUndo,
+  errorMessage,
+  type ItemAction,
+  useTaskAction,
+  useTaskApi,
+  useTaskResources,
+} from "./data";
 import { DateField } from "./date-field";
+import { leaveTaskEditor, taskEditorDestination } from "./editor-return";
 import { FormSave } from "./form-save";
 import { useDraftField } from "./form-state";
 import { loadTrashedRecord } from "./logic";
 import { RecordIdentity } from "./record-identity";
 import { SearchableChoice } from "./searchable-choice";
 import { TagsField } from "./tags-field";
+import { useTaskCompletion } from "./task-completion";
+import { useTaskQueryScope } from "./task-query";
 import { Action, Choice, confirm, Field, FormBody, Section, State } from "./ui";
 
 type TaskEditorParams = {
@@ -34,45 +52,86 @@ type TaskEditorParams = {
   projectId?: string;
   readOnly?: string;
   deleted?: string;
+  /** Destination origin written by `taskEditorRoute`: `from=today`, `list`, `project`. */
+  from?: string;
+  list?: string;
+  project?: string;
 };
 export function TaskEditorScreen() {
   const params = useLocalSearchParams<TaskEditorParams>();
   return <TaskEditorRecord key={`${params.kind}:${params.id}:${params.deleted}`} params={params} />;
 }
-function TaskEditorRecord({ params }: { params: TaskEditorParams }) {
+export function TaskEditorRecord({
+  params,
+  close,
+}: {
+  params: TaskEditorParams;
+  close?: () => void;
+}) {
   const t = useTheme();
   const api = useTaskApi();
   const kind = params.kind === "reminder" ? "reminder" : "task";
   const recordIdentity = `${kind}:${params.id ?? "new"}`;
   const [openedRecord, setOpenedRecord] = useState<string | null>(null);
-  const record = useQuery({
-    queryKey: ["tasks", "detail", kind, params.id, params.deleted],
-    enabled: !!params.id,
+  const taskScope = useTaskQueryScope();
+  // Live Task reads use the shared account/server-scoped contract; trash and reminders
+  // keep their local reads until their own contracts move.
+  const sharedTask = kind === "task" && params.deleted !== "1";
+  const taskRead = taskDetailQueryOptions({
+    client: api,
+    currentScope: taskScope.currentScope,
+    scope: taskScope.scope,
+    taskId: sharedTask ? params.id : null,
+  });
+  const record = useQuery<Task | Reminder, Error, Task | Reminder, readonly unknown[]>({
+    queryKey: sharedTask ? taskRead.queryKey : ["tasks", "detail", kind, params.id, params.deleted],
+    enabled: sharedTask ? taskRead.enabled : !!params.id,
     staleTime: 0,
     refetchOnMount: "always",
+    meta: { scopedReadFeedback: true },
     queryFn: async () => {
+      if (sharedTask) return taskRead.queryFn();
       if (params.deleted === "1") return loadTrashedRecord(api, kind, params.id as string);
-      return kind === "task"
-        ? api.getTask(params.id as string)
-        : api.getReminder(params.id as string);
+      return api.getReminder(params.id as string);
     },
   });
   useEffect(() => {
     if (record.isFetchedAfterMount && record.isSuccess) setOpenedRecord(recordIdentity);
   }, [record.isFetchedAfterMount, record.isSuccess, recordIdentity]);
+  const destination = taskEditorDestination(params);
+  const leave = (href?: string) =>
+    leaveTaskEditor(router, destination, href ? { close, href } : { close });
+  // This read owns its one failure toast. A deleted, unknown or no-longer-accessible record
+  // recovers to where it was opened from; any other failure keeps the retry state.
+  const loadStatus = record.error instanceof ApiClientError ? record.error.status : undefined;
+  const recovery =
+    destination && record.isError && params.deleted !== "1"
+      ? staleTaskDestinationRecovery(destination, loadStatus)
+      : null;
+  const leaveRef = useRef(leave);
+  leaveRef.current = leave;
+  const reported = useRef(0);
+  useEffect(() => {
+    if (!record.isError || record.errorUpdatedAt === reported.current) return;
+    reported.current = record.errorUpdatedAt;
+    if (!recovery) return void toast.error(errorMessage(record.error));
+    toast.error(recovery.notice);
+    leaveRef.current(recovery.href);
+  }, [record.isError, record.errorUpdatedAt, record.error, recovery]);
   if (params.id && (openedRecord !== recordIdentity || !record.data))
     return (
       <>
         <Stack.Screen
           options={{
+            ...(close ? { headerShown: true } : {}),
             title: `${kind} details`,
             ...editorActionsOptions("Record actions", [], t),
-            ...editorDismissOptions({ label: "Close", onPress: () => router.back() }),
+            ...editorDismissOptions({ label: "Close", onPress: () => leave() }),
           }}
         />
         <State
           loading={record.isPending || record.isFetching}
-          retry={record.isError ? () => void record.refetch() : undefined}
+          retry={record.isError && !recovery ? () => void record.refetch() : undefined}
         />
         <AppToaster editor />
       </>
@@ -83,6 +142,8 @@ function TaskEditorRecord({ params }: { params: TaskEditorParams }) {
       kind={kind}
       initial={record.data}
       params={params}
+      destination={destination}
+      close={close}
       refresh={() => void record.refetch()}
     />
   );
@@ -91,17 +152,23 @@ function TaskEditor({
   kind,
   initial,
   params,
+  destination,
   refresh,
+  close,
 }: {
   kind: "task" | "reminder";
   initial?: Task | Reminder;
   params: { listId?: string; projectId?: string; readOnly?: string; deleted?: string };
+  destination: TaskDestination | null;
   refresh: () => void;
+  close?: (() => void) | undefined;
 }) {
   const api = useTaskApi();
   const t = useTheme();
   const resources = useTaskResources();
   const action = useTaskAction();
+  const completion = useTaskCompletion({ origin: destination?.origin ?? { view: "tasks" } });
+  const busy = action.pending || completion.pending;
   const [persisted, setPersisted] = useState(initial);
   const task = kind === "task" ? (persisted as Task | undefined) : undefined;
   const [edited, setEdited] = useState(false);
@@ -133,6 +200,15 @@ function TaskEditor({
   const [mutationId] = useState(randomUUID);
   const frozen = useRef<ReturnType<typeof createTaskInputSchema.parse> | null>(null);
   const deleted = params.deleted === "1" || !!task?.deletedAt;
+  // A Project someone shared with you lives in their nohmi, so its List and Project are never
+  // in your own directory. While you are a member, its tasks stay writable and stay put.
+  const sharedProject = useSharedProject(
+    kind === "task" ? task?.projectId || params.projectId : null,
+  );
+  const joined = sharedProject?.access === "member";
+  // Only the assignee (or the owner, for an unassigned task) plans a shared task into a day.
+  const plansThisTask =
+    !sharedProject || (task?.assigneeUserId ?? sharedProject.owner.userId) === authState.user?.id;
   const ownerList = task && resources.lists.data?.find((row) => row.id === task.listId);
   const ownerProject = task?.projectId
     ? resources.projects.data?.find((row) => row.id === task.projectId)
@@ -141,6 +217,7 @@ function TaskEditor({
     params.readOnly === "1" ||
     (!!task &&
       !deleted &&
+      !joined &&
       (ownerList?.availability !== "active" ||
         !!ownerList.deletedAt ||
         (!!task.projectId &&
@@ -187,7 +264,7 @@ function TaskEditor({
     )
       setUncertain(true);
   };
-  const finish = () => router.back();
+  const finish = () => leaveTaskEditor(router, destination, { close });
   const save = () =>
     void action.run(
       "Saving…",
@@ -264,8 +341,22 @@ function TaskEditor({
       finish,
       handleError,
     );
+  const completeTask = async (current: Task) => {
+    const result = await completion.complete(current);
+    if (!result) return;
+    if (result.kind === "completed" || result.kind === "missing") finish();
+    else if (result.kind === "conflict") {
+      // Show the authoritative record; the draft stays until the person reloads it.
+      setPersisted(result.task);
+      setConflict(true);
+    } else if (result.kind === "not_applied") setPersisted(result.task);
+  };
   const transition = (operation: ItemAction) => {
     if (!persisted) return;
+    if (operation === "complete" && task && !deleted && !readOnly) {
+      void completeTask(task);
+      return;
+    }
     const item = {
       kind,
       record: persisted,
@@ -307,11 +398,12 @@ function TaskEditor({
     <View style={{ flex: 1 }}>
       <Stack.Screen
         options={{
+          ...(close ? { headerShown: true } : {}),
           title: persisted ? `${kind} details` : `new ${kind}`,
           gestureEnabled: false,
           ...editorDismissOptions({
             label: edited ? "Cancel" : "Close",
-            disabled: action.pending,
+            disabled: busy,
             onPress: () =>
               edited
                 ? confirm("Discard changes?", "Unsaved edits will be lost.", finish)
@@ -327,7 +419,7 @@ function TaskEditor({
                       id: "restore",
                       label: "Restore",
                       icon: "history",
-                      disabled: action.pending || readOnly || conflict,
+                      disabled: busy || readOnly || conflict,
                       onPress: () => transition("restore"),
                     },
                   ]
@@ -338,7 +430,7 @@ function TaskEditor({
                         ? "Reopen"
                         : "Complete",
                       icon: "check",
-                      disabled: action.pending || readOnly || conflict,
+                      disabled: busy || readOnly || conflict,
                       onPress: () =>
                         transition(
                           (task ? task.lifecycle !== "open" : !!persisted.completedAt)
@@ -353,7 +445,7 @@ function TaskEditor({
                             destructive: true,
                             label: "Cancel task",
                             icon: "cancel" as const,
-                            disabled: action.pending || readOnly || conflict,
+                            disabled: busy || readOnly || conflict,
                             onPress: () => transition("cancel"),
                           },
                         ]
@@ -363,7 +455,7 @@ function TaskEditor({
                       label: "Move to Trash",
                       icon: "trash",
                       destructive: true,
-                      disabled: action.pending || readOnly || conflict,
+                      disabled: busy || readOnly || conflict,
                       onPress: () => transition("trash"),
                     },
                   ],
@@ -382,7 +474,7 @@ function TaskEditor({
             }}
           />
         )}
-        <View pointerEvents={writable && !action.pending && !uncertain ? "auto" : "none"}>
+        <View pointerEvents={writable && !busy && !uncertain ? "auto" : "none"}>
           <RecordIdentity
             icon={<Icon name={kind === "task" ? "check" : "clock"} color={t.ink} size={28} />}
             title={title}
@@ -409,9 +501,20 @@ function TaskEditor({
               onChange={(value) => setPriority(value as typeof priority)}
             />
           </Section>
+          {task && sharedProject && !deleted && (
+            <SharedTaskSection
+              task={task}
+              project={sharedProject}
+              disabled={busy || readOnly}
+              onChange={setPersisted}
+              onError={handleError}
+            />
+          )}
           {kind === "task" && (
             <Section title="Schedule & effort">
-              <DateField label="Reserved time" value={scheduledAt} onChange={setScheduledAt} />
+              {plansThisTask && (
+                <DateField label="Reserved time" value={scheduledAt} onChange={setScheduledAt} />
+              )}
               <Field
                 label="Estimate (minutes)"
                 value={estimate}
@@ -423,37 +526,55 @@ function TaskEditor({
           )}
           {kind === "task" && (
             <Section title="Organization">
-              <SearchableChoice
-                entity="list"
-                label="List"
-                value={listId}
-                options={(resources.lists.data ?? [])
-                  .filter((row) => !row.deletedAt && row.availability === "active")
-                  .map((row) => ({ value: row.id, label: row.name }))}
-                onChange={(value) => {
-                  setListId(value);
-                  setProjectId("");
-                }}
-              />
+              {joined && sharedProject ? (
+                <SearchableChoice
+                  entity="project"
+                  label="Project"
+                  value={sharedProject.id}
+                  options={[
+                    {
+                      value: sharedProject.id,
+                      label: `${sharedProject.name} · shared by ${sharedProject.owner.displayName}`,
+                    },
+                  ]}
+                  onChange={() => {}}
+                  disabled
+                />
+              ) : (
+                <>
+                  <SearchableChoice
+                    entity="list"
+                    label="List"
+                    value={listId}
+                    options={(resources.lists.data ?? [])
+                      .filter((row) => !row.deletedAt && row.availability === "active")
+                      .map((row) => ({ value: row.id, label: row.name }))}
+                    onChange={(value) => {
+                      setListId(value);
+                      setProjectId("");
+                    }}
+                  />
 
-              <SearchableChoice
-                entity="project"
-                label="Project"
-                value={projectId}
-                options={[
-                  { value: "", label: "None" },
-                  ...(resources.projects.data ?? [])
-                    .filter(
-                      (row) =>
-                        row.listId === listId &&
-                        row.availability === "active" &&
-                        row.lifecycle === "open" &&
-                        !row.deletedAt,
-                    )
-                    .map((row) => ({ value: row.id, label: row.name })),
-                ]}
-                onChange={setProjectId}
-              />
+                  <SearchableChoice
+                    entity="project"
+                    label="Project"
+                    value={projectId}
+                    options={[
+                      { value: "", label: "None" },
+                      ...(resources.projects.data ?? [])
+                        .filter(
+                          (row) =>
+                            row.listId === listId &&
+                            row.availability === "active" &&
+                            row.lifecycle === "open" &&
+                            !row.deletedAt,
+                        )
+                        .map((row) => ({ value: row.id, label: row.name })),
+                    ]}
+                    onChange={setProjectId}
+                  />
+                </>
+              )}
               <TagsField value={tags} onChange={setTags} />
               <Field
                 label="Why it matters"
@@ -538,7 +659,7 @@ function TaskEditor({
         <FormSave
           disabled={
             !edited ||
-            action.pending ||
+            busy ||
             conflict ||
             (uncertain && kind === "reminder") ||
             !title.trim() ||

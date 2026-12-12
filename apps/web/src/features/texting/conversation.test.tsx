@@ -4,6 +4,7 @@ import { ApiClientError } from "@personal-os/api-client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
+import { tagDecision } from "@/features/mail/decision-chat";
 import { renderWithFeedback as render } from "@/test-utils/feedback";
 import { TextingAgentSettings } from "./agent-settings.js";
 import { TextConversation } from "./conversation.js";
@@ -11,6 +12,7 @@ import { TextingRunRecovery } from "./run-recovery.js";
 
 const mocks = vi.hoisted(() => ({
   getTextConversation: vi.fn(),
+  postConversationMessage: vi.fn(),
   getTextingConnection: vi.fn(),
   getTextingAgentStatus: vi.fn(),
   configureTextingAgent: vi.fn(),
@@ -186,15 +188,15 @@ it("hides cached messages and run details after authorization is denied", async 
   expect(screen.queryByText("Agent runs", { selector: "summary" })).not.toBeInTheDocument();
 });
 
-it("keeps every conversation locked and does not fetch history before delivered agent proof", async () => {
+it("keeps every conversation locked and does not fetch history before routine setup", async () => {
   mocks.getTextingAgentStatus.mockResolvedValue({ ...status, chatReady: false, verifiedAt: null });
   mount(<TextConversation userId="one" timeZone="UTC" />, "/messages?workspace=calendar");
   expect(await screen.findByText("Connect your agent to unlock Messages")).toBeVisible();
-  expect(screen.getByText(/Text “Hello nohmi”/)).toBeVisible();
+  expect(screen.getByText(/A phone number is optional/)).toBeVisible();
   expect(mocks.getTextConversation).not.toHaveBeenCalled();
   expect(screen.queryByRole("list", { name: "Conversation history" })).not.toBeInTheDocument();
 });
-it("passes workspace scope to the server and preserves the original mixed message", async () => {
+it("opens a legacy workspace link in the shared conversation and preserves the mixed message", async () => {
   mocks.getTextConversation.mockResolvedValue({
     messages: [
       {
@@ -206,11 +208,8 @@ it("passes workspace scope to the server and preserves the original mixed messag
   });
   mount(<TextConversation userId="one" timeZone="UTC" />, "/messages?workspace=tasks");
   expect(await screen.findByText("Check my calendar and tasks")).toBeVisible();
-  expect(mocks.getTextConversation).toHaveBeenCalledWith("UTC", { limit: 50, workspace: "tasks" });
-  expect(screen.getByRole("link", { name: "Full conversation" })).toHaveAttribute(
-    "href",
-    "/messages#message-mixed",
-  );
+  expect(mocks.getTextConversation).toHaveBeenCalledWith("UTC", { limit: 50 });
+  expect(screen.queryByRole("link", { name: "Full conversation" })).not.toBeInTheDocument();
 });
 it("hides cached history immediately when verification is revoked", async () => {
   mocks.getTextConversation.mockResolvedValue({
@@ -383,7 +382,7 @@ it("shows queued and deferred runs without inviting unsafe manual recovery", asy
   expect(screen.queryByRole("button", { name: "Review this run" })).not.toBeInTheDocument();
 });
 
-it("shows only unfinished work in the selected workspace while preserving the pending count", async () => {
+it("shows unfinished work across workspaces while preserving the pending message count", async () => {
   mocks.getTextConversation.mockResolvedValue({ messages: [], hasEarlierMessages: false });
   mocks.getTextingAgentStatus.mockResolvedValue({
     ...status,
@@ -421,12 +420,9 @@ it("shows only unfinished work in the selected workspace while preserving the pe
   expect(await screen.findByText("1 message waiting for your agent.")).toBeVisible();
   fireEvent.click(screen.getByText("Agent runs", { selector: "summary" }));
   expect(screen.getByRole("list", { name: "Pending work" })).toHaveTextContent("Review proposal");
-  expect(screen.queryByText(/Inspect spending/)).not.toBeInTheDocument();
+  expect(screen.getByRole("list", { name: "Pending work" })).toHaveTextContent("Inspect spending");
   expect(screen.queryByText(/Already finished/)).not.toBeInTheDocument();
-  expect(await screen.findByRole("link", { name: "View all messages" })).toHaveAttribute(
-    "href",
-    "/messages",
-  );
+  expect(screen.queryByRole("link", { name: "View all messages" })).not.toBeInTheDocument();
 });
 
 it("removes cached agent settings after authorization is revoked", async () => {
@@ -500,4 +496,54 @@ it("orders equal-time runs deterministically without dropping either record", as
   expect(rows).toHaveLength(2);
   expect(rows[0]).toHaveTextContent("Waiting for the usage limit to reset");
   expect(rows[1]).toHaveTextContent("Saved request queued again");
+});
+
+it("sends a first message without a phone and retries the same message after failure", async () => {
+  mocks.getTextingAgentStatus.mockResolvedValue({ ...status, verifiedAt: null });
+  mocks.getTextConversation.mockResolvedValue({
+    connection: { state: null },
+    messages: [],
+    hasEarlierMessages: false,
+  });
+  mocks.postConversationMessage
+    .mockRejectedValueOnce(new Error("Temporarily offline"))
+    .mockResolvedValueOnce({});
+  mount(<TextConversation userId="compose" timeZone="UTC" />);
+  const draft = await screen.findByRole("textbox", { name: "Reply to your agent" });
+  await waitFor(() => expect(draft).toBeEnabled());
+  fireEvent.change(draft, { target: { value: "  What changed today?  " } });
+  fireEvent.keyDown(draft, { key: "Enter", shiftKey: true });
+  expect(mocks.postConversationMessage).not.toHaveBeenCalled();
+  fireEvent.keyDown(draft, { key: "Enter" });
+  await waitFor(() => expect(mocks.postConversationMessage).toHaveBeenCalledOnce());
+  await waitFor(() => expect(draft).toBeEnabled());
+  expect(draft).toHaveValue("  What changed today?  ");
+  fireEvent.click(screen.getByRole("button", { name: "Send message" }));
+  await waitFor(() => expect(draft).toHaveValue(""));
+  const first = mocks.postConversationMessage.mock.calls[0]?.[0];
+  expect(first).toEqual({ id: expect.any(String), text: "What changed today?" });
+  expect(mocks.postConversationMessage).toHaveBeenNthCalledWith(2, first);
+  expect(screen.getByRole("button", { name: "Send message" })).toBeDisabled();
+});
+
+it("sends a Mail revision request with the exact tagged thread and revision in the existing conversation", async () => {
+  mocks.getTextConversation.mockResolvedValue({
+    connection: {},
+    messages: [],
+    hasEarlierMessages: false,
+  });
+  mocks.postConversationMessage.mockResolvedValue({});
+  mount(<TextConversation userId="one" timeZone="America/New_York" />);
+  const composer = await screen.findByRole("textbox", { name: "Reply to your agent" });
+  await waitFor(() => expect(composer).toBeEnabled());
+  act(() => tagDecision({ threadId: "workshop", title: "Confirm the workshop", version: 7 }));
+  expect(screen.getByRole("button", { name: "Unlink Confirm the workshop" })).toBeVisible();
+  fireEvent.change(composer, { target: { value: "Suggest a later time." } });
+  fireEvent.click(screen.getByRole("button", { name: "Send message" }));
+  await waitFor(() =>
+    expect(mocks.postConversationMessage).toHaveBeenCalledWith({
+      id: expect.any(String),
+      text: "Mail decision: Confirm the workshop [mail-decision:workshop@7]\n\nSuggest a later time.",
+    }),
+  );
 });

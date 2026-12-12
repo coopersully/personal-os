@@ -72,11 +72,13 @@ vi.mock("react-native", () => ({
 }));
 vi.mock("./profile", () => ({ ProfileSettingsScreen: () => <p>Profile content</p> }));
 vi.mock("./security", () => ({ SecuritySettingsScreen: () => <p>Security content</p> }));
+vi.mock("../sharing/friends", () => ({ FriendsSettingsScreen: () => <p>Friends content</p> }));
 vi.mock("./activity", () => ({ ActivitySettingsScreen: () => <p>Activity content</p> }));
 vi.mock("./appearance", () => ({ AppearanceSettingsScreen: () => <p>Appearance content</p> }));
 vi.mock("./about", () => ({ AboutSettingsScreen: () => <p>About content</p> }));
 vi.mock("../goals/settings", () => ({ GoalsSettingsScreen: () => <p>Goals content</p> }));
 vi.mock("../rituals/settings", () => ({ RitualsSettingsScreen: () => <p>Rituals content</p> }));
+vi.mock("../knowledge/screen", () => ({ MemoryScreen: () => <p>Memory content</p> }));
 vi.mock("./agents", () => ({ AgentsSettingsScreen: () => <p>Agents content</p> }));
 vi.mock("./connections", () => ({ ConnectionsSettingsScreen: () => <p>Connections content</p> }));
 vi.mock("./notifications", () => ({
@@ -108,6 +110,8 @@ it("opens every registered destination from the grouped root without a Settings 
     fireEvent.click(screen.getByRole("button", { name: destination.label }));
     expect(h.push).toHaveBeenLastCalledWith(settingsPath(destination.id));
   }
+  fireEvent.click(screen.getByRole("button", { name: "Tour nohmi" }));
+  expect(h.push).toHaveBeenLastCalledWith("/settings/workspace-tour");
   expect(screen.queryByRole("tablist")).toBeNull();
   expect(screen.queryByRole("button", { name: "About" })).toBeNull();
   expect(screen.getByText("nohmi 2.4.1 · Build 81")).toBeTruthy();
@@ -124,6 +128,15 @@ it("filters mounted rows by field keywords, reports no results, and restores the
   fireEvent.change(search, { target: { value: "" } });
   expect(screen.getAllByRole("button")).toHaveLength(settingsDestinations.length);
   expect(h.push).not.toHaveBeenCalled();
+});
+
+it("finds the tour through the shared all-terms search", () => {
+  render(<SettingsHome />);
+  const search = screen.getByRole("textbox", { name: "Search settings" });
+  for (const query of ["workspace tour", "onboarding tour", "nohmi tour"]) {
+    fireEvent.change(search, { target: { value: query } });
+    expect(screen.getByRole("button", { name: "Tour nohmi" })).toBeTruthy();
+  }
 });
 
 it("renders the matching detail screen and redirects unknown sections to the root", () => {

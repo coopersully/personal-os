@@ -51,7 +51,7 @@ it("keeps a mixed original in a filtered preview and routes back to its full con
   );
   expect(screen.getByRole("menuitem", { name: "Exit preview" })).toHaveAttribute(
     "href",
-    "/messages?workspace=tasks",
+    "/messages",
   );
 });
 
@@ -65,15 +65,14 @@ it("offers all messages from an empty workspace without losing preview isolation
   expect(screen.queryByRole("list", { name: "Conversation history" })).not.toBeInTheDocument();
 });
 
-it("shows the first-reply gate even in the connected setup preview", () => {
+it("shows routine setup in the locked preview", () => {
   mount(<ConversationPreview mode="messages-locked" timeZone="UTC" />);
   expect(screen.getByText("Connect your agent to unlock Messages")).toBeVisible();
-  expect(screen.getAllByRole("img", { name: "Complete" })).toHaveLength(2);
-  expect(screen.getByRole("img", { name: "Step 3" })).toBeVisible();
+  expect(screen.getByText(/Choose a Claude routine/)).toBeVisible();
   expect(screen.queryByRole("list", { name: "Conversation history" })).not.toBeInTheDocument();
 });
 
-it("names missing phone and agent permissions without implying that messages are unlocked", () => {
+it("names missing agent permissions without implying that messages are unlocked", () => {
   const status: TextingAgentStatus = {
     enabled: true,
     scheduleId: null,
@@ -87,7 +86,7 @@ it("names missing phone and agent permissions without implying that messages are
     instructions: "",
   };
   mount(<ConversationSetup status={status} />);
-  expect(screen.getByText(/Connect the number you’ll text from/)).toBeVisible();
+  expect(screen.getByText(/A phone number is optional/)).toBeVisible();
   expect(
     screen.getByText(/Allow your connected agent to read, write and execute Texting/),
   ).toBeVisible();
@@ -126,6 +125,13 @@ it("preserves empty-body and unsettled delivery evidence without fabricating an 
         message,
         {
           ...message,
+          id: "linked",
+          senderKind: "human",
+          direction: "inbound",
+          text: "Decision: Turn on newsletters? [mail:news:1]\n\nYes please",
+        },
+        {
+          ...message,
           id: "tomorrow",
           text: "Following day",
           occurredAt: "2026-11-06T14:00:00Z",
@@ -135,6 +141,9 @@ it("preserves empty-body and unsettled delivery evidence without fabricating an 
       timeZone="UTC"
     />,
   );
+  const bubble = screen.getByText("Yes please").parentElement!;
+  expect(screen.getByText("Turn on newsletters?")).toBeVisible();
+  expect(bubble).not.toHaveTextContent("Turn on newsletters?");
   expect(screen.getByText("Message without text")).toBeVisible();
   expect(screen.getByText("queued")).toBeVisible();
   expect(screen.getByText("Delivered")).toBeVisible();

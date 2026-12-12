@@ -9,7 +9,7 @@ import type {
   FinanceToolResult,
 } from "@personal-os/domain";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { screen, waitFor } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { toast } from "sonner";
@@ -716,4 +716,37 @@ it("shows retained context and answers without linking a deleted related source"
   ).toBeVisible();
   expect(screen.queryByRole("link", { name: "Open related transaction" })).not.toBeInTheDocument();
   expect(screen.queryByRole("link", { name: "Open transaction" })).not.toBeInTheDocument();
+});
+
+it("recovers a failed inbox directly from the material, then retries unavailable transaction evidence and categories", async () => {
+  const user = userEvent.setup();
+  api.getFinanceInbox.mockRejectedValueOnce(new Error("Inbox timeout"));
+  api.getFinanceTransaction.mockRejectedValueOnce(new Error("Evidence timeout"));
+  api.getFinanceCategories.mockRejectedValueOnce(new Error("Categories timeout"));
+  mount();
+  const material = () => screen.queryAllByRole("region", { name: "Couldn’t load this material." });
+  await waitFor(() => expect(material()).toHaveLength(1));
+  await user.click(within(material()[0] as HTMLElement).getByRole("button", { name: "Try again" }));
+  await screen.findByLabelText("Your answer");
+  await waitFor(() => expect(material()).toHaveLength(2));
+  for (const region of material())
+    await user.click(within(region).getByRole("button", { name: "Try again" }));
+  await waitFor(() => expect(material()).toHaveLength(0));
+  expect(api.getFinanceInbox).toHaveBeenCalledTimes(2);
+  expect(api.getFinanceTransaction).toHaveBeenCalledTimes(2);
+  expect(api.getFinanceCategories).toHaveBeenCalledTimes(2);
+});
+it("reloads an unavailable deep link and displays only its exact case when available", async () => {
+  api.getFinanceInbox
+    .mockResolvedValueOnce(response([review()]))
+    .mockResolvedValue(
+      response(
+        [{ ...review(nextId), prompt: "Has this charge cleared?" }],
+        "Has this charge cleared?",
+      ),
+    );
+  mount("/finances/review?item=" + nextId);
+  await userEvent.click(await screen.findByRole("button", { name: "Reload review" }));
+  expect(await screen.findByText("Has this charge cleared?")).toBeVisible();
+  expect(screen.queryByText("Review question unavailable")).toBeNull();
 });

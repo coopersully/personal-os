@@ -130,6 +130,17 @@ export const financeSpendingGroupSchema = z.object({
 });
 export type FinanceSpendingGroup = z.infer<typeof financeSpendingGroupSchema>;
 
+const palette = ["#6366F1", "#0891B2", "#059669", "#D97706", "#DB2777", "#7C3AED"] as const;
+export function spendingGroupColor(group: Pick<FinanceSpendingGroup, "id" | "visual">) {
+  let hash = 2166136261;
+  for (const character of group.id)
+    hash = Math.imul(hash ^ character.charCodeAt(0), 16777619) >>> 0;
+  const assigned = group.visual?.color;
+  return assigned && /^#[0-9a-fA-F]{6}$/.test(assigned)
+    ? assigned
+    : (palette[hash % palette.length] ?? palette[0]);
+}
+
 export const financeSpendingMonthlyBudgetSchema = z.discriminatedUnion("state", [
   z.object({
     state: z.literal("unavailable"),

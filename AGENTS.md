@@ -30,6 +30,18 @@ personal agent skills and routine definitions. Keep changes small, explicit, and
 - When a product conversation settles a durable decision, update the nearest canonical document in
   the same documentation change and keep target scope separate from implementation claims.
 
+## Product Design
+
+- Every workspace and feature should feel inevitable. Before proposing or reviewing what a
+  feature does, read `docs/design/principles.md` (and `docs/design/brand-kit.md` for anything
+  about how nohmi looks or sounds): benchmark the best apps in the category, keep
+  what they do well, denoise the person's life, and make each decision a yes or no.
+- Use the `nohmi-feature-design` skill to design a workspace or feature and `nohmi-brainstorm`
+  to explore ideas with Cooper.
+- Domain skills carry the product intent for specific areas: `nohmi-agent-chat` (agent chat,
+  per-workspace channels, automations, async replies), `nohmi-memory`, and `nohmi-rituals`
+  (rituals and Today).
+
 ## Merge authority
 
 Cooper grants standing authority to the assigned nohmi oversight outcome owner to carry assigned
@@ -62,11 +74,11 @@ bounded prerequisite is part of the assigned outcome, not a reason to ask for me
   Pure discussion/read-only review needs no new issue unless it yields assigned follow-up work.
   If Linear is unavailable or ambiguous, preserve work and report the tracking gap; no merge until
   traceability is restored. Do not silently skip tracking.
-- This repository belongs exclusively to the `Nohmi` Project in the Cooper Sullivan Linear workspace.
+- This repository belongs exclusively to the `Nohmi` Project in the dedicated `nohmi` Linear workspace (`https://linear.app/nohmi`), team `NOH`. Select and verify the workspace before resolving the project.
 - Any Linear issue created from this repository, its branches, commits, pull requests, docs, or task history must be created directly in the live `Nohmi` Project. Repository-derived updates may target only issues already assigned to that Project.
 - Never route repository work to `Cooper Sullivan Games`, `Notepad++ for Mac`, `Portfolio`, `Upper Thought`, another Project, or no Project.
 - Resolve the unique live `Nohmi` Project identifier before every write. If it is missing or ambiguous, fail closed: make no Linear mutation and report the configuration gap.
-- Do not use Linear's `{TEAM}-NEW` GitHub magic-word flow from this repository because the shared team key does not encode product identity. Create and validate the Nohmi issue first, then link only that existing issue ID in a branch or pull request.
+- Do not use Linear's `{TEAM}-NEW` GitHub magic-word flow from this repository because the team key alone does not guarantee project placement. Create and validate the Nohmi issue first, then link only that existing issue ID in a branch or pull request.
 - Before opening or materially refining a pull request, use the repository `create-pr` workflow. Resolve or create the direct Nohmi issue before PR creation, include the required Work map in the PR body, then add the resulting PR as a structured link on every direct Linear issue.
 - An open PR keeps its direct issues `In Progress` unless live Linear metadata exposes a compatible review status. The PR title, body, branch, Linear links, status, and audit record must agree before handoff.
 - Workspace-wide read-only portfolio questions are allowed, but repository-scoped skills and automations must filter their issue results to the `Nohmi` Project.

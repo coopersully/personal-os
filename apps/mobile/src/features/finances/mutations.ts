@@ -142,3 +142,39 @@ export function appliedRecord<T extends { id: string }>(
   if ("id" in value) return value;
   return value.status === "applied" && value.result ? value.result : null;
 }
+
+/**
+ * What a failed Finance write proves about the durable record, so feedback can say exactly that.
+ * - `revoked`: the session or its permission no longer allows the change; nothing was written.
+ * - `conflict`: a guard refused because a record is not in the state the write needs, such as a
+ *   changed revision or reimbursement evidence on the transaction; nothing was written.
+ * - `gone`: the record or decision no longer exists or no longer waits; nothing was written.
+ * - `rejected`: any other definitive refusal; nothing was written.
+ * - `unknown`: a timeout, lost connection or server fault; the write may have landed.
+ */
+export type FinanceWriteFailure = "revoked" | "conflict" | "gone" | "rejected" | "unknown";
+export function financeWriteFailure(error: unknown): FinanceWriteFailure {
+  if (!confirmedRejection(error)) return "unknown";
+  if (error.status === 401 || error.status === 403) return "revoked";
+  if (error.status === 409) return "conflict";
+  if (error.status === 404 || error.status === 410) return "gone";
+  return "rejected";
+}
+
+/**
+ * Whether a 409 says the record's revision moved on, rather than another guard refusing. Only a
+ * conflict that reports the current revision proves it; the server's wording is not parsed.
+ */
+export function revisionConflict(error: unknown): boolean {
+  if (!(error instanceof ApiClientError) || error.status !== 409) return false;
+  const details = error.details;
+  return (
+    typeof details === "object" &&
+    details !== null &&
+    typeof (details as { currentUpdatedAt?: unknown }).currentUpdatedAt === "string"
+  );
+}
+
+/** The Sonner copy for a refusal that revoked access; the same words on every Finance write. */
+export const revokedAccess =
+  "You no longer have permission to change finances. Nothing was changed.";

@@ -7,7 +7,7 @@ import { composeModel, environmentFiles, validateConfig } from "./compose.mjs";
 import { assertEmptyDatabase, validateRestoreReceipt, withLock } from "./safety.mjs";
 
 function fixture(root = "/Users/nohmi-production/nohmi-production") {
-  const image = `example.invalid/ilo@sha256:${"a".repeat(64)}`;
+  const image = `example.invalid/personal-os@sha256:${"a".repeat(64)}`;
   return {
     version: 1,
     root,
@@ -48,10 +48,10 @@ test("refuses mutable images, unknown keys, shared runtime sockets and unsafe pa
       c.dockerHost = "unix:///var/run/docker.sock";
     },
     (c) => {
-      c.dockerHost = "unix:///Users/nohmi-production/.colima/ilo-production/docker.sock";
+      c.dockerHost = "unix:///Users/nohmi-production/.colima/previous-production/docker.sock";
     },
     (c) => {
-      c.root = "/Users/nohmi-production/ilo-production";
+      c.root = "/Users/nohmi-production/previous-production";
     },
     (c) => {
       c.root = "/";
@@ -77,27 +77,27 @@ test("refuses mutable images, unknown keys, shared runtime sockets and unsafe pa
 
 test("configuration preserves provider values without interpolation or cross-service leakage", () => {
   const source = {
-    APP_BASE_URL: "https://app.ilo.coopersully.me",
-    API_BASE_URL: "https://api.ilo.coopersully.me",
+    APP_BASE_URL: "https://nohmi.coopersully.me",
+    API_BASE_URL: "https://nohmi-api.coopersully.me",
     APP_ENCRYPTION_KEY: Buffer.alloc(32).toString("base64"),
     MCP_INTERNAL_SECRET: "x".repeat(32),
     GOOGLE_CLIENT_ID: "google",
     GOOGLE_CLIENT_SECRET: "literal$secret#value",
-    GOOGLE_REDIRECT_URI: "https://api.ilo.coopersully.me/v1/connectors/google/callback",
-    X_REDIRECT_URI: "https://api.ilo.coopersully.me/v1/x-bookmarks/callback",
-    EMAIL_FROM: "ilo <no@example.com>",
+    GOOGLE_REDIRECT_URI: "https://nohmi-api.coopersully.me/v1/connectors/google/callback",
+    X_REDIRECT_URI: "https://nohmi-api.coopersully.me/v1/x-bookmarks/callback",
+    EMAIL_FROM: "nohmi <no@example.com>",
     RESEND_API_KEY: "resend",
     OWNER_EMAILS: "owner@example.com",
-    DATABASE_URL: "postgres://old:old@rds/db",
+    DATABASE_URL: "postgres://old:old@retired-db/db",
     REGISTRATION_MODE: "invite",
     TEXTING_ENABLED: "true",
     TWILIO_AUTH_TOKEN: "preserve-me",
-    ALLOWED_ORIGINS: "https://app.ilo.coopersully.me,tauri://localhost",
+    ALLOWED_ORIGINS: "https://nohmi.coopersully.me,tauri://localhost",
     GOOGLE_CALENDAR_WEBHOOK_URL:
-      "https://api.ilo.coopersully.me/v1/connectors/google/calendar/notifications",
+      "https://nohmi-api.coopersully.me/v1/connectors/google/calendar/notifications",
     GOOGLE_GMAIL_PUSH_AUDIENCE:
-      "https://api.ilo.coopersully.me/v1/connectors/google/gmail/notifications",
-    MCP_RESOURCE_URL: "https://mcp.ilo.coopersully.me/mcp",
+      "https://nohmi-api.coopersully.me/v1/connectors/google/gmail/notifications",
+    MCP_RESOURCE_URL: "https://nohmi-mcp.coopersully.me/mcp",
   };
   const files = environmentFiles(source, "a".repeat(64));
   assert.ok(files.api.includes("APP_BASE_URL=https://nohmi.coopersully.me\n"));
@@ -127,12 +127,16 @@ test("configuration preserves provider values without interpolation or cross-ser
     files.mcp.includes("OAUTH_AUTHORIZATION_SERVER_URL=https://nohmi-api.coopersully.me\n"),
   );
   assert.ok(files.mcp.includes("MCP_PUBLIC_URL=https://nohmi-mcp.coopersully.me\n"));
-  assert.equal(source.APP_BASE_URL, "https://app.ilo.coopersully.me");
+  assert.equal(source.APP_BASE_URL, "https://nohmi.coopersully.me");
   assert.ok(files.api.includes("GOOGLE_CLIENT_SECRET=literal$secret#value\n"));
   assert.ok(files.api.includes("TWILIO_AUTH_TOKEN=preserve-me\n"));
   assert.ok(!files.mcp.includes("TWILIO_AUTH_TOKEN"));
   assert.ok(!files.postgres.includes("APP_ENCRYPTION_KEY"));
-  assert.ok(!files.api.includes("@rds/"));
+  assert.ok(
+    files.api.includes(
+      `DATABASE_URL=postgres://personal_os:${"a".repeat(64)}@postgres:5432/personal_os\n`,
+    ),
+  );
   assert.throws(() =>
     environmentFiles({ ...source, RESEND_API_KEY: "bad\nINJECT=yes" }, "a".repeat(64)),
   );
@@ -183,7 +187,7 @@ test("restore requires an empty database and a matching completed restore receip
 });
 
 test("operation lock excludes concurrent work and releases after failure", async () => {
-  const root = mkdtempSync(join(tmpdir(), "ilo-lock-test-"));
+  const root = mkdtempSync(join(tmpdir(), "personal-os-lock-test-"));
   try {
     await assert.rejects(
       withLock(root, async () => {

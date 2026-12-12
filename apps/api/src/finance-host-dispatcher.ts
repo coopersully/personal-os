@@ -8,7 +8,7 @@ import {
   workspaceMaintenanceRuns,
 } from "@personal-os/database";
 import { and, asc, eq, gt, inArray, sql } from "drizzle-orm";
-import { activeHostConnectionGrant } from "./automation-host-grant.js";
+import { activeHostConnectionGrant, financeHostSchedule } from "./automation-host-grant.js";
 import { reconcileFinanceContinuations } from "./finance/continuation-reconciliation.js";
 import { decryptJson } from "./security.js";
 import type { RequestLog } from "./types.js";
@@ -37,6 +37,7 @@ export function createFinanceHostDispatcher(options: {
           automationHostSchedules,
           and(
             eq(automationHostSchedules.id, financeAnswerContinuations.automationScheduleId),
+            financeHostSchedule,
             eq(automationHostSchedules.userId, financeAnswerContinuations.userId),
           ),
         )
@@ -117,6 +118,7 @@ export function createFinanceHostDispatcher(options: {
           .where(
             and(
               eq(automationHostSchedules.id, initial.id),
+              financeHostSchedule,
               eq(automationHostSchedules.userId, continuation.userId),
             ),
           )
@@ -259,6 +261,7 @@ export function createFinanceHostDispatcher(options: {
           .where(
             and(
               eq(automationHostSchedules.id, prepared.scheduleId),
+              financeHostSchedule,
               eq(automationHostSchedules.userId, continuation.userId),
             ),
           )

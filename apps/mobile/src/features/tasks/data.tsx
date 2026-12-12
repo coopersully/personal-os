@@ -30,30 +30,42 @@ import {
 } from "react";
 import { toast } from "sonner-native";
 import { useAuth } from "../auth/context";
+import {
+  bindQueryClientSession,
+  queryClientSession,
+  useQueryClientSession,
+} from "../auth/query-session";
 
 const Search = createContext({ search: "", setSearch: (_value: string) => {} });
+export function createMobileQueryClient() {
+  const client: QueryClient = new QueryClient({
+    queryCache: new QueryCache({
+      onError: (error, query) => {
+        // Authoritative denial invalidates this query's private data, even when a refresh owns its toast.
+        // setState preserves the error without reset/refetch or clearing unrelated reads.
+        if (error instanceof ApiClientError && (error.status === 401 || error.status === 403)) {
+          query.setState({ data: undefined });
+        }
+        // A rejected session ends its scope once; scoped reads of it are discarded.
+        if (error instanceof ApiClientError && error.status === 401)
+          queryClientSession(client)?.reject();
+        if (!query.meta?.scopedReadFeedback && !isReadFeedbackHeld(query))
+          toast.error(errorMessage(error));
+      },
+    }),
+    defaultOptions: {
+      queries: { retry: false, staleTime: 30_000, gcTime: 300_000 },
+      mutations: { retry: false },
+    },
+  });
+  bindQueryClientSession(client);
+  return client;
+}
+
 export function MobileDataProvider({ children }: PropsWithChildren) {
   const [search, setSearch] = useState("");
-  const [client] = useState(
-    () =>
-      new QueryClient({
-        queryCache: new QueryCache({
-          onError: (error, query) => {
-            // Authoritative denial invalidates this query's private data, even when a refresh owns its toast.
-            // setState preserves the error without reset/refetch or clearing unrelated reads.
-            if (error instanceof ApiClientError && (error.status === 401 || error.status === 403)) {
-              query.setState({ data: undefined });
-            }
-            if (!query.meta?.scopedReadFeedback && !isReadFeedbackHeld(query))
-              toast.error(errorMessage(error));
-          },
-        }),
-        defaultOptions: {
-          queries: { retry: false, staleTime: 30_000, gcTime: 300_000 },
-          mutations: { retry: false },
-        },
-      }),
-  );
+  const [client] = useState(createMobileQueryClient);
+  useQueryClientSession(client);
   useEffect(() => () => client.clear(), [client]);
   return (
     <QueryClientProvider client={client}>
@@ -61,6 +73,7 @@ export function MobileDataProvider({ children }: PropsWithChildren) {
     </QueryClientProvider>
   );
 }
+export const TaskSearchProvider = Search.Provider;
 export const useTaskSearch = () => useContext(Search);
 export function useTaskApi() {
   return useAuth().session.api();
@@ -87,24 +100,37 @@ export function useTaskResources() {
   });
   return { lists, projects, settings };
 }
+/**
+ * Calendar's today answer counts dated tasks (must-dos, deadlines, free time), so a task change
+ * rereads it too. Its key is `["calendar", owner, epoch, "today"]`.
+ */
+export function refreshCalendarToday(client: QueryClient) {
+  return client.invalidateQueries({
+    predicate: ({ queryKey }) => queryKey[0] === "calendar" && queryKey[3] === "today",
+  });
+}
+/**
+ * Rereads the task workspace after a confirmed change. Native editor sheets remain mounted
+ * while dismissing, so their snapshots are marked stale but a just-trashed record is not
+ * refetched until the editor opens again. Navigation counts are one read per row; they catch
+ * up without holding the action open, and a count read still in flight was taken before the
+ * change, so it is dropped before the counts are read again.
+ */
+export async function refreshTaskReads(client: QueryClient) {
+  void refreshCalendarToday(client);
+  await client.invalidateQueries({ queryKey: ["tasks"], refetchType: "none" });
+  await client.refetchQueries({
+    queryKey: ["tasks"],
+    type: "active",
+    predicate: ({ queryKey }) =>
+      queryKey[1] !== "detail" && queryKey[1] !== "container" && queryKey[1] !== "count",
+  });
+  const counts = { queryKey: ["tasks", "count"], type: "active" } as const;
+  void client.cancelQueries(counts).then(() => client.refetchQueries(counts));
+}
 export function useTaskAction() {
   const client = useQueryClient();
-  const refresh = async () => {
-    // Native editor sheets remain mounted while dismissing. Mark their snapshots stale,
-    // but do not refetch a just-trashed record until the editor is opened again.
-    await client.invalidateQueries({ queryKey: ["tasks"], refetchType: "none" });
-    await client.refetchQueries({
-      queryKey: ["tasks"],
-      type: "active",
-      predicate: ({ queryKey }) =>
-        queryKey[1] !== "detail" && queryKey[1] !== "container" && queryKey[1] !== "count",
-    });
-    // Navigation counts are one read per row; they catch up without holding the action open.
-    // A first read still in flight was taken before this action and would otherwise be reused,
-    // so it is dropped before the counts are read again.
-    const counts = { queryKey: ["tasks", "count"], type: "active" } as const;
-    void client.cancelQueries(counts).then(() => client.refetchQueries(counts));
-  };
+  const refresh = () => refreshTaskReads(client);
   const lock = useRef(false);
   const [pending, setPending] = useState(false);
   async function run<T>(

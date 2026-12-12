@@ -15,6 +15,9 @@ export const scopeLabels: Record<AccessScope, string> = {
   "calendar:execute": "Change Calendar settings",
   "tasks:execute": "Change Tasks settings",
   "texting:execute": "Change notification preferences",
+  "today:read": "Read dashboard and manager summaries",
+  "today:delegate": "Exchange prompts and replies with workspace specialists",
+  "today:publish": "Publish dashboard and manager summaries",
   "audit:read": "Read activity",
   "automations:read": "Read daily brief",
   "automations:write": "Legacy automation access (inactive)",
@@ -92,6 +95,7 @@ export function permissionRecap(scopes: readonly AccessScope[]) {
 }
 
 const areaLabels: Record<string, string> = {
+  today: "Today",
   audit: "Activity",
   automations: "Daily brief",
   bookmarks: "X bookmarks",
@@ -179,7 +183,7 @@ export const stepStateLabels: Record<AssistantSetupPlan["steps"][number]["state"
 };
 export const stepOwnerLabels: Record<AssistantSetupPlan["steps"][number]["owner"], string> = {
   agent: "Your agent",
-  ilo: "nohmi",
+  nohmi: "nohmi",
   person: "You",
 };
 export const supportLabels: Record<string, string> = {

@@ -67,10 +67,11 @@ function WorkspacePages() {
         screenOptions={{
           headerShown: false,
           animation: "none",
+          gestureEnabled: false,
           contentStyle: { backgroundColor: theme.canvas },
         }}
       />
-      <WorkspaceAddButton />
+      <WorkspaceAddButton browserOwnsTaskCapture={Platform.OS === "web"} />
     </View>
   );
 }

@@ -8,18 +8,12 @@ verified. The rehearsed skipped-task repair was applied before activation.
 Public app, API readiness, MCP liveness, OAuth discovery, and unauthenticated
 access rejection are verified over HTTPS. Authenticated browser acceptance is
 still pending; the local network initially cached negative API/MCP DNS responses.
-AWS retirement followed the verified VM/process recovery exercises. Former app
-compute/edge services and owner-approved account-wide services/storage were removed.
-RDS deletion and final network cleanup completed at 17:11:51 UTC: the source
-database, automated snapshots, RDS-managed secret, subnet group, four subnets and
-dedicated VPC are gone. Fresh scoped inventory found no pending retirement resources.
-Legacy deploy/health workflows remain disabled. Historical
-source exports, the final frozen dump and Terraform state are preserved privately.
-Do not use the historical source-access steps below against a recreated AWS stack.
+The Mac Mini is the sole production host. The previous deployment workflows were
+removed and the frozen migration evidence is preserved privately.
 See [continuous production](continuous.md) for CI-gated main updates, maintenance,
-installation and recovery; the initial cutover steps below remain historical evidence.
-Follow the September 8 execution plan and September 9 scope update in `docs/superpowers/plans/`.
-Do not use the August unattended-controller plan as the initial release gate.
+installation and recovery.
+The [attended cutover plan](../../docs/implementation/plans/2026-09-08-attended-mac-cutover.md) and
+[continuous deployment plan](../../docs/implementation/plans/2026-09-09-mac-continuous-production.md) record the original migration.
 
 ## What runs where
 
@@ -30,14 +24,6 @@ container publishes a host port. Only Cloudflare Tunnel reaches the gateway; the
 gateway routes the new nohmi app/API/MCP hostnames. PostgreSQL is on an internal
 network and a named Linux volume. Application containers retain their existing
 migrations and schedulers; starting API permits writes immediately.
-
-The attended migration used the non-root `personal-os-mac-migration` IAM user and
-`personal-os-migration` CLI profile, with the policy retained as historical source
-in `migration-operator-policy.json`. After retirement its access key, exclusive
-user/policy, local credentials and default-profile delegation were removed. The
-separate `personal-os-bootstrap` profile retains the owner's expiring personal AWS
-login for attended account administration. The active application and continuous
-controller require no AWS credentials and no GitHub token.
 
 Cloudflare operator access uses the official `cloudflared tunnel login` flow and
 the operator account's owner-only `~/.cloudflared/cert.pem`. This long-lived
@@ -53,15 +39,10 @@ application. The approved public origins are `https://nohmi.coopersully.me`,
 `https://nohmi-api.coopersully.me`, and `https://nohmi-mcp.coopersully.me`.
 These single-level names fit the zone's free Universal SSL wildcard; no Advanced
 Certificate Manager subscription is needed. Verify actual TLS after provisioning
-the new proxied tunnel CNAMEs. The retired AWS DNS records were removed after
-cutover; live sender verification records remain. Do not claim old HTTPS URLs redirect to nohmi, because their multi-level names are
-not covered by the free Cloudflare certificate.
+the new proxied tunnel CNAMEs. Keep the live sender verification records in place.
 
-`prepare` rewrites only the known old public origins in URL configuration and
-origin allowlists, preserving callback paths, credentials, and the original AWS
-export. It changes the email display name to nohmi but retains the existing verified
-sender address/domain. Before activation, add the new Google and X callback URLs
-to the existing provider applications without removing the old registrations.
+Prepare with the recorded Mac production configuration, including the canonical public
+origins, registered provider callbacks, and the verified sender. Preserve the encryption key.
 `PLAID_IOS_REDIRECT_URI` is forwarded to the API only when present. Leave it unset until the URI is
 allowed in the Plaid dashboard and opens the iPhone app as a universal link; see "iPhone Plaid
 Link" in `docs/engineering/external-boundary-reliability.md`.
@@ -73,49 +54,9 @@ writer freeze, or restart it after cutover.
 
 All newly provisioned Mac runtime identities use `nohmi-production`: the macOS
 account and home, Colima profile, runtime directory, and Compose project. The
-operator must verify the actual account home before provisioning; do not create
-an `ilo-production` account or reuse an old runtime configuration.
+operator must verify the actual account home before provisioning and use the current runtime configuration.
 
-Existing database names, AWS resource names, package identifiers, MCP tool/resource
-names, and the versioned `ilo-setup` artifact remain compatibility identifiers.
-Renaming existing data or protocol identifiers is not part of the public rebrand.
-
-## 1. Preserve and rehearse the database
-
-Use a private directory outside Git for every export, dump, receipt, and key.
-`aws.mjs` reads deployed ECS configuration and resolves referenced SSM parameters
-without printing values. It also handles an intentionally or accidentally stopped
-service; a stopped service is not evidence that all database writers are stopped.
-
-```sh
-node deploy/mac-mini/aws.mjs personal-os-migration /PRIVATE/aws-source.json
-```
-
-Install PostgreSQL 17 client tools, `age`, Colima, and the AWS Session Manager
-plugin. Do not start Homebrew PostgreSQL or replace Docker Desktop. Open an attended
-SSM remote-host port forward to the exact tagged tunnel instance and real RDS host.
-Download the RDS CA bundle from AWS; the Dockerfile records its expected SHA-256.
-Native libpq uses the RDS name with `PGHOSTADDR=127.0.0.1`, preserving hostname and
-CA verification through the tunnel.
-
-```sh
-node deploy/mac-mini/rds-dump.mjs /PRIVATE/aws-source.json 17747 /PRIVATE/rds-ca.pem /PRIVATE/rehearsal.dump rehearsal
-node deploy/mac-mini/rehearse.mjs /PRIVATE/rehearsal.dump /PRIVATE/new-rehearsal-result sha256:POSTGRES_IMAGE_ID FULL_TARGET_COMMIT /PRIVATE/aws-source.json
-```
-
-Replace all placeholders with inspected values. The rehearsal creates a uniquely
-named, network-disabled database container and volume, records private counts and
-timing, then deletes only that disposable container and volume. It never starts
-API/MCP or calls providers. The restored schema, Drizzle ledger, locale/collation,
-large objects, extensions, and representative encrypted records must be checked;
-successful archive parsing alone is not sufficient. Compare source and target
-row counts while the final source is frozen. Rehearse pending latest-code migrations
-with the migration tool only, not API startup with real provider credentials.
-
-The user approved using latest code for deployment; AWS application recovery is
-not a prerequisite. RDS data and the existing encryption/provider keys are.
-
-## 2. Prepare the permanent runtime
+## Prepare the permanent runtime
 
 Provision the dedicated macOS account and Colima profile without touching other
 services. Start with 4 GiB VM RAM / 2 CPUs; measure actual memory headroom with the
@@ -181,7 +122,7 @@ images `org.opencontainers.image.revision` with that commit. `build.mjs FULL_COM
 /PRIVATE/new-images.json` automates clean committed-source extraction and all three
 build targets (preserving source file read permissions). Inspect the built image
 IDs; do not put mutable tags in runtime configuration. Pull and inspect immutable
-PostgreSQL 17, nginx-unprivileged gateway, and cloudflared image digests. Match RDS
+PostgreSQL 17, nginx-unprivileged gateway, and cloudflared image digests. Match the source database
 encoding/collation; select a compatible PostgreSQL image, not merely a matching
 major version. Inspect application image labels against the recorded revision.
 
@@ -208,14 +149,13 @@ in `/nohmi-production`, outside every checkout. Its fields are:
 ```
 
 ```sh
-node deploy/mac-mini/cli.mjs prepare /PRIVATE/config.json /PRIVATE/aws-source.json
+node deploy/mac-mini/cli.mjs prepare /PRIVATE/config.json /PRIVATE/mac-source.json
 node deploy/mac-mini/cli.mjs check /PRIVATE/config.json
 node deploy/mac-mini/cli.mjs database /PRIVATE/config.json
 ```
 
 `prepare` refuses to overwrite credentials. Raw Compose environment files preserve
 literal `$` and `#` values. Keep the existing `APP_ENCRYPTION_KEY` unchanged.
-Do not use `pnpm env:prod:start`: that mode is a live RDS writer, not this migration.
 
 Configure a dedicated Cloudflare Tunnel and its 0600 `tunnel-token` file. All three
 new hostnames route to `http://172.30.253.2:8080`, preserving Host. Confirm edge
@@ -224,43 +164,7 @@ before changing DNS. Do not repurpose Halara's tunnel. Validate SMTP/IMAP, OAuth
 webhooks, MCP discovery/streaming, and background synchronization through the real
 home-network path; a health endpoint cannot prove those capabilities.
 
-## 3. Attended cutover
-
-1. Freeze deployment automation and all AWS/external database writers. Record ECS
-   desired counts and autoscaling settings; stop API/MCP and any local RDS runtime.
-   Wait for tasks and SQL clients to drain. Preserve AWS resources and configuration.
-2. Take the final dump with `rds-dump.mjs ... final-frozen`. This refuses other
-   client connections, but the operator must also prevent writers restarting.
-3. Restore into a **fresh empty** production database using `cli.mjs restore`.
-   Compare counts, migration ledger, locale and encrypted-record recovery. The
-   manifest hash and successful restore receipt must match. A rehearsal receipt
-   cannot authorize production activation.
-   The September 8 rehearsal found a skipped task-organization migration (the
-   timestamp cursor had advanced through parallel Finance releases). Run
-   `cli.mjs repair-tasks /PRIVATE/config.json --reconcile-skipped-task-migration`
-   on the restored Mac copy before activation. This executes the unchanged,
-   bounded `0073_task_organization_reconciliation` only for the known gap, records
-   its actual execution in the ledger, and refuses contradictory history. It
-   never edits a published migration, touches RDS, or starts application writers.
-   A failed repair blocks activation until a successful retry/check.
-4. `cli.mjs activate /PRIVATE/config.json --aws-writers-stopped`. This persists the
-   local-write boundary before starting API and its migrations/schedulers. From this
-   point, restoring the old AWS copy would lose new data.
-5. `cli.mjs publish /PRIVATE/config.json`; provision the three new Cloudflare routes/DNS
-   records as prepared. Verify actual TLS and routing, login/session, an attended
-   create/edit/read operation, connectors, and public MCP. Record results privately.
-6. Verify service restart. On September 9 the sole user explicitly deferred offsite
-   backups and their alerts to prioritize the attended cutover. Keep the local
-   migration dump and provider configuration; these do not protect against loss
-   of this Mac. Offsite storage is not a prerequisite for this approved cutover.
-   Preserve AWS recovery resources during the switch; no AWS deletion is
-   implemented by these commands.
-
-If a check fails before API activation, keep the Mac app stopped and restore the
-recorded AWS writer/routing configuration. After activation, stop ingress/API/MCP,
-dump the Mac database and preserve **all new writes**. Restore that dump into a new
-compatible AWS recovery database before routing back; do not just restart stale RDS.
-The return path must support the latest schema and app revision.
+## Recovery
 
 To recover a local encrypted backup, download its `.dump.age` and matching
 `.dump.age.json` manifest into a private directory, then run:
@@ -274,11 +178,18 @@ Use a genuinely separate empty Docker engine/database (for example a fresh recov
 host, or a new isolated Colima home containing its own `nohmi-production` profile).
 Never reuse the old production volume. Recovery manifests retain `mode: recovery`;
 do not rename them to `final-frozen`. After verifying data and stopping every old
-writer, recovery activation requires `--previous-writers-stopped`, not the AWS
-cutover acknowledgement. Do not activate an old backup while a newer live database
+writer, activate with `--previous-writers-stopped`. Do not activate an old backup while a newer live database
 still contains unpreserved writes. `rehearse.mjs` also accepts recovery backups;
 its optional final argument is an age identity path for exercising local
 backup/encryption/decryption before a second empty-target restore.
+
+A restore rehearsal against the active schema baseline validates the archived
+ledger, then runs any later pending SQL in a transaction that is rolled back.
+For a backup predating the baseline boundary, use the immutable release and task
+repair documented in the [migration policy](../../docs/engineering/database-migrations.md)
+to finish that historical chain in a disposable rehearsal first. Run historical
+repair from a source checkout containing the archived commit. The installed
+controller directory contains runtime tools and has no source archive.
 
 ## Operations and remaining gates
 
@@ -301,6 +212,26 @@ updates and schema changes remain attended, with a fresh backup and rollback pla
 Run `pnpm test:mac-production` and `pnpm verify`. Tests are implementation evidence,
 not proof of Cloudflare authority, public certificates, real callbacks, startup
 recovery, or offsite restore. Record each live gate separately.
+
+## Static web delivery and the Cloudflare edge
+
+`deploy/nginx.conf` serves the web output by the contract in each output's
+`/static-output.json`; `node deploy/check-static-output.mjs <output>` checks it in the
+production nginx image. Hashed trees (`/_expo/`, `/assets/`, `/skills/`) are immutable;
+everything else, including `/sw.js`, `/expo-sw.js` and `/register-pwa.js`, is
+`Cache-Control: no-cache`. A missing path with a file extension is a 404, never the shell.
+`/sw.js` keeps shipping indefinitely as the retiring worker. Never send `Clear-Site-Data`
+with `"storage"` or `"*"`: it would wipe queued mail sends and edit recovery.
+
+The Cloudflare zone is configured outside this repository. It must respect origin
+`Cache-Control` for those three worker scripts: no Cache Rule, Page Rule or Edge Cache TTL
+may give them an edge TTL, and "Browser Cache TTL" must stay "Respect existing headers".
+An edge-cached worker script would keep browsers on a stale worker after a release.
+Verify this on the live zone when the Expo export first ships: request each script twice
+and confirm `cf-cache-status` is not `HIT` with a stale body.
+
+`deploy/mac-mini/build.mjs` builds the `web` image with `WEB_OUTPUT=vite` until the Expo
+cutover is approved; the Dockerfile default is the stamped Expo export.
 
 ## Diagnostics and centralized monitoring
 

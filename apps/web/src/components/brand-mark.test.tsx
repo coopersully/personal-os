@@ -7,13 +7,13 @@ import { PersonalOsBrandMark as BrandMark } from "./brand-marks.js";
 describe("BrandMark", () => {
   it("renders the neutral wordmark", () => {
     render(<BrandMark />);
-    expect(screen.getByText("nohmi")).toHaveClass("brand-wordmark");
+    expect(screen.getByRole("img", { name: "nohmi" })).toHaveClass("brand-wordmark");
     expect(document.querySelector("svg")).not.toBeInTheDocument();
   });
 
   it("renders the accessible compact mark", () => {
     render(<BrandMark compact />);
-    expect(screen.getByRole("img", { name: "nohmi" })).toHaveTextContent("n");
+    expect(screen.getByRole("img", { name: "nohmi" })).toHaveAttribute("src", "/icon.svg");
   });
 
   it("renders the auth mark with a hidden-at-rest orbit", () => {

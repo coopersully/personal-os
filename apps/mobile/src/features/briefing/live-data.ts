@@ -1,225 +1,391 @@
-import { ApiClientError } from "@personal-os/api-client";
+import { applyScheduleDecision } from "@personal-os/api-client/decisions";
 import {
-  localDateAt,
-  localDateTimeToUtc,
-  localDayRange,
-  type MailThreadSummary,
-  mailThreadSummarySchema,
+  dayWords,
+  type Reminder,
+  type Task,
+  type TodayGlance,
+  type TodayGlanceChecklistItem,
+  type TodayGlanceItem,
+  type TodayGlanceSource,
+  type TodayGlanceWorkspace,
 } from "@personal-os/domain";
-import { useQuery } from "@tanstack/react-query";
-import { useFocusEffect } from "expo-router";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { type Href, router, useFocusEffect } from "expo-router";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { AppState } from "react-native";
+import { AppState, Platform } from "react-native";
 import { toast } from "sonner-native";
-import { useAuth } from "../auth/context";
-import { upcomingScope } from "../finances/presentation";
+import { mobileAppOrigin, useAuth } from "../auth/context";
+import { nativeLink } from "../links/parse";
+import { offerLink } from "../links/pending";
+import { refreshDueAlerts } from "../notifications/events";
+import { errorMessage, refreshTaskReads, useTaskAction } from "../tasks/data";
+import { useTaskCompletion } from "../tasks/task-completion";
 
+export const glanceKey = (owner: string | undefined) => ["today", owner, "glance"] as const;
+
+/** Where a source that is not connected gets set up. */
+export const setupRoute: Record<TodayGlanceWorkspace, Href> = {
+  tasks: "/tasks",
+  calendar: "/settings/calendar",
+  mail: "/settings/mail",
+  finances: "/finance-setup",
+};
+
+export const workspaceName: Record<TodayGlanceWorkspace, string> = {
+  tasks: "Tasks",
+  calendar: "Calendar",
+  mail: "Mail",
+  finances: "Finances",
+};
+
+/**
+ * "6:10", or "yesterday 6:10" / "Dec 5 6:10" for an earlier day: the verdict line's clock style
+ * for checked-at times, with the domain's day words.
+ */
+export const glanceClock = (at: string, timeZone: string, now: Date = new Date()) => {
+  const checked = new Date(at);
+  const time = new Intl.DateTimeFormat("en-US", { hour: "numeric", minute: "2-digit", timeZone })
+    .format(checked)
+    .replace(/\s?[AP]M$/, "");
+  return `${dayWords(checked, now, timeZone)}${time}`;
+};
+
+/** A stale source is still syncing; it is not a failure and needs no reconnect advice. */
+export function stillSyncingLine(
+  source: Pick<TodayGlanceSource, "checkedAt">,
+  timeZone: string,
+  now: Date = new Date(),
+) {
+  return source.checkedAt
+    ? `Still syncing · last checked ${glanceClock(source.checkedAt, timeZone, now)}`
+    : "Still syncing · not checked yet";
+}
+
+/**
+ * Checklist items that are not already a "Needs you" row. The same record never shows twice;
+ * Needs you wins because it carries the reason and the urgency.
+ */
+export function distinctChecklist(glance: TodayGlance) {
+  const needsYou = new Set(glance.needsYou.map((item) => item.recordId));
+  return glance.checklist.filter((item) => !needsYou.has(item.recordId));
+}
+
+/**
+ * Opens a glance row's record. Record links go through the same native-link contract as a
+ * Universal Link (tasks and reminders to their editor, events to their detail, a conversation to
+ * the reader); a workspace path without a record opens that workspace. Expo web mounts no link
+ * opener, so there a record route is pushed directly and Mail opens the thread from its own URL.
+ */
+export function openGlancePath(path: string) {
+  const link = nativeLink(`${mobileAppOrigin}${path}`, mobileAppOrigin);
+  if (link && Platform.OS === "web") {
+    if (link.kind === "screen") return router.push(link.href);
+    if (link.kind === "conversation") return router.push(path as Href);
+  }
+  if (link) return offerLink(link);
+  router.push((path.split("?")[0] || "/") as Href);
+}
+
+/**
+ * Today's single source: the server-built glance. The client never re-derives the verdict, and
+ * every write goes through the owning workspace's own API.
+ */
 export function useTodayData() {
   const { session, state } = useAuth();
   const api = session.api();
   const owner = state.user?.id;
-  const timezone = state.user?.planningTimezone;
-  const [now, setNow] = useState(() => new Date());
+  const client = useQueryClient();
+  // The account a write or reread started in; a late result never lands in another account.
+  const scope = useRef(owner);
   useEffect(() => {
-    const timer = setInterval(() => setNow(new Date()), 60_000);
-    return () => clearInterval(timer);
-  }, []);
-  const range = timezone ? upcomingScope(timezone, now) : null;
-  const start = timezone
-    ? localDateTimeToUtc(localDateAt(now, timezone), 0, timezone).toISOString()
-    : undefined;
-  const day = timezone ? localDayRange(now, timezone) : null;
-  const common = {
-    enabled: !!owner && !!timezone,
+    scope.current = owner;
+    return () => {
+      scope.current = undefined;
+    };
+  }, [owner]);
+  const glance = useQuery({
+    queryKey: glanceKey(owner),
+    queryFn: () => api.getTodayGlance(),
+    enabled: !!owner,
     staleTime: 30_000,
     refetchInterval: 60_000,
     meta: { scopedReadFeedback: true },
-  };
-  const tasks = useQuery({
-    ...common,
-    queryKey: ["today", owner, "tasks", range?.from],
-    queryFn: () => api.listTaskWorkspace({ view: "today", status: "open", sort: "auto", limit: 3 }),
   });
-  const overdue = useQuery({
-    ...common,
-    queryKey: ["today", owner, "overdue", range?.from],
-    queryFn: () =>
-      api.listTaskWorkspace({ view: "today", status: "open", due: "overdue", limit: 1 }),
-  });
-  const nextTasks = useQuery({
-    ...common,
-    queryKey: ["today", owner, "upcoming", range?.from],
-    queryFn: () =>
-      api.listTaskWorkspace({ view: "upcoming", status: "open", sort: "date", limit: 3 }),
-  });
-  const reviews = useQuery({
-    ...common,
-    queryKey: ["finances", owner, "reviews"],
-    queryFn: () => api.getFinanceReviewQueue(),
-  });
-  const budgets = useQuery({
-    ...common,
-    queryKey: ["finances", owner, "budget-status", range?.from.slice(0, 7)],
-    queryFn: () => api.getFinanceBudgetStatus(range?.from.slice(0, 7)),
-  });
-  const upcoming = useQuery({
-    ...common,
-    queryKey: ["finances", owner, "upcoming", range],
-    queryFn: () => {
-      if (!range) throw new Error("Timezone missing");
-      return api.listFinanceRecurringOccurrences(range);
-    },
-  });
-  const activity = useQuery({
-    ...common,
-    queryKey: ["today", owner, "agent-activity", start],
-    queryFn: () =>
-      api.listFinanceActivity({ actor: "agent", type: "financial_action", from: start, limit: 30 }),
-  });
-  const events = useQuery({
-    ...common,
-    queryKey: ["today", owner, "events", day?.from],
-    queryFn: () => {
-      if (!day) throw new Error("Timezone missing");
-      return api.listEvents(day);
-    },
-  });
-  const calendars = useQuery({
-    ...common,
-    queryKey: ["today", owner, "calendars"],
-    queryFn: () => api.listCalendars(),
-  });
-  const mail = useQuery({
-    ...common,
-    queryKey: ["today", owner, "mail-attention"],
-    queryFn: () => api.listAttentionItems({ domain: "mail", status: "open", limit: 100 }),
-  });
-  const mailAccounts = useQuery({
-    ...common,
-    queryKey: ["today", owner, "mail-accounts"],
-    queryFn: async () => (await api.getMailSetupContext()).accounts,
-  });
-  const reads = [
-    tasks,
-    overdue,
-    nextTasks,
-    reviews,
-    budgets,
-    upcoming,
-    activity,
-    events,
-    calendars,
-    mail,
-    mailAccounts,
-  ];
-  const latest = useRef(reads);
-  latest.current = reads;
-  const refetch = useCallback(async () => {
-    setNow(new Date());
-    return Promise.all(latest.current.map((query) => query.refetch()));
-  }, []);
+  const latest = useRef(glance);
+  latest.current = glance;
+  const reread = () => client.invalidateQueries({ queryKey: glanceKey(owner) });
+
   useFocusEffect(
     useCallback(() => {
-      if (!owner || !timezone) return;
-      void refetch();
+      if (!owner) return;
+      void latest.current.refetch();
       const listener = AppState.addEventListener("change", (status) => {
-        if (status === "active") void refetch();
+        if (status === "active") void latest.current.refetch();
       });
       return () => listener.remove();
-    }, [owner, timezone, refetch]),
+    }, [owner]),
   );
-  const failed = reads.some((query) => query.isError);
-  const feedback = useRef<"manual" | "error" | "success" | null>(null);
-  const feedbackId = `today-read-${owner}`;
-  const feedbackOwner = useRef(owner);
-  feedbackOwner.current = owner;
-  const feedbackGeneration = useRef(0);
-  const refresh = async () => {
-    if (feedback.current === "manual") return;
-    const generation = feedbackGeneration.current;
-    feedback.current = "manual";
-    toast.loading("Refreshing Today…", { id: feedbackId });
-    const results = await refetch();
-    if (feedbackOwner.current !== owner || feedbackGeneration.current !== generation) return;
-    if (results.some((result) => result.isError)) {
-      feedback.current = "error";
-      toast.error("Some of Today couldn’t refresh. Try again when your connection is available.", {
-        id: feedbackId,
-        action: { label: "Retry", onClick: () => void refreshRef.current() },
-      });
-    } else {
-      feedback.current = "success";
-      toast.success("Today refreshed", { id: feedbackId });
+
+  // Pull to refresh: the native spinner shows progress; a failure throws so the page's refresh
+  // control raises its one Sonner error. No loading or success toast.
+  const pullFailure = useRef(0);
+  const pull = async () => {
+    const result = await latest.current.refetch();
+    if (result.isError) {
+      pullFailure.current = result.errorUpdatedAt;
+      throw result.error;
     }
   };
-  const refreshRef = useRef(refresh);
-  refreshRef.current = refresh;
+
+  // A background reread that fails while cached data is on screen keeps that data and raises one
+  // deduplicated, retryable Sonner error; recovery dismisses it silently.
+  const feedbackId = `today-glance-${owner}`;
+  const shown = useRef(false);
+  const failed = glance.isError && !!glance.data && glance.errorUpdatedAt !== pullFailure.current;
   useEffect(() => {
-    if (feedback.current === "manual") return;
-    if (failed && feedback.current !== "error") {
-      feedback.current = "error";
-      toast.error("Some of Today couldn’t refresh.", {
+    if (failed && !shown.current) {
+      shown.current = true;
+      toast.error("Today couldn’t refresh.", {
         id: feedbackId,
-        action: { label: "Retry", onClick: () => void refreshRef.current() },
+        description: "Showing what was last checked.",
+        action: { label: "Retry", onClick: () => void latest.current.refetch() },
       });
-    } else if (!failed && feedback.current === "error") {
-      feedback.current = null;
+    } else if (!failed && shown.current) {
+      shown.current = false;
       toast.dismiss(feedbackId);
     }
   }, [failed, feedbackId]);
-  useEffect(
-    () => () => {
-      feedbackGeneration.current++;
-      feedback.current = null;
-      toast.dismiss(feedbackId);
-    },
-    [feedbackId],
-  );
+  useEffect(() => () => void toast.dismiss(feedbackId), [feedbackId]);
+
   /**
-   * Resolves an attention item's conversation for the reader. Only the body-free summary is
-   * kept; the reader loads message text itself and discards it when it closes.
+   * Asks the owning workspace to sync where the client can, and says whether a source needs the
+   * person to reconnect it. A sync that fails to start still rereads the glance.
    */
-  const readMailThread = async (id: string): Promise<MailThreadSummary | null> => {
-    const openId = `today-mail-open-${owner}`;
-    toast.loading("Opening conversation…", { id: openId });
+  async function syncWorkspace(workspace: TodayGlanceWorkspace) {
     try {
-      const thread = mailThreadSummarySchema.parse(await api.getMailThread(id));
-      toast.dismiss(openId);
-      // A conversation that arrives after the account changed belongs to nobody on screen.
-      return feedbackOwner.current === owner ? thread : null;
-    } catch (error) {
-      if (feedbackOwner.current !== owner) toast.dismiss(openId);
-      else if (error instanceof ApiClientError && error.status === 404)
-        toast.error("This conversation is no longer available.", { id: openId });
-      else
-        toast.error("Couldn’t open this conversation. Check your connection and try again.", {
-          id: openId,
-        });
-      return null;
+      if (workspace === "mail" || workspace === "calendar") {
+        const accounts = (await api.listConnectors()).filter((account) =>
+          workspace === "mail" ? account.mailEnabled : account.calendarEnabled,
+        );
+        const reconnect = accounts.filter((account) => account.health.state === "reconnect");
+        await Promise.allSettled(
+          accounts
+            .filter((account) => !reconnect.includes(account))
+            .map((account) => api.syncConnector(account.id)),
+        );
+        return { reconnect: reconnect.length > 0 };
+      }
+      if (workspace === "finances") {
+        const { accounts } = await api.listFinanceAccounts();
+        const links = new Map<string, string>();
+        for (const account of accounts)
+          if (account.provider === "plaid" && account.status === "connected")
+            links.set(account.providerConnectionId ?? account.id, account.id);
+        await Promise.allSettled([...links.values()].map((id) => api.syncFinanceAccount(id)));
+        return { reconnect: accounts.some((account) => account.status === "needs_reauth") };
+      }
+    } catch {
+      // The reread below reports the source honestly either way.
+    }
+    return { reconnect: false };
+  }
+
+  /** Workspaces with a retry in flight; a double tap starts one sync and one toast, not two. */
+  const retrying = useRef(new Set<TodayGlanceWorkspace>());
+
+  /** "Couldn't check · Retry" is an explicit command, so it keeps the normal Sonner lifecycle. */
+  const retrySource = async (workspace: TodayGlanceWorkspace) => {
+    if (retrying.current.has(workspace)) return;
+    retrying.current.add(workspace);
+    try {
+      await runRetrySource(workspace);
+    } finally {
+      retrying.current.delete(workspace);
     }
   };
+
+  async function runRetrySource(workspace: TodayGlanceWorkspace) {
+    const started = owner;
+    const name = workspaceName[workspace];
+    const id = toast.loading(`Checking ${name}…`);
+    const { reconnect } = await syncWorkspace(workspace);
+    const result = await latest.current.refetch();
+    if (scope.current !== started) return void toast.dismiss(id);
+    const source = result.data?.sources.find((entry) => entry.workspace === workspace);
+    if (result.isError)
+      toast.error(`Couldn’t check ${name}`, { id, description: errorMessage(result.error) });
+    else if (!source || source.coverage === "covered") toast.success(`${name} checked`, { id });
+    else if (source.coverage === "stale")
+      toast.info(`${name} is still syncing`, {
+        id,
+        description: stillSyncingLine(source, result.data?.timeZone ?? "UTC"),
+      });
+    else if (reconnect || source.coverage === "not_connected" || source.coverage === "no_access")
+      toast.error(`${name} needs to be reconnected`, {
+        id,
+        description: "Open Settings to reconnect it.",
+        action: { label: "Settings", onClick: () => router.push(setupRoute[workspace]) },
+      });
+    else
+      toast.error(`${name} still couldn’t be checked`, {
+        id,
+        description: "nohmi will keep trying. You can retry later.",
+      });
+  }
+
+  /** The initial-load "Try again" is an explicit refresh: one toast from loading to outcome. */
+  const retryLoad = async () => {
+    const started = owner;
+    const id = toast.loading("Checking your day…");
+    const result = await latest.current.refetch();
+    if (scope.current !== started) return void toast.dismiss(id);
+    if (result.isError)
+      toast.error("Today still couldn’t load", { id, description: errorMessage(result.error) });
+    else toast.success("Today is up to date", { id });
+  };
+
+  const taskCompletion = useTaskCompletion({ origin: { view: "today" } });
+  const taskAction = useTaskAction();
+  const [reading, setReading] = useState(false);
+  const [reopening, setReopening] = useState(false);
+  const pending = taskCompletion.pending || taskAction.pending || reading || reopening;
+
+  /** Reads the record's current revision; the glance carries ids, not revisions. */
+  async function readTask(recordId: string, failure: string): Promise<Task | null> {
+    setReading(true);
+    try {
+      return await api.getTask(recordId);
+    } catch (error) {
+      toast.error(failure, { description: errorMessage(error) });
+      return null;
+    } finally {
+      setReading(false);
+    }
+  }
+
+  /** Writes a reminder's completion with a ten-second Undo to the confirmed opposite state. */
+  const setReminder = (recordId: string, completed: boolean) =>
+    taskAction.run<Reminder>(
+      completed ? "Completing reminder…" : "Reopening reminder…",
+      async () => {
+        const current = await api.getReminder(recordId);
+        return api.completeReminder(recordId, completed, current.updatedAt);
+      },
+      () => void reread(),
+      undefined,
+      () => ({ message: completed ? "Reminder completed" : "Reminder reopened" }),
+      async (reminder) => {
+        await api.completeReminder(recordId, !completed, reminder.updatedAt);
+        await reread();
+      },
+    );
+
+  /** Completes a task or reminder in place; tasks use the shared Tasks completion contract. */
+  async function complete(target: { kind: string; recordId: string }) {
+    if (pending) return;
+    if (target.kind === "reminder") {
+      await setReminder(target.recordId, true);
+      return;
+    }
+    if (target.kind !== "task") return;
+    const task = await readTask(target.recordId, "Couldn’t complete this task");
+    if (task) await taskCompletion.complete(task);
+  }
+
+  /**
+   * Tasks daily-checklist seam. The real Tasks daily checklist decides which items appear (the
+   * glance's `checklist`); Today only reflects them and writes through Tasks. Checking uses the
+   * same completion path as "needs you"; unchecking reopens the record, each with Undo.
+   */
+  async function toggleChecklist(item: TodayGlanceChecklistItem) {
+    if (pending) return;
+    if (!item.done) return complete(item);
+    if (item.kind === "reminder") {
+      await setReminder(item.recordId, false);
+      return;
+    }
+    const task = await readTask(item.recordId, "Couldn’t reopen this task");
+    if (!task) return;
+    await reopen(task);
+  }
+
+  /**
+   * Reopens a checked task with one Sonner toast. Its Undo completes the reopened revision
+   * through the shared Tasks completion contract, which owns that toast and its own Undo.
+   */
+  async function reopen(task: Task) {
+    const started = owner;
+    setReopening(true);
+    const id = toast.loading("Reopening task…");
+    try {
+      const reopened = await api.reopenTask(task.id, { expectedRevision: task.revision });
+      refreshDueAlerts();
+      if (scope.current !== started) return void toast.dismiss(id);
+      let used = false;
+      toast.success("Task reopened", {
+        id,
+        duration: 10_000,
+        action: {
+          label: "Undo",
+          onClick: () => {
+            if (used) return;
+            used = true;
+            void taskCompletion.complete(reopened);
+          },
+        },
+      });
+    } catch (error) {
+      if (scope.current !== started) return void toast.dismiss(id);
+      toast.error("Couldn’t reopen this task", { id, description: errorMessage(error) });
+    } finally {
+      setReopening(false);
+      if (scope.current === started) await Promise.all([reread(), refreshTaskReads(client)]);
+    }
+  }
+
+  /** Agent-only decision stack: one yes/no answer through the schedule-proposal API. */
+  const [deciding, setDeciding] = useState(false);
+  async function decide(item: TodayGlanceItem, side: "accept" | "decline") {
+    if (deciding || (item.workspace !== "tasks" && item.workspace !== "calendar")) return;
+    const started = owner;
+    setDeciding(true);
+    const id = toast.loading("Saving decision…");
+    try {
+      const outcome = await applyScheduleDecision(
+        api,
+        { workspace: item.workspace, id: item.recordId },
+        side,
+      );
+      if (scope.current !== started) return void toast.dismiss(id);
+      if (outcome === "applied")
+        toast.success(side === "accept" ? "Schedule updated" : "Proposal declined", { id });
+      else if (outcome === "stale")
+        toast.info("The decision changed. Check the latest proposal.", { id });
+      else toast.error("Couldn’t confirm this decision. You can retry.", { id });
+      // The answer changes the decision queue, the proposal's record and its calendar.
+      await Promise.all([
+        reread(),
+        client.invalidateQueries({ queryKey: ["decisions", started] }),
+        client.invalidateQueries({ queryKey: ["calendar", started] }),
+        client.invalidateQueries({ queryKey: ["tasks"] }),
+      ]);
+    } finally {
+      setDeciding(false);
+    }
+  }
+
   return {
     owner,
-    timezone,
-    now,
-    range,
-    start,
-    tasks,
-    overdue,
-    nextTasks,
-    reviews,
-    budgets,
-    upcoming,
-    activity,
-    events,
-    calendars,
-    mail,
-    mailAccounts,
-    readMailThread,
-    failed,
-    loading: reads.some((query) => query.isPending),
-    refreshing: reads.some((query) => query.isFetching),
-    updatedAt: Math.min(...reads.map((query) => query.dataUpdatedAt)),
-    refresh,
+    glance: glance.data as TodayGlance | undefined,
+    loading: glance.isPending && !!owner,
+    loadFailed: glance.isError && !glance.data,
+    retryLoad,
+    pull,
+    retrySource,
+    complete,
+    toggleChecklist,
+    pending,
+    decide,
+    deciding,
   };
 }

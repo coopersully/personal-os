@@ -255,7 +255,27 @@ external state that cannot be fingerprinted needs fresh test execution even if p
 Record discovery, pass/skip counts and actual environment; required skipped or undiscovered tests
 are evidence gaps. Do not implement these capabilities by writing optimistic planner receipts.
 
-The [acceleration plan](../superpowers/plans/2026-08-26-ci-hardening-and-acceleration.md#current-follow-up-plan-october-23-2026)
+The [acceleration plan](../implementation/plans/2026-08-26-ci-hardening-and-acceleration.md#current-follow-up-plan-october-23-2026)
 records staged owners, measured evidence and acceptance. The canonical delivery contract now permits
 only its Git-verified prose exception; other candidates retain full verification. Path-only planning,
 optimistic receipts and future cache proposals cannot narrow final acceptance.
+
+## Workspace builds and typechecks
+
+Use `pnpm typecheck` for the root integration and E2E TypeScript projects followed by all workspace
+typechecks. Use `pnpm build` for the API, MCP, web and mobile builds. Desktop packaging runs through
+its release commands. For focused iteration, run e.g.
+`pnpm exec turbo run typecheck --filter=@personal-os/web`. Append `--dry=json` to inspect inputs,
+dependencies and hashes.
+
+The [task configuration](../../turbo.json) propagates source changes through workspace dependencies,
+including packages consumed directly as TypeScript. The root test harness also depends on the
+API client, database and domain packages. Changes to these root dependencies can invalidate even
+unrelated package tasks. API and MCP builds cache their `dist/`
+artifacts. Browser and Expo builds always execute because they generate public assets and consume
+host environment settings. Web builds before mobile, whose export reads web assets. The desktop
+typecheck probes the installed Tauri toolchain and always executes. Coverage, Playwright and the
+worktree verification lifecycle keep their existing entry points.
+
+See the Turborepo guides to [task dependencies](https://turborepo.dev/docs/crafting-your-repository/configuring-tasks)
+and [cache inputs and outputs](https://turborepo.dev/docs/crafting-your-repository/caching).

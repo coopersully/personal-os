@@ -3,7 +3,13 @@ import {
   type RitualDefinition,
   type RitualState,
   type RitualStep,
+  type RitualStepSource,
+  type RitualStepType,
   ritualDefinitionInputSchema,
+  ritualSourceLabels,
+  ritualStepSources,
+  ritualStepSuggestion,
+  ritualStepType,
 } from "@personal-os/domain";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Reorder, useDragControls } from "motion/react";
@@ -44,11 +50,7 @@ import { Textarea } from "../../components/ui/textarea.js";
 import { classifyMutationError } from "../../lib/feedback.js";
 import { useSettingsError } from "../../lib/settings-feedback.js";
 import { isDesktop } from "../desktop/bridge.js";
-import {
-  enableRitualPresentation,
-  ritualDeviceId,
-  showRitualPreview,
-} from "../desktop/ritual-bridge.js";
+import { ritualDeviceId, showRitualPreview } from "../desktop/ritual-bridge.js";
 import { ProfileRow, ProfileSection } from "../settings/profile-rows.js";
 import { SettingsBento, SettingsSection } from "../settings/settings-layout.js";
 import { settingsPath } from "../settings/settings-routes.js";
@@ -67,6 +69,21 @@ const responseTypes: { value: RitualStep["kind"]; label: string }[] = [
   { value: "number", label: "Number entry" },
   { value: "multiple_choice", label: "Multiple choice" },
 ];
+const stepTypes: { value: RitualStepType; label: string }[] = [
+  { value: "ask", label: "Ask: a question you answer" },
+  { value: "show", label: "Show: a live view, nothing to fill in" },
+  { value: "decide", label: "Decide: what waits on you, then Done" },
+];
+const stepTypeNames: Record<RitualStepType, string> = {
+  ask: "Ask",
+  show: "Show",
+  decide: "Decide",
+};
+/** The change that turns a step into another type, keeping its prompt and days. */
+function stepTypeChange(type: RitualStepType): Partial<RitualStep> {
+  if (type === "ask") return { type: undefined, source: undefined };
+  return { type, source: ritualStepSources[type][0], kind: "checkbox", options: undefined };
+}
 export function RitualSettings({
   timeZone,
   view = "morning",
@@ -74,7 +91,7 @@ export function RitualSettings({
 }: {
   timeZone: string;
   content?: "all" | "checklist";
-  view?: "overview" | "morning" | "night" | "history";
+  view?: "overview" | "morning" | "evening" | "history";
 }) {
   const query = useQuery({ queryKey: ["rituals"], queryFn: api.listRituals });
   // History owns its own collection query; a definitions failure must not block it.
@@ -97,12 +114,12 @@ export function RitualSettings({
       />
       {view === "overview" ? (
         <>
-          {(["morning", "night"] as const).map((kind) => (
+          {(["morning", "evening"] as const).map((kind) => (
             <RitualForm
               key={kind}
               kind={kind}
               content="schedule"
-              definition={query.data.rituals.find((d) => d.kind === kind)}
+              definition={query.data.rituals.find((d) => d.template === kind)}
               timeZone={timeZone}
             />
           ))}
@@ -121,12 +138,12 @@ export function RitualSettings({
             <RitualDataAction />
           </div>
         </>
-      ) : view === "morning" || view === "night" ? (
+      ) : view === "morning" || view === "evening" ? (
         <RitualForm
           key={view}
           kind={view}
           content={content}
-          definition={query.data.rituals.find((d) => d.kind === view)}
+          definition={query.data.rituals.find((d) => d.template === view)}
           timeZone={timeZone}
         />
       ) : null}
@@ -134,19 +151,24 @@ export function RitualSettings({
   );
 }
 function initialDraft(
-  kind: "morning" | "night",
+  kind: "morning" | "evening",
   definition: RitualDefinition | undefined,
   timeZone: string,
 ) {
+  const time = definition?.time ?? (kind === "morning" ? "06:00" : "21:00");
   return {
-    kind,
+    owner: definition?.owner ?? ("today" as const),
+    template: kind,
     title:
-      definition?.title === "Good night"
-        ? "Good evening"
-        : (definition?.title ?? `Good ${kind === "morning" ? "morning" : "evening"}`),
+      definition?.title === "Good night" ? "Good evening" : (definition?.title ?? `Good ${kind}`),
     enabled: definition?.enabled ?? false,
-    reminderTime: defaultRitualReminderTime(definition ?? { kind }),
-    time: definition?.time ?? (kind === "morning" ? "06:00" : "21:00"),
+    trigger: definition?.trigger ?? ("schedule" as const),
+    eventKind: definition?.eventKind ?? null,
+    windowEnds: definition?.windowEnds ?? ("next_ritual" as const),
+    notify: definition?.notify ?? true,
+    liveActivity: definition?.liveActivity ?? true,
+    reminderTime: defaultRitualReminderTime(definition ?? { template: kind, time }),
+    time,
     timeZone,
     steps: definition?.steps ?? [
       { id: crypto.randomUUID(), label: "Brush your teeth", kind: "checkbox" as const },
@@ -160,7 +182,7 @@ function RitualForm({
   definition,
   timeZone,
 }: {
-  kind: "morning" | "night";
+  kind: "morning" | "evening";
   content: "all" | "schedule" | "checklist";
   definition?: RitualDefinition | undefined;
   timeZone: string;
@@ -169,6 +191,8 @@ function RitualForm({
   const label = kind === "morning" ? "Morning" : "Evening";
   const [draft, setDraft] = useState(() => initialDraft(kind, definition, timeZone));
   const revision = useRef(definition?.revision ?? 0);
+  // A new ritual gets its ID here, so retried creates stay one ritual.
+  const ritualId = useRef(definition?.id ?? crypto.randomUUID());
   const saved = useRef(JSON.stringify(draft));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -184,11 +208,13 @@ function RitualForm({
     if (previousDefinitionId.current && !definition) {
       const reset = initialDraft(kind, undefined, timeZone);
       revision.current = 0;
+      ritualId.current = crypto.randomUUID();
       saved.current = JSON.stringify(reset);
       setDraft(reset);
       setError("");
       setPreview(null);
     }
+    if (definition) ritualId.current = definition.id;
     if (!busy && definition && definition.revision > revision.current) {
       const remote = initialDraft(kind, definition, timeZone);
       const base = JSON.parse(saved.current) as typeof draft;
@@ -243,12 +269,12 @@ function RitualForm({
       void api
         // A successful retry can refresh only the revision, leaving serialized
         // fields unchanged. Read its current value when the debounce dispatches.
-        .saveRitual({ ...value.data, expectedRevision: revision.current })
+        .saveRitual(ritualId.current, { ...value.data, expectedRevision: revision.current })
         .then((result) => {
           revision.current = result.revision;
           saved.current = serialized;
           cache.setQueryData<{ rituals: RitualDefinition[] }>(["rituals"], (old) => ({
-            rituals: [...(old?.rituals ?? []).filter((item) => item.kind !== kind), result],
+            rituals: [...(old?.rituals ?? []).filter((item) => item.id !== result.id), result],
           }));
           void cache.invalidateQueries({ queryKey: ["rituals"] });
         })
@@ -277,7 +303,7 @@ function RitualForm({
         .finally(() => setBusy(false));
     }, 500);
     return () => clearTimeout(timer);
-  }, [serialized, dirty, busy, error, cache, kind]);
+  }, [serialized, dirty, busy, error, cache]);
   async function retrySaving() {
     setBusy(true);
     try {
@@ -306,7 +332,7 @@ function RitualForm({
   }
   const previewDefinition: RitualDefinition = {
     ...draft,
-    id: definition?.id ?? `preview-${kind}`,
+    id: ritualId.current,
     revision: revision.current || 1,
     enabledAt: definition?.enabledAt ?? new Date().toISOString(),
   };
@@ -323,21 +349,6 @@ function RitualForm({
       );
     } finally {
       setOpening(false);
-    }
-  }
-  async function automatic(enabled: boolean) {
-    setActionError("");
-    try {
-      await enableRitualPresentation(enabled);
-      await cache.invalidateQueries({ queryKey: ["ritual-local"] });
-      toast.success(enabled ? "Automatic rituals enabled" : "Automatic rituals paused");
-    } catch (e) {
-      setActionError(
-        classifyMutationError(e, {
-          action: enabled ? "enable automatic rituals" : "pause automatic rituals",
-          safeToRetry: true,
-        }).message,
-      );
     }
   }
   return (
@@ -361,8 +372,8 @@ function RitualForm({
             }
             description={
               kind === "morning"
-                ? "Start your day with intention. At your chosen time, the ritual covers your screen and guides you through your steps before you continue. You can snooze or skip when needed."
-                : "Wind down and prepare for tomorrow. At your chosen time, the ritual covers your screen for a moment of reflection and your evening steps. You can snooze or skip when needed."
+                ? "Start your day with intention. From your chosen time, a ritual card waits at the top of Today and opens into your steps when you are ready. You can skip it with one tap."
+                : "Wind down and prepare for tomorrow. From your chosen time, a ritual card waits at the top of Today and opens into your evening steps when you are ready. You can skip it with one tap."
             }
           >
             <FieldGroup>
@@ -417,7 +428,7 @@ function RitualForm({
             ) : null}
           </SettingsSection>
           <div className="flex justify-end gap-2">
-            <RitualDataAction kind={kind} disabled={busy || dirty || opening} />
+            <RitualDataAction ritual={definition} disabled={busy || dirty || opening} />
           </div>
           <div className="flex flex-col items-start gap-3 empty:hidden">
             {isDesktop() ? (
@@ -441,14 +452,6 @@ function RitualForm({
                       Save routine changes before leaving this page.
                     </p>
                   ) : null}
-                </div>
-                <div className="flex flex-wrap gap-2">
-                  <Button variant="outline" onClick={() => void automatic(true)}>
-                    Enable
-                  </Button>
-                  <Button variant="ghost" onClick={() => void automatic(false)}>
-                    Pause
-                  </Button>
                 </div>
               </>
             ) : null}
@@ -482,6 +485,11 @@ function RitualForm({
           }
         >
           <div className="flex flex-col gap-5">
+            {ritualStepSuggestion(draft.steps.length) ? (
+              <p className="text-xs text-muted-foreground">
+                {ritualStepSuggestion(draft.steps.length)}
+              </p>
+            ) : null}
             <Reorder.Group
               as="div"
               axis="y"
@@ -509,28 +517,67 @@ function RitualForm({
                         />
                       </Field>
                       <Field>
-                        <FieldLabel htmlFor={`${kind}-${step.id}-type`}>Response type</FieldLabel>
+                        <FieldLabel htmlFor={`${kind}-${step.id}-step-type`}>Step</FieldLabel>
                         <NativeSelect
-                          id={`${kind}-${step.id}-type`}
-                          value={step.kind}
-                          onChange={(e) => {
-                            const nextKind = e.target.value as RitualStep["kind"];
-                            update(step.id, {
-                              kind: nextKind,
-                              options:
-                                nextKind === "multiple_choice"
-                                  ? (step.options ?? ["Yes", "No"])
-                                  : undefined,
-                            });
-                          }}
+                          id={`${kind}-${step.id}-step-type`}
+                          value={ritualStepType(step)}
+                          onChange={(e) =>
+                            update(step.id, stepTypeChange(e.target.value as RitualStepType))
+                          }
                         >
-                          {responseTypes.map((type) => (
+                          {stepTypes.map((type) => (
                             <NativeSelectOption key={type.value} value={type.value}>
                               {type.label}
                             </NativeSelectOption>
                           ))}
                         </NativeSelect>
                       </Field>
+                      {ritualStepType(step) !== "ask" ? (
+                        <Field>
+                          <FieldLabel htmlFor={`${kind}-${step.id}-source`}>
+                            {ritualStepType(step) === "show" ? "Shows" : "Decides on"}
+                          </FieldLabel>
+                          <NativeSelect
+                            id={`${kind}-${step.id}-source`}
+                            value={step.source ?? ""}
+                            onChange={(e) =>
+                              update(step.id, { source: e.target.value as RitualStepSource })
+                            }
+                          >
+                            {ritualStepSources[ritualStepType(step) as "show" | "decide"].map(
+                              (source) => (
+                                <NativeSelectOption key={source} value={source}>
+                                  {ritualSourceLabels[source]}
+                                </NativeSelectOption>
+                              ),
+                            )}
+                          </NativeSelect>
+                        </Field>
+                      ) : (
+                        <Field>
+                          <FieldLabel htmlFor={`${kind}-${step.id}-type`}>Response type</FieldLabel>
+                          <NativeSelect
+                            id={`${kind}-${step.id}-type`}
+                            value={step.kind}
+                            onChange={(e) => {
+                              const nextKind = e.target.value as RitualStep["kind"];
+                              update(step.id, {
+                                kind: nextKind,
+                                options:
+                                  nextKind === "multiple_choice"
+                                    ? (step.options ?? ["Yes", "No"])
+                                    : undefined,
+                              });
+                            }}
+                          >
+                            {responseTypes.map((type) => (
+                              <NativeSelectOption key={type.value} value={type.value}>
+                                {type.label}
+                              </NativeSelectOption>
+                            ))}
+                          </NativeSelect>
+                        </Field>
+                      )}
                       <Field>
                         <FieldLabel htmlFor={`${kind}-${step.id}-requirement`}>Required</FieldLabel>
                         <Switch
@@ -627,7 +674,7 @@ function SortableStep({
                 {step.label || `New step ${index + 1}`}
               </span>
               <span className="block truncate text-xs font-normal text-muted-foreground">
-                {`${responseTypes.find((type) => type.value === step.kind)?.label ?? step.kind} · ${step.optional ? "Optional" : "Required"} · ${!step.days || step.days.length === 7 ? "Every day" : step.days.map((day) => dayNames[day]?.slice(0, 3)).join(", ")}`}
+                {`${ritualStepType(step) === "ask" ? (responseTypes.find((type) => type.value === step.kind)?.label ?? step.kind) : `${stepTypeNames[ritualStepType(step)]} · ${step.source ? ritualSourceLabels[step.source] : ""}`} · ${step.optional ? "Optional" : "Required"} · ${!step.days || step.days.length === 7 ? "Every day" : step.days.map((day) => dayNames[day]?.slice(0, 3)).join(", ")}`}
               </span>
             </span>
             <ChevronRightIcon

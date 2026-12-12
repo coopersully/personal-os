@@ -170,6 +170,7 @@ export const financeSetupVerdictSchema = z.discriminatedUnion("state", [
       "missing_source",
       "unconfirmed_schedule",
       "incomplete_history",
+      "balance_review",
     ]),
   }),
 ]);

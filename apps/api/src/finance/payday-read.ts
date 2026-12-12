@@ -24,7 +24,7 @@ import {
   projectFinanceLeftToSpend,
   selectedBudgetPayday,
 } from "@personal-os/domain";
-import { and, desc, eq, inArray, lte } from "drizzle-orm";
+import { and, eq, inArray, lte, sql } from "drizzle-orm";
 import { AppError } from "../errors.js";
 import { forecastCashflow } from "../finance-cashflow.js";
 import { financeProviderDuplicateGroups } from "./account-duplicate-service.js";
@@ -237,6 +237,7 @@ export async function qualifyPayday(
   const billEvents: { key: string; name: string; date: string; amountCents: number }[] = [];
   const income: { date: string; amount: number; kind: "income" }[] = [];
   const matched = new Set<string>();
+  const adjustedBills = new Map<string, { amountCents: number; nextDate: string } | null>();
   for (const row of [...left.bills, ...pay]) {
     const isPay = "steady" in row;
     const gap = versionGaps.get(row.id);
@@ -266,6 +267,17 @@ export async function qualifyPayday(
       continue;
     }
     const occurrences = current.filter((event) => event.source.id === row.id);
+    if (!isPay && (occurrences.length || (row.nextDate && row.nextDate <= horizon))) {
+      const due = occurrences
+        .filter((event) => event.remainingExpectedCents)
+        .sort((a, b) => a.localDate.localeCompare(b.localDate))[0];
+      adjustedBills.set(
+        row.id,
+        due?.remainingExpectedCents
+          ? { amountCents: due.remainingExpectedCents, nextDate: due.localDate }
+          : null,
+      );
+    }
     for (const event of occurrences) {
       if (
         event.matchState === "invalidated" ||
@@ -298,6 +310,11 @@ export async function qualifyPayday(
     )
       return unavailable("unconfirmed_schedule");
   }
+  // A paid or partially matched occurrence must not reappear in the Glance as a full bill.
+  left.bills = left.bills.flatMap((bill) => {
+    const current = adjustedBills.get(bill.id);
+    return current === null ? [] : [{ ...bill, ...current }];
+  });
   const ids = spendingAccounts.map((account) => account.id);
   if (!ids.length) return unavailable("no_spending_account");
   const pending = await tx
@@ -312,7 +329,7 @@ export async function qualifyPayday(
       ),
     )
     .limit(1001);
-  if (pending.length > 1000) return unavailable("incomplete_history");
+  if (pending.length > 1000) return unavailable("balance_review");
   let pendingCents = 0;
   let reflectedCents = 0;
   if (pending.length || matched.size) {
@@ -338,17 +355,25 @@ export async function qualifyPayday(
       ...pending.map((row) => row.id),
       ...actualIds.filter((id): id is string => !!id),
     ];
-    if (needed.length !== pending.length + events.length) return unavailable("incomplete_history");
-    const bases = await tx
+    if (needed.length !== pending.length + events.length) return unavailable("balance_review");
+    if (matched.size !== events.length || needed.length > 5000)
+      return unavailable("balance_review");
+    const active = await tx
       .select()
       .from(financeCashBalanceBases)
-      .where(eq(financeCashBalanceBases.userId, userId))
-      .orderBy(desc(financeCashBalanceBases.basisRevision))
-      .limit(1001);
-    if (bases.length > 1000) return unavailable("incomplete_history");
-    const active = bases.filter(
-      (basis, i) => bases.findIndex((other) => other.accountId === basis.accountId) === i,
-    );
+      .where(
+        and(
+          eq(financeCashBalanceBases.userId, userId),
+          inArray(
+            financeCashBalanceBases.accountId,
+            accounts.map((row) => row.id),
+          ),
+          eq(
+            financeCashBalanceBases.basisRevision,
+            sql`(select max(b.basis_revision) from finance_cash_balance_bases b where b.user_id=${financeCashBalanceBases.userId} and b.account_id=${financeCashBalanceBases.accountId})`,
+          ),
+        ),
+      );
     const reflections = active.length
       ? await tx
           .select()
@@ -391,12 +416,17 @@ export async function qualifyPayday(
           r.reimbursementRelationshipRevision === row.reimbursementRelationshipRevision &&
           r.recordedAt <= at,
       );
-      if (!ref) return unavailable("incomplete_history");
+      if (!ref) return unavailable("balance_review");
       if (row.pending) {
-        if (row.direction !== "expense" || ref.reflection === "included") continue;
-        pendingCents += row.amount;
+        // A pending credit included by the bank is not yet spendable. An
+        // excluded debit has to be reserved. Apply the account's own share.
+        if ((row.direction === "expense") !== (ref.reflection === "included")) {
+          const owned = financeOwnedBalanceCents(row.amount, account.ownershipShareBps);
+          if (owned === null) return unavailable("missing_source");
+          pendingCents += owned;
+        }
       } else {
-        if (ref.reflection !== "included") return unavailable("incomplete_history");
+        if (ref.reflection !== "included") return unavailable("balance_review");
         if (row.direction === "expense")
           reflectedCents += events.reduce(
             (sum, e, i) => sum + (actualIds[i] === id ? e.amountCents : 0),

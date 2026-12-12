@@ -748,17 +748,15 @@ export function createFinanceSetupDraftService({ db, now }: { db: Database; now:
                 "invalid_request",
                 "Enter both monthly paydays, including the upcoming date.",
               );
+            const payCalendarDays =
+              correctedDays ??
+              (decision.nextDate &&
+              decision.nextDate !== before.nextExpectedDate &&
+              before.cadence === "monthly"
+                ? [Number(decision.nextDate.slice(8))]
+                : before.payCalendarDays);
             const review = input.payReview
-              ? {
-                  setupPayReviewedAt: stamp,
-                  ...links.get(before.id),
-                  ...(correctedDays ? { payCalendarDays: correctedDays } : {}),
-                  ...(decision.nextDate &&
-                  decision.nextDate !== before.nextExpectedDate &&
-                  before.cadence === "monthly"
-                    ? { payCalendarDays: [Number(decision.nextDate.slice(8))] }
-                    : {}),
-                }
+              ? { setupPayReviewedAt: stamp, ...links.get(before.id), payCalendarDays }
               : {};
             const [after] = await tx
               .update(financeIncomeStreams)
@@ -767,9 +765,7 @@ export function createFinanceSetupDraftService({ db, now }: { db: Database; now:
                 ...review,
                 status: decision.keep ? "active" : "paused",
                 scheduleCarry: carrySchedule(before, {
-                  payCalendarDays:
-                    ("payCalendarDays" in review ? review.payCalendarDays : null) ??
-                    before.payCalendarDays,
+                  payCalendarDays: input.payReview ? payCalendarDays : before.payCalendarDays,
                   status: decision.keep ? "active" : "paused",
                   expectedAmount: decision.amountCents ?? before.expectedAmount,
                   nextExpectedDate: decision.nextDate ?? before.nextExpectedDate,

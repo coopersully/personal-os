@@ -476,6 +476,17 @@ describe.sequential("Finances glance", () => {
     expect(glance.leftToSpend?.amountCents).toBe(await safeToSpendCents(person.id));
   });
 
+  it("never relabels a foreign obligation with the currency of the checking account", async () => {
+    const { person, rentBill } = await ready();
+    await database.db
+      .update(financeRecurringObligations)
+      .set({ sourceCurrencyCode: "EUR" })
+      .where(eq(financeRecurringObligations.id, rentBill.id));
+    await expect(service().getFinanceGlance(person.id)).resolves.toMatchObject({
+      nextBill: null,
+      leftToSpend: null,
+    });
+  });
   it("counts three weekly charges including one on payday in the owner calendar", async () => {
     const { person, rentBill } = await ready(10000);
     clock = new Date("2026-12-08T01:00:00Z");

@@ -183,6 +183,13 @@
       "when": 1797054792032,
       "tag": "0193_finance_budget_line_identity",
       "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "7",
+      "when": 1797055341133,
+      "tag": "0194_finance_relationship_history",
+      "breakpoints": true
     }
   ]
 }

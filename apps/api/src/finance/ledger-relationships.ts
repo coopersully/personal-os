@@ -4,14 +4,16 @@ import {
   financeAccounts,
   financeEconomicEvents,
   financeEventTransactions,
+  financeMembershipHistory,
   financeReimbursementMatches,
   financeReimbursements,
+  financeRelationshipHistory,
   financeTransactionAllocations,
   financeTransactionRelationships,
   financeTransactions,
 } from "@personal-os/database";
 import { financeProvenanceSchema, type LinkFinanceTransactionsInput } from "@personal-os/domain";
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 import { AppError } from "../errors.js";
 import { lockReimbursementTopology } from "../finance-reimbursement-locks.js";
 import type { FinanceMutationContext, FinanceTransaction } from "./context.js";
@@ -52,6 +54,47 @@ export async function activeLinks(tx: Pick<Database, "select">, userId: string, 
         sql`not exists (select 1 from ${links} newer where newer.user_id=${links.userId} and newer.economic_event_id=${links.economicEventId} and (newer.created_at,newer.id)>(${links.createdAt},${links.id}))`,
       ),
     );
+}
+
+/** Keep every version and membership at its original ID. Release only the
+ * live uniqueness slots, under the same owner lock as matching and removal. */
+export async function retireLedgerEvents(
+  tx: Pick<Database, "update">,
+  userId: string,
+  eventIds: string[],
+  at: Date,
+  reason: "provider_removed" | "converted_split",
+) {
+  const disposition = { retiredAt: at, retirementReason: reason };
+  const history = await tx
+    .update(financeRelationshipHistory)
+    .set(disposition)
+    .where(
+      and(
+        eq(financeRelationshipHistory.userId, userId),
+        inArray(financeRelationshipHistory.economicEventId, eventIds),
+        isNull(financeRelationshipHistory.retiredAt),
+      ),
+    )
+    .returning({
+      id: financeRelationshipHistory.id,
+      economicEventId: financeRelationshipHistory.economicEventId,
+    });
+  const memberships = await tx
+    .update(financeMembershipHistory)
+    .set(disposition)
+    .where(
+      and(
+        eq(financeMembershipHistory.userId, userId),
+        inArray(financeMembershipHistory.economicEventId, eventIds),
+        isNull(financeMembershipHistory.retiredAt),
+      ),
+    )
+    .returning({
+      id: financeMembershipHistory.id,
+      economicEventId: financeMembershipHistory.economicEventId,
+    });
+  return { history, memberships };
 }
 
 /** Serialize absent links and receipt matches before reading either side. */

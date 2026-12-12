@@ -18,7 +18,7 @@ import { AppError } from "../errors.js";
 import { lockReimbursementTopology } from "../finance-reimbursement-locks.js";
 import type { FinanceTransaction } from "./context.js";
 import { prepareBreakdown } from "./ledger-allocations.js";
-import { activeLinks, linkLedgerTransactions } from "./ledger-relationships.js";
+import { activeLinks, linkLedgerTransactions, retireLedgerEvents } from "./ledger-relationships.js";
 import { normalizedMerchant } from "./merchant-identity.js";
 
 type Link = typeof financeTransactionRelationships.$inferSelect;
@@ -204,10 +204,10 @@ async function convertSplit(
     (await activeLinks(tx, userId, link.transactionIds)).length !== 1
   )
     return false;
-  // Preserve the historic link verbatim in the owner's repair audit and keep
+  // Preserve the original historic link in place and keep
   // every synthetic row addressable by its original FK. The live projection
   // omits archived parts, including those the old writer incorrectly posted.
-  await tx.delete(links).where(and(eq(links.userId, userId), eq(links.id, link.id)));
+  await retireLedgerEvents(tx, userId, [link.economicEventId], now, "converted_split");
   const archived = await tx
     .update(financeProviderEvidenceRows)
     .set({
@@ -438,7 +438,7 @@ export async function repairFinanceLedger(
               requestId: options.revision ?? "preview",
               entityType: "finance_transaction",
               entityId: original.id,
-              before: { relationship: link ?? null },
+              before: { relationshipId: link?.id ?? null },
               after: { effects },
             });
         }

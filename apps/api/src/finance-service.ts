@@ -207,6 +207,11 @@ import { confirmRule, nextRuleVersion, previewRule } from "./finance/rule-previe
 import { carrySchedule, observedPayAdvance } from "./finance/schedule-revision.js";
 import { createSetupService } from "./finance/setup-service.js";
 import {
+  financeSpendingLocalDate,
+  projectFinanceSpending,
+} from "./finance/spending-contributions.js";
+import { loadFinanceSpendingEvidence } from "./finance/spending-evidence.js";
+import {
   checkEditRevision,
   hasManualEntryReceipt,
   manualEntryReceipt,
@@ -219,7 +224,6 @@ import {
   stableFinanceActionInput,
 } from "./finance-action-identity.js";
 import {
-  type AllocationProjection,
   activeAllocationsByTransaction,
   excludedReimbursementCentsByAllocation,
   matchedReimbursementCentsByCredit,
@@ -622,28 +626,6 @@ export function budgetImpact(
   if (isCreditCardPaymentMovement(row, cardPaymentSettled)) return 0;
   if (row.direction === "expense") return row.amount;
   return isRefundOrReversal(row) ? -row.amount : 0;
-}
-function personalBudgetImpact(
-  row: typeof financeTransactions.$inferSelect,
-  activeAllocations: ReadonlyMap<string, AllocationProjection[]>,
-  includePending = false,
-  excludedReimbursementByAllocation: ReadonlyMap<string, number> = new Map(),
-  matchedReimbursementByCredit: ReadonlyMap<string, number> = new Map(),
-  cardPaymentSettled = false,
-) {
-  const grossImpact = budgetImpact(row, includePending, cardPaymentSettled);
-  if (grossImpact === 0) return 0;
-  const matchedCredit = matchedReimbursementByCredit.get(row.id) ?? 0;
-  const personalAmount =
-    row.direction === "income"
-      ? Math.max(0, personalAllocationCents(row.id, row.amount - matchedCredit, activeAllocations))
-      : personalAllocationCents(
-          row.id,
-          row.amount,
-          activeAllocations,
-          excludedReimbursementByAllocation,
-        );
-  return grossImpact < 0 ? -personalAmount : personalAmount;
 }
 export function financeCsvImportErrorMessage(error: unknown) {
   return error instanceof Error ? error.message : "The CSV could not be imported.";
@@ -9609,218 +9591,159 @@ export function createFinanceService({
       userId: string,
       period: FinanceBudgetPacePeriod,
     ): Promise<FinanceBudgetPace> {
-      const today = now().toISOString().slice(0, 10);
-      const { checkInDay } = await readFinanceRolloverSettings(db, userId);
-      const dates = budgetPaceDates(period, today, financeCheckInDayIndex(checkInDay));
-      const months = new Set(dates.map((date) => date.slice(0, 7)));
-      const startDate = `${[...months].toSorted()[0] ?? today.slice(0, 7)}-01`;
-      const settled = await settledCardPayments(userId, startDate, today);
-      const [budgets, transactions] = await Promise.all([
-        db.select().from(financeBudgets).where(eq(financeBudgets.userId, userId)),
-        db
-          .select()
-          .from(financeTransactions)
-          .where(
-            and(
-              eq(financeTransactions.userId, userId),
-              gte(financeTransactions.transactionDate, startDate),
-              lte(financeTransactions.transactionDate, today),
-            ),
-          ),
-      ]);
-      const allocationRows = transactions.length
-        ? await db
+      return db.transaction(
+        async (tx) => {
+          const asOf = now().toISOString();
+          const [owner] = await tx
+            .select({ timezone: users.planningTimezone })
+            .from(users)
+            .where(eq(users.id, userId));
+          if (!owner) throw new AppError("not_found", "The user was not found.");
+          const today = financeSpendingLocalDate(asOf, owner.timezone);
+          const { checkInDay } = await readFinanceRolloverSettings(tx, userId);
+          const dates = budgetPaceDates(period, today, financeCheckInDayIndex(checkInDay));
+          const months = new Set(dates.map((date) => date.slice(0, 7)));
+          const startDate = `${[...months].toSorted()[0] ?? today.slice(0, 7)}-01`;
+          const budgets = await tx
             .select()
-            .from(financeTransactionAllocations)
-            .where(
-              and(
-                eq(financeTransactionAllocations.userId, userId),
-                inArray(
-                  financeTransactionAllocations.transactionId,
-                  transactions.map((transaction) => transaction.id),
-                ),
-              ),
-            )
-        : [];
-      const activeAllocations = activeAllocationsByTransaction(allocationRows);
-      const reimbursement = await reimbursementProjection(
-        userId,
-        allocationRows.map((item) => item.id),
-        transactions.filter((item) => item.direction === "income").map((item) => item.id),
-      );
-      const budgetByMonth = new Map<string, number>();
-      for (const item of budgets) {
-        if (!months.has(item.month)) continue;
-        budgetByMonth.set(item.month, (budgetByMonth.get(item.month) ?? 0) + item.limit);
-      }
-      const spendingByDate = new Map<string, number>();
-      for (const item of transactions) {
-        const impact = personalBudgetImpact(
-          item,
-          activeAllocations,
-          false,
-          reimbursement.excludedByAllocation,
-          reimbursement.matchedByCredit,
-          settled.has(item.id),
-        );
-        if (impact === 0) continue;
-        spendingByDate.set(
-          item.transactionDate,
-          (spendingByDate.get(item.transactionDate) ?? 0) + impact,
-        );
-      }
-      const visibleDates = new Set(dates);
-      const cumulativeSpendingByMonth = new Map<string, number>();
-      const cellsByDate = new Map<string, FinanceBudgetPace["cells"][number]>();
-      for (let date = startDate; date <= today; date = dateAfter(date, 1)) {
-        const month = date.slice(0, 7);
-        const budget = budgetByMonth.get(month) ?? 0;
-        const spent = (cumulativeSpendingByMonth.get(month) ?? 0) + (spendingByDate.get(date) ?? 0);
-        cumulativeSpendingByMonth.set(month, spent);
-        if (!visibleDates.has(date)) continue;
-        const dayOfMonth = Number(date.slice(-2));
-        const planned = Math.round((budget * dayOfMonth) / daysInCalendarMonth(month));
-        const variance = spent - planned;
-        const tolerance = Math.max(100, Math.round(planned * 0.05));
-        cellsByDate.set(date, {
-          date,
-          planned: planned / 100,
-          spent: Math.max(0, spent) / 100,
-          status:
-            budget === 0 || !spendingByDate.has(date)
-              ? ("blank" as const)
-              : variance > tolerance
-                ? ("behind" as const)
-                : variance < -tolerance
-                  ? ("ahead" as const)
-                  : ("neutral" as const),
-        });
-      }
-      return {
-        asOf: today,
-        cells: dates.map(
-          (date) =>
-            cellsByDate.get(date) ?? {
+            .from(financeBudgets)
+            .where(eq(financeBudgets.userId, userId));
+          const scope = {
+            from: startDate,
+            through: today,
+            timezone: owner.timezone,
+            accountIds: null,
+            categoryIds: null,
+            basis: "personal_cost" as const,
+            includePending: false,
+            subtractRefunds: true,
+          };
+          const evidence = await loadFinanceSpendingEvidence(tx, userId, asOf, scope);
+          const projection = projectFinanceSpending(evidence, scope);
+          const budgetByMonth = new Map<string, number>();
+          for (const item of budgets) {
+            if (!months.has(item.month)) continue;
+            budgetByMonth.set(item.month, (budgetByMonth.get(item.month) ?? 0) + item.limit);
+          }
+          const spendingByDate = new Map<string, number>();
+          for (const item of projection.contributions) {
+            spendingByDate.set(item.date, (spendingByDate.get(item.date) ?? 0) + item.netCents);
+          }
+          const visibleDates = new Set(dates);
+          const cumulativeSpendingByMonth = new Map<string, number>();
+          const cellsByDate = new Map<string, FinanceBudgetPace["cells"][number]>();
+          for (let date = startDate; date <= today; date = dateAfter(date, 1)) {
+            const month = date.slice(0, 7);
+            const budget = budgetByMonth.get(month) ?? 0;
+            const spent =
+              (cumulativeSpendingByMonth.get(month) ?? 0) + (spendingByDate.get(date) ?? 0);
+            cumulativeSpendingByMonth.set(month, spent);
+            if (!visibleDates.has(date)) continue;
+            const dayOfMonth = Number(date.slice(-2));
+            const planned = Math.round((budget * dayOfMonth) / daysInCalendarMonth(month));
+            const variance = spent - planned;
+            const tolerance = Math.max(100, Math.round(planned * 0.05));
+            cellsByDate.set(date, {
               date,
-              planned: 0,
-              spent: 0,
-              status: "blank" as const,
-            },
-        ),
-        period,
-      };
+              planned: planned / 100,
+              spent: Math.max(0, spent) / 100,
+              status:
+                budget === 0 || !spendingByDate.has(date)
+                  ? ("blank" as const)
+                  : variance > tolerance
+                    ? ("behind" as const)
+                    : variance < -tolerance
+                      ? ("ahead" as const)
+                      : ("neutral" as const),
+            });
+          }
+          return {
+            asOf: today,
+            cells: dates.map(
+              (date) =>
+                cellsByDate.get(date) ?? {
+                  date,
+                  planned: 0,
+                  spent: 0,
+                  status: "blank" as const,
+                },
+            ),
+            period,
+            coverage: projection.coverage,
+            qualifications: projection.qualifications,
+          };
+        },
+        { isolationLevel: "repeatable read", accessMode: "read only" },
+      );
     },
     async listOverview(
       userId: string,
       requestedMonth?: string,
       accountIds?: string[],
     ): Promise<FinanceOverview> {
-      const month = requestedMonth ?? now().toISOString().slice(0, 7);
-      const settled = await settledCardPayments(userId, `${month}-01`, `${nextMonth(month)}-01`);
-      const [accounts, budgets, transactions, monthlyTransactions] = await Promise.all([
-        db
-          .select()
-          .from(financeAccounts)
-          .where(eq(financeAccounts.userId, userId))
-          .orderBy(desc(financeAccounts.createdAt)),
-        db
-          .select()
-          .from(financeBudgets)
-          .where(and(eq(financeBudgets.userId, userId), eq(financeBudgets.month, month)))
-          .orderBy(financeBudgets.category),
-        db
-          .select()
-          .from(financeTransactions)
-          .where(
-            and(
-              eq(financeTransactions.userId, userId),
-              gte(financeTransactions.transactionDate, `${month}-01`),
-              lt(financeTransactions.transactionDate, `${nextMonth(month)}-01`),
-            ),
-          )
-          .orderBy(desc(financeTransactions.transactionDate), desc(financeTransactions.createdAt))
-          .limit(200),
-        db
-          .select()
-          .from(financeTransactions)
-          .where(
-            and(
-              eq(financeTransactions.userId, userId),
-              gte(financeTransactions.transactionDate, `${month}-01`),
-              lt(financeTransactions.transactionDate, `${nextMonth(month)}-01`),
-            ),
-          ),
-      ]);
-      const allocationRows = monthlyTransactions.length
-        ? await db
+      return db.transaction(
+        async (tx) => {
+          const asOf = now();
+          const [owner] = await tx
+            .select({ timezone: users.planningTimezone })
+            .from(users)
+            .where(eq(users.id, userId));
+          if (!owner) throw new AppError("not_found", "The user was not found.");
+          const month =
+            requestedMonth ??
+            financeSpendingLocalDate(asOf.toISOString(), owner.timezone).slice(0, 7);
+          const scope = {
+            from: month + "-01",
+            through: dateAfter(nextMonth(month) + "-01", -1),
+            timezone: owner.timezone,
+            accountIds: accountIds ?? null,
+            categoryIds: null,
+            basis: "personal_cost" as const,
+            includePending: true,
+            subtractRefunds: true,
+          };
+          const evidence = await loadFinanceSpendingEvidence(tx, userId, asOf.toISOString(), scope);
+          const projection = projectFinanceSpending(evidence, scope);
+          const budgets = await tx
             .select()
-            .from(financeTransactionAllocations)
-            .where(
-              and(
-                eq(financeTransactionAllocations.userId, userId),
-                inArray(
-                  financeTransactionAllocations.transactionId,
-                  monthlyTransactions.map((transaction) => transaction.id),
-                ),
-              ),
-            )
-        : [];
-      const activeAllocations = activeAllocationsByTransaction(allocationRows);
-      const reimbursement = await reimbursementProjection(
-        userId,
-        allocationRows.map((item) => item.id),
-        monthlyTransactions.filter((item) => item.direction === "income").map((item) => item.id),
-      );
-      const scopedTransactions = accountIds
-        ? monthlyTransactions.filter((item) => accountIds.includes(item.accountId))
-        : monthlyTransactions;
-      const spending = scopedTransactions.reduce(
-        (sum, item) =>
-          sum +
-          personalBudgetImpact(
-            item,
-            activeAllocations,
-            false,
-            reimbursement.excludedByAllocation,
-            reimbursement.matchedByCredit,
-            settled.has(item.id),
-          ),
-        0,
-      );
-      const pendingSpend = scopedTransactions.reduce(
-        (sum, item) =>
-          item.pending
-            ? sum +
-              Math.max(
+            .from(financeBudgets)
+            .where(and(eq(financeBudgets.userId, userId), eq(financeBudgets.month, month)))
+            .orderBy(financeBudgets.category);
+          const posted = projection.contributions.filter((item) => !item.pending);
+          const monthly = evidence.transactions
+            .filter((item) => {
+              const day = financeSpendingLocalDate(item.transactionDate, scope.timezone);
+              return (
+                day >= scope.from &&
+                day <= scope.through &&
+                (!accountIds || accountIds.includes(item.accountId))
+              );
+            })
+            .sort(
+              (a, b) =>
+                b.transactionDate.localeCompare(a.transactionDate) ||
+                b.createdAt.getTime() - a.createdAt.getTime() ||
+                a.id.localeCompare(b.id),
+            );
+          return {
+            accounts: await serializeFinanceAccountRows(tx, evidence.accounts, asOf),
+            budgets: budgets.map(budget),
+            reviewCount: monthly.filter((row) => row.needsReview).length,
+            spendingThisMonth: posted.reduce((sum, row) => sum + row.netCents, 0) / 100,
+            refundCreditsThisMonth:
+              posted.reduce((sum, row) => sum + row.refundAdjustmentCents, 0) / 100,
+            pendingSpendThisMonth:
+              projection.contributions.reduce(
+                (sum, row) => sum + (row.pending ? row.netCents : 0),
                 0,
-                personalBudgetImpact(
-                  item,
-                  activeAllocations,
-                  true,
-                  reimbursement.excludedByAllocation,
-                  reimbursement.matchedByCredit,
-                  settled.has(item.id),
-                ),
-              )
-            : sum,
-        0,
+              ) / 100,
+            coverage: projection.coverage,
+            qualifications: projection.qualifications,
+            transactions: await enrichTransactions(monthly.slice(0, 200), tx),
+          };
+        },
+        { isolationLevel: "repeatable read", accessMode: "read only" },
       );
-      const refunds = scopedTransactions.reduce(
-        (sum, item) =>
-          isRefundOrReversal(item) && !isCreditCardPaymentMovement(item, settled.has(item.id))
-            ? sum - (reimbursement.matchedByCredit.get(item.id) ?? 0) + item.amount
-            : sum,
-        0,
-      );
-      return {
-        accounts: await serializeAccounts(accounts),
-        budgets: budgets.map(budget),
-        reviewCount: scopedTransactions.filter((item) => item.needsReview).length,
-        pendingSpendThisMonth: pendingSpend / 100,
-        refundCreditsThisMonth: refunds / 100,
-        spendingThisMonth: spending / 100,
-        transactions: await enrichTransactions(transactions),
-      };
     },
     async getWealthSummary(userId: string): Promise<FinanceWealthSummary> {
       return db.transaction(

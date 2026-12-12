@@ -1549,7 +1549,14 @@ export const financeBudgetPaceCellSchema = z.object({
 export type FinanceBudgetPaceCell = z.infer<typeof financeBudgetPaceCellSchema>;
 
 /** Budget pace calculated through each displayed calendar day. */
+const spendingEvidenceFields = {
+  coverage: z.enum(["complete", "partial", "unknown"]).optional(),
+  qualifications: z
+    .array(z.object({ code: z.string(), sourceIds: z.array(z.string()) }))
+    .optional(),
+};
 export const financeBudgetPaceSchema = z.object({
+  ...spendingEvidenceFields,
   /** The newest day for which posted activity has been evaluated. */
   asOf: z.iso.date(),
   cells: z.array(financeBudgetPaceCellSchema),
@@ -1668,6 +1675,7 @@ export const financeCsvImportInputSchema = z.object({
 export type FinanceCsvImportInput = z.infer<typeof financeCsvImportInputSchema>;
 
 export const financeOverviewSchema = z.object({
+  ...spendingEvidenceFields,
   accounts: z.array(financeAccountSchema),
   budgets: z.array(financeBudgetSchema),
   reviewCount: z.number().int().nonnegative(),

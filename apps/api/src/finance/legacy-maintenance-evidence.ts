@@ -102,7 +102,7 @@ export async function findUnverifiedLegacyFinanceEffects(
                     AND canonical_run.id::text = candidate_revision.provenance ->> 'maintenanceRunId'
                 )
             ) OR EXISTS (
-              SELECT 1 FROM finance_transaction_relationships candidate_relationship
+              SELECT 1 FROM finance_active_transaction_relationships candidate_relationship
               WHERE candidate_relationship.user_id = ${userId}
                 AND candidate_relationship.transaction_ids ? ${financeTransactions.id}::text
                 AND jsonb_typeof(candidate_relationship.provenance -> 'maintenanceRunId') = 'string'

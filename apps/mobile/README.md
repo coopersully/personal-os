@@ -66,7 +66,19 @@ Xcode project on every prebuild; edit the Swift there or `expo-target.config.js`
 Files in `targets/widgets/_shared` also build into the app. `MailGlance.swift` there is a symlink to
 the Mac widget's copy, so both platforms decode the glance the same way.
 `plugins/with-app-shortcuts.cjs` builds `native/app-shortcuts` into the app, because App Shortcuts
-must be registered by the app. Mail may use at most its two phrases.
+must be registered by the app, and an app has one provider (`NohmiShortcuts`). Mail and Calendar
+may each use at most their two phrases; the app may register at most 10.
+`_shared/CalendarToday.swift` mirrors the Mac's `CalendarNow` (it lives inside the Mac snapshot
+file, so it cannot be shared by symlink); keep the two in step. "Hide titles on the Lock Screen" in
+Calendar settings is a device-only App Group value, written in
+`src/features/widgets/calendar-widget-settings.ios.tsx`.
+
+A due ritual whose Live Activity setting is on shows as a Live Activity ("Morning check-in · ready ·
+3 steps"). The widget target draws it (`RitualLiveActivity.swift`); the local module
+`modules/ritual-activity` starts, updates and ends it. The Today ritual card calls
+`syncRitualLiveActivity(ritual | null)` from `src/features/widgets/ritual-live-activity.ios.ts`
+whenever the due ritual changes, and with null once it is done, skipped or over. Both sides build one attributes type through
+symlinks to `apps/desktop/macos/Sources/PersonalOsNative/RitualActivityModel.swift`.
 
 Signing needs the `app.personal-os.mobile.widgets` App ID. Both App IDs need the
 `group.app.personal-os.mobile` App Group. The Keychain group `$(AppIdentifierPrefix)app.personal-os.mobile`

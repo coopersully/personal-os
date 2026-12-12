@@ -38,6 +38,7 @@ overrides:
   '@modelcontextprotocol/server>zod': 4.6.7
   '@bacons/xcode@1.0.0-alpha.32>uuid': 11.1.1
   '@expo/plist@0.0.18>@xmldom/xmldom': 0.8.15
+  css-select@5>css-what: 8.1.0
 
 packageExtensionsChecksum: sha256-8qQAzxv/fubq0RUXUgLlYPi9QG2y9+SwL4xmQO1v/Rg=
 
@@ -138,6 +139,9 @@ importers:
       hono:
         specifier: ^4.13.16
         version: 4.13.16
+      ical.js:
+        specifier: ^2.2.1
+        version: 2.2.1
       jose:
         specifier: ^6.2.8
         version: 6.2.8
@@ -5662,9 +5666,9 @@ packages:
     resolution: {integrity: sha512-tRpdppF7TRazZrjJ6v3stzv93qxRcSsFmW6cX0Zm2NVKpxE1WV1HblnghVv9TreireHkqI/VDEsfolRF1p6y7Q==}
     engines: {node: '>=8.0.0'}
 
-  css-what@6.2.2:
-    resolution: {integrity: sha512-u/O3vwbptzhMs3L1fQE82ZSLHQQfto5gyZzwteVIEyeaY5Fc7R4dapF/BvRoSYFeqfBk4m0V1Vafq5Pjv25wvA==}
-    engines: {node: '>= 6'}
+  css-what@8.1.0:
+    resolution: {integrity: sha512-P7VMq265N8+Qgb8o6dPpyGgq4oPa8kLaLKOadQva5Tk+JwPALXRh9TIqN3U4moxXJIUFrMFbgqg9D54FuWpGgQ==}
+    engines: {node: '>=20.19.0'}
 
   css.escape@1.5.1:
     resolution: {integrity: sha512-YUifsXXuknHlUsmlgyY0PKzgPOr7/FjCePfHNt0jxm83wHZi44VDMQ7/fGNkjY3/jV1MC+1CmZbaHzugyeRtpg==}
@@ -15482,7 +15486,7 @@ snapshots:
   css-select@5.2.2:
     dependencies:
       boolbase: 1.0.0
-      css-what: 6.2.2
+      css-what: 8.1.0
       domhandler: 5.0.3
       domutils: 3.2.2
       nth-check: 2.1.1
@@ -15492,7 +15496,7 @@ snapshots:
       mdn-data: 2.0.14
       source-map: 0.6.1
 
-  css-what@6.2.2: {}
+  css-what@8.1.0: {}
 
   css.escape@1.5.1: {}
 

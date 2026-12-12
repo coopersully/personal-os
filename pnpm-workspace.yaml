@@ -40,6 +40,10 @@ overrides:
   # @bacons/xcode never imports uuid (it uses node:crypto), and @expo/plist only parses with DOMParser.
   "@bacons/xcode@1.0.0-alpha.32>uuid": "11.1.1"
   "@expo/plist@0.0.18>@xmldom/xmldom": "0.8.15"
+  # react-native-svg's css-select 5 still asks for css-what 6. css-what 8.1.0 exports the same
+  # parse, isTraversal, SelectorType and AttributeAction (identical values); it is ESM-only, which
+  # Node 22's require(esm), Metro and Vitest all load.
+  "css-select@5>css-what": "8.1.0"
 
 # Tracked exception (COO-265): see docs/engineering/code-standards.md, Dependency audit exceptions.
 auditConfig:

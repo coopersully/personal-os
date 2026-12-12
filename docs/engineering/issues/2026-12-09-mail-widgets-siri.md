@@ -24,7 +24,7 @@ Cooper on December 7.
 - **Verified:** Release simulator build with the expected App Intents metadata and entitlements; a
   simulator run showed the session handoff working; a signed archive built (nothing uploaded);
   focused tests and type checks. `pnpm audit --prod` passes with narrow overrides for the widget
-  tooling's uuid and xmldom.
+  tooling's uuid and xmldom, and (added on #514) css-what 8.1.0 under react-native-svg's css-select.
 - **Not verified:** no widget placed, no real glance seen in a widget, no Siri phrase spoken.
 
 ### New sender widget with Yes and No (#506)
@@ -49,10 +49,18 @@ Cooper on December 7.
 
 - **Delivers:** an iPhone Mail Focus filter for accounts and how often Mail may interrupt, applied on
   the device through a `filter-criteria` value on every push; plain Shortcuts actions Get mail that
-  needs me, Check mail now and Snooze thread, with no new Siri phrase.
+  needs me, Check mail now and Snooze thread, with no new Siri phrase. The Focus filter also
+  builds into an App Intents extension (`apps/mobile/targets/intents`, bundle
+  `app.personal-os.mobile.intents`), because iOS runs a Focus filter in the extension when nohmi
+  isn't running; without it the widgets kept the previous Focus's accounts. Get mail that needs me
+  refuses an older copy instead of returning it as current, returns up to six conversations with the
+  total and whether some weren't listed, as properties a later Shortcuts action can read.
 - **Verified:** API tests for the criteria on Mail and Finance pushes; type check; iPhone simulator
   build whose metadata lists the Focus filter and the three actions with two Siri phrases.
 - **Not verified:** no Focus turned on, no filtered push received, actions not run in Shortcuts.
+- **Apple developer portal (not yet done):** a device or TestFlight build needs an App ID for
+  `app.personal-os.mobile.intents` (team 7J7HDVDCKQ) with App Groups (`group.app.personal-os.mobile`)
+  and the shared Keychain group, and a provisioning profile for it, like the widgets extension's.
 
 ## Follow-ups not built
 
@@ -60,9 +68,14 @@ Cooper on December 7.
 - A per-notification "can't wait" signal, so "Only when it can't wait" can do more than hold back
   new-mail pings.
 - A Mac menu bar item for Mail.
+- The ordinary iPhone and web composers still open a decision-owned draft from the Drafts list and
+  then hit the 409 "Edit this reply from its Mail decision." on save; the drafts list's new
+  `managedDecision` flag (#514, used by Siri) could route them to the decision instead.
 - Control Center controls.
 - A real-device check of every widget, Siri phrase, Focus filter and action on Cooper's iPhone.
 - The Mac Mail widget loader (on main through #498) reads the snapshot's server and account, then
   the Keychain token for that server, with nothing tying the token to the account. A switch
-  between those reads could show one account's Mail as another's. The fix needs the desktop app
-  to write a token fingerprint into the snapshot, as the iPhone marker does. Not built.
+  between those reads could show one account's Mail as another's. Mac widget writes (New sender
+  answers and Undo) now confirm the token's account with `GET /v1/me` before sending, so only
+  reads remain. The fix for reads needs the desktop app to write a token fingerprint into the
+  snapshot, as the iPhone marker does. Not built.

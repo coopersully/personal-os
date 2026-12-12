@@ -90,8 +90,9 @@ func canonicalWidgetOrigin(_ raw: String) -> String? {
   return "\(scheme)://\(c.percentEncodedHost ?? host)\(c.port.map { ":\($0)" } ?? "")"
 }
 
-/// Opens a thread in the app: the same route Mail notifications use.
-func mailThreadURL(_ threadId: String) -> URL {
+/// Opens a thread in the app: the same route Mail notifications use. `reply` opens a reply to it,
+/// and `draft` a saved draft on it, for review; the app never sends from a link.
+func mailThreadURL(_ threadId: String, reply: Bool = false, draft: String? = nil) -> URL {
   var c = URLComponents()
   c.scheme = "personal-os"
   c.host = "mail"
@@ -99,6 +100,8 @@ func mailThreadURL(_ threadId: String) -> URL {
     URLQueryItem(name: "mailThread", value: threadId),
     URLQueryItem(name: "notification", value: "widget"),
   ]
+  if reply { c.queryItems?.append(URLQueryItem(name: "reply", value: "1")) }
+  if let draft { c.queryItems?.append(URLQueryItem(name: "mailDraft", value: draft)) }
   return c.url ?? URL(string: "personal-os://mail")!
 }
 let mailInboxURL = URL(string: "personal-os://mail")!
@@ -113,13 +116,27 @@ enum MailGlanceLoader {
     var stale: Bool
   }
 
-  static func load(accountIds: [String]) async throws -> Result {
+  /// With no accounts chosen, follows the current Focus's account filter unless `followFocus` is
+  /// false. A Focus naming only accounts that are gone falls back to every account.
+  static func load(accountIds: [String], followFocus: Bool = true) async throws -> Result {
+    if accountIds.isEmpty, followFocus, !MailFocus.accountIds.isEmpty {
+      do {
+        return try await load(accountIds: MailFocus.accountIds, followFocus: false)
+      } catch Failure.notFound {
+        return try await load(accountIds: [], followFocus: false)
+      }
+    }
     let result = try await MailGlanceSessionReader.widgets(
       identity: { MailWidgetSession.identity },
       keychain: MailWidgetSession.keychain,
       normalize: canonicalWidgetOrigin,
       cache: MailWidgetSession.cache,
-      fetch: { try await fetch($0, accountIds: $1) }
+      fetch: { try await fetch($0, accountIds: $1) },
+      // Gone accounts fall back to every account above rather than to a cached glance.
+      passThrough: { error in
+        if case Failure.notFound = error { return !accountIds.isEmpty }
+        return false
+      }
     ).load(accountIds: accountIds)
     return Result(glance: result.glance, stale: result.stale)
   }
@@ -127,17 +144,78 @@ enum MailGlanceLoader {
   private static func fetch(_ credentials: MailWidgetSession.Credentials, accountIds: [String])
     async throws -> MailGlance
   {
-    guard var c = URLComponents(string: credentials.origin + "/v1/mail/glance") else {
+    var query: [URLQueryItem] = []
+    if !accountIds.isEmpty {
+      query = [URLQueryItem(name: "accountIds", value: accountIds.joined(separator: ","))]
+    }
+    let data = try await send(credentials, path: "/v1/mail/glance", query: query)
+    return try MailGlance.decode(data)
+  }
+
+  /// Answers the new-sender question; a nil decision clears the answer. The session must belong
+  /// to the identity captured for the request (see `MailScreenRequest`).
+  static func screen(address: String, decision: MailSenderDecision?, rendered: String?)
+    async throws -> String?
+  {
+    try await MailScreenRequest(
+      identity: { MailWidgetSession.identity },
+      credentials: { captured in
+        switch MailWidgetSession.read(expecting: captured) {
+        case .signedIn(let credentials): return credentials
+        case .locked: throw NativeError.message("Unlock your iPhone to answer")
+        case .signedOut: throw NativeError.message("Open nohmi and sign in")
+        case .unavailable: throw NativeError.message("Open nohmi to finish setting up widgets")
+        }
+      },
+      send: { credentials, body in
+        _ = try await send(
+          credentials, path: "/v1/mail/senders/screen", method: "PUT", body: body)
+      }
+    ).run(address: address, decision: decision, rendered: rendered)
+  }
+
+  /// A session refusal as the message Siri shows the person; any other error is unchanged.
+  static func explained(_ error: Error) -> Error {
+    switch error {
+    case Failure.signedOut: return NativeError.message("Open nohmi and sign in to continue")
+    case Failure.locked: return NativeError.message("Unlock your iPhone to continue")
+    case Failure.unavailable(let message): return NativeError.message(message)
+    default: return error
+    }
+  }
+
+  /// A request with the shared session, for the app's Siri intents. A refused session throws a
+  /// `Failure`; show it through `explained(_:)`.
+  static func authorized(
+    path: String, query: [URLQueryItem] = [], method: String = "GET", body: Data? = nil
+  ) async throws -> Data {
+    switch MailWidgetSession.read() {
+    case .signedIn(let credentials):
+      return try await send(credentials, path: path, query: query, method: method, body: body)
+    case .locked: throw Failure.locked
+    case .signedOut: throw Failure.signedOut
+    case .unavailable: throw Failure.unavailable("Open nohmi to finish setting up")
+    }
+  }
+
+  private static func send(
+    _ credentials: MailWidgetSession.Credentials, path: String, query: [URLQueryItem] = [],
+    method: String = "GET", body: Data? = nil
+  ) async throws -> Data {
+    guard var c = URLComponents(string: credentials.origin + path) else {
       throw NativeError.message("Invalid nohmi server")
     }
-    if !accountIds.isEmpty {
-      c.queryItems = [URLQueryItem(name: "accountIds", value: accountIds.joined(separator: ","))]
-    }
+    if !query.isEmpty { c.queryItems = query }
     guard let url = c.url else { throw NativeError.message("Invalid nohmi server") }
     var request = URLRequest(url: url)
+    request.httpMethod = method
     request.timeoutInterval = 15
     request.setValue("Session \(credentials.token)", forHTTPHeaderField: "Authorization")
     request.setValue("application/json", forHTTPHeaderField: "Accept")
+    if let body {
+      request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+      request.httpBody = body
+    }
     let configuration = URLSessionConfiguration.ephemeral
     configuration.httpCookieStorage = nil
     configuration.urlCache = nil
@@ -150,10 +228,11 @@ enum MailGlanceLoader {
       throw NativeError.message("nohmi did not respond")
     }
     if response.statusCode == 401 { throw Failure.signedOut }
+    if response.statusCode == 404 { throw Failure.notFound }
     guard (200..<300).contains(response.statusCode), data.count <= 1024 * 1024 else {
-      throw NativeError.message("nohmi could not read Mail (\(response.statusCode))")
+      throw NativeError.message("nohmi could not complete this (\(response.statusCode))")
     }
-    return try MailGlance.decode(data)
+    return data
   }
 }
 

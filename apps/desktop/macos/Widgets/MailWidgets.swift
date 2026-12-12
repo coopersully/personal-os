@@ -340,3 +340,68 @@ enum MailIntentAnswer {
     }
   }
 }
+
+/// The Mac side of the widgets shared with the iPhone (MailNewSenderWidget.swift).
+enum MailWidgetBackend {
+  static var mailAccent: Color { DesignTokens.Role.workspaceMail }
+  static var mailURL: URL { widgetRoute("/mail") }
+  static func threadURL(_ threadId: String) -> URL { widgetRoute(mailThreadPath(threadId)) }
+  /// Opens a reply on the thread, as the web app's `compose=reply` does; nothing is sent.
+  static func nudgeURL(_ threadId: String) -> URL {
+    var c = URLComponents()
+    c.path = "/mail"
+    c.queryItems = [
+      URLQueryItem(name: "thread", value: threadId), URLQueryItem(name: "compose", value: "reply"),
+    ]
+    return widgetRoute(c.string ?? "/mail")
+  }
+  static var identity: String? { SharedSnapshotStore.read()?.identity }
+  static var answers: MailScreenAnswerStore? {
+    SharedSnapshotStore.container.map(MailScreenAnswerStore.init)
+  }
+
+  static func state(accountIds: [String]) async -> MailWidgetState {
+    do {
+      let result = try await MailGlanceSource.load(accountIds: accountIds)
+      return .ready(result.glance, stale: result.stale)
+    } catch MailGlanceSource.Failure.signedOut {
+      return .signedOut
+    } catch MailGlanceSource.Failure.needsKeychain {
+      return .message("Open nohmi to finish setting up widgets")
+    } catch {
+      return .message("Mail isn't available right now")
+    }
+  }
+
+  /// Answers for `rendered` (the widget's account) or, with none, whoever is signed in. Returns
+  /// the identity the answer was applied for, or nil if the account changed meanwhile. The Mac
+  /// identity is the server and account, but the Keychain token is per server, so the server
+  /// confirms whose token it is before anything is written.
+  static func screen(address: String, decision: MailSenderDecision?, rendered: String?)
+    async throws -> String?
+  {
+    try await MailScreenRequest(
+      identity: { SharedSnapshotStore.read()?.identity },
+      credentials: { captured -> (account: String, origin: String, token: String) in
+        guard let snapshot = SharedSnapshotStore.read(), snapshot.identity == captured else {
+          throw MailScreenFailure.switched
+        }
+        let origin = try canonicalOrigin(snapshot.serverUrl)
+        guard let token = try SessionKeychain.getCurrent(origin) else {
+          throw NativeError.message("Open nohmi to finish setting up widgets")
+        }
+        return (snapshot.accountId, origin, token)
+      },
+      confirm: { session in
+        let me = try await WidgetTransport(account: session.account).request(
+          origin: session.origin, path: "/v1/me", token: session.token)
+        return mailSignedInAccountId(me) == session.account
+      },
+      send: { session, body in
+        _ = try await WidgetTransport(account: session.account).request(
+          origin: session.origin, path: "/v1/mail/senders/screen", token: session.token,
+          method: "PUT", body: body)
+      }
+    ).run(address: address, decision: decision, rendered: rendered)
+  }
+}

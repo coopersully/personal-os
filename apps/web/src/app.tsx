@@ -1782,7 +1782,7 @@ function AuthenticatedApp({ user }: { user: User }) {
             </div>
           </main>
         </WorkspaceLayout>
-        {!isMessageView && shellPathname !== "/finances/chat" && (
+        {!isMessageView && !isFinanceConversation && shellPathname !== "/finances/chat" && (
           <AgentChatPane
             workspace={sectionOwner}
             triggerTarget={chatTriggerTarget}

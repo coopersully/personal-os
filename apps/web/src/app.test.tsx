@@ -3749,6 +3749,7 @@ describe("Personal OS web app", () => {
     ["/finances/assistant?view=Conversation", "Assistant", "panes"],
     ["/finances/assistant?view=Activity", "Assistant", "page"],
   ])("names the Expo Finance page at %s in the shared header", async (url, title, mode) => {
+    if (mode === "panes") localStorage.setItem("finance-chat-hidden", "false");
     const pathname = new URL(url, "http://localhost").pathname;
     setup(url, {
       pathname,
@@ -3763,6 +3764,12 @@ describe("Personal OS web app", () => {
     const bar = screen.getByRole("navigation", { name: "Top navigation" });
     expect(bar.querySelector(".workspace-app-bar__title")).toHaveTextContent(title);
     expect(bar.closest(".workspace")).toHaveAttribute("data-content-mode", mode);
+    if (mode === "panes") {
+      expect(screen.queryByRole("complementary", { name: "Agent chat" })).toBeNull();
+      expect(screen.queryByRole("button", { name: /^(Open|Hide) agent chat$/ })).toBeNull();
+    } else {
+      expect(screen.getByRole("button", { name: "Open agent chat" })).toBeVisible();
+    }
   });
 
   it("keeps the manager draft when moving between Expo Today and compatibility Settings", async () => {

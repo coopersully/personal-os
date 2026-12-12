@@ -68,12 +68,16 @@ test("Expo Finances keeps a single page title and usable controls at phone and d
         .evaluate((node) => node.scrollWidth - node.clientWidth),
     )
     .toBeLessThanOrEqual(1);
+  // A sidebar left open on a different tab must not mount a second chat or launcher.
+  await page.evaluate(() => localStorage.setItem("finance-chat-hidden", "false"));
   for (const path of ["/finances/chat", "/finances/assistant?view=Conversation"]) {
     await page.goto(path);
     await expect(workspace.getByPlaceholder(/How much did I spend/)).toBeInViewport({
       ratio: 1,
       timeout: 30_000,
     });
+    await expect(page.getByRole("complementary", { name: "Agent chat" })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: /^(Open|Hide) agent chat$/ })).toHaveCount(0);
   }
 });
 

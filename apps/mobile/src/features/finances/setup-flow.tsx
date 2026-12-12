@@ -899,6 +899,7 @@ export function FinanceSetupFlow({ payOnly = false }: { payOnly?: boolean } = {}
     const id = toast.loading("Approving your budget…");
     let intent: Awaited<ReturnType<typeof setupBudgetIntent>> | undefined;
     try {
+      if (!owner) throw new Error("Session unavailable");
       intent = await setupBudgetIntent(owner, input);
       if (!current()) {
         toast.dismiss(id);
@@ -935,6 +936,7 @@ export function FinanceSetupFlow({ payOnly = false }: { payOnly?: boolean } = {}
         expectedProfileVersionId: version.profileVersionId ?? null,
         approvalSource: "user_instruction" as const,
       };
+      if (!owner) throw new Error("Session unavailable");
       intent ??= await setupBudgetIntent(owner, approval);
       if (!current()) {
         toast.dismiss(id);

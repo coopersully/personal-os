@@ -1,6 +1,6 @@
 {
-  "id": "99bd40ac-8c67-4d8a-96ec-0b5546c68c1c",
-  "prevId": "98a52479-c7d9-451a-8858-a4c3d8440259",
+  "id": "52e08698-8439-4487-b937-1720d6143c18",
+  "prevId": "76c1d034-5489-4465-a113-0f817310d2b2",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -2449,6 +2449,12 @@
           "primaryKey": false,
           "notNull": true,
           "default": true
+        },
+        "show_tasks_and_reminders": {
+          "name": "show_tasks_and_reminders",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": false
         },
         "auto_follow_today": {
           "name": "auto_follow_today",
@@ -20791,6 +20797,135 @@
       },
       "isRLSEnabled": false
     },
+    "public.friendships": {
+      "name": "friendships",
+      "schema": "",
+      "columns": {
+        "user_low_id": {
+          "name": "user_low_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "user_high_id": {
+          "name": "user_high_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "state": {
+          "name": "state",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'active'"
+        },
+        "blocked_by_user_id": {
+          "name": "blocked_by_user_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "friendships_high_idx": {
+          "name": "friendships_high_idx",
+          "columns": [
+            {
+              "expression": "user_high_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "friendships_user_low_id_users_id_fk": {
+          "name": "friendships_user_low_id_users_id_fk",
+          "tableFrom": "friendships",
+          "tableTo": "users",
+          "columnsFrom": [
+            "user_low_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "friendships_user_high_id_users_id_fk": {
+          "name": "friendships_user_high_id_users_id_fk",
+          "tableFrom": "friendships",
+          "tableTo": "users",
+          "columnsFrom": [
+            "user_high_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "friendships_blocked_by_user_id_users_id_fk": {
+          "name": "friendships_blocked_by_user_id_users_id_fk",
+          "tableFrom": "friendships",
+          "tableTo": "users",
+          "columnsFrom": [
+            "blocked_by_user_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "friendships_user_low_id_user_high_id_pk": {
+          "name": "friendships_user_low_id_user_high_id_pk",
+          "columns": [
+            "user_low_id",
+            "user_high_id"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "friendships_order_check": {
+          "name": "friendships_order_check",
+          "value": "\"friendships\".\"user_low_id\" < \"friendships\".\"user_high_id\""
+        },
+        "friendships_state_check": {
+          "name": "friendships_state_check",
+          "value": "\"friendships\".\"state\" IN ('active', 'blocked')"
+        },
+        "friendships_block_check": {
+          "name": "friendships_block_check",
+          "value": "\n        (\"friendships\".\"state\" = 'active' AND \"friendships\".\"blocked_by_user_id\" IS NULL)\n        OR (\n          \"friendships\".\"state\" = 'blocked'\n          AND \"friendships\".\"blocked_by_user_id\" IN (\"friendships\".\"user_low_id\", \"friendships\".\"user_high_id\")\n        )\n      "
+        }
+      },
+      "isRLSEnabled": false
+    },
     "public.goals": {
       "name": "goals",
       "schema": "",
@@ -29009,6 +29144,340 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
+    "public.project_invites": {
+      "name": "project_invites",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "project_id": {
+          "name": "project_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "owner_user_id": {
+          "name": "owner_user_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "invited_by_user_id": {
+          "name": "invited_by_user_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "invitee_user_id": {
+          "name": "invitee_user_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "token_hash": {
+          "name": "token_hash",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "expires_at": {
+          "name": "expires_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "max_uses": {
+          "name": "max_uses",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 1
+        },
+        "used_count": {
+          "name": "used_count",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "declined_at": {
+          "name": "declined_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "revoked_at": {
+          "name": "revoked_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "project_invites_token_idx": {
+          "name": "project_invites_token_idx",
+          "columns": [
+            {
+              "expression": "token_hash",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"project_invites\".\"token_hash\" is not null",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "project_invites_invitee_idx": {
+          "name": "project_invites_invitee_idx",
+          "columns": [
+            {
+              "expression": "invitee_user_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "expires_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"project_invites\".\"invitee_user_id\" is not null",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "project_invites_project_idx": {
+          "name": "project_invites_project_idx",
+          "columns": [
+            {
+              "expression": "project_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "project_invites_invited_by_user_id_users_id_fk": {
+          "name": "project_invites_invited_by_user_id_users_id_fk",
+          "tableFrom": "project_invites",
+          "tableTo": "users",
+          "columnsFrom": [
+            "invited_by_user_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "project_invites_invitee_user_id_users_id_fk": {
+          "name": "project_invites_invitee_user_id_users_id_fk",
+          "tableFrom": "project_invites",
+          "tableTo": "users",
+          "columnsFrom": [
+            "invitee_user_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "project_invites_project_fk": {
+          "name": "project_invites_project_fk",
+          "tableFrom": "project_invites",
+          "tableTo": "task_projects",
+          "columnsFrom": [
+            "project_id",
+            "owner_user_id"
+          ],
+          "columnsTo": [
+            "id",
+            "user_id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "project_invites_kind_check": {
+          "name": "project_invites_kind_check",
+          "value": "(\"project_invites\".\"token_hash\" IS NULL) <> (\"project_invites\".\"invitee_user_id\" IS NULL)"
+        },
+        "project_invites_token_check": {
+          "name": "project_invites_token_check",
+          "value": "\"project_invites\".\"token_hash\" IS NULL OR \"project_invites\".\"token_hash\" ~ '^[0-9a-f]{64}$'"
+        },
+        "project_invites_uses_check": {
+          "name": "project_invites_uses_check",
+          "value": "\"project_invites\".\"max_uses\" BETWEEN 1 AND 8 AND \"project_invites\".\"used_count\" BETWEEN 0 AND \"project_invites\".\"max_uses\""
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.project_members": {
+      "name": "project_members",
+      "schema": "",
+      "columns": {
+        "project_id": {
+          "name": "project_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "owner_user_id": {
+          "name": "owner_user_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "member_user_id": {
+          "name": "member_user_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "state": {
+          "name": "state",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'active'"
+        },
+        "joined_at": {
+          "name": "joined_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "left_at": {
+          "name": "left_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "project_members_member_idx": {
+          "name": "project_members_member_idx",
+          "columns": [
+            {
+              "expression": "member_user_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "state",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "project_members_member_user_id_users_id_fk": {
+          "name": "project_members_member_user_id_users_id_fk",
+          "tableFrom": "project_members",
+          "tableTo": "users",
+          "columnsFrom": [
+            "member_user_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "project_members_project_fk": {
+          "name": "project_members_project_fk",
+          "tableFrom": "project_members",
+          "tableTo": "task_projects",
+          "columnsFrom": [
+            "project_id",
+            "owner_user_id"
+          ],
+          "columnsTo": [
+            "id",
+            "user_id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "project_members_project_id_member_user_id_pk": {
+          "name": "project_members_project_id_member_user_id_pk",
+          "columns": [
+            "project_id",
+            "member_user_id"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "project_members_state_check": {
+          "name": "project_members_state_check",
+          "value": "\"project_members\".\"state\" IN ('active', 'left', 'removed')"
+        },
+        "project_members_not_owner_check": {
+          "name": "project_members_not_owner_check",
+          "value": "\"project_members\".\"member_user_id\" <> \"project_members\".\"owner_user_id\""
+        },
+        "project_members_left_check": {
+          "name": "project_members_left_check",
+          "value": "(\"project_members\".\"state\" = 'active') = (\"project_members\".\"left_at\" IS NULL)"
+        }
+      },
+      "isRLSEnabled": false
+    },
     "public.reminders": {
       "name": "reminders",
       "schema": "",
@@ -29138,6 +29607,24 @@
           "primaryKey": false,
           "notNull": false
         },
+        "created_by_user_id": {
+          "name": "created_by_user_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "completed_by_user_id": {
+          "name": "completed_by_user_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "assignee_user_id": {
+          "name": "assignee_user_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
         "completed_at": {
           "name": "completed_at",
           "type": "timestamp with time zone",
@@ -29189,6 +29676,28 @@
             }
           ],
           "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "reminders_task_assignee_idx": {
+          "name": "reminders_task_assignee_idx",
+          "columns": [
+            {
+              "expression": "assignee_user_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "task_lifecycle",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"reminders\".\"assignee_user_id\" is not null",
           "concurrently": false,
           "method": "btree",
           "with": {}
@@ -29317,6 +29826,45 @@
             "id"
           ],
           "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "reminders_created_by_user_id_users_id_fk": {
+          "name": "reminders_created_by_user_id_users_id_fk",
+          "tableFrom": "reminders",
+          "tableTo": "users",
+          "columnsFrom": [
+            "created_by_user_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        },
+        "reminders_completed_by_user_id_users_id_fk": {
+          "name": "reminders_completed_by_user_id_users_id_fk",
+          "tableFrom": "reminders",
+          "tableTo": "users",
+          "columnsFrom": [
+            "completed_by_user_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        },
+        "reminders_assignee_user_id_users_id_fk": {
+          "name": "reminders_assignee_user_id_users_id_fk",
+          "tableFrom": "reminders",
+          "tableTo": "users",
+          "columnsFrom": [
+            "assignee_user_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
           "onUpdate": "no action"
         },
         "reminders_task_list_ownership_fk": {
@@ -29580,11 +30128,52 @@
           "primaryKey": false,
           "notNull": true
         },
-        "kind": {
-          "name": "kind",
+        "owner": {
+          "name": "owner",
           "type": "text",
           "primaryKey": false,
-          "notNull": true
+          "notNull": true,
+          "default": "'today'"
+        },
+        "template": {
+          "name": "template",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "trigger": {
+          "name": "trigger",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'schedule'"
+        },
+        "event_kind": {
+          "name": "event_kind",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "window_ends": {
+          "name": "window_ends",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'next_ritual'"
+        },
+        "notify": {
+          "name": "notify",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": true
+        },
+        "live_activity": {
+          "name": "live_activity",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
         },
         "data": {
           "name": "data",
@@ -29594,8 +30183,8 @@
         }
       },
       "indexes": {
-        "ritual_definition_owner_kind": {
-          "name": "ritual_definition_owner_kind",
+        "ritual_definition_owner_template": {
+          "name": "ritual_definition_owner_template",
           "columns": [
             {
               "expression": "user_id",
@@ -29604,13 +30193,14 @@
               "nulls": "last"
             },
             {
-              "expression": "kind",
+              "expression": "template",
               "isExpression": false,
               "asc": true,
               "nulls": "last"
             }
           ],
           "isUnique": true,
+          "where": "\"ritual_definitions\".\"template\" is not null",
           "concurrently": false,
           "method": "btree",
           "with": {}
@@ -29656,9 +30246,21 @@
       "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {
-        "ritual_kind": {
-          "name": "ritual_kind",
-          "value": "\"ritual_definitions\".\"kind\" in ('morning','night')"
+        "ritual_definition_owner": {
+          "name": "ritual_definition_owner",
+          "value": "\"ritual_definitions\".\"owner\" in ('today','tasks','calendar','finances','mail')"
+        },
+        "ritual_definition_template": {
+          "name": "ritual_definition_template",
+          "value": "\"ritual_definitions\".\"template\" is null or \"ritual_definitions\".\"template\" in ('morning','evening','sunday_plan','payday')"
+        },
+        "ritual_definition_trigger": {
+          "name": "ritual_definition_trigger",
+          "value": "(\"ritual_definitions\".\"trigger\" = 'schedule' and \"ritual_definitions\".\"event_kind\" is null) or (\"ritual_definitions\".\"trigger\" = 'event' and \"ritual_definitions\".\"event_kind\" in ('paycheck_received'))"
+        },
+        "ritual_definition_window_ends": {
+          "name": "ritual_definition_window_ends",
+          "value": "\"ritual_definitions\".\"window_ends\" in ('next_ritual','end_of_day') or \"ritual_definitions\".\"window_ends\" ~ '^([01][0-9]|2[0-3]):[0-5][0-9]$'"
         }
       },
       "isRLSEnabled": false
@@ -30507,6 +31109,27 @@
             },
             {
               "expression": "list_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "task_projects_ownership_idx": {
+          "name": "task_projects_ownership_idx",
+          "columns": [
+            {
+              "expression": "id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "user_id",
               "isExpression": false,
               "asc": true,
               "nulls": "last"
@@ -32969,12 +33592,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "verified_phone": {
-          "name": "verified_phone",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
         "password_hash": {
           "name": "password_hash",
           "type": "text",
@@ -33078,155 +33695,10 @@
           "columns": [
             "email"
           ]
-        },
-        "users_verified_phone_unique": {
-          "name": "users_verified_phone_unique",
-          "nullsNotDistinct": false,
-          "columns": [
-            "verified_phone"
-          ]
         }
       },
       "policies": {},
       "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.waitlist_email_challenges": {
-      "name": "waitlist_email_challenges",
-      "schema": "",
-      "columns": {
-        "token_hash": {
-          "name": "token_hash",
-          "type": "text",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "email": {
-          "name": "email",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "first_name": {
-          "name": "first_name",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "last_name": {
-          "name": "last_name",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "intended_use": {
-          "name": "intended_use",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "expires_at": {
-          "name": "expires_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true
-        }
-      },
-      "indexes": {
-        "waitlist_email_challenges_expiry": {
-          "name": "waitlist_email_challenges_expiry",
-          "columns": [
-            {
-              "expression": "expires_at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {},
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.waitlist_entries": {
-      "name": "waitlist_entries",
-      "schema": "",
-      "columns": {
-        "email": {
-          "name": "email",
-          "type": "text",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "first_name": {
-          "name": "first_name",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "last_name": {
-          "name": "last_name",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "phone": {
-          "name": "phone",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "verified_at": {
-          "name": "verified_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "intended_use": {
-          "name": "intended_use",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {},
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {
-        "waitlist_entries_phone_unique": {
-          "name": "waitlist_entries_phone_unique",
-          "nullsNotDistinct": false,
-          "columns": [
-            "phone"
-          ]
-        }
-      },
-      "policies": {},
-      "checkConstraints": {
-        "waitlist_phone_e164": {
-          "name": "waitlist_phone_e164",
-          "value": "\"waitlist_entries\".\"phone\" ~ '^[+][1-9][0-9]{1,14}$'"
-        },
-        "waitlist_email_normalized": {
-          "name": "waitlist_email_normalized",
-          "value": "\"waitlist_entries\".\"email\" = lower(btrim(\"waitlist_entries\".\"email\"))"
-        }
-      },
       "isRLSEnabled": false
     },
     "public.workspace_chat_messages": {

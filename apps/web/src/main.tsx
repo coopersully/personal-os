@@ -6,11 +6,7 @@ import { isDesktopShell, prepareWebDocument } from "./web-document.js";
 
 prepareWebDocument();
 
-if (import.meta.env.PROD && !isDesktopShell()) {
-  registerSW({ immediate: true });
-} else {
-  void clearDevelopmentPwaState();
-}
+if (!import.meta.env.PROD || isDesktopShell()) void clearDevelopmentPwaState();
 
 async function clearDevelopmentPwaState() {
   if ("serviceWorker" in navigator) {
@@ -29,7 +25,8 @@ if (!root) throw new Error("The application root is missing.");
 
 // A visitor the API confirms has no session gets the landing page alone at the site root. The
 // signed-in application, most of the bundle, loads in every other case, including when the
-// session check fails or times out.
+// session check fails or times out. Only the application registers the service worker, whose
+// precache holds every application chunk, so a landing visitor never downloads the app.
 async function start(container: HTMLElement) {
   if (
     isLandingRequest(window.location, isDesktopShell()) &&
@@ -44,6 +41,7 @@ async function start(container: HTMLElement) {
     await ready;
     return;
   }
+  if (import.meta.env.PROD && !isDesktopShell()) registerSW({ immediate: true });
   const { mountApp } = await import("./app-entry.js");
   mountApp(container);
 }

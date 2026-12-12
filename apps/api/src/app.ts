@@ -48,6 +48,7 @@ import { createAutomationHostService } from "./automation-host-service.js";
 import { calendarProviderReconciliationLog } from "./calendar-provider-log.js";
 import { createCalendarService } from "./calendar-service.js";
 import { createCalendarStewardshipService } from "./calendar-stewardship-service.js";
+import { createCalendarTodayService } from "./calendar-today-service.js";
 import { officialAgentSkill } from "./config.js";
 import { createConnectorService } from "./connector-service.js";
 import { createDailyBriefService } from "./daily-brief-service.js";
@@ -161,6 +162,7 @@ import { registerNotificationRoutes } from "./routes/notifications.js";
 import { registerReminderRoutes } from "./routes/reminders.js";
 import { registerRitualRoutes } from "./routes/rituals.js";
 import { registerScheduleProposals } from "./routes/schedule-proposals.js";
+import { registerSharingRoutes } from "./routes/sharing.js";
 import { registerSpecialistRequests } from "./routes/specialist-requests.js";
 import {
   requestMetadata as metadata,
@@ -177,8 +179,10 @@ import { registerTextingRoutes } from "./routes/texting.js";
 import { registerTextingAgentRoutes } from "./routes/texting-agent.js";
 import { registerTextingRecoveryRoutes } from "./routes/texting-recovery.js";
 import { registerTodayDashboard } from "./routes/today-dashboard.js";
+import { registerTodayGlance } from "./routes/today-glance.js";
 import { registerWeeklyReview } from "./routes/weekly-review.js";
 import { registerWorkspaceSearchRoutes } from "./routes/workspace-search.js";
+import { createSharingService } from "./sharing-service.js";
 import { createTaskListService } from "./task-list-service.js";
 import { createTaskProjectService } from "./task-project-service.js";
 import { createTaskService } from "./task-service.js";
@@ -192,6 +196,7 @@ import { createTextingRecoveryService } from "./texting-recovery-service.js";
 import { createTextingService } from "./texting-service.js";
 import { createSmsAdmission, createSmsApprovalAdmission } from "./texting-sms-admission.js";
 import { createDashboardNotices } from "./today-dashboard-notices.js";
+import { createTodayGlanceWiring } from "./today-glance-wiring.js";
 import type { AppDependencies, AppEnv, Principal } from "./types.js";
 import { createWaitlist, waitlistInput } from "./waitlist.js";
 import { createWeatherService } from "./weather-service.js";
@@ -399,6 +404,7 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
     movePreviewSecret: dependencies.config.encryptionKey,
     now,
   });
+  const sharing = createSharingService({ db: dependencies.db, now });
   const google =
     dependencies.google ??
     createGoogleConnector({
@@ -527,6 +533,13 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
     listEvents: calendar.listEvents,
     listReminders: async (userId) =>
       (await reminders.list(userId, { completed: false, limit: 100 })).items,
+    listTasks: (userId, query) => tasks.list(userId, query),
+    now,
+  });
+  const calendarToday = createCalendarTodayService({
+    db: dependencies.db,
+    listCalendars: calendar.list,
+    listEvents: calendar.listEvents,
     listTasks: (userId, query) => tasks.list(userId, query),
     now,
   });
@@ -1408,6 +1421,17 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
   app.use("/v1/tasks/*", authenticate);
   app.use("/v1/tasks", authenticate);
   app.use("/v1/task-workspace", authenticate);
+  for (const path of [
+    "/v1/shared-projects",
+    "/v1/shared-projects/*",
+    "/v1/shared-tasks/*",
+    "/v1/project-invites",
+    "/v1/project-invites/*",
+    "/v1/friends",
+    "/v1/friends/*",
+  ]) {
+    app.use(path, authenticate);
+  }
   app.use("/v1/workspaces/*", authenticate);
   // A client cache must never serve another session's private dashboard, decisions or chat.
   for (const prefix of ["/v1/manager/*", "/v1/today/*", "/v1/decisions/*"]) {
@@ -1800,6 +1824,23 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
     now,
     localManagerDemo?.notifyDashboard ?? dashboardNotices.enqueue,
   );
+  const agentAccounts = createAgentAccountService({ db: dependencies.db, now });
+  const financeGlance = createFinanceGlanceService({ db: dependencies.db, now, budgets: finances });
+  registerTodayGlance(app, {
+    getTimeZone: async (userId) => (await auth.getUser(userId)).planningTimezone,
+    glance: createTodayGlanceWiring({
+      agentAccounts,
+      calendar,
+      db: dependencies.db,
+      financeGlance,
+      finances,
+      log: dependencies.log,
+      mail,
+      now,
+      reminders,
+      tasks,
+    }),
+  });
   registerWorkspaceSearchRoutes({
     app,
     now,
@@ -1903,7 +1944,7 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
   });
   registerFinanceGlanceRoutes({
     app,
-    glance: createFinanceGlanceService({ db: dependencies.db, now, budgets: finances }),
+    glance: financeGlance,
   });
   registerFinanceSetupMailAccountRoutes({
     app,
@@ -1924,6 +1965,7 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
   registerTaskProjectRoutes({ app, mutationContext, taskProjects });
 
   registerTaskRoutes({ app, mutationContext, tasks });
+  registerSharingRoutes({ app, mutationContext, sharing });
   registerTaskWorkspaceRoutes({ app, taskWorkspace });
 
   registerCalendarRoutes({
@@ -1931,6 +1973,7 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
     calendar,
     mutationContext,
     stewardship: calendarStewardship,
+    today: calendarToday,
   });
 
   registerTextingRoutes({
@@ -1949,7 +1992,7 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
   });
   registerAgentAccountRoutes({
     app,
-    accounts: createAgentAccountService({ db: dependencies.db, now }),
+    accounts: agentAccounts,
   });
   registerAutomationHostRoutes({
     app,

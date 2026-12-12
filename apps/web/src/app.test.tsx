@@ -1890,7 +1890,6 @@ beforeEach(() => {
     definitions: [],
     current: null,
     serverNow: new Date().toISOString(),
-    snoozeCount: 0,
     syncStatus: "saved",
   });
   mocks.listAgentAccessWorkItems.mockResolvedValue({
@@ -1950,11 +1949,70 @@ afterEach(() => {
 });
 
 describe("Personal OS web app", () => {
-  it("leaves automatic desktop ritual delivery to the native shell", async () => {
+  it("reads the due ritual only for the Today card, in the browser and the desktop app", async () => {
     mocks.isTauri.mockReturnValue(true);
+    const view = setup("/settings?page=profile");
+    await waitFor(() => expect(mocks.getMe).toHaveBeenCalled());
+    // Nothing floats on the web: pages other than Today never read or show a ritual.
+    expect(mocks.getCurrentRitual).not.toHaveBeenCalled();
+    view.unmount();
     setup("/today");
     expect(await screen.findByRole("heading", { name: "up next" })).toBeInTheDocument();
-    expect(mocks.getCurrentRitual).not.toHaveBeenCalled();
+    await waitFor(() => expect(mocks.getCurrentRitual).toHaveBeenCalled());
+  });
+  it("puts a due ritual card first in the real Today layout", async () => {
+    const now = Date.now();
+    const definition = {
+      id: "morning",
+      owner: "today" as const,
+      template: "morning" as const,
+      title: "Good morning",
+      enabled: true,
+      trigger: "schedule" as const,
+      eventKind: null,
+      time: "06:00",
+      windowEnds: "next_ritual" as const,
+      notify: true,
+      liveActivity: true,
+      timeZone: "UTC",
+      revision: 1,
+      enabledAt: new Date(now - 86400000).toISOString(),
+      steps: [{ id: "water", label: "Drink water", kind: "checkbox" as const }],
+    };
+    mocks.getCurrentRitual.mockResolvedValue({
+      definitions: [definition],
+      current: {
+        id: "today",
+        ritualId: "morning",
+        definitionRevision: 1,
+        scheduledLocalDate: new Date(now).toISOString().slice(0, 10),
+        timeZone: "UTC",
+        dueAt: new Date(now - 1000).toISOString(),
+        expiresAt: new Date(now + 3600000).toISOString(),
+        definition,
+        status: "pending",
+        revision: 1,
+        settledAt: null,
+        responses: [],
+        actions: [],
+      },
+      serverNow: new Date(now).toISOString(),
+      streakCount: 2,
+      syncStatus: "saved",
+    });
+    setup("/today");
+    const card = await screen.findByRole("region", { name: "Good morning" });
+    const layout = card.parentElement!;
+    expect(layout).toHaveAttribute("data-page", "today");
+    // The card is the first content on Today (after the page's own feedback slot, if any).
+    const contentBefore = Array.from(layout.children)
+      .slice(0, Array.from(layout.children).indexOf(card))
+      .filter((child) => child.textContent?.trim());
+    expect(contentBefore).toEqual([]);
+    expect(
+      card.compareDocumentPosition(screen.getByRole("region", { name: "Today's calendar" })),
+    ).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
   it("keeps the landing page on screen while the session check is still running", () => {
     mocks.getMe.mockReturnValue(new Promise(() => {}));

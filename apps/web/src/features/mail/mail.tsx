@@ -371,6 +371,43 @@ function MailInbox({ user }: { user: User }) {
     queryFn: () => api.listMailMessages(selected?.id as string),
     queryKey: ["mail-messages", selected?.id],
   });
+  /** A reply to the open conversation: to the other party of its latest message. */
+  const replyIntent = (): ComposeIntent | null => {
+    if (!selected) return null;
+    const accountAddress = setup.data?.accounts
+      .find((account) => account.accountId === selected.accountId)
+      ?.email?.toLowerCase();
+    const latestMessage = messages.data?.at(-1);
+    const replyRecipient = mailReplyRecipient(latestMessage, accountAddress, selected.from);
+    if (!replyRecipient) return null;
+    return {
+      accountId: selected.accountId,
+      subject: selected.subject.startsWith("Re:") ? selected.subject : `Re: ${selected.subject}`,
+      threadId: selected.id,
+      to: replyRecipient.address,
+    };
+  };
+  // `compose=reply` (a desktop widget's nudge) opens a reply on the linked conversation once it
+  // and its messages are loaded; nothing is sent. A conversation that cannot be read opens alone.
+  const replyLinked = params.get("compose") === "reply";
+  const opened = !!selected && selected.id === selectedId;
+  const replyReady = opened && messages.isSuccess && setup.isSuccess;
+  const replySettled = replyReady || (opened && (messages.isError || setup.isError));
+  const linkedReply = useRef(replyIntent);
+  linkedReply.current = replyIntent;
+  useEffect(() => {
+    if (!replyLinked || (selectedId && !replySettled && !loaded.isError)) return;
+    const intent = replyReady ? linkedReply.current() : null;
+    if (intent) setComposeIntent(intent);
+    setParams(
+      (current) => {
+        const next = new URLSearchParams(current);
+        next.delete("compose");
+        return next;
+      },
+      { replace: true },
+    );
+  }, [replyLinked, replyReady, replySettled, selectedId, loaded.isError, setParams]);
   const updateThread = useFeedbackMutation({
     feedback: { action: "update the conversation", safeToRetry: true },
     mutationFn: ({
@@ -451,21 +488,8 @@ function MailInbox({ user }: { user: User }) {
         listScope={listScope}
         pending={updateThread.isPending || snoozeThread.isPending}
         reply={() => {
-          if (!selected) return;
-          const accountAddress = setup.data?.accounts
-            .find((account) => account.accountId === selected.accountId)
-            ?.email?.toLowerCase();
-          const latestMessage = messages.data?.at(-1);
-          const replyRecipient = mailReplyRecipient(latestMessage, accountAddress, selected.from);
-          if (!replyRecipient) return;
-          setComposeIntent({
-            accountId: selected.accountId,
-            subject: selected.subject.startsWith("Re:")
-              ? selected.subject
-              : `Re: ${selected.subject}`,
-            threadId: selected.id,
-            to: replyRecipient.address,
-          });
+          const intent = replyIntent();
+          if (intent) setComposeIntent(intent);
         }}
         selected={selected}
         snooze={() => {

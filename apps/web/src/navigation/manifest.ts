@@ -56,7 +56,9 @@ export function navigationOwnerForLocation(pathname: string): NavigationOwner {
     pathname === "/reminders" ||
     pathname === "/tasks" ||
     pathname.startsWith("/tasks/") ||
-    pathname.startsWith("/task-")
+    pathname.startsWith("/task-") ||
+    pathname.startsWith("/project-") ||
+    pathname === "/join"
   ) {
     return { kind: "workspace", workspace: "tasks" };
   }

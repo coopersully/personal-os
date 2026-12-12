@@ -1,5 +1,5 @@
 {
-  "id": "225b687d-6267-4717-bcf1-0f5490eb850a",
+  "id": "fd28276e-e0ec-484f-b4df-503e7602adda",
   "prevId": "d6112232-cb40-4c0c-af6a-2eb60a6eddd9",
   "version": "7",
   "dialect": "postgresql",
@@ -2449,6 +2449,12 @@
           "primaryKey": false,
           "notNull": true,
           "default": true
+        },
+        "show_tasks_and_reminders": {
+          "name": "show_tasks_and_reminders",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": false
         },
         "auto_follow_today": {
           "name": "auto_follow_today",
@@ -34304,56 +34310,6 @@
           "onUpdate": "no action"
         }
       },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.waitlist_entries": {
-      "name": "waitlist_entries",
-      "schema": "",
-      "columns": {
-        "email": {
-          "name": "email",
-          "type": "text",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "first_name": {
-          "name": "first_name",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "last_name": {
-          "name": "last_name",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "phone": {
-          "name": "phone",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "intended_use": {
-          "name": "intended_use",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {},
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
       "policies": {},

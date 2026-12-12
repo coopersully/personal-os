@@ -278,6 +278,16 @@ export function TasksHub({
                 </Text>
                 <Group>
                   <NavigationRow
+                    label="Sunday plan"
+                    icon="clock"
+                    onPress={() =>
+                      router.push({
+                        pathname: "/settings/rituals/edit",
+                        params: { kind: "sunday_plan" },
+                      })
+                    }
+                  />
+                  <NavigationRow
                     label="Task preferences"
                     icon="settings"
                     onPress={() => router.push("/task-preferences")}

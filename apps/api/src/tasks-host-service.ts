@@ -37,7 +37,8 @@ export function tasksHostBootstrap(scheduleId: string, version: number) {
     "If the owner's Mail grant lets you read Mail, you may offer a task you find there: call propose_task_suggestion with kind create, the Mail message id, a short title and a one-sentence reason. Never add a task yourself; a yes in nohmi creates it.",
     "For an open Task untouched for weeks, you may ask whether it still matters with propose_task_suggestion kind stale and its current revision. A no moves it to Someday, never Trash.",
     "How many Tasks cards may wait follows Mail's single interrupt setting. When a proposal is refused because the queue is full, stop and wait for answers.",
-    "Propose only when the evidence is clear. Do not repeat a proposal the owner skipped unless the Task has changed since.",
+    "Propose only time that is free on the owner's calendars for the Task's estimate (30 minutes without one); read it with list_events when this connection can, and expect a busy or past time to be refused. Propose only when the evidence is clear. Do not repeat a proposal the owner skipped unless the Task has changed since.",
+    "On the owner's planning day (Sunday unless the owner says otherwise), offer this week's plan: one proposal per open Task worth doing this week, each in its own free slot, at most 7 cards and at most half of the week's free waking time (08:00 to 20:00 in the owner's planning timezone). The owner reviews them from a card on Today when they choose; never message or remind them about it, and skipping it is fine.",
     "The host owns cadence. Never send a message from this automation.",
   ].join("\n\n");
 }

@@ -48,7 +48,8 @@ export function createTodayGlanceWiring(dependencies: TodayGlanceWiringDependenc
     listTasks: taskWorkspace.dailyChecklist,
     listScheduleDecisions:
       dependencies.listScheduleDecisions ??
-      ((userId, workspace) => listPendingScheduleProposals(db, userId, workspace)),
+      ((userId, workspace) =>
+        listPendingScheduleProposals(db, userId, workspace, dependencies.now())),
     mailGlance: (userId) => mail.glance(userId),
     now: dependencies.now,
     // The response is still 200: the log records the source's outcome, not an HTTP status.

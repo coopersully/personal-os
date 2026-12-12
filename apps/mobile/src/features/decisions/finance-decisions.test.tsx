@@ -350,12 +350,15 @@ it("offers a ten-second Undo on a Tasks answer and reports a refused undo in the
       title: "Plan weekend",
       timezone: "UTC",
       scheduledAt: "2026-11-25T13:00:00Z",
+      endsAt: "2026-11-25T13:30:00Z",
       previousAt: null,
       reason: "Saturday morning is free",
     },
   ]);
   mountWorkspace("tasks");
   await screen.findByText("Plan weekend");
+  // The card is a task and a free slot.
+  expect(screen.getByText(/^Free on your calendars until 1:30/)).toBeVisible();
   expect(screen.getByText("Saturday morning is free")).toBeVisible();
   expect(screen.getByRole("link", { name: "Open task Plan weekend" })).toBeVisible();
   h.getScheduleProposal.mockResolvedValue({ status: "accepted" });
@@ -792,4 +795,20 @@ it("keeps other workspaces' decisions when one source fails and another is denie
     tasksReads,
   );
   h.listScheduleProposals.mockReset().mockResolvedValue([]);
+});
+
+it("keeps unrelated Mail and stale suggestions out of the weekly plan", async () => {
+  h.listDecisionDeferrals.mockResolvedValue({ date: "2026-12-06", deferred: [] });
+  h.listScheduleProposals.mockResolvedValue([]);
+  h.listTaskSuggestions.mockClear();
+  const empty = vi.fn();
+  render(
+    <QueryClientProvider
+      client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
+    >
+      <FinanceDecisions workspace="tasks" scheduleOnly onEmptyChange={empty} />
+    </QueryClientProvider>,
+  );
+  await waitFor(() => expect(empty).toHaveBeenCalledWith(true));
+  expect(h.listTaskSuggestions).not.toHaveBeenCalled();
 });

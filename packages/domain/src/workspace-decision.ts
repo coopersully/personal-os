@@ -29,4 +29,6 @@ export type ScheduleProposal = ScheduleProposalInput & {
   endsAt: string | null;
   timezone: string;
   status: "pending" | "accepted" | "declined" | "stale";
+  /** The nohmi tasks calendar event that holds an accepted Tasks slot, when one was placed. */
+  holdEventId?: string | null;
 };

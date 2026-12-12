@@ -10,6 +10,7 @@ import {
   ritualStepSources,
   ritualStepSuggestion,
   ritualStepType,
+  sundayPlanDefaults,
 } from "@personal-os/domain";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Reorder, useDragControls } from "motion/react";
@@ -114,11 +115,11 @@ export function RitualSettings({
       />
       {view === "overview" ? (
         <>
-          {(["morning", "evening"] as const).map((kind) => (
+          {(["morning", "evening", "sunday_plan"] as const).map((kind) => (
             <RitualForm
               key={kind}
               kind={kind}
-              content="schedule"
+              content={kind === "sunday_plan" ? "all" : "schedule"}
               definition={query.data.rituals.find((d) => d.template === kind)}
               timeZone={timeZone}
             />
@@ -151,29 +152,33 @@ export function RitualSettings({
   );
 }
 function initialDraft(
-  kind: "morning" | "evening",
+  kind: "morning" | "evening" | "sunday_plan",
   definition: RitualDefinition | undefined,
   timeZone: string,
 ) {
-  const time = definition?.time ?? (kind === "morning" ? "06:00" : "21:00");
+  const preset = kind === "sunday_plan" ? sundayPlanDefaults : undefined;
+  const time = definition?.time ?? preset?.time ?? (kind === "morning" ? "06:00" : "21:00");
   return {
-    owner: definition?.owner ?? ("today" as const),
+    owner: definition?.owner ?? preset?.owner ?? ("today" as const),
     template: kind,
     title:
-      definition?.title === "Good night" ? "Good evening" : (definition?.title ?? `Good ${kind}`),
+      definition?.title === "Good night"
+        ? "Good evening"
+        : (definition?.title ?? preset?.title ?? `Good ${kind}`),
     enabled: definition?.enabled ?? false,
     trigger: definition?.trigger ?? ("schedule" as const),
     eventKind: definition?.eventKind ?? null,
-    windowEnds: definition?.windowEnds ?? ("next_ritual" as const),
+    windowEnds: definition?.windowEnds ?? preset?.windowEnds ?? ("next_ritual" as const),
     notify: definition?.notify ?? true,
     liveActivity: definition?.liveActivity ?? true,
     reminderTime: defaultRitualReminderTime(definition ?? { template: kind, time }),
     time,
     timeZone,
-    steps: definition?.steps ?? [
-      { id: crypto.randomUUID(), label: "Brush your teeth", kind: "checkbox" as const },
-      { id: crypto.randomUUID(), label: "Journal", kind: "short_text" as const },
-    ],
+    steps: definition?.steps ??
+      preset?.steps ?? [
+        { id: crypto.randomUUID(), label: "Brush your teeth", kind: "checkbox" as const },
+        { id: crypto.randomUUID(), label: "Journal", kind: "short_text" as const },
+      ],
   };
 }
 function RitualForm({
@@ -182,13 +187,13 @@ function RitualForm({
   definition,
   timeZone,
 }: {
-  kind: "morning" | "evening";
+  kind: "morning" | "evening" | "sunday_plan";
   content: "all" | "schedule" | "checklist";
   definition?: RitualDefinition | undefined;
   timeZone: string;
 }) {
   const cache = useQueryClient();
-  const label = kind === "morning" ? "Morning" : "Evening";
+  const label = kind === "sunday_plan" ? "Sunday plan" : kind === "morning" ? "Morning" : "Evening";
   const [draft, setDraft] = useState(() => initialDraft(kind, definition, timeZone));
   const revision = useRef(definition?.revision ?? 0);
   // A new ritual gets its ID here, so retried creates stay one ritual.
@@ -226,6 +231,8 @@ function RitualForm({
         "enabled",
         "time",
         "reminderTime",
+        "liveActivity",
+        "notify",
         "timeZone",
         "steps",
       ] as const) {
@@ -360,7 +367,7 @@ function RitualForm({
             title={`${label} Ritual`}
             headerAside={
               <RitualSkyPreview
-                kind={kind}
+                kind={kind === "sunday_plan" ? "evening" : kind}
                 disabled={!input.success || busy || dirty || opening}
                 onPreview={() => void show()}
               />
@@ -371,9 +378,11 @@ function RitualForm({
               ) : null
             }
             description={
-              kind === "morning"
-                ? "Start your day with intention. From your chosen time, a ritual card waits at the top of Today and opens into your steps when you are ready. You can skip it with one tap."
-                : "Wind down and prepare for tomorrow. From your chosen time, a ritual card waits at the top of Today and opens into your evening steps when you are ready. You can skip it with one tap."
+              kind === "sunday_plan"
+                ? "Choose which tasks get time this week. The plan opens only when you choose it."
+                : kind === "morning"
+                  ? "Start your day with intention. From your chosen time, a ritual card waits at the top of Today and opens into your steps when you are ready. You can skip it with one tap."
+                  : "Wind down and prepare for tomorrow. From your chosen time, a ritual card waits at the top of Today and opens into your evening steps when you are ready. You can skip it with one tap."
             }
           >
             <FieldGroup>
@@ -387,6 +396,19 @@ function RitualForm({
                   Enable {label.toLowerCase()} ritual
                 </FieldLabel>
               </Field>
+              {kind === "sunday_plan" &&
+                (["notify", "liveActivity"] as const).map((field) => (
+                  <Field orientation="horizontal" key={field}>
+                    <Switch
+                      id={field}
+                      checked={draft[field]}
+                      onCheckedChange={(value) => patch({ [field]: value })}
+                    />
+                    <FieldLabel htmlFor={field}>
+                      {field === "notify" ? "Notifications" : "Live Activity"}
+                    </FieldLabel>
+                  </Field>
+                ))}
               <DependentSetting
                 enabled={draft.enabled}
                 reason={`Turn on Enable ${label.toLowerCase()} ritual to change its schedule and reminder time.`}

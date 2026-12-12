@@ -40,6 +40,7 @@ const h = vi.hoisted(() => ({
   },
 }));
 vi.mock("./completion-feedback", () => ({ checkFeedback: h.feedback }));
+vi.mock("../tasks/weekly-plan", () => ({ WeeklyPlan: () => <span>Schedule-only plan</span> }));
 vi.mock("react-native", async () => {
   const native = await import("../../../test/native");
   return { ...native, AppState: { addEventListener: () => ({ remove: () => {} }) } };

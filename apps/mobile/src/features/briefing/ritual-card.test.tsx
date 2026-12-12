@@ -33,6 +33,7 @@ const h = vi.hoisted(() => ({
     dismiss: vi.fn(),
   },
 }));
+vi.mock("../tasks/weekly-plan", () => ({ WeeklyPlan: () => <span>Schedule-only plan</span> }));
 vi.mock("react-native", () => import("../../../test/native"));
 vi.mock("expo-crypto", () => ({ randomUUID: () => "00000000-0000-4000-8000-0000000000aa" }));
 vi.mock("sonner-native", () => ({ toast: h.toast }));
@@ -518,4 +519,22 @@ it("keeps the Live Activity off for a ritual whose setting is off", () => {
   expect(ritualLiveActivity(null)).toBeNull();
   const evening = occurrence([checkbox("water", "Drink water")], {}, "evening");
   expect(ritualLiveActivity(evening)).toMatchObject({ phase: "evening", stepCount: 1 });
+});
+
+it("opens the Sunday schedule queue only after the ritual is opened", async () => {
+  const plan = occurrence([
+    {
+      id: "plan",
+      label: "Plan this week",
+      type: "decide",
+      kind: "checkbox",
+      source: "tasks.weekly_plan",
+    },
+  ]);
+  h.api.getCurrentRitual.mockResolvedValue(state(plan));
+  mount();
+  await screen.findByRole("button", { name: "Open morning" });
+  expect(screen.queryByText("Schedule-only plan")).toBeNull();
+  await openSheet();
+  expect(screen.getByText("Schedule-only plan")).toBeVisible();
 });

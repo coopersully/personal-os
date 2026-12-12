@@ -46,6 +46,7 @@ type Decision =
   | (WorkspaceDecisionRef & { workspace: "tasks"; suggestion: TaskSuggestion });
 export type DecisionContext = { key: string; label: string; color: string; count: number };
 type Props = {
+  scheduleOnly?: boolean;
   onEmptyChange?: (empty: boolean) => void;
   onDecision?: (value: DecisionContext | null) => void;
   bounded?: boolean;
@@ -94,6 +95,7 @@ export function WorkspaceDecisions(props: Props) {
 function DecisionQueue({
   replyRef,
   preferredMailThread,
+  scheduleOnly = false,
   bounded = false,
   list = false,
   workspace,
@@ -149,14 +151,16 @@ function DecisionQueue({
   // Yes/no Tasks cards an agent proposed: tasks found in Mail and stale tasks.
   const suggestions = useQuery({
     ...settings,
-    enabled: !!owner && show("tasks"),
+    enabled: !!owner && show("tasks") && !scheduleOnly,
     queryKey: ["decisions", owner, "task-suggestions"],
     queryFn: () => api.listTaskSuggestions(),
   });
   const sources = [
     ...(show("calendar") ? [{ workspace: "calendar" as const, query: calendar }] : []),
     ...(show("tasks") ? [{ workspace: "tasks" as const, query: tasks }] : []),
-    ...(show("tasks") ? [{ workspace: "tasks" as const, query: suggestions }] : []),
+    ...(!scheduleOnly && show("tasks")
+      ? [{ workspace: "tasks" as const, query: suggestions }]
+      : []),
     ...(show("finances") ? [{ workspace: "finances" as const, query: finance }] : []),
   ];
   const sourceFailure = decisionSourceFailure(
@@ -222,7 +226,7 @@ function DecisionQueue({
   });
   const deferred = new Set((deferrals.data?.deferred ?? []).map(refId));
   rows.push(
-    ...(show("tasks") ? (suggestions.data ?? []) : [])
+    ...(!scheduleOnly && show("tasks") ? (suggestions.data ?? []) : [])
       .map((suggestion) => ({
         workspace: "tasks" as const,
         id: suggestion.id,
@@ -261,7 +265,7 @@ function DecisionQueue({
     !rows.length &&
     deferrals.isSuccess &&
     (!show("finances") || sourceSettled(finance)) &&
-    (!show("tasks") || (sourceSettled(tasks) && sourceSettled(suggestions))) &&
+    (!show("tasks") || (sourceSettled(tasks) && (scheduleOnly || sourceSettled(suggestions)))) &&
     (!show("calendar") || sourceSettled(calendar)) &&
     (!show("mail") || (mail.isSuccess && (managed.isSuccess || unavailable)));
   useEffect(() => {
@@ -687,6 +691,16 @@ function DecisionCard({
           ) : "schedule" in card ? (
             <>
               <Text style={{ color: t.ink, fontWeight: "600" }}>{card.schedule.title}</Text>
+              {card.workspace === "tasks" && card.schedule.endsAt && (
+                <Text style={{ color: t.secondary }}>
+                  Free on your calendars until{" "}
+                  {new Intl.DateTimeFormat(undefined, {
+                    hour: "numeric",
+                    minute: "2-digit",
+                    timeZone: card.schedule.timezone,
+                  }).format(new Date(card.schedule.endsAt))}
+                </Text>
+              )}
               {card.schedule.previousAt && (
                 <Text style={{ color: t.secondary }}>
                   Currently {timeLabel(card.schedule.previousAt, card.schedule.timezone)}

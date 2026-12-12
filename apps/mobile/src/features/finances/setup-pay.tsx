@@ -1,4 +1,5 @@
 import {
+  type FinanceAccount,
   type FinancePayrollChange,
   type FinancePayrollTransition,
   type FinanceProfile,
@@ -12,6 +13,7 @@ import {
 import { useState } from "react";
 import { View } from "react-native";
 import { toast } from "sonner-native";
+import { byDisplayName } from "../../lib/display-order";
 import { spacing } from "../../theme";
 import { Field } from "../tasks/ui";
 import { amountCents, useCurrentSession } from "./budget-write";
@@ -31,9 +33,54 @@ import {
 export type PayDecision = {
   semimonthlyDays?: [number, number];
   keep: boolean;
-  amountCents?: number;
+  /** Keep incomplete edits as entered. Parse only the value currently visible. */
+  amountText?: string;
   nextDate?: string;
 };
+
+export function setupAmount(text: string) {
+  const value = amountCents(text);
+  return value !== null && value > 0 && value <= 2_147_483_647 ? value : null;
+}
+
+export function validSetupDate(value: string) {
+  return (
+    /^\d{4}-\d{2}-\d{2}$/.test(value) &&
+    Number.isFinite(Date.parse(value)) &&
+    new Date(value).toISOString().slice(0, 10) === value
+  );
+}
+
+export function invalidCorrection(choice?: PayDecision) {
+  return (
+    (choice?.amountText !== undefined && setupAmount(choice.amountText) === null) ||
+    (choice?.nextDate !== undefined && !validSetupDate(choice.nextDate))
+  );
+}
+
+function fundingOptions(draft: FinanceSetupDraft, accounts: readonly FinanceAccount[]) {
+  const details = new Map(accounts.map((row) => [row.id, row]));
+  const labels = (draft.fundingAccounts ?? []).map((row) => {
+    const account = details.get(row.id);
+    const detail = [account?.institution, account?.accountMask && `••${account.accountMask}`]
+      .filter(Boolean)
+      .join(" ");
+    return { id: row.id, label: [row.name, detail].filter(Boolean).join(" · ") };
+  });
+  const seen = new Set<string>();
+  const duplicates = new Set<string>();
+  for (const { label } of labels) {
+    if (seen.has(label)) duplicates.add(label);
+    seen.add(label);
+  }
+  return byDisplayName(
+    labels.map(({ id, label }) => ({
+      id,
+      label: duplicates.has(label) ? `${label} · ID ending ${id.slice(-6)}` : label,
+    })),
+    (row) => row.label,
+  );
+}
 
 const changes: readonly { kind: FinancePayrollChange; label: string }[] = [
   { kind: "payroll_switch", label: "Same job, new payroll provider" },
@@ -196,6 +243,7 @@ function evidence(row: FinanceSetupPay) {
 export function SetupPayReview({
   page,
   draft,
+  accounts,
   payroll,
   onSalarySaved,
   decisions,
@@ -205,6 +253,7 @@ export function SetupPayReview({
 }: {
   page: Omit<PageProps, "children" | "title" | "next" | "nextLabel">;
   draft: FinanceSetupDraft;
+  accounts: readonly FinanceAccount[];
   payroll: FinanceProfile | null;
   onSalarySaved: (value: FinanceProfile) => void;
   decisions: Record<string, PayDecision>;
@@ -214,15 +263,16 @@ export function SetupPayReview({
     unlinkId?: string;
     manual?: ManualFinanceSetupPay;
   }) => void;
-  renderPay: (row: FinanceSetupPay) => React.ReactNode;
+  renderPay: (row: FinanceSetupPay, required?: boolean) => React.ReactNode;
 }) {
   const [editingSalary, setEditingSalary] = useState(false);
   const [addingPay, setAddingPay] = useState(false);
   const [payLimit, setPayLimit] = useState(50);
   const [accountId, setAccountId] = useState<string>();
-  const funding = draft.fundingAccounts ?? [];
-  const selectedAccount =
-    funding.find((row) => row.id === accountId) ?? (funding.length === 1 ? funding[0] : undefined);
+  const funding = fundingOptions(draft, accounts);
+  // A default belongs to the moment this form opens. Never retarget an entered paycheck
+  // to a different account just because the original account disappears on refresh.
+  const selectedAccount = funding.find((row) => row.id === accountId);
   const [name, setName] = useState("");
   const [amount, setAmount] = useState("");
   const [cadence, setCadence] = useState<ManualFinanceSetupPay["cadence"]>("biweekly");
@@ -230,17 +280,12 @@ export function SetupPayReview({
   const [dayOne, setDayOne] = useState("");
   const [dayTwo, setDayTwo] = useState("");
   const days: [number, number] = [Number(dayOne), Number(dayTwo)];
-  const cents = amountCents(amount);
-  const validDate =
-    /^\d{4}-\d{2}-\d{2}$/.test(nextDate) &&
-    Number.isFinite(Date.parse(nextDate)) &&
-    new Date(nextDate).toISOString().slice(0, 10) === nextDate;
+  const cents = setupAmount(amount);
+  const validDate = validSetupDate(nextDate);
   const manual =
     addingPay &&
     name.trim() &&
-    cents &&
-    cents > 0 &&
-    cents <= 2_147_483_647 &&
+    cents !== null &&
     validDate &&
     (cadence !== "semimonthly" ||
       (days.every(Number.isInteger) &&
@@ -250,7 +295,7 @@ export function SetupPayReview({
         days[1] <= 31 &&
         nextPayCalendarDate(nextDate, cadence, days) !== null)) &&
     nextDate > draft.asOf &&
-    (!draft.fundingAccounts || selectedAccount)
+    (selectedAccount || (!draft.fundingAccounts && !accountId))
       ? {
           ...(selectedAccount ? { accountId: selectedAccount.id } : {}),
           ...(cadence === "semimonthly" ? { semimonthlyDays: days } : {}),
@@ -269,23 +314,34 @@ export function SetupPayReview({
   const rows = [...draft.pay, ...(draft.pastPay ?? [])];
   const [effectiveDate, setEffectiveDate] = useState(draft.asOf);
   const [unlinkId, setUnlinkId] = useState<string>();
-  const dateValid =
-    /^\d{4}-\d{2}-\d{2}$/.test(effectiveDate) &&
-    effectiveDate <= draft.asOf &&
-    Number.isFinite(Date.parse(effectiveDate)) &&
-    new Date(effectiveDate).toISOString().slice(0, 10) === effectiveDate;
+  const dateValid = validSetupDate(effectiveDate) && effectiveDate <= draft.asOf;
   const transition =
-    kind && previousId && currentId && dateValid
+    kind &&
+    previousId &&
+    currentId &&
+    dateValid &&
+    rows.some((row) => row.id === previousId) &&
+    rows.some((row) => row.id === currentId)
       ? { previousId, currentId, kind, effectiveDate }
       : undefined;
   const ending =
     transition && (transition.kind === "payroll_switch" || transition.kind === "job_change")
       ? splitPayComponents(rows, transition.previousId)
       : new Set<string>();
-  const hasSelected =
-    Boolean(manual) ||
-    draft.pay.some((row) => decisions[row.id]?.keep ?? row.reviewed) ||
-    (draft.pastPay ?? []).some((row) => decisions[row.id]?.keep);
+  const linkedPay = (row: FinanceSetupPay) =>
+    row.id === transition?.currentId || (row.id === transition?.previousId && !ending.has(row.id));
+  const kept = rows.filter(
+    (row) =>
+      !ending.has(row.id) &&
+      (linkedPay(row) || (decisions[row.id]?.keep ?? (row.reviewed && row.status === "active"))),
+  );
+  const hasSelected = Boolean(manual) || kept.length > 0;
+  const invalidPay = kept.some(
+    (row) =>
+      invalidCorrection(decisions[row.id]) ||
+      (row.cadence !== "irregular" &&
+        (decisions[row.id]?.nextDate ?? row.nextDate ?? "") <= draft.asOf),
+  );
   const openRows = draft.pay.filter(
     (row) =>
       !ending.has(row.id) && row.id !== transition?.previousId && row.id !== transition?.currentId,
@@ -296,14 +352,14 @@ export function SetupPayReview({
       decisions[row.id]?.keep ||
       (row.steady && row.nextDate !== null && row.nextDate > draft.asOf),
   );
-  const invalidCalendar = rows.some((row) => {
+  const invalidCalendar = kept.some((row) => {
     const choice = decisions[row.id];
     const date = choice?.nextDate ?? row.nextDate;
-    if (row.cadence !== "semimonthly" || ending.has(row.id) || !(choice?.keep ?? row.reviewed))
-      return false;
+    if (row.cadence !== "semimonthly") return false;
     const anchors = choice?.semimonthlyDays ?? row.payCalendarDays;
     return (
       !date ||
+      !validSetupDate(date) ||
       !anchors ||
       anchors.length !== 2 ||
       !anchors[0] ||
@@ -331,9 +387,11 @@ export function SetupPayReview({
       disabled={
         page.disabled ||
         editingSalary ||
-        invalidCalendar ||
-        (editingChange && !transition) ||
-        (addingPay && !manual)
+        (main.length <= payLimit &&
+          (invalidPay ||
+            invalidCalendar ||
+            (editingChange && !transition) ||
+            (addingPay && !manual)))
       }
       next={() =>
         main.length > payLimit
@@ -469,14 +527,15 @@ export function SetupPayReview({
         {invalidCalendar && (
           <Hint>Use Fix amount or day to enter both monthly paydays and a matching next date.</Hint>
         )}
-        {main.slice(0, payLimit).map(renderPay)}
+        {kept.filter(linkedPay).map((row) => renderPay(row, true))}
+        {main.slice(0, payLimit).map((row) => renderPay(row))}
         {!!other.length && (
           <TextButton
             label={showOther ? "Hide other deposits" : `Other deposits (${other.length})`}
             onPress={() => setShowOther(!showOther)}
           />
         )}
-        {showOther && other.slice(0, payLimit).map(renderPay)}
+        {showOther && other.slice(0, payLimit).map((row) => renderPay(row))}
         {showOther && other.length > payLimit && (
           <TextButton label="Show more deposits" onPress={() => setPayLimit((n) => n + 50)} />
         )}
@@ -504,11 +563,14 @@ export function SetupPayReview({
             />
             {draft.fundingAccounts && (
               <Question title="Which account gets this pay?">
+                {accountId && !selectedAccount && funding.length > 0 && (
+                  <Hint>That account is no longer available. Choose another one.</Hint>
+                )}
                 {funding.length ? (
                   funding.map((row) => (
                     <Choice
                       key={row.id}
-                      label={row.name}
+                      label={row.label}
                       selected={selectedAccount?.id === row.id}
                       onPress={() => setAccountId(row.id)}
                     />
@@ -568,7 +630,13 @@ export function SetupPayReview({
           </Question>
         </Stack>
       ) : (
-        <TextButton label="Add current pay manually" onPress={() => setAddingPay(true)} />
+        <TextButton
+          label="Add current pay manually"
+          onPress={() => {
+            if (!accountId && funding.length === 1) setAccountId(funding[0].id);
+            setAddingPay(true);
+          }}
+        />
       )}
       {!!draft.pastPay?.length && (
         <TextButton
@@ -576,20 +644,21 @@ export function SetupPayReview({
           onPress={() => setShowPast(!showPast)}
         />
       )}
-      {showPast &&
-        (draft.pastPay ?? [])
-          .filter((row) => row.id !== transition?.previousId && row.id !== transition?.currentId)
-          .map((row) => (
-            <Stack key={row.id}>
-              {renderPay(row)}
-              {row.reviewed && decisions[row.id]?.keep && (
-                <TextButton
-                  label="Keep excluded"
-                  onPress={() => onDecision(row.id, { keep: false })}
-                />
-              )}
-            </Stack>
-          ))}
+      {(draft.pastPay ?? [])
+        .filter(
+          (row) => (showPast || decisions[row.id]?.keep) && !ending.has(row.id) && !linkedPay(row),
+        )
+        .map((row) => (
+          <Stack key={row.id}>
+            {renderPay(row)}
+            {row.reviewed && decisions[row.id]?.keep && (
+              <TextButton
+                label="Keep excluded"
+                onPress={() => onDecision(row.id, { keep: false })}
+              />
+            )}
+          </Stack>
+        ))}
     </Page>
   );
 }

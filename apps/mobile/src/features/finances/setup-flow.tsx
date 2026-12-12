@@ -53,7 +53,15 @@ import {
 import { FinanceSetupFinished, type FinishedSummary } from "./setup-finished";
 import { MailAccountsStep } from "./setup-mail-accounts";
 import { leaveFinanceSetup as leave } from "./setup-navigation";
-import { type PayDecision, reviewedTakeHome, SetupPayReview, SetupPaySummary } from "./setup-pay";
+import {
+  invalidCorrection,
+  type PayDecision,
+  reviewedTakeHome,
+  SetupPayReview,
+  SetupPaySummary,
+  setupAmount,
+  validSetupDate,
+} from "./setup-pay";
 import {
   Chips,
   Choice,
@@ -94,6 +102,13 @@ type Step =
   | "notify";
 type Decision = PayDecision;
 type Decisions = Record<string, Decision>;
+
+/** Only include complete, visible edits in the wire format. */
+function corrected(decision: Decision) {
+  const { amountText, ...fields } = decision;
+  const cents = amountText !== undefined ? setupAmount(amountText) : null;
+  return { ...fields, ...(cents !== null ? { amountCents: cents } : {}) };
+}
 
 /** One line for money moves left out of spending, or nothing when none were found. */
 function notSpendingLine(moves: FinanceSetupDraft["notSpending"]) {
@@ -226,7 +241,7 @@ export function FinanceSetupFlow({ payOnly = false }: { payOnly?: boolean } = {}
   const [billLimit, setBillLimit] = useState(50);
   const [bills, setBills] = useState<Decisions>({});
   const [addingBill, setAddingBill] = useState(false);
-  const [flexible, setFlexible] = useState<number | null | undefined>(undefined);
+  const [flexibleText, setFlexibleText] = useState<string>();
   /** The month the budget starts; unset means setup's suggestion. */
   const [selectedPayday, choosePayday] = useState<string | null>(null);
   const [confirmedOmission, setConfirmedOmission] = useState<string | null>(null);
@@ -344,6 +359,10 @@ export function FinanceSetupFlow({ payOnly = false }: { payOnly?: boolean } = {}
     source: FinanceSetupDraft,
     payReview?: ConfirmFinanceSetupDraftInput["payReview"],
   ): Promise<FinanceSetupDraft | null> {
+    if (!payReview && source.bills.some((row) => invalidCorrection(bills[row.id]))) {
+      setStep("bills");
+      return null;
+    }
     const transition = payReview?.transition;
     const ending =
       transition && (transition.kind === "payroll_switch" || transition.kind === "job_change")
@@ -386,7 +405,7 @@ export function FinanceSetupFlow({ payOnly = false }: { payOnly?: boolean } = {}
             return {
               id: row.id,
               revision: row.revision,
-              ...(keep ? { ...decision, keep } : { keep: false }),
+              ...(keep ? corrected({ ...decision, keep }) : { keep: false }),
             };
           })
         : [],
@@ -396,7 +415,7 @@ export function FinanceSetupFlow({ payOnly = false }: { payOnly?: boolean } = {}
         : source.bills.map((row) => ({
             id: row.id,
             revision: row.revision,
-            ...(bills[row.id] ?? { keep: true }),
+            ...corrected(bills[row.id] ?? { keep: true }),
           })),
     };
     const slot = `${owner}:confirm:${JSON.stringify(input)}`;
@@ -419,7 +438,11 @@ export function FinanceSetupFlow({ payOnly = false }: { payOnly?: boolean } = {}
       }
       setEditing(null);
       setConfirmed(payReview ? null : result.draft);
-      if (payReview) setPay({});
+      setPay({});
+      if (payReview) {
+        setBills({});
+        setBillLimit(50);
+      }
       client.setQueryData(draftKey, result.draft);
       void client.invalidateQueries({
         queryKey: ["finances", owner],
@@ -633,10 +656,14 @@ export function FinanceSetupFlow({ payOnly = false }: { payOnly?: boolean } = {}
       <Page
         {...common}
         title="Finances"
-        secondary={draft.bills.length > 50 ? leave : () => void run(() => confirmAndGo("rules"))}
-        secondaryLabel={draft.bills.length > 50 ? "Review later" : "Use these bills"}
-        next={forward}
-        nextLabel="Review bills"
+        secondaryLabel="Review later"
+        next={() => {
+          // All bills, including those after payday, must be inspectable before confirmation.
+          // Keep the reviewed revision through the transfers page and any background refresh.
+          setEditing(draft);
+          forward();
+        }}
+        nextLabel={steps[index + 1] === "bills" ? "Review bills" : "Continue"}
       >
         <SetupPaySummary
           gross={known.payroll?.grossAnnualIncome ?? null}
@@ -660,10 +687,17 @@ export function FinanceSetupFlow({ payOnly = false }: { payOnly?: boolean } = {}
         key={owner}
         page={{
           ...common,
-          secondary: payOnly ? leave : () => go(1),
+          secondary: payOnly
+            ? leave
+            : () => {
+                setPay({});
+                if (!Object.keys(bills).length) setEditing(null);
+                go(1);
+              },
           secondaryLabel: "Review pay later",
         }}
         draft={draft}
+        accounts={accounts.data.accounts}
         payroll={known.payroll}
         onSalarySaved={(value) => known.remember({ payroll: value })}
         decisions={pay}
@@ -688,13 +722,18 @@ export function FinanceSetupFlow({ payOnly = false }: { payOnly?: boolean } = {}
               }
             });
         }}
-        renderPay={(row) => (
+        renderPay={(row, required) => (
           <PayCard
+            required={required}
             key={row.id}
             row={row}
             currency={row.currencyCode ?? draft.currencyCode}
             asOf={draft.asOf}
-            decision={pay[row.id] ?? (row.reviewed ? { keep: row.status === "active" } : undefined)}
+            decision={
+              required
+                ? { ...pay[row.id], keep: true }
+                : (pay[row.id] ?? (row.reviewed ? { keep: row.status === "active" } : undefined))
+            }
             change={(next) => {
               setEditing(draft);
               setPay((prior) => ({ ...prior, [row.id]: next }));
@@ -734,7 +773,15 @@ export function FinanceSetupFlow({ payOnly = false }: { payOnly?: boolean } = {}
       <Page
         {...common}
         title="Bills"
-        next={draft.bills.length > billLimit ? () => setBillLimit((n) => n + 50) : forward}
+        disabled={
+          common.disabled ||
+          draft.bills.slice(0, billLimit).some((row) => invalidCorrection(bills[row.id]))
+        }
+        next={() => {
+          setEditing(draft);
+          if (draft.bills.length > billLimit) setBillLimit((n) => n + 50);
+          else forward();
+        }}
         nextLabel={
           draft.bills.length > billLimit
             ? `Review next ${Math.min(50, draft.bills.length - billLimit)} bills`
@@ -829,7 +876,8 @@ export function FinanceSetupFlow({ payOnly = false }: { payOnly?: boolean } = {}
       else toast.error("Couldn’t load goals.", { id });
     });
   const options = { start: month, notes: known.profile?.preferences.notes ?? [] };
-  const flexibleCents = flexible === undefined ? draft.plan.flexibleMonthlyCents : flexible;
+  const flexibleCents =
+    flexibleText === undefined ? draft.plan.flexibleMonthlyCents : amountCents(flexibleText);
   const numbers = planNumbers(draft, flexibleCents);
   const drafted = numbers ? budgetLines(draft, numbers, goalList, options) : null;
   const goalNotes = goalExclusions(goalRead, draft.asOf, drafted?.lines ?? []);
@@ -896,7 +944,8 @@ export function FinanceSetupFlow({ payOnly = false }: { payOnly?: boolean } = {}
         common={common}
         draft={draft}
         flexible={flexibleCents}
-        setFlexible={setFlexible}
+        flexibleText={flexibleText}
+        setFlexibleText={setFlexibleText}
         lines={drafted}
         month={month}
         start={start}
@@ -1121,7 +1170,8 @@ function PlanStep({
   common,
   draft,
   flexible,
-  setFlexible,
+  flexibleText,
+  setFlexibleText,
   lines,
   month,
   start,
@@ -1138,7 +1188,8 @@ function PlanStep({
   choosePayday: (id: string) => void;
   draft: FinanceSetupDraft;
   flexible: number | null;
-  setFlexible: (value: number | null) => void;
+  flexibleText: string | undefined;
+  setFlexibleText: (value: string | undefined) => void;
   lines: ReturnType<typeof budgetLines>;
   month: string;
   start: ReturnType<typeof financeSetupBudgetStart>;
@@ -1198,6 +1249,12 @@ function PlanStep({
       }
     >
       <Lead>{`Your budget for ${monthLabel}`}</Lead>
+      {!sources.length && income !== null && (
+        <Hint>
+          Confirm a payday in a spending account to use this budget. Deposits to savings stay in
+          your income history.
+        </Hint>
+      )}
       {sources.length > 1 && (
         <Question
           title="Which payday should this budget use?"
@@ -1248,7 +1305,8 @@ function PlanStep({
           cents={flexible}
           currency={currency}
           suffix=" a month"
-          change={setFlexible}
+          text={flexibleText}
+          change={setFlexibleText}
           fixable={draft.plan.flexibleMonthlyCents !== null}
         />
       </Stack>
@@ -1268,9 +1326,11 @@ function PlanStep({
         <Hint>
           {income === null
             ? "Can’t tell yet: nohmi hasn’t found steady pay, so there’s nothing to budget against. Skip for now; you can make one later."
-            : flexible === null
-              ? "Can’t tell yet: there isn’t a full month of spending to average. Skip for now; you can make one later."
-              : `Your bills and flexible spending are ${money(shortfall, currency)} more than your pay. Lower flexible spending, or skip for now.`}
+            : flexible === null && flexibleText !== undefined
+              ? "Enter a valid monthly amount, including zero, or reset your edit."
+              : flexible === null
+                ? "Can’t tell yet: there isn’t a full month of spending to average. Skip for now; you can make one later."
+                : `Your bills and flexible spending are ${money(shortfall, currency)} more than your pay. Lower flexible spending, or skip for now.`}
         </Hint>
       )}
       {lines && goalNotes.length > 0 && (
@@ -1456,8 +1516,10 @@ function PayCard({
   currency,
   asOf,
   decision,
+  required,
   change,
 }: {
+  required: boolean | undefined;
   row: FinanceSetupPay;
   currency: string | null;
   asOf: string;
@@ -1465,9 +1527,14 @@ function PayCard({
   change: (next: Decision) => void;
 }) {
   const t = useTheme();
-  const [fixing, setFixing] = useState(false);
-  const amount = decision?.amountCents ?? row.amountCents;
+  const [fixing, setFixing] = useState(
+    () => invalidCorrection(decision) || (!!decision?.nextDate && decision.nextDate <= asOf),
+  );
+  const amount =
+    decision?.amountText !== undefined ? setupAmount(decision.amountText) : row.amountCents;
   const date = decision?.nextDate ?? row.nextDate;
+  const regular = row.cadence !== "irregular";
+  const needsDate = regular && (!row.nextDate || row.nextDate <= asOf || !date || date <= asOf);
   const days = decision?.semimonthlyDays ?? row.payCalendarDays;
   const dayField = (index: 0 | 1) => (
     <Field
@@ -1490,7 +1557,7 @@ function PayCard({
           {`${money(amount, currency)} ${cadenceCopy[row.cadence]} · ${row.steady ? "Steady" : "Irregular"}`}
         </Text>
         <Text style={{ color: t.secondary, fontSize: 15 }}>
-          {date && date > asOf
+          {date && validSetupDate(date) && date > asOf
             ? `Expected payday ${formatLocalDate(date)}`
             : "Upcoming payday unknown"}
         </Text>
@@ -1515,27 +1582,31 @@ function PayCard({
           {row.transition.effectiveDate ? ` · ${row.transition.effectiveDate}` : ""}
         </Hint>
       )}
-      <View style={{ flexDirection: "row", gap: spacing.sm }}>
-        <Choice
-          label="Current pay"
-          selected={decision?.keep === true}
-          onPress={() => change({ ...decision, keep: true })}
-        />
-        <Choice
-          label="Exclude from forecast"
-          selected={decision?.keep === false}
-          onPress={() => change({ keep: false })}
-        />
-      </View>
+      {!required && (
+        <View style={{ flexDirection: "row", gap: spacing.sm }}>
+          <Choice
+            label="Current pay"
+            selected={decision?.keep === true}
+            onPress={() => change({ ...decision, keep: true })}
+          />
+          <Choice
+            label="Exclude from forecast"
+            selected={decision?.keep === false}
+            onPress={() => change({ keep: false })}
+          />
+        </View>
+      )}
       {decision?.keep &&
-        (fixing ? (
+        (fixing || needsDate || invalidCorrection(decision) ? (
           <>
             <Fixes
               amountLabel="Amount"
               dateLabel="Next payday"
-              amount={amount}
-              date={date}
-              change={(fix) => change({ ...decision, ...fix })}
+              amount={row.amountCents}
+              date={row.nextDate}
+              decision={decision}
+              after={regular ? asOf : undefined}
+              change={change}
             />
             {row.cadence === "semimonthly" && (
               <>
@@ -1596,8 +1667,9 @@ function BillRow({
   change: (next: Decision) => void;
 }) {
   const t = useTheme();
-  const [fixing, setFixing] = useState(false);
-  const amount = decision.amountCents ?? row.amountCents;
+  const [fixing, setFixing] = useState(() => invalidCorrection(decision));
+  const amount =
+    decision.amountText !== undefined ? setupAmount(decision.amountText) : row.amountCents;
   const date = decision.nextDate ?? row.nextDate;
   return (
     <View style={{ gap: spacing.sm }}>
@@ -1625,7 +1697,7 @@ function BillRow({
           accessibilityRole="button"
           accessibilityLabel={`Fix ${row.name}`}
           disabled={!decision.keep}
-          onPress={() => setFixing(!fixing)}
+          onPress={() => setFixing(!fixing || invalidCorrection(decision))}
           style={{
             flex: 1,
             minHeight: 44,
@@ -1635,17 +1707,18 @@ function BillRow({
         >
           <Text style={{ color: t.ink, fontSize: 16, fontWeight: "600" }}>{row.name}</Text>
           <Text style={{ color: t.secondary, fontSize: 14 }}>
-            {`${money(amount, currency)} ${cadenceCopy[row.cadence]}${date ? ` · next ${formatLocalDate(date)}` : ""}`}
+            {`${money(amount, currency)} ${cadenceCopy[row.cadence]}${date && validSetupDate(date) ? ` · next ${formatLocalDate(date)}` : " · due date unknown"}`}
           </Text>
         </Pressable>
       </View>
-      {fixing && decision.keep && (
+      {(fixing || invalidCorrection(decision)) && decision.keep && (
         <Fixes
           amountLabel="Amount"
           dateLabel="Next due"
-          amount={amount}
-          date={date}
-          change={(fix) => change({ ...decision, ...fix })}
+          amount={row.amountCents}
+          date={row.nextDate}
+          decision={decision}
+          change={change}
         />
       )}
     </View>
@@ -1657,19 +1730,24 @@ function Fixes({
   dateLabel,
   amount,
   date,
+  after,
+  decision,
   change,
 }: {
   amountLabel: string;
   dateLabel: string;
   amount: number;
   date: string | null;
-  change: (fix: { amountCents?: number; nextDate?: string }) => void;
+  after?: string | undefined;
+  decision: Decision;
+  change: (next: Decision) => void;
 }) {
   const t = useTheme();
-  const [amountText, setAmountText] = useState((amount / 100).toFixed(2));
-  const [dateText, setDateText] = useState(date ?? "");
-  const validDate = (value: string) =>
-    /^\d{4}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(Date.parse(`${value}T00:00:00Z`));
+  const amountText = decision.amountText ?? (amount / 100).toFixed(2);
+  const dateText = decision.nextDate ?? date ?? "";
+  const dateError =
+    (after !== undefined || decision.nextDate !== undefined) &&
+    (!validSetupDate(dateText) || (after !== undefined && dateText <= after));
   const input = {
     borderWidth: 1,
     borderColor: t.line,
@@ -1686,27 +1764,35 @@ function Fixes({
         accessibilityLabel={amountLabel}
         value={amountText}
         keyboardType="decimal-pad"
-        onChangeText={(value) => {
-          setAmountText(value);
-          const cents = amountCents(value);
-          if (cents !== null && cents > 0) change({ amountCents: cents });
-        }}
+        onChangeText={(value) => change({ ...decision, amountText: value })}
         style={input}
       />
-      {date !== null && (
+      {setupAmount(amountText) === null && (
+        <Hint>Enter an amount greater than zero with up to two decimal places.</Hint>
+      )}
+      {(date !== null || after !== undefined) && (
         <>
           <Text style={{ color: t.secondary, fontSize: 14 }}>{`${dateLabel} (YYYY-MM-DD)`}</Text>
           <TextInput
             accessibilityLabel={dateLabel}
             value={dateText}
             autoCapitalize="none"
-            onChangeText={(value) => {
-              setDateText(value);
-              if (validDate(value)) change({ nextDate: value });
-            }}
+            onChangeText={(value) => change({ ...decision, nextDate: value })}
             style={input}
           />
+          {dateError && (
+            <Hint>
+              {after
+                ? "Use an upcoming date in YYYY-MM-DD format."
+                : "Use a valid date in YYYY-MM-DD format."}
+            </Hint>
+          )}
         </>
+      )}
+      {(decision.amountText !== undefined ||
+        decision.nextDate !== undefined ||
+        decision.semimonthlyDays) && (
+        <TextButton label="Reset changes" onPress={() => change({ keep: true })} />
       )}
     </View>
   );
@@ -1718,6 +1804,7 @@ function EditableAmount({
   cents,
   currency,
   suffix,
+  text,
   change,
   fixable,
 }: {
@@ -1726,12 +1813,13 @@ function EditableAmount({
   cents: number | null;
   currency: string | null;
   suffix: string;
-  change: (value: number | null) => void;
+  text: string | undefined;
+  change: (value: string | undefined) => void;
   fixable: boolean;
 }) {
   const t = useTheme();
-  const [editing, setEditing] = useState(false);
-  const [text, setText] = useState(cents === null ? "" : (cents / 100).toFixed(2));
+  const [editing, setEditing] = useState(text !== undefined && cents === null);
+  const showField = editing || (text !== undefined && cents === null);
   return (
     <View style={{ gap: spacing.sm }}>
       <Line
@@ -1740,16 +1828,12 @@ function EditableAmount({
         value={cents === null ? "Can’t tell yet" : `${money(cents, currency)}${suffix}`}
         {...(fixable ? { onPress: () => setEditing(!editing) } : {})}
       />
-      {editing && (
+      {showField && (
         <TextInput
           accessibilityLabel={title}
-          value={text}
+          value={text ?? (cents === null ? "" : (cents / 100).toFixed(2))}
           keyboardType="decimal-pad"
-          onChangeText={(value) => {
-            setText(value);
-            const parsed = amountCents(value);
-            if (parsed !== null) change(parsed);
-          }}
+          onChangeText={change}
           style={{
             borderWidth: 1,
             borderColor: t.line,
@@ -1760,6 +1844,9 @@ function EditableAmount({
             fontSize: 16,
           }}
         />
+      )}
+      {text !== undefined && (
+        <TextButton label="Reset flexible spending" onPress={() => change(undefined)} />
       )}
     </View>
   );

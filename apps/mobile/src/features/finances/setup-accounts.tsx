@@ -34,6 +34,7 @@ import {
   Page,
   type PageProps,
   Question,
+  TextButton,
 } from "./setup-pieces";
 
 /** The Finances chapter of the nohmi guide on the web. */
@@ -297,7 +298,13 @@ export function AccountStep({
   const t = useTheme();
   const structures = accountStructure(accounts);
   const structure = structures.get(account.id);
-  const [answer, setAnswer] = useState<Answer>(() => answerFrom(account, structure));
+  // Details can change planning and ownership while this step stays mounted.
+  // Always display fresh untouched fields and never attach an edit to a newer version.
+  const base = answerFrom(account, structure);
+  const [edit, setEdit] = useState<{ revision: string; fields: Partial<Answer> } | null>(null);
+  const answer = { ...base, ...edit?.fields };
+  const stale = edit !== null && edit.revision !== account.updatedAt;
+
   const [search, setSearch] = useState("");
   const [saving, setSaving] = useState(false);
   const keys = useRef(new Map<string, string>());
@@ -306,7 +313,15 @@ export function AccountStep({
     keys.current.set(slot, key);
     return key;
   };
-  const set = (patch: Partial<Answer>) => setAnswer((before) => ({ ...before, ...patch }));
+  const set = (patch: Partial<Answer>) =>
+    setEdit((before) => {
+      const fields = { ...before?.fields, ...patch };
+      for (const key of Object.keys(fields) as (keyof Answer)[])
+        if (fields[key] === base[key]) delete fields[key];
+      return Object.keys(fields).length
+        ? { revision: before?.revision ?? account.updatedAt, fields }
+        : null;
+    });
   const parents = accounts.filter(
     (other) =>
       other.id !== account.id &&
@@ -314,9 +329,11 @@ export function AccountStep({
       // A vault, confirmed or guessed, can't hold another one.
       structures.get(other.id)?.role !== "vault",
   );
-  const needsParent = answer.role === "vault" && !answer.parentAccountId;
+  const needsParent =
+    answer.role === "vault" && !parents.some((row) => row.id === answer.parentAccountId);
 
   async function save() {
+    if (stale || saving || needsParent) return;
     const change = accountChange(account, structure, answer);
     if (!change) return next();
     setSaving(true);
@@ -326,7 +343,7 @@ export function AccountStep({
     try {
       const saved = await api.updateFinanceAccount(account.id, {
         ...change,
-        expectedUpdatedAt: account.updatedAt,
+        expectedUpdatedAt: edit?.revision ?? account.updatedAt,
         idempotencyKey: keyFor(slot),
       });
       keys.current.delete(slot);
@@ -410,7 +427,7 @@ export function AccountStep({
       title={`Account ${position} of ${total}`}
       next={() => void save()}
       nextLabel={position === total ? "Done" : "Next account"}
-      disabled={common.disabled || saving || needsParent}
+      disabled={common.disabled || saving || needsParent || stale}
     >
       <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.md }}>
         <InstitutionLogo account={account} />
@@ -422,6 +439,14 @@ export function AccountStep({
         </View>
       </View>
 
+      {stale && (
+        <Question
+          title="This account changed"
+          detail="Use the latest details to discard your edits, then review this account again."
+        >
+          <TextButton label="Use latest details" onPress={() => setEdit(null)} />
+        </Question>
+      )}
       <Question title="What is it?">
         <Chips
           options={financeAccountRoleChoices.map((role) => ({

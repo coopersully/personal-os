@@ -64,6 +64,7 @@ describe.sequential("schema baseline migration", () => {
       );
 
       await migrateDatabase(client.db, current);
+      await migrateDatabase(client.db, current);
       const after = (await client.pool.query(ledger)).rows;
       expect(after.slice(0, index)).toEqual(before);
       expect(after).toHaveLength(await activeMigrationCount());
@@ -142,6 +143,7 @@ describe.sequential("schema baseline migration", () => {
         "INSERT INTO users(id,email,display_name,password_hash) VALUES($1,'baseline@example.test','Preserved','fixture') RETURNING *",
         [randomUUID()],
       );
+      await migrateDatabase(client.db, current);
       await migrateDatabase(client.db, current);
       const after = (await client.pool.query(ledger)).rows;
       expect(after).toHaveLength(before.length + (await activeMigrationCount()));

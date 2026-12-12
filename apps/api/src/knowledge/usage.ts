@@ -13,9 +13,11 @@ import { AppError } from "../errors.js";
 import type { Principal } from "../types.js";
 import {
   createKnowledgeAccess,
+  createKnowledgeDisclosureCache,
   type KnowledgeTransaction,
   ownedKnowledgeHistory,
   ownedKnowledgeRevision,
+  ownedUsageRevisions,
   projectKnowledgeRevision,
 } from "./access.js";
 
@@ -77,13 +79,17 @@ export async function recordApplied(
   principal: Principal,
   at: Date,
   surface: "chat" | "finance_card",
-  outcomeKey: string,
+  outcomeId: string,
   purpose: KnowledgePurpose,
   refs: KnowledgeRecordReference[],
   replayOnly = false,
 ) {
   const access = createKnowledgeAccess(() => at);
-  await access.admit(tx, principal, ["knowledge:read", "knowledge:write"]);
+  // The owner write lock serializes the lookup and insert even across rotated tokens.
+  // Keep the actual reporting actor on each row. A card already has a stable message ID.
+  const { authority } = await access.admit(tx, principal, ["knowledge:read", "knowledge:write"]);
+  const outcomeKey =
+    surface === "chat" ? `${authority.connectionId ?? principal.actorId}:${outcomeId}` : outcomeId;
   const normalized = refs
     .map((ref) => ({ ...ref, recordId: ref.recordId.toLowerCase() }))
     .sort((a, b) => a.recordId.localeCompare(b.recordId));
@@ -119,7 +125,6 @@ export async function recordApplied(
     .where(
       and(
         eq(events.userId, principal.userId),
-        surface === "chat" ? eq(events.actorId, principal.actorId) : undefined,
         eq(events.surface, surface),
         eq(events.outcomeKey, outcomeKey),
       ),
@@ -175,6 +180,8 @@ export async function dreamUsage(
       and(
         eq(events.userId, principal.userId),
         eq(events.sensitive, false),
+        // Only applications contribute lifetime statistics.
+        sql`(${events.kind} = 'applied' or ${events.occurredAt} >= ${cutoff})`,
         sql`${events.recordId} in (select value::uuid from jsonb_array_elements_text(${JSON.stringify([...current.keys()])}::jsonb))`,
         principal.actorType === "agent"
           ? sql`${events.requiredScopes} <@ ${JSON.stringify(scopes)}::jsonb`
@@ -183,24 +190,28 @@ export async function dreamUsage(
     )
     .groupBy(events.recordId, events.revision, events.kind, events.purpose);
   const access = createKnowledgeAccess(() => at);
-  const visibility = new Map<string, boolean>();
-  for (const group of groups) {
-    if (current.get(group.id) !== group.revision) {
-      const key = `${group.id}/${group.revision}`;
-      if (!visibility.has(key)) {
-        const revision = await historical(tx, principal.userId, {
-          recordId: group.id,
-          revision: group.revision,
-        });
-        const disclosure = revision && (await access.retrievalDisclosure(tx, principal, revision));
-        visibility.set(
-          key,
-          disclosure?.state === "available" &&
-            disclosure.projection.effectiveSensitivity === "standard",
-        );
-      }
-      if (!visibility.get(key)) continue;
+  const checked = createKnowledgeDisclosureCache();
+  const visible = new Set<string>();
+  const older = new Map<string, { id: string; revision: number }>();
+  for (const { id, revision } of groups) {
+    if (current.get(id) !== revision) older.set(`${id}/${revision}`, { id, revision });
+  }
+  const refs = [...older.values()];
+  for (let start = 0; start < refs.length; start += 100) {
+    const batch = await ownedUsageRevisions(tx, principal.userId, refs.slice(start, start + 100));
+    for (const row of batch) {
+      const revision = projectKnowledgeRevision(row);
+      const disclosure = await access.retrievalDisclosure(tx, principal, revision, checked);
+      if (
+        disclosure.state === "available" &&
+        disclosure.projection.effectiveSensitivity === "standard"
+      )
+        visible.add(`${revision.snapshot.id}/${row.revision}`);
     }
+  }
+  for (const group of groups) {
+    if (current.get(group.id) !== group.revision && !visible.has(`${group.id}/${group.revision}`))
+      continue;
     const summary = totals.get(group.id) ?? emptyUsage();
     totals.set(group.id, summary);
     if (group.kind === "surfaced") summary.surfaced30d += group.recent;

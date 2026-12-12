@@ -401,11 +401,7 @@ function knowledgeHistoryWhere(
   );
 }
 
-export function ownedKnowledgeHistory(
-  tx: KnowledgeTransaction,
-  userId: string,
-  options: { recordId: string; seek: KnowledgeHistorySeek | null; limit: number },
-) {
+function historyRevisions(tx: KnowledgeTransaction) {
   return tx
     .select({ ...revisionSelection, revision: knowledgeRevisions.revision })
     .from(knowledgeRevisions)
@@ -423,7 +419,31 @@ export function ownedKnowledgeHistory(
         eq(knowledgeRevisionMetadata.recordId, knowledgeRevisions.recordId),
         eq(knowledgeRevisionMetadata.revision, knowledgeRevisions.revision),
       ),
-    )
+    );
+}
+
+/** Fetch exact revisions in one owner-scoped query. Callers still check live disclosure. */
+export function ownedUsageRevisions(
+  tx: KnowledgeTransaction,
+  userId: string,
+  refs: { id: string; revision: number }[],
+) {
+  return historyRevisions(tx).where(
+    and(
+      eq(knowledgeRevisions.userId, userId),
+      sql`(${knowledgeRevisions.recordId}, ${knowledgeRevisions.revision}) in
+      (select id, revision from jsonb_to_recordset(${JSON.stringify(refs)}::jsonb)
+        as requested(id uuid, revision integer))`,
+    ),
+  );
+}
+
+export function ownedKnowledgeHistory(
+  tx: KnowledgeTransaction,
+  userId: string,
+  options: { recordId: string; seek: KnowledgeHistorySeek | null; limit: number },
+) {
+  return historyRevisions(tx)
     .where(knowledgeHistoryWhere(userId, options.recordId, options.seek))
     .orderBy(desc(knowledgeRevisions.revision))
     .limit(options.limit);

@@ -109,11 +109,15 @@ async function setUp() {
   return {
     owner,
     context: createKnowledgeContextService(config()),
-    async agent(scopes: AccessScope[]): Promise<Principal & { token: string }> {
+    async agent(
+      scopes: AccessScope[],
+      authorizationConnectionId = randomUUID(),
+    ): Promise<Principal & { token: string }> {
       const actorId = randomUUID();
       const token = randomUUID();
       await database.db.insert(accessTokens).values({
         id: actorId,
+        authorizationConnectionId,
         userId,
         name: "Maintenance host",
         tokenHash: hashToken(token),
@@ -353,6 +357,47 @@ describe("workspace workflow memory", () => {
     });
     const foreign = await (await setUp()).agent(["knowledge:read", "knowledge:write"]);
     expect((await call("usage", report, foreign.token)).status).toBe(404);
+  });
+
+  it("deduplicates a rotated connection without losing actor evidence or trusting stale grants", async () => {
+    const f = await setUp();
+    const connection = randomUUID();
+    const scopes: AccessScope[] = ["knowledge:read", "knowledge:write"];
+    const original = await f.agent(scopes, connection);
+    const next = await f.agent(scopes, connection);
+    const unrelated = await f.agent(scopes);
+    const a = await f.save(fact("First"));
+    const b = await f.save(fact("Second"));
+    const usedMemories = [a, b].map(({ id, revision }) => ({ recordId: id, revision }));
+    const report = { outcomeId: randomUUID(), purpose: "planning" as const, usedMemories };
+    await f.context.recordUse(original, report);
+    await database.db
+      .update(accessTokens)
+      .set({ revokedAt: now() })
+      .where(eq(accessTokens.id, original.actorId));
+    await expect(f.context.recordUse(original, report)).rejects.toMatchObject({
+      code: "forbidden",
+    });
+    await f.context.recordUse(next, { ...report, usedMemories: [...usedMemories].reverse() });
+    await expect(f.context.recordUse(next, { ...report, purpose: "review" })).rejects.toMatchObject(
+      { code: "conflict" },
+    );
+    await expect(
+      f.context.recordUse(next, { ...report, usedMemories: usedMemories.slice(1) }),
+    ).rejects.toMatchObject({ code: "conflict" });
+    const events = await database.db.query.knowledgeUsageEvents.findMany({
+      where: eq(knowledgeUsageEvents.userId, f.owner.userId),
+    });
+    expect(events.map((row) => row.actorId)).toEqual([original.actorId, original.actorId]);
+    await f.context.recordUse(unrelated, report);
+    expect(
+      (await f.context.dream(next, {})).items.map((item) => item.usage.appliedLifetime),
+    ).toEqual([2, 2]);
+    await database.db
+      .update(accessTokens)
+      .set({ scopes: ["knowledge:read"] })
+      .where(eq(accessTokens.id, next.actorId));
+    await expect(f.context.recordUse(next, report)).rejects.toMatchObject({ code: "forbidden" });
   });
 
   it("finance_start_includes_workspace_memory", async () => {

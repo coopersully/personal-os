@@ -170,7 +170,10 @@ records a correction against the revision being changed.
 
 Finance chat cards accept optional `usedMemories` references and commit them with the card.
 For other outcomes, call `record_memory_use` with the consulted revisions, purpose, and one
-stable outcome UUID. Reusing the same outcome is idempotent. Reusing it with different references
+stable outcome UUID. The same authorization connection can retry an outcome across token
+refresh without increasing counts. Separate connections have independent outcome IDs. Every
+attempt must still have access to all referenced revisions. Attaching references to Finance cards
+also requires `knowledge:read` and `knowledge:write`. Reusing it with different references
 or purpose is a conflict. A stale application means a newer revision already existed when the
 report arrived. Reports are account-scoped and Dream checks historical disclosure before showing
 usage across revisions. Purging the underlying revisions also purges their receipts.

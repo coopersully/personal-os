@@ -143,6 +143,7 @@ vi.mock("expo-router", () => ({
 
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const draft: FinanceSetupDraft = {
+  reviewRevision: "a".repeat(64),
   asOf: "2026-12-06",
   currencyCode: "USD",
   source: "ready",
@@ -162,6 +163,8 @@ const draft: FinanceSetupDraft = {
       id: id(1),
       revision: 1,
       name: "Harbor payroll",
+      accountId: id(5),
+      currencyCode: "USD",
       amountCents: 200_000,
       cadence: "biweekly",
       nextDate: "2026-12-11",
@@ -555,6 +558,7 @@ it("accepts nohmi's draft as is and goes straight to the budget", async () => {
   screen.getByText("Never borrows from next month. Bills and set-asides never cover an overspend.");
   screen.getByText("Change any of these in Settings › Finances.");
   expect(h.api.confirmFinanceSetupDraft).toHaveBeenCalledExactlyOnceWith({
+    reviewRevision: "a".repeat(64),
     idempotencyKey: expect.any(String),
     pay: [],
     bills: [
@@ -606,6 +610,7 @@ it("confirms a payroll switch once and reveals payday only after the server save
   await screen.findByText("About $1,300.00 left until Dec 11");
   expect(screen.getByText("About $125,000 a year")).toBeTruthy();
   expect(h.api.confirmFinanceSetupDraft).toHaveBeenCalledExactlyOnceWith({
+    reviewRevision: "a".repeat(64),
     idempotencyKey: expect.any(String),
     pay: [
       { id: previous.id, revision: previous.revision, keep: false },
@@ -647,12 +652,14 @@ it("walks pay, bills and transfers, then approves a balanced plan and finishes",
   press("Next");
   await screen.findByText("Your budget for December");
   expect(h.api.confirmFinanceSetupDraft).toHaveBeenCalledWith({
+    reviewRevision: "a".repeat(64),
     idempotencyKey: expect.any(String),
     pay: [{ id: id(1), revision: 1, keep: true, amountCents: 210_000, nextDate: "2026-12-12" }],
     payReview: {},
     bills: [],
   });
   expect(h.api.confirmFinanceSetupDraft).toHaveBeenLastCalledWith({
+    reviewRevision: "a".repeat(64),
     idempotencyKey: expect.any(String),
     pay: [],
     bills: [
@@ -675,7 +682,17 @@ it("walks pay, bills and transfers, then approves a balanced plan and finishes",
     expect.objectContaining({
       effectiveFrom: "2026-12",
       status: "proposed",
-      resources: [{ key: "Pay", kind: "income", amount: 4333.33 }],
+      resources: [
+        {
+          key: `Pay ${id(1)}`,
+          kind: "income",
+          amount: 4333.33,
+          sourceId: id(1),
+          description: "Harbor payroll",
+          payday: true,
+          setupRevision: "a".repeat(64),
+        },
+      ],
       allocations: [
         fixed("Housing", id(20), 1200),
         fixed("Fitness bills", id(22), 40),
@@ -2253,9 +2270,17 @@ it("paces goals from the month the budget starts", () => {
 });
 
 it("suggests next month late in a month, lets the person pick, and starts the budget then", async () => {
-  h.api.getFinanceSetupDraft.mockResolvedValue({ ...withSetAside, asOf: "2026-12-28" });
+  h.api.getFinanceSetupDraft.mockResolvedValue({
+    ...withSetAside,
+    asOf: "2026-12-28",
+    pay: withSetAside.pay.map((row) => ({ ...row, nextDate: "2027-01-08" })),
+  });
   h.api.confirmFinanceSetupDraft.mockResolvedValue({
-    draft: { ...withSetAside, asOf: "2026-12-28" },
+    draft: {
+      ...withSetAside,
+      asOf: "2026-12-28",
+      pay: withSetAside.pay.map((row) => ({ ...row, nextDate: "2027-01-08" })),
+    },
     profileVersion: 1,
   });
   h.api.createFinanceBudget.mockResolvedValue(result({ id: id(60), version: 1 }));

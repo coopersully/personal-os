@@ -7,6 +7,7 @@ import {
   type FinancePositionEvidence,
   type FinanceSpendingDashboard,
   financeSpendingAssumptionText,
+  selectedBudgetPayday,
 } from "@personal-os/domain";
 import { budgetPlanningDate } from "./budget-plan-projection.js";
 import { positionRevision } from "./position.js";
@@ -182,19 +183,13 @@ export function projectFinanceBudgetRoom(input: BudgetRoomSources): BudgetRoom {
     !position.spendable.sources.length
   )
     reasons.add("funding_unqualified");
-  const incomeResources = budget.resources.filter((row) => row.kind === "income");
-  const incomeIdentities = new Set(incomeResources.map((row) => row.sourceId));
+  const selectedPayday = selectedBudgetPayday(budget.resources);
   const forecast = cashflow?.projection;
   if (!forecast || forecast.status === "unavailable") {
     reasons.add("payday_unavailable");
     for (const reason of forecast?.reasons ?? []) reasons.add(`payday:${reason.code}`);
   } else {
-    if (
-      !incomeResources.length ||
-      incomeIdentities.size !== 1 ||
-      !incomeResources[0]?.sourceId ||
-      !incomeIdentities.has(forecast.selectedIncomeStreamId)
-    )
+    if (!selectedPayday || selectedPayday !== forecast.selectedIncomeStreamId)
       reasons.add("income_scope_unqualified");
     if (
       forecast.asOfInstant !== input.asOf ||

@@ -8,6 +8,8 @@ import {
   type FinanceSetupDraft,
   type FinanceSetupPay,
   financeSetupBudgetStart,
+  setupBudgetResources,
+  setupPaySources,
 } from "@personal-os/domain";
 import { useQueryClient } from "@tanstack/react-query";
 import { randomUUID } from "expo-crypto";
@@ -192,6 +194,7 @@ export function FinanceSetupFlow({ payOnly = false }: { payOnly?: boolean } = {}
   const [addingBill, setAddingBill] = useState(false);
   const [flexible, setFlexible] = useState<number | null | undefined>(undefined);
   /** The month the budget starts; unset means setup's suggestion. */
+  const [selectedPayday, choosePayday] = useState<string | null>(null);
   const [startChoice, setStartChoice] = useState<string | null>(null);
   const [confirmed, setConfirmed] = useState<FinanceSetupDraft | null>(null);
   const [approved, setApproved] = useState(false);
@@ -687,6 +690,8 @@ export function FinanceSetupFlow({ payOnly = false }: { payOnly?: boolean } = {}
       );
     return (
       <PlanStep
+        selectedPayday={selectedPayday}
+        choosePayday={choosePayday}
         common={common}
         draft={draft}
         flexible={flexibleCents}
@@ -764,7 +769,11 @@ export function FinanceSetupFlow({ payOnly = false }: { payOnly?: boolean } = {}
   async function approvePlan(source: FinanceSetupDraft, flexibleCents: number | null) {
     const plan = planNumbers(source, flexibleCents);
     const lines = plan ? budgetLines(source, plan, goalList, options) : null;
-    if (!plan || !lines) return false;
+    const resources = setupBudgetResources(source, selectedPayday);
+    if (!plan || !lines || !resources) {
+      toast.error("Review the current pay sources before approving.");
+      return false;
+    }
     const input = {
       effectiveFrom: month,
       status: "proposed" as const,
@@ -776,7 +785,7 @@ export function FinanceSetupFlow({ payOnly = false }: { payOnly?: boolean } = {}
           ? `Flexible spending starts from your average over ${source.plan.basisMonths} ${source.plan.basisMonths === 1 ? "month" : "months"}.`
           : "Flexible spending is the amount you set during setup.",
       ],
-      resources: [{ key: "Pay", kind: "income" as const, amount: plan.income / 100 }],
+      resources,
       allocations: budgetAllocations(lines.lines, lines.buffer, lines.bufferReason),
     };
     const slot = `${owner}:plan:${JSON.stringify(input)}`;
@@ -843,6 +852,8 @@ export function FinanceSetupFlow({ payOnly = false }: { payOnly?: boolean } = {}
 }
 
 function PlanStep({
+  selectedPayday,
+  choosePayday,
   common,
   draft,
   flexible,
@@ -856,6 +867,8 @@ function PlanStep({
   skip,
 }: {
   common: Omit<PageProps, "title" | "next" | "nextLabel" | "children">;
+  selectedPayday: string | null;
+  choosePayday: (id: string) => void;
   draft: FinanceSetupDraft;
   flexible: number | null;
   setFlexible: (value: number | null) => void;
@@ -904,6 +917,7 @@ function PlanStep({
       timeZone: "UTC",
     });
   const monthLabel = label(month);
+  const sources = setupPaySources(draft);
   return (
     <Page
       {...common}
@@ -912,9 +926,31 @@ function PlanStep({
       secondaryLabel="Skip for now"
       next={next}
       nextLabel="Looks good"
-      disabled={common.disabled || !lines}
+      disabled={common.disabled || !lines || !setupBudgetResources(draft, selectedPayday)}
     >
       <Lead>{`Your budget for ${monthLabel}`}</Lead>
+      {sources.length > 1 && (
+        <Question
+          title="Which payday should this budget use?"
+          detail="All confirmed income counts. This date sets the window for cash available before payday."
+        >
+          {sources.map((row) => (
+            <Choice
+              key={row.id}
+              selected={selectedPayday === row.id}
+              label={[
+                row.name,
+                row.accountLabel,
+                row.nextDate ? formatLocalDate(row.nextDate) : null,
+                money(row.amountCents, row.currencyCode ?? draft.currencyCode),
+              ]
+                .filter(Boolean)
+                .join(" · ")}
+              onPress={() => choosePayday(row.id)}
+            />
+          ))}
+        </Question>
+      )}
       <Question
         title="Start with"
         detail={

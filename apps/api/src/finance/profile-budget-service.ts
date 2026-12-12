@@ -26,7 +26,10 @@ import type {
 } from "@personal-os/domain";
 import {
   financeBudgetRolloverResponseSchema,
+  financeSetupBudgetStart,
   getFinanceBudgetApprovalReadiness,
+  selectedBudgetPayday,
+  setupBudgetResources,
 } from "@personal-os/domain";
 import { and, desc, eq, inArray } from "drizzle-orm";
 import { auditValues } from "../audit.js";
@@ -51,6 +54,7 @@ import {
 import { withFinanceBudgetPresentation } from "./presentation-service.js";
 import { lockFinanceProfileVersion } from "./profile-version-lock.js";
 import { appendFinanceProfile, profileValue } from "./profile-writer.js";
+import { createFinanceSetupDraftService, lockSetupSources } from "./setup-draft-service.js";
 
 type FinanceTransaction = Parameters<Parameters<Database["transaction"]>[0]>[0];
 type Options = { db: Database; now: () => Date; executor?: FinanceTransaction };
@@ -237,6 +241,41 @@ export function createProfileBudgetService({ db, now, executor: transaction }: O
     } satisfies FinanceBudgetVersion;
   }
 
+  async function checkSetupBudget(
+    tx: FinanceExecutor,
+    userId: string,
+    resources: FinanceBudgetResource[],
+    month: string,
+  ) {
+    if (!resources.some((row) => row.setupRevision)) return;
+    await lockSetupSources(tx, userId);
+    const draft = await createFinanceSetupDraftService({ db, now }).readReviewedDraft(tx, userId);
+    const start = financeSetupBudgetStart(draft.asOf);
+    const expected = setupBudgetResources(draft, selectedBudgetPayday(resources));
+    if (
+      (month !== start.thisMonth && month !== start.nextMonth) ||
+      !expected ||
+      resources.length !== expected.length ||
+      expected.some((row, index) => {
+        const actual = resources[index];
+        return (
+          !actual ||
+          row.sourceId !== actual.sourceId ||
+          row.kind !== actual.kind ||
+          row.setupRevision !== actual.setupRevision ||
+          row.payday !== actual.payday ||
+          row.amount !== actual.amount ||
+          row.key !== actual.key ||
+          row.description !== actual.description
+        );
+      })
+    )
+      throw new AppError(
+        "conflict",
+        "The pay or account evidence changed. Review setup before approving this plan.",
+      );
+  }
+
   async function insertBudgetVersion(
     executor: FinanceExecutor,
     input: CreateFinanceBudgetVersionInput,
@@ -248,6 +287,7 @@ export function createProfileBudgetService({ db, now, executor: transaction }: O
       orderBy: [desc(financeProfileVersions.version)],
       where: eq(financeProfileVersions.userId, context.userId),
     });
+    await checkSetupBudget(executor, context.userId, input.resources, input.effectiveFrom);
     await validateAllocations(executor, context.userId, input.allocations);
     if (
       [...input.resources, ...input.allocations].some(
@@ -583,8 +623,10 @@ export function createProfileBudgetService({ db, now, executor: transaction }: O
               orderBy: [desc(financeBudgetVersions.version)],
               where: eq(financeBudgetVersions.planId, version.planId),
             });
+            const presented = await budgetValue(version, tx);
+            await checkSetupBudget(tx, context.userId, presented.resources, version.effectiveFrom);
             const readiness = getFinanceBudgetApprovalReadiness({
-              budget: await budgetValue(version, tx),
+              budget: presented,
               currentProfileVersionId: currentProfile?.id ?? null,
               latestBudgetVersionId: latest?.id ?? null,
             });

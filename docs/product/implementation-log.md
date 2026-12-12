@@ -1,5 +1,254 @@
 # nohmi — Implementation Log
 
+## 2026-12-11 — Ritual Show and Decide steps (NOH-59)
+
+Steps 4 and 5 of the [rituals spec](../design/redesigns/rituals/spec.md) build order, first slice.
+A ritual step is now Ask (a question, as before), Show or Decide. A missing type is Ask, so stored
+rituals need no migration.
+
+- **Show** is a live, read-only view of one source, always answered. Sources: "Today at a glance"
+  (`today.glance`, from `GET /v1/today/glance`) and "Left to spend and the next bill"
+  (`finances.left_to_spend`, from `GET /v1/finances/glance`). The API refuses an answer to a Show
+  step.
+- **Decide** lists what waits on you in one source, each row opening the real record, and is done
+  when you tap Done deciding. Sources: "What needs you today" (`today.needs_you`) and "Open Finance
+  questions" (`finances.open_questions`). Answering the cards themselves still happens where they
+  live; the shared decision card inside the ritual comes with the shared card work.
+- Show and Decide steps are stored as checkbox steps with a `type` and `source`, so the Mac's
+  offline queue keeps working; the Mac counts a Show step as answered.
+- `ritualSourceView` in the domain package turns each published answer into the step's lines, so
+  web, iPhone and the Mac show the same thing. The web Today card, the Mac's Today card and the
+  iPhone ritual sheet read live data; the Mac's opt-in floating window points to nohmi instead.
+- Web and iPhone editors offer Ask, Show or Decide per step, with the source to show or decide on.
+- Not in this slice: Tasks and Calendar sources (they follow the stacked-draft rule), moving the
+  Sunday plan and payday onto rituals, and the payday event trigger they need.
+## 2026-12-11 — Ritual Live Activity on iPhone (NOH-59, NOH-271)
+
+A due ritual can show as a Live Activity on the Lock Screen and in the Dynamic Island: "Morning
+check-in · ready · 3 steps", and "Whenever you're ready." once its window passes. It shows only when
+the ritual's Live Activity setting is on (by default for the morning, evening, Sunday plan and
+payday templates). The Today ritual card starts it, keeps its step count current and ends it when
+the ritual is done, skipped or over. A tap opens `personal-os://today?ritual=due`. There is no
+countdown, streak or missed-day wording. The activity lives in the shared widget target; the local
+Expo module `modules/ritual-activity` talks to ActivityKit, and the app declares
+`NSSupportsLiveActivities`. This replaces draft #518, rebuilt on main without its #517 base.
+
+- Verified by Swift tests for the attributes' encoding and wording (Mac package), an iOS 17
+  simulator type-check of the widget target, and mobile tests for the bridge and the card wiring.
+  Not run on a simulator or device.
+
+## 2026-12-11 — Rituals become general definitions (NOH-59)
+
+[NOH-59](https://linear.app/nohmi/issue/NOH-59) step 1 of the [rituals spec](../design/redesigns/rituals/spec.md)
+build order. This is a hard cutover: the API, web, iPhone and Mac clients change together and an
+older installed client cannot read the new shape.
+
+- **Definitions:** a ritual has an owner workspace (Today, Tasks, Calendar, Finances or Mail), an
+  optional template (morning, evening, Sunday plan, payday), a schedule or event trigger, when its
+  window ends, and notification and Live Activity switches (Live Activity on by default for the
+  four templates). The one-morning/one-night limit and the `kind` column are gone; at most one
+  definition per template, up to ten enabled, and no two scheduled rituals at the same minute.
+  Rituals are saved at `PUT /v1/rituals/:id` and their data deleted at
+  `DELETE /v1/rituals/:id/data`; history filters by `ritualId`.
+- **Migration 0186:** renames stored `night` to `evening` with no alias, rewrites the definition,
+  revision and occurrence JSON, and drops `snoozedUntil` from stored occurrences.
+- **Steps:** up to 20; from the eighth step the editor shows a quiet note that long rituals take
+  more than two minutes. A ritual finishes on its own when every step, optional ones included, has
+  a submitted answer. Done stays available with a "remind me later" choice when only optional steps
+  are left.
+- **Snooze** is removed from the domain, the API and the Mac offline queue. **Skip** is one tap
+  with a ten-second Sonner Undo (`undo_skip`, recorded as `skip_undone`) while the window is open;
+  an offline skip on the Mac has no Undo.
+- **Sky:** the web ritual sky uses the iPhone sky presentation (gradient and haze from the shared
+  `ritualSkyPresentation`); the canvas clouds and atmosphere layers are removed.
+
+- Verified with domain, API integration (including a migration test from the old shape), web,
+  iPhone, Rust and Swift ritual tests. Not verified against production data or on an installed
+  iPhone build.
+
+## 2026-12-10 — Friends and shared projects in Tasks
+
+A Project can be shared with up to 8 people ([spec](../specs/friends-and-shared-projects.md),
+GitHub #537 to #541). The Project and its tasks stay in the owner's account; members reach them
+through `project_members`, and every Tasks read and write checks that membership. Owners share a
+7-day link (`/join?invite=…`, hashed at rest) or invite a friend directly; joining makes you
+friends with the owner and the inviter. Members add, edit, complete and assign tasks; only the
+owner moves tasks or removes people; anyone can leave. Today, Upcoming and Scheduled show only
+your own tasks and shared tasks assigned to you, so the app's due alerts reach the assignee only.
+Settings › Friends lists friends with Remove and Block; blocking ends shared memberships both ways
+and revokes direct invites. MCP gains `list_shared_projects` and `assign_task`; agents may assign
+but never invite, join, leave or block. Push notifications for "assigned to you" and "joined your
+project" (#542) are not built, and invites are not yet in Today's decision preview. Verified by
+service and HTTP integration tests against PostgreSQL and mounted iPhone/web component tests; not
+yet tried on a device or with two real accounts.
+
+## 2026-12-07 — iPhone Calendar widgets and two Calendar Siri phrases (merged December 10)
+
+The shared iPhone widget extension gains Calendar's "calendar next" (Home Screen small, Lock Screen
+inline and rectangular) and "calendar now" (Home Screen medium) widgets (NOH-187). They read
+`GET /v1/calendars/today?privacy=redacted` with the session the app shares with widgets, so
+private events are "Busy", and cache the last answer for the signed-in identity. "next" shows the
+next event with a system countdown and a join link; "now" adds the rest of today with free blocks
+as their own rows and one warning line only while it is true. Timelines carry an entry for each
+event, free-block and check boundary left today. A device-only Calendar setting, "Hide titles on
+the Lock Screen" (off by default), makes the Lock Screen widgets show every event as Busy. Siri
+gains "What's next in nohmi?" and "When am I free today in nohmi?", which answer in speech and a
+snippet from the same answer, need no agent and change nothing. While the iPhone is locked, Siri
+also follows "Hide titles on the Lock Screen". Taps open Calendar; "join" opens the call. The
+rectangular Lock Screen widget says "may be outdated" on a cached answer. The shared bundle
+registers Mail's and Calendar's widgets together, and the app has four App Shortcuts of its ten.
+Verified by an iPhone simulator build of the widget extension; not yet seen on a device, and no
+Siri phrase has been spoken. Open follow-ups are in `calendar-widgets-siri-tracking.md`.
+
+## 2026-12-07 — Due rituals become a Today card on web and opt-in on macOS (NOH-59, PR #509, merged December 11)
+
+[NOH-59](https://linear.app/nohmi/issue/NOH-59) replaces the ritual takeover in the browser and the
+macOS app. A due ritual never opens by itself and never covers the screen. The December 8 ritual
+decisions ([spec](../design/redesigns/rituals/spec.md)) adjusted the first draft:
+
+- **Web:** nothing floats. A due ritual is a card at the top of Today (`DueRitualCard`, which Today
+  renders); Open shows the steps in place inside the card and Close returns to it. The floating
+  card, its eight anchors and the full-viewport dashboard are gone, and other pages show no ritual.
+- **macOS:** the small floating card in the lower-right corner of the primary display (no backdrop,
+  no focus stealing, grows into the checklist when opened) is now the desktop setting "Show due
+  rituals on the desktop", off by default and saved with the other desktop settings. It replaces
+  the old per-account Enable/Pause control for automatic rituals, so anyone who had chosen Enable
+  there is reset to off until they turn the new setting on. A ritual the person opens from quick
+  access starts as the checklist, and minimizing it while the setting is off closes it rather than
+  leaving a floating card. The unused decorative sky-frame bridge is removed. The menu bar dot and
+  "Morning check-in" row belong to the Today menu in #513 and are not in this change.
+- **Skip** is one tap with no dialog. One Sonner toast goes from loading to the same result on the
+  card and in the steps (the queued copy when it waits to sync on the Mac). The ritual API has no
+  un-skip, so there is no Undo. After the card's own skip or completion, focus moves to the Today
+  content.
+- **Streak** stays as a quiet number with no warnings; the seven-day strip and the "7 days" badge
+  in ritual settings are removed. Snooze, the
+  30-second skip hold and the 72-hour snooze/skip counts are gone from both screens. Server ritual
+  actions are unchanged.
+
+- Verified with web unit tests, native Swift ritual tests, the desktop shell's Rust ritual tests and
+  the rituals Playwright spec (desktop and mobile Chromium), which ran against the adjusted card.
+  Not verified on a Mac running the installed app, on multiple displays or Spaces, or with
+  VoiceOver.
+
+## 2026-12-07 — Today glance: server endpoint and MCP tool
+
+`GET /v1/today/glance` (scope `today:read`) and the read-only MCP tool `get_today_glance` return the
+shared Today glance from the [briefing contract](master-design.md#today-briefing-contract-decided-december-7-2026)
+(`packages/domain/src/today-glance.ts`): a verdict, at most five needs-you rows, up to three
+checklist items, the next event, a money line, a handled count and per-source coverage. The API
+client exposes `getTodayGlance()`. No client uses it yet; Today, widgets, the morning notification
+and Siri still read their existing sources.
+
+- Rows: open tasks and reminders overdue or due later today (`overdue`, `timed_today`; Tasks has no
+  date-only due yet, so `due_today` comes only from Mail), and Mail conversations read through
+  Mail's own glance (`GET /v1/mail/glance`'s service), so Today and Mail's widgets share one
+  "need a reply" rule, longest waiting first. Finance reviews do not contribute rows yet.
+- With an agent connected, pending schedule proposals become yes/no `decision` rows and Mail rows
+  carry the open decision card's title as the reason. Without one, reasons are null and no decision
+  rows appear. Managed Mail cards, Finance decisions and Mail rule proposals are not decision rows
+  yet. If the agent directory or a workspace's decision queue can't be read, that workspace (Tasks,
+  Calendar) is `failed`, so a hidden yes/no never reads as clear.
+- Coverage: Tasks and the nohmi calendar are local and covered; Tasks is read only with both
+  `tasks:read` and `reminders:read` (with one, Tasks is `no_access` and shows no rows).
+  Provider calendars, Mail accounts and linked bank accounts are `failed` when the connection's
+  health needs reconnection or operator attention. A provider that is retrying counts as covered
+  while its last result is fresh. A source is `stale` when its owning workspace says so (a Finance
+  account's own `stale` synchronization) or when the oldest last successful sync is older than
+  2 hours (Mail), 6 hours (Calendar) or 24 hours (Finances, Finance's own limit). Finance
+  coverage leaves out accounts excluded from planning, accounts disconnected on purpose and bank
+  accounts still being linked. A
+  source the caller cannot read is `no_access` and contributes nothing; a source that cannot be
+  read is `failed` and logged as `today_glance_source_failed` with `sourceOutcome: "failed"` on
+  the 200 response.
+- Verdict: stale shows "Last checked 6:10" (with "yesterday" or the date when the check was on an
+  earlier day), or "Couldn't check Mail" when the lagging source has no successful check. A
+  caller whose grant hides every connected workspace gets the `no_access` verdict ("nohmi can't
+  see your workspaces from here") instead of "Set up a workspace".
+- The checklist is a seam (`todayChecklistSeam`) over tasks and reminders due or reserved today
+  until the Tasks daily checklist API lands, leaving out any record already in "needs you".
+  `leaveBy` is always null: events carry no travel estimate. The money line is the Finances
+  glance's own left-to-spend sentence ("$420 left until Friday"); it is null when Finance can't
+  tell or its glance can't be read (coverage still comes from the accounts). `handledCount` is Mail's handled today (rule-filed mail plus agent archives, snoozes and
+  drafts); other agent actions are not counted yet.
+- Verified with domain unit tests for ordering, verdict and caps, service and wiring unit tests
+  with fakes, an API client test, an MCP server test, and PostgreSQL integration tests for the
+  route (scope, per-workspace `no_access` over an agent token, cross-owner isolation) and Mail's
+  glance as Today reads it. Not verified on a device or in production.
+
+## 2026-12-07 — Mail Focus filter and Shortcuts actions
+
+On iPhone, a Mail Focus filter chooses which accounts Mail's widgets and Siri show and how often
+Mail may interrupt during that Focus. Every push now carries a `filter-criteria` value (`finance`,
+`mail.new`, `mail.agent` or `mail.summary`), and iOS silences the ones the Focus's interrupt
+answer leaves out. Nothing about the Focus is sent to nohmi. Three plain Shortcuts actions are added
+without Siri phrases: Get mail that needs me, Check mail now (nohmi's latest state and a widget
+refresh, not a provider sync) and Snooze thread. A Mac Focus filter is not built.
+
+- Verified with API tests for the criteria on Mail and Finance pushes and an iPhone simulator build
+  whose metadata lists the Focus filter and the three actions while the app still registers two
+  Siri phrases. No Focus was turned on and no push was received on a device. Tracking issue to file.
+
+## 2026-12-07 — "Waiting on" widget and Siri reply drafts
+
+A small and medium "Waiting on" widget lists the people the person is waiting to hear from, by name
+and longest wait first, from the same Mail glance as "Needs you". Tapping a row opens that
+conversation with a reply started; nothing is sent from the widget. "Draft a reply to…" in Siri now
+saves a nohmi draft on the conversation (reusing an unsent one) through `POST /v1/mail/drafts` and
+opens it for review. The iPhone app opens a conversation's reply or a named draft from a widget or
+Siri link. An agent filling in Siri's draft is not built yet; the draft starts empty.
+
+- Verified with mobile tests for opening a reply, a saved draft and an already-sent draft from a
+  link, a Mac widget bundle build, offline renders and an iPhone simulator build. Siri was not
+  spoken to and no widget row was tapped on a device. Tracking issue to file.
+
+## 2026-12-07 — "New sender" widget on the Mac and iPhone
+
+A medium "New sender" widget asks the inbox's new-sender question: who it is, the subject, and "Let
+them into your inbox?" with No and Yes buttons. The buttons call `PUT /v1/mail/senders/screen`, the
+same endpoint as the inbox card. Undo stays on the widget for ten minutes and clears the answer.
+Screening out deletes nothing. The widget's layout, its intents and the screening model are one set
+of Swift files that both the Mac widget bundle and the iPhone widget extension build. Whether
+"Answer a new sender" appears in Shortcuts from a widget extension is not yet verified.
+
+- Verified on the Mac by building the widget bundle (its App Intents metadata lists both screening
+  intents), Swift unit tests for the request body, Undo window and heading, and offline renders. The
+  iPhone extension was verified by a simulator build. No button was tapped in a placed widget.
+  Tracking issue to file.
+
+## 2026-12-07 — iPhone "Needs you" widget and two Mail Siri phrases
+
+The iPhone app gains a widget extension (`targets/widgets`, generated by `@bacons/apple-targets` on
+prebuild, bundle ID `app.personal-os.mobile.widgets`). "Needs you" comes in small, medium and large
+Home Screen sizes and inline, rectangular and circular Lock Screen sizes: names first, then how
+long; no unread count and no red. Lock Screen widgets hide subjects unless the person turns them
+on. Rows open their conversation through `personal-os://mail?mailThread=…`, the route Mail
+notifications use. At sign-in the app shares its session with widgets and Siri through the
+`group.app.personal-os.mobile` App Group and the `$(AppIdentifierPrefix)app.personal-os.mobile`
+Keychain group. The token stays readable only while the iPhone is unlocked, so a locked widget
+shows the last glance it read. The app registers exactly two Mail App Shortcuts, "What needs me in
+nohmi?" and "Draft a reply to … in nohmi". The second opens the conversation and sends nothing.
+
+- Verified by a Release simulator build whose App Intents metadata lists only those two phrases,
+  and by focused tests for the session handoff. Not yet verified on a device. Tracking issue to
+  file (Nohmi Linear write access missing).
+
+## 2026-12-07 — One Mail glance for widgets and Siri
+
+`GET /v1/mail/glance` (`mail:read`) returns one small, versioned answer for widgets and voice: up to
+six conversations that need a reply (sender, subject, waiting since, an agent's open-card reason and
+whether an unsent draft exists), up to six people the person is waiting on, the next new sender,
+counts for need a reply, waiting, new senders and handled today, and when Mail last checked. Both
+lists are longest waiting first. It reuses the inbox status line's plain rules and learned habits,
+so its counts match the status line. An optional `accountIds` filter covers only those accounts and
+is refused when it names none of the owner's Mail accounts. The schema lives in
+`packages/domain/src/mail-glance.ts` (`version: 1`); the typed client method is `getMailGlance` and
+the MCP tool is `get_mail_glance`.
+
+- Verified with an MCP-through-PostgreSQL integration test (ordering, agent reason, draft ready,
+  account filter, owner isolation, parity with `get_mail_rule_summary`) and domain unit tests. No
+  widget or Siri action reads it yet; tracking issue to file (Nohmi Linear write access missing).
+
 ## 2026-12-09 — Finances rethink pass (not merged)
 
 - Works through section 6 of the [Finances audit](plans/finance-rethink-audit.md#6-sequenced-plan);
@@ -13,7 +262,7 @@
   assumptions. Only the person approves a budget, whatever the bypass setting.
 - Verified with domain unit tests and PostgreSQL integration tests. Nothing has run in production.
 
-## 2026-12-07 — Finances glance answers "Am I okay?" (not merged)
+## 2026-12-07 — Finances glance answers "Am I okay?"
 
 The [Finances glance](finance-workspace-plan.md#f8--glance-am-i-okay) adds one owner-bound answer
 for widgets and Siri: `GET /v1/finances/glance` (`finances:read`, never cached), the API client's
@@ -68,6 +317,103 @@ person's own flexible categories, settable only through the existing settings up
   setup's How it works page reads them. The iPhone Budget overview and category card show carry-in
   as "carried over". Verified with unit and PostgreSQL integration tests only; not observed in
   production.
+
+## 2026-12-08 — Calendar on the Mac: widget and menu bar countdown (merged December 10)
+
+NOH-187 — The Mac widget bundle gains "Calendar now" (small and medium): the next event with a
+countdown and an https join button, then the rest of today with free blocks, and one warning line
+only while it is true. The menu bar shows the next event beside the nohmi icon ("standup · 30m")
+only when it starts within 60 minutes, otherwise a running event ("standup · now"), otherwise
+nothing; the menu lists now, next, join and up to four more events. Both read the redacted today
+answer the desktop app saves for the signed-in account, and neither names someone else's, free or
+cancelled event as next. Sign-out clears the menu at once, and a join link is opened only for the
+account whose menu offered it.
+
+- The 60-minute title rule is agreed with the Today menu bar work (#513). When #513 lands it
+  composes one menu bar item (needs-you count, then this countdown) from `menu_bar::model` and
+  `menu_bar::label`, and this code's own title and menu building is removed.
+- Verified with Rust and Swift unit tests and a widget bundle build. The widget has not been seen
+  in the macOS widget gallery and the menu bar title has not been seen in a running app.
+
+## 2026-12-07 — Calendar today: join link and a redacted answer (merged December 10)
+
+NOH-187 — The today answer's next commitment carries a `joinUrl`: its conference link, else its
+location when that is itself a web address. Only https links with a host and no credentials are
+offered. `GET /v1/calendars/today?privacy=redacted` (and the same MCP argument) keeps every
+private event's time, so free time, the next commitment and the checks are unchanged, but shows it
+as "Busy" with no notes, place, links or attendees. Widgets, the Mac menu bar and Siri read the
+redacted answer. Each occurrence also says whether it can be the next commitment
+(`countsAsNext`), so a widget that moves on without new data skips someone else's, free and
+cancelled events.
+
+- Focused API, route and service tests cover it. Not yet run against a real Google or iCloud
+  calendar.
+
+## 2026-12-06 — Calendar day checks: meals, overload and must-dos (merged December 10)
+
+NOH-189, partly — Calendar's Next view points out, for the rest of today, a meal window with no
+room and a stretch of commitments with no break, and sets open Tasks due today against today's
+free time. The API computes the checks in `GET /v1/calendars/today` (`checks`), so they work with no
+agent; `get_calendar_today` returns the same checks to agents.
+
+- Meal windows are documented constants, not learned: breakfast 7:00–10:00, lunch 11:30–2:00,
+  dinner 5:30–8:30 local, each needing a free 30 minutes (`calendarMealWindows`,
+  `calendarMealMinimumMinutes`). Windows that have passed are not pointed out.
+- A day is overloaded when its longest stretch of own timed commitments, joining gaps shorter
+  than 15 minutes, reaches 3 hours (`calendarOverloadMinutes`, `calendarBreakMinimumMinutes`).
+- Must-dos are open Tasks due today (overdue items from earlier days are not included), summed by
+  estimate against the rest of today's workday free time; items with no estimate are counted.
+- The checks only point things out: nothing is offered to apply, nothing is written to Google or
+  iCloud, and there is nothing to dismiss, so nothing nags.
+- Cooper decided on Dec 6 that these flags work with no agent, that meal times, day start and end
+  and work hours come from the "shape of your day" step in Calendar setup (NOH-193, not built),
+  that memory-based suggestions appear only with an agent, and that held time stays in nohmi until
+  pushed. Until NOH-193 exists the meal windows are the constants above and free time uses the
+  account's workday hours.
+- Not built: memory-based suggestions (for example a place to eat out) and held time.
+
+## 2026-12-06 — Tasks and reminders in Calendar (merged December 10)
+
+NOH-190 — Calendar's Day and Agenda views can show dated Tasks and reminders beside the events on
+their day. One header control turns them on or off in a single tap; the choice is saved as the
+calendar workspace setting `showTasksAndReminders`, so it follows the account across devices.
+
+- Rows reuse the Tasks row. Completing one calls the same Tasks or reminder mutation with its
+  revision, with a ten-second Undo; opening one goes to the Tasks editor. Calendar keeps no copy.
+- Until a person chooses, the column stays null and `calendarShowsTasksAndRemindersByDefault`
+  decides. Cooper decided on Dec 6 that they show by default; the default lives in that constant.
+- A failed save puts the control back and shows one Sonner error. A saved choice is silent.
+- The Next view is unchanged; it already lists Tasks due later in the week.
+- Migration `0184_calendar_tasks_toggle` adds the nullable column. It was written as `0170` on
+  the unmerged branch and renumbered after main's `0183` before it reached any shared database.
+
+## 2026-12-06 — Calendar today answer and free time (merged December 10)
+
+NOH-187 and NOH-188 — Calendar opens on a Next view, with Day and Agenda (and Week and Month in
+the browser) one tap away (`/calendar?view=next`). It shows the next commitment with its start
+time and how long until it starts, the rest of today in time order with each free block and its length between the events, and open
+Tasks due and own all-day events from tomorrow through the end of the account's week. When no
+timed event is left today it says "Nothing left today." On the iPhone screen and bare browser
+`/calendar`, Calendar opens on Next (`calendarOpeningView`); an account that chose Day, Week or
+Month as its preferred view, and an address that names a date, still open that grid.
+
+- `GET /v1/calendars/today` computes the answer in the API from every shown calendar, so it needs
+  no agent. Agents read the same answer through the `get_calendar_today` MCP tool.
+- Free time is measured within the rest of today's workday hours and counts every shown calendar
+  the person owns. Read-only calendars are treated as someone else's and do not reduce it; the
+  stored provider access role is the only ownership signal. All-day events leave the day free
+  unless they are time off; free and cancelled events never count.
+- Repeating nohmi series are expanded in the event's own timezone (with excluded dates); a Google
+  series is already synced as one record per occurrence. A repeating iCloud series is reported as
+  not counted: the iCloud sync stores only its rule, not its deleted (EXDATE) or moved
+  (RECURRENCE-ID) occurrences. A rule nohmi cannot expand is also counted and reported instead of
+  guessed. The iPhone conflict check from Nov 16 still compares one-off events only.
+- An invitation the calendar's own account declined holds no time and is left out of the answer.
+- Completing or changing a task rereads the answer, so a finished must-do leaves the Next view.
+- Known gaps: creating a nohmi (local) event ignores a repeat rule (a rule set by update is kept),
+  and repeating iCloud series wait on the sync keeping their exceptions.
+- Focused API, integration, MCP and Expo tests cover it. Not yet run against a real Google or
+  iCloud calendar.
 
 ## 2026-12-06 — Mail learns what needs you (NOH-244)
 

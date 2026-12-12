@@ -1,0 +1,176 @@
+# Workspace agents and the coordinator
+
+**Approved**
+
+- Written December 8, 2026. Cooper answered every decision the same day.
+- Scope: one hourly upkeep agent for each of Mail, Tasks, Finances and Calendar, plus a
+  coordinator agent set up during onboarding and shown on Today.
+- Builds on: the December 4 per-workspace channel decision in
+  [master design 6.9](../product/master-design.md), the
+  [`nohmi-agent-chat` skill](../../.agents/skills/nohmi-agent-chat/SKILL.md), the
+  [design principles](../design/principles.md) and the December 7 Today decisions (PR 502).
+
+## Goal
+
+Every workspace has one agent with one name, one channel and one hourly automation. What the
+agent does each hour belongs to the workspace. Setting one up is the same few steps everywhere.
+A coordinator agent sits above them, keeps Today honest and ranked, and is where the person
+talks to nohmi as a whole.
+
+| Agent | Each hour it… | Its channel | Seen on |
+| --- | --- | --- | --- |
+| Mail | Works toward the person's inbox goal (inbox zero by default): files into lists, prepares replies, flags what needs them | Mail channel (shipped) | Mail, Today |
+| Tasks | Adds to-dos found in Mail as cards, closes out tasks that evidence shows are done, asks about stale ones | Tasks channel | Tasks, Today |
+| Finances | Finance upkeep: sync, categorize, bills found in Mail, budget pace, questions | Finance channel | Finances, Today |
+| Calendar | Adds events found in Mail, finds conflicts between events, task times and dates in Mail, day checks | Calendar channel | Calendar, Today |
+| Coordinator | Reads every workspace's state, ranks Today with a reason per row, keeps one yes/no decision stack, passes requests to workspace agents | Main Agent Chat | Today at a Glance |
+
+## Who owns what
+
+Several agents read the same Mail and touch the same day. To keep them from doing the same job
+twice, every kind of thing has exactly one owner, decided by **where the result lives**.
+
+| Thing found | Owner | Example |
+| --- | --- | --- |
+| Something to answer, file or archive | Mail | "Reply to Sam about the lease" stays a Mail decision, not a task |
+| Something to do with no fixed time | Tasks | "Renew passport" becomes a task card |
+| A deadline | Tasks, as a due date | "Form due Friday" becomes a task due Friday |
+| Something at a time that was agreed or given | Calendar | Invite, flight, dinner booking, "call at 3 on Tuesday". Calendar never picks the time itself. |
+| Money: a bill, receipt, charge or missing account | Finances | Card statement, Venmo request, new subscription |
+| A clash in time: two events, an event over a task's slot, a Mail date against the calendar | Calendar | "Dentist overlaps your 2:00 call" |
+| Which tasks get time this week | Tasks picks what, Calendar picks when, coordinator may refine | Sunday plan |
+| Ranking across workspaces, and anything that fits no owner | Coordinator | Today's order, "your flight moved and your 9:00 task is now impossible" |
+
+Rules that keep it clean:
+
+- **Read anything, write only your own.** Any agent may read another workspace's records it has
+  scope for. It writes only its own records and cards.
+- **One owner per Mail message and kind.** A Mail message can yield at most one card per owner,
+  using the existing once-per-message rule. A flight confirmation can give Calendar an event and
+  Finances a charge, because those are different kinds; it never gives Tasks a duplicate.
+- **Mail never creates tasks or events.** It files the message. The owner finds it on its own
+  hourly run.
+- **Cross-workspace asks go through the owner's channel.** If Calendar notices a missing task, it
+  asks Tasks with a specialist request, not by creating the task.
+- **The coordinator never acts inside a workspace.** It ranks, explains and routes.
+
+## What exists on main (December 8)
+
+The pieces exist, but each workspace built its own copy.
+
+| Piece | Shared today | Duplicated per workspace |
+| --- | --- | --- |
+| Schedule record | `automation_host_schedules` | Each workspace adds its own scope-set exception to `automationHostScheduleSchema` (Finance `finances:maintain`, Mail `isManagedMailHostScopeSet`, Tasks in PR 466) |
+| Registration | — | `automation-host-service.ts` (Finance, app-created), `mail-host-service.ts` (agent self-registers), `tasks-host-service.ts` (PR 466, copy of Mail) |
+| Instructions | — | `load_finance_host_instructions` (one long string), `load_mail_host_instructions` (list of steps), Tasks bootstrap text |
+| Channel | `workspace_chat_messages` + `workspaceChat()` already keyed by workspace | Only Mail uses it. Finance has its own nine `finance_conversation_*` tables. |
+| Coordinator | `/v1/manager/*` conversation, specialist requests, `today:publish` | Built for the superseded manager dashboard |
+| Today | Glance payload (PR 505) | Cross-workspace ranking and the decision stack wait for "an agent is added" |
+
+Mail's December 4–7 pattern is the one to keep: the workspace works with no agent; the person's
+agent registers itself; agent surfaces appear only after it does; one channel; yes/no cards with
+Undo.
+
+## Design
+
+### 1. One registry, each workspace owns its logic
+
+A `workspaceAgents` registry in `packages/domain` lists each agent:
+
+- key: `mail`, `tasks`, `finances`, `calendar`, `coordinator`
+- exact scope set it registers with
+- its instruction pack: ordered steps, versioned, written by that workspace
+- its maintain tool, if any (`maintain_mail`, `maintain_finances`, later `maintain_calendar`)
+- its default cadence (hourly) and default level
+
+The schedule validator checks scopes against the registry instead of one exception per
+workspace. Adding Calendar is one registry entry plus its pack.
+
+### 2. One registration path
+
+One service replaces the three copies: `register_workspace_agent { workspace, hostSurface,
+hostAutomationId, trigger }`, called by the agent on its own connection, the way Mail works now.
+Owner-only disconnect, revoked grants read as revoked, audit as `<workspace>.agent.*`.
+`register_managed_mail_host` and `register_tasks_host` stay as thin aliases until clients move.
+
+Finance's app-created path stays for the beta and gets a registry entry; nothing Jacob uses
+changes.
+
+### 3. One instruction loader
+
+`load_workspace_instructions { workspace, scheduleId, expectedVersion }` returns the pack for
+that workspace with the person's overlay applied (step off, reworded, own step added). The
+bootstrap prompt is the same for every workspace except its name. Finance's long string is split
+into steps with a test that the rendered text is unchanged.
+
+### 4. One channel per workspace
+
+`workspace_chat_messages` is the channel. `process_workspace_chat { workspace, ... }`
+generalizes `process_mail_chat`: claim pending messages once, reply as the workspace's name,
+with a label for which run answered. Finance chat moves onto it now (decided December 8).
+
+### 5. The coordinator
+
+The coordinator is the existing manager, renamed for people as "nohmi". It registers like a
+workspace agent with key `coordinator` and scopes `today:read`, `today:publish` and read access
+to the workspaces it may see. Each hour it:
+
+1. Reads each workspace's status, channel and open cards.
+2. Ranks Today's "needs you" rows with one reason each and publishes them.
+3. Builds the single yes/no decision stack from every workspace's cards.
+4. Answers the main Agent Chat, passing workspace work to that workspace's channel through
+   specialist requests.
+
+It never acts inside a workspace itself; workspace agents do. Until a coordinator is registered,
+Today uses its fixed ordering (December 7 decision).
+
+### 6. Setup
+
+The same four steps everywhere:
+
+1. The workspace works by hand with no agent.
+2. "Add an agent" shows one message to paste into the person's Claude or Codex.
+3. The agent creates its own hourly routine, registers itself, and posts its first message in
+   the channel.
+4. Agent surfaces appear. The first run's questions arrive as yes/no cards.
+
+The coordinator is the first agent, set up during first-run onboarding (decided December 8).
+Its first message in the main chat offers each workspace agent that isn't set up yet as a one-tap
+row, so connecting Claude or Codex once leads into every other agent.
+
+## Build order
+
+Each slice is a stacked draft PR. Calendar and Tasks slices stay drafts and are never merged.
+
+| # | Slice | Changes for people |
+| --- | --- | --- |
+| 1 | This spec | None |
+| 2 | Registry and scope check from the registry; Finance and Mail entries | None |
+| 3 | `register_workspace_agent` and `load_workspace_instructions`; Mail moves onto them | None |
+| 4 | `process_workspace_chat`; Mail moves onto it, then Finance chat moves from its own tables onto it | Finance chat becomes the Finance channel |
+| 5 | Coordinator entry, registration, hourly instructions, Today ranking and decision stack | Today ranks with reasons once added |
+| 6 | Coordinator in first-run onboarding, offering each workspace agent | One setup step leads into every agent |
+| 7 | Finance pack split into steps behind the shared loader | None |
+| 8 | Tasks on the registry (rebases PR 466), close-out with evidence (draft) | Tasks agent |
+| 9 | Calendar entry, pack and `maintain_calendar`: events from Mail, conflicts across events, tasks and Mail (draft) | Calendar agent |
+
+## Open decisions
+
+1. **Tasks close-out. Decided December 8: yes.** The Tasks agent may complete a task by itself
+   when evidence shows it is done, with Undo and a line in "handled for you". It still asks
+   with a yes/no card for every other change. This changes PR 466, which forbade any change
+   without a yes.
+2. **Finance chat. Decided December 8:** move it onto the shared channel now.
+3. **Coordinator is the main chat. Decided December 8: yes.** Workspace channels are separate
+   places.
+4. **Coordinator setup. Decided December 8:** first-run onboarding, before any workspace agent.
+5. **Calendar and times from Mail. Decided December 8.** Calendar adds an event by itself only
+   when Mail shows a time that was agreed or given (an invite, a booking, "see you at 3 on
+   Tuesday"), with Undo. It never picks a time on its own, and it asks before anything that
+   reaches other people, such as answering an invite.
+6. **Sunday plan. Decided December 8.** Tasks picks which tasks, Calendar picks the slots, and the
+   coordinator may refine the combined plan before it reaches the person.
+
+## Tracking
+
+Linear is full, so slices are tracked in [workspace agents: issues](workspace-agents-issues.md).

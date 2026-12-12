@@ -81,11 +81,13 @@ export function Pressable({
   onHoverOut,
   disabled,
   accessibilityLabel,
+  accessibilityHint,
   accessibilityRole,
   accessibilityState,
   style,
   ref,
 }: Props & {
+  accessibilityHint?: string;
   ref?: Ref<HTMLButtonElement>;
   onPress?: () => void;
   onLongPress?: (event: { nativeEvent: { pageX: number; pageY: number } }) => void;
@@ -98,7 +100,9 @@ export function Pressable({
   if (typeof style === "function") style({ pressed });
   const semantics = {
     role: accessibilityRole ?? "button",
-    ...(accessibilityRole === "checkbox" || accessibilityRole === "radio"
+    ...(accessibilityRole === "checkbox" ||
+    accessibilityRole === "radio" ||
+    accessibilityRole === "switch"
       ? { "aria-checked": accessibilityState?.checked ?? false }
       : {}),
   };
@@ -107,6 +111,7 @@ export function Pressable({
       ref={ref}
       type="button"
       aria-label={accessibilityLabel}
+      aria-description={accessibilityHint}
       {...semantics}
       aria-expanded={accessibilityState?.expanded}
       aria-pressed={accessibilityState?.selected}

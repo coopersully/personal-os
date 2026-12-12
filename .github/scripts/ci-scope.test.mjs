@@ -162,6 +162,24 @@ for (const [name, paths, expected] of cases) {
   });
 }
 
+test("ignores a package folder left behind without a manifest", () => {
+  const root = mkdtempSync(resolve(tmpdir(), "ci-scope-stale-"));
+  try {
+    mkdirSync(resolve(root, "apps/api"), { recursive: true });
+    writeFileSync(
+      resolve(root, "apps/api/package.json"),
+      JSON.stringify({ name: "@personal-os/api" }),
+    );
+    // A removed package whose ignored node_modules survived in the checkout.
+    mkdirSync(resolve(root, "packages/removed/node_modules"), { recursive: true });
+    const scope = classifyChanges(["apps/api/src/app.ts"], { root });
+    assert.equal(scope.full, false);
+    assert.deepEqual(scope.changed_packages, ["@personal-os/api"]);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
 test("rejects absolute paths and traversal fail closed", () => {
   assert.equal(classifyChanges(["/tmp/file.ts"]).full, true);
   assert.equal(classifyChanges(["apps/web/../api/src/app.ts"]).full, true);

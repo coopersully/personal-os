@@ -1,4 +1,4 @@
-import type { CalendarEvent, LocalDate } from "@personal-os/domain";
+import type { CalendarEvent, LocalDate, TaskWorkspaceItem } from "@personal-os/domain";
 import { addLocalDays, localDateToIso, sameLocalDate } from "@personal-os/domain";
 import { router } from "expo-router";
 import { useContext, useMemo, useState } from "react";
@@ -8,12 +8,16 @@ import { Skeleton } from "../../components/load-in";
 import { RecordRow } from "../../components/record-row";
 import { Screen } from "../../components/screen";
 import { radius, spacing, touchTarget, useTheme, workspaceColor } from "../../theme";
+import { calendarOpeningView } from "./browser-route";
 import { CalendarPicker } from "./calendar-picker";
 import {
   useCalendarEvents,
   useCalendarRefresh,
   useCalendarScope,
   useCalendars,
+  useCalendarTaskItems,
+  useCalendarToday,
+  useTasksInCalendar,
   useToday,
   useWeekStart,
 } from "./data";
@@ -27,10 +31,13 @@ import {
   eventTimeLabel,
   formatDay,
   formatHour,
+  itemsDueOnDay,
   timelineHours,
   timelineTitleLines,
   weekDays,
 } from "./logic";
+import { DayTaskItems } from "./task-items";
+import { TodayView } from "./today-view";
 import {
   AddEventButton,
   CalendarEventNavigation,
@@ -43,7 +50,7 @@ import {
   Segments,
 } from "./ui";
 
-const views = ["Day", "Agenda"] as const;
+const views = ["Day", "Agenda", "Next"] as const;
 const hourHeight = 56;
 const gutter = 52;
 
@@ -53,9 +60,9 @@ export function CalendarScreen({
 }: {
   browser?: {
     day: LocalDate | null;
-    view: "Day" | "Agenda";
+    view: "Day" | "Agenda" | "Next";
     setDay: (day: LocalDate | null) => void;
-    setView: (view: "Day" | "Agenda" | "Week" | "Month") => void;
+    setView: (view: "Day" | "Agenda" | "Next" | "Week" | "Month") => void;
   };
 } = {}) {
   const t = useTheme();
@@ -63,7 +70,7 @@ export function CalendarScreen({
   const { timeZone } = useCalendarScope();
   const today = useToday(timeZone);
   const [nativePicked, setNativePicked] = useState<LocalDate | null>(null);
-  const [nativeView, setNativeView] = useState<(typeof views)[number]>("Day");
+  const [nativeView, setNativeView] = useState<(typeof views)[number]>(calendarOpeningView);
   const [choosing, setChoosing] = useState(false);
   const picked = browser ? browser.day : nativePicked;
   const setPicked = browser?.setDay ?? setNativePicked;
@@ -71,12 +78,24 @@ export function CalendarScreen({
   const day = picked ?? today;
   const weekStart = useWeekStart();
   const week = useMemo(() => (day && weekStart ? weekDays(day, weekStart) : []), [day, weekStart]);
+  // Next reads its own answer; the events behind Day and Agenda are read only when shown.
+  // Next always answers for today, so it has no date of its own to move through.
+  const next = view === "Next";
   const events = useCalendarEvents(
     view === "Day" ? (week[0] ?? null) : day,
     view === "Day" ? 7 : agendaDayCount,
+    !next,
   );
+  const todayAnswer = useCalendarToday(next);
   const calendars = useCalendars();
-  const refresh = useCalendarRefresh([events, calendars]);
+  const tasksInCalendar = useTasksInCalendar();
+  const taskItems = useCalendarTaskItems(
+    day,
+    view === "Day" ? 1 : agendaDayCount,
+    tasksInCalendar.shown && !next,
+  );
+  const refresh = useCalendarRefresh(next ? [todayAnswer, calendars] : [events, calendars]);
+  const dueItems = tasksInCalendar.shown ? (taskItems.data ?? []) : [];
   const calendarsById: CalendarsById = useMemo(
     () => new Map((calendars.data ?? []).map((calendar) => [calendar.id, calendar])),
     [calendars.data],
@@ -105,18 +124,41 @@ export function CalendarScreen({
             <View style={{ flex: 1 }}>
               <Text
                 accessibilityRole="header"
-                accessibilityLabel={formatDay(day)}
+                accessibilityLabel={next ? `Today, ${formatDay(today)}` : formatDay(day)}
                 style={{ color: t.ink, fontSize: 28, fontWeight: "700" }}
               >
-                {formatDay(day, "short")}
+                {next ? "Today" : formatDay(day, "short")}
               </Text>
             </View>
-            <IconButton
-              label="Previous day"
-              flipped
-              onPress={() => setPicked(addLocalDays(day, -1))}
-            />
-            <IconButton label="Next day" onPress={() => setPicked(addLocalDays(day, 1))} />
+            {!next && (
+              <>
+                <IconButton
+                  label="Previous day"
+                  flipped
+                  onPress={() => setPicked(addLocalDays(day, -1))}
+                />
+                <IconButton label="Next day" onPress={() => setPicked(addLocalDays(day, 1))} />
+              </>
+            )}
+            {!next && (
+              <Pressable
+                accessibilityRole="switch"
+                accessibilityLabel="Show tasks and reminders"
+                accessibilityState={{
+                  checked: tasksInCalendar.shown,
+                  disabled: !tasksInCalendar.ready,
+                }}
+                disabled={!tasksInCalendar.ready}
+                onPress={() => void tasksInCalendar.toggle()}
+                style={styles.iconButton}
+              >
+                <Icon
+                  name="tasks"
+                  filled={tasksInCalendar.shown}
+                  color={tasksInCalendar.shown ? tint : t.secondary}
+                />
+              </Pressable>
+            )}
             <Pressable
               accessibilityRole="button"
               accessibilityLabel="Choose calendars"
@@ -131,13 +173,13 @@ export function CalendarScreen({
             {browser ? (
               <Segments
                 value={view}
-                options={["Day", "Agenda", "Week", "Month"] as const}
+                options={["Day", "Agenda", "Next", "Week", "Month"] as const}
                 onChange={browser.setView}
               />
             ) : (
               <Segments value={view} options={views} onChange={setNativeView} />
             )}
-            {!isToday && (
+            {!isToday && !next && (
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel="Go to today"
@@ -239,15 +281,7 @@ export function CalendarScreen({
               </Text>
             </Pressable>
           )}
-          {events.isPending ? (
-            <Skeleton label="Loading calendar" rows={4} />
-          ) : !events.data ? (
-            <RecordRow
-              title="Retry loading"
-              leading={<Icon name="disconnected" color={tint} />}
-              onPress={() => void events.refetch()}
-            />
-          ) : calendars.data && !shown.length ? (
+          {calendars.data && !shown.length ? (
             <Card>
               <Copy>
                 {calendars.data.length
@@ -255,9 +289,20 @@ export function CalendarScreen({
                   : "No calendars yet. Connect or create one in Settings."}
               </Copy>
             </Card>
+          ) : next ? (
+            <TodayView calendars={calendarsById} />
+          ) : events.isPending ? (
+            <Skeleton label="Loading calendar" rows={4} />
+          ) : !events.data ? (
+            <RecordRow
+              title="Retry loading"
+              leading={<Icon name="disconnected" color={tint} />}
+              onPress={() => void events.refetch()}
+            />
           ) : view === "Day" ? (
             <DayView
               events={events.data}
+              items={dueItems}
               day={day}
               timeZone={timeZone}
               calendars={calendarsById}
@@ -266,6 +311,7 @@ export function CalendarScreen({
           ) : (
             <AgendaView
               events={events.data}
+              items={dueItems}
               from={day}
               today={today}
               timeZone={timeZone}
@@ -313,6 +359,8 @@ function IconButton({
 
 type ViewProps = {
   events: CalendarEvent[];
+  /** Dated tasks and reminders to show beside events; empty when they are turned off. */
+  items: readonly TaskWorkspaceItem[];
   timeZone: string;
   calendars: CalendarsById;
   /** The events are the previous range's, kept on screen while this range loads. */
@@ -329,14 +377,24 @@ function Empty({ loading, children }: { loading: boolean; children: string }) {
   );
 }
 
-function DayView({ events, day, timeZone, calendars, loading }: ViewProps & { day: LocalDate }) {
+function DayView({
+  events,
+  items,
+  day,
+  timeZone,
+  calendars,
+  loading,
+}: ViewProps & { day: LocalDate }) {
   const { allDay, timed } = useMemo(
     () => dayEvents(events, day, timeZone),
     [events, day, timeZone],
   );
-  if (!allDay.length && !timed.length) return <Empty loading={loading}>Nothing scheduled.</Empty>;
+  const due = useMemo(() => itemsDueOnDay(items, day, timeZone), [items, day, timeZone]);
+  if (!allDay.length && !timed.length && !due.length)
+    return <Empty loading={loading}>Nothing scheduled.</Empty>;
   return (
     <>
+      <DayTaskItems items={due} />
       {!!allDay.length && (
         <View style={{ gap: spacing.sm }}>
           <SectionTitle>All day</SectionTitle>
@@ -474,36 +532,49 @@ function Timeline({
 
 function AgendaView({
   events,
+  items,
   from,
   today,
   timeZone,
   calendars,
   loading,
 }: ViewProps & { from: LocalDate; today: LocalDate }) {
-  const sections = useMemo(
-    () => agendaSections(events, from, agendaDayCount, timeZone),
-    [events, from, timeZone],
-  );
+  const sections = useMemo(() => {
+    const eventDays = agendaSections(events, from, agendaDayCount, timeZone);
+    // A day with only tasks or reminders due still gets a section.
+    return Array.from({ length: agendaDayCount }, (_, index) => addLocalDays(from, index))
+      .map((day) => ({
+        day,
+        allDay: [] as CalendarEvent[],
+        timed: [] as CalendarEvent[],
+        ...eventDays.find((section) => sameLocalDate(section.day, day)),
+        due: itemsDueOnDay(items, day, timeZone),
+      }))
+      .filter((section) => section.allDay.length + section.timed.length + section.due.length);
+  }, [events, items, from, timeZone]);
   if (!sections.length)
     return <Empty loading={loading}>{`Nothing scheduled in these ${agendaDayCount} days.`}</Empty>;
   return (
     <>
-      {sections.map(({ day, allDay, timed }) => (
+      {sections.map(({ day, allDay, timed, due }) => (
         <View key={`${day.month}-${day.day}`} style={{ gap: spacing.sm }}>
           <SectionTitle>
             {sameLocalDate(day, today) ? `Today · ${formatDay(day, "short")}` : formatDay(day)}
           </SectionTitle>
-          <Card rows>
-            {[...allDay, ...timed].map((event) => (
-              <EventRow
-                key={event.id}
-                event={event}
-                day={day}
-                timeZone={timeZone}
-                calendars={calendars}
-              />
-            ))}
-          </Card>
+          {!!due.length && <DayTaskItems items={due} title={null} />}
+          {allDay.length + timed.length > 0 && (
+            <Card rows>
+              {[...allDay, ...timed].map((event) => (
+                <EventRow
+                  key={event.id}
+                  event={event}
+                  day={day}
+                  timeZone={timeZone}
+                  calendars={calendars}
+                />
+              ))}
+            </Card>
+          )}
         </View>
       ))}
     </>

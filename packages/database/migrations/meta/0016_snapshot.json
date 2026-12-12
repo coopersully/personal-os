@@ -1,5 +1,5 @@
 {
-  "id": "ebaa26db-fda7-4dd9-8976-45adc1f39bf2",
+  "id": "fd28276e-e0ec-484f-b4df-503e7602adda",
   "prevId": "d6112232-cb40-4c0c-af6a-2eb60a6eddd9",
   "version": "7",
   "dialect": "postgresql",
@@ -2450,6 +2450,12 @@
           "notNull": true,
           "default": true
         },
+        "show_tasks_and_reminders": {
+          "name": "show_tasks_and_reminders",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": false
+        },
         "auto_follow_today": {
           "name": "auto_follow_today",
           "type": "boolean",
@@ -3928,12 +3934,6 @@
           "notNull": true,
           "default": true
         },
-        "superseded_by_account_id": {
-          "name": "superseded_by_account_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
         "ownership_type": {
           "name": "ownership_type",
           "type": "text",
@@ -4286,19 +4286,6 @@
           "tableTo": "finance_categories",
           "columnsFrom": [
             "purpose_category_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "set null",
-          "onUpdate": "no action"
-        },
-        "finance_accounts_superseded_by_account_id_finance_accounts_id_fk": {
-          "name": "finance_accounts_superseded_by_account_id_finance_accounts_id_fk",
-          "tableFrom": "finance_accounts",
-          "tableTo": "finance_accounts",
-          "columnsFrom": [
-            "superseded_by_account_id"
           ],
           "columnsTo": [
             "id"

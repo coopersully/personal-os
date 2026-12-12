@@ -55,6 +55,7 @@ import {
   specialistResultSchema,
   taskWorkspacePageSchema,
   textingRoutineRegistrationSchema,
+  todayGlanceSchema,
   todayPreferenceSchema,
   todayPublicationSchema,
   updateManagedMailDecisionSchema,
@@ -136,6 +137,7 @@ export function createOpenApiDocument(apiBaseUrl: string) {
   return {
     components: {
       schemas: {
+        TodayGlanceResponse: z.toJSONSchema(z.object({ glance: todayGlanceSchema })),
         MailMaintenanceRequest: z.toJSONSchema(mailMaintenanceRequestSchema, { io: "input" }),
         MailStatusHistory: z.toJSONSchema(
           z.object({ statuses: z.array(mailInboxStatusSchema), nextBefore: z.string().nullable() }),
@@ -1140,6 +1142,25 @@ export function createOpenApiDocument(apiBaseUrl: string) {
           },
         },
       },
+      "/v1/today/glance": {
+        get: {
+          security,
+          summary:
+            "Read the shared Today glance: verdict, needs-you rows, checklist, next event, money line, handled count and per-source coverage",
+          responses: {
+            200: {
+              description:
+                "Glance payload; sources the caller cannot read report no_access and contribute no rows",
+              content: {
+                "application/json": {
+                  schema: { $ref: "#/components/schemas/TodayGlanceResponse" },
+                },
+              },
+            },
+            403: { description: "Requires today:read" },
+          },
+        },
+      },
       "/v1/today/morning-time": {
         patch: {
           security,
@@ -1967,6 +1988,26 @@ export function createOpenApiDocument(apiBaseUrl: string) {
           responses: { 201: { description: "Immutable Calendar review created" } },
         },
       },
+      "/v1/calendars/today": {
+        get: {
+          security,
+          parameters: [
+            {
+              name: "privacy",
+              in: "query",
+              required: false,
+              description:
+                "full (default) or redacted; redacted shows private events only as busy time",
+              schema: { type: "string", enum: ["full", "redacted"], default: "full" },
+            },
+          ],
+          responses: {
+            200: {
+              description: "Next commitment, rest of today, this week's deadlines, free time",
+            },
+          },
+        },
+      },
       "/v1/calendars/status": {
         get: { security, responses: { 200: { description: "Calendar stewardship status" } } },
       },
@@ -2140,7 +2181,16 @@ export function createOpenApiDocument(apiBaseUrl: string) {
         get: { security, responses: { 200: { description: "Source-aware Mail setup context" } } },
       },
       "/v1/mail/drafts": {
-        get: { security, responses: { 200: { description: "Owned Mail drafts and send state" } } },
+        get: {
+          security,
+          parameters: [queryParameter("threadId", { format: "uuid", type: "string" })],
+          responses: {
+            200: {
+              description:
+                "Owned Mail drafts and send state; threadId lists only that conversation's drafts. A draft a managed Mail decision owns carries managedDecision: true and is edited from that decision.",
+            },
+          },
+        },
         post: {
           security,
           responses: {
@@ -2197,6 +2247,18 @@ export function createOpenApiDocument(apiBaseUrl: string) {
           security,
           responses: {
             200: { description: "Plain-rule inbox counts: need a reply, waiting, filed today" },
+          },
+        },
+      },
+      "/v1/mail/glance": {
+        get: {
+          security,
+          parameters: [queryParameter("accountIds", { type: "string" })],
+          responses: {
+            200: {
+              description:
+                "Versioned widget and voice glance: who needs a reply, who you are waiting on, the next new sender and handled today",
+            },
           },
         },
       },
@@ -2322,7 +2384,7 @@ export function createOpenApiDocument(apiBaseUrl: string) {
           security,
           parameters: [
             ...paginationParameters,
-            queryParameter("kind", { type: "string", enum: ["morning", "night"] }),
+            queryParameter("ritualId", { type: "string", format: "uuid" }),
             queryParameter("dateFrom", { type: "string", format: "date" }),
             queryParameter("dateTo", { type: "string", format: "date" }),
             queryParameter("status", {
@@ -2344,11 +2406,13 @@ export function createOpenApiDocument(apiBaseUrl: string) {
           responses: { 200: { description: "Private ritual export; interactive user only" } },
         },
       },
-      "/v1/rituals/{kind}": {
+      "/v1/rituals/{id}": {
         put: {
           security,
           requestBody: jsonRequest("RitualDefinitionInput"),
-          parameters: [{ in: "path", name: "kind", required: true, schema: { type: "string" } }],
+          parameters: [
+            { in: "path", name: "id", required: true, schema: { type: "string", format: "uuid" } },
+          ],
           "x-required-scopes": ["tracking:read", "tracking:write"],
           responses: { 200: { description: "Revision-bound ritual configuration" } },
         },
@@ -2371,13 +2435,17 @@ export function createOpenApiDocument(apiBaseUrl: string) {
           requestBody: jsonRequest("RitualActionInput"),
           parameters: [{ in: "path", name: "id", required: true, schema: { type: "string" } }],
           "x-required-scopes": ["tracking:read", "tracking:write"],
-          responses: { 200: { description: "Record snooze/skip press, confirm or cancel" } },
+          responses: {
+            200: { description: "Skip, undo a skip, or complete with optional follow-up" },
+          },
         },
       },
-      "/v1/rituals/{kind}/data": {
+      "/v1/rituals/{id}/data": {
         delete: {
           security,
-          parameters: [{ in: "path", name: "kind", required: true, schema: { type: "string" } }],
+          parameters: [
+            { in: "path", name: "id", required: true, schema: { type: "string", format: "uuid" } },
+          ],
           "x-required-scopes": ["tracking:read", "tracking:write"],
           responses: {
             204: { description: "Delete ritual and its history; interactive user only" },

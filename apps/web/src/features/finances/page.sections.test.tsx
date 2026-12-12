@@ -29,6 +29,7 @@ vi.mock("./use-finance-workspace-readiness", () => ({
 }));
 
 const api = vi.hoisted(() => ({
+  getMe: vi.fn(),
   getWorkspaceSettings: vi.fn(),
   updateWorkspaceSettings: vi.fn(),
   createFinanceAccount: vi.fn(),
@@ -216,6 +217,7 @@ beforeEach(() => {
   api.createFinanceAccount.mockResolvedValue({});
   api.createFinanceBudget.mockResolvedValue({});
   api.createFinanceTransaction.mockResolvedValue({});
+  api.getMe.mockResolvedValue({ planningTimezone: "America/New_York" });
   api.importFinanceCsv.mockResolvedValue({ imported: 1, skipped: 0 });
   api.refreshFinanceInsights.mockResolvedValue({});
   api.resolveFinanceAlert.mockResolvedValue({});
@@ -751,6 +753,7 @@ describe("Finance section states", () => {
       fireEvent.click(screen.getByRole("button", { name: "Save category" }));
       await waitFor(() =>
         expect(api.updateFinanceTransaction).toHaveBeenCalledWith("expense", {
+          expectedTransactionUpdatedAt: "2026-08-20T12:00:00.000Z",
           category: "Dining",
         }),
       );
@@ -1539,13 +1542,20 @@ describe("Finance section states", () => {
       });
     });
     accounts.unmount();
-
+    overview.accounts.push({
+      ...account,
+      id: "cash",
+      name: "Cash",
+      provider: "manual",
+      status: "manual",
+    });
     const transactions = renderPage("/finances/transactions#finance-add-transaction");
     await screen.findByRole("dialog", { name: "Add a transaction" });
     const transactionAccount = document.getElementById("finance-account-select");
     if (!(transactionAccount instanceof HTMLSelectElement))
       throw new Error("Expected the transaction account select.");
-    fireEvent.change(transactionAccount, { target: { value: "checking" } });
+    expect(transactionAccount.querySelector('option[value="checking"]')).toBeNull();
+    fireEvent.change(transactionAccount, { target: { value: "cash" } });
     fireEvent.change(screen.getByLabelText("Merchant"), { target: { value: "Cafe" } });
     fireEvent.click(await screen.findByRole("option", { name: "Add “Cafe”" }));
     fireEvent.change(screen.getByLabelText("Amount"), { target: { value: "8.5" } });
@@ -1557,7 +1567,7 @@ describe("Finance section states", () => {
     await waitFor(() =>
       expect(api.createFinanceTransaction).toHaveBeenCalledWith(
         expect.objectContaining({
-          accountId: "checking",
+          accountId: "cash",
           amount: 8.5,
           category: "Dining",
           merchant: "Cafe",

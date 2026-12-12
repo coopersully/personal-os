@@ -1509,6 +1509,15 @@ export function registerFinanceRoutes({
       );
     },
   );
+  app.post("/v1/finances/accounts/:id/import/preview", async (context) => {
+    const input = await parseBody(context, financeCsvImportInputSchema);
+    return context.json(
+      await finances.previewCsv(context.get("principal").userId, {
+        ...input,
+        accountId: routeId(context),
+      }),
+    );
+  });
   app.post("/v1/finances/accounts/:id/import", async (context) => {
     const input = await parseBody(context, financeCsvImportInputSchema);
     return context.json(

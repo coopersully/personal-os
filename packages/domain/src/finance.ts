@@ -1549,6 +1549,10 @@ export const exchangePlaidTokenInputSchema = z.object({
 export type ExchangePlaidTokenInput = z.infer<typeof exchangePlaidTokenInputSchema>;
 
 export const financeCsvImportInputSchema = z.object({
+  previewRevision: z
+    .string()
+    .regex(/^[a-f0-9]{64}$/)
+    .optional(),
   accountId: idSchema,
   csv: z.string().min(1).max(1_000_000),
   provider: z.enum(["paypal", "venmo", "zelle"]),

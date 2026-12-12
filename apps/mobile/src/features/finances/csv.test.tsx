@@ -53,6 +53,7 @@ const h = vi.hoisted(() => ({
     listFinanceSpendingTransactions: vi.fn(),
     getFinanceCategories: vi.fn(),
     importFinanceTransactions: vi.fn(),
+    previewFinanceImport: vi.fn(),
   },
 }));
 vi.mock("react-native", () => {
@@ -281,6 +282,13 @@ async function choose(label = "Choose a CSV file") {
 beforeEach(() => {
   vi.clearAllMocks();
   for (const mock of Object.values(h.api)) mock.mockReset();
+  h.api.previewFinanceImport.mockResolvedValue({
+    importable: 3,
+    duplicates: 0,
+    ambiguous: 0,
+    unsupported: 0,
+    revision: "a".repeat(64),
+  });
   h.owner = "owner-a";
   h.timezone = "America/New_York";
   h.params = {};
@@ -302,7 +310,7 @@ afterEach(cleanup);
 
 it("reads an export the way the import does", () => {
   const preview = previewCsv("venmo", valid);
-  expect(preview).toEqual({
+  expect(preview).toMatchObject({
     from: "2026-11-03",
     to: "2026-11-06",
     identified: true,
@@ -311,15 +319,21 @@ it("reads an export the way the import does", () => {
         date: "2026-11-03",
         merchant: "Ada",
         amount: 42.5,
-        direction: "expense",
+        direction: "income",
         notes: "Dinner, split",
       },
-      { date: "2026-11-05", merchant: "Me", amount: 1200, direction: "income", notes: "Rent" },
+      {
+        date: "2026-11-05",
+        merchant: "Landlord",
+        amount: 1200,
+        direction: "expense",
+        notes: "Rent",
+      },
       {
         date: "2026-11-06",
         merchant: "Imported transaction",
         amount: 15,
-        direction: "income",
+        direction: "transfer",
         notes: null,
       },
     ],
@@ -381,10 +395,10 @@ it("shows what a valid file holds, then imports it and reports the exact counts"
   await choose();
   expect(await screen.findByText("venmo.csv")).toBeTruthy();
   expect(screen.getByText(/3 transactions, Nov 3, 2026 to Nov 6, 2026\./)).toBeTruthy();
-  expect(screen.getByText("−$42.50")).toBeTruthy();
-  expect(screen.getByText("+$1,200.00")).toBeTruthy();
+  expect(screen.getByText("+$42.50")).toBeTruthy();
+  expect(screen.getByText("−$1,200.00")).toBeTruthy();
   expect(screen.getByText("Nov 3, 2026 · Dinner, split")).toBeTruthy();
-  expect(screen.queryByText(/no transaction ID column/)).toBeNull();
+  expect(screen.queryByText(/no transaction ID/)).toBeNull();
   // The picker's temporary copy is gone as soon as it has been read.
   expect(h.files.deleted).toEqual(["file:///tmp/picked/venmo.csv"]);
   expect(h.api.importFinanceTransactions).not.toHaveBeenCalled();
@@ -397,6 +411,7 @@ it("shows what a valid file holds, then imports it and reports the exact counts"
     accountId: "acct-v",
     provider: "venmo",
     csv: valid,
+    previewRevision: "a".repeat(64),
     idempotencyKey: expect.any(String),
   });
   expect(h.back).toHaveBeenCalledTimes(1);
@@ -418,7 +433,7 @@ it("refuses a malformed file before anything is sent", async () => {
   h.files.picked = { name: "fixed.csv", text: "Date,Amount\n2026-11-01,12.00\n" };
   await choose("Choose another CSV file");
   expect(await screen.findByText(/1 transaction on Nov 1, 2026\./)).toBeTruthy();
-  expect(screen.getByText(/no transaction ID column/)).toBeTruthy();
+  expect(screen.getByText(/no transaction ID/)).toBeTruthy();
   expect(button("Import")).toHaveProperty("disabled", false);
 });
 
@@ -552,7 +567,7 @@ it("shows the first rows of a long file and says every row is imported", async (
   await openImport(long);
   await choose();
   expect(await screen.findByText(/60 transactions on Nov 1, 2026\./)).toBeTruthy();
-  expect(screen.getByText("And 10 more. Every row in the file is imported.")).toBeTruthy();
+  expect(screen.getByText("And 10 more. Only new rows will be imported.")).toBeTruthy();
   expect(screen.getByText("Shop 50")).toBeTruthy();
   expect(screen.queryByText("Shop 51")).toBeNull();
   // Without an account currency no currency is shown.
@@ -884,8 +899,8 @@ it("shows an import in the account's own currency", async () => {
   await openImport(valid);
   await choose();
   // A currency other than US dollars is named by its code, never shown as a dollar amount.
-  expect(await screen.findByText(/^−EUR\s42\.50$/)).toBeTruthy();
-  expect(screen.getByText(/^\+EUR\s1,200\.00$/)).toBeTruthy();
+  expect(await screen.findByText(/^\+EUR\s42\.50$/)).toBeTruthy();
+  expect(screen.getByText(/^−EUR\s1,200\.00$/)).toBeTruthy();
   expect(screen.queryByText(/^[−+]\$/)).toBeNull();
 });
 

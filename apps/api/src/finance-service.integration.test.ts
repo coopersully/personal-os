@@ -3757,7 +3757,29 @@ describe.sequential("finance service", () => {
         },
         context,
       ),
-    ).rejects.toThrow("Invalid transaction date");
+    ).rejects.toThrow("date that cannot be read");
+    const header = "Date,Name,Amount,Status,Currency";
+    const same = "2026-02-15,Same shop,12,Completed,USD";
+    const other = "2026-02-14,Other,10,Completed,USD";
+    const exportInput = {
+      provider: "paypal" as const,
+      accountId: imported.id,
+      csv: [header, same, other, same, "2026-02-15,Ignored,3,Cancelled,EUR"].join("\n"),
+    };
+    const summary = await service.previewCsv(userId, exportInput);
+    expect(summary).toMatchObject({ importable: 3, unsupported: 1 });
+    await expect(
+      service.importCsv({ ...exportInput, previewRevision: summary.revision }, context),
+    ).resolves.toMatchObject({ imported: 3, skipped: 1, unsupported: 1 });
+    await expect(
+      service.importCsv({ ...exportInput, previewRevision: summary.revision }, context),
+    ).rejects.toThrow("Preview the export again");
+    await expect(
+      service.importCsv(
+        { ...exportInput, csv: [header, other, same, same, same].join("\n") },
+        context,
+      ),
+    ).resolves.toMatchObject({ imported: 1, skipped: 3 });
     await expect(
       service.updateTransaction("00000000-0000-4000-8000-000000000000", { notes: "Nope" }, context),
     ).rejects.toThrow("transaction was not found");

@@ -1,0 +1,241 @@
+/** The server accepts at most this many characters of CSV in one import. */
+export const financeCsvLimit = 1_000_000;
+
+export const financeCsvTooLarge =
+  "This file is too large to import. Split it into smaller exports.";
+/**
+ * A file larger than this is not read into memory at all. A million characters of CSV are at
+ * most four megabytes of UTF-8.
+ */
+export const financeCsvByteLimit = 4_000_000;
+
+type Provider = "paypal" | "venmo" | "zelle";
+export type ImportedFinanceRecord = {
+  amount: number;
+  currencyCode: string | null;
+  date: string;
+  direction: "expense" | "income" | "transfer";
+  externalId: string;
+  identified: boolean;
+  merchant: string;
+  notes: string | null;
+};
+export type FinanceCsvPreview =
+  | {
+      rows: ImportedFinanceRecord[];
+      from: string;
+      to: string;
+      identified: boolean;
+      duplicates: number;
+      unsupported: number;
+    }
+  | { problem: string };
+const headerKey = (value: string) =>
+  value
+    .trim()
+    .toLowerCase()
+    .replaceAll(/[^a-z0-9]+/g, "");
+
+function parseRows(csv: string): string[][] | null {
+  const rows: string[][] = [];
+  let field = "";
+  let quoted = false;
+  let row: string[] = [];
+  const end = () => {
+    row.push(field.trim());
+    if (row.some(Boolean)) rows.push(row);
+    row = [];
+    field = "";
+  };
+  for (let index = 0; index < csv.length; index += 1) {
+    const character = csv[index] as string;
+    const next = csv[index + 1];
+    if (character === '"' && quoted && next === '"') {
+      field += '"';
+      index += 1;
+    } else if (character === '"') quoted = !quoted;
+    else if (character === "," && !quoted) {
+      row.push(field.trim());
+      field = "";
+    } else if ((character === "\n" || character === "\r") && !quoted) {
+      if (character === "\r" && next === "\n") index += 1;
+      end();
+    } else field += character;
+  }
+  end();
+  return quoted ? null : rows;
+}
+
+function parseDate(text: string): string | null {
+  const date = text.replace(
+    /[T ](?:[01]?\d|2[0-3]):[0-5]\d(?::[0-5]\d(?:\.\d+)?)?(?:Z| [AP]M|[+-]\d{2}:?\d{2})?$/iu,
+    "",
+  );
+  const iso = date.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  const us = date.match(/^(\d{1,2})\/(\d{1,2})\/(\d{2}|\d{4})$/);
+  if (!iso && !us) return null;
+  const year = Number(iso?.[1] ?? us?.[3]) + (us?.[3]?.length === 2 ? 2000 : 0);
+  const month = Number(iso?.[2] ?? us?.[1]);
+  const day = Number(iso?.[3] ?? us?.[2]);
+  const parsed = new Date(Date.UTC(year, month - 1, day));
+  return parsed.getUTCFullYear() === year &&
+    parsed.getUTCMonth() === month - 1 &&
+    parsed.getUTCDate() === day
+    ? parsed.toISOString().slice(0, 10)
+    : null;
+}
+
+function signedAmount(value: string) {
+  const normalized = value.replace(/^\((.*)\)$/, "-$1").replace(/^([+-]?)\$\s*/, "$1");
+  if (!/^[+-]?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d{1,2})?$/.test(normalized)) return null;
+  const amount = Number(normalized.replaceAll(",", ""));
+  return amount !== 0 && Math.abs(amount) <= 21_474_836.47 ? amount : null;
+}
+
+export function financeCsvIdentity(
+  item: Pick<
+    ImportedFinanceRecord,
+    "amount" | "date" | "direction" | "merchant" | "currencyCode" | "notes"
+  >,
+) {
+  return JSON.stringify([
+    item.date,
+    item.direction,
+    Math.round(item.amount * 100),
+    item.currencyCode,
+    item.merchant,
+    item.notes,
+  ]);
+}
+
+/** Pure preview shared by both clients and the authoritative server write. */
+export function previewFinanceCsv(
+  provider: Provider,
+  csv: string,
+  accountCurrency: string | null = null,
+): FinanceCsvPreview {
+  if (!csv.trim()) return { problem: "This file is empty." };
+  if (csv.length > financeCsvLimit) return { problem: financeCsvTooLarge };
+  const parsed = parseRows(csv);
+  if (!parsed) return { problem: "This file has a quoted value that is never closed." };
+  const headerIndex = parsed.findIndex((cells) =>
+    cells.some((cell) =>
+      ["amount", "amounttotal", "netamount", "net", "gross"].includes(headerKey(cell)),
+    ),
+  );
+  const [header, ...body] = parsed.slice(Math.max(0, headerIndex));
+  if (!header || !body.length)
+    return { problem: "This file needs a header row and at least one transaction." };
+  const headers = header.map(headerKey);
+  if (new Set(headers.filter(Boolean)).size !== headers.filter(Boolean).length)
+    return { problem: "Two columns have the same heading. Choose an unambiguous export." };
+  const rows: ImportedFinanceRecord[] = [];
+  const ids = new Map<string, string>();
+  const occurrences = new Map<string, number>();
+  let duplicates = 0;
+  let unsupported = 0;
+  for (const [index, cells] of body.entries()) {
+    const line = index + 2 + Math.max(0, headerIndex);
+    if (cells.length > headers.length) return { problem: "Line " + line + " has extra columns." };
+    const record = new Map(headers.map((key, i) => [key, cells[i] ?? ""]));
+    const get = (...keys: string[]) => keys.map((key) => record.get(key)).find(Boolean) ?? "";
+    const status = get("status", "transactionstatus", "paymentstatus").trim().toLowerCase();
+    const type = get("type", "transactiontype").toLowerCase();
+    if (
+      (status &&
+        !/^(?:completed?|success(?:ful)?|settled|sent|received|posted|paid|processed|cleared)$/.test(
+          status,
+        )) ||
+      /cancel|pending|failed|declined|void|denied/.test(type)
+    ) {
+      unsupported++;
+      continue;
+    }
+    const rawText = get("amount", "amounttotal", "netamount", "net", "gross");
+    const raw = signedAmount(rawText);
+    if (raw === null)
+      return {
+        problem: rawText
+          ? "Line " + line + " has an amount that cannot be read: " + rawText
+          : "Line " + line + " has no amount. The file needs an Amount column.",
+      };
+    const dateText = get("date", "datetime", "dateandtime", "initiateddate");
+    const date = parseDate(dateText);
+    if (!date)
+      return {
+        problem: dateText
+          ? "Line " + line + " has a date that cannot be read: " + dateText
+          : "Line " + line + " has no date. The file needs a Date column.",
+      };
+    const currencyCode = get("currency", "currencycode").toUpperCase() || accountCurrency;
+    if (
+      currencyCode &&
+      (!/^[A-Z]{3}$/u.test(currencyCode) || (accountCurrency && currencyCode !== accountCurrency))
+    ) {
+      unsupported++;
+      continue;
+    }
+    const descriptor = type + " " + status;
+    const explicitIn = /refund|credit|deposit|received/.test(descriptor);
+    const explicitOut = /sent|debit|withdrawal|purchase/.test(descriptor);
+    if (explicitIn && explicitOut)
+      return { problem: "Line " + line + " has conflicting payment directions." };
+    const signed =
+      (provider === "venmo" && (type === "payment" || record.has("amounttotal"))) ||
+      (provider === "paypal" &&
+        (record.has("gross") || record.has("net") || type.includes("payment")));
+    const direction: ImportedFinanceRecord["direction"] = explicitIn
+      ? "income"
+      : explicitOut
+        ? "expense"
+        : /standard transfer|instant transfer/.test(type)
+          ? "transfer"
+          : (signed ? raw > 0 : raw < 0)
+            ? "income"
+            : "expense";
+    const merchant =
+      get(
+        "name",
+        direction === "expense" ? "to" : "from",
+        "merchant",
+        "description",
+        "from",
+        "to",
+      ) || "Imported transaction";
+    const notes = get("note", "memo", "subject") || null;
+    const stable = get(
+      "transactionid",
+      "id",
+      ...(provider === "zelle" ? ["confirmationnumber", "confirmationid"] : []),
+    );
+    if (merchant.length > 240 || (notes?.length ?? 0) > 4000 || stable.length > 512)
+      return { problem: "Line " + line + " exceeds the supported field length." };
+    const facts = { date, amount: Math.abs(raw), direction, merchant, notes, currencyCode };
+    const identity = financeCsvIdentity(facts);
+    if (stable) {
+      if (ids.has(stable)) {
+        if (ids.get(stable) !== identity)
+          return { problem: "Line " + line + " reuses a transaction ID with different details." };
+        duplicates++;
+        continue;
+      }
+      ids.set(stable, identity);
+    }
+    const ordinal = (occurrences.get(identity) ?? 0) + 1;
+    occurrences.set(identity, ordinal);
+    rows.push({
+      ...facts,
+      identified: !!stable,
+      externalId: stable || "fallback:" + identity + ":" + ordinal,
+    });
+  }
+  const dates = rows.map((row) => row.date).sort();
+  return {
+    rows,
+    from: dates[0] ?? "",
+    to: dates.at(-1) ?? "",
+    identified: rows.every((row) => row.identified),
+    duplicates,
+    unsupported,
+  };
+}

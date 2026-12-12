@@ -9,6 +9,7 @@ import { toast } from "sonner";
 import { FinanceAutomationsPage } from "./automations-page.js";
 import { useFinanceWorkspaceReadiness } from "./use-finance-workspace-readiness";
 
+const connectionId = "1da25d1c-aa34-4e0c-a828-f9da87dd94b9";
 const api = vi.hoisted(() => ({
   getFinanceOnboarding: vi.fn(),
   listAutomationHostSchedules: vi.fn(),
@@ -41,7 +42,7 @@ function status(state = "active", event = false) {
       state,
       version: 7,
       hostSurface: event ? "claude_code_routine" : "codex_desktop",
-      tenantAuthorizationConnectionId: "connection-original",
+      tenantAuthorizationConnectionId: connectionId,
       createdAt: "2026-10-18T09:00:00Z",
       updatedAt: "2026-10-18T09:00:00Z",
       trigger: event
@@ -87,7 +88,7 @@ beforeEach(() => {
   vi.mocked(toast.loading).mockReturnValue("notice");
   api.listAutomationHostSchedules.mockResolvedValue([status()]);
   api.listAutomationHostConnections.mockResolvedValue([
-    { id: "connection-original", label: "Original host", scopes: ["finances:maintain"] },
+    { id: connectionId, label: "Original host", scopes: ["finances:maintain"] },
   ]);
   api.getFinanceConversationReadiness.mockResolvedValue(readiness);
   api.getFinanceConversationHostReadiness.mockResolvedValue(readiness);
@@ -144,7 +145,7 @@ it("registers only existing authorized connections and retains a failed draft wi
   await user.click(screen.getByRole("button", { name: "Register automation" }));
   await user.clear(screen.getByLabelText("Name"));
   await user.type(screen.getByLabelText("Name"), "My saved draft");
-  await user.selectOptions(screen.getByLabelText("Authorized connection"), "connection-original");
+  await user.selectOptions(screen.getByLabelText("Authorized connection"), connectionId);
   await user.click(screen.getByRole("button", { name: "Register expected schedule" }));
   await waitFor(() =>
     expect(toast.error).toHaveBeenCalledWith("Registration unavailable", { id: "notice" }),
@@ -159,7 +160,7 @@ it("registers only existing authorized connections and retains a failed draft wi
   expect(screen.queryByText("Registration unavailable")).not.toBeInTheDocument();
   expect(api.createAutomationHostSchedule).toHaveBeenCalledWith(
     expect.objectContaining({
-      tenantAuthorizationConnectionId: "connection-original",
+      tenantAuthorizationConnectionId: connectionId,
       requestedScopes: ["finances:maintain"],
       trigger: {
         type: "recurring",
@@ -460,7 +461,7 @@ it.each([
   await user.click(await screen.findByRole("button", { name: "Review host setup" }));
   expect(screen.queryByRole("button", { name: "Save name" })).not.toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "Remove registration" })).not.toBeInTheDocument();
-  expect(screen.getByText("connection-original")).toBeInTheDocument();
+  expect(screen.getByText(connectionId)).toBeInTheDocument();
 });
 it("reports missing observations and disables verification for an unavailable connection", async () => {
   const missing = status();
@@ -626,10 +627,7 @@ it.each([
   const user = open();
   await user.click(screen.getByRole("button", { name: "Register automation" }));
   await user.selectOptions(screen.getByLabelText("Host"), "claude_scheduled");
-  await user.selectOptions(
-    await screen.findByLabelText("Authorized connection"),
-    "connection-original",
-  );
+  await user.selectOptions(await screen.findByLabelText("Authorized connection"), connectionId);
   await user.clear(screen.getByLabelText("Timezone"));
   await user.type(screen.getByLabelText("Timezone"), "America/New_York");
   await user.clear(screen.getByLabelText("Daily local times (HH:mm, comma-separated)"));
@@ -644,7 +642,7 @@ it.each([
     expect(api.createAutomationHostSchedule).toHaveBeenCalledWith(
       expect.objectContaining({
         hostSurface: "claude_code_routine",
-        tenantAuthorizationConnectionId: "connection-original",
+        tenantAuthorizationConnectionId: connectionId,
         trigger: {
           type: "scheduled",
           localTimes,
@@ -746,10 +744,7 @@ it("retains event registration with a chosen maximum latency", async () => {
   const user = open();
   await user.click(screen.getByRole("button", { name: "Register automation" }));
   await user.selectOptions(screen.getByLabelText("Host"), "claude_code_routine");
-  await user.selectOptions(
-    await screen.findByLabelText("Authorized connection"),
-    "connection-original",
-  );
+  await user.selectOptions(await screen.findByLabelText("Authorized connection"), connectionId);
   await user.clear(screen.getByLabelText("Maximum event latency in minutes"));
   await user.type(screen.getByLabelText("Maximum event latency in minutes"), "10");
   expect(
@@ -901,7 +896,7 @@ it.each([
       scopes: ["texting:read", "finances:read"],
     },
     {
-      id: "connection-original",
+      id: connectionId,
       label: "Original host",
       scopes: ["finances:maintain", ...granted],
     },
@@ -929,7 +924,7 @@ it.each([
 it("keeps notification read access separate from Chat readiness and delivery", async () => {
   api.listAutomationHostConnections.mockResolvedValue([
     {
-      id: "connection-original",
+      id: connectionId,
       label: "Original host",
       scopes: ["texting:read", "finances:read"],
     },
@@ -958,7 +953,7 @@ it.each([
   else
     api.listAutomationHostConnections.mockResolvedValue([
       {
-        id: mode === "missing" ? "another-connection" : "connection-original",
+        id: mode === "missing" ? "another-connection" : connectionId,
         label: "Host",
         scopes: [],
       },
@@ -1001,7 +996,7 @@ it("discards a pending original-connection read across owner and epoch changes",
   await act(async () => {
     finish([
       {
-        id: "connection-original",
+        id: connectionId,
         label: "Original host",
         scopes: ["texting:read", "finances:read"],
       },

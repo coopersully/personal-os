@@ -185,11 +185,13 @@ describe("Finance ledger and goal workflows through MCP", () => {
     expect(proposed).toMatchObject({
       result: { status: "needs_input", question: { id: expect.any(String) } },
     });
-    const question = (proposed as unknown as { result: { question: { id: string } } }).result
-      .question;
+    const question = (
+      proposed as unknown as { result: { question: { id: string; revision: string } } }
+    ).result.question;
     for (const name of ["answer_finance_question", "resolve_finance_review"]) {
       const answer = await call(name, {
         id: question.id,
+        expectedQuestionRevision: question.revision,
         answer: "The fixture has no additional receipt evidence.",
       });
       expect(answer).toMatchObject({ result: { status: "needs_input" } });

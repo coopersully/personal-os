@@ -1,6 +1,7 @@
 import {
   type Destination,
   destinationHref,
+  financeActionTarget,
   parseDestination,
   type SettingsDestination,
 } from "@personal-os/client-features/navigation";
@@ -107,6 +108,12 @@ export function nativeDestination(destination: Destination): NativeLink {
       if (destination.event) return screen("/calendar-event", { id: destination.event });
       break;
     case "finances":
+      if (
+        destination.section === "overview" &&
+        destination.review &&
+        financeActionTarget(destination.review)
+      )
+        return screen("/finances/assistant", { view: "For you", review: destination.review });
       if (destination.section === "transactions" && destination.transactionId)
         return screen("/finance-transaction", { id: destination.transactionId });
       break;

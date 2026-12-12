@@ -334,6 +334,7 @@ it("loads older questions and approvals only when their labelled disclosure is o
       assumptions: [],
       changes: [{ entityType: "finance_transaction", summary: "Categorize dinner" }],
       requestingAgentId: "Finance agent",
+      sourceRefs: [],
     },
   ]);
   mount();

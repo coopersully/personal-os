@@ -1287,6 +1287,7 @@ export function createFinanceApi(request: FinanceRequest) {
     async answerFinanceQuestion(
       id: string,
       answer: string | FinanceReimbursementQuestionAnswer,
+      expectedQuestionRevision: string,
     ): Promise<FinanceActionOutcome<unknown>> {
       const response = await request<{ outcome: FinanceActionOutcome<unknown> }>(
         `/v1/finances/questions/${encodeURIComponent(id)}/answer`,
@@ -1295,6 +1296,7 @@ export function createFinanceApi(request: FinanceRequest) {
           // reimbursement answers are nested under the generic bounded
           // `answer` field rather than flattened into a prior action input.
           body: JSON.stringify({
+            expectedQuestionRevision,
             answer: typeof answer === "string" ? answer : JSON.stringify({ answer }),
           }),
           method: "POST",
@@ -1302,15 +1304,23 @@ export function createFinanceApi(request: FinanceRequest) {
       );
       return response.outcome;
     },
-    async listFinanceActionReviews(limit = 50, id?: string): Promise<FinanceActionReview[]> {
+    async listFinanceActionReviews(
+      limit = 50,
+      id?: string,
+      after?: string,
+    ): Promise<FinanceActionReview[]> {
       const response = await request<{ reviews: FinanceActionReview[] }>(
-        `/v1/finances/action-reviews?limit=${encodeURIComponent(limit)}${id === undefined ? "" : `&id=${encodeURIComponent(id)}`}`,
+        `/v1/finances/action-reviews?limit=${encodeURIComponent(limit)}${id === undefined ? "" : `&id=${encodeURIComponent(id)}`}${after ? `&after=${encodeURIComponent(after)}` : ""}`,
       );
       return response.reviews;
     },
-    async listFinanceQuestions(limit = 50, id?: string): Promise<FinanceQuestion[]> {
+    async listFinanceQuestions(
+      limit = 50,
+      id?: string,
+      after?: string,
+    ): Promise<FinanceQuestion[]> {
       const response = await request<{ questions: FinanceQuestion[] }>(
-        `/v1/finances/questions?limit=${encodeURIComponent(limit)}${id === undefined ? "" : `&id=${encodeURIComponent(id)}`}`,
+        `/v1/finances/questions?limit=${encodeURIComponent(limit)}${id === undefined ? "" : `&id=${encodeURIComponent(id)}`}${after ? `&after=${encodeURIComponent(after)}` : ""}`,
       );
       return response.questions;
     },

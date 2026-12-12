@@ -1,3 +1,4 @@
+import { financeActionTarget } from "@personal-os/client-features/navigation";
 import type { FinanceActivityEntry } from "@personal-os/domain";
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { router, useLocalSearchParams } from "expo-router";
@@ -145,7 +146,8 @@ function Attention() {
 export function FinanceAssistantScreen() {
   const { owner } = useFinance();
   const [mode, setMode] = useState<"For you" | "Conversation" | "Activity">("For you");
-  const { view } = useLocalSearchParams<{ view?: string }>();
+  const { view, review } = useLocalSearchParams<{ view?: string; review?: string }>();
+  const target = financeActionTarget(review);
   const unread = useConversationUnread();
   const openConversation = () => {
     setMode("Conversation");
@@ -170,8 +172,17 @@ export function FinanceAssistantScreen() {
         <Activity key={owner} onConversation={openConversation} />
       ) : (
         <>
+          {target && (
+            <>
+              <ActionReviews key={owner} {...target} />
+              <FinanceRow
+                title="All Finance reviews"
+                onPress={() => router.replace("/finances/assistant")}
+              />
+            </>
+          )}
           <Attention />
-          <ActionReviews />
+          {!target && <ActionReviews key={owner} />}
           <ReviewDestinations />
           <Card>
             <FinanceRow

@@ -2049,15 +2049,20 @@ describe("Personal OS API client", () => {
       },
     });
     await expect(
-      api.answerFinanceQuestion(id, {
-        amount: 220,
-        dueDate: null,
-        kind: "reimbursable",
-        payer: "Alex",
-        rationale: "Alex owes their share.",
-      }),
+      api.answerFinanceQuestion(
+        id,
+        {
+          amount: 220,
+          dueDate: null,
+          kind: "reimbursable",
+          payer: "Alex",
+          rationale: "Alex owes their share.",
+        },
+        "e".repeat(64),
+      ),
     ).resolves.toMatchObject({ status: "applied" });
     expect(JSON.parse(body ?? "{}")).toEqual({
+      expectedQuestionRevision: "e".repeat(64),
       answer: JSON.stringify({
         answer: {
           amount: 220,

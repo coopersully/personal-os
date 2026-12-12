@@ -1000,28 +1000,37 @@ describe("finance routes", () => {
     const listed = await app.request("/v1/finances/questions?limit=2");
     expect(listed.status).toBe(200);
     await expect(listed.json()).resolves.toEqual({ questions });
-    expect(listQuestions).toHaveBeenLastCalledWith(id, 2, undefined);
+    expect(listQuestions).toHaveBeenLastCalledWith(id, 2, undefined, undefined);
     for (const [path, read] of [
       ["review", listReviewQueue],
       ["action-reviews", listReviews],
       ["questions", listQuestions],
     ] as const) {
       expect((await app.request(`/v1/finances/${path}?limit=1&id=${id}`)).status).toBe(200);
-      expect(read).toHaveBeenLastCalledWith(id, 1, id);
+      expect(read).toHaveBeenLastCalledWith(id, 1, id, ...(path === "review" ? [] : [undefined]));
       const calls = read.mock.calls.length;
       expect((await app.request(`/v1/finances/${path}?id=invalid`)).status).toBe(400);
       expect((await app.request(`/v1/finances/${path}?id=`)).status).toBe(400);
       expect(read.mock.calls).toHaveLength(calls);
     }
+    const unbound = await app.request(`/v1/finances/questions/${id}/answer`, {
+      body: JSON.stringify({ answer: JSON.stringify({ payAccountId: id }) }),
+      headers: { "content-type": "application/json" },
+      method: "POST",
+    });
+    expect(unbound.status).toBe(400);
     const oversizedAnswer = await app.request(`/v1/finances/questions/${id}/answer`, {
-      body: JSON.stringify({ answer: "😀".repeat(2001) }),
+      body: JSON.stringify({ expectedQuestionRevision: "f".repeat(64), answer: "😀".repeat(2001) }),
       headers: { "content-type": "application/json" },
       method: "POST",
     });
     expect(oversizedAnswer.status).toBe(400);
     expect(answerQuestion).not.toHaveBeenCalled();
     const answered = await app.request(`/v1/finances/questions/${id}/answer`, {
-      body: JSON.stringify({ answer: JSON.stringify({ answer: { kind: "not_reimbursement" } }) }),
+      body: JSON.stringify({
+        expectedQuestionRevision: "f".repeat(64),
+        answer: JSON.stringify({ answer: { kind: "not_reimbursement" } }),
+      }),
       headers: { "content-type": "application/json" },
       method: "POST",
     });
@@ -1032,7 +1041,10 @@ describe("finance routes", () => {
     expect(answerQuestion).toHaveBeenCalledWith(
       id,
       JSON.stringify({ answer: { kind: "not_reimbursement" } }),
-      expect.objectContaining({ requestId: "question-list" }),
+      expect.objectContaining({
+        requestId: "question-list",
+        expectedQuestionRevision: "f".repeat(64),
+      }),
     );
     expect(
       (await app.request("/v1/finances/action-reviews/not-an-id/approve", { method: "POST" }))

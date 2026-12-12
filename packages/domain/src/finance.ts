@@ -172,6 +172,11 @@ export type FinanceSafeChange = z.infer<typeof financeSafeChangeSchema>;
 
 export const financeQuestionSchema = z
   .object({
+    revision: z
+      .string()
+      .regex(/^[0-9a-f]{64}$/)
+      .optional(),
+    resolution: z.enum(["answered", "applied", "dismissed", "superseded"]).optional(),
     actionKind: financeActionKindSchema,
     choices: z
       .array(
@@ -206,6 +211,43 @@ export const financeQuestionSchema = z
   })
   .strict();
 export type FinanceQuestion = z.infer<typeof financeQuestionSchema>;
+
+export function isExpectedAnswerValue(
+  field: FinanceQuestion["expectedAnswer"][number],
+  value: unknown,
+): boolean {
+  if (value === null) return field.nullable;
+  const valid = (() => {
+    switch (field.type) {
+      case "boolean":
+        return typeof value === "boolean";
+      case "number":
+        return typeof value === "number" && Number.isFinite(value);
+      case "object":
+        return value !== null && typeof value === "object" && !Array.isArray(value);
+      case "object_array":
+        return (
+          Array.isArray(value) &&
+          value.every((item) => item !== null && typeof item === "object" && !Array.isArray(item))
+        );
+      case "string":
+        return typeof value === "string" && value.trim().length > 0;
+      case "string_array":
+        return (
+          Array.isArray(value) &&
+          value.every((item) => typeof item === "string" && item.trim().length > 0)
+        );
+    }
+  })();
+  if (!valid) return false;
+  if (!field.choices) return true;
+  if (field.type === "string") return typeof value === "string" && field.choices.includes(value);
+  return (
+    field.type === "string_array" &&
+    Array.isArray(value) &&
+    value.every((item) => typeof item === "string" && field.choices?.includes(item))
+  );
+}
 
 export const financeActionReviewStatusSchema = z.enum([
   "pending",

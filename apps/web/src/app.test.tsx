@@ -6351,6 +6351,7 @@ describe("Personal OS web app", () => {
         id,
         actionKind: "categorization",
         requestingAgentId: "Finance agent",
+        sourceRefs: [],
         status: "pending",
         assumptions: [],
         changes: [
@@ -6378,9 +6379,7 @@ describe("Personal OS web app", () => {
     const browser = userEvent.setup();
     expect(await screen.findByText("Review Categorization")).toBeInTheDocument();
     await browser.click(screen.getByRole("button", { name: "Approve" }));
-    await waitFor(() =>
-      expect(mocks.approveFinanceActionReview).toHaveBeenCalledWith(id, expect.anything()),
-    );
+    await waitFor(() => expect(mocks.approveFinanceActionReview).toHaveBeenCalledWith(id));
     view.unmount();
   });
 

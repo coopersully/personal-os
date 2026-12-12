@@ -402,6 +402,60 @@ describe.sequential("finance action service", () => {
     await container.stop();
   });
 
+  it("pages pending Finance approvals before limiting and resolves exact terminal targets", async () => {
+    const [owner] = await database.db
+      .insert(users)
+      .values({
+        displayName: "Review pages",
+        email: "review-pages@example.com",
+        passwordHash: "unused",
+        planningTimezone: "UTC",
+      })
+      .returning();
+    if (!owner) throw Error("Missing owner");
+    const service = createFinanceActionService({
+      db: database.db,
+      finances: {} as never,
+      now: () => new Date(),
+    });
+    const records = Array.from({ length: 203 }, (_, index) => ({
+      actionKind: "transaction",
+      userId: owner.id,
+      requestingAgentId: "review-agent",
+      fingerprint: `review-page-${index}`,
+      safeChanges: [{ entityType: "transaction", summary: "Check this purchase" }],
+      privatePayload: { rationale: "Verify this purchase." },
+      createdAt: new Date(index < 2 ? 1 : 2),
+      status: index < 2 ? ("pending" as const) : ("applied" as const),
+    }));
+    const stored = await database.db.insert(financeAgentActionReviews).values(records).returning();
+    const first = (await service.listReviews(owner.id, 1))[0]!;
+    const second = (await service.listReviews(owner.id, 1, undefined, first.id))[0]!;
+    expect([first.id, second.id]).toEqual(
+      stored
+        .slice(0, 2)
+        .map((row) => row.id)
+        .sort()
+        .reverse(),
+    );
+    await database.db
+      .update(financeAgentActionReviews)
+      .set({ status: "superseded" })
+      .where(eq(financeAgentActionReviews.id, first.id));
+    expect(await service.listReviews(owner.id, 1, undefined, first.id)).toEqual([second]);
+    expect(await service.listReviews(owner.id, 1, first.id)).toMatchObject([
+      { status: "superseded" },
+    ]);
+    expect(await service.listReviews(userId, 1, first.id)).toEqual([]);
+    expect(await service.listReviews(owner.id, 1, stored[2]!.id)).toMatchObject([
+      { status: "applied" },
+    ]);
+    expect(await service.listQuestions(owner.id, 1, second.id)).toEqual([]);
+    await expect(service.listReviews(owner.id, 1, first.id, second.id)).rejects.toThrow(
+      "exact Finance item",
+    );
+  });
+
   async function executionAgent(ownerId: string): Promise<Principal> {
     const [grant] = await database.db
       .insert(accessTokens)
@@ -3695,6 +3749,31 @@ describe.sequential("finance action service", () => {
     if (!publicQuestion) throw new Error("Question was not listed.");
     expect(publicQuestion).not.toHaveProperty("privatePayload");
     expect(publicQuestion).not.toHaveProperty("answer");
+    const previous = stored.privatePayload;
+    await database.db
+      .update(financeAgentActionReviews)
+      .set({
+        privatePayload: {
+          ...previous,
+          question: {
+            ...publicQuestion,
+            expectedAnswer: [{ name: "payAccountId", type: "string", required: false }],
+          },
+        },
+      })
+      .where(eq(financeAgentActionReviews.id, stored.id));
+    await expect(
+      service.answerQuestion(stored.id, JSON.stringify({ payAccountId: account.id }), {
+        principal: agent(userId),
+        requestId: "stale-schema",
+        expectedQuestionRevision: publicQuestion.revision!,
+      }),
+    ).rejects.toThrow("question changed");
+    await database.db
+      .update(financeAgentActionReviews)
+      .set({ privatePayload: previous })
+      .where(eq(financeAgentActionReviews.id, stored.id));
+
     await expect(
       service.answerQuestion(stored.id, "not JSON", {
         principal: agent(userId),
@@ -3729,6 +3808,7 @@ describe.sequential("finance action service", () => {
         {
           principal: agent(userId),
           requestId: "answer-question",
+          expectedQuestionRevision: publicQuestion.revision!,
         },
       ),
     ).resolves.toMatchObject({ result: { id: "answered-profile" }, status: "applied" });
@@ -3736,7 +3816,11 @@ describe.sequential("finance action service", () => {
       service.answerQuestion(
         stored.id,
         JSON.stringify({ employmentType: "full_time", payAccountId: account.id }),
-        { principal: agent(userId), requestId: "answer-question-reordered" },
+        {
+          principal: agent(userId),
+          requestId: "answer-question-reordered",
+          expectedQuestionRevision: publicQuestion.revision!,
+        },
       ),
     ).resolves.toMatchObject({ result: { id: "answered-profile" }, status: "applied" });
     await expect(
@@ -3746,6 +3830,9 @@ describe.sequential("finance action service", () => {
         .where(eq(financeAgentActionReviews.id, stored.id)),
     ).resolves.toEqual([{ status: "superseded" }]);
     expect(updateProfile).toHaveBeenCalledOnce();
+    expect(await service.listQuestions(userId, 1, stored.id)).toMatchObject([
+      { resolution: "answered" },
+    ]);
   });
 
   it("asks for a replacement pay account and resumes the original profile action", async () => {

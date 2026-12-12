@@ -220,12 +220,12 @@ const legacy: Array<[string, string, string]> = [
   [
     "finance approval (push)",
     `/finances/review?approval=${id}`,
-    `/finances?review=finance-action%3A${id}`,
+    `/finances?review=finance-approval%3A${id}`,
   ],
   [
     "finance question",
     `/finances/review?question=${id}`,
-    `/finances?review=finance-action%3A${id}`,
+    `/finances?review=finance-question%3A${id}`,
   ],
   [
     "finance spending order",

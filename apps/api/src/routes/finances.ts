@@ -1058,6 +1058,7 @@ export function registerFinanceRoutes({
         context.get("principal").userId,
         financeTransactionQuerySchema.shape.limit.parse(context.req.query("limit") ?? 50),
         idSchema.optional().parse(context.req.query("id")),
+        idSchema.optional().parse(context.req.query("after")),
       ),
     }),
   );
@@ -1067,6 +1068,7 @@ export function registerFinanceRoutes({
         context.get("principal").userId,
         financeTransactionQuerySchema.shape.limit.parse(context.req.query("limit") ?? 50),
         idSchema.optional().parse(context.req.query("id")),
+        idSchema.optional().parse(context.req.query("after")),
       ),
     }),
   );
@@ -1102,10 +1104,11 @@ export function registerFinanceRoutes({
       }),
   );
   app.post("/v1/finances/questions/:id/answer", async (context) => {
-    const { answer } = await parseBody(
+    const { answer, expectedQuestionRevision } = await parseBody(
       context,
       z
         .object({
+          expectedQuestionRevision: z.string().regex(/^[0-9a-f]{64}$/),
           answer: z
             .string()
             .trim()
@@ -1116,11 +1119,10 @@ export function registerFinanceRoutes({
         .strict(),
     );
     return context.json({
-      outcome: await requireActions().answerQuestion(
-        routeId(context),
-        answer,
-        financeMutationContext(context),
-      ),
+      outcome: await requireActions().answerQuestion(routeId(context), answer, {
+        ...financeMutationContext(context),
+        expectedQuestionRevision,
+      }),
     });
   });
   app.post(

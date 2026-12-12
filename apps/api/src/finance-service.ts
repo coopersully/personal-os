@@ -226,7 +226,7 @@ import {
   obsoleteMissingAlertIds,
   selectEffectiveRecord,
 } from "./finance-cashflow.js";
-import { parseFinanceCsv } from "./finance-csv.js";
+import { prepareFinanceImport } from "./finance-csv.js";
 import { evaluateMerchantEvidence } from "./finance-merchant-evidence.js";
 import { monthlyAmount, reliableMonthlyCapacity } from "./finance-planning.js";
 import { createFinanceProviderItemService } from "./finance-provider-item-service.js";
@@ -9374,25 +9374,24 @@ export function createFinanceService({
       };
       return executor ? write(executor) : db.transaction(write);
     },
+    async previewCsv(userId: string, input: FinanceCsvImportInput) {
+      return db.transaction(
+        async (tx) => (await prepareFinanceImport(tx, userId, input, false)).summary,
+        { isolationLevel: "repeatable read", accessMode: "read only" },
+      );
+    },
     async importCsv(
       input: FinanceCsvImportInput,
       context: MutationContext,
       executor?: FinanceActionWriteExecutor,
     ) {
-      let records: ReturnType<typeof parseFinanceCsv>;
-      try {
-        records = parseFinanceCsv(input.provider, input.csv);
-      } catch (error) {
-        throw new AppError("invalid_request", financeCsvImportErrorMessage(error));
-      }
       const write = async (tx: FinanceActionWriteExecutor) => {
-        const destination = await ownedAccount(context.principal.userId, input.accountId, tx);
-        if (destination.provider !== input.provider) {
-          throw new AppError(
-            "invalid_request",
-            `Choose a ${input.provider} account before importing that export.`,
-          );
-        }
+        const { destination, records, summary } = await prepareFinanceImport(
+          tx,
+          context.principal.userId,
+          input,
+          true,
+        );
         let imported = 0;
         for (const record of records) {
           const automatic = await automaticCategorization(
@@ -9409,14 +9408,13 @@ export function createFinanceService({
           const categoryRecord = automatic.category
             ? await categoryForName(context.principal.userId, automatic.category, tx)
             : null;
-          const providerTransactionId = createHash("sha256")
-            .update(`${input.provider}:${record.externalId}`)
-            .digest("hex");
+          const providerTransactionId = record.providerTransactionId;
           const [created] = await tx
             .insert(financeTransactions)
             .values({
               accountId: destination.id,
               amount: toCents(record.amount),
+              currencyCode: record.currencyCode,
               category: automatic.category,
               categoryId: categoryRecord?.id ?? null,
               categoryConfidence: automatic.confidence,
@@ -9434,9 +9432,19 @@ export function createFinanceService({
               target: [financeTransactions.accountId, financeTransactions.providerTransactionId],
             })
             .returning({ id: financeTransactions.id });
-          if (created) imported += 1;
+          if (!created)
+            throw new AppError(
+              "conflict",
+              "An imported transaction ID already exists outside this date range. Review the original entry.",
+            );
+          imported += 1;
         }
-        const result = { imported, skipped: records.length - imported };
+        const result = {
+          imported,
+          skipped: summary.duplicates + summary.unsupported + summary.ambiguous,
+          ...(summary.unsupported ? { unsupported: summary.unsupported } : {}),
+          ...(summary.ambiguous ? { ambiguous: summary.ambiguous } : {}),
+        };
         await tx.insert(auditEvents).values(
           auditValues({
             action: "finance.csv_imported",
@@ -10413,7 +10421,10 @@ export function createFinanceService({
         async (tx) => {
           const { idempotencyKey: _idempotencyKey, ...legacyInput } = input;
           const data = await this.importCsv(legacyInput, legacyMutationContext(context), tx);
-          return canonicalResult(data, `${data.imported} transactions imported.`);
+          return canonicalResult(
+            data,
+            `${data.imported} transactions imported. ${data.skipped} skipped.`,
+          );
         },
       );
     },

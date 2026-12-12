@@ -36,11 +36,14 @@ function ImportForm(props: {
     ? null
     : file.text === null
       ? { problem: csvTooLarge }
-      : previewCsv(provider, file.text);
-  const ready = preview && "rows" in preview ? preview : null;
-  const amount = (value: number) =>
-    account.currencyCode
-      ? formatMoney(value, account.currencyCode)
+      : previewCsv(provider, file.text, account.currencyCode);
+  const ready = preview && "rows" in preview && preview.rows.length ? preview : null;
+  const [summary, setSummary] = useState<Awaited<
+    ReturnType<typeof api.previewFinanceImport>
+  > | null>(null);
+  const amount = (value: number, currency: string | null) =>
+    currency
+      ? formatMoney(value, currency)
       : value.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
   async function choose() {
@@ -49,7 +52,17 @@ function ImportForm(props: {
     setChoosing(true);
     try {
       const picked = await pickCsv();
-      if (picked) setFile(picked);
+      if (picked) {
+        setSummary(null);
+        setFile(picked);
+        if (picked.text) {
+          const local = previewCsv(provider, picked.text, account.currencyCode);
+          if ("rows" in local && local.rows.length)
+            setSummary(
+              await api.previewFinanceImport({ accountId: account.id, provider, csv: picked.text }),
+            );
+        }
+      }
     } catch {
       toast.error("Couldn’t read that file. Choose it again.");
     } finally {
@@ -58,8 +71,13 @@ function ImportForm(props: {
     }
   }
   async function save() {
-    if (!file?.text || !ready) return;
-    const input = { accountId: account.id, provider, csv: file.text };
+    if (!file?.text || !ready || !summary || choosing) return;
+    const input = {
+      accountId: account.id,
+      provider,
+      csv: file.text,
+      previewRevision: summary.revision,
+    };
     const saved = await write.run<{ imported: number; skipped: number }>(
       input,
       (idempotencyKey) =>
@@ -73,11 +91,13 @@ function ImportForm(props: {
         done: (data) =>
           !data || !Number.isInteger(data.imported) || !Number.isInteger(data.skipped)
             ? "Import complete"
-            : data.imported === 0
-              ? `Nothing new to import: all ${counted(data.skipped)} were already in this account.`
-              : data.skipped === 0
-                ? `Imported ${counted(data.imported)}`
-                : `Imported ${counted(data.imported)}; ${data.skipped} already in this account ${data.skipped === 1 ? "was" : "were"} skipped.`,
+            : summary.unsupported || summary.ambiguous
+              ? `Imported ${counted(data.imported)}. Skipped ${data.skipped}, including unsupported or overlapping entries.`
+              : data.imported === 0
+                ? `Nothing new to import: all ${counted(data.skipped)} were already in this account.`
+                : data.skipped === 0
+                  ? `Imported ${counted(data.imported)}`
+                  : `Imported ${counted(data.imported)}; ${data.skipped} already in this account ${data.skipped === 1 ? "was" : "were"} skipped.`,
         conflict:
           "An earlier import of this file is still being processed, or it failed. Check the account’s transactions, then import again if they are missing; rows already there are skipped.",
         // The server reads the whole file before writing and says what it could not read.
@@ -94,7 +114,7 @@ function ImportForm(props: {
       title="Import transactions"
       edited={!!file}
       pending={write.pending}
-      invalid={!ready}
+      invalid={!ready || choosing || !summary || summary.importable === 0}
       saveLabel="Import"
       saveIcon="check"
       discard="Nothing has been imported."
@@ -127,8 +147,17 @@ function ImportForm(props: {
           </Copy>
         </Card>
       )}
+      {preview && "rows" in preview && !ready && (
+        <Copy>No supported, settled transactions for this account.</Copy>
+      )}
       {ready && (
         <Section title="What will be imported">
+          {summary && (
+            <Copy>
+              {summary.importable} new · {summary.duplicates} duplicates · {summary.unsupported}{" "}
+              unsupported · {summary.ambiguous} possible overlaps skipped
+            </Copy>
+          )}
           <Copy secondary>
             {counted(ready.rows.length)}
             {ready.from === ready.to
@@ -137,7 +166,7 @@ function ImportForm(props: {
             . This is how nohmi reads the file; it is read again when you import.
             {ready.identified
               ? ""
-              : " This file has no transaction ID column, so a row is recognized as already imported only if the file keeps the same rows in the same order."}
+              : " Some entries have no transaction ID. Identical entries are compared by count, even if the file is reordered."}
           </Copy>
           <Card rows>
             {ready.rows.slice(0, shown).map((row, index) => (
@@ -146,14 +175,14 @@ function ImportForm(props: {
                 key={index}
                 title={row.merchant}
                 subtitle={`${cashflowDate(row.date)}${row.notes ? ` · ${row.notes}` : ""}`}
-                value={`${row.direction === "income" ? "+" : "−"}${amount(row.amount)}`}
+                value={`${row.direction === "income" ? "+" : row.direction === "transfer" ? "↔" : "−"}${amount(row.amount, row.currencyCode)}`}
                 icon={row.direction === "income" ? "categoryDollar" : "receipt"}
               />
             ))}
           </Card>
           {ready.rows.length > shown && (
             <Copy secondary>
-              And {ready.rows.length - shown} more. Every row in the file is imported.
+              And {ready.rows.length - shown} more. Only new rows will be imported.
             </Copy>
           )}
         </Section>

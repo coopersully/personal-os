@@ -21,7 +21,7 @@ import {
   localDateToIso,
 } from "@personal-os/domain";
 import { type QueryKey, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Fragment, type ReactNode, useCallback, useEffect, useMemo, useState } from "react";
+import { Fragment, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { Cell, Pie, PieChart, ResponsiveContainer, Tooltip } from "recharts";
 import { toast } from "sonner";
@@ -545,15 +545,38 @@ export function FinancesPage() {
         : null,
     [addBudget.error, addBudget.isError],
   );
-  const importHistory = useFeedbackMutation({
-    feedback: { action: "import this history", form: true, safeToRetry: false },
+  const selection = useRef(0);
+  const [previewFile, setPreviewFile] = useState(0);
+  const importPreview = useQuery({
+    gcTime: 0,
+    queryKey: ["finance-import-preview", importAccountId, importProvider, previewFile],
+    enabled: !!importAccountId && !!importCsv && importOpen,
+    retry: false,
+    queryFn: () =>
+      api.previewFinanceImport({
+        accountId: importAccountId,
+        provider: importProvider,
+        csv: importCsv ?? "",
+      }),
+  });
+  const importHistory = useMutation({
+    onMutate: () => toast.loading("Importing transactions…"),
+    retry: false,
+    onError: (_error, _variables, id) => {
+      toast.error("Couldn’t confirm the import. Check the account and preview the file again.", {
+        id,
+      });
+      setPreviewFile((current) => current + 1);
+    },
     mutationFn: () =>
       api.importFinanceCsv({
         accountId: importAccountId,
         csv: importCsv as string,
+        previewRevision: importPreview.data?.revision,
         provider: importProvider,
       }),
-    onSuccess: async () => {
+    onSuccess: async (data, _variables, id) => {
+      toast.success(`Imported ${data.imported} transactions. Skipped ${data.skipped}.`, { id });
       setImportCsv(null);
       setImportFileName("");
       await refresh();
@@ -718,35 +741,62 @@ export function FinancesPage() {
               <ShadcnInput
                 accept="text/csv,.csv"
                 id="finance-import-file"
+                disabled={importHistory.isPending}
                 onChange={async (event) => {
+                  const request = ++selection.current;
+                  setImportCsv(null);
+                  setImportFileName("");
                   const file = event.currentTarget.files?.[0];
                   if (!file) return;
-                  setImportCsv(await file.text());
+                  let contents: string;
+                  try {
+                    contents = await file.text();
+                  } catch {
+                    if (request === selection.current)
+                      toast.error("Couldn’t read that file. Choose it again.");
+                    return;
+                  }
+                  if (request !== selection.current) return;
+                  setImportCsv(contents);
+                  setPreviewFile((current) => current + 1);
                   setImportFileName(file.name);
                 }}
                 type="file"
               />
               {importFileName ? (
-                <ShadcnFieldDescription>{importFileName} ready to import</ShadcnFieldDescription>
+                <ShadcnFieldDescription>{importFileName}</ShadcnFieldDescription>
               ) : null}
             </ShadcnField>
+            {importCsv && importAccountId && importPreview.data && (
+              <ShadcnFieldDescription>
+                {importPreview.data.importable} new · {importPreview.data.duplicates} duplicates ·{" "}
+                {importPreview.data.unsupported} unsupported · {importPreview.data.ambiguous}{" "}
+                possible overlaps skipped
+              </ShadcnFieldDescription>
+            )}
+            {importCsv && importAccountId && importPreview.isError && (
+              <ShadcnFieldDescription>
+                Choose a readable export from the selected provider.
+              </ShadcnFieldDescription>
+            )}
             <ShadcnButton
-              disabled={importHistory.isPending || !importAccountId || !importCsv}
+              disabled={
+                importHistory.isPending ||
+                !importAccountId ||
+                !importCsv ||
+                !importPreview.data?.importable ||
+                importPreview.isFetching ||
+                importPreview.isError
+              }
               onClick={() => importHistory.mutate()}
             >
               {importHistory.isPending ? "Importing" : "Import CSV"}
             </ShadcnButton>
-            <MutationFeedback feedback={importHistory.feedback} />
+
             {!importAccountId || !importCsv ? (
               <p className="text-sm text-muted-foreground">
                 Choose an account and a CSV file to import.
               </p>
-            ) : null}
-            {importHistory.data ? (
-              <ShadcnFieldDescription>
-                Imported {importHistory.data.imported}; skipped {importHistory.data.skipped}{" "}
-                duplicates.
-              </ShadcnFieldDescription>
             ) : null}
           </ShadcnFieldGroup>
         </ImportBody>

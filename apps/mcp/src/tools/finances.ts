@@ -1378,16 +1378,26 @@ export function registerFinanceTools(server: McpServer, api: PersonalOsApiClient
     {
       annotations: { idempotentHint: true, openWorldHint: false },
       description:
-        "Import a PayPal, Venmo, or Zelle CSV into its matching account. Stable source identifiers deduplicate retries and preserve imported evidence.",
+        "Import a PayPal, Venmo, or Zelle CSV into its matching account. Use previewOnly first to see unsupported, overlapping and duplicate rows. Send its revision as previewRevision to commit.",
       inputSchema: {
         accountId: id,
         csv: z.string().min(1).max(1_000_000),
+        previewOnly: z.boolean().optional(),
+        previewRevision: z
+          .string()
+          .regex(/^[a-f0-9]{64}$/)
+          .optional(),
         idempotencyKey,
         provider: z.enum(["paypal", "venmo", "zelle"]),
       },
       title: "Import Finance transactions",
     },
-    async (input) => financeApiResult(() => api.importFinanceTransactions(input)),
+    async ({ previewOnly, ...input }) =>
+      previewOnly
+        ? financeApiResult(async () =>
+            envelope(await api.previewFinanceImport(input), "Import preview ready."),
+          )
+        : financeApiResult(() => api.importFinanceTransactions(input)),
   );
 
   server.registerTool(

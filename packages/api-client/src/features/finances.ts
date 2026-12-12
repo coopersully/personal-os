@@ -1228,6 +1228,18 @@ export function createFinanceApi(request: FinanceRequest) {
     }> {
       return request<{ available: boolean }>("/v1/finances/plaid/status");
     },
+    async previewFinanceImport(input: FinanceCsvImportInput): Promise<{
+      revision: string;
+      importable: number;
+      unsupported: number;
+      duplicates: number;
+      ambiguous: number;
+    }> {
+      return request(
+        `/v1/finances/accounts/${encodeURIComponent(input.accountId)}/import/preview`,
+        { body: JSON.stringify(input), method: "POST" },
+      );
+    },
     async importFinanceCsv(
       input: FinanceCsvImportInput,
     ): Promise<{ imported: number; skipped: number }> {

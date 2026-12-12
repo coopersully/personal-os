@@ -157,23 +157,38 @@ for 30 minutes. Update mode instead uses the existing account's reconnect route.
 callbacks when the initiating session changes. Old clients missing the intent must update and
 restart. Deploy the additive migration before the API and coordinate both app updates.
 
-The exchange endpoint rechecks live session ownership and Finance execution access, then commits
-a one-use claim before making a single provider request. The claim stores a SHA-256 digest of the
-public token with a unique index across attempts. A competing callback during processing is told
-to check Accounts. A different token, expired link, or uncertain exchange after two minutes requires
-fresh consent. The API never automatically resends a consumed token. A late worker cannot overwrite
-an abandoned claim. The existing Plaid HTTPS/443 transport has a 15-second deadline per request.
-The interactive path does not wait for transaction synchronization.
+Before enabling new direct connections, confirm that Plaid has enabled full non-hosted Link session
+results for the client in that environment. Complete a controlled web and iPhone sign-in and verify
+that `/link/token/get` on the exact issued Link returns the one callback public token in
+`link_sessions[].results.item_add_results[]`. Hosted Link success alone does not establish this.
+Inspect only redacted outcomes. Repeated empty results require checking this entitlement and
+delivery latency with Plaid. A denied or unavailable capability blocks new direct connections.
+
+The API encrypts the original Link token with its intent, owner and session, indexing a unique
+hash. The exchange endpoint rechecks live session ownership and Finance execution access before
+looking up that Link at Plaid. Missing, ambiguous, or mismatched results never claim or exchange a
+public token. A delayed lookup leaves the intent available for an identical callback until expiry.
+The app directs the person to check Accounts and try again later. A verified response must still
+pass a second locked session and expiry check. The one-use claim erases the encrypted Link and
+stores a SHA-256 digest of the public token with a unique index across attempts before exchange. A
+competing callback during processing is told to check Accounts. A different token, expired link, or
+uncertain exchange after two minutes requires fresh consent. The API never automatically resends a
+consumed token. A late worker cannot overwrite an abandoned claim. The existing Plaid HTTPS/443
+transport has a 15-second deadline per request. The interactive path does not wait for transaction
+synchronization.
 
 After consent, at most three local persistence attempts store the encrypted credential receipt and
 mark its intent retained in one transaction. The receipt ID is the intent ID. Identical deliveries
-resume from this receipt. Accounts can finish a retained connection without repeating consent after
-a browser restart. An interrupted exchange before retention can leave a provider grant without a
-local credential. Check Accounts and restart consent if necessary. A storage outage after exchange
-emits the redacted `exchange_persistence_failed` event. The Finance sweep prunes up to 100 expired
-intent records at a time, retaining claimed fingerprints for 24 hours. Never log Link, public or
-access tokens. Local concurrent and failure tests use a simulated provider. Real Link consent,
-native return handling, provider configuration and runtime connectivity require separate evidence.
+resume from this receipt without looking up Link again. Accounts can finish a retained connection
+after a browser restart or transient account-read error. A reconnect-only provider failure clears
+the credential and requires a new sign-in. A terminal duplicate directs the person to existing
+accounts even after a lost response. An interrupted exchange before retention can leave a provider
+grant without a local credential. Check Accounts and restart consent if necessary. A storage outage
+after exchange emits the redacted `exchange_persistence_failed` event. The Finance sweep prunes up
+to 100 expired intent records at a time, retaining claimed fingerprints for 24 hours. Never log
+Link, public or access tokens. Local concurrent and failure tests use a simulated provider. Real
+Link consent, native return handling, provider configuration and runtime connectivity require
+separate evidence.
 
 ### iPhone Plaid Link
 

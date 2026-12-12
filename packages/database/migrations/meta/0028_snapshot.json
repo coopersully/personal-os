@@ -1,5 +1,5 @@
 {
-  "id": "6d80a76d-4994-4a1b-9664-19ef9c667767",
+  "id": "9ca6b2bf-33ac-4f4d-a706-79785787df5e",
   "prevId": "3955260c-c25a-40a8-b877-10f9ad089f9f",
   "version": "7",
   "dialect": "postgresql",
@@ -15557,6 +15557,18 @@
           "primaryKey": false,
           "notNull": true
         },
+        "link_token_digest": {
+          "name": "link_token_digest",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "encrypted_link_token": {
+          "name": "encrypted_link_token",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
         "public_token_digest": {
           "name": "public_token_digest",
           "type": "text",
@@ -15583,6 +15595,21 @@
         }
       },
       "indexes": {
+        "finance_plaid_link_origin_idx": {
+          "name": "finance_plaid_link_origin_idx",
+          "columns": [
+            {
+              "expression": "link_token_digest",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
         "finance_plaid_link_token_digest_idx": {
           "name": "finance_plaid_link_token_digest_idx",
           "columns": [
@@ -15635,7 +15662,7 @@
       "checkConstraints": {
         "finance_plaid_link_claim_shape": {
           "name": "finance_plaid_link_claim_shape",
-          "value": "\n      (\"finance_plaid_link_intents\".\"public_token_digest\" is null) = (\"finance_plaid_link_intents\".\"claimed_at\" is null)\n      and (\"finance_plaid_link_intents\".\"retained_at\" is null or (\"finance_plaid_link_intents\".\"claimed_at\" is not null and \"finance_plaid_link_intents\".\"failed_at\" is null))\n      and (\"finance_plaid_link_intents\".\"failed_at\" is null or \"finance_plaid_link_intents\".\"claimed_at\" is not null)\n    "
+          "value": "\n      (\"finance_plaid_link_intents\".\"encrypted_link_token\" is null) = (\"finance_plaid_link_intents\".\"claimed_at\" is not null)\n      and (\"finance_plaid_link_intents\".\"public_token_digest\" is null) = (\"finance_plaid_link_intents\".\"claimed_at\" is null)\n      and (\"finance_plaid_link_intents\".\"retained_at\" is null or (\"finance_plaid_link_intents\".\"claimed_at\" is not null and \"finance_plaid_link_intents\".\"failed_at\" is null))\n      and (\"finance_plaid_link_intents\".\"failed_at\" is null or \"finance_plaid_link_intents\".\"claimed_at\" is not null)\n    "
         }
       },
       "isRLSEnabled": false

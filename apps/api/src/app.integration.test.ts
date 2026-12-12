@@ -6614,11 +6614,18 @@ describe.sequential("Personal OS API", () => {
     ).toBe(200);
     expect((await request(`/v1/motives/${motive.id}`, { method: "DELETE" })).status).toBe(204);
 
+    let links = 0;
     const plaidFetch = vi.fn(async (input: RequestInfo | URL) => {
       const target =
         typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
       const path = new URL(target).pathname;
-      if (path === "/link/token/create") return Response.json({ link_token: "link-token" });
+      if (path === "/link/token/create")
+        return Response.json({ link_token: `link-token-${++links}` });
+      if (path === "/link/token/get")
+        return Response.json({
+          link_token: "link-token-1",
+          link_sessions: [{ results: { item_add_results: [{ public_token: "public-token" }] } }],
+        });
       if (path === "/item/public_token/exchange")
         return Response.json({ access_token: "access-token", item_id: "item-id" });
       if (path === "/accounts/get")

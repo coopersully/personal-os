@@ -11525,7 +11525,7 @@ Create, revise, pause, resume, complete, or remove a financial goal. These are s
 
 ## manage_finance_recurring_item
 
-Pause, resume, cancel, or correct a detected recurring income or obligation used by forecasts.
+Pause, resume, cancel, or correct recurring income or an obligation using its reviewed revision from list_finance_recurring_items. Review changes before retrying.
 
 - Domain: finances; stage: commit; policy: approved_rule.
 - Grants (all): finances:write.
@@ -11540,6 +11540,11 @@ Pause, resume, cancel, or correct a detected recurring income or obligation used
     {
       "type": "object",
       "properties": {
+        "expectedRevision": {
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991
+        },
         "idempotencyKey": {
           "type": "string",
           "minLength": 1,
@@ -11567,6 +11572,7 @@ Pause, resume, cancel, or correct a detected recurring income or obligation used
         }
       },
       "required": [
+        "expectedRevision",
         "idempotencyKey",
         "itemId",
         "itemType",
@@ -21392,7 +21398,7 @@ Correct an account's name, kind, institution, manual balance, ownership, or plan
 
 ## update_finance_income_stream
 
-Accept or pause an inferred income stream; nohmi returns its apply-or-review disposition.
+Accept or pause an inferred income stream using its reviewed revision from list_finance_recurring_items. Review changes before retrying.
 
 - Domain: finances; stage: commit; policy: approved_rule.
 - Grants (all): finances:write.
@@ -21409,6 +21415,11 @@ Accept or pause an inferred income stream; nohmi returns its apply-or-review dis
       "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
       "description": "nohmi object identifier"
     },
+    "expectedRevision": {
+      "type": "integer",
+      "exclusiveMinimum": 0,
+      "maximum": 9007199254740991
+    },
     "status": {
       "type": "string",
       "enum": [
@@ -21419,6 +21430,7 @@ Accept or pause an inferred income stream; nohmi returns its apply-or-review dis
   },
   "required": [
     "id",
+    "expectedRevision",
     "status"
   ],
   "$schema": "https://json-schema.org/draft/2020-12/schema"
@@ -21717,7 +21729,7 @@ Update the financial planning baseline; nohmi returns its apply-or-review dispos
 
 ## update_finance_recurring_obligation
 
-Accept, pause, or cancel a recurring ledger obligation; nohmi returns its apply-or-review disposition.
+Accept, pause, or cancel a recurring ledger obligation using its reviewed revision from list_finance_recurring_items. Review changes before retrying.
 
 - Domain: finances; stage: commit; policy: approved_rule.
 - Grants (all): finances:write.
@@ -21734,6 +21746,11 @@ Accept, pause, or cancel a recurring ledger obligation; nohmi returns its apply-
       "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
       "description": "nohmi object identifier"
     },
+    "expectedRevision": {
+      "type": "integer",
+      "exclusiveMinimum": 0,
+      "maximum": 9007199254740991
+    },
     "status": {
       "type": "string",
       "enum": [
@@ -21745,6 +21762,7 @@ Accept, pause, or cancel a recurring ledger obligation; nohmi returns its apply-
   },
   "required": [
     "id",
+    "expectedRevision",
     "status"
   ],
   "$schema": "https://json-schema.org/draft/2020-12/schema"

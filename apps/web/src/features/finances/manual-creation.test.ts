@@ -302,3 +302,27 @@ it("recovers after a rejected key only when its receipt confirms failure", async
     api.createFinanceAccount.mock.calls[1]?.[0].idempotencyKey,
   );
 });
+
+it("does not queue a second tab behind a save that will clear its key", async () => {
+  const request = vi.fn(
+    async (_slot: string, _options: unknown, run: (lock: object | null) => Promise<unknown>) =>
+      run(null),
+  );
+  const original = Object.getOwnPropertyDescriptor(navigator, "locks");
+  try {
+    Object.defineProperty(navigator, "locks", { configurable: true, value: { request } });
+    expect((await openSession().save(account)).message).toMatch(/in progress/);
+    expect(request).toHaveBeenCalledWith(
+      expect.not.stringContaining(owner),
+      { ifAvailable: true },
+      expect.any(Function),
+    );
+    expect(api.createFinanceAccount).not.toHaveBeenCalled();
+    request.mockImplementationOnce(async (_slot, _options, run) => run({}));
+    expect((await openSession().save(account)).saved).toBe(true);
+    expect(api.createFinanceAccount).toHaveBeenCalledOnce();
+  } finally {
+    if (original) Object.defineProperty(navigator, "locks", original);
+    else Reflect.deleteProperty(navigator, "locks");
+  }
+});

@@ -244,7 +244,9 @@ describe.sequential("Personal OS API", () => {
     return response.status === 204 ? null : response.json();
   }
 
-  it("lets only the interactive owner recover a manual creation without exposing the payload", async () => {
+  it("lets only the interactive owner recover a manual creation without exposing the payload", async ({
+    onTestFinished,
+  }) => {
     const owner = await payload(
       await request("/v1/auth/register", {
         auth: "none",
@@ -257,6 +259,9 @@ describe.sequential("Personal OS API", () => {
         },
       }),
     );
+    onTestFinished(async () => {
+      await database.db.delete(users).where(eq(users.id, owner.user.id));
+    });
     const headers = { authorization: `Session ${owner.sessionToken}` };
     const intent = {
       kind: "account",

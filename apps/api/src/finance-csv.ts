@@ -1,5 +1,11 @@
 import { createHash } from "node:crypto";
-import { type Database, financeAccounts, financeTransactions, users } from "@personal-os/database";
+import {
+  auditEvents,
+  type Database,
+  financeAccounts,
+  financeTransactions,
+  users,
+} from "@personal-os/database";
 import {
   type FinanceCsvImportInput,
   financeCsvIdentity,
@@ -57,7 +63,9 @@ export async function prepareFinanceImport(
       const key = financeCsvIdentity(row);
       const hash = digest(`${input.provider}:${row.externalId}`);
       const dayId = row.identified ? hash : `anonymous:${hash}`;
-      let providerTransactionId = dayId;
+      // Distinguish current stable IDs from unlabelled pre-migration hashes
+      // even for accounts without a known currency or precise instant.
+      let providerTransactionId = row.identified ? `identified:${hash}` : dayId;
       const stamp = row.timestamp;
       if (stamp) {
         if (stamp.sourceDate < from) from = stamp.sourceDate;
@@ -82,7 +90,9 @@ export async function prepareFinanceImport(
         Number(b.row.identified) - Number(a.row.identified) ||
         a.providerTransactionId.localeCompare(b.providerTransactionId),
     );
-  const stableIds = candidates.filter((c) => c.row.identified).map((c) => c.providerTransactionId);
+  const stableIds = candidates
+    .filter((c) => c.row.identified)
+    .flatMap((c) => [c.providerTransactionId, c.dayId]);
   // Look up stable IDs outside the statement window too. A changed posting date
   // must conflict at preview, rather than surprising the owner on insert.
   const day = financePostingDay(timezone);
@@ -143,7 +153,7 @@ export async function prepareFinanceImport(
   // The original importer discarded offsets, used unprefixed hashes and
   // omitted the currency. Never borrow a neighboring modern posting.
   function historical(id: string) {
-    return !instants.has(id) && !id.startsWith("anonymous:") && byId.get(id)?.currencyCode === null;
+    return !instants.has(id) && /^[a-f0-9]{64}$/.test(id) && byId.get(id)?.currencyCode === null;
   }
   function exact({ row }: Candidate, id: string) {
     const prior = byId.get(id);
@@ -215,14 +225,64 @@ export async function prepareFinanceImport(
   // once by the source facts, even if the newer export supplies an ID.
   const legacyKey = (date: string, merchant: string, direction: string, cents: number) =>
     JSON.stringify([date, merchant, direction, cents]);
-  const historicalGroups = new Map<string, { anonymous: number; unknown: number }>();
+  // An older anonymous export hashed the row index, so a later identified
+  // export can lose its match when reordered. The original import audit and
+  // posting share the database transaction timestamp. Its row count bounds
+  // the possible positions. Keep missing evidence and large searches ambiguous.
+  const oldIds = existing.flatMap((row) =>
+    row.providerTransactionId &&
+    historical(row.providerTransactionId) &&
+    groupsById.get(row.providerTransactionId)?.has(row.providerTransactionId)
+      ? [row.id]
+      : [],
+  );
+  const sizes = new Map<string, number>();
+  if (oldIds.length && unresolved.some((c) => c.row.identified)) {
+    const evidence = await tx
+      .select({ id: financeTransactions.id, after: auditEvents.after })
+      .from(financeTransactions)
+      .innerJoin(
+        auditEvents,
+        and(
+          eq(auditEvents.userId, financeTransactions.userId),
+          eq(auditEvents.entityId, financeTransactions.accountId),
+          eq(auditEvents.entityType, "finance_account"),
+          eq(auditEvents.action, "finance.csv_imported"),
+          eq(auditEvents.createdAt, financeTransactions.createdAt),
+        ),
+      )
+      .where(
+        and(
+          eq(financeTransactions.userId, userId),
+          eq(financeTransactions.accountId, destination.id),
+          sql`${financeTransactions.id}=ANY(${sql.param(oldIds)}::uuid[])`,
+        ),
+      );
+    for (const { id, after } of evidence) {
+      const added = after?.imported,
+        skipped = after?.skipped;
+      if (
+        typeof added === "number" &&
+        typeof skipped === "number" &&
+        added > 0 &&
+        skipped >= 0 &&
+        Number.isSafeInteger(added + skipped)
+      )
+        sizes.set(id, Math.max(sizes.get(id) ?? 0, added + skipped));
+    }
+  }
+  // Bound hashing per preview, not per line. Identical signed facts need
+  // just one pass, even if an export repeats a merchant thousands of times.
+  let remainingChecks = 20_000;
+  const comparedPrefixes = new Set<string>();
+  const historicalGroups = new Map<string, { anonymous: number; unknown: Set<string> }>();
   for (const prior of existing) {
     const id = prior.providerTransactionId;
     if (!id || !historical(id) || !groupsById.get(id)?.has(id)) continue;
     const key = legacyKey(prior.transactionDate, prior.merchant, prior.direction, prior.amount);
-    const group = historicalGroups.get(key) ?? { anonymous: 0, unknown: 0 };
+    const group = historicalGroups.get(key) ?? { anonymous: 0, unknown: new Set<string>() };
     if (anonymousIds.has(id)) group.anonymous++;
-    else group.unknown++;
+    else group.unknown.add(id);
     historicalGroups.set(key, group);
   }
   const records = unresolved
@@ -240,7 +300,32 @@ export async function prepareFinanceImport(
       // Reserve proven anonymous entries for matches that require them.
       const changed =
         stamp.legacyMerchant !== row.merchant || stamp.legacyDirection !== row.direction;
-      if ((!row.identified || changed) && group.unknown) group.unknown--;
+      const prefix = stamp.legacyExternalId.slice(0, stamp.legacyExternalId.lastIndexOf(":") + 1);
+      const comparison = JSON.stringify([key, prefix]);
+      if (row.identified && !changed && group.unknown.size && !comparedPrefixes.has(comparison)) {
+        comparedPrefixes.add(comparison);
+        const possible = new Set<string>();
+        let position = 0;
+        for (const id of group.unknown) {
+          const prior = byId.get(id);
+          const count = prior && sizes.get(prior.id);
+          if (!count || count > remainingChecks + position) {
+            group.unknown.delete(id);
+            group.anonymous++;
+            continue;
+          }
+          while (position < count) {
+            possible.add(digest(`${input.provider}:${prefix}${position++}`));
+            remainingChecks--;
+          }
+          if (possible.has(id)) {
+            group.unknown.delete(id);
+            group.anonymous++;
+          }
+        }
+      }
+      const first = group.unknown.values().next().value;
+      if ((!row.identified || changed) && first) group.unknown.delete(first);
       else if (group.anonymous) group.anonymous--;
       else return true;
       ambiguous++;

@@ -3761,13 +3761,16 @@ describe.sequential("finance service", () => {
     );
     // The pre-migration importer stored the literal day, no transaction currency,
     // and the source ID or a digest built from the signed amount and file index.
+    // The new export omits the first row, so index-based matching alone fails.
+    const createdAt = new Date("2026-12-03T10:00:00Z");
     const providerTransactionId = createHash("sha256")
-      .update(`zelle:${oldId || "2026-12-01:Cloud:20:0"}`)
+      .update(`zelle:${oldId || "2026-12-01:Cloud:20:1"}`)
       .digest("hex");
     await database.db.insert(financeTransactions).values({
       userId,
       accountId: wallet.id,
       providerTransactionId,
+      createdAt,
       transactionDate: "2026-12-01",
       merchant: "Cloud",
       amount: 2000,
@@ -3778,6 +3781,21 @@ describe.sequential("finance service", () => {
       accountId: wallet.id,
       csv: `Date,Name,Amount,Transaction ID\n2026-12-01T04:59:00Z,Cloud,20,${newId}`,
     };
+    if (oldId && newId)
+      await expect(
+        service.previewCsv(userId, { ...input, csv: input.csv.replace(oldId, "different") }),
+      ).resolves.toMatchObject({ importable: 0, ambiguous: 1 });
+    await database.db.insert(auditEvents).values({
+      userId,
+      createdAt,
+      entityId: wallet.id,
+      entityType: "finance_account",
+      action: "finance.csv_imported",
+      actorType: "user",
+      actorId: userId,
+      requestId: crypto.randomUUID(),
+      after: { imported: 1, skipped: 1, provider: "zelle" },
+    });
     const preview = await service.previewCsv(userId, input);
     expect(preview).toMatchObject({ importable: 0, duplicates: 0, ambiguous: 1 });
     await expect(
@@ -3969,6 +3987,35 @@ describe.sequential("finance service", () => {
         importable: 1,
         ambiguous: 0,
       });
+  });
+  it("recognizes current stable Venmo payments without a currency when an export drops IDs", async () => {
+    const { service, context, userId } = await manualFinanceFixture("missing-currency");
+    const wallet = await service.createAccount(
+      {
+        balance: null,
+        currencyCode: null,
+        name: "Wallet",
+        institution: "Venmo",
+        provider: "venmo",
+      },
+      context,
+    );
+    const input = {
+      accountId: wallet.id,
+      provider: "venmo" as const,
+      csv: "Datetime,From,To,Type,Amount (total),ID\n2026-12-01,Sender,Recipient,Payment,-30,stable",
+    };
+    await service.importCsv(input, context);
+    await expect(
+      service.previewCsv(userId, { ...input, csv: input.csv.replace("stable", "") }),
+    ).resolves.toMatchObject({ ambiguous: 1, importable: 0 });
+    await expect(service.previewCsv(userId, input)).resolves.toMatchObject({
+      duplicates: 1,
+      importable: 0,
+    });
+    await expect(
+      service.previewCsv(userId, { ...input, csv: input.csv.replace("stable", "new") }),
+    ).resolves.toMatchObject({ ambiguous: 0, importable: 1 });
   });
   it("reuses anonymous rows when another export supplies a UTC timestamp for the same posting", async () => {
     const { service, context, userId } = await manualFinanceFixture("incoming-utc");

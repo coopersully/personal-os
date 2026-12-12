@@ -961,8 +961,8 @@ Provider account records reuse `ConnectedAccount` for the profile picture, servi
 
 In the installed app, show a shortcut to Desktop Pet above Settings only when the pet is
 enabled. Use the selected pet color. Changes confirmed in Settings update the shortcut.
-An unavailable portrait leaves the shell usable with a Sonner retry. Keep account data
-out of the installation-level portrait cache.
+An unavailable portrait leaves the shell usable with a Sonner retry. Scope the portrait to the authenticated server and account. A late
+read cannot override a newer settings save.
 
 While an update downloads or installs, show its disabled control above the pet. A ready
 update opens the same restart confirmation as Desktop App settings. Canceling or pressing

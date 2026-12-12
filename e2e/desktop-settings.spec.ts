@@ -6,6 +6,7 @@ for (const width of [390, 1100, 1440]) {
       await page.setViewportSize({ width, height: 844 });
       // Keep the real application/API flow; stub only the native process boundary.
       await page.addInitScript(() => {
+        let accountId: string | null = null;
         const settings = {
           serverUrl: "https://nohmi-api.coopersully.me",
           launchAtLogin: false,
@@ -47,6 +48,7 @@ for (const width of [390, 1100, 1440]) {
                 Object.assign(settings, args.settings);
                 localStorage.setItem("desktop-test-settings", JSON.stringify(settings));
                 return {
+                  accountId,
                   settings,
                   native: { loginStatus: "notRegistered", notificationPermission: "denied" },
                 };
@@ -67,6 +69,7 @@ for (const width of [390, 1100, 1440]) {
                 return { phase: "unavailable", startupBlocking: false, installedVersion: "0.1.0" };
               if (command === "desktop_settings")
                 return {
+                  accountId,
                   settings,
                   native: {
                     loginStatus: "notRegistered",
@@ -82,7 +85,10 @@ for (const width of [390, 1100, 1440]) {
                   body: args.request.body,
                   headers: { "content-type": "application/json" },
                 });
-                return { status: response.status, body: await response.text() };
+                const body = await response.text();
+                if (response.ok && ["/v1/me", "/v1/auth/login"].includes(args.request.path))
+                  accountId = JSON.parse(body).user.id;
+                return { status: response.status, body };
               }
               return null;
             },

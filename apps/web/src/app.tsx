@@ -2392,7 +2392,7 @@ function WorkspaceRail({
           </TooltipTrigger>
           <TooltipContent side="right">Messages</TooltipContent>
         </Tooltip>
-        {isTauri() ? <DesktopRailUtilities /> : null}
+        {isTauri() ? <DesktopRailUtilities accountId={user.id} /> : null}
         <Tooltip>
           <TooltipTrigger asChild>
             <ShadcnButton

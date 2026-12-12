@@ -4,7 +4,7 @@ import { Link } from "react-router-dom";
 import { ActionButton } from "@/components/action-button";
 import { QueryFeedback } from "@/components/async-state";
 import { DownloadIcon } from "@/components/icons";
-import { getDesktopSettings, isDesktop } from "./bridge";
+import { type DesktopStatus, desktopServerOrigin, getDesktopSettings, isDesktop } from "./bridge";
 import { RestartUpdateDialog, useDesktopUpdateStatus } from "./updates";
 
 /** A still of the bundled native creature, using its silhouette and selected color. */
@@ -38,7 +38,10 @@ function PetPortrait({ color }: { color: string }) {
     </span>
   );
 }
-export function DesktopRailUtilities() {
+export function DesktopRailUtilities({ accountId }: { accountId: string }) {
+  const origin = desktopServerOrigin();
+  const matchesOwner = (value: DesktopStatus) =>
+    value.accountId === accountId && value.settings.serverUrl === origin;
   const desktop = isDesktop();
   const status = useDesktopUpdateStatus();
   // Observe confirmed settings saves without keeping an account read active in the rail.
@@ -48,24 +51,29 @@ export function DesktopRailUtilities() {
     enabled: false,
   });
   const portrait = useQuery({
-    queryKey: ["desktop-settings", "pet-portrait"],
-    // Only installation preferences may survive a session. Never cache the full
-    // desktop response here: it also contains account and notification details.
+    queryKey: ["desktop-settings", "pet-portrait", origin, accountId],
     queryFn: async () => {
-      const {
-        settings: { petColor, petEnabled },
-      } = await getDesktopSettings();
-      return { petColor, petEnabled };
+      const startedAt = Date.now();
+      // A failed optional native preview leaves the workspace usable. Keep the
+      // account cache lifecycle and surface a retry without failing a workspace read.
+      try {
+        const value = await getDesktopSettings();
+        if (!matchesOwner(value)) return { startedAt, pet: null };
+        const { petColor, petEnabled } = value.settings;
+        return { startedAt, pet: { petColor, petEnabled } };
+      } catch {
+        return { startedAt, pet: null, unavailable: true };
+      }
     },
-    enabled: desktop,
-    meta: { sessionIndependent: true },
-    retry: false,
+    enabled: desktop && !!origin,
     refetchInterval: 30000,
   });
-  const pet =
-    saved.data && saved.dataUpdatedAt >= portrait.dataUpdatedAt
-      ? saved.data.settings
-      : portrait.data;
+  // A slow read must not undo a save that finished while it was in flight.
+  const savedSinceRead =
+    saved.data &&
+    matchesOwner(saved.data) &&
+    saved.dataUpdatedAt >= (portrait.data?.startedAt ?? 0);
+  const pet = savedSinceRead ? saved.data?.settings : portrait.data?.pet;
   if (!desktop) return null;
   const update = status.isError ? undefined : status.data;
   const phase = update?.phase;
@@ -88,7 +96,13 @@ export function DesktopRailUtilities() {
   );
   return (
     <>
-      <QueryFeedback query={portrait} title="Couldn’t load the desktop pet." toastOnly />
+      {!savedSinceRead && portrait.data?.unavailable ? (
+        <QueryFeedback
+          query={{ isError: true, error: "pet unavailable", refetch: portrait.refetch }}
+          title="Couldn’t load the desktop pet."
+          toastOnly
+        />
+      ) : null}
       {update?.availableVersion &&
         (phase === "ready" ? (
           <RestartUpdateDialog key={update.availableVersion}>{control}</RestartUpdateDialog>

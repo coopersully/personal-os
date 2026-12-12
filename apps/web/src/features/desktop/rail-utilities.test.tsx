@@ -13,7 +13,11 @@ const mocks = vi.hoisted(() => ({
   settings: vi.fn(),
   install: vi.fn(),
 }));
-vi.mock("./bridge", () => ({ isDesktop: () => mocks.desktop, getDesktopSettings: mocks.settings }));
+vi.mock("./bridge", () => ({
+  desktopServerOrigin: () => "https://example.test",
+  isDesktop: () => mocks.desktop,
+  getDesktopSettings: mocks.settings,
+}));
 vi.mock("./update-bridge", () => ({
   getUpdateStatus: mocks.status,
   restartForUpdate: mocks.install,
@@ -36,7 +40,7 @@ function mount(cache = new QueryClient({ defaultOptions: { queries: { retry: fal
   return render(
     <MemoryRouter>
       <QueryClientProvider client={cache}>
-        <DesktopRailUtilities />
+        <DesktopRailUtilities accountId="owner" />
         <RecoveryProbe />
       </QueryClientProvider>
     </MemoryRouter>,
@@ -46,7 +50,10 @@ beforeEach(() => {
   vi.clearAllMocks();
   mocks.desktop = true;
   mocks.status.mockReturnValue(ready);
-  mocks.settings.mockResolvedValue({ settings: { petEnabled: true, petColor: "#a988ef" } });
+  mocks.settings.mockResolvedValue({
+    accountId: "owner",
+    settings: { serverUrl: "https://example.test", petEnabled: true, petColor: "#a988ef" },
+  });
   mocks.install.mockResolvedValue(undefined);
 });
 afterEach(cleanup);
@@ -93,7 +100,10 @@ it.each(["downloading", "installing"])("disables restart during %s", async (phas
 });
 it("hides unavailable updates and disabled pets", async () => {
   mocks.status.mockReturnValue({ phase: "current", availableVersion: null });
-  mocks.settings.mockResolvedValue({ settings: { petEnabled: false } });
+  mocks.settings.mockResolvedValue({
+    accountId: "owner",
+    settings: { serverUrl: "https://example.test", petEnabled: false },
+  });
   mount();
   await waitFor(() => expect(mocks.settings).toHaveBeenCalled());
   expect(screen.queryByRole("button")).not.toBeInTheDocument();
@@ -111,7 +121,10 @@ it.each([
   ["#ffffff", "black"],
   ["#000000", "white"],
 ])("keeps the native pet face visible on body color %s", async (color, face) => {
-  mocks.settings.mockResolvedValue({ settings: { petEnabled: true, petColor: color } });
+  mocks.settings.mockResolvedValue({
+    accountId: "owner",
+    settings: { serverUrl: "https://example.test", petEnabled: true, petColor: color },
+  });
   mount();
   const pet = await screen.findByRole("link", { name: "Pet settings" });
   expect(pet.querySelector(".pet-portrait")).toHaveStyle(`--pet-face: ${face}`);
@@ -120,31 +133,82 @@ it.each([
 it("responds immediately to settings saves through the shared desktop cache", async () => {
   mocks.settings.mockResolvedValue({
     accountId: "owner",
-    settings: { petEnabled: false, petColor: "#ffffff", notifications: { enabled: true } },
+    settings: {
+      serverUrl: "https://example.test",
+      petEnabled: false,
+      petColor: "#ffffff",
+      notifications: { enabled: true },
+    },
   });
   const cache = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   mount(cache);
   await waitFor(() =>
-    expect(cache.getQueryData(["desktop-settings", "pet-portrait"])).toEqual({
-      petColor: "#ffffff",
-      petEnabled: false,
+    expect(
+      cache.getQueryData(["desktop-settings", "pet-portrait", "https://example.test", "owner"]),
+    ).toEqual({
+      startedAt: expect.any(Number),
+      pet: {
+        petColor: "#ffffff",
+        petEnabled: false,
+      },
     }),
   );
   expect(cache.getQueryData(["desktop-settings"])).toBeUndefined();
   expect(screen.queryByRole("link", { name: "Pet settings" })).not.toBeInTheDocument();
   act(() => {
     cache.setQueryData(["desktop-settings"], {
-      settings: { petEnabled: true, petColor: "#ffffff" },
+      accountId: "owner",
+      settings: { serverUrl: "https://example.test", petEnabled: true, petColor: "#ffffff" },
     });
   });
   expect(await screen.findByRole("link", { name: "Pet settings" })).toBeInTheDocument();
   act(() => {
     cache.setQueryData(["desktop-settings"], {
-      settings: { petEnabled: false, petColor: "#ffffff" },
+      accountId: "owner",
+      settings: { serverUrl: "https://example.test", petEnabled: false, petColor: "#ffffff" },
     });
   });
   await waitFor(() =>
     expect(screen.queryByRole("link", { name: "Pet settings" })).not.toBeInTheDocument(),
   );
   expect(mocks.settings).toHaveBeenCalledOnce();
+});
+
+it.each([
+  ["other", "https://example.test"],
+  ["owner", "https://other.test"],
+])("never shows a portrait from %s on %s", async (accountId, serverUrl) => {
+  mocks.settings.mockResolvedValue({
+    accountId,
+    settings: { serverUrl, petEnabled: true, petColor: "#ffffff" },
+  });
+  const cache = new QueryClient();
+  mount(cache);
+  await waitFor(() => expect(cache.isFetching()).toBe(0));
+  expect(screen.queryByRole("link", { name: "Pet settings" })).not.toBeInTheDocument();
+});
+it("ignores an old portrait read that resolves after a settings save", async () => {
+  const cache = new QueryClient();
+  let finish: (value: unknown) => void = () => {};
+  mocks.settings.mockReturnValueOnce(
+    new Promise((resolve) => {
+      finish = resolve;
+    }),
+  );
+  mount(cache);
+  await waitFor(() => expect(mocks.settings).toHaveBeenCalledOnce());
+  act(() => {
+    cache.setQueryData(["desktop-settings"], {
+      accountId: "owner",
+      settings: { serverUrl: "https://example.test", petEnabled: false },
+    });
+  });
+  await act(async () =>
+    finish({
+      accountId: "owner",
+      settings: { serverUrl: "https://example.test", petEnabled: true, petColor: "#ffffff" },
+    }),
+  );
+  await waitFor(() => expect(cache.isFetching()).toBe(0));
+  expect(screen.queryByRole("link", { name: "Pet settings" })).not.toBeInTheDocument();
 });

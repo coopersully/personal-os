@@ -114,7 +114,11 @@ describe("nativeDestination", () => {
       "/settings/rituals/edit",
       { kind: "morning" },
     ],
-    ["/settings?page=rituals&subpage=ritual-evening", "/settings/rituals/edit", { kind: "night" }],
+    [
+      "/settings?page=rituals&subpage=ritual-evening",
+      "/settings/rituals/edit",
+      { kind: "evening" },
+    ],
     ["/settings?page=notifications", "/settings/notifications", {}],
     ["/settings?page=texting", "/settings/texting", {}],
     ["/settings?page=calendar", "/settings/calendar", {}],

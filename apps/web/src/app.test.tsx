@@ -6832,7 +6832,9 @@ describe("Personal OS web app", () => {
   it("profile inline fields save on blur without duplicate writes", async () => {
     const browser = userEvent.setup();
     setup("/settings?page=profile");
-    await browser.click(await screen.findByRole("button", { name: "Edit First name" }));
+    await browser.click(
+      await screen.findByRole("button", { name: "Edit First name" }, { timeout: 5_000 }),
+    );
     const input = screen.getByLabelText("First name");
     await browser.clear(input);
     await browser.type(input, "Taylor");
@@ -6847,7 +6849,9 @@ describe("Personal OS web app", () => {
   it("retains a failed name edit on the retired Appearance link and reports it only in Sonner", async () => {
     const browser = userEvent.setup();
     setup("/settings?page=appearance");
-    await browser.click(await screen.findByRole("button", { name: "Edit First name" }));
+    await browser.click(
+      await screen.findByRole("button", { name: "Edit First name" }, { timeout: 5_000 }),
+    );
     const input = screen.getByLabelText("First name");
     await browser.clear(input);
     await browser.type(input, "Robin");

@@ -2,6 +2,8 @@
 
 December 11, 2026 · [Source at 409f1dad](https://github.com/coopersully/personal-os/tree/409f1dada2df9597acd64cba32b13f6e10e5c0e5) · [Finance contract](finance-workspace-plan.md) · [Current experience decisions](../design/pages/finances.md)
 
+This document records the original findings. Follow the [reliability specification](../implementation/specs/2026-12-11-finance-reliability.md) and [implementation and regression map](../implementation/plans/2026-12-11-finance-reliability.md#implementation-and-regression-map) for the branch changes, later counterexamples and recovery procedure.
+
 ## Where I would start
 
 **64 findings across eight areas.** Start with these five. The first four were reproduced with synthetic database records. The widget issue comes from tracing the error path.

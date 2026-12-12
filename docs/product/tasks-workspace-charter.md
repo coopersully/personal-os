@@ -236,19 +236,27 @@ contract with its Sonner Undo. When nothing is left the card says so plainly; wh
 since local midnight stays in a collapsed "done today" list whose rows open the records. There are
 no streaks or guilt copy, and none of it needs an agent.
 
-On the planning day (Sunday; not yet configurable) a "Plan this week" card rests on Today. It
-never opens by itself. With a registered Tasks agent, opening it shows the agent's Tasks
-proposals one card at a time: a task and a free slot. Swipe right reserves the time
-(`scheduledAt`) and holds it on the person's local "nohmi tasks" calendar, which they can hide
-with that calendar's own toggle; nothing is written to Google or iCloud. Swipe left skips; both
-offer Undo, and undoing an accept removes the hold. A Tasks proposal must be ahead and free on
-every one of the person's calendars for the task's estimate (30 minutes without one), checked
-when it is proposed and again when it is accepted; all-day, free and cancelled events do not
-block. At most 7 Tasks proposals wait at once, and those in the next seven days may use at most
-half of that week's free waking time (08:00 to 20:00 in the planning timezone). Without an
-agent the same card opens planning by hand: this week's open, unreserved tasks, each with the
-next seven days to tap; a tap reserves 09:00 that day, with Undo. Letting the day pass changes
-nothing.
+The Sunday plan is an optional Tasks ritual. Its default schedule is Sunday at 18:00 in the
+person's planning timezone. The person can edit the time, days, steps, notifications and Live
+Activity. The ordinary ritual card waits to be opened. Skipping it uses the usual ritual Undo.
+The Decide step reads only Tasks scheduling proposals. Mail-found and stale-task suggestions
+stay in the general decision queue. A person can finish deciding with suggestions left over.
+
+A schedule suggestion names one task and one future slot. The person's calendars, including
+hidden calendars, must be free for the estimate (30 minutes by default) at proposal and
+acceptance. All-day, free and cancelled events do not block. Up to seven current suggestions
+may wait. Proposals and accepted holds share half the next seven days' free waking time
+(08:00 to 20:00 local). A skipped or expired week must not block the next one.
+
+Accepting sets the task's reserved time and creates a private busy event on the hideable local
+"nohmi tasks" calendar. The write fails together if a local calendar is unavailable. Providers
+receive no event. Skipping a suggestion leaves the task alone. Undo reopens the proposal when
+its revision, time and capacity still permit it. Undoing acceptance restores the previous time
+and removes the new hold. Changing the reserved time manually retires its previous managed hold.
+
+Without a Tasks agent, the step offers open, editable, unreserved tasks due by the end of the
+planning horizon. A tap reserves one of the next seven future 09:00 times with ten-second Undo.
+These are manual task edits. They do not claim calendar availability or create calendar events.
 
 ## 10. Acceptance evidence
 

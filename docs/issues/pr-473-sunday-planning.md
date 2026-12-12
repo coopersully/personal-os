@@ -7,8 +7,18 @@
 Sources include [Tasks charter §9b](../product/tasks-workspace-charter.md#9b-today-checklist-and-weekly-planning), [December 9 ritual decision](../design/redesigns/rituals/spec.md), and [shipped source coverage](../product/implementation-log.md). The ritual decision supersedes the standalone Sunday trigger.
 
 - [ ] Preserve parent checklist, reconcile current base and migration history, check fresh install and upgrade.
-- [ ] Reclaim expired or changed proposals. Serialize capacity, budget, availability, acceptance and Undo. No orphaned or duplicate local reservations.
-- [ ] Expose schedule-only decisions in the editable Tasks Sunday ritual with shared skip, notification and activity behavior. Preserve agent-free planning, free-time guidance, actions and Undo.
+- [x] Reclaim expired or changed proposals. Serialize capacity, budget, availability, acceptance and Undo. No orphaned or duplicate local reservations.
+- [x] Expose schedule-only decisions in the editable Tasks Sunday ritual with shared skip, notification and activity behavior. Preserve agent-free planning, free-time guidance, actions and Undo.
 - [ ] Test stale, competing, skipped, rescheduled, hidden, manual and mixed-queue cases and review the complete delta.
 - [ ] Record focused tests, format, lint, types, builds, integration and UI evidence, exclusions and remaining risks.
 - [ ] Recheck parent, publish the draft, verify head, base and checks. Reconcile migration numbering against the eventual integration base before merge.
+
+## Implementation and evidence
+
+The original stack head was `65b45b2b` over `51134604`. Merge `829ccac9` brought in main `409f1dad` and preserved the checklist on Today’s glance. Review the Sunday changes separately from main and the inherited Tasks stack. The parent must publish its corresponding reconciliation before the GitHub comparison is narrow.
+
+- Schedule admission and Undo serialize by owner in PostgreSQL. The same revision and time checks gate visible proposals and capacity. Current provider data is read locally. External calendar changes after confirmation cannot be prevented.
+- Tasks owns an opt-in Sunday 18:00 Decide step. Shared ritual presentation handles skip, editing and activity settings. Agent-free selection offers future mornings only. Manual reservations do not claim availability.
+- `vitest run --maxWorkers=1` on the two domain ritual suites, mobile plan route, Today, live data, ritual card, decisions, manual plan, both mobile ritual settings suites, web ritual settings, source step and weekly plan passed 203 tests in 13 files at `9f8de9c9`. The first run failed to load native dependencies in two suites. The tests now isolate the queue at the ritual boundary and exercise the real queue separately.
+- Earlier hosted failures on the old draft included web app timeouts, a sidebar assertion and a JavaScript heap exhaustion during build. These are not evidence for the new candidate.
+- No Sunday schema changes. The inherited suggestions SQL at 0187 is byte-identical to the stacked 0170 SQL. Main already owns 0170 through 0186. Preserve the main ledger and land the Tasks stack first or regenerate the unapplied migration against the actual predecessor. Never renumber applied history.

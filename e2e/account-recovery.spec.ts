@@ -15,9 +15,8 @@ test("account recovery overlays rather than displaces settings and requires a su
     exact: true,
     includeHidden: true,
   });
-  const completedDays = card.getByRole("button", {
-    name: /^\d+ of the past 7 days completed$/,
-  });
+  // The ritual header shows one quiet streak badge (no completion strip).
+  const completedDays = card.getByText(/^\d+-day streak$/);
   await expect(completedDays).toBeVisible();
   const before = await card.boundingBox();
   let fail = true;

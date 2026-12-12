@@ -22,12 +22,14 @@ const spoken = (phrase: string) =>
   phrase.replaceAll("\\(.applicationName)", appConfig.expo.name).replace(/\\\(\\\.\$\w+\)/g, "…");
 
 describe("App Shortcuts", () => {
-  it("registers exactly Mail's two phrases and Today's three, each naming nohmi", () => {
+  it("registers exactly two Mail and two Calendar phrases and Today's three, each naming nohmi", () => {
     expect(appConfig.expo.name).toBe("nohmi");
     const all = phrases(provider);
     expect(all.map(spoken)).toEqual([
       "What needs me in nohmi?",
       "Draft a reply to … in nohmi",
+      "What's next in nohmi?",
+      "When am I free today in nohmi?",
       "What needs me today in nohmi?",
       "Play my nohmi briefing",
       "Add to nohmi",
@@ -48,7 +50,7 @@ describe("App Shortcuts", () => {
     );
     for (const file of files)
       expect(phrases(readFileSync(join(shortcutsDir, file), "utf8")).length).toBe(
-        file === "NohmiShortcuts.swift" ? 5 : 0,
+        file === "NohmiShortcuts.swift" ? 7 : 0,
       );
   });
 

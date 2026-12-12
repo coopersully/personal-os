@@ -25,6 +25,7 @@ import {
 } from "./balance-basis-service.js";
 import { createFinanceBudgetBaselineQualificationService } from "./baseline-qualification-service.js";
 import { budgetPlanningDate } from "./budget-plan-projection.js";
+import { carriedInByCategory, readFinanceBudgetRollover } from "./budget-rollover-service.js";
 import {
   type BudgetRoomSources,
   budgetRoomFunding,
@@ -166,6 +167,24 @@ export async function readFinanceBudgetRoom(input: {
     qualification,
     scoped.ledger,
   );
+  // Last month's close by the person's rollover settings; carried money adds to what's left.
+  // A failed rollover read leaves the carry out and says so; it never fails the room. The
+  // savepoint keeps a failed query from aborting the rest of this read.
+  try {
+    sources.carriedInByCategory = carriedInByCategory(
+      await tx.transaction((savepoint) =>
+        readFinanceBudgetRollover({
+          db,
+          tx: savepoint,
+          userId,
+          asOf,
+          accountIds: scope.accountIds,
+        }),
+      ),
+    );
+  } catch {
+    sources.carryUnavailable = true;
+  }
   sources.position = await createFinancePositionService({ db, now }).readPosition(
     userId,
     { from: scope.period.from, through: today, accountIds: scope.accountIds },

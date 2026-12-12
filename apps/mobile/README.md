@@ -69,8 +69,12 @@ decode each glance the same way. `TodayGlance.swift` is shared with the Mac widg
 iPhone-only wording, links and the cache live in `TodayGlanceWidget.swift`. `swift test` in
 `apps/desktop/macos` covers both.
 `plugins/with-app-shortcuts.cjs` builds `native/app-shortcuts` into the app, because App Shortcuts
-must be registered by the app. `NohmiShortcuts.swift` is the one provider: Mail's two phrases and
-Today's three; `src/features/widgets/app-shortcuts.test.ts` holds it to exactly those.
+must be registered by the app, and an app has one provider (`NohmiShortcuts`). Mail and Calendar
+may each use at most their two phrases; Today adds three for seven of the ten available.
+`_shared/CalendarToday.swift` mirrors the Mac's `CalendarNow` (it lives inside the Mac snapshot
+file, so it cannot be shared by symlink); keep the two in step. "Hide titles on the Lock Screen" in
+Calendar settings is a device-only App Group value, written in
+`src/features/widgets/calendar-widget-settings.ios.tsx`.
 
 The Today widget (lock screen inline and rectangular, home small and medium) reads
 `GET /v1/today/glance`. "Show titles on lock screen" (Settings › Widgets & Siri) is written to the
@@ -78,6 +82,13 @@ App Group by `src/features/widgets/today-widget-settings.ios.ts`; off, widgets a
 only while the iPhone is locked. iOS does not let an app create personal automations, so the
 briefing automations (alarm stops, CarPlay connects) are explained in that screen and run the
 "Play my nohmi briefing" shortcut the person adds themselves.
+
+A due ritual whose Live Activity setting is on shows as a Live Activity ("Morning check-in · ready ·
+3 steps"). The widget target draws it (`RitualLiveActivity.swift`); the local module
+`modules/ritual-activity` starts, updates and ends it. The Today ritual card calls
+`syncRitualLiveActivity(ritual | null)` from `src/features/widgets/ritual-live-activity.ios.ts`
+whenever the due ritual changes, and with null once it is done, skipped or over. Both sides build one attributes type through
+symlinks to `apps/desktop/macos/Sources/PersonalOsNative/RitualActivityModel.swift`.
 
 Signing needs the `app.personal-os.mobile.widgets` App ID. Both App IDs need the
 `group.app.personal-os.mobile` App Group. The Keychain group `$(AppIdentifierPrefix)app.personal-os.mobile`

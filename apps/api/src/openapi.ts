@@ -10,6 +10,7 @@ import {
   createManagedMailListSchema,
   executeFinanceReviewBatchInputSchema,
   financeAttentionSnapshotSchema,
+  financeBudgetRolloverResponseSchema,
   financeBudgetStartPolicySchema,
   financeBudgetStartPreviewSchema,
   financeConversationAgentCardInputSchema,
@@ -17,6 +18,7 @@ import {
   financeConversationMessageSchema,
   financeDecisionDeclineSchema,
   financeEvidenceRefreshSchema,
+  financeGlanceResponseSchema,
   financeMaintenanceInputSchema,
   financeMaintenancePayloadSchema,
   financeOpeningPositionSchema,
@@ -244,6 +246,7 @@ export function createOpenApiDocument(apiBaseUrl: string) {
         SpecialistPrompt: z.toJSONSchema(specialistPromptSchema, { io: "input" }),
         SpecialistResult: z.toJSONSchema(specialistResultSchema, { io: "input" }),
         FinanceAttention: z.toJSONSchema(financeAttentionSnapshotSchema, { io: "input" }),
+        FinanceGlance: z.toJSONSchema(financeGlanceResponseSchema, { io: "input" }),
         FinanceBudgetStart: z.toJSONSchema(financeBudgetStartPolicySchema.nullable(), {
           io: "input",
         }),
@@ -255,6 +258,9 @@ export function createOpenApiDocument(apiBaseUrl: string) {
           io: "input",
         }),
         FinanceOpeningPosition: z.toJSONSchema(financeOpeningPositionSchema, { io: "input" }),
+        FinanceBudgetRollover: z.toJSONSchema(financeBudgetRolloverResponseSchema, {
+          io: "input",
+        }),
         ConfirmFinanceOpeningStatement: z.toJSONSchema(confirmFinanceOpeningStatementInputSchema, {
           io: "input",
         }),
@@ -515,6 +521,13 @@ export function createOpenApiDocument(apiBaseUrl: string) {
           ["finances:read"],
         ),
       },
+      "/v1/finances/glance": {
+        get: workspaceOperation(
+          "One Finances verdict for widgets and Siri, served with Cache-Control: no-store: okay, heads up, can't tell or not set up, with one plain reason and no account numbers or charge list. Each read also records the verdict, storing the previous state when it changes",
+          "FinanceGlance",
+          ["finances:read"],
+        ),
+      },
       "/v1/finances/budget-start": {
         get: workspaceOperation("Approved first maintained month or null", "FinanceBudgetStart", [
           "finances:read",
@@ -556,6 +569,16 @@ export function createOpenApiDocument(apiBaseUrl: string) {
           200,
           true,
         ),
+      },
+      "/v1/finances/budget/rollover": {
+        get: {
+          ...workspaceOperation(
+            "A closed month by the owner's rollover settings: each line's carry, overrun coverage in give-way order, uncovered overrun (never borrowed from next month), the leftover destination and what carried into this month",
+            "FinanceBudgetRollover",
+            ["finances:read"],
+          ),
+          parameters: [queryParameter("month", { type: "string", pattern: "^[0-9]{4}-[0-9]{2}$" })],
+        },
       },
       "/v1/finances/opening-position": {
         get: {
@@ -1955,6 +1978,26 @@ export function createOpenApiDocument(apiBaseUrl: string) {
           responses: { 201: { description: "Immutable Calendar review created" } },
         },
       },
+      "/v1/calendars/today": {
+        get: {
+          security,
+          parameters: [
+            {
+              name: "privacy",
+              in: "query",
+              required: false,
+              description:
+                "full (default) or redacted; redacted shows private events only as busy time",
+              schema: { type: "string", enum: ["full", "redacted"], default: "full" },
+            },
+          ],
+          responses: {
+            200: {
+              description: "Next commitment, rest of today, this week's deadlines, free time",
+            },
+          },
+        },
+      },
       "/v1/calendars/status": {
         get: { security, responses: { 200: { description: "Calendar stewardship status" } } },
       },
@@ -2128,7 +2171,16 @@ export function createOpenApiDocument(apiBaseUrl: string) {
         get: { security, responses: { 200: { description: "Source-aware Mail setup context" } } },
       },
       "/v1/mail/drafts": {
-        get: { security, responses: { 200: { description: "Owned Mail drafts and send state" } } },
+        get: {
+          security,
+          parameters: [queryParameter("threadId", { format: "uuid", type: "string" })],
+          responses: {
+            200: {
+              description:
+                "Owned Mail drafts and send state; threadId lists only that conversation's drafts. A draft a managed Mail decision owns carries managedDecision: true and is edited from that decision.",
+            },
+          },
+        },
         post: {
           security,
           responses: {
@@ -2322,7 +2374,7 @@ export function createOpenApiDocument(apiBaseUrl: string) {
           security,
           parameters: [
             ...paginationParameters,
-            queryParameter("kind", { type: "string", enum: ["morning", "night"] }),
+            queryParameter("ritualId", { type: "string", format: "uuid" }),
             queryParameter("dateFrom", { type: "string", format: "date" }),
             queryParameter("dateTo", { type: "string", format: "date" }),
             queryParameter("status", {
@@ -2344,11 +2396,13 @@ export function createOpenApiDocument(apiBaseUrl: string) {
           responses: { 200: { description: "Private ritual export; interactive user only" } },
         },
       },
-      "/v1/rituals/{kind}": {
+      "/v1/rituals/{id}": {
         put: {
           security,
           requestBody: jsonRequest("RitualDefinitionInput"),
-          parameters: [{ in: "path", name: "kind", required: true, schema: { type: "string" } }],
+          parameters: [
+            { in: "path", name: "id", required: true, schema: { type: "string", format: "uuid" } },
+          ],
           "x-required-scopes": ["tracking:read", "tracking:write"],
           responses: { 200: { description: "Revision-bound ritual configuration" } },
         },
@@ -2371,13 +2425,17 @@ export function createOpenApiDocument(apiBaseUrl: string) {
           requestBody: jsonRequest("RitualActionInput"),
           parameters: [{ in: "path", name: "id", required: true, schema: { type: "string" } }],
           "x-required-scopes": ["tracking:read", "tracking:write"],
-          responses: { 200: { description: "Record snooze/skip press, confirm or cancel" } },
+          responses: {
+            200: { description: "Skip, undo a skip, or complete with optional follow-up" },
+          },
         },
       },
-      "/v1/rituals/{kind}/data": {
+      "/v1/rituals/{id}/data": {
         delete: {
           security,
-          parameters: [{ in: "path", name: "kind", required: true, schema: { type: "string" } }],
+          parameters: [
+            { in: "path", name: "id", required: true, schema: { type: "string", format: "uuid" } },
+          ],
           "x-required-scopes": ["tracking:read", "tracking:write"],
           responses: {
             204: { description: "Delete ritual and its history; interactive user only" },

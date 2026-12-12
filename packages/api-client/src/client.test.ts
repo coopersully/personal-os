@@ -1036,6 +1036,8 @@ function apiFetch() {
       });
     if (url.pathname === "/v1/finances/budgets/pace")
       return json({ pace: { asOf: "2026-07-21", cells: [], period: "week" } });
+    if (url.pathname === "/v1/finances/budget/rollover")
+      return json({ month: url.searchParams.get("month") ?? "2026-06", close: null });
     if (url.pathname === "/v1/finances/health")
       return json({
         health: {
@@ -1416,6 +1418,7 @@ function apiFetch() {
     if (url.pathname === "/v1/calendars" && method === "POST") return json({ calendar }, 201);
     if (url.pathname === "/v1/calendars") return json({ calendars: [calendar] });
     if (url.pathname === "/v1/calendars/status") return json({ status: calendarStatus });
+    if (url.pathname === "/v1/calendars/today") return json({ today: { date: "2026-12-09" } });
     if (url.pathname === "/v1/calendars/reviews" && method === "POST")
       return json({ review: calendarReview }, 201);
     if (url.pathname === "/v1/calendars/commitments/preview")
@@ -2378,6 +2381,14 @@ describe("Personal OS API client", () => {
     await api.deleteMotive(id);
     await expect(api.listCalendars()).resolves.toEqual([calendar]);
     await expect(api.getCalendarStatus()).resolves.toEqual(calendarStatus);
+    await expect(api.getCalendarToday()).resolves.toEqual({ date: "2026-12-09" });
+    await expect(api.getCalendarToday({ privacy: "redacted" })).resolves.toEqual({
+      date: "2026-12-09",
+    });
+    expect(fetch).toHaveBeenCalledWith(
+      "https://api.example.com/v1/calendars/today?privacy=redacted",
+      expect.anything(),
+    );
     await expect(api.createCalendarReview()).resolves.toEqual(calendarReview);
     expect(fetch).toHaveBeenCalledWith(
       "https://api.example.com/v1/calendars/reviews",
@@ -2659,6 +2670,10 @@ describe("Personal OS API client", () => {
       reviewCount: 1,
     });
     await expect(api.getFinanceBudgetPace("week")).resolves.toMatchObject({ period: "week" });
+    await expect(api.getFinanceBudgetRollover()).resolves.toMatchObject({ month: "2026-06" });
+    await expect(api.getFinanceBudgetRollover("2026-05")).resolves.toMatchObject({
+      month: "2026-05",
+    });
     await expect(api.getFinanceWealthSummary()).resolves.toMatchObject({ netWorth: 1000 });
     await expect(api.getExecutionPolicySettings()).resolves.toEqual({
       reviewBypassEnabled: false,

@@ -13,10 +13,15 @@ deeper decision is needed.
 
 Target scope, decided by Cooper on December 7, 2026. It supersedes the schedule-first web
 layout below (information hierarchy, block contracts, the `schedule` block and its state rows)
-once implemented. Until then, those sections describe the current web implementation. The
+once implemented. Until then, those sections describe the earlier web layout. None of this is
+shipped until the [implementation log](../../product/implementation-log.md) says so. The
 product contract lives in [master design 6.2](../../product/master-design.md#62-today-the-daily-operating-surface).
+Cooper's December 8 ritual answers, recorded in the
+[rituals spec](../redesigns/rituals/spec.md#decisions-cooper-december-8), win where they differ.
 
 ```text
+Due ritual card (only when one is due; morning, evening, or any ritual Today shows)
+
 Verdict (one line)
 └── “2 things need you” · “You're clear” · “Last checked 6:10” when stale
 
@@ -26,11 +31,9 @@ Needs you (at most 5, across workspaces)
 Daily checklist (at most 3 Tasks items, checkable in place)
 
 Coming up
-└── the next event only, with leave-by time, linking to Calendar
+└── the next event only, with leave-by time, linking to Calendar; rituals due later
 
 Handled for you (count, expandable)
-
-Due ritual card (morning, evening; Sunday plan and payday only when due)
 
 Coverage
 └── per source: last checked, or not connected / failed with one-tap repair
@@ -38,13 +41,22 @@ Coverage
 
 | Rule | Detail |
 | --- | --- |
-| Verdict | One line. A stale or missing source replaces the verdict with “Last checked 6:10”; an unconnected or failed source is never counted as clear. |
+| Verdict | One line. A stale source replaces the verdict with “Last checked 6:10”. An unconnected or failed source is never counted as clear. |
 | Order without an agent | Overdue, then timed today, then due today. Mail rows follow Mail's plain rules. No per-row reasons and no decision stack until an agent is added. |
 | Order with an agent | Cross-workspace ranking with a reason per row, the single yes/no decision stack and ritual pre-fill. Hidden before an agent exists. |
 | Checklist | Up to three items from the Tasks daily checklist. Checking writes to Tasks and offers Undo. |
 | Next event | Title, start time and leave-by time. No timeline. |
-| Ritual | A resting card. Never full screen, never opens itself, skip is one confirmation, no streak warnings. |
-| Web | Same briefing and order as iPhone. |
+| Ritual | A resting card at the top of Today, above needs you. Never full screen, never opens itself. Skip is one tap with Undo, no dialog. A quiet streak number, no streak warnings, no 7-day dots, no snooze (Dec 8 decisions 6, 7, 8). |
+| Web | Same briefing and order as iPhone. Nothing floats; a due ritual is the card at the top of Today and in its owning workspace (Dec 8 decision 11). |
+| Mac | The floating ritual card is opt-in and off by default; the menu bar dot is the signal (Dec 8 decision 10). |
+
+**Current ritual implementation (NOH-59, PR #509).** This describes the code, not production;
+release status lives in the implementation log. On the web, a due morning or evening ritual is a
+resting card at the top of the existing Today page; Open shows the steps in place and nothing
+floats. On the Mac, the floating card is opt-in through the `showDueRituals` desktop setting, off by
+default. Skip is one tap with no dialog and no Undo yet, because the ritual API has no un-skip. The
+streak number stays and the 7-day dots are gone. The ritual-owning workspace card, the menu bar
+dot and the rest of the briefing above are still target scope.
 
 **Setup on the real briefing** (first visit after any one workspace is set up): “Here's your
 day” with unconnected workspaces as one-tap rows at the bottom → “Send your morning briefing at
@@ -53,8 +65,44 @@ walkthrough and “add an agent”. No typing. Abandoned setup keeps the briefin
 rituals off.
 
 **Glance surfaces.** iPhone lock screen inline and rectangular, home small and medium widgets;
-Mac “Today at a Glance” and a menu bar count; the morning notification; and Siri all read one
-glance payload. Locked surfaces show counts only unless titles are turned on.
+the Mac “Today at a Glance” desktop widget and a menu bar count; the morning notification; and
+Siri all read one glance payload. Locked surfaces show counts only unless titles are turned on.
+On a locked phone Siri says counts only; it speaks item titles only when the phone is unlocked
+or titles are opted in.
+
+### Numbered decisions
+
+The December 7 decisions, numbered as the Today issue records in `docs/issues/today/` and the
+rituals spec cite them. The onboarding flow above is recorded separately and has no number.
+“Dec 8” marks a December 7 decision that Cooper later changed in the rituals spec; the December
+8 answer wins.
+
+| # | Decision |
+| --- | --- |
+| 1 | Today answers “what needs me today, and is everything else fine?” |
+| 2 | Today owns no records. It owns only the briefing order, the morning and evening rituals and the morning notification. |
+| 3 | Shape: a one-line verdict, then needs you (at most 5), coming up and handled for you. |
+| 4 | Up to three Tasks daily-checklist items, checkable in place. |
+| 5 | No timeline: only the next event with leave-by, linking to Calendar. Web Today is rebuilt to match iPhone. |
+| 6 | Rituals are resting cards everywhere. No full-screen takeover, no 30-second skip hold, no streak warnings. Dec 8: skip is one tap with Undo (decision 6), streak number kept without warnings (decision 7), snooze removed (decision 8). |
+| 7 | Ritual ownership: morning and evening live in Today, the Sunday plan in Tasks, the payday stack in Finances. Dec 8: people can make their own rituals, each owned by Today or one workspace (decision 1). |
+| 8 | One morning notification every day, quiet days included, default 7:30, with an off switch and a time. |
+| 9 | Honest coverage: every source shows when it was checked; an unconnected or failed source never counts as clear; a stale result shows “Last checked 6:10”. |
+| 10 | Without an agent, fixed order. Ranking with reasons, the decision stack and ritual pre-fill appear only after an agent is added. |
+| 11 | iPhone widgets, with the medium widget able to check off a task or answer a yes/no without opening the app. |
+| 12 | First widget families: lock screen inline and rectangular, home small and medium. Large and circular come later. |
+| 13 | A locked phone (widgets, Siri, Live Activity) shows counts only; titles are an opt-in setting. |
+| 14 | Siri phrases, each containing “nohmi”: “What needs me today in nohmi?”, “Play my nohmi briefing”, “Add to nohmi: …” (Tasks inbox without an agent). |
+| 15 | Mac: the “Today at a Glance” desktop widget becomes verdict-first, and a menu bar count drops down the briefing. “Tasks & Reminders Today” is unchanged. |
+| 16 | A due ritual on iPhone shows as a Live Activity. Dec 8: on by default only for morning, evening, Sunday plan and payday; every ritual also sends one notification when due, with a switch per ritual (decision 15). |
+| 17 | One glance payload feeds widgets, the morning notification, the Mac menu bar and Siri. It is built before those surfaces. |
+| 18 | What Siri speaks: the verdict and up to three items, or a briefing of about 20 seconds. |
+| 19 | Shortcuts actions: Get Today briefing, Get needs-you count and Start check-in. Siri reads only; no yes/no by voice yet. |
+| 20 | Setup offers two one-tap automations: speak the briefing when the morning alarm stops, and when CarPlay connects on a weekday morning. |
+
+Numbers 3–10, 12, 13, 15, 16, 17 and 20 match explicit citations in the issue records, pull
+requests and rituals spec. Numbers 1, 2, 11, 14, 18 and 19 are not cited anywhere by number and
+follow the order of the contract text; treat them as provisional until Cooper confirms.
 
 ## Expo mobile briefing (accepted November 5, 2026)
 

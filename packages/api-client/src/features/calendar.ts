@@ -6,6 +6,8 @@ import type {
   CalendarEventMutationRevision,
   CalendarReview,
   CalendarStatus,
+  CalendarToday,
+  CalendarTodayPrivacy,
   CreateCalendarReviewInput,
   CreateEventBlockInput,
   CreateEventInput,
@@ -89,6 +91,20 @@ export function createCalendarApiClient(request: ApiRequest) {
     async getCalendarStatus(): Promise<CalendarStatus> {
       const response = await request<{ status: CalendarStatus }>("/v1/calendars/status");
       return response.status;
+    },
+    /**
+     * Today's next commitment, the rest of today, this week's deadlines and free time. Pass
+     * `redacted` where others can see the answer, such as a lock screen widget.
+     */
+    async getCalendarToday(
+      options: { privacy?: CalendarTodayPrivacy } = {},
+    ): Promise<CalendarToday> {
+      const response = await request<{ today: CalendarToday }>(
+        options.privacy === "redacted"
+          ? "/v1/calendars/today?privacy=redacted"
+          : "/v1/calendars/today",
+      );
+      return response.today;
     },
     async getEvent(id: string): Promise<CalendarEvent> {
       const response = await request<{ event: CalendarEvent }>(

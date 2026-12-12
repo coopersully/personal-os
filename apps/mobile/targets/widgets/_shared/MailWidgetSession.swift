@@ -41,25 +41,21 @@ enum MailWidgetSession {
     return value
   }
 
-  struct Credentials: Decodable {
-    var origin: String
-    var token: String
-  }
-  enum Access {
-    case signedIn(Credentials)
-    case signedOut
-    /// The iPhone is locked, so the Keychain will not release the token.
-    case locked
-    case unavailable
-  }
+  typealias Credentials = MailWidgetCredentials
+  typealias Access = MailWidgetAccess<Credentials>
 
   /// `origin|sha256(token)`, written by the app at sign-in and removed at sign-out.
   static var identity: String? {
     appGroup.flatMap { UserDefaults(suiteName: $0)?.string(forKey: identityKey) }
   }
 
-  static func read() -> Access {
-    guard let keychainGroup else { return .unavailable }
+  /// The Keychain session, only if it belongs to `expected` (by default the current marker).
+  static func read(expecting expected: String? = MailWidgetSession.identity) -> Access {
+    MailWidgetIdentity.access(keychain(), expecting: expected, normalize: canonicalWidgetOrigin)
+  }
+
+  static func keychain() -> MailWidgetKeychainRead {
+    guard let keychainGroup else { return .failed }
     let query: [String: Any] = [
       kSecClass as String: kSecClassGenericPassword,
       kSecAttrService as String: service,
@@ -70,15 +66,10 @@ enum MailWidgetSession {
     ]
     var item: CFTypeRef?
     switch SecItemCopyMatching(query as CFDictionary, &item) {
-    case errSecSuccess:
-      guard let data = item as? Data,
-        let credentials = try? JSONDecoder().decode(Credentials.self, from: data),
-        let origin = canonicalWidgetOrigin(credentials.origin), !credentials.token.isEmpty
-      else { return .signedOut }
-      return .signedIn(Credentials(origin: origin, token: credentials.token))
-    case errSecItemNotFound: return .signedOut
+    case errSecSuccess: return (item as? Data).map { .found($0) } ?? .failed
+    case errSecItemNotFound: return .notFound
     case errSecInteractionNotAllowed: return .locked
-    default: return .unavailable
+    default: return .failed
     }
   }
 
@@ -99,8 +90,9 @@ func canonicalWidgetOrigin(_ raw: String) -> String? {
   return "\(scheme)://\(c.percentEncodedHost ?? host)\(c.port.map { ":\($0)" } ?? "")"
 }
 
-/// Opens a thread in the app: the same route Mail notifications use.
-func mailThreadURL(_ threadId: String) -> URL {
+/// Opens a thread in the app: the same route Mail notifications use. `reply` opens a reply to it,
+/// and `draft` a saved draft on it, for review; the app never sends from a link.
+func mailThreadURL(_ threadId: String, reply: Bool = false, draft: String? = nil) -> URL {
   var c = URLComponents()
   c.scheme = "personal-os"
   c.host = "mail"
@@ -108,6 +100,8 @@ func mailThreadURL(_ threadId: String) -> URL {
     URLQueryItem(name: "mailThread", value: threadId),
     URLQueryItem(name: "notification", value: "widget"),
   ]
+  if reply { c.queryItems?.append(URLQueryItem(name: "reply", value: "1")) }
+  if let draft { c.queryItems?.append(URLQueryItem(name: "mailDraft", value: draft)) }
   return c.url ?? URL(string: "personal-os://mail")!
 }
 let mailInboxURL = URL(string: "personal-os://mail")!
@@ -115,65 +109,113 @@ let mailInboxURL = URL(string: "personal-os://mail")!
 /// Reads the Mail glance for widgets and Siri, falling back to the last glance this person read
 /// when the request fails or the iPhone is locked.
 enum MailGlanceLoader {
-  enum Failure: Error {
-    case signedOut
-    /// Locked with nothing cached yet.
-    case locked
-    case unavailable(String)
-  }
+  typealias Failure = MailGlanceLoadFailure
   struct Result {
     var glance: MailGlance
     /// True when this is a cached glance because a fresh one could not be read.
     var stale: Bool
   }
 
-  static func load(accountIds: [String]) async throws -> Result {
-    guard let identity = MailWidgetSession.identity else {
-      // Signed out: forget what the last person's widgets showed.
-      MailWidgetSession.cache?.clear()
-      throw Failure.signedOut
+  /// With no accounts chosen, follows the current Focus's account filter unless `followFocus` is
+  /// false. A Focus naming only accounts that are gone falls back to every account.
+  static func load(accountIds: [String], followFocus: Bool = true) async throws -> Result {
+    if accountIds.isEmpty, followFocus, !MailFocus.accountIds.isEmpty {
+      do {
+        return try await load(accountIds: MailFocus.accountIds, followFocus: false)
+      } catch Failure.notFound {
+        return try await load(accountIds: [], followFocus: false)
+      }
     }
-    let cache = MailWidgetSession.cache
-    let cached = cache?.read(identity: identity, accountIds: accountIds)
-    let credentials: MailWidgetSession.Credentials
-    switch MailWidgetSession.read() {
-    case .signedIn(let value): credentials = value
-    case .signedOut: throw Failure.signedOut
-    case .locked:
-      if let cached { return Result(glance: cached, stale: true) }
-      throw Failure.locked
-    case .unavailable:
-      if let cached { return Result(glance: cached, stale: true) }
-      throw Failure.unavailable("Open nohmi to finish setting up widgets.")
-    }
-    do {
-      let glance = try await fetch(credentials, accountIds: accountIds)
-      // A sign-out or switch while the request ran must not publish this glance.
-      guard MailWidgetSession.identity == identity else { throw Failure.signedOut }
-      try? cache?.write(glance, identity: identity, accountIds: accountIds)
-      return Result(glance: glance, stale: false)
-    } catch Failure.signedOut {
-      throw Failure.signedOut
-    } catch {
-      if let cached { return Result(glance: cached, stale: true) }
-      throw Failure.unavailable(error.localizedDescription)
-    }
+    let result = try await MailGlanceSessionReader.widgets(
+      identity: { MailWidgetSession.identity },
+      keychain: MailWidgetSession.keychain,
+      normalize: canonicalWidgetOrigin,
+      cache: MailWidgetSession.cache,
+      fetch: { try await fetch($0, accountIds: $1) },
+      // Gone accounts fall back to every account above rather than to a cached glance.
+      passThrough: { error in
+        if case Failure.notFound = error { return !accountIds.isEmpty }
+        return false
+      }
+    ).load(accountIds: accountIds)
+    return Result(glance: result.glance, stale: result.stale)
   }
 
   private static func fetch(_ credentials: MailWidgetSession.Credentials, accountIds: [String])
     async throws -> MailGlance
   {
-    guard var c = URLComponents(string: credentials.origin + "/v1/mail/glance") else {
+    var query: [URLQueryItem] = []
+    if !accountIds.isEmpty {
+      query = [URLQueryItem(name: "accountIds", value: accountIds.joined(separator: ","))]
+    }
+    let data = try await send(credentials, path: "/v1/mail/glance", query: query)
+    return try MailGlance.decode(data)
+  }
+
+  /// Answers the new-sender question; a nil decision clears the answer. The session must belong
+  /// to the identity captured for the request (see `MailScreenRequest`).
+  static func screen(address: String, decision: MailSenderDecision?, rendered: String?)
+    async throws -> String?
+  {
+    try await MailScreenRequest(
+      identity: { MailWidgetSession.identity },
+      credentials: { captured in
+        switch MailWidgetSession.read(expecting: captured) {
+        case .signedIn(let credentials): return credentials
+        case .locked: throw NativeError.message("Unlock your iPhone to answer")
+        case .signedOut: throw NativeError.message("Open nohmi and sign in")
+        case .unavailable: throw NativeError.message("Open nohmi to finish setting up widgets")
+        }
+      },
+      send: { credentials, body in
+        _ = try await send(
+          credentials, path: "/v1/mail/senders/screen", method: "PUT", body: body)
+      }
+    ).run(address: address, decision: decision, rendered: rendered)
+  }
+
+  /// A session refusal as the message Siri shows the person; any other error is unchanged.
+  static func explained(_ error: Error) -> Error {
+    switch error {
+    case Failure.signedOut: return NativeError.message("Open nohmi and sign in to continue")
+    case Failure.locked: return NativeError.message("Unlock your iPhone to continue")
+    case Failure.unavailable(let message): return NativeError.message(message)
+    default: return error
+    }
+  }
+
+  /// A request with the shared session, for the app's Siri intents. A refused session throws a
+  /// `Failure`; show it through `explained(_:)`.
+  static func authorized(
+    path: String, query: [URLQueryItem] = [], method: String = "GET", body: Data? = nil
+  ) async throws -> Data {
+    switch MailWidgetSession.read() {
+    case .signedIn(let credentials):
+      return try await send(credentials, path: path, query: query, method: method, body: body)
+    case .locked: throw Failure.locked
+    case .signedOut: throw Failure.signedOut
+    case .unavailable: throw Failure.unavailable("Open nohmi to finish setting up")
+    }
+  }
+
+  private static func send(
+    _ credentials: MailWidgetSession.Credentials, path: String, query: [URLQueryItem] = [],
+    method: String = "GET", body: Data? = nil
+  ) async throws -> Data {
+    guard var c = URLComponents(string: credentials.origin + path) else {
       throw NativeError.message("Invalid nohmi server")
     }
-    if !accountIds.isEmpty {
-      c.queryItems = [URLQueryItem(name: "accountIds", value: accountIds.joined(separator: ","))]
-    }
+    if !query.isEmpty { c.queryItems = query }
     guard let url = c.url else { throw NativeError.message("Invalid nohmi server") }
     var request = URLRequest(url: url)
+    request.httpMethod = method
     request.timeoutInterval = 15
     request.setValue("Session \(credentials.token)", forHTTPHeaderField: "Authorization")
     request.setValue("application/json", forHTTPHeaderField: "Accept")
+    if let body {
+      request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+      request.httpBody = body
+    }
     let configuration = URLSessionConfiguration.ephemeral
     configuration.httpCookieStorage = nil
     configuration.urlCache = nil
@@ -186,10 +228,11 @@ enum MailGlanceLoader {
       throw NativeError.message("nohmi did not respond")
     }
     if response.statusCode == 401 { throw Failure.signedOut }
+    if response.statusCode == 404 { throw Failure.notFound }
     guard (200..<300).contains(response.statusCode), data.count <= 1024 * 1024 else {
-      throw NativeError.message("nohmi could not read Mail (\(response.statusCode))")
+      throw NativeError.message("nohmi could not complete this (\(response.statusCode))")
     }
-    return try MailGlance.decode(data)
+    return data
   }
 }
 

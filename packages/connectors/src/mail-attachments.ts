@@ -16,6 +16,8 @@ export const MAX_MAIL_HTML_BYTES = 512 * 1_024;
 // RFC822 slice before parsing so a single message cannot make sync buffer an
 // unbounded MIME tree or attachment body set.
 export const MAX_MAIL_SOURCE_BYTES = 10 * 1_024 * 1_024;
+/** The most text a mail search returns per message; statements and alerts say what matters early. */
+export const MAIL_SEARCH_TEXT_LIMIT = 20_000;
 
 export {
   calendarAttachmentProjectionOverflow,

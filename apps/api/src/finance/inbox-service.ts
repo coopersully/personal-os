@@ -745,7 +745,11 @@ export function createInboxService({ db, now }: Options) {
                   transactionIds: [review.transactionId, input.resolution.relatedTransactionId],
                 },
                 now(),
-                review.economicEventId,
+                {
+                  source: "reviewed",
+                  eventId: review.economicEventId,
+                  expectedEdits: input.expectedEdits,
+                },
               );
             } else if (input.resolution.type === "update_profile") {
               await appendFinanceProfile(

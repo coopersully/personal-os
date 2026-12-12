@@ -2894,6 +2894,11 @@ describe("Personal OS API client", () => {
     await expect(
       api.linkFinanceTransactions({
         idempotencyKey: "link-1",
+        expectedEdits: [id, accountId].map((transactionId) => ({
+          transactionId,
+          expectedEditRevision: "a".repeat(64),
+          expectedTransactionUpdatedAt: "2026-09-03T12:00:00.000Z",
+        })),
         rationale: "Matching transfer",
         relationship: "transfer",
         transactionIds: [id, accountId],

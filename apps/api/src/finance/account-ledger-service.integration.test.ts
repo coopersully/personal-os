@@ -13,11 +13,12 @@ import {
   users,
 } from "@personal-os/database";
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
-import { eq } from "drizzle-orm";
+import { eq, inArray } from "drizzle-orm";
 import type { Principal } from "../types.js";
 import { createFinanceAccountService } from "./account-service.js";
 import { loadFinanceAuthorization } from "./context.js";
 import { createFinanceLedgerService } from "./ledger-service.js";
+import { reviewedLegs } from "./link-evidence.test-support.js";
 
 describe.sequential("canonical Finance account and ledger mutations", () => {
   let container: StartedPostgreSqlContainer;
@@ -506,6 +507,7 @@ describe.sequential("canonical Finance account and ledger mutations", () => {
       service.linkTransactions(
         {
           transactionIds: [lunch.id, transferIn.id],
+          expectedEdits: await reviewedLegs(database.db, userId, [lunch.id, transferIn.id]),
           relationship: "transfer",
           idempotencyKey: "unbalanced",
           rationale: "Unequal",
@@ -513,6 +515,46 @@ describe.sequential("canonical Finance account and ledger mutations", () => {
         context,
       ),
     ).rejects.toMatchObject({ code: "invalid_request" });
+    const pair = [transferOut.id, transferIn.id];
+    const captured = await reviewedLegs(database.db, userId, pair);
+    const draft = {
+      transactionIds: pair,
+      relationship: "transfer" as const,
+      rationale: "Transfer fixture",
+      expectedEdits: captured,
+    };
+    for (const amount of [2500, 2000])
+      await database.db
+        .update(financeTransactions)
+        .set({ amount })
+        .where(inArray(financeTransactions.id, pair));
+    await expect(
+      service.linkTransactions({ ...draft, idempotencyKey: "stale-linked-pair" }, context),
+    ).rejects.toThrow("A transaction changed");
+    await expect(
+      service.linkTransactions(
+        { ...draft, expectedEdits: captured.slice(0, 1), idempotencyKey: "missing-link-evidence" },
+        context,
+      ),
+    ).rejects.toThrow("Reload every transaction");
+    await database.db
+      .update(financeAccounts)
+      .set({ providerPersistentAccountId: "same-source" })
+      .where(inArray(financeAccounts.id, [account.id, destination.id]));
+    await expect(
+      service.linkTransactions(
+        {
+          ...draft,
+          expectedEdits: await reviewedLegs(database.db, userId, pair),
+          idempotencyKey: "same-bank-source",
+        },
+        context,
+      ),
+    ).rejects.toThrow("different accounts");
+    await database.db
+      .update(financeAccounts)
+      .set({ providerPersistentAccountId: null })
+      .where(inArray(financeAccounts.id, [account.id, destination.id]));
     await expect(
       service.linkTransactions(
         {
@@ -520,6 +562,7 @@ describe.sequential("canonical Finance account and ledger mutations", () => {
           rationale: "Same movement between owned accounts",
           relationship: "transfer",
           transactionIds: [transferOut.id, transferIn.id],
+          expectedEdits: await reviewedLegs(database.db, userId, [transferOut.id, transferIn.id]),
         },
         context,
       ),
@@ -531,6 +574,7 @@ describe.sequential("canonical Finance account and ledger mutations", () => {
           rationale: "Reconfirmed same transfer.",
           relationship: "transfer",
           transactionIds: [transferOut.id, transferIn.id],
+          expectedEdits: await reviewedLegs(database.db, userId, [transferOut.id, transferIn.id]),
         },
         context,
       ),
@@ -549,13 +593,14 @@ describe.sequential("canonical Finance account and ledger mutations", () => {
       )
       .returning();
     const results = await Promise.allSettled(
-      alternatives.map((entry) =>
+      alternatives.map(async (entry) =>
         service.linkTransactions(
           {
             idempotencyKey: "link-race-" + entry.id,
             rationale: "One of two plausible movements",
             relationship: "transfer",
             transactionIds: [lunch.id, entry.id],
+            expectedEdits: await reviewedLegs(database.db, userId, [lunch.id, entry.id]),
           },
           context,
         ),
@@ -570,6 +615,7 @@ describe.sequential("canonical Finance account and ledger mutations", () => {
           rationale: "Invalid self-link.",
           relationship: "duplicate",
           transactionIds: [lunch.id, lunch.id],
+          expectedEdits: await reviewedLegs(database.db, userId, [lunch.id, lunch.id]),
         },
         context,
       ),

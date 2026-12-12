@@ -13,6 +13,7 @@ import type {
   FinanceToolResult,
   FinanceTransaction,
   FinanceTransactionRelationship,
+  LinkFinanceTransactionsInput,
   RemoveFinanceTransactionInput,
 } from "@personal-os/domain";
 import { and, eq, inArray, sql } from "drizzle-orm";
@@ -391,15 +392,7 @@ export function createFinanceLedgerService(input: { db: Database; now: () => Dat
       );
     },
 
-    async linkTransactions(
-      input: {
-        rationale: string;
-        relationship: "transfer" | "reimbursement" | "refund" | "reversal" | "duplicate";
-        transactionIds: string[];
-        idempotencyKey: string;
-      },
-      context: FinanceMutationContext,
-    ) {
+    async linkTransactions(input: LinkFinanceTransactionsInput, context: FinanceMutationContext) {
       return executeFinanceIdempotently(
         db,
         context,
@@ -409,7 +402,10 @@ export function createFinanceLedgerService(input: { db: Database; now: () => Dat
           payload: input,
         },
         async (tx) => {
-          const linked = await linkLedgerTransactions(tx, context, input, now());
+          const linked = await linkLedgerTransactions(tx, context, input, now(), {
+            source: "reviewed",
+            expectedEdits: input.expectedEdits,
+          });
           const ids = linked.transactionIds;
           return result(
             relationship(linked),

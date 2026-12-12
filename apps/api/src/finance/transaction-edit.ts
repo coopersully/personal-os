@@ -11,7 +11,7 @@ import { AppError } from "../errors.js";
 
 // The database generations detect ABA even if updated_at is unchanged. Replacing a
 // split assigns fresh allocation IDs. Include revisions for in-place adjustments.
-function editRevision(
+export function editRevision(
   row: typeof financeTransactions.$inferSelect,
   allocations: FinanceTransactionAllocation[],
 ) {

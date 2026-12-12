@@ -21,6 +21,7 @@ import { expect, it } from "vitest";
 import { lockReimbursementTopology } from "../finance-reimbursement-locks.js";
 import { activeLinks, linkLedgerTransactions, provenance } from "./ledger-relationships.js";
 import { repairFinanceLedger } from "./ledger-repair.js";
+import { reviewedLegs } from "./link-evidence.test-support.js";
 import { retireBankTransactions } from "./provider-removal.js";
 import { readScopedFinanceLedger } from "./scoped-ledger-reader.js";
 
@@ -234,7 +235,7 @@ it("retires every version once and releases the survivor for relinking after ban
       { ...received, id: credit },
     ]);
     const link = (id: string) =>
-      db.transaction((tx) =>
+      db.transaction(async (tx) =>
         linkLedgerTransactions(
           tx,
           {
@@ -248,6 +249,7 @@ it("retires every version once and releases the survivor for relinking after ban
           },
           { relationship: "refund", transactionIds: [debit, id], rationale: "Returned" },
           new Date(),
+          { source: "reviewed", expectedEdits: await reviewedLegs(db, userId, [debit, id]) },
         ),
       );
     const prior = await link(credit);

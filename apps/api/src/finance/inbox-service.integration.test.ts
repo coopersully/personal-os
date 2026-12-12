@@ -25,6 +25,7 @@ import { createFinanceService } from "../finance-service.js";
 import type { Principal } from "../types.js";
 import { loadFinanceAuthorization } from "./context.js";
 import { createInboxService } from "./inbox-service.js";
+import { reviewedLegs } from "./link-evidence.test-support.js";
 
 describe.sequential("transaction-backed Finance Inbox", () => {
   let container: StartedPostgreSqlContainer;
@@ -949,10 +950,33 @@ describe.sequential("transaction-backed Finance Inbox", () => {
         context,
       ),
     ).rejects.toThrow("not found");
+    const pair = [reviewed.id, related.id];
+    const before = await reviewedLegs(database.db, userId, pair);
+    await database.db
+      .update(financeTransactions)
+      .set({ merchant: "Revised credit" })
+      .where(eq(financeTransactions.id, related.id));
     await expect(
       service.answerFinanceReview(
         linkReview.id,
         {
+          answer: "It reimbursed the expense.",
+          idempotencyKey: "stale-credit",
+          expectedEdits: before,
+          resolution: {
+            relatedTransactionId: related.id,
+            relationship: "reimbursement",
+            type: "link_transactions",
+          },
+        },
+        context,
+      ),
+    ).rejects.toThrow("A transaction changed");
+    await expect(
+      service.answerFinanceReview(
+        linkReview.id,
+        {
+          expectedEdits: await reviewedLegs(database.db, userId, pair),
           answer: "It reimbursed the expense.",
           idempotencyKey: "link-answer",
           resolution: {

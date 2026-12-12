@@ -24,6 +24,7 @@ import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testconta
 import { eq } from "drizzle-orm";
 import { linkLedgerTransactions } from "./finance/ledger-relationships.js";
 import { createFinancePositionService } from "./finance/position-service.js";
+import { editRevision } from "./finance/transaction-edit.js";
 import { createFinancePeriodReviewService } from "./finance-period-review-service.js";
 import { createFinanceService } from "./finance-service.js";
 
@@ -173,6 +174,14 @@ describe.sequential("Finance period review service", () => {
             rationale: "July return",
           },
           now,
+          {
+            source: "reviewed",
+            expectedEdits: [priorPurchase, refund].map((row) => ({
+              transactionId: row.id,
+              expectedEditRevision: editRevision(row, []),
+              expectedTransactionUpdatedAt: row.updatedAt.toISOString(),
+            })),
+          },
         ),
       );
       await database.db.insert(financeTransactionCoverage).values({

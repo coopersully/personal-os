@@ -18,7 +18,6 @@ import type {
 } from "@personal-os/domain";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { AppError } from "../errors.js";
-import { lockReimbursementTopology } from "../finance-reimbursement-locks.js";
 import {
   executeFinanceIdempotently,
   type FinanceMutationContext,
@@ -300,9 +299,13 @@ export function createFinanceLedgerService(input: { db: Database; now: () => Dat
       return executeFinanceIdempotently(
         db,
         context,
-        { idempotencyKey, operation: "finance.transaction.remove", payload: { id, ...revision } },
+        {
+          idempotencyKey,
+          lockLedgerTopology: true,
+          operation: "finance.transaction.remove",
+          payload: { id, ...revision },
+        },
         async (tx) => {
-          await lockReimbursementTopology(tx, context.userId);
           await lockFinanceTransactionRevision(tx, id);
           const before = await ownedTransaction(context.userId, id, tx, true);
           await checkEditRevision(tx, before, revision);
@@ -358,9 +361,13 @@ export function createFinanceLedgerService(input: { db: Database; now: () => Dat
       return executeFinanceIdempotently(
         db,
         context,
-        { idempotencyKey, operation: "finance.transaction.classify", payload: { classifications } },
+        {
+          idempotencyKey,
+          lockLedgerTopology: true,
+          operation: "finance.transaction.classify",
+          payload: { classifications },
+        },
         async (tx) => {
-          await lockReimbursementTopology(tx, context.userId);
           const ids = [...new Set(classifications.map((item) => item.transactionId))].sort();
           if (ids.length !== classifications.length)
             throw new AppError("invalid_request", "Classify each transaction once.");
@@ -398,6 +405,7 @@ export function createFinanceLedgerService(input: { db: Database; now: () => Dat
         context,
         {
           idempotencyKey: input.idempotencyKey,
+          lockLedgerTopology: true,
           operation: "finance.transaction.link",
           payload: input,
         },
@@ -437,11 +445,11 @@ export function createFinanceLedgerService(input: { db: Database; now: () => Dat
         context,
         {
           idempotencyKey: input.idempotencyKey,
+          lockLedgerTopology: true,
           operation: "finance.transaction.split",
           payload: input,
         },
         async (tx) => {
-          await lockReimbursementTopology(tx, context.userId);
           const nextRevision = await nextFinanceTransactionRevision(tx, input.transactionId);
           const original = await ownedTransaction(context.userId, input.transactionId, tx, true);
           const currentVersion = transactionVersion(original.contextualRevision);

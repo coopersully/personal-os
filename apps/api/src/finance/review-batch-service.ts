@@ -206,7 +206,10 @@ export function createFinanceReviewBatchService({
       )
         throw new AppError("forbidden", "The original Finance grant is no longer active.");
     }
-    if (mode === "execute") await requireWorkspaceExecution(tx, principal, "finances", now());
+    if (mode === "execute") {
+      await lockReimbursementTopology(tx, principal.userId);
+      await requireWorkspaceExecution(tx, principal, "finances", now());
+    }
   }
   async function assertPreparationAuthority(tx: Transaction, row: Row) {
     if (row.actorType !== "agent") return;

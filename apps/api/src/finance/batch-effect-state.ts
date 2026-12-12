@@ -91,13 +91,13 @@ export async function captureFinanceBatchEffect(
   if (!ids.length || ids.length > 2 || new Set(ids).size !== ids.length)
     throw new AppError("invalid_request", "Choose one effect or one transfer pair.");
   if (lock) {
+    await lockReimbursementTopology(tx, userId);
     await tx
       .select({ id: financeAccounts.id })
       .from(financeAccounts)
       .where(eq(financeAccounts.userId, userId))
       .orderBy(financeAccounts.id)
       .for("update");
-    await lockReimbursementTopology(tx, userId);
   }
   const query = tx
     .select()

@@ -42,7 +42,6 @@ import {
 import { and, desc, eq, gte, inArray, lte } from "drizzle-orm";
 import { auditValues } from "../audit.js";
 import { AppError } from "../errors.js";
-import { lockReimbursementTopology } from "../finance-reimbursement-locks.js";
 import { executeFinanceIdempotently, type FinanceMutationContext } from "./context.js";
 import { requirePlanningConfirmation } from "./planning-evidence-service.js";
 import { resolveFinanceSpendingEvidence } from "./recognition.js";
@@ -599,10 +598,9 @@ export function createFinanceBalanceBasisService({
           operation: "finance.balance_basis.confirm",
           idempotencyKey: input.idempotencyKey,
           payload: input,
-          lockIdentities: [`finance-reimbursement-topology:${context.userId}`],
+          lockLedgerTopology: true,
         },
         async (tx) => {
-          await lockReimbursementTopology(tx, context.userId);
           const [account] = await tx
             .select()
             .from(financeAccounts)

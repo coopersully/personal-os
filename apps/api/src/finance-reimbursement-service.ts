@@ -456,9 +456,9 @@ export function createFinanceReimbursementService({ db, now }: { db: Database; n
         );
       const write = async (tx: ReimbursementWriter) => {
         const userId = context.principal.userId;
+        await lockReimbursementTopology(tx, userId);
         if (correction && context.principal.actorType === "agent")
           await requireWorkspaceExecution(tx, context.principal, "finances", now());
-        await lockReimbursementTopology(tx, userId);
         const timezone = await reimbursementTimezone(tx, userId);
         if (input.operation === "create") {
           const [allocation] = await tx
@@ -956,7 +956,7 @@ export function createFinanceReimbursementService({ db, now }: { db: Database; n
             operation: `reimbursement:${input.operation}`,
             payload: input,
             requireUserAdmission: true,
-            lockIdentities: [`finance-reimbursement-topology:${context.principal.userId}`],
+            lockLedgerTopology: true,
           },
           write,
           executor,

@@ -15,6 +15,7 @@ import {
 } from "@personal-os/domain";
 import { and, eq } from "drizzle-orm";
 import type { createFinanceActionService } from "../finance-action-service.js";
+import { lockReimbursementTopology } from "../finance-reimbursement-locks.js";
 import {
   executeFinanceAdmittedMutation,
   type FinanceTransaction,
@@ -136,6 +137,8 @@ export function createFinanceSmsApprovalService(options: {
       reviewIds: [command.work.id],
       hostSchedules: true,
     });
+    await lockFinanceEffectOwner(tx, context.principal.userId);
+    await lockReimbursementTopology(tx, context.principal.userId);
     const authority = await loadFinanceAuthorization({ db: tx, ...context });
     return executeFinanceAdmittedMutation(
       tx,
@@ -147,7 +150,6 @@ export function createFinanceSmsApprovalService(options: {
         sourceKind: "sms",
       },
       async (executor) => {
-        await lockFinanceEffectOwner(executor, context.principal.userId);
         const admission = await options.admit(executor, {
           ...command,
           userId: context.principal.userId,

@@ -28,7 +28,6 @@ import { AppError } from "../errors.js";
 import {
   lockReimbursementCases,
   lockReimbursementMatches,
-  lockReimbursementTopology,
 } from "../finance-reimbursement-locks.js";
 import { readCashflowActuals } from "./balance-basis-service.js";
 import { executeFinanceIdempotently, type FinanceMutationContext } from "./context.js";
@@ -386,10 +385,9 @@ export function createFinanceRecurringOccurrenceService({
           operation: `finance.recurring_occurrence.${input.operation}`,
           idempotencyKey: input.idempotencyKey,
           payload: input,
-          lockIdentities: [`finance-reimbursement-topology:${context.userId}`],
+          lockLedgerTopology: true,
         },
         async (tx) => {
-          await lockReimbursementTopology(tx, context.userId);
           const [original] =
             input.operation === "reverse"
               ? await tx

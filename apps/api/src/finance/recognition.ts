@@ -102,7 +102,9 @@ export type RecognitionInput = {
   reimbursements: ReimbursementProjection[];
   transactions: RecognitionTransaction[];
   userId: string;
-  period?: { from: string; through: string };
+  /** A selection limits monetary contributions, not the supporting ledger.
+   * A receipt on an unselected card can still settle a selected payment. */
+  period?: { from: string; through: string; accountIds?: readonly string[] };
 };
 
 function direction(transaction: RecognitionTransaction) {
@@ -264,12 +266,14 @@ export type FinanceResolvedSpendingEvidence = {
 
 /** Recognition receives calendar days in the owner’s planning zone. */
 export function inRecognitionPeriod(
-  transaction: Pick<RecognitionTransaction, "transactionDate">,
+  transaction: Pick<RecognitionTransaction, "transactionDate" | "accountId">,
   period?: RecognitionInput["period"],
 ) {
   return (
     !period ||
-    (transaction.transactionDate >= period.from && transaction.transactionDate <= period.through)
+    ((!period.accountIds || period.accountIds.includes(transaction.accountId)) &&
+      transaction.transactionDate >= period.from &&
+      transaction.transactionDate <= period.through)
   );
 }
 
@@ -293,6 +297,8 @@ function recognize(input: RecognitionInput): {
   const transactions = input.transactions.filter(
     (transaction) => transaction.userId === input.userId,
   );
+  const selected = (id: string) =>
+    !input.period?.accountIds || input.period.accountIds.includes(id);
   const inPeriod = (transaction: RecognitionTransaction) =>
     inRecognitionPeriod(transaction, input.period);
   const transactionById = new Map(transactions.map((transaction) => [transaction.id, transaction]));
@@ -341,14 +347,14 @@ function recognize(input: RecognitionInput): {
   let investmentContributionsCents = 0;
   const relationships = currentRelationships(input, transactionById);
   const recognizeTransfer = (sourceId: string, transactionIds: readonly string[]) => {
-    if (
-      input.period &&
-      !transactionIds.some((id) => {
+    // Off-scope transfers still reserve their legs against automatic
+    // settlement. Only a relevant transfer can affect the selected totals.
+    const relevant =
+      !input.period ||
+      transactionIds.some((id) => {
         const transaction = transactionById.get(id);
         return transaction !== undefined && inPeriod(transaction);
-      })
-    )
-      return;
+      });
     const key = relationshipSetKey(transactionIds);
     if (recognizedTransferSets.has(key)) return;
     recognizedTransferSets.add(key);
@@ -358,16 +364,16 @@ function recognize(input: RecognitionInput): {
       accountById,
       input.period,
     );
-    if (!contribution.directionKnown) transferDirectionUnknown.add(sourceId);
+    if (relevant && !contribution.directionKnown) transferDirectionUnknown.add(sourceId);
     if (
       !contribution.complete ||
       transactionIds.some((id) => transferTransactionIds.has(id) || matchedByCredit.has(id))
     ) {
-      transferEvidenceIncomplete.add(sourceId);
+      if (relevant) transferEvidenceIncomplete.add(sourceId);
       return;
     }
     for (const id of transactionIds) transferTransactionIds.add(id);
-    investmentContributionsCents += contribution.amount;
+    if (relevant) investmentContributionsCents += contribution.amount;
   };
   for (const relationship of relationships) {
     if (relationship.relationship === "split") {
@@ -525,6 +531,8 @@ function recognize(input: RecognitionInput): {
     for (const item of expenseCapacity) {
       const amount = Math.min(item.value, remaining);
       addCents(relationshipReimbursementByExpense, item.id, amount);
+      const expense = transactionById.get(item.id);
+      if (expense && selected(expense.accountId)) relationshipReimbursementReceivedCents += amount;
       remaining -= amount;
     }
     remaining = recognized;
@@ -533,7 +541,6 @@ function recognize(input: RecognitionInput): {
       addCents(relationshipReimbursementByCredit, item.id, amount);
       remaining -= amount;
     }
-    relationshipReimbursementReceivedCents += recognized;
   }
 
   const evidence: FinanceResolvedSpendingEvidence = {
@@ -548,7 +555,10 @@ function recognize(input: RecognitionInput): {
   };
 
   const unknownOwnershipIds = input.accounts
-    .filter((account) => account.includeInPlanning && account.ownershipType === "unknown")
+    .filter(
+      (account) =>
+        selected(account.id) && account.includeInPlanning && account.ownershipType === "unknown",
+    )
     .map((account) => account.id)
     .toSorted();
   const unsupportedCurrencyIds = new Set<string>();
@@ -585,6 +595,7 @@ function recognize(input: RecognitionInput): {
       if (!transaction || inPeriod(transaction)) unresolvedReimbursementIds.add(reimbursement.id);
       continue;
     }
+    if (!selected(account.id)) continue;
     const totals = reimbursementByAccount.get(account.id) ?? {
       account,
       expected: 0,

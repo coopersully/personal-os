@@ -320,6 +320,50 @@ describe("qualified Finance position producer", () => {
     });
     expect(result.position.postedSpend).toMatchObject({ cents: 0, quality: "verified" });
   });
+  it("retains a repayment leg across accounts while counting only the scoped purchase", () => {
+    const charge = base.transactions[0];
+    if (!charge) throw new Error("Missing charge");
+    const selected = (id: string) =>
+      buildFinancePosition({
+        ...base,
+        scope: { ...base.scope, accountIds: [id] },
+        transactions: [
+          charge,
+          {
+            ...charge,
+            accountId: debtId,
+            id: "receipt",
+            amount: 250,
+            direction: "income",
+            providerDirection: "income",
+          },
+          { ...charge, accountId: debtId, id: "unrelated", amount: 7000 },
+        ],
+        relationships: [
+          {
+            id: cashId,
+            eventId: debtId,
+            eventUserId: userId,
+            createdAt: base.asOf,
+            provenance: { actorType: "user" },
+            provenanceValidated: true,
+            relationship: "reimbursement",
+            transactionIds: [charge.id, "receipt"],
+            userId,
+          },
+        ],
+      }).activity;
+    expect(selected(cashId)).toMatchObject({
+      postedSpendCents: 750,
+      observedIncomeCents: 0,
+      reimbursementReceivedCents: 250,
+    });
+    expect(selected(debtId)).toMatchObject({
+      postedSpendCents: 7000,
+      observedIncomeCents: 0,
+      reimbursementReceivedCents: 0,
+    });
+  });
   it("does not qualify this period with invalidated allocations from an earlier period", () => {
     const transactions = base.transactions.map((transaction) => ({
       ...transaction,

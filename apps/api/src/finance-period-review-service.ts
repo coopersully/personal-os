@@ -307,7 +307,9 @@ export function createFinancePeriodReviewService({ db, finances, status }: Optio
             actualSnapshot?.projection ?? candidate.projection,
           );
           const hasActivitySource = captured.input.accounts.some(
-            (account) => account.currencyCode === "USD",
+            (account) =>
+              canonicalPosition.scope.accountIds.includes(account.id) &&
+              account.currencyCode === "USD",
           );
           const qualified =
             !hasActivitySource ||

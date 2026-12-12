@@ -65,6 +65,47 @@ describe.sequential("schema baseline migration", () => {
     }
   });
 
+  it("preserves existing Plaid Items when adding fast sync and on repeated startup", async () => {
+    const scratch = await mkdtemp(join(tmpdir(), "plaid-upgrade-"));
+    const client = await newDatabase("plaid_upgrade");
+    try {
+      await cp(current, scratch, { recursive: true });
+      const journal = join(scratch, "meta/_journal.json");
+      const history = JSON.parse(await readFile(journal, "utf8")) as { entries: { tag: string }[] };
+      const index = history.entries.findIndex((entry) =>
+        entry.tag.endsWith("_finance_provider_item_fast_sync"),
+      );
+      expect(index).toBeGreaterThan(0);
+      history.entries.splice(index);
+      await writeFile(journal, JSON.stringify(history));
+      await migrateDatabase(client.db, scratch);
+      const owner = randomUUID();
+      await client.pool.query(
+        "INSERT INTO users(id,email,display_name,password_hash) VALUES($1,'upgrade@example.test','Fixture','fixture')",
+        [owner],
+      );
+      await client.pool.query(
+        `INSERT INTO finance_provider_items(user_id,provider,provider_item_id,encrypted_credentials,sync_cursor)
+        VALUES($1,'plaid','fixture','{}','preserved')`,
+        [owner],
+      );
+      await migrateDatabase(client.db, current);
+      await migrateDatabase(client.db, current);
+      expect(
+        (
+          await client.pool.query(
+            "SELECT sync_cursor, sync_requested_at, webhook_url FROM finance_provider_items WHERE user_id=$1",
+            [owner],
+          )
+        ).rows,
+      ).toEqual([{ sync_cursor: "preserved", sync_requested_at: null, webhook_url: null }]);
+      expect((await client.pool.query(ledger)).rows).toHaveLength(await activeMigrationCount());
+    } finally {
+      await client.close();
+      await rm(scratch, { recursive: true, force: true });
+    }
+  });
+
   it.each([
     "baseline_complete",
     "baseline_reconciled",

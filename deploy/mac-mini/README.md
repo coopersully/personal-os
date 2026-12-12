@@ -46,6 +46,10 @@ origins, registered provider callbacks, and the verified sender. Preserve the en
 `PLAID_IOS_REDIRECT_URI` is forwarded to the API only when present. Leave it unset until the URI is
 allowed in the Plaid dashboard and opens the iPhone app as a universal link; see "iPhone Plaid
 Link" in `docs/engineering/external-boundary-reliability.md`.
+`PLAID_WEBHOOK_URL` is forwarded the same way. Its only valid value is
+`https://nohmi-api.coopersully.me/v1/webhooks/plaid`; the gateway already routes every API path,
+so no tunnel or gateway change is needed. See "Plaid transaction webhooks and sync on open" in
+`docs/engineering/external-boundary-reliability.md` for the rollout order.
 Check any configured Plaid return URL, webhooks, and push audiences separately;
 rewriting a local value does not change provider registrations. Existing provider
 credentials and data remain intact; browser sessions and MCP connections must be

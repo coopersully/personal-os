@@ -163,6 +163,7 @@ import {
   confirmFinanceSetupDraftResultSchema,
   type FinanceProviderSourceAdmissionInput,
   type FinanceProviderTransactionEvidenceInput,
+  type FinanceSyncRequestResult,
   financeBudgetBaselineQualificationReadSchema,
   financeBudgetBaselineReviewSchema,
   financeGlanceResponseSchema,
@@ -179,6 +180,7 @@ import {
   financeSpendingDashboardSchema,
   financeSpendingReferencePageSchema,
   financeStatusSchema,
+  financeSyncRequestResultSchema,
 } from "@personal-os/domain";
 
 export type FinanceRequest = <T>(path: string, init?: RequestInit) => Promise<T>;
@@ -1215,6 +1217,13 @@ export function createFinanceApi(request: FinanceRequest) {
         method: "POST",
       });
       return response.linkToken;
+    },
+    /** Asks for a background sync of stale connected accounts; it never waits for Plaid. */
+    async requestFinanceSync(): Promise<FinanceSyncRequestResult> {
+      const response = await request<{ result: unknown }>("/v1/finances/sync-requests", {
+        method: "POST",
+      });
+      return financeSyncRequestResultSchema.parse(response.result);
     },
     async getPlaidStatus(): Promise<{
       available: boolean;

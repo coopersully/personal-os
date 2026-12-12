@@ -2759,6 +2759,13 @@ export const financeProviderItems = pgTable(
     syncClaimExpiresAt: timestamp("sync_claim_expires_at", { withTimezone: true }),
     lastSyncAttemptAt: timestamp("last_sync_attempt_at", { withTimezone: true }),
     nextSyncAt: timestamp("next_sync_at", { withTimezone: true }),
+    /**
+     * Latest database time a webhook or app open asked for a sync. A success whose claim started
+     * before this request leaves the Item due again instead of waiting the full poll interval.
+     */
+    syncRequestedAt: timestamp("sync_requested_at", { withTimezone: true }),
+    /** The webhook URL Plaid last confirmed for this Item; null until registered by a sync. */
+    webhookUrl: text("webhook_url"),
     syncError: text("sync_error"),
     syncErrorCode: text("sync_error_code"),
     syncErrorCategory: text("sync_error_category").$type<ConnectorFailureCategory>(),
@@ -2769,6 +2776,9 @@ export const financeProviderItems = pgTable(
   },
   (table) => [
     index("finance_provider_items_user_idx").on(table.userId),
+    index("finance_provider_items_provider_item_idx")
+      .on(table.provider, table.providerItemId)
+      .where(sql`${table.providerItemId} IS NOT NULL`),
     uniqueIndex("finance_provider_items_remote_identity_idx")
       .on(table.userId, table.provider, table.providerItemId)
       .where(sql`${table.providerItemId} IS NOT NULL`),

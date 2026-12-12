@@ -257,6 +257,15 @@ test("production Plaid accepts only an explicit production credential pair and k
   );
   assert.ok(redirect.api.includes("PLAID_IOS_REDIRECT_URI=https://nohmi.example/plaid/return\n"));
   assert.ok(!redirect.mcp.includes("PLAID_IOS_REDIRECT_URI"));
+  assert.ok(!enabled.api.includes("PLAID_WEBHOOK_URL"));
+  const webhook = environmentFiles(
+    { ...source, ...configured, PLAID_WEBHOOK_URL: "https://api.nohmi.example/v1/webhooks/plaid" },
+    password,
+  );
+  assert.ok(
+    webhook.api.includes("PLAID_WEBHOOK_URL=https://api.nohmi.example/v1/webhooks/plaid\n"),
+  );
+  assert.ok(!webhook.mcp.includes("PLAID_WEBHOOK_URL"));
   for (const invalid of [
     { ...credentials, PLAID_ENV: "sandbox" },
     { ...credentials, PLAID_ENV: "development" },

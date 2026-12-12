@@ -10,6 +10,7 @@ export * from "./imap.js";
 export * from "./mail-server.js";
 export * from "./pinterest.js";
 export * from "./plaid.js";
+export * from "./plaid-webhook.js";
 export * from "./subscription-host.js";
 export * from "./twilio.js";
 export * from "./types.js";

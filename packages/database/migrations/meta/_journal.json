@@ -134,6 +134,13 @@
       "when": 1796968302559,
       "tag": "0186_ritual_generalization",
       "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1797062458894,
+      "tag": "0187_finance_provider_item_fast_sync",
+      "breakpoints": true
     }
   ]
 }

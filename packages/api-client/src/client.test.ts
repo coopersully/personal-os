@@ -1061,7 +1061,8 @@ function apiFetch() {
           transactions: [financeTransaction],
         },
       });
-    if (url.pathname === "/v1/finances/plaid/link-token") return json({ linkToken: "link-token" });
+    if (url.pathname === "/v1/finances/plaid/link-token")
+      return json({ linkToken: "link-token", intentId: "018f6f2e-0000-7000-8000-000000000001" });
     if (url.pathname === "/v1/finances/plaid/exchange") return json({ accounts: [financeAccount] });
     if (url.pathname === "/v1/finances/account-connections")
       return json(financeEnvelope({ connectionId: id, status: "pending" }));
@@ -1632,7 +1633,12 @@ describe("Personal OS API client", () => {
       baseUrl: "https://api.example.com",
       fetch: async (_input, init) => {
         bodies.push(init?.body ? JSON.parse(String(init.body)) : null);
-        return json({ linkToken: "link-token" });
+        return json({
+          linkToken: "link-token",
+          intentId: String(init?.body).includes("accountId")
+            ? null
+            : "018f6f2e-0000-7000-8000-000000000001",
+        });
       },
     });
     const accountId = "018f6f2e-0000-7000-8000-000000000001";
@@ -2825,7 +2831,10 @@ describe("Personal OS API client", () => {
       }),
     ).resolves.toMatchObject({ applied: true });
     await expect(api.getPlaidStatus()).resolves.toEqual({ available: true });
-    await expect(api.getPlaidLinkToken()).resolves.toBe("link-token");
+    await expect(api.getPlaidLinkToken()).resolves.toEqual({
+      linkToken: "link-token",
+      intentId: "018f6f2e-0000-7000-8000-000000000001",
+    });
     await expect(
       api.startFinanceAccountConnection({ idempotencyKey: "connect-1", provider: "plaid" }),
     ).resolves.toMatchObject({ data: { connectionId: id } });
@@ -2842,7 +2851,11 @@ describe("Personal OS API client", () => {
       api.disconnectFinanceAccount(id, { idempotencyKey: "disconnect-1" }),
     ).resolves.toMatchObject({ data: financeAccount });
     await expect(
-      api.exchangePlaidToken({ institution: "Test bank", publicToken: "public-token" }),
+      api.exchangePlaidToken({
+        intentId: "018f6f2e-0000-7000-8000-000000000001",
+        institution: "Test bank",
+        publicToken: "public-token",
+      }),
     ).resolves.toEqual([financeAccount]);
     await expect(
       api.updateFinanceTransaction(accountId, { category: "Dining" }),

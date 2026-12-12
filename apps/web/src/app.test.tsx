@@ -1841,7 +1841,7 @@ function configureFinanceWorkspace() {
   }));
   mocks.getFinanceOverviewForMonth.mockImplementation(() => mocks.getFinanceOverview());
   mocks.getPlaidStatus.mockResolvedValue({ available: true });
-  mocks.getPlaidLinkToken.mockResolvedValue("link-token");
+  mocks.getPlaidLinkToken.mockResolvedValue({ linkToken: "link-token", intentId: "test-intent" });
   mocks.previewFinanceImport.mockResolvedValue({
     importable: 1,
     duplicates: 0,
@@ -2902,6 +2902,7 @@ describe("Personal OS web app", () => {
     mocks.plaidLink.onSuccess?.("setup-public-token");
     await waitFor(() =>
       expect(mocks.exchangePlaidToken).toHaveBeenCalledWith({
+        intentId: "test-intent",
         institution: null,
         metadata: { institutionId: null, accounts: [] },
         publicToken: "setup-public-token",
@@ -6047,6 +6048,7 @@ describe("Personal OS web app", () => {
     act(() => mocks.plaidLink.onSuccess?.("public-token"));
     await waitFor(() =>
       expect(mocks.exchangePlaidToken).toHaveBeenCalledWith({
+        intentId: "test-intent",
         institution: null,
         metadata: { institutionId: null, accounts: [] },
         publicToken: "public-token",

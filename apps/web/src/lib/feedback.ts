@@ -1,4 +1,5 @@
 import { ApiClientError } from "@personal-os/api-client";
+import { financeBankRecoveryMessage } from "@personal-os/domain";
 
 export type FeedbackOptions = {
   action: string;
@@ -90,6 +91,8 @@ export function classifyMutationError(
 ): MutationFeedbackState {
   const base = { fields: {}, persistent: true };
   if (error instanceof ApiClientError) {
+    const bankMessage = financeBankRecoveryMessage(error.details);
+    if (bankMessage) return { ...base, kind: "conflict", message: bankMessage };
     if (
       error.status === 409 &&
       error.details &&

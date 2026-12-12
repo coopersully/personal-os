@@ -14,6 +14,7 @@ import {
   type FinanceTransaction,
   requireFinanceExecution,
 } from "./context.js";
+import { markDirectLinkRetained, pruneDirectLinks } from "./plaid-link-intent.js";
 
 // The same deadline column switches from hosted URL expiry to retained
 // credential expiry only after the hosted URL is cleared.
@@ -156,6 +157,7 @@ export function createFinanceConnectionHandoffService(options: {
     },
     async expireAbandoned() {
       const at = now();
+      await pruneDirectLinks(db, at);
       // Bound each sweep. Recheck the predicate on update so another runtime's
       // successful completion cannot be marked expired.
       const due = and(
@@ -198,6 +200,7 @@ export function createFinanceConnectionHandoffService(options: {
         );
     },
     async retainExchange(
+      id: string,
       item: { accessToken: string; itemId: string; institution?: string | undefined },
       context: FinanceMutationContext,
     ) {
@@ -206,7 +209,6 @@ export function createFinanceConnectionHandoffService(options: {
       // reading the provider or committing any account projection.
       if (!options.encryptionKey)
         throw new AppError("service_unavailable", "Bank credential storage is unavailable.");
-      const id = crypto.randomUUID();
       const encryptedHandoffState = encryptJson(
         { phase: "exchanged", ...item },
         options.encryptionKey,
@@ -214,9 +216,9 @@ export function createFinanceConnectionHandoffService(options: {
       const startedAt = Date.now();
       for (let attempt = 0; attempt < 3; attempt += 1) {
         try {
-          await db
-            .insert(financeAccountConnections)
-            .values({
+          await db.transaction(async (tx) => {
+            if (!(await markDirectLinkRetained(tx, id, context.userId, now))) return;
+            await tx.insert(financeAccountConnections).values({
               id,
               userId: context.userId,
               provider: "plaid",
@@ -224,10 +226,11 @@ export function createFinanceConnectionHandoffService(options: {
               createdAt: now(),
               updatedAt: now(),
               externalHandoffExpiresAt: new Date(now().getTime() + receiptTtl),
-            })
-            .onConflictDoNothing({ target: financeAccountConnections.id });
+            });
+          });
           return id;
-        } catch {
+        } catch (error) {
+          if (error instanceof AppError) throw error;
           if (attempt < 2) continue;
           options.log?.({
             event: "connector_handoff_failed",

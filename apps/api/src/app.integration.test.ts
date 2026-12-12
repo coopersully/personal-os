@@ -6535,7 +6535,10 @@ describe.sequential("Personal OS API", () => {
         },
         method: "POST",
       });
-    expect((await plaidRequest("/v1/finances/plaid/link-token")).status).toBe(200);
+    const directLink = await plaidRequest("/v1/finances/plaid/link-token");
+    expect(directLink.status).toBe(200);
+    const { intentId } = await payload(directLink);
+    expect(intentId).toEqual(expect.any(String));
     const linkTokenBody = () => {
       const call = plaidFetch.mock.calls.at(-1) as unknown as [RequestInfo | URL, RequestInit];
       expect(String(call[0])).toContain("/link/token/create");
@@ -6566,7 +6569,16 @@ describe.sequential("Personal OS API", () => {
       ...webLinkBody,
       redirect_uri: "https://app.example.com/plaid/return",
     });
+    expect(
+      (
+        await plaidRequest("/v1/finances/plaid/exchange", {
+          institution: "Integration Bank",
+          publicToken: "public-token",
+        })
+      ).status,
+    ).toBe(400);
     const plaidExchange = await plaidRequest("/v1/finances/plaid/exchange", {
+      intentId,
       institution: "Integration Bank",
       publicToken: "public-token",
     });

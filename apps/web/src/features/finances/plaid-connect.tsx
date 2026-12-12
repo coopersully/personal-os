@@ -1,4 +1,4 @@
-import type { ExchangePlaidTokenInput } from "@personal-os/domain";
+import type { ExchangePlaidTokenInput, FinancePlaidLink } from "@personal-os/domain";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { usePlaidLink } from "react-plaid-link";
@@ -9,7 +9,11 @@ import { api } from "../../api.js";
 import { InlineError } from "../../components/async-state.js";
 import { MutationFeedback } from "../../components/mutation-feedback.js";
 import { useFeedbackMutation } from "../../lib/use-feedback-mutation.js";
-import { sameSession, usePreferenceSession } from "../workspace-settings/account-save-session.js";
+import {
+  type PreferenceSession,
+  sameSession,
+  usePreferenceSession,
+} from "../workspace-settings/account-save-session.js";
 import { isConfirmedFinanceMutationFailure } from "./mutation-retry.js";
 
 export function PlaidConnectButton({
@@ -95,7 +99,9 @@ function AvailablePlaidConnectButton({
   iconOnly: boolean;
   onConnected: () => Promise<unknown>;
 }) {
-  const [token, setToken] = useState<string | null>(null);
+  const [link, setLink] = useState<
+    (FinancePlaidLink & { session: PreferenceSession; accountId: string | undefined }) | null
+  >(null);
   const [reconnectKey, setReconnectKey] = useState(() => crypto.randomUUID());
   const client = useQueryClient();
   const session = usePreferenceSession(client);
@@ -127,13 +133,29 @@ function AvailablePlaidConnectButton({
   });
   const linkToken = useFeedbackMutation({
     feedback: { action: "open bank connection", safeToRetry: true, form: false },
-    mutationFn: () => api.getPlaidLinkToken(accountId),
-    onSuccess: setToken,
+    mutationFn: async (opened: PreferenceSession) => {
+      if (!sameSession(client, opened)) throw new Error("Sign in again to connect a bank.");
+      return { ...(await api.getPlaidLinkToken(accountId)), session: opened, accountId };
+    },
+    onSuccess: (created) => {
+      if (sameSession(client, created.session)) setLink(created);
+    },
   });
   const exchange = useFeedbackMutation({
     feedback: { action: "connect this bank", safeToRetry: false, form: false },
-    mutationFn: (input: ExchangePlaidTokenInput) => api.exchangePlaidToken(input),
-    onSuccess: onConnected,
+    mutationFn: ({
+      input,
+      opened,
+    }: {
+      input: ExchangePlaidTokenInput;
+      opened: PreferenceSession;
+    }) => {
+      if (!sameSession(client, opened)) throw new Error("Sign in again to connect a bank.");
+      return api.exchangePlaidToken(input);
+    },
+    onSuccess: async (_, attempt) => {
+      if (sameSession(client, attempt.opened)) await onConnected();
+    },
     onError: refresh,
   });
   const reconnect = useFeedbackMutation({
@@ -144,7 +166,8 @@ function AvailablePlaidConnectButton({
       safeToRetry: true,
       form: false,
     },
-    mutationFn: () => {
+    mutationFn: (opened: PreferenceSession) => {
+      if (!sameSession(client, opened)) throw new Error("Sign in again to connect a bank.");
       if (!accountId) throw new Error("Choose an account to reconnect.");
       return api.completePlaidReconnect(accountId, reconnectKey);
     },
@@ -156,25 +179,36 @@ function AvailablePlaidConnectButton({
       await onConnected();
     },
   });
+  const token =
+    link && link.accountId === accountId && sameSession(client, link.session)
+      ? link.linkToken
+      : null;
   const { open, ready } = usePlaidLink({
     onSuccess: (publicToken, metadata) => {
+      // The cookie may change while a bank window is still open. Keep the
+      // original owner and epoch with this exact Link, including update mode.
+      if (!link || link.accountId !== accountId || !sameSession(client, link.session)) return;
       if (accountId) {
-        reconnect.mutate();
+        reconnect.mutate(link.session);
         return;
       }
-      if (!publicToken) {
+      if (!publicToken || !link.intentId) {
         toast.error("Plaid completed without a bank connection. Try connecting again.");
         return;
       }
       exchange.mutate({
-        publicToken,
-        institution: metadata?.institution?.name ?? null,
-        metadata: {
-          institutionId: metadata?.institution?.institution_id ?? null,
-          accounts: (metadata?.accounts ?? []).map((account) => ({
-            name: account.name,
-            mask: account.mask,
-          })),
+        opened: link.session,
+        input: {
+          intentId: link.intentId,
+          publicToken,
+          institution: metadata?.institution?.name ?? null,
+          metadata: {
+            institutionId: metadata?.institution?.institution_id ?? null,
+            accounts: (metadata?.accounts ?? []).map((account) => ({
+              name: account.name,
+              mask: account.mask,
+            })),
+          },
         },
       });
     },
@@ -209,7 +243,7 @@ function AvailablePlaidConnectButton({
           resume.isPending || linkToken.isPending || exchange.isPending || reconnect.isPending
         }
         onClick={() => {
-          linkToken.mutate();
+          linkToken.mutate(session);
         }}
         size={iconOnly ? "icon-sm" : "sm"}
         variant={iconOnly ? "ghost" : "default"}

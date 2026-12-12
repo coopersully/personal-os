@@ -8,10 +8,14 @@ import { renderWithFeedback as render } from "@/test-utils/feedback";
 import { api } from "../../api.js";
 import { PlaidConnectButton } from "./plaid-connect.js";
 
-const link = vi.hoisted(() => ({ onSuccess: (_token: string, _metadata: unknown) => {} }));
+const link = vi.hoisted(() => ({
+  token: null as string | null,
+  onSuccess: (_token: string, _metadata: unknown) => {},
+}));
 vi.mock("react-plaid-link", () => ({
   usePlaidLink: (options: typeof link) => {
     link.onSuccess = options.onSuccess;
+    link.token = options.token;
     return { open: vi.fn(), ready: false };
   },
 }));
@@ -42,7 +46,17 @@ async function expectToast(type: "success" | "error", message: string) {
   ).not.toBeInTheDocument();
 }
 
-async function setup(accountId?: string, resume = false) {
+async function setup(
+  accountId?: string,
+  resume = false,
+  client = new QueryClient({
+    defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+  }),
+) {
+  vi.spyOn(api, "getPlaidLinkToken").mockResolvedValue({
+    linkToken: "link",
+    intentId: accountId ? null : "intent",
+  });
   vi.spyOn(api, "listRecoverableFinanceConnections")
     .mockResolvedValueOnce(
       resume
@@ -59,9 +73,7 @@ async function setup(accountId?: string, resume = false) {
     .mockResolvedValue([]);
   vi.spyOn(api, "getPlaidStatus").mockResolvedValue({ available: true });
   const exchange = vi.spyOn(api, "exchangePlaidToken").mockResolvedValue([]);
-  const client = new QueryClient({
-    defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
-  });
+
   client.setQueryData(["me"], { id: "owner" });
   render(
     <QueryClientProvider client={client}>
@@ -70,7 +82,11 @@ async function setup(accountId?: string, resume = false) {
       </section>
     </QueryClientProvider>,
   );
-  await screen.findByRole("button", { name: "Connect bank" });
+  const open = await screen.findByRole("button", { name: "Connect bank" });
+  if (!resume) {
+    act(() => open.click());
+    await waitFor(() => expect(link.token).toBe("link"));
+  }
   return exchange;
 }
 
@@ -84,6 +100,7 @@ it("passes actual Link account metadata to the server duplicate preflight", asyn
   );
   await waitFor(() =>
     expect(exchange).toHaveBeenCalledWith({
+      intentId: "intent",
       publicToken: "synthetic-public",
       institution: "Fixture Bank",
       metadata: { institutionId: "ins-fixture", accounts: [{ name: "Checking", mask: "0042" }] },
@@ -216,4 +233,39 @@ it("distinguishes a terminal duplicate from a saved authorization without inline
     "These bank accounts are already connected. Review your existing accounts.",
   );
   expect(screen.queryByRole("button", { name: /Finish connecting bank/ })).toBeNull();
+});
+
+it("drops both a saved and current callback after signing out and switching people", async () => {
+  const client = new QueryClient();
+  const exchange = await setup(undefined, false, client);
+  const delayed = link.onSuccess;
+  act(() => {
+    client.removeQueries({ queryKey: ["me"] });
+    client.setQueryData(["me"], { id: "other" });
+  });
+  await waitFor(() => expect(link.token).toBeNull());
+  await act(async () => {
+    delayed("old", {});
+    link.onSuccess("old", {});
+  });
+  expect(exchange).not.toHaveBeenCalled();
+});
+
+it.each([
+  ["check_connection", "Bank sign-in is already being saved. Check Accounts for its status."],
+  ["restart_connection", "Check Accounts first. If the bank is missing, start a new sign-in."],
+  ["complete_connection", "Bank sign-in was saved. Finish connecting from Accounts."],
+])("gives recovery instructions for %s without retrying the callback", async (recovery, message) => {
+  const exchange = await setup();
+  exchange.mockRejectedValueOnce(
+    new ApiClientError({
+      code: "conflict",
+      status: 409,
+      message: "internal",
+      details: { recovery },
+    }),
+  );
+  act(() => link.onSuccess("synthetic-public", {}));
+  await expectToast("error", message);
+  expect(exchange).toHaveBeenCalledTimes(1);
 });

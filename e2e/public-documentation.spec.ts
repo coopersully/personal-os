@@ -168,10 +168,18 @@ test.describe("public documentation without JavaScript or a session", () => {
         .locator(".public-research-prose h2")
         .evaluateAll((nodes) => nodes.map((node) => node.id));
       expect(new Set(headings).size).toBe(headings.length);
-      const contents = page.getByRole("navigation", { name: "In this essay" }).getByRole("link");
+      // The contents rail collapses on narrow screens, but its anchors must still match.
+      const contents = page.locator(".public-research-contents a");
       expect(
         await contents.evaluateAll((links) => links.map((link) => link.getAttribute("href"))),
       ).toEqual(headings.length > 1 ? headings.map((id) => `#${id}`) : []);
+      if (headings.length > 1 && (await page.evaluate(() => window.innerWidth >= 768))) {
+        await contents.last().click();
+        await expect(page.locator(".public-research-prose h2:target")).toHaveAttribute(
+          "id",
+          headings.at(-1) ?? "",
+        );
+      }
       for (const [rel, neighbor] of [
         ["prev", published[index - 1]],
         ["next", published[index + 1]],

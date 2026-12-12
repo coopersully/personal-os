@@ -49,7 +49,7 @@ for (const width of [320, 390, 1100]) {
       await expect(dock.getByRole("link")).toHaveCount(4);
       await dock.getByRole("link", { name: "workspaces", exact: true }).click();
       await expect(page.getByRole("heading", { name: "workspaces", exact: true })).toBeVisible();
-      await page.getByRole("link", { name: "Calendar", exact: true }).click();
+      await page.getByRole("main").getByRole("link", { name: "Calendar", exact: true }).click();
       await expect(header.getByRole("heading", { name: "Calendar", exact: true })).toBeVisible();
     }
     await expect

@@ -6984,7 +6984,7 @@ html.ritual-window, html.ritual-window body, html.ritual-window #root {
 }
 .settings-page__heading[data-settings-section="calendar"] { --settings-heading-accent: var(--workspace-calendar-accent); }
 .settings-page__heading:is([data-settings-section="tasks"], [data-settings-section="rituals"], [data-settings-section="goals"], [data-settings-section="motives"]) { --settings-heading-accent: var(--workspace-tasks-accent); }
-.settings-page__heading:is([data-settings-section="mail"], [data-settings-section="appearance"]) { --settings-heading-accent: var(--workspace-mail-accent); }
+.settings-page__heading[data-settings-section="mail"] { --settings-heading-accent: var(--workspace-mail-accent); }
 .settings-page__heading[data-settings-section="finances"] { --settings-heading-accent: var(--workspace-finances-accent); }
 .settings-page__icon {
   align-items: center;

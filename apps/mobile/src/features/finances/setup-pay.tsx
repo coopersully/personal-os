@@ -6,6 +6,7 @@ import {
   type FinanceSetupPay,
   type ManualFinanceSetupPay,
   nextPayCalendarDate,
+  splitPayComponents,
   updateFinanceProfileInputSchema,
 } from "@personal-os/domain";
 import { useState } from "react";
@@ -201,6 +202,7 @@ export function SetupPayReview({
   onDecision: (id: string, decision: PayDecision) => void;
   confirm: (input: {
     transition?: FinancePayrollTransition;
+    unlinkId?: string;
     manual?: ManualFinanceSetupPay;
   }) => void;
   renderPay: (row: FinanceSetupPay) => React.ReactNode;
@@ -255,13 +257,28 @@ export function SetupPayReview({
   const [currentId, setCurrentId] = useState<string | null>(null);
   const [kind, setKind] = useState<FinancePayrollChange | null>(null);
   const rows = [...draft.pay, ...(draft.pastPay ?? [])];
-  const transition = kind && previousId && currentId ? { previousId, currentId, kind } : undefined;
+  const [effectiveDate, setEffectiveDate] = useState(draft.asOf);
+  const [unlinkId, setUnlinkId] = useState<string>();
+  const dateValid =
+    /^\d{4}-\d{2}-\d{2}$/.test(effectiveDate) &&
+    effectiveDate <= draft.asOf &&
+    Number.isFinite(Date.parse(effectiveDate)) &&
+    new Date(effectiveDate).toISOString().slice(0, 10) === effectiveDate;
+  const transition =
+    kind && previousId && currentId && dateValid
+      ? { previousId, currentId, kind, effectiveDate }
+      : undefined;
+  const ending =
+    transition && (transition.kind === "payroll_switch" || transition.kind === "job_change")
+      ? splitPayComponents(rows, transition.previousId)
+      : new Set<string>();
   const hasSelected =
     Boolean(manual) ||
     draft.pay.some((row) => decisions[row.id]?.keep ?? row.reviewed) ||
     (draft.pastPay ?? []).some((row) => decisions[row.id]?.keep);
   const openRows = draft.pay.filter(
-    (row) => row.id !== transition?.previousId && row.id !== transition?.currentId,
+    (row) =>
+      !ending.has(row.id) && row.id !== transition?.previousId && row.id !== transition?.currentId,
   );
   const main = openRows.filter(
     (row) =>
@@ -285,7 +302,9 @@ export function SetupPayReview({
       }
       disabled={page.disabled || (editingChange && !transition) || (addingPay && !manual)}
       next={() =>
-        main.length > payLimit ? setPayLimit((n) => n + 50) : confirm({ transition, manual })
+        main.length > payLimit
+          ? setPayLimit((n) => n + 50)
+          : confirm({ transition, manual, ...(unlinkId ? { unlinkId } : {}) })
       }
     >
       <SetupPaySummary
@@ -294,7 +313,24 @@ export function SetupPayReview({
         currency={draft.currencyCode}
       />
       <SalaryEditor profile={payroll} asOf={draft.asOf} saved={onSalarySaved} />
-      {rows.length > 1 && !editingChange && (
+      {!editingChange &&
+        rows
+          .filter((row) => row.transition)
+          .map((row) => (
+            <TextButton
+              key={row.id}
+              label={
+                unlinkId === row.id
+                  ? "Keep pay link"
+                  : `Unlink ${row.name} from ${rows.find((other) => other.id === row.transition?.previousId)?.name ?? "earlier pay"}`
+              }
+              onPress={() => setUnlinkId(unlinkId === row.id ? undefined : row.id)}
+            />
+          ))}
+      {unlinkId && (
+        <Hint>Confirm to remove the link. Choose which deposits still count below.</Hint>
+      )}
+      {rows.length > 1 && !editingChange && !unlinkId && (
         <TextButton
           label="Did your pay change?"
           onPress={() => {
@@ -353,6 +389,22 @@ export function SetupPayReview({
               onPress={() => setKind(change.kind)}
             />
           ))}
+          <Field
+            label="Effective date (YYYY-MM-DD)"
+            value={effectiveDate}
+            onChangeText={setEffectiveDate}
+            placeholder="YYYY-MM-DD"
+          />
+          {!dateValid && <Hint>Use the date this change took effect, today or earlier.</Hint>}
+          {ending.size > 1 && (
+            <Hint>
+              Moving these deposits to past pay together:{" "}
+              {rows
+                .filter((row) => ending.has(row.id))
+                .map((row) => row.name)
+                .join(", ")}
+            </Hint>
+          )}
           {kind === "split_deposit" && (
             <Hint>
               Use separate accounts with the same pay frequency and upcoming payday. Correct each

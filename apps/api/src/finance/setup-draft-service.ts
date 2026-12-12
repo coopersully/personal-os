@@ -44,6 +44,7 @@ import {
 } from "./card-payment.js";
 import { executeFinanceIdempotently, type FinanceMutationContext } from "./context.js";
 import { normalizedMerchant, titleCaseMerchant } from "./merchant-identity.js";
+import { resolvePayrollLinks } from "./payroll-links.js";
 import { appendFinanceProfile } from "./profile-writer.js";
 import { carrySchedule } from "./schedule-revision.js";
 
@@ -714,15 +715,8 @@ export function createFinanceSetupDraftService({ db, now }: { db: Database; now:
             ? await tx
                 .select()
                 .from(financeIncomeStreams)
-                .where(
-                  and(
-                    eq(financeIncomeStreams.userId, userId),
-                    inArray(
-                      financeIncomeStreams.id,
-                      input.pay.map((row) => row.id),
-                    ),
-                  ),
-                )
+                .where(eq(financeIncomeStreams.userId, userId))
+                .orderBy(financeIncomeStreams.id)
                 .for("update")
             : [];
           const bills = input.bills.length
@@ -761,9 +755,39 @@ export function createFinanceSetupDraftService({ db, now }: { db: Database; now:
             throw new AppError("invalid_request", "Choose the date this change took effect.");
           const previous = streams.find((stream) => stream.id === transition?.previousId);
           const current = streams.find((stream) => stream.id === transition?.currentId);
-          const sameJob =
-            transition?.kind === "payroll_switch" || transition?.kind === "split_deposit";
-          const sharedJobId = previous?.payrollJobId ?? previous?.id;
+          const links = resolvePayrollLinks(streams, input, asOf);
+          if (input.payReview?.transition || input.payReview?.unlinkId) {
+            for (const before of streams) {
+              const changed = links.get(before.id);
+              if (
+                !changed ||
+                !before.payrollJobId ||
+                changed.payrollJobId === before.payrollJobId ||
+                input.pay.some((row) => row.id === before.id)
+              )
+                continue;
+              await tx
+                .update(financeIncomeStreams)
+                .set({
+                  ...changed,
+                  revision: before.revision + 1,
+                  scheduleCarry: carrySchedule(before, {}),
+                  updatedAt: stamp,
+                })
+                .where(eq(financeIncomeStreams.id, before.id));
+              await tx.insert(auditEvents).values(
+                auditValues({
+                  action: "finance.income_stream_updated",
+                  before: { jobId: before.payrollJobId },
+                  after: { jobId: changed.payrollJobId, via: "finance_setup" },
+                  entityId: before.id,
+                  entityType: "finance_income_stream",
+                  principal: context,
+                  requestId: context.requestId,
+                }),
+              );
+            }
+          }
           if (change && (!previous || !current || current.id === previous.id))
             throw new AppError("invalid_request", "Select both deposits for this pay change.");
           if (change?.kind === "split_deposit" && previous && current) {
@@ -803,17 +827,15 @@ export function createFinanceSetupDraftService({ db, now }: { db: Database; now:
               );
             if (input.payReview && decision.nextDate && decision.nextDate <= asOf)
               throw new AppError("invalid_request", "Choose an upcoming payday.");
-            const paired = before.id === previous?.id || before.id === current?.id;
             const review = input.payReview
               ? {
                   setupPayReviewedAt: stamp,
-                  payrollJobId:
-                    sameJob && paired
-                      ? sharedJobId
-                      : paired && before.id === current?.id
-                        ? before.id
-                        : (before.payrollJobId ?? before.id),
-                  ...(before.id === current?.id ? { payrollTransition: transition } : {}),
+                  ...links.get(before.id),
+                  ...(decision.nextDate &&
+                  decision.nextDate !== before.nextExpectedDate &&
+                  before.cadence === "monthly"
+                    ? { payCalendarDays: [Number(decision.nextDate.slice(8))] }
+                    : {}),
                 }
               : {};
             const [after] = await tx
@@ -843,6 +865,8 @@ export function createFinanceSetupDraftService({ db, now }: { db: Database; now:
               auditValues({
                 action: "finance.income_stream_updated",
                 before: {
+                  jobId: before.payrollJobId,
+                  transition: before.payrollTransition,
                   status: before.status,
                   expectedAmount: before.expectedAmount,
                   nextExpectedDate: before.nextExpectedDate,
@@ -1022,11 +1046,14 @@ export function createFinanceSetupDraftService({ db, now }: { db: Database; now:
               : {}),
             planning: financeSetupPlanningSchema.parse({
               ...(priorPlanning ?? {}),
-              recurringIncome: input.payReview
-                ? monthlyIncome === null
-                  ? null
-                  : { amountCents: monthlyIncome, nextDate: payday, provenance }
-                : (priorPlanning?.recurringIncome ?? null),
+              recurringIncome:
+                input.payReview &&
+                (!priorPlanning?.recurringIncome ||
+                  priorPlanning.recurringIncome.provenance.evidence.source === "finance_setup")
+                  ? monthlyIncome === null
+                    ? null
+                    : { amountCents: monthlyIncome, nextDate: payday, provenance }
+                  : (priorPlanning?.recurringIncome ?? null),
               obligations: input.bills.length
                 ? [
                     ...(priorPlanning?.obligations ?? []).filter(

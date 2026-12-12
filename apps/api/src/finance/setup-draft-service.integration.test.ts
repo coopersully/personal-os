@@ -285,6 +285,92 @@ describe.sequential("Finance setup draft", () => {
     ).rejects.toMatchObject({ code: "conflict" });
   });
 
+  it("retires every split component and recomputes later job identity after unlinking a processor", async () => {
+    const f = await fixture();
+    const insert = async (name: string, accountId: string) =>
+      required(
+        (
+          await database.db
+            .insert(financeIncomeStreams)
+            .values({
+              userId: f.owner.id,
+              accountId,
+              payer: name,
+              displayName: name,
+              cadence: "biweekly",
+              expectedAmount: 50000,
+              amountTolerance: 500,
+              nextExpectedDate: "2026-12-11",
+              confidence: 9700,
+              source: "inferred",
+              status: "needs_review",
+            })
+            .returning()
+        )[0],
+      );
+    const a = f.stream.id;
+    const b = (await insert("Second processor", f.checking.id)).id;
+    const answer = async (
+      active: string[],
+      transition?: NonNullable<
+        import("@personal-os/domain").ConfirmFinanceSetupDraftInput["payReview"]
+      >["transition"],
+      unlinkId?: string,
+    ) => {
+      const draft = await f.service.getFinanceSetupDraft(f.owner.id);
+      return (
+        await f.service.confirmFinanceSetupDraft(
+          {
+            reviewRevision: draft.reviewRevision,
+            idempotencyKey: crypto.randomUUID(),
+            bills: [],
+            pay: [...draft.pay, ...(draft.pastPay ?? [])].map((row) => ({
+              id: row.id,
+              revision: row.revision,
+              keep: active.includes(row.id),
+            })),
+            payReview: { transition, unlinkId },
+          },
+          f.context,
+        )
+      ).draft;
+    };
+    await answer([b], {
+      previousId: a,
+      currentId: b,
+      kind: "payroll_switch",
+      effectiveDate: "2026-11-01",
+    });
+    const leg = (await insert("Split B", f.vault.id)).id;
+    await answer([b, leg], {
+      previousId: b,
+      currentId: leg,
+      kind: "split_deposit",
+      effectiveDate: "2026-11-02",
+    });
+    const c = (await insert("Third processor", f.checking.id)).id;
+    const next = {
+      previousId: b,
+      currentId: c,
+      kind: "payroll_switch" as const,
+      effectiveDate: "2026-12-01",
+    };
+    await expect(answer([leg, c], next)).rejects.toMatchObject({ code: "invalid_request" });
+    const changed = await answer([c], next);
+    expect(changed.pay).toMatchObject([{ id: c, jobId: a }]);
+    expect(changed.pastPay).toHaveLength(3);
+    await expect(
+      answer([a], { previousId: c, currentId: a, kind: "job_change" }),
+    ).rejects.toMatchObject({ code: "invalid_request" });
+    const corrected = await answer([c], undefined, b);
+    expect(corrected.pay).toMatchObject([{ id: c, jobId: b }]);
+    expect(corrected.pastPay?.find((row) => row.id === leg)?.jobId).toBe(b);
+    expect(corrected.pastPay?.find((row) => row.id === b)?.transition).toBeNull();
+    const removed = await answer([]);
+    expect(removed.plan.incomeMonthlyCents).toBeNull();
+    expect(removed.verdict.state).toBe("unknown");
+  });
+
   it("does not mistake an older bulk keep for explicit payroll confirmation", async () => {
     const f = await fixture();
     const result = await f.service.confirmFinanceSetupDraft(

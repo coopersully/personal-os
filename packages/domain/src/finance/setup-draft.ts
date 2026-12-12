@@ -65,6 +65,26 @@ export const financeSetupPaySchema = z.object({
 });
 export type FinanceSetupPay = z.infer<typeof financeSetupPaySchema>;
 
+/** Split components retire together. A payroll switch is a boundary between
+ * two pay events even when both events belong to the same job. */
+export function splitPayComponents(
+  rows: readonly Pick<FinanceSetupPay, "id" | "transition">[],
+  sourceId: string,
+) {
+  const links = new Map<string, string[]>();
+  for (const row of rows) {
+    const link = row.transition;
+    if (link?.kind !== "split_deposit") continue;
+    for (const [a, b] of [
+      [row.id, link.previousId],
+      [link.previousId, row.id],
+    ] as const)
+      links.set(a, [...(links.get(a) ?? []), b]);
+  }
+  const ids = new Set([sourceId]);
+  for (const id of ids) for (const peer of links.get(id) ?? []) ids.add(peer);
+  return ids;
+}
 export const financeSetupBillSchema = z.object({
   id: idSchema,
   revision: z.number().int().positive(),
@@ -294,6 +314,7 @@ export const confirmFinanceSetupDraftInputSchema = z
     payReview: z
       .object({
         transition: payrollTransitionSchema.optional(),
+        unlinkId: idSchema.optional(),
         manual: manualSetupPaySchema.optional(),
       })
       .strict()
@@ -319,6 +340,13 @@ export const confirmFinanceSetupDraftInputSchema = z
         });
     }
     const change = value.payReview?.transition;
+    const unlink = value.payReview?.unlinkId;
+    if (unlink && (change || !value.pay.some((row) => row.id === unlink)))
+      context.addIssue({
+        code: "custom",
+        message: "Review the pay source before unlinking it.",
+        path: ["payReview", "unlinkId"],
+      });
     if (change) {
       const from = value.pay.find((row) => row.id === change.previousId);
       const to = value.pay.find((row) => row.id === change.currentId);

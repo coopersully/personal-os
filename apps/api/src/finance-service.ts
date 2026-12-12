@@ -224,7 +224,12 @@ import {
 import { createFinanceRecurringOccurrenceService } from "./finance/recurring-occurrence-service.js";
 import { createFinanceRecurringScheduleService } from "./finance/recurring-schedule-service.js";
 import { issueMaintenanceReviewQuestion } from "./finance/review-action-service.js";
-import { confirmRule, nextRuleVersion, previewRule } from "./finance/rule-preview.js";
+import {
+  confirmRule,
+  loadRulePreviews,
+  nextRuleVersion,
+  previewRule,
+} from "./finance/rule-preview.js";
 import { carrySchedule, observedPayAdvance } from "./finance/schedule-revision.js";
 import { createSetupService } from "./finance/setup-service.js";
 import {
@@ -2911,6 +2916,7 @@ export function createFinanceService({
       reconciliationStatus?: "confirmed" | "not_applicable";
       requiredReviewId?: string;
       reviewedExecution?: boolean;
+      ruleSnapshot?: Awaited<ReturnType<typeof loadRulePreviews>>;
     } = {},
     executor?: FinanceActionWriteExecutor,
   ) {
@@ -3297,6 +3303,7 @@ export function createFinanceService({
           current.userId,
           { operation: "create", merchant: current.merchant, category: category.name },
           decision.rulePreviewRevision,
+          options.ruleSnapshot,
         );
       if (!current.pending) {
         await assertSimpleClassification(tx, current, now);
@@ -5252,10 +5259,23 @@ export function createFinanceService({
       await executor.execute(
         sql`select pg_advisory_xact_lock(hashtextextended(${`finance-income:${context.principal.userId}`}, 0))`,
       );
-      const before = await this.getProfile(context.principal.userId, undefined, executor);
+      const profiles = await executor
+        .select()
+        .from(financeProfiles)
+        .where(eq(financeProfiles.userId, context.principal.userId));
+      const active = selectEffectiveRecord(
+        profiles,
+        await planningDate(context.principal.userId, executor),
+      );
+      const before = active ? profileValue(active) : null;
+      const target = profiles.find((row) => row.effectiveDate === input.effectiveDate);
+      // A new future profile can be based on the current one. Once it exists,
+      // only the version actually viewed for that date may replace it.
+      const expected = target ? target.updatedAt.toISOString() : (before?.updatedAt ?? null);
       if (
         input.expectedUpdatedAt !== undefined &&
-        input.expectedUpdatedAt !== (before?.updatedAt ?? null)
+        (input.expectedUpdatedAt !== expected ||
+          (active && input.effectiveDate < active.effectiveDate))
       ) {
         throw new AppError(
           "conflict",
@@ -5265,7 +5285,10 @@ export function createFinanceService({
       // This millisecond-resolution token also decides which profile a client
       // displays after saving. Advance it even for a same-tick correction.
       const updatedAt = new Date(
-        Math.max(now().getTime(), before ? Date.parse(before.updatedAt) + 1 : 0),
+        profiles.reduce(
+          (stamp, row) => Math.max(stamp, row.updatedAt.getTime() + 1),
+          now().getTime(),
+        ),
       );
       const [row] = await executor
         .insert(financeProfiles)
@@ -5300,20 +5323,20 @@ export function createFinanceService({
             expectedNetPay: input.expectedNetPay === null ? null : toCents(input.expectedNetPay),
             grossAnnualIncome:
               input.grossAnnualIncome === null ? null : toCents(input.grossAnnualIncome),
-            dependents: input.dependents ?? null,
-            householdSize: input.householdSize ?? null,
-            housingStatus: input.housingStatus ?? null,
-            investmentRiskCapacity: input.investmentRiskCapacity ?? null,
-            investmentRiskWillingness: input.investmentRiskWillingness ?? null,
+            dependents: input.dependents,
+            householdSize: input.householdSize,
+            housingStatus: input.housingStatus,
+            investmentRiskCapacity: input.investmentRiskCapacity,
+            investmentRiskWillingness: input.investmentRiskWillingness,
             monthlyHousingCost:
-              input.monthlyHousingCost === null || input.monthlyHousingCost === undefined
-                ? null
+              input.monthlyHousingCost == null
+                ? input.monthlyHousingCost
                 : toCents(input.monthlyHousingCost),
             nextPayday: input.nextPayday,
             payAccountId: input.payAccountId,
             payFrequency: input.payFrequency,
             role: input.role,
-            reserveTargetMonths: input.reserveTargetMonths ?? null,
+            reserveTargetMonths: input.reserveTargetMonths,
             updatedAt: sql`greatest(${financeProfiles.updatedAt} + interval '1 millisecond', excluded.updated_at)`,
           },
           target: [financeProfiles.userId, financeProfiles.effectiveDate],
@@ -7878,6 +7901,14 @@ export function createFinanceService({
       // result wrapper convert one writer error into a returned `failed` item
       // would terminalize the review after a partial ledger mutation.
       if (executor) {
+        // One approval can include two purchases at the same merchant. Resolve
+        // the rule against the locked pre-write history, never the first edit
+        // made by this very batch. Each target still checks its own token.
+        let ruleSnapshot: Awaited<ReturnType<typeof loadRulePreviews>> | undefined;
+        if (input.decisions.some((row) => row.learnMerchant === "always")) {
+          await lockReimbursementTopology(executor, context.principal.userId);
+          ruleSnapshot = await loadRulePreviews(executor, context.principal.userId);
+        }
         const results: FinanceCategorizationApplyResult[] = [];
         for (const decision of input.decisions) {
           const result = await applyCategorization(
@@ -7885,7 +7916,7 @@ export function createFinanceService({
             context,
             context.principal.actorType === "user" ? "user" : "agent",
             "confirmed",
-            {},
+            { ruleSnapshot },
             executor,
           );
           results.push({

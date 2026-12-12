@@ -7510,6 +7510,69 @@ describe.sequential("finance service", () => {
     await expect(service.getForecast(userId)).resolves.toMatchObject({ upcomingIncome: null });
   });
 
+  it.each([
+    0, 1,
+  ])("checks a same-merchant rule against pre-write history at batch index %i", async (ruleIndex) => {
+    const userId = crypto.randomUUID();
+    await database.db.insert(users).values({
+      id: userId,
+      displayName: "Rule scope",
+      email: `rule-${userId}@example.com`,
+      passwordHash: "hash",
+      planningTimezone: "UTC",
+    });
+    const service = createFinanceService({ db: database.db, now: () => now });
+    const context = { principal: financePrincipal(userId), requestId: "rule-scope" };
+    const [account] = await database.db
+      .insert(financeAccounts)
+      .values({ institution: "Bank", name: "Checking", provider: "manual", userId })
+      .returning();
+    const [category] = await database.db
+      .insert(financeCategories)
+      .values({ group: "Fixtures", name: "Groceries", slug: "groceries", userId })
+      .returning();
+    if (!account || !category) throw new Error("Missing categorization fixture");
+    const merchant = "Weekly groceries";
+    const rows = await database.db
+      .insert(financeTransactions)
+      .values(
+        [101, 202].map((amount) => ({
+          userId,
+          accountId: account.id,
+          merchant,
+          amount,
+          direction: "expense" as const,
+          transactionDate: "2026-07-05",
+        })),
+      )
+      .returning();
+    const rule = { operation: "create" as const, merchant, category: category.name };
+    const preview = await service.previewFinanceRule(userId, rule);
+    const apply = (revision: string) =>
+      database.db.transaction((tx) =>
+        service.applyCategorizations(
+          {
+            decisions: rows.map((row, index) => ({
+              transactionId: row.id,
+              expectedTransactionUpdatedAt: row.updatedAt.toISOString(),
+              confidence: 1,
+              categoryId: category.id,
+              learnMerchant: index === ruleIndex ? ("always" as const) : ("never" as const),
+              rulePreviewRevision: revision,
+              rationale: "Classify and learn once",
+            })),
+          },
+          context,
+          tx,
+        ),
+      );
+    await expect(apply("0".repeat(64))).rejects.toMatchObject({ code: "conflict" });
+    expect((await service.previewFinanceRule(userId, rule)).revision).toEqual(preview.revision);
+    const result = await apply(preview.revision);
+    expect(result.map((row) => row.applied)).toEqual([true, true]);
+    expect((await service.previewFinanceRule(userId, rule)).prior?.category).toBe(category.name);
+  });
+
   it("keeps payroll edit tokens distinct for two saves during one clock tick", async () => {
     const userId = crypto.randomUUID();
     await database.db.insert(users).values({
@@ -7545,6 +7608,55 @@ describe.sequential("finance service", () => {
       grossAnnualIncome: 145000,
       expectedNetPay: null,
     });
+  });
+
+  it("checks a future salary against the displayed effective date and preserves omitted profile facts", async () => {
+    const userId = crypto.randomUUID();
+    await database.db.insert(users).values({
+      id: userId,
+      displayName: "Effective salary",
+      email: `salary-${userId}@example.com`,
+      passwordHash: "hash",
+      planningTimezone: "UTC",
+    });
+    const service = createFinanceService({ db: database.db, now: () => now });
+    const context = { principal: financePrincipal(userId), requestId: "future-salary" };
+    const input = {
+      effectiveDate: "2026-07-01",
+      employer: "Employer",
+      employmentType: "full_time" as const,
+      expectedNetPay: null,
+      grossAnnualIncome: 130000,
+      nextPayday: null,
+      payAccountId: null,
+      payFrequency: null,
+      role: null,
+    };
+    const current = await service.updateProfile({ ...input, expectedUpdatedAt: null }, context);
+    const next = {
+      ...input,
+      effectiveDate: "2026-08-01",
+      grossAnnualIncome: 145000,
+      expectedUpdatedAt: current.updatedAt,
+    };
+    const future = await service.updateProfile(
+      { ...next, housingStatus: "renting", monthlyHousingCost: 1600 },
+      context,
+    );
+    await expect(
+      service.updateProfile({ ...next, grossAnnualIncome: 155000 }, context),
+    ).rejects.toMatchObject({ code: "conflict" });
+    const saved = await service.updateProfile(
+      { ...next, expectedUpdatedAt: future.updatedAt, grossAnnualIncome: 150000 },
+      context,
+    );
+    expect(saved).toMatchObject({
+      grossAnnualIncome: 150000,
+      housingStatus: "renting",
+      monthlyHousingCost: 1600,
+    });
+    expect(await service.getProfile(userId)).toEqual(current);
+    expect(await service.getProfile(userId, "2026-08-10")).toEqual(saved);
   });
 
   it("builds an individual cash-flow profile, conservative paycheck stream, and high-confidence subscription", async () => {

@@ -96,8 +96,12 @@ export async function confirmRule(
   userId: string,
   input: PreviewFinanceRuleInput,
   revision: string | undefined,
+  snapshot?: Awaited<ReturnType<typeof loadRulePreviews>>,
 ) {
-  if (!revision || revision !== (await previewRule(tx, userId, input)).revision)
+  if (
+    !revision ||
+    revision !== (snapshot ? snapshot(input) : await previewRule(tx, userId, input)).revision
+  )
     throw new AppError(
       "conflict",
       "Preview the current merchant rule and its matches before confirming this change.",

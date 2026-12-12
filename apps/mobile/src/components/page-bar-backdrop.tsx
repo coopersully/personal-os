@@ -1,0 +1,38 @@
+import MaskedViewClass, { type MaskedViewProps } from "@react-native-masked-view/masked-view";
+import { BlurView } from "expo-blur";
+import { LinearGradient } from "expo-linear-gradient";
+import type { ComponentType } from "react";
+import { StyleSheet, View } from "react-native";
+import { blurSolidFrom, fadeColors, fadeLocations } from "./page-bar-fade";
+
+// The package still types its class against an older React; the component itself is current.
+const MaskedView = MaskedViewClass as unknown as ComponentType<MaskedViewProps>;
+
+/**
+ * The page itself behind a bottom bar: its color fades out going up, over a blur of
+ * whatever scrolls underneath. No material, border or capsule. Android draws the fade
+ * without a blur, since its blur needs a fixed target view.
+ */
+export function PageBarBackdrop({ color, dark }: { color: string; dark: boolean }) {
+  return (
+    <View pointerEvents="none" style={StyleSheet.absoluteFill}>
+      <MaskedView
+        style={StyleSheet.absoluteFill}
+        maskElement={
+          <LinearGradient
+            colors={["transparent", "black"]}
+            locations={[0, blurSolidFrom]}
+            style={StyleSheet.absoluteFill}
+          />
+        }
+      >
+        <BlurView intensity={24} tint={dark ? "dark" : "light"} style={StyleSheet.absoluteFill} />
+      </MaskedView>
+      <LinearGradient
+        colors={fadeColors(color)}
+        locations={fadeLocations}
+        style={StyleSheet.absoluteFill}
+      />
+    </View>
+  );
+}

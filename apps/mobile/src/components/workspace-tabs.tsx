@@ -1,16 +1,17 @@
 import { Stack } from "expo-router";
+import { Animated, Platform } from "react-native";
+import { regionMotion, useWorkspaceMotion } from "../navigation/workspace-motion";
 import type { WorkspaceWithPages } from "../navigation/workspace-pages";
 
-/** A count on a page's tab, with the words a screen reader says for it. */
-export type WorkspaceTabBadges = Partial<Record<string, { value: string; label: string }>>;
-
-// The persistent shell owns the dock; these stacks supply its real page destinations.
-export function WorkspaceTabs({
-  workspace: _workspace,
-}: {
-  workspace: WorkspaceWithPages;
-  /** Shown by the native tab bar; this fallback has no tab bar of its own. */
-  badges?: WorkspaceTabBadges;
-}) {
-  return <Stack screenOptions={{ headerShown: false, animation: "none" }} />;
+// Move the whole page on iPhone, including virtualized lists that don't use Screen.
+// The dock and header stay outside the animated region.
+export function WorkspaceTabs({ workspace: _workspace }: { workspace: WorkspaceWithPages }) {
+  const motion = useWorkspaceMotion();
+  const stack = <Stack screenOptions={{ headerShown: false, animation: "none" }} />;
+  if (Platform.OS !== "ios" || !motion) return stack;
+  return (
+    <Animated.View style={[{ flex: 1 }, regionMotion(motion.pageProgress, 24, "x")]}>
+      {stack}
+    </Animated.View>
+  );
 }

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import {
   Fragment,
   type PropsWithChildren,
@@ -17,7 +17,6 @@ import { EditorClose } from "./editor-close";
 import { Icon } from "./icons";
 import { RowActions } from "./row-actions.ios";
 import { WorkspacePicker } from "./workspace-picker.ios";
-import { WorkspaceTabs } from "./workspace-tabs.ios";
 
 vi.mock("react", async () => {
   const { createRequire } = await import("node:module");
@@ -34,7 +33,6 @@ const h = vi.hoisted(() => {
     assetsReady: true,
     sources: [] as unknown[][],
     toaster: {} as Record<string, unknown>,
-    tabs: {} as Record<string, unknown>,
     change: vi.fn(),
   };
 });
@@ -186,47 +184,6 @@ vi.mock("@expo/ui/swift-ui", async () => {
           );
         })}
       </select>
-    ),
-  };
-});
-vi.mock("expo-router/native-tabs", () => {
-  const Label = ({ children }: PropsWithChildren) => <span>{children}</span>;
-  const Image = ({ src }: { src: { default: string; selected: string } }) => (
-    <span data-testid="native-tab-icon" data-default={src.default} data-selected={src.selected} />
-  );
-  const Trigger = Object.assign(
-    ({
-      children,
-      accessibilityLabel,
-      disableAutomaticContentInsets,
-    }: PropsWithChildren<{
-      accessibilityLabel: string;
-      disableAutomaticContentInsets?: boolean;
-    }>) => (
-      <div
-        role="tab"
-        tabIndex={0}
-        aria-label={accessibilityLabel}
-        data-automatic-insets={String(!disableAutomaticContentInsets)}
-      >
-        {children}
-      </div>
-    ),
-    {
-      Label,
-      Icon: Image,
-      Badge: ({ children }: PropsWithChildren) => (
-        <span data-testid="native-tab-badge">{children}</span>
-      ),
-    },
-  );
-  return {
-    NativeTabs: Object.assign(
-      (props: PropsWithChildren<Record<string, unknown>>) => {
-        h.tabs = props;
-        return <div role="tablist">{props.children}</div>;
-      },
-      { Trigger },
     ),
   };
 });
@@ -429,40 +386,6 @@ it("preserves native close accessibility and the disabled state", () => {
   expect(press).toHaveBeenCalledOnce();
   rerender(<EditorClose label="Cancel" disabled onPress={press} />);
   expect(screen.getByRole("button", { name: "Cancel" })).toBeDisabled();
-});
-it("uses filled native tab assets with workspace tint and the standard labels", () => {
-  render(<WorkspaceTabs workspace="tasks" />);
-  expect(screen.getAllByRole("tab").map((tab) => tab.getAttribute("aria-label"))).toEqual([
-    "to-do",
-    "projects",
-    "lists",
-    "browse",
-  ]);
-  expect(h.tabs.iconColor).toEqual(expect.objectContaining({ selected: h.tabs.tintColor }));
-  for (const icon of screen.getAllByTestId("native-tab-icon"))
-    expect(icon.getAttribute("data-selected")).toContain("Filled.png");
-});
-it("badges only the named tab and says what the count means", () => {
-  render(
-    <WorkspaceTabs
-      workspace="finances"
-      badges={{ assistant: { value: "3", label: "3 unread messages" } }}
-    />,
-  );
-  expect(screen.getAllByTestId("native-tab-badge")).toHaveLength(1);
-  const tab = screen.getByRole("tab", { name: "assistant, 3 unread messages" });
-  expect(within(tab).getByTestId("native-tab-badge")).toHaveTextContent("3");
-  expect(screen.getByRole("tab", { name: "spending" })).toBeVisible();
-});
-it("leaves every tab page's header spacing to the page, so a list is not inset twice", () => {
-  // Each page pads its list by the fixed search header. The tabs otherwise switch a tab's first
-  // scroll view to UIKit's automatic insets on top of that padding.
-  for (const workspace of ["tasks", "mail", "finances"] as const) {
-    const view = render(<WorkspaceTabs workspace={workspace} />);
-    for (const tab of screen.getAllByRole("tab"))
-      expect(tab).toHaveAttribute("data-automatic-insets", "false");
-    view.unmount();
-  }
 });
 it("passes native glass modifiers for vertical selection and respects Reduce Motion", () => {
   const { rerender } = render(<WorkspacePicker selected="tasks" options={workspaces} />);

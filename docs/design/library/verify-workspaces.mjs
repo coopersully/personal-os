@@ -1,11 +1,19 @@
 // Run after build.mjs to check the offline kits from their normal entry points.
 
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
+import { access, readFile } from "node:fs/promises";
 import { chromium, expect } from "@playwright/test";
 
 const kit = new URL("../design-kit.html", import.meta.url);
 const brand = new URL("../brand-kit.html", import.meta.url);
+// The offline kits also link to source files outside the generated catalog.
+for (const documentUrl of [brand, kit, new URL("preview.html", import.meta.url)]) {
+  const html = await readFile(documentUrl, "utf8");
+  for (const [, path] of html.matchAll(/(?:href|src)="([^"]+)"/g)) {
+    const target = new URL(path, documentUrl);
+    if (target.protocol === "file:") await access(target);
+  }
+}
 const browser = await chromium.launch();
 try {
   const page = await browser.newPage({ viewport: { width: 360, height: 800 } });

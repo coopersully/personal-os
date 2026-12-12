@@ -595,7 +595,7 @@ export function createApiClient(options: ClientOptions) {
       bootstrap: string;
       schedules: AutomationHostSchedule[];
       /** Mail's single interrupt level, which Tasks reuses. Absent for an agent without a grant. */
-      interrupt?: "quiet" | "balanced" | "proactive";
+      interrupt?: "daily" | "when_it_cant_wait" | "as_it_happens";
     }> {
       return request("/v1/task-upkeep/hosts");
     },

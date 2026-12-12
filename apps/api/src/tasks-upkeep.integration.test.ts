@@ -144,7 +144,7 @@ describe.sequential("Tasks upkeep", () => {
 
   it("undoes a skipped or accepted Tasks decision, refuses once the task moved on, and only offers free time", async () => {
     const accounts = qaFixtureAccounts.filter((account) => account.key === "demo-full");
-    await loadQaFixtures(database.db, { accounts });
+    await loadQaFixtures(database.db, { accounts, now: at });
     const owner = accounts[0]?.id;
     if (!owner) throw Error("Missing demo account");
     // A mutable scope set, so the test can withdraw access part-way through.
@@ -503,16 +503,14 @@ describe.sequential("Tasks upkeep", () => {
     expect((await send(`/${ask.id}/answer`, { choice: "decline" })).status).toBe(409);
     expect((await tasks.get(stale.id, owner)).listId).toBe(stale.listId);
 
-    // Tasks reuses Mail's interrupt setting: quiet allows one waiting card.
+    // Tasks reuses Mail's interrupt setting: daily allows one waiting card.
     await database.db
       .insert(managedMailProfiles)
       .values({
         userId: owner,
         profile: {
-          preset: "quiet",
-          flag: "quiet",
-          alerts: "quiet",
-          followUp: "quiet",
+          interrupt: "daily",
+          calibration: [],
           goal: "",
           instructions: "",
           setupComplete: true,
@@ -522,10 +520,8 @@ describe.sequential("Tasks upkeep", () => {
         target: managedMailProfiles.userId,
         set: {
           profile: {
-            preset: "quiet",
-            flag: "quiet",
-            alerts: "quiet",
-            followUp: "quiet",
+            interrupt: "daily",
+            calibration: [],
             goal: "",
             instructions: "",
             setupComplete: true,

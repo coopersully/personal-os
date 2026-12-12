@@ -119,7 +119,7 @@ export function createTasksHostService(db: Database, now: () => Date) {
         .where(eq(managedMailProfiles.userId, principal.userId));
       return {
         bootstrap: tasksHostInstallInstructions,
-        interrupt: mail?.profile.alerts ?? ("balanced" as const),
+        interrupt: mail?.profile.interrupt ?? ("when_it_cant_wait" as const),
         schedules: rows.map(
           ({ schedule, authorized }): AutomationHostSchedule =>
             !authorized && schedule.state === "active"

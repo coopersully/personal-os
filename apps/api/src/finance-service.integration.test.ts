@@ -8010,6 +8010,9 @@ describe.sequential("finance service", () => {
     await expect(service.recoverFinanceCreation(intent, otherAuth)).rejects.toMatchObject({
       code: "forbidden",
     });
+    await expect(
+      service.createAccount({ ...input, idempotencyKey: undefined }, other),
+    ).rejects.toMatchObject({ code: "forbidden" });
     await expect(service.createAccount(input, other)).rejects.toMatchObject({ code: "forbidden" });
     expect(
       await service.recoverFinanceCreation(
@@ -8043,6 +8046,9 @@ describe.sequential("finance service", () => {
       notes: null,
       idempotencyKey: crypto.randomUUID(),
     };
+    await expect(
+      service.createTransaction({ ...transaction, idempotencyKey: undefined }, other),
+    ).rejects.toMatchObject({ code: "forbidden" });
     await expect(service.createTransaction(transaction, other)).rejects.toMatchObject({
       code: "forbidden",
     });

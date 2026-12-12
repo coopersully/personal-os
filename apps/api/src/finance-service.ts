@@ -2375,6 +2375,13 @@ export function createFinanceService({
     }
     return plaid;
   }
+  function checkCreationOwner(
+    input: CreateFinanceAccountInput | CreateFinanceTransactionInput,
+    context: MutationContext,
+  ) {
+    if (input.expectedOwnerId !== undefined && input.expectedOwnerId !== context.principal.userId)
+      throw new AppError("forbidden", "The signed-in account changed. Open Finance again.");
+  }
   // Only direct interactive creates use these receipts. Prepared actions already
   // carry their own approval, transaction and terminal receipt.
   async function createOnce<T extends { id: string }>(
@@ -8967,6 +8974,7 @@ export function createFinanceService({
       });
     },
     async createAccount(input: CreateFinanceAccountInput, context: MutationContext) {
+      checkCreationOwner(input, context);
       const write = async (tx: SourceAdmissionTransaction) => {
         await ensureCategories(context.principal.userId, tx);
         await requireWorkspaceExecution(tx, context.principal, "finances", now());
@@ -9349,6 +9357,7 @@ export function createFinanceService({
       context: MutationContext,
       executor?: FinanceActionWriteExecutor,
     ) {
+      checkCreationOwner(input, context);
       const write = async (tx: FinanceActionWriteExecutor) => {
         await lockReimbursementTopology(tx, context.principal.userId);
         const target = await ownedAccount(context.principal.userId, input.accountId, tx);

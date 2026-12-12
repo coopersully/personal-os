@@ -33,14 +33,14 @@ try {
     },
   };
   const source = {
-    APP_BASE_URL: "https://app.ilo.coopersully.me",
-    API_BASE_URL: "https://api.ilo.coopersully.me",
+    APP_BASE_URL: "https://nohmi.coopersully.me",
+    API_BASE_URL: "https://nohmi-api.coopersully.me",
     APP_ENCRYPTION_KEY: Buffer.alloc(32).toString("base64"),
     MCP_INTERNAL_SECRET: "synthetic-smoke-secret-with-at-least-32-characters",
     GOOGLE_CLIENT_ID: "synthetic",
     GOOGLE_CLIENT_SECRET: "synthetic",
-    GOOGLE_REDIRECT_URI: "https://api.ilo.coopersully.me/v1/connectors/google/callback",
-    X_REDIRECT_URI: "https://api.ilo.coopersully.me/v1/x-bookmarks/callback",
+    GOOGLE_REDIRECT_URI: "https://nohmi-api.coopersully.me/v1/connectors/google/callback",
+    X_REDIRECT_URI: "https://nohmi-api.coopersully.me/v1/x-bookmarks/callback",
     EMAIL_FROM: "smoke@example.invalid",
     RESEND_API_KEY: "synthetic",
     OWNER_EMAILS: "smoke@example.invalid",
@@ -50,7 +50,7 @@ try {
   const sourcePath = join(root, "synthetic-source.json");
   writePrivate(sourcePath, JSON.stringify(source));
   await prepare({ root, config }, sourcePath);
-  const name = `ilo-mac-smoke-${randomUUID()}`;
+  const name = `personal-os-mac-smoke-${randomUUID()}`;
   writePrivate(
     join(root, "compose.json"),
     JSON.stringify({ ...composeModel(config), name }, null, 2),

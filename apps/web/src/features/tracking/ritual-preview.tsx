@@ -3,16 +3,13 @@ import {
   localDateToIso,
   type RitualDefinition,
   type RitualState,
+  ritualDefinitionForDate,
   ritualIsAnswered,
+  ritualPhase,
 } from "@personal-os/domain";
 import { useEffect, useRef, useState } from "react";
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { api } from "../../api.js";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogTitle,
-} from "../../components/ui/dialog.js";
 import { isDesktop } from "../desktop/bridge.js";
 import { showRitualPreview } from "../desktop/ritual-bridge.js";
 import { RitualChecklist } from "./ritual-overlay.js";
@@ -21,7 +18,7 @@ export async function makeRitualPreview(definition: RitualDefinition): Promise<R
   const now = new Date().toISOString();
   const date = localDateToIso(localDateAt(new Date(), definition.timeZone));
   const history = await api.listRitualHistory(undefined, {
-    kind: definition.kind,
+    ritualId: definition.id,
     dateFrom: date,
     dateTo: date,
   });
@@ -31,7 +28,6 @@ export async function makeRitualPreview(definition: RitualDefinition): Promise<R
   return {
     definitions: [definition],
     serverNow: now,
-    snoozeCount: 0,
     syncStatus: "saved",
     preview: true,
     current: {
@@ -42,10 +38,9 @@ export async function makeRitualPreview(definition: RitualDefinition): Promise<R
       timeZone: definition.timeZone,
       dueAt: now,
       expiresAt: new Date(Date.now() + 86400000).toISOString(),
-      definition,
+      definition: ritualDefinitionForDate(definition, date),
       revision: 1,
       status: "pending",
-      snoozedUntil: null,
       settledAt: null,
       responses: today?.responses ?? [],
       actions: [],
@@ -63,7 +58,7 @@ export function RitualPreviewChecklist({
   const ref = useRef(state);
   useEffect(() => {
     const dismiss = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
+      if (event.key === "Escape" && !event.defaultPrevented) {
         event.preventDefault();
         onClose();
       }
@@ -79,6 +74,22 @@ export function RitualPreviewChecklist({
   return (
     <RitualChecklist
       state={state}
+      onPreviewDateChange={(date) => {
+        const current = ref.current.current;
+        if (!current || date === current.scheduledLocalDate) return;
+        const definition = ref.current.definitions.find((item) => item.id === current.ritualId);
+        if (!definition) return;
+        store({
+          ...ref.current,
+          current: {
+            ...current,
+            scheduledLocalDate: date,
+            definition: ritualDefinitionForDate(definition, date),
+            responses: [],
+            revision: current.revision + 1,
+          },
+        });
+      }}
       preview
       saveResponse={async (stepId, input) => {
         const current = ref.current.current!;
@@ -133,8 +144,10 @@ export function RitualPreview({ state, onClose }: { state: RitualState; onClose:
       }}
     >
       <DialogContent
-        className="ritual-browser-preview inset-0 left-0 top-0 h-dvh w-screen max-w-none translate-x-0 translate-y-0 rounded-none sm:max-w-none"
-        data-ritual-kind={state.current?.definition.kind}
+        onOpenAutoFocus={(event) => event.preventDefault()}
+        showCloseButton={false}
+        className="ritual-fullscreen ritual-surface ritual-browser-preview translate-x-0 translate-y-0"
+        data-ritual-kind={state.current ? ritualPhase(state.current.definition) : undefined}
       >
         <DialogTitle className="sr-only">Ritual preview</DialogTitle>
         <DialogDescription className="sr-only">

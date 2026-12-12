@@ -1,8 +1,15 @@
-import type { AccountSetupStep, AccountSetupWorkspace, User } from "@personal-os/domain";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import type { CalendarAccount } from "@personal-os/api-client";
+import type {
+  AccountSetupStep,
+  AccountSetupWorkspace,
+  FinanceAccount,
+  User,
+} from "@personal-os/domain";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { isTauri } from "@tauri-apps/api/core";
 import { type FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import { Navigate, useSearchParams } from "react-router-dom";
+import { toast } from "sonner";
 import { BRAND_NAME } from "@/brand";
 import { CheckboxCardGroup } from "@/components/checkbox-card-group";
 import {
@@ -24,7 +31,6 @@ import {
   ResponsiveDialogHeader,
   ResponsiveDialogTitle,
 } from "@/components/responsive-dialog";
-import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
 import { Field, FieldDescription, FieldGroup, FieldLabel } from "@/components/ui/field";
@@ -41,8 +47,10 @@ import { workspaceIdentities } from "@/components/workspace-identity";
 import { api } from "../../api.js";
 import { FeedbackForm } from "../../components/feedback-form.js";
 import { MutationFeedback } from "../../components/mutation-feedback.js";
+import { classifyMutationError } from "../../lib/feedback.js";
 import { useFeedbackMutation } from "../../lib/use-feedback-mutation.js";
 import { ConnectionAuthorizationOutcome } from "../connections/authorization-outcome.js";
+import { BankAccount } from "../finances/bank-account";
 import { PlaidConnectButton } from "../finances/plaid-connect.js";
 import { ConnectionList } from "./connection-list.js";
 import { ProviderConnectionStep } from "./provider-connection-step.js";
@@ -157,26 +165,47 @@ export function SetupPage({ user }: { user: User }) {
       });
     }
   };
-  const checkVerification = useFeedbackMutation({
-    feedback: { action: "check email verification", safeToRetry: true, form: false },
+  // One toast follows the check from loading to its outcome. "Still waiting" is a confirmed
+  // result rather than a failure of the request, so it owns the toast instead of the shared hook.
+  const checkVerification = useMutation({
     mutationFn: api.getMe,
-    onSuccess: (nextUser) => {
+    onMutate: () => toast.loading("Checking your email…"),
+    onSuccess: (nextUser, _variables, toastId) => {
       if (nextUser.emailVerified) {
+        toast.success("Email verified", { id: toastId });
         progress("google");
       } else {
         queryClient.setQueryData(["me"], nextUser);
+        toast.error("Still waiting for verification", {
+          id: toastId,
+          description: "Open the link in your inbox, then check again.",
+        });
       }
+    },
+    onError: (error, _variables, toastId) => {
+      toast.error(
+        classifyMutationError(error, { action: "check email verification", safeToRetry: true })
+          .message,
+        { ...(toastId === undefined ? {} : { id: toastId }), duration: Number.POSITIVE_INFINITY },
+      );
     },
   });
   const resendVerification = useFeedbackMutation({
-    feedback: { action: "send a confirmation email", safeToRetry: false, form: false },
+    feedback: {
+      action: "send a confirmation email",
+      safeToRetry: false,
+      form: false,
+      pending: "Sending another email…",
+      success: "Email sent",
+      successDescription: `Open the link sent to ${user.email}.`,
+    },
     mutationFn: api.resendEmailVerification,
   });
   const steps = setupSteps(selectedWorkspaces, user.emailVerified);
   const stepIndex = Math.max(0, steps.indexOf(currentStep));
   const exitSetup = () => {
     setCompletionSucceeded(false);
-    setPendingDestination(replaying ? "/settings?section=setup" : "/today");
+    setPendingDestination(replaying ? "/settings?page=profile&subpage=setup" : "/today");
     if (replaying) setCompletionSucceeded(true);
     else save.mutate({ action: "dismiss" });
   };
@@ -184,7 +213,7 @@ export function SetupPage({ user }: { user: User }) {
     setCompletionSucceeded(false);
     setPendingDestination(
       replaying && redirectDestination === "/today"
-        ? "/settings?section=setup"
+        ? "/settings?page=profile&subpage=setup"
         : redirectDestination,
     );
     save.mutate(replaying ? { action: "preferences", selectedWorkspaces } : { action: "complete" });
@@ -251,13 +280,9 @@ export function SetupPage({ user }: { user: User }) {
         ) : null}
         {currentStep === "verify_email" ? (
           <VerifyEmailStep
-            checkFailed={
-              checkVerification.isSuccess && checkVerification.data.emailVerified === false
-            }
             email={user.email}
             resend={() => resendVerification.mutate()}
             resendPending={resendVerification.isPending}
-            resendSucceeded={resendVerification.isSuccess}
           />
         ) : null}
         {currentStep === "google" ? (
@@ -288,7 +313,9 @@ export function SetupPage({ user }: { user: User }) {
         {currentStep === "ready" ? (
           <ReadyStep
             complete={() => completeSetup()}
-            connectAgent={() => completeSetup("/settings?section=agent-connections")}
+            connectAgent={() =>
+              completeSetup("/settings?page=connections&subpage=agent-connections")
+            }
             connectedAccounts={connectors.data?.length ?? 0}
             financeAccounts={finances.data?.accounts.length ?? 0}
             pending={save.isPending}
@@ -296,7 +323,6 @@ export function SetupPage({ user }: { user: User }) {
           />
         ) : null}
         <MutationFeedback feedback={save.feedback} />
-        <MutationFeedback feedback={checkVerification.feedback} />
         <MutationFeedback feedback={resendVerification.feedback} />
       </div>
     </SetupFrame>
@@ -362,17 +388,13 @@ function WorkspacesStep({
 }
 
 function VerifyEmailStep({
-  checkFailed,
   email,
   resend,
   resendPending,
-  resendSucceeded,
 }: {
-  checkFailed: boolean;
   email: string;
   resend: () => void;
   resendPending: boolean;
-  resendSucceeded: boolean;
 }) {
   return (
     <div className="setup-step">
@@ -395,16 +417,8 @@ function VerifyEmailStep({
           <Button disabled={resendPending} onClick={resend} variant="outline">
             {resendPending ? "Sending" : "Send another email"}
           </Button>
-          {resendSucceeded ? <span className="setup-note">Email sent.</span> : null}
         </CardFooter>
       </Card>
-      {checkFailed ? (
-        <Alert>
-          <ShieldCheckIcon />
-          <AlertTitle>Still waiting for verification</AlertTitle>
-          <AlertDescription>Open the link in your inbox, then check again.</AlertDescription>
-        </Alert>
-      ) : null}
     </div>
   );
 }
@@ -416,13 +430,7 @@ function GoogleStep({
   registerContinue,
   selectedWorkspaces,
 }: {
-  accounts: Array<{
-    calendarEnabled: boolean;
-    email: string | null;
-    id: string;
-    label: string;
-    mailEnabled: boolean;
-  }>;
+  accounts: CalendarAccount[];
   continueSetup: () => void;
   onConnected: () => void;
   registerContinue: (handler: () => void) => void;
@@ -471,6 +479,7 @@ function GoogleStep({
         <ConnectionList
           addLabel={accounts.length ? "Add another Google account" : "Add a Google account"}
           connections={accounts.map((account) => ({
+            account,
             description:
               [account.calendarEnabled ? "Calendar" : null, account.mailEnabled ? "Mail" : null]
                 .filter(Boolean)
@@ -528,13 +537,7 @@ function ICloudStep({
   registerContinue,
   selectedWorkspaces,
 }: {
-  accounts: Array<{
-    calendarEnabled: boolean;
-    email: string | null;
-    id: string;
-    label: string;
-    mailEnabled: boolean;
-  }>;
+  accounts: CalendarAccount[];
   continueSetup: () => void;
   registerContinue: (handler: () => void) => void;
   selectedWorkspaces: AccountSetupWorkspace[];
@@ -579,6 +582,7 @@ function ICloudStep({
         <ConnectionList
           addLabel={accounts.length ? "Add another Apple account" : "Add an Apple account"}
           connections={accounts.map((account) => ({
+            account,
             description:
               [account.calendarEnabled ? "Calendar" : null, account.mailEnabled ? "Mail" : null]
                 .filter(Boolean)
@@ -678,7 +682,7 @@ function FinancesStep({
   registerContinue,
   refresh,
 }: {
-  accounts: Array<{ id: string; institution: string; name: string }>;
+  accounts: FinanceAccount[];
   continueSetup: () => void;
   registerContinue: (handler: () => void) => void;
   refresh: () => Promise<unknown>;
@@ -706,6 +710,7 @@ function FinancesStep({
         <ConnectionList
           addLabel={accounts.length ? "Add another institution" : "Add a financial institution"}
           connections={accounts.map((account) => ({
+            identity: <BankAccount account={account} />,
             description: account.institution,
             id: account.id,
             label: account.name,
@@ -714,7 +719,6 @@ function FinancesStep({
           mark="plaid"
           onAdd={() => setAddOpen(true)}
         />
-        <p className="setup-note">Manual accounts and imports remain available in Finances.</p>
         <ResponsiveDialog onOpenChange={setAddOpen} open={addOpen}>
           <ResponsiveDialogContent>
             <ResponsiveDialogHeader>
@@ -797,7 +801,7 @@ function ReadyStep({
       </ItemGroup>
       <div className="setup-ready-actions">
         <Button className="w-full" disabled={pending} onClick={complete} size="lg">
-          Today at a Glance
+          open today
         </Button>
         <Button
           className="w-full"
@@ -806,7 +810,7 @@ function ReadyStep({
           size="lg"
           variant="secondary"
         >
-          Connect an Agent
+          connect an agent
         </Button>
       </div>
     </div>

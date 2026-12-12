@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
-import { resolve } from "node:path";
 import { getTableName } from "drizzle-orm";
 import { getTableConfig, PgDialect, type PgTable } from "drizzle-orm/pg-core";
+import { historicalMigrations } from "./historical-migrations.fixture.js";
 import * as databaseSchema from "./schema.js";
 import {
   calendarAccounts,
@@ -26,6 +26,7 @@ import {
   financeProviderItems,
   financeReimbursementMatches,
   financeReimbursements,
+  financeReviewCases,
   financeTransactionAllocations,
   financeTransactions,
   mailCalendarCommitmentIntakes,
@@ -113,7 +114,7 @@ describe("database schema contracts", () => {
     expect(providerSubmittedSql).toContain("\"direction\" = 'outbound'");
     expect(providerSubmittedSql).toContain('"provider_message_sid" IS NOT NULL');
     const migration = await readFile(
-      resolve(process.cwd(), "packages/database/migrations/0090_texting_inbound_work_binding.sql"),
+      historicalMigrations("0090_texting_inbound_work_binding.sql"),
       "utf8",
     );
     for (const name of [
@@ -132,10 +133,7 @@ describe("database schema contracts", () => {
       /REFERENCES (?:text_messages|text_inbound_claims)\([^;]+?ON DELETE CASCADE/iu,
     );
     const providerEvidenceMigration = await readFile(
-      resolve(
-        process.cwd(),
-        "packages/database/migrations/0091_texting_provider_submission_evidence.sql",
-      ),
+      historicalMigrations("0091_texting_provider_submission_evidence.sql"),
       "utf8",
     );
     expect(providerEvidenceMigration).toContain("ADD COLUMN provider_submitted_at timestamptz");
@@ -152,7 +150,7 @@ describe("database schema contracts", () => {
     );
 
     const migrationSql = await readFile(
-      resolve(process.cwd(), "packages/database/migrations/0083_global_execution_policy.sql"),
+      historicalMigrations("0083_global_execution_policy.sql"),
       "utf8",
     );
     expect(migrationSql).toContain('CREATE TABLE "execution_policy_settings"');
@@ -194,7 +192,7 @@ describe("database schema contracts", () => {
     );
 
     const migrationSql = await readFile(
-      resolve(process.cwd(), "packages/database/migrations/0073_mail_workspace_stewardship.sql"),
+      historicalMigrations("0073_mail_workspace_stewardship.sql"),
       "utf8",
     );
     for (const table of [
@@ -226,7 +224,7 @@ describe("database schema contracts", () => {
       "texting_consent_provider_event_idx",
     );
     const migrationSql = await readFile(
-      resolve(process.cwd(), "packages/database/migrations/0073_texting_review_hardening.sql"),
+      historicalMigrations("0073_texting_review_hardening.sql"),
       "utf8",
     );
     expect(migrationSql).toContain("DROP NOT NULL");
@@ -247,7 +245,7 @@ describe("database schema contracts", () => {
       "bucket_id",
     );
     const migrationSql = await readFile(
-      resolve(process.cwd(), "packages/database/migrations/0074_finance_budget_buckets.sql"),
+      historicalMigrations("0074_finance_budget_buckets.sql"),
       "utf8",
     );
     expect(migrationSql).toContain('ALTER TABLE "finance_budgets" ADD COLUMN "bucket_id"');
@@ -277,10 +275,7 @@ describe("database schema contracts", () => {
     );
     expect(reviews.columns.map((column) => column.name)).not.toContain("updated_at");
     const migrationSql = await readFile(
-      resolve(
-        process.cwd(),
-        "packages/database/migrations/0070_calendar_stewardship_foundations.sql",
-      ),
+      historicalMigrations("0070_calendar_stewardship_foundations.sql"),
       "utf8",
     );
     expect(migrationSql).toContain('CREATE TABLE "calendar_findings"');
@@ -332,10 +327,7 @@ describe("database schema contracts", () => {
       ]),
     );
     const migrationSql = await readFile(
-      resolve(
-        process.cwd(),
-        "packages/database/migrations/0063_finance_maintenance_candidates.sql",
-      ),
+      historicalMigrations("0063_finance_maintenance_candidates.sql"),
       "utf8",
     );
     expect(migrationSql).toContain('CREATE TABLE "finance_maintenance_candidates"');
@@ -384,10 +376,7 @@ describe("database schema contracts", () => {
     );
 
     const migrationSql = await readFile(
-      resolve(
-        process.cwd(),
-        "packages/database/migrations/0061_finance_transaction_allocations.sql",
-      ),
+      historicalMigrations("0061_finance_transaction_allocations.sql"),
       "utf8",
     );
     expect(migrationSql).toContain('CREATE TABLE "finance_transaction_allocations"');
@@ -425,10 +414,7 @@ describe("database schema contracts", () => {
       ]),
     );
     const journal = JSON.parse(
-      await readFile(
-        resolve(process.cwd(), "packages/database/migrations/meta/_journal.json"),
-        "utf8",
-      ),
+      await readFile(historicalMigrations("meta/_journal.json"), "utf8"),
     ) as { entries: Array<{ tag: string; when: number }> };
     const journalTags = journal.entries.map((entry) => entry.tag);
     const budgetBucketIndex = journalTags.indexOf("0074_finance_budget_buckets");
@@ -486,7 +472,206 @@ describe("database schema contracts", () => {
       "0091_texting_provider_submission_evidence",
       "0092_finance_sms_answer_provenance",
       "0093_ritual_tracking",
+      "0094_workspace_preferences",
+      "0095_calendar_follow_preferences",
+      "0096_task_container_pins",
+      "0097_task_display_preferences",
+      "0098_mail_layout_preferences",
+      "0099_mail_conversation_layout",
+      "0100_finance_transaction_preferences",
+      "0101_calendar_creation_preferences",
+      "0102_task_capture_preferences",
+      "0103_finance_display_account_preferences",
+      "0104_finance_review_history_index",
+      "0105_finance_review_history_archive",
+      "0109_finance_review_history_archive_upgrade",
+      "0106_finance_review_action_authority",
+      "0107_finance_host_continuation",
+      "0108_finance_sms_completion",
+      "0110_workspace_agent_approval_provenance",
+      "0111_finance_hosted_link_state",
+      "0112_connector_capability_health",
+      "0113_finance_host_prompt_issues",
+      "0114_finance_budget_baseline_qualifications",
+      "0115_finance_conversation_core",
+      "0116_finance_onboarding_receipts",
+      "0117_finance_planning_evidence",
+      "0118_finance_preferences_legacy_access",
+      "0119_finance_recurring_occurrences",
+      "0120_finance_legacy_access_erasure_guard",
+      "0121_oauth_access_token_rotations",
+      "0122_finance_reimbursement_relationship_generation",
+      "0123_finance_maintenance_execution_binding",
+      "0124_finance_transaction_coverage",
+      "0125_finance_bypass_confirmation_provenance",
+      "0126_finance_spending_list_default",
+      "0127_finance_spending_week_default",
+      "0128_shared_agent_accounts",
+      "0129_finance_review_batches",
+      "0130_finance_provider_account_identity",
+      "0131_finance_institution_branding",
+      "0132_texting_agent",
+      "0133_texting_workspace_messages",
+      "0134_texting_host_binding",
+      "0135_texting_input_snapshot",
+      "0136_finance_conversation_turns",
+      "0137_native_push",
+      "0138_finance_host_instruction_receipts",
+      "0139_finance_budget_start",
+      "0140_finance_evidence_refresh",
+      "0141_finance_opening_statements",
+      "0142_finance_batch_corrections",
+      "0143_finance_budget_start_impact",
+      "0144_finance_batch_approvals",
+      "0145_finance_decision_declines",
+      "0146_persistent_memory",
+      "0147_memory_trash_version",
+      "0148_today_dashboard",
+      "0149_weekly_reviews",
+      "0150_workspace_decisions",
+      "0151_specialist_requests",
+      "0152_schedule_proposals",
+      "0153_today_morning_hour",
+      "0154_today_weekly_preference",
+      "0155_today_dashboard_notices",
+      "0156_phone_free_conversations",
+      "0157_mail_rule_default_naming",
+      "0158_gmail_subscription_identity_v2",
+      "0159_managed_mail",
+      "0160_managed_mail_notices",
+      "0161_mail_message_html",
+      "0162_mail_agent_context",
+      "0163_managed_mail_status",
+      "0164_mail_list_agent_management",
+      "0165_mail_preferences_and_push",
+      "0166_workspace_chat",
+      "0167_mail_decision_text_consent",
     ]);
+  });
+
+  it("keeps issued Finance prompts immutable by identity and attached to the schedule owner", async () => {
+    const prompts = getTableConfig(requiredTable("automationHostPromptIssues"));
+    expect(prompts.columns.map((column) => column.name)).toEqual([
+      "user_id",
+      "schedule_id",
+      "template_version",
+      "schedule_version_at_issue",
+      "text",
+      "issued_at",
+    ]);
+    expect(prompts.columns.every((column) => column.notNull)).toBe(true);
+    expect(prompts.primaryKeys).toHaveLength(1);
+    expect(prompts.primaryKeys[0]?.columns.map((column) => column.name)).toEqual([
+      "user_id",
+      "schedule_id",
+      "template_version",
+    ]);
+    expect(prompts.primaryKeys[0]?.getName()).toBe("automation_host_prompt_issues_pkey");
+    expect(
+      prompts.foreignKeys.map((key) => ({
+        name: key.getName(),
+        table: getTableName(key.reference().foreignTable),
+        columns: key.reference().columns.map((column) => column.name),
+        foreignColumns: key.reference().foreignColumns.map((column) => column.name),
+        onDelete: key.onDelete,
+      })),
+    ).toEqual([
+      {
+        name: "automation_host_prompt_issues_owner_fk",
+        table: "automation_host_schedules",
+        columns: ["user_id", "schedule_id"],
+        foreignColumns: ["user_id", "id"],
+        onDelete: "cascade",
+      },
+    ]);
+    const dialect = new PgDialect();
+    const checks = new Map(
+      prompts.checks.map((check) => [check.name, dialect.sqlToQuery(check.value).sql]),
+    );
+    expect(checks.get("automation_host_prompt_issues_template_version_check")).toContain(
+      '"template_version" > 0',
+    );
+    expect(checks.get("automation_host_prompt_issues_schedule_version_check")).toContain(
+      '"schedule_version_at_issue" > 0',
+    );
+    expect(checks.get("automation_host_prompt_issues_text_check")).toContain(
+      'length("automation_host_prompt_issues"."text") > 0',
+    );
+    const migrationSql = await readFile(
+      historicalMigrations("0113_finance_host_prompt_issues.sql"),
+      "utf8",
+    );
+    expect(migrationSql).toContain("PRIMARY KEY(user_id, schedule_id, template_version)");
+    expect(migrationSql).toContain(
+      "CONSTRAINT automation_host_prompt_issues_owner_fk FOREIGN KEY(user_id,schedule_id)",
+    );
+    expect(migrationSql).toContain(
+      "REFERENCES automation_host_schedules(user_id,id) ON DELETE CASCADE",
+    );
+    for (const name of checks.keys()) expect(migrationSql).toContain(name);
+    expect(migrationSql).not.toMatch(/\b(?:INSERT|UPDATE|ALTER)\b/i);
+    const journal = JSON.parse(
+      await readFile(historicalMigrations("meta/_journal.json"), "utf8"),
+    ) as { entries: Array<{ tag: string; when: number }> };
+    const position = journal.entries.findIndex(
+      (entry) => entry.tag === "0113_finance_host_prompt_issues",
+    );
+    expect(position).toBeGreaterThan(0);
+    expect(
+      journal.entries.filter((entry) => entry.tag === "0113_finance_host_prompt_issues"),
+    ).toHaveLength(1);
+    expect(journal.entries[position]?.when).toBeGreaterThan(
+      journal.entries[position - 1]?.when ?? 0,
+    );
+  });
+
+  it("keeps SMS completion evidence bound to its signed claim, context and acknowledgement", async () => {
+    const completion = getTableConfig(requiredTable("financeSmsCompletions"));
+    expect(completion.foreignKeys.map((key) => key.getName())).toEqual(
+      expect.arrayContaining([
+        "finance_sms_completions_claim_fk",
+        "finance_sms_completions_context_fk",
+        "finance_sms_completions_ack_fk",
+      ]),
+    );
+    const claim = completion.foreignKeys.find(
+      (key) => key.getName() === "finance_sms_completions_claim_fk",
+    );
+    expect(claim?.reference().columns.map((column) => column.name)).toEqual([
+      "user_id",
+      "claim_id",
+      "connection_id",
+    ]);
+    expect(claim?.onDelete).toBe("cascade");
+    expect(completion.checks.map((check) => check.name)).toEqual(
+      expect.arrayContaining([
+        "finance_sms_completions_disposition_check",
+        "finance_sms_completions_context_check",
+      ]),
+    );
+    const migration = await readFile(
+      historicalMigrations("0108_finance_sms_completion.sql"),
+      "utf8",
+    );
+    expect(migration).toContain("Finance SMS completion evidence is immutable");
+    expect(migration).toContain("Finance SMS completion evidence remains until owner deletion");
+  });
+
+  it("keeps Finance review history ordering aligned with migration 0104", async () => {
+    const reviews = getTableConfig(financeReviewCases);
+    const historyIndex = reviews.indexes.find(
+      (index) => index.config.name === "finance_review_cases_user_first_seen_id_idx",
+    );
+    expect(
+      historyIndex?.config.columns.map((column) => (column as { name?: string }).name),
+    ).toEqual(["user_id", "first_seen_at", "id"]);
+    const migrationSql = await readFile(
+      historicalMigrations("0104_finance_review_history_index.sql"),
+      "utf8",
+    );
+    expect(migrationSql).toContain(
+      'CREATE INDEX "finance_review_cases_user_first_seen_id_idx" ON "finance_review_cases" USING btree ("user_id", "first_seen_at" DESC, "id" DESC);',
+    );
   });
 
   it("keeps reimbursement ownership, many-to-many credit matching, and migration 0062 aligned", async () => {
@@ -512,7 +697,7 @@ describe("database schema contracts", () => {
       ]),
     );
     const migrationSql = await readFile(
-      resolve(process.cwd(), "packages/database/migrations/0062_finance_reimbursements.sql"),
+      historicalMigrations("0062_finance_reimbursements.sql"),
       "utf8",
     );
     expect(migrationSql).toContain('CREATE TABLE "finance_reimbursements"');
@@ -602,7 +787,7 @@ describe("database schema contracts", () => {
     );
 
     const migrationSql = await readFile(
-      resolve(process.cwd(), "packages/database/migrations/0060_finance_agent_action_reviews.sql"),
+      historicalMigrations("0060_finance_agent_action_reviews.sql"),
       "utf8",
     );
     expect(migrationSql).toContain('CREATE TABLE "finance_agent_action_reviews"');
@@ -628,7 +813,7 @@ describe("database schema contracts", () => {
     expect(settings.columns.find((column) => column.name === "user_id")?.primary).toBe(true);
 
     const migrationSql = await readFile(
-      resolve(process.cwd(), "packages/database/migrations/0059_finance_automation_settings.sql"),
+      historicalMigrations("0059_finance_automation_settings.sql"),
       "utf8",
     );
     expect(migrationSql).toContain('CREATE TABLE "finance_automation_settings"');
@@ -678,7 +863,7 @@ describe("database schema contracts", () => {
     );
 
     const taskListIconMigration = await readFile(
-      resolve(process.cwd(), "packages/database/migrations/0076_task_list_icons.sql"),
+      historicalMigrations("0076_task_list_icons.sql"),
       "utf8",
     );
     expect(taskListIconMigration).toContain("ADD COLUMN \"icon\" text DEFAULT 'list' NOT NULL");
@@ -842,7 +1027,7 @@ describe("database schema contracts", () => {
     );
 
     const migrationSql = await readFile(
-      resolve(process.cwd(), "packages/database/migrations/0056_workspace_maintenance_runs.sql"),
+      historicalMigrations("0056_workspace_maintenance_runs.sql"),
       "utf8",
     );
     expect(migrationSql).toContain('CREATE TABLE "workspace_maintenance_runs"');
@@ -886,7 +1071,7 @@ describe("database schema contracts", () => {
     );
 
     const migrationSql = await readFile(
-      resolve(process.cwd(), "packages/database/migrations/0055_finance_sync_health.sql"),
+      historicalMigrations("0055_finance_sync_health.sql"),
       "utf8",
     );
     expect(migrationSql).toContain("ADD COLUMN \"sync_state\" text DEFAULT 'stale' NOT NULL");
@@ -918,13 +1103,13 @@ describe("database schema contracts", () => {
       ]),
     );
     const migrationSql = await readFile(
-      resolve(process.cwd(), "packages/database/migrations/0072_finance_account_semantics.sql"),
+      historicalMigrations("0072_finance_account_semantics.sql"),
       "utf8",
     );
     expect(migrationSql).toContain("ADD COLUMN \"ownership_type\" text DEFAULT 'unknown' NOT NULL");
     expect(migrationSql).not.toMatch(/^\s*(?:INSERT|UPDATE|DELETE)\b/mu);
     const ownershipConstraintSql = await readFile(
-      resolve(process.cwd(), "packages/database/migrations/0075_finance_ownership_constraint.sql"),
+      historicalMigrations("0075_finance_ownership_constraint.sql"),
       "utf8",
     );
     expect(ownershipConstraintSql).toContain('"ownership_share_bps" IS NOT NULL');
@@ -993,7 +1178,7 @@ describe("database schema contracts", () => {
     );
 
     const migrationSql = await readFile(
-      resolve(process.cwd(), "packages/database/migrations/0058_finance_provider_items.sql"),
+      historicalMigrations("0058_finance_provider_items.sql"),
       "utf8",
     );
     expect(migrationSql).toContain('CREATE TABLE "finance_provider_items"');
@@ -1031,7 +1216,7 @@ describe("database schema contracts", () => {
     );
 
     const migrationSql = await readFile(
-      resolve(process.cwd(), "packages/database/migrations/0057_finance_currency_evidence.sql"),
+      historicalMigrations("0057_finance_currency_evidence.sql"),
       "utf8",
     );
     expect(migrationSql).toContain('ADD COLUMN "currency_code" text');
@@ -1064,7 +1249,7 @@ describe("database schema contracts", () => {
     );
     expect(calendarAccounts.mailSyncToken.name).toBe("mail_sync_token");
     const migrationSql = await readFile(
-      resolve(process.cwd(), "packages/database/migrations/0052_connector_notifications.sql"),
+      historicalMigrations("0052_connector_notifications.sql"),
       "utf8",
     );
     expect(migrationSql).toContain("NULLS NOT DISTINCT");
@@ -1079,7 +1264,7 @@ describe("database schema contracts", () => {
     if (!check) throw new Error("Approval snapshot check is missing from the canonical schema.");
     const schemaSql = new PgDialect().sqlToQuery(check.value).sql;
     const migrationSql = await readFile(
-      resolve(process.cwd(), "packages/database/migrations/0041_domain_profile_approvals.sql"),
+      historicalMigrations("0041_domain_profile_approvals.sql"),
       "utf8",
     );
 
@@ -1091,11 +1276,11 @@ describe("database schema contracts", () => {
 
   it("keeps the Finance setup checkpoint in its own schema expansion", async () => {
     const approvalMigration = await readFile(
-      resolve(process.cwd(), "packages/database/migrations/0041_domain_profile_approvals.sql"),
+      historicalMigrations("0041_domain_profile_approvals.sql"),
       "utf8",
     );
     const checkpointMigration = await readFile(
-      resolve(process.cwd(), "packages/database/migrations/0043_finance_setup_backfill_state.sql"),
+      historicalMigrations("0043_finance_setup_backfill_state.sql"),
       "utf8",
     );
 
@@ -1103,6 +1288,32 @@ describe("database schema contracts", () => {
     expect(checkpointMigration).toContain('CREATE TABLE "finance_setup_backfill_state"');
     expect(checkpointMigration).toContain('"categories_complete" boolean DEFAULT false NOT NULL');
     expect(checkpointMigration).toContain('"profiles_complete" boolean DEFAULT false NOT NULL');
+  });
+
+  it("indexes memory sources by record and links by related record in the schema and 0147", async () => {
+    const indexColumns = (table: PgTable, name: string) =>
+      getTableConfig(table)
+        .indexes.find((index) => index.config.name === name)
+        ?.config.columns.map((column) => ("name" in column ? column.name : undefined));
+    expect(
+      indexColumns(requiredTable("knowledgeSources"), "knowledge_sources_owner_record_idx"),
+    ).toEqual(["user_id", "record_id"]);
+    expect(
+      indexColumns(
+        requiredTable("knowledgeRelationships"),
+        "knowledge_relationships_owner_related_idx",
+      ),
+    ).toEqual(["user_id", "related_record_id"]);
+    const migrationSql = await readFile(
+      historicalMigrations("0147_memory_trash_version.sql"),
+      "utf8",
+    );
+    expect(migrationSql).toContain(
+      "CREATE INDEX knowledge_sources_owner_record_idx ON knowledge_sources (user_id, record_id);",
+    );
+    expect(migrationSql).toContain(
+      "CREATE INDEX knowledge_relationships_owner_related_idx ON knowledge_relationships (user_id, related_record_id);",
+    );
   });
 
   it("keeps durable Mail work claims and migration indexes aligned", async () => {
@@ -1124,7 +1335,7 @@ describe("database schema contracts", () => {
     const fingerprintSql = new PgDialect().sqlToQuery(fingerprintCheck.value).sql;
     const providerEffectSql = new PgDialect().sqlToQuery(providerEffectCheck.value).sql;
     const migrationSql = await readFile(
-      resolve(process.cwd(), "packages/database/migrations/0044_durable_mail_rule_work.sql"),
+      historicalMigrations("0044_durable_mail_rule_work.sql"),
       "utf8",
     );
     expect(schemaSql).toContain(`"mail_rule_work_items"."status" = 'claimed'`);
@@ -1162,18 +1373,15 @@ describe("database schema contracts", () => {
     const accountAddressSql = new PgDialect().sqlToQuery(accountAddressCheck.value).sql;
     const authorityStatusSql = new PgDialect().sqlToQuery(authorityStatusCheck.value).sql;
     const migrationSql = await readFile(
-      resolve(
-        process.cwd(),
-        "packages/database/migrations/0045_mail_calendar_commitment_intake.sql",
-      ),
+      historicalMigrations("0045_mail_calendar_commitment_intake.sql"),
       "utf8",
     );
     const renameMigrationSql = await readFile(
-      resolve(process.cwd(), "packages/database/migrations/0046_mail_calendar_account_hint.sql"),
+      historicalMigrations("0046_mail_calendar_account_hint.sql"),
       "utf8",
     );
     const uidValidityMigrationSql = await readFile(
-      resolve(process.cwd(), "packages/database/migrations/0047_icloud_uidvalidity_identity.sql"),
+      historicalMigrations("0047_icloud_uidvalidity_identity.sql"),
       "utf8",
     );
     expect(schemaSql).toContain(`"idempotency_key" ~ '^[0-9a-f]{64}$'`);
@@ -1227,7 +1435,7 @@ describe("database schema contracts", () => {
     const generationSql = new PgDialect().sqlToQuery(generationCheck.value).sql;
     const claimSql = new PgDialect().sqlToQuery(claimCheck.value).sql;
     const migrationSql = await readFile(
-      resolve(process.cwd(), "packages/database/migrations/0048_connector_sync_generation.sql"),
+      historicalMigrations("0048_connector_sync_generation.sql"),
       "utf8",
     );
 
@@ -1262,7 +1470,7 @@ describe("database schema contracts", () => {
     );
 
     const migrationSql = await readFile(
-      resolve(process.cwd(), "packages/database/migrations/0050_connector_sync_health.sql"),
+      historicalMigrations("0050_connector_sync_health.sql"),
       "utf8",
     );
     expect(migrationSql).toContain('ADD COLUMN "sync_error_code" text');
@@ -1271,8 +1479,8 @@ describe("database schema contracts", () => {
     expect(migrationSql).toContain('ADD COLUMN "sync_failure_count" integer DEFAULT 0 NOT NULL');
     expect(migrationSql).toContain('ADD COLUMN "last_sync_attempt_at" timestamptz');
     expect(migrationSql).toContain('ADD COLUMN "next_sync_at" timestamptz');
-    expect(migrationSql).toContain(
-      "This connection was interrupted. ilo will retry automatically.",
+    expect(migrationSql).toMatch(
+      /SET "sync_error" = 'This connection was interrupted\. [a-z]+ will retry automatically\.'/u,
     );
     expect(migrationSql).toContain("'legacy_sync_failure'");
     expect(migrationSql).toContain("'automatic'");
@@ -1307,10 +1515,7 @@ describe("database schema contracts", () => {
     );
 
     const migrationSql = await readFile(
-      resolve(
-        process.cwd(),
-        "packages/database/migrations/0051_connector_authorization_attempts.sql",
-      ),
+      historicalMigrations("0051_connector_authorization_attempts.sql"),
       "utf8",
     );
     expect(migrationSql).toContain("ADD COLUMN \"status\" text DEFAULT 'pending' NOT NULL");
@@ -1319,7 +1524,7 @@ describe("database schema contracts", () => {
     expect(migrationSql).toContain('CREATE INDEX "oauth_states_status_expiry_idx"');
     expect(migrationSql).toContain('CREATE INDEX "oauth_states_user_created_idx"');
     const expiryIndexMigration = await readFile(
-      resolve(process.cwd(), "packages/database/migrations/0053_oauth_states_expiry_index.sql"),
+      historicalMigrations("0053_oauth_states_expiry_index.sql"),
       "utf8",
     );
     expect(expiryIndexMigration).toContain('CREATE INDEX "oauth_states_expiry_idx"');

@@ -99,6 +99,7 @@ pub async fn send(app: &tauri::AppHandle, request: ApiRequest) -> Result<ApiResp
         crate::native::call(app, json!({"op":"clear"})).await?;
         crate::ritual::hide(app).await;
         *state.account_id.lock().await = None;
+        crate::menu_bar::forget(app);
         *state.pending_action.lock().await = None;
         *state.deferred_action.lock().await = None;
         state.invalidate();
@@ -149,6 +150,7 @@ pub async fn send(app: &tauri::AppHandle, request: ApiRequest) -> Result<ApiResp
         crate::native::call(app, json!({"op":"clear"})).await?;
         crate::ritual::hide(app).await;
         *state.account_id.lock().await = None;
+        crate::menu_bar::forget(app);
         *state.pending_action.lock().await = None;
         *state.deferred_action.lock().await = None;
         state.invalidate();
@@ -232,6 +234,7 @@ async fn activate_account(
     {
         crate::native::call(app, json!({"op":"clear"})).await?;
         crate::ritual::hide(app).await;
+        crate::menu_bar::forget(app);
     }
     crate::native::call(app, json!({"op":"configure","settings":next})).await?;
     if cfg!(target_os = "macos") {

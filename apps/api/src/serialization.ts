@@ -104,9 +104,12 @@ export function serializeTask(row: ReminderRow): Task {
     throw new Error("Cannot serialize a Task without canonical lifecycle, List, and revision.");
   }
   return {
+    assigneeUserId: row.assigneeUserId,
     cancelledAt: row.taskCancelledAt?.toISOString() ?? null,
     completedAt: row.completedAt?.toISOString() ?? null,
+    completedByUserId: row.completedByUserId,
     createdAt: row.createdAt.toISOString(),
+    createdByUserId: row.createdByUserId,
     deletedAt: row.deletedAt?.toISOString() ?? null,
     dueAt: row.dueAt?.toISOString() ?? null,
     estimateMinutes: row.estimateMinutes,
@@ -277,6 +280,7 @@ export function serializeMailThread(
   return {
     accountId: row.accountId,
     bodyText: row.bodyText,
+    ...(row.agentDiscussedAt && { agentDiscussedAt: row.agentDiscussedAt.toISOString() }),
     from: row.from,
     id: row.id,
     mailboxIds: row.remoteMailboxIds.flatMap((remoteId) => {

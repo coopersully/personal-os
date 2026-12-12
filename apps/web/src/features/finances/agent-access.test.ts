@@ -94,14 +94,16 @@ describe("Finance agent access", () => {
   });
 
   it("keeps unsupported capability distinct from executable rules", () => {
-    expect(financeAgentAccessCapability("unsupported", "ilo://finances")).toMatchObject({
+    expect(financeAgentAccessCapability("unsupported", "nohmi://finances")).toMatchObject({
       unavailable: ["Agent access is unavailable in this deployment."],
     });
-    expect(financeAgentAccessCapability("executable_rules", "ilo://finances")).toMatchObject({
+    expect(financeAgentAccessCapability("executable_rules", "nohmi://finances")).toMatchObject({
       title: "Finance guidance, review, and rules",
     });
-    expect(financeAgentAccessCapability("profile_and_attention", "ilo://finances")).toMatchObject({
-      title: "Finance guidance and signed-in review",
-    });
+    expect(financeAgentAccessCapability("profile_and_attention", "nohmi://finances")).toMatchObject(
+      {
+        title: "Finance guidance and signed-in review",
+      },
+    );
   });
 });

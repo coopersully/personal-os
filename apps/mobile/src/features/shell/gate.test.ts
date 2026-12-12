@@ -1,0 +1,90 @@
+import type { User } from "@personal-os/domain";
+import { describe, expect, it } from "vitest";
+import type { SessionState } from "../auth/session";
+import { authToken, shellGate } from "./gate";
+
+const user = (status: User["setup"]["status"] = "complete") =>
+  ({ id: "owner", theme: "light", setup: { status } }) as User;
+const signedIn = (status?: User["setup"]["status"]): SessionState => ({
+  status: "signedIn",
+  user: user(status),
+});
+const signedOut: SessionState = { status: "signedOut", user: null };
+const at = (location: string) => {
+  const url = new URL(location, "https://nohmi.invalid");
+  return { pathname: url.pathname, search: url.search, hash: url.hash };
+};
+
+describe("authToken", () => {
+  it("reads a verification link before a reset link and ignores empty values", () => {
+    expect(authToken("?verifyEmail=a&resetPassword=b")).toEqual({
+      screen: "verify-email",
+      token: "a",
+    });
+    expect(authToken("?resetPassword=b")).toEqual({ screen: "reset-password", token: "b" });
+    expect(authToken("?verifyEmail=")).toBeUndefined();
+  });
+});
+
+describe("shellGate", () => {
+  it("opens a verification or reset link whatever the session", () => {
+    for (const state of [signedOut, signedIn(), { status: "checking", user: null } as const])
+      expect(shellGate(state, at("/?resetPassword=secret"))).toEqual({
+        kind: "token",
+        screen: "reset-password",
+        token: "secret",
+      });
+  });
+  it("waits while checking and offers recovery while the account is unreachable", () => {
+    expect(shellGate({ status: "checking", user: null }, at("/tasks"))).toEqual({
+      kind: "checking",
+    });
+    expect(shellGate({ status: "unavailable", user: null }, at("/tasks"))).toEqual({
+      kind: "unavailable",
+    });
+  });
+  it("opens public web pages without waiting for the session", () => {
+    for (const state of [signedOut, { status: "checking", user: null } as const])
+      for (const location of ["/", "/signup?next=%2Ftasks", "/downloads", "/dev/errors"])
+        expect(shellGate(state, at(location)), location).toEqual({ kind: "web" });
+  });
+  it("sends a signed-out visit to sign-in with its return target", () => {
+    expect(shellGate(signedOut, at("/tasks?view=all#next"))).toEqual({
+      kind: "redirect",
+      href: `/login?next=${encodeURIComponent("/tasks?view=all#next")}`,
+    });
+    expect(shellGate(signedOut, at("/settings?page=security"))).toEqual({
+      kind: "redirect",
+      href: `/login?next=${encodeURIComponent("/settings?page=security")}`,
+    });
+    expect(shellGate(signedOut, at("/login?next=%2Ftasks"))).toEqual({ kind: "sign-in" });
+    expect(shellGate(signedOut, at("/forgot-password"))).toEqual({ kind: "sign-in" });
+  });
+  it("returns a signed-in visit to a sign-in screen to its target, Expo or web", () => {
+    expect(shellGate(signedIn(), at("/login?next=%2Ftasks%3Fview%3Dall"))).toEqual({
+      kind: "redirect",
+      href: "/tasks?view=all",
+    });
+    expect(shellGate(signedIn(), at("/login"))).toEqual({ kind: "redirect", href: "/today" });
+    expect(shellGate(signedIn(), at("/login?next=%2F%2Fevil.example"))).toEqual({
+      kind: "redirect",
+      href: "/today",
+    });
+    expect(shellGate(signedIn(), at("/login?next=%2Fsettings%3Fpage%3Dsecurity"))).toEqual({
+      kind: "redirect",
+      href: "/settings?page=security",
+    });
+  });
+  it("opens Today for the root, setup for an unfinished account and the web host for web pages", () => {
+    expect(shellGate(signedIn(), at("/"))).toEqual({ kind: "redirect", href: "/today" });
+    expect(shellGate(signedIn("in_progress"), at("/tasks"))).toEqual({
+      kind: "redirect",
+      href: "/setup",
+    });
+    expect(shellGate(signedIn("not_started"), at("/setup"))).toEqual({ kind: "web" });
+    expect(shellGate(signedIn(), at("/goals?tab=active#top"))).toEqual({ kind: "web" });
+    expect(shellGate(signedIn(), at("/settings?page=security"))).toEqual({ kind: "web" });
+    expect(shellGate(signedIn(), at("/signup"))).toEqual({ kind: "web" });
+    expect(shellGate(signedIn(), at("/tasks"))).toEqual({ kind: "app", user: user() });
+  });
+});

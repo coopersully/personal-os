@@ -18,7 +18,7 @@ const preferenceValue = domainPreferenceValueSchema;
 /** Shared setup and attention tools; domain APIs remain the authority. */
 export function registerAssistantTools(server: McpServer, api: PersonalOsApiClient) {
   server.registerTool(
-    "get_ilo_setup",
+    "get_nohmi_setup",
     {
       annotations: {
         destructiveHint: false,
@@ -38,7 +38,7 @@ export function registerAssistantTools(server: McpServer, api: PersonalOsApiClie
       }),
       title: "Start or continue nohmi setup",
     },
-    async (input) => apiResult(() => api.getIloSetup(input)),
+    async (input) => apiResult(() => api.getPersonalOsSetup(input)),
   );
 
   server.registerTool(
@@ -51,7 +51,7 @@ export function registerAssistantTools(server: McpServer, api: PersonalOsApiClie
         readOnlyHint: true,
       },
       description:
-        "Compatibility status view for nohmi domains and profiles. Prefer get_ilo_setup for the current step and self-contained setup instructions.",
+        "Compatibility status view for nohmi domains and profiles. Prefer get_nohmi_setup for the current step and self-contained setup instructions.",
       inputSchema: z.object({}),
       title: "Get nohmi agent setup status",
     },
@@ -85,7 +85,7 @@ export function registerAssistantTools(server: McpServer, api: PersonalOsApiClie
         readOnlyHint: false,
       },
       description:
-        "Create or revise one domain preference profile after a short user interview. Save a draft first, preserve user wording, and use expectedVersion when updating. A saved draft is not approval; domain-specific API validation of source ownership, connectivity, activation authority, and preferences is authoritative.",
+        "Create or revise one domain preference profile after a short user interview. Save a draft first, preserve user wording, and use expectedVersion when updating. A saved draft is not approval. Activating Finance guidance requires finances:write, finances:execute and enabled review bypass; domain-specific API validation of source ownership, connectivity, activation authority, and preferences is authoritative.",
       inputSchema: z.object({
         categories: z
           .array(

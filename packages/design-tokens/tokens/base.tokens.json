@@ -1,0 +1,75 @@
+{
+  "palette": {
+    "$type": "color",
+    "$description": "Base color values. Renderers never read these directly; semantic roles reference them.",
+    "zinc": {
+      "50": { "$value": "#fafafa" },
+      "300": { "$value": "#b4b4bd" },
+      "600": { "$value": "#626268" },
+      "750": { "$value": "#3b3b40" },
+      "850": { "$value": "#27272b" },
+      "900": { "$value": "#202024" },
+      "950": { "$value": "#18181b" }
+    },
+    "warm": {
+      "50": { "$value": "#faf9f7" },
+      "100": { "$value": "#efeeeb" },
+      "200": { "$value": "#dad8d3" }
+    },
+    "red": {
+      "300": { "$value": "#ff8190" },
+      "700": { "$value": "#ba2944" }
+    },
+    "amber": {
+      "300": { "$value": "#efbe6a" },
+      "800": { "$value": "#89501b" }
+    },
+    "green": {
+      "300": { "$value": "#71d5a0" },
+      "700": { "$value": "#23784f" }
+    },
+    "emerald": {
+      "700": { "$value": "#007f3d" }
+    },
+    "blue": {
+      "300": { "$value": "#78aaff" },
+      "600": { "$value": "#005be6" },
+      "700": { "$value": "#235ec5" }
+    },
+    "violet": {
+      "300": { "$value": "#b69aff" },
+      "600": { "$value": "#7928ff" }
+    },
+    "pink": {
+      "300": { "$value": "#ff84b5" },
+      "700": { "$value": "#d4005a" }
+    }
+  },
+  "space": {
+    "$type": "dimension",
+    "$description": "The shared 4-unit rhythm. Native reads points; web keeps Tailwind's matching 4 px scale.",
+    "xs": { "$value": { "value": 4, "unit": "px" } },
+    "sm": { "$value": { "value": 8, "unit": "px" } },
+    "md": { "$value": { "value": 12, "unit": "px" } },
+    "lg": { "$value": { "value": 16, "unit": "px" } },
+    "page": { "$value": { "value": 20, "unit": "px" } },
+    "xl": { "$value": { "value": 24, "unit": "px" } },
+    "xxl": { "$value": { "value": 32, "unit": "px" } }
+  },
+  "radius": {
+    "$type": "dimension",
+    "$description": "Native corner radii. Web derives its radius scale from the 12 px `--radius` base.",
+    "sm": { "$value": { "value": 4, "unit": "px" } },
+    "md": { "$value": { "value": 6, "unit": "px" } },
+    "control": { "$value": { "value": 8, "unit": "px" } },
+    "menu": { "$value": { "value": 12, "unit": "px" } },
+    "panel": { "$value": { "value": 16, "unit": "px" } }
+  },
+  "size": {
+    "$type": "dimension",
+    "touch-target": {
+      "$value": { "value": 44, "unit": "px" },
+      "$description": "Minimum touch target."
+    }
+  }
+}

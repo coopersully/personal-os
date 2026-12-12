@@ -1,5 +1,6 @@
 import type {
   MailMaintenanceDispatchResult,
+  MailMaintenanceRequest,
   MailReview,
   MaintenanceRun,
   MaintenanceScope,
@@ -7,8 +8,10 @@ import type {
 } from "@personal-os/domain";
 import { AppError } from "./errors.js";
 import { assessMail, type MailAssessment, type MailAssessmentSnapshot } from "./mail-assessment.js";
+import type { createManagedMailHostService } from "./mail-host-service.js";
 import { MAIL_PLAYBOOK } from "./mail-playbook.js";
 import type { MailStewardshipService } from "./mail-stewardship-service.js";
+import type { Principal } from "./types.js";
 import type {
   WorkspaceMaintenanceService,
   WorkspaceMaintenanceStepRecord,
@@ -35,13 +38,14 @@ type DispatchRulesResult = {
   reconcile?: number;
 };
 type Options = {
+  beginHostRun?: ReturnType<typeof createManagedMailHostService>["beginRun"];
+  refreshManagedMail?: (userId: string) => Promise<unknown>;
   dispatchApprovedRules: (userId: string, threadIds: string[]) => Promise<DispatchRulesResult>;
   now: () => Date;
   refreshSources: (userId: string, scope: MaintenanceScope) => Promise<RefreshSourcesResult>;
   stewardship: MailStewardshipService;
   workspace: WorkspaceMaintenanceService;
 };
-type MaintenanceRequest = { scope: MaintenanceScope };
 type SnapshotStepResult = { snapshot: MailAssessmentSnapshot };
 type AssessmentStepResult = { assessment: MailAssessment };
 type ReviewStepResult = {
@@ -92,7 +96,9 @@ function resultForRun(run: MaintenanceRun, fallbackSummary: string): MailMainten
 }
 
 export function createMailMaintenanceService({
+  beginHostRun,
   dispatchApprovedRules,
+  refreshManagedMail,
   now,
   refreshSources,
   stewardship,
@@ -102,7 +108,7 @@ export function createMailMaintenanceService({
     runId: string,
     expectedUserId?: string,
   ): Promise<MailMaintenanceDispatchResult | null> {
-    const claim = await workspace.claim(runId);
+    const claim = await workspace.claim(runId, "mail");
     if (!claim) {
       if (!expectedUserId) return null;
       const run = await workspace.getOwnedRun(expectedUserId, runId);
@@ -188,6 +194,7 @@ export function createMailMaintenanceService({
             snapshotResult.snapshot,
             assessmentResult.assessment,
           );
+          await refreshManagedMail?.(userId);
           await complete(step, idempotencyKey, reconciled);
           continue;
         }
@@ -341,14 +348,22 @@ export function createMailMaintenanceService({
   return {
     async maintain(
       userId: string,
-      request: MaintenanceRequest,
+      request: MailMaintenanceRequest,
+      principal?: Principal,
     ): Promise<MailMaintenanceDispatchResult> {
-      let run = await workspace.createOrResume(
-        userId,
-        "mail",
-        request.scope,
-        maintenanceRulebookVersion,
-      );
+      if (request.host && (!beginHostRun || !principal || principal.userId !== userId))
+        throw new AppError("forbidden", "This Mail host requires its original connection.");
+      let run =
+        request.host && beginHostRun && principal
+          ? await beginHostRun(principal, request.host, request.scope, maintenanceRulebookVersion)
+          : await workspace.createOrResume(
+              userId,
+              "mail",
+              request.scope,
+              maintenanceRulebookVersion,
+            );
+      if (run.status === "blocked" && request.host && !request.host.runId)
+        return resultForRun(run, "Review the saved blocker before retrying this exact Mail run.");
       if (run.status === "blocked") {
         run = await workspace.restartBlocked({
           expectedRulebookVersion: run.rulebookVersion,
@@ -363,7 +378,9 @@ export function createMailMaintenanceService({
     },
 
     async getRun(userId: string, runId: string): Promise<MaintenanceRun> {
-      return workspace.getOwnedRun(userId, runId);
+      const run = await workspace.getOwnedRun(userId, runId);
+      if (run.domain !== "mail") throw new AppError("not_found", "Mail maintenance run not found.");
+      return run;
     },
 
     async runDue(limit: number): Promise<MailMaintenanceDispatchResult[]> {

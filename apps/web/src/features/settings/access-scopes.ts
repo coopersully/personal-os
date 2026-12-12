@@ -1,5 +1,24 @@
 import type { AccessScope } from "@personal-os/domain";
+
+/** Spec §5.11 names the memory pair with one line; each switch keeps its short verb name. */
+export const memoryScopesSummary = "Memory: read and save what nohmi knows about you";
+export const memoryScopes: AccessScope[] = ["knowledge:read", "knowledge:write"];
 export const scopeLabels: Record<AccessScope, string> = {
+  "knowledge:read": "Read memory",
+  "knowledge:write": "Save memory",
+  "mail:execute":
+    "Execute Mail approvals, sending, and settings; with Calendar and Tasks execution, sync or disconnect shared sources when review bypass is enabled",
+  "finances:execute":
+    "Execute Finance approvals, account changes, and settings when review bypass is enabled",
+  "calendar:execute":
+    "Change Calendar settings; with Mail and Tasks execution, sync or disconnect shared sources when review bypass is enabled",
+  "tasks:execute":
+    "Change Tasks settings; with Mail and Calendar execution, sync or disconnect shared sources when review bypass is enabled",
+  "texting:execute":
+    "Change notification preferences or disconnect the verified Texting destination when review bypass is enabled",
+  "today:read": "Read dashboard and manager summaries",
+  "today:delegate": "Exchange prompts and replies with workspace specialists",
+  "today:publish": "Publish dashboard and manager summaries",
   "audit:read": "Read activity",
   "automations:read": "Read daily brief",
   "automations:write": "Legacy automation access (inactive)",

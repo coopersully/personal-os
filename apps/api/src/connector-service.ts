@@ -5,6 +5,11 @@ import type {
   GoogleCredentials,
   ICloudConnector,
   ICloudCredentials,
+  ImapConnector,
+  ImapCredentials,
+  ImapScanCursor,
+  MailScanPage,
+  MailSearchHeader,
   MailSyncResult,
   NormalizedRemoteEvent,
   ProviderOperationOptions,
@@ -15,6 +20,7 @@ import type {
 import {
   ConnectorError,
   createICloudConnector,
+  createImapConnector,
   googleGrantedServices,
   googleMailSendGranted,
   MailSendPreAcceptanceError,
@@ -37,6 +43,8 @@ import {
 import type {
   CalendarProvider,
   ConnectICloudInput,
+  ConnectImapInput,
+  ConnectorCapabilitySync,
   CreateEventInput,
   MailRuleAction,
   StartGoogleAuthorizationInput,
@@ -47,6 +55,7 @@ import {
   mailProfilePreferencesSchema,
   mailRuleActionSchema,
   mailRuleActionsMatchRetentionPreferences,
+  mailServerPreset,
   matchesMailRule,
   resolveStoredMailRule,
 } from "@personal-os/domain";
@@ -54,6 +63,7 @@ import {
   and,
   asc,
   eq,
+  getTableColumns,
   inArray,
   isNotNull,
   isNull,
@@ -86,6 +96,12 @@ import {
   recordMailCalendarCommitmentIntakes,
 } from "./mail-calendar-intake.js";
 import {
+  buildMailMessageIngestedEvent,
+  enqueueMailMessageIngested,
+  isInboundMailMessage,
+  mailIngestDedupeKey,
+} from "./mail-ingest-outbox.js";
+import {
   applyMailRuleActionToState,
   classifyMailRuleProviderFailure,
   durableMailRuleActionFingerprint,
@@ -100,7 +116,8 @@ import {
   auditSnapshot,
   domainProfileChangedFields,
 } from "./serialization.js";
-import type { RequestLog } from "./types.js";
+import type { Principal, RequestLog } from "./types.js";
+import { requireWorkspaceSourceExecution } from "./workspace-execution.js";
 
 const CONNECTOR_SYNC_LEASE_MS = 30 * 60_000;
 const CONNECTOR_SYNC_INTERRUPTED_ERROR =
@@ -207,7 +224,57 @@ export type ConnectedEventGateway = {
   ) => Promise<NormalizedRemoteEvent>;
 };
 
+/** A connected mailbox a look through Mail can search. */
+export type ScannableMailbox = {
+  mailAccountId: string;
+  provider: "google" | "icloud";
+  address: string;
+};
+
+/** One page of a look through one mailbox; both providers' cursors are opaque to the caller. */
+export type MailboxScanRequest = {
+  since: Date;
+  gmailQuery: string;
+  subjects: readonly string[];
+  senderDomains: readonly string[];
+  cursor: string | ImapScanCursor | null;
+  pageSize: number;
+  maxBodies: number;
+  open: (header: MailSearchHeader) => boolean;
+};
+
+/**
+ * What one page did. A failure carries only who can recover it: `reconnect` needs the person,
+ * `retry` may succeed later (after `retryAfterMs` when the provider said so), `unavailable` won't.
+ */
+export type MailboxScanOutcome =
+  | { ok: true; page: MailScanPage<string | ImapScanCursor> }
+  | { ok: false; recovery: "reconnect" | "retry" | "unavailable"; retryAfterMs: number | null };
+
+/** The time one page of a look through Mail may take, inside the scheduler's lease. */
+export const MAILBOX_SCAN_PAGE_TIMEOUT_MS = 45_000;
+
 export type ConnectedMailGateway = {
+  /** The person's connected mailboxes a look through Mail can search. */
+  listScannableMailboxes?: (userId: string) => Promise<ScannableMailbox[]>;
+  /** Reads one bounded page of one mailbox; a provider failure is classified, never thrown. */
+  scanMailboxPage?: (
+    userId: string,
+    mailAccountId: string,
+    request: MailboxScanRequest,
+  ) => Promise<MailboxScanOutcome>;
+  readOriginalBodies?: (
+    userId: string,
+    accountId: string,
+    remoteThreadId: string,
+  ) => Promise<Map<string, string>>;
+  downloadAttachment?: (
+    userId: string,
+    accountId: string,
+    messageId: string,
+    attachment: import("@personal-os/domain").MailAttachment,
+    signal?: AbortSignal,
+  ) => Promise<Uint8Array>;
   sendCapability?: (
     userId: string,
     accountId: string,
@@ -309,6 +376,21 @@ export class MailProviderRejectedError extends Error {
   }
 }
 
+type AppPasswordMailConnector = Pick<
+  ICloudConnector,
+  | "downloadMailAttachment"
+  | "listenForMailChanges"
+  | "readMailHtml"
+  | "sendMail"
+  | "syncMail"
+  | "updateMailThread"
+>;
+
+/** The Mail provider a connected account projects as; every non-app-password account is Google. */
+function mailProviderOf(provider: string): "google" | "icloud" | "imap" {
+  return provider === "icloud" || provider === "imap" ? provider : "google";
+}
+
 type ConnectorServiceOptions = {
   db: Database;
   encryptionKey: string;
@@ -319,6 +401,7 @@ type ConnectorServiceOptions = {
   icloud?: ICloudConnector;
   icloudMailIdleConcurrency?: number;
   icloudMailIdleEnabled?: boolean;
+  imap?: ImapConnector;
   log?: (entry: RequestLog) => void;
   now: () => Date;
   observeRecoveryFailure?: (entry: {
@@ -337,10 +420,11 @@ export function createConnectorService({
   google,
   googleCalendarWebhookUrl,
   googleGmailTopicName,
-  googleRedirectUri = "https://api.ilo.invalid/v1/connectors/google/callback",
+  googleRedirectUri = "https://api.nohmi.invalid/v1/connectors/google/callback",
   icloud = createICloudConnector(),
   icloudMailIdleConcurrency,
   icloudMailIdleEnabled,
+  imap = createImapConnector(),
   log,
   now,
   observeRecoveryFailure,
@@ -352,6 +436,7 @@ export function createConnectorService({
     encryptionKey,
     google,
     icloud,
+    imap,
     ...(log ? { log } : {}),
     now,
     ...(googleCalendarWebhookUrl ? { calendarWebhookUrl: googleCalendarWebhookUrl } : {}),
@@ -359,6 +444,37 @@ export function createConnectorService({
     ...(icloudMailIdleConcurrency ? { icloudMailIdleConcurrency } : {}),
     ...(icloudMailIdleEnabled ? { icloudMailIdleEnabled } : {}),
   });
+  /** iCloud and generic IMAP share the app-password IMAP/SMTP mail paths. */
+  async function verifyImap(input: ConnectImapInput): Promise<ImapCredentials> {
+    const credentials: ImapCredentials = {
+      appSpecificPassword: input.appPassword,
+      email: input.email,
+      imap: input.imap,
+      smtp: input.smtp,
+      ...(input.username ? { username: input.username } : {}),
+    };
+    try {
+      await imap.verifyMail(credentials);
+    } catch (error) {
+      if (error instanceof ConnectorError) {
+        throw new AppError(
+          ["rate_limited", "temporary", "transport"].includes(error.category)
+            ? "service_unavailable"
+            : "unprocessable",
+          error.message,
+          { code: error.code },
+        );
+      }
+      throw error;
+    }
+    return credentials;
+  }
+
+  function appPasswordMail(account: { provider: string }): AppPasswordMailConnector | null {
+    if (account.provider === "icloud") return icloud;
+    if (account.provider === "imap") return imap;
+    return null;
+  }
   function syncOperation(): ProviderOperationOptions | undefined {
     if (!shutdown) return undefined;
     const deadlineMs = shutdown.deadlineMs();
@@ -459,7 +575,7 @@ export function createConnectorService({
   }
 
   async function withConnectorSyncClaim<T>(
-    account: AccountRow,
+    account: Pick<AccountRow, "id" | "userId">,
     syncClaim: SyncClaim,
     work: (transaction: DatabaseTransaction) => Promise<T>,
   ): Promise<T> {
@@ -639,11 +755,240 @@ export function createConnectorService({
   };
 
   const mailGateway: ConnectedMailGateway = {
+    async listScannableMailboxes(userId) {
+      const rows = await db
+        .select({
+          id: calendarAccounts.id,
+          provider: calendarAccounts.provider,
+          email: calendarAccounts.email,
+          encrypted: sql<boolean>`${calendarAccounts.encryptedCredentials} IS NOT NULL`,
+        })
+        .from(calendarAccounts)
+        .where(
+          and(
+            eq(calendarAccounts.userId, userId),
+            eq(calendarAccounts.mailEnabled, true),
+            ne(calendarAccounts.provider, "local"),
+          ),
+        )
+        .orderBy(asc(calendarAccounts.createdAt), asc(calendarAccounts.id));
+      return rows.flatMap((row) =>
+        row.encrypted && (row.provider === "google" || row.provider === "icloud")
+          ? [
+              {
+                mailAccountId: row.id,
+                provider: row.provider,
+                address: (row.email ?? "").slice(0, 320),
+              },
+            ]
+          : [],
+      );
+    },
+    async scanMailboxPage(userId, mailAccountId, request) {
+      const [row] = await db
+        .select()
+        .from(calendarAccounts)
+        .where(
+          and(
+            eq(calendarAccounts.id, mailAccountId),
+            eq(calendarAccounts.userId, userId),
+            eq(calendarAccounts.mailEnabled, true),
+          ),
+        )
+        .limit(1);
+      // A mailbox disconnected or switched off since the look began can't be read any more.
+      if (!row?.encryptedCredentials || (row.provider !== "google" && row.provider !== "icloud"))
+        return { ok: false, recovery: "unavailable", retryAfterMs: null };
+      const account = { ...row, encryptedCredentials: row.encryptedCredentials };
+      const provider = account.provider === "icloud" ? "icloud" : "google";
+      const operation: ProviderOperationOptions = {
+        signal: AbortSignal.timeout(MAILBOX_SCAN_PAGE_TIMEOUT_MS),
+        deadlineMs: Date.now() + MAILBOX_SCAN_PAGE_TIMEOUT_MS,
+        // A refresh is saved before the next request uses it, even when a later read fails.
+        persistGoogleCredentials: (value) => saveGoogleCredentials(account.id, value, true),
+      };
+      const startedAt = Date.now();
+      try {
+        if (provider === "icloud") {
+          if (!icloud.scanMailPage)
+            return { ok: false, recovery: "unavailable", retryAfterMs: null };
+          const cursor = typeof request.cursor === "string" ? null : request.cursor;
+          return {
+            ok: true,
+            page: await icloud.scanMailPage(
+              credentials<ICloudCredentials>(account),
+              {
+                since: request.since,
+                subjects: request.subjects,
+                senderDomains: request.senderDomains,
+                cursor,
+                pageSize: request.pageSize,
+                maxBodies: request.maxBodies,
+                open: request.open,
+              },
+              operation,
+            ),
+          };
+        }
+        if (!google.scanMailPage) return { ok: false, recovery: "unavailable", retryAfterMs: null };
+        const result = await google.scanMailPage(
+          credentials<GoogleCredentials>(account),
+          {
+            gmailQuery: request.gmailQuery,
+            pageToken: typeof request.cursor === "string" ? request.cursor : null,
+            pageSize: request.pageSize,
+            maxBodies: request.maxBodies,
+            open: request.open,
+          },
+          operation,
+        );
+        await saveGoogleCredentials(account.id, result.credentials, true);
+        return { ok: true, page: result.value };
+      } catch (error) {
+        const failure = classifyConnectorSyncFailure(error, provider);
+        log?.({
+          event: "mail_search_failed",
+          accountId: account.id,
+          category: failure.category,
+          disposition: failure.recovery,
+          durationMs: Date.now() - startedAt,
+          method: "CONNECTOR",
+          path: "/internal/connectors/mail/scan",
+          provider,
+          requestId: randomUUID(),
+          status: 503,
+        });
+        return {
+          ok: false,
+          recovery:
+            failure.recovery === "reconnect"
+              ? "reconnect"
+              : failure.recovery === "operator"
+                ? "unavailable"
+                : "retry",
+          retryAfterMs: failure.retryAfterMs ?? null,
+        };
+      }
+    },
+    async readOriginalBodies(userId, accountId, remoteThreadId) {
+      const account = await getAccount(userId, accountId);
+      const bodies = new Map<string, string>();
+      if (!account.mailEnabled) return bodies;
+      const timeout = 8000;
+      const operation = { signal: AbortSignal.timeout(timeout), deadlineMs: Date.now() + timeout };
+      const appPassword = appPasswordMail(account);
+      if (appPassword?.readMailHtml) {
+        bodies.set(
+          remoteThreadId,
+          await appPassword.readMailHtml(
+            credentials<ICloudCredentials>(account),
+            remoteThreadId,
+            operation,
+          ),
+        );
+        return bodies;
+      }
+      if (account.provider !== "google" || !google.readMailThread) return bodies;
+      const result = await google.readMailThread(
+        credentials<GoogleCredentials>(account),
+        remoteThreadId,
+        operation,
+      );
+      await saveGoogleCredentials(account.id, result.credentials, true);
+      for (const message of result.value?.messages ?? [])
+        bodies.set(message.remoteMessageId, message.bodyHtml ?? "");
+      return bodies;
+    },
+    async downloadAttachment(userId, accountId, messageId, attachment, signal) {
+      signal?.throwIfAborted();
+      const account = await getAccount(userId, accountId);
+      if (!account.mailEnabled)
+        throw new AppError(
+          "forbidden",
+          "Mail is disabled for this account. Enable Mail in Connections.",
+        );
+      signal?.throwIfAborted();
+      const timeout = AbortSignal.timeout(20_000);
+      const operation = {
+        signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
+        deadlineMs: Date.now() + 20_000,
+      };
+      try {
+        if (account.provider === "google" && google.downloadMailAttachment) {
+          const result = await google.downloadMailAttachment(
+            credentials<GoogleCredentials>(account),
+            messageId,
+            attachment,
+            operation,
+          );
+          await saveGoogleCredentials(account.id, result.credentials, true).catch(() => {
+            throw new AppError(
+              "service_unavailable",
+              "The attachment was retrieved, but refreshed connection credentials could not be saved. Try again shortly.",
+            );
+          });
+          return result.value;
+        }
+        const appPassword = appPasswordMail(account);
+        if (appPassword?.downloadMailAttachment)
+          return await appPassword.downloadMailAttachment(
+            credentials<ICloudCredentials>(account),
+            messageId,
+            attachment,
+            operation,
+          );
+      } catch (error) {
+        if (error instanceof AppError) throw error;
+        const failure = classifyConnectorSyncFailure(error, mailProviderOf(account.provider));
+        const code =
+          failure.category === "not_found"
+            ? "not_found"
+            : failure.category === "rate_limited"
+              ? "rate_limited"
+              : failure.recovery === "reconnect"
+                ? "forbidden"
+                : "service_unavailable";
+        log?.({
+          event: "mail_attachment_download_failed",
+          accountId,
+          category: failure.category,
+          disposition: failure.recovery,
+          durationMs: 0,
+          method: "CONNECTOR",
+          path: "/internal/connectors/mail/attachment",
+          provider: mailProviderOf(account.provider),
+          requestId: randomUUID(),
+          status:
+            code === "not_found"
+              ? 404
+              : code === "rate_limited"
+                ? 429
+                : code === "forbidden"
+                  ? 403
+                  : 503,
+        });
+        throw new AppError(
+          code,
+          code === "not_found"
+            ? "This attachment is no longer available."
+            : code === "rate_limited"
+              ? "The mail provider is busy. Try again shortly."
+              : code === "forbidden"
+                ? "Reconnect this mail account in Connections to download attachments."
+                : "Couldn’t retrieve this attachment. Try again shortly.",
+        );
+      }
+      throw new AppError(
+        "service_unavailable",
+        "Attachment downloads are unavailable for this connection.",
+      );
+    },
     async sendCapability(userId, accountId) {
       try {
         const account = await getAccount(userId, accountId);
         if (!account.mailEnabled || !account.email) return "unavailable";
-        if (account.provider === "icloud") return icloud.sendMail ? "available" : "unavailable";
+        const appPassword = appPasswordMail(account);
+        if (appPassword) return appPassword.sendMail ? "available" : "unavailable";
         if (account.provider !== "google" || !google.sendMail) return "unavailable";
         return googleMailSendGranted(credentials<GoogleCredentials>(account))
           ? "available"
@@ -661,8 +1006,9 @@ export function createConnectorService({
         throw new AppError("internal_error", "The connected Mail account has no sender address.");
       }
       const providerInput = { ...input, from: account.email };
-      if (account.provider === "icloud" && icloud.sendMail) {
-        await icloud.sendMail(credentials<ICloudCredentials>(account), providerInput);
+      const appPassword = appPasswordMail(account);
+      if (appPassword?.sendMail) {
+        await appPassword.sendMail(credentials<ICloudCredentials>(account), providerInput);
         return;
       }
       if (account.provider !== "google" || !google.sendMail) {
@@ -705,8 +1051,9 @@ export function createConnectorService({
       if (!account.mailEnabled) {
         throw new AppError("invalid_request", "Mail is not enabled for this connected account.");
       }
-      if (account.provider === "icloud" && icloud.updateMailThread) {
-        await icloud.updateMailThread(
+      const appPassword = appPasswordMail(account);
+      if (appPassword?.updateMailThread) {
+        await appPassword.updateMailThread(
           credentials<ICloudCredentials>(account),
           remoteThreadId,
           input,
@@ -742,35 +1089,64 @@ export function createConnectorService({
   async function syncAccount(
     userId: string,
     accountId: string,
-    options: { skipMail?: boolean } = {},
-  ): Promise<{ changed: number }> {
+    options: {
+      skipMail?: boolean;
+      automatic?: boolean;
+      triggered?: boolean;
+      context?: { principal: Principal; requestId: string };
+    } = {},
+  ): Promise<{ changed: number; pending?: boolean; nextSyncAt?: string }> {
     throwIfQuiescing();
     const startedAt = Date.now();
     const staleBefore = new Date(now().getTime() - CONNECTOR_SYNC_LEASE_MS);
     const syncClaimId = randomUUID();
     const attemptedAt = now();
-    const [claimedAccount] = await db
-      .update(calendarAccounts)
-      .set({
-        syncClaimId,
-        syncGeneration: sql`${calendarAccounts.syncGeneration} + 1`,
-        lastSyncAttemptAt: attemptedAt,
-        nextSyncAt: null,
-        syncStatus: "syncing",
-        updatedAt: attemptedAt,
-      })
-      .where(
-        and(
-          eq(calendarAccounts.id, accountId),
-          eq(calendarAccounts.userId, userId),
-          ne(calendarAccounts.provider, "local"),
-          or(
-            ne(calendarAccounts.syncStatus, "syncing"),
-            lt(calendarAccounts.updatedAt, staleBefore),
+    const claimedAccount = await db.transaction(async (tx) => {
+      if (options.context) {
+        if (options.context.principal.userId !== userId)
+          throw new AppError("forbidden", "The sync owner does not match its initiator.");
+        await tx
+          .select({ id: calendarAccounts.id })
+          .from(calendarAccounts)
+          .where(and(eq(calendarAccounts.id, accountId), eq(calendarAccounts.userId, userId)))
+          .for("update");
+        await requireWorkspaceSourceExecution(tx, options.context.principal, now());
+      }
+      const [claimed] = await tx
+        .update(calendarAccounts)
+        .set({
+          syncClaimId,
+          syncGeneration: sql`${calendarAccounts.syncGeneration} + 1`,
+          lastSyncAttemptAt: attemptedAt,
+          nextSyncAt: null,
+          syncStatus: "syncing",
+          updatedAt: attemptedAt,
+        })
+        .where(
+          and(
+            eq(calendarAccounts.id, accountId),
+            eq(calendarAccounts.userId, userId),
+            ne(calendarAccounts.provider, "local"),
+            or(
+              ne(calendarAccounts.syncStatus, "syncing"),
+              lt(calendarAccounts.updatedAt, staleBefore),
+            ),
           ),
-        ),
-      )
-      .returning();
+        )
+        .returning();
+      if (claimed && options.context)
+        await tx.insert(auditEvents).values({
+          userId,
+          actorId: options.context.principal.actorId,
+          actorType: options.context.principal.actorType,
+          requestId: options.context.requestId,
+          action: "connector.sync_requested",
+          entityType: "calendar_account",
+          entityId: accountId,
+          after: { syncClaimId, generation: claimed.syncGeneration, provider: claimed.provider },
+        });
+      return claimed;
+    });
     if (!claimedAccount) {
       const [current] = await db
         .select({ id: calendarAccounts.id, syncStatus: calendarAccounts.syncStatus })
@@ -795,6 +1171,200 @@ export function createConnectorService({
     };
     const requestId = `sync:${syncClaimId}`;
     const principal = { actorId: claimedAccount.id, actorType: "connector", userId } as const;
+    const capabilityStates = { ...claimedAccount.syncCapabilities };
+    const capabilityErrors: unknown[] = [];
+    const blockedCapabilityErrors = new Set<unknown>();
+    let changed = 0;
+    let pendingMailState: ConnectorCapabilitySync | undefined;
+    let googleMailAttemptStarted = false;
+    const provider = mailProviderOf(claimedAccount.provider);
+    const runCapability = async (capability: "calendar" | "mail", work: () => Promise<void>) => {
+      const previous = capabilityStates[capability];
+      const googleMail = capability === "mail" && provider === "google";
+      const capabilityAttemptedAt = googleMail ? now() : attemptedAt;
+      const quotaCooling =
+        googleMail &&
+        previous &&
+        (Date.parse(previous.lastAttemptAt) + 65_000 > now().getTime() ||
+          ((previous.errorCode || previous.health.state === "syncing") &&
+            previous.health.nextSyncAt &&
+            new Date(previous.health.nextSyncAt) > now()));
+      if (
+        quotaCooling ||
+        (options.automatic &&
+          previous &&
+          (previous.health.recovery === "reconnect" ||
+            ((previous.errorCode || !options.triggered) &&
+              previous.health.nextSyncAt &&
+              new Date(previous.health.nextSyncAt) > now())))
+      ) {
+        if (previous?.errorCode) {
+          const error = new ConnectorError({
+            category: previous.errorCategory ?? "unknown",
+            code: previous.errorCode,
+            disposition:
+              previous.health.recovery === "reconnect"
+                ? "reconnect"
+                : previous.health.recovery === "operator"
+                  ? "operator"
+                  : "retry",
+            message: "This capability is waiting for recovery.",
+            ...(previous.status === null ? {} : { status: previous.status }),
+          });
+          capabilityErrors.push(error);
+          blockedCapabilityErrors.add(error);
+        } else if (quotaCooling && previous) {
+          pendingMailState = {
+            ...previous,
+            health: {
+              state: "syncing",
+              recovery: null,
+              message: "Mail synchronization is waiting for its next permitted batch.",
+              nextSyncAt: new Date(
+                Math.max(Date.parse(previous.lastAttemptAt) + 65_000, now().getTime() + 5 * 60_000),
+              ).toISOString(),
+            },
+          };
+          capabilityStates.mail = pendingMailState;
+          await withConnectorSyncClaim(claimedAccount, syncClaim, async (transaction) => {
+            await transaction
+              .update(calendarAccounts)
+              .set({ syncCapabilities: capabilityStates })
+              .where(eq(calendarAccounts.id, accountId));
+          });
+        }
+        return;
+      }
+      if (googleMail) {
+        // Reserve the attempt before any provider reads, independently of the
+        // projection transaction. Failure, rollback, or process loss must not let
+        // a manual/push retry spend a second batch in the same quota window.
+        capabilityStates.mail = {
+          lastAttemptAt: capabilityAttemptedAt.toISOString(),
+          lastSyncedAt: previous?.lastSyncedAt ?? null,
+          failureCount: previous?.failureCount ?? 0,
+          errorCode: null,
+          errorCategory: null,
+          status: null,
+          health: {
+            state: "syncing",
+            recovery: null,
+            message: "Mail synchronization is in progress.",
+            nextSyncAt: new Date(capabilityAttemptedAt.getTime() + 65_000).toISOString(),
+          },
+        };
+        await withConnectorSyncClaim(claimedAccount, syncClaim, async (transaction) => {
+          await transaction
+            .update(calendarAccounts)
+            .set({ syncCapabilities: capabilityStates })
+            .where(eq(calendarAccounts.id, accountId));
+        });
+        googleMailAttemptStarted = true;
+      }
+      let failure: ConnectorSyncFailure | null = null;
+      try {
+        await work();
+      } catch (error) {
+        if (shutdown?.signal.aborted || (error instanceof AppError && error.code === "conflict"))
+          throw error;
+        failure = classifyConnectorSyncFailure(error, provider);
+        capabilityErrors.push(error);
+      }
+      const settledAt = now();
+      const partial = !failure && capability === "mail" ? pendingMailState : undefined;
+      const failureCount = failure ? (previous?.failureCount ?? 0) + 1 : 0;
+      const nextSyncAt =
+        failure?.recovery === "reconnect"
+          ? null
+          : failure
+            ? connectorRetryAt({
+                accountId,
+                failureCount,
+                now: settledAt,
+                retryAfterMs:
+                  capability === "mail" && provider === "google"
+                    ? Math.max(failure.retryAfterMs ?? 0, 65_000)
+                    : failure.retryAfterMs,
+              })
+            : partial?.health.nextSyncAt
+              ? new Date(partial.health.nextSyncAt)
+              : new Date(settledAt.getTime() + 5 * 60_000);
+      const stale =
+        failure &&
+        failure.recovery === "automatic" &&
+        settledAt.getTime() -
+          new Date(
+            previous?.lastSyncedAt ?? claimedAccount.lastSyncedAt ?? claimedAccount.createdAt,
+          ).getTime() >=
+          24 * 60 * 60_000;
+      capabilityStates[capability] = {
+        lastAttemptAt: capabilityAttemptedAt.toISOString(),
+        lastSyncedAt:
+          failure || partial ? (previous?.lastSyncedAt ?? null) : settledAt.toISOString(),
+        failureCount,
+        errorCode: failure?.code ?? null,
+        errorCategory: failure?.category ?? null,
+        status: failure?.status ?? null,
+        health: {
+          state: partial
+            ? "syncing"
+            : stale
+              ? "service_attention"
+              : failure?.recovery === "reconnect"
+                ? "reconnect"
+                : failure?.recovery === "operator"
+                  ? "service_attention"
+                  : failure
+                    ? "retrying"
+                    : "ready",
+          recovery: failure?.recovery ?? null,
+          message: stale
+            ? `${capability === "mail" ? "Mail" : "Calendar"} has not synced successfully for over 24 hours. Service attention is needed; automatic retries continue.`
+            : (partial?.health.message ?? failure?.message ?? null),
+          nextSyncAt: nextSyncAt?.toISOString() ?? null,
+        },
+      };
+      await withConnectorSyncClaim(claimedAccount, syncClaim, async (transaction) => {
+        await transaction
+          .update(calendarAccounts)
+          .set({ syncCapabilities: capabilityStates })
+          .where(eq(calendarAccounts.id, accountId));
+      });
+      log?.({
+        event: failure
+          ? "connector_capability_failed"
+          : partial
+            ? "connector_capability_progress"
+            : "connector_capability_completed",
+        syncSource: options.triggered ? "triggered" : options.automatic ? "scheduled" : "manual",
+        capability,
+        accountId,
+        provider,
+        requestId,
+        method: "CONNECTOR",
+        path: "/internal/connectors/sync",
+        durationMs: Date.now() - startedAt,
+        status: failure?.status ?? (failure ? 503 : 200),
+        ...(failure
+          ? {
+              code: failure.code,
+              category: failure.category,
+              disposition: failure.recovery,
+              transportCode: failure.transportCode,
+              transportPhase: failure.transportPhase,
+            }
+          : {}),
+        failureCount,
+        nextSyncAt: nextSyncAt?.toISOString() ?? null,
+        freshnessAgeMs: Math.max(
+          0,
+          settledAt.getTime() -
+            new Date(
+              capabilityStates[capability].lastSyncedAt ?? claimedAccount.createdAt,
+            ).getTime(),
+        ),
+      });
+    };
     try {
       throwIfQuiescing();
       if (!claimedAccount.encryptedCredentials) {
@@ -812,118 +1382,200 @@ export function createConnectorService({
       };
       let googleCredentials =
         account.provider === "google" ? credentials<GoogleCredentials>(account) : null;
+      const googleOperation = (): ProviderOperationOptions => ({
+        ...syncOperation(),
+        persistGoogleCredentials: async (value) => {
+          googleCredentials = await saveGoogleCredentials(account.id, value, true, syncClaim);
+          return googleCredentials;
+        },
+      });
       const icloudCredentials =
-        account.provider === "icloud" ? credentials<ICloudCredentials>(account) : null;
-      let changed = 0;
+        account.provider === "icloud" || account.provider === "imap"
+          ? credentials<ICloudCredentials>(account)
+          : null;
+      const appPasswordMailConnector = appPasswordMail(account);
       let mailCredentialsPersisted = false;
       if (account.calendarEnabled) {
-        if (account.provider === "google" && googleCredentials) {
-          const remoteCalendars = await google.listCalendars(googleCredentials, syncOperation());
-          googleCredentials = remoteCalendars.credentials;
-          throwIfQuiescing();
-          await saveCalendars(
-            account,
-            remoteCalendars.value,
-            "google",
-            principal,
-            requestId,
-            syncClaim,
-          );
-        } else if (account.provider === "icloud" && icloudCredentials) {
-          await saveCalendars(
-            account,
-            await icloud.listCalendars(icloudCredentials, syncOperation()),
-            "icloud",
-            principal,
-            requestId,
-            syncClaim,
-          );
-        }
-        const accountCalendars = await db
-          .select()
-          .from(calendars)
-          .where(and(eq(calendars.accountId, account.id), isNull(calendars.deletedAt)))
-          .orderBy(asc(calendars.name));
-        for (const calendar of accountCalendars) {
-          throwIfQuiescing();
-          if (!calendar.remoteCalendarId) continue;
-          let result: SyncResult["value"];
-          if (calendar.provider === "google" && googleCredentials) {
-            const remote = await google.syncCalendar(
+        await runCapability("calendar", async () => {
+          if (account.provider === "google" && googleCredentials) {
+            const remoteCalendars = await google.listCalendars(
               googleCredentials,
-              calendar.remoteCalendarId,
-              calendar.syncToken,
-              syncOperation(),
+              googleOperation(),
             );
-            googleCredentials = remote.credentials;
-            result = remote.value;
-          } else if (calendar.provider === "icloud" && icloudCredentials) {
-            result = await icloud.syncCalendar(
-              icloudCredentials,
-              calendar.remoteCalendarId,
-              calendar.syncToken,
-              syncOperation(),
+            googleCredentials = await saveGoogleCredentials(
+              account.id,
+              remoteCalendars.credentials,
+              true,
+              syncClaim,
             );
-          } else {
-            continue;
+            throwIfQuiescing();
+            await saveCalendars(
+              account,
+              remoteCalendars.value,
+              "google",
+              principal,
+              requestId,
+              syncClaim,
+            );
+          } else if (account.provider === "icloud" && icloudCredentials) {
+            await saveCalendars(
+              account,
+              await icloud.listCalendars(icloudCredentials, syncOperation()),
+              "icloud",
+              principal,
+              requestId,
+              syncClaim,
+            );
           }
-          throwIfQuiescing();
-          changed += await withConnectorSyncClaim(account, syncClaim, (transaction) =>
-            projectCalendarChanges(transaction, userId, calendar, result, principal, requestId),
-          );
-        }
+          const accountCalendars = await db
+            .select()
+            .from(calendars)
+            .where(and(eq(calendars.accountId, account.id), isNull(calendars.deletedAt)))
+            .orderBy(asc(calendars.name));
+          for (const calendar of accountCalendars) {
+            throwIfQuiescing();
+            if (!calendar.remoteCalendarId) continue;
+            let result: SyncResult["value"];
+            if (calendar.provider === "google" && googleCredentials) {
+              const remote = await google.syncCalendar(
+                googleCredentials,
+                calendar.remoteCalendarId,
+                calendar.syncToken,
+                googleOperation(),
+              );
+              googleCredentials = await saveGoogleCredentials(
+                account.id,
+                remote.credentials,
+                true,
+                syncClaim,
+              );
+              result = remote.value;
+            } else if (calendar.provider === "icloud" && icloudCredentials) {
+              result = await icloud.syncCalendar(
+                icloudCredentials,
+                calendar.remoteCalendarId,
+                calendar.syncToken,
+                googleOperation(),
+              );
+            } else {
+              continue;
+            }
+            throwIfQuiescing();
+            changed += await withConnectorSyncClaim(account, syncClaim, (transaction) =>
+              projectCalendarChanges(transaction, userId, calendar, result, principal, requestId),
+            );
+          }
+        });
       }
       throwIfQuiescing();
       if (account.mailEnabled && !options.skipMail) {
-        let mail: MailSyncResult["value"];
-        if (account.provider === "google" && googleCredentials && google.syncMail) {
-          const result = await google.syncMail(
+        await runCapability("mail", async () => {
+          let mail: MailSyncResult["value"];
+          if (account.provider === "google" && googleCredentials && google.syncMail) {
+            const result = await google.syncMail(
+              googleCredentials,
+              account.mailSyncToken,
+              googleOperation(),
+            );
+            googleCredentials = await saveGoogleCredentials(
+              account.id,
+              result.credentials,
+              true,
+              syncClaim,
+            );
+            mailCredentialsPersisted = true;
+            mail = result.value;
+          } else if (appPasswordMailConnector?.syncMail && icloudCredentials) {
+            mail = await appPasswordMailConnector.syncMail(
+              icloudCredentials,
+              account.mailSyncToken,
+              syncOperation(),
+            );
+          } else {
+            throw new ConnectorError({
+              category: "configuration",
+              code: "connector_mail_capability_unavailable",
+              disposition: "operator",
+              message: "Connected Mail capability is unavailable.",
+              status: 503,
+            });
+          }
+          throwIfQuiescing();
+          if (mail.continuation) {
+            const nextSyncAt = new Date(
+              Math.max(now().getTime() + 5 * 60_000, Date.parse(mail.continuation.notBefore)),
+            );
+            pendingMailState = {
+              lastAttemptAt: capabilityStates.mail?.lastAttemptAt ?? attemptedAt.toISOString(),
+              lastSyncedAt: capabilityStates.mail?.lastSyncedAt ?? null,
+              failureCount: 0,
+              errorCode: null,
+              errorCategory: null,
+              status: null,
+              health: {
+                state: "syncing",
+                recovery: null,
+                message: mail.continuation.deferred
+                  ? "Mail synchronization is waiting for its next permitted batch."
+                  : "Mail synchronization continues in batches; more conversations remain.",
+                nextSyncAt: nextSyncAt.toISOString(),
+              },
+            };
+            capabilityStates.mail = pendingMailState;
+          }
+          const projected = await projectMail(
+            account,
+            mail,
+            principal,
+            requestId,
             googleCredentials,
-            account.mailSyncToken,
-            syncOperation(),
-          );
-          googleCredentials = await saveGoogleCredentials(
-            account.id,
-            result.credentials,
-            true,
             syncClaim,
+            mail.continuation ? capabilityStates : undefined,
           );
-          mailCredentialsPersisted = true;
-          mail = result.value;
-        } else if (account.provider === "icloud" && icloudCredentials) {
-          mail = await icloud.syncMail(icloudCredentials, account.mailSyncToken, syncOperation());
-        } else {
-          throw new ConnectorError({
-            category: "configuration",
-            code: "connector_mail_capability_unavailable",
-            disposition: "operator",
-            message: "Connected Mail capability is unavailable.",
-            status: 503,
-          });
-        }
-        throwIfQuiescing();
-        const projected = await projectMail(
-          account,
-          mail,
-          principal,
-          requestId,
-          googleCredentials,
-          syncClaim,
-        );
-        changed += projected.changed;
-        mailCredentialsPersisted = mailCredentialsPersisted || projected.credentials !== null;
-        googleCredentials = projected.credentials ?? googleCredentials;
+          changed += projected.changed;
+          mailCredentialsPersisted = mailCredentialsPersisted || projected.credentials !== null;
+          googleCredentials = projected.credentials ?? googleCredentials;
+        });
       }
+      if (options.skipMail && account.mailEnabled && capabilityStates.mail?.errorCode) {
+        const previous = capabilityStates.mail;
+        capabilityErrors.push(
+          new ConnectorError({
+            category: previous.errorCategory ?? "unknown",
+            code: previous.errorCode ?? "connector_unknown_failure",
+            disposition:
+              previous.health.recovery === "reconnect"
+                ? "reconnect"
+                : previous.health.recovery === "operator"
+                  ? "operator"
+                  : "retry",
+            message: "Mail still needs attention.",
+          }),
+        );
+      }
+      // Prefer a failure from work performed now over a sibling's saved recovery state.
+      if (capabilityErrors.length)
+        throw (
+          capabilityErrors.find((error) => !blockedCapabilityErrors.has(error)) ??
+          capabilityErrors[0]
+        );
       throwIfQuiescing();
       const completedAt = now();
+      const mailPending = account.mailEnabled && capabilityStates.mail?.health.state === "syncing";
+      const nextSyncAt = new Date(completedAt.getTime() + 5 * 60_000);
+      if (mailPending && capabilityStates.mail?.health.nextSyncAt) {
+        nextSyncAt.setTime(
+          Math.max(nextSyncAt.getTime(), Date.parse(capabilityStates.mail.health.nextSyncAt)),
+        );
+      }
       const [completedAccount] = await db
         .update(calendarAccounts)
         .set({
           ...(googleCredentials && !mailCredentialsPersisted
             ? { encryptedCredentials: encryptJson(googleCredentials, encryptionKey) }
             : {}),
-          lastSyncedAt: completedAt,
-          nextSyncAt: new Date(completedAt.getTime() + 5 * 60_000),
+          lastSyncedAt: mailPending ? claimedAccount.lastSyncedAt : completedAt,
+          nextSyncAt,
           syncClaimId: null,
           syncError: null,
           syncErrorCategory: null,
@@ -950,35 +1602,41 @@ export function createConnectorService({
       log?.({
         accountId: claimedAccount.id,
         durationMs: Date.now() - startedAt,
-        event: "connector_sync_completed",
+        event: mailPending ? "connector_sync_progress" : "connector_sync_completed",
+        syncSource: options.triggered ? "triggered" : options.automatic ? "scheduled" : "manual",
         freshnessAgeMs: Math.max(
           0,
           completedAt.getTime() - (claimedAccount.lastSyncedAt?.getTime() ?? attemptedAt.getTime()),
         ),
         method: "CONNECTOR",
         path: "/internal/connectors/sync",
-        provider: claimedAccount.provider === "icloud" ? "icloud" : "google",
+        provider: mailProviderOf(claimedAccount.provider),
         requestId,
         status: 200,
       });
-      if (claimedAccount.syncFailureCount > 0) {
+      if (!mailPending && claimedAccount.syncFailureCount > 0) {
         log?.({
           accountId: claimedAccount.id,
           durationMs: Date.now() - startedAt,
           event: "connector_sync_recovered",
+          syncSource: options.triggered ? "triggered" : options.automatic ? "scheduled" : "manual",
           failureCount: claimedAccount.syncFailureCount,
           method: "CONNECTOR",
           path: `/internal/connectors/${claimedAccount.id}/sync`,
-          provider: claimedAccount.provider === "icloud" ? "icloud" : "google",
+          provider: mailProviderOf(claimedAccount.provider),
           requestId,
           status: 200,
         });
       }
-      return { changed };
+      return {
+        changed,
+        ...(mailPending ? { pending: true, nextSyncAt: nextSyncAt.toISOString() } : {}),
+      };
     } catch (error) {
       const interrupted = shutdown?.signal.aborted === true;
-      const failureCount = claimedAccount.syncFailureCount + 1;
-      const provider = claimedAccount.provider === "icloud" ? "icloud" : "google";
+      const waitingForRecovery = !interrupted && blockedCapabilityErrors.has(error);
+      const failureCount = claimedAccount.syncFailureCount + (waitingForRecovery ? 0 : 1);
+      const provider = mailProviderOf(claimedAccount.provider);
       const failure: ConnectorSyncFailure = interrupted
         ? {
             category: "temporary",
@@ -990,21 +1648,48 @@ export function createConnectorService({
           }
         : classifyConnectorSyncFailure(error, provider);
       const failedAt = now();
+      const interruptedMail =
+        interrupted && googleMailAttemptStarted ? capabilityStates.mail : undefined;
+      if (interruptedMail) {
+        capabilityStates.mail = {
+          ...interruptedMail,
+          health: {
+            state: "syncing",
+            recovery: null,
+            message: "Mail synchronization was interrupted; it will continue after its cooldown.",
+            nextSyncAt: new Date(failedAt.getTime() + 65_000).toISOString(),
+          },
+        };
+      }
+      const capabilityDueDates = capabilityErrors.includes(error)
+        ? Object.entries(capabilityStates)
+            .filter(([capability]) =>
+              capability === "calendar"
+                ? claimedAccount.calendarEnabled
+                : claimedAccount.mailEnabled,
+            )
+            .flatMap(([, state]) =>
+              state.health.nextSyncAt ? [Date.parse(state.health.nextSyncAt)] : [],
+            )
+        : [];
       const nextSyncAt = interrupted
         ? failedAt
-        : failure.recovery === "reconnect"
-          ? null
-          : connectorRetryAt({
-              accountId: claimedAccount.id,
-              failureCount,
-              now: failedAt,
-              retryAfterMs: failure.retryAfterMs,
-            });
+        : capabilityDueDates.length
+          ? new Date(Math.min(...capabilityDueDates))
+          : failure.recovery === "reconnect"
+            ? null
+            : connectorRetryAt({
+                accountId,
+                failureCount,
+                now: failedAt,
+                retryAfterMs: failure.retryAfterMs,
+              });
       try {
         const [settledAccount] = await db
           .update(calendarAccounts)
           .set({
             nextSyncAt,
+            ...(interruptedMail ? { syncCapabilities: capabilityStates } : {}),
             syncClaimId: null,
             syncError: failure.message,
             syncErrorCategory: failure.category,
@@ -1023,21 +1708,39 @@ export function createConnectorService({
           )
           .returning({ id: calendarAccounts.id });
         if (settledAccount) {
-          log?.({
-            accountId: claimedAccount.id,
-            category: failure.category,
-            code: failure.code,
-            disposition: failure.recovery,
-            durationMs: Date.now() - startedAt,
-            event: "connector_sync_failed",
-            failureCount,
-            method: "CONNECTOR",
-            nextSyncAt: nextSyncAt?.toISOString() ?? null,
-            path: `/internal/connectors/${claimedAccount.id}/sync`,
-            provider,
-            requestId,
-            status: failure.status ?? 503,
-          });
+          if (!waitingForRecovery)
+            log?.({
+              accountId: claimedAccount.id,
+              category: failure.category,
+              code: failure.code,
+              transportCode: failure.transportCode,
+              transportPhase: failure.transportPhase,
+              disposition: failure.recovery,
+              durationMs: Date.now() - startedAt,
+              event: "connector_sync_failed",
+              syncSource: options.triggered
+                ? "triggered"
+                : options.automatic
+                  ? "scheduled"
+                  : "manual",
+              failureCount,
+              method: "CONNECTOR",
+              nextSyncAt: nextSyncAt?.toISOString() ?? null,
+              path: `/internal/connectors/${claimedAccount.id}/sync`,
+              provider,
+              requestId,
+              status: failure.status ?? 503,
+            });
+          // A notification is consumed once every runnable capability succeeds. Keep
+          // failure health and scheduled recovery, but do not replay a signal while
+          // a sibling is blocked by reconnect or retry backoff.
+          if (
+            options.triggered &&
+            !interrupted &&
+            capabilityErrors.includes(error) &&
+            capabilityErrors.every((entry) => blockedCapabilityErrors.has(entry))
+          )
+            return { changed };
         }
       } catch {
         if (interrupted) {
@@ -1205,7 +1908,7 @@ export function createConnectorService({
     rule: typeof mailRules.$inferSelect,
     reason: string,
     reasonCode: string,
-    principal: { actorId: string; actorType: "connector" | "user"; userId: string },
+    principal: { actorId: string; actorType: "connector" | "user" | "agent"; userId: string },
     requestId: string,
   ): Promise<void> {
     const [paused] = await transaction
@@ -1302,6 +2005,7 @@ export function createConnectorService({
     reason: string,
     reasonCode: "account_disconnected" | "mail_capability_disabled",
     requestId: string,
+    actingPrincipal?: Principal,
   ): Promise<void> {
     const [unresolvedProviderEffect] = await transaction
       .select({
@@ -1333,7 +2037,7 @@ export function createConnectorService({
             : "Legacy unresolved Mail provider-effect evidence requires support review before this connection can be changed.";
       throw new AppError("conflict", message);
     }
-    const principal = {
+    const principal = actingPrincipal ?? {
       actorId: account.userId,
       actorType: "user" as const,
       userId: account.userId,
@@ -1678,8 +2382,9 @@ export function createConnectorService({
     requestId: string,
     initialGoogleCredentials: GoogleCredentials | null,
     syncClaim: SyncClaim,
+    pendingCapabilities?: NonNullable<AccountRow["syncCapabilities"]>,
   ): Promise<{ changed: number; credentials: GoogleCredentials | null }> {
-    const provider = account.provider === "icloud" ? "icloud" : "google";
+    const provider = mailProviderOf(account.provider);
     const mailboxIds = value.mailboxes.map((mailbox) => mailbox.id);
     const sourceProjectionApplied = await db.transaction(async (transaction) => {
       const activeAccount = (
@@ -1699,7 +2404,7 @@ export function createConnectorService({
           .limit(1)
       )[0];
       if (!activeAccount) return false;
-      for (const mailbox of value.mailboxes) {
+      for (const mailbox of value.continuation?.deferred ? [] : value.mailboxes) {
         const [existingMailbox] = await transaction
           .select({ providerRevision: mailboxes.providerRevision })
           .from(mailboxes)
@@ -1709,7 +2414,7 @@ export function createConnectorService({
           .for("update")
           .limit(1);
         if (
-          provider === "icloud" &&
+          provider !== "google" &&
           existingMailbox?.providerRevision &&
           mailbox.providerRevision &&
           existingMailbox.providerRevision !== mailbox.providerRevision
@@ -1768,10 +2473,12 @@ export function createConnectorService({
       if (mailboxIds.length > 0) {
         staleMailboxConditions.push(notInArray(mailboxes.remoteMailboxId, mailboxIds));
       }
-      await transaction
-        .update(mailboxes)
-        .set({ deletedAt: now(), updatedAt: now() })
-        .where(and(...staleMailboxConditions));
+      if (!value.continuation?.deferred) {
+        await transaction
+          .update(mailboxes)
+          .set({ deletedAt: now(), updatedAt: now() })
+          .where(and(...staleMailboxConditions));
+      }
 
       if (value.deletedThreadIds.length > 0) {
         await transaction
@@ -1786,6 +2493,14 @@ export function createConnectorService({
           );
       }
 
+      const mailboxRoles = new Map(
+        (
+          await transaction
+            .select({ id: mailboxes.remoteMailboxId, role: mailboxes.role })
+            .from(mailboxes)
+            .where(and(eq(mailboxes.accountId, account.id), isNull(mailboxes.deletedAt)))
+        ).map((mailbox) => [mailbox.id, mailbox.role] as const),
+      );
       for (const thread of value.threads) {
         const [storedThread] = await transaction
           .insert(mailThreads)
@@ -1832,6 +2547,7 @@ export function createConnectorService({
             .insert(mailMessages)
             .values({
               attachments: message.attachments,
+              bodyHtml: message.bodyHtml ?? "",
               bodyText: message.bodyText,
               cc: message.cc,
               from: message.from,
@@ -1848,6 +2564,7 @@ export function createConnectorService({
             .onConflictDoUpdate({
               set: {
                 attachments: message.attachments,
+                bodyHtml: message.bodyHtml ?? "",
                 bodyText: message.bodyText,
                 cc: message.cc,
                 from: message.from,
@@ -1862,9 +2579,29 @@ export function createConnectorService({
               },
               target: [mailMessages.threadId, mailMessages.remoteMessageId],
             })
-            .returning();
+            // xmax is zero only for a row this statement inserted, not one it updated.
+            .returning({ ...getTableColumns(mailMessages), inserted: sql<boolean>`(xmax = 0)` });
           if (!storedMessage)
             throw new AppError("internal_error", "The mail message could not be saved.");
+          if (
+            storedMessage.inserted &&
+            isInboundMailMessage({ accountAddress: account.email, mailboxRoles, message })
+          ) {
+            await enqueueMailMessageIngested(transaction, {
+              dedupeKey: mailIngestDedupeKey(message),
+              event: buildMailMessageIngestedEvent({
+                accountAddress: account.email,
+                accountId: account.id,
+                message,
+                messageId: storedMessage.id,
+                ownerId: account.userId,
+                provider,
+                subject: thread.subject,
+                threadId: storedThread.id,
+              }),
+              now: now(),
+            });
+          }
           await recordMailCalendarCommitmentIntakes(transaction, {
             accountId: account.id,
             message: storedMessage,
@@ -1891,7 +2628,18 @@ export function createConnectorService({
       }
       await transaction
         .update(calendarAccounts)
-        .set({ mailSyncToken: value.nextSyncToken, updatedAt: now() })
+        .set({
+          mailSyncToken: value.nextSyncToken,
+          ...(pendingCapabilities
+            ? {
+                syncCapabilities: pendingCapabilities,
+                nextSyncAt: pendingCapabilities.mail?.health.nextSyncAt
+                  ? new Date(pendingCapabilities.mail.health.nextSyncAt)
+                  : null,
+              }
+            : {}),
+          updatedAt: now(),
+        })
         .where(
           and(
             eq(calendarAccounts.id, account.id),
@@ -3344,6 +4092,7 @@ export function createConnectorService({
                 syncFailureCount: 0,
                 syncGeneration: sql`${calendarAccounts.syncGeneration} + 1`,
                 syncRecovery: null,
+                syncCapabilities: null,
                 syncStatus: "idle",
                 updatedAt: now(),
               })
@@ -3533,6 +4282,7 @@ export function createConnectorService({
                 syncFailureCount: 0,
                 syncGeneration: sql`${calendarAccounts.syncGeneration} + 1`,
                 syncRecovery: null,
+                syncCapabilities: null,
                 syncStatus: "idle",
                 updatedAt: now(),
               })
@@ -3547,12 +4297,83 @@ export function createConnectorService({
       return { accountId: account.id, email: account.email, userId };
     },
 
+    /** Signs in to the person's IMAP and SMTP servers without saving anything. */
+    async testImap(input: ConnectImapInput): Promise<void> {
+      await verifyImap(input);
+    },
+
+    /**
+     * Connects any IMAP/SMTP mailbox with an app password. The login is verified before anything
+     * is stored, then the account syncs through the shared app-password mail path.
+     */
+    async connectImap(userId: string, input: ConnectImapInput) {
+      const credentials = await verifyImap(input);
+      const providerAccountId = `${(input.username ?? input.email).toLowerCase()}@${input.imap.host}`;
+      const label =
+        input.label ?? mailServerPreset(input.preset)?.label ?? input.imap.host.slice(0, 80);
+      const account = await db.transaction(async (transaction) => {
+        const encryptedCredentials = encryptJson(credentials, encryptionKey);
+        const [saved] = await transaction
+          .insert(calendarAccounts)
+          .values({
+            calendarEnabled: false,
+            email: input.email,
+            encryptedCredentials,
+            label,
+            mailEnabled: true,
+            provider: "imap",
+            providerAccountId,
+            syncStatus: "idle",
+            userId,
+          })
+          .onConflictDoUpdate({
+            set: {
+              email: input.email,
+              encryptedCredentials,
+              label,
+              mailEnabled: true,
+              nextSyncAt: now(),
+              syncCapabilities: null,
+              syncClaimId: null,
+              syncError: null,
+              syncErrorCategory: null,
+              syncErrorCode: null,
+              syncFailureCount: 0,
+              syncGeneration: sql`${calendarAccounts.syncGeneration} + 1`,
+              syncRecovery: null,
+              syncStatus: "idle",
+              updatedAt: now(),
+            },
+            target: [
+              calendarAccounts.userId,
+              calendarAccounts.provider,
+              calendarAccounts.providerAccountId,
+            ],
+          })
+          .returning();
+        const stored = requireDatabaseRecord(saved, "The mail account could not be saved.");
+        await notifications.enqueue(stored.id, "initial", now(), transaction);
+        return stored;
+      });
+      return { accountId: account.id, email: account.email, userId };
+    },
+
     async disconnect(
       userId: string,
       accountId: string,
       requestId: string = randomUUID(),
+      actingPrincipal?: Principal,
     ): Promise<void> {
+      const principal: Principal = actingPrincipal ?? {
+        actorId: userId,
+        actorType: "user",
+        userId,
+        scopes: new Set(),
+      };
+      if (principal.userId !== userId)
+        throw new AppError("forbidden", "The source belongs to another owner.");
       await db.transaction(async (transaction) => {
+        await requireWorkspaceSourceExecution(transaction, principal, now());
         const [account] = await transaction
           .select()
           .from(calendarAccounts)
@@ -3572,6 +4393,7 @@ export function createConnectorService({
           "The connected Mail account is no longer available.",
           "account_disconnected",
           requestId,
+          principal,
         );
         const accountCalendars = await transaction
           .select({ id: calendars.id })
@@ -3581,11 +4403,7 @@ export function createConnectorService({
           .for("update");
         await invalidateCalendarProfileSources(transaction, {
           context: {
-            principal: {
-              actorId: account.userId,
-              actorType: "user",
-              userId: account.userId,
-            },
+            principal,
             requestId,
           },
           now: now(),
@@ -3599,6 +4417,17 @@ export function createConnectorService({
           )
           .returning({ id: calendarAccounts.id });
         if (!record) throw new AppError("not_found", "The connected account was not found.");
+        await transaction.insert(auditEvents).values(
+          auditValues({
+            action: "connector.disconnected",
+            before: { id: account.id, provider: account.provider },
+            after: null,
+            entityId: account.id,
+            entityType: "connector",
+            principal,
+            requestId,
+          }),
+        );
       });
     },
 
@@ -3613,6 +4442,7 @@ export function createConnectorService({
         .where(and(eq(calendarAccounts.userId, userId), ne(calendarAccounts.provider, "local")))
         .orderBy(asc(calendarAccounts.createdAt));
       return records.map((record) => ({
+        capabilities: record.syncCapabilities ?? {},
         calendarEnabled: record.calendarEnabled,
         avatarUrl: record.avatarUrl,
         email: record.email,
@@ -3666,7 +4496,10 @@ export function createConnectorService({
     },
 
     dispatchTriggeredSyncs(options: { concurrency?: number; limit?: number } = {}) {
-      return notifications.dispatchTriggeredSyncs(syncAccount, options);
+      return notifications.dispatchTriggeredSyncs(
+        (userId, accountId) => syncAccount(userId, accountId, { automatic: true, triggered: true }),
+        options,
+      );
     },
 
     enqueueSyncTrigger(
@@ -3707,34 +4540,33 @@ export function createConnectorService({
     }> {
       const observedAt = now();
       const accounts = await db
-        .select({
-          createdAt: calendarAccounts.createdAt,
-          lastSyncedAt: calendarAccounts.lastSyncedAt,
-        })
+        .select()
         .from(calendarAccounts)
         .where(
           and(
             ne(calendarAccounts.provider, "local"),
             or(eq(calendarAccounts.calendarEnabled, true), eq(calendarAccounts.mailEnabled, true)),
-            or(
-              isNull(calendarAccounts.syncRecovery),
-              eq(calendarAccounts.syncRecovery, "automatic"),
-            ),
           ),
         );
+      const eligible = accounts.flatMap((account) => {
+        const ages = (["calendar", "mail"] as const).flatMap((capability) => {
+          if (!(capability === "calendar" ? account.calendarEnabled : account.mailEnabled))
+            return [];
+          const scoped = account.syncCapabilities?.[capability];
+          const recovery = scoped ? scoped.health.recovery : account.syncRecovery;
+          if (recovery !== null && recovery !== "automatic") return [];
+          const lastSuccess = scoped
+            ? scoped.lastSyncedAt
+              ? new Date(scoped.lastSyncedAt)
+              : account.createdAt
+            : (account.lastSyncedAt ?? account.createdAt);
+          return [Math.max(0, observedAt.getTime() - lastSuccess.getTime())];
+        });
+        return ages.length ? [Math.max(...ages)] : [];
+      });
       return {
-        eligibleAccountCount: accounts.length,
-        freshnessAgeMs: accounts.reduce(
-          (maximumAge, account) =>
-            Math.max(
-              maximumAge,
-              Math.max(
-                0,
-                observedAt.getTime() - (account.lastSyncedAt ?? account.createdAt).getTime(),
-              ),
-            ),
-          0,
-        ),
+        eligibleAccountCount: eligible.length,
+        freshnessAgeMs: eligible.reduce((maximum, age) => Math.max(maximum, age), 0),
       };
     },
     async syncDueAccounts(options: { concurrency?: number; limit?: number } = {}): Promise<{
@@ -3765,10 +4597,6 @@ export function createConnectorService({
                 ne(calendarAccounts.syncStatus, "syncing"),
                 isNotNull(calendarAccounts.nextSyncAt),
                 lte(calendarAccounts.nextSyncAt, selectedAt),
-                or(
-                  isNull(calendarAccounts.syncRecovery),
-                  ne(calendarAccounts.syncRecovery, "reconnect"),
-                ),
               ),
               and(
                 eq(calendarAccounts.syncStatus, "syncing"),
@@ -3793,7 +4621,7 @@ export function createConnectorService({
           cursor += 1;
           if (!account) continue;
           try {
-            await syncAccount(account.userId, account.id);
+            await syncAccount(account.userId, account.id, { automatic: true });
             result.succeeded += 1;
             if (account.syncFailureCount > 0) result.recovered += 1;
           } catch (error) {

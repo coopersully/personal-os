@@ -61,7 +61,7 @@ export type MailAssessment = {
   dispositionCounts: Record<MailDispositionKind, number>;
   dispositionTransitions: Array<{
     disposition: MailDispositionKind;
-    reasonCode: "active_ilo_snooze";
+    reasonCode: "active_nohmi_snooze";
     sourceThreadRevision: string;
     threadId: string;
   }>;
@@ -239,7 +239,7 @@ export function assessMail(
     ) {
       dispositionTransitions.push({
         disposition: "deferred",
-        reasonCode: "active_ilo_snooze",
+        reasonCode: "active_nohmi_snooze",
         sourceThreadRevision: thread.updatedAt,
         threadId: thread.id,
       });

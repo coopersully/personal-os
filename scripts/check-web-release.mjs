@@ -1,0 +1,202 @@
+// Checks a web release output (the Expo web export) before it is served or packaged:
+//
+//   node scripts/check-web-release.mjs <output-dir> [--env-file <path>]...
+//
+// - /release.json names the revision, target and public configuration, and that
+//   configuration holds only EXPO_PUBLIC_* keys.
+// - No private configuration: no value of a non-public key from any --env-file, and no
+//   recognizable credential, appears in any output file.
+// - No wrong-platform modules: nothing in the browser bundle loads a native-only module, and
+//   Tauri code appears only as the desktop bridge the shared web UI loads behind `isTauri()`.
+import { readdirSync, readFileSync } from "node:fs";
+import { join, relative, resolve, sep } from "node:path";
+import { fileURLToPath } from "node:url";
+
+/** The revision a local, non-release build records when it has no commit to name. */
+export const localRevision = "local";
+
+/** Credential shapes that must never be bundled, whatever file they came from. */
+export const credentialPatterns = [
+  ["private key", /-----BEGIN (?:[A-Z]+ )?PRIVATE KEY-----/],
+  ["Anthropic key", /\bsk-ant-[\w-]{20,}/],
+  ["Stripe live key", /\b[sr]k_live_[\dA-Za-z]{16,}/],
+  ["GitHub token", /\b(?:gh[pousr]_[\dA-Za-z]{30,}|github_pat_\w{40,})/],
+  ["Slack token", /\bxox[abprs]-[\dA-Za-z-]{10,}/],
+  ["AWS access key", /\bAKIA[\dA-Z]{16}\b/],
+  ["Google API key", /\bAIza[\w-]{35}\b/],
+];
+
+/**
+ * Native-only module loads. On web, `requireNativeModule` and `TurboModuleRegistry.getEnforcing`
+ * throw for a module the browser does not have, so a literal call with a module name means a
+ * native-only module entered the bundle. (The runtimes' own definitions take a variable.)
+ */
+export const nativeOnlySignatures = [
+  ["an Expo native module", /\brequireNativeModule\(\s*["'`]([\w.]+)["'`]\s*\)/],
+  ["an Expo native view", /\brequireNativeView(?:Manager)?\(\s*["'`]([\w.]+)["'`]/],
+  ["a React Native TurboModule", /\bgetEnforcing\(\s*["'`]([\w.]+)["'`]\s*\)/],
+  ["react-native-plaid-link-sdk", /\b(RNLinksdk|PlaidAndroid)\b/],
+];
+
+/**
+ * Tauri code the shared web UI may carry: the IPC bridge (`@tauri-apps/api` core, event,
+ * window, image and resources) and the opener plugin, both inert without
+ * `window.__TAURI_INTERNALS__`. The desktop shell packages this same output, so these are part
+ * of its target. Any other plugin is a wrong-platform module.
+ */
+export const allowedTauriPlugins = new Set([
+  "app",
+  "event",
+  "image",
+  "opener",
+  "resources",
+  "webview",
+  "window",
+]);
+
+const textFile = /\.(?:css|html|js|json|map|md|svg|txt|webmanifest|xml|yaml)$/;
+
+export function parseEnvFile(text) {
+  const entries = {};
+  for (const line of text.split(/\r?\n/)) {
+    const match = line.match(/^\s*(?:export\s+)?([A-Za-z_]\w*)\s*=\s*(.*?)\s*$/);
+    if (!match) continue;
+    // A quoted value keeps any `#` inside the quotes and drops a trailing comment after them.
+    const quoted = match[2].match(/^(["'])(.*?)\1(?:\s+#.*)?$/);
+    entries[match[1]] = quoted ? quoted[2] : match[2].replace(/(?:^|\s+)#.*$/, "");
+  }
+  return entries;
+}
+
+/**
+ * Keys whose values are public by design: the bundle's own configuration and the deployment's
+ * public origins and OAuth redirect addresses, which every browser sees.
+ */
+export const publicKeys = new Set([
+  "AGENT_SKILL_SOURCE_URL",
+  "ALLOWED_ORIGINS",
+  "API_BASE_URL",
+  "APP_BASE_URL",
+  "GOOGLE_REDIRECT_URI",
+  "MCP_ALLOWED_ORIGINS",
+  "MCP_PUBLIC_URL",
+  "MCP_RESOURCE_URL",
+  "OAUTH_AUTHORIZATION_SERVER_URL",
+  "X_REDIRECT_URI",
+]);
+
+export function isPublicKey(key) {
+  return (
+    key.startsWith("EXPO_PUBLIC_") ||
+    key.startsWith("VITE_") ||
+    /_ORIGINS?$/.test(key) ||
+    publicKeys.has(key)
+  );
+}
+
+/**
+ * Private values worth searching for: every value of a non-public key that could identify a
+ * secret, URLs included (a webhook URL is a credential). Values shared with a public key,
+ * short values and plain filesystem paths legitimately appear in a bundle.
+ */
+export function privateValues(environment) {
+  const publicValues = new Set(
+    Object.entries(environment)
+      .filter(([key]) => isPublicKey(key))
+      .map(([, value]) => value),
+  );
+  return Object.entries(environment)
+    .filter(([key]) => !isPublicKey(key))
+    .filter(([, value]) => value.length >= 12 && !publicValues.has(value))
+    .filter(([, value]) => !/^(?:\/[\w.-]+)+\/?$/.test(value))
+    .map(([key, value]) => ({ key, value }));
+}
+
+/** The problems in one output file's text. */
+export function inspectText(path, text, secrets) {
+  const problems = [];
+  for (const { key, value } of secrets) {
+    if (text.includes(value)) problems.push(`${path}: contains the value of ${key}`);
+  }
+  for (const [name, pattern] of credentialPatterns) {
+    if (pattern.test(text)) problems.push(`${path}: contains a ${name}`);
+  }
+  if (!path.endsWith(".js")) return problems;
+  for (const [name, pattern] of nativeOnlySignatures) {
+    const match = text.match(pattern);
+    if (match) problems.push(`${path}: loads ${name} (${match[1]})`);
+  }
+  const plugins = new Set([...text.matchAll(/["'`]plugin:([a-z][\w-]*)\|/g)].map((m) => m[1]));
+  for (const plugin of plugins) {
+    if (!allowedTauriPlugins.has(plugin))
+      problems.push(`${path}: carries the Tauri plugin ${plugin}`);
+  }
+  return problems;
+}
+
+/** The problems in a release stamp. */
+export function inspectStamp(stamp) {
+  const problems = [];
+  if (!stamp || typeof stamp !== "object") return ["/release.json is missing or not JSON"];
+  // Only a non-production build may carry the explicit local identity instead of a commit.
+  const localBuild = stamp.revision === localRevision && stamp.target !== "production";
+  if (!localBuild && !/^[0-9a-f]{40}$/.test(stamp.revision ?? ""))
+    problems.push("/release.json: revision is not a full commit SHA");
+  if (typeof stamp.target !== "string" || !stamp.target)
+    problems.push("/release.json: target is missing");
+  if (stamp.renderer !== "expo-export") problems.push("/release.json: renderer is not expo-export");
+  const keys = Object.keys(stamp.publicConfig ?? {});
+  for (const key of keys) {
+    if (!key.startsWith("EXPO_PUBLIC_"))
+      problems.push(`/release.json: publicConfig carries the non-public key ${key}`);
+  }
+  if (!/^[0-9a-f]{64}$/.test(stamp.configDigest ?? ""))
+    problems.push("/release.json: configDigest is missing");
+  return problems;
+}
+
+function outputFiles(root) {
+  return readdirSync(root, { recursive: true, withFileTypes: true })
+    .filter((entry) => entry.isFile())
+    .map((entry) => join(entry.parentPath, entry.name));
+}
+
+export function checkWebRelease(directory, envFiles = []) {
+  const root = resolve(directory);
+  const secrets = envFiles.flatMap((file) =>
+    privateValues(parseEnvFile(readFileSync(file, "utf8"))),
+  );
+  let stamp = null;
+  try {
+    stamp = JSON.parse(readFileSync(join(root, "release.json"), "utf8"));
+  } catch {
+    // Reported by inspectStamp.
+  }
+  const problems = inspectStamp(stamp);
+  for (const file of outputFiles(root)) {
+    const path = `/${relative(root, file).split(sep).join("/")}`;
+    if (!textFile.test(path)) continue;
+    problems.push(...inspectText(path, readFileSync(file, "utf8"), secrets));
+  }
+  return problems;
+}
+
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  const args = process.argv.slice(2);
+  const envFiles = [];
+  let directory;
+  for (let index = 0; index < args.length; index++) {
+    if (args[index] === "--env-file") envFiles.push(args[++index]);
+    else directory = args[index];
+  }
+  if (!directory) {
+    console.error("Usage: node scripts/check-web-release.mjs <output-dir> [--env-file <path>]...");
+    process.exit(2);
+  }
+  const problems = checkWebRelease(directory, envFiles);
+  if (problems.length) {
+    console.error(`${problems.length} web release problem(s):\n${problems.join("\n")}`);
+    process.exit(1);
+  }
+  console.log(`${directory} carries no private configuration or wrong-platform module.`);
+}

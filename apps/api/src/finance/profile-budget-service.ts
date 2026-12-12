@@ -13,6 +13,7 @@ import type {
   ApproveFinanceBudgetInput,
   CreateFinanceBudgetVersionInput,
   FinanceBudgetAllocation,
+  FinanceBudgetReadResult,
   FinanceBudgetResource,
   FinanceBudgetVersion,
   FinanceChange,
@@ -23,14 +24,30 @@ import type {
   ReviseFinanceBudgetInput,
   UpdateFinancialProfileInput,
 } from "@personal-os/domain";
+import {
+  financeBudgetRolloverResponseSchema,
+  getFinanceBudgetApprovalReadiness,
+} from "@personal-os/domain";
 import { and, desc, eq, inArray } from "drizzle-orm";
 import { auditValues } from "../audit.js";
 import { AppError } from "../errors.js";
+import { decimalToCents } from "./amounts.js";
+import { createFinanceBudgetBaselineQualificationService } from "./baseline-qualification-service.js";
+import { requireBudgetApproval } from "./budget-authority.js";
+import { readBudgetPlanContext } from "./budget-plan-projection.js";
+import { readFinanceBudgetRollover, shiftFinanceMonth } from "./budget-rollover-service.js";
+import { budgetRoomCommunication } from "./budget-room.js";
+import { readFinanceBudgetRoom } from "./budget-room-service.js";
 import {
   executeFinanceIdempotently,
   type FinanceMutationContext,
+  requireFinanceExecution,
   requireFinanceMutation,
 } from "./context.js";
+import {
+  createFinancePlanningEvidenceService,
+  requirePlanningConfirmation,
+} from "./planning-evidence-service.js";
 import { withFinanceBudgetPresentation } from "./presentation-service.js";
 import { lockFinanceProfileVersion } from "./profile-version-lock.js";
 import { appendFinanceProfile, profileValue } from "./profile-writer.js";
@@ -38,10 +55,6 @@ import { appendFinanceProfile, profileValue } from "./profile-writer.js";
 type FinanceTransaction = Parameters<Parameters<Database["transaction"]>[0]>[0];
 type Options = { db: Database; now: () => Date; executor?: FinanceTransaction };
 type FinanceExecutor = Pick<Database, "insert" | "query" | "select" | "update" | "execute">;
-
-function toCents(amount: number): number {
-  return Math.round((amount + Number.EPSILON) * 100);
-}
 
 function fromCents(amount: number): number {
   return Math.round(amount) / 100;
@@ -90,8 +103,9 @@ function goalValue(row: typeof financeGoals.$inferSelect): FinanceGoal {
 }
 
 export function createProfileBudgetService({ db, now, executor: transaction }: Options) {
-  async function latestProfile(userId: string) {
-    return db.query.financeProfileVersions.findFirst({
+  const planningEvidence = createFinancePlanningEvidenceService({ db, now });
+  async function latestProfile(userId: string, reader: Pick<Database, "query"> = db) {
+    return reader.query.financeProfileVersions.findFirst({
       orderBy: [desc(financeProfileVersions.version)],
       where: eq(financeProfileVersions.userId, userId),
     });
@@ -169,6 +183,7 @@ export function createProfileBudgetService({ db, now, executor: transaction }: O
       const base = {
         amount: fromCents(allocation.amount),
         ...(allocation.description ? { description: allocation.description } : {}),
+        ...(allocation.lineGroup ? { group: allocation.lineGroup } : {}),
         key: allocation.allocationKey,
       };
       if (allocation.kind === "spending") {
@@ -177,6 +192,7 @@ export function createProfileBudgetService({ db, now, executor: transaction }: O
           ...(allocation.categoryId ? { categoryId: allocation.categoryId } : {}),
           kind: "spending",
           ...(allocation.legacyCategory ? { legacyCategory: allocation.legacyCategory } : {}),
+          ...(allocation.setAside ? { setAside: true } : {}),
         };
       }
       if (allocation.kind === "debt") {
@@ -205,6 +221,7 @@ export function createProfileBudgetService({ db, now, executor: transaction }: O
       assumptions: row.assumptions,
       balanceDelta: fromCents(row.balanceDelta),
       createdAt: row.createdAt.toISOString(),
+      createdByActorType: row.createdByActorType ?? null,
       effectiveFrom: row.effectiveFrom,
       expectedResources: fromCents(row.expectedResources),
       id: row.id,
@@ -241,8 +258,14 @@ export function createProfileBudgetService({ db, now, executor: transaction }: O
       )
     )
       throw new AppError("invalid_request", "Plan amounts must be non-negative exact cents.");
-    const resourceTotal = input.resources.reduce((sum, item) => sum + toCents(item.amount), 0);
-    const allocatedTotal = input.allocations.reduce((sum, item) => sum + toCents(item.amount), 0);
+    const resourceTotal = input.resources.reduce(
+      (sum, item) => sum + decimalToCents(item.amount),
+      0,
+    );
+    const allocatedTotal = input.allocations.reduce(
+      (sum, item) => sum + decimalToCents(item.amount),
+      0,
+    );
     if (resourceTotal > 2_147_483_647 || allocatedTotal > 2_147_483_647)
       throw new AppError("invalid_request", "The monthly plan exceeds the supported amount range.");
     if (
@@ -280,7 +303,7 @@ export function createProfileBudgetService({ db, now, executor: transaction }: O
           rationale: input.rationale,
           resources: input.resources.map((resource) => ({
             ...resource,
-            amount: toCents(resource.amount),
+            amount: decimalToCents(resource.amount),
           })),
           status: input.status ?? "proposed",
           profileVersionId: currentProfile?.id ?? null,
@@ -294,10 +317,11 @@ export function createProfileBudgetService({ db, now, executor: transaction }: O
           input.allocations.map((allocation) => ({
             accountId: allocation.kind === "debt" ? allocation.accountId : null,
             allocationKey: allocation.key,
-            amount: toCents(allocation.amount),
+            amount: decimalToCents(allocation.amount),
             budgetVersionId: version.id,
             categoryId: allocation.kind === "spending" ? (allocation.categoryId ?? null) : null,
             description: allocation.description ?? null,
+            lineGroup: allocation.group ?? null,
             goalId:
               allocation.kind === "goal" || allocation.kind === "savings"
                 ? (allocation.goalId ?? null)
@@ -305,6 +329,7 @@ export function createProfileBudgetService({ db, now, executor: transaction }: O
             kind: allocation.kind,
             legacyCategory:
               allocation.kind === "spending" ? (allocation.legacyCategory ?? null) : null,
+            setAside: allocation.kind === "spending" && allocation.setAside === true,
             userId: context.userId,
           })),
         );
@@ -377,24 +402,41 @@ export function createProfileBudgetService({ db, now, executor: transaction }: O
       );
     },
 
-    async getFinanceBudget(userId: string, planId?: string) {
-      const row = await db.query.financeBudgetVersions.findFirst({
-        orderBy: planId
-          ? [desc(financeBudgetVersions.version)]
-          : [desc(financeBudgetVersions.createdAt), desc(financeBudgetVersions.version)],
-        where: planId
-          ? and(eq(financeBudgetVersions.userId, userId), eq(financeBudgetVersions.planId, planId))
-          : eq(financeBudgetVersions.userId, userId),
-      });
-      const data = row ? await budgetValue(row) : null;
-      return withFinanceBudgetPresentation(
-        result({
-          data,
-          disclosures: data ? budgetDisclosures(data) : [],
-          headline: data
-            ? `Budget version ${data.version} is ${data.status}.`
-            : "No budget exists yet.",
-        }),
+    async getFinanceBudget(userId: string, planId?: string): Promise<FinanceBudgetReadResult> {
+      return db.transaction(
+        async (tx) => {
+          const row = await tx.query.financeBudgetVersions.findFirst({
+            orderBy: planId
+              ? [desc(financeBudgetVersions.version)]
+              : [desc(financeBudgetVersions.createdAt), desc(financeBudgetVersions.version)],
+            where: planId
+              ? and(
+                  eq(financeBudgetVersions.userId, userId),
+                  eq(financeBudgetVersions.planId, planId),
+                )
+              : eq(financeBudgetVersions.userId, userId),
+          });
+          const data = row ? await budgetValue(row, tx) : null;
+          const profile = await latestProfile(userId, tx);
+          return {
+            ...withFinanceBudgetPresentation(
+              result({
+                data,
+                disclosures: data ? budgetDisclosures(data) : [],
+                headline: data
+                  ? `Budget version ${data.version} is ${data.status}.`
+                  : "No budget exists yet.",
+              }),
+            ),
+            planContext: await readBudgetPlanContext(tx, userId, now()),
+            approvalReadiness: getFinanceBudgetApprovalReadiness({
+              budget: data,
+              currentProfileVersionId: profile?.id ?? null,
+              latestBudgetVersionId: row?.id ?? null,
+            }),
+          };
+        },
+        { accessMode: "read only", isolationLevel: "repeatable read" },
       );
     },
 
@@ -493,11 +535,25 @@ export function createProfileBudgetService({ db, now, executor: transaction }: O
 
     async approveFinanceBudget(input: ApproveFinanceBudgetInput, context: FinanceMutationContext) {
       requireFinanceMutation(context, { approvalSource: input.approvalSource });
-      if (context.actorType !== "user" || input.approvalSource !== "user_instruction")
+      requireBudgetApproval(
+        {
+          ...context,
+          scopes:
+            context.actorType === "agent"
+              ? (context.executionPrincipal?.scopes ?? new Set())
+              : new Set(context.canMutate ? ["finances:write"] : []),
+        },
+        context.bypassEnabled,
+      );
+      if (
+        input.approvalSource !==
+        (context.actorType === "agent" ? "agent_self_approval" : "user_instruction")
+      )
         throw new AppError(
           "forbidden",
-          "Budget activation requires an authenticated user decision.",
+          "Budget approval source must match the authenticated actor.",
         );
+      if (context.actorType === "agent") context.requiresApprovalBypass = true;
       return executeFinanceIdempotently(
         db,
         context,
@@ -509,6 +565,7 @@ export function createProfileBudgetService({ db, now, executor: transaction }: O
         },
         async (tx) => {
           await lockFinanceProfileVersion(tx, context.userId);
+          await requireFinanceExecution(tx, context, now());
           const currentProfile = await tx.query.financeProfileVersions.findFirst({
             orderBy: [desc(financeProfileVersions.version)],
             where: eq(financeProfileVersions.userId, context.userId),
@@ -522,27 +579,32 @@ export function createProfileBudgetService({ db, now, executor: transaction }: O
               ),
             });
             if (!version) throw new AppError("not_found", "That budget version was not found.");
-            if (
-              version.profileVersionId !== (currentProfile?.id ?? null) ||
-              version.profileVersionId !== (input.expectedProfileVersionId ?? null)
-            )
-              throw new AppError(
-                "conflict",
-                "The proposal's profile revision changed. Review a new proposal before approving.",
-              );
             const latest = await tx.query.financeBudgetVersions.findFirst({
               orderBy: [desc(financeBudgetVersions.version)],
               where: eq(financeBudgetVersions.planId, version.planId),
             });
-            if (latest?.id !== version.id)
-              throw new AppError("conflict", "Review the latest budget revision before approving.");
-            if (version.version !== input.expectedVersion) {
-              throw new AppError("conflict", "The budget version changed before approval.");
-            }
-            if (version.status !== "proposed" || version.balanceDelta !== 0) {
+            const readiness = getFinanceBudgetApprovalReadiness({
+              budget: await budgetValue(version, tx),
+              currentProfileVersionId: currentProfile?.id ?? null,
+              latestBudgetVersionId: latest?.id ?? null,
+            });
+            if (!readiness.ready) {
               throw new AppError(
-                "invalid_request",
-                "Only a complete balanced proposal can be approved.",
+                readiness.code === "profile_changed" || readiness.code === "superseded"
+                  ? "conflict"
+                  : "invalid_request",
+                readiness.message,
+                { approvalReadiness: readiness },
+              );
+            }
+            if (
+              version.version !== input.expectedVersion ||
+              version.profileVersionId !== (input.expectedProfileVersionId ?? null)
+            ) {
+              throw new AppError(
+                "conflict",
+                "The displayed budget or profile revision changed. Refresh and review before approving.",
+                { code: "approval_input_changed", recovery: "refresh_plan" },
               );
             }
             await tx
@@ -570,7 +632,7 @@ export function createProfileBudgetService({ db, now, executor: transaction }: O
             await tx.insert(auditEvents).values(
               auditValues({
                 action:
-                  input.approvalSource === "agent_self_approval"
+                  context.actorType === "agent"
                     ? "finance.budget.agent_self_approved"
                     : "finance.budget.user_instruction_approved",
                 after: {
@@ -611,20 +673,76 @@ export function createProfileBudgetService({ db, now, executor: transaction }: O
     },
 
     async getFinanceBudgetStatus(userId: string) {
-      const row = await db.query.financeBudgetVersions.findFirst({
-        orderBy: [desc(financeBudgetVersions.effectiveFrom), desc(financeBudgetVersions.version)],
-        where: and(
-          eq(financeBudgetVersions.userId, userId),
-          eq(financeBudgetVersions.status, "active"),
-        ),
-      });
-      const data = row ? await budgetValue(row) : null;
-      return withFinanceBudgetPresentation(
-        result({
-          data,
-          disclosures: data ? budgetDisclosures(data) : [],
-          headline: data ? "Your active budget is balanced." : "There is no active budget.",
-        }),
+      return db.transaction(
+        async (tx) => {
+          const asOf = now();
+          const planContext = await readBudgetPlanContext(tx, userId, asOf);
+          const row = planContext.current
+            ? await tx.query.financeBudgetVersions.findFirst({
+                where: and(
+                  eq(financeBudgetVersions.userId, userId),
+                  eq(financeBudgetVersions.id, planContext.current.id),
+                ),
+              })
+            : null;
+          const data = row ? await budgetValue(row, tx) : null;
+          const room = data
+            ? budgetRoomCommunication(
+                await readFinanceBudgetRoom({
+                  db,
+                  tx,
+                  userId,
+                  asOf,
+                  context: planContext,
+                  budget: data,
+                }),
+              )
+            : { optionalDetails: [], disclosures: [] };
+          const status = result({
+            data,
+            disclosures: [...(data ? budgetDisclosures(data) : []), ...room.disclosures],
+            headline: data
+              ? `Your approved budget for ${planContext.month} is balanced.`
+              : `There is no approved budget for ${planContext.month}.`,
+          });
+          status.communication.optionalDetails.push(...room.optionalDetails);
+          return {
+            ...withFinanceBudgetPresentation(status),
+            planContext,
+          };
+        },
+        { accessMode: "read only", isolationLevel: "repeatable read" },
+      );
+    },
+
+    /** A closed month by the person's rollover settings; defaults to last month. */
+    async getFinanceBudgetRollover(userId: string, month?: string) {
+      return db.transaction(
+        async (tx) => {
+          const asOf = now();
+          const planContext = await readBudgetPlanContext(tx, userId, asOf);
+          const qualification = await createFinanceBudgetBaselineQualificationService({
+            db,
+            now: () => asOf,
+          }).getQualification(userId, planContext.month, tx);
+          const read = await readFinanceBudgetRollover({
+            db,
+            tx,
+            userId,
+            asOf,
+            accountIds:
+              qualification.state === "qualified" ? qualification.qualification.accountIds : null,
+          });
+          const selected = month ?? shiftFinanceMonth(read.currentMonth, -1);
+          if (selected >= read.currentMonth)
+            throw new AppError("invalid_request", "Choose a month that has already closed.");
+          return financeBudgetRolloverResponseSchema.parse({
+            ...read,
+            month: selected,
+            close: read.months.find((row) => row.month === selected) ?? null,
+          });
+        },
+        { accessMode: "read only", isolationLevel: "repeatable read" },
       );
     },
 
@@ -634,13 +752,25 @@ export function createProfileBudgetService({ db, now, executor: transaction }: O
         .from(financeGoals)
         .where(eq(financeGoals.userId, userId))
         .orderBy(desc(financeGoals.updatedAt));
+      const latest = await planningEvidence.listLatestEvidence(
+        userId,
+        { goalIds: rows.map((row) => row.id), obligationIds: [] },
+        transaction,
+      );
+      const evidenceById = new Map(
+        latest.flatMap((entry) => (entry.kind === "goal" ? [[entry.goalId, entry] as const] : [])),
+      );
       return result({
-        data: rows.map(goalValue),
+        data: rows.map((row) => ({
+          ...goalValue(row),
+          planningEvidence: evidenceById.get(row.id) ?? null,
+        })),
         headline: `Found ${rows.length} financial goals.`,
       });
     },
 
     async manageFinanceGoal(input: ManageFinanceGoalInput, context: FinanceMutationContext) {
+      if (input.operation === "confirm_progress") requirePlanningConfirmation(context);
       return executeFinanceIdempotently(
         db,
         context,
@@ -650,6 +780,21 @@ export function createProfileBudgetService({ db, now, executor: transaction }: O
           payload: input,
         },
         async (tx) => {
+          if (input.operation === "confirm_progress") {
+            const { operation: _operation, idempotencyKey: _key, ...statement } = input;
+            const { source, evidence } = await planningEvidence.confirmGoal({
+              tx,
+              context,
+              input: statement,
+            });
+            return result({
+              data: {
+                ...goalValue(source),
+                planningEvidence: evidence.kind === "goal" ? evidence : null,
+              },
+              headline: "Goal progress was recorded.",
+            });
+          }
           if (input.operation === "create") {
             const [row] = await tx
               .insert(financeGoals)
@@ -657,7 +802,7 @@ export function createProfileBudgetService({ db, now, executor: transaction }: O
                 deadline: input.deadline,
                 name: input.name,
                 priority: input.priority,
-                targetAmount: toCents(input.targetAmount),
+                targetAmount: decimalToCents(input.targetAmount),
                 userId: context.userId,
               })
               .returning();
@@ -708,7 +853,7 @@ export function createProfileBudgetService({ db, now, executor: transaction }: O
                     ? { priority: input.changes.priority }
                     : {}),
                   ...(input.changes.targetAmount !== undefined
-                    ? { targetAmount: toCents(input.changes.targetAmount) }
+                    ? { targetAmount: decimalToCents(input.changes.targetAmount) }
                     : {}),
                 }
               : {

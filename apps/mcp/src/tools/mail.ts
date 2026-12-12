@@ -1,10 +1,17 @@
 import type { McpServer } from "@modelcontextprotocol/server";
 import type { PersonalOsApiClient } from "@personal-os/api-client";
 import {
+  answerMailLearningInputSchema,
+  bulkUpdateMailInputSchema,
   createMailRuleInputSchema,
   idSchema,
   isoDateTimeSchema,
+  mailboxRoleSchema,
+  mailHandledKindSchema,
   mailRuleSchema,
+  mailSenderDecisionSchema,
+  screenMailSenderInputSchema,
+  updateMailThreadInputSchema,
   upsertMailAttentionItemInputSchema,
 } from "@personal-os/domain";
 import { z } from "zod";
@@ -57,6 +64,22 @@ export function registerMailTools(server: McpServer, api: PersonalOsApiClient) {
     async () => apiResult(() => api.getMailSetupContext()),
   );
   server.registerTool(
+    "get_mail_navigation_counts",
+    {
+      annotations: {
+        destructiveHint: false,
+        idempotentHint: true,
+        openWorldHint: false,
+        readOnlyHint: true,
+      },
+      description:
+        "Read complete cached Mail destination totals, independent of the conversation page limit. accountIds scopes conversation totals to selected connected inboxes; drafts always counts all unsent drafts owned by the authenticated user.",
+      inputSchema: z.object({ accountIds: z.array(id).optional() }),
+      title: "Get Mail navigation counts",
+    },
+    async ({ accountIds }) => apiResult(() => api.getMailNavigationCounts(accountIds)),
+  );
+  server.registerTool(
     "list_mail",
     {
       annotations: {
@@ -68,10 +91,20 @@ export function registerMailTools(server: McpServer, api: PersonalOsApiClient) {
       description:
         "List or search cached conversations across connected accounts. Preserve each conversation's accountId and use accountIds to keep work inside the inbox scope the user selected.",
       inputSchema: z.object({
+        listId: id.optional(),
         accountIds: z.array(id).optional(),
         limit: z.number().int().min(1).max(200).default(100),
         mailboxId: id.optional(),
-        query: z.string().max(200).optional(),
+        mailboxRole: mailboxRoleSchema.optional(),
+        starred: z.boolean().optional(),
+        snoozed: z.boolean().optional(),
+        query: z.string().trim().min(1).max(200).optional(),
+        rules: z
+          .enum(["sorted", "filed"])
+          .optional()
+          .describe(
+            "Apply the plain inbox rules: sorted hides receipts and newsletters and brings back conversations the user answered last 3 to 14 days ago; filed lists only what the rules filed. Omit for the provider inbox.",
+          ),
         unread: z.boolean().optional(),
       }),
       title: "List mail",
@@ -111,14 +144,12 @@ export function registerMailTools(server: McpServer, api: PersonalOsApiClient) {
         readOnlyHint: false,
       },
       description:
-        "Update a mail conversation's read or starred state using the updatedAt revision returned by list_mail or read_mail. A stale revision is rejected; re-read before deciding whether to retry. Requires mail:write.",
-      inputSchema: z.object({
+        "Update a mail conversation's read/starred state or mailbox membership using the updatedAt revision returned by list_mail or read_mail. mailboxIds is the complete desired selection from list_mailboxes for this account; an empty array removes known mailbox memberships. A stale revision is rejected; re-read before deciding whether to retry. Requires mail:write.",
+      inputSchema: updateMailThreadInputSchema.safeExtend({
         expectedUpdatedAt: isoDateTimeSchema.describe(
           "Exact updatedAt revision from the conversation that was reviewed",
         ),
         id,
-        starred: z.boolean().optional(),
-        unread: z.boolean().optional(),
       }),
       title: "Update mail",
     },
@@ -135,24 +166,174 @@ export function registerMailTools(server: McpServer, api: PersonalOsApiClient) {
       },
       description:
         "Apply the same read or starred state to at most six conversations. Each item must include the updatedAt revision returned by list_mail or read_mail; stale items fail without overwriting newer state. Provider writes can partly succeed, so inspect every structured item failure and repair action.",
-      inputSchema: z.object({
-        items: z
-          .array(
-            z.object({
-              expectedUpdatedAt: isoDateTimeSchema.describe(
-                "Exact updatedAt revision from the conversation that was reviewed",
-              ),
-              id,
-            }),
-          )
-          .min(1)
-          .max(6),
-        starred: z.boolean().optional(),
-        unread: z.boolean().optional(),
-      }),
+      inputSchema: bulkUpdateMailInputSchema,
       title: "Bulk update mail",
     },
     async (input) => apiResult(() => api.bulkUpdateMail(input)),
+  );
+  server.registerTool(
+    "get_mail_rule_summary",
+    {
+      annotations: {
+        destructiveHint: false,
+        idempotentHint: true,
+        openWorldHint: false,
+        readOnlyHint: true,
+      },
+      description:
+        "Read the counts behind the inbox status line, all from plain rules with no model: conversations that need a reply, conversations waiting on someone else, and receipts or newsletters filed since local midnight.",
+      inputSchema: z.object({}),
+      title: "Get mail rule summary",
+    },
+    async () => apiResult(() => api.getMailRuleSummary()),
+  );
+  server.registerTool(
+    "keep_mail_in_inbox",
+    {
+      annotations: {
+        destructiveHint: false,
+        idempotentHint: true,
+        openWorldHint: false,
+        readOnlyHint: false,
+      },
+      description:
+        "Keep a conversation the plain rules filed in the sorted inbox (kept: true), or let the rules file it again (kept: false). Only nohmi's local view changes; provider mail is untouched. Use only when the user asks.",
+      inputSchema: z.object({ id, kept: z.boolean() }),
+      title: "Keep mail in inbox",
+    },
+    async ({ id: threadId, kept }) => apiResult(() => api.keepMailInInbox(threadId, kept)),
+  );
+  server.registerTool(
+    "get_mail_glance",
+    {
+      annotations: {
+        destructiveHint: false,
+        idempotentHint: true,
+        openWorldHint: false,
+        readOnlyHint: true,
+      },
+      description:
+        "Read the Mail glance that nohmi's widgets and Siri use: up to six conversations that need the user's reply (sender, subject, waiting since, an agent's open-card reason and whether a draft is ready), up to six people the user is waiting on, the next new sender, counts and when Mail last checked. Plain rules and learned habits only, no model. Pass accountIds to cover only those Mail accounts.",
+      inputSchema: z.object({ accountIds: z.array(id).max(20).optional() }),
+      title: "Get mail glance",
+    },
+    async ({ accountIds }) => apiResult(() => api.getMailGlance(accountIds)),
+  );
+  server.registerTool(
+    "get_mail_recap",
+    {
+      annotations: {
+        destructiveHint: false,
+        idempotentHint: true,
+        openWorldHint: false,
+        readOnlyHint: true,
+      },
+      description:
+        "Read today's handled-for-you recap: receipts and newsletters the plain rules filed and conversations an agent archived, snoozed or drafted since local midnight, with counts. Each item's kind and id undo it with undo_mail_recap_item.",
+      inputSchema: z.object({}),
+      title: "Get mail recap",
+    },
+    async () => apiResult(() => api.getMailRecap()),
+  );
+  server.registerTool(
+    "undo_mail_recap_item",
+    {
+      annotations: {
+        destructiveHint: false,
+        idempotentHint: true,
+        openWorldHint: true,
+        readOnlyHint: false,
+      },
+      description:
+        "Undo one recap item when the user asks: a filed conversation returns to the inbox, an archive is moved back at the provider, a snooze ends, an unsent draft is deleted. Repeating it changes nothing.",
+      inputSchema: z.object({ id, kind: mailHandledKindSchema }),
+      title: "Undo mail recap item",
+    },
+    async ({ id: itemId, kind }) => apiResult(() => api.undoMailRecapItem(kind, itemId)),
+  );
+  server.registerTool(
+    "get_mail_sender_screening",
+    {
+      annotations: {
+        destructiveHint: false,
+        idempotentHint: true,
+        openWorldHint: false,
+        readOnlyHint: true,
+      },
+      description:
+        "Read the new-sender card: the newest sender the user has never corresponded with whose first inbox message arrived in the last 14 days and who has not been answered, plus how many are waiting. Machine addresses and people the user has written to are never screened.",
+      inputSchema: z.object({}),
+      title: "Get mail sender screening",
+    },
+    async () => apiResult(() => api.getMailSenderScreening()),
+  );
+  server.registerTool(
+    "list_screened_mail_senders",
+    {
+      annotations: {
+        destructiveHint: false,
+        idempotentHint: true,
+        openWorldHint: false,
+        readOnlyHint: true,
+      },
+      description:
+        "List senders the user let in or screened out, newest answer first. Screened-out senders are hidden from the sorted inbox; their mail is not deleted.",
+      inputSchema: z.object({}),
+      title: "List screened mail senders",
+    },
+    async () => apiResult(() => api.listScreenedMailSenders()),
+  );
+  server.registerTool(
+    "screen_mail_sender",
+    {
+      annotations: {
+        destructiveHint: false,
+        idempotentHint: true,
+        openWorldHint: false,
+        readOnlyHint: false,
+      },
+      description:
+        "Answer the new-sender card for an address: allowed lets them into the inbox, blocked hides them from the sorted inbox without deleting mail, null clears the answer. Record only what the user decided.",
+      inputSchema: z.object({
+        // The API's own address check, so every address the card shows can be answered here.
+        address: screenMailSenderInputSchema.shape.address,
+        decision: mailSenderDecisionSchema.nullable(),
+      }),
+      title: "Screen mail sender",
+    },
+    async ({ address, decision }) => apiResult(() => api.screenMailSender(address, decision)),
+  );
+  server.registerTool(
+    "get_mail_learning",
+    {
+      annotations: {
+        destructiveHint: false,
+        idempotentHint: true,
+        openWorldHint: false,
+        readOnlyHint: true,
+      },
+      description:
+        "Read what Mail has learned about which senders need the user, from plain counts of replies, reply speed, stars, card answers, opened-then-archived and never-opened mail over 180 days. habits are single-sender habits in effect; suggestions are domain-wide rules waiting for the user's yes or no; rules are domain rules the user accepted. Learning never sends mail or changes the provider.",
+      inputSchema: z.object({}),
+      title: "Get mail learning",
+    },
+    async () => apiResult(() => api.getMailLearning()),
+  );
+  server.registerTool(
+    "answer_mail_learning",
+    {
+      annotations: {
+        destructiveHint: false,
+        idempotentHint: true,
+        openWorldHint: false,
+        readOnlyHint: false,
+      },
+      description:
+        "Record the user's answer about a learned preference by its key: accept or decline a domain suggestion, remove a habit or accepted rule, or restore to undo an earlier answer. Record only what the user decided; never accept a suggestion on your own.",
+      inputSchema: answerMailLearningInputSchema,
+      title: "Answer mail learning",
+    },
+    async (input) => apiResult(() => api.answerMailLearning(input)),
   );
   server.registerTool(
     "snooze_mail",
@@ -165,13 +346,33 @@ export function registerMailTools(server: McpServer, api: PersonalOsApiClient) {
       },
       description:
         "Temporarily hide a cached conversation until a specified time. This changes nohmi's local snooze state, not provider mail.",
-      inputSchema: z.object({ id, until: z.string().datetime({ offset: true }) }),
+      inputSchema: z.object({ id, until: isoDateTimeSchema }),
       title: "Snooze mail",
     },
     async ({ id: threadId, until }) =>
       apiResult(async () => {
         await api.snoozeMailThread(threadId, until);
         return { snoozed: true };
+      }),
+  );
+  server.registerTool(
+    "unsnooze_mail",
+    {
+      annotations: {
+        destructiveHint: false,
+        idempotentHint: false,
+        openWorldHint: false,
+        readOnlyHint: false,
+      },
+      description:
+        "End a cached conversation's snooze now so it is no longer hidden. This changes nohmi's local snooze state, not provider mail.",
+      inputSchema: z.object({ id }),
+      title: "Unsnooze mail",
+    },
+    async ({ id: threadId }) =>
+      apiResult(async () => {
+        await api.unsnoozeMailThread(threadId);
+        return { snoozed: false };
       }),
   );
   server.registerTool(
@@ -240,7 +441,7 @@ export function registerMailTools(server: McpServer, api: PersonalOsApiClient) {
         readOnlyHint: true,
       },
       description:
-        "Re-preview one saved Mail rule against the current bounded recent window. Returns the rule ID/version, exact thread IDs, due states, dates, truncation, and a fingerprint; it never changes mail or rule state. Activation is an interactive review action in nohmi Settings.",
+        "Re-preview one saved Mail rule against the current bounded recent window. Returns the rule ID/version, exact thread IDs, due states, dates, truncation, and a fingerprint; it never changes mail or rule state. Use activate_mail_rule with these exact preview fields; agents require mail:execute and enabled bypass.",
       inputSchema: z.object({ id }),
       title: "Review saved Mail rule",
     },
@@ -272,7 +473,7 @@ export function registerMailTools(server: McpServer, api: PersonalOsApiClient) {
         readOnlyHint: false,
       },
       description:
-        "Revise or pause a Mail rule using optimistic version matching. Agent activation is intentionally unavailable: the person reviews and activates the saved rule in nohmi Settings. Pause an active rule before changing matching behavior.",
+        "Revise or pause a Mail rule using optimistic version matching. Activation is a separate activate_mail_rule operation with exact preview binding and explicit execution authority. Pause an active rule before changing matching behavior.",
       inputSchema: z.object({
         actions: mailRuleFields.actions.optional(),
         condition: mailRuleFields.condition.optional(),

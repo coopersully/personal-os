@@ -15,8 +15,8 @@ def state(**overrides):
         "number": 1,
         "body": (
             "## Overview\n## Work map\n"
-            "- Project: [Nohmi](https://linear.app/coopersully/project/nohmi-6799e74a853f) — work\n"
-            "- Task: [COO-40](https://linear.app/coopersully/issue/COO-40/example) — work\n"
+            "- Project: [Nohmi](https://linear.app/nohmi/project/nohmi-33f2fc085b2f) — work\n"
+            "- Task: [NOH-40](https://linear.app/nohmi/issue/NOH-40/example) — work\n"
             "## Why this change\n## What changed\n## Documentation\n## Verification"
         ),
         "worktree": {"dirty": False},
@@ -28,7 +28,7 @@ def state(**overrides):
         "linearCoverage": {
             "verified": True,
             "project": "Nohmi",
-            "directIssueKeys": ["COO-40"],
+            "directIssueKeys": ["NOH-40"],
             "structuredBacklinksComplete": True,
             "statusesCompatible": True,
         },
@@ -109,8 +109,8 @@ class ShepherdTest(unittest.TestCase):
             state(
                 body=(
                     "## Overview\n## Work map\n"
-                    "- Project: [Nohmi](https://linear.app/coopersully/project/nohmi-6799e74a853f) — work\n"
-                    "- Task: [COO-999](https://linear.app/coopersully/issue/COO-999/example) — work\n"
+                    "- Project: [Nohmi](https://linear.app/nohmi/project/nohmi-33f2fc085b2f) — work\n"
+                    "- Task: [NOH-999](https://linear.app/nohmi/issue/NOH-999/example) — work\n"
                     "## Why this change\n## What changed\n## Documentation\n## Verification"
                 )
             ),
@@ -123,8 +123,8 @@ class ShepherdTest(unittest.TestCase):
             state(
                 body=(
                     "## Overview\n## Work map\nNo mapped work\n## Why this change\n"
-                    "- Project: [Nohmi](https://linear.app/coopersully/project/nohmi-6799e74a853f) — work\n"
-                    "- Task: [COO-40](https://linear.app/coopersully/issue/COO-40/example) — work\n"
+                    "- Project: [Nohmi](https://linear.app/nohmi/project/nohmi-33f2fc085b2f) — work\n"
+                    "- Task: [NOH-40](https://linear.app/nohmi/issue/NOH-40/example) — work\n"
                     "## What changed\n## Documentation\n## Verification"
                 )
             ),

@@ -1,12 +1,28 @@
 import { z } from "zod";
 import { idSchema, isoDateTimeSchema, semanticVersionSchema } from "./common.js";
 import { materialSourceReferenceSchema } from "./feature-contracts.js";
+import { knowledgeWorkflowMemoryResultSchema } from "./knowledge-retrieval.js";
 import {
+  maintenanceRequestSchema,
   maintenanceRunSchema,
   maintenanceScopeSchema,
   maintenanceVerificationSchema,
   workspaceStatusSchema,
 } from "./maintenance.js";
+
+export const mailMaintenanceRequestSchema = maintenanceRequestSchema
+  .extend({
+    host: z
+      .object({
+        scheduleId: idSchema,
+        expectedVersion: z.int().positive(),
+        runId: idSchema.optional(),
+      })
+      .strict()
+      .optional(),
+  })
+  .strict();
+export type MailMaintenanceRequest = z.infer<typeof mailMaintenanceRequestSchema>;
 
 export const mailObligationKindSchema = z.enum([
   "reply",
@@ -258,6 +274,7 @@ export const mailReviewSchema = mailReviewSummarySchema.extend({
 export type MailReview = z.infer<typeof mailReviewSchema>;
 
 export const mailThreadStewardshipSchema = z.object({
+  agentSeenAt: isoDateTimeSchema.optional(),
   disposition: mailDispositionSchema.nullable(),
   obligations: z.array(mailObligationSchema),
   questions: z.array(mailStewardshipQuestionSchema),
@@ -328,5 +345,10 @@ export const mailMaintenanceDispatchResultSchema = z.object({
   run: maintenanceRunSchema,
   summary: z.string().trim().min(1).max(4_000),
   verification: maintenanceVerificationSchema.nullable(),
+  /**
+   * Mail memory for the agent running this turn; null without `knowledge:read`, and an
+   * `unavailable` marker when it could not be built.
+   */
+  memory: knowledgeWorkflowMemoryResultSchema.optional(),
 });
 export type MailMaintenanceDispatchResult = z.infer<typeof mailMaintenanceDispatchResultSchema>;

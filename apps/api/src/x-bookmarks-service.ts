@@ -48,7 +48,7 @@ export function createXBookmarksService({
   encryptionKey,
   now,
   x,
-  xRedirectUri = "https://api.ilo.invalid/v1/x-bookmarks/callback",
+  xRedirectUri = "https://api.nohmi.invalid/v1/x-bookmarks/callback",
 }: Options) {
   const authorization = createConnectorAuthorizationService({ db, encryptionKey, now });
   function credentials(account: Account): XCredentials {

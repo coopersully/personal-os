@@ -221,7 +221,7 @@ describe("Mail maintenance orchestration edges", () => {
       expectedRulebookVersion: activeRun.rulebookVersion,
       runId,
     });
-    expect(workspace.claim).toHaveBeenCalledWith(successorRunId);
+    expect(workspace.claim).toHaveBeenCalledWith(successorRunId, "mail");
   });
 
   it("returns the settled run when another worker already owns it", async () => {
@@ -234,6 +234,12 @@ describe("Mail maintenance orchestration edges", () => {
       service.maintain(userId, { scope: { type: "all_outstanding" } }),
     ).resolves.toMatchObject({ summary: "Already settled safely.", verification: null });
     await expect(service.getRun(userId, runId)).resolves.toBe(activeRun);
+  });
+
+  it("keeps maintenance readback inside the Mail workspace", async () => {
+    const { service, workspace } = harness([snapshot()]);
+    workspace.getOwnedRun.mockResolvedValueOnce(run({ domain: "finances" }));
+    await expect(service.getRun(userId, runId)).rejects.toMatchObject({ code: "not_found" });
   });
 
   it("omits a due run that another worker claims first", async () => {

@@ -5,16 +5,21 @@ import {
   type TwilioMessage,
 } from "@personal-os/connectors";
 import {
+  auditEvents,
   type Database,
   textInboundClaims,
+  textingAgentQueue,
+  textingAgentSettings,
   textingConnections,
   textingConsentEvents,
   textingVerificationChallenges,
   textMessages,
+  textReplyBindings,
   users,
 } from "@personal-os/database";
 import {
   normalizeTextingPhoneNumber,
+  parseTextReply,
   type SendTextMessageInput,
   type StartTextingVerificationInput,
   type TextConversationPage,
@@ -22,14 +27,18 @@ import {
   type TextingConnection,
   textingConsentVersion,
 } from "@personal-os/domain";
-import { and, asc, desc, eq, gt, gte, inArray, lt, ne, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gt, gte, inArray, isNull, lt, ne, or, sql } from "drizzle-orm";
+import { auditValues } from "./audit.js";
 import { requireDatabaseRecord } from "./database.js";
 import { AppError, isUniqueViolation } from "./errors.js";
 import type { NotificationTransaction } from "./notification-work-resolver.js";
 import { decryptJson, encryptJson } from "./security.js";
+import { lockTextingOwner } from "./texting-agent-authority.js";
 import { issueConversationReceipt, verifyConversationReceipt } from "./texting-security.js";
+import { replyDeliveryState } from "./texting-sms-admission.js";
 import { formatTextLocalTime } from "./texting-time.js";
 import type { Principal } from "./types.js";
+import { requireWorkspaceExecution } from "./workspace-execution.js";
 
 type Options = {
   apiBaseUrl: string;
@@ -46,6 +55,11 @@ type EncryptedPhone = { e164: string };
 /** Own verified-number lifecycle, consent ordering, conversation reads, and durable SMS sends. */
 export function createTextingService(options: Options) {
   const now = options.now ?? (() => new Date());
+  // Agent SMS replies always carry a segment estimate. In-app replies have no carrier segments.
+  const smsOutbound = and(
+    eq(textMessages.direction, "outbound"),
+    or(isNull(textMessages.agentRunId), sql`${textMessages.predictedSegments} IS NOT NULL`),
+  );
   const fingerprint = (phone: string) =>
     createHmac("sha256", options.encryptionKey).update(phone).digest("hex");
   const providerReady = Boolean(options.twilio && options.senderPhoneNumber);
@@ -55,13 +69,44 @@ export function createTextingService(options: Options) {
     return options.twilio;
   };
 
+  function queuedSmsClaim(tx: NotificationTransaction, userId: string) {
+    return inArray(
+      textingAgentQueue.claimId,
+      tx
+        .select({ id: textInboundClaims.id })
+        .from(textInboundClaims)
+        .innerJoin(textMessages, eq(textMessages.id, textInboundClaims.messageId))
+        .where(
+          and(eq(textInboundClaims.userId, userId), eq(textMessages.occurredAtSource, "provider")),
+        ),
+    );
+  }
+
+  async function cancelQueuedAgentMessages(tx: NotificationTransaction, userId: string) {
+    // Keep the immutable routing assignment so legacy Finance cannot later consume this claim.
+    await tx
+      .update(textingAgentQueue)
+      .set({ cancelledAt: now() })
+      .where(
+        and(
+          eq(textingAgentQueue.userId, userId),
+          queuedSmsClaim(tx, userId),
+          isNull(textingAgentQueue.runId),
+          isNull(textingAgentQueue.cancelledAt),
+        ),
+      );
+  }
+
   async function connectionRow(userId: string) {
     return options.db.query.textingConnections.findFirst({
       where: eq(textingConnections.userId, userId),
     });
   }
 
-  function publicConnection(row: Awaited<ReturnType<typeof connectionRow>>): TextingConnection {
+  function publicConnection(
+    connection: Awaited<ReturnType<typeof connectionRow>>,
+  ): TextingConnection {
+    const row = connection?.verifiedAt ? connection : undefined;
     return {
       consentEpoch: row?.consentEpoch ?? 0,
       country: row?.country ?? null,
@@ -70,11 +115,17 @@ export function createTextingService(options: Options) {
       providerReady,
       senderPhoneNumber: options.senderPhoneNumber || null,
       state: row?.state ?? null,
-      verifiedAt: row?.verifiedAt.toISOString() ?? null,
+      verifiedAt: row?.verifiedAt?.toISOString() ?? null,
     };
   }
 
   async function startVerification(userId: string, input: StartTextingVerificationInput) {
+    if (input.consentVersion !== textingConsentVersion) {
+      throw new AppError(
+        "invalid_request",
+        "Refresh nohmi and review the current SMS consent before requesting a code.",
+      );
+    }
     const twilio = requireProvider();
     const phone = normalizeTextingPhoneNumber(input);
     const expiresAt = new Date(now().getTime() + 10 * 60_000);
@@ -91,7 +142,7 @@ export function createTextingService(options: Options) {
       return tx
         .insert(textingVerificationChallenges)
         .values({
-          consentVersion: textingConsentVersion,
+          consentVersion: input.consentVersion,
           country: phone.country,
           encryptedPhoneNumber: encryptJson({ e164: phone.e164 }, options.encryptionKey),
           expiresAt,
@@ -167,6 +218,26 @@ export function createTextingService(options: Options) {
     }
     try {
       await options.db.transaction(async (tx) => {
+        await lockTextingOwner(tx, userId);
+        // Atomically claim the still-pending challenge before changing consent.
+        // UPDATE locks the row and rechecks the predicate after concurrent cancellation.
+        const [claimed] = await tx
+          .update(textingVerificationChallenges)
+          .set({ approvedAt: now(), status: "approved" })
+          .where(
+            and(
+              eq(textingVerificationChallenges.id, challenge.id),
+              eq(textingVerificationChallenges.userId, userId),
+              eq(textingVerificationChallenges.status, "pending"),
+              gt(textingVerificationChallenges.expiresAt, now()),
+            ),
+          )
+          .returning({ id: textingVerificationChallenges.id });
+        if (!claimed)
+          throw new AppError(
+            "invalid_request",
+            "The verification challenge is no longer pending. Request a new code.",
+          );
         const blocked = await tx.query.textingConsentEvents.findFirst({
           orderBy: [
             desc(textingConsentEvents.occurredAt),
@@ -199,7 +270,7 @@ export function createTextingService(options: Options) {
             .update(textingConnections)
             .set({
               consentEpoch: existing.consentEpoch + 1,
-              consentVersion: textingConsentVersion,
+              consentVersion: challenge.consentVersion,
               country: challenge.country,
               disconnectedAt: null,
               encryptedPhoneNumber: challenge.encryptedPhoneNumber,
@@ -211,11 +282,12 @@ export function createTextingService(options: Options) {
               verifiedAt: now(),
             })
             .where(eq(textingConnections.id, existing.id));
+          await cancelQueuedAgentMessages(tx, userId);
         } else {
           const [createdConnection] = await tx
             .insert(textingConnections)
             .values({
-              consentVersion: textingConsentVersion,
+              consentVersion: challenge.consentVersion,
               country: challenge.country,
               encryptedPhoneNumber: challenge.encryptedPhoneNumber,
               phoneFingerprint: challenge.phoneFingerprint,
@@ -236,10 +308,6 @@ export function createTextingService(options: Options) {
           source: "nohmi",
           userId,
         });
-        await tx
-          .update(textingVerificationChallenges)
-          .set({ approvedAt: now(), status: "approved" })
-          .where(eq(textingVerificationChallenges.id, challenge.id));
       });
     } catch (error) {
       if (isUniqueViolation(error))
@@ -253,19 +321,41 @@ export function createTextingService(options: Options) {
     return publicConnection(await connectionRow(userId));
   }
 
-  async function disconnect(userId: string) {
+  async function disconnect(
+    userId: string,
+    principal?: Principal,
+    requestId: string = crypto.randomUUID(),
+  ) {
+    if (principal && principal.userId !== userId)
+      throw new AppError("forbidden", "The Texting connection belongs to another owner.");
+    if (principal) await requireWorkspaceExecution(options.db, principal, "texting", now());
     const row = await connectionRow(userId);
-    if (!row) return;
+    const phoneFingerprint = row?.phoneFingerprint;
+    if (!row || !phoneFingerprint) return;
     await options.db.transaction(async (tx) => {
+      if (principal) await requireWorkspaceExecution(tx, principal, "texting", now());
       await tx
         .update(textingConnections)
         .set({ disconnectedAt: now(), state: "disconnected", updatedAt: now() })
         .where(eq(textingConnections.id, row.id));
+      await cancelQueuedAgentMessages(tx, userId);
+      if (principal)
+        await tx.insert(auditEvents).values(
+          auditValues({
+            action: "texting.disconnected",
+            before: { state: row.state },
+            after: { state: "disconnected" },
+            entityId: row.id,
+            entityType: "texting_connection",
+            principal,
+            requestId,
+          }),
+        );
       await tx.insert(textingConsentEvents).values({
         connectionId: row.id,
         kind: "disconnected",
         occurredAt: now(),
-        phoneFingerprint: row.phoneFingerprint,
+        phoneFingerprint,
         source: "nohmi",
         userId,
       });
@@ -279,6 +369,8 @@ export function createTextingService(options: Options) {
   ): Promise<TextConversationPage> {
     const row = await connectionRow(principal.userId);
     const current = now();
+    if (!row && (query.aroundCursor || query.beforeCursor || query.afterCursor))
+      throw new AppError("invalid_request", "Conversation cursor not found.");
     if (!row)
       return {
         asOf: current.toISOString(),
@@ -291,7 +383,7 @@ export function createTextingService(options: Options) {
         newerCursor: null,
         timeZone,
       };
-    const cursorId = query.beforeCursor ?? query.afterCursor;
+    const cursorId = query.beforeCursor ?? query.afterCursor ?? query.aroundCursor;
     const cursor = cursorId
       ? await options.db.query.textMessages.findFirst({
           where: and(eq(textMessages.connectionId, row.id), eq(textMessages.id, cursorId)),
@@ -313,49 +405,89 @@ export function createTextingService(options: Options) {
       : undefined;
     const conditions = and(
       eq(textMessages.connectionId, row.id),
+      query.workspace
+        ? sql`${textMessages.workspaces} @> ${JSON.stringify([query.workspace])}::jsonb`
+        : undefined,
       query.beforeCursor ? beforeCondition : query.afterCursor ? afterCondition : undefined,
     );
-    const messages = query.afterCursor
-      ? await options.db
-          .select()
-          .from(textMessages)
-          .where(conditions)
-          .orderBy(asc(textMessages.occurredAt), asc(textMessages.id))
-          .limit(query.limit + 1)
-      : await options.db
-          .select()
-          .from(textMessages)
-          .where(conditions)
-          .orderBy(desc(textMessages.occurredAt), desc(textMessages.id))
-          .limit(query.limit + 1);
+    const messages = query.aroundCursor
+      ? []
+      : query.afterCursor
+        ? await options.db
+            .select()
+            .from(textMessages)
+            .where(conditions)
+            .orderBy(asc(textMessages.occurredAt), asc(textMessages.id))
+            .limit(query.limit + 1)
+        : await options.db
+            .select()
+            .from(textMessages)
+            .where(conditions)
+            .orderBy(desc(textMessages.occurredAt), desc(textMessages.id))
+            .limit(query.limit + 1);
     const selected = messages.slice(0, query.limit);
-    const visible = query.afterCursor ? selected : selected.reverse();
+    let visible = query.afterCursor ? selected : selected.reverse();
+    let aroundHasEarlier = false;
+    let aroundHasNewer = false;
+    if (query.aroundCursor && cursor) {
+      if (query.workspace && !cursor.workspaces.includes(query.workspace))
+        throw new AppError("invalid_request", "Conversation cursor not found.");
+      const olderLimit = Math.floor((query.limit - 1) / 2);
+      const newerLimit = query.limit - olderLimit - 1;
+      const [older, newer] = await Promise.all([
+        options.db
+          .select()
+          .from(textMessages)
+          .where(and(conditions, beforeCondition))
+          .orderBy(desc(textMessages.occurredAt), desc(textMessages.id))
+          .limit(olderLimit + 1),
+        options.db
+          .select()
+          .from(textMessages)
+          .where(and(conditions, afterCondition))
+          .orderBy(asc(textMessages.occurredAt), asc(textMessages.id))
+          .limit(newerLimit + 1),
+      ]);
+      aroundHasEarlier = older.length > olderLimit;
+      aroundHasNewer = newer.length > newerLimit;
+      visible = [...older.slice(0, olderLimit).reverse(), cursor, ...newer.slice(0, newerLimit)];
+    }
     const firstVisible = visible[0];
     const lastVisible = visible.at(-1);
     const hasExtra = messages.length > query.limit;
-    const receipt = cursorId
-      ? null
-      : issueConversationReceipt(
-          {
-            actorId: principal.actorId,
-            connectionId: row.id,
-            consentEpoch: row.consentEpoch,
-            exp: current.getTime() + 5 * 60_000,
-            revision: row.conversationRevision,
-            timeZone,
-            userId: principal.userId,
-          },
-          options.encryptionKey,
-        );
+    const hasEarlier = query.aroundCursor
+      ? aroundHasEarlier
+      : Boolean((query.afterCursor && firstVisible) || hasExtra);
+    const hasNewer = query.aroundCursor
+      ? aroundHasNewer
+      : Boolean((query.beforeCursor && lastVisible) || (query.afterCursor && hasExtra));
+    const receipt =
+      cursorId || query.workspace || !row.verifiedAt
+        ? null
+        : issueConversationReceipt(
+            {
+              actorId: principal.actorId,
+              connectionId: row.id,
+              consentEpoch: row.consentEpoch,
+              exp: current.getTime() + 5 * 60_000,
+              revision: row.conversationRevision,
+              timeZone,
+              userId: principal.userId,
+            },
+            options.encryptionKey,
+          );
     return {
       asOf: current.toISOString(),
       connection: publicConnection(row),
       conversationReceipt: receipt,
       currentLocalDateTime: formatTextLocalTime(current, timeZone),
-      earlierCursor:
-        (query.afterCursor && firstVisible) || hasExtra ? (firstVisible?.id ?? null) : null,
-      hasEarlierMessages: Boolean((query.afterCursor && firstVisible) || hasExtra),
+      earlierCursor: hasEarlier ? (firstVisible?.id ?? null) : null,
+      hasEarlierMessages: hasEarlier,
       messages: visible.map((message) => ({
+        workspaces: message.workspaces,
+        senderKind: message.senderKind ?? (message.direction === "inbound" ? "human" : "system"),
+        replyToMessageIds: message.replyToMessageIds,
+        classifiedAt: message.classifiedAt?.toISOString() ?? null,
         actualSegments: message.actualSegments,
         contentKind: message.contentKind,
         deliveredAt: message.deliveredAt?.toISOString() ?? null,
@@ -372,10 +504,7 @@ export function createTextingService(options: Options) {
         status: message.status,
         text: message.body,
       })),
-      newerCursor:
-        (query.beforeCursor && lastVisible) || (query.afterCursor && hasExtra)
-          ? (lastVisible?.id ?? null)
-          : null,
+      newerCursor: hasNewer ? (lastVisible?.id ?? null) : null,
       timeZone,
     };
   }
@@ -423,7 +552,7 @@ export function createTextingService(options: Options) {
     const optOut =
       row.consentEpoch > 0 &&
       !(await options.db.query.textMessages.findFirst({
-        where: and(eq(textMessages.connectionId, row.id), eq(textMessages.direction, "outbound")),
+        where: and(eq(textMessages.connectionId, row.id), smsOutbound),
       }));
     const prefix = isSeries ? `nohmi (${input.seriesPart}/${input.seriesTotal}): ` : "nohmi: ";
     const body = `${prefix}${input.body}${optOut ? "\nReply STOP to unsubscribe." : ""}`;
@@ -465,7 +594,7 @@ export function createTextingService(options: Options) {
       .where(
         and(
           eq(textMessages.userId, principal.userId),
-          eq(textMessages.direction, "outbound"),
+          smsOutbound,
           gte(textMessages.createdAt, dayAgo),
         ),
       );
@@ -479,14 +608,14 @@ export function createTextingService(options: Options) {
         100
     )
       throw new AppError("rate_limited", "Texting quota reached. Try again later.");
-    const { createdMessage, phone } = await options.db.transaction(async (tx) => {
+    const { createdMessage, phone, phoneFingerprint } = await options.db.transaction(async (tx) => {
       const [locked] = await tx
         .select()
         .from(textingConnections)
         .where(eq(textingConnections.userId, principal.userId))
         .for("update")
         .limit(1);
-      if (locked?.state !== "active")
+      if (locked?.state !== "active" || !locked.encryptedPhoneNumber || !locked.phoneFingerprint)
         throw new AppError(
           "forbidden",
           "Texting is not active. The user may need to reply START or reconnect.",
@@ -504,12 +633,37 @@ export function createTextingService(options: Options) {
         options.encryptionKey,
         now(),
       );
+      const replyToMessageIds = input.replyToMessageIds ?? [];
+      if (new Set(replyToMessageIds).size !== replyToMessageIds.length)
+        throw new AppError("invalid_request", "Reply references must be distinct.");
+      if (replyToMessageIds.length) {
+        const referenced = await tx
+          .select({ id: textMessages.id })
+          .from(textMessages)
+          .where(
+            and(
+              eq(textMessages.userId, principal.userId),
+              eq(textMessages.connectionId, locked.id),
+              inArray(textMessages.id, replyToMessageIds),
+              sql`${textMessages.occurredAt} <= ${now()}`,
+            ),
+          );
+        if (referenced.length !== replyToMessageIds.length)
+          throw new AppError(
+            "invalid_request",
+            "Reply references must be earlier messages in this conversation.",
+          );
+      }
       const [created] = await tx
         .insert(textMessages)
         .values({
+          workspaces: [...new Set(input.workspaces ?? [])].sort(),
+          replyToMessageIds,
+          classifiedAt: input.workspaces ? now() : null,
           body,
           connectionId: locked.id,
           contentKind: input.contentKind,
+          senderKind: principal.actorType === "agent" ? "agent" : "human",
           direction: "outbound",
           occurredAt: now(),
           occurredAtSource: "nohmi",
@@ -527,6 +681,7 @@ export function createTextingService(options: Options) {
         .where(eq(textingConnections.id, locked.id));
       return {
         createdMessage: created,
+        phoneFingerprint: locked.phoneFingerprint,
         phone: decryptJson<EncryptedPhone>(locked.encryptedPhoneNumber, options.encryptionKey).e164,
       };
     });
@@ -534,13 +689,13 @@ export function createTextingService(options: Options) {
       createdMessage,
       "Could not store the outgoing text message.",
     );
-    return submitMessage(pendingMessage, row, phone, twilio);
+    return submitMessage(pendingMessage, phone, phoneFingerprint, twilio);
   }
 
   async function submitMessage(
     pendingMessage: typeof textMessages.$inferSelect,
-    row: typeof textingConnections.$inferSelect,
     phone: string,
+    phoneFingerprint: string,
     twilio: TwilioConnector,
   ) {
     const body = pendingMessage.body;
@@ -563,13 +718,13 @@ export function createTextingService(options: Options) {
             .from(textingConnections)
             .where(
               and(
-                eq(textingConnections.phoneFingerprint, row.phoneFingerprint),
+                eq(textingConnections.phoneFingerprint, phoneFingerprint),
                 ne(textingConnections.state, "disconnected"),
               ),
             )
             .for("update")
             .limit(1);
-          if (currentConnection)
+          if (currentConnection) {
             await tx
               .update(textingConnections)
               .set({
@@ -579,11 +734,13 @@ export function createTextingService(options: Options) {
                 updatedAt: now(),
               })
               .where(eq(textingConnections.id, currentConnection.id));
+            await cancelQueuedAgentMessages(tx, currentConnection.userId);
+          }
           await tx.insert(textingConsentEvents).values({
             connectionId: currentConnection?.id,
             kind: "provider_block",
             occurredAt: now(),
-            phoneFingerprint: row.phoneFingerprint,
+            phoneFingerprint,
             source: "twilio",
             userId: currentConnection?.userId,
           });
@@ -622,7 +779,13 @@ export function createTextingService(options: Options) {
       })
       .where(eq(textMessages.id, pendingMessage.id))
       .returning();
-    return requireDatabaseRecord(message, "Could not finalize the outgoing text message.");
+    const stored = requireDatabaseRecord(message, "Could not finalize the outgoing text message.");
+    return {
+      ...stored,
+      senderKind:
+        stored.senderKind ??
+        (stored.direction === "inbound" ? ("human" as const) : ("system" as const)),
+    };
   }
 
   /** Internal notification handoff. The coordinator commits its fenced attempt and message link
@@ -650,15 +813,16 @@ export function createTextingService(options: Options) {
         .where(eq(textingConnections.userId, userId))
         .for("update")
         .limit(1);
-      if (connection?.state !== "active")
+      if (
+        connection?.state !== "active" ||
+        !connection.encryptedPhoneNumber ||
+        !connection.phoneFingerprint
+      )
         throw new AppError("forbidden", "Texting consent is not active.");
       const prepared = await prepare(tx, connection);
       if (!prepared) return null;
       const first = !(await tx.query.textMessages.findFirst({
-        where: and(
-          eq(textMessages.connectionId, connection.id),
-          eq(textMessages.direction, "outbound"),
-        ),
+        where: and(eq(textMessages.connectionId, connection.id), smsOutbound),
       }));
       const body = `${prepared.body}${first ? "\nReply STOP to unsubscribe." : ""}`;
       const estimate = estimateTwilioSegments(body);
@@ -670,7 +834,7 @@ export function createTextingService(options: Options) {
         .where(
           and(
             eq(textMessages.userId, userId),
-            eq(textMessages.direction, "outbound"),
+            smsOutbound,
             gte(textMessages.createdAt, new Date(now().getTime() - 86400000)),
           ),
         );
@@ -691,6 +855,7 @@ export function createTextingService(options: Options) {
           body,
           connectionId: connection.id,
           contentKind: "concise",
+          senderKind: "system",
           direction: "outbound",
           occurredAt: now(),
           occurredAtSource: "nohmi",
@@ -705,14 +870,17 @@ export function createTextingService(options: Options) {
         .update(textingConnections)
         .set({ conversationRevision: connection.conversationRevision + 1, updatedAt: now() })
         .where(eq(textingConnections.id, connection.id));
-      return { message: stored, connection };
+      return {
+        message: stored,
+        encryptedPhoneNumber: connection.encryptedPhoneNumber,
+        phoneFingerprint: connection.phoneFingerprint,
+      };
     });
     if (!queued) return null;
     return submitMessage(
       queued.message,
-      queued.connection,
-      decryptJson<EncryptedPhone>(queued.connection.encryptedPhoneNumber, options.encryptionKey)
-        .e164,
+      decryptJson<EncryptedPhone>(queued.encryptedPhoneNumber, options.encryptionKey).e164,
+      queued.phoneFingerprint,
       twilio,
     );
   }
@@ -731,6 +899,7 @@ export function createTextingService(options: Options) {
     });
     if (!routed) return;
     const occurredAt = await options.twilio.getMessageOccurredAt(sid);
+    if (parameters.To && parameters.To !== options.senderPhoneNumber) return;
     const body = parameters.Body ?? "";
     // Advanced Opt-Out supplies OptOutType even when the configured keyword is not literally
     // STOP/START. Treat Twilio's classification as authoritative and retain Body as the fallback.
@@ -747,7 +916,7 @@ export function createTextingService(options: Options) {
         )
         .for("update")
         .limit(1);
-      if (!row) return;
+      if (!row?.phoneFingerprint) return;
       if (keyword === "STOP" || keyword === "START") {
         const [latest] = await tx
           .select()
@@ -785,12 +954,29 @@ export function createTextingService(options: Options) {
           .onConflictDoNothing()
           .returning({ id: textingConsentEvents.id });
         if (!inserted) return;
+        await tx
+          .insert(textMessages)
+          .values({
+            userId: row.userId,
+            connectionId: row.id,
+            providerMessageSid: sid,
+            direction: "inbound",
+            body,
+            status: "delivered",
+            occurredAt,
+            occurredAtSource: "provider",
+          })
+          .onConflictDoNothing();
+        await tx
+          .update(textingConnections)
+          .set({ conversationRevision: row.conversationRevision + 1, updatedAt: now() })
+          .where(eq(textingConnections.id, row.id));
         const isNewer = !latest || occurredAt.getTime() > latest.occurredAt.getTime();
         const stopWinsTie =
           keyword === "STOP" &&
           latest?.kind === "provider_start" &&
           occurredAt.getTime() === latest.occurredAt.getTime();
-        if (isNewer || stopWinsTie)
+        if (isNewer || stopWinsTie) {
           await tx
             .update(textingConnections)
             .set({
@@ -800,6 +986,8 @@ export function createTextingService(options: Options) {
               updatedAt: now(),
             })
             .where(eq(textingConnections.id, row.id));
+          await cancelQueuedAgentMessages(tx, row.userId);
+        }
         return;
       }
       const [inserted] = await tx
@@ -821,13 +1009,103 @@ export function createTextingService(options: Options) {
       // This method is registered only behind the signature-validating inbound route.
       // Consent keywords never reach this branch. Disabled Texting keeps transport history
       // while preventing new reply work from becoming agent-readable.
-      if (options.enabled && row.state === "active")
-        await tx.insert(textInboundClaims).values({
-          connectionId: row.id,
-          consentEpoch: row.consentEpoch,
-          messageId: inserted.id,
-          userId: row.userId,
-        });
+      if (options.enabled && row.state === "active" && keyword !== "HELP") {
+        const [claim] = await tx
+          .insert(textInboundClaims)
+          .values({
+            connectionId: row.id,
+            consentEpoch: row.consentEpoch,
+            messageId: inserted.id,
+            userId: row.userId,
+          })
+          .returning();
+        const [agent] = await tx
+          .select()
+          .from(textingAgentSettings)
+          .where(eq(textingAgentSettings.userId, row.userId));
+        // With general texting enabled, an open Finance question is not enough to infer
+        // that arbitrary new text answers it. Only exact bounded answers or explicitly
+        // numbered free-text answers retain the legacy Finance admission path.
+        const candidates = agent
+          ? await tx
+              .select({ binding: textReplyBindings, outbound: textMessages })
+              .from(textReplyBindings)
+              .innerJoin(
+                textMessages,
+                and(
+                  eq(textMessages.id, textReplyBindings.outboundMessageId),
+                  eq(textMessages.userId, row.userId),
+                  eq(textMessages.connectionId, row.id),
+                ),
+              )
+              .where(
+                and(
+                  eq(textReplyBindings.userId, row.userId),
+                  eq(textReplyBindings.connectionId, row.id),
+                  eq(textReplyBindings.consentEpoch, row.consentEpoch),
+                  eq(textReplyBindings.state, "open"),
+                  gt(textReplyBindings.expiresAt, now()),
+                  claim ? lt(textReplyBindings.createdAt, claim.createdAt) : undefined,
+                ),
+              )
+              .orderBy(asc(textReplyBindings.itemNumber))
+              .limit(4)
+          : [];
+        const candidate = candidates[0];
+        const explicitFreeText = /^\s*[1-3]\s*:[ \t]*\S/u.test(body);
+        const boundedReply =
+          candidate &&
+          candidates.length <= 3 &&
+          candidates.every(
+            ({ binding, outbound }) =>
+              binding.outboundMessageId === candidate.binding.outboundMessageId &&
+              ["question", "approval"].includes(binding.workKind) &&
+              (binding.answerMode === "choices" || explicitFreeText) &&
+              outbound.direction === "outbound" &&
+              replyDeliveryState(outbound) === "eligible" &&
+              outbound.providerSubmittedAt !== null &&
+              outbound.providerSubmittedAt < occurredAt,
+          ) &&
+          parseTextReply(
+            body,
+            candidates.map(({ binding }) => binding),
+          ).state === "matched";
+        if (claim && boundedReply) {
+          await tx
+            .update(textMessages)
+            .set({
+              workspaces: ["finances"],
+              senderKind: "human",
+              classifiedAt: now(),
+              replyToMessageIds: [
+                ...new Set(candidates.map(({ binding }) => binding.outboundMessageId)),
+              ],
+            })
+            .where(and(eq(textMessages.userId, row.userId), eq(textMessages.id, claim.messageId)));
+        }
+        if (claim && agent && !boundedReply) {
+          const availableAt = new Date(now().getTime() + 5000);
+          // Debounce the owner's unclaimed burst without shortening provider backoff.
+          await tx
+            .update(textingAgentQueue)
+            .set({ availableAt })
+            .where(
+              and(
+                eq(textingAgentQueue.userId, row.userId),
+                queuedSmsClaim(tx, row.userId),
+                isNull(textingAgentQueue.runId),
+                isNull(textingAgentQueue.cancelledAt),
+                lt(textingAgentQueue.availableAt, availableAt),
+              ),
+            );
+          await tx.insert(textingAgentQueue).values({
+            claimId: claim.id,
+            userId: row.userId,
+            availableAt,
+            createdAt: now(),
+          });
+        }
+      }
       await tx
         .update(textingConnections)
         .set({ conversationRevision: row.conversationRevision + 1, updatedAt: now() })

@@ -7,7 +7,7 @@ import { composeModel, environmentFiles, validateConfig } from "./compose.mjs";
 import { assertEmptyDatabase, validateRestoreReceipt, withLock } from "./safety.mjs";
 
 function fixture(root = "/Users/nohmi-production/nohmi-production") {
-  const image = `example.invalid/ilo@sha256:${"a".repeat(64)}`;
+  const image = `example.invalid/personal-os@sha256:${"a".repeat(64)}`;
   return {
     version: 1,
     root,
@@ -33,7 +33,7 @@ test("production has isolated storage, no published ports and explicit resource 
     assert.ok(!JSON.stringify(service).includes("docker.sock"));
   }
   assert.equal(model.networks.database.internal, true);
-  assert.deepEqual(model.services.tunnel.networks, ["edge"]);
+  assert.deepEqual(Object.keys(model.services.tunnel.networks), ["edge"]);
   assert.deepEqual(model.services.web.networks, ["origin"]);
   assert.equal(model.services.api.stop_grace_period, "120s");
   assert.deepEqual(model.services.postgres.volumes, ["postgres-data:/var/lib/postgresql/data"]);
@@ -48,10 +48,10 @@ test("refuses mutable images, unknown keys, shared runtime sockets and unsafe pa
       c.dockerHost = "unix:///var/run/docker.sock";
     },
     (c) => {
-      c.dockerHost = "unix:///Users/nohmi-production/.colima/ilo-production/docker.sock";
+      c.dockerHost = "unix:///Users/nohmi-production/.colima/previous-production/docker.sock";
     },
     (c) => {
-      c.root = "/Users/nohmi-production/ilo-production";
+      c.root = "/Users/nohmi-production/previous-production";
     },
     (c) => {
       c.root = "/";
@@ -77,27 +77,27 @@ test("refuses mutable images, unknown keys, shared runtime sockets and unsafe pa
 
 test("configuration preserves provider values without interpolation or cross-service leakage", () => {
   const source = {
-    APP_BASE_URL: "https://app.ilo.coopersully.me",
-    API_BASE_URL: "https://api.ilo.coopersully.me",
+    APP_BASE_URL: "https://nohmi.coopersully.me",
+    API_BASE_URL: "https://nohmi-api.coopersully.me",
     APP_ENCRYPTION_KEY: Buffer.alloc(32).toString("base64"),
     MCP_INTERNAL_SECRET: "x".repeat(32),
     GOOGLE_CLIENT_ID: "google",
     GOOGLE_CLIENT_SECRET: "literal$secret#value",
-    GOOGLE_REDIRECT_URI: "https://api.ilo.coopersully.me/v1/connectors/google/callback",
-    X_REDIRECT_URI: "https://api.ilo.coopersully.me/v1/x-bookmarks/callback",
-    EMAIL_FROM: "ilo <no@example.com>",
+    GOOGLE_REDIRECT_URI: "https://nohmi-api.coopersully.me/v1/connectors/google/callback",
+    X_REDIRECT_URI: "https://nohmi-api.coopersully.me/v1/x-bookmarks/callback",
+    EMAIL_FROM: "nohmi <no@example.com>",
     RESEND_API_KEY: "resend",
     OWNER_EMAILS: "owner@example.com",
-    DATABASE_URL: "postgres://old:old@rds/db",
+    DATABASE_URL: "postgres://old:old@retired-db/db",
     REGISTRATION_MODE: "invite",
     TEXTING_ENABLED: "true",
     TWILIO_AUTH_TOKEN: "preserve-me",
-    ALLOWED_ORIGINS: "https://app.ilo.coopersully.me,tauri://localhost",
+    ALLOWED_ORIGINS: "https://nohmi.coopersully.me,tauri://localhost",
     GOOGLE_CALENDAR_WEBHOOK_URL:
-      "https://api.ilo.coopersully.me/v1/connectors/google/calendar/notifications",
+      "https://nohmi-api.coopersully.me/v1/connectors/google/calendar/notifications",
     GOOGLE_GMAIL_PUSH_AUDIENCE:
-      "https://api.ilo.coopersully.me/v1/connectors/google/gmail/notifications",
-    MCP_RESOURCE_URL: "https://mcp.ilo.coopersully.me/mcp",
+      "https://nohmi-api.coopersully.me/v1/connectors/google/gmail/notifications",
+    MCP_RESOURCE_URL: "https://nohmi-mcp.coopersully.me/mcp",
   };
   const files = environmentFiles(source, "a".repeat(64));
   assert.ok(files.api.includes("APP_BASE_URL=https://nohmi.coopersully.me\n"));
@@ -127,12 +127,16 @@ test("configuration preserves provider values without interpolation or cross-ser
     files.mcp.includes("OAUTH_AUTHORIZATION_SERVER_URL=https://nohmi-api.coopersully.me\n"),
   );
   assert.ok(files.mcp.includes("MCP_PUBLIC_URL=https://nohmi-mcp.coopersully.me\n"));
-  assert.equal(source.APP_BASE_URL, "https://app.ilo.coopersully.me");
+  assert.equal(source.APP_BASE_URL, "https://nohmi.coopersully.me");
   assert.ok(files.api.includes("GOOGLE_CLIENT_SECRET=literal$secret#value\n"));
   assert.ok(files.api.includes("TWILIO_AUTH_TOKEN=preserve-me\n"));
   assert.ok(!files.mcp.includes("TWILIO_AUTH_TOKEN"));
   assert.ok(!files.postgres.includes("APP_ENCRYPTION_KEY"));
-  assert.ok(!files.api.includes("@rds/"));
+  assert.ok(
+    files.api.includes(
+      `DATABASE_URL=postgres://personal_os:${"a".repeat(64)}@postgres:5432/personal_os\n`,
+    ),
+  );
   assert.throws(() =>
     environmentFiles({ ...source, RESEND_API_KEY: "bad\nINJECT=yes" }, "a".repeat(64)),
   );
@@ -183,7 +187,7 @@ test("restore requires an empty database and a matching completed restore receip
 });
 
 test("operation lock excludes concurrent work and releases after failure", async () => {
-  const root = mkdtempSync(join(tmpdir(), "ilo-lock-test-"));
+  const root = mkdtempSync(join(tmpdir(), "personal-os-lock-test-"));
   try {
     await assert.rejects(
       withLock(root, async () => {
@@ -203,5 +207,78 @@ test("operation lock excludes concurrent work and releases after failure", async
     );
   } finally {
     rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("edge services have distinct fixed addresses regardless of restart order", () => {
+  const { services } = composeModel(fixture());
+  assert.equal(services.gateway.networks.edge.ipv4_address, "172.30.253.2");
+  assert.equal(services.tunnel.networks.edge.ipv4_address, "172.30.253.3");
+  assert.notEqual(
+    services.gateway.networks.edge.ipv4_address,
+    services.tunnel.networks.edge.ipv4_address,
+  );
+});
+
+test("production Plaid accepts only an explicit production credential pair and keeps values intact", () => {
+  const source = {
+    APP_BASE_URL: "https://nohmi.coopersully.me",
+    API_BASE_URL: "https://nohmi-api.coopersully.me",
+    APP_ENCRYPTION_KEY: Buffer.alloc(32).toString("base64"),
+    MCP_INTERNAL_SECRET: "x".repeat(32),
+    GOOGLE_CLIENT_ID: "google",
+    GOOGLE_CLIENT_SECRET: "google-secret",
+    GOOGLE_REDIRECT_URI: "https://nohmi-api.coopersully.me/v1/connectors/google/callback",
+    X_REDIRECT_URI: "https://nohmi-api.coopersully.me/v1/x-bookmarks/callback",
+    EMAIL_FROM: "nohmi <no@example.com>",
+    RESEND_API_KEY: "resend",
+    OWNER_EMAILS: "owner@example.com",
+    REGISTRATION_MODE: "invite",
+  };
+  const password = "a".repeat(64);
+  const disabled = environmentFiles(source, password);
+  assert.ok(!disabled.api.includes("PLAID_CLIENT_ID="));
+  assert.ok(!disabled.api.includes("PLAID_SECRET="));
+  const credentials = {
+    PLAID_CLIENT_ID: "fictional-client",
+    PLAID_SECRET: "literal$fictional#secret",
+  };
+  const configured = { ...credentials, PLAID_ENV: "production" };
+  const enabled = environmentFiles({ ...source, ...configured }, password);
+  for (const [key, value] of Object.entries(configured)) {
+    assert.ok(enabled.api.includes(`${key}=${value}\n`));
+    assert.ok(!enabled.mcp.includes(key));
+    assert.ok(!enabled.postgres.includes(key));
+  }
+  assert.ok(!enabled.api.includes("PLAID_IOS_REDIRECT_URI"));
+  const redirect = environmentFiles(
+    { ...source, ...configured, PLAID_IOS_REDIRECT_URI: "https://nohmi.example/plaid/return" },
+    password,
+  );
+  assert.ok(redirect.api.includes("PLAID_IOS_REDIRECT_URI=https://nohmi.example/plaid/return\n"));
+  assert.ok(!redirect.mcp.includes("PLAID_IOS_REDIRECT_URI"));
+  for (const invalid of [
+    { ...credentials, PLAID_ENV: "sandbox" },
+    { ...credentials, PLAID_ENV: "development" },
+    credentials,
+    { ...credentials, PLAID_ENV: "" },
+    { PLAID_CLIENT_ID: credentials.PLAID_CLIENT_ID, PLAID_ENV: "production" },
+    { PLAID_SECRET: credentials.PLAID_SECRET, PLAID_ENV: "production" },
+    { ...configured, PLAID_CLIENT_ID: "" },
+    { ...configured, PLAID_SECRET: "   " },
+    { PLAID_CLIENT_ID: "", PLAID_SECRET: "", PLAID_ENV: "production" },
+  ]) {
+    assert.throws(
+      () => environmentFiles({ ...source, ...invalid }, password),
+      (error) => {
+        assert.equal(
+          error.message,
+          "Production Plaid requires nonblank PLAID_CLIENT_ID and PLAID_SECRET with explicit PLAID_ENV=production. Use sandbox credentials only in an isolated local runtime.",
+        );
+        assert.ok(!error.message.includes(credentials.PLAID_CLIENT_ID));
+        assert.ok(!error.message.includes(credentials.PLAID_SECRET));
+        return true;
+      },
+    );
   }
 });

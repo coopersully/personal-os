@@ -1,8 +1,9 @@
 import type { AgentAccessDomain, AgentAccessWorkItem } from "@personal-os/domain";
 import { useIsMutating, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useRef, useState } from "react";
-import { useSearchParams } from "react-router-dom";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { Navigate, useSearchParams } from "react-router-dom";
 import { QueryFeedback } from "@/components/async-state";
+import { ContentSkeleton } from "@/components/content-skeleton";
 import {
   ResponsiveDialog,
   ResponsiveDialogBody,
@@ -14,10 +15,40 @@ import {
 } from "@/components/responsive-dialog";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { Progress } from "@/components/ui/progress";
 import { workspaceIdentities } from "@/components/workspace-identity";
 import { api } from "../../api.js";
+import { FinanceContextualQuestionPage } from "../finances/contextual-question.js";
+import { FinanceReviewBacklog } from "../finances/review-backlog.js";
+import { FinanceReviewHistory } from "../finances/review-page.js";
+import { DecisionMutationScope, decisionMutationKey } from "./decision-mutation";
 import { ReviewActions } from "./review-actions.js";
+
+function FinanceHistoryDisclosure() {
+  const [open, setOpen] = useState(false);
+  const [backlogOpen, setBacklogOpen] = useState(false);
+  return (
+    <div className="grid gap-3">
+      <Collapsible open={backlogOpen} onOpenChange={setBacklogOpen}>
+        <CollapsibleTrigger asChild>
+          <Button variant="outline">Review backlog and saved batches</Button>
+        </CollapsibleTrigger>
+        <CollapsibleContent className="pt-4">
+          {backlogOpen ? <FinanceReviewBacklog /> : null}
+        </CollapsibleContent>
+      </Collapsible>
+      <Collapsible onOpenChange={setOpen} open={open}>
+        <CollapsibleTrigger asChild>
+          <Button variant="ghost">Finance review history</Button>
+        </CollapsibleTrigger>
+        <CollapsibleContent className="pt-4">
+          {open ? <FinanceReviewHistory /> : null}
+        </CollapsibleContent>
+      </Collapsible>
+    </div>
+  );
+}
 
 export async function loadReviewSession(workspace: AgentAccessDomain, signal?: AbortSignal) {
   const first = await api.listAgentAccessWorkItems({ domain: workspace, limit: 10 });
@@ -34,13 +65,29 @@ export async function loadReviewSession(workspace: AgentAccessDomain, signal?: A
   return { items, unavailable };
 }
 
-export function ReviewFlowHost({ workspace }: { workspace: AgentAccessDomain | undefined }) {
+export function ReviewFlowHost({
+  userId,
+  workspace,
+  demo = false,
+}: {
+  userId: string;
+  workspace: AgentAccessDomain | undefined;
+  demo?: boolean;
+}) {
   const [params, setParams] = useSearchParams();
   const requested = params.get("review");
-  if (!workspace || !requested) return null;
-  return (
+  if (
+    !workspace ||
+    !requested ||
+    (workspace === "finances" && ["all", "needs_review", "resolved"].includes(requested))
+  )
+    return null;
+  return demo && requested === "open" ? (
+    <Navigate replace to={`/${workspace}/decisions`} />
+  ) : (
     <ReviewFlow
-      key={`${workspace}:${requested}`}
+      key={`${userId}:${workspace}:${requested}`}
+      userId={userId}
       workspace={workspace}
       initialId={requested}
       onClose={() =>
@@ -58,17 +105,21 @@ export function ReviewFlowHost({ workspace }: { workspace: AgentAccessDomain | u
 }
 
 function ReviewFlow({
+  userId,
   workspace,
   initialId,
   onClose,
 }: {
   workspace: AgentAccessDomain;
   initialId: string;
+  userId: string;
   onClose: () => void;
 }) {
-  const busy = useIsMutating() > 0;
+  const [displayedId, setDisplayedId] = useState(initialId);
+  const mutationKey = decisionMutationKey(userId, workspace, displayedId);
+  const busy = useIsMutating({ mutationKey, exact: true }) > 0;
   const query = useQuery({
-    queryKey: ["review-session", workspace, initialId],
+    queryKey: ["review-session", userId, workspace, initialId],
     queryFn: ({ signal }) => loadReviewSession(workspace, signal),
     refetchOnWindowFocus: false,
     gcTime: 0,
@@ -82,7 +133,10 @@ function ReviewFlow({
         if (!open && !busy) onClose();
       }}
     >
-      <ResponsiveDialogContent className="sm:max-w-2xl" showCloseButton={!busy}>
+      <ResponsiveDialogContent
+        className="flex min-h-0 flex-col sm:max-w-2xl"
+        showCloseButton={!busy}
+      >
         <ResponsiveDialogHeader className="sr-only">
           <ResponsiveDialogTitle>
             {workspaceIdentities[workspace].label} reviews
@@ -91,14 +145,37 @@ function ReviewFlow({
             One decision at a time. Leave anything you’re unsure about for later.
           </ResponsiveDialogDescription>
         </ResponsiveDialogHeader>
-        {query.isPending ? <p role="status">Loading your decisions…</p> : null}
+        {query.isPending ? <ContentSkeleton label="Loading your decisions…" rows={3} /> : null}
         <QueryFeedback query={query} title="Couldn’t load your review session." />
+        {workspace === "finances" && query.isError && !query.data ? (
+          <ResponsiveDialogBody className="flex-1">
+            <FinanceHistoryDisclosure />
+          </ResponsiveDialogBody>
+        ) : null}
         {query.data &&
         initialId !== "open" &&
         !query.data.items.some((item) => item.id === initialId) ? (
-          <p role="status">This review is no longer available. It may already be resolved.</p>
+          <ResponsiveDialogBody className="flex-1 pb-4 pr-12">
+            {workspace === "finances" && initialId.startsWith("finance-contextual:") ? (
+              <DecisionMutationScope userId={userId} workspace={workspace} itemId={initialId}>
+                {(pending) => (
+                  <fieldset disabled={pending}>
+                    <FinanceContextualQuestionPage
+                      id={initialId.slice("finance-contextual:".length)}
+                    />
+                  </fieldset>
+                )}
+              </DecisionMutationScope>
+            ) : (
+              <p role="status">This review is no longer available. It may already be resolved.</p>
+            )}
+            {workspace === "finances" ? <FinanceHistoryDisclosure /> : null}
+          </ResponsiveDialogBody>
         ) : query.data ? (
           <ReviewSession
+            userId={userId}
+            onDisplay={setDisplayedId}
+            mutating={busy}
             initialItems={query.data.items}
             initialId={initialId}
             unavailable={query.data.unavailable}
@@ -111,18 +188,23 @@ function ReviewFlow({
 }
 
 function ReviewSession({
+  userId,
+  onDisplay,
+  mutating,
   initialItems,
   initialId,
   unavailable,
   workspace,
 }: {
+  userId: string;
+  onDisplay: (id: string) => void;
+  mutating: boolean;
   initialItems: AgentAccessWorkItem[];
   initialId: string;
   unavailable: boolean;
   workspace: AgentAccessDomain;
 }) {
   const client = useQueryClient();
-  const mutating = useIsMutating() > 0;
   const [items, setItems] = useState(() =>
     [...initialItems].sort((a, b) => (a.id === initialId ? -1 : b.id === initialId ? 1 : 0)),
   );
@@ -133,6 +215,9 @@ function ReviewSession({
   const current = items.find((item) => !completed.includes(item.id) && !deferred.includes(item.id));
   const title = useRef<HTMLHeadingElement>(null);
   const currentId = current?.id;
+  useLayoutEffect(() => {
+    onDisplay(currentId ?? initialId);
+  }, [currentId, initialId, onDisplay]);
   useEffect(() => {
     if (currentId) title.current?.focus();
   }, [currentId]);
@@ -192,7 +277,10 @@ function ReviewSession({
   }
   return (
     <>
-      <div className="grid gap-2 px-4 pt-4 pb-3 md:px-0 md:pt-0 md:pb-0 pr-10" aria-live="polite">
+      <div
+        className="grid shrink-0 gap-2 px-4 pt-4 pb-3 md:px-0 md:pt-0 md:pb-0 pr-10"
+        aria-live="polite"
+      >
         <p className="text-sm text-muted-foreground">
           {completed.length} completed · {remaining} left · {total} total
           {unavailable ? " (available items)" : ""}
@@ -202,7 +290,7 @@ function ReviewSession({
           value={total ? (completed.length / total) * 100 : 0}
         />
       </div>
-      <ResponsiveDialogBody>
+      <ResponsiveDialogBody className="flex-1">
         {unavailable ? (
           <p role="status">
             Some review sources couldn’t be checked. This session may be incomplete.
@@ -215,7 +303,9 @@ function ReviewSession({
           >
             <CardHeader
               className={
-                /^(finance-|mail-question:|mail-rule:)/.test(current.id) ? "sr-only" : undefined
+                /^(finance-|mail-question:|mail-run:|mail-rule:)/.test(current.id)
+                  ? "sr-only"
+                  : undefined
               }
             >
               <CardTitle>
@@ -237,9 +327,13 @@ function ReviewSession({
                   ))}
                 </dl>
               ) : null}
-              <fieldset disabled={checking} className="min-w-0">
-                <ReviewActions item={current} onChanged={refresh} />
-              </fieldset>
+              <DecisionMutationScope userId={userId} workspace={workspace} itemId={current.id}>
+                {(pending) => (
+                  <fieldset disabled={checking || pending} className="min-w-0">
+                    <ReviewActions item={current} onChanged={refresh} />
+                  </fieldset>
+                )}
+              </DecisionMutationScope>
             </CardContent>
           </Card>
         ) : (
@@ -254,7 +348,9 @@ function ReviewSession({
             <p className="text-sm text-muted-foreground">
               {remaining
                 ? `${remaining} items left for later. They’ll be here when you’re ready.`
-                : `${completed.length} decisions completed.`}
+                : workspace === "finances"
+                  ? `${completed.length} decisions completed in this session. Check the review backlog for other flagged transactions and review cases.`
+                  : `${completed.length} decisions completed.`}
             </p>
           </div>
         )}
@@ -263,8 +359,9 @@ function ReviewSession({
             {message}
           </p>
         ) : null}
+        {workspace === "finances" ? <FinanceHistoryDisclosure /> : null}
       </ResponsiveDialogBody>
-      <ResponsiveDialogFooter className="flex-row justify-end">
+      <ResponsiveDialogFooter className="shrink-0 flex-row justify-end">
         {current ? (
           <>
             <Button

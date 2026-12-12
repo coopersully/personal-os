@@ -1,13 +1,14 @@
 import assert from "node:assert/strict";
-import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { cpSync, existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { repairTasks } from "./commands.mjs";
 import { privateFile, validateRestoreReceipt, writePrivate } from "./safety.mjs";
 
 test("repair failure blocks activation and successful retry retains the release/data receipt", async () => {
-  const root = mkdtempSync(join(tmpdir(), "ilo-repair-command-test-"));
+  const root = mkdtempSync(join(tmpdir(), "personal-os-repair-command-test-"));
   const config = { revision: "a".repeat(40), images: { postgres: `sha256:${"b".repeat(64)}` } };
   const receipt = {
     status: "restored",
@@ -48,6 +49,13 @@ test("repair failure blocks activation and successful retry retains the release/
     assert.equal(completed.taskReconciliation, "0073_task_organization_reconciliation");
     assert.equal(completed.dumpSha256, receipt.dumpSha256);
     assert.equal(existsSync(join(root, "activation.json")), false);
+    const installedTools = join(root, "controller", "deploy", "mac-mini");
+    cpSync(fileURLToPath(new URL(".", import.meta.url)), installedTools, { recursive: true });
+    const installed = await import(pathToFileURL(join(installedTools, "commands.mjs")).href);
+    await assert.rejects(
+      installed.repairTasks(runtime, "--reconcile-skipped-task-migration"),
+      /requires the archived source checkout/,
+    );
     writePrivate(join(root, "activation.json"), "{}");
     await assert.rejects(
       repairTasks(runtime, "--reconcile-skipped-task-migration"),

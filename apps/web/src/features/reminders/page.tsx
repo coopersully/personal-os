@@ -1,7 +1,12 @@
 import type { Reminder } from "@personal-os/domain";
-import { EmptyState } from "@personal-os/ui";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useSearchParams } from "react-router-dom";
+import { ActionButton as ShadcnButton } from "@/components/action-button";
+import {
+  FloatingActionButton,
+  FloatingActionRegion,
+  FloatingActions,
+} from "@/components/floating-actions";
 import {
   CircleCheckIcon,
   ClockIcon,
@@ -10,6 +15,7 @@ import {
   SearchIcon,
   TrashIcon,
 } from "@/components/icons";
+import { MaterialEmpty } from "@/components/material-state";
 import {
   ReminderItem,
   ReminderItemActions,
@@ -19,7 +25,6 @@ import {
   ReminderItemPrimaryAction,
   ReminderItemTitle,
 } from "@/components/reminder-item";
-import { Button as ShadcnButton } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { ItemGroup } from "@/components/ui/item";
 import {
@@ -45,10 +50,13 @@ import { useFeedbackMutation } from "../../lib/use-feedback-mutation.js";
 
 export function RemindersCreateButton({ onCreate }: { onCreate: () => void }) {
   return (
-    <ShadcnButton aria-label="New reminder" onClick={onCreate} size="sm">
-      <PlusIcon aria-hidden="true" data-icon="inline-start" />
-      <span>New reminder</span>
-    </ShadcnButton>
+    <FloatingActionRegion align="end">
+      <FloatingActions aria-label="Reminder actions">
+        <FloatingActionButton label="New reminder" onClick={onCreate}>
+          <PlusIcon aria-hidden="true" />
+        </FloatingActionButton>
+      </FloatingActions>
+    </FloatingActionRegion>
   );
 }
 
@@ -126,18 +134,18 @@ export function RemindersPage({
         <InlineError error={reminders.error} retry={reminders.refetch} />
       ) : reminders.data.items.length === 0 ? (
         search ? (
-          <EmptyState icon={<SearchIcon />} title="No matching reminders">
+          <MaterialEmpty icon={<SearchIcon />} title="No matching reminders">
             Try another title or note.
-          </EmptyState>
+          </MaterialEmpty>
         ) : (
-          <EmptyState
+          <MaterialEmpty
             icon={<ListTodoIcon />}
             title={showCompleted ? "No completed reminders" : "A clear slate"}
           >
             {showCompleted
               ? "Completed items will collect here."
               : "Create the first reminder worth keeping."}
-          </EmptyState>
+          </MaterialEmpty>
         )
       ) : (
         <ItemGroup>

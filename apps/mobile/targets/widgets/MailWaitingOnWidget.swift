@@ -1,0 +1,1 @@
+../../../desktop/macos/Widgets/MailWaitingOnWidget.swift

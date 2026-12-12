@@ -21,7 +21,7 @@ Group by status and show a concise table:
 ```markdown
 | Issue | Status | Priority | Labels | Project | Cycle | PR |
 | --- | --- | --- | --- | --- | --- | --- |
-| COO-123 Improve reminder capture | In Progress | High | Improvement | Nohmi | — | [#123](<url>) |
+| NOH-123 Improve reminder capture | In Progress | High | Improvement | Nohmi | — | [#123](<url>) |
 
 **Total**: 1 issue
 ```

@@ -154,10 +154,12 @@ test("runtime cutover refuses legacy containers or a retained database volume", 
   for (const resource of ["ps", "volume"]) {
     await assert.rejects(
       assertNoLegacyRuntime(context, async (_file, args) => ({
-        stdout: args[0] === resource ? "legacy-resource\n" : "",
+        stdout: args[0] === resource ? `previous-${context.runtimeId}\n` : "",
       })),
       /existing data has not been changed/,
     );
   }
-  await assertNoLegacyRuntime(context, async () => ({ stdout: "" }));
+  await assertNoLegacyRuntime(context, async () => ({
+    stdout: `${context.composeProject}\nother-worktree-fedcba987654\n`,
+  }));
 });

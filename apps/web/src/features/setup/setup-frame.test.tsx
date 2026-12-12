@@ -24,7 +24,7 @@ describe("SetupFrame", () => {
     const browser = userEvent.setup();
     await browser.click(screen.getByRole("button", { name: "Back" }));
     await browser.click(screen.getByRole("button", { name: "Continue" }));
-    await browser.click(screen.getByRole("button", { name: "Exit Setup" }));
+    await browser.click(screen.getByRole("button", { name: "exit setup" }));
     expect(back).toHaveBeenCalledOnce();
     expect(forward).toHaveBeenCalledOnce();
     expect(exit).toHaveBeenCalledOnce();

@@ -6,7 +6,14 @@ describe("Calendar stewardship playbook", () => {
     expect(CALENDAR_PLAYBOOK.allOutstanding).toEqual({ futureDays: 90, pastDays: 30 });
     expect(CALENDAR_PLAYBOOK.sourceFreshnessMinutes).toBe(15);
     expect(CALENDAR_PLAYBOOK.research.map(({ publisher }) => publisher)).toEqual(
-      expect.arrayContaining(["IETF", "IANA", "Google", "Microsoft Research", "NIOSH", "WHO/ILO"]),
+      expect.arrayContaining([
+        "IETF",
+        "IANA",
+        "Google",
+        "Microsoft Research",
+        "NIOSH",
+        "WHO and International Labour Organization",
+      ]),
     );
   });
 });

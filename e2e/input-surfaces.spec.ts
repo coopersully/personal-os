@@ -5,13 +5,14 @@ for (const width of [390, 1100]) {
     page,
   }) => {
     await page.setViewportSize({ width, height: 588 });
-    await page.goto("/");
+    await page.goto("/login");
     await expect(page.getByRole("heading", { name: "Login", exact: true })).toBeVisible();
     const formBox = await page.locator(".auth-form").boundingBox();
     if (!formBox) throw new Error("Missing auth form");
     const panel = page.locator(".auth-brand-panel");
     const brandHeader = page.locator(".auth-header__brand");
-    await expect(brandHeader).toHaveText("nohmi");
+    await expect(brandHeader).toHaveAccessibleName("nohmi home");
+    await expect(brandHeader.locator(".brand-wordmark")).toHaveAttribute("aria-label", "nohmi");
     const headerBox = await brandHeader.boundingBox();
     if (!headerBox) throw new Error("Missing auth brand header");
     expect(headerBox.y).toBe(24);
@@ -71,7 +72,7 @@ for (const width of [390, 1100]) {
     const inviteLink = page.getByRole("button", { name: "Have an invite? Create an account" });
     await expect(inviteLink.locator("svg")).toHaveCount(0);
     await inviteLink.click();
-    const title = page.getByRole("heading", { name: "Redeem Invite Code" });
+    const title = page.getByRole("heading", { name: "Redeem your invite code" });
     await expect(title).toBeVisible();
     const titleBox = await title.boundingBox();
     expect(titleBox).not.toBeNull();
@@ -106,7 +107,7 @@ for (const width of [390, 1100]) {
 
 for (const theme of ["light", "dark"]) {
   test(`autofilled login inputs retain their tonal surface in ${theme} mode`, async ({ page }) => {
-    await page.goto("/");
+    await page.goto("/login");
     const email = page.getByRole("textbox", { name: "Email", exact: true });
     await expect(email).toBeVisible();
     await page.evaluate((mode) => {

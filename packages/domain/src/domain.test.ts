@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { utcIsoDateTimeSchema } from "./common.js";
 import {
   accountSetupStateSchema,
   actorTypeSchema,
@@ -770,11 +771,11 @@ describe("domain schemas", () => {
         skill: {
           displayName: "nohmi Guided Setup",
           installPrompt: "Install the nohmi skill.",
-          invocation: "$ilo-setup",
-          name: "ilo-setup",
+          invocation: "$nohmi-setup",
+          name: "nohmi-setup",
           revision: "release-0.1.0",
           setupPrompt: "Set up nohmi.",
-          sourceUrl: "https://example.com/ilo-setup",
+          sourceUrl: "https://example.com/nohmi-setup",
           version: "0.1.0",
         },
       }),
@@ -1134,6 +1135,36 @@ describe("domain schemas", () => {
     );
   });
 
+  it("preserves qualified minute timestamps without accepting invalid dates or local times", () => {
+    for (const value of [
+      "2026-10-24T12:34Z",
+      "2026-10-24T12:34+02:00",
+      "2026-10-24T12:34:56Z",
+      "2026-10-24T12:34:56.123-04:00",
+    ]) {
+      expect(isoDateTimeSchema.parse(value)).toBe(value);
+      expect(createReminderInputSchema.parse({ title: "Reminder", dueAt: value }).dueAt).toBe(
+        value,
+      );
+      expect(createTaskInputSchema.parse({ title: "Task", dueAt: value }).dueAt).toBe(value);
+    }
+    for (const value of [
+      "2026-02-30T12:34Z",
+      "2026-10-24T25:34Z",
+      "2026-10-24T12:34+24:00",
+      "2026-10-24T12:34",
+    ]) {
+      expect(isoDateTimeSchema.safeParse(value).success).toBe(false);
+    }
+  });
+
+  it("preserves minute UTC timestamps without admitting offsets into UTC-only fields", () => {
+    expect(utcIsoDateTimeSchema.parse("2026-10-24T12:34Z")).toBe("2026-10-24T12:34Z");
+    expect(utcIsoDateTimeSchema.parse("2026-10-24T12:34:56.123Z")).toBe("2026-10-24T12:34:56.123Z");
+    expect(utcIsoDateTimeSchema.safeParse("2026-10-24T12:34+02:00").success).toBe(false);
+    expect(utcIsoDateTimeSchema.safeParse("2026-10-24T12:34").success).toBe(false);
+  });
+
   it("parses common, auth, and reminder values", () => {
     expect(idSchema.parse(id)).toBe(id);
     expect(isoDateTimeSchema.parse(start)).toBe(start);
@@ -1165,6 +1196,16 @@ describe("domain schemas", () => {
     expect(invitationCodeSchema.parse("abcd2345")).toBe("ABCD2345");
     expect(invitationCodeSchema.safeParse("too-short").success).toBe(false);
     expect(invitationCodeSchema.safeParse("ABCD-234").success).toBe(false);
+    for (const password of [`Aa1${"😀".repeat(5)}`, `Aa1!${"😀".repeat(62)}`]) {
+      expect(passwordRequirementState(password).length).toBe(true);
+      expect(passwordSchema.safeParse(password).success).toBe(true);
+    }
+    const overlongPassword = `Aa1!${"😀".repeat(63)}`;
+    expect(passwordRequirementState(overlongPassword).length).toBe(false);
+    expect(passwordSchema.safeParse(overlongPassword).success).toBe(false);
+    expect(
+      loginInputSchema.safeParse({ email: "a@example.com", password: overlongPassword }).success,
+    ).toBe(false);
     expect(passwordSchema.safeParse("alllowercase123!").success).toBe(false);
     expect(passwordSchema.safeParse("ALLUPPERCASE123!").success).toBe(false);
     expect(passwordSchema.safeParse("NoNumbersHere!").success).toBe(false);
@@ -1323,6 +1364,28 @@ describe("domain schemas", () => {
     ).toBe(false);
     expect(() => updateFinanceTransactionInputSchema.parse({ learnMerchant: false })).toThrow();
     expect(
+      updateFinanceTransactionInputSchema.parse({
+        date: "2026-11-02",
+        expectedTransactionUpdatedAt: start,
+      }),
+    ).toEqual({ date: "2026-11-02", expectedTransactionUpdatedAt: start });
+    expect(updateFinanceTransactionInputSchema.safeParse({}).error?.issues[0]?.message).toBe(
+      "Provide a category, note or date.",
+    );
+    expect(
+      updateFinanceTransactionInputSchema.safeParse({ date: "2026-11-02" }).error?.issues,
+    ).toEqual([
+      expect.objectContaining({
+        message: "A date change needs the transaction's current revision.",
+      }),
+    ]);
+    expect(
+      updateFinanceTransactionInputSchema.safeParse({
+        date: "11/02/2026",
+        expectedTransactionUpdatedAt: start,
+      }).success,
+    ).toBe(false);
+    expect(
       createAccessTokenInputSchema.parse({ name: "Agent", scopes: ["audit:read", "audit:read"] })
         .scopes,
     ).toEqual(["audit:read"]);
@@ -1332,6 +1395,15 @@ describe("domain schemas", () => {
         scopes: ["finances:maintain"],
       }).scopes,
     ).toEqual(["finances:maintain"]);
+    expect(() =>
+      createAccessTokenInputSchema.parse({ name: "Memory writer", scopes: ["knowledge:write"] }),
+    ).toThrow("knowledge:read");
+    expect(
+      createAccessTokenInputSchema.parse({
+        name: "Memory agent",
+        scopes: ["knowledge:read", "knowledge:write"],
+      }).scopes,
+    ).toEqual(["knowledge:read", "knowledge:write"]);
     const brief = dailyBriefSchema.parse({
       allDay: [],
       anytime: [],
@@ -2442,7 +2514,7 @@ describe("connected account health", () => {
   it("parses retrying account health with automatic recovery", () => {
     expect(
       connectedAccountHealthSchema.parse({
-        message: "Google is temporarily unavailable. ilo will retry automatically.",
+        message: "Google is temporarily unavailable. nohmi will retry automatically.",
         nextSyncAt: "2026-08-05T20:05:00.000Z",
         recovery: "automatic",
         state: "retrying",
@@ -2509,6 +2581,7 @@ describe("connector notification contracts", () => {
       "google_calendar_list",
       "google_calendar_events",
       "icloud_mail_idle",
+      "imap_mail_idle",
     ]);
     expect(connectorSubscriptionStatusSchema.options).toEqual([
       "pending",

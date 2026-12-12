@@ -44,7 +44,17 @@ test("real Git release reservations retry, skip docs, include cumulative changes
     git("push", "origin", "main");
     writeFileSync(
       join(bin, "gh"),
-      '#!/usr/bin/env node\nprocess.stdout.write(require("node:fs").readFileSync(process.env.RELEASES_FIXTURE));\n',
+      `#!/usr/bin/env node
+const pages = JSON.parse(require("node:fs").readFileSync(process.env.RELEASES_FIXTURE, "utf8"));
+const args = process.argv.slice(2);
+require("node:assert/strict").deepEqual(args, [
+  "api", "--paginate", "repos/coopersully/personal-os/releases?per_page=100", "--jq",
+  ".[] | {tag_name,draft,prerelease}",
+]);
+for (const {tag_name, draft, prerelease} of pages.flat()) {
+  console.log(JSON.stringify({tag_name, draft, prerelease}));
+}
+`,
     );
     chmodSync(join(bin, "gh"), 0o755);
     const fixture = join(root, "releases.json");
@@ -81,7 +91,13 @@ test("real Git release reservations retry, skip docs, include cumulative changes
     assert.equal(invoke(first).ref, release.ref, "retry reuses immutable reserved commit");
     writeFileSync(
       fixture,
-      JSON.stringify([[{ tag_name: "v0.1.1", draft: false, prerelease: false }]]),
+      JSON.stringify([
+        [
+          { tag_name: "v9.0.0", draft: true, prerelease: false },
+          { tag_name: "v8.0.0", draft: false, prerelease: true },
+        ],
+        [{ tag_name: "v0.1.1", draft: false, prerelease: false, body: "x".repeat(1_100_000) }],
+      ]),
     );
     git("checkout", "main");
     writeFileSync(join(repo, "README.md"), "Docs\n");

@@ -1,6 +1,6 @@
 export const MAIL_PLAYBOOK = Object.freeze({
   approvedRule: ["mark_read", "mark_unread", "star", "unstar", "archive", "move"],
-  automatic: ["inspect", "reconcile_ilo_state", "deduplicate_questions", "publish_review"],
+  automatic: ["inspect", "reconcile_nohmi_state", "deduplicate_questions", "publish_review"],
   defaultObjective: "Keep known mail obligations explicit, current, and reviewable.",
   freshness: { currentWithinMinutes: 30 },
   individualApproval: ["trash", "activate_rule"],

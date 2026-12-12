@@ -281,11 +281,11 @@ describe("agent access readiness adapters", () => {
       "Automatic calendar creation is off · 1 candidate waiting",
     );
 
-    expect(mailAgentAccessCapability("unsupported", "$ilo-setup").setupPrompt).toBeNull();
-    expect(mailAgentAccessCapability("profile_and_attention", "$ilo-setup").title).toContain(
+    expect(mailAgentAccessCapability("unsupported", "$nohmi-setup").setupPrompt).toBeNull();
+    expect(mailAgentAccessCapability("profile_and_attention", "$nohmi-setup").title).toContain(
       "preferences",
     );
-    expect(mailAgentAccessCapability("executable_rules", "$ilo-setup").title).toContain("rules");
+    expect(mailAgentAccessCapability("executable_rules", "$nohmi-setup").title).toContain("rules");
   });
 
   it("covers Calendar, Finance, Reminder, and Task domain-owned variants", () => {
@@ -316,8 +316,8 @@ describe("agent access readiness adapters", () => {
     expect(calendarRows.map((row) => row.title)).not.toContain("Calendar attention");
     expect(calendarRows[0]?.description).toContain("1 needs reconnect");
     expect(calendarRows[2]?.description).toContain("required");
-    expect(calendarAgentAccessCapability("unsupported", "$ilo-setup").setupPrompt).toBeNull();
-    expect(calendarAgentAccessCapability("executable_rules", "$ilo-setup").title).toContain(
+    expect(calendarAgentAccessCapability("unsupported", "$nohmi-setup").setupPrompt).toBeNull();
+    expect(calendarAgentAccessCapability("executable_rules", "$nohmi-setup").title).toContain(
       "rules",
     );
 
@@ -340,8 +340,10 @@ describe("agent access readiness adapters", () => {
     expect(financeRows.map((row) => row.title)).not.toContain("Finances attention");
     expect(financeRows[0]).toMatchObject({ complete: false });
     expect(financeRows[2]?.description).toBe("1 guidance or review workflow ready");
-    expect(financeAgentAccessCapability("unsupported", "$ilo-setup").setupPrompt).toBeNull();
-    expect(financeAgentAccessCapability("executable_rules", "$ilo-setup").title).toContain("rules");
+    expect(financeAgentAccessCapability("unsupported", "$nohmi-setup").setupPrompt).toBeNull();
+    expect(financeAgentAccessCapability("executable_rules", "$nohmi-setup").title).toContain(
+      "rules",
+    );
 
     expect(
       reminderAgentAccessReadiness({ ...shared, reminders: loading })[0]?.description,
@@ -370,11 +372,11 @@ describe("agent access readiness adapters", () => {
         }),
       })[0]?.description,
     ).toContain("2 open Reminders");
-    expect(reminderAgentAccessCapability("unsupported", "$ilo-setup").setupPrompt).toBeNull();
-    expect(reminderAgentAccessCapability("executable_rules", "$ilo-setup").title).toContain(
+    expect(reminderAgentAccessCapability("unsupported", "$nohmi-setup").setupPrompt).toBeNull();
+    expect(reminderAgentAccessCapability("executable_rules", "$nohmi-setup").title).toContain(
       "rules",
     );
-    expect(reminderAgentAccessCapability("profile_and_attention", "$ilo-setup")).toMatchObject({
+    expect(reminderAgentAccessCapability("profile_and_attention", "$nohmi-setup")).toMatchObject({
       title: "Reminder preferences, actions, and previews",
     });
 
@@ -411,11 +413,11 @@ describe("agent access readiness adapters", () => {
         tasks: ready({ items: [{ id: "one" } as Task, { id: "two" } as Task], nextCursor: null }),
       })[0]?.description,
     ).toContain("2 open Tasks in nohmi");
-    expect(taskAgentAccessCapability("unsupported", "$ilo-setup").setupPrompt).toBeNull();
-    expect(taskAgentAccessCapability("profile_and_attention", "$ilo-setup").title).toContain(
+    expect(taskAgentAccessCapability("unsupported", "$nohmi-setup").setupPrompt).toBeNull();
+    expect(taskAgentAccessCapability("profile_and_attention", "$nohmi-setup").title).toContain(
       "bounded actions",
     );
-    const taskRules = taskAgentAccessCapability("executable_rules", "$ilo-setup");
+    const taskRules = taskAgentAccessCapability("executable_rules", "$nohmi-setup");
     expect(taskRules.title).toContain("rules");
     expect(taskRules.description).toContain("executable rules");
     expect(taskRules.setupPrompt).toContain("Task-owned rules");

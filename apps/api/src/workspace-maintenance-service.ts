@@ -15,7 +15,7 @@ import {
 import { and, asc, eq, inArray, or, type SQL, sql } from "drizzle-orm";
 import { AppError, isUniqueViolation } from "./errors.js";
 
-const openStatuses = [
+export const openMaintenanceStatuses = [
   "queued",
   "running",
   "awaiting_agent_challenge",
@@ -26,7 +26,12 @@ const openStatuses = [
 const leaseMilliseconds = 2 * 60_000;
 const recoverableRetryMilliseconds = 60_000;
 
-type Options = { db: Database; now: () => Date };
+type Tx = Parameters<Parameters<Database["transaction"]>[0]>[0];
+export type MaintenanceHostBinding = {
+  automationScheduleId: string;
+  authorizationConnectionId: string;
+};
+type Options = { db: Database | Tx; now: () => Date };
 
 type CompleteStepInput = {
   claimId: string;
@@ -97,8 +102,12 @@ export type WorkspaceMaintenanceService = {
     domain: AssistantDomain,
     scope: MaintenanceScope,
     rulebookVersion: string,
+    host?: MaintenanceHostBinding,
   ) => Promise<MaintenanceRun>;
-  claim: (runId: string) => Promise<{ claimId: string; run: MaintenanceRun } | null>;
+  claim: (
+    runId: string,
+    domain?: AssistantDomain,
+  ) => Promise<{ claimId: string; run: MaintenanceRun } | null>;
   checkpointAndRelease: (input: CheckpointAndReleaseInput) => Promise<MaintenanceRun>;
   completeStep: (input: CompleteStepInput) => Promise<void>;
   failStep: (input: FailStepInput) => Promise<void>;
@@ -179,7 +188,7 @@ export function createWorkspaceMaintenanceService({
         and(
           eq(workspaceMaintenanceRuns.userId, userId),
           eq(workspaceMaintenanceRuns.domain, domain),
-          inArray(workspaceMaintenanceRuns.status, [...openStatuses]),
+          inArray(workspaceMaintenanceRuns.status, [...openMaintenanceStatuses]),
         ),
       );
     return run;
@@ -189,7 +198,17 @@ export function createWorkspaceMaintenanceService({
     current: RunRow,
     scope: MaintenanceScope,
     rulebookVersion: string,
+    host?: MaintenanceHostBinding,
   ): MaintenanceRun {
+    if (
+      current.domain === "mail" &&
+      ((current.automationScheduleId ?? null) !== (host?.automationScheduleId ?? null) ||
+        (current.authorizationConnectionId ?? null) !== (host?.authorizationConnectionId ?? null))
+    )
+      throw new AppError(
+        "conflict",
+        "Resume this Mail run through its original host or manual workflow.",
+      );
     if (current.rulebookVersion !== rulebookVersion || !jsonMatches(current.scope, scope)) {
       throw incompatibleRun(current);
     }
@@ -209,7 +228,7 @@ export function createWorkspaceMaintenanceService({
           eq(workspaceMaintenanceRuns.id, input.runId),
           eq(workspaceMaintenanceRuns.status, "running"),
           eq(workspaceMaintenanceRuns.leaseClaimId, input.claimId),
-          sql`${workspaceMaintenanceRuns.leaseExpiresAt} > NOW()`,
+          sql`${workspaceMaintenanceRuns.leaseExpiresAt} > clock_timestamp()`,
         ),
       )
       .returning();
@@ -222,43 +241,34 @@ export function createWorkspaceMaintenanceService({
   }
 
   return {
-    async createOrResume(userId, domain, inputScope, rulebookVersion) {
+    async createOrResume(userId, domain, inputScope, rulebookVersion, host) {
       const scope = maintenanceScopeSchema.parse(inputScope);
       const existing = await findOpenRun(userId, domain);
-      if (existing) return compatibleOrConflict(existing, scope, rulebookVersion);
-
-      try {
-        const [created] = await db
-          .insert(workspaceMaintenanceRuns)
-          .values({
-            domain,
-            rulebookVersion,
-            scope,
-            status: "queued",
-            updatedAt: sql`NOW()`,
-            userId,
-          })
-          .returning();
-        if (!created) {
-          throw new AppError("internal_error", "The workspace maintenance run was not created.");
-        }
-        return serializeRun(created);
-      } catch (error) {
-        if (!isUniqueViolation(error, "workspace_maintenance_runs_open_user_domain_idx")) {
-          throw error;
-        }
-        const raced = await findOpenRun(userId, domain);
-        if (!raced) {
-          throw new AppError(
-            "conflict",
-            "A concurrent workspace maintenance run changed before it could be resumed.",
-          );
-        }
-        return compatibleOrConflict(raced, scope, rulebookVersion);
-      }
+      if (existing) return compatibleOrConflict(existing, scope, rulebookVersion, host);
+      const [created] = await db
+        .insert(workspaceMaintenanceRuns)
+        .values({
+          ...host,
+          domain,
+          rulebookVersion,
+          scope,
+          status: "queued",
+          updatedAt: sql`NOW()`,
+          userId,
+        })
+        .onConflictDoNothing()
+        .returning();
+      if (created) return serializeRun(created);
+      const raced = await findOpenRun(userId, domain);
+      if (!raced)
+        throw new AppError(
+          "conflict",
+          "A concurrent workspace maintenance run changed before it could be resumed.",
+        );
+      return compatibleOrConflict(raced, scope, rulebookVersion, host);
     },
 
-    async claim(runId) {
+    async claim(runId, domain) {
       const claimId = randomUUID();
       const [run] = await db
         .update(workspaceMaintenanceRuns)
@@ -272,6 +282,7 @@ export function createWorkspaceMaintenanceService({
         .where(
           and(
             eq(workspaceMaintenanceRuns.id, runId),
+            domain ? eq(workspaceMaintenanceRuns.domain, domain) : undefined,
             or(
               eq(workspaceMaintenanceRuns.status, "queued"),
               and(
@@ -304,7 +315,7 @@ export function createWorkspaceMaintenanceService({
             eq(workspaceMaintenanceRuns.id, input.runId),
             eq(workspaceMaintenanceRuns.status, "running"),
             eq(workspaceMaintenanceRuns.leaseClaimId, input.claimId),
-            sql`${workspaceMaintenanceRuns.leaseExpiresAt} > NOW()`,
+            sql`${workspaceMaintenanceRuns.leaseExpiresAt} > clock_timestamp()`,
           ),
         )
         .returning();
@@ -467,6 +478,9 @@ export function createWorkspaceMaintenanceService({
         .where(
           and(
             eq(workspaceMaintenanceRuns.domain, domain),
+            domain === "mail"
+              ? sql`${workspaceMaintenanceRuns.automationScheduleId} IS NULL`
+              : undefined,
             or(
               eq(workspaceMaintenanceRuns.status, "queued"),
               and(
@@ -515,7 +529,7 @@ export function createWorkspaceMaintenanceService({
             eq(workspaceMaintenanceRuns.id, input.runId),
             eq(workspaceMaintenanceRuns.status, "running"),
             eq(workspaceMaintenanceRuns.leaseClaimId, input.claimId),
-            sql`${workspaceMaintenanceRuns.leaseExpiresAt} > NOW()`,
+            sql`${workspaceMaintenanceRuns.leaseExpiresAt} > clock_timestamp()`,
           ),
         )
         .returning();
@@ -531,7 +545,7 @@ export function createWorkspaceMaintenanceService({
       const [run] = await db
         .update(workspaceMaintenanceRuns)
         .set({
-          leaseExpiresAt: sql`NOW() + ${leaseMilliseconds} * INTERVAL '1 millisecond'`,
+          leaseExpiresAt: sql`clock_timestamp() + ${leaseMilliseconds} * INTERVAL '1 millisecond'`,
           updatedAt: sql`NOW()`,
         })
         .where(
@@ -539,7 +553,7 @@ export function createWorkspaceMaintenanceService({
             eq(workspaceMaintenanceRuns.id, input.runId),
             eq(workspaceMaintenanceRuns.status, "running"),
             eq(workspaceMaintenanceRuns.leaseClaimId, input.claimId),
-            sql`${workspaceMaintenanceRuns.leaseExpiresAt} > NOW()`,
+            sql`${workspaceMaintenanceRuns.leaseExpiresAt} > clock_timestamp()`,
           ),
         )
         .returning();
@@ -653,6 +667,12 @@ export function createWorkspaceMaintenanceService({
           [successor] = await transaction
             .insert(workspaceMaintenanceRuns)
             .values({
+              ...(superseded.domain === "mail"
+                ? {
+                    automationScheduleId: superseded.automationScheduleId,
+                    authorizationConnectionId: superseded.authorizationConnectionId,
+                  }
+                : {}),
               domain: superseded.domain,
               rulebookVersion: superseded.rulebookVersion,
               scope: superseded.scope,
@@ -698,7 +718,7 @@ export function createWorkspaceMaintenanceService({
             eq(workspaceMaintenanceRuns.id, input.runId),
             eq(workspaceMaintenanceRuns.status, "running"),
             eq(workspaceMaintenanceRuns.leaseClaimId, input.claimId),
-            sql`${workspaceMaintenanceRuns.leaseExpiresAt} > NOW()`,
+            sql`${workspaceMaintenanceRuns.leaseExpiresAt} > clock_timestamp()`,
           ),
         )
         .returning();

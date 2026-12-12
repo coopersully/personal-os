@@ -28,9 +28,9 @@ services:
       ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:-http://localhost:8081,tauri://localhost,http://tauri.localhost}
       API_BASE_URL: ${API_BASE_URL:-http://localhost:8788}
       APP_BASE_URL: ${APP_BASE_URL:-http://localhost:8081}
-      AGENT_SKILL_REVISION: ${AGENT_SKILL_REVISION:-v0.2.0}
+      AGENT_SKILL_REVISION: ${AGENT_SKILL_REVISION:-v0.3.0}
       AGENT_SKILL_SOURCE_URL: ${AGENT_SKILL_SOURCE_URL:-}
-      AGENT_SKILL_VERSION: ${AGENT_SKILL_VERSION:-0.2.0}
+      AGENT_SKILL_VERSION: ${AGENT_SKILL_VERSION:-0.3.0}
       AUTH_RATE_LIMIT_MAX_REQUESTS: ${AUTH_RATE_LIMIT_MAX_REQUESTS:-20}
       AUTH_RATE_LIMIT_WINDOW_SECONDS: ${AUTH_RATE_LIMIT_WINDOW_SECONDS:-300}
       APP_ENCRYPTION_KEY: ${APP_ENCRYPTION_KEY:?Set APP_ENCRYPTION_KEY to a base64-encoded 32-byte key}
@@ -89,6 +89,11 @@ services:
     build:
       args:
         VITE_API_BASE_URL: ${API_BASE_URL:-http://localhost:8788}
+        # A local image is not a release: it records the explicit `local` identity unless a
+        # commit is given. Production builds go through deploy/mac-mini/build.mjs.
+        PERSONAL_OS_RELEASE_SHA: ${PERSONAL_OS_RELEASE_SHA:-local}
+        PERSONAL_OS_RELEASE_TARGET: local
+        PERSONAL_OS_APP_URL: http://localhost:${LOCAL_WEB_PORT:-8081}
       context: .
       target: web
     depends_on:

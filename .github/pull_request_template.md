@@ -4,9 +4,9 @@
 
 ## Work map
 
-- Project: [Nohmi](https://linear.app/coopersully/project/nohmi-6799e74a853f) — <!-- contribution -->
+- Project: [Nohmi](https://linear.app/nohmi/project/nohmi-33f2fc085b2f) — <!-- contribution -->
 - Milestone: <!-- linked live milestone and contribution; remove when absent -->
-- Task: [COO-000](<!-- live Linear issue URL -->) — <!-- contribution -->
+- Task: [NOH-000](<!-- live Linear issue URL -->) — <!-- contribution -->
 - Reference: <!-- link one to three current source-of-truth docs -->
 
 ## Why

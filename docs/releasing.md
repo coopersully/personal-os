@@ -38,6 +38,8 @@ The first rollout keeps automatic publication disabled until installed-app accep
 After enabling it, the normal operator action is simply merging an approved PR. Release notes,
 installers, signatures, checksums and the updater manifest are published together. Installed apps
 then discover the newer version on launch; Downloads and Settings show that same GitHub release.
+Generated notes explicitly compare against the highest previous public stable tag when one exists.
+The release notes and updater manifest omit lines that violate the product naming contract.
 
 ### Recovery and delivery guarantees
 
@@ -117,7 +119,9 @@ The Mac workflow builds Apple Silicon and Intel separately. `vX.Y.Z` must match
 produces immutable `nohmi_X.Y.Z_aarch64.dmg` and `nohmi_X.Y.Z_x86_64.dmg`, matching
 `.app.tar.gz` updater archives and `.sig` files, `SHA256SUMS`, and `latest.json`.
 The updater archive is created **after** embedding widgets, Developer ID signing,
-notarization and stapling. A fresh Linux publication runner installs only the pinned
+notarization and stapling. DMG creation retries up to five times only when `hdiutil`
+reports the transient hosted-runner `Resource busy` error; any other failure stops the
+build. A fresh Linux publication runner installs only the pinned
 Tauri CLI (without install scripts or application dependencies). Only its final signing
 step receives the updater private key; Mac compilation, widgets and notarization never
 receive it. `tauri signer sign --app-version` binds its version into
@@ -127,9 +131,9 @@ releases. That workflow supplies a CI artifact, not an automatic Windows update.
 
 In addition to the Apple secrets above, configure:
 
-- `ILO_HOST_PROFILE_BASE64` and `ILO_WIDGET_PROFILE_BASE64` secrets for the
+- `PERSONAL_OS_HOST_PROFILE_BASE64` and `PERSONAL_OS_WIDGET_PROFILE_BASE64` secrets for the
   provisioned host and widget extension.
-- `ILO_KEYCHAIN_ACCESS_GROUP` Actions variable matching both profiles.
+- `PERSONAL_OS_KEYCHAIN_ACCESS_GROUP` Actions variable matching both profiles.
 - `TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` secrets.
 - `NOHMI_UPDATER_PUBLIC_KEY` Actions variable containing the public key generated
   by the Tauri signer. Keep a securely backed-up private key: changing the trusted
@@ -164,7 +168,10 @@ For the first rollout, keep automatic publication disabled. Validate the downloa
 candidate, Gatekeeper acceptance, account continuity and complete two-architecture draft. An
 operator then publishes the first complete release and immediately exercises the installed
 old-to-new check/download/replacement/relaunch path before enabling unattended publication.
-This is a controlled first public rollout, not proof of an upgrade before a feed exists.
+The controlled rollout validates the replacement through the actual update feed.
+Confirm an interactive upgrade relaunches the signed replacement and shows a
+usable nohmi window with no second launch. A launch at login can stay in the
+background.
 Also exercise signature rejection, escape during download, ritual recovery, Keychain/widget
 access, Finder/Dock reopen, offline launch and a read-only install location at the appropriate
 native or installed integration layer; record any architecture-specific evidence gaps explicitly.
@@ -203,3 +210,8 @@ the installed bundle or request elevated permission as a fallback. Incoming cold
 open/join/widget actions release automatic-install authority before the startup check
 is scheduled, so their intent remains in the running process. Background refresh events
 do not release that authority.
+
+The workflow retains those configured account bindings and passes them to the build as
+`PERSONAL_OS_HOST_PROFILE_BASE64`, `PERSONAL_OS_WIDGET_PROFILE_BASE64`,
+`PERSONAL_OS_KEYCHAIN_ACCESS_GROUP`, and `PERSONAL_OS_UPDATER_PUBLIC_KEY`. Local signed
+builds use the `PERSONAL_OS_*` process variables directly.

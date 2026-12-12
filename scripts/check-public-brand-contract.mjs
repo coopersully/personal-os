@@ -1,67 +1,66 @@
-import { readdir, readFile } from "node:fs/promises";
-import { relative, resolve } from "node:path";
+import { execFileSync } from "node:child_process";
+import { lstatSync, readdirSync, readFileSync } from "node:fs";
+import { join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 
 const projectRoot = resolve(import.meta.dirname, "..");
-const roots = [
-  "README.md",
-  "CONTRIBUTING.md",
-  "docs/design",
-  "docs/product",
-  "docs/deployment.md",
-  "docs/mcp.md",
-  "docs/releasing.md",
-  "apps/api/src",
-  "apps/mcp/src",
-  "packages/connectors/src/icloud.ts",
-  "packages/connectors/src/icloud.test.ts",
-  "packages/api-client/src/client.test.ts",
-  "apps/desktop/src-tauri/tauri.conf.json",
-  "apps/desktop/src-tauri/Cargo.toml",
-  "apps/desktop/src-tauri/src/lib.rs",
-];
-const sourceExtensions = new Set([".json", ".md", ".rs", ".toml", ".ts", ".tsx"]);
+// Compose the search token so strict mode can scan this file too.
+export const formerName = ["i", "l", "o"].join("");
+const formerPascalName = formerName[0].toUpperCase() + formerName.slice(1);
+const formerNameAnyCase = [...formerName]
+  .map((letter) => `[${letter}${letter.toUpperCase()}]`)
+  .join("");
+const formerBrand = new RegExp(
+  `(?<![a-zA-Z0-9])${formerNameAnyCase}(?![a-zA-Z0-9])|(?<![a-zA-Z0-9])${formerName}(?=[A-Z])|${formerPascalName}(?=[A-Z])`,
+);
+const builtRoots = ["apps/web/dist", "apps/mobile/dist", "apps/api/dist", "apps/mcp/dist"];
 
-async function filesAt(path) {
-  const entries = await readdir(path, { withFileTypes: true });
-  const nested = await Promise.all(
-    entries.map(async (entry) => {
-      const entryPath = resolve(path, entry.name);
-      if (entry.isDirectory()) return filesAt(entryPath);
-      return sourceExtensions.has(entry.name.slice(entry.name.lastIndexOf("."))) ? [entryPath] : [];
-    }),
-  );
-  return nested.flat();
+export function brandViolations(name, source) {
+  const violations = [];
+  if (formerBrand.test(name)) violations.push(`${name} uses the former name in its path`);
+  for (const [line, content] of source.split("\n").entries()) {
+    if (formerBrand.test(content)) {
+      violations.push(`${name}:${line + 1} uses the former product name`);
+    }
+  }
+  return violations;
 }
 
-const files = (
-  await Promise.all(
-    roots.map(async (entry) => {
-      const path = resolve(projectRoot, entry);
-      const metadata = await readdir(resolve(path, ".."), { withFileTypes: true });
-      const node = metadata.find((item) => item.name === path.split("/").at(-1));
-      return node?.isDirectory() ? filesAt(path) : [path];
-    }),
-  )
-).flat();
-
-const protectedIdentifiers = [
-  /x-ilo-client/g,
-  /personal-os:\/\//g,
-  /https:\/\/mcp\.ilo\.coopersully\.me\/mcp/g,
-  /@[\w.-]*ilo\.coopersully\.me/g,
-];
-const violations = [];
-
-for (const path of files) {
-  let source = await readFile(path, "utf8");
-  for (const pattern of protectedIdentifiers) source = source.replace(pattern, "<preserved>");
-  for (const match of source.matchAll(/\bilo\b/gi)) {
-    const line = source.slice(0, match.index).split("\n").length;
-    violations.push(`${relative(projectRoot, path)}:${line} public brand must be nohmi`);
+function* buildFiles(root) {
+  for (const entry of readdirSync(join(projectRoot, root), { withFileTypes: true })) {
+    const path = `${root}/${entry.name}`;
+    if (entry.isDirectory()) yield* buildFiles(path);
+    else if (entry.isFile()) yield path;
   }
 }
 
-if (violations.length > 0) {
-  console.error(`Public brand contract violations:\n${violations.join("\n")}`);
-  process.exit(1);
+function scan(names) {
+  const violations = [];
+  for (const name of names) {
+    const path = join(projectRoot, name);
+    const file = lstatSync(path, { throwIfNoEntry: false });
+    if (!file?.isFile()) {
+      violations.push(...brandViolations(name, ""));
+      continue;
+    }
+    const contents = readFileSync(path);
+    violations.push(
+      ...brandViolations(name, contents.includes(0) ? "" : contents.toString("utf8")),
+    );
+  }
+  return violations;
+}
+
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  const build = process.argv.includes("--build-output");
+  const names = build
+    ? builtRoots.flatMap((path) => [...buildFiles(path)])
+    : execFileSync("git", ["ls-files", "-z"], { cwd: projectRoot, encoding: "utf8" })
+        .split("\0")
+        .filter(Boolean);
+  const violations = scan(names);
+  if (violations.length > 0) {
+    console.error(`Product naming violations:\n${violations.join("\n")}`);
+    process.exitCode = 1;
+  }
 }

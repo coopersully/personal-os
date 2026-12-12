@@ -4,8 +4,9 @@ import { toast } from "sonner";
 type Handler = { postMessage(message: unknown): Promise<number | boolean> };
 function bridge() {
   if (typeof window === "undefined") return;
-  return (window as Window & { webkit?: { messageHandlers?: { nohmiGlass?: Handler } } }).webkit
-    ?.messageHandlers?.nohmiGlass;
+  const handler = (window as Window & { webkit?: { messageHandlers?: { nohmiGlass?: Handler } } })
+    .webkit?.messageHandlers?.nohmiGlass;
+  return typeof handler?.postMessage === "function" ? handler : undefined;
 }
 
 export function hasGlass() {
@@ -18,14 +19,16 @@ function viewport() {
 
 type MenuItem = { label: string; run: () => void; active?: boolean };
 
+const unavailable = "[inert], [hidden], [aria-hidden=true], [aria-disabled=true], :disabled";
+
 export async function showGlassMenu(anchor: HTMLElement, items: (MenuItem | null)[]) {
+  const native = bridge();
+  const available = () => anchor.isConnected && !anchor.closest(unavailable);
+  if (!native || !available()) return;
   const { left, bottom } = anchor.getBoundingClientRect();
-  const available = () =>
-    anchor.isConnected && !anchor.closest("[inert], [hidden], [aria-hidden=true], :disabled");
-  if (!available()) return;
   let index: number | boolean | undefined;
   try {
-    index = await bridge()?.postMessage({
+    index = await native.postMessage({
       ...viewport(),
       x: Math.max(0, left),
       y: Math.min(window.innerHeight, bottom),
@@ -34,9 +37,12 @@ export async function showGlassMenu(anchor: HTMLElement, items: (MenuItem | null
     });
   } catch {
     if (available()) toast.error("Couldn’t open the menu. Try again.");
-    return;
   }
-  if (typeof index === "number" && available()) items[index]?.run();
+  if (!available()) return;
+  const choice = typeof index === "number" ? items[index] : undefined;
+  if (choice) return choice.run();
+  // AppKit can return focus to the web document when dismissing the menu.
+  if (document.activeElement === document.body) anchor.focus({ preventScroll: true });
 }
 
 // A title sits directly on the canvas. Each group has its own material so
@@ -82,14 +88,16 @@ const actionLabels = new Set([
   "Add transaction",
 ]);
 
+const userContent = "[data-user-content], [contenteditable]";
+
 // Never forward editable text, document contents, or a destructive action.
 // Drop back to the real button for keyboard focus, overlays and disabled states.
 function actionFor(element: Element, rect: DOMRect) {
   if (
-    element.matches(
-      ":disabled, :focus-visible, [aria-disabled=true], [data-variant=destructive]",
-    ) ||
-    element.closest("[inert], [aria-hidden=true]") ||
+    element.matches(":focus-visible, [data-variant=destructive]") ||
+    element.closest(unavailable) ||
+    element.closest(userContent) ||
+    element.querySelector(userContent) ||
     !element.contains(document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2))
   )
     return;
@@ -117,14 +125,15 @@ function focusSearch(event: KeyboardEvent) {
   )
     return;
   const finder = document.querySelector<HTMLElement>(".workspace-app-bar .workspace-finder");
-  const input = finder?.querySelector<HTMLInputElement>("input");
-  const target = input ?? finder?.querySelector<HTMLButtonElement>(".workspace-finder-trigger");
-  if (!target?.getClientRects().length || target.closest("[inert], [aria-hidden=true], :disabled"))
-    return;
+  // The compact combobox keeps a hidden form input beside its visible trigger.
+  const target = finder?.querySelector<HTMLInputElement | HTMLButtonElement>(
+    ".workspace-finder-trigger, input:not([type=hidden], [aria-hidden=true])",
+  );
+  if (!target?.getClientRects().length || target.closest(unavailable)) return;
   event.preventDefault();
   target.focus();
   target.click();
-  input?.select();
+  if (target instanceof HTMLInputElement) target.select();
 }
 
 // React owns keyboard focus, accessibility and all actions. AppKit decorates
@@ -227,6 +236,8 @@ export function installGlass() {
       "disabled",
       "aria-disabled",
       "aria-hidden",
+      "data-user-content",
+      "contenteditable",
       "data-variant",
       "data-state",
       "data-mac-action",

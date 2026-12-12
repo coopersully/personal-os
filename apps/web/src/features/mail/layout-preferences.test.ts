@@ -13,12 +13,15 @@ it("leaves browser and explicit single-pane layouts alone", () => {
   });
   expect(result.current).toEqual({});
   vi.stubGlobal("webkit", { messageHandlers: { nohmiGlass: {} } });
+  rerender(true);
+  expect(result.current).toEqual({});
+  vi.stubGlobal("webkit", { messageHandlers: { nohmiGlass: { postMessage: vi.fn() } } });
   rerender(false);
   expect(result.current).toEqual({});
 });
 
 it("recovers the preferred Mail split after chat shrinks the reader below its minimum", () => {
-  vi.stubGlobal("webkit", { messageHandlers: { nohmiGlass: {} } });
+  vi.stubGlobal("webkit", { messageHandlers: { nohmiGlass: { postMessage: vi.fn() } } });
   const disconnect = vi.fn();
   let resize = (_width: number) => {};
   vi.stubGlobal(

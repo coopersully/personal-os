@@ -36,8 +36,10 @@ The failed shard passed 2,038 of 2,039 tests and prevented combined coverage.
 
 The timeout combined ten app mounts. Eight independent cases preserve the
 assertions, including deferred mutations, desktop pinning and redirects.
-The original test passed locally in 3.14 s. Only another hosted run can
-confirm the outcome on that runner.
+The original test passed locally in 3.14 s. With the cases split, the local
+shard replay passed 2,049 tests in 163 files in 314.42 s. The
+[first shard](https://github.com/coopersully/personal-os/actions/runs/49004515962/job/150756272202)
+also passed on GitHub.
 
 - [Calendar](../design/pages/calendar.md) keeps five simultaneous events
   selectable. One pixel for the day rule and two insets per lane preserve
@@ -52,7 +54,7 @@ confirm the outcome on that runner.
   when resizing reproduces earlier geometry. A failed menu leaves unrelated
   controls intact. Local web actions remain usable if a decoration fails.
 
-## Follow-up verification
+## Verification at 89aa3f6d
 
 - [x] The first targeted run exposed focus on the splitter after Back.
   The corrected single-worker run passed all 19 selected Vitest cases,
@@ -102,15 +104,43 @@ confirm the outcome on that runner.
 - [x] Two unsent lines survived Tasks → Calendar → Tasks. Clearing the demo
   draft disabled Send. No message was sent.
 
+## Focused Mac follow-up
+
+- [x] Confirm the draft still targets `main` at `409f1dad`. At `89aa3f6d`,
+  [all six Node shards, Node quality, build, lint and contracts](https://github.com/coopersully/personal-os/actions/runs/49004515962)
+  passed. The [source gate](https://github.com/coopersully/personal-os/actions/runs/49004515962/job/150800835756)
+  reported draft-only verification. The [metadata gate](https://github.com/coopersully/personal-os/actions/runs/49005238728/job/150731159563)
+  also rejected the Work map.
+- [x] At 390 px, Command-F opens search through the visible button even when
+  the combobox includes a hidden form input. Escape returns focus to Search
+  Tasks and preserves the route. Leave dialogs and disabled controls alone.
+- [x] Return focus to the native menu opener on dismissal if focus fell back
+  to the document. Preserve a newly focused control and ignore a late choice
+  if the opener became unavailable.
+- [x] Keep browser menus and Mail layout when the bridge lacks a callable
+  `postMessage`. With a working bridge, Mail still recovers its 34% split.
+- [x] Keep marked user content and editable text out of native button labels,
+  even when the text matches an allowed command such as Save. Restore the
+  web label as soon as the button becomes ineligible for decoration.
+- [x] Five targeted cases failed before the corrections. Afterward,
+  `pnpm exec vitest run --maxWorkers=1` passed all 30 tests in the glass,
+  workspace search and Mail layout suites in 9.00 s. `pnpm exec biome check`
+  and no-emit TypeScript diagnostics passed for all four changed TypeScript
+  files. `pnpm lint:imports` passed all three tests and the import scan.
+  This pass used static inspection and simulated DOM and bridge behavior.
+  The packaged walkthrough above predates these corrections.
+
 ## Remaining evidence
 
-- [ ] Verify a complete run on a review candidate, including the first Node
-  shard. The [draft checks](https://github.com/coopersully/personal-os/pull/562/checks)
+- [ ] Repeat narrow Command-F, Escape and native menu dismissal with the
+  keyboard on the next packaged candidate. Check where the next Tab lands.
+- [ ] Verify a complete run on a review candidate.
+  The [draft checks](https://github.com/coopersully/personal-os/pull/562/checks)
   track the published head. The [draft workflow](../engineering/delivery-verification.md)
   defers desktop and browser jobs and cannot satisfy `CI required`.
-- [ ] Resolve tracking before merge. `bash .codex/scripts/check-pr-body.sh`
-  rejects the Markdown task because it requires a Linear issue. This assignment
-  retains the Markdown exception and leaves the shared check unchanged.
+- [ ] Recheck the Work map after [PR #575 — Markdown tracking](https://github.com/coopersully/personal-os/pull/575).
+  The current shared check requires a Linear issue and rejects the Markdown
+  task. This branch leaves that check unchanged.
 - [ ] Obtain independent acceptance and complete candidate verification
   before merge. This draft has no merge authorization.
 - [ ] Before release, check the signed build, the fallback on older macOS,

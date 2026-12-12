@@ -9,6 +9,42 @@ afterEach(() => {
 
 it("retains web menus when AppKit is unavailable", () => {
   expect(hasGlass()).toBe(false);
+  vi.stubGlobal("webkit", { messageHandlers: { nohmiGlass: {} } });
+  expect(hasGlass()).toBe(false);
+});
+
+it("restores lost focus on native menu dismissal without stealing it from another control", async () => {
+  const postMessage = vi.fn().mockResolvedValue(-1);
+  vi.stubGlobal("webkit", { messageHandlers: { nohmiGlass: { postMessage } } });
+  const trigger = document.body.appendChild(document.createElement("button"));
+  const other = document.body.appendChild(document.createElement("input"));
+  const run = vi.fn();
+  const items = [{ label: "Profile", run }];
+  trigger.focus();
+  const dismissed = showGlassMenu(trigger, items);
+  trigger.blur();
+  await dismissed;
+  expect(document.activeElement).toBe(trigger);
+  const pending = showGlassMenu(trigger, items);
+  other.focus();
+  await pending;
+  expect(document.activeElement).toBe(other);
+  expect(run).not.toHaveBeenCalled();
+});
+
+it("ignores an AppKit choice when the trigger becomes unavailable", async () => {
+  const postMessage = vi.fn().mockResolvedValue(0);
+  vi.stubGlobal("webkit", { messageHandlers: { nohmiGlass: { postMessage } } });
+  const anchor = document.body.appendChild(document.createElement("button"));
+  const run = vi.fn();
+  const items = [{ label: "Profile", run }];
+  const pending = showGlassMenu(anchor, items);
+  anchor.setAttribute("aria-disabled", "true");
+  await pending;
+  await showGlassMenu(anchor, items);
+  expect(run).not.toHaveBeenCalled();
+  expect(postMessage).toHaveBeenCalledOnce();
+  expect(document.activeElement).not.toBe(anchor);
 });
 
 it("navigates only for a selection on the still-mounted trigger", async () => {
@@ -83,6 +119,9 @@ it("focuses workspace search on Command-F and leaves dialogs alone", () => {
   field.disabled = true;
   expect(find()).toBe(true);
   field.disabled = false;
+  field.setAttribute("aria-disabled", "true");
+  expect(find()).toBe(true);
+  field.removeAttribute("aria-disabled");
   field.setAttribute("inert", "");
   expect(find()).toBe(true);
   field.removeAttribute("inert");
@@ -241,6 +280,18 @@ it("leaves editor text visible on bridge failure and ignores obsolete acknowledg
     render();
     await Promise.resolve();
     expect(action.hasAttribute("data-mac-covered")).toBe(true);
+    // A label can match a known command and still be part of a user's document.
+    action.innerHTML = "<span data-user-content>Save</span>";
+    render();
+    expect(postMessage.mock.lastCall?.[0].frames).toEqual([]);
+    expect(action.hasAttribute("data-mac-covered")).toBe(false);
+    action.textContent = "Save";
+    action.parentElement?.setAttribute("contenteditable", "true");
+    render();
+    expect(postMessage.mock.lastCall?.[0].frames).toEqual([]);
+    action.parentElement?.removeAttribute("contenteditable");
+    render();
+    expect(postMessage.mock.lastCall?.[0].frames).toMatchObject([{ title: "Save" }]);
   } finally {
     document.elementFromPoint = original;
     dispose?.();

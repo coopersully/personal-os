@@ -321,7 +321,7 @@ it("qualifies owner-verified export history separately from checking and live ba
         (await position.readPosition(userId, { from: "2026-12-01", through: "2026-12-01" }))
           .postedSpend.cents,
       ).toBe(500);
-      expect(verified.details.review.coverage.flaggedTransactions).toBe(1);
+      expect(verified.details.review.coverage?.flaggedTransactions).toBe(1);
       await act(userId, { action: "revoke", accountId, id: comparison.id }, "revoke");
       expect((await status.getFinanceStatus(userId, report)).freshness.state).not.toBe("current");
       expect(await spending()).toMatchObject({

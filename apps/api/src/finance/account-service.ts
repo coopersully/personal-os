@@ -603,6 +603,10 @@ export function createFinanceAccountService(input: { db: Database; now: () => Da
               kindSource: (structure.kind ?? change.kind) === undefined ? undefined : "user",
               includeInPlanning: change.includeInPlanning,
               name: change.name,
+              userAlias:
+                before.provider === "plaid" && change.name !== before.name
+                  ? change.name
+                  : undefined,
               ownershipShareBps,
               ownershipType,
               updatedAt: new Date(Math.max(now().getTime(), before.updatedAt.getTime() + 1)),

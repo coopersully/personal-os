@@ -227,6 +227,44 @@ it("keeps follow-all null distinct from an explicit empty selection and writes p
   expect(screen.getByLabelText("Fixture bank · Checking")).not.toBeChecked();
 });
 
+it("offers only valid account kinds and repairs all obsolete selections in one save", async () => {
+  const preferences = {
+    spendAccountIds: null,
+    cashAccountIds: ["cash", "fund", "removed"],
+    investmentAccountIds: [],
+  };
+  h.resource = {
+    capabilities: {},
+    preferences: { state: "loaded", value: { workspace: "finances", revision: 8, preferences } },
+    accounts: {
+      state: "loaded",
+      value: {
+        accounts: [
+          { id: "cash", name: "Everyday", institution: "Bank", kind: "cash" },
+          { id: "fund", name: "Pension", institution: "Bank", kind: "investment" },
+          { id: "card", name: "Card", institution: "Bank", kind: "debt" },
+        ],
+      },
+    },
+  };
+  h.update.mockResolvedValue({
+    workspace: "finances",
+    revision: 9,
+    preferences: { ...preferences, cashAccountIds: ["cash"] },
+  });
+  render(<FinanceConfigurationSettings />);
+  expect(screen.getByLabelText("Bank · Everyday")).toBeChecked();
+  expect(screen.getByLabelText("Bank · Pension")).not.toBeChecked();
+  expect(screen.queryByLabelText("Bank · Card")).toBeNull();
+  fireEvent.click(
+    screen.getByRole("button", { name: /Remove unavailable selections: Bank · Pension/ }),
+  );
+  await act(async () => h.confirm.mock.calls[0]?.[2]());
+  expect(h.update).toHaveBeenCalledWith("finances", {
+    expectedRevision: 8,
+    preferences: { cashAccountIds: ["cash"] },
+  });
+});
 vi.mock("../../components/forms/form-save", () => ({
   FormSave: ({ disabled, onPress }: { disabled: boolean; onPress: () => void }) => (
     <button

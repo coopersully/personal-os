@@ -1,4 +1,8 @@
-import type { FinanceAccount, FinanceAccountDuplicatePreview } from "@personal-os/domain";
+import {
+  type FinanceAccount,
+  type FinanceAccountDuplicatePreview,
+  financeAccountReference,
+} from "@personal-os/domain";
 import { useQueryClient } from "@tanstack/react-query";
 import { useRef, useState } from "react";
 import { ActionButton as Button } from "@/components/action-button";
@@ -67,10 +71,7 @@ export function AccountDuplicateDialog({
   const attempt = useRef<string | null>(null);
   const cancel = useRef<HTMLButtonElement>(null);
   const accounts = [account, ...candidates];
-  const recordReference = (id: string) => {
-    const suffix = id.slice(-8);
-    return accounts.some((other) => other.id !== id && other.id.endsWith(suffix)) ? id : suffix;
-  };
+  const recordReference = (id: string) => financeAccountReference(id, accounts);
   const eligible = candidates.filter(
     (candidate) =>
       candidate.id !== account.id &&
@@ -206,11 +207,13 @@ export function AccountDuplicateDialog({
                 <dd>{preview.uniqueRedundantTransactionCount}</dd>
               </dl>
               <p className="text-sm">
-                Stopping tracking excludes {preview.redundantAccount.name} from planning and stops
-                its local updates. All transaction history stays on its original account;
-                transactions are not automatically merged into the kept account. Unique transactions
-                remain visible on the redundant account but are excluded from planning, which can
-                change past spending totals.
+                You’ll keep record {recordReference(preview.keptAccount.id)}. Stopping tracking
+                excludes {preview.redundantAccount.name} (record{" "}
+                {recordReference(preview.redundantAccount.id)}) from planning and stops its local
+                updates. All transaction history stays on its original account; transactions are not
+                automatically merged into the kept account. Unique transactions remain visible on
+                the redundant account but are excluded from planning, which can change past spending
+                totals.
               </p>
               <p className="text-sm text-muted-foreground">
                 This does not revoke provider access or cancel any billing or subscriptions. Other

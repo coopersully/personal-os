@@ -82,6 +82,58 @@ describe.sequential("Finance account disconnection", () => {
     return { accounts, context, input, principal, provider, service, target };
   }
 
+  it("keeps the chosen alias across sync and relink while refreshing bank identity", async () => {
+    const { context, input, principal, provider, service, target } = await fixture();
+    const renamed = await service.update(
+      target.id,
+      { name: "Household", idempotencyKey: "rename" },
+      context,
+    );
+    expect(renamed.data.name).toBe("Household");
+    const accounts = input.accounts.map((account) => ({
+      ...account,
+      name: "Bank checking",
+      officialName: "Official checking",
+    }));
+    const sync = createFinanceProviderItemSyncService({
+      db: database.db,
+      now,
+      encryptionKey,
+      plaid: {
+        validateCredentials: vi.fn(),
+        createLinkToken: vi.fn(),
+        exchangePublicToken: vi.fn(),
+        getItem: vi.fn(),
+        getAccounts: async () => accounts,
+        syncTransactions: async () => ({
+          added: [],
+          modified: [],
+          removed: [],
+          nextCursor: "aliased",
+          hasMore: false,
+          transactionsUpdateStatus: "HISTORICAL_UPDATE_COMPLETE",
+        }),
+      },
+      prepareTransaction: vi.fn(),
+      resolveProjectionLookups: vi.fn(),
+      resolveScopeAccountId: vi.fn(),
+    });
+    await sync.syncAccount(target.id, { principal, requestId: "alias" });
+    expect(
+      await database.db.query.financeAccounts.findFirst({
+        where: eq(financeAccounts.id, target.id),
+      }),
+    ).toMatchObject({
+      name: "Household",
+      userAlias: "Household",
+      providerAccountName: "Bank checking",
+    });
+    await service.disconnect(target.id, "stop", context);
+    await expect(provider.upsertConnection({ ...input, accounts })).resolves.toMatchObject([
+      { id: target.id, name: "Household" },
+    ]);
+  });
+
   it("stops local provider access, erases the last Item credential and reuses ledger identity on reconnect", async () => {
     const { context, input, principal, provider, service, target } = await fixture();
     const [transaction] = await database.db

@@ -524,12 +524,9 @@ export function registerFinanceRoutes({
   );
   app.get("/v1/finances/snapshot", async (context) => {
     const userId = context.get("principal").userId;
-    const [status, budget, wealth] = await Promise.all([
-      financeStatus.getFinanceStatus(userId, { type: "all_outstanding" }),
-      finances.getFinanceBudget(userId),
-      finances.getWealthSummary(userId),
-    ]);
-    return context.json(buildFinanceSnapshotResult(status, budget, wealth));
+    // Status observes balances, the applicable budget and expenses in one repeatable read.
+    const status = await financeStatus.getFinanceStatus(userId, { type: "all_outstanding" });
+    return context.json(buildFinanceSnapshotResult(status));
   });
   app.get("/v1/finances/period-reviews/:id/presentation", async (context) => {
     if (!financePeriodReviews) throw new Error("Finance period reviews are unavailable.");

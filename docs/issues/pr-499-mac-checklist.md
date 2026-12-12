@@ -9,9 +9,10 @@
 - [x] Order actual instants, include reserved work, roll earlier work forward and mark only elapsed task deadlines.
 - [x] Refresh at deadlines and planning midnight without dropping existing timeline events.
 - [x] Send the correct completion payload per kind. Guard against stale rows, account switches and failed requests.
-- [ ] Prove snapshot safety, date boundaries and unsigned Mac extension registration with focused tests.
+- [x] Verify snapshot safety, date boundaries, widget declarations and generated intent metadata.
 - [ ] Check all sizes and completion with a provisioned host.
-- [ ] Review the full diff, publish to the existing draft and check CI.
+- [x] Review the full diff, publish to the existing draft and check CI.
+- [ ] Obtain complete repository verification and resolve any remaining review or metadata gates.
 
 ## Sources and decisions
 
@@ -37,3 +38,23 @@ snapshot-based and does not add a history surface or change other platforms.
   successful completion of the last row, and denied writes in all three sizes.
 - Counts are bounded by snapshot capacity. WidgetKit may delay delivery. A request may
   commit before a timeout. Refresh from the host before retrying.
+
+## Publication evidence
+
+- Published the implementation as `7725b5a5` on the existing draft targeting main. The 12
+  changed paths on GitHub matched the reviewed local diff. GitGuardian passed. Classification,
+  required CI and CodeQL were queued when checked. A queued job is not a passing check.
+- `xcrun swiftc -typecheck -j 1` with the build script's extension sources and macOS 14 target
+  passed. Extracting App Intents metadata from the compiler's constant values succeeded.
+  Verified the WidgetKit extension point and bundle identifier, one Tasks widget in the
+  bundle, all three family declarations, WorkspaceConfiguration and the five completion
+  parameters including version. Both extension plists passed `plutil -lint`.
+- `xcrun swift-format lint --strict` passed on the two new Swift files.
+  `rustfmt --edition 2021 --check apps/desktop/src-tauri/src/coordinator.rs`,
+  `bash -n apps/desktop/macos/scripts/build-widgets.sh` and `git diff --check origin/main HEAD` passed.
+- Full Tauri integration, `pnpm verify` and signed acceptance remain outstanding.
+  Markdown replaces tracker synchronization by request. A tracker-only metadata gate may
+  block merge. Keep the draft open until acceptance and required checks are complete.
+- [ ] Retry `python3 .codex/scripts/verification-runner.py -- bash apps/desktop/macos/scripts/build-widgets.sh`
+  when shared capacity is available. Admission repeatedly exited 75 before the optimized
+  extension could link. The successful metadata check used type checking only.

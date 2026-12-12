@@ -840,6 +840,68 @@ describe.sequential("Finance setup draft", () => {
     expect(stream?.status).toBe("needs_review");
   });
 
+  it("advances a bill from a timestamped anchor with the same local day as the ledger filter", async () => {
+    const f = await fixture();
+    const db = database.db;
+    const { id: userId } = f.owner;
+    const service = createFinanceService({ db, now: () => new Date("2027-01-07T04:59:30Z") });
+    const post = async (transactionDate: string) =>
+      required(
+        (
+          await db
+            .insert(financeTransactions)
+            .values({
+              userId,
+              accountId: f.checking.id,
+              merchant: "Broadband",
+              currencyCode: "USD",
+              amount: 7000,
+              direction: "expense",
+              transactionDate,
+            })
+            .returning()
+        )[0],
+      );
+    const anchor = await post("2026-12-07T04:59:00Z");
+    const { bill } = await f.service.addFinanceSetupBill(
+      { transactionId: anchor.id, cadence: "monthly", idempotencyKey: crypto.randomUUID() },
+      f.context,
+    );
+    expect(bill.nextDate).toBe("2027-01-06");
+    const ledger = (day: string) =>
+      service.listTransactions(userId, {
+        search: "Broadband",
+        from: day,
+        to: day,
+        limit: 10,
+        review: "all",
+      });
+    expect((await ledger("2026-12-06")).items.map((row) => row.id)).toEqual([anchor.id]);
+    expect((await ledger("2026-12-07")).items).toHaveLength(0);
+    await post("2027-01-06");
+    const refresh = async () => {
+      await service.refreshCashflowInsights(userId);
+      return required(
+        (
+          await db
+            .select()
+            .from(financeRecurringObligations)
+            .where(eq(financeRecurringObligations.id, bill.id))
+        )[0],
+      );
+    };
+    const advanced = await refresh();
+    expect(advanced).toMatchObject({
+      lastObservedDate: "2027-01-06",
+      nextExpectedDate: "2027-02-06",
+    });
+    expect((await refresh()).revision).toBe(advanced.revision);
+    const [record] = await db
+      .select()
+      .from(financeTransactions)
+      .where(eq(financeTransactions.id, anchor.id));
+    expect(record?.transactionDate).toBe(anchor.transactionDate);
+  });
   it("anchors the final local day, shows the category, and distinguishes a paused bill from a duplicate", async () => {
     const f = await fixture();
     const db = database.db;

@@ -120,6 +120,7 @@ import {
   asc,
   desc,
   eq,
+  getTableColumns,
   gt,
   gte,
   ilike,
@@ -3694,12 +3695,22 @@ export function createFinanceService({
     if (executor === db)
       return db.transaction((tx) => refreshCashflowIntelligence(userId, tx, context));
     await lockReimbursementTopology(executor, userId);
+    // Dates drive both schedule arithmetic and grouping. Normalize the read only,
+    // including the original charge used as a month-end anchor.
+    const timezone = await planningTimezone(userId, executor);
+    const today = financeSpendingLocalDate(now().toISOString(), timezone);
+    const postingDay = financePostingDay(timezone);
     const transactions = await executor
-      .select()
+      .select({ ...getTableColumns(financeTransactions), transactionDate: postingDay })
       .from(financeTransactions)
-      .where(and(eq(financeTransactions.userId, userId), eq(financeTransactions.pending, false)))
-      .orderBy(asc(financeTransactions.transactionDate));
-    const today = await planningDate(userId, executor);
+      .where(
+        and(
+          eq(financeTransactions.userId, userId),
+          eq(financeTransactions.pending, false),
+          lte(postingDay, today),
+        ),
+      )
+      .orderBy(asc(postingDay), asc(financeTransactions.id));
     const incomeByPayer = new Map<string, Array<typeof financeTransactions.$inferSelect>>();
     const payrollAccounts = new Set(
       (
@@ -3776,7 +3787,6 @@ export function createFinanceService({
       JSON.stringify([normalizedMerchant(merchant), accountId]);
     const expensesByMerchant = new Map<string, Array<typeof financeTransactions.$inferSelect>>();
     for (const item of transactions) {
-      if (item.transactionDate > today) continue;
       if (
         item.direction === "income" &&
         payrollAccounts.has(item.accountId) &&

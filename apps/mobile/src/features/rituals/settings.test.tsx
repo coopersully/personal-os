@@ -388,3 +388,22 @@ it("retains an unconfigured ritual draft but blocks persistence when Profile tim
   expect(screen.getByLabelText("Title")).toHaveValue("Retained draft");
   expect(h.save).not.toHaveBeenCalled();
 });
+
+it("creates an opt-in Tasks Sunday Decide ritual at six in the profile zone", async () => {
+  h.params = { kind: "sunday_plan" };
+  h.definitions = [];
+  render(<RitualEditorScreen />);
+  fireEvent.change(screen.getByLabelText("Title"), { target: { value: "Plan the week" } });
+  fireEvent.click(screen.getByText("Save changes"));
+  await waitFor(() => expect(h.save).toHaveBeenCalled());
+  expect(h.save.mock.calls[0]?.[1]).toMatchObject({
+    owner: "tasks",
+    template: "sunday_plan",
+    enabled: false,
+    time: "18:00",
+    notify: true,
+    liveActivity: true,
+    timeZone: "America/New_York",
+    steps: [{ type: "decide", source: "tasks.weekly_plan", days: [0] }],
+  });
+});

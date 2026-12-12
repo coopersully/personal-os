@@ -105,10 +105,19 @@ export async function planningWeek(db: Reader, userId: string, at: Date) {
 
 /** Minutes of waking time left free on the calendars over the next seven days. */
 export async function freeMinutesThisWeek(db: Reader, userId: string, at: Date) {
+  return (await weeklyAvailability(db, userId, at)).free;
+}
+// Count accepted reservations against the original waking-time budget. Otherwise
+// accepting each card would keep creating room for another half of the remainder.
+async function weeklyAvailability(db: Reader, userId: string, at: Date) {
   const week = await planningWeek(db, userId, at);
-  if (!week.windows.length) return 0;
+  if (!week.windows.length) return { free: 0, held: 0 };
   const busy = await db
-    .select({ startsAt: calendarEvents.startsAt, endsAt: calendarEvents.endsAt })
+    .select({
+      startsAt: calendarEvents.startsAt,
+      endsAt: calendarEvents.endsAt,
+      managed: sql<boolean>`${calendarEvents.provider}='local' AND ${calendarEvents.raw}->'nohmiTaskHold' IS NOT NULL`,
+    })
     .from(calendarEvents)
     .innerJoin(
       calendars,
@@ -119,15 +128,18 @@ export async function freeMinutesThisWeek(db: Reader, userId: string, at: Date) 
       ),
     )
     .where(busyEvents(userId, week.from, week.to));
-  let free = 0;
+  let free = 0,
+    held = 0;
   for (const window of week.windows) {
     const overlaps = busy
       .map((event) => ({
+        managed: event.managed,
         from: Math.max(event.startsAt.getTime(), window.from.getTime()),
         to: Math.min(event.endsAt.getTime(), window.to.getTime()),
       }))
       .filter((span) => span.to > span.from)
       .sort((a, b) => a.from - b.from);
+    for (const span of overlaps) if (span.managed) held += span.to - span.from;
     let taken = 0,
       end = window.from.getTime();
     for (const span of overlaps) {
@@ -137,7 +149,7 @@ export async function freeMinutesThisWeek(db: Reader, userId: string, at: Date) 
     }
     free += window.to.getTime() - window.from.getTime() - taken;
   }
-  return Math.floor(free / 60_000);
+  return { free: Math.floor(free / 60_000), held: Math.ceil(held / 60000) };
 }
 
 /**
@@ -162,10 +174,11 @@ export async function planningRoom(db: Reader, userId: string, at: Date) {
     if (start < week.from.getTime() || start >= week.to.getTime() || !proposal.endsAt) return sum;
     return sum + (Date.parse(proposal.endsAt) - start) / 60_000;
   }, 0);
+  const availability = await weeklyAvailability(db, userId, at);
   return {
     cards: pending.length,
-    plannedMinutes: Math.round(minutes),
-    freeMinutes: await freeMinutesThisWeek(db, userId, at),
+    plannedMinutes: Math.round(minutes) + availability.held,
+    freeMinutes: availability.free + availability.held,
     inWeek: (scheduledAt: Date) =>
       scheduledAt.getTime() >= week.from.getTime() && scheduledAt.getTime() < week.to.getTime(),
   };

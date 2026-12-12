@@ -280,7 +280,9 @@ export function registerScheduleProposals(
             context,
             async (tx) => {
               await lockPlan(tx, principal.userId);
-              await checkSlot(tx, principal.userId, prepared, now());
+              // Task revision has already advanced in this transaction. The old
+              // proposal is excluded from the generation-aware pending count.
+              await admit(tx, principal.userId, prepared);
               await settle(tx);
               // The accepted slot also goes on the person's hideable nohmi tasks calendar.
               if (!prepared.endsAt) return;

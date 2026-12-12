@@ -196,6 +196,21 @@ function composeArgs(context) {
   ];
 }
 
+function fixtureHistoryError(reason, cause) {
+  return new Error(
+    [
+      reason,
+      "Fixture loading stopped before starting the app. Keep this worktree and its database volume intact.",
+      "To test committed HEAD in a fresh worktree, choose an unused path and run",
+      "  git worktree add --detach ../finance-qa-local HEAD",
+      "  cd ../finance-qa-local",
+      "  pnpm fixtures:load",
+      "See docs/local-development.md for recovery.",
+    ].join("\n"),
+    { cause },
+  );
+}
+
 // Check before Compose waits for the API's health check. A stopped worktree or
 // retained volume may have history even when no API container currently exists.
 async function checkFixtureHistory(context, exec) {
@@ -226,15 +241,32 @@ async function checkFixtureHistory(context, exec) {
     return stdout.trim();
   };
   const tracked = await query("SELECT to_regclass('drizzle.__drizzle_migrations') IS NOT NULL");
-  if (tracked === "f") return;
-  if (tracked !== "t") throw new Error("Could not read the local migration ledger.");
-  const rows = JSON.parse(
-    await query(
-      "SELECT coalesce(json_agg(m ORDER BY id), '[]') FROM (SELECT id, hash, created_at::text FROM drizzle.__drizzle_migrations) m",
-    ),
-  );
+  if (tracked !== "f" && tracked !== "t")
+    throw new Error("Could not read the local migration ledger.");
+  const rows =
+    tracked === "f"
+      ? []
+      : JSON.parse(
+          await query(
+            "SELECT coalesce(json_agg(m ORDER BY id), '[]') FROM (SELECT id, hash, created_at::text FROM drizzle.__drizzle_migrations) m",
+          ),
+        );
   if (!Array.isArray(rows)) throw new Error("Could not read the local migration ledger.");
-  if (!rows.length) return;
+  if (!rows.length) {
+    // The baseline migrator refuses to initialize a database with untracked public objects.
+    const occupied = await query(`SELECT EXISTS (
+      SELECT FROM pg_catalog.pg_class WHERE relnamespace = to_regnamespace('public')
+      UNION ALL
+      SELECT FROM pg_catalog.pg_proc WHERE pronamespace = to_regnamespace('public')
+      UNION ALL
+      SELECT FROM pg_catalog.pg_type WHERE typnamespace = to_regnamespace('public')
+    )`);
+    if (occupied === "f") return;
+    if (occupied !== "t") throw new Error("Could not inspect the local public schema.");
+    throw fixtureHistoryError(
+      `Untracked public schema in ${context.composeProject}. The database has objects but no recorded migrations.`,
+    );
+  }
 
   // Fixture loading works in a detached checkout before installing host dependencies.
   const folder = path.join(context.root, "packages/database/migrations");
@@ -254,17 +286,9 @@ async function checkFixtureHistory(context, exec) {
     const conflict = migrations.find((file) =>
       rows.some((row) => row.created_at === String(file.createdAt) && row.hash !== file.hash),
     );
-    throw new Error(
-      [
-        `Local migration history mismatch in ${context.composeProject}${conflict ? ` at ${conflict.tag}` : ""}.`,
-        "Fixture loading stopped before starting the app. Keep this worktree and its database volume intact.",
-        "To test committed HEAD in a fresh worktree, choose an unused path and run",
-        "  git worktree add --detach ../finance-qa-local HEAD",
-        "  cd ../finance-qa-local",
-        "  pnpm fixtures:load",
-        "See docs/local-development.md for recovery.",
-      ].join("\n"),
-      { cause: error },
+    throw fixtureHistoryError(
+      `Local migration history mismatch in ${context.composeProject}${conflict ? ` at ${conflict.tag}` : ""}.`,
+      error,
     );
   }
 }

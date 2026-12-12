@@ -47,8 +47,11 @@ container health cannot prove that an external provider dashboard has been confi
 
 `pnpm fixtures:load` starts this worktree's PostgreSQL service and checks the migration ledger
 read-only before building the app and waiting for API health. A mismatch stops fixture loading
-and identifies the migration when the recorded checksum has changed. The original volume and
-migration history stay intact. A local mismatch alone says nothing about other environments.
+and identifies the migration when the recorded checksum has changed. If the ledger is missing
+or empty, the same check looks for existing relations, routines and types in the public schema.
+Fixture loading stops if any are present because the baseline requires an empty schema. The
+original volume and migration history stay intact. A local mismatch alone says nothing about
+other environments.
 
 Keep the original worktree. Choose an unused sibling path to test the committed revision in
 isolation. Uncommitted changes stay in the original checkout. Fixture loading resets named

@@ -140,7 +140,7 @@ const applied = journal.entries.map(({ tag, when }) => ({
 }));
 
 // Only simulate Docker. The expected history is the actual journal for this checkout.
-function fixtureRun({ ledger = null, readError, exists = true } = {}) {
+function fixtureRun({ ledger = null, occupied = "f", readError, exists = true } = {}) {
   const commands = [];
   const result = runManager(["fixtures", "--root", context.root], {
     allocatePort: async () => 49152,
@@ -151,6 +151,7 @@ function fixtureRun({ ledger = null, readError, exists = true } = {}) {
       commands.push(args);
       if (args.includes("psql")) {
         if (readError) throw readError;
+        if (args.at(-1).includes("pg_catalog.pg_class")) return { stdout: occupied };
         return {
           stdout: args.at(-1).includes("to_regclass")
             ? ledger
@@ -186,6 +187,34 @@ test("fixtures run inside the isolated application container with fresh, pending
       commands.at(-1).includes("api") && commands.at(-1).includes("scripts/qa-fixtures.ts"),
     );
   }
+});
+
+test("fixtures refuse untracked public objects with an absent or empty migration ledger", async () => {
+  for (const ledger of [null, []]) {
+    const { commands, result } = fixtureRun({ ledger, occupied: "t" });
+    await assert.rejects(result, (error) => {
+      assert.match(error.message, /untracked public schema/i);
+      assert.match(error.message, /git worktree add --detach/);
+      assert.match(error.message, /pnpm fixtures:load/);
+      assert.doesNotMatch(error.message, /purge|--volumes/);
+      return true;
+    });
+    assert.ok(commands.every((args) => !args.includes("--build") && !args.includes("api")));
+    const probe = commands.at(-1);
+    assert.match(probe.join(" "), /default_transaction_read_only=on/);
+    for (const name of ["pg_class", "pg_proc", "pg_type"]) {
+      assert.ok(probe.at(-1).includes(`pg_catalog.${name}`));
+    }
+  }
+});
+
+test("an unreadable schema check stops loading, while an applied baseline may have public objects", async () => {
+  const { result, commands } = fixtureRun({ occupied: "" });
+  await assert.rejects(result, /could not inspect the local public schema/i);
+  assert.ok(commands.every((args) => !args.includes("api")));
+  const tracked = fixtureRun({ ledger: applied.slice(0, 1), occupied: "t" });
+  assert.equal(await tracked.result, 0);
+  assert.ok(tracked.commands.every((args) => !args.at(-1).includes("pg_catalog.pg_class")));
 });
 
 test("divergent fixture histories stop before building, waiting for the API or loading named users", async () => {

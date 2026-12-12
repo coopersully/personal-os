@@ -28,16 +28,39 @@ export function planBaselineMigrations(rows, archive, migrations) {
   const applied = boundary < 0 ? [] : rows.slice(boundary);
   const historical = boundary < 0 ? rows : rows.slice(0, boundary);
   if (historical.length) validateArchivedLedger(historical, archive);
+  // Before main added calendar, projects and rituals, the published waitlist
+  // branch could already have applied a prefix of the identical four SQL files.
+  // Preserve those receipts in place. Validate every hash and timestamp, then
+  // append only the missing files in main order, even on subsequent restarts.
+  const waitlistTimes = [1796696652112, 1796696652138, 1796696848486, 1796697466190];
+  let count = 0;
+  while (
+    count < waitlistTimes.length &&
+    applied[16 + count]?.created_at === String(waitlistTimes[count])
+  )
+    count++;
+  const order = migrations.map((_, i) => i);
+  if (count) {
+    if (migrations[19]?.createdAt !== 1796968302560 || migrations.length < 23)
+      throw new Error("Missing canonical waitlist migration history.");
+    const prior = order.splice(19, count);
+    order.splice(16, 0, ...prior);
+  }
   for (const [index, row] of applied.entries()) {
-    const migration = migrations[index];
+    const migration = migrations[order[index]];
     const finalMigration = migrations.at(-1);
     // An older binary can use a database with additional, backward-compatible migrations.
     if (!migration && finalMigration && Number(row.created_at) > finalMigration.createdAt) continue;
-    if (!migration || !matches(row, migration)) {
+    const expected =
+      index >= 16 && index < 16 + count
+        ? { ...migration, createdAt: waitlistTimes[index - 16] }
+        : migration;
+    if (!expected || !matches(row, expected)) {
       throw new Error("The active migration history does not match the current release.");
     }
   }
   return {
+    ...(count ? { order } : {}),
     appliedCount: applied.length,
     initialState: applied.length ? "applied" : historical.length ? "adopted" : "fresh",
   };

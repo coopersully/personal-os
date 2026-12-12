@@ -31,10 +31,15 @@ import { and, asc, desc, eq, gt, gte, inArray, isNull, lt, ne, or, sql } from "d
 import { auditValues } from "./audit.js";
 import { requireDatabaseRecord } from "./database.js";
 import { AppError, isUniqueViolation } from "./errors.js";
+import { assertPhoneAvailable } from "./invitation-phone.js";
 import type { NotificationTransaction } from "./notification-work-resolver.js";
 import { decryptJson, encryptJson } from "./security.js";
 import { lockTextingOwner } from "./texting-agent-authority.js";
-import { issueConversationReceipt, verifyConversationReceipt } from "./texting-security.js";
+import {
+  issueConversationReceipt,
+  textingPhoneFingerprint,
+  verifyConversationReceipt,
+} from "./texting-security.js";
 import { replyDeliveryState } from "./texting-sms-admission.js";
 import { formatTextLocalTime } from "./texting-time.js";
 import type { Principal } from "./types.js";
@@ -60,8 +65,7 @@ export function createTextingService(options: Options) {
     eq(textMessages.direction, "outbound"),
     or(isNull(textMessages.agentRunId), sql`${textMessages.predictedSegments} IS NOT NULL`),
   );
-  const fingerprint = (phone: string) =>
-    createHmac("sha256", options.encryptionKey).update(phone).digest("hex");
+  const fingerprint = (phone: string) => textingPhoneFingerprint(phone, options.encryptionKey);
   const providerReady = Boolean(options.twilio && options.senderPhoneNumber);
   const requireProvider = () => {
     if (!options.enabled || !options.twilio || !options.senderPhoneNumber)
@@ -219,6 +223,11 @@ export function createTextingService(options: Options) {
     try {
       await options.db.transaction(async (tx) => {
         await lockTextingOwner(tx, userId);
+        const { e164 } = decryptJson<EncryptedPhone>(
+          challenge.encryptedPhoneNumber,
+          options.encryptionKey,
+        );
+        await assertPhoneAvailable(tx, e164, options.encryptionKey, userId);
         // Atomically claim the still-pending challenge before changing consent.
         // UPDATE locks the row and rechecks the predicate after concurrent cancellation.
         const [claimed] = await tx

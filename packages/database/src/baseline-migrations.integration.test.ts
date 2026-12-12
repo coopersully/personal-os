@@ -56,12 +56,68 @@ describe.sequential("schema baseline migration", () => {
         // The baseline's 203 tables, 0171–0175's five, mail_ingest_outbox (0176),
         // finance_mail_account_finds (0180), finance_mail_scan_runs (0182),
         // finance_glance_verdicts (0183), and friendships, project_invites and
-        // project_members (0185).
-      ).toEqual([{ count: 215 }]);
+        // project_members (0185), plus the two waitlist tables.
+      ).toEqual([{ count: 217 }]);
       await migrateDatabase(client.db, current);
       expect((await client.pool.query(ledger)).rows).toEqual(firstLedger);
     } finally {
       await client.close();
+    }
+  });
+
+  it.each([
+    0, 1, 3, 4,
+  ])("upgrades main or a published waitlist prefix of %i without replay", async (count) => {
+    const client = await newDatabase(`signup_upgrade_${count}`);
+    const folder = await mkdtemp(join(tmpdir(), "signup-ledger-"));
+    try {
+      await cp(current, folder, {
+        recursive: true,
+        filter: (path) => !path.endsWith("_snapshot.json"),
+      });
+      const file = join(folder, "meta/_journal.json");
+      const journal = JSON.parse(await readFile(file, "utf8")) as {
+        entries: Array<{ idx: number; when: number; tag: string }>;
+      };
+      const times = [1796696652112, 1796696652138, 1796696848486, 1796697466190];
+      const prefix = journal.entries
+        .slice(19, 19 + count)
+        .map((entry, index) => ({ ...entry, idx: 16 + index, when: times[index] ?? 0 }));
+      journal.entries = count
+        ? [...journal.entries.slice(0, 16), ...prefix]
+        : journal.entries.slice(0, 19);
+      await writeFile(file, JSON.stringify(journal));
+      await migrateDatabase(client.db, folder);
+      if (count) {
+        await client.pool.query(
+          "INSERT INTO waitlist_entries(email,first_name,last_name,phone,intended_use) VALUES('legacy@example.test','A','B','+12025550101','Calendar')",
+        );
+      }
+      const before = (await client.pool.query(ledger)).rows;
+      await migrateDatabase(client.db, current);
+      await migrateDatabase(client.db, current);
+      const after = (await client.pool.query(ledger)).rows;
+      expect(after.slice(0, before.length)).toEqual(before);
+      expect(after).toHaveLength(await activeMigrationCount());
+      await client.pool.query(
+        "SELECT show_tasks_and_reminders FROM calendar_workspace_settings LIMIT 0",
+      );
+      await client.pool.query("SELECT verified_phone_fingerprint FROM users LIMIT 0");
+      if (count) {
+        expect((await client.pool.query("SELECT email FROM waitlist_entries")).rows).toEqual([
+          { email: "legacy@example.test" },
+        ]);
+        await client.pool.query(
+          "UPDATE drizzle.__drizzle_migrations SET hash = 'incorrect' WHERE created_at = $1",
+          [times[0]],
+        );
+        await expect(migrateDatabase(client.db, current)).rejects.toThrow(
+          /active migration history/,
+        );
+      }
+    } finally {
+      await client.close();
+      await rm(folder, { recursive: true, force: true });
     }
   });
 

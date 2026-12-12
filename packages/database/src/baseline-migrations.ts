@@ -35,7 +35,7 @@ export async function migrateFromBaseline(
       ORDER BY id
     `);
 
-    const { appliedCount, initialState } = planBaselineMigrations(
+    const { appliedCount, initialState, order } = planBaselineMigrations(
       rows,
       archive,
       migrations.map((migration) => ({ hash: migration.hash, createdAt: migration.folderMillis })),
@@ -62,7 +62,9 @@ export async function migrateFromBaseline(
         throw new Error("Cannot apply the baseline over an untracked schema.");
     }
 
-    for (const [index, migration] of migrations.entries()) {
+    for (const [index, source] of (order ?? Array.from(migrations.keys())).entries()) {
+      const migration = migrations[source];
+      if (!migration) throw new Error("Missing planned migration.");
       if (index < appliedCount) continue;
       if (index > 0 || initialState === "fresh") {
         for (const statement of migration.sql) await tx.execute(sql.raw(statement));

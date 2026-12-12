@@ -8,6 +8,7 @@ import {
   invitations,
   sessions,
   users,
+  waitlistEntries,
 } from "@personal-os/database";
 import type {
   AccessScope,
@@ -20,11 +21,13 @@ import type {
   UpdateUserInput,
   User,
 } from "@personal-os/domain";
-import { and, desc, eq, gt, isNull, or, sql } from "drizzle-orm";
+import { and, desc, eq, gt, isNotNull, isNull, or, sql } from "drizzle-orm";
 import { ensureAgentAccount } from "./agent-account-service.js";
 import { requireDatabaseRecord } from "./database.js";
 import { AppError, isUniqueViolation } from "./errors.js";
+import { assertPhoneAvailable } from "./invitation-phone.js";
 import {
+  encryptJson,
   generateInvitationCode,
   generateToken,
   hashPassword,
@@ -32,6 +35,7 @@ import {
   verifyPassword,
 } from "./security.js";
 import { serializeUser } from "./serialization.js";
+import { textingPhoneFingerprint } from "./texting-security.js";
 import type { Principal } from "./types.js";
 
 const allScopes = new Set<AccessScope>([
@@ -328,21 +332,41 @@ export function createAuthService(options: AuthServiceOptions) {
       input: CreateInvitationInput,
     ): Promise<Invitation & { code: string }> {
       const code = generateInvitationCode();
-      const record = requireDatabaseRecord(
-        (
-          await db
-            .insert(invitations)
-            .values({
-              codeHash: hashToken(code),
-              createdByUserId: userId,
-              email: input.email ?? null,
-              expiresAt: new Date(now().getTime() + input.expiresInDays * 86_400_000),
+      return db.transaction(async (tx) => {
+        if (input.email) {
+          await tx.execute(
+            sql`select pg_advisory_xact_lock(hashtextextended(${"waitlist-email:" + input.email}, 0))`,
+          );
+          if (
+            await tx.query.users.findFirst({
+              columns: { id: true },
+              where: eq(users.email, input.email),
             })
-            .returning()
-        )[0],
-        "The invitation could not be created.",
-      );
-      return { ...serializeInvitation(record), code };
+          )
+            throw new AppError("conflict", "An account already exists for this email.");
+        }
+        const [record] = await tx
+          .insert(invitations)
+          .values({
+            codeHash: hashToken(code),
+            createdByUserId: userId,
+            email: input.email ?? null,
+            expiresAt: new Date(now().getTime() + input.expiresInDays * 86_400_000),
+          })
+          .returning();
+        return {
+          ...serializeInvitation(
+            requireDatabaseRecord(record, "The invitation could not be created."),
+          ),
+          code,
+        };
+      });
+    },
+
+    async revokeUndeliveredInvitation(id: string) {
+      await db
+        .delete(invitations)
+        .where(and(eq(invitations.id, id), isNull(invitations.redeemedAt)));
     },
 
     async listInvitations(): Promise<Invitation[]> {
@@ -523,30 +547,63 @@ export function createAuthService(options: AuthServiceOptions) {
       };
     },
 
-    async validateInvitationCode(inviteCode: string): Promise<boolean> {
-      if (registrationMode === "open") return true;
-      const [invitation] = await db
-        .select({ id: invitations.id })
+    async invitationDetails(inviteCode: string) {
+      const [record] = await db
+        .select({
+          id: invitations.id,
+          email: waitlistEntries.email,
+          firstName: waitlistEntries.firstName,
+          lastName: waitlistEntries.lastName,
+        })
         .from(invitations)
+        .leftJoin(
+          waitlistEntries,
+          and(eq(invitations.email, waitlistEntries.email), isNotNull(waitlistEntries.verifiedAt)),
+        )
+        .leftJoin(users, eq(invitations.email, users.email))
         .where(
           and(
             eq(invitations.codeHash, hashToken(inviteCode)),
             isNull(invitations.redeemedAt),
+            isNull(users.id),
             gt(invitations.expiresAt, now()),
           ),
         )
         .limit(1);
-      return Boolean(invitation);
+      return {
+        valid: Boolean(record) || registrationMode === "open",
+        ...(record?.email
+          ? {
+              waitlist: {
+                email: record.email,
+                displayName: [record.firstName, record.lastName].join(" ").slice(0, 80),
+              },
+            }
+          : {}),
+      };
     },
 
-    async register(input: RegisterInput, metadata: ClientMetadata): Promise<SessionResult> {
+    async register(
+      input: RegisterInput,
+      metadata: ClientMetadata,
+      verified?: { phone: string; key: string },
+    ): Promise<SessionResult> {
       const passwordHash = await hashPassword(input.password);
       let user: typeof users.$inferSelect;
       try {
         user = await db.transaction(async (transaction) => {
           let invitationId: string | null = null;
           // Configured owners bootstrap the first account; every other account must redeem an invite.
-          if (registrationMode === "invite" && !ownerEmails.has(input.email)) {
+          await transaction.execute(
+            sql`select pg_advisory_xact_lock(hashtextextended(${"waitlist-email:" + input.email}, 0))`,
+          );
+          const entry = await transaction.query.waitlistEntries.findFirst({
+            where: and(
+              eq(waitlistEntries.email, input.email),
+              isNotNull(waitlistEntries.verifiedAt),
+            ),
+          });
+          if ((registrationMode === "invite" && !ownerEmails.has(input.email)) || entry) {
             if (!input.inviteCode) {
               throw new AppError(
                 "forbidden",
@@ -571,6 +628,14 @@ export function createAuthService(options: AuthServiceOptions) {
                 "This invitation is invalid, expired, or assigned to another email.",
               );
             }
+            if (entry) {
+              if (invitation.email !== entry.email || !verified)
+                throw new AppError(
+                  "forbidden",
+                  "Verify your phone with the invitation sent to your email.",
+                );
+              await assertPhoneAvailable(transaction, verified.phone, verified.key);
+            }
             invitationId = invitation.id;
           }
           const createdUser = requireDatabaseRecord(
@@ -580,6 +645,16 @@ export function createAuthService(options: AuthServiceOptions) {
                 .values({
                   displayName: input.displayName,
                   email: input.email,
+                  ...(entry && verified
+                    ? {
+                        encryptedVerifiedPhone: encryptJson({ e164: verified.phone }, verified.key),
+                        verifiedPhoneFingerprint: textingPhoneFingerprint(
+                          verified.phone,
+                          verified.key,
+                        ),
+                        emailVerifiedAt: now(),
+                      }
+                    : {}),
                   passwordHash,
                   planningTimezone: input.planningTimezone,
                   setupStatus: "not_started",

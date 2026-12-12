@@ -134,6 +134,34 @@
       "when": 1796968302559,
       "tag": "0186_ritual_generalization",
       "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1796968302560,
+      "tag": "0187_waitlist_entries",
+      "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "7",
+      "when": 1796968302561,
+      "tag": "0188_waitlist_contact_identity",
+      "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "7",
+      "when": 1796968302562,
+      "tag": "0189_waitlist_verification",
+      "breakpoints": true
+    },
+    {
+      "idx": 22,
+      "version": "7",
+      "when": 1796968302563,
+      "tag": "0190_seal_invitation_phones",
+      "breakpoints": true
     }
   ]
 }

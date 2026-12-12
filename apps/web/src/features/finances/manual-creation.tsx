@@ -23,11 +23,12 @@ type Draft =
   | { kind: "account"; input: Omit<CreateFinanceAccountInput, RequestFields> }
   | { kind: "transaction"; input: Omit<CreateFinanceTransactionInput, "date" | RequestFields> };
 
-type Attempt = { key: string; digest: string };
+const DAY_MS = 86_400_000;
+type Attempt = { key: string; digest: string; retryDay?: number };
 type Approval = Attempt & {
   action: "retry" | "separate" | "replace";
   savedId?: string;
-  dates?: { original: string; today: string; selected: string };
+  dates?: { original: string; previous?: string; today: string; selected: string };
 };
 type Outcome = { message: string; saved?: boolean; approval?: Approval; submitted?: boolean };
 type MountedAttempt = { current: Attempt | null };
@@ -41,8 +42,9 @@ function serialize(draft: Draft) {
   return JSON.stringify(draft.input, Object.keys(draft.input).sort());
 }
 
-// Only an opaque operation key and a digest survive a reload. Never persist form values.
-function readAttempt(raw: string | null): Attempt | null {
+// No merchant, amount, account or owner goes into storage. Only a changed
+// transaction date needs a day number separate from the original operation key.
+function readAttempt(raw: string | null, kind: Draft["kind"]): Attempt | null {
   if (raw === null) return null;
   const attempt = JSON.parse(raw);
   if (
@@ -52,7 +54,17 @@ function readAttempt(raw: string | null): Attempt | null {
     !/^(?:[a-f0-9]{64}|ambiguous)$/.test(attempt.digest)
   )
     throw new Error("Invalid creation attempt");
-  return { key: attempt.key, digest: attempt.digest };
+  const { key, digest, retryDay } = attempt;
+  if (retryDay === undefined) return { key, digest };
+  if (
+    kind !== "transaction" ||
+    digest !== "ambiguous" ||
+    !Number.isInteger(retryDay) ||
+    retryDay < Date.parse("0000-01-01") / DAY_MS ||
+    retryDay > Date.parse("9999-12-31") / DAY_MS
+  )
+    throw new Error("Invalid retry date");
+  return { key, digest, retryDay };
 }
 
 // A transaction's implicit date is the owner's local calendar day, even if
@@ -104,7 +116,7 @@ async function submitUnderLock(
   let stored: Attempt | null;
   try {
     raw = localStorage.getItem(slot);
-    stored = readAttempt(raw);
+    stored = readAttempt(raw, kind);
   } catch {
     return unavailable;
   }
@@ -126,6 +138,7 @@ async function submitUnderLock(
   let date = today;
   let reuse = false;
   let ambiguous = false;
+  let retryDay: number | undefined;
   const inspect = (attempt: Attempt, id?: string): Outcome =>
     id
       ? {
@@ -146,10 +159,12 @@ async function submitUnderLock(
     const confirmed = approval?.key === key && approval.digest === digest;
     // A second tab might have used this key with different fields. A receipt
     // identifies the record but cannot prove which draft won that race.
-    const markerMatches = stored?.key === key && stored.digest === prior.digest;
-    if (!markerMatches) mounted.current = { key, digest: "ambiguous" };
+    const markerMatches =
+      stored?.key === key && stored.digest === prior.digest && stored.retryDay === prior.retryDay;
+    if (!markerMatches) mounted.current = { ...prior, digest: "ambiguous" };
     const sameDraft = markerMatches && prior.digest === digest;
-    if (receipt.state === "pending") return checkAgain;
+    if (receipt.state === "pending")
+      return confirmed && approval.action === "retry" ? { ...checkAgain, approval } : checkAgain;
     if (receipt.state === "completed") {
       if (sameDraft && !approval?.savedId) {
         localStorage.removeItem(slot);
@@ -161,37 +176,61 @@ async function submitUnderLock(
     if (receipt.state === "removed" && (!confirmed || approval.action !== "replace"))
       return inspect({ key, digest });
     if (otherAttempt) return { message: `Check the other ${kind} save before retrying this one.` };
-    if (receipt.state === "unknown") {
-      if (kind === "transaction") date = originalDay(key, me.planningTimezone);
+    reuse = receipt.state === "unknown";
+    // A delayed failure releases the key, not the user's date choice.
+    const failedWithDate =
+      receipt.state === "failed" &&
+      kind === "transaction" &&
+      (approval?.dates || prior.retryDay !== undefined);
+    if (reuse || failedWithDate) {
+      const original = kind === "transaction" ? originalDay(key, me.planningTimezone) : "";
+      date = original;
       if (!sameDraft || approval?.dates) {
-        const chooseDay = date !== today;
+        const last =
+          prior.retryDay === undefined
+            ? undefined
+            : new Date(prior.retryDay * DAY_MS).toISOString().slice(0, 10);
+        const previous = last !== today && last !== original ? last : undefined;
+        const chooseDay = original !== today || !!previous;
         const selected = approval?.dates?.selected;
         const validChoice = chooseDay
-          ? approval?.dates?.today === today && (selected === date || selected === today)
+          ? approval?.dates?.today === today &&
+            approval.dates.original === original &&
+            approval.dates.previous === previous &&
+            !!selected &&
+            (selected === original || selected === today || selected === previous)
           : !approval?.dates;
         if (!confirmed || approval.action !== "retry" || !validChoice)
           return {
-            message: `The earlier ${kind} is unconfirmed. Retry with your changes to finish just one save.`,
+            message: reuse
+              ? `The earlier ${kind} is unconfirmed. Retry with your changes to finish just one save.`
+              : "The earlier transaction wasn’t saved. Confirm the date before trying again.",
             approval: {
               key,
               digest,
               action: "retry",
-              ...(chooseDay ? { dates: { original: date, today, selected: "" } } : {}),
+              ...(chooseDay
+                ? { dates: { original, today, selected: "", ...(previous ? { previous } : {}) } }
+                : {}),
             },
           };
-        // Both the edited fields and the selected day may differ from the
-        // original. A later receipt cannot disambiguate which write won.
-        ambiguous = !sameDraft || (!!selected && selected !== date);
         if (selected) date = selected;
+        // Reusing a key with different fields or a new day makes a later
+        // completion receipt insufficient to identify which request won.
+        ambiguous = reuse && (!sameDraft || date !== original);
+        if (reuse && date !== original) retryDay = Date.parse(date) / DAY_MS;
       }
-      reuse = true;
     }
   } else if (approval) return checkAgain;
 
   const key =
-    reuse && prior ? prior.key : `${today ? `d${Date.parse(today)}` : now}-${crypto.randomUUID()}`;
+    reuse && prior ? prior.key : `${date ? `d${Date.parse(date)}` : now}-${crypto.randomUUID()}`;
   const digest = await hashDraft(key);
-  const attempt = { key, digest: ambiguous ? "ambiguous" : digest };
+  const attempt = {
+    key,
+    digest: ambiguous ? "ambiguous" : digest,
+    ...(retryDay !== undefined ? { retryDay } : {}),
+  };
   const pending = JSON.stringify(attempt);
   if (!current()) return changed;
   try {
@@ -245,7 +284,7 @@ async function submitUnderLock(
       const receipt = await recover(key);
       if (!current()) return changed;
       if (receipt.state === "completed") {
-        mounted.current = { key, digest: "ambiguous" };
+        mounted.current = { ...attempt, digest: "ambiguous" };
         if (localStorage.getItem(slot) === pending)
           localStorage.setItem(slot, JSON.stringify(mounted.current));
         return inspect({ key, digest }, receipt.id);
@@ -339,7 +378,14 @@ export function useManualCreation(draft: Draft, onSaved: () => void, refresh: ()
             <NativeSelectOption value={dates.original}>
               Original · {dates.original}
             </NativeSelectOption>
-            <NativeSelectOption value={dates.today}>Today · {dates.today}</NativeSelectOption>
+            {dates.previous ? (
+              <NativeSelectOption value={dates.previous}>
+                Last attempt · {dates.previous}
+              </NativeSelectOption>
+            ) : null}
+            {dates.today !== dates.original ? (
+              <NativeSelectOption value={dates.today}>Today · {dates.today}</NativeSelectOption>
+            ) : null}
           </NativeSelect>
         </Field>
       ) : savedId ? (

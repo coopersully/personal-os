@@ -524,3 +524,120 @@ it("still inspects an uncertain transaction from an older instant-based retry ke
   });
   expect(api.createFinanceTransaction).toHaveBeenCalledOnce();
 });
+
+function chooseRetryDate(
+  result: Awaited<ReturnType<typeof submitManualCreation>>,
+  selected: string,
+) {
+  const approval = result.approval;
+  if (!approval?.dates) throw new Error("Expected a date choice");
+  return { ...approval, dates: { ...approval.dates, selected } };
+}
+
+it("keeps the selected original day when a delayed failure rotates the transaction key", async () => {
+  const clock = vi.spyOn(Date, "now").mockReturnValue(Date.parse("2026-08-31T16:00:00Z"));
+  const { save } = openSession();
+  const edited = { ...transaction, input: { ...transaction.input, amount: 25 } };
+  api.createFinanceTransaction.mockRejectedValueOnce(offline).mockRejectedValueOnce(offline);
+  await expect(save(transaction)).rejects.toThrow(offline);
+  clock.mockReturnValue(Date.parse("2026-09-01T16:00:00Z"));
+  const choice = await save(edited);
+  api.recoverFinanceCreation.mockResolvedValueOnce({ state: "failed" });
+  await expect(save(edited, chooseRetryDate(choice, "2026-08-31"))).rejects.toThrow(offline);
+  const [original, retry] = api.createFinanceTransaction.mock.calls.map(([request]) => request);
+  expect(retry.idempotencyKey).not.toBe(original.idempotencyKey);
+  expect(retry).toMatchObject({ amount: 25, date: "2026-08-31" });
+  await expect(openSession().save(edited)).resolves.toMatchObject({ saved: true });
+  expect(api.createFinanceTransaction).toHaveBeenLastCalledWith(retry);
+});
+
+it.each([
+  "unknown",
+  "failed",
+])("offers the last selected date after reopening a changed retry with a %s receipt", async (state) => {
+  const clock = vi.spyOn(Date, "now").mockReturnValue(Date.parse("2026-08-31T16:00:00Z"));
+  const { save } = openSession();
+  const edited = { ...transaction, input: { ...transaction.input, amount: 25 } };
+  api.createFinanceTransaction.mockRejectedValueOnce(offline).mockRejectedValueOnce(offline);
+  await expect(save(transaction)).rejects.toThrow(offline);
+  clock.mockReturnValue(Date.parse("2026-09-01T16:00:00Z"));
+  const choice = await save(edited);
+  await expect(save(edited, chooseRetryDate(choice, "2026-09-01"))).rejects.toThrow(offline);
+  const [original, retry] = api.createFinanceTransaction.mock.calls.map(([request]) => request);
+  expect(retry).toEqual({ ...original, amount: 25, date: "2026-09-01" });
+  clock.mockReturnValue(Date.parse("2026-09-02T16:00:00Z"));
+  api.recoverFinanceCreation.mockResolvedValue({ state });
+  const reopened = openSession();
+  const restored = await reopened.save(edited);
+  expect(restored.approval?.dates).toEqual({
+    original: "2026-08-31",
+    previous: "2026-09-01",
+    today: "2026-09-02",
+    selected: "",
+  });
+  expect(api.createFinanceTransaction).toHaveBeenCalledTimes(2);
+  await expect(
+    reopened.save(edited, chooseRetryDate(restored, "2026-09-01")),
+  ).resolves.toMatchObject({ saved: true });
+  expect(api.createFinanceTransaction).toHaveBeenLastCalledWith({
+    ...retry,
+    idempotencyKey:
+      state === "failed"
+        ? expect.not.stringMatching(original.idempotencyKey)
+        : original.idempotencyKey,
+  });
+});
+
+it("does not offer dates or send date metadata for a changed account after midnight", async () => {
+  const clock = vi.spyOn(Date, "now").mockReturnValue(Date.parse("2026-08-31T16:00:00Z"));
+  const { save } = openSession();
+  api.createFinanceAccount.mockRejectedValueOnce(offline);
+  await expect(save(account)).rejects.toThrow(offline);
+  clock.mockReturnValue(Date.parse("2026-09-01T16:00:00Z"));
+  const changed = await save(corrected);
+  expect(changed.approval?.dates).toBeUndefined();
+  api.recoverFinanceCreation.mockResolvedValue({ state: "failed" });
+  await expect(save(corrected, changed.approval)).resolves.toMatchObject({ saved: true });
+  const [first, second] = api.createFinanceAccount.mock.calls.map(([request]) => request);
+  expect(second).toEqual({
+    ...corrected.input,
+    expectedOwnerId: owner,
+    idempotencyKey: expect.not.stringMatching(first.idempotencyKey),
+  });
+});
+
+it("preserves the date while a receipt is pending and requests confirmation again if the selection goes stale", async () => {
+  const clock = vi.spyOn(Date, "now").mockReturnValue(Date.parse("2026-08-31T16:00:00Z"));
+  const { save } = openSession();
+  const edited = { ...transaction, input: { ...transaction.input, amount: 25 } };
+  api.createFinanceTransaction.mockRejectedValueOnce(offline);
+  await expect(save(transaction)).rejects.toThrow(offline);
+  clock.mockReturnValue(Date.parse("2026-09-01T16:00:00Z"));
+  const choice = chooseRetryDate(await save(edited), "2026-08-31");
+  api.recoverFinanceCreation
+    .mockResolvedValueOnce({ state: "pending" })
+    .mockResolvedValue({ state: "failed" });
+  expect((await save(edited, choice)).approval).toEqual(choice);
+  clock.mockReturnValue(Date.parse("2026-09-02T16:00:00Z"));
+  const refreshed = await save(edited, choice);
+  expect(refreshed.approval?.dates).toEqual({
+    original: "2026-08-31",
+    today: "2026-09-02",
+    selected: "",
+  });
+  expect(api.createFinanceTransaction).toHaveBeenCalledOnce();
+});
+
+it("rejects invalid stored retry-day metadata before any resubmission", async () => {
+  api.createFinanceTransaction.mockRejectedValueOnce(offline);
+  await expect(openSession().save(transaction)).rejects.toThrow(offline);
+  const slot = localStorage.key(0);
+  if (!slot) throw new Error("Expected a pending transaction");
+  const key = api.createFinanceTransaction.mock.calls[0]?.[0].idempotencyKey;
+  for (const retryDay of [null, 1.5, Number.MAX_SAFE_INTEGER, -Number.MAX_SAFE_INTEGER]) {
+    localStorage.setItem(slot, JSON.stringify({ key, digest: "ambiguous", retryDay }));
+    expect((await openSession().save(transaction)).message).toMatch(/browser storage/);
+  }
+  expect(api.createFinanceTransaction).toHaveBeenCalledOnce();
+  expect(api.recoverFinanceCreation).not.toHaveBeenCalled();
+});

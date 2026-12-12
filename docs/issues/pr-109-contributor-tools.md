@@ -6,7 +6,7 @@ This checklist tracks this assignment under the explicit Markdown exception.
 ## Sources and acceptance
 
 - [x] Reconcile the August contributor and guardrail proposals with current main, review feedback, the [PR rubric](../engineering/pr-rubric.md), [work context](../engineering/work-context.md) and [external boundary contract](../engineering/external-boundary-reliability.md). Preserve current skill names, tracking authority and fixture QA.
-- [ ] Keep contributor guidance, issue intake and PR template consistent with those contracts.
+- [x] Keep contributor guidance, issue intake and PR template consistent with those contracts.
 - [ ] Review advisory automation, dependency updates, runtime dependency review and scheduled SARIF workflows separately from validation.
 - [x] Exercise every skill directory, metadata and nested files. Reject new machine paths and private branch examples. Test ordinary prose changes in the repository job without requiring an install.
 - [ ] Run focused positive and negative fixtures, static checks, formatting, lint, type checks and applicable builds. Record evidence and limitations.
@@ -20,3 +20,5 @@ The original PR head predates current routing and verification. The first local 
 ## Verification
 
 - The initial scanner and YAML tests passed (4/4). Both audit counterexamples failed validation as expected. All 32 skills passed the real scan.
+
+The current workflow guide replaces the superseded GitHub-first proposal. This checklist replaces both historical task lists. The PR template keeps the standard Work map for other work.

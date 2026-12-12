@@ -1,20 +1,20 @@
 # nohmi contributor agent workflows
 
-This repository keeps public contributor workflows in `.agents/skills`. They make the handoff between product thinking, implementation, verification, and Linear delivery explicit, even when contributors are working asynchronously.
+This repository keeps contributor and maintainer workflows in `.agents/skills`. They make the handoff between product thinking, implementation, verification, and Linear delivery explicit, even when contributors are working asynchronously.
 
 ## Choose the narrowest workflow
 
 | Situation | Start with | Outcome |
 | --- | --- | --- |
 | Need established product or engineering context | `$personal-os-knowledge-base` | Current authoritative docs and the right implementation boundary |
-| Natural-language product outcome needs a delivery map | `$nohmi-feature-design` | Read-only, public-safe proposal and duplicate check |
+| Natural-language product outcome needs a delivery map | `$nohmi-feature-design` | Design proposal for discussion |
 | Need a point-in-time delivery snapshot | `$linear-context` | Read-only Linear and GitHub delivery state |
 | Implement domain changes | `$personal-os-architecture`, then the matching database, frontend, MCP, or testing skill | Domain-owned code and verification |
 | Validate a user-facing flow | `$personal-os-qa` | Local browser acceptance evidence paired with committed tests |
 | Create or update Linear delivery work | `$linear-context`, then `$linear-work-sync` | Conservatively linked, non-duplicated Issues and PRs |
 | Maintain stale or duplicate Linear issues | `$linear-janitor` | Evidence-backed issue cleanup |
 | Prepare or update a pull request | `$create-pr` | Scoped, documented, verified draft or ready PR |
-| Review feedback, stale bases, or a PR queue | `$resolve-pr-comments`, `$catchup`, `$pr-shepherd`, or `$pr-briefing` | One bounded, evidence-backed maintenance action |
+| Review feedback, stale bases, or a PR queue | `$resolve-pr-comments`, `$catchup`, `$pr-shepherd`, or `$pr-briefing` | Review evidence and follow the selected workflow’s authority limits |
 | Review a pull request | `$review-pr` | Read-only findings unless posting is explicitly authorized |
 | Check the live release | `$personal-os-deploy-status` | Read-only release provenance and health evidence |
 
@@ -39,15 +39,30 @@ Before changing a workflow, exercise it against these three prompts and confirm 
 
 | Prompt | Expected route | Must not happen |
 | --- | --- | --- |
-| “Map a desktop companion into public delivery work.” | `$nohmi-feature-design` then `$personal-os-knowledge-base` and live duplicate search | No Issue, branch, implementation, or recurring-work write without later explicit authorization |
+| “Map a desktop companion into public delivery work.” | `$nohmi-feature-design` then `$personal-os-knowledge-base` and live duplicate search | No implementation or external writes for a proposal alone |
 | “What is in flight and what should happen next?” | `$linear-context` with live GitHub evidence | No mutation, inferred ownership, or local-only work presented as shipped status |
 | “This PR has a failed check and a review thread.” | `$pr-shepherd`, which selects one next action | No blind push, force-push, routine comment, or unrelated implementation |
 
-The routing table also includes repository-specific skills. Only the explicit PUBLIC_SKILLS list in scripts/check-public-agent-skills.mjs is scanned for portability. The static check below verifies the published skill manifest, metadata, and the highest-risk public-safety exclusions:
+## What the skill checks cover
+
+The repository job runs `node scripts/check-public-agent-skills.mjs` and its tests even for
+ordinary skill and reference Markdown changes. It uses Git to enumerate tracked and non-ignored
+untracked files under `.agents/skills`. It checks the directory manifest, rejects symlinks,
+requires each skill and its agent metadata, and scans nested files for literal home paths,
+local worktree references and the personal branch prefix. Exact file-and-line fingerprints
+preserve the existing branch examples and deployment commands. Review changes to these lines
+individually. Keep paths out of errors and fixtures by using fictional examples.
+
+Full lint also parses YAML frontmatter and metadata. The existing Python skill check covers
+description limits, supported frontmatter keys and relative links in the repository job.
+Run both scanner modes and the fixtures locally with the following commands.
 
 ```bash
-pnpm test:public-agent-skills
+node scripts/check-public-agent-skills.mjs
 pnpm check:public-agent-skills
+pnpm test:public-agent-skills
 ```
 
-Use the rubric as a review aid; live state still needs to be gathered when a workflow runs.
+These checks do not filter repository contents or detect arbitrary secrets, encoded text or
+personal information. Review the diff before sharing. Maintainer workflows remain in the
+repository and do not grant a contributor permission to operate them.

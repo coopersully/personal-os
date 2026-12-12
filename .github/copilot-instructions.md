@@ -13,11 +13,11 @@ Read [AGENTS.md](../AGENTS.md) before changing this repository. It is the source
 
 ## Workflow skills
 
-The public routing guide is [docs/engineering/contributor-agent-workflows.md](../docs/engineering/contributor-agent-workflows.md). Use the narrowest matching skill under `.agents/skills`:
+The routing guide is [docs/engineering/contributor-agent-workflows.md](../docs/engineering/contributor-agent-workflows.md). Use the narrowest matching skill under `.agents/skills`:
 
 - knowledge and product planning before creating delivery work;
 - architecture, database, frontend, MCP, and testing skills for implementation;
 - QA for browser-facing acceptance;
 - Linear work and PR skills for delivery tracking, review, and maintenance.
 
-Skills define their own authority boundaries. A request to plan, inspect, or draft does not authorize implementation or GitHub writes on its own. Follow AGENTS.md for tracking authority.
+Skills define their own authority boundaries. A request to plan, inspect, or draft alone grants no implementation or GitHub write authority. Follow AGENTS.md for tracking authority.

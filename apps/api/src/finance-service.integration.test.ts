@@ -3875,6 +3875,39 @@ describe.sequential("finance service", () => {
         context,
       ),
     ).resolves.toMatchObject({ imported: 1, skipped: 3 });
+    const overlap = (...ids: string[]) => ({
+      ...exportInput,
+      csv: [
+        `${header},Transaction ID`,
+        ...ids.map((id) => `2026-01-19,Bookshop,20,Completed,USD,${id}`),
+      ].join("\n"),
+    });
+    await expect(service.importCsv(overlap(""), context)).resolves.toMatchObject({ imported: 1 });
+    await expect(service.previewCsv(userId, overlap("new-id"))).resolves.toMatchObject({
+      importable: 0,
+      ambiguous: 1,
+    });
+    await expect(service.importCsv(overlap("new-id"), context)).resolves.toMatchObject({
+      imported: 0,
+      ambiguous: 1,
+    });
+    await expect(service.importCsv(overlap("new-id", "second-id"), context)).resolves.toMatchObject(
+      { imported: 1, ambiguous: 1 },
+    );
+    await expect(service.importCsv(overlap("second-id", "new-id"), context)).resolves.toMatchObject(
+      { imported: 0, ambiguous: 1 },
+    );
+    const stable = (...ids: string[]) => ({
+      ...exportInput,
+      csv: overlap(...ids).csv.replaceAll("Bookshop", "Bookshop 2"),
+    });
+    await expect(service.importCsv(stable("other-id", "last-id"), context)).resolves.toMatchObject({
+      imported: 2,
+    });
+    await expect(service.importCsv(stable(""), context)).resolves.toMatchObject({
+      imported: 0,
+      ambiguous: 1,
+    });
     await expect(
       service.updateTransaction("00000000-0000-4000-8000-000000000000", { notes: "Nope" }, context),
     ).rejects.toThrow("transaction was not found");

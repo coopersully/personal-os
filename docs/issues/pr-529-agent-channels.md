@@ -6,7 +6,7 @@
 - [x] Enforce user, workspace and delivery boundaries and test unauthorized access, concurrent retries and mixed claims.
 - [ ] Run the fresh PostgreSQL 17 installation and populated upgrade including the old-writer rejection.
 - [ ] Complete the project type checks and focused integration suites after shared verification admission.
-- [ ] Recheck parent and publish the isolated draft update. Inspect hosted checks before acceptance.
+- [x] Rechecked the parent and published the isolated draft update. Verified all 14 paths and the Markdown Work map on GitHub.
 
 Integration order is [PR #528 — Shared host](https://github.com/coopersully/personal-os/pull/528), this change, then [PR #530 — Finance chat](https://github.com/coopersully/personal-os/pull/530). Recheck migration numbering against the actual integration base before merge.
 
@@ -26,4 +26,4 @@ AC-01/02, CS-01/03/04. The existing host authenticates its bound schedule. The i
 - [ ] AC-03/04/06. Obtain independent review, full frozen-candidate verification, required CI and approvals. Markdown replaces issue tracking for this assignment, but the unchanged Work map validator may block merge.
 - [ ] AC-07/08. Production acceptance and reconciliation remain with the release owner. No production checks or rollout in this draft.
 
-The journal prefix, increasing timestamp and snapshot parent matched on both bases. Only the channel table changed in each snapshot. The incoming draft had failed required checks and skipped tests. A prior comment reported Actions billing issues. Recheck current results before acceptance.
+The journal prefix, increasing timestamp and snapshot parent matched on both bases. Only the channel table changed in each snapshot. The incoming draft had failed required checks and skipped tests. A prior comment reported Actions billing issues. On the first refinement (f357e142), GitGuardian passed and classification and required CI were queued at inspection. Recheck the latest head before acceptance.

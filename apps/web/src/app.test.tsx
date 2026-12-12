@@ -6151,6 +6151,8 @@ describe("Personal OS web app", () => {
   });
 
   it("renders the empty Finance Spending selection after loading", async () => {
+    // Keep cold transformation of the lazy workspace outside the query assertion's deadline.
+    await import("./features/finances/workspace-page.js");
     configureFinanceWorkspace();
     setup("/finances/spending");
     expect(

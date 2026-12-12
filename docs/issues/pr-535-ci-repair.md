@@ -12,6 +12,7 @@
 - [x] Review the integrated diff and exercise the negative storage case.
 - [x] Record focused tests, formatting and verification limits.
 - [x] Publish the test changes at `90d91e26` to the existing PR. Verified the open, non-draft state, main base, Work map and five-file diff.
+- [x] Isolate cold Finance module loading from the Spending assertion and verify the test alone.
 - [ ] Obtain [hosted checks](https://github.com/coopersully/personal-os/pull/535/checks) for the final head, including lint, type checks and builds, then independent review.
 
 ## Evidence and limits
@@ -25,3 +26,10 @@
 - `CI=true pnpm exec vitest run --maxWorkers=1 apps/api/src/finance/mail-accounts-service.integration.test.ts packages/domain/src/ritual.test.ts packages/domain/src/mail-ingest.test.ts apps/web/src/app.test.tsx -t 'looks in the background|ritual edges|parseMailAuthenticationResults|prioritizes Finance metrics|renders the empty Finance Spending|shows each Finance page'` exited 0. All 11 selected tests passed across four files, 336 skipped. This includes the clean PostgreSQL rerun after the negative probe.
 - `pnpm exec biome check apps/api/src/finance/mail-accounts-service.integration.test.ts apps/web/src/app.test.tsx packages/domain/src/ritual.test.ts` passed with one existing Today non-null assertion warning. `git diff --check origin/main HEAD` and the PR body check via `bash .codex/scripts/check-pr-body.sh` passed.
 - The shared verification runner returned 75 on three attempts because another verifier held the host slot. Local `pnpm check:repo`, `pnpm lint`, `pnpm typecheck` and `pnpm build` did not start. The first published check snapshot showed queued CI, a successful GitGuardian check and neutral CodeRabbit. No full verification or merge claim.
+
+## December 12 checkpoint
+
+- At `a3da840c`, [source CI](https://github.com/coopersully/personal-os/actions/runs/48999407584) passed lint, repository contracts, type checking, builds, all six Node test shards, all desktop browser shards and four mobile shards. Two mobile shards and Node quality were outstanding. [CI required](https://github.com/coopersully/personal-os/actions/runs/48999408120/job/150712280587) failed after waiting 55 minutes for source CI. No review findings were posted.
+- `pnpm exec vitest run --maxWorkers=1 apps/web/src/app.test.tsx -t 'renders the empty Finance Spending'` failed in isolation at the 10-second DOM wait. Preloading the lazy Finance workspace before mounting the route kept its transform outside the query wait. The same command then passed (1 passed, 267 skipped, 11.1 seconds in the test). The real route, query assertion and 15-second test limit are unchanged.
+- A direct schema and parser probe confirmed a valid ritual control, only the invalid time zone path and unknown generic IMAP verdicts. `pnpm exec biome check apps/web/src/app.test.tsx` passed with the existing Today warning. `git diff --check` passed.
+- The earlier hosted results apply only to the previous revision. The updated head still needs complete source CI, a passing required check and independent review. No gate or tracking policy changed.

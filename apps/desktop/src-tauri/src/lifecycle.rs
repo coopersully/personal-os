@@ -229,9 +229,12 @@ pub async fn resume_deferred(app: &tauri::AppHandle) {
         }
     }
 }
-use crate::today_menu::{self, ForeignRow, MenuEntry, TRAY_ID};
+use crate::today_menu::{self, MenuEntry, TRAY_ID};
 fn menu_starts_interaction(id: &str) -> bool {
-    matches!(id, "open" | "settings" | "ritual" | "quick") || today_menu::route_for_id(id).is_some()
+    matches!(id, "open" | "settings" | "ritual" | "quick")
+        || today_menu::route_for_id(id).is_some()
+        || crate::menu_bar::menu_id_is_calendar(id)
+        || crate::menu_bar::menu_id_is_ritual(id)
 }
 type TrayMenu = tauri::menu::Menu<tauri::Wry>;
 type TrayItem = tauri::menu::MenuItem<tauri::Wry>;
@@ -310,6 +313,8 @@ fn tray_menu(
 #[derive(Default)]
 struct RenderedTray {
     sequence: today_menu::MenuSequence,
+    today: Value,
+    calendar: crate::menu_bar::Model,
     entries: Vec<MenuEntry>,
     title: Option<String>,
     tooltip: Option<String>,
@@ -319,30 +324,46 @@ struct RenderedTray {
 static RENDERED_TRAY: std::sync::Mutex<Option<RenderedTray>> = std::sync::Mutex::new(None);
 /// Renders the composed title and dropdown into the menu bar item. Older updates are dropped;
 /// unchanged entries leave the menu alone, and text-only changes update items in place.
-/// Calendar's title fragment and rows join here through the seam once that model exists; until
-/// then they are empty.
 pub fn update_today_menu(app: &tauri::AppHandle, value: &Value) {
-    let calendar_fragment: Option<String> = None;
-    let calendar_rows: Vec<ForeignRow> = Vec::new();
-    let model = &value["menu"];
-    // The lock spans the whole update so the sequence check and the render are one step.
     let mut guard = RENDERED_TRAY.lock().unwrap_or_else(|e| e.into_inner());
     let rendered = guard.get_or_insert_with(RenderedTray::default);
-    if !rendered.sequence.accept(value["sequence"].as_u64()) {
-        return;
+    if rendered.sequence.accept(value["sequence"].as_u64()) {
+        rendered.today = value["menu"].clone();
+        render_tray(app, rendered);
     }
+}
+
+/// The minute timer and the companion update different parts of the same menu.
+pub fn update_calendar_menu(
+    app: &tauri::AppHandle,
+    calendar: crate::menu_bar::Model,
+    signed_out: bool,
+) -> bool {
+    let mut guard = RENDERED_TRAY.lock().unwrap_or_else(|e| e.into_inner());
+    let rendered = guard.get_or_insert_with(RenderedTray::default);
+    rendered.calendar = calendar;
+    if signed_out {
+        rendered.today = Value::Null;
+    }
+    render_tray(app, rendered)
+}
+
+fn render_tray(app: &tauri::AppHandle, rendered: &mut RenderedTray) -> bool {
+    let model = &rendered.today;
     let Some(tray) = app.tray_by_id(TRAY_ID) else {
-        return;
+        return false;
     };
-    let entries = today_menu::compose_menu(model, &calendar_rows);
+    let (title, entries) = today_menu::compose_tray(model, &rendered.calendar);
     if rendered.menu.is_none() || !today_menu::same_structure(&rendered.entries, &entries) {
-        if let Ok((menu, items)) = tray_menu(app, &entries) {
-            if tray.set_menu(Some(menu.clone())).is_ok() {
-                rendered.menu = Some(menu);
-                rendered.items = items;
-                rendered.entries = entries;
-            }
+        let Ok((menu, items)) = tray_menu(app, &entries) else {
+            return false;
+        };
+        if tray.set_menu(Some(menu.clone())).is_err() {
+            return false;
         }
+        rendered.menu = Some(menu);
+        rendered.items = items;
+        rendered.entries = entries;
     } else if rendered.entries != entries {
         for ((item, old), new) in rendered.items.iter().zip(&rendered.entries).zip(&entries) {
             if let Some(item) = item {
@@ -353,7 +374,6 @@ pub fn update_today_menu(app: &tauri::AppHandle, value: &Value) {
         }
         rendered.entries = entries;
     }
-    let title = today_menu::compose_title(model, calendar_fragment.as_deref());
     if rendered.title.as_ref() != Some(&title) {
         let _ = tray.set_title((!title.is_empty()).then_some(title.as_str()));
         rendered.title = Some(title);
@@ -363,6 +383,7 @@ pub fn update_today_menu(app: &tauri::AppHandle, value: &Value) {
         let _ = tray.set_tooltip(Some(tooltip.as_str()));
         rendered.tooltip = Some(tooltip);
     }
+    true
 }
 pub fn setup(app: &tauri::AppHandle) -> Result<(), Box<dyn std::error::Error>> {
     #[cfg(target_os = "macos")]
@@ -399,7 +420,7 @@ pub fn setup(app: &tauri::AppHandle) -> Result<(), Box<dyn std::error::Error>> {
                         forward(&app, json!({"action":"open","path":DESKTOP_SETTINGS_ROUTE})).await;
                     });
                 }
-                "ritual" => {
+                "ritual" | "ritual-due" => {
                     tauri::async_runtime::spawn(async move {
                         if crate::ritual::ritual_open(app.clone()).await.is_err() {
                             show(&app);
@@ -411,6 +432,22 @@ pub fn setup(app: &tauri::AppHandle) -> Result<(), Box<dyn std::error::Error>> {
                 "quick" => {
                     tauri::async_runtime::spawn(async move {
                         let _ = crate::native::call(&app, json!({"op":"quick_access"})).await;
+                    });
+                }
+                "calendar:join" => {
+                    // The link belongs to the account its menu was built for; `action` refuses it
+                    // when another account is signed in now.
+                    if let Some((url, server, account)) = crate::menu_bar::join_target() {
+                        tauri::async_runtime::spawn(async move {
+                            let value = crate::menu_bar::join_action(&url, &server, Some(&account));
+                            action(app, value).await;
+                        });
+                    }
+                }
+                id if crate::menu_bar::menu_id_is_calendar(id) => {
+                    show(&app);
+                    tauri::async_runtime::spawn(async move {
+                        forward(&app, json!({"action":"open","path":"/calendar"})).await;
                     });
                 }
                 _ => {}

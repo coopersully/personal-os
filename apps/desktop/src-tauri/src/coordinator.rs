@@ -154,6 +154,85 @@ fn declined_by_calendar_account(event: &Value, emails: &HashMap<String, String>)
                     .is_some_and(|value| value.trim().eq_ignore_ascii_case(email))
         })
 }
+/// The calendar today answer (`GET /v1/calendars/today?privacy=redacted`), reduced to what the
+/// Calendar now widget shows. The API owns next, free time and the day checks; this only picks
+/// fields, so private events stay "Busy" and nothing is recomputed on the desktop.
+pub fn calendar_now(response: &Value) -> Option<Value> {
+    let today = response.get("today")?;
+    let text = |value: &Value| value.as_str().map(|s| json!(s));
+    let occurrence = |item: &Value| -> Option<Value> {
+        let event = &item["event"];
+        let starts = item["startsAt"].as_str()?;
+        Some(json!({
+            "id": format!("{}|{}", event["id"].as_str()?, starts),
+            "title": event["title"].as_str()?.chars().take(240).collect::<String>(),
+            "startsAt": starts,
+            "endsAt": text(&item["endsAt"])?,
+            "countsAsNext": item["countsAsNext"].as_bool().unwrap_or(true),
+        }))
+    };
+    let occurrences = |key: &str| -> Option<Vec<Value>> {
+        today[key]
+            .as_array()?
+            .iter()
+            .take(50)
+            .map(occurrence)
+            .collect()
+    };
+    let next = match &today["next"] {
+        Value::Null => Value::Null,
+        next => {
+            let mut value = occurrence(&next["occurrence"])?;
+            value["joinUrl"] = next["joinUrl"]
+                .as_str()
+                .map_or(Value::Null, |url| json!(url));
+            value
+        }
+    };
+    let free_blocks = today["freeTime"]["blocks"]
+        .as_array()?
+        .iter()
+        .take(50)
+        .map(|block| {
+            Some(json!({
+                "startsAt": text(&block["startsAt"])?,
+                "endsAt": text(&block["endsAt"])?,
+                "minutes": block["minutes"].as_i64()?,
+            }))
+        })
+        .collect::<Option<Vec<_>>>()?;
+    let meals = today["checks"]["meals"]
+        .as_array()?
+        .iter()
+        .map(|meal| {
+            Some(json!({
+                "meal": text(&meal["meal"])?,
+                "endsAt": text(&meal["window"]["endsAt"])?,
+                "hasRoom": meal["hasRoom"].as_bool()?,
+            }))
+        })
+        .collect::<Option<Vec<_>>>()?;
+    let overload = match &today["checks"]["overload"] {
+        Value::Null => Value::Null,
+        span => json!({
+            "startsAt": text(&span["startsAt"])?,
+            "endsAt": text(&span["endsAt"])?,
+            "minutes": span["minutes"].as_i64()?,
+        }),
+    };
+    Some(json!({
+        "generatedAt": text(&today["generatedAt"])?,
+        "timeZone": text(&today["timeZone"])?,
+        "date": text(&today["date"])?,
+        "next": next,
+        "happeningNow": occurrences("happeningNow")?,
+        "later": occurrences("later")?,
+        "freeBlocks": free_blocks,
+        "meals": meals,
+        "overload": overload,
+        "nothingLeft": today["nothingLeft"].as_bool()?,
+    }))
+}
 pub fn snapshot(
     brief: &Value,
     account_id: &str,
@@ -161,6 +240,7 @@ pub fn snapshot(
     finance: Option<String>,
     upcoming: &[Value],
     calendar_emails: &HashMap<String, String>,
+    calendar_today: Option<Value>,
 ) -> Value {
     let mut reminders = Vec::<Value>::new();
     for key in ["today", "overdue"] {
@@ -218,7 +298,7 @@ pub fn snapshot(
             "status",
         ],
     );
-    json!({"schemaVersion":1,"serverUrl":server,"accountId":account_id,"generatedAt":brief["generatedAt"],"timeZone":brief["timeZone"],"tasks":tasks,"reminders":reminders,"events":events,"financeSummary":finance,"stale":false})
+    json!({"schemaVersion":1,"serverUrl":server,"accountId":account_id,"generatedAt":brief["generatedAt"],"timeZone":brief["timeZone"],"tasks":tasks,"reminders":reminders,"events":events,"financeSummary":finance,"calendarToday":calendar_today,"stale":false})
 }
 pub async fn run(app: tauri::AppHandle) {
     let mut last: Option<Value> = None;
@@ -283,6 +363,21 @@ pub async fn run(app: tauri::AppHandle) {
                 Err(_) => None,
             };
             let glance = choose_glance(fresh, last_glance.as_ref(), account);
+            // A failed or malformed read leaves the widget without a calendar answer, which it
+            // shows as unavailable rather than as an empty day.
+            let calendar_today = if settings.widget_workspaces.iter().any(|w| w == "calendar") {
+                get(
+                    &app,
+                    &settings.server_url,
+                    "/v1/calendars/today?privacy=redacted",
+                )
+                .await
+                .ok()
+                .as_ref()
+                .and_then(calendar_now)
+            } else {
+                None
+            };
             let mut value = snapshot(
                 brief,
                 account,
@@ -290,6 +385,7 @@ pub async fn run(app: tauri::AppHandle) {
                 finance,
                 &upcoming,
                 &calendar_emails,
+                calendar_today,
             );
             if let Some((ref glance, reused)) = glance {
                 value["todayGlance"] = glance.clone();
@@ -302,8 +398,15 @@ pub async fn run(app: tauri::AppHandle) {
                 return Err("Account changed".into());
             }
             crate::native::call(&app, json!({"op":"snapshot","snapshot":value})).await?;
+            crate::menu_bar::save(
+                &settings.server_url,
+                account,
+                value.get("calendarToday").filter(|v| !v.is_null()),
+                false,
+            );
             last = Some(value);
             drop(publication);
+            crate::menu_bar::refresh(&app).await;
             if settings.notifications.enabled && settings.notifications.mail {
                 let result = poll_mail(&app, &settings.server_url, account, generation).await;
                 let _transition = state.settings.lock().await;
@@ -338,8 +441,15 @@ pub async fn run(app: tauri::AppHandle) {
                     value["stale"] = json!(true);
                     let _ =
                         crate::native::call(&app, json!({"op":"snapshot","snapshot":value})).await;
+                    crate::menu_bar::save(
+                        &publication.server_url,
+                        value["accountId"].as_str().unwrap_or(""),
+                        value.get("calendarToday").filter(|v| !v.is_null()),
+                        true,
+                    );
                 } else {
                     last = None;
+                    crate::menu_bar::save("", "", None, false);
                 }
             }
             delay = (delay * 2).clamp(15, 300);
@@ -416,6 +526,7 @@ mod tests {
             None,
             &[],
             &HashMap::new(),
+            None,
         );
         assert_eq!(value["reminders"].as_array().unwrap().len(), 2);
         assert_eq!(value["events"].as_array().unwrap().len(), 1);
@@ -454,6 +565,7 @@ mod tests {
             None,
             &upcoming,
             &HashMap::new(),
+            None,
         );
         let reminders = value["reminders"].as_array().unwrap();
         assert_eq!(reminders.len(), 3);
@@ -489,6 +601,55 @@ mod tests {
         assert!(invalid_time.is_err());
     }
     #[test]
+    fn calendar_now_keeps_the_apis_answer_and_drops_everything_else() {
+        let occurrence = |id: &str, title: &str, starts: &str, ends: &str| json!({"event":{"id":id,"title":title,"attendees":[{"email":"a@example.com"}],"description":"secret"},"startsAt":starts,"endsAt":ends,"repeating":false});
+        let response = json!({"today":{
+            "generatedAt":"2026-12-07T15:00:00Z","timeZone":"America/New_York","date":"2026-12-07",
+            "next":{"occurrence":occurrence("standup","Busy","2026-12-07T15:30:00Z","2026-12-07T16:00:00Z"),"startsInMinutes":30,"joinUrl":"https://meet.example.com/x"},
+            "happeningNow":[occurrence("focus","Focus","2026-12-07T14:30:00Z","2026-12-07T15:15:00Z")],
+            "later":[occurrence("review","Review","2026-12-07T19:00:00Z","2026-12-07T20:00:00Z")],
+            "allDay":[],"nothingLeft":false,
+            "ahead":{"from":"2026-12-08","through":"2026-12-12","items":[],"tasksIncluded":true},
+            "freeTime":{"window":{"startsAt":"2026-12-07T15:00:00Z","endsAt":"2026-12-07T22:00:00Z"},"blocks":[{"startsAt":"2026-12-07T16:00:00Z","endsAt":"2026-12-07T19:00:00Z","minutes":180}],"totalMinutes":180,"minimumBlockMinutes":15,"countedCalendarIds":[],"othersCalendars":[],"unexpandedRepeatingEvents":0},
+            "checks":{"meals":[{"meal":"lunch","window":{"startsAt":"2026-12-07T16:30:00Z","endsAt":"2026-12-07T19:00:00Z"},"hasRoom":false}],"overload":null,"mustDos":{"included":true,"tasks":[],"estimatedMinutes":0,"unestimated":0,"freeMinutes":180}}
+        }});
+        let value = calendar_now(&response).unwrap();
+        assert_eq!(value["next"]["title"], "Busy");
+        assert_eq!(value["next"]["joinUrl"], "https://meet.example.com/x");
+        assert_eq!(value["next"]["id"], "standup|2026-12-07T15:30:00Z");
+        assert_eq!(value["happeningNow"][0]["title"], "Focus");
+        assert_eq!(value["later"][0]["endsAt"], "2026-12-07T20:00:00Z");
+        assert_eq!(value["later"][0]["countsAsNext"], true);
+        assert_eq!(value["freeBlocks"][0]["minutes"], 180);
+        assert_eq!(
+            value["meals"][0],
+            json!({"meal":"lunch","endsAt":"2026-12-07T19:00:00Z","hasRoom":false})
+        );
+        assert!(value["overload"].is_null());
+        let text = value.to_string();
+        assert!(!text.contains("secret") && !text.contains("a@example.com"));
+        let mut quiet = response.clone();
+        quiet["today"]["next"] = Value::Null;
+        quiet["today"]["happeningNow"] = json!([]);
+        quiet["today"]["later"] = json!([]);
+        quiet["today"]["nothingLeft"] = json!(true);
+        let quiet = calendar_now(&quiet).unwrap();
+        assert!(quiet["next"].is_null());
+        assert_eq!(quiet["nothingLeft"], true);
+        assert!(calendar_now(&json!({"today":{"timeZone":"UTC"}})).is_none());
+        assert!(calendar_now(&json!({})).is_none());
+        let published = snapshot(
+            &json!({"timeZone":"UTC","generatedAt":"2026-12-07T15:00:00Z"}),
+            "user",
+            "https://api.test",
+            None,
+            &[],
+            &HashMap::new(),
+            Some(value),
+        );
+        assert_eq!(published["calendarToday"]["date"], "2026-12-07");
+    }
+    #[test]
     fn declines_require_the_events_calendar_account_identity() {
         let emails = calendar_account_emails(
             &json!({"calendars":[{"id":"work","accountId":"work-account"},{"id":"personal","accountId":"personal-account"},{"id":"unknown","accountId":"missing"}]}),
@@ -511,6 +672,7 @@ mod tests {
             None,
             &[],
             &emails,
+            None,
         );
         let events = value["events"].as_array().unwrap();
         assert_eq!(events.len(), 2);

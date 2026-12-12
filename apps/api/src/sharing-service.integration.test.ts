@@ -1,0 +1,419 @@
+import { resolve } from "node:path";
+import {
+  createDatabaseClient,
+  type DatabaseClient,
+  friendships,
+  migrateDatabase,
+  projectInvites,
+  projectMembers,
+  reminders,
+  taskLists,
+  taskProjects,
+  users,
+} from "@personal-os/database";
+import {
+  type AccessScope,
+  createTaskInputSchema,
+  taskListQuerySchema,
+  taskWorkspaceQuerySchema,
+} from "@personal-os/domain";
+import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
+import { and, eq } from "drizzle-orm";
+import { createSharingService } from "./sharing-service.js";
+import { createTaskService } from "./task-service.js";
+import { createTaskWorkspaceService } from "./task-workspace-service.js";
+import type { Principal } from "./types.js";
+
+const instant = new Date("2026-12-10T15:00:00.000Z");
+const dueToday = "2026-12-10T20:00:00.000Z";
+
+describe.sequential("friends and shared Projects", () => {
+  let container: StartedPostgreSqlContainer;
+  let database: DatabaseClient;
+  let sharing: ReturnType<typeof createSharingService>;
+  let tasks: ReturnType<typeof createTaskService>;
+  let workspace: ReturnType<typeof createTaskWorkspaceService>;
+  let clock = instant;
+  const ids: Record<"avery" | "sam" | "priya" | "stranger", string> = {
+    avery: "",
+    priya: "",
+    sam: "",
+    stranger: "",
+  };
+  let projectId = "";
+  let listId = "";
+
+  const principal = (
+    userId: string,
+    actorType: Principal["actorType"] = "user",
+  ): { principal: Principal; requestId: string } => ({
+    principal: {
+      actorId: actorType === "user" ? userId : `agent-${userId}`,
+      actorType,
+      scopes: new Set<AccessScope>(["tasks:read", "tasks:write"]),
+      userId,
+    },
+    requestId: "request",
+  });
+  const as = (who: keyof typeof ids, actorType: Principal["actorType"] = "user") =>
+    principal(ids[who], actorType);
+
+  beforeAll(async () => {
+    container = await new PostgreSqlContainer("postgres:17.5-alpine").start();
+    database = createDatabaseClient(container.getConnectionUri());
+    await migrateDatabase(database.db, resolve(process.cwd(), "packages/database/migrations"));
+    const created = await database.db
+      .insert(users)
+      .values(
+        (["avery", "sam", "priya", "stranger"] as const).map((name) => ({
+          displayName: name[0]?.toUpperCase() + name.slice(1),
+          email: `${name}@example.com`,
+          passwordHash: "unused",
+          planningTimezone: "America/New_York",
+        })),
+      )
+      .returning();
+    for (const user of created) {
+      ids[user.email.split("@")[0] as keyof typeof ids] = user.id;
+    }
+    const [list] = await database.db
+      .insert(taskLists)
+      .values({ name: "Home", normalizedName: "home", userId: ids.avery })
+      .returning();
+    if (!list) throw new Error("Fixture list was not created");
+    listId = list.id;
+    for (const name of ["sam", "priya", "stranger"] as const) {
+      await database.db
+        .insert(taskLists)
+        .values({ kind: "inbox", name: "Inbox", normalizedName: "inbox", userId: ids[name] })
+        .onConflictDoNothing();
+    }
+    await database.db
+      .insert(taskLists)
+      .values({ kind: "inbox", name: "Inbox", normalizedName: "inbox", userId: ids.avery })
+      .onConflictDoNothing();
+    const [project] = await database.db
+      .insert(taskProjects)
+      .values({
+        listId,
+        name: "Move to the new apartment",
+        normalizedName: "move to the new apartment",
+        userId: ids.avery,
+      })
+      .returning();
+    if (!project) throw new Error("Fixture project was not created");
+    projectId = project.id;
+    const now = () => clock;
+    sharing = createSharingService({ db: database.db, now });
+    tasks = createTaskService({ db: database.db, movePreviewSecret: "secret", now });
+    workspace = createTaskWorkspaceService({ cursorSecret: "secret", db: database.db, now });
+  }, 120_000);
+
+  afterAll(async () => {
+    await database?.close();
+    await container?.stop();
+  });
+
+  const createTask = (who: keyof typeof ids, input: Record<string, unknown>) =>
+    tasks.create(createTaskInputSchema.parse(input), as(who));
+  const listTasks = (who: keyof typeof ids, query: Record<string, unknown>) =>
+    tasks.list(ids[who], taskListQuerySchema.parse(query));
+  const listWorkspace = (who: keyof typeof ids, query: Record<string, unknown>) =>
+    workspace.list(ids[who], taskWorkspaceQuerySchema.parse(query));
+  const join = async (who: keyof typeof ids) => {
+    const link = await sharing.createInviteLink(projectId, as("avery"));
+    return sharing.acceptInvite({ token: link.token }, as(who));
+  };
+
+  it("keeps an unshared Project private", async () => {
+    const task = await createTask("avery", {
+      projectId,
+      title: "Book the movers",
+      dueAt: dueToday,
+    });
+    expect(task.createdByUserId).toBe(ids.avery);
+    await expect(tasks.get(task.id, ids.sam)).rejects.toMatchObject({ code: "not_found" });
+    expect((await listTasks("sam", { projectId })).items).toEqual([]);
+    expect(await sharing.listSharedProjects(ids.avery)).toEqual([]);
+    await expect(sharing.getSharedProject(projectId, ids.sam)).rejects.toMatchObject({
+      code: "not_found",
+    });
+  });
+
+  it("joins through a link, makes friends, and opens the Project to the member", async () => {
+    const link = await sharing.createInviteLink(projectId, as("avery"));
+    expect(link.token.length).toBeGreaterThan(20);
+    const [stored] = await database.db
+      .select()
+      .from(projectInvites)
+      .where(eq(projectInvites.id, link.id));
+    expect(stored?.tokenHash).not.toBe(link.token);
+    const preview = await sharing.previewInvite(link.token, ids.sam);
+    expect(preview).toMatchObject({
+      invitedBy: { displayName: "Avery", userId: ids.avery },
+      openTaskCount: 1,
+      projectName: "Move to the new apartment",
+    });
+    await expect(sharing.previewInvite(link.token, ids.avery)).rejects.toMatchObject({
+      code: "conflict",
+    });
+    const project = await sharing.acceptInvite({ token: link.token }, as("sam"));
+    expect(project.access).toBe("member");
+    expect(project.members.map((member) => [member.displayName, member.role])).toEqual([
+      ["Avery", "owner"],
+      ["Sam", "member"],
+    ]);
+    await expect(sharing.acceptInvite({ token: link.token }, as("priya"))).rejects.toMatchObject({
+      code: "not_found",
+    });
+    const friends = await sharing.listFriends(ids.sam);
+    expect(friends.friends).toEqual([
+      expect.objectContaining({
+        displayName: "Avery",
+        sharedProjects: [{ id: projectId, name: "Move to the new apartment" }],
+      }),
+    ]);
+    expect((await sharing.listSharedProjects(ids.avery))[0]?.access).toBe("owner");
+    expect((await sharing.listSharedProjects(ids.sam))[0]?.access).toBe("member");
+    const visible = await listTasks("sam", { projectId });
+    expect(visible.items.map((task) => task.title)).toEqual(["Book the movers"]);
+    const projectWorkspace = await listWorkspace("sam", { projectId });
+    expect(projectWorkspace.items.map((item) => item.record.title)).toEqual(["Book the movers"]);
+    expect((await listTasks("stranger", { projectId })).items).toEqual([]);
+  });
+
+  it("lets members add, complete and reopen Tasks that stay in the owner's account", async () => {
+    const added = await createTask("sam", { projectId, title: "Pack the kitchen" });
+    const [row] = await database.db.select().from(reminders).where(eq(reminders.id, added.id));
+    expect(row).toMatchObject({ createdByUserId: ids.sam, userId: ids.avery, taskListId: listId });
+    await expect(
+      createTask("sam", {
+        listId: (await sharing.getSharedProject(projectId, ids.sam)).listId,
+        projectId,
+        title: "Same list",
+      }),
+    ).resolves.toMatchObject({ projectId });
+    const completed = await tasks.complete(added.id, {}, as("sam"));
+    expect(completed.completedByUserId).toBe(ids.sam);
+    const reopened = await tasks.reopen(added.id, {}, as("avery"));
+    expect(reopened.completedByUserId).toBeNull();
+    await expect(tasks.complete(added.id, {}, as("stranger"))).rejects.toMatchObject({
+      code: "not_found",
+    });
+    await expect(createTask("stranger", { projectId, title: "Not mine" })).rejects.toMatchObject({
+      code: "not_found",
+    });
+  });
+
+  it("keeps a shared Task in its Project", async () => {
+    const memberTask = await createTask("sam", { projectId, title: "Measure the living room" });
+    const [inbox] = await database.db
+      .select()
+      .from(taskLists)
+      .where(and(eq(taskLists.userId, ids.avery), eq(taskLists.kind, "inbox")));
+    if (!inbox) throw new Error("Inbox missing");
+    await expect(
+      tasks.previewMove(memberTask.id, { destinationListId: inbox.id }, as("sam")),
+    ).rejects.toMatchObject({ code: "forbidden" });
+    await expect(
+      tasks.previewMove(memberTask.id, { destinationListId: inbox.id }, as("avery")),
+    ).rejects.toMatchObject({ code: "forbidden" });
+    const ownerTask = await createTask("avery", { projectId, title: "Owner's own" });
+    await expect(
+      tasks.previewMove(ownerTask.id, { destinationListId: inbox.id }, as("avery")),
+    ).resolves.toMatchObject({ taskId: ownerTask.id });
+  });
+
+  it("hands Tasks to one member and shows them only in that person's day", async () => {
+    const [movers] = (await listTasks("avery", { projectId, query: "Book the movers" })).items;
+    if (!movers) throw new Error("Task missing");
+    await expect(
+      sharing.assignTask(movers.id, { assigneeUserId: ids.stranger }, as("avery")),
+    ).rejects.toMatchObject({ code: "invalid_request" });
+    await expect(
+      tasks.update(movers.id, { scheduledAt: dueToday }, as("sam")),
+    ).rejects.toMatchObject({ code: "forbidden" });
+    const assigned = await sharing.assignTask(
+      movers.id,
+      { assigneeUserId: ids.sam, expectedRevision: movers.revision },
+      as("avery"),
+    );
+    expect(assigned.assigneeUserId).toBe(ids.sam);
+    await expect(
+      sharing.assignTask(movers.id, { assigneeUserId: ids.sam, expectedRevision: 1 }, as("avery")),
+    ).rejects.toMatchObject({ code: "conflict" });
+    await expect(
+      sharing.assignTask(movers.id, { assigneeUserId: null }, as("stranger")),
+    ).rejects.toMatchObject({ code: "not_found" });
+    const planned = await tasks.update(movers.id, { scheduledAt: dueToday }, as("sam"));
+    expect(planned.scheduledAt).toBe(dueToday);
+    await expect(tasks.update(movers.id, { scheduledAt: null }, as("avery"))).rejects.toMatchObject(
+      { code: "forbidden" },
+    );
+
+    const samToday = await listTasks("sam", { view: "today" });
+    expect(samToday.items.map((task) => task.title)).toEqual(["Book the movers"]);
+    const averyToday = await listTasks("avery", { view: "today" });
+    expect(averyToday.items.map((task) => task.title)).not.toContain("Book the movers");
+    const samWorkspace = await listWorkspace("sam", { view: "today" });
+    expect(samWorkspace.items.map((item) => item.record.title)).toEqual(["Book the movers"]);
+    const averyWorkspace = await listWorkspace("avery", { view: "all" });
+    expect(averyWorkspace.items.map((item) => item.record.title)).not.toContain("Book the movers");
+    const averyProject = await listWorkspace("avery", { projectId });
+    expect(averyProject.items.map((item) => item.record.title)).toContain("Book the movers");
+    expect((await sharing.getSharedProject(projectId, ids.sam)).assignedToMeCount).toBe(1);
+
+    const reassigned = await sharing.assignTask(
+      movers.id,
+      { assigneeUserId: ids.avery },
+      as("sam"),
+    );
+    expect(reassigned).toMatchObject({ assigneeUserId: ids.avery, scheduledAt: null });
+    expect(
+      (await sharing.assignTask(movers.id, { assigneeUserId: ids.avery }, as("sam"))).revision,
+    ).toBe(reassigned.revision);
+    await sharing.assignTask(movers.id, { assigneeUserId: ids.sam }, as("avery"));
+  });
+
+  it("refuses social actions to agents but lets them assign", async () => {
+    await expect(sharing.createInviteLink(projectId, as("avery", "agent"))).rejects.toMatchObject({
+      code: "forbidden",
+    });
+    await expect(sharing.leave(projectId, as("sam", "agent"))).rejects.toMatchObject({
+      code: "forbidden",
+    });
+    await expect(sharing.block(ids.avery, as("sam", "agent"))).rejects.toMatchObject({
+      code: "forbidden",
+    });
+    const [task] = (await listTasks("avery", { projectId, query: "Owner's own" })).items;
+    if (!task) throw new Error("Task missing");
+    await expect(
+      sharing.assignTask(task.id, { assigneeUserId: ids.sam }, as("avery", "agent")),
+    ).resolves.toMatchObject({ assigneeUserId: ids.sam });
+  });
+
+  it("invites a friend directly, and the friend can decline or accept", async () => {
+    await expect(sharing.inviteFriend(projectId, ids.priya, as("avery"))).rejects.toMatchObject({
+      code: "not_found",
+    });
+    await database.db.insert(friendships).values({
+      state: "active",
+      userHighId: ids.avery > ids.priya ? ids.avery : ids.priya,
+      userLowId: ids.avery > ids.priya ? ids.priya : ids.avery,
+    });
+    await expect(sharing.inviteFriend(projectId, ids.sam, as("avery"))).rejects.toMatchObject({
+      code: "conflict",
+    });
+    const first = await sharing.inviteFriend(projectId, ids.priya, as("avery"));
+    expect((await sharing.listPendingInvites(ids.priya)).map((invite) => invite.id)).toEqual([
+      first.id,
+    ]);
+    expect(await sharing.listPendingInvites(ids.sam)).toEqual([]);
+    await expect(sharing.declineInvite(first.id, as("sam"))).rejects.toMatchObject({
+      code: "not_found",
+    });
+    await sharing.declineInvite(first.id, as("priya"));
+    expect(await sharing.listPendingInvites(ids.priya)).toEqual([]);
+    await expect(sharing.acceptInvite({ inviteId: first.id }, as("priya"))).rejects.toMatchObject({
+      code: "not_found",
+    });
+    const second = await sharing.inviteFriend(projectId, ids.priya, as("avery"));
+    await expect(sharing.acceptInvite({ inviteId: second.id }, as("sam"))).rejects.toMatchObject({
+      code: "not_found",
+    });
+    const joined = await sharing.acceptInvite({ inviteId: second.id }, as("priya"));
+    expect(joined.members.map((member) => member.displayName)).toEqual(["Avery", "Sam", "Priya"]);
+  });
+
+  it("expires links after seven days", async () => {
+    const link = await sharing.createInviteLink(projectId, as("avery"));
+    clock = new Date(instant.getTime() + 8 * 24 * 60 * 60 * 1000);
+    await expect(sharing.previewInvite(link.token, ids.stranger)).rejects.toMatchObject({
+      code: "not_found",
+    });
+    clock = instant;
+  });
+
+  it("caps a shared Project at eight people", async () => {
+    const extra = await database.db
+      .insert(users)
+      .values(
+        Array.from({ length: 5 }, (_, index) => ({
+          displayName: `Extra ${index}`,
+          email: `extra-${index}@example.com`,
+          passwordHash: "unused",
+        })),
+      )
+      .returning();
+    for (const user of extra) {
+      const link = await sharing.createInviteLink(projectId, as("avery"));
+      await sharing.acceptInvite({ token: link.token }, principal(user.id));
+    }
+    await expect(sharing.createInviteLink(projectId, as("avery"))).rejects.toMatchObject({
+      code: "conflict",
+    });
+    for (const user of extra) {
+      await sharing.removeMember(projectId, user.id, as("avery"));
+    }
+    await expect(sharing.removeMember(projectId, ids.stranger, as("avery"))).rejects.toMatchObject({
+      code: "not_found",
+    });
+    await expect(sharing.removeMember(projectId, ids.sam, as("sam"))).rejects.toMatchObject({
+      code: "not_found",
+    });
+  });
+
+  it("clears a member's assignments and plans when they leave", async () => {
+    await expect(sharing.leave(projectId, as("avery"))).rejects.toMatchObject({ code: "conflict" });
+    await sharing.leave(projectId, as("sam"));
+    const held = await database.db
+      .select()
+      .from(reminders)
+      .where(eq(reminders.assigneeUserId, ids.sam));
+    expect(held).toEqual([]);
+    expect((await listTasks("sam", { projectId })).items).toEqual([]);
+    expect((await listTasks("sam", { view: "today" })).items).toEqual([]);
+    const [membership] = await database.db
+      .select()
+      .from(projectMembers)
+      .where(eq(projectMembers.memberUserId, ids.sam));
+    expect(membership).toMatchObject({ state: "left" });
+    expect((await sharing.listFriends(ids.sam)).friends[0]?.sharedProjects).toEqual([]);
+    await join("sam");
+  });
+
+  it("blocks: removes the person from shared Projects and stops their invites", async () => {
+    await sharing.block(ids.avery, as("sam"));
+    expect((await listTasks("sam", { projectId })).items).toEqual([]);
+    const link = await sharing.createInviteLink(projectId, as("avery"));
+    await expect(sharing.previewInvite(link.token, ids.sam)).rejects.toMatchObject({
+      code: "not_found",
+    });
+    await expect(sharing.inviteFriend(projectId, ids.sam, as("avery"))).rejects.toMatchObject({
+      code: "not_found",
+    });
+    expect((await sharing.listFriends(ids.sam)).blocked).toEqual([
+      { displayName: "Avery", userId: ids.avery },
+    ]);
+    await expect(sharing.unblock(ids.avery, as("priya"))).rejects.toMatchObject({
+      code: "not_found",
+    });
+    await sharing.unblock(ids.avery, as("sam"));
+    expect((await sharing.listFriends(ids.sam)).friends).toEqual([]);
+    await expect(sharing.block(ids.sam, as("sam"))).rejects.toMatchObject({
+      code: "invalid_request",
+    });
+  });
+
+  it("removes a friend without touching shared Projects", async () => {
+    expect(
+      (await sharing.listFriends(ids.priya)).friends.map((friend) => friend.displayName),
+    ).toEqual(["Avery"]);
+    await sharing.removeFriend(ids.avery, as("priya"));
+    expect((await sharing.listFriends(ids.priya)).friends).toEqual([]);
+    expect((await sharing.getSharedProject(projectId, ids.priya)).access).toBe("member");
+    await expect(sharing.removeFriend(ids.avery, as("priya"))).rejects.toMatchObject({
+      code: "not_found",
+    });
+  });
+});

@@ -173,7 +173,15 @@ export function createWorkspaceSettingsService(db: Database, now: () => Date = (
         // Narrowing on the discriminator keeps each persisted shape domain-owned.
         switch (resolved.workspace) {
           case "calendar": {
-            const values = { ...common, ...resolved.preferences };
+            const values = {
+              ...common,
+              ...resolved.preferences,
+              // Stays unset until the person chooses, so the product default keeps applying.
+              showTasksAndReminders:
+                workspaceSettingsUpdateSchemas.calendar.parse(value).preferences
+                  .showTasksAndReminders ??
+                (row && "showTasksAndReminders" in row ? row.showTasksAndReminders : null),
+            };
             await tx
               .insert(calendarWorkspaceSettings)
               .values(values)

@@ -132,6 +132,47 @@ pub fn compose_title(model: &Value, calendar_fragment: Option<&str>) -> String {
         .join(TITLE_JOIN)
 }
 
+/// Keep the due ritual first without letting it suppress Today's fallback event.
+pub fn compose_tray(today: &Value, calendar: &crate::menu_bar::Model) -> (String, Vec<MenuEntry>) {
+    use crate::menu_bar::{label, Row};
+    let mut ritual = None;
+    let mut rows = Vec::new();
+    for (index, row) in calendar.rows.iter().enumerate() {
+        let id = match row {
+            Row::Ritual(title) => {
+                ritual = Some(title);
+                continue;
+            }
+            Row::Join(_) => "calendar:join".to_string(),
+            Row::Outdated => format!("calendar:outdated-{index}"),
+            _ => format!("calendar:event-{index}"),
+        };
+        rows.push(ForeignRow {
+            id,
+            text: label(row, &chrono::Local),
+            enabled: !matches!(row, Row::Outdated),
+        });
+    }
+    let mut entries = compose_menu(today, &rows);
+    let fragment = calendar.title.as_deref();
+    if let Some(text) = ritual {
+        entries.insert(
+            0,
+            MenuEntry::Foreign(ForeignRow {
+                id: "ritual-due".into(),
+                text: text.clone(),
+                enabled: true,
+            }),
+        );
+        let title = compose_title(
+            today,
+            fragment.map(|f| f.trim_start_matches('•').trim_start()),
+        );
+        return (format!("• {title}").trim_end().to_string(), entries);
+    }
+    (compose_title(today, fragment), entries)
+}
+
 /// The id for a Today link row; the index keeps ids unique when two rows open the same route.
 pub fn link_id(index: usize, path: &str) -> String {
     format!("{LINK_PREFIX}{index}:{path}")

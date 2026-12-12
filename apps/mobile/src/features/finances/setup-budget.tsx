@@ -16,8 +16,8 @@ import { spacing, useTheme } from "../../theme";
 import { useFinanceRead } from "./data";
 import { formatMoney } from "./presentation";
 import {
-  financeSetupAccent,
-  financeSetupPrimary,
+  financeSetupInk,
+  financeSetupTint,
   Hint,
   Lead,
   Line,
@@ -578,8 +578,8 @@ export function ClaudeBudgetStep({
       <Text
         style={{
           alignSelf: "flex-start",
-          color: financeSetupPrimary,
-          backgroundColor: `${financeSetupAccent}66`,
+          color: financeSetupInk(t),
+          backgroundColor: financeSetupTint(t),
           borderRadius: 999,
           paddingHorizontal: 10,
           paddingVertical: 3,
@@ -650,7 +650,7 @@ export function TrackStep({
       <Icon
         name={ok ? "check" : "attention"}
         size={20}
-        color={ok ? financeSetupPrimary : t.secondary}
+        color={ok ? financeSetupInk(t) : t.secondary}
       />
       <View style={{ flex: 1 }}>
         <Text style={{ color: t.ink, fontSize: 16, fontWeight: "600" }}>{title}</Text>
@@ -699,7 +699,7 @@ export function DoesStep({ common, next }: { common: Common; next: () => void })
   const t = useTheme();
   const item = (icon: "check" | "categoryCircleHelp" | "cancel", text: string) => (
     <View key={text} style={{ flexDirection: "row", gap: spacing.md, alignItems: "flex-start" }}>
-      <Icon name={icon} size={20} color={financeSetupPrimary} />
+      <Icon name={icon} size={20} color={financeSetupInk(t)} />
       <Text style={{ flex: 1, color: t.ink, fontSize: 16, lineHeight: 22 }}>{text}</Text>
     </View>
   );

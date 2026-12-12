@@ -27,8 +27,9 @@ import {
   Chip,
   Chips,
   card,
-  financeSetupAccent,
+  financeSetupInk,
   financeSetupPrimary,
+  financeSetupTint,
   Hint,
   Lead,
   Page,
@@ -112,10 +113,10 @@ function TrustLine({
         gap: spacing.md,
         padding: spacing.md,
         borderRadius: 16,
-        backgroundColor: `${financeSetupAccent}55`,
+        backgroundColor: financeSetupTint(t),
       }}
     >
-      <Icon name={icon} size={20} color={financeSetupPrimary} />
+      <Icon name={icon} size={20} color={financeSetupInk(t)} />
       <Text style={{ flex: 1, color: t.ink, fontSize: 15, lineHeight: 21 }}>
         <Text style={{ fontWeight: "700" }}>{title} </Text>
         {detail}
@@ -184,7 +185,7 @@ export function AccountsFoundStep({
           onPress={() => void link.start()}
           style={{ minHeight: 44, justifyContent: "center", alignSelf: "flex-start" }}
         >
-          <Text style={{ color: financeSetupPrimary, fontSize: 15, fontWeight: "600" }}>
+          <Text style={{ color: financeSetupInk(t), fontSize: 15, fontWeight: "600" }}>
             Missing one? Add another bank
           </Text>
         </Pressable>
@@ -538,7 +539,7 @@ export function AccountStep({
           onPress={() => router.push({ pathname: "/finance-account", params: { id: account.id } })}
           style={{ minHeight: 44, justifyContent: "center", alignSelf: "flex-start" }}
         >
-          <Text style={{ color: financeSetupPrimary, fontSize: 15, fontWeight: "600" }}>
+          <Text style={{ color: financeSetupInk(t), fontSize: 15, fontWeight: "600" }}>
             Shared with someone?
           </Text>
         </Pressable>

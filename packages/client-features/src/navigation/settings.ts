@@ -25,6 +25,7 @@ export const settingsSections = [
   "security",
   "activity",
   "goals",
+  "memory",
   "rituals",
   "calendar",
   "tasks",

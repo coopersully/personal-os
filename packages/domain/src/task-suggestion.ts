@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { idSchema, isoDateTimeSchema } from "./common.js";
-import type { managedMailLevelSchema } from "./mail-managed.js";
+import type { managedMailInterruptSchema } from "./mail-managed.js";
 
 const reason = z.string().trim().min(1).max(400);
 
@@ -63,10 +63,10 @@ export type TaskSuggestion =
  * interrupt" level, which caps how many Tasks cards may wait at once.
  */
 export const taskSuggestionLimit = {
-  quiet: 1,
-  balanced: 3,
-  proactive: 6,
-} as const satisfies Record<z.infer<typeof managedMailLevelSchema>, number>;
+  daily: 1,
+  when_it_cant_wait: 3,
+  as_it_happens: 6,
+} as const satisfies Record<z.infer<typeof managedMailInterruptSchema>, number>;
 /** A task the person kept is not asked about again for this many days. */
 export const STALE_TASK_QUIET_DAYS = 30;
 /** The list a no to a stale task moves it to. It is found or created by name, never Trash. */

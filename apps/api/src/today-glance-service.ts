@@ -1,0 +1,612 @@
+import type {
+  AccessScope,
+  Calendar,
+  CalendarEvent,
+  ConnectionHealthState,
+  FinanceAccount,
+  FinanceGlance,
+  MailGlance,
+  MailGlanceNeedsReply,
+  ScheduleProposal,
+  TodayGlance,
+  TodayGlanceChecklistItem,
+  TodayGlanceItem,
+  TodayGlanceMoney,
+  TodayGlanceNextEvent,
+  TodayGlanceSource,
+  TodayGlanceWorkspace,
+} from "@personal-os/domain";
+import {
+  localDayRange,
+  orderTodayGlanceItems,
+  TODAY_GLANCE_CHECKLIST_LIMIT,
+  TODAY_GLANCE_NEEDS_YOU_LIMIT,
+  TODAY_GLANCE_VERSION,
+  todayGlanceSchema,
+  todayGlanceVerdict,
+} from "@personal-os/domain";
+
+import { defaultFinanceHealthPolicy } from "./finance-health.js";
+import type { Principal } from "./types.js";
+
+/**
+ * How old a provider's last successful sync may be before Today stops speaking for it. A source is
+ * stale when its owning workspace says so, or after these limits without a successful check; the
+ * glance never calls fresh what the owner calls stale.
+ *
+ * - Mail moves fastest and the person acts on it within the day. Push and IDLE keep a healthy
+ *   inbox within minutes, and the periodic reconciliation runs well inside two hours, so a two-hour
+ *   gap means delivery has stopped even when no error was recorded.
+ * - Calendar exposes no stale state of its own on a calendar, only connection health, so six hours
+ *   is the upper bound: it still catches a feed that stopped before it hides a morning's changes.
+ * - Finances uses Finance's own limit (`defaultFinanceHealthPolicy.staleAfterHours`, 24 hours) as
+ *   well as each account's own `stale` synchronization state, so Today and Finances agree.
+ *
+ * Local records (Tasks, Reminders, the nohmi calendar, manual finance accounts) are read directly
+ * and are always current.
+ */
+export const TODAY_GLANCE_STALE_AFTER_MS = {
+  mail: 2 * 60 * 60_000,
+  calendar: 6 * 60 * 60_000,
+  finances: defaultFinanceHealthPolicy.staleAfterHours * 60 * 60_000,
+} as const;
+
+/** The failure code Finance records on an account the person disconnected on purpose. */
+const FINANCE_ACCOUNT_DISCONNECTED = "finance_account_disconnected";
+
+/** An open task or reminder as Today needs it; both share the same due semantics. */
+export type TodayGlanceCommitment = {
+  kind: "task" | "reminder";
+  id: string;
+  title: string;
+  dueAt: string | null;
+  done?: boolean;
+  /** Reserved time; tasks only. */
+  scheduledAt: string | null;
+};
+
+/** A connected provider account's capability health, as its owning workspace reports it. */
+export type TodayGlanceProviderAccount = {
+  health: ConnectionHealthState;
+  lastSyncedAt: string | null;
+  /** The owning workspace itself calls this account's data stale. */
+  ownerStale?: boolean;
+};
+
+export type TodayGlanceRange = { from: string; to: string };
+
+export type TodayGlanceServiceOptions = {
+  now: () => Date;
+  listTasks: (
+    userId: string,
+    day: TodayGlanceRange,
+    includeDone: boolean,
+  ) => Promise<TodayGlanceCommitment[]>;
+  listCalendars: (userId: string) => Promise<Calendar[]>;
+  listEvents: (userId: string, range: TodayGlanceRange) => Promise<CalendarEvent[]>;
+  /** Mail-enabled provider accounts, with the health and last sync Mail reports for each. */
+  listMailAccounts: (userId: string) => Promise<TodayGlanceProviderAccount[]>;
+  /**
+   * Mail's own glance, so Today and Mail's widgets share one "needs a reply" rule owner: its
+   * conversations (longest waiting first), the plain-rule total and work handled since midnight.
+   */
+  mailGlance: (userId: string) => Promise<Pick<MailGlance, "counts" | "needsReply">>;
+  /** Finance accounts in planning; accounts excluded from planning are left out. */
+  listFinanceAccounts: (userId: string) => Promise<FinanceAccount[]>;
+  /** Finance's own "Am I okay?" answer; the money line is its left-to-spend sentence. */
+  financeGlance: (userId: string) => Promise<FinanceGlance>;
+  /** Whether the person has an active agent connection. */
+  agentConnected: (principal: Principal) => Promise<boolean>;
+  /** Pending yes/no schedule proposals for one workspace. */
+  listScheduleDecisions: (
+    userId: string,
+    workspace: "tasks" | "calendar",
+  ) => Promise<ScheduleProposal[]>;
+  /** Observes a source that could not be read; the glance continues without it. */
+  observeSourceFailure?: (entry: {
+    durationMs: number;
+    error: unknown;
+    requestId: string;
+    source: TodayGlanceWorkspace | "agent";
+  }) => void;
+};
+
+type SourceRead<T> = { ok: true; value: T } | { ok: false };
+
+const workspaceScopes: Record<TodayGlanceWorkspace, readonly AccessScope[]> = {
+  // Tasks owns both kinds; only both grants together let Today read Tasks. With one, the other
+  // kind is unseen, so Tasks reports `no_access` and contributes no rows.
+  tasks: ["tasks:read", "reminders:read"],
+  calendar: ["calendar:read"],
+  mail: ["mail:read"],
+  finances: ["finances:read"],
+};
+
+/**
+ * Health that means the source cannot be read until something changes. `retrying` is left out on
+ * purpose: a brief provider error keeps the last good result while it is still fresh, and the
+ * staleness limit turns it into "Last checked" once that result is too old.
+ */
+const failingHealth = new Set<ConnectionHealthState>(["reconnect", "service_attention"]);
+
+/**
+ * Builds Today's glance from each workspace's own services. Today owns no records: every row
+ * points at its workspace record, and coverage says honestly which sources were checked.
+ */
+export function createTodayGlanceService(options: TodayGlanceServiceOptions) {
+  const { now } = options;
+
+  async function glance(
+    principal: Principal,
+    timeZone: string,
+    requestId: string,
+    includeDone = false,
+  ): Promise<TodayGlance> {
+    const current = now();
+    const generatedAt = current.toISOString();
+    const today = localDayRange(current, timeZone);
+    const { userId, scopes } = principal;
+    // A workspace the grant can only partly read is `no_access` and contributes no rows: a
+    // partial view could neither speak for the workspace nor be counted without it.
+    const readable = (workspace: TodayGlanceWorkspace) =>
+      workspaceScopes[workspace].every((scope) => scopes.has(scope));
+
+    async function read<T>(
+      source: TodayGlanceWorkspace | "agent",
+      operation: () => Promise<T>,
+    ): Promise<SourceRead<T>> {
+      const started = Date.now();
+      try {
+        return { ok: true, value: await operation() };
+      } catch (error) {
+        options.observeSourceFailure?.({
+          durationMs: Date.now() - started,
+          error,
+          requestId,
+          source,
+        });
+        return { ok: false };
+      }
+    }
+
+    const skip = <T>(): Promise<SourceRead<T> | null> => Promise.resolve(null);
+    const [tasks, calendar, mail, finances, agent] = await Promise.all([
+      readable("tasks")
+        ? read("tasks", () => options.listTasks(userId, today, includeDone))
+        : skip<TodayGlanceCommitment[]>(),
+      readable("calendar")
+        ? read("calendar", () => readCalendar(userId, today))
+        : skip<Awaited<ReturnType<typeof readCalendar>>>(),
+      readable("mail")
+        ? read("mail", () => readMail(userId))
+        : skip<Awaited<ReturnType<typeof readMail>>>(),
+      readable("finances")
+        ? read("finances", () => readFinances(userId))
+        : skip<Awaited<ReturnType<typeof readFinances>>>(),
+      read("agent", () => options.agentConnected(principal)),
+    ]);
+    // An unreadable agent directory hides agent-only features rather than inventing them.
+    const agentConnected = agent.ok && agent.value;
+
+    const sources: TodayGlanceSource[] = [];
+    const items: TodayGlanceItem[] = [];
+    // Rows found beyond the ones returned, so the verdict counts everything (Mail is capped).
+    let uncountedItems = 0;
+    let nextEvent: TodayGlanceNextEvent | null = null;
+    let money: TodayGlanceMoney | null = null;
+    let handledCount = 0;
+
+    const open = tasks?.ok ? tasks.value.filter((row) => !row.done) : [];
+    if (!tasks) sources.push(noAccess("tasks"));
+    else if (!tasks.ok) sources.push(failed("tasks"));
+    else {
+      // Tasks and Reminders are nohmi's own records, read directly, so they are always current.
+      sources.push({ checkedAt: generatedAt, coverage: "covered", workspace: "tasks" });
+      items.push(...commitmentItems(open, current, today, timeZone));
+    }
+
+    if (!calendar) sources.push(noAccess("calendar"));
+    else if (!calendar.ok) sources.push(failed("calendar"));
+    else {
+      sources.push(calendarCoverage(calendar.value.calendars, current, generatedAt));
+      nextEvent = nextTimedEvent(calendar.value.events, current, today);
+    }
+
+    if (!mail) sources.push(noAccess("mail"));
+    else if (!mail.ok) sources.push(failed("mail"));
+    else {
+      sources.push(
+        providerCoverage("mail", mail.value.accounts, current, TODAY_GLANCE_STALE_AFTER_MS.mail),
+      );
+      if (mail.value.accounts.length > 0) {
+        const rows = mail.value.threads.map((thread) => mailItem(thread, agentConnected));
+        items.push(...rows);
+        uncountedItems += Math.max(0, mail.value.needReply - rows.length);
+        // Mail's own "handled today": rule-filed mail plus agent archives, snoozes and drafts.
+        handledCount += mail.value.handledToday;
+      }
+    }
+
+    if (!finances) sources.push(noAccess("finances"));
+    else if (!finances.ok) sources.push(failed("finances"));
+    else sources.push(financeCoverage(finances.value, current, generatedAt));
+    // The money line is read on its own: coverage comes from the accounts, so a failed Finance
+    // glance only leaves the line out (and is logged).
+    const financeGlance =
+      finances?.ok === true && finances.value.length > 0
+        ? read("finances", () => options.financeGlance(userId))
+        : null;
+
+    // Schedule decisions belong to Tasks and Calendar. When they cannot be read, or nohmi cannot
+    // tell whether an agent is connected, a yes/no may be waiting unseen, so that workspace is
+    // failed rather than clear.
+    const decisionWorkspaces = (["tasks", "calendar"] as const).filter(readable);
+    const unreadDecisions = new Set<TodayGlanceWorkspace>();
+    if (!agent.ok) for (const workspace of decisionWorkspaces) unreadDecisions.add(workspace);
+    else if (agentConnected) {
+      const decisions = await Promise.all(
+        decisionWorkspaces.map((workspace) =>
+          read(workspace, () => options.listScheduleDecisions(userId, workspace)),
+        ),
+      );
+      decisions.forEach((result, index) => {
+        const workspace = decisionWorkspaces[index] as (typeof decisionWorkspaces)[number];
+        if (result.ok) items.push(...result.value.map((d) => decisionItem(d, timeZone)));
+        else unreadDecisions.add(workspace);
+      });
+    }
+    const glanceRead = await financeGlance;
+    if (glanceRead?.ok) money = moneyLine(glanceRead.value);
+    for (const [index, source] of sources.entries()) {
+      if (unreadDecisions.has(source.workspace) && source.coverage === "covered") {
+        sources[index] = failed(source.workspace);
+      }
+    }
+
+    const needsYou = orderTodayGlanceItems(items).slice(0, TODAY_GLANCE_NEEDS_YOU_LIMIT);
+    // A record already in "needs you" is not repeated in the checklist.
+    const shown = new Set(needsYou.map((item) => item.id));
+    const checklist = todayChecklist(
+      open.filter((row) => !shown.has(`${row.kind}:${row.id}`)),
+      today,
+      current,
+    );
+    // Deadlines already count in Needs you, including those beyond its display limit.
+    const reservedOnly = open.filter(
+      (row) =>
+        row.scheduledAt &&
+        Date.parse(row.scheduledAt) < Date.parse(today.to) &&
+        (!row.dueAt || Date.parse(row.dueAt) >= Date.parse(today.to)),
+    ).length;
+    const doneToday =
+      includeDone && tasks?.ok
+        ? tasks.value.filter((row) => row.done).map((row) => checklistRow(row, true))
+        : undefined;
+    return todayGlanceSchema.parse({
+      agentConnected,
+      checklist,
+      ...(doneToday ? { doneToday } : {}),
+      generatedAt,
+      handledCount,
+      money,
+      needsYou,
+      nextEvent,
+      sources,
+      timeZone,
+      verdict: todayGlanceVerdict(sources, items.length + uncountedItems + reservedOnly),
+      version: TODAY_GLANCE_VERSION,
+    });
+  }
+
+  async function readCalendar(userId: string, today: TodayGlanceRange) {
+    const [calendars, events] = await Promise.all([
+      options.listCalendars(userId),
+      options.listEvents(userId, today),
+    ]);
+    return { calendars, events };
+  }
+
+  async function readMail(userId: string) {
+    const accounts = await options.listMailAccounts(userId);
+    if (accounts.length === 0) return { accounts, handledToday: 0, needReply: 0, threads: [] };
+    const glance = await options.mailGlance(userId);
+    return {
+      accounts,
+      handledToday: glance.counts.handledToday,
+      needReply: glance.counts.needReply,
+      // No more than "needs you" can show: every Mail row sorts with the same urgency.
+      threads: glance.needsReply.slice(0, TODAY_GLANCE_NEEDS_YOU_LIMIT),
+    };
+  }
+
+  /**
+   * Finance accounts that are part of the claim. Accounts the person disconnected on purpose no
+   * longer sync, and a bank account still being linked (never synced, not connected) isn't waited
+   * on, as the Finances glance does; neither may fail or stale Finances.
+   */
+  async function readFinances(userId: string) {
+    return (await options.listFinanceAccounts(userId)).filter(
+      (account) =>
+        account.synchronization.failureCode !== FINANCE_ACCOUNT_DISCONNECTED &&
+        !stillLinking(account),
+    );
+  }
+
+  return { glance };
+}
+
+function noAccess(workspace: TodayGlanceWorkspace): TodayGlanceSource {
+  return { checkedAt: null, coverage: "no_access", workspace };
+}
+
+function failed(workspace: TodayGlanceWorkspace): TodayGlanceSource {
+  return { checkedAt: null, coverage: "failed", workspace };
+}
+
+/**
+ * Coverage for provider-backed accounts: failed when any account's latest check failed or needs
+ * reconnection, stale when the owning workspace calls any account stale, otherwise the oldest
+ * account's last successful sync decides freshness, so one quiet account cannot hide behind a busy
+ * one.
+ */
+export function providerCoverage(
+  workspace: TodayGlanceWorkspace,
+  accounts: readonly TodayGlanceProviderAccount[],
+  current: Date,
+  staleAfterMs: number,
+): TodayGlanceSource {
+  if (accounts.length === 0) return { checkedAt: null, coverage: "not_connected", workspace };
+  const synced = accounts.map((account) => account.lastSyncedAt);
+  const checkedAt = synced.includes(null)
+    ? null
+    : ((synced as string[]).sort((left, right) => Date.parse(left) - Date.parse(right))[0] ?? null);
+  if (accounts.some((account) => failingHealth.has(account.health))) {
+    return { checkedAt, coverage: "failed", workspace };
+  }
+  const fresh =
+    !accounts.some((account) => account.ownerStale) &&
+    checkedAt !== null &&
+    current.getTime() - Date.parse(checkedAt) <= staleAfterMs;
+  return { checkedAt, coverage: fresh ? "covered" : "stale", workspace };
+}
+
+/**
+ * Selected provider calendars need a recent sync. With none, the person's own nohmi calendar is
+ * read directly and is covered; every account starts with one, so Calendar is never unconnected
+ * while a calendar exists. Like Mail and Finances, only the source's health decides failure: a
+ * brief retry keeps a fresh last result.
+ */
+function calendarCoverage(
+  calendars: readonly Calendar[],
+  current: Date,
+  generatedAt: string,
+): TodayGlanceSource {
+  const provider = calendars.filter(
+    (calendar) => calendar.provider !== "local" && calendar.isSelected,
+  );
+  if (provider.length === 0) {
+    return calendars.length
+      ? { checkedAt: generatedAt, coverage: "covered", workspace: "calendar" }
+      : { checkedAt: null, coverage: "not_connected", workspace: "calendar" };
+  }
+  return providerCoverage(
+    "calendar",
+    provider.map((calendar) => ({
+      health: calendar.source?.health.state ?? "ready",
+      lastSyncedAt: calendar.lastSyncedAt,
+    })),
+    current,
+    TODAY_GLANCE_STALE_AFTER_MS.calendar,
+  );
+}
+
+function stillLinking(account: FinanceAccount) {
+  return (
+    account.status === "needs_reauth" &&
+    account.synchronization.lastSuccessAt === null &&
+    account.lastSyncedAt === null
+  );
+}
+
+/** Manual accounts are local records; linked accounts need a recent successful bank sync. */
+function financeCoverage(
+  accounts: readonly FinanceAccount[],
+  current: Date,
+  generatedAt: string,
+): TodayGlanceSource {
+  const linked = accounts.filter((account) => account.status !== "manual");
+  if (linked.length === 0) {
+    return accounts.length
+      ? { checkedAt: generatedAt, coverage: "covered", workspace: "finances" }
+      : { checkedAt: null, coverage: "not_connected", workspace: "finances" };
+  }
+  return providerCoverage(
+    "finances",
+    linked.map((account) => ({
+      health:
+        account.status === "needs_reauth"
+          ? "reconnect"
+          : account.synchronization.state === "blocked"
+            ? "service_attention"
+            : account.synchronization.state === "retrying"
+              ? "retrying"
+              : "ready",
+      lastSyncedAt: account.synchronization.lastSuccessAt ?? account.lastSyncedAt,
+      ownerStale: account.synchronization.state === "stale",
+    })),
+    current,
+    TODAY_GLANCE_STALE_AFTER_MS.finances,
+  );
+}
+
+/**
+ * Tasks and reminders due before the end of today. Their due values are instants (Tasks has no
+ * date-only due yet), so a commitment due later today is `timed_today`; `due_today` is left for
+ * date-only dues and Mail rows.
+ */
+function commitmentItems(
+  commitments: readonly TodayGlanceCommitment[],
+  current: Date,
+  today: TodayGlanceRange,
+  timeZone: string,
+): TodayGlanceItem[] {
+  const end = Date.parse(today.to);
+  return commitments.flatMap((commitment) => {
+    if (!commitment.dueAt) return [];
+    const due = Date.parse(commitment.dueAt);
+    if (due >= end) return [];
+    const overdue = due < current.getTime();
+    return [
+      {
+        action: "complete" as const,
+        at: commitment.dueAt,
+        context: overdue
+          ? due >= Date.parse(today.from)
+            ? `Was due ${timeLabel(commitment.dueAt, timeZone)}`
+            : `Was due ${dateLabel(commitment.dueAt, timeZone)}`
+          : `Due ${timeLabel(commitment.dueAt, timeZone)}`,
+        id: `${commitment.kind}:${commitment.id}`,
+        kind: commitment.kind,
+        path: commitmentPath(commitment),
+        reason: null,
+        recordId: commitment.id,
+        title: commitment.title,
+        urgency: overdue ? ("overdue" as const) : ("timed_today" as const),
+        workspace: "tasks" as const,
+      },
+    ];
+  });
+}
+
+function checklistRow(row: TodayGlanceCommitment, done: boolean): TodayGlanceChecklistItem {
+  return {
+    done,
+    id: `${row.kind}:${row.id}`,
+    kind: row.kind,
+    path: commitmentPath(row),
+    recordId: row.id,
+    title: row.title,
+  };
+}
+
+/** Roll reservations forward without moving their stored time or obscuring a missed deadline. */
+export function todayChecklist(
+  commitments: readonly TodayGlanceCommitment[],
+  today: TodayGlanceRange,
+  current: Date,
+): TodayGlanceChecklistItem[] {
+  const from = Date.parse(today.from),
+    end = Date.parse(today.to);
+  return commitments
+    .flatMap((row) => {
+      const due = row.dueAt ? Date.parse(row.dueAt) : Infinity;
+      const reserved = row.scheduledAt ? Math.max(from, Date.parse(row.scheduledAt)) : Infinity;
+      const at = Math.min(due, reserved);
+      return at < end ? [{ row, at, late: due < current.getTime() }] : [];
+    })
+    .sort((left, right) => left.at - right.at)
+    .slice(0, TODAY_GLANCE_CHECKLIST_LIMIT)
+    .map(({ row, late }) => ({ ...checklistRow(row, false), ...(late ? { late: true } : {}) }));
+}
+
+function commitmentPath(commitment: TodayGlanceCommitment) {
+  return `/tasks?${commitment.kind}=${encodeURIComponent(commitment.id)}`;
+}
+
+/** The next timed, uncancelled event that starts later today. No travel estimate exists yet. */
+function nextTimedEvent(
+  events: readonly CalendarEvent[],
+  current: Date,
+  today: TodayGlanceRange,
+): TodayGlanceNextEvent | null {
+  const next = events
+    .filter(
+      (event) =>
+        !event.allDay &&
+        event.status !== "cancelled" &&
+        Date.parse(event.startsAt) > current.getTime() &&
+        Date.parse(event.startsAt) < Date.parse(today.to),
+    )
+    .sort((left, right) => Date.parse(left.startsAt) - Date.parse(right.startsAt))[0];
+  if (!next) return null;
+  return {
+    endsAt: next.endsAt,
+    leaveBy: null,
+    location: next.location,
+    path: `/calendar?event=${encodeURIComponent(next.id)}`,
+    recordId: next.id,
+    startsAt: next.startsAt,
+    title: next.title,
+  };
+}
+
+function mailItem(thread: MailGlanceNeedsReply, agentConnected: boolean): TodayGlanceItem {
+  return {
+    action: "open",
+    at: thread.waitingSince,
+    context: `From ${thread.from.name ?? thread.from.address}`,
+    id: `mail_thread:${thread.threadId}`,
+    kind: "mail_thread",
+    path: `/mail?thread=${encodeURIComponent(thread.threadId)}`,
+    reason: agentConnected ? oneLine(thread.reason) : null,
+    recordId: thread.threadId,
+    title: thread.subject.trim() || "(No subject)",
+    urgency: "due_today",
+    workspace: "mail",
+  };
+}
+
+function decisionItem(proposal: ScheduleProposal, timeZone: string): TodayGlanceItem {
+  const verb = proposal.workspace === "calendar" ? "Move" : "Schedule";
+  return {
+    action: "yes_no",
+    at: proposal.scheduledAt,
+    context: `${verb} to ${dateTimeLabel(proposal.scheduledAt, timeZone)}?`,
+    id: `decision:${proposal.workspace}:${proposal.id}`,
+    kind: "decision",
+    path: "/reviews",
+    reason: oneLine(proposal.reason),
+    recordId: proposal.id,
+    title: proposal.title,
+    urgency: "decision",
+    workspace: proposal.workspace,
+  };
+}
+
+/**
+ * Finance's own left-to-spend sentence ("$420 left until Friday", "You're $80 short until
+ * Friday"). Today computes no money of its own; when Finance can't tell, there is no line.
+ */
+function moneyLine(glance: FinanceGlance | null): TodayGlanceMoney | null {
+  if (!glance?.leftToSpend || !glance.reason) return null;
+  return { path: "/finances", text: glance.reason };
+}
+
+function oneLine(value: string | null): string | null {
+  const line = value?.replace(/\s+/g, " ").trim();
+  return line ? line : null;
+}
+
+function timeLabel(value: string, timeZone: string) {
+  return new Intl.DateTimeFormat("en-US", { hour: "numeric", minute: "2-digit", timeZone })
+    .format(new Date(value))
+    .replace(/\u202f/g, " ");
+}
+
+function dateLabel(value: string, timeZone: string) {
+  return new Intl.DateTimeFormat("en-US", { day: "numeric", month: "short", timeZone }).format(
+    new Date(value),
+  );
+}
+
+function dateTimeLabel(value: string, timeZone: string) {
+  return new Intl.DateTimeFormat("en-US", {
+    day: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+    month: "short",
+    timeZone,
+  })
+    .format(new Date(value))
+    .replace(/\u202f/g, " ");
+}

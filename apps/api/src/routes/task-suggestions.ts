@@ -73,7 +73,7 @@ export function registerTaskSuggestions(
       .select({ profile: managedMailProfiles.profile })
       .from(managedMailProfiles)
       .where(eq(managedMailProfiles.userId, userId));
-    return row?.profile.alerts ?? "balanced";
+    return row?.profile.interrupt ?? "when_it_cant_wait";
   }
   async function prepare(p: Principal, input: z.infer<typeof taskSuggestionInputSchema>) {
     if (input.kind === "create") {
@@ -211,7 +211,7 @@ export function registerTaskSuggestions(
       if ((waiting?.count ?? 0) >= taskSuggestionLimit[level])
         throw new AppError(
           "conflict",
-          `nohmi may interrupt ${level === "quiet" ? "rarely" : level === "balanced" ? "sometimes" : "often"}, and ${taskSuggestionLimit[level]} Tasks ${taskSuggestionLimit[level] === 1 ? "card is" : "cards are"} already waiting.`,
+          `nohmi may interrupt ${level === "daily" ? "rarely" : level === "when_it_cant_wait" ? "sometimes" : "often"}, and ${taskSuggestionLimit[level]} Tasks ${taskSuggestionLimit[level] === 1 ? "card is" : "cards are"} already waiting.`,
         );
       const inserted = await tx
         .insert(suggestions)

@@ -323,11 +323,8 @@ fn ritual_cards(
         let pending = occurrence["status"] == "pending";
         let due = instant(&occurrence["dueAt"]).is_some_and(|date| date <= now);
         let unexpired = instant(&occurrence["expiresAt"]).is_some_and(|date| date > now);
-        let snoozed = instant(&occurrence["snoozedUntil"]).is_some_and(|date| date > now);
         let status = if pending && !due {
             "Scheduled"
-        } else if pending && snoozed {
-            "Snoozed"
         } else if pending && !unexpired {
             "Awaiting status"
         } else if pending {
@@ -340,8 +337,8 @@ fn ritual_cards(
                 _ => "Unavailable",
             }
         };
-        cards.push(json!({"id":occurrence["id"],"kind":definition["kind"],"logicalDate":occurrence["scheduledLocalDate"],"status":status,
-          "urgent":pending && due && unexpired && !snoozed && !stale,"canOpen":pending && due && unexpired && !stale && occurrence["id"] == current["id"],
+        cards.push(json!({"id":occurrence["id"],"title":definition["title"],"logicalDate":occurrence["scheduledLocalDate"],"status":status,
+          "urgent":pending && due && unexpired && !stale,"canOpen":pending && due && unexpired && !stale && occurrence["id"] == current["id"],
           "stale":stale,"syncStatus":state["syncStatus"]}));
     }
     json!(cards)
@@ -375,8 +372,8 @@ async fn rituals(app: &tauri::AppHandle, server: &str, account: &str) -> Result<
         let path = {
             let mut query = url::form_urlencoded::Serializer::new(String::new());
             query.append_pair(
-                "kind",
-                definition["kind"].as_str().ok_or("Invalid ritual kind")?,
+                "ritualId",
+                definition["id"].as_str().ok_or("Invalid ritual identity")?,
             );
             query.append_pair("dateFrom", date);
             query.append_pair("dateTo", date);
@@ -436,7 +433,7 @@ mod tests {
     #[test]
     fn rituals_preserve_logical_occurrence_and_disabled_configuration() {
         let state = json!({"serverNow":"2026-10-12T02:00:00Z","syncStatus":"saved",
-          "definitions":[{"id":"night","kind":"night","enabled":true},{"id":"morning","kind":"morning","enabled":false}],
+          "definitions":[{"id":"night","title":"Evening","enabled":true},{"id":"morning","title":"Morning","enabled":false}],
           "current":{"id":"occurrence","ritualId":"night","status":"pending","scheduledLocalDate":"2026-10-11","dueAt":"2026-10-12T01:00:00Z","expiresAt":"2026-10-12T10:00:00Z"}});
         let cards = ritual_cards(
             &state,
@@ -466,7 +463,7 @@ mod tests {
         let now = chrono::DateTime::parse_from_rfc3339("2026-10-11T16:00:00Z")
             .unwrap()
             .with_timezone(&chrono::Utc);
-        let state = json!({"serverNow":now.to_rfc3339(),"syncStatus":"saved", "definitions":[{"id":"morning","kind":"morning","enabled":true},{"id":"night","kind":"night","enabled":true}],
+        let state = json!({"serverNow":now.to_rfc3339(),"syncStatus":"saved", "definitions":[{"id":"morning","title":"Morning","enabled":true},{"id":"night","title":"Evening","enabled":true}],
           "upcoming":[{"id":"future","ritualId":"night","status":"pending","dueAt":"2026-10-12T01:00:00Z","expiresAt":"2026-10-12T11:00:00Z"}]});
         let history = vec![
             json!({"id":"done","ritualId":"morning","scheduledLocalDate":"2026-10-11","status":"completed"}),

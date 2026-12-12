@@ -54,9 +54,9 @@ function TasksSetupPage({
 
 /** The words Mail's own setup uses for each interrupt level. */
 const alertLabels = {
-  quiet: "Immediate deadlines",
-  balanced: "Time-sensitive consequences",
-  proactive: "Early opportunities",
+  daily: "Once a day",
+  when_it_cant_wait: "Only when it can't wait",
+  as_it_happens: "As it happens",
 } as const;
 const expectations = [
   ["tasks", "Tasks keeps working the same way with or without an agent."],

@@ -259,7 +259,10 @@ beforeEach(() => {
   h.api.listFinanceTransactions.mockResolvedValue({ items: [], nextCursor: null });
   h.api.listRecoverableFinanceConnections.mockResolvedValue([]);
   h.api.getPlaidStatus.mockResolvedValue({ available: true, environment: "sandbox" });
-  h.api.getPlaidLinkToken.mockResolvedValue("link-sandbox-token");
+  h.api.getPlaidLinkToken.mockImplementation(async (accountId?: string) => ({
+    linkToken: "link-sandbox-token",
+    intentId: accountId ? null : "mobile-intent",
+  }));
 });
 afterEach(cleanup);
 
@@ -279,6 +282,7 @@ it("connects a bank through Plaid Link and reports the accounts the server confi
   expect(h.link.config?.token).toBe("link-sandbox-token");
   // Only the public token, institution and account names and masks leave the device.
   expect(h.api.exchangePlaidToken).toHaveBeenCalledExactlyOnceWith({
+    intentId: "mobile-intent",
     publicToken: "public-sandbox-token",
     institution: "First Platypus Bank",
     metadata: {
@@ -679,5 +683,28 @@ it("recovers a retained bank connection after reopening Accounts without exchang
   expect(h.api.completeFinanceAccountConnection).toHaveBeenCalledExactlyOnceWith("receipt");
   expect(h.api.exchangePlaidToken).not.toHaveBeenCalled();
   expect(h.link.open).not.toHaveBeenCalled();
+  expectNoInlineResult();
+});
+
+it("does not describe a concurrent exchange as a refused connection", async () => {
+  h.api.exchangePlaidToken.mockRejectedValue(
+    new ApiClientError({
+      code: "conflict",
+      status: 409,
+      message: "internal",
+      details: { recovery: "check_connection" },
+    }),
+  );
+  mount(<FinanceAccountsScreen />);
+  await screen.findByRole("button", { name: /Everyday checking/ });
+  press(/Connect a bank/);
+  await finishLink("success");
+  await waitFor(() =>
+    expect(h.error).toHaveBeenCalledWith(
+      "Bank sign-in is already being saved. Check Accounts for its status.",
+      { id: "feedback" },
+    ),
+  );
+  expect(h.api.exchangePlaidToken).toHaveBeenCalledOnce();
   expectNoInlineResult();
 });

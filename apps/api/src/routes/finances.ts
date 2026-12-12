@@ -1405,13 +1405,10 @@ export function registerFinanceRoutes({
           z.object({ accountId: idSchema.optional(), client: z.literal("ios").optional() }),
         )
       : {};
-    return context.json({
-      linkToken: await finances.createPlaidLinkToken(
-        context.get("principal").userId,
-        input.accountId,
-        input.client,
-      ),
-    });
+    context.header("Cache-Control", "no-store");
+    return context.json(
+      await finances.createPlaidLinkToken(context.get("principal"), input.accountId, input.client),
+    );
   });
   app.post(
     "/v1/finances/accounts/:id/reconnect",

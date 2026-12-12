@@ -1662,7 +1662,28 @@ export const createFinanceBudgetInputSchema = z
   );
 export type CreateFinanceBudgetInput = z.infer<typeof createFinanceBudgetInputSchema>;
 
+/** Only render known recovery states. A busy exchange may still succeed. */
+export function financeBankRecoveryMessage(details: unknown) {
+  if (!details || typeof details !== "object" || !("recovery" in details)) return null;
+  switch (details.recovery) {
+    case "check_connection":
+      return "Bank sign-in is already being saved. Check Accounts for its status.";
+    case "restart_connection":
+      return "Check Accounts first. If the bank is missing, start a new sign-in.";
+    case "complete_connection":
+      return "Bank sign-in was saved. Finish connecting from Accounts.";
+    default:
+      return null;
+  }
+}
+
+export const financePlaidLinkSchema = z
+  .object({ linkToken: z.string().min(1), intentId: idSchema.nullable() })
+  .strict();
+export type FinancePlaidLink = z.infer<typeof financePlaidLinkSchema>;
+
 export const exchangePlaidTokenInputSchema = z.object({
+  intentId: idSchema,
   metadata: z
     .object({
       institutionId: z.string().max(256).trim().min(1).nullish(),

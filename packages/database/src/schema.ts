@@ -3951,6 +3951,36 @@ export const financeMutationRecords = pgTable(
   ],
 );
 
+// Short-lived direct Link consent. The receipt shares this id but outlives
+// the intent. Keep a consumed fingerprint across sign-out until token expiry.
+export const financePlaidLinkIntents = pgTable(
+  "finance_plaid_link_intents",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    sessionId: uuid("session_id").notNull(),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    publicTokenDigest: text("public_token_digest"),
+    claimedAt: timestamp("claimed_at", { withTimezone: true }),
+    retainedAt: timestamp("retained_at", { withTimezone: true }),
+    failedAt: timestamp("failed_at", { withTimezone: true }),
+  },
+  (t) => [
+    uniqueIndex("finance_plaid_link_token_digest_idx").on(t.publicTokenDigest),
+    index("finance_plaid_link_expires_idx").on(t.expiresAt),
+    check(
+      "finance_plaid_link_claim_shape",
+      sql`
+      (${t.publicTokenDigest} is null) = (${t.claimedAt} is null)
+      and (${t.retainedAt} is null or (${t.claimedAt} is not null and ${t.failedAt} is null))
+      and (${t.failedAt} is null or ${t.claimedAt} is not null)
+    `,
+    ),
+  ],
+);
+
 export const financeAccountConnections = pgTable(
   "finance_account_connections",
   {

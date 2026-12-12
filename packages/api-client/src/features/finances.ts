@@ -166,6 +166,7 @@ import {
   answerFinanceMailAccountResultSchema,
   confirmFinanceSetupDraftInputSchema,
   confirmFinanceSetupDraftResultSchema,
+  type FinancePlaidLink,
   type FinanceProviderSourceAdmissionInput,
   type FinanceProviderTransactionEvidenceInput,
   financeBudgetBaselineQualificationReadSchema,
@@ -176,6 +177,7 @@ import {
   financeMailAccountsSchema,
   financeOnboardingSnapshotSchema,
   financePeriodReviewSchema,
+  financePlaidLinkSchema,
   financeProviderSourceAdmissionInputSchema,
   financeProviderSourceAdmissionResultSchema,
   financeProviderTransactionEvidenceInputSchema,
@@ -1223,8 +1225,8 @@ export function createFinanceApi(request: FinanceRequest) {
       });
     },
     /** `client` names a native app whose bank sign-in needs a return address on the token. */
-    async getPlaidLinkToken(accountId?: string, client?: "ios"): Promise<string> {
-      const response = await request<{ linkToken: string }>("/v1/finances/plaid/link-token", {
+    async getPlaidLinkToken(accountId?: string, client?: "ios"): Promise<FinancePlaidLink> {
+      const response = await request<unknown>("/v1/finances/plaid/link-token", {
         ...(accountId || client
           ? {
               body: JSON.stringify({
@@ -1235,7 +1237,10 @@ export function createFinanceApi(request: FinanceRequest) {
           : {}),
         method: "POST",
       });
-      return response.linkToken;
+      const link = financePlaidLinkSchema.parse(response);
+      if (Boolean(accountId) !== (link.intentId === null))
+        throw new Error("Bank sign-in did not match this request. Start again.");
+      return link;
     },
     async getPlaidStatus(): Promise<{
       available: boolean;

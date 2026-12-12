@@ -1,4 +1,9 @@
-import type { FinanceAccount } from "@personal-os/domain";
+import { ApiClientError } from "@personal-os/api-client";
+import {
+  type FinanceAccount,
+  type FinancePlaidLink,
+  financeBankRecoveryMessage,
+} from "@personal-os/domain";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { randomUUID } from "expo-crypto";
 import { useEffect, useRef, useState } from "react";
@@ -49,10 +54,11 @@ export function useBankLink() {
   const began = useRef(session.epoch());
   const stale = () => session.epoch() !== began.current;
 
-  async function exchange(id: string | number, bank: LinkedBank) {
+  async function exchange(id: string | number, bank: LinkedBank, intentId: string) {
     try {
       // A public token is exchanged once. An unconfirmed exchange is never sent again.
       const accounts = await api.exchangePlaidToken({
+        intentId,
         publicToken: bank.publicToken,
         institution: bank.institution,
         metadata: { institutionId: bank.institutionId, accounts: bank.accounts },
@@ -66,6 +72,9 @@ export function useBankLink() {
       );
     } catch (error) {
       if (stale()) return void toast.dismiss(id);
+      const bankMessage =
+        error instanceof ApiClientError ? financeBankRecoveryMessage(error.details) : null;
+      if (bankMessage) return void toast.error(bankMessage, { id });
       toast.error(
         financeWriteFailure(error) === "revoked"
           ? revokedAccess
@@ -110,7 +119,7 @@ export function useBankLink() {
     const unchanged = account ? "Nothing changed." : "Nothing was connected.";
     const id = toast.loading("Opening bank sign-in…");
     try {
-      let token: string;
+      let link: FinancePlaidLink;
       try {
         const status = await api.getPlaidStatus();
         if (stale()) return void toast.dismiss(id);
@@ -118,7 +127,7 @@ export function useBankLink() {
           return void toast.error(`Bank connections aren’t set up on this server. ${unchanged}`, {
             id,
           });
-        token = await api.getPlaidLinkToken(account?.id, "ios");
+        link = await api.getPlaidLinkToken(account?.id, "ios");
       } catch (error) {
         if (stale()) return void toast.dismiss(id);
         return void toast.error(
@@ -131,7 +140,7 @@ export function useBankLink() {
       if (stale()) return void toast.dismiss(id);
       let outcome: Awaited<ReturnType<typeof openBankLink>>;
       try {
-        outcome = await openBankLink(token);
+        outcome = await openBankLink(link.linkToken);
       } catch {
         if (stale()) return void toast.dismiss(id);
         return void toast.error(`Bank sign-in couldn’t open on this iPhone. ${unchanged}`, { id });
@@ -143,7 +152,8 @@ export function useBankLink() {
         return void toast.error(`Bank sign-in didn’t finish. ${unchanged}`, { id });
       toast.loading(account ? "Verifying bank sign-in…" : "Connecting accounts…", { id });
       if (account) await verify(id, account);
-      else await exchange(id, outcome.bank);
+      else if (link.intentId) await exchange(id, outcome.bank, link.intentId);
+      else toast.error("Start bank sign-in again to connect this account.", { id });
     } finally {
       busy.current = false;
       if (mounted.current) setPending(false);

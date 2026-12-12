@@ -198,6 +198,12 @@ import { normalizedMerchant, titleCaseMerchant } from "./finance/merchant-identi
 import { createFinanceMerchantService } from "./finance/merchant-service.js";
 import { readPaydayBasis } from "./finance/payday-read.js";
 import {
+  claimDirectLink,
+  endUncertainExchange,
+  issueDirectLinkIntent,
+  requireLinkSession,
+} from "./finance/plaid-link-intent.js";
+import {
   createFinancePlanningEvidenceService,
   requirePlanningConfirmation,
 } from "./finance/planning-evidence-service.js";
@@ -5604,7 +5610,9 @@ export function createFinanceService({
       for (const userId of userIds) await refreshCashflowIntelligence(userId);
       return { processed: userIds.length };
     },
-    async createPlaidLinkToken(userId: string, accountId?: string, client?: "ios") {
+    async createPlaidLinkToken(principal: Principal, accountId?: string, client?: "ios") {
+      requireLinkSession(principal);
+      const { userId } = principal;
       let accessToken: string | undefined;
       if (accountId) {
         const item = await providerItems.resolveItemForAccount(userId, accountId);
@@ -5627,7 +5635,7 @@ export function createFinanceService({
           );
         accessToken = credentials.accessToken;
       }
-      return getPlaid().createLinkToken({
+      const linkToken = await getPlaid().createLinkToken({
         ...(accessToken ? { accessToken } : {}),
         clientName: "nohmi",
         countryCodes: ["US"],
@@ -5639,6 +5647,10 @@ export function createFinanceService({
         transactions: { daysRequested: 730 },
         userId,
       });
+      return {
+        linkToken,
+        intentId: accountId ? null : await issueDirectLinkIntent(db, principal, now()),
+      };
     },
     async completePlaidReconnect(
       accountId: string,
@@ -5802,33 +5814,48 @@ export function createFinanceService({
       context: MutationContext,
     ): Promise<FinanceAccount[]> {
       const plaid = getPlaid();
-      if (input.metadata) {
-        const duplicateIds = await providerItems.findDuplicateAccounts(
-          context.principal.userId,
-          input.metadata.accounts.map((account) => ({
-            ...account,
-            institutionId: input.metadata?.institutionId,
-          })),
-        );
-        if (duplicateIds.length > 0)
-          throw new AppError(
-            "conflict",
-            "These bank accounts are already connected. Review existing accounts before reconnecting.",
-            {
-              reason: "duplicate_bank_accounts",
-              accountIds: duplicateIds,
-            },
-          );
-      }
       const authorization = await loadFinanceAuthorization({ db, ...context });
       await requireFinanceExecution(db, authorization, now());
       if (!encryptionKey)
         throw new AppError("service_unavailable", "Bank credential storage is unavailable.");
-      const { accessToken, itemId } = await plaid.exchangePublicToken(input.publicToken);
-      const connectionId = await accountHandoff.retainExchange(
-        { accessToken, itemId, institution: input.institution ?? "Plaid" },
-        authorization,
-      );
+      const connectionId = input.intentId;
+      const claim = await claimDirectLink(db, context.principal, input, now);
+      if (claim === "claimed") {
+        try {
+          if (input.metadata) {
+            const duplicateIds = await providerItems.findDuplicateAccounts(
+              context.principal.userId,
+              input.metadata.accounts.map((account) => ({
+                ...account,
+                institutionId: input.metadata?.institutionId,
+              })),
+            );
+            if (duplicateIds.length > 0)
+              throw new AppError(
+                "conflict",
+                "These bank accounts are already connected. Review existing accounts before reconnecting.",
+                {
+                  reason: "duplicate_bank_accounts",
+                  accountIds: duplicateIds,
+                },
+              );
+          }
+          const { accessToken, itemId } = await plaid.exchangePublicToken(input.publicToken);
+          await accountHandoff.retainExchange(
+            connectionId,
+            { accessToken, itemId, institution: input.institution ?? "Plaid" },
+            authorization,
+          );
+        } catch (error) {
+          await endUncertainExchange(db, connectionId, context.principal.userId, now());
+          if (error instanceof AppError) throw error;
+          throw new AppError(
+            "service_unavailable",
+            "Could not confirm bank authorization. Check Accounts before starting a new connection.",
+            { recovery: "restart_connection" },
+          );
+        }
+      }
       try {
         const completed = await accountHandoff.complete(connectionId, authorization);
         const rows = await db

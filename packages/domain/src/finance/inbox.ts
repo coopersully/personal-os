@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { idSchema, isoDateTimeSchema } from "../common.js";
 import { financePositiveMoneySchema } from "./common.js";
+import { financeLinkEditsSchema } from "./ledger.js";
 
 export const financeReviewReasonSchema = z.enum([
   "merchant_identity",
@@ -104,6 +105,7 @@ export const financeReviewResolutionSchema = z.discriminatedUnion("type", [
 export type FinanceReviewResolution = z.infer<typeof financeReviewResolutionSchema>;
 
 export const answerFinanceReviewInputSchema = z.object({
+  expectedEdits: financeLinkEditsSchema.optional(),
   expectedTransactionRevision: financeSourceRevision.optional(),
   expectedRevision: z
     .string()

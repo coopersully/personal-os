@@ -17,6 +17,7 @@ import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 import { AppError } from "../errors.js";
 import { lockReimbursementTopology } from "../finance-reimbursement-locks.js";
 import type { FinanceMutationContext, FinanceTransaction } from "./context.js";
+import { editRevision, transactionAllocation } from "./transaction-edit.js";
 import { lockFinanceTransactionRevision } from "./transaction-revision-lock.js";
 
 export function provenance(
@@ -162,8 +163,15 @@ export async function linkLedgerTransactions(
   context: FinanceMutationContext,
   input: Pick<LinkFinanceTransactionsInput, "transactionIds" | "relationship" | "rationale">,
   timestamp: Date,
-  eventId?: string,
+  proof:
+    | { source: "retained_resolution"; eventId: string }
+    | {
+        source: "reviewed";
+        eventId?: string;
+        expectedEdits: LinkFinanceTransactionsInput["expectedEdits"] | undefined;
+      },
 ) {
+  const { eventId } = proof;
   const userId = context.userId;
   const ids = [...new Set(input.transactionIds)].sort();
   if (ids.length < 2 || ids.length !== input.transactionIds.length)
@@ -203,6 +211,46 @@ export async function linkLedgerTransactions(
     .for("update");
   if (rows.length !== ids.length || rows.some((item) => !accountById.has(item.accountId)))
     throw new AppError("conflict", "A transaction changed before it could be linked.");
+  // The case generation only covers its primary transaction. Recheck every
+  // reviewed leg and active split after acquiring the same locks as edits.
+  if (proof.source === "reviewed") {
+    const expected = new Map(proof.expectedEdits?.map((item) => [item.transactionId, item]));
+    if (proof.expectedEdits?.length !== ids.length || ids.some((id) => !expected.has(id)))
+      throw new AppError("conflict", "Reload every transaction before linking them.");
+    const splits = await tx
+      .select()
+      .from(financeTransactionAllocations)
+      .where(
+        and(
+          eq(financeTransactionAllocations.userId, userId),
+          inArray(financeTransactionAllocations.transactionId, ids),
+          eq(financeTransactionAllocations.state, "active"),
+        ),
+      )
+      .orderBy(
+        financeTransactionAllocations.transactionId,
+        financeTransactionAllocations.allocationOrder,
+      )
+      .for("update");
+    const byParent = new Map<string, typeof splits>();
+    for (const split of splits) {
+      const list = byParent.get(split.transactionId) ?? [];
+      list.push(split);
+      byParent.set(split.transactionId, list);
+    }
+    for (const row of rows) {
+      const seen = expected.get(row.id);
+      if (
+        seen?.expectedTransactionUpdatedAt !== row.updatedAt.toISOString() ||
+        seen.expectedEditRevision !==
+          editRevision(row, (byParent.get(row.id) ?? []).map(transactionAllocation))
+      )
+        throw new AppError(
+          "conflict",
+          "A transaction changed. Review both sides before linking them.",
+        );
+    }
+  }
   const currencies = new Set(
     rows.map((row) => row.currencyCode ?? accountById.get(row.accountId)?.currencyCode),
   );
@@ -233,7 +281,15 @@ export async function linkLedgerTransactions(
     if (
       input.relationship === "transfer" &&
       (total(credits) !== total(debits) ||
-        debits.some((debit) => credits.some((credit) => credit.accountId === debit.accountId)))
+        debits.some((debit) => {
+          const persistentId = accountById.get(debit.accountId)?.providerPersistentAccountId;
+          return credits.some(
+            (credit) =>
+              credit.accountId === debit.accountId ||
+              (persistentId &&
+                persistentId === accountById.get(credit.accountId)?.providerPersistentAccountId),
+          );
+        }))
     )
       throw new AppError(
         "invalid_request",

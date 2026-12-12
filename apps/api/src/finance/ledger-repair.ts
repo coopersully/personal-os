@@ -88,7 +88,7 @@ async function recoverLink(tx: FinanceTransaction, original: Row, link: Link) {
       rationale: link.rationale,
     },
     review.resolvedAt,
-    link.economicEventId,
+    { source: "retained_resolution", eventId: link.economicEventId },
   );
   return true;
 }

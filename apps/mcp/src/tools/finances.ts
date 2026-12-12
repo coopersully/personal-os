@@ -17,6 +17,7 @@ import {
   financeConversationReplyInputSchema,
   financeDebtProfileSchema,
   financeInsuranceProfileSchema,
+  financeLinkEditsSchema,
   financeMaintenanceInputSchema,
   financeOnboardingCompleteInputSchema,
   financeOnboardingSaveInputSchema,
@@ -948,7 +949,7 @@ export function registerFinanceTools(server: McpServer, api: PersonalOsApiClient
     {
       annotations: { idempotentHint: true, openWorldHint: false },
       description:
-        "Record the user's answer against its exact case. Copy revision and context.revision from get_finance_inbox into expectedRevision and expectedTransactionRevision. A classify or link resolution applies the change and resolves the row atomically. A clarify resolution saves a durable note for the next maintenance pass and keeps the case open. Inspect context for the transaction date, account, direction, and posting status before asking a question; provide supporting context rather than an unexplained amount.",
+        "Record the user's answer against its exact case. Copy revision and context.revision from get_finance_inbox into expectedRevision and expectedTransactionRevision. For a link, include expectedEdits for both IDs, copying editRevision and updatedAt from get_finance_transaction as expectedEditRevision and expectedTransactionUpdatedAt for each transactionId. A classify or link resolution applies the change and resolves the row atomically. A clarify resolution saves a durable note for the next maintenance pass and keeps the case open. Inspect context for the transaction date, account, direction, and posting status before asking a question; provide supporting context rather than an unexplained amount.",
       inputSchema: answerFinanceReviewToolInputSchema,
       title: "Answer Finance review",
     },
@@ -1366,8 +1367,9 @@ export function registerFinanceTools(server: McpServer, api: PersonalOsApiClient
     {
       annotations: { idempotentHint: true, openWorldHint: false },
       description:
-        "Link transactions that represent one transfer, refund, reimbursement, reversal, or duplicate economic event so totals are not double counted.",
+        "Link transactions that represent one transfer, refund, reimbursement, reversal, or duplicate economic event so totals are not double counted. Include expectedEdits for every transactionId, copying editRevision and updatedAt from get_finance_transaction as expectedEditRevision and expectedTransactionUpdatedAt. If any leg changes, review it again.",
       inputSchema: {
+        expectedEdits: financeLinkEditsSchema,
         idempotencyKey,
         rationale: z.string().min(1).max(1000),
         relationship: z.enum(["transfer", "reimbursement", "refund", "reversal", "duplicate"]),

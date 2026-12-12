@@ -93,9 +93,11 @@ beforeEach(() => {
   api.listFinanceReviewHistory.mockResolvedValue({ items: [], nextCursor: null });
   api.getFinanceReviewHistoryItem.mockResolvedValue(null);
   api.getFinanceCategories.mockResolvedValue([{ id: categoryId, name: "Dining" }]);
-  api.getFinanceTransaction.mockResolvedValue({
+  api.getFinanceTransaction.mockImplementation(async (id: string) => ({
     data: {
-      id: transactionId,
+      id,
+      editRevision: (id === transactionId ? "a" : "b").repeat(64),
+      updatedAt: now,
       merchant: "Cafe Example receipt",
       amount: 42,
       currencyCode: "USD",
@@ -104,7 +106,7 @@ beforeEach(() => {
       pending: false,
       category: null,
     },
-  });
+  }));
   api.listFinanceTransactions.mockResolvedValue({ items: [], nextCursor: null });
   api.listFinanceQuestions.mockResolvedValue([]);
   api.listFinanceActionReviews.mockResolvedValue([]);
@@ -378,17 +380,28 @@ it("links a selected transaction with the chosen relationship and excludes the r
     nextCursor: null,
   });
   api.answerFinanceReview.mockResolvedValue(response([]));
-  mount();
+  const client = mount();
   await user.selectOptions(await screen.findByLabelText("Resolution"), "link_transactions");
   expect(await screen.findByRole("option", { name: /Refund credit/ })).toBeInTheDocument();
   expect(screen.queryByRole("option", { name: /Reviewed debit/ })).not.toBeInTheDocument();
   expect(screen.getByLabelText("Related transaction")).toHaveValue(nextId);
   expect(api.getFinanceTransaction).toHaveBeenCalledWith(transactionId);
+  client.setQueryData(["finance-transaction", nextId], {
+    data: { id: nextId, editRevision: "c".repeat(64), merchant: "Changed credit", updatedAt: now },
+  });
   await user.type(screen.getByLabelText("Your answer"), "The merchant returned this charge");
   await user.click(screen.getByRole("button", { name: "Save answer" }));
   expect(api.answerFinanceReview).toHaveBeenCalledWith(
     reviewId,
     expect.objectContaining({
+      expectedEdits: [
+        { transactionId, expectedEditRevision: "a".repeat(64), expectedTransactionUpdatedAt: now },
+        {
+          transactionId: nextId,
+          expectedEditRevision: "b".repeat(64),
+          expectedTransactionUpdatedAt: now,
+        },
+      ],
       resolution: {
         type: "link_transactions",
         relationship: "refund",

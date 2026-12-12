@@ -16,6 +16,7 @@ import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testconta
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { linkLedgerTransactions } from "./finance/ledger-relationships.js";
+import { reviewedLegs } from "./finance/link-evidence.test-support.js";
 import {
   createFinanceReimbursementService,
   deriveReimbursementStatus,
@@ -219,7 +220,7 @@ describe.sequential("reimbursement lifecycle", () => {
     expect(await service.listIncomeStreams(userId)).toMatchObject([
       { id: source.id, status: "active", revision: 2, lastObservedDate: "2026-08-18" },
     ]);
-    await database.db.transaction((tx) =>
+    await database.db.transaction(async (tx) =>
       linkLedgerTransactions(
         tx,
         {
@@ -237,6 +238,10 @@ describe.sequential("reimbursement lifecycle", () => {
           rationale: "Refund receipt",
         },
         now,
+        {
+          source: "reviewed",
+          expectedEdits: await reviewedLegs(database.db, userId, [expense.id, credit.id]),
+        },
       ),
     );
     await service.refreshCashflowInsights(userId);
@@ -367,7 +372,7 @@ describe.sequential("reimbursement lifecycle", () => {
         context,
       );
     const refund = () =>
-      database.db.transaction((tx) =>
+      database.db.transaction(async (tx) =>
         linkLedgerTransactions(
           tx,
           {
@@ -385,6 +390,10 @@ describe.sequential("reimbursement lifecycle", () => {
             rationale: "Bank refund",
           },
           now,
+          {
+            source: "reviewed",
+            expectedEdits: await reviewedLegs(database.db, userId, [expense.id, credit.id]),
+          },
         ),
       );
     return { service, context, allocation, create, refund };

@@ -82,11 +82,23 @@ export type ClassifyFinanceTransactionsInput = z.infer<
   typeof classifyFinanceTransactionsInputSchema
 >;
 
+export const financeLinkEditsSchema = z
+  .array(
+    z.object({
+      transactionId: idSchema,
+      expectedEditRevision: z.string().regex(/^[0-9a-f]{64}$/),
+      expectedTransactionUpdatedAt: isoDateTimeSchema,
+    }),
+  )
+  .min(2)
+  .max(100);
+
 export const linkFinanceTransactionsInputSchema = z
   .object({
     rationale: z.string().trim().min(1).max(1_000),
     relationship: z.enum(["transfer", "reimbursement", "refund", "reversal", "duplicate"]),
     transactionIds: z.array(idSchema).min(2).max(100),
+    expectedEdits: financeLinkEditsSchema,
   })
   .and(financeMutationMetaSchema);
 export type LinkFinanceTransactionsInput = z.infer<typeof linkFinanceTransactionsInputSchema>;

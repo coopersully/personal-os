@@ -221,7 +221,32 @@ describe("Finance ledger and goal workflows through MCP", () => {
       idempotencyKey: crypto.randomUUID(),
     });
     expect((await api.listFinanceMerchants()).find((item) => item.id === beta.id)).toBeUndefined();
+    const expectedEdits = await Promise.all(
+      rows.map(async ({ id }) => {
+        const { data } = await api.getFinanceTransaction(id);
+        return {
+          transactionId: id,
+          expectedEditRevision: data.editRevision,
+          expectedTransactionUpdatedAt: data.updatedAt,
+        };
+      }),
+    );
+    const staleLink = await client.callTool({
+      name: "link_finance_transactions",
+      arguments: {
+        expectedEdits: expectedEdits.map((leg) => ({
+          ...leg,
+          expectedEditRevision: "a".repeat(64),
+        })),
+        transactionIds: rows.map((row) => row.id),
+        relationship: "duplicate",
+        rationale: "Original review is stale",
+        idempotencyKey: crypto.randomUUID(),
+      },
+    });
+    expect(staleLink.isError).toBe(true);
     await call("link_finance_transactions", {
+      expectedEdits,
       transactionIds: rows.map((row) => row.id),
       relationship: "duplicate",
       rationale: "The fixture export duplicated one receipt",
@@ -400,8 +425,12 @@ describe("Finance ledger and goal workflows through MCP", () => {
     expect(page).toMatchObject({
       items: [expect.objectContaining({ id: mistaken!.id, amount: 1 })],
     });
+    if (!mistaken) throw new Error("Missing mistaken entry");
+    const reviewedMistake = await call("get_finance_transaction", { transactionId: mistaken.id });
     await call("remove_finance_transaction", {
-      transactionId: mistaken!.id,
+      transactionId: mistaken.id,
+      expectedEditRevision: reviewedMistake.editRevision,
+      expectedTransactionUpdatedAt: reviewedMistake.updatedAt,
       idempotencyKey: crypto.randomUUID(),
     });
     expect(

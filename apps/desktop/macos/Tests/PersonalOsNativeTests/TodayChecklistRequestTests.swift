@@ -160,6 +160,158 @@ final class TodayChecklistRequestTests: XCTestCase {
     XCTAssertEqual(cache.read(identity: "A")?.items, [])
   }
 
+  func testOverlappingIntentCannotPostTwiceAndFailureAllowsRetry() async throws {
+    let snapshot = try seed()
+    let second = try XCTUnwrap(loader)
+    loader.send = { [unowned self] request, _ in
+      requests.append(request)
+      // The second widget instance runs before the first response arrives.
+      await expect(.pending) {
+        try await second.complete(id: "task", kind: .task, generation: snapshot.generation)
+      }
+      return response(request, 503)
+    }
+    await expect(.unavailable) {
+      try await self.loader.complete(id: "task", kind: .task, generation: snapshot.generation)
+    }
+    XCTAssertEqual(requests.count, 1)
+    XCTAssertEqual(cache.read(identity: "A"), snapshot)
+    try await second.complete(id: "task", kind: .task, generation: snapshot.generation)
+    XCTAssertEqual(requests.count, 2)
+    XCTAssertEqual(cache.read(identity: "A")?.items.map(\.id), ["reminder"])
+  }
+
+  func testDifferentRowsCanFinishWhileAnotherCheckOffIsPending() async throws {
+    let snapshot = try seed()
+    let other = try XCTUnwrap(loader)
+    loader.send = { [unowned self] request, _ in
+      requests.append(request)
+      try await other.complete(id: "reminder", kind: .reminder, generation: snapshot.generation)
+      return response(request, 200)
+    }
+    try await loader.complete(id: "task", kind: .task, generation: snapshot.generation)
+    XCTAssertEqual(requests.count, 2)
+    XCTAssertEqual(cache.read(identity: "A")?.items, [])
+  }
+
+  func testRefreshStartedBeforeCheckOffCannotRestoreCompletedItem() async throws {
+    let snapshot = try seed()
+    let intent = try XCTUnwrap(loader)
+    loader.send = { [unowned self] request, _ in
+      if request.url?.query?.contains("scheduledAfter") == true {
+        try await intent.complete(id: "task", kind: .task, generation: snapshot.generation)
+        return response(request, 200)
+      }
+      return response(
+        request, 200,
+        #"{"items":[{"kind":"task","record":{"id":"task","title":"private","dueAt":"2026-09-08T15:00:00Z","revision":3}}],"total":1}"#
+      )
+    }
+    guard case .ready(let current, _) = try await loader.load(now: now) else { return XCTFail() }
+    XCTAssertEqual(current.items.map(\.id), ["reminder"])
+    XCTAssertEqual(cache.read(identity: "A"), current)
+    await expect(.stale) {
+      try await intent.complete(id: "task", kind: .task, generation: current.generation)
+    }
+    XCTAssertEqual(requests.count, 1)
+  }
+
+  func testCheckOffAcrossRefreshRemovesOnlyTheAcknowledgedRevision() async throws {
+    for changed in [false, true] {
+      let snapshot = try seed()
+      var refreshed = snapshot
+      refreshed.generation = UUID().uuidString
+      refreshed.items[1].title = "edited reminder"
+      if changed { refreshed.items[0].revision = 4 }
+      loader.send = { [unowned self] request, _ in
+        try cache.write(refreshed, identity: "A")
+        return response(request, 200)
+      }
+      try await loader.complete(id: "task", kind: .task, generation: snapshot.generation)
+      let expected = changed ? refreshed : refreshed.removing(id: "task", kind: .task)
+      XCTAssertEqual(cache.read(identity: "A"), expected)
+    }
+  }
+
+  func testSignOutBeforeOrDuringCheckOffInvalidatesButtons() async throws {
+    enum Timing { case before, duringSuccess, duringTimeout }
+    for timing in [Timing.before, .duringSuccess, .duringTimeout] {
+      owner = "A"
+      let snapshot = try seed()
+      if timing == .before { owner = nil }
+      loader.send = { [unowned self] request, _ in
+        requests.append(request)
+        owner = nil
+        if timing == .duringTimeout { throw URLError(.timedOut) }
+        return response(request, 200)
+      }
+      await expect(.signedOut) {
+        try await self.loader.complete(id: "task", kind: .task, generation: snapshot.generation)
+      }
+      XCTAssertNil(cache.read(identity: "A"))
+    }
+    XCTAssertEqual(requests.count, 2)
+  }
+
+  func testSameItemInNextSessionIsIndependentOfPendingWrite() async throws {
+    let snapshot = try seed()
+    let next = try XCTUnwrap(loader)
+    loader.send = { [unowned self] request, _ in
+      owner = "B"
+      let other = try seed("B")
+      try await next.complete(id: "task", kind: .task, generation: other.generation)
+      return response(request, 200)
+    }
+    await expect(.signedOut) {
+      try await self.loader.complete(id: "task", kind: .task, generation: snapshot.generation)
+    }
+    XCTAssertEqual(requests.count, 1)
+    XCTAssertEqual(cache.read(identity: "B")?.items.map(\.id), ["reminder"])
+  }
+
+  func testLateRefreshCannotRepopulateRefusedSession() async throws {
+    let snapshot = try seed()
+    var intent = try XCTUnwrap(loader)
+    intent.send = { [unowned self] request, _ in response(request, 401) }
+    loader.send = { [unowned self] request, _ in
+      if request.url?.query?.contains("scheduledAfter") == true {
+        await expect(.signedOut) {
+          try await intent.complete(id: "task", kind: .task, generation: snapshot.generation)
+        }
+      }
+      return response(request, 200)
+    }
+    await expect(.unavailable) { _ = try await self.loader.load(now: self.now) }
+    XCTAssertNil(cache.read(identity: "A"))
+  }
+
+  func testMismatchedKeychainNeverShowsCachedCountOrSends() async throws {
+    let marker = MailWidgetIdentity.marker(origin: credentials.origin, token: "previous")
+    owner = marker
+    let snapshot = try seed(marker)
+    let other = try JSONEncoder().encode(["origin": credentials.origin, "token": "new"])
+    loader.access = { captured in
+      MailWidgetIdentity.access(.found(other), expecting: captured, normalize: { $0 })
+    }
+    await expect(.unavailable) { _ = try await self.loader.load(now: self.now) }
+    await expect(.unavailable) {
+      try await self.loader.complete(id: "task", kind: .task, generation: snapshot.generation)
+    }
+    XCTAssertTrue(requests.isEmpty)
+  }
+
+  func testSessionLostDuringTimeoutCannotFallBackToCount() async throws {
+    _ = try seed()
+    var signedOut = false
+    loader.access = { [unowned self] _ in signedOut ? .signedOut : .signedIn(credentials) }
+    loader.send = { _, _ in
+      signedOut = true
+      throw URLError(.timedOut)
+    }
+    await expect(.signedOut) { _ = try await self.loader.load(now: self.now) }
+    XCTAssertNil(cache.read(identity: "A"))
+  }
+
   func testConflictDoesNotRemoveItemAndSwitchCannotPatchNextAccount() async throws {
     let snapshot = try seed()
     loader.send = { [unowned self] request, _ in response(request, 409) }

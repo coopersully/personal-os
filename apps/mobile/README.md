@@ -81,10 +81,13 @@ two sequential queries stops after five pages of 100 and rejects responses over 
 share a 20-second budget with a 15-second request timeout. A remaining cursor or inconsistent
 total makes the list unavailable. The extension refuses redirects and does not retry writes.
 
-A locked or offline refresh can show a saved count. The App Group stores up to 512 KiB per
-snapshot, tied to the session marker. Without a saved snapshot the widget cannot check off work.
+A locked or offline refresh can show a saved count. A Keychain mismatch suppresses even the
+count. The App Group stores up to 512 KiB per snapshot, tied to the session marker. Without
+a saved snapshot the widget cannot check off work.
 A tap must match the snapshot and session before sending the task revision or reminder update
-time to the existing completion route. A successful server write commits the change. A timeout
+time to the existing completion route. Both sizes reject a second tap on the same item while a
+write is pending in the widget process. Server revision checks also protect against replays
+across processes. A slow refresh cannot replace a newer cached completion. A timeout
 can leave the outcome uncertain, so open the app to confirm or reopen from History. Session
 refusal clears the matching cache. WidgetKit controls refresh timing, normally requested after
 30 minutes and at local midnight when it falls inside the timeline.

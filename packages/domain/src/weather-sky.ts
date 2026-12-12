@@ -182,3 +182,38 @@ export function resolveRitualSky({
     bottomDark: isDark(horizon),
   };
 }
+
+function skyIsDark(color: SkyColor) {
+  const [r, g, b] = color.map((value) => {
+    const v = value / 255;
+    return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+  });
+  return 0.2126 * (r ?? 0) + 0.7152 * (g ?? 0) + 0.0722 * (b ?? 0) < 0.179;
+}
+const skyRgb = (color: SkyColor) => `rgb(${color.map(Math.round).join(",")})`;
+/**
+ * The one ritual sky every client draws: a two-colour gradient with light haze.
+ * No sun or moon disks, particles or dithering (rituals spec, decision 9).
+ */
+export function ritualSkyPresentation(now: number, timeZone: string, weather?: WeatherSnapshot) {
+  const sky = resolveRitualSky({ now, timeZone, weather });
+  const night = sky.phase === "night" || sky.phase === "twilight";
+  const soften = (color: SkyColor) => (night ? color : mixSkyColor(color, [250, 245, 247], 0.28));
+  const wet = sky.condition === "rain" || sky.condition === "storm";
+  const top = soften(wet ? mixSkyColor(sky.top, [71, 94, 122], night ? 0.15 : 0.5) : sky.top);
+  const horizon = soften(
+    wet ? mixSkyColor(sky.horizon, [142, 161, 183], night ? 0.15 : 0.5) : sky.horizon,
+  );
+  const textDark = skyIsDark(mixSkyColor(top, horizon, 0.35));
+  return {
+    ...sky,
+    topColor: skyRgb(top),
+    bottomColor: skyRgb(horizon),
+    hazeColor: skyRgb(sky.cloud),
+    ink: textDark ? "#f8f8fc" : "#202024",
+    secondary: textDark ? "#d0d6e8" : "#4f5360",
+    chromeDark: skyIsDark(top),
+    hazeOpacity: sky.source === "weather" ? 0.12 + sky.cover * 0.38 : 0.1,
+  };
+}
+export type RitualSkyPresentation = ReturnType<typeof ritualSkyPresentation>;

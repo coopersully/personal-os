@@ -7,7 +7,7 @@ export function RitualSkyPreview({
   disabled,
   onPreview,
 }: {
-  kind: "morning" | "night";
+  kind: "morning" | "evening";
   disabled: boolean;
   onPreview: () => void;
 }) {

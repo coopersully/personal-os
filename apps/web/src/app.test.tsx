@@ -6844,6 +6844,27 @@ describe("Personal OS web app", () => {
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 
+  it("retains a failed name edit on the retired Appearance link and reports it only in Sonner", async () => {
+    const browser = userEvent.setup();
+    setup("/settings?page=appearance");
+    await browser.click(await screen.findByRole("button", { name: "Edit First name" }));
+    const input = screen.getByLabelText("First name");
+    await browser.clear(input);
+    await browser.type(input, "Robin");
+    mocks.updateUser.mockRejectedValueOnce(new Error("internal provider exception"));
+    await browser.tab();
+    const message = /Couldn’t confirm whether we could save your first name/;
+    await findToast(message);
+    expectNoInlineResult(message);
+    expect(screen.queryByText("internal provider exception")).toBeNull();
+    expect(input).toHaveValue("Robin");
+    expect(mocks.updateUser).toHaveBeenCalledTimes(1);
+    await browser.click(input);
+    await browser.keyboard("{Enter}");
+    await screen.findByRole("button", { name: "Edit First name" });
+    expect(mocks.updateUser).toHaveBeenCalledTimes(2);
+  });
+
   it("serializes sibling name edits without overwriting a pending first name", async () => {
     const browser = userEvent.setup();
     let resolveFirst: (value: typeof user) => void = () => {};

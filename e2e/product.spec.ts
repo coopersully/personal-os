@@ -1028,7 +1028,7 @@ test("feedback keeps corrections in context and action failures in toasts", asyn
     });
   });
   await name.fill("Robin");
-  await name.press("Enter");
+  await name.blur();
   const message = "Couldn’t confirm whether we could save your first name.";
   const failure = page.locator("[data-sonner-toast]").filter({ hasText: message });
   await expect(page.getByText(message)).toHaveCount(1);

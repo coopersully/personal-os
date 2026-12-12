@@ -34,6 +34,7 @@ import {
   lockFinanceMaintenanceLineage,
   supersedeFinanceMaintenanceLineage,
 } from "./maintenance-rebuild.js";
+import { financeQuestionLimit, merchantQuestions, pendingQuestions } from "./question-limit.js";
 import {
   finishMaintenanceReviewFromApp,
   recordMaintenanceReviewAppAnswer,
@@ -174,6 +175,7 @@ function inboxResult(
   headline: string,
   changes: FinanceChange[] = [],
   contexts: Map<string, NonNullable<FinanceInboxCase["context"]>> = new Map(),
+  total = rows.length,
 ): FinanceToolResult<FinanceInboxCase[]> {
   const first = rows.find(
     (row) => row.resolution?.type !== "clarify" && typeof row.evidence.clarification !== "string",
@@ -189,17 +191,25 @@ function inboxResult(
       requiredDisclosures: [],
     },
     data: rows.map((row) => ({ ...caseValue(row), context: contexts.get(row.transactionId) })),
-    outcome: first ? "user_input_required" : rows.length ? "work_remaining" : "completed",
-    remainingWork: { categories: rows.length ? ["finance_inbox"] : [], count: rows.length },
+    outcome: first ? "user_input_required" : total ? "work_remaining" : "completed",
+    remainingWork: { categories: total ? ["finance_inbox"] : [], count: total },
     schemaVersion: 1,
   });
 }
 
 export function createInboxService({ db, now }: Options) {
   async function activeRows(userId: string, executor: Pick<Database, "select"> = db) {
-    return executor
-      .select()
+    const pending = await pendingQuestions(executor, userId);
+    const rows = await executor
+      .select({ review: financeReviewCases, merchant: financeTransactions.merchant })
       .from(financeReviewCases)
+      .innerJoin(
+        financeTransactions,
+        and(
+          eq(financeTransactions.id, financeReviewCases.transactionId),
+          eq(financeTransactions.userId, userId),
+        ),
+      )
       .where(
         and(
           eq(financeReviewCases.userId, userId),
@@ -207,7 +217,21 @@ export function createInboxService({ db, now }: Options) {
           isNotNull(financeReviewCases.economicEventId),
         ),
       )
-      .orderBy(desc(financeReviewCases.impactAmount), asc(financeReviewCases.firstSeenAt));
+      .orderBy(
+        desc(financeReviewCases.impactAmount),
+        asc(financeReviewCases.firstSeenAt),
+        asc(financeReviewCases.id),
+      );
+    const merchants = new Map(rows.map((row) => [row.review.id, row.merchant]));
+    const active = rows.map((row) => row.review);
+    const waiting = (row: typeof financeReviewCases.$inferSelect) =>
+      row.resolution?.type === "clarify" || typeof row.evidence.clarification === "string";
+    const visible = merchantQuestions(
+      active.filter((row) => !waiting(row)),
+      (row) => merchants.get(row.id) ?? "",
+      financeQuestionLimit - pending.length,
+    );
+    return { visible: [...visible, ...active.filter(waiting)], total: active.length };
   }
 
   async function transactionContexts(
@@ -327,16 +351,17 @@ export function createInboxService({ db, now }: Options) {
     },
 
     async getFinanceInbox(userId: string, executor: FinanceExecutor = db) {
-      const rows = await activeRows(userId, executor);
+      const { visible: rows, total } = await activeRows(userId, executor);
       return inboxResult(
         rows,
-        rows.length === 0
+        total === 0
           ? "Your Finance Inbox is clear."
-          : rows.length === 1
+          : total === 1
             ? "1 transaction needs review."
-            : `${rows.length} transactions need review.`,
+            : `${total} transactions need review.`,
         [],
         await transactionContexts(userId, rows, executor),
+        total,
       );
     },
 
@@ -815,7 +840,7 @@ export function createInboxService({ db, now }: Options) {
               type: "finance_review_resolved",
             } satisfies FinanceChange;
           })();
-          const rows = await activeRows(context.userId, tx);
+          const { visible: rows, total } = await activeRows(context.userId, tx);
           return inboxResult(
             rows,
             change
@@ -823,6 +848,7 @@ export function createInboxService({ db, now }: Options) {
               : "Your note is saved for the next maintenance pass. This item remains open.",
             change ? [change] : [],
             await transactionContexts(context.userId, rows, tx),
+            total,
           );
         },
       );

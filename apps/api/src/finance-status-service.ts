@@ -41,6 +41,7 @@ import { projectFinanceActionQuestion } from "./finance/action-question-projecti
 import { readFinanceAttentionSnapshot } from "./finance/attention-read.js";
 import { budgetPlanningDate, readBudgetPlanContext } from "./finance/budget-plan-projection.js";
 import { findUnverifiedLegacyFinanceEffects } from "./finance/legacy-maintenance-evidence.js";
+import { financeQuestionLimit } from "./finance/question-limit.js";
 import {
   activeAllocationsByTransaction,
   excludedReimbursementCentsByAllocation,
@@ -332,7 +333,7 @@ export function createFinanceStatusService({ db, now }: Options) {
               eq(financeAgentActionReviews.status, "pending"),
             ),
           )
-          .orderBy(financeAgentActionReviews.createdAt);
+          .orderBy(financeAgentActionReviews.createdAt, financeAgentActionReviews.id);
         const targetReview =
           scope.type === "target" && scope.entityType === "finance_review_case"
             ? reviews.find((review) => review.id === scope.id)
@@ -859,10 +860,9 @@ export function createFinanceStatusService({ db, now }: Options) {
             : []),
         ];
         const questions = [
-          ...planningQuestions,
           ...(
             await Promise.all(
-              actionQuestions.map(async (row) => {
+              actionQuestions.slice(0, financeQuestionLimit).map(async (row) => {
                 const payload = row.privatePayload as { question: unknown };
                 const parsed = financeQuestionSchema.safeParse({
                   ...(payload.question as object),
@@ -872,7 +872,8 @@ export function createFinanceStatusService({ db, now }: Options) {
               }),
             )
           ).flat(),
-        ];
+          ...planningQuestions,
+        ].slice(0, financeQuestionLimit);
         const latestRun = maintenanceRuns[0];
         const activeRun =
           latestRun &&

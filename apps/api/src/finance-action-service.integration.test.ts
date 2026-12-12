@@ -3513,9 +3513,12 @@ describe.sequential("finance action service", () => {
 
   it("excludes question rows from approvals and terminalizes a valid answer", async () => {
     await database.db
-      .update(executionPolicySettings)
-      .set({ reviewBypassEnabled: true, updatedAt: now })
-      .where(eq(executionPolicySettings.userId, userId));
+      .insert(executionPolicySettings)
+      .values({ userId, reviewBypassEnabled: true })
+      .onConflictDoUpdate({
+        target: executionPolicySettings.userId,
+        set: { reviewBypassEnabled: true, updatedAt: now },
+      });
     const [account] = await database.db
       .insert(financeAccounts)
       .values({

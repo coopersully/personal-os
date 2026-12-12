@@ -3,6 +3,29 @@ import { expoFinanceAlias, isExpoFinanceRoute } from "./web-route";
 
 const id = "10000000-0000-4000-8000-000000000001";
 
+it("reopens only valid scopes from a spending drilldown", () => {
+  const origin = JSON.stringify({
+    scope: {
+      from: "2026-11-01",
+      through: "2026-11-30",
+      timezone: "America/New_York",
+      accountIds: [id],
+      categoryIds: null,
+      basis: "personal_cost",
+      includePending: false,
+      subtractRefunds: true,
+    },
+  });
+  expect(
+    isExpoFinanceRoute(
+      "/finances/spending",
+      new URLSearchParams({ origin, period: "month", mode: "Summary" }).toString(),
+    ),
+  ).toBe(true);
+  expect(isExpoFinanceRoute("/finances/spending", "?origin=invalid")).toBe(false);
+  expect(isExpoFinanceRoute("/finances/spending", "?origin={}")).toBe(false);
+});
+
 it("keeps Finance's specialist and supported detail views on Expo", () => {
   for (const [path, query] of [
     ["/finances", ""],

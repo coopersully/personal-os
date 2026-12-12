@@ -1,4 +1,8 @@
-import { type FinanceBudget, financeBudgetStatusNotes } from "@personal-os/domain";
+import {
+  type FinanceBudget,
+  financeBudgetStatusNotes,
+  hasFinanceBudgetRoom,
+} from "@personal-os/domain";
 import { useQueryClient } from "@tanstack/react-query";
 import { router, Stack, useLocalSearchParams } from "expo-router";
 import { useEffect, useRef, useState } from "react";
@@ -87,7 +91,9 @@ export function FinanceBudgetCategoryScreen() {
               <Copy>
                 {formatMoney(item.spent, "USD")} spent · {monthLabel(item.budget.month)}
               </Copy>
-              {carried > 0 ? (
+              {!hasFinanceBudgetRoom(item) ? (
+                <Copy secondary>Room unavailable</Copy>
+              ) : carried > 0 ? (
                 <Copy>
                   {formatMoney(Math.abs(remaining), "USD")} {remaining < 0 ? "over" : "left"} ·
                   includes {formatMoney(carried, "USD")} carried over

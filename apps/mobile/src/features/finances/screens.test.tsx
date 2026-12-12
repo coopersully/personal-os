@@ -841,7 +841,11 @@ it("names provider-coded categories as words on review cards and budget rows", a
   ]);
   mount(<FinancePlanScreen />);
   expect(await screen.findByText("Rent And Utilities")).toBeTruthy();
-  expect(screen.getByRole("button", { name: /^Rent And Utilities, \$20\.00 spent/ })).toBeTruthy();
+  expect(
+    screen.getByRole("button", {
+      name: /^Rent And Utilities, \$20\.00 observed. Room unavailable/,
+    }),
+  ).toBeTruthy();
   expect(screen.queryByText(/RENT_AND_UTILITIES/)).toBeNull();
 });
 it("titles a budget category page with words for a provider-coded category", async () => {
@@ -1546,10 +1550,47 @@ it("keeps a short freshness warning visible and explains it in the sheet", async
   expect(screen.getByText("Source freshness hasn’t been confirmed.")).toBeTruthy();
 });
 
+const completeCategoryEvidence = {
+  through: "2026-11-10",
+  coverage: "complete",
+  unsupportedCurrencies: [],
+};
+it.each([
+  "partial",
+  "unknown",
+])("withholds category room and pace for %s spending", async (coverage) => {
+  h.api.getFinanceBudgetStatus.mockResolvedValue([
+    {
+      budget: categoryBudget,
+      remaining: 600,
+      spent: 0,
+      evidence: { ...completeCategoryEvidence, coverage, categoryLabel: "Groceries" },
+    },
+  ]);
+  mount(<FinancePlanScreen />);
+  expect(
+    await screen.findByRole("button", {
+      name: /Groceries,.*observed.*Room unavailable.*Partial spending/,
+    }),
+  ).toBeTruthy();
+  expect(screen.queryByText("$600.00 left")).toBeNull();
+  expect(screen.queryByText(/Pacing high/)).toBeNull();
+});
+
 it("shows category spending against limits alongside the budget without hiding overspending", async () => {
   h.api.getFinanceBudgetStatus.mockResolvedValueOnce([
-    { budget: { id: "one", category: "Dining", limit: 100 }, spent: 125, remaining: -25 },
-    { budget: { id: "two", category: "Groceries", limit: 200 }, spent: 0, remaining: 200 },
+    {
+      budget: { id: "one", category: "Dining", limit: 100 },
+      spent: 125,
+      evidence: completeCategoryEvidence,
+      remaining: -25,
+    },
+    {
+      budget: { id: "two", category: "Groceries", limit: 200 },
+      spent: 0,
+      evidence: completeCategoryEvidence,
+      remaining: 200,
+    },
   ]);
   mount(<FinancePlanScreen />);
   await screen.findByText("$25.00 over");
@@ -3368,7 +3409,12 @@ it("marks high-paced categories and preserves invalid legacy limits for correcti
   vi.setSystemTime(new Date("2026-11-10T12:00:00Z"));
   try {
     h.api.getFinanceBudgetStatus.mockResolvedValue([
-      { budget: { ...categoryBudget, limit: 600 }, spent: 400, remaining: 200 },
+      {
+        budget: { ...categoryBudget, limit: 600 },
+        spent: 400,
+        evidence: completeCategoryEvidence,
+        remaining: 200,
+      },
       {
         budget: { ...categoryBudget, id: "invalid-limit", category: "Dining", limit: 0 },
         spent: 20,
@@ -3377,7 +3423,7 @@ it("marks high-paced categories and preserves invalid legacy limits for correcti
     ]);
     mount(<FinancePlanScreen />);
     await screen.findByText("$400.00 of $600.00 · Pacing high");
-    expect(screen.getByText("$20.00 of $0.00")).toBeTruthy();
+    expect(screen.getByText("Observed · $20.00 of $0.00")).toBeTruthy();
     fireEvent.click(
       screen.getByRole("button", { name: /Dining,.*View transactions and edit limit/ }),
     );
@@ -3406,12 +3452,14 @@ it("adds carried-over money to a carried line and leaves a reset line at its lim
       {
         budget: categoryBudget,
         spent: 100,
+        evidence: completeCategoryEvidence,
         remaining: 525,
         carry: { confirmed: 25, provisional: 0, state: "confirmed" },
       },
       {
         budget: { ...categoryBudget, id: "dining", category: "Dining", limit: 200 },
         spent: 50,
+        evidence: completeCategoryEvidence,
         remaining: 150,
       },
     ]);
@@ -3441,6 +3489,7 @@ it("states a category's carried-over room on its budget page", async () => {
     {
       budget: categoryBudget,
       spent: 42,
+      evidence: completeCategoryEvidence,
       remaining: 583,
       carry: { confirmed: 25, provisional: 0, state: "confirmed" },
     },

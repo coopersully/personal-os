@@ -18,6 +18,7 @@ import {
   financeBudgetStatusNotes,
   formatDateOnly,
   formatMonth,
+  hasFinanceBudgetRoom,
   localDateAt,
   localDateToIso,
 } from "@personal-os/domain";
@@ -2132,7 +2133,10 @@ function FinanceBudgetSummary({
   const remaining = planned + confirmed - spent;
   const threshold = planned + confirmed;
   const spentPercentage = threshold > 0 ? Math.round((spent / threshold) * 100) : 0;
-  const available = Boolean(statuses && statuses.length === budgets.length);
+  const available =
+    !!statuses?.length &&
+    statuses.length === budgets.length &&
+    statuses.every(hasFinanceBudgetRoom);
   const currentMonth = new Date().toISOString().slice(0, 7);
   const monthProgress =
     month === currentMonth
@@ -2407,6 +2411,13 @@ function BudgetProgress({
   status?: FinanceBudgetStatus | undefined;
 }) {
   if (!status) return <span>Spending unavailable</span>;
+  if (!hasFinanceBudgetRoom(status))
+    return (
+      <span className="mt-1 block">
+        {formatMoney(status.spent)} observed · Room unavailable{" "}
+        {financeBudgetStatusNotes(status, formatMoney).join(" ")}
+      </span>
+    );
   const { spent, remaining } = status;
   const carried = status.carry?.confirmed ?? 0;
   const limit = status.budget.limit + carried;
@@ -2538,7 +2549,7 @@ export function FinanceBudgetDetailDialog({
         </ShadcnDialogHeader>
         <ResponsiveDialogBody>
           <div className="app-scrollbar min-h-0 overflow-y-auto px-4 pb-4">
-            {selectedStatus?.carry?.confirmed ? (
+            {selectedStatus?.carry?.confirmed && hasFinanceBudgetRoom(selectedStatus) ? (
               <p>
                 {formatMoney(selectedStatus.carry.confirmed)} carried over ·{" "}
                 {formatMoney(selectedStatus.remaining)} remaining

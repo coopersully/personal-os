@@ -41,6 +41,7 @@ import {
   financeReviewDecisionInputSchema,
   financeReviewHistoryQuerySchema,
   financeScenarioInputSchema,
+  financeSetupBudgetIntentSchema,
   financeSetupInputSchema,
   financeTransactionQuerySchema,
   idSchema,
@@ -273,6 +274,7 @@ export function registerFinanceRoutes({
       (context.req.method === "POST" &&
         [
           "/v1/finances/spending/transactions",
+          "/v1/finances/setup/budget/recover",
           "/v1/finances/rules/preview",
           "/v1/finances/categorizations/propose",
           "/v1/finances/scenarios/compare",
@@ -1222,6 +1224,15 @@ export function registerFinanceRoutes({
       reimbursements: await finances.listReimbursements(context.get("principal").userId),
     }),
   );
+  app.post("/v1/finances/setup/budget/recover", async (context) => {
+    context.header("Cache-Control", "no-store");
+    return context.json(
+      await finances.recoverFinanceSetupBudget(
+        await parseBody(context, financeSetupBudgetIntentSchema),
+        await financeContext(context),
+      ),
+    );
+  });
   app.get("/v1/finances/budget-plans", async (context) =>
     context.json(
       await finances.getFinanceBudget(context.get("principal").userId, context.req.query("planId")),

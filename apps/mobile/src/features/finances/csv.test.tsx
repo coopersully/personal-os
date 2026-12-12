@@ -561,6 +561,15 @@ it("offers import only for an account that can take one", async () => {
   expect(await screen.findByText("This account is unavailable.")).toBeTruthy();
 });
 
+it("uses the owner timezone for timestamped rows before requesting the server preview", async () => {
+  await openImport(
+    "Date,Type,Amount (total),ID\n2026-12-01T04:59:00Z,Standard Transfer,-20,payout\n2026-11-30,Standard Transfer,-20,payout",
+  );
+  await choose();
+  expect(await screen.findByText(/1 transaction on Nov 30, 2026\./)).toBeTruthy();
+  expect(h.api.previewFinanceImport).toHaveBeenCalledOnce();
+});
+
 it("shows the first rows of a long file and says every row is imported", async () => {
   const long = `Date,Amount,Name\n${Array.from({ length: 60 }, (_, index) => `2026-11-01,${index + 1},Shop ${index + 1}`).join("\n")}`;
   h.api.listFinanceAccounts.mockResolvedValue({ accounts: [{ ...venmo, currencyCode: null }] });

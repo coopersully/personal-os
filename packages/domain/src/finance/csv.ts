@@ -67,11 +67,13 @@ function parseRows(csv: string): string[][] | null {
   return quoted ? null : rows;
 }
 
-function parseDate(text: string): string | null {
-  const date = text.replace(
-    /[T ](?:[01]?\d|2[0-3]):[0-5]\d(?::[0-5]\d(?:\.\d+)?)?(?:Z| [AP]M|[+-]\d{2}:?\d{2})?$/iu,
-    "",
+// A bare date or a local clock reading already names a posting day. Only
+// an explicit UTC designator or numeric offset identifies an instant.
+function parseDate(text: string): string | Date | null {
+  const clock = text.match(
+    /[T ]([01]?\d|2[0-3]):([0-5]\d)(?::([0-5]\d)(?:\.\d+)?)?(?: [AP]M| ?(Z|[+-](?:[01]\d|2[0-3]):?[0-5]\d))?$/iu,
   );
+  const date = text.slice(0, clock?.index);
   const iso = date.match(/^(\d{4})-(\d{2})-(\d{2})$/);
   const us = date.match(/^(\d{1,2})\/(\d{1,2})\/(\d{2}|\d{4})$/);
   if (!iso && !us) return null;
@@ -79,11 +81,23 @@ function parseDate(text: string): string | null {
   const month = Number(iso?.[2] ?? us?.[1]);
   const day = Number(iso?.[3] ?? us?.[2]);
   const parsed = new Date(Date.UTC(year, month - 1, day));
-  return parsed.getUTCFullYear() === year &&
-    parsed.getUTCMonth() === month - 1 &&
-    parsed.getUTCDate() === day
-    ? parsed.toISOString().slice(0, 10)
-    : null;
+  if (
+    parsed.getUTCFullYear() !== year ||
+    parsed.getUTCMonth() !== month - 1 ||
+    parsed.getUTCDate() !== day
+  )
+    return null;
+  const offset = clock?.[4];
+  if (!offset) return parsed.toISOString().slice(0, 10);
+  // Work from validated numeric fields so mobile and server runtimes never
+  // parse a provider-specific timestamp in their own device timezone.
+  const minutes =
+    offset.toUpperCase() === "Z"
+      ? 0
+      : (offset.startsWith("-") ? -1 : 1) *
+        (Number(offset.slice(1, 3)) * 60 + Number(offset.slice(-2)));
+  parsed.setUTCHours(Number(clock[1]), Number(clock[2]) - minutes, Number(clock[3] ?? 0));
+  return parsed;
 }
 
 function signedAmount(value: string) {
@@ -114,7 +128,9 @@ export function previewFinanceCsv(
   provider: Provider,
   csv: string,
   accountCurrency: string | null = null,
+  timezone?: string,
 ): FinanceCsvPreview {
+  let calendar: Intl.DateTimeFormat | undefined;
   if (!csv.trim()) return { problem: "This file is empty." };
   if (csv.length > financeCsvLimit) return { problem: financeCsvTooLarge };
   const parsed = parseRows(csv);
@@ -161,7 +177,28 @@ export function previewFinanceCsv(
           : "Line " + line + " has no amount. The file needs an Amount column.",
       };
     const dateText = get("date", "datetime", "dateandtime", "initiateddate");
-    const date = parseDate(dateText);
+    let date = parseDate(dateText);
+    if (date instanceof Date) {
+      if (!timezone)
+        return { problem: "Set your account timezone before importing timestamped transactions." };
+      // Reuse one formatter across the whole export, including large statements.
+      try {
+        calendar ??= new Intl.DateTimeFormat("en-US", {
+          timeZone: timezone,
+          year: "numeric",
+          month: "2-digit",
+          day: "2-digit",
+        });
+      } catch {
+        return {
+          problem: "Check your account timezone before importing timestamped transactions.",
+        };
+      }
+      const parts = Object.fromEntries(
+        calendar.formatToParts(date).map((part) => [part.type, part.value]),
+      );
+      date = `${parts.year}-${parts.month}-${parts.day}`;
+    }
     if (!date)
       return {
         problem: dateText

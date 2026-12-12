@@ -26,7 +26,7 @@ function ImportForm(props: {
   account: { id: string; name: string; currencyCode: string | null };
   provider: CsvProvider;
 }) {
-  const { api } = useFinance();
+  const { api, timezone } = useFinance();
   const write = useFinanceWrite();
   const [{ account, provider }] = useState(props);
   const [file, setFile] = useState<{ name: string; text: string | null } | null>(null);
@@ -36,7 +36,7 @@ function ImportForm(props: {
     ? null
     : file.text === null
       ? { problem: csvTooLarge }
-      : previewCsv(provider, file.text, account.currencyCode);
+      : previewCsv(provider, file.text, account.currencyCode, timezone);
   const ready = preview && "rows" in preview && preview.rows.length ? preview : null;
   const [summary, setSummary] = useState<Awaited<
     ReturnType<typeof api.previewFinanceImport>
@@ -56,7 +56,7 @@ function ImportForm(props: {
         setSummary(null);
         setFile(picked);
         if (picked.text) {
-          const local = previewCsv(provider, picked.text, account.currencyCode);
+          const local = previewCsv(provider, picked.text, account.currencyCode, timezone);
           if ("rows" in local && local.rows.length)
             setSummary(
               await api.previewFinanceImport({ accountId: account.id, provider, csv: picked.text }),

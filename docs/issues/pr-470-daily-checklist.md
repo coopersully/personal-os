@@ -50,6 +50,20 @@ Biome checked all 28 changed TypeScript files against the parent without diagnos
 diagnostics found no errors. Package checks and builds did not start on that candidate because
 the shared runner was occupied.
 
+## Browser shell recovery check
+
+- [x] Investigate [Node tests 6/6](https://github.com/coopersully/personal-os/actions/runs/49008763943/job/150777380049)
+  at `25864b4d`. The shard finished with 1,992 passes and one assertion failure at
+  `browser-shell.test.tsx:460`. The route had rendered but the notice spy had zero calls.
+  The identical shell test file passed all 21 tests on onboarding at `fe908f23`. The failing
+  case also passed alone locally before the change. This is consistent with a timing race.
+- [x] Wait for the signed-in shell effect while retaining the exact message, single call and
+  route checks. No runtime changes. Biome passed for the file and
+  `CI=true pnpm exec vitest run --maxWorkers=1 apps/mobile/src/features/{shell/browser-shell,briefing/today,briefing/live-data}.test.tsx`
+  passed all 79 tests.
+- [ ] Confirm the hosted shard on the updated head. Work map validation depends on
+  [PR #575 — Markdown tracking](https://github.com/coopersully/personal-os/pull/575).
+
 ## Publication and remaining work
 
 - [x] Preserve the stack and draft. Onboarding owns migration 0187. This checklist adds no

@@ -2104,7 +2104,7 @@ describe.sequential("real contextual question producer", () => {
                 ? input.text
                 : "";
           const parentQuery =
-            /from "finance_transactions"/i.test(text) && /for update nowait/i.test(text);
+            /from "finance_active_transactions"/i.test(text) && /for update nowait/i.test(text);
           const reviewQuery = /from "finance_review_cases"/i.test(text) && /for update/i.test(text);
           if (
             !injected &&

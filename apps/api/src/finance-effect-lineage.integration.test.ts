@@ -6,6 +6,7 @@ import {
   createDatabaseClient,
   executionPolicySettings,
   financeAgentActionReviews,
+  financeBudgets,
   financeConversationBatches,
   financeMaintenanceCandidateItems,
   financeMaintenanceCandidates,
@@ -459,12 +460,15 @@ describe.sequential("Finance whole-candidate effect lineage", () => {
     );
     expect(receipt.humanApproval).toEqual({ actorId: setup.owner.id, reviewId: queued.review.id });
   });
-  it("does not let bypass apply a stale budget candidate or invent an approval", async () => {
+  it.each([
+    true,
+    false,
+  ])("rejects a stale budget before review or application with bypass %s", async (bypass) => {
     const setup = await fixture();
     const context = await effectContext(setup);
     await database.db
       .update(executionPolicySettings)
-      .set({ reviewBypassEnabled: true })
+      .set({ reviewBypassEnabled: bypass })
       .where(eq(executionPolicySettings.userId, setup.owner.id));
     await database.db
       .update(financeMaintenanceCandidateItems)
@@ -476,7 +480,31 @@ describe.sequential("Finance whole-candidate effect lineage", () => {
     await expect(
       setup.actions.settleFinanceMaintenanceCandidate(setup.candidate.id, revision(setup), context),
     ).resolves.toMatchObject({ status: "superseded" });
-    expect(await receipts(setup.owner.id)).toHaveLength(0);
+    await assertNoBoundEffects(setup);
+    expect(
+      await database.db
+        .select()
+        .from(financeBudgets)
+        .where(eq(financeBudgets.userId, setup.owner.id)),
+    ).toHaveLength(0);
+    expect(
+      await database.db
+        .select()
+        .from(financeAgentActionReviews)
+        .where(eq(financeAgentActionReviews.userId, setup.owner.id)),
+    ).toHaveLength(0);
+    expect(
+      await database.db
+        .select({ state: financeMaintenanceCandidates.state })
+        .from(financeMaintenanceCandidates)
+        .where(eq(financeMaintenanceCandidates.id, setup.candidate.id)),
+    ).toEqual([{ state: "superseded" }]);
+    expect(
+      await database.db
+        .select({ status: workspaceMaintenanceRuns.status })
+        .from(workspaceMaintenanceRuns)
+        .where(eq(workspaceMaintenanceRuns.id, setup.run.id)),
+    ).toEqual([{ status: "queued" }]);
   });
 
   async function boundReview() {

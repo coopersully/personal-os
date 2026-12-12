@@ -3084,21 +3084,6 @@ export function createFinanceActionService({ db, finances, now }: FinanceActionS
     if (items.some((item) => item.disposition === "question"))
       return { candidateId, status: "needs_input" as const };
     const preparedItems = items.filter((item) => item.disposition === "prepared");
-    // A budget is the person's plan: review bypass never applies one without their approval.
-    const ownerOnly =
-      !input.humanApproval &&
-      preparedItems.some((item) => {
-        const payload = item.privatePayload as {
-          actionKind?: string;
-          input?: Record<string, unknown>;
-        };
-        return Boolean(
-          payload.actionKind &&
-            payload.input &&
-            isActiveBudgetAction(payload.actionKind, payload.input),
-        );
-      });
-    const mode = ownerOnly ? "queue" : input.mode;
     const preparedFingerprints = preparedItems.map((item) => item.fingerprint);
     const hasExpectedItems = input.expectedItemFingerprints
       ? preparedFingerprints.length === input.expectedItemFingerprints.length &&
@@ -3133,7 +3118,47 @@ export function createFinanceActionService({ db, finances, now }: FinanceActionS
       return { candidateId, status: "superseded" as const };
     };
     if (!hasExpectedItems) return supersedeAndRebuild();
-    if (mode === "queue") {
+    // Validate the entire turn before offering it for approval or applying any item.
+    const currentItems: Array<{ item: (typeof items)[number]; prepared: PreparedAction }> = [];
+    for (const item of preparedItems) {
+      const payload = item.privatePayload as {
+        actionKind?: string;
+        input?: Record<string, unknown>;
+      };
+      if (!payload.actionKind || !payload.input)
+        throw new AppError(
+          "conflict",
+          "A Finance maintenance item is missing its prepared action.",
+        );
+      const prepared = await prepare(
+        supportedActionKind(payload.actionKind),
+        payload.input,
+        context.principal.userId,
+        executor,
+        true,
+        context.principal.actorType,
+        "needs_input",
+      );
+      if (
+        "status" in prepared ||
+        financeCandidateActionFingerprint(prepared.actionKind, prepared.input) !== item.fingerprint
+      )
+        return supersedeAndRebuild();
+      const current = await revalidate(
+        prepared,
+        context.principal.userId,
+        executor,
+        context.principal.actorType,
+      );
+      if ("status" in current) return supersedeAndRebuild();
+      currentItems.push({ item, prepared: current });
+    }
+    const needsOwnerApproval =
+      !input.humanApproval &&
+      currentItems.some(({ prepared }) =>
+        isActiveBudgetAction(prepared.actionKind, prepared.input),
+      );
+    if (input.mode === "queue" || needsOwnerApproval) {
       const fingerprint = `sha256:${createHash("sha256")
         .update(
           JSON.stringify({
@@ -3200,40 +3225,6 @@ export function createFinanceActionService({ db, finances, now }: FinanceActionS
         })
         .where(eq(workspaceMaintenanceRuns.id, candidate.runId));
       return { review: reviewFromRow(review), status: "pending_review" as const };
-    }
-    const currentItems: Array<{ item: (typeof items)[number]; prepared: PreparedAction }> = [];
-    for (const item of preparedItems) {
-      const payload = item.privatePayload as {
-        actionKind?: string;
-        input?: Record<string, unknown>;
-      };
-      if (!payload.actionKind || !payload.input)
-        throw new AppError(
-          "conflict",
-          "A Finance maintenance item is missing its prepared action.",
-        );
-      const prepared = await prepare(
-        supportedActionKind(payload.actionKind),
-        payload.input,
-        context.principal.userId,
-        executor,
-        true,
-        context.principal.actorType,
-        "needs_input",
-      );
-      if (
-        "status" in prepared ||
-        financeCandidateActionFingerprint(prepared.actionKind, prepared.input) !== item.fingerprint
-      )
-        return supersedeAndRebuild();
-      const current = await revalidate(
-        prepared,
-        context.principal.userId,
-        executor,
-        context.principal.actorType,
-      );
-      if ("status" in current) return supersedeAndRebuild();
-      currentItems.push({ item, prepared: current });
     }
     const currentSnapshot = await finances.maintenanceCandidateSnapshot(
       context.principal.userId,

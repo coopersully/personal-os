@@ -1,6 +1,6 @@
 # 05: Web Today rebuilt as the briefing
 
-- **Status:** in review (#520)
+- **Status:** in review on the Web briefing PR
 - **Pull request:** [Web briefing](https://github.com/coopersully/personal-os/pull/520), base `main`
 - **Decisions:** 3, 4, 5, 9, 10
 
@@ -13,9 +13,10 @@ the iPhone briefing and the acceptance cases below. This Markdown record owns tr
 - [x] Reconcile main, shared glance, resting ritual, current account controls and browser landmarks.
 - [x] Guard task reads, writes, retries, Undo, connector discovery, invalidation and feedback across sessions.
 - [x] Match iPhone's single pending decision, pending lock, failure recovery and focus.
-- [ ] Exercise the three audit races, date changes, multiple actions and account replacement in Chromium and focused tests.
-- [ ] Review the complete diff, check formatting, lint, types, build and hosted results.
-- [ ] Publish on the existing PR and verify the head, base and outstanding checks.
+- [x] Exercise the three audit races, date changes, multiple actions and account replacement in Chromium and focused tests.
+- [x] Review the integrated diff, check formatting, lint and affected types.
+- [ ] Verify production build and hosted results.
+- [x] Update the existing [Web briefing PR](https://github.com/coopersully/personal-os/pull/520) against main.
 - [ ] Before merge, confirm browser and coverage gates. The previous head missed branch coverage
   (93.98% vs 94%) and Knowledge login waited for the removed heading.
 
@@ -55,11 +56,28 @@ timeline, all-day strip, weather popover and card dashboard are deleted.
   Finances), "Add X" only for a source that is not connected, and a stale source gets no
   reconnect advice.
 
-## December 12 checks in progress
+## December 12 verification
 
-- The three original counterexamples now pass with the retained audit probes. The first
-  one-worker Vitest run passed 61 tests across five files, including those probes.
-- Publication, browser evidence, final regression tests and verification gates remain open.
+- The original three probes passed. A switch during a task read or connector lookup no longer
+  dispatches the next write. Replacing the account during reminder invalidation drops success and
+  Undo. Permanent tests also cover a retained Undo, rejected and competing answers, delayed
+  replacement reads, focus and unchanged data across midnight.
+- `vitest run --maxWorkers=1 --testTimeout=30000` on the briefing, task completion, record toggle,
+  reminder completion and domain glance files passed 87/87. A separate focused
+  `CI=true vitest run --maxWorkers=1 --testTimeout=30000 apps/web/src/app.test.tsx` selected nine
+  route and loading scenarios, all passed, 242 unselected. The combined test previously hit
+  the default DOM wait and then its 15-second limit. Four independently mounted scenarios
+  retain the assertions and the 15-second limit each.
+- Isolated Playwright Chromium checks at 390 and 1280 px exercised the real Today component
+  with fixture API responses. Both passed midnight rollover, competing input, sequential Yes
+  then No, keyboard focus, and account replacement during a task read. Returning to the original
+  account before resolving the read also suppressed the old write at 390 px.
+- `tsc --noEmit -p apps/web` and `tsc --noEmit -p e2e` passed before the final test-only split.
+  Changed-file `biome check` on 40 TS/TSX files passed with 48 warnings and two infos.
+  `pnpm lint:imports`, `node scripts/check-icon-contract.mjs`,
+  `node scripts/check-frontend-theme-contract.mjs`, `git diff --check` and the PR Work map check passed.
+- The shared runner returned 75 (busy) for `pnpm --filter @personal-os/web build` through bounded retries. Full `pnpm verify`, live service behavior, installed clients, hosted coverage
+  and full browser journeys remain unverified for this revision. Review current checks before merge.
 
 ## Earlier verification
 

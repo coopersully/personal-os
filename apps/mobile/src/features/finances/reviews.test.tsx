@@ -1999,3 +1999,140 @@ it("answers a reimbursement expense without exposing structured payloads", async
   });
   expectNoInlineResult();
 });
+
+const profileQuestion = {
+  id: "11111111-1111-4111-8111-111111111111",
+  actionKind: "profile",
+  revision: "a".repeat(64),
+  choices: [],
+  why: "Complete your payroll information.",
+  prompt: "Where is your pay deposited?",
+  expectedAnswer: [{ name: "payAccountId", type: "string", required: true, nullable: true }],
+};
+
+it("pages questions and approvals independently and only offers pending rows", async () => {
+  h.api.listFinanceQuestions
+    .mockResolvedValueOnce(
+      Array.from({ length: 50 }, (_, i) => ({
+        ...profileQuestion,
+        id: `q-${i}`,
+        resolution: "answered",
+      })),
+    )
+    .mockResolvedValue([{ ...profileQuestion, revision: null }]);
+  h.api.listFinanceActionReviews
+    .mockResolvedValueOnce(
+      Array.from({ length: 200 }, (_, i) => ({ ...actionReview, id: `a-${i}`, status: "applied" })),
+    )
+    .mockResolvedValue([actionReview]);
+  mount(<FinanceAssistantScreen />);
+  await screen.findByText("More questions");
+  expect(screen.getAllByText("This question was already answered.")).toHaveLength(50);
+  expect(screen.queryByRole("button", { name: "Approve Categorization" })).toBeNull();
+  press("More questions");
+  await screen.findByText("Review the source records with your Finance agent before continuing.");
+  expect(h.api.listFinanceQuestions).toHaveBeenCalledWith(50, undefined, "q-49");
+  expect(screen.queryByRole("button", { name: "Answer" })).toBeNull();
+  press("More approvals");
+  await screen.findByRole("button", { name: "Approve Categorization" });
+  expect(h.api.listFinanceActionReviews).toHaveBeenCalledWith(200, undefined, "a-199");
+  expect(screen.queryByText("More approvals")).toBeNull();
+  expect(h.api.approveFinanceActionReview).not.toHaveBeenCalled();
+});
+
+it("reports a missing targeted question without showing an unrelated prompt", async () => {
+  h.params = { view: "For you", review: `finance-question:${profileQuestion.id}` };
+  h.api.listFinanceQuestions.mockResolvedValue([{ ...profileQuestion, id: "unrelated" }]);
+  mount(<FinanceAssistantScreen />);
+  await screen.findByText(/This review is unavailable/);
+  expect(screen.queryByText(profileQuestion.prompt)).toBeNull();
+  expect(h.api.listFinanceQuestions).toHaveBeenCalledWith(1, profileQuestion.id, undefined);
+  expect(h.api.listFinanceActionReviews).not.toHaveBeenCalled();
+});
+
+it("distinguishes an explicit empty pay account from a selected account in an applied answer", async () => {
+  h.params = { view: "For you", review: `finance-question:${profileQuestion.id}` };
+  h.api.listFinanceAccounts.mockResolvedValue({
+    accounts: [
+      { ...account, id: "z", name: "Zed" },
+      { ...account, id: "a", name: "Apple" },
+    ],
+  });
+  h.api.listFinanceQuestions.mockResolvedValue([profileQuestion]);
+  h.api.answerFinanceQuestion.mockResolvedValue({ status: "applied" });
+  mount(<FinanceAssistantScreen />);
+  const first = await screen.findByRole("button", { name: /^Apple/ });
+  const last = screen.getByRole("button", { name: /^Zed/ });
+  expect(first.compareDocumentPosition(last) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(button("Answer")).toBeDisabled();
+  press("Leave unset");
+  expect(button("Answer")).toBeEnabled();
+  press("Enter a value");
+  expect(button("Answer")).toBeDisabled();
+  fireEvent.click(first);
+  press("Answer");
+  await waitFor(() =>
+    expect(h.success).toHaveBeenCalledWith("Answer saved and applied.", { id: "feedback" }),
+  );
+  expect(h.api.answerFinanceQuestion).toHaveBeenCalledExactlyOnceWith(
+    profileQuestion.id,
+    JSON.stringify({ payAccountId: "a" }),
+    profileQuestion.revision,
+  );
+});
+
+it.each([
+  [rejection(409), "This question changed. Check the current fields before answering."],
+  [
+    new Error("offline"),
+    "Couldn’t confirm your answer. Check the latest question before trying again.",
+  ],
+] as const)("preserves the input and refetches an unconfirmed answer on %s", async (error, copy) => {
+  h.params = { view: "For you", review: `finance-question:${profileQuestion.id}` };
+  h.api.listFinanceQuestions.mockResolvedValue([
+    {
+      ...profileQuestion,
+      expectedAnswer: [
+        { name: "notes", type: "string_array", required: true },
+        { name: "planning", type: "object", required: false },
+        { name: "debts", type: "object_array", required: false },
+      ],
+    },
+  ]);
+  h.api.answerFinanceQuestion.mockRejectedValue(error);
+  mount(<FinanceAssistantScreen />);
+  await screen.findByLabelText("Notes");
+  type("Notes", "Renewal, Bonus");
+  type("Planning", "{}");
+  type("Debts", "[]");
+  press("Answer");
+  await waitFor(() => expect(h.error).toHaveBeenCalledWith(copy, { id: "feedback" }));
+  expect(h.api.listFinanceQuestions).toHaveBeenCalledTimes(2);
+  expect(screen.getByLabelText("Notes")).toHaveValue("Renewal, Bonus");
+  expect(JSON.parse(h.api.answerFinanceQuestion.mock.calls[0][1])).toEqual({
+    notes: ["Renewal", "Bonus"],
+    planning: {},
+    debts: [],
+  });
+  expect(h.success).not.toHaveBeenCalled();
+});
+
+it("shows source evidence for a short approval without applying the change", async () => {
+  h.api.listFinanceActionReviews.mockResolvedValue([
+    {
+      ...actionReview,
+      sourceRefs: [
+        { provider: "bank", sourceType: "posted_transaction", remoteId: "payment", revision: "4" },
+      ],
+    },
+  ]);
+  mount(<FinanceAssistantScreen />);
+  await screen.findByRole("button", { name: "Show evidence in Categorization" });
+  const evidence = "1. bank posted transaction payment 4";
+  expect(screen.queryByText(evidence)).toBeNull();
+  press("Show evidence in Categorization");
+  expect(screen.getByText(evidence)).toBeTruthy();
+  press("Show fewer changes in Categorization");
+  expect(screen.queryByText(evidence)).toBeNull();
+  expect(h.api.approveFinanceActionReview).not.toHaveBeenCalled();
+});

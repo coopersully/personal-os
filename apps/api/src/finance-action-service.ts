@@ -39,6 +39,7 @@ import {
   type FinanceMaintenanceCandidateItemDraft,
   type FinancePendingActionReview,
   type FinanceQuestion,
+  type FinanceRulePreview,
   type FinanceSafeChange,
   financeActionKindSchema,
   financeActionReviewSchema,
@@ -91,6 +92,7 @@ import {
   reviewManifest,
   reviewManifestDigest,
 } from "./finance/review-manifest.js";
+import { loadRulePreviews, previewRule } from "./finance/rule-preview.js";
 import {
   financeActionFingerprint,
   financeCandidateActionFingerprint,
@@ -448,6 +450,21 @@ function question(
     prompt: "Please provide the missing Finance evidence before this change is applied.",
     sourceRefs: [],
     why,
+  };
+}
+
+/** Both categorization entry points can replace the same persistent rule. */
+function futureCategoryRule(
+  merchant: string,
+  category: string,
+  scope: FinanceRulePreview,
+): FinanceSafeChange {
+  return {
+    entityId: scope.prior?.id ?? null,
+    entityType: "finance_category_rule",
+    summary: scope.prior
+      ? `Replace the rule for ${merchant} from ${scope.prior.category} to ${category} for future transactions. Clear prior rationale and evidence.`
+      : `Create a rule for future transactions at ${merchant} using ${category}.`,
   };
 }
 
@@ -933,6 +950,8 @@ export function createFinanceActionService({
         const decisions = input.decisions as Array<{
           transactionId: string;
           categoryId: string;
+          learnMerchant: "always" | "never" | "suggest";
+          rulePreviewRevision?: string;
           expectedTransactionUpdatedAt: string;
           rationale: string;
         }>;
@@ -1027,16 +1046,47 @@ export function createFinanceActionService({
             [expectedAnswer("decisions", "object_array", { example: "[...]" })],
             sourceRefs,
           );
+        const changes: FinanceSafeChange[] = [];
+        const futureRules: FinanceSafeChange[] = [];
+        const preview = decisions.some((decision) => decision.learnMerchant === "always")
+          ? await loadRulePreviews(executor, userId)
+          : null;
+        const merchants = new Set<string>();
+        for (const item of transactions) {
+          const decision = decisions.find((row) => row.transactionId === item.id);
+          const category = categories.find((row) => row.id === decision?.categoryId);
+          if (!decision || !category)
+            throw new AppError("conflict", "The category changed. Review these purchases again.");
+          changes.push({
+            entityId: item.id,
+            entityType: "finance_transaction",
+            summary: `Categorize ${item.merchant} as ${category.name}.`,
+          });
+          if (!preview || decision.learnMerchant !== "always") continue;
+          const scope = preview({
+            operation: "create",
+            merchant: item.merchant,
+            category: category.name,
+          });
+          if (
+            item.pending ||
+            scope.revision !== decision.rulePreviewRevision ||
+            merchants.has(scope.merchant)
+          )
+            return missing(
+              "Review the current merchant rule and matches. Choose one settled purchase per future rule.",
+              [expectedAnswer("decisions", "object_array", { example: "[...]" })],
+              sourceRefs,
+            );
+          merchants.add(scope.merchant);
+          futureRules.push(futureCategoryRule(item.merchant, category.name, scope));
+        }
         return prepared(
           input,
           snapshotRevision(
             transactions.map((item) => [item.id, item.updatedAt.toISOString()]).sort(),
           ),
-          transactions.map((item) => ({
-            entityId: item.id,
-            entityType: "finance_transaction",
-            summary: `Categorize ${item.merchant} as ${categories.find((category) => category.id === decisions.find((decision) => decision.transactionId === item.id)?.categoryId)?.name ?? "selected category"}.`,
-          })),
+          [...changes, ...futureRules],
           sourceRefs,
         );
       }
@@ -1362,12 +1412,20 @@ export function createFinanceActionService({
               ? `Clear the category for ${item.merchant}.`
               : `Set ${item.merchant} category to ${String(input.category)}.`,
           );
-          if (input.learnMerchant && input.category)
-            changes.push({
-              entityId: item.merchantId,
-              entityType: "finance_category_rule",
-              summary: `Apply ${String(input.category)} to future transactions at ${item.merchant}.`,
+          if (input.learnMerchant && typeof input.category === "string") {
+            const scope = await previewRule(executor, userId, {
+              operation: "create",
+              merchant: item.merchant,
+              category: input.category,
             });
+            if (item.pending || scope.revision !== input.rulePreviewRevision)
+              return missing(
+                "Preview the current rule using a settled purchase.",
+                [expectedAnswer("rulePreviewRevision", "string")],
+                [transactionSource(item, account)],
+              );
+            changes.push(futureCategoryRule(item.merchant, input.category, scope));
+          }
         }
         if (input.date !== undefined)
           describe(`Change the date of ${item.merchant} to ${String(input.date)}.`);

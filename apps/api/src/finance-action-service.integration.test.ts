@@ -3746,31 +3746,59 @@ describe.sequential("finance action service", () => {
       })
       .returning();
     if (!nextTransaction) throw new Error("Queued evidence transaction was not created.");
-    await expect(
-      service.performDirect(
-        "categorization",
-        {
-          decisions: [
-            {
-              categoryId: category.id,
-              confidence: 1,
-              expectedTransactionUpdatedAt: nextTransaction.updatedAt.toISOString(),
-              learnMerchant: "always",
-              rulePreviewRevision: (
-                await previewRule(database.db, userId, {
-                  operation: "create",
-                  merchant: nextTransaction.merchant,
-                  category: category.name,
-                })
-              ).revision,
-              rationale: "Two confirmed merchant observations.",
-              transactionId: nextTransaction.id,
-            },
-          ],
-        },
-        context,
-      ),
-    ).resolves.toMatchObject({ status: "pending_review" });
+    const queued = await service.performDirect(
+      "categorization",
+      {
+        decisions: [
+          {
+            categoryId: category.id,
+            confidence: 1,
+            expectedTransactionUpdatedAt: nextTransaction.updatedAt.toISOString(),
+            learnMerchant: "always",
+            rulePreviewRevision: (
+              await previewRule(database.db, userId, {
+                operation: "create",
+                merchant: nextTransaction.merchant,
+                category: category.name,
+              })
+            ).revision,
+            rationale: "Two confirmed merchant observations.",
+            transactionId: nextTransaction.id,
+          },
+        ],
+      },
+      context,
+    );
+    if (queued.status !== "pending_review") throw new Error("Expected a rule review");
+    expect(queued.review.changes).toEqual([
+      expect.objectContaining({ entityType: "finance_transaction" }),
+      expect.objectContaining({
+        entityType: "finance_category_rule",
+        entityId: expect.any(String),
+        summary: expect.stringContaining("Replace the rule"),
+      }),
+    ]);
+    await database.db.insert(financeTransactions).values({
+      accountId: account.id,
+      amount: 301,
+      direction: "expense",
+      merchant: merchant.displayName,
+      transactionDate: "2026-08-19",
+      userId,
+    });
+    const changed = await service.approve(queued.review.id, {
+      principal: user(userId),
+      requestId: "changed-rule-scope",
+    });
+    expect(changed).not.toMatchObject({ status: "applied" });
+    expect(
+      (
+        await database.db
+          .select()
+          .from(financeTransactions)
+          .where(eq(financeTransactions.id, nextTransaction.id))
+      )[0]?.categoryId,
+    ).toBeNull();
   });
 
   it("excludes question rows from approvals and terminalizes a valid answer", async () => {
@@ -5499,6 +5527,13 @@ describe.sequential("finance action service", () => {
       now: () => now,
     });
 
+    const firstTransaction = transactions[0];
+    if (!firstTransaction) throw new Error("Missing first transaction");
+    const scope = await previewRule(database.db, userId, {
+      operation: "create",
+      merchant: firstTransaction.merchant,
+      category: category.name,
+    });
     const queued = await service.performDirect(
       "categorization",
       {
@@ -5506,7 +5541,9 @@ describe.sequential("finance action service", () => {
           categoryId: category.id,
           confidence: 1,
           expectedTransactionUpdatedAt: transaction.updatedAt.toISOString(),
-          learnMerchant: "suggest" as const,
+          ...(transaction.id === firstTransaction.id
+            ? { learnMerchant: "always" as const, rulePreviewRevision: scope.revision }
+            : { learnMerchant: "suggest" as const }),
           rationale: "Exercise the bounded categorization review envelope.",
           transactionId: transaction.id,
         })),
@@ -5520,6 +5557,22 @@ describe.sequential("finance action service", () => {
     expect(queued.review.changes).toHaveLength(100);
     expect(queued.review.sourceRefs).toHaveLength(100);
     expect(queued.review).not.toHaveProperty("privatePayload");
+    const principal = user(userId);
+    const page = await service.readReviewManifest(queued.review.id, principal);
+    expect(page.changes).toHaveLength(100);
+    expect(page.approvalProof).toBeNull();
+    await expect(
+      service.approve(queued.review.id, { principal, requestId: "missing-rule-page" }),
+    ).rejects.toMatchObject({ code: "conflict" });
+    if (!page.nextCursor) throw new Error("Expected a rule disclosure");
+    const end = await service.readReviewManifest(queued.review.id, principal, page.nextCursor);
+    expect(end.changes).toEqual([
+      expect.objectContaining({
+        entityType: "finance_category_rule",
+        summary: expect.stringContaining("future transactions"),
+      }),
+    ]);
+    expect(end.approvalProof).toBeTruthy();
   });
 
   it("queues and approves a merchant merge when selected rows sort target before source", async () => {

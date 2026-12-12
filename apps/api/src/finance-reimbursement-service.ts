@@ -21,12 +21,15 @@ import { auditValues } from "./audit.js";
 import { AppError } from "./errors.js";
 import { executeFinanceIdempotently, loadFinanceAuthorization } from "./finance/context.js";
 import { activeLinks } from "./finance/ledger-relationships.js";
+import { createClaimFingerprint, findClaimReplay } from "./finance/reimbursement-create-replay.js";
+import { stableFinanceActionInput } from "./finance-action-identity.js";
 import { selectPlausibleReimbursementCredits } from "./finance-reimbursement-candidates.js";
 import { qualifyReimbursementPersonalCost } from "./finance-reimbursement-cost.js";
 import {
   receiptEligibility,
   reimbursementTimezone,
   requireReceiptEligibility,
+  requireUnlinkedExpense,
 } from "./finance-reimbursement-eligibility.js";
 import {
   lockReimbursementCases,
@@ -64,42 +67,6 @@ export function deriveReimbursementStatus({
 
 type Context = { principal: Principal; requestId: string };
 type ReimbursementWriter = Parameters<Parameters<Database["transaction"]>[0]>[0];
-
-// The caller holds the owner topology lock, shared by provider changes,
-// settlement links and claim writers. A whole-row link commits the expense
-// even if its original reimbursable allocation still exists.
-async function requireUnlinkedExpense(tx: ReimbursementWriter, userId: string, id: string) {
-  const [expense] = await tx
-    .select({
-      direction: financeTransactions.direction,
-      pending: financeTransactions.pending,
-      transferGroupId: financeTransactions.transferGroupId,
-    })
-    .from(financeTransactions)
-    .where(and(eq(financeTransactions.userId, userId), eq(financeTransactions.id, id)));
-  if (
-    !expense ||
-    expense.pending ||
-    expense.direction !== "expense" ||
-    expense.transferGroupId ||
-    (await activeLinks(tx, userId, [id])).length
-  )
-    throw new AppError(
-      "conflict",
-      "Choose a posted expense without an existing transaction link before reserving a reimbursement.",
-    );
-}
-
-function stableJson(value: unknown): string {
-  if (Array.isArray(value)) return `[${value.map(stableJson).join(",")}]`;
-  if (value && typeof value === "object") {
-    return `{${Object.entries(value as Record<string, unknown>)
-      .sort(([left], [right]) => left.localeCompare(right))
-      .map(([key, child]) => `${JSON.stringify(key)}:${stableJson(child)}`)
-      .join(",")}}`;
-  }
-  return JSON.stringify(value);
-}
 
 function serialize(
   row: typeof financeReimbursements.$inferSelect,
@@ -522,14 +489,7 @@ export function createFinanceReimbursementService({ db, now }: { db: Database; n
             .orderBy(financeReimbursements.id)
             .for("update");
           const expectedAmount = toCents(input.expectedAmount);
-          const replay = existing.find(
-            (item) =>
-              item.expectedAmount === expectedAmount &&
-              item.payer === input.payer &&
-              item.dueDate === input.dueDate &&
-              item.rationale === input.rationale &&
-              stableJson(item.evidence) === stableJson(input.evidence),
-          );
+          const replay = await findClaimReplay(tx, userId, existing, input);
           if (replay) {
             const replayMatches = await tx
               .select()
@@ -576,7 +536,12 @@ export function createFinanceReimbursementService({ db, now }: { db: Database; n
           await tx.insert(auditEvents).values(
             auditValues({
               action: "finance.reimbursement_created",
-              after: { matchCount: 0, revision: created.revision, status: created.status },
+              after: {
+                createFingerprint: createClaimFingerprint(input),
+                matchCount: 0,
+                revision: created.revision,
+                status: created.status,
+              },
               before: null,
               entityId: created.id,
               entityType: "finance_reimbursement",
@@ -846,7 +811,8 @@ export function createFinanceReimbursementService({ db, now }: { db: Database; n
             if (
               input.expectedRevision === row.revision - 1 &&
               input.rationale === row.cancelledRationale &&
-              stableJson(input.evidence) === stableJson(row.cancelledEvidence)
+              stableFinanceActionInput(input.evidence) ===
+                stableFinanceActionInput(row.cancelledEvidence)
             )
               return serialize(row, matches);
             throw new AppError(
@@ -896,7 +862,8 @@ export function createFinanceReimbursementService({ db, now }: { db: Database; n
         if (existingMatch && existingMatch.amount === amount) {
           if (
             input.rationale === existingMatch.rationale &&
-            stableJson(input.evidence) === stableJson(existingMatch.evidence)
+            stableFinanceActionInput(input.evidence) ===
+              stableFinanceActionInput(existingMatch.evidence)
           )
             return serialize(row, matches);
           throw new AppError(

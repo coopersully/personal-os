@@ -82,8 +82,10 @@ import {
   requireFinanceExecutionGuard,
   withFinanceExecutionOwner,
 } from "./finance/execution-owner-guard.js";
+import { reservedLedgerTransactions } from "./finance/ledger-relationships.js";
 import { createFinanceMaintenanceControlRecovery } from "./finance/maintenance-control-recovery.js";
 import { normalizedMerchant as normalizedMerchantRuleKey } from "./finance/merchant-identity.js";
+import { findClaimReplay } from "./finance/reimbursement-create-replay.js";
 import {
   directReviewManifest,
   reviewManifest,
@@ -1759,27 +1761,14 @@ export function createFinanceActionService({
                   financeTransactionAllocations.id,
                 ),
             );
-            const existingCases = await lockRead(
-              executor
-                .select({ allocationId: financeReimbursements.allocationId })
-                .from(financeReimbursements)
-                .where(
-                  and(
-                    eq(financeReimbursements.userId, userId),
-                    inArray(financeReimbursements.allocationId, [...new Set(allocationIds)].sort()),
-                    inArray(financeReimbursements.status, [
-                      "expected",
-                      "partially_received",
-                      "overdue",
-                      "needs_input",
-                    ]),
-                  ),
-                )
-                .orderBy(financeReimbursements.id),
-            );
-            if (existingCases.length)
+            if (
+              transaction.pending ||
+              transaction.direction !== "expense" ||
+              transaction.transferGroupId ||
+              (await reservedLedgerTransactions(executor, userId, [transaction.id])).size
+            )
               return missing(
-                "This expense already has an active reimbursement case. Adjust or cancel that case through reimbursement reconciliation instead.",
+                "This expense is linked or already has a reimbursement. Review the existing records before answering.",
                 [expectedAnswer("answer", "object")],
                 [canonicalSource],
               );
@@ -1930,6 +1919,7 @@ export function createFinanceActionService({
                   return (
                     !current ||
                     current.status === "cancelled" ||
+                    creditMatches.some((match) => match.reimbursementId === current.id) ||
                     toCents(item.amount) >
                       current.expectedAmount - (receivedByCase.get(current.id) ?? 0)
                   );
@@ -2183,15 +2173,10 @@ export function createFinanceActionService({
         if (input.data.operation === "create") {
           const createInput = input.data;
           const expected = toCents(input.data.expectedAmount);
-          const replayedCreate = cases.some(
-            (item) =>
-              item.expectedAmount === expected &&
-              item.payer === createInput.payer &&
-              item.dueDate === createInput.dueDate &&
-              item.rationale === createInput.rationale &&
-              stableFinanceActionInput(item.evidence) ===
-                stableFinanceActionInput(canonicalEvidence),
-          );
+          const replayedCreate = await findClaimReplay(executor, userId, cases, {
+            ...createInput,
+            evidence: canonicalEvidence,
+          });
           if (
             !replayedCreate &&
             expected +
@@ -2361,6 +2346,8 @@ export function createFinanceActionService({
     const recordedAt = now();
     if (typeof plan.transactionId === "string") {
       const transactionId = plan.transactionId;
+      if ((await reservedLedgerTransactions(executor, userId, [transactionId])).size)
+        throw new AppError("conflict", "This expense is linked or already has a reimbursement.");
       if (answer.kind === "entirely_personal") {
         const [transaction] = await executor
           .update(financeTransactions)

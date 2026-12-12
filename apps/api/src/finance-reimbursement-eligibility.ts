@@ -1,11 +1,12 @@
 import {
   type Database,
   financeAccounts,
+  financeReimbursements,
   financeTransactionAllocations,
   financeTransactions,
   users,
 } from "@personal-os/database";
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import { AppError } from "./errors.js";
 import { activeLinks } from "./finance/ledger-relationships.js";
 
@@ -19,6 +20,52 @@ export async function reimbursementTimezone(tx: Reader, userId: string) {
     .limit(1);
   if (!owner) throw new AppError("not_found", "The reimbursement owner was not found.");
   return owner.zone;
+}
+
+// Older versions could invalidate an allocation without retiring its
+// reimbursement. Do not reserve the same purchase again on the next version.
+async function olderClaimSources(tx: Reader, userId: string, ids: string[]) {
+  const a = financeTransactionAllocations,
+    r = financeReimbursements;
+  const rows = await tx
+    .select({ id: a.transactionId })
+    .from(a)
+    .innerJoin(r, and(eq(r.allocationId, a.id), eq(r.userId, userId)))
+    .where(
+      and(
+        eq(a.userId, userId),
+        eq(a.state, "invalidated"),
+        inArray(a.transactionId, ids),
+        sql`(${r.status} <> 'cancelled' or ${r.receivedAmount} > 0)`,
+      ),
+    );
+  return new Set(rows.map((row) => row.id));
+}
+
+// The caller holds the owner topology lock, shared by provider changes,
+// settlement links and claim writers. A whole-row link commits the expense
+// even if its original reimbursable allocation still exists.
+export async function requireUnlinkedExpense(tx: Reader, userId: string, id: string) {
+  const [expense] = await tx
+    .select({
+      direction: financeTransactions.direction,
+      pending: financeTransactions.pending,
+      transferGroupId: financeTransactions.transferGroupId,
+    })
+    .from(financeTransactions)
+    .where(and(eq(financeTransactions.userId, userId), eq(financeTransactions.id, id)));
+  if (
+    !expense ||
+    expense.pending ||
+    expense.direction !== "expense" ||
+    expense.transferGroupId ||
+    (await activeLinks(tx, userId, [id])).length ||
+    (await olderClaimSources(tx, userId, [id])).has(id)
+  )
+    throw new AppError(
+      "conflict",
+      "Choose a posted expense without an existing transaction link before reserving a reimbursement.",
+    );
 }
 
 function currency(transaction: string | null, account: string | null) {
@@ -88,10 +135,16 @@ export async function receiptEligibility(
   const alreadyLinked = new Set(
     (await activeLinks(tx, userId, ids)).flatMap((link) => link.transactionIds),
   );
+  const older = await olderClaimSources(
+    tx,
+    userId,
+    sources.map((item) => item.transactionId),
+  );
   const validCurrency = (id: string, kind: "expense" | "income") => {
     const row = rows.get(id);
     if (
       alreadyLinked.has(id) ||
+      older.has(id) ||
       !row ||
       row.pending ||
       row.direction !== kind ||

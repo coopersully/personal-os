@@ -11,6 +11,7 @@ import { ActivityIndicator, Pressable, Text, View } from "react-native";
 import { Icon } from "../../components/icons";
 import { radius, spacing, useTheme } from "../../theme";
 import { useAuth } from "../auth/context";
+import { WeeklyPlan } from "../tasks/weekly-plan";
 import { openGlancePath } from "./live-data";
 
 /**
@@ -41,7 +42,7 @@ export function RitualSourceStepRow({
         ? { finance: await api.getFinanceGlance() }
         : { today: await api.getTodayGlance() };
     },
-    enabled: !!owner,
+    enabled: !!owner && step.source !== "tasks.weekly_plan",
     staleTime: 60_000,
   });
   const view = query.data ? ritualSourceView(step.source, query.data) : null;
@@ -51,7 +52,11 @@ export function RitualSourceStepRow({
       <Text style={{ color: t.ink, fontSize: 16, fontWeight: "600" }}>
         {step.optional ? `${step.label} (optional)` : step.label}
       </Text>
-      {query.isError ? (
+      {step.source === "tasks.weekly_plan" ? (
+        done ? null : (
+          <WeeklyPlan />
+        )
+      ) : query.isError ? (
         <Text style={{ color: t.secondary }}>Couldn’t load this right now.</Text>
       ) : !view ? (
         <ActivityIndicator accessibilityLabel="Loading" />

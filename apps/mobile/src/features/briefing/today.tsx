@@ -40,7 +40,6 @@ import {
 import { TodayRitualCard } from "./ritual-card";
 import { useTodaySky } from "./sky-context";
 import { TodayHeroBackdrop } from "./today-hero";
-import { WeeklyPlanningCard } from "./weekly-planning";
 
 type Data = ReturnType<typeof useTodayData>;
 
@@ -507,7 +506,6 @@ export default function TodayHome() {
               </Pressable>
             </View>
           )}
-          <WeeklyPlanningCard now={new Date()} timezone={timezone} />
           {glance && (
             <>
               <DecisionStack glance={glance} data={data} />

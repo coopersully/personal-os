@@ -134,7 +134,7 @@ describe("ritual sources", () => {
     expect(ritualSourceReads("today.needs_you")).toBe("today");
     expect(ritualSourceView("today.glance", { finance })).toBeNull();
     expect(ritualSourceView("finances.open_questions", { today })).toBeNull();
-    expect(Object.keys(ritualSourceLabels)).toHaveLength(4);
+    expect(ritualSourceLabels["tasks.weekly_plan"]).toBe("Plan this week");
   });
 
   it("shows today at a glance from the Today glance", () => {

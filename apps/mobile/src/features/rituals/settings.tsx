@@ -9,6 +9,7 @@ import {
   ritualSourceLabels,
   ritualStepSources,
   ritualStepType,
+  sundayPlanDefaults,
 } from "@personal-os/domain";
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { randomUUID } from "expo-crypto";
@@ -34,22 +35,24 @@ import { SettingsActionRow, SettingsRow } from "../settings/settings-row";
 import { DaySelection } from "./day-selection";
 import { ritualDeviceId } from "./device";
 
-type RitualTemplateKind = "morning" | "evening";
+const templates = ["morning", "evening", "sunday_plan"] as const;
+type RitualTemplateKind = (typeof templates)[number];
+const titles = { morning: "Morning", evening: "Evening", sunday_plan: "Sunday plan" };
 function initialDraft(kind: RitualTemplateKind, definition?: RitualDefinition) {
+  const preset = kind === "sunday_plan" ? sundayPlanDefaults : undefined;
   return {
-    owner: definition?.owner ?? ("today" as const),
+    owner: definition?.owner ?? preset?.owner ?? ("today" as const),
     template: kind,
     trigger: "schedule" as const,
-    windowEnds: definition?.windowEnds ?? ("next_ritual" as const),
+    windowEnds: definition?.windowEnds ?? preset?.windowEnds ?? ("next_ritual" as const),
     notify: definition?.notify ?? true,
     liveActivity: definition?.liveActivity ?? true,
-    title: definition?.title ?? (kind === "morning" ? "Morning" : "Evening"),
+    title: definition?.title ?? titles[kind],
     enabled: definition?.enabled ?? false,
-    time: definition?.time ?? (kind === "morning" ? "08:00" : "20:00"),
+    time: definition?.time ?? preset?.time ?? (kind === "morning" ? "08:00" : "20:00"),
     reminderTime: definition?.reminderTime ?? "",
-    steps: definition?.steps ?? [
-      { id: randomUUID(), label: "Check in", kind: "checkbox" as const },
-    ],
+    steps: definition?.steps ??
+      preset?.steps ?? [{ id: randomUUID(), label: "Check in", kind: "checkbox" as const }],
   };
 }
 export function RitualsSettingsScreen() {
@@ -119,13 +122,13 @@ function RitualHome() {
       />
       {definitions.data && (
         <Section title="Rituals">
-          {(["morning", "evening"] as const).map((kind) => {
+          {templates.map((kind) => {
             const definition = definitions.data.rituals.find((d) => d.template === kind);
             return (
               <SettingsRow
                 icon="clock"
                 key={kind}
-                label={kind === "morning" ? "Morning" : "Evening"}
+                label={titles[kind]}
                 value={
                   definition
                     ? `${new Intl.DateTimeFormat(undefined, { timeZone: "UTC", hour: "numeric", minute: "2-digit" }).format(new Date(`2000-01-01T${definition.time}:00Z`))} · ${definition.enabled ? "Enabled" : "Disabled"}`
@@ -153,7 +156,7 @@ function RitualHome() {
         />
       </Section>
       <Section title="Delete data">
-        {(["morning", "evening"] as const)
+        {templates
           .filter((kind) => definitions.data?.rituals.some((d) => d.template === kind))
           .map((kind) => (
             <Action
@@ -165,22 +168,20 @@ function RitualHome() {
                 setConfirmKind(kind);
               }}
             >
-              Delete {kind === "morning" ? "Morning" : "Evening"} data
+              Delete {titles[kind]} data
             </Action>
           ))}
       </Section>
       {confirmKind && (
         <Section title="Confirm deletion">
           <SectionNote>
-            This permanently deletes the definition, answers and history. Type{" "}
-            {confirmKind === "morning" ? "Morning" : "Evening"} to confirm.
+            This permanently deletes the definition, answers and history. Type {titles[confirmKind]}{" "}
+            to confirm.
           </SectionNote>
           <Field label="Ritual name" value={confirmation} onChange={setConfirmation} />
           <Action
             destructive
-            disabled={
-              pending || confirmation !== (confirmKind === "morning" ? "Morning" : "Evening")
-            }
+            disabled={pending || confirmation !== titles[confirmKind]}
             onPress={() =>
               Alert.alert("Permanently delete ritual data?", "This cannot be undone.", [
                 { text: "Cancel", style: "cancel" },
@@ -209,7 +210,8 @@ function RitualHome() {
 }
 export function RitualEditorScreen() {
   const { kind: rawKind } = useLocalSearchParams<{ kind?: string }>();
-  const kind: RitualTemplateKind = rawKind === "evening" ? "evening" : "morning";
+  const kind: RitualTemplateKind =
+    rawKind === "sunday_plan" ? "sunday_plan" : rawKind === "evening" ? "evening" : "morning";
   const { state, session } = useAuth();
   const client = useQueryClient();
   const key = ["personal-rituals", state.user?.id];
@@ -345,7 +347,7 @@ function RitualEditor({
     <View style={{ flex: 1, backgroundColor: t.canvas }}>
       <Stack.Screen
         options={{
-          title: kind === "morning" ? "Morning ritual" : "Evening ritual",
+          title: titles[kind] + " ritual",
           gestureEnabled: !dirty,
           ...editorDismissOptions({
             label: dirty ? "Cancel" : "Close",
@@ -371,6 +373,18 @@ function RitualEditor({
             disabled={pending}
           />
         </Section>
+        <ToggleRow
+          label="Notifications"
+          value={draft.notify}
+          onChange={(notify) => change({ notify })}
+          disabled={pending}
+        />
+        <ToggleRow
+          label="Live Activity"
+          value={draft.liveActivity}
+          onChange={(liveActivity) => change({ liveActivity })}
+          disabled={pending}
+        />
         <Section title="Planning">
           <PlanningPicker
             disabled={pending}

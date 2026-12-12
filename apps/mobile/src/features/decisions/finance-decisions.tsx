@@ -46,6 +46,7 @@ type Decision =
   | (WorkspaceDecisionRef & { workspace: "tasks"; suggestion: TaskSuggestion });
 export type DecisionContext = { key: string; label: string; color: string; count: number };
 type Props = {
+  scheduleOnly?: boolean;
   onEmptyChange?: (empty: boolean) => void;
   onDecision?: (value: DecisionContext | null) => void;
   bounded?: boolean;
@@ -94,6 +95,7 @@ export function WorkspaceDecisions(props: Props) {
 function DecisionQueue({
   replyRef,
   preferredMailThread,
+  scheduleOnly = false,
   bounded = false,
   list = false,
   workspace,
@@ -149,14 +151,16 @@ function DecisionQueue({
   // Yes/no Tasks cards an agent proposed: tasks found in Mail and stale tasks.
   const suggestions = useQuery({
     ...settings,
-    enabled: !!owner && show("tasks"),
+    enabled: !!owner && show("tasks") && !scheduleOnly,
     queryKey: ["decisions", owner, "task-suggestions"],
     queryFn: () => api.listTaskSuggestions(),
   });
   const sources = [
     ...(show("calendar") ? [{ workspace: "calendar" as const, query: calendar }] : []),
     ...(show("tasks") ? [{ workspace: "tasks" as const, query: tasks }] : []),
-    ...(show("tasks") ? [{ workspace: "tasks" as const, query: suggestions }] : []),
+    ...(!scheduleOnly && show("tasks")
+      ? [{ workspace: "tasks" as const, query: suggestions }]
+      : []),
     ...(show("finances") ? [{ workspace: "finances" as const, query: finance }] : []),
   ];
   const sourceFailure = decisionSourceFailure(
@@ -220,7 +224,7 @@ function DecisionQueue({
     tasks: show("tasks") ? tasks.data : undefined,
     deferred: deferrals.data?.deferred,
   });
-  if (show("tasks")) {
+  if (!scheduleOnly && show("tasks")) {
     const deferred = new Set((deferrals.data?.deferred ?? []).map((card) => refId(card)));
     for (const suggestion of suggestions.data ?? []) {
       const card = { workspace: "tasks" as const, id: suggestion.id, revision: "1", suggestion };
@@ -257,7 +261,7 @@ function DecisionQueue({
     !rows.length &&
     deferrals.isSuccess &&
     (!show("finances") || sourceSettled(finance)) &&
-    (!show("tasks") || (sourceSettled(tasks) && sourceSettled(suggestions))) &&
+    (!show("tasks") || (sourceSettled(tasks) && (scheduleOnly || sourceSettled(suggestions)))) &&
     (!show("calendar") || sourceSettled(calendar)) &&
     (!show("mail") || (mail.isSuccess && (managed.isSuccess || unavailable)));
   useEffect(() => {

@@ -796,3 +796,19 @@ it("keeps other workspaces' decisions when one source fails and another is denie
   );
   h.listScheduleProposals.mockReset().mockResolvedValue([]);
 });
+
+it("keeps unrelated Mail and stale suggestions out of the weekly plan", async () => {
+  h.listDecisionDeferrals.mockResolvedValue({ date: "2026-12-06", deferred: [] });
+  h.listScheduleProposals.mockResolvedValue([]);
+  h.listTaskSuggestions.mockClear();
+  const empty = vi.fn();
+  render(
+    <QueryClientProvider
+      client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
+    >
+      <FinanceDecisions workspace="tasks" scheduleOnly onEmptyChange={empty} />
+    </QueryClientProvider>,
+  );
+  await waitFor(() => expect(empty).toHaveBeenCalledWith(true));
+  expect(h.listTaskSuggestions).not.toHaveBeenCalled();
+});

@@ -343,13 +343,8 @@ it("hides agent-only reasons and the decision stack until an agent is connected"
   expect(h.data.decide).toHaveBeenLastCalledWith(decision, "decline");
 });
 
-vi.mock("./weekly-planning", () => ({
-  WeeklyPlanningCard: ({ timezone }: { timezone: string }) => (
-    <span>Weekly planning card · {timezone}</span>
-  ),
-}));
 vi.mock("./completion-feedback", () => ({ checkFeedback: vi.fn() }));
-it("checks daily-checklist items in place without inline result copy", () => {
+it("checks daily-checklist items in place without inline result copy", async () => {
   const checklist = [
     {
       id: "task:a",
@@ -370,11 +365,12 @@ it("checks daily-checklist items in place without inline result copy", () => {
   ];
   h.data = data(glance({ checklist }));
   mount();
-  expect(screen.getByText("Weekly planning card · UTC")).toBeVisible();
   expect(screen.getByRole("heading", { name: "Daily checklist" })).toBeVisible();
   const done = screen.getByRole("checkbox", { name: "Reopen Vitamins" });
   expect(done).toHaveAttribute("aria-checked", "true");
-  fireEvent.click(screen.getByRole("checkbox", { name: "Complete Water plants" }));
+  await act(async () => {
+    fireEvent.click(screen.getByRole("checkbox", { name: "Complete Water plants" }));
+  });
   expect(h.data.toggleChecklist).toHaveBeenCalledWith(checklist[0]);
   fireEvent.click(done);
   expect(h.data.toggleChecklist).toHaveBeenLastCalledWith(checklist[1]);

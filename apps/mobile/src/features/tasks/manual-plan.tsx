@@ -30,8 +30,12 @@ export function ManualPlan({ now = new Date() }: { now?: Date }) {
   const owner = state.user?.id;
   const timezone = state.user?.planningTimezone ?? "UTC";
   const action = useTaskAction();
+  const today = localDateAt(now, timezone);
+  const first =
+    localDateTimeToUtc(today, MANUAL_PLAN_MINUTE, timezone) <= now ? addLocalDays(today, 1) : today;
+  const until = localDateTimeToUtc(addLocalDays(first, 7), 0, timezone).toISOString();
   const candidates = useQuery({
-    queryKey: ["tasks", owner, "plan-candidates"],
+    queryKey: ["tasks", owner, "plan-candidates", until],
     enabled: !!owner,
     queryFn: () =>
       api.listTaskWorkspace({
@@ -40,12 +44,12 @@ export function ManualPlan({ now = new Date() }: { now?: Date }) {
         status: "open",
         reserved: "none",
         sort: "auto",
-        limit: 15,
+        limit: 50,
+        dueBefore: until,
       }),
     meta: { scopedReadFeedback: true },
   });
-  const today = localDateAt(now, timezone);
-  const days = Array.from({ length: 7 }, (_, offset) => addLocalDays(today, offset));
+  const days = Array.from({ length: 7 }, (_, offset) => addLocalDays(first, offset));
   const accent = workspaceColor(t, "tasks");
   function plan(item: TaskWorkspaceItem, day: (typeof days)[number]) {
     const task = item.record as Task;
@@ -71,7 +75,7 @@ export function ManualPlan({ now = new Date() }: { now?: Date }) {
   return (
     <View style={{ gap: spacing.md }}>
       <Text style={{ color: t.secondary, fontSize: 14 }}>
-        Tap a day for anything you want to do this week.
+        Choose a morning to reserve 9 AM. Check your calendar for conflicts.
       </Text>
       {candidates.isError ? (
         <Text style={{ color: t.secondary }}>Tasks are unavailable right now.</Text>

@@ -62,10 +62,15 @@ it("lists this week's unreserved tasks with the next seven days to tap", async (
   expect(await screen.findByText("Book dentist")).toBeVisible();
   expect(screen.queryByText("Shared")).toBeNull();
   expect(h.list).toHaveBeenCalledWith(
-    expect.objectContaining({ status: "open", kind: "task", reserved: "none" }),
+    expect.objectContaining({
+      dueBefore: "2026-12-14T06:00:00.000Z",
+      status: "open",
+      kind: "task",
+      reserved: "none",
+    }),
   );
   expect(screen.getAllByRole("button", { name: /^Plan Book dentist for / })).toHaveLength(7);
-  expect(screen.getByRole("button", { name: "Plan Book dentist for Sun" })).toBeVisible();
+  expect(screen.getAllByRole("button")[0]).toHaveAccessibleName("Plan Book dentist for Mon");
 });
 
 it("reserves the chosen morning through one Sonner action with an Undo that clears it", async () => {

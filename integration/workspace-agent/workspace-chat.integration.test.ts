@@ -104,6 +104,7 @@ describe("Shared workspace channel", () => {
           eq(workspaceChatMessages.workspace, "finances"),
         ),
       );
+    expect(channel.filter((row) => row.id === person?.id || row.id === agent?.id)).toHaveLength(2);
     expect(channel).toEqual(
       expect.arrayContaining([
         expect.objectContaining({
@@ -116,6 +117,7 @@ describe("Shared workspace channel", () => {
         expect.objectContaining({
           id: agent?.id,
           body: "Three dinners out this week.",
+          createdAt: new Date(createdAt.getTime() + 1000),
           authorKind: "agent",
           recordRefs: [{ kind: "transaction", id: transactionId }],
         }),

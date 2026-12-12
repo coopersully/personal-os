@@ -1,5 +1,10 @@
-import { financeAccounts, financeTransactions, workspaceChatMessages } from "@personal-os/database";
-import { eq } from "drizzle-orm";
+import {
+  financeAccounts,
+  financeConversationMessages,
+  financeTransactions,
+  workspaceChatMessages,
+} from "@personal-os/database";
+import { and, eq } from "drizzle-orm";
 import { workspaceChat } from "../../apps/api/src/workspace-chat.js";
 import { createMcpWorkspaceFixture, type WorkspaceFixture } from "./fixture.js";
 
@@ -172,5 +177,60 @@ describe("Shared workspace channel", () => {
         authorKind: "person",
       }),
     ).rejects.toThrow();
+  });
+
+  it("copies every Finance chat message into the Finance channel under the same id", async () => {
+    const transactionId = crypto.randomUUID();
+    const createdAt = new Date("2026-12-08T12:00:00.000Z");
+    const [person, agent] = await f.db
+      .insert(financeConversationMessages)
+      .values([
+        {
+          userId: f.owner.id,
+          sequence: 900n,
+          authorKind: "user",
+          text: "Why is dining over?",
+          idempotencyKey: "finance-person",
+          createdAt,
+        },
+        {
+          userId: f.owner.id,
+          sequence: 901n,
+          authorKind: "agent",
+          text: "Three dinners out this week.",
+          idempotencyKey: "finance-agent",
+          recordRefs: [{ kind: "transaction", id: transactionId }],
+          createdAt: new Date(createdAt.getTime() + 1000),
+        },
+      ])
+      .returning();
+    const channel = await f.db
+      .select()
+      .from(workspaceChatMessages)
+      .where(
+        and(
+          eq(workspaceChatMessages.userId, f.owner.id),
+          eq(workspaceChatMessages.workspace, "finances"),
+        ),
+      );
+    expect(channel.filter((row) => row.id === person?.id || row.id === agent?.id)).toHaveLength(2);
+    expect(channel).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          id: person?.id,
+          body: "Why is dining over?",
+          authorKind: "person",
+          recordRefs: [],
+          createdAt,
+        }),
+        expect.objectContaining({
+          id: agent?.id,
+          body: "Three dinners out this week.",
+          createdAt: new Date(createdAt.getTime() + 1000),
+          authorKind: "agent",
+          recordRefs: [{ kind: "transaction", id: transactionId }],
+        }),
+      ]),
+    );
   });
 });

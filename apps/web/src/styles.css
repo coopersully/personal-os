@@ -600,6 +600,17 @@ p {
     width: 100%;
   }
 }
+.workspace-rail__utility { width: 2.25rem; height: 2.25rem; border-radius: 50%; }
+.workspace-rail__update { border: 1.5px solid var(--status-info); }
+.pet-portrait { position: relative; width: 1.5rem; height: 1.5rem; display: block; }
+.pet-portrait__body, .pet-portrait__ear { position: absolute; background: var(--pet-color); }
+.pet-portrait__body { left: 18%; top: 28%; width: 64%; height: 56%; border-radius: 42%; }
+.pet-portrait__ear { top: 19%; width: 19.4%; height: 26.4%; border-radius: 50%; }
+.pet-portrait__ear--left { left: 18%; }
+.pet-portrait__ear--right { right: 19.4%; }
+.pet-portrait__eye { position: absolute; top: 43%; width: 7.5%; height: 11.4%; border-radius: 50%; background: var(--pet-face); }
+.pet-portrait__eye--left { left: 33.75%; }
+.pet-portrait__eye--right { left: 58.75%; }
 .workspace-rail__settings {
   margin-top: auto;
 }

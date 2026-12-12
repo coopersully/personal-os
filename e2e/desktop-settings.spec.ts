@@ -6,10 +6,11 @@ for (const width of [390, 1100, 1440]) {
       await page.setViewportSize({ width, height: 844 });
       // Keep the real application/API flow; stub only the native process boundary.
       await page.addInitScript(() => {
+        let accountId: string | null = null;
         const settings = {
           serverUrl: "https://nohmi-api.coopersully.me",
           launchAtLogin: false,
-          petEnabled: false,
+          petEnabled: localStorage.getItem("desktop-test-rail") === "enabled",
           petColor: "#c7d23c",
           petWorkspaces: ["tasks"],
           widgetWorkspaces: ["tasks"],
@@ -47,14 +48,28 @@ for (const width of [390, 1100, 1440]) {
                 Object.assign(settings, args.settings);
                 localStorage.setItem("desktop-test-settings", JSON.stringify(settings));
                 return {
+                  accountId,
                   settings,
                   native: { loginStatus: "notRegistered", notificationPermission: "denied" },
                 };
               }
+              if (command === "desktop_update_restart")
+                sessionStorage.setItem("unexpected-restart", "yes");
+              if (
+                command === "desktop_update_status" &&
+                localStorage.getItem("desktop-test-rail") === "enabled"
+              )
+                return {
+                  phase: "ready",
+                  startupBlocking: false,
+                  installedVersion: "0.1.0",
+                  availableVersion: "0.2.0",
+                };
               if (command === "desktop_update_status")
                 return { phase: "unavailable", startupBlocking: false, installedVersion: "0.1.0" };
               if (command === "desktop_settings")
                 return {
+                  accountId,
                   settings,
                   native: {
                     loginStatus: "notRegistered",
@@ -70,7 +85,10 @@ for (const width of [390, 1100, 1440]) {
                   body: args.request.body,
                   headers: { "content-type": "application/json" },
                 });
-                return { status: response.status, body: await response.text() };
+                const body = await response.text();
+                if (response.ok && ["/v1/me", "/v1/auth/login"].includes(args.request.path))
+                  accountId = JSON.parse(body).user.id;
+                return { status: response.status, body };
               }
               return null;
             },
@@ -93,6 +111,24 @@ for (const width of [390, 1100, 1440]) {
       await expect(server).toHaveCount(0);
       await page.screenshot({ path: `/tmp/nohmi-login-${width}.png` });
     });
+    if (width >= 1100) {
+      test("the desktop rail opens pet settings and asks before restarting", async ({ page }) => {
+        await page.addInitScript(() => localStorage.setItem("desktop-test-rail", "enabled"));
+        await logIn(page);
+        const rail = page.getByRole("navigation", { name: "Workspace navigation" });
+        const update = rail.getByRole("button", { name: "Install nohmi 0.2.0" });
+        await update.focus();
+        await page.keyboard.press("Enter");
+        await expect(page.getByRole("dialog", { name: "Restart to update?" })).toBeVisible();
+        await page.keyboard.press("Escape");
+        await expect(update).toBeFocused();
+        expect(await page.evaluate(() => sessionStorage.getItem("unexpected-restart"))).toBeNull();
+        await rail.getByRole("link", { name: "Pet settings" }).click();
+        await expect(page).toHaveURL(/settings\?page=pet/);
+        await expect(page.getByRole("heading", { name: "Desktop Pet", level: 1 })).toBeVisible();
+        await expectContained(page);
+      });
+    }
     test("desktop, pet, and ritual sections are discoverable and contained", async ({ page }) => {
       await logIn(page);
       for (const section of ["desktop", "pet", "rituals"]) {

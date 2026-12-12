@@ -374,6 +374,7 @@ import {
   visibleConnectorRefreshInterval,
 } from "./features/connections/health.js";
 import { useDesktopActions } from "./features/desktop/events.js";
+import { DesktopRailUtilities } from "./features/desktop/rail-utilities";
 import { resetDesktopSession } from "./features/desktop/session.js";
 import { FinanceRecoveryReturn } from "./features/finances/finance-recovery-return.js";
 import {
@@ -2391,6 +2392,7 @@ function WorkspaceRail({
           </TooltipTrigger>
           <TooltipContent side="right">Messages</TooltipContent>
         </Tooltip>
+        {isTauri() ? <DesktopRailUtilities accountId={user.id} /> : null}
         <Tooltip>
           <TooltipTrigger asChild>
             <ShadcnButton

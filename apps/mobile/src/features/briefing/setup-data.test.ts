@@ -18,16 +18,22 @@ type Api = Parameters<typeof setRitualEnabled>[0];
 function ritual(overrides: Partial<RitualDefinition> = {}): RitualDefinition {
   return {
     id: "morning",
-    kind: "morning",
+    owner: "today",
+    template: "morning",
     title: "Sunrise",
     enabled: false,
     time: "06:30",
     timeZone: "America/Chicago",
     revision: 4,
-    enabledAt: null,
+    enabledAt: "2026-11-01T00:00:00Z",
+    trigger: "schedule",
+    eventKind: null,
+    windowEnds: "end_of_day",
+    notify: false,
+    liveActivity: false,
     steps: [{ id: "s", label: "Stretch", kind: "checkbox" }],
     ...overrides,
-  } as RitualDefinition;
+  };
 }
 
 let rituals: RitualDefinition[];
@@ -57,10 +63,15 @@ describe("setRitualEnabled", () => {
     rituals = [ritual({ reminderTime: "09:15" })];
     await setRitualEnabled(api as unknown as Api, "morning", true, "UTC");
     expect(api.saveRitual).toHaveBeenCalledExactlyOnceWith(
+      "morning",
       expect.objectContaining({
         enabled: true,
         expectedRevision: 4,
-        kind: "morning",
+        notify: false,
+        liveActivity: false,
+        windowEnds: "end_of_day",
+        owner: "today",
+        template: "morning",
         reminderTime: "09:15",
         steps: [{ id: "s", label: "Stretch", kind: "checkbox" }],
         time: "06:30",
@@ -72,11 +83,12 @@ describe("setRitualEnabled", () => {
 
   it("starts a new evening check-in with its default title, time and single-tap steps", async () => {
     await setRitualEnabled(api as unknown as Api, "night", true, "Europe/London");
-    const saved = api.saveRitual.mock.calls[0]?.[0];
+    const saved = api.saveRitual.mock.calls[0]?.[1];
     expect(saved).toMatchObject({
       enabled: true,
       expectedRevision: 0,
-      kind: "night",
+      owner: "today",
+      template: "evening",
       time: "20:00",
       timeZone: "Europe/London",
       title: "Evening",

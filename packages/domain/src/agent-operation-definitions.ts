@@ -1539,6 +1539,15 @@ export const agentOperationDefinitions = {
     supportingRead: false,
     risk: "ordinary",
   },
+  list_shared_projects: {
+    readOnly: true,
+    legacyScopes: ["tasks:read"],
+    scopeMatch: "all",
+    capabilities: [],
+    workspace: "tasks",
+    supportingRead: false,
+    risk: "ordinary",
+  },
   get_task_project: {
     readOnly: true,
     legacyScopes: ["tasks:read"],
@@ -1657,6 +1666,15 @@ export const agentOperationDefinitions = {
     risk: "ordinary",
   },
   complete_task: {
+    readOnly: false,
+    legacyScopes: ["tasks:write"],
+    scopeMatch: "all",
+    capabilities: ["records"],
+    workspace: "tasks",
+    supportingRead: false,
+    risk: "ordinary",
+  },
+  assign_task: {
     readOnly: false,
     legacyScopes: ["tasks:write"],
     scopeMatch: "all",
@@ -1953,6 +1971,15 @@ export const agentOperationDefinitions = {
     risk: "ordinary",
   },
   get_calendar_review: {
+    readOnly: true,
+    legacyScopes: ["calendar:read"],
+    scopeMatch: "all",
+    capabilities: [],
+    workspace: "calendar",
+    supportingRead: false,
+    risk: "ordinary",
+  },
+  get_calendar_today: {
     readOnly: true,
     legacyScopes: ["calendar:read"],
     scopeMatch: "all",

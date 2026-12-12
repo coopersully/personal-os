@@ -8,7 +8,10 @@ import {
   ritualAnswerIsValid,
   ritualDefinitionForDate,
   ritualIsAnswered,
+  ritualPhase,
   ritualShouldPresent,
+  ritualSkipUndoMs,
+  ritualStepType,
 } from "@personal-os/domain";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { randomUUID } from "expo-crypto";
@@ -29,17 +32,19 @@ import { radius, spacing, useTheme } from "../../theme";
 import { useAuth } from "../auth/context";
 import { ritualDeviceId } from "../rituals/device";
 import { errorMessage } from "../tasks/data";
+import { type RitualLiveActivity, syncRitualLiveActivity } from "../widgets/ritual-live-activity";
+import { RitualSourceStepRow } from "./ritual-source-step";
 
 const ritualKey = (owner: string | undefined) => ["today", owner, "ritual"] as const;
 type Snapshot = { state: RitualState; receivedAt: number };
 const isConflict = (error: unknown) => error instanceof ApiClientError && error.status === 409;
-const ritualName = (occurrence: RitualOccurrence) =>
-  occurrence.definition.kind === "night" ? "Evening check-in" : "Morning check-in";
+const ritualName = (occurrence: RitualOccurrence) => occurrence.definition.title;
 
 /**
  * The due morning or evening ritual as a resting card. It never covers the screen and never opens
  * itself: the person opens the checklist when ready. Skip is one tap (Dec 8 rituals decision 6)
- * with no Undo, because the ritual API has no un-skip. Streaks are a quiet number only.
+ * with a ten-second Undo on its Sonner result. The ritual finishes on its own once every step is
+ * answered. Streaks are a quiet number only.
  *
  * Seam: ritual pre-fill belongs here once an agent is connected (`glance.agentConnected`); there
  * is no pre-fill API yet, so the checklist always starts from the person's own answers.
@@ -86,8 +91,16 @@ export function TodayRitualCard({ style }: { style?: StyleProp<ViewStyle> } = {}
   const now = snapshot
     ? new Date(Date.parse(snapshot.state.serverNow) + Date.now() - snapshot.receivedAt)
     : null;
-  if (!snapshot || !occurrence || !now || !ritualShouldPresent(occurrence, now.toISOString()))
-    return null;
+  const due = !!occurrence && !!now && ritualShouldPresent(occurrence, now.toISOString());
+  const live = snapshot ? ritualLiveActivity(due ? occurrence : null) : undefined;
+  const liveKey = live === undefined ? undefined : JSON.stringify(live);
+  // The Live Activity follows the card: shown while the ritual is due (if its setting is on) and
+  // ended once it is done, skipped or over. Nothing changes until the first read arrives.
+  useEffect(() => {
+    if (liveKey === undefined) return;
+    void syncRitualLiveActivity(JSON.parse(liveKey) as RitualLiveActivity | null);
+  }, [liveKey]);
+  if (!snapshot || !occurrence || !now || !due) return null;
   const current = occurrence;
   const steps = ritualDefinitionForDate(current.definition, current.scheduledLocalDate).steps;
   const name = ritualName(current);
@@ -131,8 +144,15 @@ export function TodayRitualCard({ style }: { style?: StyleProp<ViewStyle> } = {}
         }
         return "changed";
       });
-      if (outcome === "applied") {
-        toast.success(kind === "skip" ? "Check-in skipped" : "Check-in complete", { id });
+      if (outcome === "applied" && kind === "skip") {
+        toast.success(`${name} skipped`, {
+          id,
+          duration: ritualSkipUndoMs,
+          action: { label: "Undo", onClick: () => void undoSkip() },
+        });
+        setOpen(false);
+      } else if (outcome === "applied") {
+        toast.success(`${name} complete`, { id });
         setOpen(false);
       } else
         toast.error("This check-in changed", { id, description: "Open it again to continue." });
@@ -146,18 +166,46 @@ export function TodayRitualCard({ style }: { style?: StyleProp<ViewStyle> } = {}
     }
   }
 
+  /** Reopens the skipped occurrence while its window is still open. */
+  async function undoSkip() {
+    const id = toast.loading("Reopening the ritual…");
+    try {
+      const outcome = await enqueue(async () => {
+        const target = client.getQueryData<Snapshot>(ritualKey(owner))?.state.current;
+        if (target?.id !== current.id || target.status !== "skipped") return "changed";
+        const result = await api.recordRitualAction(target.id, {
+          ...(await mutation(target.revision)),
+          kind: "undo_skip",
+        });
+        accept(result.state);
+        return result.outcome;
+      });
+      if (outcome === "applied") toast.success(`${name} is open again`, { id });
+      else toast.error("This ritual can no longer be reopened.", { id });
+    } catch (error) {
+      toast.error("This ritual can no longer be reopened.", {
+        id,
+        description: errorMessage(error),
+      });
+    }
+  }
+
   /** Answers save silently in order; a revision conflict rereads once, then only a failure toasts. */
   function answer(step: RitualStep, value: string | boolean) {
     const save = async () => {
       const target = latest();
       if (!target) return;
-      accept(
-        await api.saveRitualResponse(target.id, step.id, {
-          ...(await mutation(target.revision)),
-          value,
-          submitted: ritualAnswerIsValid(step, value),
-        }),
-      );
+      const next = await api.saveRitualResponse(target.id, step.id, {
+        ...(await mutation(target.revision)),
+        value,
+        submitted: ritualAnswerIsValid(step, value),
+      });
+      accept(next);
+      // The last answer finishes the ritual on the server, like Done.
+      if (next.current?.id === target.id && next.current.status === "completed") {
+        setOpen(false);
+        toast.success(`${name} complete`);
+      }
     };
     void enqueue(async () => {
       try {
@@ -226,20 +274,32 @@ export function TodayRitualCard({ style }: { style?: StyleProp<ViewStyle> } = {}
         <View style={{ flex: 1, backgroundColor: t.canvas }}>
           <SheetHeader title={name} onClose={() => setOpen(false)} />
           <View style={{ padding: spacing.lg, gap: spacing.sm }}>
-            {steps.map((step) => (
-              <RitualStepRow
-                key={step.id}
-                step={step}
-                value={answers[step.id]?.value}
-                save={(value) => answer(step, value)}
+            {steps.map((step) =>
+              step.source && ritualStepType(step) !== "ask" ? (
+                <RitualSourceStepRow
+                  key={step.id}
+                  step={{ ...step, source: step.source }}
+                  done={answers[step.id]?.value === true}
+                  onDone={() => answer(step, true)}
+                  onOpen={() => setOpen(false)}
+                />
+              ) : (
+                <RitualStepRow
+                  key={step.id}
+                  step={step}
+                  value={answers[step.id]?.value}
+                  save={(value) => answer(step, value)}
+                />
+              ),
+            )}
+            {steps.some((step) => step.optional) && (
+              <CardButton
+                label="Done"
+                primary
+                disabled={busy || !ritualIsAnswered(current)}
+                onPress={() => void act("complete")}
               />
-            ))}
-            <CardButton
-              label="Done"
-              primary
-              disabled={busy || !ritualIsAnswered(current)}
-              onPress={() => void act("complete")}
-            />
+            )}
           </View>
         </View>
       </Modal>
@@ -318,6 +378,19 @@ function RitualStepRow({
       />
     </View>
   );
+}
+
+/** The Live Activity for a due ritual, or null when none should show. */
+export function ritualLiveActivity(occurrence: RitualOccurrence | null): RitualLiveActivity | null {
+  if (!occurrence?.definition.liveActivity) return null;
+  const { steps } = ritualDefinitionForDate(occurrence.definition, occurrence.scheduledLocalDate);
+  return {
+    ritualId: occurrence.id,
+    title: ritualName(occurrence),
+    phase: ritualPhase(occurrence.definition),
+    stepCount: steps.length,
+    endsAt: occurrence.expiresAt,
+  };
 }
 
 function CardButton({

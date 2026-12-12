@@ -9,7 +9,7 @@ const current = resolve("packages/database/migrations");
 
 type Journal = { entries: { tag: string }[] };
 
-describe.sequential("Today morning briefing upgrade across migration 0184", () => {
+describe.sequential("Today morning briefing upgrade across migration 0187", () => {
   let container: StartedPostgreSqlContainer;
   let scratch: string;
 
@@ -24,13 +24,13 @@ describe.sequential("Today morning briefing upgrade across migration 0184", () =
   });
 
   it("keeps a changed morning hour and gives the 8:00 default the 7:30 briefing", async () => {
-    const truncated = join(scratch, "through-0183");
+    const truncated = join(scratch, "through-0186");
     await cp(current, truncated, { recursive: true });
     const journalPath = join(truncated, "meta/_journal.json");
     const journal = JSON.parse(await readFile(journalPath, "utf8")) as Journal;
-    const last = journal.entries.findIndex((entry) => entry.tag === "0183_finance_glance");
+    const last = journal.entries.findIndex((entry) => entry.tag === "0186_ritual_generalization");
     expect(last).toBeGreaterThan(-1);
-    expect(journal.entries[last + 1]?.tag).toBe("0184_today_morning_briefing");
+    expect(journal.entries[last + 1]?.tag).toBe("0187_today_morning_briefing");
     journal.entries = journal.entries.slice(0, last + 1);
     await writeFile(journalPath, JSON.stringify(journal, null, 2));
 

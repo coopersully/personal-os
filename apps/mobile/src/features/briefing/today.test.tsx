@@ -1,16 +1,18 @@
 // @vitest-environment jsdom
 
 import { ApiClientError } from "@personal-os/api-client";
-import type {
-  RitualOccurrence,
-  RitualState,
-  TodayGlance,
-  TodayGlanceItem,
+import {
+  type RitualOccurrence,
+  type RitualState,
+  ritualSkipUndoMs,
+  type TodayGlance,
+  type TodayGlanceItem,
 } from "@personal-os/domain";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { PropsWithChildren } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { Platform } from "../../../test/native";
 import TodayHome from "../../app/(workspaces)/index";
 
 vi.mock("react", async () => {
@@ -29,6 +31,12 @@ const h = vi.hoisted(() => ({
   hero: vi.fn(),
   api: {} as Record<string, ReturnType<typeof vi.fn>>,
   toast: { loading: vi.fn(() => "toast-1"), success: vi.fn(), error: vi.fn(), dismiss: vi.fn() },
+  sky: {} as {
+    sky: { source: string; chromeDark: boolean; ink: string; secondary: string };
+    label: string;
+    busy: boolean;
+    requestLocation: ReturnType<typeof vi.fn>;
+  },
 }));
 vi.mock("react-native", async () => {
   const native = await import("../../../test/native");
@@ -98,14 +106,7 @@ vi.mock("../../components/workspace-header-inset", async () => {
   };
 });
 vi.mock("./today-hero", () => ({ TodayHeroBackdrop: () => null }));
-vi.mock("./sky-context", () => ({
-  useTodaySky: () => ({
-    sky: { source: "time", chromeDark: true, ink: "white", secondary: "white" },
-    label: "Time-based sky",
-    busy: false,
-    requestLocation: vi.fn(),
-  }),
-}));
+vi.mock("./sky-context", () => ({ useTodaySky: () => h.sky }));
 vi.mock("./live-data", async (importOriginal) => ({
   ...(await importOriginal<typeof import("./live-data")>()),
   useTodayData: () => h.data,
@@ -173,10 +174,16 @@ const occurrence = {
   expiresAt: "2026-12-07T12:00:00Z",
   definition: {
     id: "ritual",
-    kind: "morning",
+    owner: "today",
+    template: "morning",
     title: "Morning",
     enabled: true,
+    trigger: "schedule",
+    eventKind: null,
     time: "07:00",
+    windowEnds: "next_ritual",
+    notify: true,
+    liveActivity: true,
     timeZone: "UTC",
     revision: 1,
     enabledAt: "2026-11-01T00:00:00Z",
@@ -187,7 +194,6 @@ const occurrence = {
   },
   status: "pending",
   revision: 2,
-  snoozedUntil: null,
   settledAt: null,
   responses: [],
   actions: [],
@@ -196,7 +202,6 @@ const ritual = (current: RitualOccurrence | null): RitualState => ({
   definitions: [],
   current,
   serverNow: "2026-12-07T08:00:00Z",
-  snoozeCount: 0,
   streakCount: 4,
   syncStatus: "saved",
 });
@@ -217,6 +222,12 @@ beforeEach(() => {
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(new Date("2026-12-07T08:00:00Z"));
   h.timezone = "UTC";
+  h.sky = {
+    sky: { source: "time", chromeDark: true, ink: "white", secondary: "white" },
+    label: "Time-based sky",
+    busy: false,
+    requestLocation: vi.fn(),
+  };
   h.data = data(glance());
   h.api = {
     getCurrentRitual: vi.fn(async () => ritual(null)),
@@ -521,7 +532,7 @@ it("rests a due ritual as a card that never covers Today, opens on request and s
     }),
   );
   mount();
-  const card = await screen.findByRole("group", { name: "Morning check-in" });
+  const card = await screen.findByRole("group", { name: "Morning" });
   // The streak is a quiet number: no warnings and no week strip.
   expect(within(card).getByText("2 steps · 4-day streak")).toBeVisible();
   // The briefing stays on screen and nothing opens by itself.
@@ -530,7 +541,7 @@ it("rests a due ritual as a card that never covers Today, opens on request and s
   expect(screen.queryByRole("dialog")).toBeNull();
   expect(screen.queryByText(/lose|break|warning/i)).toBeNull();
 
-  fireEvent.click(within(card).getByRole("button", { name: "Open morning check-in" }));
+  fireEvent.click(within(card).getByRole("button", { name: "Open morning" }));
   const sheet = screen.getByRole("dialog");
   fireEvent.click(within(sheet).getByRole("checkbox", { name: "Drink water" }));
   await waitFor(() =>
@@ -540,12 +551,13 @@ it("rests a due ritual as a card that never covers Today, opens on request and s
       expect.objectContaining({ value: true, submitted: true, expectedRevision: 2 }),
     ),
   );
-  expect(within(sheet).getByRole("button", { name: "Done" })).toBeDisabled();
-  fireEvent.click(within(sheet).getByRole("button", { name: "Close Morning check-in" }));
+  // Every step is required, so the ritual finishes on its last answer and offers no Done.
+  expect(within(sheet).queryByRole("button", { name: "Done" })).toBeNull();
+  fireEvent.click(within(sheet).getByRole("button", { name: "Close Morning" }));
   expect(screen.queryByRole("dialog")).toBeNull();
 
-  // Skip is one tap: no confirmation, one Sonner result, and no Undo (the API has no un-skip).
-  fireEvent.click(within(card).getByRole("button", { name: "Skip morning check-in" }));
+  // Skip is one tap: no confirmation, one Sonner result with a ten-second Undo.
+  fireEvent.click(within(card).getByRole("button", { name: "Skip morning" }));
   await waitFor(() =>
     expect(h.api.recordRitualAction).toHaveBeenCalledWith(
       "occurrence",
@@ -555,10 +567,15 @@ it("rests a due ritual as a card that never covers Today, opens on request and s
   expect(h.api.recordRitualAction).toHaveBeenCalledOnce();
   expect(h.toast.loading).toHaveBeenCalledWith("Skipping check-in…");
   await waitFor(() =>
-    expect(h.toast.success).toHaveBeenCalledWith("Check-in skipped", { id: "toast-1" }),
+    expect(h.toast.success).toHaveBeenCalledWith("Morning skipped", {
+      id: "toast-1",
+      duration: ritualSkipUndoMs,
+      action: { label: "Undo", onClick: expect.any(Function) },
+    }),
   );
   expect(screen.queryByRole("alertdialog")).toBeNull();
-  await waitFor(() => expect(screen.queryByRole("group", { name: "Morning check-in" })).toBeNull());
+  expect(screen.queryByText(/skipped/)).toBeNull();
+  await waitFor(() => expect(screen.queryByRole("group", { name: "Morning" })).toBeNull());
 });
 
 it("rests the due ritual above the verdict line, the decision stack and Needs you", async () => {
@@ -580,7 +597,7 @@ it("rests the due ritual above the verdict line, the decision stack and Needs yo
     }),
   );
   mount();
-  const card = await screen.findByRole("group", { name: "Morning check-in" });
+  const card = await screen.findByRole("group", { name: "Morning" });
   // The date (page chrome) may stay above the card; the verdict text comes after it.
   const after = [
     screen.getByRole("heading", { name: "2 things need you" }),
@@ -598,13 +615,13 @@ it("still rests the due ritual when the glance fails to load", async () => {
   h.api.getCurrentRitual.mockResolvedValue(ritual(occurrence));
   h.data = { ...data(undefined), loadFailed: true };
   mount();
-  const card = await screen.findByRole("group", { name: "Morning check-in" });
+  const card = await screen.findByRole("group", { name: "Morning" });
   for (const node of [
     screen.getByRole("heading", { name: "Today couldn’t load" }),
     screen.getByText(/so this is not an all-clear/),
   ])
     expect(card.compareDocumentPosition(node) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-  expect(within(card).getByRole("button", { name: "Open morning check-in" })).toBeVisible();
+  expect(within(card).getByRole("button", { name: "Open morning" })).toBeVisible();
 });
 
 it("saves ritual answers one at a time at the latest revision and reapplies once after a conflict", async () => {
@@ -624,7 +641,7 @@ it("saves ritual answers one at a time at the latest revision and reapplies once
     )
     .mockResolvedValueOnce(at(6));
   mount();
-  fireEvent.click(await screen.findByRole("button", { name: "Open morning check-in" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Open morning" }));
   const sheet = screen.getByRole("dialog");
   fireEvent.click(within(sheet).getByRole("checkbox", { name: "Drink water" }));
   fireEvent.click(within(sheet).getByRole("checkbox", { name: "Pick one thing" }));
@@ -642,8 +659,17 @@ it("saves ritual answers one at a time at the latest revision and reapplies once
 });
 
 it("reapplies Done once at the reread revision after a conflict", async () => {
+  // Done is offered only when a step is optional.
+  const definition = {
+    ...occurrence.definition,
+    steps: [
+      ...occurrence.definition.steps,
+      { id: "note", label: "Note", kind: "short_text", optional: true },
+    ],
+  } satisfies RitualOccurrence["definition"];
   const answered = {
     ...occurrence,
+    definition,
     responses: occurrence.definition.steps.map((step, index) => ({
       id: `r${index}`,
       requestId: "00000000-0000-4000-8000-0000000000ab",
@@ -662,10 +688,10 @@ it("reapplies Done once at the reread revision after a conflict", async () => {
       state: ritual({ ...answered, revision: 5, status: "completed" }),
     });
   mount();
-  fireEvent.click(await screen.findByRole("button", { name: "Open morning check-in" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Open morning" }));
   fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Done" }));
   await waitFor(() =>
-    expect(h.toast.success).toHaveBeenCalledWith("Check-in complete", { id: "toast-1" }),
+    expect(h.toast.success).toHaveBeenCalledWith("Morning complete", { id: "toast-1" }),
   );
   const revisions = h.api.recordRitualAction.mock.calls.map(
     (call) => (call[1] as { expectedRevision: number }).expectedRevision,
@@ -689,5 +715,103 @@ it("raises one Sonner error when the ritual cannot be read", async () => {
 it("shows no ritual card when nothing is due", async () => {
   mount();
   await waitFor(() => expect(h.api.getCurrentRitual).toHaveBeenCalled());
+  expect(screen.queryByRole("group", { name: "Morning" })).toBeNull();
   expect(screen.queryByText(/check-in/)).toBeNull();
+});
+
+it("counts a stack of decisions and shows only the top one's own words", () => {
+  const decision = (index: number) =>
+    item(index, {
+      kind: "decision",
+      workspace: "calendar",
+      action: "yes_no",
+      urgency: "decision",
+      title: `Proposal ${index}`,
+      context: "",
+      reason: "",
+      path: "/reviews",
+    });
+  h.data = data(glance({ needsYou: [decision(1), decision(2)], agentConnected: true }));
+  mount();
+  expect(screen.getByRole("heading", { name: "Decide · 1 of 2" })).toBeVisible();
+  expect(screen.getByRole("button", { name: "Yes: Proposal 1" })).toBeVisible();
+  expect(screen.queryByRole("button", { name: "Yes: Proposal 2" })).toBeNull();
+});
+
+it("shows the money line under Coming up and names an untitled event", () => {
+  h.data = data(glance({ money: { text: "$420 left to spend this month", path: "/finances" } }));
+  const view = mount();
+  expect(screen.getByRole("heading", { name: "Coming up" })).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: "$420 left to spend this month" }));
+  expect(h.open).toHaveBeenCalledWith("/finances");
+  expect(screen.queryByText(/Starts|Leave by/)).toBeNull();
+  view.unmount();
+
+  h.data = data(
+    glance({
+      nextEvent: {
+        recordId: "event",
+        title: "",
+        startsAt: "2026-12-07T12:00:00Z",
+        endsAt: "2026-12-07T13:00:00Z",
+        location: null,
+        leaveBy: null,
+        path: "/calendar?event=event",
+      },
+    }),
+  );
+  mount();
+  expect(screen.getByRole("button", { name: "Untitled event, Starts 12:00 PM" })).toBeVisible();
+});
+
+it("says a covered source with no check time is checked, and offers no repair for no access", () => {
+  h.data = data(
+    glance({
+      sources: [
+        { workspace: "tasks", coverage: "covered", checkedAt: null },
+        { workspace: "mail", coverage: "no_access", checkedAt: null },
+      ],
+    }),
+  );
+  const view = mount();
+  const coverage = screen.getByRole("group", { name: "Coverage" });
+  expect(within(coverage).getByText("Tasks · Checked")).toBeVisible();
+  expect(within(coverage).getByText("Mail · No access")).toBeVisible();
+  expect(within(coverage).queryByRole("button")).toBeNull();
+  view.unmount();
+
+  h.data = data(glance({ sources: [] }));
+  mount();
+  expect(screen.queryByRole("group", { name: "Coverage" })).toBeNull();
+});
+
+it("says it is checking the day while the first glance loads", () => {
+  h.data = { ...data(undefined), loading: true };
+  mount();
+  expect(screen.getByRole("heading", { name: "Checking your day…" })).toBeVisible();
+  expect(screen.queryByRole("heading", { name: "Today couldn’t load" })).toBeNull();
+});
+
+it("dates the iPhone briefing and offers local weather only for a time-based sky", () => {
+  const view = mount();
+  expect(screen.queryByText("Monday, December 7")).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Use current location for the Today sky" }));
+  expect(h.sky.requestLocation).toHaveBeenCalledOnce();
+  expect(screen.getByText("Time-based sky · Use local weather")).toBeVisible();
+  view.unmount();
+
+  Platform.OS = "ios";
+  try {
+    h.sky = {
+      ...h.sky,
+      sky: { ...h.sky.sky, source: "weather" },
+      label: "Local weather",
+    };
+    mount();
+    expect(screen.getByText("Monday, December 7")).toBeVisible();
+    expect(screen.getByText("Local weather")).toBeVisible();
+    expect(screen.queryByText(/Use local weather/)).toBeNull();
+  } finally {
+    Platform.OS = "web";
+  }
 });

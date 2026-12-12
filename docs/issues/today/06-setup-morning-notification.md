@@ -61,24 +61,11 @@ On deploy, accounts with Finance or Mail push on start receiving the briefing be
 Cooper chose to merge with this. The quiet-hours rule `MORNING_BRIEFING_QUIET_HOURS` stays
 `"exempt"`, so the briefing sends at its chosen time.
 
-## Migration renumbering (done)
+## Migration on the December 12 audit branch
 
-The migration was regenerated on top of `main` after merging #515 (which already contains `main`
-through `0183_finance_glance`):
-
-- The old `0179_today_morning_briefing.sql`, its journal entry and `meta/0011_snapshot.json` were
-  dropped in favor of the base's journal and snapshots.
-- `drizzle-kit generate` (`pnpm db:generate` in `packages/database`) produced the new migration,
-  renamed to the repository's tag sequence: `0184_today_morning_briefing`, journal `idx` 16,
-  `when` 1796881635662 (after `0183_finance_glance`'s 1796684847785), snapshot
-  `meta/0016_snapshot.json` with `prevId` `d6112232-cb40-4c0c-af6a-2eb60a6eddd9` (the `0183`
-  snapshot's `id`). A second `db:generate` reports no schema drift.
-- The hand edits were reapplied: the backfill comment and
-  `UPDATE ... WHERE "morning_hour" <> 8`, before the `morning_minute` check constraint. The SQL is
-  identical to the old `0179`.
-- The `schema.ts` comment on `morningMinute` now names migration `0184`.
-- The journal is monotonic in `when`, every snapshot chains to the one before it, and the
-  integration suites migrate a fresh database through `0184`.
+Drizzle generated snapshot 0019 after 0186_ritual_generalization. Migration
+0187_today_morning_briefing keeps the backfill for non-default morning hours.
+The upgrade test now starts at 0186. Verification below describes the original branch.
 
 ## Verification
 

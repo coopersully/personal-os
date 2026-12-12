@@ -267,8 +267,9 @@ it("walks the first-time setup on the real briefing with taps only", async () =>
     await screen.findByRole("heading", { name: "Want a one-minute evening check-in?" }),
   ).toBeVisible();
   expect(h.api.saveRitual).toHaveBeenCalledTimes(1);
-  expect(h.api.saveRitual.mock.calls[0]?.[0]).toMatchObject({
-    kind: "morning",
+  expect(h.api.saveRitual.mock.calls[0]?.[1]).toMatchObject({
+    owner: "today",
+    template: "morning",
     enabled: true,
     expectedRevision: 0,
     timeZone: "UTC",
@@ -302,7 +303,13 @@ it("turns an existing enabled evening check-in off when the answer is No", async
     rituals: [
       {
         id: "night",
-        kind: "night",
+        trigger: "schedule",
+        eventKind: null,
+        windowEnds: "end_of_day",
+        notify: false,
+        liveActivity: false,
+        owner: "today",
+        template: "evening",
         title: "Wind down",
         enabled: true,
         time: "21:00",
@@ -322,8 +329,9 @@ it("turns an existing enabled evening check-in off when the answer is No", async
   fireEvent.click(screen.getByRole("button", { name: "No" }));
   await waitFor(() => expect(h.push).toHaveBeenCalledWith("/today-set-up"));
   expect(h.api.saveRitual).toHaveBeenCalledTimes(1);
-  expect(h.api.saveRitual.mock.calls[0]?.[0]).toMatchObject({
-    kind: "night",
+  expect(h.api.saveRitual.mock.calls[0]?.[1]).toMatchObject({
+    owner: "today",
+    template: "evening",
     enabled: false,
     expectedRevision: 3,
     title: "Wind down",

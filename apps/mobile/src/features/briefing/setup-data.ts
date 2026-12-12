@@ -126,18 +126,24 @@ export async function setRitualEnabled(
   timeZone: string,
 ) {
   const { rituals } = await api.listRituals();
-  const existing: RitualDefinition | undefined = rituals.find((ritual) => ritual.kind === kind);
+  const template = kind === "morning" ? "morning" : "evening";
+  const existing: RitualDefinition | undefined = rituals.find(
+    (ritual) => ritual.template === template,
+  );
   if (!existing && !enabled) return;
   if (existing && existing.enabled === enabled) return;
   const steps: RitualStep[] =
     existing?.steps ??
     defaultRitualSteps[kind].map((label) => ({ id: randomUUID(), label, kind: "checkbox" }));
   await api.saveRitual(
+    existing?.id ?? randomUUID(),
     ritualDefinitionInputSchema.parse({
+      ...existing,
       requestId: randomUUID(),
       deviceId: await ritualDeviceId(),
       expectedRevision: existing?.revision ?? 0,
-      kind,
+      owner: existing?.owner ?? "today",
+      template,
       title: existing?.title ?? (kind === "morning" ? "Morning" : "Evening"),
       enabled,
       time: existing?.time ?? (kind === "morning" ? "08:00" : "20:00"),

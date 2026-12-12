@@ -16,6 +16,8 @@ import { WebShellOwnsCapture } from "../../navigation/web-shell-capture";
 import { entityDictionary } from "../../product/entities";
 import { spacing, useTheme } from "../../theme";
 import { useAuth } from "../auth/context";
+import { usePeople, useSharedProject, useSharedProjectNames } from "../sharing/data";
+import { ProjectShareBar } from "../sharing/project-bar";
 import { ActiveFilters } from "./active-filters";
 import { projectAcceptsNewWork } from "./container-directory";
 import {
@@ -194,9 +196,15 @@ export function TaskListScreen({
   const menuChoices = buildViewOptions(query, scope);
   const scopedProject = resources.projects.data?.find((row) => row.id === scope.projectId);
   const scopedList = resources.lists.data?.find((row) => row.id === scopedProject?.listId);
+  // A Project someone shared with you lives in their nohmi, so it is never in your own
+  // directory; while you are a member it accepts new work.
+  const sharedProject = useSharedProject(scope.projectId);
+  const joinedProject = sharedProject?.access === "member" ? sharedProject : undefined;
+  const people = usePeople();
   // Until the project and its list are known, capture stays hidden rather than offered wrongly.
   const closedProject =
     !!scope.projectId &&
+    !joinedProject &&
     !(scopedProject && scopedList && projectAcceptsNewWork(scopedProject, scopedList));
   // An archived List, opened from the archive, is read-only like a closed Project.
   const closedList =
@@ -289,6 +297,8 @@ export function TaskListScreen({
       : null;
   const listNames = new Map((resources.lists.data ?? []).map((row) => [row.id, row.name]));
   const projectNames = new Map((resources.projects.data ?? []).map((row) => [row.id, row.name]));
+  // A task assigned to you from someone else's Project names that Project, not their List.
+  const sharedNames = useSharedProjectNames();
   const without = (current: Partial<TaskWorkspaceQuery>, keys: (keyof TaskWorkspaceQuery)[]) => {
     const next = { ...current };
     for (const key of keys) delete next[key];
@@ -469,6 +479,12 @@ export function TaskListScreen({
                 />
               </View>
             </View>
+            {scope.projectId && (
+              <ProjectShareBar
+                projectId={scope.projectId}
+                canShare={!closedProject && !!scopedProject}
+              />
+            )}
             {scopedProject && (scopedProject.why || scopedProject.targetDate) && (
               <View style={{ gap: spacing.xs, marginBottom: spacing.md }}>
                 {!!scopedProject.why && (
@@ -626,8 +642,11 @@ export function TaskListScreen({
                 details={browser?.details ?? preferences?.taskRowDetails}
                 list={task && !query.listId ? listNames.get(task.listId) : undefined}
                 project={
-                  task?.projectId && !query.projectId ? projectNames.get(task.projectId) : undefined
+                  task?.projectId && !query.projectId
+                    ? (projectNames.get(task.projectId) ?? sharedNames.get(task.projectId))
+                    : undefined
                 }
+                assignee={task?.assigneeUserId ? people.get(task.assigneeUserId) : undefined}
                 marked={marked}
                 selecting={selectedItems.length > 0}
                 pending={action.pending || completion.pending}
@@ -806,7 +825,7 @@ export function TaskListScreen({
                 pathname: "/task-editor",
                 params: {
                   kind: scope.kind === "reminder" ? "reminder" : "task",
-                  listId: scope.listId,
+                  listId: scope.listId ?? joinedProject?.listId,
                   projectId: scope.projectId,
                 },
               })

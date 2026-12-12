@@ -334,6 +334,42 @@ it("keeps cached data on a background failure with one retryable notice, cleared
   expect(h.toast.success).not.toHaveBeenCalled();
 });
 
+it("keeps an independent background failure visible during a Mail retry", async () => {
+  const view = mount();
+  await screen.findByText("Loaded");
+  let release = () => {};
+  h.api.listConnectors.mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        release = () => resolve([]);
+      }),
+  );
+  h.api.getTodayGlance.mockRejectedValue(new Error("offline"));
+  fireEvent.click(screen.getByText("Retry mail"));
+  expect(h.toast.loading).toHaveBeenCalledExactlyOnceWith("Checking Mail…");
+  await act(async () => h.listener?.("active"));
+  await waitFor(() =>
+    expect(h.toast.error).toHaveBeenCalledExactlyOnceWith(
+      "Today couldn’t refresh.",
+      expect.objectContaining({ id: "today-glance-owner" }),
+    ),
+  );
+  act(release);
+  await waitFor(() =>
+    expect(h.toast.error).toHaveBeenCalledWith("Couldn’t check Mail", {
+      id: "toast-1",
+      description: errorMessage(new Error("offline")),
+    }),
+  );
+  view.rerender(
+    <QueryClientProvider client={view.client}>
+      <Consumer />
+    </QueryClientProvider>,
+  );
+  expect(h.toast.error).toHaveBeenCalledTimes(2);
+  expect(h.toast.dismiss).not.toHaveBeenCalledWith("today-glance-owner");
+});
+
 it("retries a failed source by syncing its workspace, with one Sonner lifecycle", async () => {
   mount();
   await screen.findByText("Loaded");

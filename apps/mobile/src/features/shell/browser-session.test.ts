@@ -139,6 +139,7 @@ describe("createBrowserSession", () => {
     current = { ...account, id: "other" };
     await session.revalidate();
     expect(session.epoch()).toBeGreaterThan(epoch);
+    expect(session.acceptUserUpdate(account, session.epoch())).toBe(false);
     const second = session.api();
     const next = session.epoch();
     await session.login({ email: "other@example.test", password: "test" });

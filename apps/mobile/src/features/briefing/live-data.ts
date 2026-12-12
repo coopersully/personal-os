@@ -128,11 +128,11 @@ export function useTodayData() {
 
   // Match the exact failed read already reported by an action. A separate background
   // failure can share its timestamp or Error instance, even while a source is syncing.
-  const actionFailure = useRef<{ owner: typeof owner; count: number } | null>(null);
+  const actionFailure = useRef<number | null>(null);
   const refetchForAction = async () => {
     const result = await latest.current.refetch();
     if (result.isError && scope.current === owner) {
-      actionFailure.current = { owner, count: result.errorUpdateCount };
+      actionFailure.current = result.errorUpdateCount;
     }
     return result;
   };
@@ -149,14 +149,7 @@ export function useTodayData() {
   const shown = useRef(false);
   const failed = glance.isError && !!glance.data;
   useEffect(() => {
-    const reported = actionFailure.current;
-    if (
-      failed &&
-      reported &&
-      reported.owner === owner &&
-      reported.count === glance.errorUpdateCount
-    )
-      return;
+    if (failed && actionFailure.current === glance.errorUpdateCount) return;
     if (failed && !shown.current) {
       shown.current = true;
       actionToast("Today couldn’t refresh.").error({
@@ -168,8 +161,15 @@ export function useTodayData() {
       shown.current = false;
       dismissToast(feedbackId);
     }
-  }, [failed, feedbackId, owner, glance.errorUpdateCount]);
-  useEffect(() => () => void dismissToast(feedbackId), [feedbackId]);
+  }, [failed, feedbackId, glance.errorUpdateCount]);
+  useEffect(
+    () => () => {
+      actionFailure.current = null;
+      shown.current = false;
+      dismissToast(feedbackId);
+    },
+    [feedbackId],
+  );
 
   /**
    * Asks the owning workspace to sync where the client can, and says whether a source needs the

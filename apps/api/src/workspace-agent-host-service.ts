@@ -60,7 +60,13 @@ export function createWorkspaceAgentHostService(
   now: () => Date,
   config: WorkspaceAgentHostConfig,
 ) {
-  const agentSchedules = sql`${automationHostSchedules.schedule}->'effectiveScopes' = ${JSON.stringify(config.scopes)}::jsonb`;
+  // The registry recognizes exact sets. JSONB array equality would miss reordered grants.
+  const storedScopes = sql`${automationHostSchedules.schedule}->'effectiveScopes'`;
+  const requiredScopes = sql`${JSON.stringify(config.scopes)}::jsonb`;
+  const agentSchedules = and(
+    sql`${storedScopes} @> ${requiredScopes}`,
+    sql`${storedScopes} <@ ${requiredScopes}`,
+  );
   // This signal only shortens an existing host wait. PostgreSQL remains authoritative.
   const chatArrivals = new EventEmitter();
   function liveGrant(at: Date) {

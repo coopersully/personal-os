@@ -4,8 +4,10 @@ import {
   createManagedMailListSchema,
   idSchema,
   loadManagedMailHostSchema,
+  loadWorkspaceAgentInstructionsSchema,
   publishMailStatusSchema,
   registerManagedMailHostSchema,
+  registerWorkspaceAgentHostSchema,
   updateManagedMailListSchema,
   upsertManagedMailDecisionSchema,
 } from "@personal-os/domain";
@@ -73,6 +75,33 @@ export function registerManagedMailTools(server: McpServer, api: PersonalOsApiCl
       inputSchema: {},
     },
     async () => apiResult(() => api.getManagedMailHostSetup()),
+  );
+  const mail = { workspace: z.literal("mail") };
+  const [desktop, routine] = registerWorkspaceAgentHostSchema.options;
+  server.registerTool(
+    "register_workspace_agent",
+    {
+      title: "Register a workspace agent",
+      description:
+        "Register an existing Mail automation on the calling connection. Pass workspace mail, the actual external automation ID and its cadence. Returns the bootstrap without granting execution or sending authority.",
+      inputSchema: z.discriminatedUnion("hostSurface", [
+        desktop.extend(mail),
+        routine.extend(mail),
+      ]),
+    },
+    async ({ workspace: _workspace, ...input }) =>
+      apiResult(() => api.registerManagedMailHost(input)),
+  );
+  server.registerTool(
+    "load_workspace_instructions",
+    {
+      title: "Load workspace agent instructions",
+      description:
+        "Pass workspace mail on the original connection to load the current workflow and record this invocation and its next scheduled time.",
+      inputSchema: loadWorkspaceAgentInstructionsSchema.extend(mail),
+    },
+    async ({ workspace: _workspace, ...input }) =>
+      apiResult(() => api.loadManagedMailHostInstructions(input)),
   );
   server.registerTool(
     "register_managed_mail_host",

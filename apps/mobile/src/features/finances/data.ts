@@ -44,7 +44,7 @@ export function useMonthSpending() {
     },
     !!request,
   );
-  return { ...query, scope, configurationMissing: !timezone };
+  return { ...query, scope, request, configurationMissing: !timezone };
 }
 
 export function useUpcoming() {

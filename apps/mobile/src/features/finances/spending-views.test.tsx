@@ -571,6 +571,50 @@ it("assigns an hour only from a source timestamp on the recorded local day", () 
 
 // Saved preferences and periods
 
+it.each([
+  null,
+  [],
+  ["cash"],
+])("keeps the saved account scope %j and grouping", async (accountIds) => {
+  settings({ spendAccountIds: accountIds, financeSpendingGrouping: "categories" });
+  h.api.getFinanceSpending.mockResolvedValue(week());
+  mount(<FinanceSpendingScreen />);
+  await screen.findByRole("button", { name: /Groceries/ });
+  expect(requested()[0]).toMatchObject({ scope: { accountIds }, grouping: "categories" });
+});
+it("opens the exact Overview month and basis even when saved preferences disagree", async () => {
+  const query = {
+    scope: {
+      from: "2026-10-01",
+      through: "2026-10-31",
+      timezone: TZ,
+      accountIds: null,
+      categoryIds: null,
+      basis: "personal_cost",
+      includePending: true,
+      subtractRefunds: true,
+    },
+    grouping: "auto",
+    includeUncategorized: true,
+  };
+  settings({
+    financeSpendingView: "trends",
+    spendAccountIds: [],
+    financeSpendingGrouping: "buckets",
+    financeSpendingBasis: "full_outflow",
+    financeSpendingIncludePending: false,
+    financeSpendingSubtractRefunds: false,
+    financeSpendingIncludeUncategorized: false,
+  });
+  h.params = { origin: JSON.stringify(query), period: "month", mode: "Summary" };
+  h.api.getFinanceSpending.mockResolvedValue(dashboard(query.scope.from, query.scope.through, []));
+  mount(<FinanceSpendingScreen />);
+  await screen.findByText("Your share · pending included · refunds subtracted");
+  expect(requested()).toEqual([query]);
+  press("Use saved Spending settings");
+  expect(h.setParams).toHaveBeenCalledWith({ origin: undefined, period: undefined });
+});
+
 it("reads spending on the saved basis, pending, refund and uncategorized choices", async () => {
   settings(
     {

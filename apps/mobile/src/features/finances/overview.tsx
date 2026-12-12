@@ -8,6 +8,7 @@ import { useFinanceRead, useMonthSpending, useUpcoming } from "./data";
 import { OverviewMetric } from "./overview-metric";
 import { expectedAmount, financeLabel, formatLocalDate, formatMoney } from "./presentation";
 import { FinishFinanceSetup } from "./setup";
+import { monthNavigation } from "./spending-data";
 import { Card, Copy, FinanceRow, FinanceScreen, ReadState, Section } from "./ui";
 import { upcomingCategory, useUpcomingCategories } from "./upcoming-category";
 
@@ -114,7 +115,7 @@ export function FinanceOverviewScreen() {
             onPress={() =>
               router.navigate({
                 pathname: "/finances/spending",
-                params: { period: "month", mode: "Summary" },
+                params: monthNavigation(spending.request),
               })
             }
           />

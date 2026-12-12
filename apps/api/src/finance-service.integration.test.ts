@@ -49,6 +49,7 @@ import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testconta
 import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import { createExecutionPolicyService } from "./execution-policy-service.js";
 import { loadFinanceAuthorization } from "./finance/context.js";
+import { lockFinanceTransactionRevision } from "./finance/transaction-revision-lock.js";
 import { financeActionFingerprint, stableFinanceActionInput } from "./finance-action-identity.js";
 import { createFinanceActionService } from "./finance-action-service.js";
 import { createFinanceProviderItemService } from "./finance-provider-item-service.js";
@@ -12125,6 +12126,58 @@ describe.sequential("finance service", () => {
       expect(f.sync).not.toHaveBeenCalled();
       expect(f.initialize).not.toHaveBeenCalled();
       expect(f.transport).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      "before",
+      "after",
+      "entityType",
+    ] as const)("rejects a changed admission audit %s without another provider read", async (field) => {
+      const f = await admissionFixture();
+      await f.run();
+      const receipts = await f.receipts();
+      const audit = (await f.ledgerSnapshot()).audits.find(
+        (event) =>
+          event.action === "finance.source_facts_admitted" && event.entityId === receipts[0]?.id,
+      );
+      if (!audit) throw new Error("Missing admission audit.");
+      expect(audit.entityType).toBe("finance_source_admission");
+      expect(audit.before?.entries).toHaveLength(1);
+      expect(audit.after?.entries).toHaveLength(1);
+      await database.db
+        .update(auditEvents)
+        .set(
+          field === "entityType"
+            ? { entityType: "finance_transaction" }
+            : { [field]: { ...audit[field], entries: [] } },
+        )
+        .where(eq(auditEvents.id, audit.id));
+      const changed = await f.ledgerSnapshot();
+      await expect(f.run()).rejects.toMatchObject({ code: "conflict" });
+      expect(f.readHistory).toHaveBeenCalledTimes(1);
+      expect(await f.ledgerSnapshot()).toEqual(changed);
+      expect(await f.receipts()).toEqual(receipts);
+    });
+
+    it("leaves the transaction row available while admission waits for a split revision lock", async () => {
+      const f = await admissionFixture();
+      let admission: ReturnType<typeof f.run> | undefined;
+      const rows = await database.db.transaction(async (tx) => {
+        // Hold the first lock taken by splitTransaction. SKIP LOCKED detects the
+        // inverted order without asking PostgreSQL to abort a deadlocked writer.
+        await lockFinanceTransactionRevision(tx, f.native.id);
+        admission = f.run();
+        await waitForLockWaiters(database.pool, 1);
+        return tx
+          .select({ id: financeTransactions.id })
+          .from(financeTransactions)
+          .where(eq(financeTransactions.id, f.native.id))
+          .for("update", { skipLocked: true });
+      });
+      await expect(admission).resolves.toMatchObject({ status: "applied" });
+      expect(rows).toEqual([{ id: f.native.id }]);
+      expect(await f.revisions()).toHaveLength(1);
+      expect(f.readHistory).toHaveBeenCalledTimes(1);
     });
 
     it("rejects missing, wrong and expired presenting sessions before acquisition and keeps every native row and receipt unchanged", async () => {

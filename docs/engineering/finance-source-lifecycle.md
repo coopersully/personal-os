@@ -297,9 +297,14 @@ CAS, transaction revision history, durable actor-bound receipt and same-transact
 Economic direction, amounts, allocations, categories and notes remain unchanged. This is
 application append-only audit, not a claim of database-enforced immutability.
 
+After provider acquisition, admission takes revision locks in sorted transaction ID order before
+locking accounts and transactions. This matches the revision-first order used by transaction splits.
+
 Exact completed replay validates owner/actor/action/payload/source-hash and its audit before any
-provider read. A different actor, changed payload, missing/tampered audit or stale source fails
-closed. Humans must present their existing authenticated Session header; cookie-only calls fail
+provider read. The audit must identify the admission and match both redacted snapshots reconstructed
+from the receipt, including the source and response hashes. A different actor, changed payload,
+missing or altered audit, or stale source fails closed.
+Humans must present their existing authenticated Session header; cookie-only calls fail
 closed. Agents need current `finances:read`, `finances:write`, `finances:execute` and persisted
 owner bypass. Pending-review execution cannot reuse advisory evidence or perform provider reads
 under locks; this initial source admission route requires current direct execution authority.

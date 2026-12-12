@@ -8,7 +8,7 @@ assignment in Markdown per Cooper’s December 12 decision.
 - [x] Keep five agent definitions, ownership and current host rules in one domain registry.
 - [x] Prove equivalent schedule acceptance, minimal permissions and public helper compatibility.
 - [x] Run focused tests, type checks, build and formatting checks. Inspect the complete diff.
-- [ ] Refresh the existing draft on main and verify the published diff and checks.
+- [x] Refresh the existing draft on main and verify the published diff and checks.
 - [ ] Obtain independent review and full verification before merge.
 
 [PR #525 — Workspace agents spec](https://github.com/coopersully/personal-os/pull/525) landed on
@@ -44,4 +44,16 @@ this change and owns registration, storage lookup and instruction loading.
   6,902 rejected schedules with identical validation issues.
 - AC-01 through AC-04 and CS-01, CS-03 and CS-06 apply. Review and full verification are
   pending. No UI, provider, database, host execution or deployment behavior changed or was
-  exercised. Markdown tracking may leave a required issue metadata check unsatisfied.
+  exercised.
+
+## Publication and blockers
+
+- Published the registry and tests at `995a2a69` on the existing draft against main. All five
+  GitHub file hashes matched the local candidate. GitGuardian passed on that commit. Required
+  CI and analysis were queued at inspection. See [draft checks](https://github.com/coopersully/personal-os/pull/527/checks)
+  for the current revision.
+- [ ] Retry API and MCP builds through shared verification. Admission exited 75 on both
+  bounded attempts because another verifier held the slot. Neither build started.
+- [ ] Resolve the metadata policy conflict before merge. Running `bash .codex/scripts/check-pr-body.sh`
+  with the published description exited 1 because the Task row requires a concrete issue URL.
+  The authorized Markdown link stays in place. No shared gate was changed.

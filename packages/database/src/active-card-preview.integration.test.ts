@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { PostgreSqlContainer } from "@testcontainers/postgresql";
+import { sql } from "drizzle-orm";
 import { readMigrationFiles } from "drizzle-orm/migrator";
 import { finishActiveCardPreview } from "./active-card-preview.js";
 import { createDatabaseClient, migrateDatabase } from "./client.js";
@@ -19,17 +20,18 @@ it.each([
       "CREATE SCHEMA drizzle; CREATE TABLE drizzle.__drizzle_migrations(id serial primary key,hash text not null,created_at bigint)",
     );
     const files = readMigrationFiles({ migrationsFolder: activeCardPreviewMigrations() });
-    for (const m of files) {
-      if (history === "feature" && m.folderMillis > 1792353611000) break;
-      if (history === "settings" && [1793300055681, 1793635200002].includes(m.folderMillis))
-        continue;
-      if (history === "main-first" && m.folderMillis === 1792353611000) continue;
-      for (const statement of m.sql) await query(statement);
-      await query("INSERT INTO drizzle.__drizzle_migrations(hash,created_at) VALUES($1,$2)", [
-        m.hash,
-        m.folderMillis,
-      ]);
-    }
+    await client.db.transaction(async (tx) => {
+      for (const m of files) {
+        if (history === "feature" && m.folderMillis > 1792353611000) break;
+        if (history === "settings" && [1793300055681, 1793635200002].includes(m.folderMillis))
+          continue;
+        if (history === "main-first" && m.folderMillis === 1792353611000) continue;
+        for (const statement of m.sql) await tx.execute(sql.raw(statement));
+        await tx.execute(
+          sql`INSERT INTO drizzle.__drizzle_migrations(hash,created_at) VALUES(${m.hash},${m.folderMillis})`,
+        );
+      }
+    });
     const ledger = "SELECT * FROM drizzle.__drizzle_migrations ORDER BY id";
     const before = (await query(ledger)).rows;
     const owner = randomUUID();

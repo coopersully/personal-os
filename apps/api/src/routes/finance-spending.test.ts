@@ -152,13 +152,13 @@ it("revalidates exact references for authenticated owner and rejects concurrent 
   });
   app.onError(errorResponse);
   const readSpending = vi.fn(async () => dashboard);
-  const readTransaction = vi.fn(async () => ({
-    data: { id: "purchase", accountId: "cash", updatedAt: timestamp },
-  }));
+  const readTransaction = vi.fn(async () => [
+    { id: "purchase", accountId: "cash", updatedAt: timestamp },
+  ]);
   registerFinanceSpendingRoute({
     app,
-    spending: { readSpending } as never,
-    readTransaction: readTransaction as never,
+    spending: { readSpending, withSnapshot: (fn: (tx: object) => unknown) => fn({}) } as never,
+    readTransactions: readTransaction as never,
   });
   const filter = {
     query,
@@ -181,10 +181,10 @@ it("revalidates exact references for authenticated owner and rejects concurrent 
     totalTransactions: 1,
     contributions: [{ transactionId: "purchase", netCents: 123 }],
   });
-  expect(readTransaction).toHaveBeenCalledWith("owner", "purchase");
-  readTransaction.mockResolvedValueOnce({
-    data: { id: "purchase", accountId: "cash", updatedAt: "2026-03-11T12:00:00.000Z" },
-  });
+  expect(readTransaction).toHaveBeenCalledWith("owner", ["purchase"], {});
+  readTransaction.mockResolvedValueOnce([
+    { id: "purchase", accountId: "cash", updatedAt: "2026-03-11T12:00:00.000Z" },
+  ]);
   expect((await request()).status).toBe(409);
   scopes = new Set();
   expect((await request()).status).toBe(403);

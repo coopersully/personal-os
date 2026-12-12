@@ -8,6 +8,7 @@ import {
   financeCategories,
   financeGoals,
   financeProfileVersions,
+  financeRecurringObligations,
 } from "@personal-os/database";
 import type {
   ApproveFinanceBudgetInput,
@@ -25,6 +26,7 @@ import type {
   UpdateFinancialProfileInput,
 } from "@personal-os/domain";
 import {
+  financeBudgetLineIdentity,
   financeBudgetRolloverResponseSchema,
   financePlanningEvidenceApplicability,
   financeSetupBudgetStart,
@@ -136,11 +138,38 @@ export function createProfileBudgetService({ db, now, executor: transaction }: O
     userId: string,
     allocations: FinanceBudgetAllocation[],
   ) {
+    const bills = allocations.flatMap((row) =>
+      row.kind === "spending" && row.obligationId ? [row.obligationId] : [],
+    );
+    if (bills.length) {
+      const rows = await executor
+        .select({ id: financeRecurringObligations.id })
+        .from(financeRecurringObligations)
+        .where(
+          and(
+            eq(financeRecurringObligations.userId, userId),
+            inArray(financeRecurringObligations.id, bills),
+            inArray(financeRecurringObligations.cadence, ["quarterly", "yearly"]),
+            eq(financeRecurringObligations.status, "active"),
+          ),
+        );
+      if (
+        rows.length !== bills.length ||
+        allocations.some((row) => row.kind === "spending" && row.obligationId && !row.setAside)
+      )
+        throw new AppError(
+          "invalid_request",
+          "Choose a distinct active yearly or quarterly bill for each linked set-aside.",
+        );
+    }
     const categoryIds = allocations.flatMap((allocation) =>
       allocation.kind === "spending" && allocation.categoryId ? [allocation.categoryId] : [],
     );
     if (
-      allocations.some((allocation) => allocation.kind === "spending" && !allocation.categoryId)
+      allocations.some(
+        (allocation) =>
+          allocation.kind === "spending" && !allocation.categoryId && !allocation.obligationId,
+      )
     ) {
       throw new AppError("invalid_request", "Every new spending allocation needs a category.");
     }
@@ -205,6 +234,7 @@ export function createProfileBudgetService({ db, now, executor: transaction }: O
           kind: "spending",
           ...(allocation.legacyCategory ? { legacyCategory: allocation.legacyCategory } : {}),
           ...(allocation.setAside ? { setAside: true } : {}),
+          ...(allocation.obligationId ? { obligationId: allocation.obligationId } : {}),
         };
       }
       if (allocation.kind === "debt") {
@@ -467,6 +497,8 @@ export function createProfileBudgetService({ db, now, executor: transaction }: O
           input.allocations.map((allocation) => ({
             accountId: allocation.kind === "debt" ? allocation.accountId : null,
             allocationKey: allocation.key,
+            lineIdentity: financeBudgetLineIdentity(allocation),
+            obligationId: allocation.kind === "spending" ? (allocation.obligationId ?? null) : null,
             amount: decimalToCents(allocation.amount),
             budgetVersionId: version.id,
             categoryId: allocation.kind === "spending" ? (allocation.categoryId ?? null) : null,

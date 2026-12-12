@@ -2380,6 +2380,7 @@ it("suggests next month late in a month, lets the person pick, and starts the bu
               "$1,200.00 a year, next due Mar 2027. Set aside each month so it’s ready. You said you forget yearly renewals.",
             group: "fixed",
             setAside: true,
+            obligationId: id(30),
           },
         ]),
       }),

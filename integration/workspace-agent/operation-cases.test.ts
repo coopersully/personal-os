@@ -51,7 +51,7 @@ it("exposes domain input fields instead of silently narrowing workspace mutation
     create_mail_obligation: domain.createMailObligationInputSchema,
     update_mail_obligation: domain.updateMailObligationInputSchema,
     create_finance_account: domain.createFinanceAccountInputSchema,
-    update_finance_account: domain.updateFinanceAccountInputSchema,
+    update_finance_account: domain.updateFinanceAccountAgentInputSchema,
     create_finance_category: domain.createFinanceCategoryInputSchema,
     update_finance_transaction: domain.updateFinanceTransactionInputSchema,
     update_financial_profile: domain.updateFinancialProfileInputSchema,
@@ -84,6 +84,14 @@ it("exposes domain input fields instead of silently narrowing workspace mutation
     const tool = dictionary.get(name);
     expect(tool, name).toBeDefined();
     const actual = fields(tool?.inputSchema);
+    if (name === "update_finance_account") {
+      expect(
+        fields(domain.updateFinanceAccountInputSchema.toJSONSchema({ io: "input" })).has(
+          "currencyCode",
+        ),
+      ).toBe(true);
+      expect(actual.has("currencyCode")).toBe(false);
+    }
     for (const field of fields(schema.toJSONSchema({ io: "input" })))
       if (!actual.has(field)) missing.push(`${name}.${field}`);
   }

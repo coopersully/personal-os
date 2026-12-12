@@ -15,6 +15,7 @@ export type ImportedFinanceRecord = {
   currencyCode: string | null;
   date: string;
   direction: "expense" | "income" | "transfer";
+  providerDirection?: "expense" | "income";
   externalId: string;
   identified: boolean;
   merchant: string;
@@ -176,8 +177,10 @@ export function previewFinanceCsv(
       continue;
     }
     const descriptor = type + " " + status;
-    const explicitIn = /refund|credit|deposit|received/.test(descriptor);
-    const explicitOut = /sent|debit|withdrawal|purchase/.test(descriptor);
+    const signedRefund =
+      provider === "paypal" && /refund/.test(type) && (record.has("gross") || record.has("net"));
+    const explicitIn = !signedRefund && /refund|credit|deposit|received/.test(descriptor);
+    const explicitOut = !signedRefund && /sent|debit|withdrawal|purchase/.test(descriptor);
     if (explicitIn && explicitOut)
       return { problem: "Line " + line + " has conflicting payment directions." };
     const signed =
@@ -210,16 +213,29 @@ export function previewFinanceCsv(
     );
     if (merchant.length > 240 || (notes?.length ?? 0) > 4000 || stable.length > 512)
       return { problem: "Line " + line + " exceeds the supported field length." };
-    const facts = { date, amount: Math.abs(raw), direction, merchant, notes, currencyCode };
+    const facts: Omit<ImportedFinanceRecord, "externalId" | "identified"> = {
+      date,
+      amount: Math.abs(raw),
+      direction,
+      merchant,
+      notes,
+      currencyCode,
+      ...(direction === "transfer" && provider === "venmo"
+        ? { providerDirection: raw > 0 ? "income" : "expense" }
+        : {}),
+    };
+    // Keep anonymous identity compatible with pre-sign exports. Two opposite
+    // signs on the same bank ID are conflicting evidence, never duplicates.
     const identity = financeCsvIdentity(facts);
+    const signedIdentity = identity + (facts.providerDirection ?? "");
     if (stable) {
       if (ids.has(stable)) {
-        if (ids.get(stable) !== identity)
+        if (ids.get(stable) !== signedIdentity)
           return { problem: "Line " + line + " reuses a transaction ID with different details." };
         duplicates++;
         continue;
       }
-      ids.set(stable, identity);
+      ids.set(stable, signedIdentity);
     }
     const ordinal = (occurrences.get(identity) ?? 0) + 1;
     occurrences.set(identity, ordinal);

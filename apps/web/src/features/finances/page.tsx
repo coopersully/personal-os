@@ -598,7 +598,10 @@ export function FinancesPage() {
         provider: importProvider,
       }),
     onSuccess: async (data, _variables, id) => {
-      toast.success(`Imported ${data.imported} transactions. Skipped ${data.skipped}.`, { id });
+      toast.success(
+        `Imported ${data.imported} ${data.imported === 1 ? "transaction" : "transactions"}. Skipped ${data.skipped}.${importPreview.data?.directionRepairs ? " Restored transfer directions." : ""}`,
+        { id },
+      );
       setImportCsv(null);
       setImportFileName("");
       await refresh();
@@ -807,6 +810,8 @@ export function FinancesPage() {
                 {importPreview.data.importable} new · {importPreview.data.duplicates} duplicates ·{" "}
                 {importPreview.data.unsupported} unsupported · {importPreview.data.ambiguous}{" "}
                 possible overlaps skipped
+                {!!importPreview.data.directionRepairs &&
+                  ` · Restore the signed direction of ${importPreview.data.directionRepairs} existing transfers from this export`}
               </ShadcnFieldDescription>
             )}
             {importCsv && importAccountId && importPreview.isError && (
@@ -819,7 +824,7 @@ export function FinancesPage() {
                 importHistory.isPending ||
                 !importAccountId ||
                 !importCsv ||
-                !importPreview.data?.importable ||
+                (!importPreview.data?.importable && !importPreview.data?.directionRepairs) ||
                 importPreview.isFetching ||
                 importPreview.isError
               }

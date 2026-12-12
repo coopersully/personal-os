@@ -3635,6 +3635,51 @@ describe.sequential("finance service", () => {
     ).resolves.toEqual([{ updatedAt: synced.updatedAt }]);
   });
 
+  it("repairs only the reviewed direction of identified signed transfers", async () => {
+    const { service, context, userId } = await manualFinanceFixture("signed-transfers");
+    const wallet = await service.createAccount(
+      {
+        balance: null,
+        currencyCode: "USD",
+        name: "Signed export",
+        institution: "Venmo",
+        provider: "venmo",
+      },
+      context,
+    );
+    const signedInput = {
+      accountId: wallet.id,
+      provider: "venmo" as const,
+      csv: "Date,Type,Amount (total),ID\n2026-07-01,Standard Transfer,-20,transfer-1",
+    };
+    await expect(service.importCsv(signedInput, context)).resolves.toMatchObject({ imported: 1 });
+    const [signed] = await database.db
+      .select()
+      .from(financeTransactions)
+      .where(eq(financeTransactions.accountId, wallet.id));
+    expect(signed).toMatchObject({ direction: "transfer", providerDirection: "expense" });
+    await expect(
+      service.previewCsv(userId, { ...signedInput, csv: signedInput.csv.replace("-20", "20") }),
+    ).rejects.toMatchObject({ code: "conflict" });
+    await database.db
+      .update(financeTransactions)
+      .set({ providerDirection: null })
+      .where(eq(financeTransactions.accountId, wallet.id));
+    const repair = await service.previewCsv(userId, signedInput);
+    expect(repair).toMatchObject({ importable: 0, directionRepairs: 1 });
+    await expect(service.importCsv(signedInput, context)).rejects.toMatchObject({
+      code: "conflict",
+    });
+    await expect(
+      service.importCsv({ ...signedInput, previewRevision: repair.revision }, context),
+    ).resolves.toMatchObject({ imported: 0, directionRepairs: 1 });
+    expect(
+      await database.db
+        .select()
+        .from(financeTransactions)
+        .where(eq(financeTransactions.accountId, wallet.id)),
+    ).toMatchObject([{ id: signed?.id, providerDirection: "expense" }]);
+  });
   it("preserves the manual ledger through learning, import, budgets and guidance-fenced deletion", async () => {
     const { service, context, userId, account, shopping } = await manualFinanceFixture("ledger");
     const review = await service.createTransaction(

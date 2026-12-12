@@ -1246,6 +1246,7 @@ export function createFinanceApi(request: FinanceRequest) {
     async previewFinanceImport(input: FinanceCsvImportInput): Promise<{
       revision: string;
       importable: number;
+      directionRepairs?: number;
       unsupported: number;
       duplicates: number;
       ambiguous: number;

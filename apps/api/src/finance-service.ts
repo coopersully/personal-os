@@ -9295,13 +9295,31 @@ export function createFinanceService({
     ) {
       const write = async (tx: FinanceActionWriteExecutor) => {
         await lockReimbursementTopology(tx, context.principal.userId);
-        const { destination, records, summary } = await prepareFinanceImport(
+        const { destination, records, repairs, summary } = await prepareFinanceImport(
           tx,
           context.principal.userId,
           input,
           true,
         );
         let imported = 0;
+        for (const repair of repairs) {
+          const [updated] = await tx
+            .update(financeTransactions)
+            .set({ providerDirection: repair.direction, updatedAt: now() })
+            .where(
+              and(
+                eq(financeTransactions.userId, context.principal.userId),
+                eq(financeTransactions.accountId, destination.id),
+                eq(financeTransactions.id, repair.id),
+                eq(financeTransactions.contextualRevision, repair.revision),
+                isNull(financeTransactions.providerDirection),
+                eq(financeTransactions.direction, "transfer"),
+              ),
+            )
+            .returning({ id: financeTransactions.id });
+          if (!updated)
+            throw new AppError("conflict", "Transfer evidence changed. Preview this file again.");
+        }
         for (const record of records) {
           const automatic = await automaticCategorization(
             context.principal.userId,
@@ -9329,6 +9347,7 @@ export function createFinanceService({
               categoryConfidence: automatic.confidence,
               categorySource: automatic.category ? "rule" : null,
               direction: record.direction,
+              providerDirection: record.providerDirection ?? null,
               merchant: record.merchant,
               merchantId: merchantRecord.id,
               needsReview: automatic.needsReview,
@@ -9351,13 +9370,20 @@ export function createFinanceService({
         const result = {
           imported,
           skipped: summary.duplicates + summary.unsupported + summary.ambiguous,
+          ...(repairs.length ? { directionRepairs: repairs.length } : {}),
           ...(summary.unsupported ? { unsupported: summary.unsupported } : {}),
           ...(summary.ambiguous ? { ambiguous: summary.ambiguous } : {}),
         };
         await tx.insert(auditEvents).values(
           auditValues({
             action: "finance.csv_imported",
-            after: { ...result, provider: input.provider },
+            after: {
+              ...result,
+              provider: input.provider,
+              ...(repairs.length
+                ? { repairs: repairs.map(({ id, direction }) => ({ id, direction })) }
+                : {}),
+            },
             before: null,
             entityId: destination.id,
             entityType: "finance_account",

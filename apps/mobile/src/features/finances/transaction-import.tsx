@@ -91,13 +91,15 @@ function ImportForm(props: {
         done: (data) =>
           !data || !Number.isInteger(data.imported) || !Number.isInteger(data.skipped)
             ? "Import complete"
-            : summary.unsupported || summary.ambiguous
-              ? `Imported ${counted(data.imported)}. Skipped ${data.skipped}, including unsupported or overlapping entries.`
-              : data.imported === 0
-                ? `Nothing new to import: all ${counted(data.skipped)} were already in this account.`
-                : data.skipped === 0
-                  ? `Imported ${counted(data.imported)}`
-                  : `Imported ${counted(data.imported)}; ${data.skipped} already in this account ${data.skipped === 1 ? "was" : "were"} skipped.`,
+            : summary.directionRepairs
+              ? `Imported ${counted(data.imported)}. Restored transfer directions. Skipped ${data.skipped}.`
+              : summary.unsupported || summary.ambiguous
+                ? `Imported ${counted(data.imported)}. Skipped ${data.skipped}, including unsupported or overlapping entries.`
+                : data.imported === 0
+                  ? `Nothing new to import: all ${counted(data.skipped)} were already in this account.`
+                  : data.skipped === 0
+                    ? `Imported ${counted(data.imported)}`
+                    : `Imported ${counted(data.imported)}; ${data.skipped} already in this account ${data.skipped === 1 ? "was" : "were"} skipped.`,
         conflict:
           "An earlier import of this file is still being processed, or it failed. Check the account’s transactions, then import again if they are missing; rows already there are skipped.",
         // The server reads the whole file before writing and says what it could not read.
@@ -114,7 +116,9 @@ function ImportForm(props: {
       title="Import transactions"
       edited={!!file}
       pending={write.pending}
-      invalid={!ready || choosing || !summary || summary.importable === 0}
+      invalid={
+        !ready || choosing || !summary || (summary.importable === 0 && !summary.directionRepairs)
+      }
       saveLabel="Import"
       saveIcon="check"
       discard="Nothing has been imported."
@@ -156,6 +160,8 @@ function ImportForm(props: {
             <Copy>
               {summary.importable} new · {summary.duplicates} duplicates · {summary.unsupported}{" "}
               unsupported · {summary.ambiguous} possible overlaps skipped
+              {!!summary.directionRepairs &&
+                ` · Restore the signed direction of ${summary.directionRepairs} existing transfers from this export`}
             </Copy>
           )}
           <Copy secondary>
@@ -182,7 +188,7 @@ function ImportForm(props: {
           </Card>
           {ready.rows.length > shown && (
             <Copy secondary>
-              And {ready.rows.length - shown} more. Only new rows will be imported.
+              And {ready.rows.length - shown} more. Review the counts above before importing.
             </Copy>
           )}
         </Section>

@@ -6072,7 +6072,7 @@ describe("Personal OS web app", () => {
         provider: "paypal",
       }),
     );
-    expect(await screen.findByText("Imported 1 transactions. Skipped 0.")).toBeInTheDocument();
+    expect(await screen.findByText("Imported 1 transaction. Skipped 0.")).toBeInTheDocument();
     view.unmount();
   }, 10_000);
 

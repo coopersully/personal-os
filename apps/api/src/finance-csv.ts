@@ -83,6 +83,7 @@ export async function prepareFinanceImport(
       if (group.has(legacy)) anonymousIds.add(legacy);
     }
   }
+  const repairs: Array<{ id: string; revision: bigint; direction: "expense" | "income" }> = [];
   const known = new Set<string>();
   let duplicates = parsed.duplicates;
   let ambiguous = 0;
@@ -109,6 +110,9 @@ export async function prepareFinanceImport(
           prior.amount !== Math.round(row.amount * 100) ||
           prior.merchant !== row.merchant ||
           prior.direction !== row.direction ||
+          (row.providerDirection &&
+            prior.providerDirection &&
+            prior.providerDirection !== row.providerDirection) ||
           prior.transactionDate !== row.date ||
           (prior.currencyCode ?? destination.currencyCode) !== row.currencyCode
         )
@@ -116,7 +120,14 @@ export async function prepareFinanceImport(
             "conflict",
             "A transaction ID is already recorded with different details. Review the original entry.",
           );
-        duplicates++;
+        if (row.providerDirection && !prior.providerDirection && row.identified) {
+          repairs.push({
+            id: prior.id,
+            revision: prior.contextualRevision,
+            direction: row.providerDirection,
+          });
+        } else if (row.providerDirection && !prior.providerDirection) ambiguous++;
+        else duplicates++;
         group?.delete(providerTransactionId);
         return [];
       }
@@ -135,6 +146,7 @@ export async function prepareFinanceImport(
     });
   const summary = {
     importable: records.length,
+    ...(repairs.length ? { directionRepairs: repairs.length } : {}),
     duplicates,
     unsupported: parsed.unsupported,
     ambiguous,
@@ -155,5 +167,10 @@ export async function prepareFinanceImport(
     .digest("hex");
   if (lock && input.previewRevision && revision !== input.previewRevision)
     throw new AppError("conflict", "This account changed. Preview the export again.");
-  return { destination, records, summary: { ...summary, revision } };
+  if (lock && repairs.length && !input.previewRevision)
+    throw new AppError(
+      "conflict",
+      "Preview the statement directions before repairing these transfers.",
+    );
+  return { destination, records, repairs, summary: { ...summary, revision } };
 }

@@ -254,9 +254,21 @@ pub fn snapshot(
     }
     let tasks = fields(
         brief["tasks"].as_array().map(Vec::as_slice).unwrap_or(&[]),
-        &["id", "title", "dueAt", "status", "completedAt"],
+        &[
+            "id",
+            "title",
+            "dueAt",
+            "scheduledAt",
+            "revision",
+            "status",
+            "lifecycle",
+            "completedAt",
+        ],
     );
-    let reminders = fields(&reminders, &["id", "title", "dueAt", "completedAt"]);
+    let reminders = fields(
+        &reminders,
+        &["id", "title", "dueAt", "completedAt", "updatedAt"],
+    );
     let events = fields(
         &events,
         &[
@@ -444,6 +456,27 @@ mod tests {
             finance_summary(&value).unwrap(),
             "EUR 5.00 spent · 20.00 left; USD 15.00 spent · 85.00 left"
         );
+    }
+    #[test]
+    fn checklist_preserves_reservation_and_completion_versions_without_notes() {
+        let at = "2026-12-12T15:00:00Z";
+        let value = snapshot(
+            &json!({
+                "tasks":[{"id":"a","scheduledAt":at,"revision":4,"lifecycle":"open","notes":"private"}],
+                "today":[{"id":"a","updatedAt":at,"notes":"private"}]
+            }),
+            "user",
+            "https://api.test",
+            None,
+            &[],
+            &HashMap::new(),
+            None,
+        );
+        assert_eq!(value["tasks"][0]["scheduledAt"], at);
+        assert_eq!(value["tasks"][0]["revision"], 4);
+        assert_eq!(value["tasks"][0]["lifecycle"], "open");
+        assert_eq!(value["reminders"][0]["updatedAt"], at);
+        assert!(!value.to_string().contains("private"));
     }
     #[test]
     fn merges_due_earlier_today_and_deduplicates_calendar_groups() {

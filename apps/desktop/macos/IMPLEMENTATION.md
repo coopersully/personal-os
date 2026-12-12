@@ -12,9 +12,21 @@ Implemented under `apps/desktop/macos` for macOS 14 or newer. The static Swift P
 - Original native creature artwork with idle/hover/drag feedback in a transparent nonactivating AppKit panel, cross-Space/fullscreen-auxiliary behavior, color setting, automatic Reduce Motion handling, sleep/disabled animation suspension, drag-versus-click separation, normalized per-display saved position and display-removal clamping. The pet stays hidden until an authenticated snapshot exists.
 - SwiftUI quick access from pet or menu-bar action, including today's work, distinct earlier-overdue groups, deduplicated events, meeting joins, capture actions, selected workspace routes and opt-in finance summary. Completion shows pending state and a failure message if a subsequent snapshot has not confirmed success; it never assumes that dispatching a callback completed an API mutation. Cached snapshots show freshness and stale state. VoiceOver labels and Escape dismissal are provided.
 - Independent pet and widget workspace privacy filters. Versioned, atomic, size-bounded App Group JSON snapshots contain only approved fields; no session tokens. Container availability is checked against actual signed entitlements, not inferred from a fabricated directory path. Account changes and logout remove snapshots and reload timelines.
-- Two native WidgetKit widgets with App Intent configuration: Tasks & Reminders Today (small/medium/large), and Today at a Glance (medium/large). Timeline transitions cover upcoming events, staleness and planning-timezone midnight. Empty data opens sign-in instead of displaying fabricated personal examples. Widget completion validates snapshot identity, shared Keychain availability, `/v1/me`, current material state, and confirmed API completion; requests reject redirects and use timeouts. No Keychain access means an honest action error. Native links open relevant app routes or the validated meeting route.
+- Two native WidgetKit widgets with App Intent configuration: Tasks & Reminders Today (small/medium/large), and Today at a Glance (medium/large). The checklist includes tasks reserved or due today, reminders due today and earlier unfinished work. Counts cover the filtered snapshot (up to 100 of each kind). Timeline transitions include visible task deadlines, upcoming events, staleness and planning-timezone midnight. Empty data opens sign-in instead of displaying fabricated personal examples. Widget completion validates snapshot identity, shared Keychain availability, `/v1/me`, current material state, and confirmed API completion; requests reject redirects and use timeouts. No Keychain access means an honest action error. Native links open relevant app routes or the validated meeting route.
 - Two read-only Finances widgets: Am I okay? (small) and Left to spend (small/medium), fed by `GET /v1/finances/glance` with the desktop session. They show only when Finances is among the widget workspaces in nohmi Desktop settings (the filtered App Group snapshot carries `financesVisible`); otherwise they make no request and clear their cache. The last glance is cached per signed-in identity in the App Group; a failed request or a glance more than three hours old shows "As of …". Refresh is every 30 minutes, and widgets refreshing together share one response for five minutes. "Can't tell" never shows an amount, overspends read "$12 over" in neutral colour, and nothing moves money.
 - Build scripts produce a real `.appex`, extract `Metadata.appintents`, validate plists, optionally sign the extension, and embed/sign it before outer app notarization.
+
+## Checklist completion
+
+The extension reads the rendered row version and the current App Group snapshot. Older
+snapshots without versions, stale data (including age of 15 minutes or more), a missing
+shared Keychain session and changed identities require a host refresh. The extension checks
+`/v1/me` and the current record, then posts `expectedRevision` for a task or `completed: true`
+and `expectedUpdatedAt` for a reminder. Requests stay on the configured origin with redirects
+disabled, 15-second request and 20-second resource limits and no automatic application retry.
+Only server confirmation permits removing the matching row under the snapshot lock. A timeout
+can follow a successful write. Reopen nohmi for a fresh snapshot before retrying. WidgetKit
+controls delivery of requested timeline entries.
 
 ## Bridge integration
 

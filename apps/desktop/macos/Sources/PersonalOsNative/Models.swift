@@ -97,8 +97,13 @@ struct WorkItem: Codable, Identifiable {
   var dueAt: String?
   var status: String?
   var completedAt: String?
+  var scheduledAt: String? = nil
+  var revision: Int? = nil
+  var updatedAt: String? = nil
+  var lifecycle: String? = nil
+  var deletedAt: String? = nil
   var active: Bool {
-    completedAt == nil
+    completedAt == nil && deletedAt == nil && (lifecycle == nil || lifecycle == "open")
       && !["completed", "done", "cancelled", "canceled", "deleted", "archived"].contains(
         status ?? "")
   }
@@ -168,22 +173,13 @@ struct NativeSnapshot: Codable {
     if !workspaces.contains("finances") { copy.financeSummary = nil }
     copy.financesVisible = workspaces.contains("finances")
     // Ambient storage is bounded, even if the API accidentally returns its entire history.
-    let today = calendar.startOfDay(for: now)
-    let tomorrow = calendar.date(byAdding: .day, value: 1, to: today)!
+    let day = calendar.dateInterval(of: .day, for: now)!
     func prioritized(_ items: [WorkItem]) -> [WorkItem] {
-      func rank(_ item: WorkItem) -> Int {
-        guard item.active, let due = parseDate(item.dueAt) else { return 3 }
-        return due >= today && due < tomorrow ? 0 : (due < today ? 1 : 2)
-      }
-      return items.sorted { left, right in
-        let a = rank(left)
-        let b = rank(right)
-        if a != b { return a < b }
-        return (left.dueAt ?? "", left.id) < (right.dueAt ?? "", right.id)
-      }
+      items.map { ($0, $0.checklistOrder(day: day)) }
+        .sorted { $0.1 < $1.1 }.prefix(100).map { $0.0 }
     }
-    copy.tasks = Array(prioritized(copy.tasks).prefix(100))
-    copy.reminders = Array(prioritized(copy.reminders).prefix(100))
+    copy.tasks = prioritized(copy.tasks)
+    copy.reminders = prioritized(copy.reminders)
     copy.events = Array(copy.events.prefix(100))
     copy.tasks = copy.tasks.map {
       var x = $0

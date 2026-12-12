@@ -1492,7 +1492,7 @@ export function registerFinanceTools(server: McpServer, api: PersonalOsApiClient
     {
       annotations: { idempotentHint: true, openWorldHint: false },
       description:
-        "Pause, resume, cancel, or correct a detected recurring income or obligation used by forecasts.",
+        "Pause, resume, cancel, or correct recurring income or an obligation using its reviewed revision from list_finance_recurring_items. Review changes before retrying.",
       inputSchema: manageFinanceRecurringItemInputSchema,
       title: "Manage Finance recurring item",
     },

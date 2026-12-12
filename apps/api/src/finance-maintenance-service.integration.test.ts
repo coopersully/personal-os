@@ -1214,20 +1214,30 @@ describe.sequential("Finance maintenance service", () => {
         expectedNetPay: 5000,
         payFrequency: "monthly",
       }),
-      draft(7, "income_stream", { id: incomeStream.id, status: "active" }, [
-        {
-          entityId: incomeStream.id,
-          entityType: "finance_income_stream",
-          summary: "Resume income.",
-        },
-      ]),
-      draft(8, "recurring_obligation", { id: recurring.id, status: "active" }, [
-        {
-          entityId: recurring.id,
-          entityType: "finance_recurring_obligation",
-          summary: "Resume rent.",
-        },
-      ]),
+      draft(
+        7,
+        "income_stream",
+        { id: incomeStream.id, expectedRevision: incomeStream.revision, status: "active" },
+        [
+          {
+            entityId: incomeStream.id,
+            entityType: "finance_income_stream",
+            summary: "Resume income.",
+          },
+        ],
+      ),
+      draft(
+        8,
+        "recurring_obligation",
+        { id: recurring.id, expectedRevision: recurring.revision, status: "active" },
+        [
+          {
+            entityId: recurring.id,
+            entityType: "finance_recurring_obligation",
+            summary: "Resume rent.",
+          },
+        ],
+      ),
       draft(9, "merchant", { displayName: "Shared dinner", id: crypto.randomUUID() }),
       draft(10, "alert", { action: "resolve", id: crypto.randomUUID(), rationale: null }),
     ];

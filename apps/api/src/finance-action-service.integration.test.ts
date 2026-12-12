@@ -279,8 +279,8 @@ async function seedActionCases(
     },
     {
       actionKind: "recurring_obligation",
-      foreignInput: { id: recurring.id, status: "paused" },
-      input: { id: recurring.id, status: "paused" },
+      foreignInput: { id: recurring.id, expectedRevision: recurring.revision, status: "paused" },
+      input: { id: recurring.id, expectedRevision: recurring.revision, status: "paused" },
       missingInput: {},
     },
     {
@@ -313,8 +313,8 @@ async function seedActionCases(
     },
     {
       actionKind: "income_stream",
-      foreignInput: { id: income.id, status: "paused" },
-      input: { id: income.id, status: "paused" },
+      foreignInput: { id: income.id, expectedRevision: income.revision, status: "paused" },
+      input: { id: income.id, expectedRevision: income.revision, status: "paused" },
       missingInput: {},
     },
   ];
@@ -5904,7 +5904,10 @@ describe.sequential("finance action service", () => {
           targetMerchantId: crypto.randomUUID(),
         },
       },
-      { actionKind: "recurring_obligation", input: { id: missingId, status: "paused" } },
+      {
+        actionKind: "recurring_obligation",
+        input: { id: missingId, expectedRevision: 1, status: "paused" },
+      },
       { actionKind: "alert", input: { action: "resolve", id: missingId } },
       { actionKind: "transaction", input: { id: missingId, notes: "Missing" } },
       {
@@ -5926,7 +5929,10 @@ describe.sequential("finance action service", () => {
           rationale: "Missing transaction.",
         },
       },
-      { actionKind: "income_stream", input: { id: missingId, status: "paused" } },
+      {
+        actionKind: "income_stream",
+        input: { id: missingId, expectedRevision: 1, status: "paused" },
+      },
       {
         actionKind: "reimbursement",
         input: {

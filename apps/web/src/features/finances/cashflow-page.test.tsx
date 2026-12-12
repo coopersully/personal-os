@@ -133,6 +133,7 @@ it("keeps exact source management actions in the recurring-cost ladder with fail
       obligations: [
         {
           id: "subscription-1",
+          revision: 7,
           displayName: "Music",
           expectedAmount: 12,
           cadence: "monthly",
@@ -156,6 +157,7 @@ it("keeps exact source management actions in the recurring-cost ladder with fail
   expect(api.manageFinanceRecurringItem).toHaveBeenCalledWith(
     expect.objectContaining({
       itemId: "subscription-1",
+      expectedRevision: 7,
       itemType: "obligation",
       operation: "pause",
     }),
@@ -193,6 +195,7 @@ it("falls back to outlook and exposes each recurring pattern state and direction
           lastObservedDate: null,
           accountId: null,
           displayName: "Possible income",
+          revision: 5,
           expectedAmount: 100,
           cadence: "monthly",
           nextExpectedDate: null,
@@ -206,6 +209,7 @@ it("falls back to outlook and exposes each recurring pattern state and direction
           lastObservedDate: null,
           accountId: null,
           displayName: "Old income",
+          revision: 9,
           expectedAmount: 50,
           cadence: "monthly",
           nextExpectedDate: null,
@@ -227,7 +231,47 @@ it("falls back to outlook and exposes each recurring pattern state and direction
   await user.click(screen.getByRole("button", { name: "Confirm Possible income" }));
   await user.click(screen.getByRole("button", { name: "Resume Old income" }));
   expect(api.manageFinanceRecurringItem).toHaveBeenCalledWith(
-    expect.objectContaining({ operation: "resume" }),
+    expect.objectContaining({ operation: "resume", expectedRevision: 5 }),
+  );
+  expect(api.manageFinanceRecurringItem).toHaveBeenCalledWith(
+    expect.objectContaining({ operation: "resume", expectedRevision: 9 }),
+  );
+});
+
+it("reloads a stale confirmation without authorizing the replacement version", async () => {
+  const user = userEvent.setup();
+  const income = {
+    id: "11111111-1111-4111-8111-111111111111",
+    displayName: "Payroll",
+    expectedAmount: 2000,
+    cadence: "biweekly",
+    status: "needs_review",
+    revision: 3,
+  };
+  api.listFinanceRecurringItems
+    .mockResolvedValueOnce({ data: { income: [income], obligations: [] } })
+    .mockResolvedValue({
+      data: { income: [{ ...income, status: "paused", revision: 4 }], obligations: [] },
+    });
+  api.manageFinanceRecurringItem
+    .mockRejectedValueOnce(
+      new ApiClientError({ code: "conflict", status: 409, message: "Changed" }),
+    )
+    .mockResolvedValue({ data: {} });
+  renderPage("/finances/cashflow?view=income");
+  await user.click(await screen.findByRole("button", { name: "Confirm Payroll" }));
+  expect(
+    (await screen.findByText(/Check the latest version/)).closest("[data-sonner-toast]"),
+  ).toBeVisible();
+  expect(document.querySelector('[data-slot="alert"]')).toBeNull();
+  const resume = await screen.findByRole("button", { name: "Resume Payroll" });
+  expect(api.manageFinanceRecurringItem).toHaveBeenCalledTimes(1);
+  expect(api.manageFinanceRecurringItem).toHaveBeenCalledWith(
+    expect.objectContaining({ expectedRevision: 3 }),
+  );
+  await user.click(resume);
+  expect(api.manageFinanceRecurringItem).toHaveBeenLastCalledWith(
+    expect.objectContaining({ expectedRevision: 4 }),
   );
 });
 

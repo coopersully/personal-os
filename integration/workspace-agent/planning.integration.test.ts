@@ -167,52 +167,69 @@ describe("Finance planning and recurring workflows through MCP", () => {
         source: "inferred",
       })
       .returning();
+    if (!income || !obligation) throw new Error("Missing recurring source fixtures.");
     const [alert] = await f.db
       .insert(financeAlerts)
       .values({
         userId: f.owner.id,
-        incomeStreamId: income!.id,
+        incomeStreamId: income.id,
         type: "income_changed",
         severity: "info",
         title: "Fixture change",
         body: "Review the inferred amount",
       })
       .returning();
+    if (!alert) throw new Error("Missing alert fixture.");
     const { client } = await f.connectAgent([
       "finances:read",
       "finances:write",
       "finances:execute",
     ]);
-    const calls: Array<[string, Record<string, unknown>]> = [
-      ["update_finance_income_stream", { id: income!.id, status: "active" }],
-      ["update_finance_recurring_obligation", { id: obligation!.id, status: "active" }],
-      ["resolve_finance_alert", { id: alert!.id, action: "resolve" }],
-      ...["pause", "resume", "cancel"].map((operation): [string, Record<string, unknown>] => [
-        "manage_finance_recurring_item",
-        {
-          itemId: obligation!.id,
-          itemType: "obligation",
-          operation,
-          idempotencyKey: crypto.randomUUID(),
-        },
-      ]),
-    ];
-    for (const [name, args] of calls) {
+    async function call(name: string, args: Record<string, unknown> = {}) {
       const response = await client.callTool({ name, arguments: args });
       expect(response.isError, JSON.stringify(response)).not.toBe(true);
+      return response.structuredContent;
+    }
+    async function revision(kind: "income" | "obligations", id: string) {
+      const { data } = (await call("list_finance_recurring_items")) as {
+        data: Record<string, { id: string; revision: number }[]>;
+      };
+      const item = data[kind]?.find((row) => row.id === id);
+      if (!item?.revision) throw new Error("Missing displayed source revision");
+      return item.revision;
+    }
+    await call("update_finance_income_stream", {
+      id: income.id,
+      expectedRevision: await revision("income", income.id),
+      status: "active",
+    });
+    await call("update_finance_recurring_obligation", {
+      id: obligation.id,
+      expectedRevision: await revision("obligations", obligation.id),
+      status: "active",
+    });
+    await call("resolve_finance_alert", { id: alert.id, action: "resolve" });
+    for (const operation of ["pause", "resume", "cancel"]) {
+      await call("manage_finance_recurring_item", {
+        itemId: obligation.id,
+        itemType: "obligation",
+        expectedRevision: await revision("obligations", obligation.id),
+        operation,
+        idempotencyKey: crypto.randomUUID(),
+      });
     }
     expect(
       await f.db.query.financeIncomeStreams.findFirst({
-        where: eq(financeIncomeStreams.id, income!.id),
+        where: eq(financeIncomeStreams.id, income.id),
       }),
-    ).toMatchObject({ status: "active" });
+    ).toMatchObject({ status: "active", source: "inferred", setupPayReviewedAt: null });
     expect(
       await f.db.query.financeRecurringObligations.findFirst({
-        where: eq(financeRecurringObligations.id, obligation!.id),
+        where: eq(financeRecurringObligations.id, obligation.id),
       }),
     ).toMatchObject({ status: "cancelled" });
     expect(
-      await f.db.query.financeAlerts.findFirst({ where: eq(financeAlerts.id, alert!.id) }),
+      await f.db.query.financeAlerts.findFirst({ where: eq(financeAlerts.id, alert.id) }),
     ).toMatchObject({ status: "resolved" });
     const refreshed = await client.callTool({ name: "refresh_finance_insights", arguments: {} });
     expect(refreshed.isError, JSON.stringify(refreshed)).not.toBe(true);

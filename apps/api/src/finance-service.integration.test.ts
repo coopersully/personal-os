@@ -7319,8 +7319,12 @@ describe.sequential("finance service", () => {
     const paycheck = (await service.listIncomeStreams(userId)).find(
       (row) => row.displayName === "Acme Payroll",
     );
-    if (!paycheck) throw new Error("Missing detected paycheck.");
-    await service.updateIncomeStream(paycheck.id, { status: "active" }, context);
+    if (!paycheck?.revision) throw new Error("Missing detected paycheck.");
+    await service.updateIncomeStream(
+      paycheck.id,
+      { expectedRevision: paycheck.revision, status: "active" },
+      context,
+    );
     await expect(service.getForecast(userId)).resolves.toMatchObject({
       upcomingIncome: 2_500,
       upcomingObligations: 0,
@@ -7512,17 +7516,45 @@ describe.sequential("finance service", () => {
     const [incomeStream] = await service.listIncomeStreams(userId);
     const [recurring] = await service.listRecurringObligations(userId);
     if (!incomeStream || !recurring) throw new Error("Cash-flow patterns were not inferred.");
+    async function displayedRevision(kind: "income" | "obligations", id: string) {
+      const { data } = await service.listFinanceRecurringItems(userId);
+      const current = data[kind].find((item) => item.id === id);
+      if (!current?.revision) throw new Error("Expected the displayed source revision.");
+      return current.revision;
+    }
     await expect(
-      service.updateIncomeStream(incomeStream.id, { status: "paused" }, context),
+      service.updateIncomeStream(
+        incomeStream.id,
+        { expectedRevision: await displayedRevision("income", incomeStream.id), status: "paused" },
+        context,
+      ),
     ).resolves.toMatchObject({ source: "user", status: "paused" });
     await expect(
-      service.updateIncomeStream(incomeStream.id, { status: "active" }, context),
+      service.updateIncomeStream(
+        incomeStream.id,
+        { expectedRevision: await displayedRevision("income", incomeStream.id), status: "active" },
+        context,
+      ),
     ).resolves.toMatchObject({ status: "active" });
     await expect(
-      service.updateRecurringObligation(recurring.id, { status: "paused" }, context),
+      service.updateRecurringObligation(
+        recurring.id,
+        {
+          expectedRevision: await displayedRevision("obligations", recurring.id),
+          status: "paused",
+        },
+        context,
+      ),
     ).resolves.toMatchObject({ source: "user", status: "paused" });
     await expect(
-      service.updateRecurringObligation(recurring.id, { status: "active" }, context),
+      service.updateRecurringObligation(
+        recurring.id,
+        {
+          expectedRevision: await displayedRevision("obligations", recurring.id),
+          status: "active",
+        },
+        context,
+      ),
     ).resolves.toMatchObject({ status: "active" });
     await expect(service.listFinanceRecurringItems(userId)).resolves.toMatchObject({
       data: {
@@ -7535,6 +7567,7 @@ describe.sequential("finance service", () => {
         {
           idempotencyKey: "cashflow-income-pause",
           itemId: incomeStream.id,
+          expectedRevision: await displayedRevision("income", incomeStream.id),
           itemType: "income",
           operation: "pause",
         },
@@ -7546,6 +7579,7 @@ describe.sequential("finance service", () => {
         {
           idempotencyKey: "cashflow-income-resume",
           itemId: incomeStream.id,
+          expectedRevision: await displayedRevision("income", incomeStream.id),
           itemType: "income",
           operation: "resume",
         },
@@ -7557,6 +7591,7 @@ describe.sequential("finance service", () => {
         {
           idempotencyKey: "cashflow-income-cancel",
           itemId: incomeStream.id,
+          expectedRevision: await displayedRevision("income", incomeStream.id),
           itemType: "income",
           operation: "cancel",
         },
@@ -7569,6 +7604,7 @@ describe.sequential("finance service", () => {
           {
             idempotencyKey: `cashflow-obligation-${operation}`,
             itemId: recurring.id,
+            expectedRevision: await displayedRevision("obligations", recurring.id),
             itemType: "obligation",
             operation,
           },
@@ -12143,8 +12179,12 @@ describe.sequential("finance service", () => {
         },
         context,
       ),
-      service.updateIncomeStream(missingId, { status: "paused" }, context),
-      service.updateRecurringObligation(missingId, { status: "paused" }, context),
+      service.updateIncomeStream(missingId, { expectedRevision: 1, status: "paused" }, context),
+      service.updateRecurringObligation(
+        missingId,
+        { expectedRevision: 1, status: "paused" },
+        context,
+      ),
       service.resolveAlert(missingId, { action: "resolve", rationale: null }, context),
       service.resolveReview(
         missingId,
@@ -12376,10 +12416,18 @@ describe.sequential("finance service", () => {
       .returning();
     if (!alert) throw new Error("Summary alert fixture failed.");
     await expect(
-      service.updateIncomeStream(stream.id, { status: "active" }, context),
+      service.updateIncomeStream(
+        stream.id,
+        { expectedRevision: stream.revision, status: "active" },
+        context,
+      ),
     ).resolves.toMatchObject({ status: "active" });
     await expect(
-      service.updateRecurringObligation(obligation.id, { status: "active" }, context),
+      service.updateRecurringObligation(
+        obligation.id,
+        { expectedRevision: obligation.revision, status: "active" },
+        context,
+      ),
     ).resolves.toMatchObject({ status: "active" });
     await expect(
       service.resolveAlert(alert.id, { action: "dismiss", rationale: null }, context),

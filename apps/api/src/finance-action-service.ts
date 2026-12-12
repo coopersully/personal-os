@@ -505,7 +505,7 @@ export function createFinanceActionService({
     executor: Pick<Database, "execute" | "select"> = db,
     lockTargets = false,
     actorType: Principal["actorType"] = "agent",
-    staleBudget: "conflict" | "needs_input" = "conflict",
+    staleDisposition: "conflict" | "needs_input" = "conflict",
   ): Promise<PreparedAction | { status: "needs_input"; question: FinanceQuestion }> {
     const missing = (
       why: string,
@@ -895,7 +895,7 @@ export function createFinanceActionService({
           const message = "This budget changed. Reload it before editing the limit.";
           // Queued work must reach its normal supersede/rebuild path. A fresh
           // direct edit still reports a conflict rather than claiming submission.
-          if (staleBudget === "needs_input") return missing(message, []);
+          if (staleDisposition === "needs_input") return missing(message, []);
           throw new AppError("conflict", message);
         }
         // A complete replacement can remove this category and leave it absent.
@@ -1108,10 +1108,14 @@ export function createFinanceActionService({
         const input = parse<Record<string, unknown>>(updateFinanceRecurringObligationInputSchema);
         const id = typeof rawInput.id === "string" ? rawInput.id : "";
         if (!input || !id)
-          return missing("Provide a valid recurring-obligation ID and status.", [
-            expectedAnswer("id", "string"),
-            expectedAnswer("status", "string", { choices: ["active", "cancelled", "paused"] }),
-          ]);
+          return missing(
+            "Provide a valid recurring-obligation ID, displayed revision and status.",
+            [
+              expectedAnswer("expectedRevision", "number"),
+              expectedAnswer("id", "string"),
+              expectedAnswer("status", "string", { choices: ["active", "cancelled", "paused"] }),
+            ],
+          );
         const item = await row(
           lockRead(
             executor
@@ -1130,6 +1134,11 @@ export function createFinanceActionService({
           [expectedAnswer("id", "string")],
         );
         if ("question" in item) return item;
+        if (item.revision !== input.expectedRevision) {
+          const message = "The recurring source changed. Refresh and review it again.";
+          if (staleDisposition === "needs_input") return missing(message, []);
+          throw new AppError("conflict", message);
+        }
         return prepared(
           { ...input, id },
           item.updatedAt.toISOString(),
@@ -2292,7 +2301,8 @@ export function createFinanceActionService({
         const input = parse<Record<string, unknown>>(updateFinanceIncomeStreamInputSchema);
         const id = typeof rawInput.id === "string" ? rawInput.id : "";
         if (!input || !id)
-          return missing("Provide a valid income-stream ID and status.", [
+          return missing("Provide a valid income-stream ID, displayed revision and status.", [
+            expectedAnswer("expectedRevision", "number"),
             expectedAnswer("id", "string"),
             expectedAnswer("status", "string", { choices: ["active", "paused"] }),
           ]);
@@ -2309,6 +2319,11 @@ export function createFinanceActionService({
           [expectedAnswer("id", "string")],
         );
         if ("question" in item) return item;
+        if (item.revision !== input.expectedRevision) {
+          const message = "The recurring source changed. Refresh and review it again.";
+          if (staleDisposition === "needs_input") return missing(message, []);
+          throw new AppError("conflict", message);
+        }
         return prepared(
           { ...input, id },
           item.updatedAt.toISOString(),
@@ -2784,7 +2799,7 @@ export function createFinanceActionService({
     userId: string,
     executor: FinanceExecutor,
     actorType: Principal["actorType"] = "agent",
-    staleBudget: "conflict" | "needs_input" = "needs_input",
+    staleDisposition: "conflict" | "needs_input" = "needs_input",
   ) {
     // There is no row lock for an absent target. The target-key advisory lock
     // covers that case and gives queueing, approval, and bypass commits the
@@ -2804,11 +2819,11 @@ export function createFinanceActionService({
       executor,
       true,
       actorType,
-      staleBudget,
+      staleDisposition,
     );
     if ("status" in current) return current;
     if (current.expectedRevision !== prepared.expectedRevision) {
-      if (prepared.actionKind === "budget_plan" && staleBudget === "conflict") {
+      if (prepared.actionKind === "budget_plan" && staleDisposition === "conflict") {
         throw new AppError(
           "conflict",
           "The Finance records changed after this action was prepared. Refresh the evidence and submit a new action.",

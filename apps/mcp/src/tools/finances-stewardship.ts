@@ -282,7 +282,7 @@ export function registerFinanceStewardshipTools(server: McpServer, api: Personal
     {
       annotations: writeAnnotations,
       description:
-        "Accept, pause, or cancel a recurring ledger obligation; nohmi returns its apply-or-review disposition.",
+        "Accept, pause, or cancel a recurring ledger obligation using its reviewed revision from list_finance_recurring_items. Review changes before retrying.",
       inputSchema: z.object({ id, ...updateFinanceRecurringObligationInputSchema.shape }),
       title: "Update finance recurring obligation",
     },
@@ -344,7 +344,7 @@ export function registerFinanceStewardshipTools(server: McpServer, api: Personal
     {
       annotations: writeAnnotations,
       description:
-        "Accept or pause an inferred income stream; nohmi returns its apply-or-review disposition.",
+        "Accept or pause an inferred income stream using its reviewed revision from list_finance_recurring_items. Review changes before retrying.",
       inputSchema: z.object({ id, ...updateFinanceIncomeStreamInputSchema.shape }),
       title: "Update finance income stream",
     },

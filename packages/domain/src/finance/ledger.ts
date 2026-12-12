@@ -235,6 +235,7 @@ export type ManageFinanceRuleInput = z.infer<typeof manageFinanceRuleInputSchema
 
 export const manageFinanceRecurringItemInputSchema = z.discriminatedUnion("operation", [
   z.object({
+    expectedRevision: z.int().positive(),
     idempotencyKey: z.string().trim().min(1).max(200),
     itemId: idSchema,
     itemType: z.enum(["income", "obligation"]),

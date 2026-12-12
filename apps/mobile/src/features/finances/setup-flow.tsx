@@ -218,7 +218,10 @@ export function FinanceSetupFlow({ payOnly = false }: { payOnly?: boolean } = {}
   const [pending, setPending] = useState(false);
   const busy = useRef(false);
   const keys = useRef(new Map<string, string>());
-  const loadedDraft = confirmed ?? draftQuery.data;
+  // Keep edits on the exact snapshot the person reviewed. A background refetch
+  // must never attach an old answer to a newer account or bill revision.
+  const [editing, setEditing] = useState<FinanceSetupDraft | null>(null);
+  const loadedDraft = editing ?? confirmed ?? draftQuery.data;
   // Older API releases can return a draft built from inferred or bulk-approved pay.
   const draft: typeof loadedDraft =
     loadedDraft && !loadedDraft.pay.some((row) => row.reviewed && row.status === "active")
@@ -367,6 +370,7 @@ export function FinanceSetupFlow({ payOnly = false }: { payOnly?: boolean } = {}
         toast.dismiss(id);
         return null;
       }
+      setEditing(null);
       setConfirmed(payReview ? null : result.draft);
       if (payReview) setPay({});
       client.setQueryData(draftKey, result.draft);
@@ -384,7 +388,9 @@ export function FinanceSetupFlow({ payOnly = false }: { payOnly?: boolean } = {}
         return null;
       }
       if (rejected && error.status === 409) {
+        setEditing(null);
         setConfirmed(null);
+        setBillLimit(50);
         setPay({});
         setBills({});
         void draftQuery.refetch();
@@ -495,13 +501,33 @@ export function FinanceSetupFlow({ payOnly = false }: { payOnly?: boolean } = {}
   if (active === "keep")
     return <KeepInMindStep common={common} known={known} {...reading} next={() => go(1)} />;
 
+  if (
+    (active === "pay" && draft.pay.length > 1000) ||
+    (active === "bills" && draft.bills.length > 1000) ||
+    (active === "draft" && draft.bills.length > 1000)
+  ) {
+    return (
+      <Page
+        {...common}
+        title="Review recurring payments"
+        nextLabel="Open Cash Flow"
+        next={() => router.push("/finance-cashflow")}
+      >
+        <Lead>More than 1,000 payments need review.</Lead>
+        <Hint>
+          Review recurring payments in Cash Flow first. Return here to confirm the remaining sources
+          together.
+        </Hint>
+      </Page>
+    );
+  }
   if (active === "draft")
     return (
       <Page
         {...common}
         title="Finances"
-        secondary={() => void run(() => confirmAndGo("rules"))}
-        secondaryLabel="Skip bill review"
+        secondary={draft.bills.length > 50 ? leave : () => void run(() => confirmAndGo("rules"))}
+        secondaryLabel={draft.bills.length > 50 ? "Review later" : "Use these bills"}
         next={forward}
         nextLabel="Review bills"
       >
@@ -534,7 +560,10 @@ export function FinanceSetupFlow({ payOnly = false }: { payOnly?: boolean } = {}
         payroll={known.payroll}
         onSalarySaved={(value) => known.remember({ payroll: value })}
         decisions={pay}
-        onDecision={(id, decision) => setPay((prior) => ({ ...prior, [id]: decision }))}
+        onDecision={(id, decision) => {
+          setEditing(draft);
+          setPay((prior) => ({ ...prior, [id]: decision }));
+        }}
         confirm={(payReview) => {
           if (
             !payReview.unlinkId &&
@@ -559,7 +588,10 @@ export function FinanceSetupFlow({ payOnly = false }: { payOnly?: boolean } = {}
             currency={row.currencyCode ?? draft.currencyCode}
             asOf={draft.asOf}
             decision={pay[row.id] ?? (row.reviewed ? { keep: row.status === "active" } : undefined)}
-            change={(next) => setPay((prior) => ({ ...prior, [row.id]: next }))}
+            change={(next) => {
+              setEditing(draft);
+              setPay((prior) => ({ ...prior, [row.id]: next }));
+            }}
           />
         )}
       />
@@ -579,10 +611,12 @@ export function FinanceSetupFlow({ payOnly = false }: { payOnly?: boolean } = {}
             void client.cancelQueries({ queryKey: ["finances", owner, "setup-draft"] });
             client.setQueryData(["finances", owner, "setup-draft"], result.draft);
             // A confirmed draft is saved again with the new bill when setup moves on.
+            setEditing(null);
             setConfirmed(null);
             setAddingBill(false);
           }}
           refresh={() => {
+            setEditing(null);
             setConfirmed(null);
             void draftQuery.refetch();
           }}
@@ -613,7 +647,11 @@ export function FinanceSetupFlow({ payOnly = false }: { payOnly?: boolean } = {}
                   row={row}
                   currency={row.currencyCode ?? draft.currencyCode}
                   decision={bills[row.id] ?? { keep: true }}
-                  change={(next) => setBills({ ...bills, [row.id]: next })}
+                  change={(next) => {
+                    setEditing(draft);
+                    setConfirmed(null);
+                    setBills({ ...bills, [row.id]: next });
+                  }}
                 />
               ))}
             </Stack>

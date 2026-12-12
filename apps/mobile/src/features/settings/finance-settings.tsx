@@ -278,7 +278,7 @@ function FinanceAccountSets({
               ))}
             {unavailable.length > 0 && (
               <Action
-                label={`Remove unavailable selections: ${unavailable.map((id) => accounts.find((account) => account.id === id)?.label ?? "Unavailable account").join(", ")}`}
+                label={`Remove unavailable selections · ${unavailable.map((id) => accounts.find((account) => account.id === id)?.label ?? "Unavailable account").join(", ")}`}
                 disabled={action.pending || queue.pending || blocked || queue.blocked}
                 onPress={() =>
                   confirm(

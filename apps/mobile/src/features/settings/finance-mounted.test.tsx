@@ -815,7 +815,9 @@ it("retains unavailable selected accounts and removes them only after named revi
     preferences: { ...workspacePreferenceSchemas.finances.parse({}), ...input.preferences },
   }));
   render(<FinanceConfigurationSettings />);
-  fireEvent.click(screen.getByRole("button", { name: "Remove unavailable selected account" }));
+  fireEvent.click(
+    screen.getByRole("button", { name: "Remove unavailable selections · Unavailable account" }),
+  );
   expect(h.writeWorkspace).not.toHaveBeenCalled();
   await accept();
   expect(h.writeWorkspace).toHaveBeenCalledWith("finances", {

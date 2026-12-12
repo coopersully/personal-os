@@ -46,6 +46,7 @@ describe.sequential("Finance opening statements", () => {
         name: "Cash",
         provider: "manual",
         status: "manual",
+        syncState: "current",
         currencyCode: "USD",
         ownershipType: "individual",
         ownershipShareBps: 10000,

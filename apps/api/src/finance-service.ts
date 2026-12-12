@@ -1010,49 +1010,6 @@ export function createFinanceService({
   ) {
     return serializeFinanceAccountRows(db, rows, now(), includeArtwork);
   }
-  async function reimbursementProjection(
-    userId: string,
-    allocationIds: string[],
-    creditIds: string[],
-  ): Promise<{ excludedByAllocation: Map<string, number>; matchedByCredit: Map<string, number> }> {
-    if (allocationIds.length === 0 && creditIds.length === 0)
-      return { excludedByAllocation: new Map(), matchedByCredit: new Map() };
-    const rows = await db
-      .select({
-        id: financeReimbursements.id,
-        allocationId: financeReimbursements.allocationId,
-        expectedAmount: financeReimbursements.expectedAmount,
-        receivedAmount: financeReimbursements.receivedAmount,
-        status: financeReimbursements.status,
-      })
-      .from(financeReimbursements)
-      .where(
-        and(
-          eq(financeReimbursements.userId, userId),
-          inArray(financeReimbursements.allocationId, allocationIds),
-        ),
-      );
-    const matches =
-      creditIds.length === 0
-        ? []
-        : await db
-            .select({
-              amount: financeReimbursementMatches.amount,
-              creditTransactionId: financeReimbursementMatches.creditTransactionId,
-            })
-            .from(financeReimbursementMatches)
-            .where(
-              and(
-                eq(financeReimbursementMatches.userId, userId),
-                inArray(financeReimbursementMatches.creditTransactionId, creditIds),
-              ),
-            );
-    return {
-      excludedByAllocation: excludedReimbursementCentsByAllocation(rows),
-      matchedByCredit: matchedReimbursementCentsByCredit(matches),
-    };
-  }
-
   async function candidateLedgerProjection(
     userId: string,
     scope: MaintenanceScope,
@@ -2414,72 +2371,6 @@ export function createFinanceService({
       throw new AppError("invalid_request", "Plaid is not configured for this nohmi instance.");
     }
     return plaid;
-  }
-  /**
-   * Card-payment rows dated in [from, to] that settle a card whose purchases are observed.
-   * The account filter mirrors `observesCardPurchases`; rows a few days outside the range
-   * are read so a payment and its receipt can pair across a month boundary.
-   */
-  async function settledCardPayments(
-    userId: string,
-    from: string,
-    to: string,
-    executor: FinanceReadExecutor = db,
-  ) {
-    const cards = await executor
-      .select({ id: financeAccounts.id })
-      .from(financeAccounts)
-      .where(
-        and(
-          eq(financeAccounts.userId, userId),
-          eq(financeAccounts.kind, "debt"),
-          eq(financeAccounts.includeInPlanning, true),
-          eq(financeAccounts.providerType, "credit"),
-          eq(financeAccounts.status, "connected"),
-        ),
-      );
-    if (cards.length === 0) return new Set<string>();
-    const cardIds = cards.map((card) => card.id);
-    const shift = (date: string, days: number) =>
-      new Date(Date.parse(`${date.slice(0, 10)}T00:00:00Z`) + days * 86_400_000)
-        .toISOString()
-        .slice(0, 10);
-    const rows = await executor
-      .select({
-        accountId: financeTransactions.accountId,
-        amount: financeTransactions.amount,
-        pending: financeTransactions.pending,
-        currencyCode: sql<
-          string | null
-        >`coalesce(${financeTransactions.currencyCode},${financeAccounts.currencyCode})`,
-        category: financeTransactions.category,
-        categorySource: financeTransactions.categorySource,
-        direction: financeTransactions.direction,
-        id: financeTransactions.id,
-        providerCategoryDetailed: financeTransactions.providerCategoryDetailed,
-        transactionDate: financeTransactions.transactionDate,
-      })
-      .from(financeTransactions)
-      .innerJoin(
-        financeAccounts,
-        and(
-          eq(financeAccounts.id, financeTransactions.accountId),
-          eq(financeAccounts.userId, userId),
-          eq(financeAccounts.includeInPlanning, true),
-        ),
-      )
-      .where(
-        and(
-          eq(financeTransactions.userId, userId),
-          gte(financeTransactions.transactionDate, shift(from, -5)),
-          lte(financeTransactions.transactionDate, shift(to, 5)),
-          or(
-            eq(financeTransactions.providerCategoryDetailed, "LOAN_PAYMENTS_CREDIT_CARD_PAYMENT"),
-            inArray(financeTransactions.accountId, cardIds),
-          ),
-        ),
-      );
-    return settledCardPaymentIds(rows, new Set(cardIds));
   }
   async function ownedAccount(userId: string, id: string, executor: FinanceReadExecutor = db) {
     const [row] = await executor

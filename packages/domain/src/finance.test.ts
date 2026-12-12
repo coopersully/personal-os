@@ -350,7 +350,12 @@ describe("canonical Finance contracts", () => {
   });
 
   it("requires rule updates to change the category or merchant", () => {
-    const mutation = { idempotencyKey: "rule-update", operation: "update", ruleId: id } as const;
+    const mutation = {
+      idempotencyKey: "rule-update",
+      rulePreviewRevision: "a".repeat(64),
+      operation: "update",
+      ruleId: id,
+    } as const;
     expect(
       manageFinanceRuleInputSchema.parse({ ...mutation, category: "Groceries" }),
     ).toMatchObject({

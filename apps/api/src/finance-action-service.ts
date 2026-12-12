@@ -82,8 +82,8 @@ import {
   withFinanceExecutionOwner,
 } from "./finance/execution-owner-guard.js";
 import { createFinanceMaintenanceControlRecovery } from "./finance/maintenance-control-recovery.js";
-import { reviewManifest, reviewManifestDigest } from "./finance/review-manifest.js";
 import { normalizedMerchant as normalizedMerchantRuleKey } from "./finance/merchant-identity.js";
+import { reviewManifest, reviewManifestDigest } from "./finance/review-manifest.js";
 import {
   financeActionFingerprint,
   financeCandidateActionFingerprint,

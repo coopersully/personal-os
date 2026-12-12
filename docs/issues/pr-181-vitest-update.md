@@ -7,7 +7,8 @@
 - [x] Adapt export and merge without reducing thresholds or omitting source files.
 - [x] Exercise direct, sharded, malformed and incomplete coverage. Compare reports.
 - [x] Review the complete diff and check formatting, integration types and the coverage lifecycle.
-- [ ] Confirm repository-wide lint, types and production builds on the shared runner or hosted CI.
+- [x] Diagnose the separate Expo contract failure and verify the restored workspace install locally.
+- [ ] Confirm repository contracts, lint, types and production builds on the final candidate.
 - [x] Publish [draft PR #567 — Upgrade Vitest and V8 coverage together](https://github.com/coopersully/personal-os/pull/567) against main and inspect the initial checks.
 - [ ] Compare the complete six-shard and direct reports and complete required verification before merge.
 
@@ -45,3 +46,13 @@ The remaining difference from the hosted single run exceeds the allowed 0.05 per
 - [ ] Reproduce the web shell discrepancy on the same Linux checkout with matching Node and complete JSON for both runs. Check the five client recordings for `apps/web/src/app.tsx` before attributing movement to test order.
 - [ ] Triage reachable failure paths in separate behavior-focused changes. Start with blocked accounts on current connections in `apps/api/src/finance-service.ts`, provider rejection handling in `apps/api/src/connector-service.ts` and missing amounts in mobile finance setup. Re-measure each batch. The estimated direct shortfall exceeds even all misses in the 22 largest files combined.
 - [ ] Require both full reports to meet every floor and pass the existing equivalence check before reconsidering the upgrade.
+
+## Contract follow-up on December 12
+
+At `9fcc32d2`, [single-run coverage](https://github.com/coopersully/personal-os/actions/runs/49009231748/job/150744081843) passed 12,060 tests in 971 files. Statements reached 95.06%, functions 95.01% and lines 96.38%. Branches reached 91.66%, still below 94%. Keep the upgrade deferred.
+
+[Repository contracts](https://github.com/coopersully/personal-os/actions/runs/49009231727/job/150793527651) failed separately at `apps/mobile/web-host/web-host.test.mjs:12`. The draft’s filtered install left Expo unavailable. The [successful main job](https://github.com/coopersully/personal-os/actions/runs/48904031394/job/150412212744) installed all 12 workspaces automatically. Removed the filtered step and verified the workflow matches main exactly.
+
+- In an isolated root-only install the web-host tests reproduced the missing `expo/package.json` failure after 14 passes.
+- In a clean fixture with the same lockfile, `CI=true pnpm test:expo-web-host` selected all 12 workspaces and passed 24/24. Lifecycle scripts were disabled locally. `node --test --test-concurrency=1 scripts/coverage-shards.test.mjs` then passed 6/6. The CI scope suite passed 58/58.
+- Confirm the complete hosted repository job on the corrected draft. The local checks covered only the affected contracts.

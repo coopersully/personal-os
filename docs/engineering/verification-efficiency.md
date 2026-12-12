@@ -145,8 +145,9 @@ The provider depends on Vitest internals: the base provider's `readCoverageFiles
 through `@vitest/coverage-v8`. A Vitest upgrade that changes them fails
 the merge or the equivalence workflow rather than passing silently; repair the provider in that
 upgrade. Run `node --test scripts/coverage-shards.test.mjs` to compare two real shards against
-a single run and check that an untested file still fails the gate. The repository job installs
-the root tooling from the frozen lockfile for this check.
+a single run and check that an untested file still fails the gate. On a clean checkout, `pnpm check:repo`
+installs all workspace dependencies automatically with pnpm 11.1.2. A root-only install
+prevents that step and leaves the Expo web-host contract without its mobile dependencies.
 
 Vitest keeps two workers everywhere. A hosted trial with three workers was about a fifth slower
 than two, with total per-worker time nearly doubling: the runner was oversubscribed, not

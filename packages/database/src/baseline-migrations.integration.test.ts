@@ -66,7 +66,7 @@ describe.sequential("schema baseline migration", () => {
   });
 
   it.each([
-    0, 1, 3, 4,
+    0, 1, 2, 3, 4,
   ])("upgrades main or a published waitlist prefix of %i without replay", async (count) => {
     const client = await newDatabase(`signup_upgrade_${count}`);
     const folder = await mkdtemp(join(tmpdir(), "signup-ledger-"));

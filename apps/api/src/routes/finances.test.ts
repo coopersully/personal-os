@@ -1086,12 +1086,24 @@ describe("finance routes", () => {
     });
   });
 
-  it("returns an authoritative Finance snapshot from the status and budget reads", async () => {
+  it("returns an authoritative Finance snapshot from a single status read", async () => {
     const app = new Hono<AppEnv>();
     const getFinanceStatus = vi.fn(async () => ({
       asOf: "2026-08-28T12:00:00.000Z",
       details: {
-        accounts: { blocked: 0, current: 2, retrying: 0, stale: 0 },
+        accounts: {
+          blocked: 0,
+          current: 2,
+          retrying: 0,
+          stale: 0,
+          semantics: {
+            excludedAccountIds: [],
+            possibleDuplicateGroups: [],
+            trustworthy: true,
+            unresolvedOwnershipAccountIds: [],
+          },
+        },
+        budget: { month: "2026-08" },
         closeReadiness: {
           missingProvenance: 0,
           possibleDuplicates: 0,
@@ -1108,38 +1120,8 @@ describe("finance routes", () => {
       recommendedNextOperation: null,
       work: { awaitingInput: 0 },
     }));
-    const getFinanceBudget = vi.fn(async () => ({
-      changes: [],
-      communication: {
-        headline: "No budget exists yet.",
-        optionalDetails: [],
-        requiredDisclosures: [],
-      },
-      data: null,
-      outcome: "completed",
-      remainingWork: { categories: [], count: 0 },
-      schemaVersion: 1,
-    }));
-    const getWealthSummary = vi.fn(async () => ({
-      accountSemantics: {
-        excludedAccountIds: [],
-        possibleDuplicateGroups: [],
-        trustworthy: true,
-        unresolvedOwnershipAccountIds: [],
-      },
-      annualIncome: 60_000,
-      cash: 12_000,
-      debt: 2_000,
-      incomeBasis: "stated" as const,
-      investments: 10_000,
-      monthlyIncome: 5_000,
-      monthlyPlanRemaining: 1_000,
-      netWorth: 20_000,
-      observedAnnualIncome: 60_000,
-      otherAssets: 0,
-      plannedThisMonth: 4_000,
-      statedAnnualIncome: 60_000,
-    }));
+    const getFinanceBudget = vi.fn();
+    const getWealthSummary = vi.fn();
     app.use("*", async (context, next) => {
       context.set("principal", {
         actorId: id,
@@ -1171,8 +1153,8 @@ describe("finance routes", () => {
       presentation: { kind: "finance_snapshot", trust: { trustworthy: true } },
     });
     expect(getFinanceStatus).toHaveBeenCalledWith(id, { type: "all_outstanding" });
-    expect(getFinanceBudget).toHaveBeenCalledWith(id);
-    expect(getWealthSummary).toHaveBeenCalledWith(id);
+    expect(getFinanceBudget).not.toHaveBeenCalled();
+    expect(getWealthSummary).not.toHaveBeenCalled();
   });
 
   it("keeps the raw period review while exposing its exact presentation route", async () => {

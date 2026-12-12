@@ -33,6 +33,7 @@ export function createFinancePositionService(input: { db: Database; now: () => D
     requestedScope: FinancePositionReadScope,
     executor?: FinanceTransaction,
     ledger?: ScopedFinanceLedger,
+    capture?: (input: RecognitionInput) => void,
   ) {
     const asOf = input.now().toISOString();
     const scopeResult = financePositionEvidenceSchema.shape.scope.safeParse({
@@ -342,15 +343,18 @@ export function createFinancePositionService(input: { db: Database; now: () => D
               a.creditTransactionId.localeCompare(b.creditTransactionId),
           ),
         });
-        return buildFinancePosition({
-          ...activityInput,
-          accounts,
-          asOf,
-          scope,
-          period: { from: scope.from, through: observedThrough },
-          activitySource: { id: userId, revision: activityRevision },
-          activityCoverageReasons: completeCoverage ? [] : ["incomplete_evidence"],
-        });
+        return buildFinancePosition(
+          {
+            ...activityInput,
+            accounts,
+            asOf,
+            scope,
+            period: { from: scope.from, through: observedThrough },
+            activitySource: { id: userId, revision: activityRevision },
+            activityCoverageReasons: completeCoverage ? [] : ["incomplete_evidence"],
+          },
+          capture,
+        );
       },
       { isolationLevel: "repeatable read", accessMode: "read only" },
     );

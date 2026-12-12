@@ -310,7 +310,29 @@ export function createFinanceStatusService({ db, now }: Options) {
             .from(financeReimbursementMatches)
             .where(eq(financeReimbursementMatches.userId, userId)),
         ]);
-        const openAllocationIds = reimbursementRows
+        // A review counts claims by the date of their expense. Keep all linked
+        // receipts for recognition even when the credit belongs to another period.
+        const through = budgetPlanningDate(asOfDate, planContext.timezone);
+        const periodIds = new Set(
+          scope.type === "window"
+            ? transactions
+                .filter(
+                  (row) =>
+                    row.transactionDate >= scope.start &&
+                    row.transactionDate <= scope.end &&
+                    row.transactionDate <= through,
+                )
+                .map((row) => row.id)
+            : [],
+        );
+        const periodAllocationIds = new Set(
+          allocationRows.filter((row) => periodIds.has(row.transactionId)).map((row) => row.id),
+        );
+        const reportedClaims =
+          scope.type === "window"
+            ? reimbursementRows.filter((row) => periodAllocationIds.has(row.allocationId))
+            : reimbursementRows;
+        const openAllocationIds = reportedClaims
           .filter((row) => row.status !== "cancelled" && row.status !== "received")
           .map((row) => row.allocationId);
         const openAllocations = openAllocationIds.length
@@ -365,7 +387,7 @@ export function createFinanceStatusService({ db, now }: Options) {
           openAllocationIds,
           incomeCredits.map((item) => item.id),
         );
-        const reimbursementStatus = reimbursementRows.map((row) =>
+        const reimbursementStatus = reportedClaims.map((row) =>
           deriveReimbursementStatus({
             timezone,
             cancelledAt: row.cancelledAt,
@@ -380,9 +402,12 @@ export function createFinanceStatusService({ db, now }: Options) {
         const matchedCreditAmounts = matchedReimbursementCentsByCredit(reimbursementMatches);
         const unmatchedCredits = selectPlausibleReimbursementCredits({
           compatible,
-          credits: incomeCredits,
+          credits:
+            scope.type === "window"
+              ? incomeCredits.filter((credit) => periodIds.has(credit.id))
+              : incomeCredits,
           matches: reimbursementMatches,
-          reimbursements: reimbursementRows,
+          reimbursements: reportedClaims,
         }).length;
         const profiles = await tx
           .select()
@@ -470,7 +495,6 @@ export function createFinanceStatusService({ db, now }: Options) {
           throw new AppError("not_found", "The Finance target was not found.");
         }
         // Backlog coverage is independent of the current accounting month.
-        const through = budgetPlanningDate(asOfDate, planContext.timezone);
         const currentTransactions = transactions.filter(
           (row) => row.transactionDate >= currentMonthStart && row.transactionDate <= through,
         );
@@ -1137,7 +1161,7 @@ export function createFinanceStatusService({ db, now }: Options) {
                   return payload.question?.actionKind === "reimbursement";
                 }).length,
               outstanding:
-                reimbursementRows.reduce(
+                reportedClaims.reduce(
                   (sum, row) =>
                     row.status === "cancelled" || row.status === "received"
                       ? sum

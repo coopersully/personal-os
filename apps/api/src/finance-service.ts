@@ -197,6 +197,7 @@ import { createProfileBudgetService } from "./finance/profile-budget-service.js"
 import { appendFinanceProfile } from "./finance/profile-writer.js";
 import { createFinanceProviderTransactionEvidenceService } from "./finance/provider-transaction-evidence-service.js";
 import { receiptAccess } from "./finance/receipt-access.js";
+import { type RecognitionInput, recognizeFinanceActivity } from "./finance/recognition.js";
 import { createFinanceRecurringOccurrenceService } from "./finance/recurring-occurrence-service.js";
 import { createFinanceRecurringScheduleService } from "./finance/recurring-schedule-service.js";
 import { issueMaintenanceReviewQuestion } from "./finance/review-action-service.js";
@@ -1090,6 +1091,7 @@ export function createFinanceService({
       safeChanges: Array<Record<string, unknown>>;
     }>,
     executor: FinanceReadExecutor = db,
+    reviewActivity?: RecognitionInput,
   ) {
     const conditions = [eq(financeTransactions.userId, userId)];
     if (scope.type === "window") {
@@ -1257,7 +1259,9 @@ export function createFinanceService({
     const projectedRecurringObligations = recurringObligations.map((item) => ({ ...item }));
     let matchedReimbursementIncome = 0;
     let workItems = 0;
+    const proposedMatches: RecognitionInput["matches"] = [];
     const projectedTransactions = transactions.map((item) => ({
+      accountId: item.accountId,
       amount: item.amount,
       category: item.category,
       categoryId: item.categoryId,
@@ -1364,6 +1368,11 @@ export function createFinanceService({
             );
           } else if (input.operation === "match_credit") {
             matchedReimbursementIncome += toCents(input.amount as number);
+            proposedMatches.push({
+              amount: toCents(input.amount as number),
+              reimbursementId: input.reimbursementId as string,
+              creditTransactionId: input.creditTransactionId as string,
+            });
             projectedReimbursements = projectedReimbursements.map((reimbursement) =>
               reimbursement.id === input.reimbursementId
                 ? {
@@ -1416,6 +1425,7 @@ export function createFinanceService({
               const id = `candidate:${item.ordinal}`;
               inScope.add(id);
               projectedTransactions.push({
+                accountId: input.accountId,
                 amount: toCents(input.amount),
                 category: input.category ?? null,
                 categoryId: null,
@@ -1646,8 +1656,54 @@ export function createFinanceService({
     ].toSorted((left, right) =>
       stableFinanceActionInput(left).localeCompare(stableFinanceActionInput(right)),
     );
+    // Keep the challenge hash and its original scope intact. A review can
+    // additionally evaluate those same prepared edits against the exact posted
+    // position snapshot, preserving linked transfers, refunds and owner shares.
+    function previewPeriod(base: RecognitionInput) {
+      const accounts = new Set(base.accounts.map((row) => row.id));
+      const original = new Map(base.transactions.map((row) => [row.id, row]));
+      const projected = projectedTransactions.filter((row) => accounts.has(row.accountId));
+      const replacements = new Set(projected.map((row) => row.id));
+      const affected = new Set(
+        base.allocations.filter((row) => replacements.has(row.transactionId)).map((row) => row.id),
+      );
+      const additions = projectedAllocations.filter((row) => replacements.has(row.transactionId));
+      for (const row of additions) affected.add(row.id);
+      const proposed = recognizeFinanceActivity({
+        ...base,
+        transactions: [
+          ...base.transactions.filter((row) => !replacements.has(row.id)),
+          ...projected.map((row) => ({
+            userId,
+            currencyCode: null,
+            pendingTransactionId: null,
+            providerDirection: null,
+            providerTransactionId: null,
+            reconciliationStatus: "not_applicable" as const,
+            transferGroupId: null,
+            ...original.get(row.id),
+            ...row,
+          })),
+        ],
+        allocations: [
+          ...base.allocations.filter((row) => !replacements.has(row.transactionId)),
+          ...additions,
+        ],
+        reimbursements: [
+          ...base.reimbursements.filter((row) => !affected.has(row.allocationId)),
+          ...projectedReimbursements.filter((row) => affected.has(row.allocationId)),
+        ],
+        matches: [...base.matches, ...proposedMatches],
+      });
+      return {
+        personalCents: proposed.postedSpendCents,
+        grossCents: proposed.grossPostedExpenseCents,
+        incomeCents: proposed.observedIncomeCents,
+      };
+    }
     const sourceRevision = financeCandidateRevision(revisionContributors);
     return {
+      ...(reviewActivity ? { proposedPeriod: previewPeriod(reviewActivity) } : {}),
       assumptions: [
         "Prepared candidate items are projected in ordinal order without canonical writes.",
       ],
@@ -1685,8 +1741,9 @@ export function createFinanceService({
     }>,
     discoveryRevision: string | null,
     executor: FinanceReadExecutor = db,
+    reviewActivity?: RecognitionInput,
   ) {
-    const overlay = await candidateLedgerProjection(userId, scope, items, executor);
+    const overlay = await candidateLedgerProjection(userId, scope, items, executor, reviewActivity);
     return {
       ...overlay,
       revision: financeCandidateRevision([

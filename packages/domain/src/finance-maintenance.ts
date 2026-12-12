@@ -621,7 +621,7 @@ export const financePeriodReviewSchema = z
     income: financePeriodReviewMoneySchema,
     goalsAndDebt: z
       .object({
-        activeGoals: z.int().nonnegative(),
+        activeGoals: z.int().nonnegative().nullable(),
         debt: financePeriodReviewMoneySchema,
         netWorth: financePeriodReviewMoneySchema,
       })
@@ -641,6 +641,27 @@ export const financePeriodReviewSchema = z
         opening: financePeriodReviewMoneySchema,
       })
       .strict(),
+    // Older immutable reports predate period-scoped recognition.
+    basis: z
+      .object({
+        currency: z.literal("USD"),
+        timezone: z.string(),
+        through: z.iso.date(),
+        sourceCutoff: isoDateTimeSchema.nullable(),
+        supersedesReviewId: idSchema.nullable(),
+        qualified: z.boolean(),
+      })
+      .strict()
+      .optional(),
+    proposed: z
+      .object({
+        personal: z.number().finite(),
+        personalDelta: z.number().finite(),
+        gross: z.number().finite(),
+        income: z.number().finite(),
+      })
+      .strict()
+      .optional(),
     recommendations: z
       .array(
         z
@@ -660,8 +681,8 @@ export const financePeriodReviewSchema = z
     spending: z
       .object({
         budgetVariance: financePeriodReviewMoneySchema,
-        gross: z.number().finite().nonnegative(),
-        personal: z.number().finite().nonnegative(),
+        gross: financePeriodReviewMoneySchema,
+        personal: financePeriodReviewMoneySchema,
         savings: financePeriodReviewMoneySchema,
       })
       .strict(),

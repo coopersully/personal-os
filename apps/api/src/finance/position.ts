@@ -66,7 +66,10 @@ const qualificationReasons = {
 } as const;
 
 /** One immutable snapshot feeds every fact; callers cannot drop qualification at the seam. */
-export function buildFinancePosition(input: PositionInput) {
+export function buildFinancePosition(
+  input: PositionInput,
+  capture?: (input: RecognitionInput) => void,
+) {
   const scope = financePositionEvidenceSchema.shape.scope.parse({
     ...input.scope,
     accountIds: [...new Set(input.scope.accountIds)].toSorted(),
@@ -91,14 +94,16 @@ export function buildFinancePosition(input: PositionInput) {
     const allocation = allocationById.get(reimbursement.allocationId);
     return !allocation || transactionIds.has(allocation.transactionId);
   });
-  const activity = recognizeFinanceActivity({
+  const activityInput = {
     ...input,
     accounts,
     transactions,
     allocations,
     reimbursements,
     period: input.period ?? scope,
-  });
+  };
+  const activity = recognizeFinanceActivity(activityInput);
+  capture?.(activityInput);
   const activitySources = [
     {
       id: input.userId,

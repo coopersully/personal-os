@@ -319,7 +319,24 @@ describe("Finance presentation builders", () => {
       status: "completed_with_questions",
       work: { approvals: 1, exceptions: 2, questions: 3, rulesAndActions: 4 },
     } as unknown as FinancePeriodReview;
-    expect(buildFinancePeriodReviewResult(review).presentation).toMatchObject({
+    const result = buildFinancePeriodReviewResult({
+      ...review,
+      basis: {
+        qualified: true,
+        through: "2026-08-28",
+        currency: "USD",
+        sourceCutoff: null,
+        timezone: "UTC",
+        supersedesReviewId: null,
+      },
+      proposed: { personal: 80, personalDelta: -20, gross: 100, income: 200 },
+    });
+    expect(result.communication.requiredDisclosures.map((row) => row.message)).toEqual([
+      "3 question(s) remain unresolved.",
+      "USD activity through 2026-08-28 is provisional.",
+      "Proposed personal spending is USD 80.00, a change of USD -20.00. It remains unapplied.",
+    ]);
+    expect(result.presentation).toMatchObject({
       kind: "finance_period_verification",
       recommendations: [
         { disposition: "needs_input", recommendation: "Confirm the unmatched transfer." },

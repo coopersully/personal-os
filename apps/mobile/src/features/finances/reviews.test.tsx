@@ -686,6 +686,27 @@ it("shows only reviews still waiting for approval", async () => {
 
 // Period review
 
+it("keeps proposed spending separate and links to the prior review", async () => {
+  h.api.getFinancePeriodReview.mockResolvedValue({
+    ...periodReview,
+    proposed: { personal: 3080.5, personalDelta: -20, gross: 3100.5, income: 5200 },
+    basis: {
+      through: "2026-10-24",
+      currency: "USD",
+      timezone: "UTC",
+      sourceCutoff: null,
+      supersedesReviewId: "older",
+      qualified: true,
+    },
+  });
+  open("period", { id: "pr-1" });
+  expect(await screen.findByText(/Proposed personal spending \$3,080.50/)).toBeTruthy();
+  expect(screen.getByText("$3,100.50")).toBeTruthy();
+  expect(screen.getByText(/Provisional USD activity/)).toBeTruthy();
+  fireEvent.click(screen.getByText("Open previous review"));
+  pushed({ view: "period", id: "older" });
+});
+
 it("shows a saved period review without offering a change", async () => {
   open("period", { id: "pr-1" });
   expect(await screen.findByText("Completed with questions")).toBeTruthy();

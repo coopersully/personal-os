@@ -1,7 +1,7 @@
 // Copies the shared web UI's static files into this Expo project's public directory, which the
 // Expo web target serves at the site root (dev server and `expo export`). The copies are
-// generated and ignored by Git; apps/web/public and the installed Geist font stay the source.
-import { cp, mkdir, readdir, rm } from "node:fs/promises";
+// generated and ignored by Git; apps/web/public and the installed fonts stay the source.
+import { cp, lstat, mkdir, readdir, rm } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -23,31 +23,55 @@ const webOnly = new Set([
   "support",
 ]);
 
+const isExpoDocument = (name) => name.toLowerCase() === "index.html";
+
 export async function webPublicEntries(directory = join(webRoot, "public")) {
   const entries = await readdir(directory);
-  return entries.filter((entry) => !webOnly.has(entry) && !entry.startsWith("workbox-")).sort();
+  return entries
+    .filter(
+      (entry) => !isExpoDocument(entry) && !webOnly.has(entry) && !entry.startsWith("workbox-"),
+    )
+    .sort();
 }
 
-export async function syncWebPublic() {
-  await import("./build-task-preview.mjs");
-  const entries = await webPublicEntries();
+export async function syncPublicAssets(mobileRoot) {
+  const source = resolve(mobileRoot, "../web/public");
+  const destination = join(mobileRoot, "public");
+  const entries = await webPublicEntries(source);
+  // Only index.html is authored here. Never clean through a redirected output directory.
+  if (
+    !(await lstat(destination)).isDirectory() ||
+    !(await lstat(join(destination, "index.html"))).isFile()
+  )
+    throw new Error("Expected an Expo public directory.");
+  for (const entry of await readdir(destination)) {
+    if (!isExpoDocument(entry))
+      await rm(join(destination, entry), { force: true, recursive: true });
+  }
   for (const entry of entries) {
-    await rm(join(publicRoot, entry), { force: true, recursive: true });
-    await cp(join(webRoot, "public", entry), join(publicRoot, entry), {
+    await cp(join(source, entry), join(destination, entry), {
       dereference: true,
       recursive: true,
     });
   }
+  return entries;
+}
+
+export async function syncWebPublic() {
+  await import("./build-task-preview.mjs");
+  const entries = await syncPublicAssets(appRoot);
   const require = createRequire(join(webRoot, "package.json"));
   // apps/web/src/styles.css imports every Geist face but only Baskervville latin 400 italic.
-  for (const [family, name, used] of [
+  /** @type {[string, string, (path: string) => boolean][]} */
+  const fontsToCopy = [
     ["geist", "@fontsource-variable/geist", () => true],
     [
       "baskervville",
       "@fontsource/baskervville",
       (path) => !/\.woff2?$/.test(path) || /latin-400-italic\./.test(path),
     ],
-  ]) {
+  ];
+  for (const [family, name, used] of fontsToCopy) {
     const files = join(dirname(require.resolve(`${name}/package.json`)), "files");
     const fonts = join(publicRoot, "fonts", family);
     await rm(fonts, { force: true, recursive: true });

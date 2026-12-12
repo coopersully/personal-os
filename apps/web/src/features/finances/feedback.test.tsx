@@ -54,6 +54,9 @@ describe("Finance form feedback", () => {
       defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
     });
     seedManualFinanceReadiness(client);
+    vi.spyOn(api, "getMe").mockResolvedValue({ id: "finance-feedback-owner" } as Awaited<
+      ReturnType<typeof api.getMe>
+    >);
     render(
       <QueryClientProvider client={client}>
         <MemoryRouter initialEntries={["/finances/accounts"]}>

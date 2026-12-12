@@ -35,6 +35,7 @@ const api = vi.hoisted(() => ({
   getWorkspaceSettings: vi.fn(),
   updateWorkspaceSettings: vi.fn(),
   createFinanceAccount: vi.fn(),
+  recoverFinanceCreation: vi.fn(),
   createFinanceBudget: vi.fn(),
   createFinanceTransaction: vi.fn(),
   getFinanceBudgetPace: vi.fn(),
@@ -218,10 +219,10 @@ beforeEach(() => {
   api.listFinanceReimbursements.mockResolvedValue({ reimbursements: [], unmatchedCredits: [] });
   api.listFinanceTransactions.mockResolvedValue({ items: [], nextCursor: null });
   api.resolveFinanceReview.mockResolvedValue({});
-  api.createFinanceAccount.mockResolvedValue({});
+  api.createFinanceAccount.mockResolvedValue({ id: "added" });
   api.createFinanceBudget.mockResolvedValue({});
-  api.createFinanceTransaction.mockResolvedValue({});
-  api.getMe.mockResolvedValue({ planningTimezone: "America/New_York" });
+  api.createFinanceTransaction.mockResolvedValue({ id: "added" });
+  api.getMe.mockResolvedValue({ id: "owner", planningTimezone: "America/New_York" });
   api.importFinanceCsv.mockResolvedValue({ imported: 1, skipped: 0 });
   api.refreshFinanceInsights.mockResolvedValue({});
   api.resolveFinanceAlert.mockResolvedValue({});
@@ -1589,6 +1590,7 @@ describe("Finance section states", () => {
     await waitFor(() => {
       expect(api.syncFinanceAccount).toHaveBeenCalledWith("checking");
       expect(api.createFinanceAccount).toHaveBeenCalledWith({
+        idempotencyKey: expect.any(String),
         balance: 25,
         currencyCode: "USD",
         institution: "Cash Box",
@@ -1624,6 +1626,7 @@ describe("Finance section states", () => {
       expect(api.createFinanceTransaction).toHaveBeenCalledWith(
         expect.objectContaining({
           accountId: "cash",
+          idempotencyKey: expect.any(String),
           amount: 8.5,
           category: "Dining",
           merchant: "Cafe",
@@ -2745,4 +2748,61 @@ it("offers context for uncategorized posted income and sends the selected record
   fireEvent.click(screen.getByRole("button", { name: "Split purchase" }));
   expect(onCategorize).toHaveBeenCalledExactlyOnceWith(income);
   expect(onBreakdown).toHaveBeenCalledExactlyOnceWith(income);
+});
+
+it("preserves transaction edits and reuses the original key only after confirmation of a changed retry", async () => {
+  api.getFinanceOverview.mockResolvedValue({
+    ...(await api.getFinanceOverview()),
+    accounts: [{ id: "cash", provider: "manual", name: "Cash" }],
+  });
+  let fail!: (error: Error) => void;
+  api.createFinanceTransaction.mockImplementationOnce(
+    () =>
+      new Promise((_, reject) => {
+        fail = reject;
+      }),
+  );
+  api.recoverFinanceCreation.mockResolvedValue({ state: "unknown" });
+  renderPage("/finances/transactions#finance-add-transaction");
+  const dialog = await screen.findByRole("dialog", { name: "Add a transaction" });
+  const form = within(dialog);
+  fireEvent.change(form.getByLabelText("Account"), { target: { value: "cash" } });
+  fireEvent.change(form.getByLabelText("Merchant"), { target: { value: "Cafe" } });
+  fireEvent.click(await screen.findByRole("option", { name: "Add “Cafe”" }));
+  const amount = form.getByLabelText("Amount");
+  fireEvent.change(amount, { target: { value: "7.50" } });
+  const submit = form.getByRole("button", { name: "Add transaction" });
+  fireEvent.click(submit);
+  await waitFor(() => expect(api.createFinanceTransaction).toHaveBeenCalledOnce());
+  expect(amount).toBeDisabled();
+  fireEvent.keyDown(document, { key: "Escape" });
+  expect(dialog).toBeVisible();
+  await act(async () => fail(new Error("Lost response")));
+  const failed = await screen.findByText(
+    /Couldn’t confirm whether we could create this transaction/,
+  );
+  expect(failed.closest("[data-sonner-toast]")).not.toBeNull();
+  const first = api.createFinanceTransaction.mock.calls[0]?.[0];
+  expect(first).toMatchObject({ amount: 7.5, idempotencyKey: expect.any(String) });
+  fireEvent.change(amount, { target: { value: "8.75" } });
+  fireEvent.click(submit);
+  const confirm = await form.findByRole("button", { name: "Retry with changes" });
+  expect(api.recoverFinanceCreation).toHaveBeenCalledExactlyOnceWith({
+    kind: "transaction",
+    idempotencyKey: first.idempotencyKey,
+  });
+  expect(api.createFinanceTransaction).toHaveBeenCalledOnce();
+  expect(amount).toHaveValue("8.75");
+  expect(
+    (await screen.findByText(/The earlier transaction is unconfirmed/)).closest(
+      "[data-sonner-toast]",
+    ),
+  ).not.toBeNull();
+  expect(form.queryByText(/The earlier transaction is unconfirmed/)).toBeNull();
+  fireEvent.click(confirm);
+  await waitFor(() => expect(dialog).not.toBeInTheDocument());
+  expect(api.createFinanceTransaction.mock.calls).toEqual([[first], [{ ...first, amount: 8.75 }]]);
+  expect(
+    (await screen.findByText("Transaction added")).closest("[data-sonner-toast]"),
+  ).not.toBeNull();
 });

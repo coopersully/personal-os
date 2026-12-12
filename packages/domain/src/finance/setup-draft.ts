@@ -670,18 +670,21 @@ export function financeBillMerchantKey(merchant: string) {
 }
 const merchantKey = financeBillMerchantKey;
 
+const monthsBetween = (anchor: string, date: string) =>
+  (Number(date.slice(0, 4)) - Number(anchor.slice(0, 4))) * 12 +
+  Number(date.slice(5, 7)) -
+  Number(anchor.slice(5, 7));
+const cadenceMonths = (cadence: string) =>
+  cadence === "monthly" ? 1 : cadence === "quarterly" ? 3 : cadence === "yearly" ? 12 : null;
+
 /** Short posting delays should not move the recurrence anchor. A second
  * charge within the same slot needs a separate decision. */
 export function matchesFinanceBillDate(anchor: string, cadence: string, date: string) {
   if (date === anchor) return true;
   const diff = toDay(date) - toDay(anchor);
   const days = stepDays[cadence];
-  const months =
-    (Number(date.slice(0, 4)) - Number(anchor.slice(0, 4))) * 12 +
-    Number(date.slice(5, 7)) -
-    Number(anchor.slice(5, 7));
-  const interval =
-    cadence === "monthly" ? 1 : cadence === "quarterly" ? 3 : cadence === "yearly" ? 12 : null;
+  const months = monthsBetween(anchor, date);
+  const interval = cadenceMonths(cadence);
   if (!days && !interval) return false;
   const index = days ? Math.round(diff / days) : Math.round(months / (interval as number));
   return [index - 1, index, index + 1].some((i) => {
@@ -706,9 +709,20 @@ function nextOccurrence(date: string, cadence: string, index: number): string | 
   if (step) return fromDay(toDay(date) + step * index);
   // A single date cannot tell us the second day of a twice-monthly schedule.
   if (cadence === "semimonthly") return index === 0 ? date : null;
-  const months =
-    cadence === "monthly" ? 1 : cadence === "quarterly" ? 3 : cadence === "yearly" ? 12 : null;
+  const months = cadenceMonths(cadence);
   return months === null ? (index === 0 ? date : null) : addMonths(date, months * index);
+}
+
+/** February's shorter month does not move a bill to the 28th forever.
+ * A deliberately edited date starts a new cadence instead of being overridden. */
+function billCalendar(date: string, cadence: string, anchor?: string | null) {
+  const step = cadenceMonths(cadence);
+  if (step && anchor && anchor < date) {
+    const months = monthsBetween(anchor, date);
+    if (months % step === 0 && addMonths(anchor, months) === date)
+      return { start: anchor, offset: months / step };
+  }
+  return { start: date, offset: 0 };
 }
 
 /**
@@ -719,9 +733,11 @@ export function financeSetupNextDateAfter(
   last: string,
   cadence: FinanceSetupAddBillCadence,
   asOf: string,
+  anchor?: string | null,
 ): string {
+  const calendar = billCalendar(last, cadence, anchor);
   for (let index = 1; index < 1_000; index += 1) {
-    const date = nextOccurrence(last, cadence, index) as string;
+    const date = nextOccurrence(calendar.start, cadence, calendar.offset + index) as string;
     if (date >= asOf) return date;
   }
   return asOf;
@@ -733,11 +749,13 @@ export function financeSetupOccurrencesBetween(
   cadence: string,
   from: string,
   until: string,
+  anchor?: string | null,
 ): string[] {
   if (!nextDate) return [];
+  const calendar = billCalendar(nextDate, cadence, anchor);
   const dates: string[] = [];
   for (let index = 0; index < 60; index += 1) {
-    const date = nextOccurrence(nextDate, cadence, index);
+    const date = nextOccurrence(calendar.start, cadence, calendar.offset + index);
     if (date === null || date >= until) break;
     if (date >= from) dates.push(date);
   }
@@ -762,7 +780,8 @@ export interface FinanceLeftToSpend {
   currencyCode: string | null;
   pay: FinanceSetupPay[];
   pastPay: FinanceSetupPay[];
-  bills: FinanceSetupBill[];
+  /** An explicit unpaid occurrence retains its original date, even when overdue. */
+  bills: (FinanceSetupBill & { outstanding?: boolean })[];
   verdict: FinanceSetupVerdict;
 }
 
@@ -837,6 +856,7 @@ export function projectFinanceLeftToSpend(input: FinanceLeftToSpendInput): Finan
       (row) =>
         row.reviewed &&
         row.status === "active" &&
+        (row.accountId === undefined || (row.accountId && spendingIds.has(row.accountId))) &&
         row.cadence !== "irregular" &&
         row.nextDate &&
         row.nextDate > input.asOf,
@@ -857,12 +877,14 @@ export function projectFinanceLeftToSpend(input: FinanceLeftToSpendInput): Finan
     const balanceCents = cash.reduce((sum, account) => sum + (account.balanceCents ?? 0), 0);
     let billsBeforePaydayCents = 0;
     let billsBeforePaydayCount = 0;
+    const anchors = new Map(input.obligations.map((row) => [row.id, row.anchorDate]));
     for (const bill of bills) {
       const dates = financeSetupOccurrencesBetween(
         bill.nextDate,
         bill.cadence,
         input.asOf,
         fromDay(toDay(payday) + 1),
+        anchors.get(bill.id),
       );
       billsBeforePaydayCents += dates.length * bill.amountCents;
       billsBeforePaydayCount += dates.length;

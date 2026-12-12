@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 import type { FinanceSetupDraft } from "./setup-draft.js";
-import { selectedBudgetPayday, setupBudgetResources } from "./setup-resources.js";
+import { selectedBudgetPayday, setupBudgetResources, setupPaySources } from "./setup-resources.js";
 
 it("keeps both split components and requires an explicit payday without guessing from order or name", () => {
   const pay = ["a", "b"].map((id) => ({
@@ -29,6 +29,18 @@ it("keeps both split components and requires an explicit payday without guessing
     ["b", 2000],
   ]);
   expect(selectedBudgetPayday(resources)).toBe("b");
+  // Moving a component into a reserve does not delete its monthly
+  // resource, but the stale selection cannot silently move to another leg.
+  const checkingOnly = {
+    ...draft,
+    fundingAccounts: [{ id: "a", name: "Checking", currencyCode: "USD" }],
+  };
+  expect(setupPaySources(checkingOnly).map((p) => p.id)).toEqual(["a"]);
+  expect(setupBudgetResources(checkingOnly, "b")).toBeNull();
+  const next = setupBudgetResources(checkingOnly) ?? [];
+  expect(next).toHaveLength(2);
+  expect(selectedBudgetPayday(next)).toBe("a");
+  expect(setupBudgetResources({ ...draft, fundingAccounts: [] })).toBeNull();
   expect(selectedBudgetPayday([...resources, ...resources])).toBeNull();
   expect(selectedBudgetPayday(resources.map((row) => ({ ...row, payday: true })))).toBeNull();
   expect(setupBudgetResources({ ...draft, unavailableReason: "mixed_currency" }, "b")).toBeNull();

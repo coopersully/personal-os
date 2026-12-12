@@ -25,13 +25,13 @@ import { createFinanceService } from "../finance-service.js";
 import type { Principal } from "../types.js";
 import { createWorkspaceSettingsService } from "../workspace-settings/service.js";
 import { createFinanceGlanceService } from "./glance-service.js";
-
 import {
   qualifyPayday,
   readFinanceLeftToSpendRows,
   readFinancePlanningDate,
   readPaydayBasis,
 } from "./payday-read.js";
+import { createFinanceSetupDraftService } from "./setup-draft-service.js";
 
 // Monday, December 7, 2026 in New York; the next payday is Friday the 11th.
 const firstRead = new Date("2026-12-07T16:00:00Z");
@@ -180,6 +180,205 @@ describe.sequential("Finances glance", () => {
     const rentBill = await bill(person.id, account.id, "Rent", rent, "2026-12-08");
     return { person, account, rentBill };
   }
+  it("reserves an unpaid bill after midnight in the owner's zone across all payday views", async () => {
+    const { person, account, rentBill } = await ready(300_000);
+    const db = database.db;
+    const budgets = createFinanceService({ db, now });
+    const setup = createFinanceSetupDraftService({ db, now });
+    const context = {
+      userId: person.id,
+      actorId: person.id,
+      actorType: "user" as const,
+      canMutate: true,
+      canSelfApprove: false,
+      bypassEnabled: false,
+      requestId: crypto.randomUUID(),
+    };
+    const due = "2026-12-06";
+    await db
+      .update(financeRecurringObligations)
+      .set({ nextExpectedDate: due })
+      .where(eq(financeRecurringObligations.id, rentBill.id));
+    clock = new Date("2026-12-05T16:00:00Z");
+    await budgets.confirmFinanceRecurringSchedule(
+      {
+        source: { kind: "obligation", id: rentBill.id },
+        expectedSourceRevision: 1,
+        accountId: account.id,
+        cadence: "monthly",
+        timezone: "America/New_York",
+        anchorLocalDate: due,
+        effectiveFrom: due,
+        amountBasis: "fixed",
+        amountCents: 300_000,
+        currencyCode: "USD",
+        semimonthlyDays: null,
+        supersedesId: null,
+        idempotencyKey: crypto.randomUUID(),
+      },
+      context,
+    );
+    clock = firstRead;
+    await expect(budgets.getForecast(person.id)).resolves.toMatchObject({
+      safeToSpend: 0,
+      lowestProjectedBalance: -500,
+      lowestProjectedDate: "2026-12-07",
+      upcomingObligations: 3000,
+    });
+    await expect(service().getFinanceGlance(person.id)).resolves.toMatchObject({
+      state: "heads_up",
+      leftToSpend: { amountCents: -50_000 },
+      nextBill: { name: "Rent", amountCents: 300_000, dueDate: due, coveredBeforePayday: false },
+    });
+    expect((await setup.getFinanceSetupDraft(person.id)).verdict).toMatchObject({
+      amountCents: -50_000,
+      remainingBills: [{ date: due, amountCents: 300_000 }],
+    });
+    await db
+      .update(financeRecurringObligations)
+      .set({ status: "cancelled" })
+      .where(eq(financeRecurringObligations.id, rentBill.id));
+    await expect(budgets.getForecast(person.id)).resolves.toMatchObject({
+      safeToSpend: 2500,
+      upcomingObligations: 0,
+    });
+  });
+
+  it("retains reserve deposits in pay history but never treats them as checking income or a payday", async () => {
+    const { person, account } = await ready();
+    const db = database.db;
+    const reserve = await checking(person.id, {
+      name: "Savings",
+      confirmedRole: "savings",
+      balance: 400_000,
+    });
+    const [extra] = await db
+      .insert(financeIncomeStreams)
+      .values({
+        userId: person.id,
+        accountId: reserve.id,
+        payer: "Second job",
+        displayName: "Savings payroll",
+        cadence: "biweekly",
+        expectedAmount: 400_000,
+        amountTolerance: 0,
+        nextExpectedDate: "2026-12-08",
+        confidence: 10000,
+        source: "user",
+        status: "active",
+        setupPayReviewedAt: firstRead,
+      })
+      .returning();
+    const finance = createFinanceService({ db, now });
+    const setup = createFinanceSetupDraftService({ db, now });
+    const forecast = () => finance.getForecast(person.id);
+    const expected = {
+      untilDate: "2026-12-11",
+      safeToSpend: 1300,
+      upcomingIncome: 2000,
+      projectedBalanceAtNextPayday: 3300,
+    };
+    await expect(forecast()).resolves.toMatchObject(expected);
+    await approvedBudget(person.id, { Dining: 400_000 });
+    await db
+      .update(financeBudgetVersions)
+      .set({
+        resources: [
+          {
+            key: "Reserve payroll",
+            kind: "income",
+            sourceId: required(extra).id,
+            amount: 4000,
+            payday: true,
+          },
+        ],
+      })
+      .where(eq(financeBudgetVersions.userId, person.id));
+    await expect(forecast()).resolves.toMatchObject({
+      safeToSpend: null,
+      unavailableReason: "no_payday",
+    });
+    await db
+      .update(financeBudgetVersions)
+      .set({ resources: [] })
+      .where(eq(financeBudgetVersions.userId, person.id));
+    await expect(service().getFinanceGlance(person.id)).resolves.toMatchObject({
+      leftToSpend: { amountCents: 130_000, untilDate: "2026-12-11" },
+    });
+    const draft = await setup.getFinanceSetupDraft(person.id);
+    expect(draft.pay.map((row) => row.id)).toContain(required(extra).id);
+    expect(draft.fundingAccounts).toMatchObject([{ id: account.id }]);
+    expect(draft.verdict).toMatchObject({ amountCents: 130_000, untilDate: "2026-12-11" });
+    await db
+      .update(financeIncomeStreams)
+      .set({ nextExpectedDate: "2026-12-11" })
+      .where(eq(financeIncomeStreams.id, required(extra).id));
+    await expect(forecast()).resolves.toMatchObject(expected);
+    await db
+      .update(financeAccounts)
+      .set({ confirmedRole: "checking" })
+      .where(eq(financeAccounts.id, reserve.id));
+    await expect(forecast()).resolves.toMatchObject({ upcomingIncome: 6000, safeToSpend: 5300 });
+    await db
+      .update(financeAccounts)
+      .set({ confirmedRole: "savings" })
+      .where(eq(financeAccounts.id, reserve.id));
+    await db
+      .update(financeIncomeStreams)
+      .set({ status: "paused" })
+      .where(eq(financeIncomeStreams.accountId, account.id));
+    await expect(forecast()).resolves.toMatchObject({
+      untilDate: null,
+      unavailableReason: "no_payday",
+      safeToSpend: null,
+    });
+    expect((await setup.getFinanceSetupDraft(person.id)).verdict).toEqual({
+      state: "unknown",
+      reason: "no_payday",
+    });
+    await expect(service().getFinanceGlance(person.id)).resolves.toMatchObject({
+      leftToSpend: null,
+      reasonCode: "no_payday",
+    });
+  });
+
+  it("retains the original rent day after observing the clipped February payment", async () => {
+    const { person, account, rentBill } = await ready(130_000);
+    const db = database.db;
+    const [anchor] = await db
+      .insert(financeTransactions)
+      .values({
+        userId: person.id,
+        accountId: account.id,
+        merchant: "Rent",
+        amount: 130_000,
+        direction: "expense",
+        currencyCode: "USD",
+        category: "Rent",
+        pending: false,
+        transactionDate: "2026-01-31",
+      })
+      .returning();
+    await db
+      .update(financeRecurringObligations)
+      .set({
+        anchorTransactionId: required(anchor).id,
+        lastObservedDate: "2026-02-28",
+        nextExpectedDate: "2027-02-28",
+      })
+      .where(eq(financeRecurringObligations.id, rentBill.id));
+    await db
+      .update(financeIncomeStreams)
+      .set({ nextExpectedDate: "2027-03-29" })
+      .where(eq(financeIncomeStreams.accountId, account.id));
+    const view = await readPaydayBasis(db, db, person.id, firstRead);
+    expect(view.left.verdict).toMatchObject({
+      amountCents: 120_000,
+      remainingBills: [{ date: "2027-02-28", amountCents: 130_000 }],
+    });
+    expect(view.forecast).toMatchObject({ upcomingObligations: 130_000 });
+  });
+
   it("reserves only unreflected debits and reflected credits through local payday", async () => {
     const { person, account } = await ready();
     const db = database.db;

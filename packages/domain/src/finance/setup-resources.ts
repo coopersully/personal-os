@@ -1,9 +1,9 @@
 import type { FinanceBudgetResource, FinanceGoal, SetupGoalReview } from "./budget.js";
 import { type FinanceSetupDraft, financeSetupMonthlyCents } from "./setup-draft.js";
 
-/** One resource per current deposit component. Identical job names never
- * collapse distinct accounts. Multiple sources require an explicit horizon. */
-export function setupPaySources(draft: FinanceSetupDraft) {
+/** Keep every confirmed component for monthly income, even when part of
+ * the deposit goes straight into a reserve account. */
+function budgetIncomeSources(draft: FinanceSetupDraft) {
   return draft.pay
     .filter(
       (row) =>
@@ -14,6 +14,15 @@ export function setupPaySources(draft: FinanceSetupDraft) {
         row.nextDate > draft.asOf,
     )
     .sort((a, b) => a.id.localeCompare(b.id));
+}
+
+/** Only an eligible deposit can end the spending forecast. Older cached
+ * drafts without a funding list still require server revalidation. */
+export function setupPaySources(draft: FinanceSetupDraft) {
+  const funding = draft.fundingAccounts && new Set(draft.fundingAccounts.map((row) => row.id));
+  return budgetIncomeSources(draft).filter(
+    (row) => !funding || (row.accountId && funding.has(row.accountId)),
+  );
 }
 
 export function selectedBudgetPayday(resources: readonly FinanceBudgetResource[]) {
@@ -30,7 +39,8 @@ export function setupBudgetResources(
   draft: FinanceSetupDraft,
   selectedId?: string | null,
 ): FinanceBudgetResource[] | null {
-  const sources = setupPaySources(draft);
+  const sources = budgetIncomeSources(draft);
+  const choices = setupPaySources(draft);
   if (
     !draft.reviewRevision ||
     draft.unavailableReason ||
@@ -39,7 +49,9 @@ export function setupBudgetResources(
     sources.length > 100
   )
     return null;
-  const chosen = sources.length === 1 ? sources[0]?.id : selectedId;
+  const chosen = choices.length === 1 ? choices[0]?.id : selectedId;
+  if (!choices.some((row) => row.id === chosen) || (selectedId && selectedId !== chosen))
+    return null;
   const resources: FinanceBudgetResource[] = [];
   let total = 0;
   for (const source of sources) {

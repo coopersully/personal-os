@@ -28,11 +28,7 @@ const shift = (date: string, days: number) =>
  * across shorter months, but respect an explicitly corrected next date. */
 function nextBillDate(bill: Bill, due: string, anchor: string | undefined) {
   if (bill.cadence === "irregular") return null;
-  const base =
-    anchor && anchor < due && financeSetupNextDateAfter(anchor, bill.cadence, due) === due
-      ? anchor
-      : due;
-  const next = financeSetupNextDateAfter(base, bill.cadence, shift(due, 1));
+  const next = financeSetupNextDateAfter(due, bill.cadence, shift(due, 1), anchor);
   return next > due ? next : null;
 }
 

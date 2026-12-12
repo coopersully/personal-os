@@ -107,6 +107,69 @@ describe("projectFinanceSetupDraft", () => {
     });
   });
 
+  it("retains all confirmed pay while only a funded paycheck can set the window", () => {
+    const savings = { ...checking, id: id(3), name: "Reserve", confirmedRole: "savings" as const };
+    const reservePay = {
+      ...payroll,
+      accountId: savings.id,
+      currencyCode: "USD",
+      nextExpectedDate: "2026-12-07",
+    };
+    const accounts = [checking, savings];
+    const reserve = projectFinanceSetupDraft(base({ accounts, incomeStreams: [reservePay] }));
+    expect(reserve.pay).toHaveLength(1);
+    expect(reserve.verdict).toEqual({ state: "unknown", reason: "no_payday" });
+    const split = projectFinanceSetupDraft(
+      base({
+        accounts,
+        incomeStreams: [
+          reservePay,
+          { ...payroll, id: id(11), accountId: checking.id, currencyCode: "USD" },
+        ],
+      }),
+    );
+    expect(split.verdict).toMatchObject({ amountCents: 130_000, untilDate: "2026-12-11" });
+    expect(split.plan.incomeMonthlyCents).toBe(866_666);
+  });
+
+  it.each([2027, 2028])("uses the unclipped day in March after a short February in %i", (year) => {
+    const last = year === 2028 ? 29 : 28;
+    for (const day of [29, 30, 31]) {
+      const anchor = `${year}-01-${day}`;
+      const feb = `${year}-02-${last}`;
+      const march = `${year}-03-${day}`;
+      const end = `${year}-04-01`;
+      expect(financeSetupOccurrencesBetween(feb, "monthly", feb, end, anchor)).toEqual([
+        feb,
+        march,
+      ]);
+      expect(financeSetupNextDateAfter(feb, "monthly", feb, anchor)).toBe(march);
+      const draft = projectFinanceSetupDraft(
+        base({
+          asOf: `${year}-02-02`,
+          incomeStreams: [{ ...payroll, nextExpectedDate: `${year}-03-28` }],
+          obligations: [{ ...rent, anchorDate: anchor, nextExpectedDate: feb }],
+        }),
+      );
+      expect(draft.verdict).toMatchObject({ amountCents: 130_000, billsBeforePaydayCount: 1 });
+    }
+  });
+
+  it("respects edited due dates and does not drift after quarterly or leap-day clipping", () => {
+    expect(financeSetupNextDateAfter("2027-02-26", "monthly", "2027-03-01", "2027-01-31")).toBe(
+      "2027-03-26",
+    );
+    expect(financeSetupNextDateAfter("2027-02-28", "quarterly", "2027-03-01", "2026-11-30")).toBe(
+      "2027-05-30",
+    );
+    expect(financeSetupNextDateAfter("2027-02-28", "yearly", "2027-03-01", "2024-02-29")).toBe(
+      "2028-02-29",
+    );
+    expect(financeSetupNextDateAfter("2027-02-28", "quarterly", "2027-03-01", "2027-01-31")).toBe(
+      "2027-05-28",
+    );
+  });
+
   it("says it cannot tell instead of inventing a payday, balance or currency", () => {
     expect(
       projectFinanceSetupDraft(

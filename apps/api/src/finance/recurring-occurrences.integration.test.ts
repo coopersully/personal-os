@@ -42,7 +42,7 @@ describe.sequential("recurring schedule actual matching and explicit balance bas
     await database?.close();
     await container?.stop();
   });
-  async function fixture(cardPayment = false) {
+  async function fixture(cardPayment = false, nextExpectedDate: string | null = null) {
     const billAmount = cardPayment ? 2050 : 10000;
     const [user] = await database.db
       .insert(users)
@@ -95,6 +95,7 @@ describe.sequential("recurring schedule actual matching and explicit balance bas
         userId: user.id,
         accountId: account.id,
         merchant: "synthetic rent",
+        nextExpectedDate,
         displayName: "Synthetic weekly bill",
         cadence: "weekly",
         kind: "bill",
@@ -1549,6 +1550,84 @@ describe.sequential("recurring schedule actual matching and explicit balance bas
       .update(financeTransactions)
       .set({ amount: 13000 })
       .where(eq(financeTransactions.id, f.actual.id));
+    await expect(f.service.getForecast(f.user.id)).resolves.toMatchObject({
+      safeToSpend: null,
+      unavailableReason: "unconfirmed_schedule",
+    });
+  });
+  it.each([
+    5000, 10000,
+  ])("retains the outstanding remainder of an overdue bill after a %i cent reflected match", async (amountCents) => {
+    const f = await fixture(false, "2026-03-01");
+    const later = createFinanceService({
+      db: database.db,
+      now: () => new Date("2026-03-02T12:00:00Z"),
+    });
+    const read = () => later.getForecast(f.user.id);
+    const match = await f.service.manageFinanceOccurrenceMatch(
+      { ...f.match, amountCents },
+      f.context,
+    );
+    await expect(read()).resolves.toMatchObject({
+      safeToSpend: null,
+      unavailableReason: "balance_review",
+    });
+    await f.service.confirmFinanceBalanceBasis(
+      {
+        accountId: f.account.id,
+        kind: "current",
+        amountCents: 100000,
+        currencyCode: "USD",
+        asOf: now().toISOString(),
+        validUntil: "2026-04-01T00:00:00Z",
+        protectedFloorCents: 0,
+        expectedAccountRevision: f.account.contextualRevision.toString(),
+        expectedBasisRevision: 0,
+        reflections: [
+          {
+            transactionId: f.actual.id,
+            transactionRevision: f.actual.contextualRevision.toString(),
+            reimbursementRelationshipRevision:
+              f.actual.reimbursementRelationshipRevision.toString(),
+            reflection: "included",
+          },
+        ],
+        idempotencyKey: randomUUID(),
+      },
+      f.context,
+    );
+    await expect(read()).resolves.toMatchObject({
+      safeToSpend: 500 + amountCents / 100,
+      upcomingObligations: 500 - amountCents / 100,
+    });
+    await f.service.manageFinanceOccurrenceMatch(
+      {
+        operation: "reverse",
+        matchId: match.data.id,
+        rationale: "Undo bill assignment",
+        idempotencyKey: randomUUID(),
+      },
+      f.context,
+    );
+    await expect(read()).resolves.toMatchObject({ safeToSpend: 500, upcomingObligations: 500 });
+  });
+  it.each([
+    null,
+    "2026-03-08",
+  ])("carries confirmed dates past midnight even when the older source says %s", async (nextDate) => {
+    const f = await fixture(false, nextDate);
+    const later = createFinanceService({
+      db: database.db,
+      now: () => new Date("2026-03-02T12:00:00Z"),
+    });
+    await expect(later.getForecast(f.user.id)).resolves.toMatchObject({
+      safeToSpend: 500,
+      upcomingObligations: 500,
+      upcomingIncome: 3000,
+    });
+  });
+  it("withholds the estimate rather than clipping unresolved history to the range limit", async () => {
+    const f = await fixture(false, "2025-01-01");
     await expect(f.service.getForecast(f.user.id)).resolves.toMatchObject({
       safeToSpend: null,
       unavailableReason: "unconfirmed_schedule",

@@ -380,6 +380,18 @@ describe.sequential("Finance setup draft", () => {
     ).rejects.toMatchObject({ code: "conflict" });
     if (!original) throw new Error("Missing previous payroll");
     const cashflow = createFinanceService({ db, now: () => now });
+    if (kind === "split_deposit") {
+      // The vault receives a second leg, but only checking is spendable.
+      await expect(cashflow.getForecast(f.owner.id)).resolves.toMatchObject({
+        upcomingIncome: 2000,
+      });
+      const resources = required(setupBudgetResources(draft) ?? undefined);
+      expect(resources.filter((row) => row.payday).map((row) => row.sourceId)).toEqual([
+        previous.id,
+      ]);
+      expect(resources).toHaveLength(2);
+      expect(setupBudgetResources(draft, later.id)).toBeNull();
+    }
     const manage = (operation: "pause" | "resume", expectedRevision: number) =>
       cashflow.manageFinanceRecurringItem(
         {

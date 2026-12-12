@@ -359,7 +359,8 @@ export function selectFinanceGlanceCategories(
 /* ---------- next bill ---------- */
 
 /**
- * The next confirmed bill or subscription on or after `asOf`. When it falls on or before payday,
+ * The earliest outstanding bill or subscription, including an overdue remainder.
+ * When it falls on or before payday,
  * it is covered if left-to-spend, which already subtracts it, is not negative, and not covered
  * otherwise. A bill after payday, or any bill without a left-to-spend amount, is null.
  */
@@ -373,7 +374,11 @@ export function selectFinanceGlanceNextBill(
   const next = leftToSpend.bills
     .filter((bill) => bill.status === "active" && bill.kind !== "savings")
     .flatMap((bill) => {
-      const dueDate = financeSetupOccurrencesBetween(bill.nextDate, bill.cadence, asOf, horizon)[0];
+      // A past date here represents an unpaid occurrence. Advancing the
+      // calendar would hide an outstanding bill and mislabel its due date.
+      const dueDate = bill.outstanding
+        ? bill.nextDate
+        : financeSetupOccurrencesBetween(bill.nextDate, bill.cadence, asOf, horizon)[0];
       return dueDate ? [{ bill, dueDate }] : [];
     })
     .sort(

@@ -70,8 +70,45 @@ file lists. The source checks below apply to the individual drafts, not a combin
 - [ ] Run the opt-in shell export with `EXPO_PUBLIC_PERSONAL_OS_EXPO_SHELL=1` and check
   one pending toast followed by one outcome at phone and desktop widths. The shared verification
   runner repeatedly returned 75 before this extra build could start.
-- [ ] Hosted verification was still queued at publication. GitGuardian passed on all four
-  source heads. No actionable review comments were present. The exact Work map validator
-  rejected the Markdown task row in each body, as expected. Keep the gate intact.
+- [ ] Confirm hosted source verification on the updated drafts. The Work map validator
+  rejected the Markdown task row in each body at publication. Keep the gate intact and
+  defer the tracking change to [PR #575 — Markdown tracking](https://github.com/coopersully/personal-os/pull/575).
 - [ ] Independent review and complete frozen-candidate checks remain required. Confirm the
   ten-second action and editor-to-root toast handoff on a device. No production checks or rollout.
+
+## December 12 follow-up
+
+- [x] Reproduced the finance failure in the test sequence from
+  [single coverage](https://github.com/coopersully/personal-os/actions/runs/49001847481/job/150720214650),
+  [shard coverage](https://github.com/coopersully/personal-os/actions/runs/49001847481/job/150720214861)
+  and [Node shard 3](https://github.com/coopersully/personal-os/actions/runs/49001847492/job/150768264316).
+  A skipped Undo left a queued success for the next offline save. Reset that mock between
+  cases and check the exact Sonner failure, retained draft and absence of inline result text.
+- [x] Reproduced the shared Today failure from
+  [Expo Node shard 1](https://github.com/coopersully/personal-os/actions/runs/49001847492/job/150768264399)
+  and [Query coverage](https://github.com/coopersully/personal-os/actions/runs/48999622967/job/150712964843).
+  The Query draft leaves main's Today code and resolved Query version unchanged.
+  Flushing the observer exposed two errors for one failed Mail reread. Match the action's
+  failure by account and query error count. Assert one Mail outcome and a retryable Today
+  notice for a separate background read that rejects with the same error. Keep the repair
+  in the Expo draft only.
+- [x] Exercise stale Undo after browser account replacement, explicit same-account login and
+  native stored-token replacement or removal. A normal reread preserves the current epoch.
+- [ ] Confirm session identity for a silent same-account cookie rotation in another tab.
+  The current account response only identifies the user. A server-side session check would
+  be needed to guarantee this at write time. Revision checks still protect subsequent edits.
+- [x] Single-worker Vitest passed all 275 tests in `action-toast`, `auth/session`,
+  `shell/browser-session`, `shell/browser-shell`, `briefing/live-data` and `finances/screens`
+  on `ab105acc`. This includes a background failure while Mail sync is still in progress.
+  The mobile feedback contract passed.
+- [x] [API Node shard 3](https://github.com/coopersully/personal-os/actions/runs/48999655658/job/150730510507)
+  had two failures among 1,941 tests. The new revision fixture left work for maintenance
+  and consumed a shared registration slot under a fixed clock. The final registration lacked
+  a user, consistent with quota exhaustion. The log did not record its HTTP status.
+  On `ccb55d6e` the fixture uses its own test client address and deletes its owner on completion.
+  The three affected tests passed together, then all 72 tests in `app.integration.test.ts`
+  passed in order with one worker against isolated PostgreSQL. A GET confirms the later save
+  survives all three stale writes.
+- [x] TypeScript syntax and semantic checks passed for the eight changed TypeScript files
+  using their project configurations. The shared runner was busy. Package-wide types and
+  builds above describe the earlier drafts. No full verification or device run in this pass.

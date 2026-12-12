@@ -2,8 +2,8 @@
 
 ## Fixtures and routes
 
-- Populated: `demo+full@ilo.test`
-- Empty summaries: `qa+empty@ilo.test`
+- Populated: `demo+full@nohmi.test`
+- Empty summaries: `qa+empty@nohmi.test`
 - Routes: `/today`, `/calendar`, `/tasks`, `/mail`, `/finances`
 - Product contract: `docs/design/pages/workspace-switching.md`
 

@@ -40,6 +40,13 @@ export function addMonths(value: string, amount: number): string {
   return `${shifted.getUTCFullYear()}-${String(shifted.getUTCMonth() + 1).padStart(2, "0")}`;
 }
 
+/** Returns the final ISO calendar date in a YYYY-MM month. */
+export function finalDayOfMonth(month: string): string {
+  const date = new Date(`${month}-01T00:00:00Z`);
+  date.setUTCMonth(date.getUTCMonth() + 1, 0);
+  return date.toISOString().slice(0, 10);
+}
+
 export function localDateAt(instant: Date, timeZone: string): LocalDate {
   const parts = new Intl.DateTimeFormat("en-CA", {
     day: "2-digit",

@@ -35,6 +35,7 @@ import {
   isNull,
   lt,
   lte,
+  ne,
   or,
   type SQL,
   sql,
@@ -45,6 +46,7 @@ import { requireDatabaseRecord } from "./database.js";
 import { AppError, isUniqueViolation } from "./errors.js";
 import { decodeCursor, encodeCursor } from "./pagination.js";
 import { auditSnapshot, serializeTask } from "./serialization.js";
+import { memberProjectIds, projectIsShared, sharedProjectOwner } from "./task-sharing-access.js";
 import type { Principal } from "./types.js";
 
 type MutationContext = {
@@ -206,21 +208,31 @@ export function createTaskService({ db, movePreviewSecret, now }: TaskServiceOpt
     return expected.length === received.length && timingSafeEqual(expected, received);
   }
 
+  /**
+   * A Task the person owns, or one in a Project shared with them. Every later lock and write
+   * uses the row's own `userId`, so a shared Task stays in its owner's account.
+   */
   async function findTask(userId: string, id: string, deleted: boolean): Promise<TaskRow> {
-    const row = (
+    const found = (
       await db
         .select()
         .from(reminders)
         .where(
           and(
             eq(reminders.id, id),
-            eq(reminders.userId, userId),
             eq(reminders.kind, "task"),
             deleted ? isNotNull(reminders.deletedAt) : isNull(reminders.deletedAt),
           ),
         )
         .limit(1)
     )[0];
+    const row =
+      found &&
+      (found.userId === userId ||
+        (found.taskProjectId !== null &&
+          (await sharedProjectOwner(db, found.taskProjectId, userId)) === found.userId))
+        ? found
+        : undefined;
     if (!row) {
       throw new AppError(
         "not_found",
@@ -472,6 +484,7 @@ export function createTaskService({ db, movePreviewSecret, now }: TaskServiceOpt
             .update(reminders)
             .set({
               completedAt: target === "completed" ? changedAt : null,
+              completedByUserId: target === "completed" ? context.principal.userId : null,
               status: projectedLegacyStatus(target, before.scheduledAt),
               taskCancelledAt: target === "cancelled" ? changedAt : null,
               taskLifecycle: target,
@@ -506,6 +519,28 @@ export function createTaskService({ db, movePreviewSecret, now }: TaskServiceOpt
     return serializeTask(row);
   }
 
+  /**
+   * Members never move a shared Task out of its Project, and the owner moves one out only when
+   * they added it: anyone else's Task belongs to the shared work.
+   */
+  async function assertMayMove(row: TaskRow, context: MutationContext): Promise<void> {
+    if (row.userId !== context.principal.userId) {
+      throw new AppError("forbidden", "Only the Project's owner can move its Tasks.", {
+        code: "shared_task_move_forbidden",
+      });
+    }
+    if (
+      row.taskProjectId !== null &&
+      row.createdByUserId !== null &&
+      row.createdByUserId !== context.principal.userId &&
+      (await projectIsShared(db, row.taskProjectId))
+    ) {
+      throw new AppError("forbidden", "Only the person who added this Task can move it.", {
+        code: "shared_task_move_forbidden",
+      });
+    }
+  }
+
   return {
     async cancel(id: string, input: CancelTaskInput, context: MutationContext): Promise<Task> {
       return transition(id, input, context, "cancelled");
@@ -519,19 +554,33 @@ export function createTaskService({ db, movePreviewSecret, now }: TaskServiceOpt
       if (context.principal.actorType === "agent" && !input.idempotencyKey) {
         throw new AppError("invalid_request", "Agent Task creates require an idempotency key.");
       }
+      // A Task added to a shared Project lives in the Project owner's account.
+      const sharedOwner =
+        input.projectId &&
+        !(
+          await db
+            .select({ id: taskProjects.id })
+            .from(taskProjects)
+            .where(
+              and(
+                eq(taskProjects.id, input.projectId),
+                eq(taskProjects.userId, context.principal.userId),
+              ),
+            )
+            .limit(1)
+        )[0]
+          ? await sharedProjectOwner(db, input.projectId, context.principal.userId)
+          : null;
+      const tenantUserId = sharedOwner ?? context.principal.userId;
       try {
         return await db.transaction(async (transaction) => {
           if (input.idempotencyKey) {
-            const lockKey = `task-create:${context.principal.userId}:${input.idempotencyKey}`;
+            const lockKey = `task-create:${tenantUserId}:${input.idempotencyKey}`;
             await transaction.execute(
               sql`SELECT pg_advisory_xact_lock(hashtextextended(${lockKey}, 0))`,
             );
           }
-          const existingReplay = await resolveExistingReplay(
-            transaction,
-            input,
-            context.principal.userId,
-          );
+          const existingReplay = await resolveExistingReplay(transaction, input, tenantUserId);
           if (existingReplay) return existingReplay;
 
           const observedProject = input.projectId
@@ -542,13 +591,20 @@ export function createTaskService({ db, movePreviewSecret, now }: TaskServiceOpt
                   .where(
                     and(
                       eq(taskProjects.id, input.projectId),
-                      eq(taskProjects.userId, context.principal.userId),
+                      eq(taskProjects.userId, tenantUserId),
                       isNull(taskProjects.deletedAt),
                     ),
                   )
                   .limit(1)
               )[0]
             : undefined;
+          if (
+            sharedOwner &&
+            input.listId !== undefined &&
+            input.listId !== observedProject?.listId
+          ) {
+            throw new AppError("invalid_request", "A shared Project's Task stays in its List.");
+          }
           if (input.projectId && !observedProject) {
             throw new AppError("not_found", "The destination task Project was not found.");
           }
@@ -573,12 +629,11 @@ export function createTaskService({ db, movePreviewSecret, now }: TaskServiceOpt
           }
           const fingerprint = createFingerprint(input, observedListId);
           const destination = assertActiveDestinationList(
-            (await lockLists(transaction, context.principal.userId, [observedListId]))[0] ?? null,
+            (await lockLists(transaction, tenantUserId, [observedListId]))[0] ?? null,
           );
           const project = input.projectId
             ? assertActiveDestinationProject(
-                (await lockProjects(transaction, context.principal.userId, [input.projectId]))[0] ??
-                  null,
+                (await lockProjects(transaction, tenantUserId, [input.projectId]))[0] ?? null,
                 destination.id,
               )
             : null;
@@ -608,7 +663,10 @@ export function createTaskService({ db, movePreviewSecret, now }: TaskServiceOpt
                   taskWhy: input.why,
                   timezone: input.timezone,
                   title: input.title,
-                  userId: context.principal.userId,
+                  createdByUserId: context.principal.userId,
+                  completedByUserId:
+                    input.lifecycle === "completed" ? context.principal.userId : null,
+                  userId: tenantUserId,
                 })
                 .returning()
             )[0],
@@ -630,16 +688,12 @@ export function createTaskService({ db, movePreviewSecret, now }: TaskServiceOpt
         if (isUniqueViolation(error, "reminders_task_create_idempotency_idx")) {
           return db.transaction(async (transaction) => {
             if (input.idempotencyKey) {
-              const lockKey = `task-create:${context.principal.userId}:${input.idempotencyKey}`;
+              const lockKey = `task-create:${tenantUserId}:${input.idempotencyKey}`;
               await transaction.execute(
                 sql`SELECT pg_advisory_xact_lock(hashtextextended(${lockKey}, 0))`,
               );
             }
-            const replay = await resolveExistingReplay(
-              transaction,
-              input,
-              context.principal.userId,
-            );
+            const replay = await resolveExistingReplay(transaction, input, tenantUserId);
             if (replay) return replay;
             throw new AppError("conflict", "The Task could not be created because it conflicts.");
           });
@@ -656,25 +710,53 @@ export function createTaskService({ db, movePreviewSecret, now }: TaskServiceOpt
       userId: string,
       query: TaskListQuery,
     ): Promise<{ items: Task[]; nextCursor: string | null }> {
-      const conditions = [eq(reminders.userId, userId), eq(reminders.kind, "task")];
+      // A shared Project's Tasks are read from its owner's account; personal planning views
+      // show your own Tasks not handed to someone else, plus shared Tasks handed to you.
+      const sharedOwner = query.projectId
+        ? await sharedProjectOwner(db, query.projectId, userId)
+        : null;
+      const tenantUserId = sharedOwner ?? userId;
+      const personal =
+        !sharedOwner &&
+        query.listId === undefined &&
+        query.projectId === undefined &&
+        (query.view === "today" || query.view === "upcoming" || query.view === "scheduled");
+      const activeOwnLists = inArray(
+        reminders.taskListId,
+        db
+          .select({ id: taskLists.id })
+          .from(taskLists)
+          .where(
+            and(
+              eq(taskLists.userId, tenantUserId),
+              eq(taskLists.availability, "active"),
+              isNull(taskLists.deletedAt),
+            ),
+          ),
+      );
+      const assignedToMeElsewhere = and(
+        eq(reminders.assigneeUserId, userId),
+        ne(reminders.userId, userId),
+        sql`${reminders.taskProjectId} IN ${memberProjectIds(userId)}`,
+      );
+      const conditions = [
+        personal
+          ? (or(
+              and(
+                eq(reminders.userId, userId),
+                or(isNull(reminders.assigneeUserId), eq(reminders.assigneeUserId, userId)),
+              ),
+              assignedToMeElsewhere,
+            ) as SQL)
+          : eq(reminders.userId, tenantUserId),
+        eq(reminders.kind, "task"),
+      ];
       conditions.push(
         query.view === "trash" ? isNotNull(reminders.deletedAt) : isNull(reminders.deletedAt),
       );
       if (query.view !== "trash" && query.listId === undefined) {
         conditions.push(
-          inArray(
-            reminders.taskListId,
-            db
-              .select({ id: taskLists.id })
-              .from(taskLists)
-              .where(
-                and(
-                  eq(taskLists.userId, userId),
-                  eq(taskLists.availability, "active"),
-                  isNull(taskLists.deletedAt),
-                ),
-              ),
-          ),
+          personal ? (or(activeOwnLists, assignedToMeElsewhere) as SQL) : activeOwnLists,
         );
       }
       if (query.lifecycle) conditions.push(eq(reminders.taskLifecycle, query.lifecycle));
@@ -682,7 +764,7 @@ export function createTaskService({ db, movePreviewSecret, now }: TaskServiceOpt
       if (query.projectId) {
         const projectConditions = [
           eq(taskProjects.id, query.projectId),
-          eq(taskProjects.userId, userId),
+          eq(taskProjects.userId, tenantUserId),
           isNull(taskProjects.deletedAt),
         ];
         if (!query.includeUnavailableProject) {
@@ -696,7 +778,7 @@ export function createTaskService({ db, movePreviewSecret, now }: TaskServiceOpt
                 .from(taskLists)
                 .where(
                   and(
-                    eq(taskLists.userId, userId),
+                    eq(taskLists.userId, tenantUserId),
                     eq(taskLists.availability, "active"),
                     isNull(taskLists.deletedAt),
                   ),
@@ -925,6 +1007,7 @@ export function createTaskService({ db, movePreviewSecret, now }: TaskServiceOpt
     async move(id: string, input: MoveTaskInput, context: MutationContext): Promise<Task> {
       requireAgentRevision(context, input.expectedRevision);
       const observed = await findTask(context.principal.userId, id, false);
+      await assertMayMove(observed, context);
       assertExpectedRevision(observed, input.expectedRevision);
       const row = await db.transaction(async (transaction) => {
         const locked = await lockHierarchy(transaction, observed, {
@@ -1014,6 +1097,7 @@ export function createTaskService({ db, movePreviewSecret, now }: TaskServiceOpt
     ): Promise<TaskMovePreview> {
       requireAgentRevision(context, input.expectedRevision);
       const observed = await findTask(context.principal.userId, id, false);
+      await assertMayMove(observed, context);
       assertExpectedRevision(observed, input.expectedRevision);
       return db.transaction(async (transaction): Promise<TaskMovePreview> => {
         const locked = await lockHierarchy(transaction, observed, {
@@ -1206,13 +1290,32 @@ export function createTaskService({ db, movePreviewSecret, now }: TaskServiceOpt
       return serializeTask(row);
     },
 
-    async update(id: string, input: UpdateTaskInput, context: MutationContext): Promise<Task> {
+    async update(
+      id: string,
+      input: UpdateTaskInput,
+      context: MutationContext,
+      confirmDecision?: (tx: DbTransaction) => Promise<void>,
+    ): Promise<Task> {
       requireAgentRevision(context, input.expectedRevision);
       const observed = await findTask(context.principal.userId, id, false);
       assertExpectedRevision(observed, input.expectedRevision);
+      // Reserved time is the assignee's own plan: in a shared Project only they set it.
+      if (
+        input.scheduledAt !== undefined &&
+        observed.taskProjectId !== null &&
+        (observed.assigneeUserId ?? observed.userId) !== context.principal.userId &&
+        (observed.userId !== context.principal.userId ||
+          (await projectIsShared(db, observed.taskProjectId)))
+      ) {
+        throw new AppError("forbidden", "Only the person this Task is assigned to can plan it.", {
+          code: "task_plan_not_assignee",
+        });
+      }
       const row = await db.transaction(async (transaction) => {
         const { task: before } = await lockHierarchy(transaction, observed, { deleted: false });
         assertExpectedRevision(before, input.expectedRevision);
+        if (confirmDecision && before.taskLifecycle !== "open")
+          throw new AppError("conflict", "This task is no longer open.");
         const changedAt = now();
         const scheduledAt =
           input.scheduledAt === undefined
@@ -1276,6 +1379,7 @@ export function createTaskService({ db, movePreviewSecret, now }: TaskServiceOpt
             ...context,
           }),
         );
+        await confirmDecision?.(transaction);
         return after;
       });
       return serializeTask(row);

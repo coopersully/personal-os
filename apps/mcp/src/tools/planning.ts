@@ -2,6 +2,7 @@ import type { McpServer } from "@modelcontextprotocol/server";
 import type { PersonalOsApiClient } from "@personal-os/api-client";
 import {
   archiveTaskListInputSchema,
+  assignTaskInputSchema,
   completeTaskProjectInputSchema,
   createTaskInputSchema,
   createTaskListInputSchema,
@@ -20,7 +21,7 @@ import {
 import { z } from "zod";
 import { apiResult, result } from "../tool-result.js";
 
-const id = idSchema.describe("ilo object identifier");
+const id = idSchema.describe("nohmi object identifier");
 const expectedRevision = z
   .number()
   .int()
@@ -157,6 +158,17 @@ export function registerPlanningTools(server: McpServer, api: PersonalOsApiClien
       title: "List task Projects",
     },
     async (input) => apiResult(() => api.listTaskProjects(input)),
+  );
+
+  server.registerTool(
+    "list_shared_projects",
+    {
+      description:
+        "List the Projects the person shares with friends, both ones they own and ones they joined, with each member's name and role and how many open Tasks are assigned to the person. Inviting, joining, leaving and blocking stay human-only in the app; agents can read sharing and assign Tasks.",
+      inputSchema: z.object({}).strict(),
+      title: "List shared Projects",
+    },
+    async () => apiResult(() => api.listSharedProjects()),
   );
 
   server.registerTool(
@@ -306,6 +318,25 @@ export function registerPlanningTools(server: McpServer, api: PersonalOsApiClien
       title: "Complete task",
     },
     async ({ id: taskId, ...input }) => apiResult(() => api.completeTask(taskId, input)),
+  );
+
+  server.registerTool(
+    "assign_task",
+    {
+      description:
+        "Assign one loaded Task in a shared Project to the owner or an active member, or pass assigneeUserId null to unassign. Assigned Tasks reach only the assignee's Today; assigning clears the old assignee's planned time. Read members with list_shared_projects first.",
+      inputSchema: z
+        .object({
+          assigneeUserId: assignTaskInputSchema.shape.assigneeUserId.describe(
+            "User ID of the owner or an active member from list_shared_projects, or null to unassign",
+          ),
+          expectedRevision,
+          id,
+        })
+        .strict(),
+      title: "Assign task",
+    },
+    async ({ id: taskId, ...input }) => apiResult(() => api.assignTask(taskId, input)),
   );
 
   server.registerTool(

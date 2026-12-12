@@ -1,13 +1,22 @@
+import type { Database } from "@personal-os/database";
 import {
   activateMailRuleInputSchema,
+  answerMailLearningInputSchema,
   bulkUpdateMailInputSchema,
   createMailDraftInputSchema,
   createMailRuleInputSchema,
+  keepMailInInboxSchema,
+  mailDraftListQuerySchema,
+  mailGlanceQuerySchema,
   mailListQuerySchema,
   mailSnoozeInputSchema,
+  mailSummaryQuerySchema,
+  mailThreadSummarySchema,
   previewMailRuleInputSchema,
   reconcileMailDraftInputSchema,
+  screenMailSenderInputSchema,
   sendMailDraftInputSchema,
+  undoMailRecapItemInputSchema,
   updateMailDraftInputSchema,
   updateMailRuleInputSchema,
   updateMailThreadInputSchema,
@@ -15,19 +24,23 @@ import {
 } from "@personal-os/domain";
 import type { Context, Hono } from "hono";
 import type { createMailService } from "../mail-service.js";
+import { attachmentReadBudget } from "../read-budget.js";
 import type { AppEnv, Principal } from "../types.js";
+import { requireWorkspaceExecutionRoute } from "../workspace-execution.js";
+import { registerManagedMailRoutes } from "./mail-managed.js";
 import { parseBody, requireFeatureAccess, requireHuman, requireScope } from "./support.js";
 
 type MutationContext = { principal: Principal; requestId: string };
 
 type MailRouteOptions = {
   app: Hono<AppEnv>;
+  db?: Database;
   mail: ReturnType<typeof createMailService>;
   mutationContext: (context: Context<AppEnv>) => MutationContext;
 };
 
 /** Register the Mail-owned HTTP surface. */
-export function registerMailRoutes({ app, mail, mutationContext }: MailRouteOptions) {
+export function registerMailRoutes({ app, db, mail, mutationContext }: MailRouteOptions) {
   app.use("/v1/mailboxes", requireScope("mail:read"));
   const mailReadAccess = requireScope("mail:read");
   const mailFeatureAccess = requireFeatureAccess("mail");
@@ -36,9 +49,10 @@ export function registerMailRoutes({ app, mail, mutationContext }: MailRouteOpti
       ? mailReadAccess(context, next)
       : mailFeatureAccess(context, next),
   );
-  app.use("/v1/mail/rules/:id/activate", requireHuman);
-  app.use("/v1/mail/send", requireHuman);
-  app.use("/v1/mail/drafts/:id/reconcile", requireHuman);
+  registerManagedMailRoutes(app, mail.managed, mail, mutationContext);
+  app.use("/v1/mail/rules/:id/activate", requireWorkspaceExecutionRoute(db, "mail"));
+  app.use("/v1/mail/send", requireWorkspaceExecutionRoute(db, "mail"));
+  app.use("/v1/mail/drafts/:id/reconcile", requireWorkspaceExecutionRoute(db, "mail"));
   app.get("/v1/mailboxes", async (context) =>
     context.json({ mailboxes: await mail.listMailboxes(context.get("principal").userId) }),
   );
@@ -46,7 +60,12 @@ export function registerMailRoutes({ app, mail, mutationContext }: MailRouteOpti
     context.json({ setup: await mail.listSetupContext(context.get("principal").userId) }),
   );
   app.get("/v1/mail/drafts", async (context) =>
-    context.json({ drafts: await mail.listDrafts(context.get("principal").userId) }),
+    context.json({
+      drafts: await mail.listDrafts(
+        context.get("principal").userId,
+        mailDraftListQuerySchema.parse(context.req.query()),
+      ),
+    }),
   );
   app.post("/v1/mail/drafts", async (context) =>
     context.json(
@@ -54,6 +73,7 @@ export function registerMailRoutes({ app, mail, mutationContext }: MailRouteOpti
         draft: await mail.createDraft(
           context.get("principal").userId,
           await parseBody(context, createMailDraftInputSchema),
+          context.get("principal"),
         ),
       },
       201,
@@ -120,6 +140,19 @@ export function registerMailRoutes({ app, mail, mutationContext }: MailRouteOpti
       ),
     }),
   );
+  app.post("/v1/mail/rules/:id/decline", requireHuman, async (context) => {
+    const { expectedVersion } = await parseBody(
+      context,
+      activateMailRuleInputSchema.pick({ expectedVersion: true }),
+    );
+    return context.json({
+      rule: await mail.declineRule(
+        context.req.param("id"),
+        expectedVersion,
+        mutationContext(context),
+      ),
+    });
+  });
   app.post("/v1/mail/rules/:id/activate", async (context) =>
     context.json(
       await mail.activateRule(
@@ -146,6 +179,28 @@ export function registerMailRoutes({ app, mail, mutationContext }: MailRouteOpti
       ),
     }),
   );
+  app.get("/v1/mail/counts", requireScope("mail:read"), async (context) =>
+    context.json({
+      counts: await mail.navigationCounts(
+        context.get("principal").userId,
+        mailListQuerySchema.parse(context.req.query()).accountIds,
+      ),
+    }),
+  );
+  app.get("/v1/mail/thread-summaries", requireScope("mail:read"), async (context) => {
+    context.header("Cache-Control", "no-store");
+    const { beforeId, beforeReceivedAt, ...query } = mailSummaryQuerySchema.parse(
+      context.req.query(),
+    );
+    const threads = await mail.listThreads(context.get("principal").userId, query, {
+      beforeId,
+      beforeReceivedAt,
+    });
+    // Parsing strips body text, recipients and the provider thread identifier from each row.
+    return context.json({
+      threads: threads.map((thread) => mailThreadSummarySchema.parse(thread)),
+    });
+  });
   app.get("/v1/mail/threads", async (context) =>
     context.json({
       threads: await mail.listThreads(
@@ -154,11 +209,34 @@ export function registerMailRoutes({ app, mail, mutationContext }: MailRouteOpti
       ),
     }),
   );
-  app.get("/v1/mail/threads/:id/messages", async (context) =>
-    context.json({
-      messages: await mail.listMessages(context.get("principal").userId, context.req.param("id")),
-    }),
+  app.get(
+    "/v1/mail/messages/:id/attachments/:attachmentId",
+    requireScope("mail:read"),
+    async (context) => {
+      context.header("Cache-Control", "no-store");
+      return attachmentReadBudget(context.get("principal").userId, async () =>
+        context.json({
+          attachment: await mail.downloadAttachment(
+            context.get("principal").userId,
+            context.req.param("id"),
+            context.req.param("attachmentId"),
+            context.req.raw.signal,
+          ),
+        }),
+      );
+    },
   );
+  app.get("/v1/mail/threads/:id/messages", async (context) => {
+    context.header("Cache-Control", "no-store");
+    return context.json({
+      messages: await mail.listMessages(
+        context.get("principal").userId,
+        context.req.param("id"),
+        context.req.query("format") === "rich",
+        context.get("principal").actorType === "agent",
+      ),
+    });
+  });
   app.get("/v1/mail/threads/:id", async (context) =>
     context.json({
       thread: await mail.getThread(context.get("principal").userId, context.req.param("id")),
@@ -181,7 +259,74 @@ export function registerMailRoutes({ app, mail, mutationContext }: MailRouteOpti
       context.get("principal").userId,
       context.req.param("id"),
       new Date(input.until),
+      context.get("principal"),
     );
+    return context.body(null, 204);
+  });
+  app.get("/v1/mail/recap", requireScope("mail:read"), async (context) => {
+    context.header("Cache-Control", "no-store");
+    return context.json({ recap: await mail.recap(context.get("principal").userId) });
+  });
+  app.post("/v1/mail/recap/undo", async (context) =>
+    context.json({
+      result: await mail.undoRecapItem(
+        context.get("principal").userId,
+        await parseBody(context, undoMailRecapItemInputSchema),
+        mutationContext(context),
+      ),
+    }),
+  );
+  app.get("/v1/mail/inbox-summary", requireScope("mail:read"), async (context) => {
+    context.header("Cache-Control", "no-store");
+    return context.json({ summary: await mail.ruleSummary(context.get("principal").userId) });
+  });
+  app.get("/v1/mail/glance", requireScope("mail:read"), async (context) => {
+    context.header("Cache-Control", "no-store");
+    return context.json({
+      glance: await mail.glance(
+        context.get("principal").userId,
+        mailGlanceQuerySchema.parse(context.req.query()),
+      ),
+    });
+  });
+  app.get("/v1/mail/learning", requireScope("mail:read"), async (context) => {
+    context.header("Cache-Control", "no-store");
+    return context.json({ learning: await mail.learning.state(context.get("principal").userId) });
+  });
+  app.post("/v1/mail/learning/answer", requireScope("mail:write"), async (context) =>
+    context.json({
+      learning: await mail.learning.answer(
+        context.get("principal").userId,
+        await parseBody(context, answerMailLearningInputSchema),
+      ),
+    }),
+  );
+  app.get("/v1/mail/senders/screening", requireScope("mail:read"), async (context) => {
+    context.header("Cache-Control", "no-store");
+    return context.json({ screening: await mail.senderScreening(context.get("principal").userId) });
+  });
+  app.get("/v1/mail/senders/screened", requireScope("mail:read"), async (context) =>
+    context.json({ senders: await mail.screenedSenders(context.get("principal").userId) }),
+  );
+  app.put("/v1/mail/senders/screen", async (context) =>
+    context.json({
+      result: await mail.screenSender(
+        context.get("principal").userId,
+        await parseBody(context, screenMailSenderInputSchema),
+      ),
+    }),
+  );
+  app.post("/v1/mail/threads/:id/keep-in-inbox", async (context) =>
+    context.json({
+      result: await mail.keepInInbox(
+        context.get("principal").userId,
+        context.req.param("id"),
+        await parseBody(context, keepMailInInboxSchema),
+      ),
+    }),
+  );
+  app.delete("/v1/mail/threads/:id/snooze", async (context) => {
+    await mail.unsnoozeThread(context.get("principal").userId, context.req.param("id"));
     return context.body(null, 204);
   });
   app.put("/v1/mail/threads/:id/attention", async (context) =>

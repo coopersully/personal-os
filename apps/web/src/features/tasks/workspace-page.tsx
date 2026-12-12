@@ -1,10 +1,12 @@
+import { taskDetailQueryOptions } from "@personal-os/client-features/tasks";
 import type { Reminder, Task, TaskWorkspaceItem } from "@personal-os/domain";
-import { EmptyState } from "@personal-os/ui";
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { Link, Navigate, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
 import { ListChecksIcon } from "@/components/icons";
+import { MaterialEmpty } from "@/components/material-state";
+import { RecoveryRequest } from "@/components/recovery-request";
 import {
   ResponsiveDialog,
   ResponsiveDialogBody,
@@ -13,15 +15,9 @@ import {
   ResponsiveDialogHeader,
   ResponsiveDialogTitle,
 } from "@/components/responsive-dialog";
-import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { ItemGroup } from "@/components/ui/item";
-import {
-  WorkspaceSecondaryAppBar,
-  WorkspaceSecondaryAppBarActions,
-  WorkspaceSecondaryAppBarContent,
-} from "@/components/workspace-secondary-app-bar";
 import { WorkspaceSkeleton } from "@/components/workspace-skeleton";
 import { api } from "../../api";
 import { InlineError } from "../../components/async-state";
@@ -29,8 +25,12 @@ import { MutationFeedback } from "../../components/mutation-feedback.js";
 import { formatMaterialDateTime } from "../../lib/date-format";
 import { invalidateMaterial } from "../../lib/material-queries";
 import { useFeedbackMutation } from "../../lib/use-feedback-mutation.js";
+import { TaskContainersPage } from "./containers-page";
+import { rememberTaskFocusReturn } from "./focus-return";
 import { TasksPage as LegacyTasksPage, listAllTaskLists, listAllTaskProjects } from "./page";
-import { TaskContainerActions } from "./task-navigation";
+import { useTaskPresentationParams } from "./presentation-preferences";
+import { useTaskCompletion } from "./task-completion";
+import { useTaskQueryScope } from "./task-query";
 import {
   availableActions,
   itemKey,
@@ -38,12 +38,7 @@ import {
   type WorkspaceAction,
   workspaceActionLabels,
 } from "./workspace-actions";
-import {
-  WorkspaceDisplay,
-  WorkspaceFilterChips,
-  WorkspaceFilters,
-  WorkspaceSort,
-} from "./workspace-controls";
+import { WorkspaceFilterChips } from "./workspace-controls";
 import {
   canonicalWorkspaceParams,
   workspaceFilterKeys,
@@ -62,6 +57,12 @@ type WorkspacePageProps = {
 export function TasksWorkspacePage(props: WorkspacePageProps) {
   const [params] = useSearchParams();
   const location = useLocation();
+  if (
+    location.pathname === "/tasks" &&
+    (params.get("view") === "lists" || params.get("view") === "projects")
+  )
+    return <TaskContainersPage kind={params.get("view") === "lists" ? "lists" : "projects"} />;
+  if (params.get("archive") === "all") return <TaskContainersPage kind="archive" />;
   if (params.has("archive"))
     return <LegacyTasksPage onEdit={props.onEdit} timeZone={props.timeZone} />;
   const canonical = canonicalWorkspaceParams(params, location.pathname === "/reminders");
@@ -71,7 +72,8 @@ export function TasksWorkspacePage(props: WorkspacePageProps) {
 }
 
 function WorkspaceContent({ onEdit, onEditReminder, timeZone }: WorkspacePageProps) {
-  const [params] = useSearchParams();
+  const params = useTaskPresentationParams();
+  const [routeParams] = useSearchParams();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const lists = useQuery({ queryKey: ["task-lists"], queryFn: listAllTaskLists });
@@ -99,12 +101,13 @@ function WorkspaceContent({ onEdit, onEditReminder, timeZone }: WorkspacePagePro
   if (project) query.listId = project.listId;
   useEffect(() => {
     if (!lists.isSuccess || !projects.isSuccess || global) return;
-    const next = new URLSearchParams(params);
+    const next = new URLSearchParams(routeParams);
     if (project) next.set("list", project.listId);
-    else if (params.has("project")) next.delete("project");
+    else if (routeParams.has("project")) next.delete("project");
     if (!project && (!list || list.kind === "inbox")) next.delete("list");
-    if (next.toString() !== params.toString()) navigate(workspacePath(next), { replace: true });
-  }, [global, list, lists.isSuccess, navigate, params, project, projects.isSuccess]);
+    if (next.toString() !== routeParams.toString())
+      navigate(workspacePath(next), { replace: true });
+  }, [global, list, lists.isSuccess, navigate, routeParams, project, projects.isSuccess]);
   const queryIdentity = JSON.stringify(query);
   // Container metadata enriches rows; it must not block independently readable scopes.
   // Only Inbox needs a list lookup to avoid accidentally requesting the global queue.
@@ -158,7 +161,34 @@ function WorkspaceContent({ onEdit, onEditReminder, timeZone }: WorkspacePagePro
       await invalidateMaterial(queryClient);
     },
   });
+  // One task's completion follows the shared contract from the container it is listed in;
+  // reminders, other actions and multi-select keep the bounded batch.
+  const completion = useTaskCompletion({
+    origin: global
+      ? { view: "tasks" }
+      : query.projectId
+        ? {
+            view: "project",
+            projectId: query.projectId,
+            ...(query.listId ? { listId: query.listId } : {}),
+          }
+        : query.listId
+          ? { view: "list", listId: query.listId }
+          : { view: "tasks" },
+  });
   const act = (selected: TaskWorkspaceItem[], action: WorkspaceAction) => {
+    const [single] = selected;
+    if (action === "complete" && selected.length === 1 && single?.kind === "task") {
+      setResult(null);
+      void completion.complete(single.record).then((outcome) => {
+        if (outcome?.kind === "completed")
+          setSelection((old) => ({
+            ...old,
+            keys: old.keys.filter((key) => key !== itemKey(single)),
+          }));
+      });
+      return;
+    }
     if (action === "trash") {
       setConfirmation(selected);
       return;
@@ -181,10 +211,16 @@ function WorkspaceContent({ onEdit, onEditReminder, timeZone }: WorkspacePagePro
   const requestedItem = items.find(
     (item) => item.record.id === (item.kind === "task" ? requestedTaskId : requestedReminderId),
   );
+  const taskScope = useTaskQueryScope();
+  const requestedTaskOptions = taskDetailQueryOptions({
+    client: api,
+    currentScope: taskScope.currentScope,
+    scope: taskScope.scope,
+    taskId: requestedTaskId,
+  });
   const requestedTask = useQuery({
-    queryKey: ["tasks", "inspect", requestedTaskId],
-    queryFn: () => api.getTask(requestedTaskId as string),
-    enabled: Boolean(requestedTaskId && itemsQuery.isSuccess && !requestedItem),
+    ...requestedTaskOptions,
+    enabled: requestedTaskOptions.enabled && itemsQuery.isSuccess && !requestedItem,
   });
   const requestedReminder = useQuery({
     queryKey: ["reminders", "inspect", requestedReminderId],
@@ -246,6 +282,7 @@ function WorkspaceContent({ onEdit, onEditReminder, timeZone }: WorkspacePagePro
   ]);
   const open = (item: TaskWorkspaceItem) => {
     opened.current = itemKey(item);
+    rememberTaskFocusReturn(itemKey(item));
     if (item.deletedAt || item.readOnly) {
       setPreview(item);
       return;
@@ -258,14 +295,6 @@ function WorkspaceContent({ onEdit, onEditReminder, timeZone }: WorkspacePagePro
     next.set(item.kind, item.record.id);
     navigate(workspacePath(next));
   };
-  const activeLists = lists.data?.items.filter((entry) => entry.availability === "active") ?? [];
-  const activeProjects =
-    projects.data?.items.filter(
-      (entry) =>
-        entry.availability === "active" &&
-        entry.lifecycle === "open" &&
-        activeLists.some((candidate) => candidate.id === entry.listId),
-    ) ?? [];
   const scopeName = global
     ? ({ all: "All", today: "Today", upcoming: "Upcoming", history: "History", trash: "Trash" }[
         params.get("view") as "all"
@@ -292,41 +321,14 @@ function WorkspaceContent({ onEdit, onEditReminder, timeZone }: WorkspacePagePro
   return (
     <>
       <MutationFeedback feedback={batch.feedback} />
-      <WorkspaceSecondaryAppBar aria-label="Tasks page controls">
-        <WorkspaceSecondaryAppBarContent className="flex-wrap gap-2">
-          <h1 className="font-heading text-sm font-medium">{scopeName}</h1>
-          {total !== undefined ? (
-            <span className="text-xs text-muted-foreground">
-              {total} {total === 1 ? "item" : "items"}
-            </span>
-          ) : null}
-          <WorkspaceFilterChips
-            params={params}
-            timeZone={timeZone}
-            lists={lists.data?.items ?? []}
-            projects={projects.data?.items ?? []}
-          />
-        </WorkspaceSecondaryAppBarContent>
-        <WorkspaceSecondaryAppBarActions>
-          <WorkspaceFilters
-            params={params}
-            timeZone={timeZone}
-            lists={activeLists}
-            projects={activeProjects}
-          />
-          <WorkspaceSort params={params} />
-          <WorkspaceDisplay params={params} />
-          {!global && list ? (
-            <TaskContainerActions
-              list={list}
-              {...(project ? { project } : {})}
-              lists={activeLists}
-              projects={projects.data?.items ?? []}
-            />
-          ) : null}
-        </WorkspaceSecondaryAppBarActions>
-      </WorkspaceSecondaryAppBar>
       <div className="narrow-page flex min-w-0 flex-col gap-3">
+        <WorkspaceFilterChips
+          params={params}
+          routeParams={routeParams}
+          timeZone={timeZone}
+          lists={lists.data?.items ?? []}
+          projects={projects.data?.items ?? []}
+        />
         {!global && project && (project.why || project.targetDate) ? (
           <div className="flex flex-col gap-1 text-xs text-muted-foreground">
             {project.why ? <p className="line-clamp-2">{project.why}</p> : null}
@@ -395,31 +397,25 @@ function WorkspaceContent({ onEdit, onEditReminder, timeZone }: WorkspacePagePro
             </Button>
           </div>
         ) : null}
-        {result?.failed.length ? (
-          <Alert variant="destructive">
-            <AlertTitle>
-              {result.succeeded.length} updated, {result.failed.length} not changed.
-            </AlertTitle>
-            <AlertDescription>
-              <ul>
-                {result.failed.map((failure) => (
-                  <li key={failure.key}>
-                    {failure.title}: {failure.message}
-                  </li>
-                ))}
-              </ul>
-              <p>Refresh and reselect changed items before retrying.</p>
-              <Button size="sm" variant="ghost" onClick={() => setResult(null)}>
-                Dismiss
-              </Button>
-            </AlertDescription>
-          </Alert>
-        ) : null}
+        <RecoveryRequest
+          open={Boolean(result?.failed.length)}
+          title={`${result?.succeeded.length ?? 0} updated, ${result?.failed.length ?? 0} not changed`}
+          description="Review the affected items before retrying. Successful changes will not be repeated."
+          actions={<Button onClick={() => setResult(null)}>Return to tasks</Button>}
+        >
+          <ul className="grid max-h-64 gap-2 overflow-y-auto text-sm">
+            {result?.failed.map((failure) => (
+              <li key={failure.key}>
+                {failure.title}: {failure.message}
+              </li>
+            ))}
+          </ul>
+        </RecoveryRequest>
         {items.length ? (
           <>
             <div className="flex min-h-8 flex-wrap items-center justify-between gap-2">
-              {selecting ? (
-                <div className="flex items-center gap-2">
+              <div className="flex min-w-0 items-center gap-2">
+                {selecting ? (
                   <Checkbox
                     id="workspace-select-visible"
                     aria-label="Select visible items"
@@ -439,20 +435,15 @@ function WorkspaceContent({ onEdit, onEditReminder, timeZone }: WorkspacePagePro
                       })
                     }
                   />
-                  <label
-                    className="text-xs text-muted-foreground"
-                    htmlFor="workspace-select-visible"
-                  >
-                    {selectedKeys.length
-                      ? `${selectedKeys.length} selected`
-                      : `Select visible${items.length > 100 ? " (first 100)" : ""}`}
-                  </label>
-                </div>
-              ) : (
-                <span className="text-xs text-muted-foreground">
-                  {items.length < (total ?? 0) ? `${items.length} of ${total} shown` : ""}
+                ) : null}
+                <span className="text-xs text-muted-foreground" aria-live="polite">
+                  {total !== undefined
+                    ? `${total.toLocaleString()} ${total === 1 ? "item" : "items"}`
+                    : `${items.length.toLocaleString()} shown`}
+                  {selectedKeys.length ? ` • ${selectedKeys.length.toLocaleString()} selected` : ""}
+                  {items.length < (total ?? 0) ? ` • ${items.length.toLocaleString()} shown` : ""}
                 </span>
-              )}
+              </div>
               <Button
                 size="sm"
                 variant="ghost"
@@ -530,7 +521,7 @@ function WorkspaceContent({ onEdit, onEditReminder, timeZone }: WorkspacePagePro
                     details={details}
                     selectionMode={selecting}
                     selected={selectedKeys.includes(itemKey(item))}
-                    disabled={batch.isPending}
+                    disabled={batch.isPending || completion.pending}
                     onOpen={() => open(item)}
                     onSelect={() => select(item)}
                     onAction={(action) => act([item], action)}
@@ -554,7 +545,7 @@ function WorkspaceContent({ onEdit, onEditReminder, timeZone }: WorkspacePagePro
             ) : null}
           </>
         ) : itemsQuery.isSuccess ? (
-          <EmptyState
+          <MaterialEmpty
             icon={<ListChecksIcon />}
             title={filtered ? "No matching items" : "Nothing here yet"}
           >
@@ -563,11 +554,11 @@ function WorkspaceContent({ onEdit, onEditReminder, timeZone }: WorkspacePagePro
               : scopeName === "Today"
                 ? "Nothing is due or reserved for today."
                 : scopeName === "History"
-                  ? "Completed items and archived context will appear here."
+                  ? "Completed and cancelled items will appear here."
                   : scopeName === "Trash"
                     ? "Removed items stay here until you restore them."
                     : "Capture something worth keeping."}
-          </EmptyState>
+          </MaterialEmpty>
         ) : null}
       </div>
       <ResponsiveDialog

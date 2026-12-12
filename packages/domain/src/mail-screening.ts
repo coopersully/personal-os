@@ -1,0 +1,57 @@
+/**
+ * The new-sender card: the first mail from an address the person has never corresponded with
+ * asks one yes/no question. Screening is a plain rule, so it works with no agent connected.
+ */
+
+import { z } from "zod";
+import { idSchema, isoDateTimeSchema } from "./common.js";
+
+/** A sender whose first message is older than this is part of the person's history, not new. */
+export const MAIL_SCREENING_WINDOW_DAYS = 14;
+
+export const mailSenderDecisionSchema = z.enum(["allowed", "blocked"]);
+export type MailSenderDecision = z.infer<typeof mailSenderDecisionSchema>;
+
+/**
+ * What counts as a screenable sender address: one `@` with something on each side and no spaces.
+ * The new-sender card query applies the same test, so every card it shows can be answered.
+ */
+export const MAIL_SENDER_ADDRESS_PATTERN = "^[^@\\s]+@[^@\\s]+$";
+
+const senderAddressSchema = z
+  .string()
+  .trim()
+  .toLowerCase()
+  .max(320)
+  .regex(new RegExp(MAIL_SENDER_ADDRESS_PATTERN));
+
+/** One new sender waiting for an answer, shown with their latest conversation. */
+export const mailSenderScreenCandidateSchema = z.object({
+  address: z.string(),
+  name: z.string().nullable(),
+  threadId: idSchema,
+  subject: z.string(),
+  snippet: z.string(),
+  receivedAt: isoDateTimeSchema,
+});
+export type MailSenderScreenCandidate = z.infer<typeof mailSenderScreenCandidateSchema>;
+
+export const mailSenderScreeningSchema = z.object({
+  /** The newest unanswered sender, or null when nobody is waiting. */
+  next: mailSenderScreenCandidateSchema.nullable(),
+  pending: z.int().nonnegative(),
+});
+export type MailSenderScreening = z.infer<typeof mailSenderScreeningSchema>;
+
+/** Answers the card. A null decision clears the answer, which is how Undo and settings reverse it. */
+export const screenMailSenderInputSchema = z
+  .object({ address: senderAddressSchema, decision: mailSenderDecisionSchema.nullable() })
+  .strict();
+export type ScreenMailSenderInput = z.infer<typeof screenMailSenderInputSchema>;
+
+export const mailScreenedSenderSchema = z.object({
+  address: z.string(),
+  decision: mailSenderDecisionSchema,
+  decidedAt: isoDateTimeSchema,
+});
+export type MailScreenedSender = z.infer<typeof mailScreenedSenderSchema>;

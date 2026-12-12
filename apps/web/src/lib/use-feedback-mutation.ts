@@ -1,13 +1,24 @@
 import {
   type MutateOptions,
   type MutationFunctionContext,
+  type MutationKey,
   type QueryClient,
   type UseMutationOptions,
   useMutation,
 } from "@tanstack/react-query";
-import { useId, useMemo, useRef } from "react";
+import { createContext, useContext, useId, useMemo, useRef } from "react";
 import { toast } from "sonner";
-import { classifyMutationError, type FeedbackOptions } from "./feedback.js";
+import {
+  classifyMutationError,
+  type FeedbackOptions,
+  type MutationFeedbackState,
+} from "./feedback.js";
+
+/** Optional shared key for one operation rendered on multiple surfaces. */
+export const FeedbackMutationScope = createContext<{
+  mutationKey: MutationKey;
+  isPending: () => boolean;
+} | null>(null);
 
 type Attempt<T> = { toastId: string; callerContext: T | undefined; preparationFailed: boolean };
 
@@ -19,10 +30,16 @@ export function useFeedbackMutation<
 >(
   {
     feedback: options,
+    onFeedback,
     ...mutationOptions
-  }: UseMutationOptions<TData, TError, TVariables, TOnMutateResult> & { feedback: FeedbackOptions },
+  }: UseMutationOptions<TData, TError, TVariables, TOnMutateResult> & {
+    feedback: FeedbackOptions;
+    onFeedback?: (feedback: MutationFeedbackState, variables: TVariables) => void;
+  },
   queryClient?: QueryClient,
 ) {
+  const parentScope = useContext(FeedbackMutationScope);
+  const scope = mutationOptions.mutationKey ? null : parentScope;
   const operationId = useId();
   const sequence = useRef(0);
   const latest = useRef<Attempt<TOnMutateResult> | null>(null);
@@ -31,6 +48,7 @@ export function useFeedbackMutation<
   const preparing = useRef(new WeakMap<MutationFunctionContext, Attempt<TOnMutateResult>>());
   const mutation = useMutation<TData, TError, TVariables, Attempt<TOnMutateResult>>(
     {
+      ...(scope ? { mutationKey: scope.mutationKey } : {}),
       ...mutationOptions,
       // Uncertain writes must never be retried automatically.
       ...(options.safeToRetry ? {} : { retry: false }),
@@ -42,6 +60,7 @@ export function useFeedbackMutation<
           preparationFailed: false,
         };
         latest.current = attempt;
+        if (options.pending) toast.loading(options.pending, { id: attempt.toastId });
         preparing.current.set(context, attempt);
         try {
           attempt.callerContext = await mutationOptions.onMutate?.(variables, context);
@@ -58,11 +77,18 @@ export function useFeedbackMutation<
           ...options,
           ...(attempt?.preparationFailed ? { safeToRetry: true } : {}),
         });
-        if (attempt === latest.current && !failure.persistent)
-          toast.error(failure.message, {
-            id: attempt?.toastId,
-            duration: Number.POSITIVE_INFINITY,
-          });
+        // Publish first: a domain callback may synchronously present recovery and dismiss this
+        // exact toast. Publishing afterwards could resurrect an already-owned error message.
+        if (attempt === latest.current) {
+          if (options.ownsError?.(error)) toast.dismiss(attempt?.toastId);
+          else
+            toast.error(failure.message, {
+              id: attempt?.toastId,
+              duration: Number.POSITIVE_INFINITY,
+              ...(options.errorPosition ? { position: options.errorPosition } : {}),
+            });
+        }
+        onFeedback?.({ ...failure, toastId: attempt?.toastId }, variables);
         return mutationOptions.onError?.(error, variables, attempt?.callerContext, context);
       },
       onSuccess: async (data, variables, attempt, context) => {
@@ -75,7 +101,11 @@ export function useFeedbackMutation<
             context,
           );
           if (attempt !== latest.current) return;
-          if (options.success) toast.success(options.success, { id: attempt?.toastId });
+          if (options.success)
+            toast.success(options.success, {
+              id: attempt?.toastId,
+              ...(options.successDescription ? { description: options.successDescription } : {}),
+            });
           else toast.dismiss(attempt?.toastId);
         } catch {
           if (attempt !== latest.current) return;
@@ -106,11 +136,14 @@ export function useFeedbackMutation<
   const feedback = useMemo(
     () =>
       mutation.isError
-        ? classifyMutationError(mutation.error, {
-            action: options.action,
-            form: Boolean(options.form),
-            safeToRetry: preparationFailed || Boolean(options.safeToRetry),
-          })
+        ? {
+            ...classifyMutationError(mutation.error, {
+              action: options.action,
+              form: Boolean(options.form),
+              safeToRetry: preparationFailed || Boolean(options.safeToRetry),
+            }),
+            toastId: latest.current?.toastId,
+          }
         : null,
     [
       mutation.isError,
@@ -140,11 +173,17 @@ export function useFeedbackMutation<
     mutate: (
       variables: TVariables,
       caller?: MutateOptions<TData, TError, TVariables, TOnMutateResult>,
-    ) => mutation.mutate(variables, callbacks(caller)),
+    ) => {
+      // Query cache updates synchronously, including the gap before sibling controls re-render.
+      if (!scope?.isPending()) mutation.mutate(variables, callbacks(caller));
+    },
     mutateAsync: (
       variables: TVariables,
       caller?: MutateOptions<TData, TError, TVariables, TOnMutateResult>,
-    ) => mutation.mutateAsync(variables, callbacks(caller)),
+    ) =>
+      scope?.isPending()
+        ? Promise.reject(new Error("This action is already in progress."))
+        : mutation.mutateAsync(variables, callbacks(caller)),
     feedback,
   };
 }

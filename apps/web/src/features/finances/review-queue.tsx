@@ -1,8 +1,9 @@
 import type { FinanceActionReview, FinanceQuestion } from "@personal-os/domain";
-import { EmptyState, Spinner } from "@personal-os/ui";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
+import { ContentSkeleton } from "@/components/content-skeleton";
 import { CircleCheckIcon } from "@/components/icons";
+import { MaterialEmpty } from "@/components/material-state";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -94,7 +95,7 @@ export function FinanceAgentReviewQueue({
       <MutationFeedback feedback={answer.feedback} />
       <MutationFeedback feedback={approve.feedback} />
       <MutationFeedback feedback={dismiss.feedback} />
-      {loading ? <Spinner label="Loading Finance review work" /> : null}
+      {loading ? <ContentSkeleton label="Loading Finance review work" rows={3} /> : null}
       {pendingQuestions.map((question) => (
         <QuestionCard
           answer={answers[question.id] ?? ""}
@@ -118,14 +119,14 @@ export function FinanceAgentReviewQueue({
       !questions.isError &&
       !reviews.isError &&
       pendingQuestions.length + pendingReviews.length === 0 ? (
-        <EmptyState
+        <MaterialEmpty
           icon={<CircleCheckIcon />}
           title={targeted ? "Requested review unavailable" : "Nothing needs review"}
         >
           {targeted
             ? "This item may have been resolved or may not belong to this account."
             : "Confident work is handled according to your Finance setting. Ambiguous activity will appear here."}
-        </EmptyState>
+        </MaterialEmpty>
       ) : null}
     </section>
   );

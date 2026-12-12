@@ -1,4 +1,5 @@
 import {
+  isoDateTimeSchema,
   ritualActionInputSchema,
   ritualDefinitionInputSchema,
   ritualResponseInputSchema,
@@ -43,15 +44,20 @@ export function registerRitualRoutes({
               .refine((value) => {
                 const [time, id, extra] = value.split("|");
                 return (
-                  z.iso.datetime({ offset: true }).safeParse(time).success &&
+                  isoDateTimeSchema.safeParse(time).success &&
                   (!id || z.uuid().safeParse(id).success) &&
                   extra === undefined
                 );
               }, "Invalid history cursor")
               .optional(),
-            kind: z.enum(["morning", "night"]).optional(),
+            ritualId: z.uuid().optional(),
             dateFrom: z.iso.date().optional(),
             dateTo: z.iso.date().optional(),
+            status: z
+              .enum(["pending", "completed", "skipped", "missed", "cancelled_configuration"])
+              .optional(),
+            search: z.string().trim().max(200).optional(),
+            sort: z.enum(["newest", "oldest"]).optional(),
           })
           .parse(c.req.query()),
       ),
@@ -60,10 +66,11 @@ export function registerRitualRoutes({
   app.get("/v1/rituals/export", requireHuman, async (c) =>
     c.json(await rituals.export(mutationContext(c))),
   );
-  app.put("/v1/rituals/:kind", async (c) =>
+  // Client-chosen IDs make creating a ritual as idempotent as updating one.
+  app.put("/v1/rituals/:id", async (c) =>
     c.json(
       await rituals.saveDefinition(
-        c.req.param("kind"),
+        z.uuid().parse(c.req.param("id")),
         await parseBody(c, ritualDefinitionInputSchema),
         mutationContext(c),
       ),
@@ -88,8 +95,8 @@ export function registerRitualRoutes({
       ),
     ),
   );
-  app.delete("/v1/rituals/:kind/data", async (c) => {
-    await rituals.deleteData(c.req.param("kind"), mutationContext(c));
+  app.delete("/v1/rituals/:id/data", async (c) => {
+    await rituals.deleteData(z.uuid().parse(c.req.param("id")), mutationContext(c));
     return c.body(null, 204);
   });
 }

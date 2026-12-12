@@ -2,19 +2,25 @@ import {
   currentRitualWindow,
   type RitualOccurrence,
   type RitualStep,
-  requiresSnoozeConfirmation,
   ritualAnswerIsValid,
   ritualDefinitionInputSchema,
   ritualIsAnswered,
   ritualStepSchema,
+  ritualStreakCount,
   upcomingRitualWindows,
 } from "./ritual.js";
 
 const definition = (kind: "morning" | "night", time = kind === "morning" ? "06:00" : "21:00") => ({
   id: kind,
-  kind,
+  owner: "today" as const,
+  template: kind === "morning" ? ("morning" as const) : ("evening" as const),
   title: kind,
   enabled: true,
+  trigger: "schedule" as const,
+  eventKind: null,
+  windowEnds: "next_ritual" as const,
+  notify: true,
+  liveActivity: true,
   time,
   timeZone: "America/New_York",
   revision: 1,
@@ -55,7 +61,6 @@ describe("ritual schedule", () => {
       currentRitualWindow([definition("morning", "01:30")], "2026-11-01T07:00:00Z")?.dueAt,
     ).toBe("2026-11-01T05:30:00.000Z"));
   it("validates settings and thresholds", () => {
-    expect([0, 1, 2, 3].map(requiresSnoozeConfirmation)).toEqual([false, false, true, true]);
     expect(
       ritualDefinitionInputSchema.safeParse({
         ...definition("morning"),
@@ -166,4 +171,281 @@ it("a revised schedule cutoff excludes retroactive boundaries", () => {
   expect(upcoming.find((window) => window.ritualId === "night")?.dueAt).toBe(
     "2026-09-30T15:00:00.000Z",
   );
+});
+
+it("optional steps do not block completion, while legacy steps remain required", () => {
+  const occurrence = {
+    definition: {
+      ...definition("morning"),
+      steps: [{ id: "journal", label: "Journal", kind: "short_text", optional: true }],
+    },
+    responses: [],
+  } as unknown as RitualOccurrence;
+  expect(ritualIsAnswered(occurrence)).toBe(true);
+  occurrence.definition.steps.push({ id: "teeth", label: "Teeth", kind: "checkbox" });
+  expect(ritualIsAnswered(occurrence)).toBe(false);
+});
+
+it("rejects empty, duplicate, and invalid custom weekdays", () => {
+  for (const days of [[], [1, 1], [-1], [7], [1.5]]) {
+    expect(
+      ritualStepSchema.safeParse({ id: "one", label: "One", kind: "checkbox", days }).success,
+    ).toBe(false);
+  }
+});
+
+it("resolves selected days by the ritual's local date and preserves definitions", async () => {
+  const { ritualDefinitionForDate } = await import("./ritual.js");
+  const original = {
+    ...definition("morning"),
+    steps: [
+      { id: "daily", label: "Daily", kind: "checkbox" as const },
+      { id: "weekdays", label: "Weekdays", kind: "checkbox" as const, days: [1, 2, 3, 4, 5] },
+      { id: "weekends", label: "Weekends", kind: "checkbox" as const, days: [0, 6] },
+      { id: "tuesday", label: "Tuesday", kind: "checkbox" as const, days: [2] },
+    ],
+  };
+  expect(ritualDefinitionForDate(original, "2026-10-17").steps.map((s) => s.id)).toEqual([
+    "daily",
+    "weekends",
+  ]);
+  expect(ritualDefinitionForDate(original, "2026-10-20").steps.map((s) => s.id)).toEqual([
+    "daily",
+    "weekdays",
+    "tuesday",
+  ]);
+  expect(original.steps).toHaveLength(4);
+});
+
+it("resolves reminder times across midnight and daylight saving changes", async () => {
+  const { nextRitualReminderAt, defaultRitualReminderTime } = await import("./ritual.js");
+  expect(defaultRitualReminderTime(definition("morning"))).toBe("12:00");
+  expect(defaultRitualReminderTime(definition("night"))).toBe("22:00");
+  expect(defaultRitualReminderTime({ ...definition("night"), reminderTime: "23:00" })).toBe(
+    "23:00",
+  );
+  expect(nextRitualReminderAt(definition("night"), "22:00", "2026-10-18T03:00:00Z")).toBe(
+    "2026-10-19T02:00:00.000Z",
+  );
+  expect(nextRitualReminderAt(definition("morning"), "02:30", "2026-03-08T05:00:00Z")).toBe(
+    "2026-03-08T07:00:00.000Z",
+  );
+  expect(nextRitualReminderAt(definition("morning"), "01:30", "2026-11-01T04:00:00Z")).toBe(
+    "2026-11-01T05:30:00.000Z",
+  );
+  expect(nextRitualReminderAt(definition("night"), "25:00", "2026-10-18T03:00:00Z")).toBeNull();
+});
+
+describe("ritual streaks", () => {
+  const history = (dates: string[], status: RitualOccurrence["status"] = "completed") =>
+    dates.map((scheduledLocalDate) => ({ scheduledLocalDate, status, hasSteps: true }));
+  it("counts beyond a week and leaves today's pending ritual open", () => {
+    const entries = history(
+      Array.from({ length: 12 }, (_, i) => `2026-10-${String(i + 1).padStart(2, "0")}`),
+    );
+    expect(
+      ritualStreakCount(
+        definition("morning"),
+        { scheduledLocalDate: "2026-10-13", status: "pending" },
+        entries,
+      ),
+    ).toBe(12);
+  });
+  it.each(["skipped", "missed", "cancelled_configuration"] as const)("breaks on %s", (status) => {
+    expect(
+      ritualStreakCount(
+        definition("morning"),
+        { scheduledLocalDate: "2026-10-03", status: "pending" },
+        [...history(["2026-10-01"]), ...history(["2026-10-02"], status)],
+      ),
+    ).toBe(0);
+  });
+  it("breaks at an unrecorded scheduled day", () => {
+    expect(
+      ritualStreakCount(
+        definition("morning"),
+        { scheduledLocalDate: "2026-10-03", status: "pending" },
+        history(["2026-10-01"]),
+      ),
+    ).toBe(0);
+  });
+  it("ignores unscheduled weekend days and empty snapshots", () => {
+    const def = definition("morning");
+    const weekdays = {
+      ...def,
+      steps: def.steps.map((step) => ({ ...step, days: [1, 2, 3, 4, 5] })),
+    };
+    expect(
+      ritualStreakCount(weekdays, { scheduledLocalDate: "2026-10-05", status: "completed" }, [
+        ...history(["2026-10-02", "2026-10-05"]),
+        { scheduledLocalDate: "2026-10-03", status: "completed", hasSteps: false },
+      ]),
+    ).toBe(2);
+    expect(
+      ritualStreakCount(def, { scheduledLocalDate: "2026-10-05", status: "pending" }, []),
+    ).toBe(0);
+  });
+});
+
+describe("ritual presentation", () => {
+  it("only presents pending, due, unexpired occurrences", async () => {
+    const { ritualShouldPresent } = await import("./ritual.js");
+    const current = {
+      status: "pending" as const,
+      dueAt: "2026-10-20T06:00:00Z",
+      expiresAt: "2026-10-20T21:00:00Z",
+    };
+    expect(ritualShouldPresent(null, "2026-10-20T07:00:00Z")).toBe(false);
+    expect(ritualShouldPresent(current, "2026-10-20T05:59:59Z")).toBe(false);
+    expect(ritualShouldPresent(current, current.dueAt)).toBe(true);
+    expect(ritualShouldPresent(current, current.expiresAt)).toBe(false);
+    expect(ritualShouldPresent({ ...current, status: "completed" }, "2026-10-20T07:00:00Z")).toBe(
+      false,
+    );
+  });
+});
+
+describe("ritual edges", () => {
+  it("orders two rituals due at once by id and refuses an unknown time zone", () => {
+    const night = { ...definition("night", "06:00"), id: "a-night" };
+    const windows = upcomingRitualWindows([definition("morning"), night], "2026-09-29T12:00:00Z");
+    expect(windows.slice(0, 2).map((window) => window.ritualId)).toEqual(["a-night", "morning"]);
+    expect(
+      ritualDefinitionInputSchema.safeParse({ ...definition("morning"), timeZone: "Mars/Olympus" })
+        .success,
+    ).toBe(false);
+  });
+});
+
+describe("generalized rituals", () => {
+  const input = {
+    requestId: crypto.randomUUID(),
+    deviceId: "test",
+    expectedRevision: 0,
+    owner: "finances" as const,
+    template: null,
+    title: "Payday",
+    enabled: true,
+    time: "09:00",
+    timeZone: "America/New_York",
+    steps: [{ id: "one", label: "One", kind: "checkbox" as const }],
+  };
+  it("defaults trigger, window, notification and Live Activity", async () => {
+    const { normalizeRitualDefinitionInput } = await import("./ritual.js");
+    const custom = normalizeRitualDefinitionInput(ritualDefinitionInputSchema.parse(input));
+    expect(custom).toMatchObject({
+      trigger: "schedule",
+      eventKind: null,
+      windowEnds: "next_ritual",
+      notify: true,
+      liveActivity: false,
+    });
+    const payday = normalizeRitualDefinitionInput(
+      ritualDefinitionInputSchema.parse({ ...input, template: "payday" }),
+    );
+    expect(payday.liveActivity).toBe(true);
+    expect(
+      normalizeRitualDefinitionInput(
+        ritualDefinitionInputSchema.parse({ ...input, template: "payday", liveActivity: false }),
+      ).liveActivity,
+    ).toBe(false);
+  });
+  it("needs an event only for event rituals and refuses unknown owners", () => {
+    expect(ritualDefinitionInputSchema.safeParse({ ...input, trigger: "event" }).success).toBe(
+      false,
+    );
+    expect(
+      ritualDefinitionInputSchema.safeParse({
+        ...input,
+        trigger: "event",
+        eventKind: "paycheck_received",
+      }).success,
+    ).toBe(true);
+    expect(
+      ritualDefinitionInputSchema.safeParse({ ...input, eventKind: "paycheck_received" }).success,
+    ).toBe(false);
+    expect(ritualDefinitionInputSchema.safeParse({ ...input, owner: "health" }).success).toBe(
+      false,
+    );
+    expect(ritualDefinitionInputSchema.safeParse({ ...input, kind: "morning" }).success).toBe(true);
+  });
+  it("allows up to 20 steps", () => {
+    const steps = (count: number) =>
+      Array.from({ length: count }, (_, index) => ({
+        id: `s${index}`,
+        label: `Step ${index}`,
+        kind: "checkbox" as const,
+      }));
+    expect(ritualDefinitionInputSchema.safeParse({ ...input, steps: steps(20) }).success).toBe(
+      true,
+    );
+    expect(ritualDefinitionInputSchema.safeParse({ ...input, steps: steps(21) }).success).toBe(
+      false,
+    );
+  });
+  it("leaves event rituals off the schedule", () => {
+    expect(
+      upcomingRitualWindows(
+        [{ ...definition("morning"), trigger: "event", eventKind: "paycheck_received" }],
+        "2026-09-29T12:00:00Z",
+      ),
+    ).toEqual([]);
+  });
+  it("ends a window at the end of its day or a set time", () => {
+    const endOfDay = { ...definition("morning"), windowEnds: "end_of_day" as const };
+    expect(currentRitualWindow([endOfDay], "2026-09-29T12:00:00Z")?.expiresAt).toBe(
+      "2026-09-30T04:00:00.000Z",
+    );
+    const noon = { ...definition("morning"), windowEnds: "12:00" };
+    expect(currentRitualWindow([noon], "2026-09-29T12:00:00Z")?.expiresAt).toBe(
+      "2026-09-29T16:00:00.000Z",
+    );
+    expect(currentRitualWindow([noon], "2026-09-29T17:00:00Z")).toBeNull();
+    const late = { ...definition("night"), windowEnds: "01:00" };
+    expect(currentRitualWindow([late], "2026-09-30T02:00:00Z")?.expiresAt).toBe(
+      "2026-09-30T05:00:00.000Z",
+    );
+  });
+  it("reads morning or evening light from the template or the time", async () => {
+    const { ritualPhase } = await import("./ritual.js");
+    expect(ritualPhase({ template: "evening", time: "06:00" })).toBe("evening");
+    expect(ritualPhase({ template: null, time: "06:00" })).toBe("morning");
+    expect(ritualPhase({ template: "sunday_plan", time: "18:00" })).toBe("evening");
+    expect(ritualPhase({ template: null, time: "02:00" })).toBe("evening");
+  });
+  it("finishes by itself only when every step has an answer", async () => {
+    const { ritualIsFullyAnswered } = await import("./ritual.js");
+    const occurrence = {
+      definition: {
+        ...definition("morning"),
+        steps: [
+          { id: "teeth", label: "Teeth", kind: "checkbox" as const },
+          { id: "journal", label: "Journal", kind: "short_text" as const, optional: true },
+        ],
+      },
+      responses: [
+        {
+          id: "r1",
+          requestId: "q1",
+          stepId: "teeth",
+          value: true,
+          submitted: true,
+          observedAt: "2026-09-29T12:00:00Z",
+          recordedAt: "2026-09-29T12:00:00Z",
+        },
+      ],
+    } as unknown as RitualOccurrence;
+    expect(ritualIsAnswered(occurrence)).toBe(true);
+    expect(ritualIsFullyAnswered(occurrence)).toBe(false);
+    occurrence.responses.push({
+      id: "r2",
+      requestId: "q2",
+      stepId: "journal",
+      value: "Good",
+      submitted: true,
+      observedAt: "2026-09-29T12:00:00Z",
+      recordedAt: "2026-09-29T12:00:00Z",
+    });
+    expect(ritualIsFullyAnswered(occurrence)).toBe(true);
+  });
 });

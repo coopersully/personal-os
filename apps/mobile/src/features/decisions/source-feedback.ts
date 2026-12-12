@@ -1,0 +1,41 @@
+import { ApiClientError } from "@personal-os/api-client";
+import { nameList } from "../search/failure";
+
+export type DecisionSource = {
+  workspace: "calendar" | "tasks" | "finances";
+  isError: boolean;
+  error: unknown;
+  errorUpdatedAt: number;
+};
+
+/** The account may not read this workspace's decisions; asking again cannot change that. */
+export const deniedSource = (error: unknown) =>
+  error instanceof ApiClientError && error.status === 403;
+
+/**
+ * The one Sonner error for the decision sources of a queue. In the cross-workspace queue one
+ * workspace's failure never hides another's decisions: failed sources are named with a retry,
+ * and a source the account may not read is named apart and never retried.
+ */
+export function decisionSourceFailure(sources: readonly DecisionSource[]) {
+  const failed = sources.filter((source) => source.isError);
+  const retryable = failed.filter((source) => !deniedSource(source.error));
+  const denied = failed.filter((source) => deniedSource(source.error));
+  const parts: string[] = [];
+  if (retryable.length)
+    parts.push(`Couldn’t load ${nameList(retryable.map((source) => source.workspace))} decisions.`);
+  if (denied.length)
+    parts.push(
+      `This account doesn’t have access to ${nameList(denied.map((source) => source.workspace))} decisions.`,
+    );
+  return {
+    message: parts.join(" "),
+    /** Changes when a source fails again, so a repeated failure is reported again. */
+    signature: failed.map((source) => `${source.workspace}:${source.errorUpdatedAt}`).join(" "),
+    retryable: retryable.map((source) => source.workspace),
+  };
+}
+
+/** A source counts as settled for the empty state once it answered or was denied. */
+export const sourceSettled = (source: { isSuccess: boolean; error: unknown }) =>
+  source.isSuccess || deniedSource(source.error);

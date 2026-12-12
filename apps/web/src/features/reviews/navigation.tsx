@@ -1,9 +1,9 @@
 import type { AgentAccessDomain } from "@personal-os/domain";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useSearchParams } from "react-router-dom";
+import { ActionButton as Button } from "@/components/action-button";
 import { ApprovalHandIcon } from "@/components/icons";
 import { formatSidebarCount } from "@/components/sidebar-item-meta";
-import { Button } from "@/components/ui/button";
 import {
   SidebarFooter,
   SidebarMenu,
@@ -11,6 +11,7 @@ import {
   SidebarMenuItem,
 } from "@/components/ui/sidebar";
 import { api } from "../../api.js";
+import { isLocalChatDemo } from "../texting/demo-conversation";
 
 export function ReviewNavigation({
   workspace,
@@ -20,21 +21,25 @@ export function ReviewNavigation({
   footer?: boolean;
 }) {
   const [params, setParams] = useSearchParams();
+  const email = useQueryClient().getQueryData<{ email: string }>(["me"])?.email;
+  const demo = Boolean(email && isLocalChatDemo(email));
   const query = useQuery({
+    enabled: !demo,
     queryKey: ["agent-access-work-items", "navigation", workspace],
     queryFn: () => api.listAgentAccessWorkItems({ domain: workspace, limit: 10 }),
     refetchInterval: 60_000,
   });
   const count = query.data?.summary.byDomain[workspace];
   const unavailable = query.isError || query.data?.unavailableDomains.includes(workspace);
+  if (!demo && !unavailable && count === 0) return null;
   const needsAttention = unavailable || (typeof count === "number" && count > 0);
-  const label = unavailable
-    ? "Check review status"
-    : typeof count === "number"
-      ? count === 0
-        ? "No items need review"
-        : `${count.toLocaleString()} ${count === 1 ? "item needs" : "items need"} review`
-      : "Checking reviews…";
+  const label = demo
+    ? "Open workspace decisions"
+    : unavailable
+      ? "Check review status"
+      : typeof count === "number"
+        ? `${count.toLocaleString()} ${count === 1 ? "item needs" : "items need"} review`
+        : "Checking reviews…";
   const active = params.has("review");
   const open = () =>
     setParams((current) => {
@@ -45,19 +50,21 @@ export function ReviewNavigation({
   const content = (
     <>
       <ApprovalHandIcon aria-hidden weight={active ? "Filled" : "Outline"} />
-      <span className="review-navigation__label">{label}</span>
-      <span aria-hidden="true" className="review-navigation__count">
-        {unavailable ? "!" : typeof count === "number" ? formatSidebarCount(count) : "…"}
-      </span>
+      {!demo && (
+        <span aria-hidden="true" className="review-navigation__count action-count-badge">
+          {unavailable ? "!" : typeof count === "number" ? formatSidebarCount(count) : "…"}
+        </span>
+      )}
     </>
   );
   return footer ? (
-    <SidebarFooter>
+    <SidebarFooter className="review-navigation__footer">
       <SidebarMenu>
         <SidebarMenuItem>
           <SidebarMenuButton
             aria-label={label}
-            className="review-navigation"
+            className="review-navigation action-count-trigger"
+            tooltip={label}
             data-attention={needsAttention || undefined}
             onClick={open}
             isActive={active}
@@ -69,12 +76,13 @@ export function ReviewNavigation({
     </SidebarFooter>
   ) : (
     <Button
+      tooltip={label}
       aria-label={label}
-      className="review-navigation"
+      className="review-navigation action-count-trigger"
       data-attention={needsAttention || undefined}
       onClick={open}
       variant="ghost"
-      size="sm"
+      size="icon"
     >
       {content}
     </Button>

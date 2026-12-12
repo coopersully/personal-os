@@ -33,8 +33,8 @@ if [[ -z "$work_map" ]]; then
   exit 1
 fi
 
-project_pattern='^- Project: \[Nohmi\]\(https://linear\.app/coopersully/project/nohmi-6799e74a853f\) — ([^<[:space:]].*)$'
-task_pattern='^- Task: \[(COO-[1-9][0-9]*)\]\(https://linear\.app/coopersully/issue/(COO-[1-9][0-9]*)(/[^)]*)?\) — ([^<[:space:]].*)$'
+project_pattern='^- Project: \[Nohmi\]\(https://linear\.app/nohmi/project/nohmi-33f2fc085b2f\) — ([^<[:space:]].*)$'
+task_pattern='^- Task: \[(NOH-[1-9][0-9]*)\]\(https://linear\.app/nohmi/issue/(NOH-[1-9][0-9]*)(/[^)]*)?\) — ([^<[:space:]].*)$'
 project_count=0
 task_count=0
 
@@ -49,11 +49,11 @@ while IFS= read -r line; do
 
   if [[ "$line" == "- Task:"* ]]; then
     if [[ ! "$line" =~ $task_pattern ]]; then
-      echo "Every Work map Task row must link a concrete COO issue and describe the contribution" >&2
+      echo "Every Work map Task row must link a concrete NOH issue and describe the contribution" >&2
       exit 1
     fi
     if [[ "${BASH_REMATCH[1]}" != "${BASH_REMATCH[2]}" ]]; then
-      echo "Work map Task label must match the COO issue key in its Linear URL" >&2
+      echo "Work map Task label must match the NOH issue key in its Linear URL" >&2
       exit 1
     fi
     task_count=$((task_count + 1))
@@ -66,7 +66,7 @@ if [[ "$project_count" -ne 1 ]]; then
 fi
 
 if [[ "$task_count" -lt 1 ]]; then
-  echo "Work map must contain at least one concrete COO Task row" >&2
+  echo "Work map must contain at least one concrete NOH Task row" >&2
   exit 1
 fi
 

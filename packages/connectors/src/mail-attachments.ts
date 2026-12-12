@@ -10,10 +10,14 @@ export const MAX_MAIL_ATTACHMENT_METADATA_LENGTH = 1_024;
 // Bound traversal and projected JSON before provider MIME material reaches a database write.
 export const MAX_MAIL_MIME_DEPTH = 24;
 export const MAX_MAIL_MIME_PARTS_PER_MESSAGE = 256;
+// Bound the optional rich alternative independently from attachments and the plain-text body.
+export const MAX_MAIL_HTML_BYTES = 512 * 1_024;
 // iCloud does not expose Gmail-style attachment retrieval locators. Cap the raw
 // RFC822 slice before parsing so a single message cannot make sync buffer an
 // unbounded MIME tree or attachment body set.
 export const MAX_MAIL_SOURCE_BYTES = 10 * 1_024 * 1_024;
+/** The most text a mail search returns per message; statements and alerts say what matters early. */
+export const MAIL_SEARCH_TEXT_LIMIT = 20_000;
 
 export {
   calendarAttachmentProjectionOverflow,

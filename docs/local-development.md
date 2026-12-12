@@ -14,6 +14,9 @@ the API reaches PostgreSQL at `postgres:5432`, and web reaches API and MCP at `a
 Compose Watch synchronizes source changes into the application containers without mounting host
 `node_modules`. Changes to package manifests rebuild the development image.
 
+On macOS, lifecycle actions discover Docker Desktop's bundled CLI when Docker is missing from the
+shell's `PATH`. An existing CLI on `PATH` retains precedence. Docker Desktop must still be running.
+
 ## Lifecycle
 
 - `pnpm env:start` builds and runs this worktree in the foreground.
@@ -67,9 +70,8 @@ Git access or credential validity.
 ## Runtime-name cutover
 
 New runtimes use `personal-os-<runtime-id>` projects, `app.personal-os.runtime.*` labels, and
-`PERSONAL_OS_*` generated identity variables. The runtime hash is unchanged. Old `ilo-<runtime-id>`
-containers and volumes are deliberately not adopted or deleted automatically. Actions stop if
-either survives for this worktree, even if the overlay was removed. This prevents silently
+`PERSONAL_OS_*` generated identity variables. The runtime hash is unchanged. Actions report and stop on any prior Compose project name that
+ends in the same runtime ID, including when only its volumes survive and the overlay was removed. This prevents silently
 switching to an empty database. Garbage collection only manages the new namespace.
 
 Before cutting over a worktree with an existing database:
@@ -84,7 +86,3 @@ Before cutting over a worktree with an existing database:
 For disposable fixture databases, explicitly retire the old project and volume, then Start and
 Load QA Fixtures. The new Purge action cannot remove resources under the retired namespace.
 Do not delete other worktrees' projects. A retained backup is also the rollback path.
-
-Production helper overrides and the production acknowledgement now use `PERSONAL_OS_PRODUCTION_*`.
-Update any shell exports from the retired prefix before invoking production actions; there are
-no compatibility aliases. This changes local tooling configuration, not deployed AWS resources.

@@ -1,3 +1,4 @@
+import { settingsRoute } from "./settings-routes";
 // @vitest-environment jsdom
 import "@testing-library/jest-dom/vitest";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -23,10 +24,11 @@ const mocks = vi.hoisted(() => ({
   getAgentConnectionGuide: vi.fn(),
   getAssistantSetupStatus: vi.fn(),
   getExecutionPolicySettings: vi.fn(),
-  getIloSetup: vi.fn(),
+  getPersonalOsSetup: vi.fn(),
   getFinanceGuidedSetup: vi.fn(),
   getMailSetupContext: vi.fn(),
   listAccessTokens: vi.fn(),
+  listAgentAccounts: vi.fn().mockResolvedValue({ accounts: [], connections: [] }),
   listAgentAccessWorkItems: vi.fn(),
   listAttentionItems: vi.fn(),
   listCalendars: vi.fn(),
@@ -56,7 +58,7 @@ function LocationProbe() {
 
 function SettingsDestination() {
   const location = useLocation();
-  const section = new URLSearchParams(location.search).get("section");
+  const section = settingsRoute(location.search);
   if (section === "agent-connections") return <ConnectedAgentsSettings />;
   if (section === "workspace-access") return <WorkspaceAccessSettings />;
   if (
@@ -70,7 +72,7 @@ function SettingsDestination() {
   return <WorkspaceAccessSettings />;
 }
 
-function renderSettings(initialEntry = "/settings?section=workspace-access") {
+function renderSettings(initialEntry = "/settings?page=security&subpage=workspace-access") {
   const legacyRule = new URL(initialEntry, "http://localhost").searchParams.get("reviewRule");
   if (legacyRule) {
     initialEntry = initialEntry.replace(
@@ -98,12 +100,14 @@ function renderSettings(initialEntry = "/settings?section=workspace-access") {
   const queryClient = new QueryClient({
     defaultOptions: { mutations: { retry: false }, queries: { retry: false, gcTime: 0 } },
   });
+  queryClient.setQueryDefaults(["me"], { gcTime: Number.POSITIVE_INFINITY });
+  queryClient.setQueryData(["me"], { id: "owner" });
   return render(
     <QueryClientProvider client={queryClient}>
       <MemoryRouter initialEntries={[initialEntry]}>
         <TooltipProvider>
           <SettingsDestination />
-          <ReviewFlowHost workspace="mail" />
+          <ReviewFlowHost userId="review-owner" workspace="mail" />
         </TooltipProvider>
         <LocationProbe />
       </MemoryRouter>
@@ -174,12 +178,12 @@ describe("agent access settings", () => {
       skill: {
         displayName: "nohmi Guided Setup",
         installPrompt:
-          "Install the ilo-setup skill from https://app.example.com/skills/ilo-setup/v0.2.0/SKILL.md.",
-        invocation: "$ilo-setup",
-        name: "ilo-setup",
+          "Install the nohmi-setup skill from https://app.example.com/skills/nohmi-setup/v0.2.0/SKILL.md.",
+        invocation: "$nohmi-setup",
+        name: "nohmi-setup",
         revision: "v0.2.0",
-        setupPrompt: "Use $ilo-setup to set up nohmi.",
-        sourceUrl: "https://app.example.com/skills/ilo-setup/v0.2.0/SKILL.md",
+        setupPrompt: "Use $nohmi-setup to set up nohmi.",
+        sourceUrl: "https://app.example.com/skills/nohmi-setup/v0.2.0/SKILL.md",
         version: "0.2.0",
       },
     });
@@ -227,7 +231,7 @@ describe("agent access settings", () => {
         },
       ],
     });
-    mocks.getIloSetup.mockImplementation(async ({ domain }: { domain?: string } = {}) => {
+    mocks.getPersonalOsSetup.mockImplementation(async ({ domain }: { domain?: string } = {}) => {
       const selectedDomain = domain ?? "mail";
       const active = selectedDomain === "mail" || selectedDomain === "tasks";
       const draft = selectedDomain === "finances";
@@ -303,8 +307,8 @@ describe("agent access settings", () => {
             id: "complete",
             instructions: [],
             order: 4,
-            owner: "ilo",
-            requiredTools: ["get_ilo_setup"],
+            owner: "nohmi",
+            requiredTools: ["get_nohmi_setup"],
             state: stepState("complete"),
             title: "Confirm setup",
             userAction: null,
@@ -602,9 +606,9 @@ describe("agent access settings", () => {
 
   it("keeps workspace access limited to agent authority and separates connected agents", async () => {
     const browser = userEvent.setup();
-    renderSettings("/settings?section=workspace-access&workspace=mail");
+    renderSettings("/settings?page=security&subpage=workspace-access&workspace=mail");
 
-    expect(await screen.findByRole("heading", { name: "Workspace access" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Agent review policy" })).toBeInTheDocument();
     expect(screen.queryByText("Your action queue")).not.toBeInTheDocument();
     expect(screen.queryByText("Access management")).not.toBeInTheDocument();
     expect(screen.getByRole("radio", { name: "Mail" })).toBeChecked();
@@ -634,9 +638,9 @@ describe("agent access settings", () => {
 
     await browser.click(screen.getByRole("radio", { name: "Tasks" }));
     expect(screen.getByLabelText("Current location")).toHaveTextContent(
-      "/settings?section=workspace-access&workspace=tasks",
+      "/settings?page=security&subpage=workspace-access&workspace=tasks",
     );
-    await browser.click(screen.getByRole("link", { name: "Connected agents" }));
+    await browser.click(screen.getByRole("link", { name: /^(Open )?Connected Agents$/i }));
     expect(
       await screen.findByRole("heading", { name: "Connect an agent host" }),
     ).toBeInTheDocument();
@@ -646,7 +650,7 @@ describe("agent access settings", () => {
   it("shows Mail configuration when the guide fails and pauses rules with their version", async () => {
     mocks.getAgentConnectionGuide.mockRejectedValue(new Error("Guide unavailable"));
     const user = userEvent.setup();
-    renderSettings("/settings?section=mail");
+    renderSettings("/settings?page=mail");
     expect(await screen.findByText("Routine orders")).toBeInTheDocument();
     expect(screen.getByText("Personal")).toBeInTheDocument();
     expect(screen.queryByText("Mail readiness")).not.toBeInTheDocument();
@@ -660,7 +664,7 @@ describe("agent access settings", () => {
   });
 
   it("shows one person-owned action without repeating setup or operational review state", async () => {
-    const finance = renderSettings("/settings?section=finances");
+    const finance = renderSettings("/settings?page=finances");
     await userEvent.click(await screen.findByRole("button", { name: "Setup details" }));
 
     expect(
@@ -680,7 +684,7 @@ describe("agent access settings", () => {
     expect(screen.getByRole("button", { name: "Setup protocol details" })).toBeInTheDocument();
 
     finance.unmount();
-    renderSettings("/settings?section=mail");
+    renderSettings("/settings?page=mail");
     await userEvent.click(await screen.findByRole("button", { name: "Setup details" }));
     expect(await screen.findByRole("heading", { name: "Setup & diagnostics" })).toBeInTheDocument();
     expect(screen.queryByText("No settings action needed")).not.toBeInTheDocument();
@@ -691,7 +695,7 @@ describe("agent access settings", () => {
 
   it("reports unavailable connection inventory without inventing a count", async () => {
     mocks.listAccessTokens.mockRejectedValueOnce(new Error("Token inventory unavailable"));
-    renderSettings("/settings?section=agent-connections");
+    renderSettings("/settings?page=connections&subpage=agent-connections");
 
     expect(await screen.findByText("Connections unavailable")).toBeInTheDocument();
     expect(screen.queryByText(/\d+ connected/)).not.toBeInTheDocument();
@@ -701,7 +705,7 @@ describe("agent access settings", () => {
     const browser = userEvent.setup();
     mocks.revokeOAuthClient.mockRejectedValueOnce(new Error("Could not revoke host"));
     mocks.createAccessToken.mockRejectedValueOnce(new Error("Could not create token"));
-    renderSettings("/settings?section=agent-connections");
+    renderSettings("/settings?page=connections&subpage=agent-connections");
 
     await browser.click(await screen.findByRole("button", { name: "Revoke Claude" }));
     await browser.click(screen.getByRole("button", { name: "Revoke access" }));
@@ -716,22 +720,30 @@ describe("agent access settings", () => {
 
     await browser.click(screen.getByRole("button", { name: "Set up a local token" }));
     await browser.click(screen.getByRole("button", { name: "Create local token" }));
+    await waitFor(() =>
+      expect(mocks.toastError).toHaveBeenCalledWith(
+        expect.stringMatching(/confirm whether we could create an agent token/),
+        expect.anything(),
+      ),
+    );
     expect(
-      await screen.findByText(/confirm whether we could create an agent token/),
-    ).toBeInTheDocument();
+      screen.queryByText(/confirm whether we could create an agent token/),
+    ).not.toBeInTheDocument();
     expect(screen.queryByText("Copy this token now")).not.toBeInTheDocument();
   });
 
   it("connects a host, shows agent-owned setup progress, selects a domain, and manages fallback access", async () => {
     const browser = userEvent.setup();
-    renderSettings("/settings?section=mail&reviewRule=33333333-3333-4333-8333-333333333333");
+    renderSettings("/settings?page=mail&reviewRule=33333333-3333-4333-8333-333333333333");
 
     expect(
       await within(await screen.findByRole("dialog")).findByText("Weekly news"),
     ).toBeInTheDocument();
-    expect(screen.getByText(/Rule scope: person@example.com/)).toBeInTheDocument();
-    expect(screen.getByText(/mark read — due now/)).toBeInTheDocument();
-    await browser.click(screen.getByRole("button", { name: "Activate reviewed rule" }));
+    expect(
+      within(screen.getByRole("dialog")).getByText("person@example.com", { exact: true }),
+    ).toBeInTheDocument();
+    expect(screen.getByText("Mark as read right away · Due now")).toBeInTheDocument();
+    await browser.click(screen.getByRole("button", { name: "Turn on rule" }));
     await waitFor(() =>
       expect(mocks.activateMailRule).toHaveBeenCalledWith("33333333-3333-4333-8333-333333333333", {
         expectedCandidateIds: ["44444444-4444-4444-8444-444444444444"],
@@ -744,7 +756,7 @@ describe("agent access settings", () => {
       expect(mocks.getMailSetupContext.mock.calls.length).toBeGreaterThanOrEqual(2),
     );
     await browser.click(await screen.findByRole("button", { name: "Close" }));
-    expect(screen.getByLabelText("Current location")).toHaveTextContent("/settings?section=mail");
+    expect(screen.getByLabelText("Current location")).toHaveTextContent("/settings?page=mail");
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
     expect(screen.getByText("Routine orders")).toBeInTheDocument();
     await userEvent.click(await screen.findByRole("button", { name: "Setup details" }));
@@ -786,8 +798,8 @@ describe("agent access settings", () => {
     ).not.toBeInTheDocument();
 
     await browser.click(screen.getByRole("link", { name: "Open Mail access" }));
-    await browser.click(screen.getByRole("link", { name: "Connected agents" }));
-    expect(await screen.findByText("2 connected")).toBeInTheDocument();
+    await browser.click(screen.getByRole("link", { name: /^(Open )?Connected Agents$/i }));
+    expect(await screen.findByText("2 connections")).toBeInTheDocument();
     expect(screen.getByText(/Legacy inactive permission/)).toBeInTheDocument();
     const claudeHost = (await screen.findByText("Claude")).closest('[data-slot="item"]');
     expect(claudeHost?.querySelector('[data-slot="item-media"] svg.reicon')).not.toBeNull();
@@ -844,6 +856,31 @@ describe("agent access settings", () => {
     expect(screen.getByText("Expired · Legacy inactive permission")).toBeInTheDocument();
   }, 15_000);
 
+  it("preselects both memory scopes for a new token and lets the person untick them", async () => {
+    const browser = userEvent.setup();
+    renderSettings("/settings?page=connections&subpage=agent-connections");
+    await browser.click(await screen.findByRole("button", { name: "Set up a local token" }));
+    expect(screen.getByRole("radio", { name: /Mail setup/ })).toBeChecked();
+    await browser.click(screen.getByText(/Fine-tune permissions · 4 selected/));
+    const memoryGroup = screen
+      .getByText("Memory: read and save what nohmi knows about you")
+      .closest("fieldset");
+    expect(memoryGroup).not.toBeNull();
+    expect(within(memoryGroup as HTMLElement).getByLabelText("Read memory")).toBeChecked();
+    expect(within(memoryGroup as HTMLElement).getByLabelText("Save memory")).toBeChecked();
+    expect(screen.getByLabelText("Read memory")).toBeChecked();
+    expect(screen.getByLabelText("Save memory")).toBeChecked();
+    await browser.click(screen.getByLabelText("Save memory"));
+    expect(screen.getByLabelText("Save memory")).not.toBeChecked();
+    await browser.click(screen.getByRole("button", { name: "Create local token" }));
+    await waitFor(() =>
+      expect(mocks.createAccessToken).toHaveBeenCalledWith({
+        name: "Local agent",
+        scopes: ["mail:read", "mail:write", "knowledge:read"],
+      }),
+    );
+  });
+
   it("allows reviewed one-day recoverable Trash rules to activate durably", async () => {
     const browser = userEvent.setup();
     const ruleId = "33333333-3333-4333-8333-333333333333";
@@ -897,13 +934,15 @@ describe("agent access settings", () => {
         truncated: true,
       },
     });
-    renderSettings(`/settings?section=mail&reviewRule=${ruleId}`);
+    renderSettings(`/settings?page=mail&reviewRule=${ruleId}`);
     expect(await screen.findByText("(No subject)")).toBeInTheDocument();
     expect(screen.getByText(/Unknown account/)).toBeInTheDocument();
-    expect(screen.getByText(/Rule scope: no explicit account selected/)).toBeInTheDocument();
-    expect(screen.getByText(/more than 200 exist/)).toBeInTheDocument();
-    expect(screen.getByText(/recoverable Trash after 1d — retained until due/)).toBeInTheDocument();
-    await browser.click(screen.getByRole("button", { name: "Activate reviewed rule" }));
+    expect(screen.getByText("No account selected")).toBeInTheDocument();
+    expect(screen.getByText("Only the latest 200 were checked.")).toBeInTheDocument();
+    expect(
+      screen.getByText("Move to Trash after 1 day (recoverable) · Waiting"),
+    ).toBeInTheDocument();
+    await browser.click(screen.getByRole("button", { name: "Turn on rule" }));
     await waitFor(() =>
       expect(mocks.activateMailRule).toHaveBeenCalledWith(ruleId, {
         expectedCandidateIds: [
@@ -918,7 +957,7 @@ describe("agent access settings", () => {
   });
 
   it("reports agent-owned setup work without presenting a person action", async () => {
-    renderSettings("/settings?section=calendar");
+    renderSettings("/settings?page=calendar");
     await userEvent.click(await screen.findByRole("button", { name: "Setup details" }));
 
     expect(await screen.findByText("Setup in progress")).toBeVisible();
@@ -969,7 +1008,7 @@ describe("agent access settings", () => {
     mocks.listMailRules.mockResolvedValue([]);
     mocks.listAccessTokens.mockResolvedValue([]);
     mocks.listOAuthClients.mockResolvedValue([]);
-    renderSettings("/settings?section=mail");
+    renderSettings("/settings?page=mail");
     await userEvent.click(await screen.findByRole("button", { name: "Setup details" }));
 
     expect(await screen.findByText(/Couldn’t load the connection guide/)).toBeInTheDocument();
@@ -1030,7 +1069,7 @@ describe("agent access settings", () => {
         ? Array.from({ length: 100 }, (_, index) => ({ id: `attention-${index}` }))
         : [],
     );
-    let view = renderSettings("/settings?section=calendar");
+    let view = renderSettings("/settings?page=calendar");
     await userEvent.click(await screen.findByRole("button", { name: "Setup details" }));
 
     expect(await screen.findByText("Calendar readiness")).toBeInTheDocument();
@@ -1045,7 +1084,7 @@ describe("agent access settings", () => {
     await browser.keyboard("{Escape}");
 
     view.unmount();
-    view = renderSettings("/settings?section=tasks");
+    view = renderSettings("/settings?page=tasks");
     await userEvent.click(await screen.findByRole("button", { name: "Setup details" }));
     expect(await screen.findByText("Tasks readiness")).toBeInTheDocument();
     expect((await screen.findByText("Next step:")).closest("p")).toHaveTextContent(
@@ -1061,7 +1100,7 @@ describe("agent access settings", () => {
     await browser.keyboard("{Escape}");
 
     view.unmount();
-    renderSettings("/settings?section=finances");
+    renderSettings("/settings?page=finances");
     await userEvent.click(await screen.findByRole("button", { name: "Setup details" }));
     expect(await screen.findByText("Finances readiness")).toBeInTheDocument();
     expect(screen.queryByText("Next step:")).not.toBeInTheDocument();
@@ -1076,7 +1115,7 @@ describe("agent access settings", () => {
   it("isolates a selected-domain readiness failure from agent connection management", async () => {
     const browser = userEvent.setup();
     mocks.listCalendars.mockRejectedValue(new Error("Calendar readiness unavailable"));
-    renderSettings("/settings?section=calendar");
+    renderSettings("/settings?page=calendar");
     await userEvent.click(await screen.findByRole("button", { name: "Setup details" }));
 
     expect(await screen.findByText("Calendar readiness could not be loaded.")).toBeInTheDocument();
@@ -1087,7 +1126,7 @@ describe("agent access settings", () => {
 
   it("keeps pending and failed readiness distinct from a successful empty result", async () => {
     mocks.getAssistantSetupStatus.mockReturnValue(new Promise(() => {}));
-    renderSettings("/settings?section=mail");
+    renderSettings("/settings?page=mail");
     await userEvent.click(await screen.findByRole("button", { name: "Setup details" }));
     expect(await screen.findByText("Mail readiness")).toBeInTheDocument();
     expect(screen.queryByText("No settings action needed")).not.toBeInTheDocument();
@@ -1098,7 +1137,7 @@ describe("agent access settings", () => {
   it("does not turn failed rules or setup status into zero and absent claims", async () => {
     const browser = userEvent.setup();
     mocks.listMailRules.mockRejectedValue(new Error("Mail rules unavailable"));
-    renderSettings("/settings?section=mail");
+    renderSettings("/settings?page=mail");
     await userEvent.click(await screen.findByRole("button", { name: "Setup details" }));
     expect(await screen.findByText("Mail readiness could not be loaded.")).toBeInTheDocument();
     expect(readinessOverview("Mail").getByText("Unavailable")).toBeInTheDocument();
@@ -1114,7 +1153,7 @@ describe("agent access settings", () => {
   it("reports unavailable profile state when setup status fails", async () => {
     const browser = userEvent.setup();
     mocks.getAssistantSetupStatus.mockRejectedValue(new Error("Setup status unavailable"));
-    renderSettings("/settings?section=mail");
+    renderSettings("/settings?page=mail");
     await userEvent.click(await screen.findByRole("button", { name: "Setup details" }));
     expect(await screen.findByText("Mail readiness could not be loaded.")).toBeInTheDocument();
     expect(readinessOverview("Mail").getByText("Unavailable")).toBeInTheDocument();
@@ -1192,10 +1231,10 @@ describe("agent access settings", () => {
         truncated: false,
       },
     });
-    renderSettings(`/settings?section=mail&reviewRule=${ruleId}`);
-    expect(await screen.findByText(/Reviewed 0 of 200 recent conversations/)).toBeInTheDocument();
-    expect(screen.getByText(/Rule scope: Unknown account/)).toBeInTheDocument();
+    renderSettings(`/settings?page=mail&reviewRule=${ruleId}`);
+    expect(await screen.findByText(/0 of 0 recent conversations match/)).toBeInTheDocument();
+    expect(screen.getByText("Unknown account")).toBeInTheDocument();
     expect(screen.getByText("Activate your Mail profile first")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Activate reviewed rule" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Turn on rule" })).toBeDisabled();
   });
 });

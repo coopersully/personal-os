@@ -277,6 +277,12 @@ export const knowledgeRecordSchema = knowledgeRecordSnapshotSchema.extend({
   acceptance: knowledgeAcceptanceSchema.nullable(),
   claimKey: z.string().nullable(),
   conflictRecordIds: z.array(idSchema),
+  /**
+   * On a pending proposal, the record it proposes to change, when the reader may see it: the
+   * one `resolve_conflict` supersedes or keeps. Null on every other record. Other IDs in
+   * `conflictRecordIds` are only claims that disagree.
+   */
+  proposalTargetId: idSchema.nullable(),
   evidenceAvailable: z.boolean(),
   /** The latest content was written by the person in the app, or the person confirmed it. */
   ownerHeld: z.boolean(),

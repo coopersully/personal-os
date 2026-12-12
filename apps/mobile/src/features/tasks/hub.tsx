@@ -8,6 +8,7 @@ import { Icon, type IconName } from "../../components/icons";
 import { SettingLabel, SettingValue } from "../../components/settings-row-content";
 import { useWorkspaceHeaderInset } from "../../components/workspace-header-inset";
 import { radius, spacing, useTheme, workspaceColor } from "../../theme";
+import { PendingInviteStack, SharedProjectsSection } from "../sharing/invites";
 import {
   type ContainerRow,
   containerDirectory,
@@ -187,6 +188,7 @@ export function TasksHub({
 
             {mode === "views" && (
               <>
+                <PendingInviteStack />
                 <ScrollView
                   horizontal
                   showsHorizontalScrollIndicator={false}
@@ -262,6 +264,7 @@ export function TasksHub({
                     </Group>
                   </View>
                 ))}
+                <SharedProjectsSection />
                 <Text
                   accessibilityRole="header"
                   style={{
@@ -304,6 +307,7 @@ export function TasksHub({
                 ))}
               </ScrollView>
             )}
+            {mode === "projects" && status === "active" && !browser && <SharedProjectsSection />}
             {(mode === "lists" || mode === "projects") && (
               <PinnedContainers
                 kind={mode === "lists" ? "list" : "project"}

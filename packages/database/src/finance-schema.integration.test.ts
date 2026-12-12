@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import { eq } from "drizzle-orm";
-import { historicalMigrations } from "./historical-migrations.fixture.js";
+import { currentMigrations, historicalMigrations } from "./historical-migrations.fixture.js";
 import {
   createDatabaseClient,
   type DatabaseClient,
@@ -42,6 +42,7 @@ describe.sequential("canonical finance persistence", () => {
       .start();
     database = createDatabaseClient(container.getConnectionUri());
     await migrateDatabase(database.db, historicalMigrations());
+    await migrateDatabase(database.db, currentMigrations());
     const [user] = await database.db
       .insert(users)
       .values({

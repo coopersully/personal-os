@@ -4,6 +4,7 @@
   "version": "0.1.0",
   "main": "expo-router/entry",
   "dependencies": {
+    "@bacons/apple-targets": "5.0.0",
     "@expo/metro-runtime": "~58.0.17",
     "@expo/ui": "~58.0.27",
     "@personal-os/api-client": "workspace:*",
@@ -69,6 +70,7 @@
     "native:generate": "expo prebuild --platform ios",
     "upload": "node scripts/ios-build.mjs upload",
     "icons": "tsx scripts/generate-navigation-icons.mjs && tsx scripts/generate-enum-menu-icons.mjs",
+    "wordmark": "tsx scripts/generate-wordmark.mjs",
     "export:web": "node scripts/export-app.mjs --platform web"
   },
   "private": true

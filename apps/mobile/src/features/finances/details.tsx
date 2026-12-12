@@ -3,6 +3,7 @@ import { View } from "react-native";
 import { editorActionsOptions } from "../../components/editor-header";
 import { useTheme } from "../../theme";
 import { AccountActions } from "./account-actions";
+import { accountKindLabel, accountStructure } from "./account-kind";
 import { AccountPreferences } from "./account-preferences";
 import { ReconnectBank } from "./bank-link";
 import { categoryIcon, categoryLabel } from "./category-presentation";
@@ -21,6 +22,10 @@ export function FinanceAccountScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const query = useFinanceRead(["accounts"], (api) => api.listFinanceAccounts());
   const account = query.data?.accounts.find((item) => item.id === id);
+  const structure = accountStructure(query.data?.accounts ?? []);
+  const parent = query.data?.accounts.find(
+    (item) => item.id === structure.get(id)?.parentAccountId,
+  );
   const duplicates = query.data?.accountSemantics?.possibleDuplicateGroups?.some((group) =>
     group.accountIds.includes(id),
   );
@@ -37,7 +42,14 @@ export function FinanceAccountScreen() {
                   ? "Not set"
                   : formatMoney(account.balance, account.currencyCode)
               }
-              hint={account.accountMask ? `••${account.accountMask}` : undefined}
+              hint={[
+                parent
+                  ? `Vault inside ${parent.name}`
+                  : accountKindLabel(account, structure.get(id)),
+                account.accountMask ? `••${account.accountMask}` : null,
+              ]
+                .filter(Boolean)
+                .join(" · ")}
             >
               <InstitutionLogo account={account} />
             </Metric>
@@ -97,6 +109,9 @@ export function FinanceAccountScreen() {
                     router.push({ pathname: "/finance-account-duplicate", params: { id } })
                   }
                 />
+              ) : null}
+              {account.notes ? (
+                <FinanceRow title="Notes for nohmi" subtitle={account.notes} icon="note" />
               ) : null}
               <AccountPreferences key={account.id} account={account} />
             </Card>

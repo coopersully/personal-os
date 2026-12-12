@@ -32,7 +32,7 @@ const h = vi.hoisted(() => ({
         setView: (view: string) => void;
       },
 }));
-vi.mock("@personal-os/web/expo-host", () => ({
+vi.mock("@personal-os/web/renderer", () => ({
   useRendererLocation: () => ({ pathname: "/calendar", search: h.search }),
   useRendererNavigate: () => h.navigate,
 }));
@@ -136,13 +136,17 @@ it("shows a repeating event's occurrence in place instead of handing it to the w
   expect(h.navigate).toHaveBeenLastCalledWith("/calendar?view=day&date=2026-11-17");
 });
 
-it("opens bare Calendar on the week grid on a wide screen and the day screen on a narrow one", () => {
+it("opens bare Calendar on Next, and a dated address on the week grid or the day screen", () => {
   h.search = "";
+  const bare = render(<BrowserCalendar />);
+  expect(h.screen?.view).toBe("Next");
+  // The address is not rewritten: reload keeps following the preference.
+  expect(h.navigate).not.toHaveBeenCalled();
+  bare.unmount();
+  h.search = "?date=2026-11-17";
   const view = render(<BrowserCalendar />);
   expect(screen.getByText("grid Week")).toBeTruthy();
   expect(h.grid?.includeWeekends).toBe(true);
-  // The address is not rewritten: reload keeps following the preference.
-  expect(h.navigate).not.toHaveBeenCalled();
   view.unmount();
   h.width = 400;
   render(<BrowserCalendar />);

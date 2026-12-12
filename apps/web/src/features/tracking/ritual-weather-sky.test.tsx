@@ -4,7 +4,6 @@ import { RitualWeatherSky } from "./ritual-weather-sky.js";
 
 const mocks = vi.hoisted(() => ({ weather: vi.fn() }));
 vi.mock("../../api.js", () => ({ api: { getWeather: mocks.weather } }));
-vi.mock("./ritual-clouds.js", () => ({ RitualClouds: () => null }));
 beforeEach(() => {
   vi.resetAllMocks();
   vi.stubGlobal("CanvasRenderingContext2D", undefined);
@@ -49,7 +48,14 @@ it("uses already-granted coordinates without persisting or requesting permission
   );
 });
 it("keeps settings thumbnails local without weather or location work", () => {
-  const view = render(<RitualWeatherSky kind="night" thumbnail />);
+  const view = render(<RitualWeatherSky kind="evening" thumbnail />);
   expect(mocks.weather).not.toHaveBeenCalled();
   expect(view.container.firstElementChild).toHaveAttribute("data-sky-phase", "night");
+});
+it("draws only the two-colour gradient and haze, with no canvas, sun, moon or clouds", () => {
+  const view = render(<RitualWeatherSky kind="morning" thumbnail />);
+  const scene = view.container.firstElementChild as HTMLElement;
+  expect(scene.style.background).toContain("linear-gradient");
+  expect(scene.querySelectorAll("*")).toHaveLength(1);
+  expect(scene.querySelector("canvas")).toBeNull();
 });

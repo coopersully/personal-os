@@ -98,7 +98,7 @@ export function RitualCardHeader({
     <CardHeader className="shrink-0 grid-cols-[minmax(0,1fr)_auto] text-left">
       <div className="flex min-w-0 flex-col gap-1">
         <CardTitle>
-          {kind === "night" ? "Good evening" : "Good morning"}
+          {kind === "evening" ? "Good evening" : "Good morning"}
           {firstName ? `, ${firstName}` : ""}
         </CardTitle>
         <CardDescription className="flex flex-wrap gap-x-3 text-xs">

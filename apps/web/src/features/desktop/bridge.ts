@@ -34,6 +34,8 @@ export type DesktopSettings = {
   petWorkspaces: string[];
   widgetWorkspaces: string[];
   notifications: NotificationSettings;
+  /** Lets a due ritual float as a small card on the desktop; off by default. */
+  showDueRituals?: boolean;
 };
 export type DesktopStatus = {
   accountId?: string | null;

@@ -19,8 +19,127 @@
     {
       "idx": 2,
       "version": "7",
-      "when": 1796599846155,
-      "tag": "0170_task_suggestions",
+      "when": 1796597323696,
+      "tag": "0170_mail_interrupt_setting",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1796598617857,
+      "tag": "0171_mail_rule_overrides",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1796599718309,
+      "tag": "0172_mail_sender_screens",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1796600869046,
+      "tag": "0173_mail_handled_actions",
+      "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1796607897895,
+      "tag": "0174_mail_handled_action_draft_once",
+      "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1796608190858,
+      "tag": "0175_mail_learning",
+      "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1796652750780,
+      "tag": "0176_mail_ingest_outbox",
+      "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1796652948885,
+      "tag": "0177_imap_mail_provider",
+      "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1796655348351,
+      "tag": "0178_finance_account_structure",
+      "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1796657139789,
+      "tag": "0179_finance_budget_line_groups",
+      "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1796658242105,
+      "tag": "0180_finance_mail_account_finds",
+      "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1796658460848,
+      "tag": "0181_finance_budget_rollover",
+      "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "7",
+      "when": 1796658758707,
+      "tag": "0182_finance_mail_scan_runs",
+      "breakpoints": true
+    },
+    {
+      "idx": 15,
+      "version": "7",
+      "when": 1796684847785,
+      "tag": "0183_finance_glance",
+      "breakpoints": true
+    },
+    {
+      "idx": 16,
+      "version": "7",
+      "when": 1796873298507,
+      "tag": "0184_calendar_tasks_toggle",
+      "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1796931542574,
+      "tag": "0185_shared_projects",
+      "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1796968302559,
+      "tag": "0186_ritual_generalization",
+      "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1797062199602,
+      "tag": "0187_task_suggestions",
       "breakpoints": true
     }
   ]

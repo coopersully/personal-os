@@ -94,6 +94,7 @@ export function financeLabel(value: string) {
     partially_matched: "Partially paid",
     matched: "Paid",
     expected: "Expected",
+    card_purpose_mismatch: "Doesn’t fit the card",
   };
   return (
     labels[value] ?? value.replaceAll("_", " ").replace(/^./, (letter) => letter.toUpperCase())

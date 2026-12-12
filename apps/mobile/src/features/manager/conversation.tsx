@@ -1,5 +1,9 @@
 import { ApiClientError } from "@personal-os/api-client";
 import {
+  mailDecisionChatEvent,
+  mailDecisionChatGlobal,
+} from "@personal-os/client-features/navigation";
+import {
   formatMailConversation,
   nextAgentCheckLabel,
   splitDecisionReply,
@@ -185,12 +189,12 @@ function Conversation({ focused, workspace }: { focused: boolean; workspace: "ma
     if (workspace !== "mail" || !owner || Platform.OS !== "web" || typeof window === "undefined")
       return;
     const host = window as Window & {
-      nohmiMailDecisionChat?: { threadId: string; version: number; title: string };
+      [mailDecisionChatGlobal]?: { threadId: string; version: number; title: string };
     };
     const consume = () => {
-      const tag = host.nohmiMailDecisionChat;
+      const tag = host[mailDecisionChatGlobal];
       if (!tag) return;
-      delete host.nohmiMailDecisionChat;
+      delete host[mailDecisionChatGlobal];
       setTaggedThread(tag.threadId);
       buffer.link({
         key: `mail-decision:${tag.threadId}@${tag.version}`,
@@ -199,8 +203,8 @@ function Conversation({ focused, workspace }: { focused: boolean; workspace: "ma
       });
     };
     consume();
-    window.addEventListener("nohmi:mail-decision-chat", consume);
-    return () => window.removeEventListener("nohmi:mail-decision-chat", consume);
+    window.addEventListener(mailDecisionChatEvent, consume);
+    return () => window.removeEventListener(mailDecisionChatEvent, consume);
   }, [buffer, owner, workspace]);
   useEffect(() => {
     const tag = draft.decision?.key.match(/^mail-decision:([^@]+)@/);

@@ -8,14 +8,16 @@ import {
   ScrollView,
   StyleSheet,
   Text,
-  TextInput,
+  type TextInputInstance,
   View,
 } from "react-native";
 import { toast } from "sonner-native";
-import { useTheme } from "../../theme";
+import { Wordmark } from "../../components/wordmark";
+import { radius, spacing, useTheme } from "../../theme";
+import { AuthField } from "../auth/auth-field";
 import { SignIn } from "../auth/sign-in";
 import type { BrowserSession } from "./browser-session";
-import { handOff } from "./handoff";
+import { shellNavigate } from "./navigate";
 
 /** The full-screen frame of every session screen: the nohmi wordmark over one short form. */
 function SessionFrame({
@@ -31,7 +33,7 @@ function SessionFrame({
       contentContainerStyle={styles.container}
     >
       <View style={styles.form}>
-        <Text style={[styles.brand, { color: t.ink }]}>nohmi</Text>
+        <Wordmark />
         <Text accessibilityRole="header" style={[styles.title, { color: t.ink }]}>
           {title}
         </Text>
@@ -77,7 +79,7 @@ export function SessionChecking() {
   const t = useTheme();
   return (
     <View style={[styles.center, { backgroundColor: t.canvas }]}>
-      <Text style={[styles.brand, { color: t.ink }]}>nohmi</Text>
+      <Wordmark />
       <ActivityIndicator accessibilityLabel="Opening nohmi" color={t.ink} />
     </View>
   );
@@ -138,7 +140,7 @@ export function ShellSignIn() {
       <Pressable
         accessibilityRole="link"
         accessibilityLabel="Have an invite? Create an account"
-        onPress={() => handOff(`/signup${window.location.search}`, { push: true })}
+        onPress={() => shellNavigate(`/signup${window.location.search}`)}
         style={styles.footer}
       >
         <Text style={{ color: t.secondary }}>Have an invite? Create an account</Text>
@@ -192,21 +194,28 @@ export function ResetPasswordScreen({
   token: string;
   session: BrowserSession;
 }) {
-  const t = useTheme();
   const [password, setPassword] = useState("");
   const [confirmation, setConfirmation] = useState("");
   const [busy, setBusy] = useState(false);
+  // Once a submission is checked, both field errors follow every correction until they clear.
+  const [checked, setChecked] = useState(false);
+  const passwordInput = useRef<TextInputInstance>(null);
+  const confirmationInput = useRef<TextInputInstance>(null);
+  const weakness = (value: string) => {
+    const valid = passwordSchema.safeParse(value);
+    return valid.success
+      ? undefined
+      : (valid.error.issues[0]?.message ?? "Choose a stronger password.");
+  };
+  const mismatch = (value: string, repeated: string) =>
+    value === repeated ? undefined : "Passwords must match.";
+  const passwordError = checked ? weakness(password) : undefined;
+  const confirmationError = checked ? mismatch(password, confirmation) : undefined;
   const submit = async () => {
     if (busy) return;
-    const valid = passwordSchema.safeParse(password);
-    if (!valid.success) {
-      toast.error("Choose a stronger password", { description: valid.error.issues[0]?.message });
-      return;
-    }
-    if (password !== confirmation) {
-      toast.error("Passwords must match");
-      return;
-    }
+    setChecked(true);
+    if (weakness(password)) return passwordInput.current?.focus();
+    if (mismatch(password, confirmation)) return confirmationInput.current?.focus();
     setBusy(true);
     const id = toast.loading("Resetting your password…");
     try {
@@ -224,29 +233,33 @@ export function ResetPasswordScreen({
       setBusy(false);
     }
   };
-  const input = [styles.input, { color: t.ink, backgroundColor: t.surface }];
   return (
     <SessionFrame title="Choose a new password">
-      <Text style={{ color: t.ink }}>New password</Text>
-      <TextInput
-        accessibilityLabel="New password"
+      <AuthField
+        ref={passwordInput}
+        label="New password"
+        error={passwordError}
         value={password}
         onChangeText={setPassword}
         editable={!busy}
         secureTextEntry
         autoComplete="new-password"
-        style={input}
+        textContentType="newPassword"
+        returnKeyType="next"
+        onSubmitEditing={() => confirmationInput.current?.focus()}
       />
-      <Text style={{ color: t.ink }}>Confirm password</Text>
-      <TextInput
-        accessibilityLabel="Confirm password"
+      <AuthField
+        ref={confirmationInput}
+        label="Confirm password"
+        error={confirmationError}
         value={confirmation}
         onChangeText={setConfirmation}
         editable={!busy}
         secureTextEntry
         autoComplete="new-password"
+        textContentType="newPassword"
+        returnKeyType="go"
         onSubmitEditing={() => void submit()}
-        style={input}
       />
       <PrimaryButton label="Reset password" busy={busy} onPress={() => void submit()} />
     </SessionFrame>
@@ -254,8 +267,8 @@ export function ResetPasswordScreen({
 }
 
 const styles = StyleSheet.create({
-  container: { flexGrow: 1, justifyContent: "center", padding: 24 },
-  center: { flex: 1, alignItems: "center", justifyContent: "center", gap: 20 },
+  container: { flexGrow: 1, justifyContent: "center", padding: spacing.xl },
+  center: { flex: 1, alignItems: "center", justifyContent: "center", gap: spacing.page },
   overlay: {
     position: "absolute",
     top: 0,
@@ -265,21 +278,20 @@ const styles = StyleSheet.create({
     zIndex: 100,
     alignItems: "center",
     justifyContent: "center",
-    padding: 24,
+    padding: spacing.xl,
   },
-  form: { width: "100%", maxWidth: 420, alignSelf: "center", gap: 12 },
-  recovery: { borderRadius: 24, padding: 24 },
-  brand: { fontSize: 36, fontWeight: "700" },
+  form: { width: "100%", maxWidth: 420, alignSelf: "center", gap: spacing.md },
+  recovery: { borderRadius: radius.panel, padding: spacing.xl },
   title: { fontSize: 22, fontWeight: "600" },
-  description: { fontSize: 16, marginBottom: 12 },
-  input: { height: 52, borderRadius: 14, paddingHorizontal: 16, fontSize: 17 },
+  description: { fontSize: 16, marginBottom: spacing.md },
   button: {
     minHeight: 50,
+    // Shared buttons use pill radii (docs/design/system.md).
     borderRadius: 25,
     justifyContent: "center",
     alignItems: "center",
-    marginTop: 8,
+    marginTop: spacing.sm,
   },
   buttonLabel: { fontWeight: "600", fontSize: 17 },
-  footer: { alignItems: "center", paddingVertical: 16 },
+  footer: { alignItems: "center", paddingVertical: spacing.lg },
 });

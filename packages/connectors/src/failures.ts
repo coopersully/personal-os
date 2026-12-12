@@ -261,7 +261,22 @@ export async function connectorHttpError(
   });
 }
 
-export function classifyICloudError(service: "calendar" | "mail", error: unknown): ConnectorError {
+/** Provider naming for an IMAP/SMTP or CalDAV failure: iCloud or a generic mail server. */
+export type AppPasswordProviderBrand = { codePrefix: "icloud" | "imap"; label: string };
+export const ICLOUD_PROVIDER_BRAND: AppPasswordProviderBrand = {
+  codePrefix: "icloud",
+  label: "iCloud",
+};
+export const IMAP_PROVIDER_BRAND: AppPasswordProviderBrand = {
+  codePrefix: "imap",
+  label: "The mail server",
+};
+
+export function classifyICloudError(
+  service: "calendar" | "mail",
+  error: unknown,
+  brand: AppPasswordProviderBrand = ICLOUD_PROVIDER_BRAND,
+): ConnectorError {
   if (error instanceof ConnectorError) return error;
   const details = objectDetails(error);
   const code = typeof details?.code === "string" ? details.code.toUpperCase() : null;
@@ -281,30 +296,31 @@ export function classifyICloudError(service: "calendar" | "mail", error: unknown
     code === "AUTH_FAILED" ||
     code === "EAUTH";
   const label = service === "calendar" ? "Calendar" : "Mail";
+  const subject = brand.codePrefix === "icloud" ? `${brand.label} ${label}` : brand.label;
   if (authenticationFailed) {
     return new ConnectorError({
       category: "authorization",
-      code: `icloud_${service}_authorization_failed`,
+      code: `${brand.codePrefix}_${service}_authorization_failed`,
       disposition: "reconnect",
-      message: `iCloud ${label} authorization is no longer valid.`,
+      message: `${subject} authorization is no longer valid.`,
       ...(status === null ? {} : { status }),
     });
   }
   if (status === 403) {
     return new ConnectorError({
       category: "rejected",
-      code: `icloud_${service}_permission_denied`,
+      code: `${brand.codePrefix}_${service}_permission_denied`,
       disposition: "operator",
-      message: `iCloud denied access to this ${label} resource.`,
+      message: `${brand.label} denied access to this ${label} resource.`,
       status,
     });
   }
   return new ConnectorError({
     category: "transport",
-    code: `icloud_${service}_transport_failure`,
+    code: `${brand.codePrefix}_${service}_transport_failure`,
     transportCause: error,
     disposition: "retry",
-    message: `iCloud ${label} is temporarily unavailable.`,
+    message: `${subject} is temporarily unavailable.`,
     ...(status === null ? {} : { status }),
   });
 }

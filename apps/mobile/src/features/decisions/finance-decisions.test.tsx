@@ -634,6 +634,42 @@ it.each([
   expect(h.sendManagedMailDecision).not.toHaveBeenCalled();
 });
 
+it("answers “Not this kind” in one tap and says where to change it, with no inline result", async () => {
+  h.listMailRules.mockResolvedValue([]);
+  h.getManagedMailState.mockResolvedValue({ decisions: [repairDecision] });
+  h.updateManagedMailDecision.mockResolvedValue(repairDecision);
+  mountWorkspace("mail");
+  await screen.findByText(repairDecision.title);
+  fireEvent.click(btn("Configure left swipe"));
+  fireEvent.click(screen.getAllByRole("button", { name: "Not this kind" }).at(-1)!);
+  await waitFor(() =>
+    expect(h.updateManagedMailDecision).toHaveBeenCalledWith("thread", {
+      expectedVersion: 1,
+      action: "not_this_kind",
+    }),
+  );
+  await waitFor(() =>
+    expect(h.success).toHaveBeenCalledWith("Won’t ask about this kind again", {
+      id: "toast",
+      description: "Change this under Mail settings, Learned preferences.",
+    }),
+  );
+  expect(screen.queryByText("Won’t ask about this kind again")).toBeNull();
+  expect(h.sendManagedMailDecision).not.toHaveBeenCalled();
+});
+
+it("never offers “Not this kind” for an important decision", async () => {
+  h.listMailRules.mockResolvedValue([]);
+  h.getManagedMailState.mockResolvedValue({
+    decisions: [{ ...repairDecision, consequential: true, urgency: "urgent" }],
+  });
+  mountWorkspace("mail");
+  await screen.findByText(repairDecision.title);
+  fireEvent.click(btn("Configure left swipe"));
+  expect(screen.getAllByRole("button", { name: "Dismiss permanently" }).length).toBeGreaterThan(0);
+  expect(screen.queryByRole("button", { name: "Not this kind" })).toBeNull();
+});
+
 it("validates custom snooze days, keeps the card on failure and retries its reviewed version", async () => {
   h.listMailRules.mockResolvedValue([]);
   h.getManagedMailState.mockResolvedValue({ decisions: [repairDecision] });

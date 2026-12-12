@@ -18,11 +18,7 @@ import { fileURLToPath } from "node:url";
 import type { ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { MemoryRouter } from "react-router-dom";
-import {
-  DocsHub,
-  docsHubSections,
-  ResearchArticlePage,
-} from "../src/features/public-site/docs-hub.js";
+import { DocsHub, ResearchArticlePage } from "../src/features/public-site/docs-hub.js";
 import { PublicDocument } from "../src/features/public-site/document.js";
 import { guideChapters, legacyGuideChapters } from "../src/features/public-site/guide-pages.js";
 import { ProductLanding } from "../src/features/public-site/landing.js";
@@ -138,7 +134,25 @@ export async function loadResearchArticles(): Promise<ResearchArticle[]> {
  * its sections (`/docs/#mail-what-you-can-do`), on load and on a later hash change. The chapter
  * ids come from the page's `data-guide-chapters`; the hub's own section anchors stay put.
  */
-export const hubScript = `(()=>{const main=document.querySelector("[data-guide-chapters]");if(!main)return;const chapters=main.dataset.guideChapters.split(" ");const hub=main.dataset.hubSections.split(" ");const forward=()=>{const id=decodeURIComponent(location.hash.slice(1));if(id&&!hub.includes(id)&&chapters.some(c=>id===c||id.startsWith(c+"-")))location.replace("/docs/guide/#"+encodeURIComponent(id))};forward();addEventListener("hashchange",forward)})();`;
+export const hubScript = `(() => {
+  const main = document.querySelector("[data-guide-chapters]");
+  if (!main) return;
+  const chapters = main.dataset.guideChapters.split(" ");
+  const hub = main.dataset.hubSections.split(" ");
+  function forward() {
+    let id;
+    try {
+      id = decodeURIComponent(location.hash.slice(1));
+    } catch {
+      return;
+    }
+    if (id && !hub.includes(id) && chapters.some(c => id === c || id.startsWith(c + "-"))) {
+      location.replace("/docs/guide/#" + encodeURIComponent(id));
+    }
+  }
+  forward();
+  addEventListener("hashchange", forward);
+})();`;
 
 /** Root-relative directory paths (`privacy`, `docs/mail`) mapped to complete HTML documents. */
 export async function renderPublicDocuments(stylesheets: string[]): Promise<Map<string, string>> {

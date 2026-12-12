@@ -1,4 +1,10 @@
+import { readFileSync } from "node:fs";
 import { expect, test } from "@playwright/test";
+
+const { published }: { published: string[] } = JSON.parse(
+  readFileSync(new URL("../apps/web/content/public/research.json", import.meta.url), "utf8"),
+);
+const essayPath = (slug: string) => `/docs/research/${slug}/`;
 
 const pages = [
   ["about", "a personal harness."],
@@ -121,10 +127,63 @@ test.describe("public documentation without JavaScript or a session", () => {
     await expect(
       page.locator("main").getByRole("link", { name: "read the manifesto" }),
     ).toHaveAttribute("href", "/manifesto/");
+    await expect(page.locator(".public-docs-essay")).toHaveCount(published.length);
+    if (!published.length) await expect(page.locator(".public-docs-empty")).toBeVisible();
     await chapters.filter({ hasText: "Finances" }).click();
     await expect(page).toHaveURL(/\/docs\/guide\/#finances$/);
     await expect(page.getByRole("heading", { level: 1 })).toHaveText("The nohmi guide.");
   });
+
+  for (const [index, slug] of published.entries()) {
+    test(`published research essay ${slug} is readable from the hub`, async ({ page, request }) => {
+      const path = essayPath(slug);
+      const canonical = `https://nohmi.coopersully.me${path}`;
+      await page.goto("/docs/");
+      const link = page.locator(".public-docs-essay").nth(index);
+      await expect(link).toHaveAttribute("href", path);
+      const title = await link.locator(".public-docs-essay__title").innerText();
+      await link.click();
+      await expect(page).toHaveURL(path);
+      await expect(page.getByRole("heading", { level: 1 })).toHaveText(title);
+      await expect(page.locator(".public-research-prose")).toBeVisible();
+      await expect(page.locator('link[rel="canonical"]')).toHaveAttribute("href", canonical);
+      await expect(page.locator('meta[property="og:url"]')).toHaveAttribute("content", canonical);
+      expect(
+        JSON.parse(await page.locator('script[type="application/ld+json"]').innerText()),
+      ).toMatchObject({
+        "@type": "Article",
+        url: canonical,
+      });
+      expect(await (await request.get("/sitemap.xml")).text()).toContain(`<loc>${canonical}</loc>`);
+      expect(
+        await page.evaluate(
+          () =>
+            document.documentElement.scrollWidth <= window.innerWidth &&
+            Array.from(document.querySelectorAll('link[rel="stylesheet"]')).some(
+              (link) => (link as HTMLLinkElement).sheet !== null,
+            ),
+        ),
+      ).toBe(true);
+      const headings = await page
+        .locator(".public-research-prose h2")
+        .evaluateAll((nodes) => nodes.map((node) => node.id));
+      expect(new Set(headings).size).toBe(headings.length);
+      const contents = page.getByRole("navigation", { name: "In this essay" }).getByRole("link");
+      expect(
+        await contents.evaluateAll((links) => links.map((link) => link.getAttribute("href"))),
+      ).toEqual(headings.length > 1 ? headings.map((id) => `#${id}`) : []);
+      for (const [rel, neighbor] of [
+        ["prev", published[index - 1]],
+        ["next", published[index + 1]],
+      ] as const) {
+        const pager = page.locator(`.public-research-pager a[rel="${rel}"]`);
+        if (neighbor) await expect(pager).toHaveAttribute("href", essayPath(neighbor));
+        else await expect(pager).toHaveCount(0);
+      }
+      await page.getByRole("link", { name: "all research", exact: true }).click();
+      await expect(page).toHaveURL("/docs/#research");
+    });
+  }
 
   test("extensionless policy URLs also resolve to the actual documents", async ({ page }) => {
     await page.goto("/privacy");
@@ -244,6 +303,11 @@ test("a guide chapter link from before the guide moved still reaches the chapter
   await expect(page).toHaveURL(/\/docs\/guide\/#help$/);
   await page.goto("/docs/#mail-what-you-can-do");
   await expect(page).toHaveURL(/\/docs\/guide\/#mail-what-you-can-do$/);
+  await page.goto("/docs/#%");
+  await page.evaluate(() => {
+    location.hash = "mail";
+  });
+  await expect(page).toHaveURL(/\/docs\/guide\/#mail$/);
   await page.goto("/docs/#research");
   await expect(page).toHaveURL(/\/docs\/#research$/);
 });
@@ -293,7 +357,7 @@ test("public button highlights retain readable labels in dark system appearance"
               const s = value / 255;
               return (
                 total +
-                [0.2126, 0.7152, 0.0722][index]! *
+                ([0.2126, 0.7152, 0.0722][index] ?? 0) *
                   (s <= 0.04045 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4)
               );
             }, 0);

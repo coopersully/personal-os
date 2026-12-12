@@ -187,7 +187,7 @@ it("gathers the guide, manifesto, research and policies on the docs hub", () => 
 it("says research is on the way while no essay is published", () => {
   const doc = hub([]);
   expect(doc.querySelectorAll(".public-docs-essay")).toHaveLength(0);
-  expect(doc.querySelector(".public-docs-empty")?.textContent).toMatch(/being written/);
+  expect(doc.querySelector(".public-docs-empty")?.textContent).toMatch(/will appear here/);
 });
 
 it("renders an essay from Markdown with contents, safe links and its neighbours", () => {
@@ -227,4 +227,19 @@ it("renders an essay from Markdown with contents, safe links and its neighbours"
   ).toEqual(["#one", "#two"]);
   expect(doc.querySelector('a[rel="prev"]')?.getAttribute("href")).toBe("/docs/research/first/");
   expect(doc.querySelector('a[rel="next"]')?.getAttribute("href")).toBe("/docs/research/last/");
+});
+
+it("keeps contents links distinct across repeated headings, subsections and reserved IDs", () => {
+  const essay = article(
+    "repeat",
+    1,
+    "## One\n\n### One\n\n## One\n\n## One-2\n\n## Content\n\n## ?!",
+  );
+  const html = renderToStaticMarkup(<ResearchArticlePage article={essay} articles={[essay]} />);
+  const doc = new DOMParser().parseFromString(html, "text/html");
+  const ids = Array.from(doc.querySelectorAll(".public-research-prose :is(h2,h3)"), (h) => h.id);
+  expect(ids).toEqual(["one", "one-1", "one-2", "one-2-1", "content-1", "section"]);
+  expect(
+    Array.from(doc.querySelectorAll(".public-research-contents a"), (a) => a.getAttribute("href")),
+  ).toEqual(["#one", "#one-2", "#one-2-1", "#content-1", "#section"]);
 });

@@ -53,7 +53,8 @@ and the policies. Its title, eyebrow and intro live in `content/public/docs.html
 `docs-hub.tsx` lays out the rest from the guide's chapters, the manifesto's intro and the published
 essays. The guide moved from `/docs/` to `/docs/guide/`. Old links keep working: the
 `/docs/<chapter>/` redirect pages point at `/docs/guide/#<chapter>`, and a small inline script on the
-hub forwards `/docs/#<chapter>` there too.
+hub forwards `/docs/#<chapter>` and its section fragments there on load or hash change.
+Without JavaScript, use the chapter links on the hub. Malformed fragments stay on the hub.
 
 Design research essays are written in `docs/design/research/` and published by name in
 `content/public/research.json`, in series order. Publishing is deliberate: an essay reaches the site
@@ -63,6 +64,9 @@ paragraph of the thesis section, takes the series number and sources from the re
 table, and renders the rest with `react-markdown` (raw HTML skipped). Links to another published
 essay stay on the site; any other repository path opens on GitHub. A listed essay that has no file
 fails the build. `sitemap.xml` is generated with the pages, so a new essay needs no other change.
+Each published name adds a desktop and mobile case to `e2e/public-documentation.spec.ts`.
+These cases follow the hub link with JavaScript disabled, verify metadata and navigation,
+and return to the research shelf. Repeated headings share a base slug with numbered suffixes.
 
 The guide is one continuous page. `content/public/docs/guide.html` marks each chapter with
 `<!-- chapter:<id>:<Label> -->`; the generator turns chapters into numbered sections with stable

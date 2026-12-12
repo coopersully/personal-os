@@ -134,7 +134,7 @@ export function DocsHub({
               </ol>
             ) : (
               <p className="site-tile public-docs-empty">
-                The first essays are being written. They will appear here as they are published.
+                Essays will appear here as they’re published.
               </p>
             )}
           </section>
@@ -173,6 +173,15 @@ export function ResearchMarkdown({
   published: ReadonlySet<string>;
   onHeading?: (heading: { id: string; text: string }) => void;
 }) {
+  // Both static renders (contents and body) allocate anchors in document order.
+  const used = new Set(["content"]);
+  function anchor(text: string) {
+    const base = headingId(text) || "section";
+    let id = base;
+    for (let suffix = 1; used.has(id); suffix++) id = `${base}-${suffix}`;
+    used.add(id);
+    return id;
+  }
   return (
     <div className="public-prose public-editorial-prose public-research-prose">
       <ReactMarkdown
@@ -181,10 +190,11 @@ export function ResearchMarkdown({
         components={{
           h2: ({ children }) => {
             const text = headingText(children);
-            onHeading?.({ id: headingId(text), text });
-            return <h2 id={headingId(text)}>{children}</h2>;
+            const id = anchor(text);
+            onHeading?.({ id, text });
+            return <h2 id={id}>{children}</h2>;
           },
-          h3: ({ children }) => <h3 id={headingId(headingText(children))}>{children}</h3>,
+          h3: ({ children }) => <h3 id={anchor(headingText(children))}>{children}</h3>,
           a: ({ href, children }) => {
             const target = researchHref(href ?? "", published);
             const external = /^https?:/.test(target);

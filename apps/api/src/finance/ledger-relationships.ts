@@ -1,0 +1,225 @@
+import { createHash } from "node:crypto";
+import {
+  type Database,
+  financeAccounts,
+  financeEconomicEvents,
+  financeEventTransactions,
+  financeReimbursementMatches,
+  financeReimbursements,
+  financeTransactionAllocations,
+  financeTransactionRelationships,
+  financeTransactions,
+} from "@personal-os/database";
+import { financeProvenanceSchema, type LinkFinanceTransactionsInput } from "@personal-os/domain";
+import { and, eq, inArray, sql } from "drizzle-orm";
+import { AppError } from "../errors.js";
+import { lockReimbursementTopology } from "../finance-reimbursement-locks.js";
+import type { FinanceMutationContext, FinanceTransaction } from "./context.js";
+import { lockFinanceTransactionRevision } from "./transaction-revision-lock.js";
+
+export function provenance(
+  context: FinanceMutationContext,
+  now: Date,
+  confidence: number | null = null,
+) {
+  return financeProvenanceSchema.parse({
+    actorId: context.actorId,
+    actorType: context.actorType,
+    confidence,
+    evidence: {},
+    maintenanceRunId: null,
+    observedAt: now.toISOString(),
+    requestId: context.requestId,
+    sourceId: null,
+  });
+}
+
+// Historical versions are evidence only. A correction that stops referencing a
+// leg must release that leg, so determine the latest version before filtering.
+export async function activeLinks(tx: Pick<Database, "select">, userId: string, ids: string[]) {
+  if (!ids.length) return [];
+  const links = financeTransactionRelationships;
+  return tx
+    .select()
+    .from(links)
+    .where(
+      and(
+        eq(links.userId, userId),
+        sql`${links.transactionIds} ?| array[${sql.join(
+          ids.map((id) => sql`${id}`),
+          sql`,`,
+        )}]::text[]`,
+        sql`not exists (select 1 from ${links} newer where newer.user_id=${links.userId} and newer.economic_event_id=${links.economicEventId} and (newer.created_at,newer.id)>(${links.createdAt},${links.id}))`,
+      ),
+    );
+}
+
+/** Serialize absent links and receipt matches before reading either side. */
+export async function linkLedgerTransactions(
+  tx: FinanceTransaction,
+  context: FinanceMutationContext,
+  input: Pick<LinkFinanceTransactionsInput, "transactionIds" | "relationship" | "rationale">,
+  timestamp: Date,
+  eventId?: string,
+) {
+  const userId = context.userId;
+  const ids = [...new Set(input.transactionIds)].sort();
+  if (ids.length < 2 || ids.length !== input.transactionIds.length)
+    throw new AppError("invalid_request", "Choose at least two different transactions to link.");
+  await lockReimbursementTopology(tx, userId);
+  for (const id of ids) await lockFinanceTransactionRevision(tx, id);
+  const conditions = and(
+    eq(financeTransactions.userId, userId),
+    inArray(financeTransactions.id, ids),
+  );
+  const hints = await tx
+    .select({ accountId: financeTransactions.accountId })
+    .from(financeTransactions)
+    .where(conditions);
+  if (hints.length !== ids.length)
+    throw new AppError("not_found", "The related transaction was not found.");
+  const accounts = await tx
+    .select()
+    .from(financeAccounts)
+    .where(
+      and(
+        eq(financeAccounts.userId, userId),
+        inArray(
+          financeAccounts.id,
+          hints.map((item) => item.accountId),
+        ),
+      ),
+    )
+    .orderBy(financeAccounts.id)
+    .for("update");
+  const accountById = new Map(accounts.map((row) => [row.id, row]));
+  const rows = await tx
+    .select()
+    .from(financeTransactions)
+    .where(conditions)
+    .orderBy(financeTransactions.id)
+    .for("update");
+  if (rows.length !== ids.length || rows.some((item) => !accountById.has(item.accountId)))
+    throw new AppError("conflict", "A transaction changed before it could be linked.");
+  const currencies = new Set(
+    rows.map((row) => row.currencyCode ?? accountById.get(row.accountId)?.currencyCode),
+  );
+  if (
+    currencies.size !== 1 ||
+    currencies.has(null) ||
+    currencies.has(undefined) ||
+    rows.some((row) => row.pending || row.amount <= 0)
+  )
+    throw new AppError("invalid_request", "Link posted transactions in the same known currency.");
+  const debits = rows.filter((row) => (row.providerDirection ?? row.direction) === "expense");
+  const credits = rows.filter((row) => (row.providerDirection ?? row.direction) === "income");
+  const total = (items: typeof rows) => items.reduce((sum, item) => sum + item.amount, 0);
+  if (input.relationship === "duplicate") {
+    if (rows.some((row) => row.amount !== rows[0]?.amount || row.direction !== rows[0]?.direction))
+      throw new AppError("invalid_request", "Duplicate amounts and directions must agree.");
+  } else {
+    if (
+      !debits.length ||
+      !credits.length ||
+      debits.length + credits.length !== rows.length ||
+      total(credits) > total(debits)
+    )
+      throw new AppError(
+        "invalid_request",
+        "Choose corresponding debits and credits with supported amounts.",
+      );
+    if (
+      input.relationship === "transfer" &&
+      (total(credits) !== total(debits) ||
+        debits.some((debit) => credits.some((credit) => credit.accountId === debit.accountId)))
+    )
+      throw new AppError(
+        "invalid_request",
+        "Transfer amounts must balance across different accounts. Record any fees separately.",
+      );
+  }
+  const links = await activeLinks(tx, userId, ids);
+  const key = ids.join(":");
+  if (
+    links.some(
+      (link) =>
+        link.transactionIds.toSorted().join(":") !== key ||
+        link.relationship !== input.relationship,
+    )
+  )
+    throw new AppError(
+      "conflict",
+      "An entry is already linked. Correct the existing relationship before using it again.",
+    );
+  const existing = links.find((link) => financeProvenanceSchema.safeParse(link.provenance).success);
+  if (existing) return existing;
+  if (rows.some((row) => row.transferGroupId))
+    throw new AppError("conflict", "An entry already belongs to a confirmed transfer.");
+  const [match] = await tx
+    .select({ id: financeReimbursementMatches.id })
+    .from(financeReimbursementMatches)
+    .where(
+      and(
+        eq(financeReimbursementMatches.userId, userId),
+        inArray(financeReimbursementMatches.creditTransactionId, ids),
+      ),
+    )
+    .limit(1);
+  const [claim] = await tx
+    .select({ id: financeReimbursements.id })
+    .from(financeReimbursements)
+    .innerJoin(
+      financeTransactionAllocations,
+      eq(financeTransactionAllocations.id, financeReimbursements.allocationId),
+    )
+    .where(
+      and(
+        eq(financeReimbursements.userId, userId),
+        inArray(financeTransactionAllocations.transactionId, ids),
+        sql`(${financeReimbursements.status} <> 'cancelled' or ${financeReimbursements.receivedAmount}>0)`,
+      ),
+    )
+    .limit(1);
+  if (match || claim)
+    throw new AppError(
+      "conflict",
+      "These amounts are already tracked by a reimbursement. Correct it before linking them.",
+    );
+  const stableKey = input.relationship + ":" + createHash("sha256").update(key).digest("hex");
+  const [event] = eventId
+    ? await tx
+        .select()
+        .from(financeEconomicEvents)
+        .where(and(eq(financeEconomicEvents.id, eventId), eq(financeEconomicEvents.userId, userId)))
+        .for("update")
+    : await tx
+        .insert(financeEconomicEvents)
+        .values({ kind: input.relationship, stableKey, userId })
+        .onConflictDoUpdate({
+          set: { updatedAt: timestamp },
+          target: [financeEconomicEvents.userId, financeEconomicEvents.stableKey],
+        })
+        .returning();
+  if (!event) throw new AppError("not_found", "The economic event could not be found.");
+  await tx
+    .insert(financeEventTransactions)
+    .values(ids.map((transactionId) => ({ economicEventId: event.id, transactionId, userId })))
+    .onConflictDoNothing();
+  const [linked] = await tx
+    .insert(financeTransactionRelationships)
+    .values({
+      economicEventId: event.id,
+      provenance: provenance(context, timestamp),
+      rationale: input.rationale.slice(0, 1000),
+      relationship: input.relationship,
+      transactionIds: ids,
+      userId,
+    })
+    .returning();
+  if (!linked) throw new AppError("conflict", "The relationship could not be saved.");
+  await tx
+    .update(financeTransactions)
+    .set({ reconciliationStatus: "matched", updatedAt: timestamp })
+    .where(conditions);
+  return linked;
+}

@@ -342,8 +342,25 @@ describe.sequential("canonical Finance account and ledger mutations", () => {
     const service = createFinanceLedgerService({ db: database.db, now });
     const [account] = await database.db
       .insert(financeAccounts)
-      .values({ institution: "Manual", name: "Cash", provider: "manual", userId })
+      .values({
+        institution: "Manual",
+        name: "Cash",
+        currencyCode: "USD",
+        provider: "manual",
+        userId,
+      })
       .returning();
+    const [destination] = await database.db
+      .insert(financeAccounts)
+      .values({
+        institution: "Manual",
+        name: "Other",
+        currencyCode: "USD",
+        provider: "manual",
+        userId,
+      })
+      .returning();
+    if (!destination) throw new Error("Destination missing.");
     const categories = await database.db
       .insert(financeCategories)
       .values([
@@ -372,7 +389,7 @@ describe.sequential("canonical Finance account and ledger mutations", () => {
           userId,
         },
         {
-          accountId: account.id,
+          accountId: destination.id,
           amount: 2000,
           direction: "income",
           merchant: "Transfer in",
@@ -449,7 +466,13 @@ describe.sequential("canonical Finance account and ledger mutations", () => {
         userContext,
       ),
     ).resolves.toMatchObject({
-      data: [expect.objectContaining({ category: "Groceries", needsReview: true })],
+      data: [
+        expect.objectContaining({
+          category: "Groceries",
+          needsReview: true,
+          allocations: [expect.objectContaining({ categoryId: categories[1].id, amount: 15 })],
+        }),
+      ],
     });
     await expect(
       service.classifyTransactions(
@@ -466,6 +489,17 @@ describe.sequential("canonical Finance account and ledger mutations", () => {
         context,
       ),
     ).rejects.toThrow("category was not found");
+    await expect(
+      service.linkTransactions(
+        {
+          transactionIds: [lunch.id, transferIn.id],
+          relationship: "transfer",
+          idempotencyKey: "unbalanced",
+          rationale: "Unequal",
+        },
+        context,
+      ),
+    ).rejects.toMatchObject({ code: "invalid_request" });
     await expect(
       service.linkTransactions(
         {
@@ -488,6 +522,34 @@ describe.sequential("canonical Finance account and ledger mutations", () => {
         context,
       ),
     ).resolves.toMatchObject({ data: { relationship: "transfer" } });
+    const alternatives = await database.db
+      .insert(financeTransactions)
+      .values(
+        ["A", "B"].map((name) => ({
+          accountId: destination.id,
+          amount: 1500,
+          direction: "income" as const,
+          merchant: "Candidate " + name,
+          transactionDate: "2026-08-21",
+          userId,
+        })),
+      )
+      .returning();
+    const results = await Promise.allSettled(
+      alternatives.map((entry) =>
+        service.linkTransactions(
+          {
+            idempotencyKey: "link-race-" + entry.id,
+            rationale: "One of two plausible movements",
+            relationship: "transfer",
+            transactionIds: [lunch.id, entry.id],
+          },
+          context,
+        ),
+      ),
+    );
+    expect(results.filter((result) => result.status === "fulfilled")).toHaveLength(1);
+    expect(results.filter((result) => result.status === "rejected")).toHaveLength(1);
     await expect(
       service.linkTransactions(
         {
@@ -569,6 +631,60 @@ describe.sequential("canonical Finance account and ledger mutations", () => {
         context,
       ),
     ).rejects.toThrow("expectedVersion 2");
+    expect((await service.getTransaction(userId, mixed.id)).data).toMatchObject({
+      direction: "expense",
+      amount: 30,
+      allocations: [{ amount: 10 }, { amount: 20 }],
+    });
+    await expect(
+      service.classifyTransactions(
+        [
+          {
+            categoryId: categories[1].id,
+            confidence: 1,
+            meaning: "Split",
+            rationale: "One category cannot replace a split",
+            transactionId: mixed.id,
+          },
+        ],
+        "split-classify",
+        context,
+      ),
+    ).rejects.toMatchObject({ code: "conflict" });
+    const [pending] = await database.db
+      .insert(financeTransactions)
+      .values({
+        accountId: account.id,
+        amount: 10_000,
+        currencyCode: "EUR",
+        pending: true,
+        direction: "expense",
+        merchant: "Pending split",
+        transactionDate: "2026-08-21",
+        userId,
+      })
+      .returning();
+    if (!pending) throw new Error("Pending fixture missing.");
+    await expect(
+      service.splitTransaction(
+        {
+          expectedVersion: 1,
+          idempotencyKey: "pending",
+          parts: [
+            { amount: 60, categoryId: categories[0].id, meaning: "First part", notes: null },
+            { amount: 40, categoryId: categories[1].id, meaning: "Second part", notes: null },
+          ],
+          transactionId: pending.id,
+        },
+        context,
+      ),
+    ).rejects.toThrow("Pending");
+    expect(
+      await database.db
+        .select()
+        .from(financeTransactions)
+        .where(eq(financeTransactions.merchant, "Pending split")),
+    ).toMatchObject([{ pending: true, currencyCode: "EUR", direction: "expense" }]);
     await expect(service.removeTransaction(mistake.id, "remove", context)).resolves.toMatchObject({
       data: { removed: true },
     });

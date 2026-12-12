@@ -178,7 +178,7 @@ Every object has `id`, owner, origin/provider, creator/actor, timestamps, access
 | Task Project | Finite outcome inside one List; lifecycle, availability, target date, notes, optional `why`, local source, revision, and explicit child-resolution behavior. |
 | Task | One independently completable action; exactly one List, optional same-List Project, title, notes, optional `why`, priority, estimate, tags, independent deadline and reserved time, lifecycle, local source, revision, and recoverable Trash state. Recurrence remains future work. |
 | Reminder | A currently separate lightweight actionable record and compatibility surface. The target model treats reminder delivery as a Prompt attached to a Task or Tracking check-in, but Prompt persistence and Reminder migration are not implemented. |
-| Tracker / entry / goal | Planned Tracking material: versioned repeated observation, check-in, habit, entry, and evaluative goal contracts. None of these Tracking contracts is shipped by the 2026-08-12 Task foundation. |
+| Tracker / entry / goal | Planned tracking within Tasks: versioned repeated observation, check-in, habit, entry, and evaluative goal contracts. None of these Tracking contracts is shipped by the 2026-08-12 Task foundation. |
 | Finance | Institution/account, balance, transaction, merchant, category/tag, split, recurring stream, rule, budget, cash-flow forecast, goal, review state and confidence. |
 | User Knowledge | Typed facts, relationships, goals, priorities, motives, preferences, constraints, routines, decisions, patterns, provenance, confidence, scope, sensitivity, validity, and immutable revisions. |
 | Transitional domain profile | Current document-style domain objective, source meanings, categories, and preferences; target behavior migrates durable meaning into User Knowledge while policy remains domain-owned. |
@@ -428,18 +428,29 @@ migration exist. Shared storage does not make Reminders and Tasks one domain.
 
 ### 6.6 Tracking, goals, motives, and habits
 
-Tracking is a planned capability for repeated observations, habits, check-ins, and personal
-measurements rather than one of the four core workspaces. It is a personal ledger, not a wellness or diagnostic product. Habits are
-Tracker configurations; food, sleep, exercise, ratings, and other observations use general typed
-tracking primitives rather than dedicated verticals. Goals are evaluative targets that may link to
-Tasks or Trackers without containing them. Immediate motivation belongs in an optional `why`;
-broader preferences belong in the person's profile.
+**Target decided December 7, 2026.** Tasks will bring together motives (why),
+goals (what the person wants), Projects and Tasks (what they will do), and routines and habits
+(what repeats). This expansion has not shipped. Tasks opens on the day’s list. A relevant goal
+appears as one line of context on a task. The tab keeps the name Tasks until goals ship there.
 
-Tracker/entry/check-in/goal persistence, classifier, recurrence, Prompt delivery, and migration of
-current Goals/Motives are not implemented. Their normative target and research basis live in the
-two 2026-08-12 Tasks and Tracking specifications. Cross-workspace goals, priorities, motives,
-relationships, circumstances, preferences, constraints, and inferred patterns belong to User
-Knowledge rather than a separate top-level workspace.
+This decision supersedes the separate Tracking workspace in the
+[August ledger design](../implementation/specs/2026-08-12-tasks-and-tracking-ledger-design.md).
+The [ontology](../implementation/specs/2026-08-12-tasks-tracking-ontology-classification-design.md)
+still distinguishes finite commitments from repeated observations. Within Tasks, a habit is a
+Tracker configuration. Food, sleep, exercise, ratings and other observations share typed entries
+in a personal ledger outside the scope of wellness or diagnosis. Goals are evaluative targets
+that can link to Tasks or Trackers without containing them. An optional `why` records immediate motivation.
+
+[User Knowledge](user-knowledge.md) keeps remembered facts, priorities, relationships, circumstances,
+preferences, constraints and inferred patterns, including context about goals and motives
+used across workspaces. For example, remembering that
+someone prefers walking in the morning does not create a daily walking habit in Tasks.
+
+Rituals follow the December 8 rules below. Due cards appear in Today and in the owning workspace.
+Today owns morning and evening, Tasks owns the Sunday plan and Finances owns the payday stack.
+
+The proposed Tracker, entry, check-in and linked goal model, classifier, recurrence, Prompt delivery
+and migration of existing goals and motives remain future work.
 
 #### Morning and evening rituals
 

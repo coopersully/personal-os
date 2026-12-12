@@ -184,6 +184,7 @@ import {
   lockContextualTransaction,
 } from "./finance/contextual-question-store.js";
 import { mirrorNewMaintenanceReviewQuestion } from "./finance/conversation-review-mirror.js";
+import { possibleDuplicatePostings } from "./finance/duplicate-postings.js";
 import type { FinanceExecutionFence } from "./finance/execution-binding.js";
 import { assertFinanceDerivedCompletionClaim } from "./finance/execution-claim-fence.js";
 import { guardFinanceExecutionTransaction } from "./finance/execution-owner-guard.js";
@@ -8149,7 +8150,7 @@ export function createFinanceService({
       };
       const rows = (
         await db
-          .select()
+          .select(ownerTransactionColumns(userId))
           .from(financeTransactions)
           .where(eq(financeTransactions.userId, userId))
           .orderBy(financeTransactions.id)
@@ -8157,28 +8158,15 @@ export function createFinanceService({
       const openByTransaction = new Map(
         reviewsBefore.map((review) => [review.transactionId, review]),
       );
-      const duplicateGroups = new Map<string, Array<typeof financeTransactions.$inferSelect>>();
-      for (const row of rows.filter((item) => !item.pending && item.direction !== "transfer")) {
-        const key = [
-          row.accountId,
-          row.transactionDate,
-          normalizedMerchant(row.merchant),
-          row.amount,
-          row.direction,
-        ].join(":");
-        const group = duplicateGroups.get(key) ?? [];
-        group.push(row);
-        duplicateGroups.set(key, group);
-      }
       const duplicateTransactionIds = new Set<string>();
-      for (const group of duplicateGroups.values()) {
-        if (group.length < 2) continue;
+      for (const group of possibleDuplicatePostings(rows)) {
         for (const row of group) duplicateTransactionIds.add(row.id);
         const existingDuplicate = group
           .map((row) => openByTransaction.get(row.id))
           .find((review) => review?.reason === "possible_duplicate");
         if (existingDuplicate) continue;
-        const candidate = group.find((row) => !openByTransaction.has(row.id)) ?? group[0];
+        // A new duplicate prompt must not overwrite another unresolved decision.
+        const candidate = group.find((row) => !openByTransaction.has(row.id));
         if (!candidate) continue;
         const source = await financeTransactionSource(userId, candidate);
         await onProgress?.();
@@ -10066,7 +10054,10 @@ export function createFinanceService({
     async getLedgerHealth(userId: string): Promise<FinanceLedgerHealth> {
       const [accounts, transactions, reviews] = await Promise.all([
         db.select().from(financeAccounts).where(eq(financeAccounts.userId, userId)),
-        db.select().from(financeTransactions).where(eq(financeTransactions.userId, userId)),
+        db
+          .select(ownerTransactionColumns(userId))
+          .from(financeTransactions)
+          .where(eq(financeTransactions.userId, userId)),
         db
           .select()
           .from(financeReviewCases)
@@ -10079,18 +10070,6 @@ export function createFinanceService({
       ]);
       const synchronizedAccounts = await serializeAccounts(accounts);
       const cutoff = now().getTime() - 24 * 60 * 60 * 1000;
-      const duplicateKeys = new Map<string, number>();
-      for (const item of transactions) {
-        if (item.direction === "transfer" || /^(mta|venmo)$/i.test(item.merchant)) continue;
-        const key = [
-          item.accountId,
-          item.transactionDate,
-          normalizedMerchant(item.merchant),
-          item.amount,
-          item.direction,
-        ].join(":");
-        duplicateKeys.set(key, (duplicateKeys.get(key) ?? 0) + 1);
-      }
       return {
         asOf: now().toISOString(),
         balanceOnlyAccounts: accounts.filter(
@@ -10102,7 +10081,7 @@ export function createFinanceService({
           (item) => item.category !== null && item.categorySource === null,
         ).length,
         pendingTransactions: transactions.filter((item) => item.pending).length,
-        possibleDuplicates: [...duplicateKeys.values()].filter((count) => count > 1).length,
+        possibleDuplicates: possibleDuplicatePostings(transactions).length,
         staleAccounts: synchronizedAccounts.filter(
           (account) =>
             account.status === "connected" &&

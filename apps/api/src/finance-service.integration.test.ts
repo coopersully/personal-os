@@ -2565,6 +2565,69 @@ describe.sequential("finance service", () => {
     return { service, context, agentContext, userId, account, shopping };
   }
 
+  it("counts the same posted duplicate group in health, close and maintenance across local midnight", async () => {
+    const { userId, service, account } = await manualFinanceFixture("duplicates");
+    const db = database.db;
+    await db
+      .update(users)
+      .set({ planningTimezone: "America/New_York" })
+      .where(eq(users.id, userId));
+    const charge = {
+      accountId: account.id,
+      userId,
+      direction: "expense" as const,
+      transactionDate: "2026-07-16",
+      amount: 1700,
+      merchant: "Venmo",
+      currencyCode: "USD",
+    };
+    await db
+      .insert(financeTransactions)
+      .values([
+        charge,
+        { ...charge, merchant: "VENMO ", transactionDate: "2026-07-17T03:59:00Z" },
+        { ...charge, merchant: "Cafe #1" },
+        { ...charge, merchant: "Cafe #2" },
+        { ...charge, merchant: "Store" },
+        { ...charge, merchant: "Store", pending: true },
+        { ...charge, merchant: "Trip" },
+        { ...charge, merchant: "Trip", currencyCode: "CAD" },
+      ]);
+    const scope = { type: "all_outstanding" as const };
+    expect(await service.getLedgerHealth(userId)).toMatchObject({ possibleDuplicates: 1 });
+    expect(
+      (
+        await createFinanceStatusService({
+          assistant: {} as never,
+          db,
+          finances: service,
+          goals: {} as never,
+          maintenance: {} as never,
+          now: () => now,
+        }).getFinanceStatus(userId, scope)
+      ).details.closeReadiness.possibleDuplicates,
+    ).toBe(1);
+    for (let pass = 0; pass < 2; pass++)
+      await service.refreshMaintenanceQuestionsForUser(userId, scope);
+    const reviews = await db
+      .select()
+      .from(financeReviewCases)
+      .where(
+        and(
+          eq(financeReviewCases.userId, userId),
+          eq(financeReviewCases.reason, "possible_duplicate"),
+        ),
+      );
+    expect(reviews).toHaveLength(1);
+    expect(
+      (
+        await service.getFinanceTransaction(userId, reviews[0]?.transactionId ?? "")
+      ).data.rawMerchant
+        ?.trim()
+        .toLowerCase(),
+    ).toBe("venmo");
+  });
+
   it("keeps manual account availability and wealth independent of other scenarios", async () => {
     const { service, context, userId } = await manualFinanceFixture("accounts");
     await expect(service.listMerchants("00000000-0000-4000-8000-000000000000")).resolves.toEqual(

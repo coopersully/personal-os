@@ -11,6 +11,7 @@ import { and, eq, inArray, sql } from "drizzle-orm";
 import { z } from "zod";
 import { receiptEligibility } from "../finance-reimbursement-eligibility.js";
 import { reservedLedgerTransactions } from "./ledger-relationships.js";
+import { ownerPostingDay } from "./posting-day.js";
 
 const candidateSchema = z.object({
   transactionId: idSchema,
@@ -36,7 +37,7 @@ export async function reimbursementAnswerContext(
     l = financeTransactionAllocations;
   const [source] = await db
     .select({
-      date: t.transactionDate,
+      date: ownerPostingDay(userId),
       merchant: t.merchant,
       account: a.name,
       currency: sql<string | null>`coalesce(${t.currencyCode},${a.currencyCode})`,
@@ -94,7 +95,7 @@ export async function reimbursementAnswerContext(
       revision: r.revision,
       payer: r.payer,
       merchant: t.merchant,
-      date: t.transactionDate,
+      date: ownerPostingDay(userId),
       account: a.name,
       remainingCents:
         sql<number>`${r.expectedAmount}-(select coalesce(sum(${m.amount}),0) from ${m} where ${m.reimbursementId}=${r.id} and ${m.userId}=${userId})`.mapWith(
@@ -114,7 +115,7 @@ export async function reimbursementAnswerContext(
         sql`coalesce(${t.currencyCode},${a.currencyCode})=${source.currency}`,
       ),
     )
-    .orderBy(t.transactionDate, t.merchant, r.id);
+    .orderBy(ownerPostingDay(userId), t.merchant, r.id);
   const { compatible } = await receiptEligibility(
     db,
     userId,

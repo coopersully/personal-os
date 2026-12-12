@@ -1,6 +1,5 @@
 import type { DailyBrief, Task, TaskList, TaskProject, TaskSystemView } from "@personal-os/domain";
 import { localDateTimeToUtc, parseLocalDate } from "@personal-os/domain";
-import { EmptyState } from "@personal-os/ui";
 import {
   type InfiniteData,
   useInfiniteQuery,
@@ -20,6 +19,7 @@ import {
   SearchIcon,
   TrashIcon,
 } from "@/components/icons";
+import { MaterialEmpty } from "@/components/material-state";
 import {
   ResponsiveDialog,
   ResponsiveDialogBody,
@@ -393,15 +393,15 @@ export function TasksPage({
           search ||
           Object.keys(taskTimingFiltersFromParams(searchParams)).length > 0 ||
           lifecycleFilter ? (
-            <EmptyState icon={<SearchIcon />} title="No matching tasks">
+            <MaterialEmpty icon={<SearchIcon />} title="No matching tasks">
               {search
                 ? "Try another title or note."
                 : "Try a different filter or clear the current filters."}
-            </EmptyState>
+            </MaterialEmpty>
           ) : (
-            <EmptyState icon={<ListChecksIcon />} title="Nothing here yet">
+            <MaterialEmpty icon={<ListChecksIcon />} title="Nothing here yet">
               {taskEmptyCopy[emptyKey]}
-            </EmptyState>
+            </MaterialEmpty>
           )
         ) : (
           <ItemGroup>
@@ -764,7 +764,7 @@ export function TaskRow({
       ) : null}
       {task.lifecycle !== "open" || isTrashed ? (
         <TaskItemMetadata>
-          <span className="text-[0.625rem] font-medium tracking-[0.08em] text-muted-foreground lowercase">
+          <span className="text-[0.625rem] font-medium tracking-[0.08em] text-muted-foreground">
             {taskLifecycleLabel(task)}
           </span>
         </TaskItemMetadata>

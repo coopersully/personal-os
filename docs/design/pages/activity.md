@@ -3,7 +3,7 @@
 ## User job
 
 **Find who or what changed my material, understand repeated changes as one
-operation, and verify that ilo is not acting invisibly.**
+operation, and verify that nohmi is not acting invisibly.**
 
 Activity is a human-readable audit projection. It does not replace immutable
 audit records or expose sensitive before/after payloads in the default view.

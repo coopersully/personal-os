@@ -1,3 +1,7 @@
+import {
+  type WorkspaceSettingsChangedDetail,
+  workspaceSettingsChangedEvent,
+} from "@personal-os/client-features/query";
 import type { Workspace, WorkspacePreferences, WorkspaceSettings } from "@personal-os/domain";
 import {
   type MutateOptions,
@@ -19,6 +23,12 @@ import {
 
 export const workspaceSettingsKey = (workspace: Workspace) =>
   ["workspace-settings", workspace] as const;
+/** Expo screens in this window keep their own copy of the settings; tell them to re-read it. */
+function announceWorkspaceSettingsChanged(workspace: Workspace) {
+  if (typeof window === "undefined") return;
+  const detail: WorkspaceSettingsChangedDetail = { workspace };
+  window.dispatchEvent(new CustomEvent(workspaceSettingsChangedEvent, { detail }));
+}
 export function useWorkspacePreferences<W extends Workspace>(workspace: W) {
   const cache = useQueryClient();
   const session = usePreferenceSession(cache);
@@ -213,6 +223,7 @@ export function useSaveWorkspacePreferences<W extends Workspace>(workspace: W) {
       await cache.cancelQueries({ queryKey: workspaceSettingsKey(workspace) });
       if (!sameSession(cache, attempt.session)) return;
       cache.setQueryData(workspaceSettingsKey(workspace), data);
+      announceWorkspaceSettingsChanged(workspace);
       if (workspace === "finances")
         void cache.invalidateQueries({ queryKey: ["finance-configuration"] });
     },
@@ -252,6 +263,7 @@ export function useSaveWorkspacePreferences<W extends Workspace>(workspace: W) {
         });
       if (!currentOwner()) return;
       void cache.invalidateQueries({ queryKey: workspaceSettingsKey(workspace) });
+      announceWorkspaceSettingsChanged(workspace);
     },
     onSettled: (_data, _error, attempt) => {
       changePending(attempt.queue, -1);

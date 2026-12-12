@@ -1,0 +1,4 @@
+interface:
+  display_name: "nohmi Agent Chat"
+  short_description: "Design agent chat, channels and automations"
+  default_prompt: "Use $nohmi-agent-chat to design or review this nohmi agent chat or automation behavior."

@@ -1,10 +1,11 @@
 import {
   financeConversationAcknowledgmentInputSchema,
+  financeConversationAgentCardInputSchema,
+  financeConversationHistoryQuerySchema,
   financeConversationProofOperationSchema,
   financeConversationRenderedInputSchema,
   financeConversationReplyInputSchema,
   financeConversationSendInputSchema,
-  financeConversationSequenceSchema,
   idSchema,
 } from "@personal-os/domain";
 import type { Hono } from "hono";
@@ -13,12 +14,6 @@ import type { createFinanceConversationService } from "../finance/conversation-p
 import type { AppEnv } from "../types.js";
 import { parseBody, requireHuman, requireScope } from "./support.js";
 
-const querySchema = z
-  .object({
-    after: financeConversationSequenceSchema.default("0"),
-    limit: z.coerce.number().int().min(1).max(100).default(50),
-  })
-  .strict();
 const batchQuerySchema = z
   .object({
     cursor: z.string().min(1).max(2000).default("0"),
@@ -39,6 +34,70 @@ export function registerFinanceConversationRoutes({
     context.header("cache-control", "no-store");
     await next();
   });
+  app.get(`${root}/agent/messages`, requireScope("finances:read"), async (c) =>
+    c.json(
+      await conversation.getAgentHistory(
+        { principal: c.get("principal"), requestId: c.get("requestId") },
+        c.req.query(),
+      ),
+    ),
+  );
+  app.post(
+    `${root}/agent/cards`,
+    requireScope("finances:read"),
+    requireScope("finances:write"),
+    requireScope("finances:maintain"),
+    async (c) =>
+      c.json(
+        {
+          message: await conversation.publishAgentCard(
+            { principal: c.get("principal"), requestId: c.get("requestId") },
+            await parseBody(c, financeConversationAgentCardInputSchema),
+          ),
+        },
+        201,
+      ),
+  );
+  app.post(
+    `${root}/hosts/:scheduleId/turns`,
+    requireScope("finances:maintain"),
+    async (context) => {
+      await parseBody(context, z.object({}).strict());
+      return context.json(
+        await conversation.beginTurn(
+          context.get("principal"),
+          idSchema.parse(context.req.param("scheduleId")),
+        ),
+      );
+    },
+  );
+  app.post(
+    `${root}/turns/:turnId/acknowledgments`,
+    requireScope("finances:maintain"),
+    async (context) => {
+      const input = await parseBody(context, financeConversationAcknowledgmentInputSchema);
+      return context.json(
+        await conversation.acknowledgeTurn(
+          context.get("principal"),
+          idSchema.parse(context.req.param("turnId")),
+          input.messageIds,
+        ),
+      );
+    },
+  );
+  app.post(`${root}/turns/:turnId/replies`, requireScope("finances:maintain"), async (context) => {
+    const input = await parseBody(context, financeConversationReplyInputSchema);
+    return context.json(
+      {
+        message: await conversation.replyToTurn(
+          context.get("principal"),
+          idSchema.parse(context.req.param("turnId")),
+          input,
+        ),
+      },
+      201,
+    );
+  });
   app.get(`${root}/readiness`, requireScope("finances:read"), requireHuman, async (context) =>
     context.json({ readiness: await conversation.getReadiness(context.get("principal").userId) }),
   );
@@ -56,9 +115,14 @@ export function registerFinanceConversationRoutes({
   );
   // Only the human owner can read live conversation history. Agents page a saved run batch.
   app.get(`${root}/messages`, requireScope("finances:read"), requireHuman, async (context) => {
-    const query = querySchema.parse(context.req.query());
+    const query = financeConversationHistoryQuerySchema.parse(context.req.query());
     return context.json(
-      await conversation.history(context.get("principal").userId, query.after, query.limit),
+      await conversation.history(
+        context.get("principal").userId,
+        query.after,
+        query.limit,
+        query.before !== undefined || query.latest ? { before: query.before } : undefined,
+      ),
     );
   });
   app.get(

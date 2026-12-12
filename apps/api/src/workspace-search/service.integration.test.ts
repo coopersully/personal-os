@@ -625,7 +625,27 @@ describe.sequential("workspace discovery and account preferences", () => {
       autoFollowToday: false,
       snapToFollow: false,
       followSnapSensitivity: "generous",
+      showTasksAndReminders: true,
     });
+    // An unrelated change keeps the stored choice unset, so the default keeps deciding.
+    const [unset] = await database.db
+      .select({ value: calendarWorkspaceSettings.showTasksAndReminders })
+      .from(calendarWorkspaceSettings)
+      .where(eq(calendarWorkspaceSettings.userId, userId));
+    expect(unset?.value).toBeNull();
+    const hidden = await settings.update(
+      "calendar",
+      updateWorkspaceSettingsSchema.parse({
+        expectedRevision: 3,
+        preferences: { showTasksAndReminders: false },
+      }),
+      { principal, requestId: "calendar-tasks" },
+    );
+    expect(hidden.preferences).toMatchObject({
+      calendarView: "month",
+      showTasksAndReminders: false,
+    });
+    expect((await settings.get(userId, "calendar")).preferences.showTasksAndReminders).toBe(false);
   });
   it("persists owner-scoped task pins and rejects stale or foreign writes", async () => {
     const [list, foreign] = await database.db

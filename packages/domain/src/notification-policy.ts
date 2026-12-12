@@ -97,6 +97,23 @@ function localParts(now: Date, timeZone: string) {
   };
 }
 
+function isNotificationQuietMinute(preferences: NotificationPreferences, minute: number) {
+  const start = preferences.quietStartMinute;
+  const end = preferences.quietEndMinute;
+  return (
+    preferences.quietMode === "window" &&
+    (start > end ? minute >= start || minute < end : minute >= start && minute < end)
+  );
+}
+
+export function isNotificationQuietAt(
+  preferences: NotificationPreferences,
+  instant: Date,
+  timeZone: string,
+) {
+  return isNotificationQuietMinute(preferences, localParts(instant, timeZone).minute);
+}
+
 /** Evaluate wall time at the attempt instant: both repeated DST hours remain quiet, skipped hours
  * need no invented offset. Call again at send time using the current canonical user timezone. */
 export function notificationEligibility(input: {
@@ -153,10 +170,7 @@ export function notificationEligibility(input: {
     if (now.getTime() - last.getTime() < preferences.reminderDays * 86400000)
       return "reminder_wait";
   }
-  const start = preferences.quietStartMinute;
-  const end = preferences.quietEndMinute;
-  const quiet = start > end ? minute >= start || minute < end : minute >= start && minute < end;
-  if (preferences.quietMode === "window" && quiet) return "quiet_hours";
+  if (isNotificationQuietMinute(preferences, minute)) return "quiet_hours";
   return "eligible";
 }
 

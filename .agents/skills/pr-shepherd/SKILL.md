@@ -40,7 +40,7 @@ evidence only:
 {
   "verified": true,
   "project": "Nohmi",
-  "directIssueKeys": ["COO-123"],
+  "directIssueKeys": ["NOH-123"],
   "structuredBacklinksComplete": true,
   "statusesCompatible": true
 }

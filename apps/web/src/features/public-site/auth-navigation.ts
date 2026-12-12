@@ -1,27 +1,11 @@
-export const authenticationPaths = ["/login", "/signup", "/forgot-password"] as const;
+import { isAuthenticationPath } from "@personal-os/client-features/navigation";
+import { returnDestination } from "../../navigation/destinations.js";
 
-export function isAuthenticationPath(path: string): boolean {
-  return authenticationPaths.some((candidate) => candidate === path.replace(/\/$/, ""));
-}
+export { isAuthenticationPath };
 
-/** Only return to a local application destination, never another origin or an auth loop. */
-export function authenticationDestination(search: string): string {
-  const next = new URLSearchParams(search).get("next");
-  if (
-    !next ||
-    !next.startsWith("/") ||
-    next.startsWith("//") ||
-    next.includes("\\") ||
-    Array.from(next).some((character) => character.charCodeAt(0) < 32)
-  ) {
-    return "/today";
-  }
-  const url = new URL(next, "https://nohmi.invalid");
-  if (
-    url.pathname.startsWith("//") ||
-    url.pathname === "/" ||
-    isAuthenticationPath(url.pathname.replace(/\/$/, ""))
-  )
-    return "/today";
-  return `${url.pathname}${url.search}${url.hash}`;
-}
+/**
+ * Where sign-in returns to. Delegates to the shared destination contract (NOH-156), so a legacy
+ * `next` returns to its canonical destination, an invalid one to its family recovery, and an
+ * external target or auth loop to Today on both hosts.
+ */
+export const authenticationDestination = returnDestination;

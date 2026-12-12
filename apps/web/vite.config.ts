@@ -4,8 +4,12 @@ import { fileURLToPath, URL } from "node:url";
 import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
 import { defineConfig, loadEnv, type Plugin } from "vite";
-import { VitePWA } from "vite-plugin-pwa";
-import { guideSlugs } from "./src/features/public-site/guide-pages.js";
+import { type ManifestOptions, VitePWA } from "vite-plugin-pwa";
+import { publicDirectoryPaths } from "./src/features/public-site/static-output.js";
+
+const manifest: Partial<ManifestOptions> = JSON.parse(
+  await readFile(new URL("./pwa-manifest.json", import.meta.url), "utf8"),
+);
 
 const agentSkillRelease = JSON.parse(
   await readFile(
@@ -15,7 +19,9 @@ const agentSkillRelease = JSON.parse(
     "utf8",
   ),
 ) as { sourcePath: string };
-const agentSkillSourceDirectory = fileURLToPath(new URL("../../skills/ilo-setup", import.meta.url));
+const agentSkillSourceDirectory = fileURLToPath(
+  new URL("../../skills/nohmi-setup", import.meta.url),
+);
 const agentSkillPublicDirectory = dirname(agentSkillRelease.sourcePath).replace(/^\/+/, "");
 
 function agentSkillSitePlugin(): Plugin {
@@ -94,38 +100,19 @@ export default defineConfig(({ mode }) => {
       },
       VitePWA({
         // Avoid a development service worker: it can retain stale source modules between local
-        // refreshes. The production build still registers the worker from main.tsx.
+        // refreshes. The production build registers the worker from main.tsx once the
+        // application (not the visitor landing page) is chosen.
         devOptions: { enabled: false },
         includeAssets: ["apple-touch-icon.png", "favicon-32.png", "icon.svg"],
-        manifest: {
-          background_color: "#18181b",
-          description: "a personal harness for your mail, tasks, calendar, and money.",
-          display: "standalone",
-          icons: [
-            { sizes: "any", src: "/icon.svg", type: "image/svg+xml" },
-            { sizes: "192x192", src: "/icon-192.png", type: "image/png" },
-            { purpose: "any", sizes: "512x512", src: "/icon-512.png", type: "image/png" },
-            // Android crops maskable icons to a circle, so this variant keeps the framed mark
-            // inside the safe zone instead of losing its corners. It is a separate entry because
-            // one full-bleed asset cannot satisfy both `any` and `maskable` correctly.
-            {
-              purpose: "maskable",
-              sizes: "512x512",
-              src: "/icon-512-maskable.png",
-              type: "image/png",
-            },
-          ],
-          name: "nohmi",
-          orientation: "any",
-          short_name: "nohmi",
-          start_url: "/today",
-          theme_color: "#18181b",
-        },
+        manifest,
         registerType: "autoUpdate",
         workbox: {
           navigateFallback: "/index.html",
           // Public policies must remain real HTML pages, including for installed PWAs.
-          navigateFallbackDenylist: [/^\/(about|docs|privacy|terms|data-use|sms|support)(?:\/|$)/],
+          navigateFallbackDenylist: [
+            /^\/previews\//,
+            /^\/(about|manifesto|docs|privacy|terms|data-use|sms|support)(?:\/|$)/,
+          ],
           runtimeCaching: [
             {
               handler: "NetworkOnly",
@@ -159,15 +146,7 @@ export default defineConfig(({ mode }) => {
           if (index?.type !== "asset") throw new Error("Missing web HTML for public styles.");
           const stylesheet = String(index.source).match(/<link[^>]+href="([^"]+\.css)"/);
           if (!stylesheet?.[1]) throw new Error("Missing compiled public stylesheet.");
-          for (const slug of [
-            "about",
-            ...guideSlugs,
-            "privacy",
-            "terms",
-            "data-use",
-            "sms",
-            "support",
-          ]) {
+          for (const slug of publicDirectoryPaths) {
             const document = await readFile(resolve("public", slug, "index.html"), "utf8");
             this.emitFile({
               type: "asset",
@@ -180,11 +159,7 @@ export default defineConfig(({ mode }) => {
           // nginx resolves directory indexes in production; Vite's public middleware does not.
           server.middlewares.use(async (request, response, next) => {
             const pathname = new URL(request.url ?? "/", "http://localhost").pathname;
-            if (
-              !["about", ...guideSlugs, "privacy", "terms", "data-use", "sms", "support"].includes(
-                pathname.replace(/^\/|\/$/g, ""),
-              )
-            ) {
+            if (!publicDirectoryPaths.includes(pathname.replace(/^\/|\/$/g, ""))) {
               next();
               return;
             }

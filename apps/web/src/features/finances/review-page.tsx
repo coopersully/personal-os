@@ -6,13 +6,13 @@ import {
   financeReviewResolutionSchema,
   idSchema,
 } from "@personal-os/domain";
-import { EmptyState } from "@personal-os/ui";
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
 import { ContentSkeleton } from "@/components/content-skeleton";
 import { CircleCheckIcon } from "@/components/icons";
+import { MaterialEmpty } from "@/components/material-state";
 import {
   ResponsiveDialog as Dialog,
   ResponsiveDialogContent as DialogContent,
@@ -238,9 +238,9 @@ function FinanceInboxReviewPage() {
       result.data.length === 0 &&
       requestedItem === null &&
       !targetedAgentWork ? (
-        <EmptyState icon={<CircleCheckIcon />} title="No open Inbox questions">
+        <MaterialEmpty icon={<CircleCheckIcon />} title="No open Inbox questions">
           {result.communication.headline}
-        </EmptyState>
+        </MaterialEmpty>
       ) : null}
       {result &&
       !review &&
@@ -487,11 +487,13 @@ function FinanceReviewHistoryResolution({
 }
 
 export function ReviewQuestion({
+  initialResolution = "clarify",
   review,
   prompt,
   headline,
   onResponse,
 }: {
+  initialResolution?: ResolutionType;
   review: FinanceInboxCase;
   prompt: string;
   headline: string;
@@ -499,7 +501,7 @@ export function ReviewQuestion({
 }) {
   const parsedProposal = financeReviewResolutionSchema.safeParse(review.proposedResolution);
   const proposal = parsedProposal.success ? parsedProposal.data : null;
-  const [resolutionType, setResolutionType] = useState<ResolutionType>("clarify");
+  const [resolutionType, setResolutionType] = useState<ResolutionType>(initialResolution);
   const [answer, setAnswer] = useState("");
   const [categoryId, setCategoryId] = useState(
     proposal && "categoryId" in proposal ? proposal.categoryId : "",

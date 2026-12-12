@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { ApiClientError } from "@personal-os/api-client";
+import { workspaceSettingsChangedEvent } from "@personal-os/client-features/query";
 import { resolveWorkspaceSettings } from "@personal-os/domain";
 import { QueryClient, QueryClientProvider, QueryObserver } from "@tanstack/react-query";
 import { act, renderHook, screen, waitFor } from "@testing-library/react";
@@ -9,6 +10,31 @@ import { useSaveWorkspacePreferences, useWorkspacePreferences } from "./preferen
 import { WorkspacePreferenceRecovery } from "./save-recovery";
 
 afterEach(() => vi.restoreAllMocks());
+it("tells Expo screens in the window that a workspace's settings changed after a save", async () => {
+  const settings = resolveWorkspaceSettings("calendar");
+  vi.spyOn(api, "getWorkspaceSettings").mockResolvedValue(settings);
+  vi.spyOn(api, "updateWorkspaceSettings").mockResolvedValue(
+    resolveWorkspaceSettings("calendar", { showWeekends: false, revision: 1 }),
+  );
+  const heard: unknown[] = [];
+  const listen = (event: Event) => heard.push((event as CustomEvent).detail);
+  window.addEventListener(workspaceSettingsChangedEvent, listen);
+  const cache = new QueryClient({ defaultOptions: { mutations: { retry: false } } });
+  cache.setQueryData(["me"], { id: "owner" });
+  cache.setQueryData(["workspace-settings", "calendar"], settings);
+  const hook = renderHook(() => useSaveWorkspacePreferences("calendar"), {
+    wrapper: ({ children }: { children: ReactNode }) => (
+      <QueryClientProvider client={cache}>{children}</QueryClientProvider>
+    ),
+  });
+  try {
+    act(() => hook.result.current.mutate({ showWeekends: false }));
+    await waitFor(() => expect(hook.result.current.isSuccess).toBe(true));
+    expect(heard).toEqual([{ workspace: "calendar" }]);
+  } finally {
+    window.removeEventListener(workspaceSettingsChangedEvent, listen);
+  }
+});
 it("serializes different controls in one workspace and resolves queued relative changes against fresh state", async () => {
   let settings = resolveWorkspaceSettings("tasks");
   let release!: () => void;

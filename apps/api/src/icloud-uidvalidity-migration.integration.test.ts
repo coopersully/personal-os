@@ -1,5 +1,4 @@
 import { rm } from "node:fs/promises";
-import { resolve } from "node:path";
 import {
   attentionItems,
   createDatabaseClient,
@@ -10,6 +9,7 @@ import {
   migrateDatabase,
   users,
 } from "@personal-os/database";
+import { historicalMigrations } from "@personal-os/database/historical-migrations.fixture";
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import { eq } from "drizzle-orm";
 import { migrationsWithout } from "./test-migrations.js";
@@ -26,10 +26,10 @@ describe.sequential("iCloud UIDVALIDITY identity migration", () => {
       .withPassword("personal_os")
       .start();
     database = createDatabaseClient(container.getConnectionUri());
-    const migrationsFolder = resolve(process.cwd(), "packages/database/migrations");
+    const migrationsFolder = historicalMigrations();
     migrationsBeforeUidValidity = await migrationsWithout(
       migrationsFolder,
-      "ilo-icloud-uidvalidity-migration-",
+      "personal-os-icloud-uidvalidity-migration-",
       [
         "0047_icloud_uidvalidity_identity",
         "0048_connector_sync_generation",
@@ -133,22 +133,21 @@ describe.sequential("iCloud UIDVALIDITY identity migration", () => {
     );
     const accountId = accountResult.rows[0]?.id;
     if (!accountId) throw new Error("Migration account was not created.");
-    const [thread] = await database.db
-      .insert(mailThreads)
-      .values({
+    // Seed the schema as it existed before UIDVALIDITY migration.
+    const {
+      rows: [thread],
+    } = await database.pool.query<{ id: string; remoteThreadId: string; updatedAt: Date }>(
+      `INSERT INTO mail_threads (user_id, account_id, provider, remote_thread_id, subject, snippet,
+          body_text, from_address, to_addresses, remote_mailbox_ids, received_at)
+       VALUES ($1,$2,'icloud','INBOX:42','Historical source','Historical source','Historical source body',$3,$4,'["INBOX"]','2026-07-20T12:00:00Z')
+       RETURNING id, remote_thread_id AS "remoteThreadId", updated_at AS "updatedAt"`,
+      [
+        user.id,
         accountId,
-        bodyText: "Historical source body",
-        from: { address: "sender@example.com", name: null },
-        provider: "icloud",
-        receivedAt: new Date("2026-07-20T12:00:00.000Z"),
-        remoteMailboxIds: ["INBOX"],
-        remoteThreadId: "INBOX:42",
-        snippet: "Historical source",
-        subject: "Historical source",
-        to: [{ address: user.email, name: null }],
-        userId: user.id,
-      })
-      .returning();
+        JSON.stringify({ address: "sender@example.com", name: null }),
+        JSON.stringify([{ address: user.email, name: null }]),
+      ],
+    );
     if (!thread) throw new Error("Migration thread was not created.");
     const [snooze] = await database.db
       .insert(mailSnoozes)
@@ -158,17 +157,19 @@ describe.sequential("iCloud UIDVALIDITY identity migration", () => {
         userId: user.id,
       })
       .returning();
-    const [draft] = await database.db
-      .insert(mailDrafts)
-      .values({
+    // Raw SQL: this archived schema predates later mail_drafts columns.
+    const draftResult = await database.pool.query<{ id: string }>(
+      `INSERT INTO mail_drafts (user_id, account_id, thread_id, subject, body, to_addresses)
+       VALUES ($1, $2, $3, 'Historical source draft', 'Keep this historical draft record', $4::jsonb)
+       RETURNING id`,
+      [
+        user.id,
         accountId,
-        body: "Keep this historical draft record",
-        subject: "Historical source draft",
-        threadId: thread.id,
-        to: [{ address: "sender@example.com", name: null }],
-        userId: user.id,
-      })
-      .returning();
+        thread.id,
+        JSON.stringify([{ address: "sender@example.com", name: null }]),
+      ],
+    );
+    const draft = draftResult.rows[0];
     const attentionResult = await database.pool.query<{ id: string }>(
       `INSERT INTO attention_items (
          user_id, domain, kind, importance, title, summary, source,
@@ -193,7 +194,7 @@ describe.sequential("iCloud UIDVALIDITY identity migration", () => {
     const attentionId = attentionResult.rows[0]?.id;
     if (!snooze || !draft || !attentionId) throw new Error("Dependent fixtures were not created.");
 
-    await migrateDatabase(database.db, resolve(process.cwd(), "packages/database/migrations"));
+    await migrateDatabase(database.db, historicalMigrations());
 
     const migratedStates = await database.pool.query<{
       completed_at: Date | null;
@@ -254,7 +255,7 @@ describe.sequential("iCloud UIDVALIDITY identity migration", () => {
       .from(mailSnoozes)
       .where(eq(mailSnoozes.id, snooze.id));
     const [preservedDraft] = await database.db
-      .select()
+      .select({ threadId: mailDrafts.threadId })
       .from(mailDrafts)
       .where(eq(mailDrafts.id, draft.id));
     const [preservedAttention] = await database.db

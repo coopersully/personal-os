@@ -58,6 +58,21 @@ const git = (...args) => run("git", args);
 const gh = (...args) => run("gh", args);
 const output = (key, value) => appendFileSync(process.env.GITHUB_OUTPUT, `${key}=${value}\n`);
 const repo = "coopersully/personal-os";
+export function listReleaseEntries(github = gh) {
+  // Project each page before it enters the subprocess output buffer. Release bodies
+  // and asset metadata can exceed it even for a modest number of tags.
+  return github(
+    "api",
+    "--paginate",
+    `repos/${repo}/releases?per_page=100`,
+    "--jq",
+    ".[] | {tag_name,draft,prerelease}",
+  )
+    .split("\n")
+    .filter(Boolean)
+    .map((line) => JSON.parse(line));
+}
+
 function sourceFor(tag) {
   const message = git("for-each-ref", "--format=%(contents)", `refs/tags/${tag}`);
   const source = message.match(/^Nohmi-Source: ([0-9a-f]{40})$/m)?.[1];
@@ -78,14 +93,12 @@ export function prepare() {
   }
   if (git("rev-parse", "HEAD") !== source)
     throw new Error("Checkout does not match verified CI source");
-  const releases = JSON.parse(
-    gh("api", "--paginate", "--slurp", `repos/${repo}/releases?per_page=100`),
-  ).flat();
-  const published = releases
-    .filter((r) => !r.draft && !r.prerelease && stableTag.test(r.tag_name))
-    .sort((a, b) => compareVersions(a.tag_name, b.tag_name))
+  const published = listReleaseEntries()
+    .filter((release) => !release.draft && !release.prerelease && stableTag.test(release.tag_name))
+    .map((release) => release.tag_name)
+    .sort(compareVersions)
     .at(-1);
-  const baseline = published ? sourceFor(published.tag_name) : null;
+  const baseline = published ? sourceFor(published) : null;
   if (baseline) git("merge-base", "--is-ancestor", baseline, source);
   const files = baseline
     ? git("diff", "--name-only", baseline, source).split("\n")

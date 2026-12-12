@@ -1,12 +1,12 @@
 import { randomUUID } from "node:crypto";
 import { rm } from "node:fs/promises";
-import { resolve } from "node:path";
 import {
   createDatabaseClient,
   type DatabaseClient,
   migrateDatabase,
   users,
 } from "@personal-os/database";
+import { historicalMigrations } from "@personal-os/database/historical-migrations.fixture";
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import { migrationsWithout } from "../test-migrations.js";
 
@@ -14,7 +14,7 @@ describe("Finance SMS provenance migration", () => {
   let container: StartedPostgreSqlContainer;
   let database: DatabaseClient;
   let previous: string;
-  const folder = resolve(process.cwd(), "packages/database/migrations");
+  const folder = historicalMigrations();
   beforeAll(async () => {
     previous = await migrationsWithout(folder, "finance-sms-before-", [
       "0092_finance_sms_answer_provenance",

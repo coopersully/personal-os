@@ -1,8 +1,8 @@
 # Finance experience discussion
 
 Discussion notes started October 18, 2026. This is a chronological discussion record, including
-superseded proposals. The consolidated [design](../superpowers/specs/2026-10-18-finance-experience-design.md)
-and [implementation plan](../superpowers/plans/2026-10-18-finance-experience.md) resolve the final
+superseded proposals. The consolidated [design](../implementation/specs/2026-10-18-finance-experience-design.md)
+and [implementation plan](../implementation/plans/2026-10-18-finance-experience.md) resolve the final
 direction and explicit design defaults. Neither document is a claim of shipped behavior.
 
 ## Intended outcome
@@ -313,7 +313,7 @@ Cooper explicitly prioritizes maximum parallel execution and fastest independent
 labels are not batch barriers; only actual dependencies and required verification constrain release.
 Do not keep asking whether sequencing feels right. This planning update does not launch workers.
 
-The [workstream map](../superpowers/plans/2026-10-18-finance-workstreams.md) now records dependencies,
+The [workstream map](../implementation/plans/2026-10-18-finance-workstreams.md) now records dependencies,
 parallel waves, shared-file ownership, and independent release gates. This is planning only; no
 implementation workers have been launched or assigned merge authority.
 

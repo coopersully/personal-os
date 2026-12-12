@@ -17,6 +17,7 @@ const base: PositionInput = {
       balance: 10_000,
       currencyCode: "USD",
       includeInPlanning: true,
+      provider: "manual",
       kind: "cash",
       ownershipShareBps: 10_000,
       ownershipType: "individual",
@@ -28,6 +29,7 @@ const base: PositionInput = {
       balance: -2_000,
       currencyCode: "USD",
       includeInPlanning: true,
+      provider: "manual",
       kind: "debt",
       ownershipShareBps: 10_000,
       ownershipType: "individual",
@@ -198,6 +200,64 @@ describe("qualified Finance position producer", () => {
       quality: "unavailable",
       reasons: ["incomplete_evidence"],
     });
+  });
+  it("starts spendable from spending accounts and keeps vaults in cash and net worth", () => {
+    const vault = (id: string, balance: number) => ({
+      ...(base.accounts[0] as PositionInput["accounts"][number]),
+      id,
+      balance,
+      provider: "plaid",
+      providerSubtype: "cash management",
+      connectionId: "item-sofi",
+      source: { id, revision: `${id}-1` },
+    });
+    const vaultA = "00000000-0000-4000-8000-000000000010";
+    const vaultB = "00000000-0000-4000-8000-000000000011";
+    const accounts = [
+      {
+        ...(base.accounts[0] as PositionInput["accounts"][number]),
+        provider: "plaid",
+        providerSubtype: "checking",
+        connectionId: "item-sofi",
+      },
+      vault(vaultA, 600_000),
+      vault(vaultB, 125_000),
+      base.accounts[1] as PositionInput["accounts"][number],
+    ];
+    const { position } = buildFinancePosition({
+      ...base,
+      scope: { ...base.scope, accountIds: [cashId, debtId, vaultA, vaultB] },
+      accounts,
+      committed: reservation(purchaseId),
+      protected: reservation(userId),
+    });
+    expect(financePositionEvidenceSchema.safeParse(position).success).toBe(true);
+    expect(position.cash.cents).toBe(735_000);
+    expect(position.spendingCash).toMatchObject({ cents: 10_000, quality: "verified" });
+    expect(position.netWorth.cents).toBe(733_000);
+    expect(position.spendable).toMatchObject({ cents: 8_000, quality: "verified" });
+  });
+  it("qualifies spendable when it guessed which account is spent from", () => {
+    const { position } = buildFinancePosition({
+      ...base,
+      accounts: [
+        {
+          ...(base.accounts[0] as PositionInput["accounts"][number]),
+          provider: "plaid",
+          providerSubtype: "cash management",
+          connectionId: "item-broker",
+        },
+        base.accounts[1] as PositionInput["accounts"][number],
+      ],
+      committed: reservation(purchaseId),
+      protected: reservation(userId),
+    });
+    expect(position.spendingCash).toMatchObject({
+      cents: 10_000,
+      quality: "qualified",
+      reasons: ["incomplete_evidence"],
+    });
+    expect(position.spendable).toMatchObject({ cents: null, quality: "unavailable" });
   });
   it("keeps pending exposure separate and qualified", () => {
     const { position } = buildFinancePosition({

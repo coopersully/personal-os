@@ -102,7 +102,7 @@ describe("Finance review backlog MCP tools", () => {
       );
       expect(tool).toMatchObject({
         annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
-        _meta: { "ilo/domain": "finances" },
+        _meta: { "nohmi/domain": "finances" },
       });
       const input = { decisions: [decision] };
       const result = await client.callTool({
@@ -112,7 +112,7 @@ describe("Finance review backlog MCP tools", () => {
       expect(result.isError).not.toBe(true);
       expect(result.structuredContent).toMatchObject({
         result: qualification,
-        _ilo: { domain: "finances", policy: "read_only", stage: "prepare" },
+        _nohmi: { domain: "finances", policy: "read_only", stage: "prepare" },
       });
       expect(api.qualifyFinanceMaintenanceWork).toHaveBeenCalledExactlyOnceWith(input);
       expect(api.previewFinanceReviewBatch).not.toHaveBeenCalled();
@@ -197,7 +197,7 @@ describe("Finance review backlog MCP tools", () => {
               idempotentHint: name.startsWith("preview"),
             },
             outputSchema: { type: "object" },
-            _meta: { "ilo/domain": "finances" },
+            _meta: { "nohmi/domain": "finances" },
           });
         else
           await expect(
@@ -230,7 +230,7 @@ describe("Finance review backlog MCP tools", () => {
         expect(output.isError).not.toBe(true);
         expect(output.structuredContent).toMatchObject({
           result: name === "list_finance_review_batches" ? [result] : result,
-          _ilo: { domain: "finances" },
+          _nohmi: { domain: "finances" },
         });
         expect(output.content).toEqual([
           {

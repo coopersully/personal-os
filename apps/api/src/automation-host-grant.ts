@@ -1,4 +1,4 @@
-import { accessTokens, oauthRefreshTokens } from "@personal-os/database";
+import { accessTokens, automationHostSchedules, oauthRefreshTokens } from "@personal-os/database";
 import { and, gt, isNull, or, sql } from "drizzle-orm";
 
 /** Background host eligibility follows a live connection grant, not only the
@@ -21,3 +21,5 @@ export function activeHostConnectionGrant(now: Date) {
     ),
   );
 }
+
+export const financeHostSchedule = sql`${automationHostSchedules.schedule}->'effectiveScopes' @> '["finances:maintain"]'::jsonb`;

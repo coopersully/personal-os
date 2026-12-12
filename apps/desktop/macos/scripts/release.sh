@@ -79,7 +79,7 @@ version="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$app/
 update_arch="$(uname -m)"
 if [[ "$update_arch" == "arm64" ]]; then update_arch="aarch64"; fi
 image="$desktop/src-tauri/target/release/bundle/dmg/nohmi_${version}_${update_arch}.dmg"
-hdiutil create -volname nohmi -srcfolder "$workspace/image" -ov -format UDZO "$image"
+"$root/scripts/create-dmg.sh" "$workspace/image" "$image"
 codesign --force --timestamp --keychain "$keychain" --sign "$APPLE_SIGNING_IDENTITY" "$image"
 xcrun notarytool submit "$image" --apple-id "$APPLE_ID" --password "$APPLE_PASSWORD" --team-id "$APPLE_TEAM_ID" --wait
 xcrun stapler staple "$image"

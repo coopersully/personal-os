@@ -2,11 +2,14 @@
 @import "tw-animate-css";
 @import "shadcn/tailwind.css";
 @import "@fontsource-variable/geist";
+@import "@fontsource/baskervville/latin-400-italic.css";
 @import "./features/public-site/documents.css";
+@import "@personal-os/design-tokens/web.css";
 
 @custom-variant dark (&:is(.dark *));
 
 :root {
+  --expo-canvas: var(--role-canvas);
   color: var(--ink);
   background: var(--paper-deep);
   color-scheme: light;
@@ -14,22 +17,23 @@
   font-synthesis: none;
   --app-font-mono: "Geist Variable", ui-monospace, monospace;
   --app-font-sans: "Geist Variable", ui-sans-serif, system-ui, sans-serif;
-  /* Flat neutral chrome; color is reserved for workspace identity, user material, and state. */
-  --canvas: #e8e8e8;
-  --surface: #f9f9f9;
-  --surface-subtle: #e0e0e0;
-  --surface-strong: #d9d9d9;
+  /* Flat neutral chrome; color is reserved for workspace identity, user material, and state.
+     `--role-*` values come from @personal-os/design-tokens, where the iPhone value wins. */
+  --canvas: var(--role-canvas);
+  --surface: var(--role-surface);
+  --surface-subtle: #e4e2dd;
+  --surface-strong: #dad8d3;
   --surface-raised: var(--surface-subtle);
-  --surface-overlay: #d3d3d3;
+  --surface-overlay: #e0ded9;
   --surface-muted: var(--surface-subtle);
-  --border-subtle: #d9d9d9;
+  --border-subtle: var(--role-separator);
   --border-strong: #8d8d8d;
-  --content-primary: #202020;
+  --content-primary: var(--role-foreground);
   --ritual-morning-content: #202020;
   --ritual-morning-sky: #87cefa;
   --ritual-evening-sky: #101622;
   --ritual-evening-content: #f9f9f9;
-  --content-secondary: #5b5b5b;
+  --content-secondary: var(--role-foreground-secondary);
   --content-tertiary: #646464;
   --inverse-surface: #202020;
   --inverse-content: #eeeeee;
@@ -45,14 +49,14 @@
   --accent-border: var(--border-strong);
   --accent-strong: var(--content-primary);
   --accent-soft: var(--surface-strong);
-  --selection: var(--surface-strong);
+  --selection: #e8e6e2;
   --selection-foreground: var(--content-primary);
   --acid: var(--primary);
   --acid-ink: var(--primary-foreground);
-  --danger: #b44333;
-  --status-info: #376b92;
-  --status-success: #26764a;
-  --status-warning: #8b5f23;
+  --danger: var(--role-destructive);
+  --status-info: var(--role-information);
+  --status-success: var(--role-success);
+  --status-warning: var(--role-warning);
   --status-danger-surface: #f8e7e4;
   --status-danger-border: #e2b0a7;
   --status-danger-foreground: var(--danger);
@@ -73,7 +77,7 @@
   --app-shell-background: var(--canvas);
   --navigation-surface: color-mix(in oklab, var(--card) 84%, transparent);
   --desktop-sidebar-background: var(--surface-subtle);
-  --workspace-rail-background: #f0f0f0;
+  --workspace-rail-background: var(--canvas);
   --control-hover-background: var(--surface-strong);
   --overlay-subtle: color-mix(in srgb, var(--inverse-surface) 18%, transparent);
   --overlay: color-mix(in srgb, var(--inverse-surface) 58%, transparent);
@@ -87,12 +91,12 @@
   --calendar-event-accent: #767672;
   --calendar-event-foreground: #343433;
   --calendar-event-muted: #5d5d59;
-  --preview-light-canvas: #e8e8e8;
-  --preview-light-surface: #f9f9f9;
-  --preview-light-ink: #202020;
-  --preview-dark-canvas: #202020;
-  --preview-dark-surface: #2d2d2d;
-  --preview-dark-ink: #eeeeee;
+  --preview-light-canvas: #faf9f7;
+  --preview-light-surface: #efeeeb;
+  --preview-light-ink: #202024;
+  --preview-dark-canvas: #18181b;
+  --preview-dark-surface: #27272b;
+  --preview-dark-ink: #fafafa;
   --weather-sky-morning-start: var(--surface-strong);
   --weather-sky-morning-end: var(--surface-strong);
   --weather-sky-day-start: var(--surface-strong);
@@ -105,14 +109,14 @@
   --weather-sky-muted: var(--content-secondary);
   --weather-sky-stat: var(--surface);
   --workspace-icon-foreground: #f9f9f9;
-  --workspace-calendar-fill: #005be6;
-  --workspace-tasks-fill: #7928ff;
-  --workspace-mail-fill: #d4005a;
-  --workspace-finances-fill: #007f3d;
-  --workspace-calendar-accent: #0067b1;
-  --workspace-tasks-accent: #762bd4;
-  --workspace-mail-accent: #b51f58;
-  --workspace-finances-accent: #137c3d;
+  --workspace-calendar-fill: var(--role-workspace-fill-calendar);
+  --workspace-tasks-fill: var(--role-workspace-fill-tasks);
+  --workspace-mail-fill: var(--role-workspace-fill-mail);
+  --workspace-finances-fill: var(--role-workspace-fill-finances);
+  --workspace-calendar-accent: var(--role-workspace-calendar);
+  --workspace-tasks-accent: var(--role-workspace-tasks);
+  --workspace-mail-accent: var(--role-workspace-mail);
+  --workspace-finances-accent: var(--role-workspace-finances);
   --material-rose: #f3a7b7;
   --material-coral: #f2a58b;
   --material-amber: #eac26f;
@@ -141,8 +145,8 @@
   --card-foreground: var(--ink);
   --popover: var(--surface-overlay);
   --popover-foreground: var(--ink);
-  --primary: var(--content-primary);
-  --primary-foreground: var(--inverse-content);
+  --primary: var(--role-primary);
+  --primary-foreground: var(--role-on-primary);
   --secondary: var(--paper-deep);
   --secondary-foreground: var(--ink);
   --ui-muted: var(--paper-deep);
@@ -153,13 +157,13 @@
   --input-surface: color-mix(in oklab, var(--input) 60%, var(--background));
   --input-surface-hover: color-mix(in oklab, var(--input) 80%, var(--background));
   --input-placeholder: #646464;
-  --ring: var(--primary);
+  --ring: var(--role-focus-ring);
   --chart-1: var(--content-primary);
   --chart-2: var(--content-secondary);
   --chart-3: var(--border-strong);
   --chart-4: var(--content-tertiary);
   --chart-5: var(--ink);
-  --sidebar: var(--surface-subtle);
+  --sidebar: var(--surface);
   --sidebar-foreground: var(--content-secondary);
   --sidebar-muted: var(--content-tertiary);
   --sidebar-primary: var(--primary);
@@ -255,52 +259,6 @@ p {
   transform: translateY(0);
 }
 
-.button {
-  align-items: center;
-  background: var(--secondary);
-  border: 1px solid transparent;
-  border-radius: var(--radius-lg);
-  cursor: pointer;
-  display: inline-flex;
-  font-size: 0.875rem;
-  font-weight: 600;
-  gap: 0.5rem;
-  justify-content: center;
-  min-height: 2.25rem;
-  padding: 0.5rem 0.75rem;
-  transition:
-    background 0.16s,
-    border-color 0.16s,
-    transform 0.16s;
-}
-.button:hover:not(:disabled) {
-  background: var(--surface-raised);
-  border-color: transparent;
-}
-.button:disabled {
-  cursor: not-allowed;
-  opacity: 0.5;
-}
-.button--accent {
-  background: var(--acid);
-  border-color: transparent;
-  color: var(--acid-ink);
-}
-.button--accent:hover:not(:disabled) {
-  background: var(--primary);
-  border-color: transparent;
-  filter: brightness(0.96);
-}
-.button--ghost {
-  border-color: transparent;
-  min-width: 38px;
-  padding-inline: 9px;
-}
-.button--danger {
-  background: var(--status-danger-surface);
-  border-color: transparent;
-  color: var(--danger);
-}
 .button--wide {
   width: 100%;
 }
@@ -314,40 +272,6 @@ p {
   text-decoration: underline;
   text-underline-offset: 3px;
 }
-.badge {
-  align-items: center;
-  background: var(--ui-muted);
-  border-radius: var(--radius-sm);
-  color: var(--muted);
-  display: inline-flex;
-  font-family: "DM Mono", monospace;
-  font-size: 10px;
-  gap: 6px;
-  letter-spacing: 0.03em;
-  padding: 5px 8px;
-  text-transform: lowercase;
-  white-space: nowrap;
-}
-.badge i {
-  border-radius: 50%;
-  height: 7px;
-  width: 7px;
-}
-.badge--error {
-  background: color-mix(in srgb, var(--danger) 20%, var(--paper));
-  color: var(--danger);
-}
-.spinner {
-  display: inline-flex;
-}
-.spinner__ring {
-  animation: rotate 0.8s linear infinite;
-  border: 2px solid currentColor;
-  border-right-color: transparent;
-  border-radius: 50%;
-  height: 17px;
-  width: 17px;
-}
 .spin {
   animation: rotate 0.8s linear infinite;
 }
@@ -358,26 +282,12 @@ p {
 }
 
 .logo-mark {
-  align-items: center;
-  background: var(--surface-raised);
-  border-radius: var(--radius-lg);
-  border: 2px solid currentColor;
-  color: var(--content-primary);
-  display: inline-flex;
+  display: inline-block;
   height: 31px;
-  justify-content: center;
-  padding: 5px;
   width: 31px;
 }
-.logo-mark svg {
-  height: 100%;
-  width: 100%;
-}
 .logo-mark--compact {
-  border-radius: var(--radius-sm);
-  border-width: 1px;
   height: 1rem;
-  padding: 3px;
   width: 1rem;
 }
 .wordmark {
@@ -397,7 +307,6 @@ p {
   font-size: 10px;
   letter-spacing: 0.13em;
   margin-bottom: 8px;
-  text-transform: lowercase;
 }
 
 .center-screen {
@@ -495,25 +404,6 @@ p {
   gap: 7px;
   min-width: 0;
 }
-.input,
-.select {
-  background: var(--surface-muted);
-  border: 1px solid transparent;
-  border-radius: var(--radius-lg);
-  color: var(--ink);
-  font: inherit;
-  min-height: 40px;
-  outline: 0;
-  padding: 0 11px;
-  transition:
-    background 0.16s,
-    border-color 0.16s;
-}
-.input:focus,
-.select:focus {
-  background: var(--selection);
-  border-color: var(--border-strong);
-}
 .field > span {
   color: var(--muted);
   font-size: 12px;
@@ -560,13 +450,6 @@ p {
   font-size: 12px;
   line-height: 1.5;
   padding: 10px 12px;
-}
-
-.form-success {
-  color: var(--success);
-  font-size: 0.875rem;
-  line-height: 1.45;
-  margin: 0;
 }
 
 .app-shell {
@@ -657,6 +540,10 @@ p {
   padding: 0.5rem;
   position: sticky;
   top: 0;
+}
+/* Expo-owned pages use the native canvas palette inside the web shell. */
+.app-shell:has(.expo-workspace-content:not([hidden])) {
+  --workspace-rail-background: var(--expo-canvas);
 }
 .workspace-rail__destinations {
   display: flex;
@@ -984,7 +871,6 @@ p {
   min-height: 1.75rem;
   overflow: hidden;
   padding: 6px 12px 5px;
-  text-transform: lowercase;
   white-space: nowrap;
 }
 .nav-list {
@@ -1162,7 +1048,6 @@ p {
   font-weight: 700;
   letter-spacing: 0.08em;
   margin: 0;
-  text-transform: lowercase;
 }
 .workspace-dock-sheet__items {
   gap: 0;
@@ -1323,7 +1208,6 @@ p {
   font-family: var(--app-font-mono);
   font-size: 0.5625rem;
   letter-spacing: 0.08em;
-  text-transform: lowercase;
 }
 .weather-popover__stats dd {
   font-size: 0.75rem;
@@ -2238,7 +2122,6 @@ p {
   justify-content: space-between;
   letter-spacing: 0.1em;
   margin: 0 2px 9px;
-  text-transform: lowercase;
 }
 .reminder-group h3 span {
   background: var(--ui-muted);
@@ -2292,7 +2175,6 @@ p {
   font-size: 9px;
   letter-spacing: 0.1em;
   margin: 0 2px 9px;
-  text-transform: lowercase;
 }
 .pinterest-wallpaper__controls {
   gap: 18px;
@@ -2379,42 +2261,10 @@ p {
     grid-template-columns: 1fr;
   }
 }
-.empty-state,
 [data-slot="empty"] {
   align-items: center;
   background: transparent;
   border: 0;
-}
-.empty-state {
-  color: var(--muted);
-  display: flex;
-  flex-direction: column;
-  font-size: 11px;
-  gap: 7px;
-  justify-content: center;
-  line-height: 1.5;
-  min-height: 180px;
-  padding: 25px;
-  text-align: center;
-}
-.empty-state strong {
-  color: var(--ink);
-  font-size: 13px;
-}
-.empty-state__icon {
-  align-items: center;
-  background: var(--ui-muted);
-  border-radius: 50%;
-  color: var(--muted);
-  display: flex;
-  height: 42px;
-  justify-content: center;
-  margin-bottom: 5px;
-  width: 42px;
-}
-.empty-state__icon svg {
-  height: 19px;
-  width: 19px;
 }
 
 .calendar-page {
@@ -2630,7 +2480,6 @@ p {
   font-weight: 700;
   letter-spacing: 0.06em;
   margin: 0 0 0.5rem;
-  text-transform: lowercase;
 }
 .event-details-card__sharing > dl {
   display: grid;
@@ -2905,7 +2754,6 @@ p {
   font-family: "DM Mono", monospace;
   font-size: 8px;
   text-align: right;
-  text-transform: lowercase;
 }
 .calendar-timeline-scroll,
 .week-calendar {
@@ -3029,7 +2877,6 @@ p {
   font-family: "DM Mono", monospace;
   font-size: 0.5625rem;
   opacity: 0.72;
-  text-transform: lowercase;
 }
 .calendar-drag-overlay strong {
   font-size: 1rem;
@@ -3443,7 +3290,6 @@ p {
   color: var(--muted);
   font-family: "DM Mono", monospace;
   font-size: 8px;
-  text-transform: lowercase;
 }
 .week-day-header > div:first-child > button,
 .month-day > header button {
@@ -3480,15 +3326,16 @@ p {
   padding-bottom: 10px;
   scrollbar-width: thin;
 }
+/* All seven weekday columns share the width, down to a 390px phone; cells clip their chips. */
 .month-weekdays {
   display: grid;
   grid-column: 1 / -1;
-  grid-template-columns: repeat(7, 1fr);
-  min-width: 760px;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  min-width: 0;
   width: 100%;
 }
 .calendar-secondary-app-bar--month {
-  min-width: 760px;
+  min-width: 0;
   position: sticky;
   top: 0;
   z-index: 4;
@@ -3499,7 +3346,6 @@ p {
   font-size: 8px;
   padding: 8px 10px;
   text-align: right;
-  text-transform: lowercase;
 }
 .month-grid {
   background: var(--calendar-grid-rule);
@@ -3507,8 +3353,8 @@ p {
   border-radius: 0;
   display: grid;
   gap: 1px;
-  grid-template-columns: repeat(7, 1fr);
-  min-width: 760px;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  min-width: 0;
   overflow: hidden;
 }
 .month-day {
@@ -4325,31 +4171,6 @@ p {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.mail-thread-stewardship {
-  display: grid;
-  gap: 12px;
-  margin: 0 auto;
-  max-width: 760px;
-  padding: 0 clamp(24px, 4vw, 48px) clamp(24px, 4vw, 48px);
-}
-.mail-thread-stewardship > header {
-  display: grid;
-  gap: 4px;
-  padding-top: 24px;
-}
-.mail-thread-stewardship > header h3 { font-size: 1.15rem; }
-.mail-thread-stewardship > header p:last-child,
-.mail-obligation-row p { color: var(--muted); font-size: 0.8125rem; }
-.mail-stewardship-form { display: grid; gap: 10px; }
-.mail-stewardship-form [data-slot="native-select-wrapper"] { width: 100%; }
-.mail-obligation-row {
-  align-items: center;
-  border-bottom: 1px solid var(--background);
-  display: flex;
-  gap: 12px;
-  justify-content: space-between;
-  padding-bottom: 10px;
-}
 .page-intro {
   color: var(--muted);
   font-size: 13px;
@@ -4838,10 +4659,6 @@ p {
   display: flex;
   justify-content: flex-end;
 }
-.card__action .settings-actions {
-  flex-wrap: nowrap;
-  justify-content: flex-end;
-}
 .token-permissions {
   display: grid;
   gap: 8px;
@@ -5257,7 +5074,6 @@ p {
   color: var(--muted);
   font-family: "DM Mono", monospace;
   font-size: 7px;
-  text-transform: lowercase;
 }
 .event-block-row select {
   background: var(--input);
@@ -5683,7 +5499,6 @@ p {
   .mail-reader__article {
     --reader-gutter: 20px;
   }
-  .mail-thread-stewardship { padding: 0 20px 20px; }
   .mail-reader__message-content {
     margin-left: 0;
   }
@@ -5745,19 +5560,6 @@ p {
   .check-field {
     padding-top: 0;
   }
-  .settings-section > .card__header {
-    align-items: flex-start;
-    flex-direction: column;
-    gap: 13px;
-  }
-  .settings-section .card__action,
-  .card__action .settings-actions {
-    align-self: stretch;
-    width: 100%;
-  }
-  .card__action .settings-actions > .button {
-    flex: 1;
-  }
   .icloud-connect-panel__fields,
   .icloud-service-options {
     grid-template-columns: 1fr;
@@ -5774,12 +5576,6 @@ p {
   .setting-row__status {
     display: none;
   }
-  .setting-row__actions--connection > .button:first-child:not(.button--icon) {
-    max-width: 114px;
-    overflow: hidden;
-    padding-inline: 9px;
-    text-overflow: ellipsis;
-  }
   .secret-box {
     grid-template-columns: 1fr auto;
   }
@@ -5790,9 +5586,6 @@ p {
   .token-composer__heading {
     align-items: stretch;
     flex-direction: column;
-  }
-  .token-composer__heading .input {
-    width: 100%;
   }
   .token-presets,
   .token-permissions > div {
@@ -5924,17 +5717,17 @@ p {
 
 .dark {
   color-scheme: dark;
-  --canvas: #202020;
-  --surface: #2d2d2d;
-  --surface-subtle: #363636;
-  --surface-strong: #3a3a3a;
+  --canvas: var(--role-canvas);
+  --surface: var(--role-surface);
+  --surface-subtle: #303035;
+  --surface-strong: #36363b;
   --surface-raised: var(--surface-subtle);
-  --surface-overlay: #484848;
+  --surface-overlay: #3f3f45;
   --surface-muted: var(--surface-subtle);
-  --border-subtle: #606060;
+  --border-subtle: var(--role-separator);
   --border-strong: #7b7b7b;
-  --content-primary: #eeeeee;
-  --content-secondary: #b8b8b8;
+  --content-primary: var(--role-foreground);
+  --content-secondary: var(--role-foreground-secondary);
   --content-tertiary: #999999;
   --inverse-surface: #202020;
   --inverse-content: #eeeeee;
@@ -5947,17 +5740,17 @@ p {
   --night: var(--inverse-surface);
   --accent: var(--selection);
   --accent-foreground: var(--selection-foreground);
-  --selection: #2a2a2a;
+  --selection: var(--surface-strong);
   --selection-foreground: var(--content-primary);
   --acid-ink: var(--primary-foreground);
-  --danger: #e08d7b;
-  --status-info: #83b9e1;
-  --status-success: #7ed39f;
-  --status-warning: #edbd72;
+  --danger: var(--role-destructive);
+  --status-info: var(--role-information);
+  --status-success: var(--role-success);
+  --status-warning: var(--role-warning);
   --status-danger-surface: #492a25;
   --status-danger-border: #9f5c51;
   --status-danger-foreground: var(--danger);
-  --status-info-surface: #294553;
+  --status-info-surface: #22394a;
   --status-info-border: #5c8aa9;
   --status-info-foreground: var(--status-info);
   --status-success-surface: #2c4d38;
@@ -5968,7 +5761,7 @@ p {
   --status-warning-foreground: var(--status-warning);
   --app-shell-background: var(--canvas);
   --desktop-sidebar-background: var(--surface-subtle);
-  --workspace-rail-background: var(--surface-strong);
+  --workspace-rail-background: var(--canvas);
   --control-hover-background: var(--surface-strong);
   --overlay-subtle: color-mix(in srgb, var(--inverse-surface) 18%, transparent);
   --overlay: color-mix(in srgb, var(--inverse-surface) 58%, transparent);
@@ -5993,10 +5786,10 @@ p {
   --weather-sky-foreground: var(--content-primary);
   --weather-sky-muted: var(--content-secondary);
   --weather-sky-stat: var(--surface);
-  --workspace-calendar-accent: #4bb8eb;
-  --workspace-tasks-accent: #c29bff;
-  --workspace-mail-accent: #ff7fa8;
-  --workspace-finances-accent: #3cae61;
+  --workspace-calendar-accent: var(--role-workspace-calendar);
+  --workspace-tasks-accent: var(--role-workspace-tasks);
+  --workspace-mail-accent: var(--role-workspace-mail);
+  --workspace-finances-accent: var(--role-workspace-finances);
   --success: var(--status-success);
   --background: var(--paper-deep);
   --foreground: var(--ink);
@@ -6004,8 +5797,8 @@ p {
   --card-foreground: var(--ink);
   --popover: var(--surface-overlay);
   --popover-foreground: var(--ink);
-  --primary: var(--content-primary);
-  --primary-foreground: var(--canvas);
+  --primary: var(--role-primary);
+  --primary-foreground: var(--role-on-primary);
   --secondary: var(--surface-strong);
   --secondary-foreground: var(--ink);
   --ui-muted: var(--surface-muted);
@@ -6016,13 +5809,13 @@ p {
   --input-surface: color-mix(in oklab, var(--input) 60%, var(--background));
   --input-surface-hover: color-mix(in oklab, var(--input) 80%, var(--background));
   --input-placeholder: #b4b4b4;
-  --ring: var(--primary);
+  --ring: var(--role-focus-ring);
   --chart-1: var(--content-primary);
   --chart-2: var(--content-secondary);
   --chart-3: var(--border-strong);
   --chart-4: var(--content-tertiary);
   --chart-5: var(--ink);
-  --sidebar: var(--surface-subtle);
+  --sidebar: var(--surface);
   --sidebar-foreground: var(--content-secondary);
   --sidebar-muted: var(--content-tertiary);
   --sidebar-primary: var(--primary);
@@ -6286,12 +6079,13 @@ p {
 }
 
 .brand-wordmark {
-  color: var(--content-primary);
-  display: inline-flex;
+  display: inline-block;
+  height: 1em;
+  aspect-ratio: 2669 / 727;
   font-size: 1.125rem;
-  font-weight: 620;
-  letter-spacing: -0.045em;
-  line-height: 1;
+  color: var(--content-primary);
+  background-color: currentColor;
+  mask: url("/wordmark.svg") center / contain no-repeat;
 }
 
 .brand-mark {
@@ -6323,20 +6117,9 @@ p {
 }
 
 .auth-brand-graphic__frame {
-  align-items: center;
-  background: var(--surface);
-  border-radius: var(--radius-xl);
-  display: flex;
-  justify-content: center;
   height: 2.75rem;
   width: 2.75rem;
   z-index: 1;
-}
-
-.auth-brand-graphic__mark {
-  fill: var(--content-primary);
-  height: 1.75rem;
-  width: 1.75rem;
 }
 
 .auth-brand-graphic__orbit {
@@ -6938,7 +6721,7 @@ html.ritual-window, html.ritual-window body, html.ritual-window #root {
   pointer-events: none;
   z-index: 0;
 }
-.ritual-scene :is(.ritual-clouds, .ritual-glow) { position: absolute; z-index: 0; }
+.ritual-scene__haze { position: absolute; inset: 0; pointer-events: none; }
 .ritual-presentation {
   position: relative;
   z-index: 1;
@@ -6987,23 +6770,12 @@ html.ritual-window, html.ritual-window body, html.ritual-window #root {
 @media (prefers-reduced-motion: reduce) {
   .ritual-card.ritual-screen { animation: none; }
 }
-/* A shared decorative layer: no motion, screen capture, or input handling. */
-.ritual-clouds {
-  position: fixed;
-  inset: 0;
-  z-index: -1;
-  width: 100%;
-  height: 100%;
-  pointer-events: none;
-  image-rendering: auto;
-}
 .ritual-progress { color: var(--ritual-chrome-muted); animation: ritual-question-enter 460ms ease-out 80ms backwards; }
 .ritual-progress .text-muted-foreground { color: inherit; }
 
 .ritual-actions { color: var(--ritual-chrome); }
 .ritual-card .ritual-actions { color: var(--card-foreground); }
 .ritual-scroll li { animation: ritual-question-enter 420ms ease-out backwards; }
-.ritual-clouds { animation: ritual-chrome-enter 1000ms ease-out both; will-change: transform; }
 .ritual-actions .text-muted-foreground { color: inherit; }
 .ritual-actions > div { padding-inline: 0.25rem; }
 .ritual-scroll { overscroll-behavior: contain; scrollbar-gutter: stable; }
@@ -7047,7 +6819,7 @@ html.ritual-window, html.ritual-window body, html.ritual-window #root {
   to { opacity: 1; transform: translateY(0) scale(1); }
 }
 @media (prefers-reduced-motion: reduce) {
-  .ritual-logo, .ritual-card, .ritual-support, .ritual-progress, .ritual-clouds, .ritual-scroll li { animation: none; }
+  .ritual-logo, .ritual-card, .ritual-support, .ritual-progress, .ritual-scroll li { animation: none; }
 }
 @media (max-width: 440px) {
   .ritual-card { --card-spacing: 1.25rem; }
@@ -7064,17 +6836,57 @@ html.ritual-window, html.ritual-window body, html.ritual-window #root {
   align-content: center;
   overflow: clip;
 }
-.ritual-browser-preview[data-ritual-kind="night"] {
+.ritual-browser-preview[data-ritual-kind="evening"] {
   background: var(--ritual-sky);
 }
+
+/* The macOS resting ritual fills its own small native window, which owns its corner and rounding.
+   The blurred sky is the one sanctioned blur: it is the same illustration the opened ritual shows. */
+.ritual-ready-card {
+  position: fixed;
+  inset: 0;
+  isolation: isolate;
+  overflow: hidden;
+  background: var(--ritual-morning-sky);
+  color: var(--ritual-morning-content);
+}
+.ritual-ready-card[data-ritual-kind="evening"] { background: var(--ritual-evening-sky); color: var(--ritual-evening-content); }
+.ritual-ready-card:has(.ritual-scene[data-sky-dark="true"]) { color: var(--ritual-evening-content); }
+.ritual-ready-card:has(.ritual-scene[data-sky-dark="false"]) { color: var(--ritual-morning-content); }
+.ritual-ready-card .ritual-scene { position: absolute; filter: blur(10px); scale: 1.25; }
+.ritual-ready-card__content {
+  position: relative;
+  z-index: 1;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+}
+.ritual-ready-card__content :is([data-slot="card-description"], .text-muted-foreground) { color: inherit; }
+.ritual-ready-card__open {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  border-radius: inherit;
+  cursor: pointer;
+}
+.ritual-ready-card__open:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; }
+
+/* Programmatic focus target after the Today ritual card leaves; it is not an interactive control. */
+#main-content:focus { outline: none; }
+/* On the web a due ritual is a card at the top of Today; it never floats and opens in place. */
+.due-ritual-card { grid-column: 1 / -1; min-width: 0; }
+.due-ritual-card__streak { display: inline-flex; align-items: center; gap: 0.25rem; }
+.ritual-presentation.ritual-panel { max-width: none; max-height: none; align-items: stretch; }
+.ritual-panel .ritual-card, .ritual-panel .ritual-card.ritual-screen { animation: none; }
+.ritual-panel .ritual-scroll { max-height: min(60vh, 36rem); }
 
 .ritual-surface[data-ready="false"] { visibility: hidden; }
 .ritual-surface[data-ready="false"] .ritual-logo,
 .ritual-surface[data-ready="false"] .ritual-card,
 .ritual-surface[data-ready="false"] .ritual-support { animation: none; }
 
-.ritual-surface[data-ritual-kind="night"],
-.ritual-browser-preview[data-ritual-kind="night"] { --ritual-chrome: var(--ritual-evening-content); --ritual-sky: var(--ritual-evening-sky); }
+.ritual-surface[data-ritual-kind="evening"],
+.ritual-browser-preview[data-ritual-kind="evening"] { --ritual-chrome: var(--ritual-evening-content); --ritual-sky: var(--ritual-evening-sky); }
 .ritual-logo .brand-symbol,
 .ritual-support-text {
   color: var(--ritual-chrome-muted);
@@ -7130,8 +6942,7 @@ html.ritual-window, html.ritual-window body, html.ritual-window #root {
   padding-inline-start: 3rem;
 }
 /* A floating workspace icon needs room only in the upper search row. */
-.app-shell[data-rail-collapsed="true"]:not([data-sidebar-state]) .workspace-app-bar:not([data-header-layout="sentence"]),
-.app-shell[data-rail-collapsed="true"]:not([data-sidebar-state]) .workspace-app-bar[data-workspace="today"] {
+.app-shell[data-rail-collapsed="true"]:not([data-sidebar-state]) .workspace-app-bar:not([data-header-layout="sentence"]) {
   padding-inline-start: 3rem;
 }
 .app-shell[data-rail-collapsed="true"]:not([data-sidebar-state]) .workspace-app-bar[data-header-layout="sentence"]:not([data-workspace="today"]) > .workspace-app-bar__context {
@@ -7605,15 +7416,6 @@ html.pet-window #root {
   right: 6px !important;
 }
 
-/* Ritual progress is quiet chrome; questions retain the main surface. */
-.ritual-day-dot {
-  width: 12px;
-  height: 12px;
-  border: 1px solid currentColor;
-  border-radius: 50%;
-  opacity: 1;
-}
-.ritual-day-dot-complete { background: currentColor; opacity: 1; }
 .ritual-button-progress {
   position: absolute;
   inset-block: 0;
@@ -7634,28 +7436,6 @@ html.pet-window #root {
 }
 .ritual-support > button { position: fixed; inset-inline-start: 50%; translate: -50% 0; bottom: max(12px, env(safe-area-inset-bottom)); }
 
-/* A quick, shared sunrise/moonlight reveal behind the ritual form. */
-.ritual-glow {
-  --ritual-glow-color: rgb(255 231 170 / 18%);
-  position: fixed;
-  inset: 0;
-  z-index: -1;
-  pointer-events: none;
-  background: radial-gradient(ellipse at 50% 50%, var(--ritual-glow-color) 0%, transparent 65%);
-  animation: ritual-glow-reveal 1200ms ease-out both;
-}
-.ritual-glow[data-ritual-kind="night"] { --ritual-glow-color: rgb(205 218 255 / 18%); }
-@keyframes ritual-glow-reveal {
-  from { opacity: 0; }
-  to { opacity: 1; }
-}
-@media (prefers-reduced-motion: reduce) {
-  .ritual-glow { animation: none; }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .ritual-clouds { animation: none; will-change: auto; }
-}
 
 .ritual-surface, .ritual-browser-preview { touch-action: pan-y; }
 
@@ -7672,7 +7452,6 @@ html.pet-window #root {
 .settings-subsection__label h2 { font-size: 0.75rem; font-weight: 500; color: var(--muted-foreground); }
 /* Settings titles use title case; field help and prose retain sentence case. */
 .settings-page h1,
-.settings-page h2 { text-transform: lowercase; }
 /* Explicit Settings rows share geometry; domain fields keep their save contracts. */
 .settings-panel [data-slot="field-group"] { gap: 0; }
 .settings-panel [data-settings-row] {
@@ -7930,9 +7709,7 @@ html.pet-window #root {
   background: var(--ritual-morning-sky);
   transition: filter 180ms ease;
 }
-.ritual-sky-preview__scene[data-ritual-kind="night"] { background: var(--ritual-evening-sky); }
-.ritual-sky-preview .ritual-clouds,
-.ritual-sky-preview .ritual-glow { position: absolute; z-index: 0; }
+.ritual-sky-preview__scene[data-ritual-kind="evening"] { background: var(--ritual-evening-sky); }
 .ritual-sky-preview__card { z-index: 1; }
 .ritual-sky-preview__action { position: relative; z-index: 2; opacity: 0; transition: opacity 180ms ease; }
 .ritual-sky-preview:is(:hover, :focus-visible):not(:disabled) .ritual-sky-preview__scene { filter: blur(3px); }
@@ -8127,6 +7904,7 @@ html.pet-window #root {
   --muted-foreground: color-mix(in oklab, var(--primary-foreground) 65%, var(--primary));
   --control-hover-background: var(--secondary);
   --selection: var(--secondary);
+  --selection-foreground: var(--secondary-foreground);
   --card-spacing: .5rem;
   scroll-padding-block: 3.5rem .5rem;
   overscroll-behavior: contain;
@@ -8269,8 +8047,6 @@ a:not(p a):not(.prose a):not([data-slot$="description"] a) * {
   .workspace-header-options [data-size] > svg { width: 1rem; height: 1rem; }
 }
 
-/* Lowercase is interface typography; stored data and editable values are untouched. */
-body { text-transform: lowercase; }
 :is(input, textarea, [contenteditable="true"], pre, code, [data-user-content], [data-slot="event-card-title"], [data-slot="task-item-title"], .mail-thread-row__sender, .mail-thread-row__subject, .mail-thread-row__snippet, .mail-reader__body, .mail-reader__sender-line) { text-transform: none; }
 .settings-page__description { margin: 0 0 1.5rem; color: var(--muted-foreground); font-size: .875rem; }
 .today-section-label { min-height: 2.75rem; margin-bottom: 0; font-size: .75rem; font-weight: 500; color: var(--muted-foreground); }
@@ -8327,8 +8103,6 @@ body { text-transform: lowercase; }
   .today-title-short { display: inline; }
 
 }
-/* Native button defaults must follow the app's copy casing too. */
-button, select, input::placeholder, textarea::placeholder { text-transform: lowercase; }
 @media (max-width: 767px) {
   .workspace-app-bar[data-header-layout="sentence"] .account-selection-trigger,
   .workspace-app-bar[data-header-layout="sentence"] .review-navigation[data-slot="button"] {
@@ -8978,8 +8752,6 @@ button, select, input::placeholder, textarea::placeholder { text-transform: lowe
 }
 
 /* One pixel-rendered atmosphere spans browser and native routine scenes. */
-.ritual-atmosphere { position: absolute; inset: 0; width: 100%; height: 100%; image-rendering: pixelated; pointer-events: none; }
-.ritual-scene > .ritual-atmosphere { z-index: 0; }
 .ritual-sky-preview .ritual-scene { position: absolute; }
 .ritual-surface:has(.ritual-scene[data-sky-dark="true"]),
 .ritual-browser-preview:has(.ritual-scene[data-sky-dark="true"]) { --ritual-chrome: var(--ritual-evening-content); --ritual-sky: var(--ritual-evening-sky); }
@@ -9010,6 +8782,13 @@ button, select, input::placeholder, textarea::placeholder { text-transform: lowe
 .review-navigation[data-sidebar="menu-button"],
 .app-shell[data-sidebar-state="collapsed"] .review-navigation[data-sidebar="menu-button"] { width: 2.75rem; height: 2.75rem; padding: .625rem; justify-content: center; overflow: visible; flex-shrink: 0; }
 .app-shell[data-sidebar-state="collapsed"] .review-navigation[data-sidebar="menu-button"] .review-navigation__count { display: inline-flex; clip-path: none; width: max-content; height: 1.125rem; overflow: visible; }
+
+/* Keep Mail search, account selection, and sync together at narrow phone widths. */
+@media (max-width: 22.5rem) {
+  .workspace-app-bar[data-workspace="mail"][data-header-layout="sentence"] {
+    grid-template-areas: "identity context context context" "title title page-actions actions";
+  }
+}
 
 /* Desktop page orientation precedes discovery. Keep the mobile composition. */
 @media (min-width: 901px) {
@@ -9098,3 +8877,174 @@ button, select, input::placeholder, textarea::placeholder { text-transform: lowe
 .workspace-finder[data-compact="true"] .workspace-finder-trigger { width: var(--header-control-size, 2.75rem); height: var(--header-control-size, 2.75rem); padding: 0; aspect-ratio: 1; border-radius: 50%; }
 
 .workspace-finder-trigger > [data-slot="combobox-trigger-icon"] { display: none; }
+
+/* Conversation pages need one compact row, with scope in the standard menu. */
+.workspace-app-bar[data-header-layout="compact"],
+.workspace-app-bar[data-header-layout="compact"]:has(> .workspace-app-bar__identity:empty) {
+  grid-template-areas: "identity title page-actions actions";
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  grid-template-rows: 2.75rem;
+  height: 3.5rem;
+  min-height: 3.5rem;
+  gap: .375rem;
+}
+.workspace-app-bar[data-header-layout="compact"] > .workspace-app-bar__identity { grid-area: identity; }
+.workspace-app-bar[data-header-layout="compact"] > .workspace-app-bar__context { display: none; }
+.workspace-app-bar[data-header-layout="compact"] > .workspace-app-bar__page-title { grid-area: title; min-width: 0; }
+.workspace-app-bar[data-header-layout="compact"] .workspace-page-breadcrumbs { display: none; }
+
+@media (min-width: 901px) {
+  .app-shell:has(> .agent-chat-preview) {
+    grid-auto-columns: max-content;
+    grid-auto-flow: column;
+    grid-template-rows: auto;
+  }
+  /* Keep workspace-fixed controls anchored to the preview as the chat rail resizes. */
+  .app-shell > .workspace {
+    contain: layout;
+  }
+  /* A finished route transition must release its transform so actions stay fixed while scrolling. */
+  .app-shell .workspace-route[data-direction] {
+    animation-fill-mode: backwards;
+  }
+}
+
+.agent-chat-toolbar {
+  display: flex;
+  align-items: center;
+  flex-shrink: 0;
+  height: var(--chrome-height);
+  padding-inline: 1rem;
+}
+/* Two-row workspace headers center their upper controls in a 44px track with 6px insets. */
+.app-shell:has(.workspace-app-bar[data-header-layout="sentence"]:not([data-workspace="today"])) .agent-chat-toolbar {
+  height: 3.5rem;
+}
+.agent-chat-preview > .agent-chat-resize { position: absolute; inset-inline-start: 0; top: 0; background: transparent; }
+.agent-chat-preview > .agent-chat-resize:is(:hover,:focus-visible) { background: var(--content-primary); }
+
+.chat-markdown.rich-event-notes { font-size: .875rem; line-height: 1.6; text-transform: none; }
+.chat-markdown.rich-event-notes :is(h1,h2,h3,h4,h5,h6) { font-size: 1em; line-height: 1.4; font-weight: 650; }
+.chat-markdown.rich-event-notes :is(p, li) { white-space: normal; }
+.chat-markdown.rich-event-notes ul { list-style: disc; }
+.chat-markdown.rich-event-notes ol { list-style: decimal; }
+.chat-markdown.rich-event-notes a { text-decoration: underline; text-underline-offset: .15em; }
+.chat-markdown.rich-event-notes code { font-size: .9em; text-transform: none; }
+.chat-markdown.rich-event-notes > :first-child { margin-top: 0; }
+.chat-markdown.rich-event-notes > :last-child { margin-bottom: 0; }
+
+/* The gutter contains tilted card edges and focus rings inside the scrollport. */
+.chat-scroll {
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding-inline: .5rem;
+  overflow-wrap: anywhere;
+}
+.chat-scroll > * { flex-shrink: 0; min-width: 0; }
+.chat-scroll .decision-choice { min-width: 0; padding-inline: .375rem; }
+.chat-scroll .decision-choice svg { width: .875rem; }
+.chat-history { container-type: inline-size; }
+.chat-markdown.rich-event-notes pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  overflow: visible;
+}
+.chat-markdown.rich-event-notes table {
+  display: table;
+  width: 100%;
+  table-layout: fixed;
+  overflow: visible;
+}
+.chat-table-rows { display: none; }
+.chat-table-rows dl { margin-block: .5rem; border-bottom: 1px solid var(--border); }
+.chat-table-rows dl > div { padding-block: .25rem; }
+.chat-table-rows dt { font-weight: 600; }
+.chat-table[data-wide] table { display: none; }
+.chat-table[data-wide] .chat-table-rows { display: block; }
+@container (max-width: 24rem) {
+  .chat-markdown.rich-event-notes table { display: none; }
+  .chat-table-rows { display: block; }
+}
+
+/* Keep the send control beside the last line as the composer grows. */
+.chat-composer[data-slot="input-group"] {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  height: auto;
+  padding: .25rem;
+  border-radius: var(--radius-xl);
+  border-color: var(--border);
+}
+.chat-composer > textarea {
+  align-self: center;
+  min-width: 0;
+  width: 100%;
+  min-height: 2.5rem;
+  max-height: 9rem;
+  overflow-y: auto;
+  text-transform: none;
+}
+.chat-composer > [data-slot="input-group-addon"] {
+  width: auto;
+  padding: .375rem;
+}
+
+.demo-today { display: grid; gap: 1rem; container-type: inline-size; }
+.demo-today-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; gap: 0.875rem; }
+.demo-today-card { min-width: 0; display: grid; gap: 0.75rem; padding: 1rem; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); }
+.demo-card-menu { width: min(21rem, calc(100vw - 1.5rem)); max-height: min(32rem, var(--radix-popover-content-available-height)); overflow-y: auto; padding: 0.875rem; border-color: var(--border); }
+@container (max-width: 42rem) { .demo-today-grid { grid-template-columns: minmax(0, 1fr); } }
+.decision-deck { position: relative; isolation: isolate; min-width: 0; }
+.decision-card { position: relative; touch-action: pan-y pinch-zoom; user-select: none; cursor: grab; background-color: var(--card); }
+.decision-card:active { cursor: grabbing; }
+.decision-card[data-swiping="right"] { --swipe-color: var(--success); }
+.decision-card[data-swiping="left"] { --swipe-color: var(--destructive); }
+.decision-swipe-overlay { pointer-events: none; position: absolute; inset: 0; display: grid; place-items: center; background: color-mix(in srgb, var(--swipe-color) 22%, transparent); opacity: var(--swipe-strength); }
+.decision-swipe-overlay span { display: inline-flex; align-items: center; gap: .4rem; padding: .45rem .8rem; border: 2px solid var(--swipe-color); border-radius: var(--radius); background: var(--surface); color: var(--foreground); font-weight: 650; }
+.decision-swipe-overlay svg { width: 1rem; height: 1rem; color: var(--swipe-color); }
+.decision-card .decision-choice { height: auto; min-height: 2rem; white-space: normal; }
+@media (prefers-reduced-motion: reduce) { .decision-card { transform: none !important; } }
+.decision-swipe-track { overflow: clip; overflow-clip-margin: 2px; }
+
+/* A native scroll view needs a bounded parent inside the desktop workspace pane. */
+.expo-workspace-content { display: flex; flex-direction: column; height: 100%; min-height: min(70dvh, 46rem); min-width: 0; }
+
+.chat-lock-backdrop { backdrop-filter: blur(4px); }
+
+/* The Expo briefing supplies its own hero and card gutters. */
+.app-shell[data-workspace="today"] .content:has(.expo-workspace-content) {
+  padding-inline: 0;
+  padding-top: 0;
+}
+.workspace-app-bar[data-workspace="today"] {
+  padding-inline: 1rem;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  [data-drag-state="shifting"] { transition: transform 150ms ease-out; }
+}
+[data-drag-state="lifted"], [data-drag-state="lifted"] button { cursor: grabbing !important; }
+
+/* Keep the scroll lane stable while only its thumb fades. */
+@media (forced-colors: none) {
+  :is([data-fading-scroll], .chat-scroll, html:has(.app-shell[data-workspace="today"])) {
+    scrollbar-color: transparent transparent;
+    transition: scrollbar-color 240ms ease-out;
+  }
+  :is([data-fading-scroll], .chat-scroll, html:has(.app-shell[data-workspace="today"]))[data-scrolling] {
+    scrollbar-color: var(--scrollbar-thumb) transparent;
+    transition-duration: 0ms;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  :is([data-fading-scroll], .chat-scroll, html:has(.app-shell[data-workspace="today"])) {
+    transition-duration: 0ms;
+  }
+}
+@keyframes agent-status-pulse {
+  50% { opacity: .35; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  [data-agent-pulse] { animation: agent-status-pulse 1.8s ease-in-out infinite; }
+}

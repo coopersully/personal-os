@@ -124,7 +124,7 @@ final class PetController: NSObject {
       self.wake()
       switch name {
       case "disable": self.action?(["action": "pet_disable"])
-      case "settings": self.dismissForNavigation(); self.action?(["action": "open", "path": "/settings?section=pet"])
+      case "settings": self.dismissForNavigation(); self.action?(["action": "open", "path": "/settings?page=pet"])
       default: self.dismissForNavigation(); self.action?(["action": "open", "path": "/today"])
       }
     }

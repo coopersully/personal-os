@@ -21,6 +21,10 @@ import {
   financeCategories,
   financeCategoryRules,
   financeClassificationDecisions,
+  financeConversationMessages,
+  financeConversations,
+  financeEconomicEvents,
+  financeEventTransactions,
   financeGoals,
   financeIncomeStreams,
   financeMerchantAliases,
@@ -30,8 +34,10 @@ import {
   financePlanningEvidence,
   financeProfiles,
   financeProfileVersions,
+  financeProviderItems,
   financeRecurringObligations,
   financeRecurringScheduleVersions,
+  financeReviewBatchRuns,
   financeReviewCases,
   financeTransactionCoverage,
   financeTransactions,
@@ -53,16 +59,21 @@ import {
   taskProjects,
   users,
   workspaceMaintenanceRuns,
+  workspaceScheduleProposals,
 } from "@personal-os/database";
 import { addLocalDays, localDateAt, localDateTimeToUtc, localDateToIso } from "@personal-os/domain";
 import { and, eq, inArray, or } from "drizzle-orm";
 import { createFinanceBudgetBaselineQualificationService } from "./finance/baseline-qualification-service.js";
 import { loadFinanceAuthorization } from "./finance/context.js";
+import { fixtureFinanceConversation } from "./fixtures/finance-conversation.js";
+import { fixtureFinanceConversationPreview } from "./fixtures/finance-conversation-preview.js";
+import { fixtureInstitutionBranding } from "./fixtures/institution-branding.js";
 import { assessMail, type MailAssessmentSnapshot } from "./mail-assessment.js";
 import { MAIL_PLAYBOOK } from "./mail-playbook.js";
 import { financeActivityFixture } from "./qa-finance-activity.js";
 import { financeHistoryFixture } from "./qa-finance-history.js";
 import { financePlanningFixture } from "./qa-finance-planning.js";
+import { addFinanceSetupFixture } from "./qa-finance-setup.js";
 import { demoPlanningStory } from "./qa-planning-story.js";
 import { hashPassword } from "./security.js";
 
@@ -178,6 +189,15 @@ export const qaFixtureAccounts = [
     scenario: "onboarding-finances",
   },
   {
+    description: "Linked bank with Finances setup not started; what nohmi found awaits review.",
+    displayName: "Jordan Lee",
+    email: "qa+finance-setup@nohmi.test",
+    id: "fa000000-0000-4000-8000-000000000001",
+    key: "qa-finance-setup",
+    password: QA_PASSWORD,
+    scenario: "complete",
+  },
+  {
     description: "Partially configured account at the final onboarding summary.",
     displayName: "Quinn Davis",
     email: "qa+onboarding-ready@nohmi.test",
@@ -211,6 +231,7 @@ type FixtureData = {
   financeBudgetBuckets: Array<typeof financeBudgetBuckets.$inferInsert>;
   financeBudgetBucketCategories: Array<typeof financeBudgetBucketCategories.$inferInsert>;
   financeAccounts: Array<typeof financeAccounts.$inferInsert>;
+  financeProviderItems: Array<typeof financeProviderItems.$inferInsert>;
   financeAlerts: Array<typeof financeAlerts.$inferInsert>;
   financeBudgets: Array<typeof financeBudgets.$inferInsert>;
   financeCategories: Array<typeof financeCategories.$inferInsert>;
@@ -221,6 +242,12 @@ type FixtureData = {
   financeMerchants: Array<typeof financeMerchants.$inferInsert>;
   financeProfiles: Array<typeof financeProfiles.$inferInsert>;
   financeRecurringObligations: Array<typeof financeRecurringObligations.$inferInsert>;
+  financeConversations: Array<typeof financeConversations.$inferInsert>;
+  financeConversationMessages: Array<typeof financeConversationMessages.$inferInsert>;
+  financeReviewBatchRuns: Array<typeof financeReviewBatchRuns.$inferInsert>;
+  financeEventTransactions: Array<typeof financeEventTransactions.$inferInsert>;
+  financeEconomicEvents: Array<typeof financeEconomicEvents.$inferInsert>;
+  workspaceScheduleProposals: Array<typeof workspaceScheduleProposals.$inferInsert>;
   financeReviewCases: Array<typeof financeReviewCases.$inferInsert>;
   financeTransactionCoverage: (typeof financeTransactionCoverage.$inferInsert)[];
   financeTransactions: Array<typeof financeTransactions.$inferInsert>;
@@ -267,6 +294,7 @@ function emptyFixtureData(): FixtureData {
     financeBudgetBuckets: [],
     financeBudgetBucketCategories: [],
     financeAccounts: [],
+    financeProviderItems: [],
     financeAlerts: [],
     financeBudgets: [],
     financeCategories: [],
@@ -277,7 +305,13 @@ function emptyFixtureData(): FixtureData {
     financeMerchants: [],
     financeProfiles: [],
     financeRecurringObligations: [],
+    financeReviewBatchRuns: [],
+    financeEventTransactions: [],
+    financeEconomicEvents: [],
+    workspaceScheduleProposals: [],
     financeReviewCases: [],
+    financeConversations: [],
+    financeConversationMessages: [],
     financeTransactionCoverage: [],
     financeTransactions: [],
     goals: [],
@@ -421,7 +455,7 @@ function addLoadedWorkspace(
   account: QaFixtureAccount,
   now: Date,
   degraded: boolean,
-): void {
+): { reviewTransactionId: string } {
   const timezone = "America/New_York";
   const today = localDateAt(now, timezone);
   const yesterday = addLocalDays(today, -1);
@@ -1370,7 +1404,8 @@ function addLoadedWorkspace(
       balance: 842_534,
       createdAt: ago(24 * 90),
       id: checkingId,
-      institution: "Fixture Credit Union",
+      institution: "Chase",
+      providerAccountMask: "4821",
       kind: "cash",
       lastSyncedAt: ago(2),
       name: "Everyday checking",
@@ -1383,7 +1418,8 @@ function addLoadedWorkspace(
       balance: 1_520_000,
       createdAt: ago(24 * 90),
       id: savingsId,
-      institution: "Fixture Credit Union",
+      institution: "Discover",
+      providerAccountMask: "3906",
       kind: "cash",
       lastSyncedAt: ago(2),
       name: "Emergency savings",
@@ -1396,7 +1432,8 @@ function addLoadedWorkspace(
       balance: 4_285_000,
       createdAt: ago(24 * 90),
       id: brokerageId,
-      institution: "Fixture Investments",
+      institution: "Wells Fargo",
+      providerAccountMask: "7624",
       kind: "investment",
       lastSyncedAt: ago(6),
       name: "Brokerage",
@@ -1409,7 +1446,8 @@ function addLoadedWorkspace(
       balance: 124_750,
       createdAt: ago(24 * 90),
       id: creditCardId,
-      institution: "Fixture Card",
+      institution: "American Express",
+      providerAccountMask: "1008",
       kind: "debt",
       lastSyncedAt: degraded ? ago(24 * 7) : ago(3),
       name: "Travel card",
@@ -1420,6 +1458,42 @@ function addLoadedWorkspace(
       userId: account.id,
     },
   );
+  // Provider-shaped, offline projections: no usable credentials or scheduled network sync.
+  for (const row of data.financeAccounts.filter((row) => row.userId === account.id)) {
+    const brand =
+      fixtureInstitutionBranding[row.institution as keyof typeof fixtureInstitutionBranding];
+    if (!brand || !row.id) continue;
+    const itemId = row.id;
+    row.provider = "plaid";
+    row.status = row.status === "needs_reauth" ? "needs_reauth" : "connected";
+    row.providerItemRecordId = itemId;
+    row.providerItemId = `fixture-${row.id}`;
+    row.providerAccountId = `fixture-account-${row.id}`;
+    // Plaid reports a subtype for every deposit account; only checking is money to spend.
+    if (row.kind === "cash") {
+      row.providerType = "depository";
+      row.providerSubtype = row.id === checkingId ? "checking" : "savings";
+    }
+    data.financeProviderItems.push({
+      id: itemId,
+      userId: account.id,
+      provider: "plaid",
+      providerItemId: row.providerItemId,
+      institutionId: brand.institutionId,
+      institutionBranding: brand,
+      encryptedCredentials: {
+        version: 1,
+        ciphertext: "fixture-not-a-credential",
+        iv: "fixture",
+        tag: "fixture",
+      },
+      syncState: "current",
+      nextSyncAt: null,
+      lastSyncedAt: row.lastSyncedAt,
+      createdAt: row.createdAt,
+      updatedAt: now,
+    });
+  }
   data.financeCategories.push(
     {
       color: "#F59E0B",
@@ -1697,6 +1771,35 @@ function addLoadedWorkspace(
     updatedAt: now,
     userId: account.id,
   });
+  const subscriptionEventId = fixtureId(account, 9720);
+  data.financeEconomicEvents.push({
+    id: subscriptionEventId,
+    userId: account.id,
+    kind: "purchase",
+    stableKey: "fixture:figma-subscription",
+  });
+  data.financeEventTransactions.push({
+    economicEventId: subscriptionEventId,
+    transactionId: transaction(4),
+    userId: account.id,
+  });
+  data.financeReviewCases.push({
+    id: fixtureId(account, 9721),
+    userId: account.id,
+    economicEventId: subscriptionEventId,
+    transactionId: transaction(4),
+    stableKey: "fixture:figma-subscription:category",
+    reason: "low_confidence",
+    reasonCode: "category_ambiguity",
+    status: "open",
+    proposedResolution: { type: "confirm_classification", categoryId: subscriptionsCategoryId },
+    rationale: "This matches your recurring software subscription.",
+    impactAmount: 1999,
+    createdAt: ago(4),
+    updatedAt: now,
+    firstSeenAt: ago(4),
+    lastSeenAt: now,
+  });
   data.financeCategoryRules.push({
     category: "Groceries",
     createdAt: ago(24 * 20),
@@ -1852,6 +1955,39 @@ function addLoadedWorkspace(
       userId: account.id,
     },
   );
+  const proposals = [
+    {
+      id: fixtureId(account, 9722),
+      workspace: "tasks" as const,
+      sourceId: fixtureId(account, 201),
+      title: "Draft weekly product update",
+      expectedSourceRevision: "1",
+      previousAt: null,
+      endsAt: null,
+      scheduledAt: at(today, 14 * 60).toISOString(),
+      reason: "Reserve time to write the weekly update.",
+    },
+    {
+      id: fixtureId(account, 9723),
+      workspace: "calendar" as const,
+      sourceId: fixtureId(account, 109),
+      title: "Roadmap check-in",
+      expectedSourceRevision: now.toISOString(),
+      previousAt: at(today, 10 * 60 + 35).toISOString(),
+      endsAt: at(today, 16 * 60 + 15).toISOString(),
+      scheduledAt: at(today, 15 * 60 + 30).toISOString(),
+      reason: "Avoid the overlap with the research debrief.",
+    },
+  ];
+  for (const proposal of proposals)
+    data.workspaceScheduleProposals.push({
+      userId: account.id,
+      id: proposal.id,
+      workspace: proposal.workspace,
+      sourceId: proposal.sourceId,
+      proposal: { ...proposal, timezone, status: "pending" },
+    });
+  return { reviewTransactionId: transaction(5) };
 }
 
 function seedMailStewardshipFixtures({
@@ -2036,17 +2172,58 @@ export async function loadQaFixtures(
     const passwordHash = passwordHashes.get(account.password);
     if (!passwordHash) throw new Error(`A password hash was not created for ${account.key}.`);
     addBaseAccount(data, account, passwordHash, now);
-    if (account.scenario === "complete") addLoadedWorkspace(data, account, now, false);
-    if (account.scenario === "degraded") addLoadedWorkspace(data, account, now, true);
+    const loaded =
+      account.scenario === "complete" || account.scenario === "degraded"
+        ? addLoadedWorkspace(data, account, now, account.scenario === "degraded")
+        : undefined;
+    if (loaded && account.key === "qa-finance-setup")
+      addFinanceSetupFixture(data, account.id, (record) => fixtureId(account, record), now);
     if (
+      loaded &&
       account.scenario === "complete" &&
       (account.key === "demo-full" || account.key === "qa-loaded")
     ) {
+      data.financeCategories.push({
+        id: fixtureId(account, 9010),
+        userId: account.id,
+        name: "Gifts",
+        slug: "gifts",
+        group: "Spending",
+        color: "#EC4899",
+        isSystem: true,
+        createdAt: now,
+        updatedAt: now,
+      });
       const planning = financePlanningFixture(account.id, now, account.key === "demo-full");
+      const preview =
+        account.key === "demo-full"
+          ? fixtureFinanceConversationPreview(
+              account.id,
+              now,
+              (record) => fixtureId(account, record),
+              planning,
+            )
+          : undefined;
+      if (preview) {
+        data.financeTransactions.push(...preview.transactions);
+        data.financeReviewCases.push(...preview.reviews);
+        data.financeReviewBatchRuns.push(preview.batch);
+      }
+      const conversation = fixtureFinanceConversation(account.id, now, {
+        transactionId: loaded.reviewTransactionId,
+        messageId: (record) => fixtureId(account, record),
+        ...(preview ? { previewRefs: preview.recordRefs } : {}),
+      });
+      data.financeConversations.push(conversation.conversation);
+      data.financeConversationMessages.push(...conversation.messages);
       data.financeProfileVersions.push(planning.profile);
       data.financeBudgetPlans.push(planning.plan);
       data.financeBudgetVersions.push(planning.budget);
       data.financeBudgetAllocations.push(...planning.allocations);
+      if (preview) {
+        data.financeBudgetVersions.push(preview.proposal);
+        data.financeBudgetAllocations.push(...preview.proposalAllocations);
+      }
       data.financeGoals.push(...planning.goals);
       data.financeRecurringObligations.push(...planning.obligations);
       data.financeRecurringScheduleVersions.push(...planning.schedules);
@@ -2286,6 +2463,8 @@ export async function loadQaFixtures(
     if (data.mailStewardshipQuestions.length)
       await transaction.insert(mailStewardshipQuestions).values(data.mailStewardshipQuestions);
     if (data.mailReviews.length) await transaction.insert(mailReviews).values(data.mailReviews);
+    if (data.financeProviderItems.length)
+      await transaction.insert(financeProviderItems).values(data.financeProviderItems);
     if (data.financeAccounts.length)
       await transaction.insert(financeAccounts).values(data.financeAccounts);
     if (data.financeCategories.length)
@@ -2302,8 +2481,22 @@ export async function loadQaFixtures(
       await transaction
         .insert(financeClassificationDecisions)
         .values(data.financeClassificationDecisions);
+    if (data.financeEconomicEvents.length)
+      await transaction.insert(financeEconomicEvents).values(data.financeEconomicEvents);
+    if (data.financeEventTransactions.length)
+      await transaction.insert(financeEventTransactions).values(data.financeEventTransactions);
+    if (data.workspaceScheduleProposals.length)
+      await transaction.insert(workspaceScheduleProposals).values(data.workspaceScheduleProposals);
     if (data.financeReviewCases.length)
       await transaction.insert(financeReviewCases).values(data.financeReviewCases);
+    if (data.financeReviewBatchRuns.length)
+      await transaction.insert(financeReviewBatchRuns).values(data.financeReviewBatchRuns);
+    if (data.financeConversations.length)
+      await transaction.insert(financeConversations).values(data.financeConversations);
+    if (data.financeConversationMessages.length)
+      await transaction
+        .insert(financeConversationMessages)
+        .values(data.financeConversationMessages);
     if (data.financeCategoryRules.length)
       await transaction.insert(financeCategoryRules).values(data.financeCategoryRules);
     if (data.financeBudgets.length)

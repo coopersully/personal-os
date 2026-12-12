@@ -26,7 +26,7 @@ describe("email delivery", () => {
       .spyOn(globalThis, "fetch")
       .mockResolvedValueOnce(new Response(null, { status: 202 }));
     const delivery = createEmailDelivery({
-      from: "nohmi <hello@ilo.coopersully.me>",
+      from: "nohmi <hello@nohmi.example>",
       resendApiKey: "resend-test-key",
     });
 
@@ -34,7 +34,7 @@ describe("email delivery", () => {
 
     expect(request).toHaveBeenCalledWith("https://api.resend.com/emails", {
       body: JSON.stringify({
-        from: "nohmi <hello@ilo.coopersully.me>",
+        from: "nohmi <hello@nohmi.example>",
         html: message.html,
         subject: message.subject,
         text: message.text,
@@ -55,7 +55,7 @@ describe("email delivery", () => {
       .spyOn(globalThis, "fetch")
       .mockResolvedValueOnce(new Response("provider detail", { status: 503 }));
     const delivery = createEmailDelivery({
-      from: "nohmi <hello@ilo.coopersully.me>",
+      from: "nohmi <hello@nohmi.example>",
       resendApiKey: "resend-test-key",
     });
 

@@ -11,6 +11,7 @@ import { and, asc, desc, eq } from "drizzle-orm";
 import { auditValues } from "./audit.js";
 import { requireDatabaseRecord } from "./database.js";
 import { AppError } from "./errors.js";
+import { serializeGoal, serializeMotive } from "./goal-serializers.js";
 import type { Principal } from "./types.js";
 
 type MutationContext = { principal: Principal; requestId: string };
@@ -192,28 +193,5 @@ export function createGoalsService({ db, now }: Options) {
         );
       });
     },
-  };
-}
-
-function serializeGoal(row: typeof goals.$inferSelect): Goal {
-  return {
-    createdAt: row.createdAt.toISOString(),
-    description: row.description,
-    id: row.id,
-    progress: row.progress,
-    status: row.status,
-    targetDate: row.targetDate,
-    title: row.title,
-    updatedAt: row.updatedAt.toISOString(),
-  };
-}
-function serializeMotive(row: typeof motives.$inferSelect): Motive {
-  return {
-    createdAt: row.createdAt.toISOString(),
-    detail: row.detail,
-    id: row.id,
-    isActive: row.isActive,
-    title: row.title,
-    updatedAt: row.updatedAt.toISOString(),
   };
 }

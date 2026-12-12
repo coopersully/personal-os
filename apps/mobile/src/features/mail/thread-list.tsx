@@ -1,0 +1,854 @@
+import { type MailDraft, type MailThreadSummary, mailRuleSummaryLine } from "@personal-os/domain";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { router, useLocalSearchParams } from "expo-router";
+import { useContext, useEffect, useRef, useState } from "react";
+import { ActivityIndicator, FlatList, Pressable, Text, View } from "react-native";
+import { toast } from "sonner-native";
+import { BackLink } from "../../components/back-link";
+import { Action } from "../../components/forms/form-rows";
+import { GlassSurface } from "../../components/glass-surface";
+import { Icon } from "../../components/icons";
+import { PageRefreshIndicator, usePageRefresh } from "../../components/page-refresh";
+import { type RowAction, RowActionButton } from "../../components/row-action-button";
+import { RowActions } from "../../components/row-actions";
+import { SettingsAccentProvider } from "../../components/settings-accent";
+import { useWorkspaceHeaderInset } from "../../components/workspace-header-inset";
+import { spacing, useTheme } from "../../theme";
+import { adjacentThread } from "./browser-state";
+import { MailComposer } from "./composer";
+import {
+  confirmMailRead,
+  managedMailKey,
+  retryMailRead,
+  useMail,
+  useMailAccounts,
+  useMailRevalidation,
+  useMailThreadRead,
+  useMailThreads,
+  useMailUpkeep,
+} from "./data";
+import { newStart } from "./draft-logic";
+import { InboxControls } from "./inbox-controls";
+import { InboxStatus, StatusHistory } from "./inbox-status";
+import { useMailKeyboard } from "./keyboard";
+import { MailListFilters } from "./list-controls";
+import { MailLoading } from "./loading";
+import {
+  conversations,
+  MAIL_SELECTION_LIMIT,
+  type MailScope,
+  mergeMailPages,
+  messageTime,
+  scopeTarget,
+  scopeTitle,
+  snoozeTime,
+  withMailChanges,
+} from "./logic";
+import { NewSenderCard } from "./new-sender-card";
+import { type DraftStart, MailReader } from "./reader";
+import { RecapSheet } from "./recap-sheet";
+import { MailRefreshMark } from "./refresh-mark";
+import {
+  FILED_VIEW,
+  useKeepInInbox,
+  useMailRuleSummary,
+  useMailSenderScreening,
+  useScreenSender,
+} from "./rules";
+import { SnoozeSheet } from "./snooze-sheet";
+import { SwipeConversation } from "./swipe-conversation";
+import { ThreadRow } from "./thread-row";
+import { type BulkAction, useMailTriage } from "./triage";
+
+/**
+ * A mailbox's conversations with server search, paging and the reader. A long press on a row
+ * starts a selection, whose bar acts on every selected conversation still listed.
+ */
+export function MailThreadList({
+  scope,
+  onBack,
+  browser,
+  localDrafts,
+}: {
+  scope: MailScope;
+  localDrafts?: React.ReactNode;
+  onBack?: () => void;
+  browser?: {
+    query: string;
+    accountIds: string[];
+    thread: MailThreadSummary | null;
+    open: (id: string | null) => void;
+    writing: boolean;
+    compose: (open: boolean) => void;
+    /** A reply the address asks for (`compose=reply`) in the open conversation. */
+    replying?: boolean;
+    reply?: (open: boolean) => void;
+    sender?: string | undefined;
+    /** The desktop split view: the list stays beside the reader. */
+    split?: boolean;
+    /** The floating new-message action the browser places over the list. */
+    composeAction?: React.ReactNode;
+    /** Moves the reader to another listed conversation without leaving the list. */
+    step?: (id: string) => void;
+  };
+}) {
+  const t = useTheme();
+  const inset = useWorkspaceHeaderInset();
+  const {
+    mailSearch = "",
+    mailThread,
+    mailDraft,
+    notification,
+    reply,
+    summary,
+  } = useLocalSearchParams<{
+    mailSearch?: string;
+    mailThread?: string;
+    /** A saved draft on `mailThread` to open for review (Siri's "Draft a reply to…"). */
+    mailDraft?: string;
+    notification?: string;
+    /** Opens a reply to `mailThread` (the "Waiting on" widget's nudge). */
+    reply?: string;
+    summary?: string;
+  }>();
+  const controls = useContext(InboxControls);
+  const inboxFilter = !onBack ? controls?.accountIds : undefined;
+  const { timeZone, owner, api } = useMail();
+  const showLists = !!controls && !onBack;
+  const managed = useQuery({
+    queryKey: managedMailKey(owner),
+    queryFn: () => api.getManagedMailState(),
+    enabled: !!owner && showLists,
+    meta: { scopedReadFeedback: true },
+  });
+  const decisionThreads = new Set(
+    managed.data?.decisions?.filter((d) => d.state === "open").map((d) => d.threadId),
+  );
+  const lists =
+    managed.data?.lists
+      .filter(
+        (list) => list.enabled && (!list.expiresAt || Date.parse(list.expiresAt) > Date.now()),
+      )
+      .sort((a, b) => a.title.localeCompare(b.title) || a.id.localeCompare(b.id)) ?? [];
+  const [chosenList, chooseList] = useState<string>();
+  const list = showLists ? lists.find((candidate) => candidate.id === chosenList) : undefined;
+  // The main inbox applies the plain rules; the Filed chip lists what they took out.
+  const ruled = showLists && scope.kind === "inbox";
+  const filedView = ruled && chosenList === FILED_VIEW;
+  const emptyFilter = inboxFilter?.length === 0;
+  const { threads, query, searching } = useMailThreads(
+    scope,
+    browser?.query ?? mailSearch,
+    browser?.accountIds ?? inboxFilter,
+    !emptyFilter,
+    list?.id,
+    ruled && !list ? (filedView ? "filed" : "sorted") : undefined,
+  );
+  const ruleSummary = useMailRuleSummary(ruled);
+  const keepInInbox = useKeepInInbox();
+  const screening = useMailSenderScreening(ruled);
+  const screenSender = useScreenSender();
+  const [recapOpen, setRecapOpen] = useState(false);
+  const accounts = useMailAccounts();
+  const inbox = scope.kind === "inbox" && !browser?.accountIds.length && !inboxFilter;
+  useMailRevalidation();
+  const triage = useMailTriage();
+  const cache = useQueryClient();
+  const [nativeOpened, setNativeOpen] = useState<MailThreadSummary | null>(null);
+  /** A reply a deep link asked for on the opened conversation, with its saved draft if any. */
+  const [nativeReplying, setNativeReplying] = useState<{
+    draft?: MailDraft;
+    onStarted?: (outcome: DraftStart) => void;
+  } | null>(null);
+  /** The conversation open now, and a count of opens, so a late draft Retry can tell it moved. */
+  const openedNow = useRef<{ id: string | null; generation: number }>({ id: null, generation: 0 });
+  const readThread = useMailThreadRead();
+  const reader = useRef(readThread);
+  reader.current = readThread;
+  const listDrafts = useRef(() => api.listMailDrafts());
+  listDrafts.current = () => api.listMailDrafts();
+  useEffect(() => {
+    if (!showLists || !notification || !mailThread) return;
+    let active = true;
+    // A draft that no longer exists, or was sent before the link opened, opens the conversation
+    // alone; a lookup that failed is reported with a retry instead of read as "no draft".
+    const lookup = async (draftId: string) =>
+      (await listDrafts.current()).find(
+        (d) =>
+          d.id === draftId && d.threadId === mailThread && d.sendStatus !== "sent" && !d.sentAt,
+      );
+    void Promise.all([
+      reader.current(mailThread),
+      mailDraft
+        ? lookup(mailDraft).then(
+            (draft) => ({ draft }),
+            () => "failed" as const,
+          )
+        : { draft: undefined },
+    ]).then(([thread, found]) => {
+      if (!active) return;
+      openedNow.current = { id: thread?.id ?? null, generation: openedNow.current.generation + 1 };
+      const generation = openedNow.current.generation;
+      setNativeOpen(thread);
+      const draft = found === "failed" ? undefined : found.draft;
+      setNativeReplying(draft ? { draft } : reply ? {} : null);
+      router.setParams({ notification: "", mailThread: "", mailDraft: "", reply: "" });
+      if (found !== "failed" || !thread || !mailDraft) return;
+      const id = "mail-draft-link";
+      const failed = () =>
+        toast.error("Couldn’t open the draft.", {
+          id,
+          action: { label: "Retry", onClick: () => void retry() },
+        });
+      // The retry belongs to the conversation the link opened, and only while it stays open.
+      const stillOpen = () =>
+        openedNow.current.id === mailThread && openedNow.current.generation === generation;
+      const retry = async () => {
+        if (!stillOpen()) return toast.dismiss(id);
+        toast.loading("Opening the draft…", { id });
+        let again: MailDraft | undefined;
+        try {
+          again = await lookup(mailDraft);
+        } catch {
+          return stillOpen() ? failed() : toast.dismiss(id);
+        }
+        if (!stillOpen()) return toast.dismiss(id);
+        if (!again) return toast.error("That draft was sent or deleted.", { id });
+        // Success is reported only once the reader has started the draft's composer.
+        setNativeReplying({
+          draft: again,
+          onStarted: (outcome) => {
+            if (outcome === "opened") toast.success("Draft opened", { id });
+            else if (outcome === "kept") toast.info("Kept the reply you’re writing.", { id });
+            else failed();
+          },
+        });
+      };
+      failed();
+    });
+    return () => {
+      active = false;
+    };
+  }, [mailDraft, mailThread, notification, reply, showLists]);
+  const [nativeWriting, setNativeWriting] = useState(false);
+  const [selected, setSelected] = useState<string[]>([]);
+  // What a snooze sheet is choosing a time for: one conversation, or the selection.
+  const [snoozing, setSnoozing] = useState<MailThreadSummary | "selection" | null>(null);
+  const sender = browser ? browser.sender : accounts.data?.[0]?.accountId;
+  const opened = browser ? browser.thread : nativeOpened;
+  const writing = browser ? browser.writing : nativeWriting;
+  const setWriting = browser?.compose ?? setNativeWriting;
+  const setOpen = (thread: MailThreadSummary | null) => {
+    if (browser) return browser.open(thread?.id ?? null);
+    openedNow.current = { id: thread?.id ?? null, generation: openedNow.current.generation + 1 };
+    // A reply a deep link asked for belongs to the conversation it opened.
+    setNativeReplying(null);
+    setNativeOpen(thread);
+  };
+  const snoozed =
+    scope.kind === "snoozed" || (scope.kind === "mailbox" && scope.filter === "snoozed");
+  const rows = emptyFilter
+    ? []
+    : withMailChanges(mergeMailPages(threads.data?.pages), triage.changes, scopeTarget(scope));
+  // The reader follows the listed conversation, so its actions act on the current state.
+  const open = opened && (rows.find((thread) => thread.id === opened.id) ?? opened);
+  const title = scope.kind === "inbox" && controls ? controls.title : scopeTitle(scope);
+  const split = !!browser?.split;
+  // The selection is what is still listed: a conversation that left the list left it too.
+  const picked = rows.filter((thread) => selected.includes(thread.id));
+  const [selectMode, setSelectMode] = useState(false);
+  const selecting = selectMode || picked.length > 0;
+  useMailKeyboard(!!browser, (command) => {
+    if (!browser || writing || snoozing || selecting) return false;
+    if (command === "close") {
+      if (!open) return false;
+      setOpen(null);
+      return true;
+    }
+    const ids = rows.map((thread) => thread.id);
+    const next = adjacentThread(ids, open?.id, command === "next" ? 1 : -1);
+    if (!next || next === open?.id) return false;
+    if (open && browser.step) browser.step(next);
+    else browser.open(next);
+    return true;
+  });
+  const [dismissed, setDismissed] = useState<string>();
+  const latestStatus = managed.data?.latestStatus;
+  const statusAvailable = showLists && !selecting && !opened;
+  const hosts = useMailUpkeep();
+  const installed = hosts.data?.schedules.some((s) => s.state === "active");
+  const [waitingOpen, setWaitingOpen] = useState(false);
+  const statusOpen =
+    statusAvailable &&
+    installed === true &&
+    !list &&
+    (waitingOpen || (inbox && !query && !!latestStatus && dismissed !== latestStatus.writtenAt));
+  const openStatus = () => {
+    if (!installed) {
+      router.push("/mail/managed?view=automation");
+      return;
+    }
+    if (latestStatus) setDismissed(undefined);
+    setWaitingOpen(true);
+    if (list) chooseList(undefined);
+  };
+  const topInset = showLists ? 0 : inset;
+  const selectable = rows.slice(0, MAIL_SELECTION_LIMIT).map((thread) => thread.id);
+  // The selection holds still while its action runs: what that action could not confirm is
+  // handed back as the selection, and a change made meanwhile would be lost under it.
+  const toggle = (id: string) =>
+    !triage.pending &&
+    setSelected(() => {
+      const live = picked.map((thread) => thread.id);
+      if (live.includes(id)) return live.filter((other) => other !== id);
+      return live.length < MAIL_SELECTION_LIMIT ? [...live, id] : live;
+    });
+  // A search shows a different list, so a selection never carries over to it.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: reset only when the search changes.
+  useEffect(() => {
+    setSelected([]);
+    setSelectMode(false);
+  }, [query, title, scope.kind, list?.id]);
+  const perform = (action: BulkAction, until?: Date) =>
+    triage.bulk(action, picked, setSelected, until);
+  // How many selected conversations an action would change; its control names that number.
+  const able = (action: Exclude<BulkAction, "snooze">) =>
+    picked.filter((thread) => triage.allows(action, thread)).length;
+  const actions = (thread: MailThreadSummary, onLeave?: () => void) => [
+    ...(filedView
+      ? [
+          {
+            id: "keep",
+            label: "Move to inbox",
+            icon: "inbox" as const,
+            onPress: () => {
+              onLeave?.();
+              void keepInInbox(thread);
+            },
+          },
+        ]
+      : []),
+    ...triage.actions(thread, { onLeave, scope, onSnooze: () => setSnoozing(thread) }),
+  ];
+  const sheet = snoozing && (
+    <SnoozeSheet
+      count={snoozing === "selection" ? picked.length : 1}
+      close={() => setSnoozing(null)}
+      choose={(until) => {
+        setSnoozing(null);
+        if (snoozing === "selection") perform("snooze", until);
+        else triage.snooze(snoozing, until, () => setOpen(null));
+      }}
+    />
+  );
+  const unconnected = scope.kind === "inbox" && accounts.data?.length === 0;
+  const refresh = usePageRefresh(undefined, () =>
+    Promise.all([
+      ...(!emptyFilter ? [confirmMailRead(threads.refetch())] : []),
+      confirmMailRead(accounts.refetch()),
+      ...(showLists ? [confirmMailRead(managed.refetch())] : []),
+      ...(statusAvailable ? [confirmMailRead(hosts.refetch())] : []),
+      ...(scope.kind === "drafts" && !emptyFilter
+        ? [
+            cache.refetchQueries(
+              { queryKey: ["mail", owner, "drafts"], exact: true, type: "active" },
+              { throwOnError: true },
+            ),
+          ]
+        : []),
+    ]),
+  );
+  const link = (label: string, onPress: () => void) => (
+    <SettingsAccentProvider workspace="mail">
+      <View style={{ alignItems: "center" }}>
+        <Action label={label} onPress={onPress} />
+      </View>
+    </SettingsAccentProvider>
+  );
+  const tools: RowAction[] = [
+    {
+      id: "all",
+      label: "Select all",
+      icon: "tasks",
+      disabled: !selectable.some((id) => !selected.includes(id)),
+      onPress: () => setSelected(selectable),
+    },
+    {
+      id: "read",
+      label: `Mark ${conversations(able("read"))} as read`,
+      icon: "mail",
+      disabled: !able("read"),
+      onPress: () => perform("read"),
+    },
+    {
+      id: "unread",
+      label: `Mark ${conversations(able("unread"))} as unread`,
+      icon: "inbox",
+      disabled: !able("unread"),
+      onPress: () => perform("unread"),
+    },
+    {
+      id: "archive",
+      label: `Archive ${conversations(picked.length)}`,
+      icon: "archive",
+      disabled: !picked.length || able("archive") !== picked.length,
+      onPress: () => perform("archive"),
+    },
+    {
+      id: "snooze",
+      label: snoozed ? "End snooze" : "Snooze selection",
+      icon: "clock",
+      disabled: !picked.length,
+      onPress: () => (snoozed ? perform("unsnooze") : setSnoozing("selection")),
+    },
+    {
+      id: "cancel",
+      label: "Cancel selection",
+      icon: "cancel",
+      onPress: () => {
+        setSelected([]);
+        setSelectMode(false);
+      },
+    },
+  ];
+  const heading = (
+    <View
+      style={{
+        minHeight: 44,
+        flexDirection: "row",
+        // A browser filter line that wraps keeps the inbox menu beside its first line.
+        alignItems: browser ? "flex-start" : "center",
+        gap: spacing.md,
+      }}
+    >
+      {!onBack && controls ? (
+        <View style={{ flex: 1, minWidth: 0, minHeight: 44 }}>{controls.heading}</View>
+      ) : (
+        <Text
+          accessibilityRole="header"
+          style={{ color: t.ink, fontSize: 28, fontWeight: "700", flex: 1 }}
+        >
+          {title}
+        </Text>
+      )}
+      {showLists && !selecting && !statusOpen && (
+        <RowActions
+          label="Inbox options"
+          placement="header"
+          actions={[
+            ...(statusAvailable
+              ? [
+                  {
+                    id: "summary",
+                    label: installed ? "Show summary" : "Add an agent",
+                    icon: "history" as const,
+
+                    onPress: openStatus,
+                  },
+                ]
+              : []),
+            {
+              id: "select",
+              label: "Select messages",
+              icon: "check",
+              onPress: () => setSelectMode(true),
+            },
+            {
+              id: "settings",
+              label: "Mail settings",
+              icon: "settings",
+              onPress: () => router.push("/settings/mail"),
+            },
+          ]}
+        />
+      )}
+      {searching && <ActivityIndicator accessibilityLabel="Searching mail" />}
+      {!controls && sender && (
+        <SettingsAccentProvider workspace="mail">
+          <Action label="New message" onPress={() => setWriting(true)} />
+        </SettingsAccentProvider>
+      )}
+    </View>
+  );
+  return (
+    <View style={{ flex: 1, backgroundColor: t.canvas, flexDirection: split ? "row" : "column" }}>
+      <View
+        style={
+          split
+            ? { width: "38%", minWidth: 280, borderRightWidth: 1, borderColor: t.line }
+            : { flex: 1 }
+        }
+      >
+        {showLists && !(browser && open && !split) && (
+          <View
+            pointerEvents={statusOpen ? "none" : "auto"}
+            accessibilityElementsHidden={statusOpen}
+            importantForAccessibility={statusOpen ? "no-hide-descendants" : "auto"}
+            style={{
+              paddingTop: inset,
+              paddingHorizontal: spacing.page,
+            }}
+          >
+            {selecting ? (
+              <View
+                style={{
+                  flexDirection: "row",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                }}
+              >
+                <Text style={{ color: t.ink, flexShrink: 1 }}>{picked.length} selected</Text>
+                <GlassSurface
+                  style={{ flexDirection: "row", borderRadius: 22, overflow: "hidden" }}
+                >
+                  {tools.map((action) => (
+                    <RowActionButton
+                      key={action.id}
+                      placement="header"
+                      action={{ ...action, disabled: triage.pending || !!action.disabled }}
+                    />
+                  ))}
+                </GlassSurface>
+              </View>
+            ) : (
+              heading
+            )}
+            {!selecting && (
+              <MailListFilters
+                lists={lists}
+                filed={ruled}
+                selected={filedView ? FILED_VIEW : list?.id}
+                choose={(id) => {
+                  chooseList(id);
+                  setSelected([]);
+                }}
+              />
+            )}
+          </View>
+        )}
+        <FlatList
+          style={browser && open && !split ? { display: "none" } : undefined}
+          data={rows}
+          keyExtractor={(thread) => thread.id}
+          contentInsetAdjustmentBehavior="never"
+          scrollIndicatorInsets={{ top: topInset }}
+          contentContainerStyle={{
+            paddingTop: topInset + spacing.sm,
+            paddingBottom: 100,
+            flexGrow: 1,
+          }}
+          keyboardDismissMode="on-drag"
+          keyboardShouldPersistTaps="handled"
+          refreshControl={<PageRefreshIndicator refresh={refresh} offset={topInset} />}
+          ListHeaderComponent={
+            <View style={{ paddingHorizontal: spacing.page, paddingBottom: spacing.sm }}>
+              {refresh.refreshing && <MailRefreshMark />}
+              {onBack && (
+                <BackLink
+                  label="Mailboxes"
+                  accessibilityLabel="Back to mailboxes"
+                  onPress={onBack}
+                />
+              )}
+              {/* In the browser the workspace header names the mailbox and holds search. */}
+              {!showLists && !browser && heading}
+              {ruled && !list && !filedView && !query && ruleSummary.data && (
+                // With anything handled today, the line opens the recap of it.
+                <Pressable
+                  accessibilityRole={ruleSummary.data.handledToday ? "button" : "summary"}
+                  accessibilityHint={
+                    ruleSummary.data.handledToday
+                      ? "Shows what was handled for you today"
+                      : undefined
+                  }
+                  disabled={!ruleSummary.data.handledToday}
+                  onPress={() => setRecapOpen(true)}
+                  style={{ marginTop: spacing.xs }}
+                >
+                  <Text style={{ color: t.secondary, fontSize: 13 }}>
+                    {mailRuleSummaryLine(
+                      ruleSummary.data,
+                      ruleSummary.data.checkedAt
+                        ? messageTime(ruleSummary.data.checkedAt)
+                        : undefined,
+                    )}
+                  </Text>
+                </Pressable>
+              )}
+              {ruled &&
+                !list &&
+                !filedView &&
+                !query &&
+                !selecting &&
+                screening.data?.next &&
+                !screenSender.busy(screening.data.next.address) && (
+                  <NewSenderCard
+                    key={screening.data.next.address}
+                    sender={screening.data.next}
+                    pending={screening.data.pending}
+                    answer={(decision) => {
+                      const address = screening.data?.next?.address;
+                      if (address) void screenSender(address, decision);
+                    }}
+                  />
+                )}
+              {!list && localDrafts}
+              {scope.kind === "mailbox" && (
+                <Text style={{ color: t.secondary, fontSize: 13, marginTop: spacing.xs }}>
+                  {scope.account}
+                </Text>
+              )}
+              {!!query && (
+                <Text style={{ color: t.secondary, fontSize: 13, marginTop: spacing.xs }}>
+                  Results for “{query}”
+                </Text>
+              )}
+              {selecting && !showLists && (
+                <SettingsAccentProvider workspace="mail">
+                  <View
+                    style={{
+                      flexDirection: "row",
+                      flexWrap: "wrap",
+                      alignItems: "center",
+                      marginTop: spacing.sm,
+                      marginLeft: -spacing.md,
+                    }}
+                  >
+                    <Text style={{ color: t.ink, paddingHorizontal: spacing.md }}>
+                      {picked.length} selected
+                    </Text>
+                    <Action
+                      label="Cancel"
+                      disabled={triage.pending}
+                      onPress={() => setSelected([])}
+                    />
+                    {selectable.some((id) => !selected.includes(id)) && (
+                      <Action
+                        label="Select all"
+                        disabled={triage.pending}
+                        onPress={() => setSelected(selectable)}
+                      />
+                    )}
+                    {able("read") > 0 && (
+                      <Action
+                        label="Mark as read"
+                        accessibilityLabel={`Mark ${conversations(able("read"))} as read`}
+                        disabled={triage.pending}
+                        onPress={() => perform("read")}
+                      />
+                    )}
+                    {able("unread") > 0 && (
+                      <Action
+                        label="Mark as unread"
+                        accessibilityLabel={`Mark ${conversations(able("unread"))} as unread`}
+                        disabled={triage.pending}
+                        onPress={() => perform("unread")}
+                      />
+                    )}
+                    {able("archive") === picked.length && (
+                      <Action
+                        label="Archive"
+                        accessibilityLabel={`Archive ${conversations(picked.length)}`}
+                        disabled={triage.pending}
+                        onPress={() => perform("archive")}
+                      />
+                    )}
+                    {snoozed ? (
+                      <Action
+                        label="End snooze"
+                        accessibilityLabel={`End the snooze on ${conversations(picked.length)}`}
+                        disabled={triage.pending}
+                        onPress={() => perform("unsnooze")}
+                      />
+                    ) : (
+                      <Action
+                        label="Snooze"
+                        accessibilityLabel={`Snooze ${conversations(picked.length)}`}
+                        disabled={triage.pending}
+                        onPress={() => setSnoozing("selection")}
+                      />
+                    )}
+                  </View>
+                </SettingsAccentProvider>
+              )}
+            </View>
+          }
+          renderItem={({ item }) => {
+            const rowActions = actions(item);
+            return (
+              <SwipeConversation swipe={controls?.swipe} actions={rowActions} selecting={selecting}>
+                <ThreadRow
+                  thread={item}
+                  decision={decisionThreads.has(item.id)}
+                  wake={
+                    snoozed && item.snoozedUntil
+                      ? snoozeTime(new Date(item.snoozedUntil), new Date(), timeZone)
+                      : undefined
+                  }
+                  actions={rowActions}
+                  selecting={selecting}
+                  marked={selected.includes(item.id)}
+                  active={split && open?.id === item.id}
+                  onSelect={() => toggle(item.id)}
+                  onOpen={() => setOpen(item)}
+                />
+              </SwipeConversation>
+            );
+          }}
+          ItemSeparatorComponent={() => (
+            <View
+              style={{
+                marginLeft: spacing.md + 38 + spacing.md,
+                height: 0.5,
+                backgroundColor: t.line,
+              }}
+            />
+          )}
+          ListEmptyComponent={
+            <View
+              style={
+                threads.isPending && !emptyFilter
+                  ? { paddingHorizontal: spacing.page }
+                  : { padding: spacing.xl, gap: spacing.md, alignItems: "center", marginTop: 60 }
+              }
+            >
+              {scope.kind === "drafts" &&
+              !list &&
+              !emptyFilter &&
+              !threads.isError ? null : emptyFilter ? (
+                <Text style={{ color: t.secondary }}>
+                  Select an inbox to see its conversations.
+                </Text>
+              ) : searching ? null : threads.isPending ? (
+                <MailLoading kind="inbox" label={`Loading ${title}`} />
+              ) : threads.isError ? (
+                <>
+                  <Icon name="disconnected" size={36} color={t.secondary} />
+                  <Text style={{ color: t.ink, fontSize: 20, fontWeight: "600" }}>
+                    Mail isn’t available
+                  </Text>
+                  {link("Try again", () => void retryMailRead(() => threads.refetch()))}
+                </>
+              ) : (
+                <>
+                  <Icon name={query ? "search" : "inbox"} size={36} color={t.secondary} />
+                  <Text style={{ color: t.ink, fontSize: 20, fontWeight: "600" }}>
+                    {query
+                      ? "No matching messages"
+                      : list
+                        ? `No conversations in ${list.title}`
+                        : unconnected
+                          ? "Your inbox starts here"
+                          : scope.kind === "inbox"
+                            ? "You’re all caught up"
+                            : snoozed
+                              ? "Nothing is snoozed"
+                              : `No messages in ${title}`}
+                  </Text>
+                  <Text style={{ color: t.secondary, fontSize: 15, textAlign: "center" }}>
+                    {query
+                      ? "Try another search."
+                      : list
+                        ? "Choose another list or inbox."
+                        : unconnected
+                          ? "Connect a mailbox in Settings to see your messages."
+                          : scope.kind === "inbox"
+                            ? "New messages will appear here."
+                            : snoozed
+                              ? "Conversations you snooze wait here until they return."
+                              : "Messages in this mailbox will appear here."}
+                  </Text>
+                </>
+              )}
+            </View>
+          }
+          onEndReached={() => {
+            if (threads.hasNextPage && !threads.isFetching && !threads.isFetchNextPageError)
+              void threads.fetchNextPage();
+          }}
+          onEndReachedThreshold={0.5}
+          ListFooterComponent={
+            threads.isFetchingNextPage ? (
+              <ActivityIndicator accessibilityLabel="Loading more messages" />
+            ) : threads.isFetchNextPageError ? (
+              // Paging is automatic; the command appears only to retry a page that failed.
+              link("Load more messages", () => void retryMailRead(() => threads.fetchNextPage()))
+            ) : undefined
+          }
+        />
+        {/* The browser composes from a floating action over its list, as the iPhone docks it. */}
+        {sender && !writing && (!open || split) && browser?.composeAction}
+      </View>
+      {showLists && installed && summary && latestStatus ? (
+        <StatusHistory latest={latestStatus} close={() => router.setParams({ summary: "" })} />
+      ) : null}
+      {statusOpen && (
+        <InboxStatus
+          latest={latestStatus ?? null}
+          inset={inset}
+          dismiss={() => {
+            if (latestStatus) setDismissed(latestStatus.writtenAt);
+            setWaitingOpen(false);
+          }}
+        />
+      )}
+      {split && !open && (
+        <View
+          accessibilityLabel="Message reader"
+          style={{ flex: 1, alignItems: "center", justifyContent: "center", padding: spacing.page }}
+        >
+          <Text style={{ color: t.ink, fontSize: 17, fontWeight: "600" }}>
+            Select a conversation
+          </Text>
+          <Text style={{ color: t.secondary, marginTop: spacing.xs, textAlign: "center" }}>
+            Use j and k to move between conversations.
+          </Text>
+        </View>
+      )}
+      {open && (
+        <MailReader
+          key={open.id}
+          thread={open}
+          onViewed={async (thread) => {
+            const read = await triage.markViewed(thread);
+            if (read && !browser) {
+              setNativeOpen((current) => (current?.id === read.id ? read : current));
+            }
+          }}
+          actions={actions(open, () => setOpen(null))}
+          compose
+          {...(browser?.reply
+            ? { replying: { open: !!browser.replying, set: browser.reply } }
+            : nativeReplying
+              ? {
+                  replying: {
+                    open: true,
+                    ...(nativeReplying.draft ? { draft: nativeReplying.draft } : {}),
+                    ...(nativeReplying.onStarted ? { onStarted: nativeReplying.onStarted } : {}),
+                    set: (next: boolean) => {
+                      if (!next) setNativeReplying(null);
+                    },
+                  },
+                }
+              : {})}
+          inline={!!browser}
+          sheet={sheet}
+          close={() => setOpen(null)}
+        />
+      )}
+      {!open && sheet}
+      {recapOpen && (
+        <RecapSheet
+          close={() => setRecapOpen(false)}
+          open={(threadId) => {
+            setRecapOpen(false);
+            void reader.current(threadId).then((thread) => thread && setOpen(thread));
+          }}
+        />
+      )}
+      {writing && sender && (
+        <MailComposer start={newStart(sender)} close={() => setWriting(false)} />
+      )}
+    </View>
+  );
+}

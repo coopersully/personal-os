@@ -38,7 +38,7 @@ describe("Mail-to-Calendar intake evidence", () => {
     expect(
       isCalendarCommitmentAttachment({
         ...calendarAttachment,
-        contentType: "application/x-ilo-calendar-projection-overflow",
+        contentType: "application/x-personal-os-calendar-projection-overflow",
         projectionIssue: "calendar_attachment_projection_overflow",
       }),
     ).toBe(true);
@@ -54,7 +54,7 @@ describe("Mail-to-Calendar intake evidence", () => {
       calendarCommitmentAttachmentCandidates(oversized, "message-1:projection-overflow"),
     ).toEqual([
       {
-        contentType: "application/x-ilo-calendar-projection-overflow",
+        contentType: "application/x-personal-os-calendar-projection-overflow",
         filename: "",
         id: "message-1:projection-overflow",
         projectionIssue: "calendar_attachment_projection_overflow",
@@ -73,7 +73,7 @@ describe("Mail-to-Calendar intake evidence", () => {
         [
           {
             ...calendarAttachment,
-            contentType: "application/x-ilo-calendar-projection-overflow",
+            contentType: "application/x-personal-os-calendar-projection-overflow",
             id: "attacker-controlled-id",
             projectionIssue: "calendar_attachment_projection_overflow",
             providerPartId: "attacker-controlled-part",

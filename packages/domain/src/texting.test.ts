@@ -1,9 +1,13 @@
 import { createAccessTokenInputSchema } from "./auth.js";
 import {
   financeTextReplyStatusSchema,
+  formatMailConversation,
+  nextAgentCheckLabel,
+  normalizeReplyCommand,
   normalizeTextingPhoneNumber,
   parseTextReply,
   sendTextMessageInputSchema,
+  splitDecisionReply,
   startTextingVerificationInputSchema,
   textConversationQuerySchema,
   textingConsentVersion,
@@ -119,6 +123,19 @@ describe("texting contracts", () => {
 
   it("bounds conversation and send inputs", () => {
     expect(textConversationQuerySchema.parse({})).toEqual({ limit: 100 });
+    expect(textConversationQuerySchema.parse({ aroundCursor: "anchor", limit: 50 })).toEqual({
+      aroundCursor: "anchor",
+      limit: 50,
+    });
+    expect(() =>
+      textConversationQuerySchema.parse({ aroundCursor: "anchor", afterCursor: "a" }),
+    ).toThrow();
+    expect(() =>
+      textConversationQuerySchema.parse({ aroundCursor: "anchor", beforeCursor: "b" }),
+    ).toThrow();
+    expect(() =>
+      textConversationQuerySchema.parse({ aroundCursor: "anchor", limit: 101 }),
+    ).toThrow();
     expect(() =>
       textConversationQuerySchema.parse({ afterCursor: "a", beforeCursor: "b" }),
     ).toThrow();
@@ -328,4 +345,53 @@ describe("texting contracts", () => {
       ]),
     ).toEqual({ state: "unavailable", reason: "ambiguous" });
   }, 2_000);
+});
+
+it("separates a linked reply and shows only a future check time", () => {
+  expect(splitDecisionReply("Decision: Turn on newsletters? [mail:fixture:1]\n\nYes")).toEqual({
+    reference: "Turn on newsletters?",
+    body: "Yes",
+  });
+  expect(splitDecisionReply("Decision: wait")).toEqual({ reference: null, body: "Decision: wait" });
+  const at = "2026-11-30T15:00:00Z";
+  expect(nextAgentCheckLabel(at, "America/New_York", Date.parse(at) - 1000)).toContain("10:00");
+  expect(nextAgentCheckLabel(at, "America/New_York", Date.parse(at))).toBeNull();
+  expect(nextAgentCheckLabel(null, "UTC")).toBeNull();
+});
+
+it("normalizes terminal punctuation without changing the meaning of a longer reply", () => {
+  expect(normalizeReplyCommand("  YES!.  ")).toBe("yes");
+  expect(normalizeReplyCommand("Yes! If the time works.")).toBe("yes! if the time works");
+  expect(normalizeReplyCommand("Move it?")).toBe("move it?");
+  expect(normalizeReplyCommand("...")).toBe("");
+});
+
+it("refuses replies it cannot tie to exactly one answer", () => {
+  const choice = (itemNumber: number, words: string[] | null = ["Yes", "No"]) => ({
+    id: `b${itemNumber}`,
+    itemNumber,
+    answerMode: "choices" as const,
+    answerVocabulary: words,
+  });
+  expect(parseTextReply("yes", [])).toEqual({ state: "unavailable", reason: "unsupported" });
+  expect(parseTextReply("yes", [choice(1, ["yes", "YES"])])).toEqual({
+    state: "unavailable",
+    reason: "ambiguous",
+  });
+  expect(parseTextReply("maybe", [choice(1, null)])).toEqual({
+    state: "unavailable",
+    reason: "unsupported",
+  });
+  const long = "y".repeat(10_001);
+  expect(parseTextReply(long, [choice(1, [long])])).toEqual({
+    state: "unavailable",
+    reason: "unsupported",
+  });
+  expect(parseTextReply("1 Yes, 1 No", [choice(1), choice(2)])).toEqual({
+    state: "unavailable",
+    reason: "ambiguous",
+  });
+  expect(formatMailConversation({ id: "x", subject: "   " }, "")).toBe(
+    "Mail conversation: No subject [mail-thread:x]",
+  );
 });

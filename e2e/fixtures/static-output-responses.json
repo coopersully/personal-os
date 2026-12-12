@@ -1,0 +1,374 @@
+{
+  "/": {
+    "status": 200,
+    "contentType": "text/html",
+    "cacheControl": "no-cache",
+    "location": null,
+    "permissionsPolicy": "camera=(), microphone=(), geolocation=()",
+    "meaning": "nohmi · a little less to keep in your head | a little less to keep in your head. | https://nohmi.coopersully.me/ | "
+  },
+  "/.well-known/apple-app-site-association": {
+    "status": 200,
+    "contentType": "application/json",
+    "cacheControl": "no-cache",
+    "location": null,
+    "permissionsPolicy": "camera=(), microphone=(), geolocation=()"
+  },
+  "/_expo/static/js/web/missing-0000.js": {
+    "status": 404,
+    "contentType": "text/html",
+    "cacheControl": null,
+    "location": null,
+    "permissionsPolicy": "camera=(), microphone=(), geolocation=()",
+    "meaning": ""
+  },
+  "/about": {
+    "status": 301,
+    "contentType": null,
+    "cacheControl": null,
+    "location": "/about/",
+    "permissionsPolicy": "camera=(), microphone=(), geolocation=()"
+  },
+  "/about/": {
+    "status": 200,
+    "contentType": "text/html",
+    "cacheControl": "no-cache",
+    "location": null,
+    "permissionsPolicy": "camera=(), microphone=(), geolocation=()",
+    "meaning": "a personal harness · nohmi | a personal harness. | https://nohmi.coopersully.me/about/ | "
+  },
+  "/apple-touch-icon.png": {
+    "status": 200,
+    "contentType": "image/png",
+    "cacheControl": "no-cache",
+    "location": null,
+    "permissionsPolicy": "camera=(), microphone=(), geolocation=()"
+  },
+  "/assets/missing.0000.js": {
+    "status": 404,
+    "contentType": "text/html",
+    "cacheControl": null,
+    "location": null,
+    "permissionsPolicy": "camera=(), microphone=(), geolocation=()",
+    "meaning": ""
+  },
+  "/data-use": {
+    "status": 301,
+    "contentType": null,
+    "cacheControl": null,
+    "location": "/data-use/",
+    "permissionsPolicy": "camera=(), microphone=(), geolocation=()"
+  },
+  "/data-use/": {
+    "status": 200,
+    "contentType": "text/html",
+    "cacheControl": "no-cache",
+    "location": null,
+    "permissionsPolicy": "camera=(), microphone=(), geolocation=()",
+    "meaning": "Your data and agent access · nohmi | Your data and agent access | https://nohmi.coopersully.me/data-use/ | "
+  },
+  "/docs": {
+    "status": 301,
+    "contentType": null,
+    "cacheControl": null,
+    "location": "/docs/",
+    "permissionsPolicy": "camera=(), microphone=(), geolocation=()"
+  },
+  "/docs/": {
+    "status": 200,
+    "contentType": "text/html",
+    "cacheControl": "no-cache",
+    "location": null,
+    "permissionsPolicy": "camera=(), microphone=(), geolocation=()",
+    "meaning": "The nohmi guide · nohmi | The nohmi guide. | https://nohmi.coopersully.me/docs/ | "
+  },
+  "/docs/agents": {
+    "status": 301,
+    "contentType": null,
+    "cacheControl": null,
+    "location": "/docs/agents/",
+    "permissionsPolicy": "camera=(), microphone=(), geolocation=()"
+  },
+  "/docs/agents/": {
+    "status": 200,
+    "contentType": "text/html",
+    "cacheControl": "no-cache",
+    "location": null,
+    "permissionsPolicy": "camera=(), microphone=(), geolocation=()",
+    "meaning": "The nohmi guide · nohmi |  | https://nohmi.coopersully.me/docs/ | refresh"
+  },
+  "/docs/calendar": {
+    "status": 301,
+    "contentType": null,
+    "cacheControl": null,
+    "location": "/docs/calendar/",
+    "permissionsPolicy": "camera=(), microphone=(), geolocation=()"
+  },
+  "/docs/calendar/": {
+    "status": 200,
+    "contentType": "text/html",
+    "cacheControl": "no-cache",
+    "location": null,
+    "permissionsPolicy": "camera=(), microphone=(), geolocation=()",
+    "meaning": "The nohmi guide · nohmi |  | https://nohmi.coopersully.me/docs/ | refresh"
+  },
+  "/docs/finances": {
+    "status": 301,
+    "contentType": null,
+    "cacheControl": null,
+    "location": "/docs/finances/",
+    "permissionsPolicy": "camera=(), microphone=(), geolocation=()"
+  },
+  "/docs/finances/": {
+    "status": 200,
+    "contentType": "text/html",
+    "cacheControl": "no-cache",
+    "location": null,
+    "permissionsPolicy": "camera=(), microphone=(), geolocation=()",
+    "meaning": "The nohmi guide · nohmi |  | https://nohmi.coopersully.me/docs/ | refresh"
+  },
+  "/docs/mail": {
+    "status": 301,
+    "contentType": null,
+    "cacheControl": null,
+    "location": "/docs/mail/",
+    "permissionsPolicy": "camera=(), microphone=(), geolocation=()"
+  },
+  "/docs/mail/": {
+    "status": 200,
+    "contentType": "text/html",
+    "cacheControl": "no-cache",
+    "location": null,
+    "permissionsPolicy": "camera=(), microphone=(), geolocation=()",
+    "meaning": "The nohmi guide · nohmi |  | https://nohmi.coopersully.me/docs/ | refresh"
+  },
+  "/docs/tasks": {
+    "status": 301,
+    "contentType": null,
+    "cacheControl": null,
+    "location": "/docs/tasks/",
+    "permissionsPolicy": "camera=(), microphone=(), geolocation=()"
+  },
+  "/docs/tasks/": {
+    "status": 200,
+    "contentType": "text/html",
+    "cacheControl": "no-cache",
+    "location": null,
+    "permissionsPolicy": "camera=(), microphone=(), geolocation=()",
+    "meaning": "The nohmi guide · nohmi |  | https://nohmi.coopersully.me/docs/ | refresh"
+  },
+  "/docs/today": {
+    "status": 301,
+    "contentType": null,
+    "cacheControl": null,
+    "location": "/docs/today/",
+    "permissionsPolicy": "camera=(), microphone=(), geolocation=()"
+  },
+  "/docs/today/": {
+    "status": 200,
+    "contentType": "text/html",
+    "cacheControl": "no-cache",
+    "location": null,
+    "permissionsPolicy": "camera=(), microphone=(), geolocation=()",
+    "meaning": "The nohmi guide · nohmi |  | https://nohmi.coopersully.me/docs/ | refresh"
+  },
+  "/favicon-32.png": {
+    "status": 200,
+    "contentType": "image/png",
+    "cacheControl": "no-cache",
+    "location": null,
+    "permissionsPolicy": "camera=(), microphone=(), geolocation=()"
+  },
+  "/icon.svg": {
+    "status": 200,
+    "contentType": "image/svg+xml",
+    "cacheControl": "no-cache",
+    "location": null,
+    "permissionsPolicy": "camera=(), microphone=(), geolocation=()"
+  },
+  "/manifest.webmanifest": {
+    "status": 200,
+    "contentType": "application/manifest+json",
+    "cacheControl": "no-cache",
+    "location": null,
+    "permissionsPolicy": "camera=(), microphone=(), geolocation=()"
+  },
+  "/manifesto": {
+    "status": 301,
+    "contentType": null,
+    "cacheControl": null,
+    "location": "/manifesto/",
+    "permissionsPolicy": "camera=(), microphone=(), geolocation=()"
+  },
+  "/manifesto/": {
+    "status": 200,
+    "contentType": "text/html",
+    "cacheControl": "no-cache",
+    "location": null,
+    "permissionsPolicy": "camera=(), microphone=(), geolocation=()",
+    "meaning": "manifesto · nohmi | manifesto | https://nohmi.coopersully.me/manifesto/ | "
+  },
+  "/missing-asset.0000.png": {
+    "status": 404,
+    "contentType": "text/html",
+    "cacheControl": null,
+    "location": null,
+    "permissionsPolicy": "camera=(), microphone=(), geolocation=()",
+    "meaning": ""
+  },
+  "/previews/tasks/": {
+    "status": 200,
+    "contentType": "text/html",
+    "cacheControl": "no-cache",
+    "location": null,
+    "permissionsPolicy": "camera=(), microphone=(), geolocation=()",
+    "meaning": "Premiere night · Tasks preview |  |  | "
+  },
+  "/privacy": {
+    "status": 301,
+    "contentType": null,
+    "cacheControl": null,
+    "location": "/privacy/",
+    "permissionsPolicy": "camera=(), microphone=(), geolocation=()"
+  },
+  "/privacy/": {
+    "status": 200,
+    "contentType": "text/html",
+    "cacheControl": "no-cache",
+    "location": null,
+    "permissionsPolicy": "camera=(), microphone=(), geolocation=()",
+    "meaning": "Privacy policy · nohmi | Privacy policy | https://nohmi.coopersully.me/privacy/ | "
+  },
+  "/robots.txt": {
+    "status": 200,
+    "contentType": "text/plain",
+    "cacheControl": "no-cache",
+    "location": null,
+    "permissionsPolicy": "camera=(), microphone=(), geolocation=()"
+  },
+  "/settings": {
+    "status": 200,
+    "contentType": "text/html",
+    "cacheControl": "no-cache",
+    "location": null,
+    "permissionsPolicy": "camera=(), microphone=(), geolocation=()",
+    "meaning": "nohmi · a little less to keep in your head | a little less to keep in your head. | https://nohmi.coopersully.me/ | "
+  },
+  "/sitemap.xml": {
+    "status": 200,
+    "contentType": "text/xml",
+    "cacheControl": "no-cache",
+    "location": null,
+    "permissionsPolicy": "camera=(), microphone=(), geolocation=()"
+  },
+  "/skills/missing.md": {
+    "status": 404,
+    "contentType": "text/html",
+    "cacheControl": null,
+    "location": null,
+    "permissionsPolicy": "camera=(), microphone=(), geolocation=()",
+    "meaning": ""
+  },
+  "/skills/nohmi-setup/v0.3.0/SKILL.md": {
+    "status": 200,
+    "contentType": "text/markdown; charset=utf-8",
+    "cacheControl": "public, max-age=31536000, immutable",
+    "location": null,
+    "permissionsPolicy": "camera=(), microphone=(), geolocation=()"
+  },
+  "/skills/nohmi-setup/v0.3.0/agents/openai.yaml": {
+    "status": 200,
+    "contentType": "application/yaml; charset=utf-8",
+    "cacheControl": "public, max-age=31536000, immutable",
+    "location": null,
+    "permissionsPolicy": "camera=(), microphone=(), geolocation=()"
+  },
+  "/skills/nohmi-setup/v0.3.0/references/calendar.md": {
+    "status": 200,
+    "contentType": "text/markdown; charset=utf-8",
+    "cacheControl": "public, max-age=31536000, immutable",
+    "location": null,
+    "permissionsPolicy": "camera=(), microphone=(), geolocation=()"
+  },
+  "/skills/nohmi-setup/v0.3.0/references/core-domains.md": {
+    "status": 200,
+    "contentType": "text/markdown; charset=utf-8",
+    "cacheControl": "public, max-age=31536000, immutable",
+    "location": null,
+    "permissionsPolicy": "camera=(), microphone=(), geolocation=()"
+  },
+  "/skills/nohmi-setup/v0.3.0/references/finance.md": {
+    "status": 200,
+    "contentType": "text/markdown; charset=utf-8",
+    "cacheControl": "public, max-age=31536000, immutable",
+    "location": null,
+    "permissionsPolicy": "camera=(), microphone=(), geolocation=()"
+  },
+  "/skills/nohmi-setup/v0.3.0/references/mail.md": {
+    "status": 200,
+    "contentType": "text/markdown; charset=utf-8",
+    "cacheControl": "public, max-age=31536000, immutable",
+    "location": null,
+    "permissionsPolicy": "camera=(), microphone=(), geolocation=()"
+  },
+  "/skills/nohmi-setup/v0.3.0/references/reminders.md": {
+    "status": 200,
+    "contentType": "text/markdown; charset=utf-8",
+    "cacheControl": "public, max-age=31536000, immutable",
+    "location": null,
+    "permissionsPolicy": "camera=(), microphone=(), geolocation=()"
+  },
+  "/sms": {
+    "status": 301,
+    "contentType": null,
+    "cacheControl": null,
+    "location": "/sms/",
+    "permissionsPolicy": "camera=(), microphone=(), geolocation=()"
+  },
+  "/sms/": {
+    "status": 200,
+    "contentType": "text/html",
+    "cacheControl": "no-cache",
+    "location": null,
+    "permissionsPolicy": "camera=(), microphone=(), geolocation=()",
+    "meaning": "nohmi SMS terms and enrollment · nohmi | nohmi SMS terms and enrollment | https://nohmi.coopersully.me/sms/ | "
+  },
+  "/support": {
+    "status": 301,
+    "contentType": null,
+    "cacheControl": null,
+    "location": "/support/",
+    "permissionsPolicy": "camera=(), microphone=(), geolocation=()"
+  },
+  "/support/": {
+    "status": 200,
+    "contentType": "text/html",
+    "cacheControl": "no-cache",
+    "location": null,
+    "permissionsPolicy": "camera=(), microphone=(), geolocation=()",
+    "meaning": "Support and contact · nohmi | Support and contact | https://nohmi.coopersully.me/support/ | "
+  },
+  "/terms": {
+    "status": 301,
+    "contentType": null,
+    "cacheControl": null,
+    "location": "/terms/",
+    "permissionsPolicy": "camera=(), microphone=(), geolocation=()"
+  },
+  "/terms/": {
+    "status": 200,
+    "contentType": "text/html",
+    "cacheControl": "no-cache",
+    "location": null,
+    "permissionsPolicy": "camera=(), microphone=(), geolocation=()",
+    "meaning": "Terms of use · nohmi | Terms of use | https://nohmi.coopersully.me/terms/ | "
+  },
+  "/today": {
+    "status": 200,
+    "contentType": "text/html",
+    "cacheControl": "no-cache",
+    "location": null,
+    "permissionsPolicy": "camera=(), microphone=(), geolocation=()",
+    "meaning": "nohmi · a little less to keep in your head | a little less to keep in your head. | https://nohmi.coopersully.me/ | "
+  }
+}

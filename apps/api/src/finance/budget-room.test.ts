@@ -2,6 +2,7 @@ import { projectPaydayCycle } from "@personal-os/domain";
 import {
   type BudgetRoomSources,
   budgetRoomCommunication,
+  budgetRoomFunding,
   projectFinanceBudgetRoom,
 } from "./budget-room.js";
 import { buildFinancePosition } from "./position.js";
@@ -16,6 +17,7 @@ function fixture(): BudgetRoomSources {
     balance: 20000,
     currencyCode: "USD",
     includeInPlanning: true,
+    provider: "manual",
     kind: "cash" as const,
     ownershipType: "individual" as const,
     ownershipShareBps: 10000,
@@ -315,6 +317,37 @@ describe("Qualified category room", () => {
       estimatedUsableCents: -500,
     });
   });
+  it("adds money carried over to what's left and says so", () => {
+    const input = fixture();
+    const before = projectFinanceBudgetRoom(input).revision;
+    input.carriedInByCategory = new Map([[id(4), 2500]]);
+    const room = projectFinanceBudgetRoom(input);
+    expect(room.categories[0]).toMatchObject({
+      budgetCents: 10000,
+      carriedInCents: 2500,
+      observedCents: 1000,
+      observedRemainingCents: 11500,
+    });
+    expect(room.revision).not.toBe(before);
+    expect(budgetRoomCommunication(room).optionalDetails[0]).toContain(
+      "including $25.00 carried over.",
+    );
+    // No carry keeps the revision earlier reads produced.
+    input.carriedInByCategory = new Map();
+    expect(projectFinanceBudgetRoom(input).revision).toBe(before);
+  });
+  it("leaves carry out and says so when the rollover couldn't be read", () => {
+    const input = fixture();
+    const before = projectFinanceBudgetRoom(input);
+    input.carryUnavailable = true;
+    const room = projectFinanceBudgetRoom(input);
+    expect(room.state).toBe(before.state);
+    expect(room.categories[0]).toMatchObject({ carriedInCents: 0 });
+    expect(room.assumptions).toContain(
+      "Money carried over from earlier months couldn't be read, so what's left leaves it out.",
+    );
+    expect(room.revision).not.toBe(before.revision);
+  });
   it("binds each actual producer revision and owner into the read snapshot", () => {
     const input = fixture();
     const old = projectFinanceBudgetRoom(input).revision;
@@ -383,5 +416,68 @@ describe("Qualified category room", () => {
     const room = projectFinanceBudgetRoom(input);
     expect(room.reasons).toContain("unsupported_currency");
     expect(room.categories[0]?.estimatedUsableCents).toBeNull();
+  });
+});
+
+describe("budget room funding", () => {
+  const cash = (
+    n: number,
+    name: string,
+    providerSubtype: string | null,
+    connectionId: string | null = "item-sofi",
+    includeInPlanning = true,
+  ) => ({
+    id: id(n),
+    name,
+    kind: "cash",
+    provider: "plaid",
+    providerSubtype,
+    connectionId,
+    includeInPlanning,
+  });
+  it("is funded by checking, not the vaults or savings on the same budget scope", () => {
+    const accounts = [
+      cash(1, "Checking", "checking"),
+      cash(2, "Emergency vault", "cash management"),
+      cash(3, "Travel vault", "cash management"),
+      cash(4, "Savings", "savings", "item-discover"),
+    ];
+    expect(budgetRoomFunding(accounts, [id(1), id(2), id(3), id(4)])).toEqual({
+      accountIds: [id(1)],
+      assumptions: [],
+    });
+  });
+  it("keeps a vault out even when its checking account is outside the budget scope", () => {
+    expect(
+      budgetRoomFunding(
+        [cash(1, "Checking", "checking"), cash(2, "Emergency vault", "cash management")],
+        [id(2)],
+      ),
+    ).toEqual({ accountIds: [], assumptions: [] });
+  });
+  it("keeps a vault out when its checking account is excluded from planning", () => {
+    expect(
+      budgetRoomFunding(
+        [
+          cash(1, "Checking", "checking", "item-sofi", false),
+          cash(2, "Emergency vault", "cash management"),
+        ],
+        [id(1), id(2)],
+      ),
+    ).toEqual({ accountIds: [], assumptions: [] });
+  });
+  it("names the accounts it guessed about", () => {
+    expect(
+      budgetRoomFunding(
+        [cash(5, "Brokerage cash", "cash management", "item-broker"), cash(6, "Mystery", null)],
+        [id(5), id(6)],
+      ),
+    ).toEqual({
+      accountIds: [id(5)],
+      assumptions: [
+        "Brokerage cash counts as money to spend because its connection has no checking account.",
+        "Mystery is left out of money to spend because its account type is unknown.",
+      ],
+    });
   });
 });

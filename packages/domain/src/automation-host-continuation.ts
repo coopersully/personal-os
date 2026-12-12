@@ -2,6 +2,22 @@ import { z } from "zod";
 import { accessScopeSchema } from "./auth.js";
 import { idSchema, isoDateTimeSchema, timeZoneSchema } from "./common.js";
 
+export const managedMailHostScopes = ["mail:read", "mail:write"] as const;
+export function isManagedMailHostScopeSet(scopes: readonly string[]) {
+  return (
+    scopes.length === managedMailHostScopes.length &&
+    managedMailHostScopes.every((scope) => scopes.includes(scope))
+  );
+}
+export const textingAgentScopes = ["texting:read", "texting:write", "texting:execute"] as const;
+
+export function isTextingRoutineScopeSet(scopes: readonly string[]) {
+  return (
+    scopes.length === textingAgentScopes.length &&
+    textingAgentScopes.every((scope) => scopes.includes(scope))
+  );
+}
+
 export const automationHostSurfaceSchema = z.enum(["codex_desktop", "claude_code_routine"]);
 export type AutomationHostSurface = z.infer<typeof automationHostSurfaceSchema>;
 
@@ -69,6 +85,33 @@ export const automationHostTriggerSchema = z.discriminatedUnion("type", [
   scheduledAutomationHostTriggerSchema,
 ]);
 export type AutomationHostTrigger = z.infer<typeof automationHostTriggerSchema>;
+
+export const registerManagedMailHostSchema = z.discriminatedUnion("hostSurface", [
+  z
+    .object({
+      hostSurface: z.literal("codex_desktop"),
+      hostAutomationId: z.string().trim().min(1).max(240),
+      trigger: recurringAutomationHostTriggerSchema,
+      nextExpectedAt: isoDateTimeSchema,
+    })
+    .strict(),
+  z
+    .object({
+      hostSurface: z.literal("claude_code_routine"),
+      hostAutomationId: z.string().trim().min(1).max(240),
+      trigger: scheduledAutomationHostTriggerSchema,
+    })
+    .strict(),
+]);
+export type RegisterManagedMailHostInput = z.input<typeof registerManagedMailHostSchema>;
+export const loadManagedMailHostSchema = z
+  .object({
+    scheduleId: idSchema,
+    expectedVersion: z.int().positive(),
+    nextExpectedAt: isoDateTimeSchema.optional(),
+  })
+  .strict();
+export type LoadManagedMailHostInput = z.input<typeof loadManagedMailHostSchema>;
 
 const automationHostScheduleCreateCommonFields = {
   tenantAuthorizationConnectionId: idSchema,
@@ -253,11 +296,19 @@ export const automationHostScheduleSchema = z
       .strict(),
   ])
   .superRefine((input, context) => {
-    if (!input.effectiveScopes.includes("finances:maintain")) {
+    if (
+      !input.effectiveScopes.includes("finances:maintain") &&
+      !(isManagedMailHostScopeSet(input.effectiveScopes) && input.trigger.type !== "event") &&
+      !(
+        input.hostSurface === "claude_code_routine" &&
+        input.trigger.type === "event" &&
+        isTextingRoutineScopeSet(input.effectiveScopes)
+      )
+    ) {
       context.addIssue({
         code: "custom",
         message:
-          "A stored Finance automation schedule requires effective finances:maintain authority.",
+          "Use Finance maintenance authority for a Finance schedule or the designated Mail or Texting routine scopes.",
         path: ["effectiveScopes"],
       });
     }

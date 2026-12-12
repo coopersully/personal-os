@@ -351,7 +351,8 @@ describe.sequential("durable Finance onboarding repository with real migrations"
       source: { state: "usable" },
       automation: { canSendChat: false },
     });
-    expect(initial.questions).toHaveLength(8);
+    // Location and household size are no longer setup questions.
+    expect(initial.questions).toHaveLength(6);
     const post = (body: unknown): RequestInit => ({
       method: "POST",
       headers: { "content-type": "application/json" },

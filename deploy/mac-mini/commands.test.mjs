@@ -3,11 +3,11 @@ import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:f
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { execute, run, stop } from "./commands.mjs";
+import { activate, execute, run, stop } from "./commands.mjs";
 import { writePrivate } from "./safety.mjs";
 
 test("stop works without release images, environment files or gateway config", async () => {
-  const root = mkdtempSync(join(tmpdir(), "ilo-stop-test-"));
+  const root = mkdtempSync(join(tmpdir(), "personal-os-stop-test-"));
   try {
     const calls = [];
     await stop({
@@ -29,8 +29,51 @@ test("stop works without release images, environment files or gateway config", a
   }
 });
 
+test("recovery activation requires a matching receipt and no previous writer", async () => {
+  const root = mkdtempSync(join(tmpdir(), "personal-os-recovery-test-"));
+  try {
+    const config = { revision: "a".repeat(40), images: { postgres: "test-postgres" } };
+    const calls = [];
+    let running = "api";
+    const runtime = {
+      root,
+      config,
+      postgres: async () => "0",
+      compose: async (args) => {
+        calls.push(args);
+        return args[0] === "ps" ? running : "";
+      },
+    };
+    const acknowledgement = "--previous-writers-stopped";
+    await assert.rejects(activate(runtime, undefined), /previous-writers-stopped/);
+
+    const receipt = {
+      mode: "final-frozen",
+      status: "restored",
+      revision: config.revision,
+      postgresImage: config.images.postgres,
+      dumpSha256: "b".repeat(64),
+    };
+    const receiptPath = join(root, "restore.json");
+    writePrivate(receiptPath, JSON.stringify(receipt));
+    await assert.rejects(activate(runtime, acknowledgement), /successful restore receipt/);
+    assert.deepEqual(calls, []);
+
+    writePrivate(receiptPath, JSON.stringify({ ...receipt, mode: "recovery" }));
+    await assert.rejects(activate(runtime, acknowledgement), /Stop the application/);
+    assert.equal(existsSync(join(root, "activation.json")), false);
+
+    running = "postgres";
+    await activate(runtime, acknowledgement);
+    assert.equal(existsSync(join(root, "activation.json")), true);
+    assert.ok(calls.some((args) => args[0] === "up" && args.includes("api")));
+  } finally {
+    rmSync(root, { recursive: true });
+  }
+});
+
 test("successful header-only consumers may close input early", async () => {
-  const root = mkdtempSync(join(tmpdir(), "ilo-pipe-test-"));
+  const root = mkdtempSync(join(tmpdir(), "personal-os-pipe-test-"));
   const input = join(root, "archive");
   try {
     writePrivate(input, "x".repeat(8 * 1024 * 1024));

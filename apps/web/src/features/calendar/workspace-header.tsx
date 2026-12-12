@@ -7,9 +7,10 @@ import {
   parseLocalDate,
   type User,
 } from "@personal-os/domain";
-import { type ReactNode, useMemo } from "react";
+import { type ReactNode, useContext, useMemo } from "react";
 import { useSearchParams } from "react-router-dom";
 import { ActionButton as ShadcnButton } from "@/components/action-button";
+import { ExpoWorkspaceContext } from "@/components/expo-workspace";
 import {
   CalendarIcon,
   ChevronLeftIcon,
@@ -58,7 +59,11 @@ export function CalendarAppBarIdentity({
   const storedView = preferences.data?.preferences.calendarView;
   const defaultView: CalendarView =
     storedView && storedView !== "auto" ? storedView : compactCalendar ? "day" : "week";
-  const view = calendarViewFromSearch(searchParams.get("view"), defaultView);
+  const expo = useContext(ExpoWorkspaceContext);
+  const view =
+    searchParams.get("view") === "agenda" && expo?.owns("/calendar", searchParams.toString())
+      ? "day"
+      : calendarViewFromSearch(searchParams.get("view"), defaultView);
   const includeWeekends = searchParams.has("weekends")
     ? searchParams.get("weekends") !== "0"
     : (preferences.data?.preferences.showWeekends ??
@@ -88,6 +93,14 @@ export function CalendarAppBarIdentity({
       : view === "week"
         ? `${formatLocalDate(start, { month: "short" })} ${start.day}–${start.month === end.month ? "" : `${formatLocalDate(end, { month: "short" })} `}${end.day}`
         : formatLocalDate(anchor, { month: "short", year: "numeric" });
+  // Expo's Calendar names its date or period in its own large title, as on iPhone, so the shell
+  // header keeps only the workspace name instead of repeating it.
+  if (expo?.owns("/calendar", searchParams.toString()))
+    return workspaceSwitcher ? (
+      <div className="calendar-app-bar__identity-cluster">
+        <div className="calendar-workspace-switcher">{workspaceSwitcher}</div>
+      </div>
+    ) : null;
 
   return (
     <div className="calendar-app-bar__identity-cluster">
@@ -127,6 +140,7 @@ export function CalendarAppBarControls({
   accounts: ReactNode;
   search?: ReactNode;
 }) {
+  const expo = useContext(ExpoWorkspaceContext);
   const saveCalendarView = useSaveWorkspacePreferences("calendar");
   const [searchParams, setSearchParams] = useSearchParams();
   const compactCalendar = useMediaQuery("(max-width: 560px)");
@@ -160,6 +174,10 @@ export function CalendarAppBarControls({
     updateCalendarState({ date: localDateToIso(date), follow: "0" });
   };
   const selectView = (value: string) => {
+    if (value === "agenda" && expo) {
+      updateCalendarState({ view: "agenda", follow: null, weekends: null });
+      return;
+    }
     if (value === "day" || value === "week" || value === "month") {
       updateCalendarState({ view: value });
       saveCalendarView.mutate({ calendarView: value });
@@ -172,6 +190,13 @@ export function CalendarAppBarControls({
     });
     onToday();
   };
+  if (expo?.owns("/calendar", searchParams.toString()))
+    return (
+      <>
+        {search}
+        <WorkspaceHeaderControls label="Calendar accounts">{accounts}</WorkspaceHeaderControls>
+      </>
+    );
   return (
     <>
       <WorkspaceHeaderControls label="Calendar period">
@@ -224,6 +249,12 @@ export function CalendarAppBarControls({
                         {option.label}
                       </DropdownMenuRadioItem>
                     ))}
+                    {expo && (
+                      <DropdownMenuRadioItem value="agenda">
+                        <CalendarIcon aria-hidden="true" />
+                        Agenda
+                      </DropdownMenuRadioItem>
+                    )}
                   </DropdownMenuRadioGroup>
                   {compactPeriodNavigation ? (
                     <>

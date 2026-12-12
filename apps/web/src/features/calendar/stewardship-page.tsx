@@ -315,7 +315,7 @@ function HealthDimensionsPanel({ health }: { health: CalendarHealthAssessment[] 
   );
 }
 
-function FindingPanel({
+export function FindingPanel({
   review,
   openFindingCount,
 }: {

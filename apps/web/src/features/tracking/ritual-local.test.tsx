@@ -33,13 +33,13 @@ it("shows unavailable instead of a false disabled status and retries a failed re
     ),
   );
   expect(screen.queryByRole("alert")).not.toBeInTheDocument();
-  expect(screen.getByText("Automatic rituals on this Mac: unavailable")).toBeInTheDocument();
+  expect(screen.getByText("Due rituals on the desktop: unavailable")).toBeInTheDocument();
   expect(screen.queryByText(/Private diagnostic detail/)).not.toBeInTheDocument();
   const retry = vi.mocked(toast.error).mock.calls.at(-1)?.[1]?.action;
   if (!retry || typeof retry !== "object" || !("onClick" in retry))
     throw new Error("Missing read retry");
   retry.onClick({} as never);
-  expect(await screen.findByText("Automatic rituals on this Mac: on")).toBeInTheDocument();
+  expect(await screen.findByText("Due rituals on the desktop: on")).toBeInTheDocument();
   expect(screen.queryByRole("alert")).not.toBeInTheDocument();
 });
 it.each([
@@ -70,10 +70,10 @@ it.each([
 it("does not present stale enabled state as current when refresh fails", async () => {
   invoke.mockResolvedValue({ enabled: true, queue: [], localHistory: [], deliveryHealth: null });
   const client = mount();
-  await screen.findByText("Automatic rituals on this Mac: on");
+  await screen.findByText("Due rituals on the desktop: on");
   invoke.mockRejectedValue(new Error("Unavailable"));
   await client.invalidateQueries({ queryKey: ["ritual-local"] });
-  expect(await screen.findByText("Automatic rituals on this Mac: unavailable")).toBeInTheDocument();
+  expect(await screen.findByText("Due rituals on the desktop: unavailable")).toBeInTheDocument();
 });
 
 it("keeps the signed-out recovery surface empty when no private changes remain", async () => {
@@ -103,7 +103,7 @@ it("offers signed-out recovery without rendering private answers or delivery sta
   );
   expect(await screen.findByRole("button", { name: "Export pending changes" })).toBeInTheDocument();
   expect(screen.queryByText(/Private journal text/)).not.toBeInTheDocument();
-  expect(screen.queryByText(/Automatic rituals on this Mac/)).not.toBeInTheDocument();
+  expect(screen.queryByText(/Due rituals on the desktop/)).not.toBeInTheDocument();
   expect(screen.queryByText("Inspect pending changes")).not.toBeInTheDocument();
   fireEvent.click(screen.getByRole("button", { name: "Discard pending changes" }));
   expect(invoke).not.toHaveBeenCalledWith("ritual_local", { discard: true });
@@ -155,4 +155,78 @@ it("reports a discard failure only through Sonner and retains the recovery contr
   expect(screen.queryByText(/Couldn’t update automatic rituals/)).not.toBeInTheDocument();
   expect(screen.queryByText("private failure")).not.toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Keep changes" })).toBeEnabled();
+});
+
+it("offers signed-out export and discard for both preserved records without promising sync", async () => {
+  invoke.mockResolvedValue({
+    enabled: true,
+    queue: [{ body: { answer: "current copy" } }],
+    localHistory: [],
+    deliveryHealth: { stage: "sync", nextRetryAt: "2026-10-26T00:15:00Z" },
+    alternateStorage: {
+      queue: [{ body: { answer: "earlier copy" } }],
+      localHistory: [],
+      storageWarning: false,
+    },
+  });
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(
+    <QueryClientProvider client={client}>
+      <SettingsFeedbackContext.Provider value={true}>
+        <RitualLocal recoveryOnly />
+      </SettingsFeedbackContext.Provider>
+    </QueryClientProvider>,
+  );
+  expect(await screen.findByRole("button", { name: "Export pending changes" })).toBeTruthy();
+  expect(screen.getByText("2 ritual changes are waiting to sync or need review.")).toBeTruthy();
+  expect(screen.queryByText(/Sign back into the same account to sync/)).toBeNull();
+  expect(screen.queryByText("Two saved routine records need review.")).toBeNull();
+  expect(toast.error).toHaveBeenCalledWith(
+    "Two saved routine records need review.",
+    expect.objectContaining({ id: expect.any(String) }),
+  );
+  expect(toast.error).toHaveBeenCalledTimes(1);
+  const createObjectURL = vi.fn<(blob: Blob) => string>().mockReturnValue("blob:recovery");
+  const revokeObjectURL = vi.fn();
+  vi.stubGlobal("URL", { createObjectURL, revokeObjectURL });
+  const anchorClick = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+  try {
+    fireEvent.click(screen.getByRole("button", { name: "Export pending changes" }));
+    const blob = createObjectURL.mock.calls[0]?.[0];
+    if (!blob) throw new Error("Expected a downloadable recovery export");
+    const contents = await new Promise<string>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result));
+      reader.onerror = () => reject(reader.error);
+      reader.readAsText(blob);
+    });
+    expect(JSON.parse(contents)).toMatchObject({
+      queue: [{ body: { answer: "current copy" } }],
+      alternateStorage: { queue: [{ body: { answer: "earlier copy" } }] },
+    });
+    await waitFor(() => expect(revokeObjectURL).toHaveBeenCalledWith("blob:recovery"), {
+      timeout: 2000,
+    });
+  } finally {
+    anchorClick.mockRestore();
+    vi.unstubAllGlobals();
+  }
+  fireEvent.click(screen.getByRole("button", { name: "Discard pending changes" }));
+  expect(
+    screen.getByText("Permanently discard both saved routine records on this Mac?"),
+  ).toBeTruthy();
+});
+
+it("explains that the export excludes unreadable ciphertext before discard", async () => {
+  invoke.mockResolvedValue({
+    enabled: true,
+    storageWarning: true,
+    queue: [],
+    localHistory: [],
+    alternateStorage: { queue: [{ body: { answer: "readable" } }], localHistory: [] },
+  });
+  mount();
+  expect(await screen.findByRole("button", { name: "Export pending changes" })).toBeTruthy();
+  expect(screen.getByText(/export includes only readable changes/i)).toBeTruthy();
+  expect(screen.getByText(/recovery copies stay on this Mac until discard/)).toBeTruthy();
 });

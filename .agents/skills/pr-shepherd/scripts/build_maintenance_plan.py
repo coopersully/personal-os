@@ -8,12 +8,12 @@ from pathlib import Path
 FAILED = {"FAILURE", "ERROR", "CANCELLED", "TIMED_OUT", "ACTION_REQUIRED", "STALE"}
 PENDING = {"QUEUED", "IN_PROGRESS", "PENDING", "WAITING"}
 NOHMI_PROJECT_LINK = re.compile(
-    r"^- Project: \[Nohmi\]\(https://linear\.app/coopersully/project/nohmi-6799e74a853f\) — \S.+$",
+    r"^- Project: \[Nohmi\]\(https://linear\.app/nohmi/project/nohmi-33f2fc085b2f\) — \S.+$",
     re.MULTILINE,
 )
 LINEAR_TASK_LINK = re.compile(
-    r"^- Task: \[(COO-[1-9][0-9]*)\]"
-    r"\(https://linear\.app/coopersully/issue/(COO-[1-9][0-9]*)(?:/[^)]*)?\) — \S.+$",
+    r"^- Task: \[(NOH-[1-9][0-9]*)\]"
+    r"\(https://linear\.app/nohmi/issue/(NOH-[1-9][0-9]*)(?:/[^)]*)?\) — \S.+$",
     re.MULTILINE,
 )
 

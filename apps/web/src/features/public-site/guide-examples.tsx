@@ -7,7 +7,7 @@ import {
   EventCardTime,
   EventCardTitle,
 } from "@/components/event-card";
-import { AgentIcon, CheckIcon, MailIcon } from "@/components/icons";
+import { CheckIcon, MailIcon } from "@/components/icons";
 import { Badge } from "@/components/ui/badge";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
@@ -20,22 +20,24 @@ import {
   ItemTitle,
 } from "@/components/ui/item";
 
+import { ExampleConversation } from "./example-conversation.js";
+
 const requests = {
   mail: [
-    "draft a thank-you to the cinema. don’t send it yet.",
-    "draft ready in mail. please review the recipient and wording before sending.",
+    "Draft a thank-you to the cinema. Don’t send it yet.",
+    "Draft ready in Mail. Please review the recipient and wording before sending.",
   ],
   tasks: [
-    "plan the remaining premiere tasks. keep my deadlines unchanged.",
-    "suggested next: guest list, projection check, then final delivery. no deadlines changed.",
+    "Plan the remaining premiere tasks. Keep my deadlines unchanged.",
+    "Suggested next: guest list, projection check, then final delivery. No deadlines changed.",
   ],
   calendar: [
-    "find an hour for the final edit. show me before adding it.",
-    "thursday, 2–3 pm is free in your selected calendars. ready for your review; no event created.",
+    "Find an hour for the final edit. Show me before adding it.",
+    "Thursday, 2–3 PM is free in your selected calendars. Ready for your review; no event created.",
   ],
   finances: [
-    "prepare next month’s production budget. leave it for my approval.",
-    "proposal ready: $2,400 across production, venue, and reserve. review the assumptions before activating.",
+    "Prepare next month’s production budget. Leave it for my approval.",
+    "Proposal ready: $2,400 across production, venue, and reserve. Review the assumptions before activating.",
   ],
 } as const;
 export function GuideExample({
@@ -47,34 +49,24 @@ export function GuideExample({
 }) {
   if (kind === "agent")
     return (
-      <ItemGroup aria-label="example agent conversation">
-        <Item size="sm" variant="secondary" className="ml-auto max-w-[88%]">
-          <ItemContent>
-            <ItemTitle>you</ItemTitle>
-            <ItemDescription>{requests[workspace][0]}</ItemDescription>
-          </ItemContent>
-        </Item>
-        <Item size="sm" variant="muted" className="mr-auto max-w-[88%]">
-          <ItemMedia variant="icon">
-            <AgentIcon aria-hidden="true" />
-          </ItemMedia>
-          <ItemContent>
-            <ItemTitle>nohmi</ItemTitle>
-            <ItemDescription>{requests[workspace][1]}</ItemDescription>
-          </ItemContent>
-        </Item>
-      </ItemGroup>
+      <ExampleConversation
+        workspace={workspace}
+        messages={[
+          { human: true, text: requests[workspace][0] },
+          { human: false, text: requests[workspace][1] },
+        ]}
+      />
     );
   if (workspace === "tasks")
     return (
-      <ItemGroup aria-label="example premiere checklist">
+      <ItemGroup aria-label="Example premiere checklist">
         <Item size="sm" variant="muted">
           <ItemMedia>
-            <Checkbox checked disabled aria-label="confirm venue booking, completed example" />
+            <Checkbox checked disabled aria-label="Confirm venue booking, completed example" />
           </ItemMedia>
           <ItemContent>
-            <ItemTitle>confirm venue booking</ItemTitle>
-            <ItemDescription>premiere night · completed</ItemDescription>
+            <ItemTitle>Confirm venue booking</ItemTitle>
+            <ItemDescription>Premiere night · completed</ItemDescription>
           </ItemContent>
           <ItemActions>
             <CheckIcon aria-hidden="true" className="size-4" />
@@ -85,75 +77,75 @@ export function GuideExample({
             <Checkbox
               checked={false}
               disabled
-              aria-label="send the final guest list, incomplete example"
+              aria-label="Send the final guest list, incomplete example"
             />
           </ItemMedia>
           <ItemContent>
-            <ItemTitle>send the final guest list</ItemTitle>
-            <ItemDescription>premiere night · due friday</ItemDescription>
+            <ItemTitle>Send the final guest list</ItemTitle>
+            <ItemDescription>Premiere night · due Friday</ItemDescription>
           </ItemContent>
           <ItemActions>
-            <Badge variant="secondary">next</Badge>
+            <Badge variant="secondary">Next</Badge>
           </ItemActions>
         </Item>
       </ItemGroup>
     );
   if (workspace === "calendar")
     return (
-      <EventCard aria-label="example calendar event">
+      <EventCard aria-label="Example calendar event">
         <EventCardContent>
-          <EventCardTime>2–3 pm</EventCardTime>
+          <EventCardTime>2–3 PM</EventCardTime>
           <EventCardIndicator />
           <EventCardBody>
-            <EventCardTitle>final edit</EventCardTitle>
-            <EventCardDescription>thursday, october 22 · studio</EventCardDescription>
-            <EventCardDescription>personal calendar · one hour reserved</EventCardDescription>
+            <EventCardTitle>Final edit</EventCardTitle>
+            <EventCardDescription>Thursday, October 22 · studio</EventCardDescription>
+            <EventCardDescription>Personal calendar · one hour reserved</EventCardDescription>
           </EventCardBody>
         </EventCardContent>
       </EventCard>
     );
   if (workspace === "mail")
     return (
-      <ItemGroup aria-label="example email draft">
+      <ItemGroup aria-label="Example email draft">
         <Item variant="muted" size="sm">
           <ItemMedia variant="icon">
             <MailIcon aria-hidden="true" />
           </ItemMedia>
           <ItemContent>
-            <ItemTitle>thanks for a brilliant opening night</ItemTitle>
-            <ItemDescription>to: maya &lt;maya@example.com&gt;</ItemDescription>
+            <ItemTitle>Thanks for a brilliant opening night</ItemTitle>
+            <ItemDescription>To: Maya &lt;maya@example.com&gt;</ItemDescription>
           </ItemContent>
           <ItemActions>
-            <Badge variant="secondary">draft</Badge>
+            <Badge variant="secondary">Draft</Badge>
           </ItemActions>
         </Item>
         <div className="guide-draft-body">
-          <p>hi maya,</p>
+          <p>Hi Maya,</p>
           <p>
-            thank you for hosting our premiere. the room, the projection, and your team made the
+            Thank you for hosting our premiere. The room, the projection, and your team made the
             night feel special.
           </p>
-          <p>i’d love to discuss another screening.</p>
-          <p>alex</p>
+          <p>I’d love to discuss another screening.</p>
+          <p>Alex</p>
         </div>
-        <p className="text-xs text-muted-foreground">saved as a draft · not sent</p>
+        <p className="text-xs text-muted-foreground">Saved as a draft · not sent</p>
       </ItemGroup>
     );
   return (
-    <ItemGroup aria-label="example budget review">
+    <ItemGroup aria-label="Example budget review">
       <Item variant="muted" size="sm">
         <ItemContent>
-          <ItemTitle>next production</ItemTitle>
-          <ItemDescription>proposed monthly budget · not active</ItemDescription>
+          <ItemTitle>Next production</ItemTitle>
+          <ItemDescription>Proposed monthly budget · not active</ItemDescription>
         </ItemContent>
         <ItemActions>
-          <Badge variant="secondary">needs your review</Badge>
+          <Badge variant="secondary">Needs your review</Badge>
         </ItemActions>
       </Item>
       {[
-        ["production", "$1,200"],
-        ["venue", "$800"],
-        ["reserve", "$400"],
+        ["Production", "$1,200"],
+        ["Venue", "$800"],
+        ["Reserve", "$400"],
       ].map(([label, amount]) => (
         <Item key={label} size="sm" variant="muted">
           <ItemContent>
@@ -164,9 +156,9 @@ export function GuideExample({
       ))}
       <Item size="sm">
         <ItemContent>
-          <ItemTitle>total proposed</ItemTitle>
+          <ItemTitle>Total proposed</ItemTitle>
           <ItemDescription>
-            assumes $2,400 available; expected reimbursements excluded.
+            Assumes $2,400 available; expected reimbursements excluded.
           </ItemDescription>
         </ItemContent>
         <ItemActions>$2,400</ItemActions>

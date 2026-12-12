@@ -4,13 +4,13 @@
 
 | Persona | Purpose |
 | --- | --- |
-| `qa+onboarding-new@ilo.test` | New, unverified, `not_started` setup |
-| `qa+onboarding-google@ilo.test` | Verified, `in_progress`, Google step |
-| `qa+onboarding-apple@ilo.test` | Verified, `in_progress`, Apple step |
-| `qa+onboarding-finances@ilo.test` | Verified, `in_progress`, Finance step |
-| `qa+onboarding-ready@ilo.test` | Verified, `in_progress`, Tasks-only ready step |
-| `qa+empty@ilo.test` | Completed setup with an empty workspace |
-| `qa+recovery@ilo.test` | Populated connector and finance recovery states |
+| `qa+onboarding-new@nohmi.test` | New, unverified, `not_started` setup |
+| `qa+onboarding-google@nohmi.test` | Verified, `in_progress`, Google step |
+| `qa+onboarding-apple@nohmi.test` | Verified, `in_progress`, Apple step |
+| `qa+onboarding-finances@nohmi.test` | Verified, `in_progress`, Finance step |
+| `qa+onboarding-ready@nohmi.test` | Verified, `in_progress`, Tasks-only ready step |
+| `qa+empty@nohmi.test` | Completed setup with an empty workspace |
+| `qa+recovery@nohmi.test` | Populated connector and finance recovery states |
 
 All use `Testing12345!`. Reload fixtures after changing setup progress.
 
@@ -30,7 +30,7 @@ All use `Testing12345!`. Reload fixtures after changing setup progress.
 
 ## New-account pass
 
-1. Sign in as `qa+onboarding-new@ilo.test`.
+1. Sign in as `qa+onboarding-new@nohmi.test`.
 2. Confirm the app opens `/setup`, not the app shell.
 3. Confirm Step 1 introduces nohmi, exposes a progress bar, and keeps
    **Exit setup** visible.
@@ -50,7 +50,7 @@ All use `Testing12345!`. Reload fixtures after changing setup progress.
 
 ## Resume pass
 
-1. Sign in as `qa+onboarding-google@ilo.test`.
+1. Sign in as `qa+onboarding-google@nohmi.test`.
 2. Confirm `/setup` resumes on Google, currently Step 3 of 5.
 3. Confirm Calendar and Mail remain checked.
 4. Confirm **Connect Google**, **Back**, **Skip Google**, and **Exit setup** are

@@ -1,6 +1,9 @@
+import { existsSync } from "node:fs";
+import { join } from "node:path";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
 import { Pool, type PoolClient, type PoolConfig } from "pg";
+import { migrateFromBaseline } from "./baseline-migrations.js";
 import * as schema from "./schema.js";
 
 export type Database = NodePgDatabase<typeof schema>;
@@ -57,5 +60,10 @@ export function createDatabaseClientFromPool(pool: Pool): DatabaseClient {
 }
 
 export async function migrateDatabase(db: Database, migrationsFolder: string): Promise<void> {
-  await migrate(db, { migrationsFolder });
+  const archivePath = "previous-ledger.json";
+  if (existsSync(join(migrationsFolder, archivePath))) {
+    await migrateFromBaseline(db, migrationsFolder, archivePath);
+  } else {
+    await migrate(db, { migrationsFolder });
+  }
 }

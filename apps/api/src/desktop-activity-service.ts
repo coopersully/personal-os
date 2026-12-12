@@ -11,6 +11,8 @@ import {
 import type { DesktopActivityPage } from "@personal-os/domain";
 import { and, asc, desc, eq, gt, isNull, lte } from "drizzle-orm";
 
+import { enqueueNativePushEvent } from "./native-push-service.js";
+
 /** Record only a successful projection. Serialize by user before allocating feed sequence IDs. */
 export async function recordDesktopMailSync(
   db: Database,
@@ -48,7 +50,7 @@ export async function recordDesktopMailSync(
         );
       if (!stored) continue;
       for (const message of thread.messages ?? []) {
-        await tx
+        const [inserted] = await tx
           .insert(desktopMailActivity)
           .values({
             userId,
@@ -68,6 +70,19 @@ export async function recordDesktopMailSync(
           })
           .onConflictDoNothing({
             target: [desktopMailActivity.accountId, desktopMailActivity.remoteMessageId],
+          })
+          .returning({
+            sequence: desktopMailActivity.sequence,
+            eligible: desktopMailActivity.eligible,
+          });
+        if (inserted?.eligible)
+          await enqueueNativePushEvent(tx, {
+            userId,
+            sourceId: stored.id,
+            sourceType: "mail_message",
+            kind: "activity",
+            sourceRevision: inserted.sequence.toString(),
+            createdAt: message.receivedAt,
           });
       }
     }

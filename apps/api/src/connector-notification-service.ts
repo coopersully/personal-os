@@ -11,6 +11,7 @@ import type {
   GoogleCredentials,
   ICloudConnector,
   ICloudCredentials,
+  ImapConnector,
 } from "@personal-os/connectors";
 import { ConnectorError } from "@personal-os/connectors";
 import {
@@ -26,6 +27,22 @@ import { decryptJson, encryptJson } from "./security.js";
 import type { RequestLog } from "./types.js";
 
 const TRIGGER_CLAIM_LEASE_MS = 5 * 60_000;
+
+function deriveMailboxIdentityKey(encryptionKey: string): Buffer {
+  return Buffer.from(
+    hkdfSync(
+      "sha256",
+      Buffer.from(encryptionKey, "base64"),
+      Buffer.alloc(0),
+      "personal-os/connector-notification/remote-identity/v2",
+      32,
+    ),
+  );
+}
+
+function hashMailboxIdentity(key: Buffer, email: string): string {
+  return createHmac("sha256", key).update(email.trim().toLowerCase()).digest("hex");
+}
 
 export type ClaimedConnectorTrigger = {
   accountId: string;
@@ -45,10 +62,15 @@ type Options = {
   icloud?: ICloudConnector;
   icloudMailIdleConcurrency?: number;
   icloudMailIdleEnabled?: boolean;
+  /** Generic IMAP accounts reuse the iCloud IDLE supervisor and its flags. */
+  imap?: Pick<ImapConnector, "listenForMailChanges">;
   log?: (entry: RequestLog) => void;
   now: () => Date;
 };
 type NotificationDatabase = Pick<Database, "insert">;
+
+/** App-password mail accounts whose IDLE session wakes the fenced sync. */
+const IDLE_KINDS = { icloud: "icloud_mail_idle", imap: "imap_mail_idle" } as const;
 
 const reasonRank = (value: ReturnType<typeof sql.raw>) => sql`CASE ${value}
   WHEN 'notification' THEN 6
@@ -79,20 +101,12 @@ export function createConnectorNotificationService({
   icloud,
   icloudMailIdleConcurrency = 5,
   icloudMailIdleEnabled = false,
+  imap,
   log,
   now,
 }: Options) {
-  const remoteIdentityKey = encryptionKey
-    ? Buffer.from(
-        hkdfSync(
-          "sha256",
-          Buffer.from(encryptionKey, "base64"),
-          Buffer.alloc(0),
-          "ilo/connector-notification/remote-identity/v1",
-          32,
-        ),
-      )
-    : null;
+  const mailboxIdentityKey = encryptionKey ? deriveMailboxIdentityKey(encryptionKey) : null;
+
   function observe(input: {
     ageMs?: number;
     code?: string;
@@ -106,7 +120,7 @@ export function createConnectorNotificationService({
       | "connector_trigger_dispatched"
     >;
     notificationDisposition?: "accepted" | "duplicate" | "rejected";
-    provider: "google" | "icloud";
+    provider: "google" | "icloud" | "imap";
     renewalLagMs?: number;
     status: number;
     subscriptionKind?: ConnectorSubscriptionKind;
@@ -242,15 +256,15 @@ export function createConnectorNotificationService({
         .from(calendarAccounts)
         .where(eq(calendarAccounts.id, accountId))
         .limit(1);
-      if (account?.provider !== "icloud" || !account.mailEnabled || needsReconnect(account, "mail"))
-        return;
+      const idle = account ? IDLE_KINDS[account.provider as keyof typeof IDLE_KINDS] : undefined;
+      if (!account || !idle || !account.mailEnabled || needsReconnect(account, "mail")) return;
       await db
         .insert(connectorSubscriptions)
         .values({
           accountId,
-          kind: "icloud_mail_idle",
+          kind: idle,
           nextAttemptAt: now(),
-          provider: "icloud",
+          provider: account.provider as keyof typeof IDLE_KINDS,
         })
         .onConflictDoNothing();
       await db
@@ -265,7 +279,7 @@ export function createConnectorNotificationService({
         .where(
           and(
             eq(connectorSubscriptions.accountId, accountId),
-            eq(connectorSubscriptions.kind, "icloud_mail_idle"),
+            inArray(connectorSubscriptions.kind, Object.values(IDLE_KINDS)),
             eq(connectorSubscriptions.status, "stopped"),
           ),
         );
@@ -277,13 +291,26 @@ export function createConnectorNotificationService({
       skipped: number;
       succeeded: number;
     }> {
-      if (!icloudMailIdleEnabled || !icloud?.listenForMailChanges || !encryptionKey) {
+      const listeners = {
+        icloud: icloud?.listenForMailChanges,
+        imap: imap?.listenForMailChanges,
+      } as const;
+      const providers = (Object.keys(listeners) as Array<keyof typeof listeners>).filter(
+        (provider) => listeners[provider],
+      );
+      if (!icloudMailIdleEnabled || providers.length === 0 || !encryptionKey) {
         return { claimed: 0, failed: 0, skipped: 0, succeeded: 0 };
       }
+      const kinds = providers.map((provider) => IDLE_KINDS[provider]);
       const accounts = await db
         .select({ id: calendarAccounts.id })
         .from(calendarAccounts)
-        .where(and(eq(calendarAccounts.provider, "icloud"), eq(calendarAccounts.mailEnabled, true)))
+        .where(
+          and(
+            inArray(calendarAccounts.provider, providers),
+            eq(calendarAccounts.mailEnabled, true),
+          ),
+        )
         .limit(100);
       for (const account of accounts) await this.ensureICloudMailSubscription(account.id);
       const claimedAt = now();
@@ -294,7 +321,7 @@ export function createConnectorNotificationService({
           .from(connectorSubscriptions)
           .where(
             and(
-              eq(connectorSubscriptions.kind, "icloud_mail_idle"),
+              inArray(connectorSubscriptions.kind, kinds),
               inArray(connectorSubscriptions.status, ["pending", "active", "failed"]),
               or(
                 isNull(connectorSubscriptions.nextAttemptAt),
@@ -353,12 +380,14 @@ export function createConnectorNotificationService({
             result.skipped += 1;
             return;
           }
+          const provider = account.provider === "imap" ? "imap" : "icloud";
+          const idleFailureCode = `${provider}_idle_session_failed`;
           try {
             const credentials = decryptJson<ICloudCredentials>(
               account.encryptedCredentials,
               encryptionKey,
             );
-            await icloud.listenForMailChanges?.(
+            await listeners[provider]?.(
               credentials,
               () => this.enqueue(account.id, "notification"),
               input.signal ? { signal: input.signal } : undefined,
@@ -394,8 +423,7 @@ export function createConnectorNotificationService({
                 leaseClaimId: null,
                 leaseExpiresAt: null,
                 nextAttemptAt: input.signal?.aborted ? now() : retryAt(failureCount),
-                safeFailureCode:
-                  error instanceof ConnectorError ? error.code : "icloud_idle_session_failed",
+                safeFailureCode: error instanceof ConnectorError ? error.code : idleFailureCode,
                 status: input.signal?.aborted ? "active" : "failed",
                 updatedAt: now(),
               })
@@ -409,9 +437,9 @@ export function createConnectorNotificationService({
             else {
               result.failed += 1;
               observe({
-                code: error instanceof ConnectorError ? error.code : "icloud_idle_session_failed",
+                code: error instanceof ConnectorError ? error.code : idleFailureCode,
                 event: "connector_subscription_failed",
-                provider: "icloud",
+                provider,
                 status: 503,
                 subscriptionKind: subscription.kind,
               });
@@ -425,7 +453,8 @@ export function createConnectorNotificationService({
     async renewDueSubscriptions(
       options: { concurrency?: number; limit?: number } = {},
     ): Promise<{ attempted: number; failed: number; skipped: number; succeeded: number }> {
-      if (!google || !encryptionKey) return { attempted: 0, failed: 0, skipped: 0, succeeded: 0 };
+      if (!google || !encryptionKey || !mailboxIdentityKey)
+        return { attempted: 0, failed: 0, skipped: 0, succeeded: 0 };
       const configuredAccounts = await db
         .select({ id: calendarAccounts.id })
         .from(calendarAccounts)
@@ -604,11 +633,11 @@ export function createConnectorNotificationService({
                 leaseExpiresAt: null,
                 nextAttemptAt: null,
                 providerCursor,
-                remoteIdentityHash: account.email
-                  ? createHmac("sha256", remoteIdentityKey as Buffer)
-                      .update(account.email.trim().toLowerCase())
-                      .digest("hex")
-                  : null,
+                remoteIdentityHash: null,
+                remoteIdentityHashV2:
+                  subscription.kind === "gmail_mailbox" && account.email
+                    ? hashMailboxIdentity(mailboxIdentityKey, account.email)
+                    : null,
                 remoteResourceId,
                 renewAfter,
                 safeFailureCode: null,
@@ -710,7 +739,7 @@ export function createConnectorNotificationService({
       mailboxIdentity: string,
       historyId: string,
     ): Promise<"accepted" | "duplicate" | "unknown"> {
-      if (!encryptionKey) {
+      if (!mailboxIdentityKey) {
         observe({
           event: "connector_notification_received",
           notificationDisposition: "rejected",
@@ -720,9 +749,7 @@ export function createConnectorNotificationService({
         });
         return "unknown";
       }
-      const remoteIdentityHash = createHmac("sha256", remoteIdentityKey as Buffer)
-        .update(mailboxIdentity.trim().toLowerCase())
-        .digest("hex");
+      const currentHash = hashMailboxIdentity(mailboxIdentityKey, mailboxIdentity);
       const outcome = await db.transaction(async (transaction) => {
         const subscriptions = await transaction
           .select()
@@ -730,7 +757,7 @@ export function createConnectorNotificationService({
           .where(
             and(
               eq(connectorSubscriptions.kind, "gmail_mailbox"),
-              eq(connectorSubscriptions.remoteIdentityHash, remoteIdentityHash),
+              eq(connectorSubscriptions.remoteIdentityHashV2, currentHash),
               inArray(connectorSubscriptions.status, ["active", "renewing"]),
             ),
           )
@@ -939,7 +966,10 @@ export function createConnectorNotificationService({
           observe({
             ageMs: now().getTime() - claim.queuedAt.getTime(),
             event: "connector_trigger_dispatched",
-            provider: account.provider === "icloud" ? "icloud" : "google",
+            provider:
+              account.provider === "icloud" || account.provider === "imap"
+                ? account.provider
+                : "google",
             status: 200,
             triggerReason: claim.reason,
           });

@@ -45,7 +45,12 @@ test("unavailable weather retains the recovery gate until a successful retry", a
   await recovered;
   await expect(recovery).not.toBeVisible();
   await expect(page.getByRole("heading", { name: "up next" })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Clear, 72°F", exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Cards", exact: true }).click();
+  await page.getByRole("combobox", { name: "Weather visibility" }).selectOption("show");
+  await page.keyboard.press("Escape");
+  const weather = page.getByRole("region", { name: "Weather", exact: true });
+  await expect(weather.getByText("72°", { exact: true })).toBeVisible();
+  await expect(weather.getByText("Clear", { exact: true })).toBeVisible();
   await page.goto("/calendar");
   await expect(page.getByRole("button", { name: /^Calendar view:/ })).toBeVisible();
 });

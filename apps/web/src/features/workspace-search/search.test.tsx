@@ -6,6 +6,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, useLocation } from "react-router-dom";
+import { toast } from "sonner";
 import { api } from "@/api";
 import { parseCalendarDateQuery } from "../calendar/search-date";
 import { workspaceCatalog } from "./catalog";
@@ -81,15 +82,17 @@ it("launches creation and reviews through existing destinations", async () => {
   await user.click(await screen.findByRole("option", { name: /Items needing review/ }));
   expect(screen.getByLabelText("Current route")).toHaveTextContent("/tasks?review=open");
 });
+const event = "10000000-0000-4000-8000-000000000001";
 it("opens a server result with Enter and passes request cancellation", async () => {
   vi.mocked(api.searchWorkspace).mockResolvedValue({
     items: [
       {
-        id: "event",
+        id: event,
         kind: "Event",
         title: "Dentist",
         preview: "Oct 4 · Personal",
-        href: "/calendar?event=event",
+        // The server's legacy shape (inventory D-3) opens at its canonical location.
+        href: `/calendar?follow=0&date=2026-10-04&event=${event}`,
         state: "Hidden calendar",
       },
     ],
@@ -102,12 +105,41 @@ it("opens a server result with Enter and passes request cancellation", async () 
   await user.type(input, "dentist");
   expect(await screen.findByRole("option", { name: /Dentist/ })).toBeInTheDocument();
   await user.keyboard("{ArrowDown}{Enter}");
-  expect(screen.getByLabelText("Current route")).toHaveTextContent("/calendar?event=event");
+  expect(screen.getByLabelText("Current route")).toHaveTextContent(
+    `/calendar?date=2026-10-04&event=${event}&follow=0`,
+  );
   expect(api.searchWorkspace).toHaveBeenCalledWith(
     "calendar",
     expect.objectContaining({ q: "dentist", includeArchived: true }),
     expect.any(AbortSignal),
   );
+});
+it("opens a stale server link at its recovery with a Sonner notice and no inline copy", async () => {
+  const error = vi.spyOn(toast, "error").mockImplementation(() => "");
+  vi.mocked(api.searchWorkspace).mockResolvedValue({
+    items: [
+      {
+        id: "bad",
+        kind: "Conversation",
+        title: "Invitation",
+        preview: "",
+        href: "/mail?view=all&thread=not-an-id",
+        state: null,
+      },
+    ],
+    nextOffset: null,
+    coverage: "synced",
+  });
+  const user = userEvent.setup();
+  renderSearch("mail");
+  await user.type(
+    screen.getByRole("combobox", { name: /^Search (Calendar|Tasks|Mail|Finances)$/ }),
+    "invitation",
+  );
+  await user.click(await screen.findByRole("option", { name: /Invitation/ }));
+  expect(screen.getByLabelText("Current route")).toHaveTextContent(/^\/mail$/);
+  expect(error).toHaveBeenCalledWith("This link can’t be opened in nohmi.");
+  expect(screen.queryByText("This link can’t be opened in nohmi.")).not.toBeInTheDocument();
 });
 it("keeps shortcuts available when record search fails, and retries", async () => {
   vi.mocked(api.searchWorkspace).mockRejectedValueOnce(new Error("Offline"));

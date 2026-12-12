@@ -3,3 +3,7 @@
 
 # Stamp public source provenance when the Mac controller archives an exact commit.
 apps/api/src/release-revision.ts export-subst
+
+# Offline previews are compiled from the adjacent stories.
+docs/design/library/specimens.js linguist-generated whitespace=-blank-at-eol
+docs/design/library/components.css linguist-generated

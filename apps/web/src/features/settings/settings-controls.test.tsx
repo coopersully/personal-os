@@ -129,3 +129,32 @@ it("small choices show a checked menu, preserve form values, and do not save on 
   if (!form) throw new Error("Missing settings form");
   expect(new FormData(form).get("week")).toBe("mon");
 });
+
+it("settings selects keep an error's invalid state and description on the visible control", () => {
+  render(
+    <SettingsControlsContext.Provider value={true}>
+      <label htmlFor="small">Small</label>
+      <NativeSelect id="small" aria-invalid aria-describedby="small-error">
+        <NativeSelectOption value="a">A</NativeSelectOption>
+      </NativeSelect>
+      <p id="small-error">Choose again.</p>
+      <label htmlFor="large">Large</label>
+      <NativeSelect id="large" aria-invalid aria-describedby="large-error">
+        {["a", "b", "c", "d", "e", "f", "g"].map((value) => (
+          <NativeSelectOption key={value} value={value}>
+            {value}
+          </NativeSelectOption>
+        ))}
+      </NativeSelect>
+      <p id="large-error">Reduce the size.</p>
+    </SettingsControlsContext.Provider>,
+  );
+  for (const [label, description] of [
+    ["Small", "Choose again."],
+    ["Large", "Reduce the size."],
+  ] as const) {
+    const control = screen.getByLabelText(label);
+    expect(control).toHaveAttribute("aria-invalid", "true");
+    expect(control).toHaveAccessibleDescription(description);
+  }
+});

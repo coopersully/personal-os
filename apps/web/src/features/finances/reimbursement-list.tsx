@@ -1,10 +1,10 @@
 import { ApiClientError } from "@personal-os/api-client";
 import type { FinanceReimbursement } from "@personal-os/domain";
-import { EmptyState } from "@personal-os/ui";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { ContentSkeleton } from "@/components/content-skeleton";
 import { CircleCheckIcon } from "@/components/icons";
+import { MaterialEmpty } from "@/components/material-state";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Item, ItemContent, ItemDescription, ItemGroup, ItemTitle } from "@/components/ui/item";
@@ -51,9 +51,9 @@ export function FinanceReimbursementList() {
           <InlineError error={query.error} retry={() => query.refetch()} stale />
         ) : null}
         {items.length === 0 ? (
-          <EmptyState icon={<CircleCheckIcon />} title="No reimbursements outstanding">
+          <MaterialEmpty icon={<CircleCheckIcon />} title="No reimbursements outstanding">
             Reimbursable transaction splits and matched credits will appear here.
-          </EmptyState>
+          </MaterialEmpty>
         ) : (
           <ItemGroup>
             {items.map((item) => {

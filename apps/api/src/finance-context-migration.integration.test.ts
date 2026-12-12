@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { rm } from "node:fs/promises";
-import { resolve } from "node:path";
 import { createDatabaseClient, type DatabaseClient, migrateDatabase } from "@personal-os/database";
+import { historicalMigrations } from "@personal-os/database/historical-migrations.fixture";
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import { migrationsWithout } from "./test-migrations.js";
 
@@ -13,7 +13,7 @@ describe.sequential("Finance context migration integrity", () => {
   beforeAll(async () => {
     container = await new PostgreSqlContainer("postgres:17.5-alpine").start();
     database = createDatabaseClient(container.getConnectionUri());
-    const folder = resolve(process.cwd(), "packages/database/migrations");
+    const folder = historicalMigrations();
     const prior = await migrationsWithout(folder, "nohmi-context-", [
       "0085_finance_context_capture",
       "0086_notification_foundation",

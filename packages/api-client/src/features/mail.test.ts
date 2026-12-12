@@ -28,3 +28,63 @@ it("passes attachment cancellation through to fetch without requiring a signal f
   await rejected;
   expect(fetch.mock.calls[1]?.[1]?.signal).toBe(controller.signal);
 });
+
+it("requests body-free summaries with filters and the page cursor", async () => {
+  const fetch = vi
+    .fn<typeof globalThis.fetch>()
+    .mockResolvedValue(new Response(JSON.stringify({ threads: [{ id: "summary" }] })));
+  const client = createApiClient({ baseUrl: "https://example.test", fetch });
+
+  await expect(
+    client.listMailThreadSummaries({
+      accountIds: ["one", "two"],
+      beforeId: "last",
+      beforeReceivedAt: "2026-11-09T12:00:00.000Z",
+      limit: 50,
+      mailboxRole: "inbox",
+      query: "board packet",
+    }),
+  ).resolves.toEqual([{ id: "summary" }]);
+  const url = new URL(String(fetch.mock.calls[0]?.[0]));
+  expect(url.pathname).toBe("/v1/mail/thread-summaries");
+  expect(Object.fromEntries(url.searchParams)).toEqual({
+    accountIds: "one,two",
+    beforeId: "last",
+    beforeReceivedAt: "2026-11-09T12:00:00.000Z",
+    limit: "50",
+    mailboxRole: "inbox",
+    query: "board packet",
+  });
+});
+
+it("keeps the web thread list on the full thread endpoint", async () => {
+  const fetch = vi
+    .fn<typeof globalThis.fetch>()
+    .mockImplementation(async () => new Response(JSON.stringify({ threads: [] })));
+  const client = createApiClient({ baseUrl: "https://example.test", fetch });
+
+  await client.listMailThreads({ mailboxRole: "inbox" });
+  await client.listMailThreadSummaries();
+
+  expect(fetch.mock.calls.map(([url]) => new URL(String(url)).pathname)).toEqual([
+    "/v1/mail/threads",
+    "/v1/mail/thread-summaries",
+  ]);
+});
+
+it("requests rich message detail only when the caller explicitly asks", async () => {
+  const fetch = vi
+    .fn<typeof globalThis.fetch>()
+    .mockImplementation(
+      async () => new Response(JSON.stringify({ messages: [{ bodyText: "Legacy text" }] })),
+    );
+  const client = createApiClient({ baseUrl: "https://example.test", fetch });
+  await client.listMailMessages("thread/id");
+  await expect(client.listMailMessages("thread/id", "rich")).resolves.toEqual([
+    { bodyText: "Legacy text" },
+  ]);
+  expect(fetch.mock.calls.map(([url]) => String(url))).toEqual([
+    "https://example.test/v1/mail/threads/thread%2Fid/messages",
+    "https://example.test/v1/mail/threads/thread%2Fid/messages?format=rich",
+  ]);
+});

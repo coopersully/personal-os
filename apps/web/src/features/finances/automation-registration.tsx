@@ -53,7 +53,7 @@ export function AutomationRegistration({
   });
   const eligible =
     connections.data?.filter((item) => item.scopes.includes("finances:maintain")) ?? [];
-  const selectedAccount = eligible.find((item) => item.id === connection)?.agentAccount;
+
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>
@@ -125,25 +125,12 @@ export function AutomationRegistration({
                   onChange={(event) => setLabel(event.target.value)}
                 />
               </Field>
-              <Field>
-                <FieldLabel htmlFor={`${id}-connection`}>Authorized connection</FieldLabel>
-                <NativeSelect
-                  id={`${id}-connection`}
-                  required
-                  value={connection}
-                  onChange={(event) => setConnection(event.target.value)}
-                >
-                  <NativeSelectOption value="">Choose a connection</NativeSelectOption>
-                  {eligible.map((item) => (
-                    <NativeSelectOption key={item.id} value={item.id}>
-                      {item.agentAccount
-                        ? `${item.agentAccount.displayName} · ${item.label}`
-                        : item.label}
-                    </NativeSelectOption>
-                  ))}
-                </NativeSelect>
-                {selectedAccount ? <AgentIdentity account={selectedAccount} /> : null}
-              </Field>
+              <AuthorizedConnectionPicker
+                id={`${id}-connection`}
+                eligible={eligible}
+                connection={connection}
+                onChange={setConnection}
+              />
               <Field>
                 <FieldLabel htmlFor={`${id}-host`}>Host</FieldLabel>
                 <NativeSelect
@@ -236,7 +223,7 @@ export function AutomationBinding({
   if (
     schedule.state === "active" &&
     schedule.hostSurface === "claude_code_routine" &&
-    schedule.trigger.type === "event"
+    (schedule.trigger.type === "event" || schedule.trigger.type === "scheduled")
   )
     return (
       <form
@@ -255,6 +242,12 @@ export function AutomationBinding({
         }}
       >
         <FieldGroup>
+          {schedule.trigger.type === "scheduled" && (
+            <p className="text-sm text-muted-foreground">
+              To enable automatic Texting replies, add this routine’s API trigger token. Its
+              scheduled Finance runs continue unchanged and do not require this token.
+            </p>
+          )}
           <Field>
             <FieldLabel htmlFor={`token-${schedule.id}`}>Routine API trigger token</FieldLabel>
             <Input
@@ -336,5 +329,41 @@ export function AutomationBinding({
         </Button>
       </FieldGroup>
     </form>
+  );
+}
+
+export function AuthorizedConnectionPicker({
+  id,
+  eligible,
+  connection,
+  onChange,
+}: {
+  id: string;
+  eligible: Pick<
+    Awaited<ReturnType<typeof api.listAutomationHostConnections>>[number],
+    "id" | "agentAccount" | "label"
+  >[];
+  connection: string;
+  onChange: (id: string) => void;
+}) {
+  const selectedAccount = eligible.find((item) => item.id === connection)?.agentAccount;
+  return (
+    <Field>
+      <FieldLabel htmlFor={id}>Authorized connection</FieldLabel>
+      <NativeSelect
+        id={id}
+        required
+        value={connection}
+        onChange={(event) => onChange(event.target.value)}
+      >
+        <NativeSelectOption value="">Choose a connection</NativeSelectOption>
+        {eligible.map((item) => (
+          <NativeSelectOption key={item.id} value={item.id}>
+            {item.agentAccount ? `${item.agentAccount.displayName} · ${item.label}` : item.label}
+          </NativeSelectOption>
+        ))}
+      </NativeSelect>
+      {selectedAccount ? <AgentIdentity account={selectedAccount} /> : null}
+    </Field>
   );
 }

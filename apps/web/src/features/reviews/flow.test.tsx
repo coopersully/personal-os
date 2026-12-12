@@ -46,7 +46,7 @@ function setup(path = "/calendar?review=open", workspace: AgentAccessDomain = "c
   render(
     <QueryClientProvider client={client}>
       <MemoryRouter initialEntries={[path]}>
-        <ReviewFlowHost workspace={workspace} />
+        <ReviewFlowHost userId="review-owner" workspace={workspace} />
         <Location />
       </MemoryRouter>
     </QueryClientProvider>,
@@ -183,7 +183,7 @@ it.each([
   render(
     <QueryClientProvider client={new QueryClient()}>
       <MemoryRouter initialEntries={[`/finances/transactions?pending=pending&review=${review}`]}>
-        <ReviewFlowHost workspace="finances" />
+        <ReviewFlowHost userId="review-owner" workspace="finances" />
       </MemoryRouter>
     </QueryClientProvider>,
   );
@@ -370,4 +370,40 @@ it.each([
   }
   expect(client.getQueryState(["events"])?.isInvalidated).toBe(workspace === "calendar");
   expect(client.getQueryState(["me"])?.isInvalidated).toBe(false);
+});
+
+it("keeps the active review available during an unrelated save and locks its navigation during its own write", async () => {
+  const client = setup();
+  const accountSave = Promise.withResolvers<void>();
+  const answer = Promise.withResolvers<void>();
+  const accountWrite = client
+    .getMutationCache()
+    .build(client, { mutationKey: ["budget-settings"], mutationFn: () => accountSave.promise })
+    .execute(undefined);
+  mocks.updateAttentionItem.mockImplementation(async () => {
+    await answer.promise;
+    pending = [second];
+    return {};
+  });
+  try {
+    const resolve = await screen.findByRole("button", { name: "Mark resolved" });
+    expect(screen.getByRole("button", { name: "Later" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Close" })).toBeVisible();
+    await userEvent.click(resolve);
+    await waitFor(() => expect(screen.getByRole("button", { name: "Later" })).toBeDisabled());
+    expect(screen.getByRole("button", { name: "Check status" })).toBeDisabled();
+    expect(screen.queryByRole("button", { name: "Close" })).toBeNull();
+    await userEvent.keyboard("{Escape}");
+    expect(screen.getByRole("dialog")).toBeVisible();
+    answer.resolve();
+    await screen.findByText("Confirm meeting time");
+    expect(screen.getByRole("button", { name: "Later" })).toBeEnabled();
+    await userEvent.click(screen.getByRole("button", { name: "Close" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(client.isMutating()).toBe(1);
+  } finally {
+    answer.resolve();
+    accountSave.resolve();
+    await act(() => accountWrite);
+  }
 });

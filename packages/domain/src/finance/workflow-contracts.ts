@@ -61,6 +61,8 @@ export const financePositionEvidenceSchema = z
       })
       .strict(),
     cash: financeMoneyFactSchema,
+    /** Cash in spending accounts only; spendable starts here. Absent on older evidence. */
+    spendingCash: financeMoneyFactSchema.optional(),
     postedSpend: financeMoneyFactSchema,
     pendingExposure: financeMoneyFactSchema,
     committed: financeMoneyFactSchema,

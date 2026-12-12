@@ -1,17 +1,24 @@
 import {
   type MutateOptions,
   type MutationFunctionContext,
+  type MutationKey,
   type QueryClient,
   type UseMutationOptions,
   useMutation,
 } from "@tanstack/react-query";
-import { useId, useMemo, useRef } from "react";
+import { createContext, useContext, useId, useMemo, useRef } from "react";
 import { toast } from "sonner";
 import {
   classifyMutationError,
   type FeedbackOptions,
   type MutationFeedbackState,
 } from "./feedback.js";
+
+/** Optional shared key for one operation rendered on multiple surfaces. */
+export const FeedbackMutationScope = createContext<{
+  mutationKey: MutationKey;
+  isPending: () => boolean;
+} | null>(null);
 
 type Attempt<T> = { toastId: string; callerContext: T | undefined; preparationFailed: boolean };
 
@@ -31,6 +38,8 @@ export function useFeedbackMutation<
   },
   queryClient?: QueryClient,
 ) {
+  const parentScope = useContext(FeedbackMutationScope);
+  const scope = mutationOptions.mutationKey ? null : parentScope;
   const operationId = useId();
   const sequence = useRef(0);
   const latest = useRef<Attempt<TOnMutateResult> | null>(null);
@@ -39,6 +48,7 @@ export function useFeedbackMutation<
   const preparing = useRef(new WeakMap<MutationFunctionContext, Attempt<TOnMutateResult>>());
   const mutation = useMutation<TData, TError, TVariables, Attempt<TOnMutateResult>>(
     {
+      ...(scope ? { mutationKey: scope.mutationKey } : {}),
       ...mutationOptions,
       // Uncertain writes must never be retried automatically.
       ...(options.safeToRetry ? {} : { retry: false }),
@@ -163,11 +173,17 @@ export function useFeedbackMutation<
     mutate: (
       variables: TVariables,
       caller?: MutateOptions<TData, TError, TVariables, TOnMutateResult>,
-    ) => mutation.mutate(variables, callbacks(caller)),
+    ) => {
+      // Query cache updates synchronously, including the gap before sibling controls re-render.
+      if (!scope?.isPending()) mutation.mutate(variables, callbacks(caller));
+    },
     mutateAsync: (
       variables: TVariables,
       caller?: MutateOptions<TData, TError, TVariables, TOnMutateResult>,
-    ) => mutation.mutateAsync(variables, callbacks(caller)),
+    ) =>
+      scope?.isPending()
+        ? Promise.reject(new Error("This action is already in progress."))
+        : mutation.mutateAsync(variables, callbacks(caller)),
     feedback,
   };
 }

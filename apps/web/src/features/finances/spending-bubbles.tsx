@@ -3,7 +3,7 @@ import type {
   FinanceSpendingGroup,
   FinanceSpendingMonthlyBudget,
 } from "@personal-os/domain";
-import { type HTMLMotionProps, motion, useDragControls, useReducedMotion } from "motion/react";
+import { type HTMLMotionProps, m, useDragControls, useReducedMotion } from "motion/react";
 import { useLayoutEffect, useRef, useState } from "react";
 import { RefreshIcon } from "@/components/icons";
 import { Button } from "@/components/ui/button";
@@ -32,7 +32,7 @@ export function spendingBudgetFillHeight(ratio: number) {
 function SpendingBubble(props: HTMLMotionProps<"button">) {
   const controls = useDragControls();
   return (
-    <motion.button
+    <m.button
       {...props}
       dragControls={controls}
       dragListener={false}
@@ -302,7 +302,7 @@ export function SpendingBubbles({
                 }}
               >
                 {fill !== null ? (
-                  <motion.span
+                  <m.span
                     aria-hidden="true"
                     data-budget-fill="true"
                     className="spending-bubble-fill pointer-events-none absolute inset-0 overflow-hidden rounded-full"

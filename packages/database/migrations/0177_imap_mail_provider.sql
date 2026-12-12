@@ -1,0 +1,4 @@
+ALTER TABLE "connector_subscriptions" DROP CONSTRAINT "connector_subscriptions_provider_check";--> statement-breakpoint
+ALTER TABLE "connector_subscriptions" DROP CONSTRAINT "connector_subscriptions_kind_check";--> statement-breakpoint
+ALTER TABLE "connector_subscriptions" ADD CONSTRAINT "connector_subscriptions_provider_check" CHECK ("connector_subscriptions"."provider" IN ('google', 'icloud', 'imap'));--> statement-breakpoint
+ALTER TABLE "connector_subscriptions" ADD CONSTRAINT "connector_subscriptions_kind_check" CHECK ("connector_subscriptions"."kind" IN ('gmail_mailbox', 'google_calendar_list', 'google_calendar_events', 'icloud_mail_idle', 'imap_mail_idle'));

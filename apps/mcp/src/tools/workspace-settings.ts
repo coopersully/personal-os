@@ -116,7 +116,7 @@ export function registerWorkspaceSettingsTools(server: McpServer, api: PersonalO
     {
       title: "Update finances settings",
       description:
-        "Patch only supplied finances preferences using the observed expectedRevision. Omitted fields are retained; null and empty selections retain their documented meanings. Agents require finances:write, finances:execute and enabled review bypass.",
+        "Patch only supplied finances preferences using the observed expectedRevision. Omitted fields are retained; null and empty selections retain their documented meanings. The financeRollover* fields decide how each month closes (what carries over, where leftover goes, which lines give way to an overrun) and financeCheckInDay starts pace weeks; change them only on the owner's instruction. Agents require finances:write, finances:execute and enabled review bypass.",
       inputSchema: workspaceSettingsUpdateSchemas.finances,
     },
     async (input) => apiResult(() => api.updateWorkspaceSettings("finances", input)),

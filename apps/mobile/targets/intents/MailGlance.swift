@@ -1,0 +1,1 @@
+../widgets/_shared/MailGlance.swift

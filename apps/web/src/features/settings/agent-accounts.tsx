@@ -6,7 +6,7 @@ import type {
 import { useQueryClient } from "@tanstack/react-query";
 import { useRef, useState } from "react";
 import { toast } from "sonner";
-import { AgentIdentity, agentPlatformLabels } from "@/components/agent-identity";
+import { AgentAvatar, AgentIdentity, agentPlatformLabels } from "@/components/agent-identity";
 import { DataViewLoading, DataViewRecovery } from "@/components/data-view-state";
 import {
   ResponsiveDialog as Dialog,
@@ -54,21 +54,12 @@ function SessionAgentAccounts({ session }: { session: PreferenceSession }) {
       directory.data?.connections.filter((connection) => connection.agentAccountId === account.id)
         .length ?? 0;
     return (
-      <div key={account.id} className="flex min-w-0 items-center justify-between gap-3 px-4 py-3">
-        <div className="min-w-0">
-          <AgentIdentity account={account} />
-          <p className="mt-1 text-xs text-muted-foreground">
-            {connectionCount} {connectionCount === 1 ? "connection" : "connections"}
-          </p>
-        </div>
-        <Button
-          variant="ghost"
-          onClick={() => setEditing(account)}
-          aria-label={`Edit agent account ${account.displayName}`}
-        >
-          Edit
-        </Button>
-      </div>
+      <AgentAccountRow
+        key={account.id}
+        account={account}
+        connectionCount={connectionCount}
+        onEdit={() => setEditing(account)}
+      />
     );
   };
   async function perform(action: () => Promise<unknown>, message: string) {
@@ -221,7 +212,35 @@ function SessionAgentAccounts({ session }: { session: PreferenceSession }) {
   );
 }
 
-function AccountForm({
+export function AgentAccountRow({
+  account,
+  connectionCount,
+  onEdit,
+}: {
+  account: AgentAccount;
+  connectionCount: number;
+  onEdit: () => void;
+}) {
+  return (
+    <div className="flex min-w-0 items-center justify-between gap-3 px-4 py-3">
+      <div className="min-w-0">
+        <AgentIdentity account={account} />
+        <p className="mt-1 text-xs text-muted-foreground">
+          {connectionCount} {connectionCount === 1 ? "connection" : "connections"}
+        </p>
+      </div>
+      <Button
+        variant="ghost"
+        onClick={onEdit}
+        aria-label={`Edit agent account ${account.displayName}`}
+      >
+        Edit
+      </Button>
+    </div>
+  );
+}
+
+export function AccountForm({
   account,
   pending,
   save,
@@ -249,6 +268,9 @@ function AccountForm({
           }}
         >
           <FieldGroup>
+            <div className="flex justify-center">
+              <AgentAvatar large account={account} />
+            </div>
             <Field>
               <FieldLabel htmlFor="agent-account-name">Display name</FieldLabel>
               <Input
@@ -324,6 +346,7 @@ function ConnectionForm({
       account.platform === "unknown" ||
       account.platform === currentPlatform,
   );
+  const selectedAccount = compatibleAccounts.find((account) => account.id === selected);
   return (
     <>
       <ResponsiveDialogBody>
@@ -354,6 +377,7 @@ function ConnectionForm({
                 ))}
                 <option value="new">Create a new agent account</option>
               </SettingsSelect>
+              {selectedAccount && <AgentIdentity account={selectedAccount} />}
             </Field>
           </FieldGroup>
         </form>

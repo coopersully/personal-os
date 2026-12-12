@@ -78,57 +78,12 @@ Migration 0047 soft-retires pre-UIDVALIDITY iCloud cache rows so snoozes, draft 
 provenance retain their historical source identity; new UIDVALIDITY-qualified messages project as
 distinct current rows. Migration 0048 introduces the sync fence. A pre-migration binary already
 inside provider I/O cannot honor either invariant.
-Production deployment therefore requires a separately deployed, non-migrating lifecycle bootstrap
-before this migration release can run. The drain workflow fails before scaling mutation unless the
-exact live primary and every running API task share the expected image/task-definition projection,
-one nonempty image digest, the 120-second stop timeout, exactly one
-`API_SHUTDOWN_TIMEOUT_MS=105000` task environment entry, and the live readiness endpoint returns the hard-coded
-`X-Ilo-Drain-Protocol: quiesce-v1` header. Only then does it scale the
-API service to zero and wait for the current task to drain before the new migration-capable task
-starts. ECS dynamic/scheduled scaling is suspended during the
-drain. The API rejects new HTTP and detached/background claims, awaits tracked request/provider
-work within 105 seconds, and closes PostgreSQL only after that work and the HTTP server finish; ECS
-allows the essential API container 120 seconds before force-stop. The bound includes database closure,
-and rejected tracked work fails the drain. Zero desired/running/pending service counts are required.
-ECS desired-`RUNNING` inventory includes last-status `PENDING`; already-stopping and replacement
-tasks are reconciled from a capped STOPPED baseline plus post-drain inventories across the full
-five-minute ECS eventual-consistency bound. Only tasks described with complete STOPPED evidence in
-the initial pre-mutation snapshot are historical; incomplete and later observations enter the exact
-proof without cross-system clock comparisons. Every exact at-most-100 task must then report a
-successful API-container exit
-without kill/timeout evidence. After that
-proof, circuit-breaker rollback is disabled before the new task can run migrations and stays disabled
-until the new API is the sole completed primary deployment on the exact new task definition. The
-declared rollback-enabled configuration and exact prior scaling suspension state are then restored and
-verified. Pre-zero failures restore prior scaling and preserve the healthy old service. Once zero may
-have committed, shell errors re-suspend and stop at zero; every AWS operation after suspension begins
-is interruptible so delivered cancellation signals can stop the child before tightly bounded
-single-attempt mutations. Abrupt control-plane runner loss still requires operator
-verification before retry. The immutable release task definition retains the pre-drain desired count
-and exact scaling suspension state. A later run may enter recovery only from the recognizable
-zero/all-suspended posture plus an explicit immutable failed-rollout marker tied to the failed
-release. Posture alone may be an intentional stop and cannot authorize restart. Handled failures
-persist and verify the marker; failure to do so requires manual operator recovery. The next release
-retains it on the recovery candidate through all pre-script failure windows and restores recorded
-intent only after exact-primary health. A marker-cleared normal-metadata revision is registered and
-verified before autoscaling resumes; cleanup failure fails closed with a new marker. A missing
-marker/recovery record or legacy live task fails before migration. Recovery still launches exactly
-one migration-capable task; after exact-primary health and rollback restoration it may scale to the
-recorded steady-state count before autoscaling suspension is restored. The recovery record also
-accumulates at most 100 unique prior post-drain task-definition ARNs. Only stopped tasks on that
-explicit set may be treated as failed migration-rollout evidence; all other recent stopped tasks
-retain the exit-zero/no-kill requirement. Abrupt runner loss cannot create the marker and remains a
-fail-closed manual path.
-
-The deploy role's narrowly scoped API
-`application-autoscaling:RegisterScalableTarget` authority and its separately isolated
-`ecs:ListTasks` authority on `*` must already be applied and verified before a drain-required rollout
-begins. The latter wildcard is required by AWS for task enumeration, is constrained to the production
-cluster with `ArnEquals ecs:cluster`, and does not grant task mutation.
-The role also needs isolated `application-autoscaling:DescribeScalableTargets` on `*`; AWS does not
-support resource-level scope for that read, while the workflow filters to the exact API target.
-The application workflow cannot grant its own new authority; this release is not safe as a
-mixed-version rolling deployment.
+Before applying a breaking mail migration, stop application writers through the
+[Mac production controller](../../deploy/mac-mini/continuous.md) and confirm a usable
+encrypted backup. The API stops accepting claims and waits for tracked requests and
+provider work before closing PostgreSQL. The private production runtime gives this
+shutdown 105 seconds inside a 120-second container grace period. Start just one
+migration-capable API after the prior writer has stopped.
 
 All tests can be green while production provider metadata is incomplete, MIME part IDs change, or
 the deployed connector lacks access to attachment bytes and authentication results. Those remain

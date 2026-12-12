@@ -685,3 +685,134 @@ schema coordination; it must verify the exact approved budget and resolved recon
 not a host's success label or an empty/partial Activity feed. This source change does not establish
 production activation, actual carrier delivery, original-Claude processing or requested-outcome
 completion. Those remain parent-owned acceptance checks.
+
+## General Claude SMS conversation — November 5 candidate
+
+Cooper selected an existing Claude routine as the event host for one conversation across all
+authorized workspaces. Each trigger starts a fresh session; canonical messages and pending work
+provide continuity. The candidate introduces explicit human opt-in to a registered routine,
+subscription-only confirmation, fixed queued batches, invocation claims and persisted work reports.
+No model API fallback is configured. Claude account extra-usage settings and SMS transport charges
+remain outside nohmi's control.
+
+An existing scheduled Claude routine may also have an API trigger for this conversation. Its
+optional trigger credential is saved against the same active routine and authorization connection;
+the scheduled Finance cadence and instructions remain intact. Adding that credential does not
+convert the registered schedule into an event-only Finance host or enable immediate Finance
+continuation dispatch. Scheduled maintenance needs no API credential when general SMS replies are
+not enabled. The routine branches on the SMS event and handles only its saved batch; other
+invocations retain the existing Finance workflow.
+
+`/messages` displays chronological SMS history, delivery evidence and paginated run recovery.
+STOP/START messages are retained without becoming agent work. Original exact Finance reply flows
+retain their own authority; with general replies enabled, arbitrary text cannot silently become an
+answer to an open Finance question. Explicit bounded choices or numbered answers identify that path.
+Other requests enter the general agent queue. Existing workspace APIs remain the effect authority;
+agent checkpoints are reports, never independently verified evidence or new permission.
+
+New inbound claims are assigned to the general queue in the same transaction as the message.
+Disabling or replacing the routine cancels unassigned work without erasing its ownership, so the
+legacy processor cannot later consume it. A run freezes up to 25 messages and may retain 100 work
+items, submitted in checkpoints of at most 20. Pending-work and run-history reads are paginated.
+Only the original authorized connection may claim, checkpoint or reply. Completed work is retained,
+and uncertain effects require domain readback before any future attempt.
+
+The existing 30-second background tick drains eligible work after a five-second burst window.
+The API commits submitting before transport; crash or ambiguous host response never causes an
+automatic second fire. Pre-transport shutdown releases definitely unsubmitted work. Explicit 429
+rejection delays the queue for one hour; at most 25 general starts per owner are attempted per
+rolling hour. The routine's own shared provider limits can still reject starts. Other definite
+rejections need human repair/retry. Unknown or interrupted sessions require human confirmation that
+the host is stopped before releasing the conversation; closing never replays the old request.
+
+Source and synthetic verification do not establish production availability. Enabling an actual
+routine, installing its protocol instructions, validating subscription billing settings and proving
+a real signed SMS → new session → authorized workspace tools → recorded reply → carrier delivery
+remain release acceptance steps. Broader notification-producer unification in COO-61 — Shared
+Texting general inbox remains separately tracked; this candidate does not claim that work complete.
+
+### Workspace conversation views and verified setup — November 5 candidate
+
+App messages and optional SMS messages share one owner-scoped conversation. The agent classifies human messages and its own
+replies into zero or more of Mail, Tasks, Calendar and Finances. Empty tags mean general; a missing
+classification stays global-only. Each workspace filter within Messages displays the full original message,
+without copied records, excerpts or rewritten human text. Reply references preserve context;
+separate topic replies share the original incoming message. Workspace classification describes
+relevance and grants no additional domain authority. Existing Finance Chat is preserved.
+
+`/messages` is a standalone destination in the workspace selector, alongside Settings, with no
+Messages entries inside individual workspaces. Its `workspace` query filter provides a chronological view, workspace labels and a link
+back to full context. The API filters before pagination; a filtered view cannot issue the receipt
+required by the generic SMS sender. Topic replies use stable per-run keys and at most four SMS
+messages; replay of a reserved key never resubmits an uncertain send. Existing unclassified history
+is retained globally; no provider-backed retrospective classification is started automatically.
+
+Agent Chat opens when the owner enables a registered reply routine with valid connection grants and review bypass. Start the first exchange directly in the app. The owner can add a verified SMS number later in Texting settings. Carrier availability, SMS consent and the first delivered SMS are independent of app readiness.
+
+An app message queues the orchestrator and its reply is stored directly in the conversation. SMS submissions and delivery receipts remain exclusive to the optional phone channel. A verified-reply timestamp is separate evidence of an actual reply under the current routine binding. Disabling the agent or revoking its grant locks chat while retaining conversation history.
+
+nohmi provides system-authored fallback SMS for rejected or uncertain handoffs, rate limits and
+sessions without a completed reply after five minutes without progress. One durable notice per run
+and a fifteen-minute owner cooldown prevent repeated notices. These notices retain honest delivery
+state, do not finish agent work or claim it failed, and are never replayed after an uncertain send.
+Current consent and routine identity are checked again at preparation. Local render-only previews
+are explicitly fictional and cannot manufacture live verification.
+
+Known Finance notification and acknowledgement producers explicitly tag Finance; generic direct sends
+accept optional validated workspace/reply metadata. Legacy outbound records with unknown authorship
+appear as unframed system events in the conversation timeline, never as agent bubbles.
+
+### Message page presentation
+
+Messages uses a compact, single-row app header. The standard Message views menu contains
+All messages, the four workspace filters, and Texting settings. Workspace sidebars and mobile
+navigation do not contain Messages. Older workspace message URLs redirect to the standalone view. Do not repeat workspace tabs or introductory slogans above the
+conversation. Development previews use a quiet fictional-data label, with preview actions in
+the same menu. The conversation displays the full original messages.
+
+Reply references sit outside message bubbles. An adjacent reply uses a small linked reply glyph
+without quoting the immediately preceding message; replies to earlier messages show a compact
+external excerpt linking back to the original. System events use subdued text and a timestamp,
+without speaker, bubble, or delivery-status framing.
+
+Messages remains a standalone account-level destination, available in the workspace selector
+and beside Settings in the expanded desktop rail, never as an individual workspace page.
+A Full conversation deep link resolves its owner-scoped message directly in a bounded window
+(up to 100 records, including the anchor), then scrolls and focuses it after rendering.
+Older and newer history remain explicitly paginated; opening an old link never backfills
+all intervening history. Missing, foreign-owner, or out-of-filter anchors cannot reveal messages.
+
+### Today dashboard notices
+
+Morning publication queues one short manager notice for the planning date. A published Sunday
+review changes that notice’s wording. A material plan revision can queue another notice. Routine
+content edits stay silent. The publication transaction records the owner, planning date, revision
+and verified Texting consent epoch. The notice contains fixed copy and leaves private details on
+Today. The local demo writes only to its fixture conversation.
+
+The Texting recovery worker reads up to 25 due notices per pass. Before submission it checks the
+current manager Texting grant and review bypass, active connection and consent epoch, global
+notification preferences, local date and quiet hours. Quiet notices wait until the next eligible
+minute. Revoked consent and expired dates suppress delivery. Pre-submission errors back off for
+one and two minutes before a third failure closes the notice. The shared Texting sender enforces
+its existing quota and Twilio HTTPS transport timeout of 15 seconds.
+
+The notification row records the queued Texting message ID in the same transaction as the message.
+That ID links to the provider outcome in message history. An uncertain submission is never resent
+automatically. A process interruption after queuing can leave a message without provider
+confirmation. Operators can distinguish a queued handoff, suppressed notice, or exhausted retry
+through the owner-scoped dashboard notice and message records. Production delivery still depends
+on live Texting configuration, provider reachability and carrier acceptance.
+
+### Claude reply routine registration
+
+The signed-in owner lists eligible connections with `GET /v1/texting/agent/connections`.
+Enable the nohmi connector in the Claude routine and choose an API trigger. Submit its
+trigger ID, one-time token and eligible connection ID to `PUT /v1/texting/agent/routine`.
+The connection must grant texting read, write and execute. Registration stores the token
+encrypted and returns the routine ID. Use that ID to enable replies after confirming the
+subscription settings. Send a greeting in Agent Chat and verify the orchestrator’s reply in the same thread. An optional SMS test separately verifies carrier delivery.
+
+### Claude reply connector
+
+Add **nohmi Texting** in Claude using the hosted MCP address ending in `/mcp/texting`. Approve the three texting permissions, then enable this connector on the reply routine. The routine can read the conversation, record its work and reply in Agent Chat. Replies to incoming SMS also require the owner’s active SMS consent. Finance maintenance uses its own existing connection. Each OAuth grant can be refreshed or revoked independently, even if the host reuses its client ID.

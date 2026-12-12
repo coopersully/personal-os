@@ -58,6 +58,12 @@ describe("Tasks and Reminders through MCP", () => {
       lifecycle: "open",
       deletedAt: null,
     });
+    expect(await call("list_shared_projects")).toEqual([]);
+    const unshared = await client.callTool({
+      name: "assign_task",
+      arguments: { assigneeUserId: null, expectedRevision: task.revision, id: task.id },
+    });
+    expect(unshared.isError).toBe(true);
     const second = await call("create_task_list", {
       name: `Destination ${bypass}`,
       idempotencyKey: crypto.randomUUID(),

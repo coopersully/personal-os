@@ -1,7 +1,7 @@
 import type { AgentAccessDomain, AgentAccessWorkItem } from "@personal-os/domain";
 import { useIsMutating, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useRef, useState } from "react";
-import { useSearchParams } from "react-router-dom";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { Navigate, useSearchParams } from "react-router-dom";
 import { QueryFeedback } from "@/components/async-state";
 import { ContentSkeleton } from "@/components/content-skeleton";
 import {
@@ -22,6 +22,7 @@ import { api } from "../../api.js";
 import { FinanceContextualQuestionPage } from "../finances/contextual-question.js";
 import { FinanceReviewBacklog } from "../finances/review-backlog.js";
 import { FinanceReviewHistory } from "../finances/review-page.js";
+import { DecisionMutationScope, decisionMutationKey } from "./decision-mutation";
 import { ReviewActions } from "./review-actions.js";
 
 function FinanceHistoryDisclosure() {
@@ -64,7 +65,15 @@ export async function loadReviewSession(workspace: AgentAccessDomain, signal?: A
   return { items, unavailable };
 }
 
-export function ReviewFlowHost({ workspace }: { workspace: AgentAccessDomain | undefined }) {
+export function ReviewFlowHost({
+  userId,
+  workspace,
+  demo = false,
+}: {
+  userId: string;
+  workspace: AgentAccessDomain | undefined;
+  demo?: boolean;
+}) {
   const [params, setParams] = useSearchParams();
   const requested = params.get("review");
   if (
@@ -73,9 +82,12 @@ export function ReviewFlowHost({ workspace }: { workspace: AgentAccessDomain | u
     (workspace === "finances" && ["all", "needs_review", "resolved"].includes(requested))
   )
     return null;
-  return (
+  return demo && requested === "open" ? (
+    <Navigate replace to={`/${workspace}/decisions`} />
+  ) : (
     <ReviewFlow
-      key={`${workspace}:${requested}`}
+      key={`${userId}:${workspace}:${requested}`}
+      userId={userId}
       workspace={workspace}
       initialId={requested}
       onClose={() =>
@@ -93,17 +105,21 @@ export function ReviewFlowHost({ workspace }: { workspace: AgentAccessDomain | u
 }
 
 function ReviewFlow({
+  userId,
   workspace,
   initialId,
   onClose,
 }: {
   workspace: AgentAccessDomain;
   initialId: string;
+  userId: string;
   onClose: () => void;
 }) {
-  const busy = useIsMutating() > 0;
+  const [displayedId, setDisplayedId] = useState(initialId);
+  const mutationKey = decisionMutationKey(userId, workspace, displayedId);
+  const busy = useIsMutating({ mutationKey, exact: true }) > 0;
   const query = useQuery({
-    queryKey: ["review-session", workspace, initialId],
+    queryKey: ["review-session", userId, workspace, initialId],
     queryFn: ({ signal }) => loadReviewSession(workspace, signal),
     refetchOnWindowFocus: false,
     gcTime: 0,
@@ -141,7 +157,15 @@ function ReviewFlow({
         !query.data.items.some((item) => item.id === initialId) ? (
           <ResponsiveDialogBody className="flex-1 pb-4 pr-12">
             {workspace === "finances" && initialId.startsWith("finance-contextual:") ? (
-              <FinanceContextualQuestionPage id={initialId.slice("finance-contextual:".length)} />
+              <DecisionMutationScope userId={userId} workspace={workspace} itemId={initialId}>
+                {(pending) => (
+                  <fieldset disabled={pending}>
+                    <FinanceContextualQuestionPage
+                      id={initialId.slice("finance-contextual:".length)}
+                    />
+                  </fieldset>
+                )}
+              </DecisionMutationScope>
             ) : (
               <p role="status">This review is no longer available. It may already be resolved.</p>
             )}
@@ -149,6 +173,9 @@ function ReviewFlow({
           </ResponsiveDialogBody>
         ) : query.data ? (
           <ReviewSession
+            userId={userId}
+            onDisplay={setDisplayedId}
+            mutating={busy}
             initialItems={query.data.items}
             initialId={initialId}
             unavailable={query.data.unavailable}
@@ -161,18 +188,23 @@ function ReviewFlow({
 }
 
 function ReviewSession({
+  userId,
+  onDisplay,
+  mutating,
   initialItems,
   initialId,
   unavailable,
   workspace,
 }: {
+  userId: string;
+  onDisplay: (id: string) => void;
+  mutating: boolean;
   initialItems: AgentAccessWorkItem[];
   initialId: string;
   unavailable: boolean;
   workspace: AgentAccessDomain;
 }) {
   const client = useQueryClient();
-  const mutating = useIsMutating() > 0;
   const [items, setItems] = useState(() =>
     [...initialItems].sort((a, b) => (a.id === initialId ? -1 : b.id === initialId ? 1 : 0)),
   );
@@ -183,6 +215,9 @@ function ReviewSession({
   const current = items.find((item) => !completed.includes(item.id) && !deferred.includes(item.id));
   const title = useRef<HTMLHeadingElement>(null);
   const currentId = current?.id;
+  useLayoutEffect(() => {
+    onDisplay(currentId ?? initialId);
+  }, [currentId, initialId, onDisplay]);
   useEffect(() => {
     if (currentId) title.current?.focus();
   }, [currentId]);
@@ -292,9 +327,13 @@ function ReviewSession({
                   ))}
                 </dl>
               ) : null}
-              <fieldset disabled={checking} className="min-w-0">
-                <ReviewActions item={current} onChanged={refresh} />
-              </fieldset>
+              <DecisionMutationScope userId={userId} workspace={workspace} itemId={current.id}>
+                {(pending) => (
+                  <fieldset disabled={checking || pending} className="min-w-0">
+                    <ReviewActions item={current} onChanged={refresh} />
+                  </fieldset>
+                )}
+              </DecisionMutationScope>
             </CardContent>
           </Card>
         ) : (

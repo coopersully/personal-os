@@ -37,7 +37,7 @@ export function SetupFrame({
           <span style={{ transform: `scaleX(${currentStep / totalSteps})` }} />
         </div>
         <Button disabled={pending} onClick={exit} variant="ghost">
-          Exit Setup
+          exit setup
         </Button>
       </header>
       <section className="setup-stage">{children}</section>

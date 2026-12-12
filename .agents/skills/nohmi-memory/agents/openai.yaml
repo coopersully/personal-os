@@ -1,0 +1,4 @@
+interface:
+  display_name: "nohmi Memory"
+  short_description: "Design how nohmi remembers and recalls"
+  default_prompt: "Use $nohmi-memory to design or review this nohmi memory behavior."

@@ -1,0 +1,141 @@
+import { ApiClientError } from "@personal-os/api-client";
+import { useRef, useState } from "react";
+import {
+  ActivityIndicator,
+  KeyboardAvoidingView,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  type TextInputInstance,
+  View,
+} from "react-native";
+import { toast } from "sonner-native";
+import { Wordmark } from "../../components/wordmark";
+import { radius, spacing, useTheme } from "../../theme";
+import { AuthField } from "./auth-field";
+import { useAuth } from "./context";
+
+export function SignIn() {
+  const theme = useTheme();
+  const { session } = useAuth();
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [busy, setBusy] = useState(false);
+  // Which submission was last checked; its field errors then follow every correction.
+  const [checked, setChecked] = useState<"sign-in" | "recovery" | null>(null);
+  const emailInput = useRef<TextInputInstance>(null);
+  const passwordInput = useRef<TextInputInstance>(null);
+  const missingEmail = (value: string) => (value.trim() ? undefined : "Enter your email.");
+  const missingPassword = (value: string, recovery: boolean) =>
+    recovery || value ? undefined : "Enter your password.";
+  const emailError = checked ? missingEmail(email) : undefined;
+  const passwordError = checked ? missingPassword(password, checked === "recovery") : undefined;
+  const run = async (recovery: boolean) => {
+    if (busy) return;
+    setChecked(recovery ? "recovery" : "sign-in");
+    if (missingEmail(email)) return emailInput.current?.focus();
+    if (missingPassword(password, recovery)) return passwordInput.current?.focus();
+    setBusy(true);
+    const id = toast.loading(recovery ? "Sending recovery email…" : "Signing in…");
+    try {
+      if (recovery) {
+        await session.recover(email.trim());
+        toast.success("If an account exists, a recovery email is on its way.", { id });
+      } else {
+        await session.login({ email: email.trim(), password });
+        setPassword("");
+        toast.dismiss(id);
+      }
+    } catch (error) {
+      const message =
+        error instanceof ApiClientError && error.status === 401
+          ? "Email or password is incorrect."
+          : error instanceof ApiClientError && error.status === 429
+            ? "Too many attempts. Please try again later."
+            : "Couldn’t sign in. Check your connection and try again.";
+      toast.error(recovery ? "Couldn’t send the recovery email. Please try again." : message, {
+        id,
+      });
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <KeyboardAvoidingView
+      style={{ flex: 1, backgroundColor: theme.canvas }}
+      behavior={Platform.OS === "ios" ? "padding" : undefined}
+    >
+      <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.container}>
+        <View style={styles.form}>
+          <Wordmark header />
+          <Text style={[styles.subtitle, { color: theme.secondary }]}>Sign in to your account</Text>
+          <AuthField
+            ref={emailInput}
+            label="Email"
+            error={emailError}
+            value={email}
+            onChangeText={setEmail}
+            editable={!busy}
+            autoCapitalize="none"
+            autoCorrect={false}
+            keyboardType="email-address"
+            autoComplete="email"
+            textContentType="username"
+            returnKeyType="next"
+            onSubmitEditing={() => passwordInput.current?.focus()}
+          />
+          <AuthField
+            ref={passwordInput}
+            label="Password"
+            error={passwordError}
+            value={password}
+            onChangeText={setPassword}
+            editable={!busy}
+            secureTextEntry
+            autoCapitalize="none"
+            autoCorrect={false}
+            autoComplete="current-password"
+            textContentType="password"
+            returnKeyType="go"
+            onSubmitEditing={() => void run(false)}
+          />
+          <Pressable
+            accessibilityRole="button"
+            disabled={busy}
+            onPress={() => void run(false)}
+            style={[styles.button, { backgroundColor: theme.ink }]}
+          >
+            {busy ? (
+              <ActivityIndicator color={theme.canvas} />
+            ) : (
+              <Text style={{ color: theme.canvas, fontWeight: "600", fontSize: 17 }}>Sign in</Text>
+            )}
+          </Pressable>
+          <Pressable
+            accessibilityRole="button"
+            disabled={busy}
+            onPress={() => void run(true)}
+            style={styles.button}
+          >
+            <Text style={{ color: theme.secondary }}>Forgot password?</Text>
+          </Pressable>
+        </View>
+      </ScrollView>
+    </KeyboardAvoidingView>
+  );
+}
+const styles = StyleSheet.create({
+  container: { flexGrow: 1, justifyContent: "center", padding: spacing.xl },
+  form: { width: "100%", maxWidth: 420, alignSelf: "center", gap: spacing.md },
+  subtitle: { fontSize: 18, marginBottom: spacing.xl },
+  button: {
+    minHeight: 50,
+    // Shared buttons use pill radii (docs/design/system.md).
+    borderRadius: 25,
+    justifyContent: "center",
+    alignItems: "center",
+    marginTop: spacing.sm,
+  },
+});

@@ -63,7 +63,7 @@ export const CALENDAR_PLAYBOOK = Object.freeze({
     },
     {
       key: "long-hours",
-      publisher: "WHO/ILO",
+      publisher: "WHO and International Labour Organization",
       reviewedAt: "2026-08-15",
       url: "https://www.who.int/news/item/17-05-2021-long-working-hours-increasing-deaths-from-heart-disease-and-stroke",
     },

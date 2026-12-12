@@ -4,8 +4,9 @@
 
 nohmi helps each person maintain commitments, communication, time, priorities, and money through
 four complete workspaces: Mail, Tasks, Calendar, and Finances. People and authorized agents act on
-the same domain-owned material. A workspace steward supplies expertise, maintains its ledger,
-asks questions that need human judgment, and produces an evidence-backed review.
+the same domain-owned material. nohmi is the account's persistent brain, storage, workflows, and
+tools; it will never contain a built-in agent. Deterministic automation reduces entropy for external
+agents, which reason, triage, converse, and manage shared knowledge across agents and previous runs.
 
 All nohmi skills and installed role/context entrypoints apply the
 [mandatory tracking lifecycle](work-context.md#mandatory-tracking-lifecycle) to assigned durable work.
@@ -23,13 +24,18 @@ select the next required step without replaying completed work. Use this map for
 | Internal Personal OS identity and user-facing nohmi spelling | [Naming contract](../product/naming.md), [CS-15 Product identity](code-standards.md#product-identity-cs-15) |
 | Workspace purpose and interfaces | [Workspaces](../product/workspaces.md) |
 | What stewardship means and who owns execution | [Workspace stewardship](../product/workspace-stewardship.md) |
-| Shared personal context, learning, and consent | [User Knowledge](../product/user-knowledge.md) |
+| Shared personal memory, agent access, Trash, and consent | [User Knowledge](../product/user-knowledge.md) |
+| Finance and Texting workspace contracts | [Finance workspace plan](../product/finance-workspace-plan.md), [Texting design](../implementation/specs/2026-08-28-agent-texting-design.md), [MCP reference](../mcp.md) |
 | Actual delivered capabilities | [Implementation log](../product/implementation-log.md), current code, migrations, tests, and live evidence |
 | Packages, domain seams, and shared integration work | [System shape](../architecture/0001-system-shape.md), [feature ownership](feature-ownership.md) |
 | Public product/legal pages and SMS submission evidence | [Public documentation](public-documentation.md) |
 | UI and interaction decisions | [Design foundations](../design/foundations.md), [system](../design/system.md), [governance](../design/governance.md) |
+| Designing or brainstorming a workspace or feature | [Design principles](../design/principles.md), [feature design skill](../../.agents/skills/nohmi-feature-design/SKILL.md), [brainstorm skill](../../.agents/skills/nohmi-brainstorm/SKILL.md) |
+| Brand, voice, identity, marketing pages or anything about how nohmi looks and sounds | [Brand kit](../design/brand-kit.md), [foundations](../design/foundations.md) |
+| Agent chat, channels, automations and async replies; memory; rituals and Today | [Agent chat skill](../../.agents/skills/nohmi-agent-chat/SKILL.md), [memory skill](../../.agents/skills/nohmi-memory/SKILL.md), [rituals skill](../../.agents/skills/nohmi-rituals/SKILL.md) |
 | External systems and recovery | [External boundary reliability](external-boundary-reliability.md), [connector reliability](connector-reliability.md) |
 | Delivery identity and verification | [Work context](work-context.md), [PR rubric](pr-rubric.md) |
+| Markdown issue records that stand in for Linear under a scoped exception | [`docs/issues/`](../issues/today/README.md), [work context exception](work-context.md#scoped-exception-today-issues-0109) |
 | Engineering acceptance and adoption | [Acceptance contract](acceptance-contract.md), [code standards](code-standards.md), [code placement](code-placement.md) |
 | Fast verification and delivery ownership | [Verification efficiency](verification-efficiency.md), [handoff skill](../../.agents/skills/handoff/SKILL.md), [deep-review skill](../../.agents/skills/deep-review/SKILL.md) |
 | Product/portfolio judgment and cross-epic follow-through | [Nohmi project manager](../../.agents/skills/nohmi-project-manager/SKILL.md) |
@@ -58,11 +64,11 @@ evidence in the nearest current document; keep temporary execution status in Lin
 
 | Situation | Decision rule |
 | --- | --- |
-| A client needs domain expertise | Put workflow and judgment in the API/domain; keep MCP an intent adapter. |
+| A client needs domain expertise | Expose domain knowledge, evidence, workflows and tools. Keep calculations and policy in the API, reasoning in the external agent, and MCP thin. |
 | Several surfaces show one record | Preserve native domain records and typed source links; do not create competing copies. |
 | A provider fails or data is old | Show capability, freshness, failure, and recovery; never manufacture success. |
 | New background work | Persist accepted work and recovery state. External hosts own recurring maintenance schedules. |
-| Learning changes behavior | Separate facts, inference, preferences, and action policy. Learned knowledge cannot grant authority. |
+| Memory changes behavior | Separate stated facts, inference, preferences, and action policy. Memory cannot grant authority. |
 | New multi-user behavior | Enforce owner isolation in storage, retrieval, API, tools, notifications, and tests. |
 | UI adds complexity | Lead with the next useful action; disclose provenance and advanced controls progressively. |
 | A small local fix has an obvious solution | Implement and verify it in the worker; no separate planning ceremony. |

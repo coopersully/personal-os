@@ -7,16 +7,22 @@ import { providerFetch } from "./http.js";
 import {
   calendarAttachmentProjectionOverflow,
   isCalendarMimeType,
+  MAIL_SEARCH_TEXT_LIMIT,
   MAX_MAIL_CALENDAR_PARTS_PER_MESSAGE,
+  MAX_MAIL_HTML_BYTES,
   MAX_MAIL_MIME_DEPTH,
   MAX_MAIL_MIME_PARTS_PER_MESSAGE,
   mailAttachmentMetadataIsBounded,
 } from "./mail-attachments.js";
 import type {
   CredentialResult,
+  GmailScanPageQuery,
   GoogleAuthorizationService,
   GoogleConnector,
   GoogleCredentials,
+  MailScanPage,
+  MailSearchHeader,
+  MailSearchMessage,
   MailSyncResult,
   NormalizedRemoteEvent,
   NormalizedRemoteMailThread,
@@ -214,6 +220,8 @@ type GoogleConnectorOptions = {
 const MAX_GMAIL_HISTORY_PAGES = 10;
 const MAX_GMAIL_FULL_SYNC_PAGES = 10;
 const MAX_GMAIL_SYNC_THREADS = 100;
+/** Gmail reads a look through Mail makes at once; keeps one page well inside the per-user quota. */
+const GMAIL_SCAN_CONCURRENCY = 5;
 const MAX_GMAIL_BATCH_THREADS = 25;
 const GMAIL_BATCH_COOLDOWN_MS = 65_000;
 const GMAIL_CURSOR_PREFIX = "nohmi:gmail-sync:v1:";
@@ -425,6 +433,147 @@ export function createGoogleConnector(options: GoogleConnectorOptions): GoogleCo
         totalCount: label.messagesTotal,
         unreadCount: label.messagesUnread,
       })),
+    };
+  }
+
+  const gmailSearchMessageSchema = gmailMessageSchema.extend({ threadId: z.string() });
+  const gmailScanListSchema = z.object({
+    messages: z.array(z.object({ id: z.string(), threadId: z.string() })).default([]),
+    nextPageToken: z.string().max(1_024).optional(),
+    resultSizeEstimate: z.number().int().nonnegative().optional(),
+  });
+  const gmailMetadataSchema = z.object({
+    id: z.string(),
+    threadId: z.string(),
+    internalDate: z.string().optional(),
+    payload: z
+      .object({ headers: z.array(z.object({ name: z.string(), value: z.string() })).default([]) })
+      .default({ headers: [] }),
+  });
+
+  /**
+   * Reads one message for a look through Mail: `metadata` reads only From, Subject, Date and
+   * Authentication-Results;
+   * `full` reads the body. A message deleted since the list is skipped.
+   */
+  async function readScanMessage(
+    credentials: GoogleCredentials,
+    id: string,
+    format: "metadata" | "full",
+    operation?: ProviderOperationOptions,
+  ) {
+    const url = new URL(
+      `https://gmail.googleapis.com/gmail/v1/users/me/messages/${encodeURIComponent(id)}`,
+    );
+    url.searchParams.set("format", format);
+    if (format === "metadata")
+      for (const header of ["From", "Subject", "Date", "Authentication-Results"])
+        url.searchParams.append("metadataHeaders", header);
+    const result = await authenticatedRequest(credentials, url.toString(), {}, operation);
+    if (result.response.status === 404) {
+      await result.response.body?.cancel().catch(() => undefined);
+      return { credentials: result.credentials, value: null };
+    }
+    return { credentials: result.credentials, value: await parseResponse(result.response) };
+  }
+
+  /** Runs `read` over `items` a few at a time, keeping the newest credentials any of them saw. */
+  async function bounded<T, R>(
+    credentials: GoogleCredentials,
+    items: readonly T[],
+    read: (credentials: GoogleCredentials, item: T) => Promise<CredentialResult<R>>,
+    operation?: ProviderOperationOptions,
+  ): Promise<CredentialResult<R[]>> {
+    let current = credentials;
+    const values: R[] = [];
+    for (let offset = 0; offset < items.length; offset += GMAIL_SCAN_CONCURRENCY) {
+      throwIfProviderOperationCancelled(operation);
+      // Refresh once before the batch so its requests don't each refresh the same token.
+      current = await validCredentials(current, operation);
+      const batch = await Promise.all(
+        items.slice(offset, offset + GMAIL_SCAN_CONCURRENCY).map((item) => read(current, item)),
+      );
+      for (const result of batch) {
+        values.push(result.value);
+        if (
+          new Date(result.credentials.expiresAt).getTime() > new Date(current.expiresAt).getTime()
+        )
+          current = result.credentials;
+      }
+    }
+    return { credentials: current, value: values };
+  }
+
+  /**
+   * One page of a look through Mail. Lists matches, reads each one's sender and subject
+   * (`format=metadata`), and opens a body only for a sender `open` accepts. Nothing is stored.
+   */
+  async function scanMailPage(
+    credentials: GoogleCredentials,
+    query: GmailScanPageQuery,
+    operation?: ProviderOperationOptions,
+  ): Promise<CredentialResult<MailScanPage<string>>> {
+    throwIfProviderOperationCancelled(operation);
+    const url = new URL("https://gmail.googleapis.com/gmail/v1/users/me/messages");
+    url.searchParams.set("q", query.gmailQuery);
+    url.searchParams.set("maxResults", String(Math.max(1, Math.min(query.pageSize, 100))));
+    if (query.pageToken) url.searchParams.set("pageToken", query.pageToken);
+    const listed = await authenticatedRequest(credentials, url.toString(), {}, operation);
+    const page = gmailScanListSchema.parse(await parseResponse(listed.response));
+    const ids = page.messages.slice(0, Math.max(1, Math.min(query.pageSize, 100)));
+    const headers = await bounded(
+      listed.credentials,
+      ids,
+      async (current, { id }) => {
+        const result = await readScanMessage(current, id, "metadata", operation);
+        if (!result.value) return { credentials: result.credentials, value: null };
+        const message = gmailMetadataSchema.parse(result.value);
+        const header = (name: string) =>
+          message.payload.headers.find((row) => row.name.toLowerCase() === name)?.value ?? "";
+        const value: MailSearchHeader = {
+          remoteMessageId: message.id,
+          remoteThreadId: message.threadId,
+          from: header("from"),
+          subject: header("subject"),
+          receivedAt: new Date(Number(message.internalDate ?? 0)).toISOString(),
+          authenticationResults: message.payload.headers
+            .filter((row) => row.name.toLowerCase() === "authentication-results")
+            .slice(0, 20)
+            .map((row) => row.value.slice(0, 4_096)),
+        };
+        return { credentials: result.credentials, value };
+      },
+      operation,
+    );
+    const wanted = headers.value
+      .filter((header): header is MailSearchHeader => header !== null && query.open(header))
+      .slice(0, Math.max(0, query.maxBodies));
+    const bodies = await bounded(
+      headers.credentials,
+      wanted,
+      async (current, header) => {
+        const result = await readScanMessage(current, header.remoteMessageId, "full", operation);
+        if (!result.value) return { credentials: result.credentials, value: null };
+        const message = gmailSearchMessageSchema.parse(result.value);
+        return {
+          credentials: result.credentials,
+          value: {
+            ...header,
+            text: gmailBodies(message.payload).bodyText.slice(0, MAIL_SEARCH_TEXT_LIMIT),
+            authenticationResults: gmailHeaders(message, "authentication-results"),
+          } satisfies MailSearchMessage,
+        };
+      },
+      operation,
+    );
+    return {
+      credentials: bodies.credentials,
+      value: {
+        examined: ids.length,
+        total: page.resultSizeEstimate ?? null,
+        opened: bodies.value.filter((message): message is MailSearchMessage => message !== null),
+        cursor: page.nextPageToken ?? null,
+      },
     };
   }
 
@@ -857,6 +1006,7 @@ export function createGoogleConnector(options: GoogleConnectorOptions): GoogleCo
       return result.credentials;
     },
 
+    readMailThread: fetchMailThread,
     async getMailThreadState(credentials, remoteThreadId) {
       const result = await authenticatedRequest(
         credentials,
@@ -875,6 +1025,7 @@ export function createGoogleConnector(options: GoogleConnectorOptions): GoogleCo
       };
     },
 
+    scanMailPage,
     async syncMail(credentials, syncToken, operation) {
       throwIfProviderOperationCancelled(operation);
       let pending: GmailSyncCursor | undefined;
@@ -1126,24 +1277,27 @@ function normalizeMailThread(
   const last = thread.messages.at(-1) as z.infer<typeof gmailMessageSchema>;
   const subject = gmailHeader(last, "subject") || "(No subject)";
   const receivedAt = new Date(Number(last.internalDate ?? 0));
+  const messages = thread.messages.map((message) => ({
+    attachments: projectGmailAttachments(message.payload),
+    authenticationResults: gmailHeaders(message, "authentication-results"),
+    ...gmailBodies(message.payload),
+    cc: splitAddresses(gmailHeader(message, "cc")),
+    deliveredTo: gmailHeader(message, "delivered-to").trim() || null,
+    from: parseMailAddress(gmailHeader(message, "from")),
+    mailboxIds: message.labelIds,
+    messageId: gmailHeader(message, "message-id") || null,
+    providerRevision: message.historyId ?? message.internalDate ?? null,
+    receivedAt: normalizedGmailDate(message.internalDate),
+    references: splitMessageReferences(gmailHeader(message, "references")),
+    replyTo: splitAddresses(gmailHeader(message, "reply-to")),
+    remoteMessageId: message.id,
+    to: splitAddresses(gmailHeader(message, "to")),
+  }));
   return {
-    bodyText: gmailBody(last.payload).trim(),
+    bodyText: messages.at(-1)?.bodyText ?? "",
     from: parseMailAddress(gmailHeader(last, "from")),
     mailboxIds: [...new Set(thread.messages.flatMap((message) => message.labelIds))],
-    messages: thread.messages.map((message) => ({
-      attachments: projectGmailAttachments(message.payload),
-      bodyText: gmailBody(message.payload).trim(),
-      cc: splitAddresses(gmailHeader(message, "cc")),
-      from: parseMailAddress(gmailHeader(message, "from")),
-      mailboxIds: message.labelIds,
-      messageId: gmailHeader(message, "message-id") || null,
-      providerRevision: message.historyId ?? message.internalDate ?? null,
-      receivedAt: normalizedGmailDate(message.internalDate),
-      references: splitMessageReferences(gmailHeader(message, "references")),
-      replyTo: splitAddresses(gmailHeader(message, "reply-to")),
-      remoteMessageId: message.id,
-      to: splitAddresses(gmailHeader(message, "to")),
-    })),
+    messages,
     messagesComplete: true,
     messageCount: thread.messages.length,
     receivedAt: Number.isNaN(receivedAt.getTime()) ? new Date(0) : receivedAt,
@@ -1195,8 +1349,15 @@ export function projectGmailAttachments(part: z.infer<typeof gmailPartSchema>) {
     if (calendarPart && ++calendarParts > MAX_MAIL_CALENDAR_PARTS_PER_MESSAGE) {
       return [calendarAttachmentProjectionOverflow("part:projection-overflow")];
     }
-    if (current.part.filename.length > 0 || calendarPart) {
+    const contentId = current.part.headers
+      ?.find((h) => h.name.toLowerCase() === "content-id")
+      ?.value.trim()
+      .replace(/^<|>$/g, "");
+    const inlineImage =
+      contentId && contentId.length <= 1024 && current.part.mimeType.startsWith("image/");
+    if (current.part.filename.length > 0 || calendarPart || inlineImage) {
       attachments.push({
+        ...(inlineImage ? { contentId } : {}),
         contentType: current.part.mimeType || "application/octet-stream",
         filename: current.part.filename,
         id: current.part.body.attachmentId ?? `part:${providerPartId}`,
@@ -1217,33 +1378,69 @@ function gmailHeader(message: z.infer<typeof gmailMessageSchema>, name: string):
   return message.payload.headers.find((header) => header.name.toLowerCase() === name)?.value ?? "";
 }
 
+/** Every value of a repeatable header, in the provider's order (topmost first), bounded. */
+function gmailHeaders(message: z.infer<typeof gmailMessageSchema>, name: string): string[] {
+  return message.payload.headers
+    .filter((header) => header.name.toLowerCase() === name)
+    .slice(0, 20)
+    .map((header) => header.value.slice(0, 4_096));
+}
+
 function splitMessageReferences(value: string): string[] {
   return value.match(/<[^>]+>/gu) ?? [];
 }
 
-function gmailBody(
-  part: z.infer<typeof gmailPartSchema>,
-  state = { visitedParts: 0 },
-  depth = 0,
-): string {
-  state.visitedParts += 1;
-  if (
-    depth > MAX_MAIL_MIME_DEPTH ||
-    state.visitedParts > MAX_MAIL_MIME_PARTS_PER_MESSAGE ||
-    part.parts.length + state.visitedParts > MAX_MAIL_MIME_PARTS_PER_MESSAGE
-  ) {
-    return "";
+function gmailPartText(part: z.infer<typeof gmailPartSchema>, bytes: Buffer) {
+  const contentType =
+    part.headers.find(({ name }) => name.toLowerCase() === "content-type")?.value ?? part.mimeType;
+  const match = /(?:^|;)\s*charset\s*=\s*(?:"([^"]+)"|'([^']+)'|([^;\s]+))/i.exec(contentType);
+  const charset = match?.[1] ?? match?.[2] ?? match?.[3];
+  try {
+    return new TextDecoder(charset).decode(bytes).trim();
+  } catch {
+    return new TextDecoder().decode(bytes).trim();
   }
-  if (part.mimeType === "text/plain" && part.body.data) {
-    return Buffer.from(part.body.data, "base64url").toString("utf8");
+}
+
+function gmailBodies(root: z.infer<typeof gmailPartSchema>) {
+  let visited = 0;
+  let plain = "";
+  let html = "";
+  let fallback = "";
+  function visit(part: typeof root, depth: number) {
+    visited += 1;
+    if (
+      depth > MAX_MAIL_MIME_DEPTH ||
+      visited + part.parts.length > MAX_MAIL_MIME_PARTS_PER_MESSAGE ||
+      (plain && html)
+    )
+      return;
+    if (
+      part.filename ||
+      part.body.attachmentId ||
+      part.mimeType === "message/rfc822" ||
+      part.headers.some(
+        ({ name, value }) =>
+          name.toLowerCase() === "content-disposition" && /^attachment\b/i.test(value.trim()),
+      )
+    )
+      return;
+    const mime = part.mimeType.toLowerCase().split(";")[0]?.trim();
+    if (part.body.data && (mime === "text/plain" || mime === "text/html" || !mime)) {
+      // Keep the previous text fallback for HTML-only mail and unknown inline text parts.
+      const bytes = Buffer.from(part.body.data, "base64url");
+      const content = gmailPartText(part, bytes);
+      fallback ||= content;
+      if (mime === "text/plain") plain ||= content;
+      if (mime === "text/html" && bytes.length <= MAX_MAIL_HTML_BYTES) html ||= content;
+    }
+    for (const child of part.parts) {
+      const parsed = gmailPartSchema.safeParse(child);
+      if (parsed.success) visit(parsed.data, depth + 1);
+    }
   }
-  for (const child of part.parts) {
-    const parsed = gmailPartSchema.safeParse(child);
-    if (!parsed.success) continue;
-    const value = gmailBody(parsed.data, state, depth + 1);
-    if (value) return value;
-  }
-  return part.body.data ? Buffer.from(part.body.data, "base64url").toString("utf8") : "";
+  visit(root, 0);
+  return { bodyText: plain || fallback, ...(html ? { bodyHtml: html } : {}) };
 }
 
 function splitAddresses(value: string): Array<{ address: string; name: string | null }> {

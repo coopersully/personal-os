@@ -1,4 +1,5 @@
 import type {
+  FinanceAccount,
   FinanceBudgetPacePeriod,
   FinanceBudgetStatus,
   FinanceCategory,
@@ -13,7 +14,6 @@ import type {
   FinanceWealthSummary,
 } from "@personal-os/domain";
 import { addMonths, formatDateOnly, formatMonth } from "@personal-os/domain";
-import { EmptyState } from "@personal-os/ui";
 import { type QueryKey, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Fragment, type ReactNode, useCallback, useEffect, useMemo, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
@@ -35,6 +35,7 @@ import {
   MerchantIcon,
   ReceiptIcon,
 } from "@/components/icons";
+import { MaterialEmpty } from "@/components/material-state";
 import {
   ResponsiveDialogBody as ImportBody,
   ResponsiveDialogContent as ImportContent,
@@ -133,7 +134,11 @@ import { FinanceEntitySelector } from "./entity-selector";
 import { useFinancePresentationParams } from "./presentation-preferences";
 import { FinanceTransactionChecks } from "./transaction-checks";
 import { groupTransactions } from "./transaction-groups";
-import { TransactionContextEditor, TransactionContextMenu } from "./transaction-interactions";
+import {
+  TransactionContextEditor,
+  TransactionContextMenu,
+  TransactionDateEditor,
+} from "./transaction-interactions";
 import { FinanceTransactionItem } from "./transaction-item";
 
 export { FinanceBudgetBucketManager } from "./bucket-manager.js";
@@ -1094,12 +1099,12 @@ export function FinancesPage() {
                 transactionList.isError) ? null : section === "transactions" &&
                 exactSpending &&
                 spendingTransactionList.data?.items.length === 0 ? (
-                <EmptyState
+                <MaterialEmpty
                   icon={<CircleCheckIcon />}
                   title="No source transactions in this Spending view"
                 >
                   Open Spending to choose another period or group.
-                </EmptyState>
+                </MaterialEmpty>
               ) : section === "transactions" ? (
                 <FinanceTransactionsTable
                   key={JSON.stringify([
@@ -1107,6 +1112,7 @@ export function FinancesPage() {
                     currentTransactionCursor,
                     transactionSort,
                   ])}
+                  accounts={finance.accounts}
                   categories={categories.data ?? []}
                   categoryReadState={
                     categories.isPending ? "loading" : categories.isError ? "unavailable" : "ready"
@@ -1169,17 +1175,17 @@ export function FinancesPage() {
                 reviewQueue.isPending ? (
                   <ContentSkeleton label="Loading requested review…" rows={3} />
                 ) : reviewQueue.error ? null : (
-                  <EmptyState icon={<CircleCheckIcon />} title="Requested review unavailable">
+                  <MaterialEmpty icon={<CircleCheckIcon />} title="Requested review unavailable">
                     This item may have been resolved or may not belong to this account.
-                  </EmptyState>
+                  </MaterialEmpty>
                 )
               ) : visibleTransactions.length === 0 ? (
-                <EmptyState
+                <MaterialEmpty
                   icon={<CircleCheckIcon />}
                   title={reviewOnly ? "Everything is categorized" : "No transactions yet"}
                 >
                   Add one manually now; connected providers will populate this list after sync.
-                </EmptyState>
+                </MaterialEmpty>
               ) : (
                 <ShadcnItemGroup>
                   {visibleTransactions.map((item) => (
@@ -1228,7 +1234,7 @@ export function FinancesPage() {
               <FinanceBudgetContext wealth={wealth.data} />
             ) : null}
             {finance.budgets.length === 0 ? (
-              <EmptyState
+              <MaterialEmpty
                 icon={<CircleHelpIcon />}
                 title={`No budget for ${formatMonth(budgetMonth)}`}
               >
@@ -1240,7 +1246,7 @@ export function FinancesPage() {
                     Set a budget for {formatMonth(budgetMonth)}
                   </ShadcnButton>
                 </div>
-              </EmptyState>
+              </MaterialEmpty>
             ) : (
               <ShadcnItemGroup className="gap-3">
                 {finance.budgets.map((item) => (
@@ -2067,9 +2073,7 @@ function BudgetMetricCardContent({
   return (
     <span className="block">
       <span className="flex items-center justify-between gap-2">
-        <span className="text-xs font-medium lowercase tracking-wide text-muted-foreground">
-          {label}
-        </span>
+        <span className="text-xs font-medium tracking-wide text-muted-foreground">{label}</span>
         {aside ? <span className="shrink-0">{aside}</span> : null}
       </span>
       <span
@@ -2183,9 +2187,9 @@ export function FinanceBudgetAllocationChart({
   }));
   if (data.length === 0) {
     return (
-      <EmptyState icon={<CircleHelpIcon />} title="No planned categories">
+      <MaterialEmpty icon={<CircleHelpIcon />} title="No planned categories">
         Set a category limit to see its allocation.
-      </EmptyState>
+      </MaterialEmpty>
     );
   }
   return (
@@ -2296,7 +2300,9 @@ export function FinanceBudgetDetailDialog({
     (item) =>
       item.date.startsWith(month) &&
       (item.direction === "expense" ||
-        (item.direction === "income" && item.category !== "INCOME" && item.category !== "OTHER")),
+        (item.direction === "income" &&
+          item.category?.toUpperCase() !== "INCOME" &&
+          item.category !== "OTHER")),
   );
   const spentByCategory = new Map<string, number>();
   for (const item of expenses) {
@@ -2734,9 +2740,9 @@ export function SubscriptionsPanel({
               </ShadcnItem>
             ))
           ) : (
-            <EmptyState icon={<CircleHelpIcon />} title="No subscriptions detected">
+            <MaterialEmpty icon={<CircleHelpIcon />} title="No subscriptions detected">
               We need at least three consistent charges to suggest a subscription.
-            </EmptyState>
+            </MaterialEmpty>
           )}
         </ShadcnItemGroup>
       </ShadcnCardContent>
@@ -2832,6 +2838,7 @@ function FinanceLedgerHealthCard({ health }: { health: FinanceLedgerHealth }) {
 }
 
 function FinanceTransactionsTable({
+  accounts,
   pageIndex,
   pageSize,
   onPageSizeChange,
@@ -2851,6 +2858,7 @@ function FinanceTransactionsTable({
   sort,
   transactions,
 }: {
+  accounts: FinanceAccount[];
   pageIndex: number;
   pageSize: number;
   onPageSizeChange: (size: number) => void;
@@ -3021,9 +3029,9 @@ function FinanceTransactionsTable({
 
   if (transactions.length === 0)
     return (
-      <EmptyState icon={<CircleCheckIcon />} title="No transactions yet">
+      <MaterialEmpty icon={<CircleCheckIcon />} title="No transactions yet">
         Add one manually now; connected providers will populate this ledger after sync.
-      </EmptyState>
+      </MaterialEmpty>
     );
 
   return (
@@ -3151,6 +3159,15 @@ function FinanceTransactionsTable({
                   onBreakdown={onBreakdown}
                   onCategorize={onCategorize}
                   hideActions
+                />
+                <TransactionDateEditor
+                  key={selectedTransaction.id}
+                  transaction={selectedTransaction}
+                  manual={
+                    accounts.find((account) => account.id === selectedTransaction.accountId)
+                      ?.provider === "manual"
+                  }
+                  onSaved={() => setSelectedTransaction(null)}
                 />
                 <div className="flex flex-wrap gap-2">
                   <ShadcnButton
@@ -3321,9 +3338,9 @@ export function FinanceReviewItems({
 }) {
   if (cases.length === 0)
     return (
-      <EmptyState icon={<CircleCheckIcon />} title="Nothing needs your judgment">
+      <MaterialEmpty icon={<CircleCheckIcon />} title="Nothing needs your judgment">
         New uncertain transactions will appear here with the evidence behind each suggestion.
-      </EmptyState>
+      </MaterialEmpty>
     );
   return (
     <ShadcnItemGroup>

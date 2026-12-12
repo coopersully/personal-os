@@ -172,3 +172,24 @@ describe("projectGoalScenarios", () => {
     expect(projectGoalScenarios(input).scenarios[0]?.curve).toHaveLength(1);
   });
 });
+
+describe("projectGoalScenarios target dates", () => {
+  it("says an achieved, past, distant or unscheduled target date plainly", () => {
+    const reach = (patch: Partial<GoalScenarioInput>) =>
+      projectGoalScenarios({ ...fixture(), ...patch }).targetDateRequirement;
+    const done = fixture();
+    expect(
+      reach({ progress: { ...done.progress, amountCents: 1000 }, targetLocalDate: "2027-06-30" })
+        ?.reason,
+    ).toBe("achieved");
+    expect(reach({ targetLocalDate: "2026-12-31" })?.reason).toBe("past_target_date");
+    expect(reach({ targetLocalDate: "2999-12-31" })).toMatchObject({
+      reason: "beyond_horizon",
+      requiredMonthlyContributionCents: null,
+    });
+    expect(reach({ targetLocalDate: "2027-01-31" })).toMatchObject({
+      reason: "projected",
+      requiredMonthlyContributionCents: 1000,
+    });
+  });
+});

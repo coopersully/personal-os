@@ -5,6 +5,7 @@ import {
   type RitualState,
   ritualDefinitionForDate,
   ritualIsAnswered,
+  ritualPhase,
 } from "@personal-os/domain";
 import { useEffect, useRef, useState } from "react";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
@@ -17,7 +18,7 @@ export async function makeRitualPreview(definition: RitualDefinition): Promise<R
   const now = new Date().toISOString();
   const date = localDateToIso(localDateAt(new Date(), definition.timeZone));
   const history = await api.listRitualHistory(undefined, {
-    kind: definition.kind,
+    ritualId: definition.id,
     dateFrom: date,
     dateTo: date,
   });
@@ -27,7 +28,6 @@ export async function makeRitualPreview(definition: RitualDefinition): Promise<R
   return {
     definitions: [definition],
     serverNow: now,
-    snoozeCount: 0,
     syncStatus: "saved",
     preview: true,
     current: {
@@ -41,7 +41,6 @@ export async function makeRitualPreview(definition: RitualDefinition): Promise<R
       definition: ritualDefinitionForDate(definition, date),
       revision: 1,
       status: "pending",
-      snoozedUntil: null,
       settledAt: null,
       responses: today?.responses ?? [],
       actions: [],
@@ -148,7 +147,7 @@ export function RitualPreview({ state, onClose }: { state: RitualState; onClose:
         onOpenAutoFocus={(event) => event.preventDefault()}
         showCloseButton={false}
         className="ritual-fullscreen ritual-surface ritual-browser-preview translate-x-0 translate-y-0"
-        data-ritual-kind={state.current?.definition.kind}
+        data-ritual-kind={state.current ? ritualPhase(state.current.definition) : undefined}
       >
         <DialogTitle className="sr-only">Ritual preview</DialogTitle>
         <DialogDescription className="sr-only">

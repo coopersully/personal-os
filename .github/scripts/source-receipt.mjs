@@ -14,12 +14,11 @@ export function selectedJobNames(scope) {
   if (!ids) throw new Error("Invalid canonical source scope");
   const names = {
     changes: ["Classify changes"],
-    infrastructure: ["Terraform"],
     repository: ["Repository contracts"],
     "lint-and-format": ["Lint and format"],
     quality: ["Node quality"],
     browser: ["desktop-chromium", "mobile-chromium"].flatMap((project) =>
-      [1, 2, 3, 4].map((shard) => `Browser acceptance (${project}, ${shard}/4)`),
+      [1, 2, 3, 4, 5, 6].map((shard) => `Browser acceptance (${project}, ${shard}/6)`),
     ),
     desktop: ["Desktop (macos-15)", "Desktop (windows-latest)"],
   };

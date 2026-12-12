@@ -1,11 +1,11 @@
 import { rm } from "node:fs/promises";
-import { resolve } from "node:path";
 import { createDatabaseClient, migrateDatabase } from "@personal-os/database";
+import { historicalMigrations } from "@personal-os/database/historical-migrations.fixture";
 import { PostgreSqlContainer } from "@testcontainers/postgresql";
 import { loadFinanceAuthorization, requireFinanceMutation } from "./finance/context.js";
 import { migrationsWithout } from "./test-migrations.js";
 
-const migrationsFolder = resolve(process.cwd(), "packages/database/migrations");
+const migrationsFolder = historicalMigrations();
 
 describe.sequential("global execution policy migration", () => {
   it("preserves only aligned grants and never confers budget activation authority", async () => {

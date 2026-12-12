@@ -5,7 +5,7 @@ import {
   workspaceMaintenanceRuns,
 } from "@personal-os/database";
 import type { AgentAccessWorkItem } from "@personal-os/domain";
-import { and, eq, lte } from "drizzle-orm";
+import { and, eq, lte, sql } from "drizzle-orm";
 import { readProjectionRows } from "./finance/search-projection-bounds.js";
 import type { ProjectionInput, SourceReaders } from "./review-projections/contract.js";
 import {
@@ -29,6 +29,7 @@ export function createMailReviewReaders(
             and(
               eq(mailRules.userId, userId),
               eq(mailRules.enabled, false),
+              sql`${mailRules.declinedVersion} IS DISTINCT FROM ${mailRules.version}`,
               lte(mailRules.updatedAt, snapshotAt),
             ),
           ),

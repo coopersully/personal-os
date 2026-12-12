@@ -2,6 +2,7 @@ import {
   agentAccountLinkSchema,
   agentAccountRegistrationSchema,
   agentAccountUpdateSchema,
+  agentPortraitPose,
   generatedAgentName,
 } from "./agent-account.js";
 
@@ -38,4 +39,25 @@ it("bounds editable metadata and explicit identity linking", () => {
     expect(agentAccountUpdateSchema.safeParse(input).success).toBe(false);
   expect(agentAccountLinkSchema.parse({ agentAccountId: null })).toEqual({ agentAccountId: null });
   expect(agentAccountLinkSchema.safeParse({ agentAccountId: "not-an-id" }).success).toBe(false);
+});
+
+it("keeps the published seed-to-portrait mapping stable across renderers", () => {
+  const poses = Array.from({ length: 10 }, (_, i) =>
+    agentPortraitPose({
+      avatarSeed: "00000000-0000-4000-8000-" + i.toString(16).padStart(12, "0"),
+      avatarVersion: 1,
+    }),
+  );
+  expect(poses).toEqual([
+    "fold",
+    "lean",
+    "celebrate",
+    "acknowledge",
+    "listen",
+    "ready",
+    "consider",
+    "greet",
+    "lean",
+    "present",
+  ]);
 });

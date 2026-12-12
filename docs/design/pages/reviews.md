@@ -111,3 +111,5 @@ even when the bounded preview has no candidates. Mail maintenance blockers retai
 explanation, and preview evidence when no question is available to answer.
 
 Reviews navigation always uses a compact hand action with a content-sized count pill, at desktop and mobile widths and in both sidebar states. The accessible label and tooltip retain the exact count.
+
+Decision queues show one card face at a time. Next advances the queue. In manager chat, a workspace-colored outline encloses the decision and composer when replies reference that decision. A disclosure above the card shows the pending count. Collapsing it detaches the draft and leaves one borderless row above the composer. Expanding it links the draft to the visible decision. Sent replies retain their decision reference after the queue advances.

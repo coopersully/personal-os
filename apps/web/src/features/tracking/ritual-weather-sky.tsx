@@ -1,10 +1,10 @@
-import type { WeatherCoordinates, WeatherSnapshot } from "@personal-os/domain";
-import { useEffect, useMemo, useRef, useState } from "react";
+import {
+  ritualSkyPresentation,
+  type WeatherCoordinates,
+  type WeatherSnapshot,
+} from "@personal-os/domain";
+import { useEffect, useMemo, useState } from "react";
 import { api } from "../../api.js";
-import { paintRitualAtmosphere } from "./ritual-atmosphere.js";
-import { RitualClouds } from "./ritual-clouds.js";
-import { useSecondaryRitualSky } from "./ritual-secondary-sky.js";
-import { type RitualSkyAppearance, resolveRitualSky } from "./ritual-sky.js";
 
 /** Reuse a granted device location; a decorative sky must never open a permission prompt. */
 async function grantedWeatherCoordinates(): Promise<WeatherCoordinates | undefined> {
@@ -34,7 +34,7 @@ async function grantedWeatherCoordinates(): Promise<WeatherCoordinates | undefin
 }
 
 /** Account weather reuses existing location consent or the saved location; it never requests permission. */
-function useRitualWeather(enabled: boolean) {
+export function useRitualWeather(enabled: boolean) {
   const [weather, setWeather] = useState<WeatherSnapshot>();
   useEffect(() => {
     if (!enabled) return;
@@ -69,81 +69,20 @@ function useRitualWeather(enabled: boolean) {
   }, [enabled]);
   return weather;
 }
-function AtmosphereCanvas({ sky }: { sky: RitualSkyAppearance }) {
-  const canvas = useRef<HTMLCanvasElement>(null);
-  const latest = useRef(sky);
-  const repaint = useRef<() => void>(() => {});
-  useEffect(() => {
-    latest.current = sky;
-    repaint.current();
-  }, [sky]);
-  useEffect(() => {
-    const element = canvas.current;
-    if (!element || typeof CanvasRenderingContext2D === "undefined") return;
-    const context = element.getContext("2d");
-    if (!context) return;
-    const motion = window.matchMedia("(prefers-reduced-motion: reduce)");
-    let width = 0,
-      height = 0,
-      elapsed = 0,
-      frame = 0,
-      last = 0;
-    let image: ImageData | undefined;
-    const paint = () => {
-      if (!image) return;
-      paintRitualAtmosphere(width, height, latest.current, elapsed, image.data);
-      context.putImageData(image, 0, 0);
-    };
-    const resize = () => {
-      const bounds = element.getBoundingClientRect();
-      width = Math.max(4, Math.min(560, Math.ceil(bounds.width / 3)));
-      height = Math.max(4, Math.min(360, Math.ceil(bounds.height / 3)));
-      element.width = width;
-      element.height = height;
-      image = context.createImageData(width, height);
-      paint();
-    };
-    const animated = () => ["rain", "snow", "storm", "fog"].includes(latest.current.condition);
-    const tick = (instant: number) => {
-      if (!document.hidden && instant - last >= 100) {
-        elapsed += last ? Math.min(instant - last, 150) : 0;
-        last = instant;
-        paint();
-      }
-      if (!motion.matches && animated()) frame = requestAnimationFrame(tick);
-    };
-    const update = () => {
-      cancelAnimationFrame(frame);
-      paint();
-      if (!motion.matches && animated()) frame = requestAnimationFrame(tick);
-    };
-    repaint.current = update;
-    const observer = new ResizeObserver(resize);
-    observer.observe(element);
-    resize();
-    update();
-    motion.addEventListener("change", update);
-    return () => {
-      repaint.current = () => {};
-      cancelAnimationFrame(frame);
-      observer.disconnect();
-      motion.removeEventListener("change", update);
-    };
-  }, []);
-  return <canvas ref={canvas} className="ritual-atmosphere" aria-hidden="true" tabIndex={-1} />;
-}
 export function RitualWeatherSky({
   kind,
   timeZone = "UTC",
   thumbnail = false,
-  occurrenceId,
+  observed,
 }: {
-  kind: "morning" | "night";
+  kind: "morning" | "evening";
   timeZone?: string;
   thumbnail?: boolean;
-  occurrenceId?: string;
+  /** A caller that already reads ritual weather shares it, so the scene makes no second request. */
+  observed?: { weather: WeatherSnapshot | undefined };
 }) {
-  const weather = useRitualWeather(!thumbnail);
+  const own = useRitualWeather(!thumbnail && !observed);
+  const weather = observed ? observed.weather : own;
   const [now, setNow] = useState(Date.now);
   useEffect(() => {
     if (thumbnail) return;
@@ -153,14 +92,12 @@ export function RitualWeatherSky({
   // Thumbnails show representative morning/evening lighting and never initiate network work.
   const instant = thumbnail ? Date.UTC(2026, 0, 1, kind === "morning" ? 7 : 20) : now;
   const sky = useMemo(
-    () => resolveRitualSky({ now: instant, timeZone: thumbnail ? "UTC" : timeZone, weather }),
+    () => ritualSkyPresentation(instant, thumbnail ? "UTC" : timeZone, weather),
     [instant, thumbnail, timeZone, weather],
   );
-  const scene = useRef<HTMLDivElement>(null);
-  useSecondaryRitualSky(scene, sky, occurrenceId);
+  // The iPhone sky everywhere: two colours and a light haze, nothing drawn on top.
   return (
     <div
-      ref={scene}
       className="ritual-scene"
       aria-hidden="true"
       data-sky-phase={sky.phase}
@@ -169,9 +106,15 @@ export function RitualWeatherSky({
       data-sky-dark={sky.dark}
       data-sky-top-dark={sky.topDark}
       data-sky-bottom-dark={sky.bottomDark}
+      style={{ background: `linear-gradient(180deg, ${sky.topColor}, ${sky.bottomColor})` }}
     >
-      <AtmosphereCanvas sky={sky} />
-      <RitualClouds kind={kind} appearance={sky} />
+      <div
+        className="ritual-scene__haze"
+        style={{
+          background: `linear-gradient(180deg, transparent 35%, ${sky.hazeColor})`,
+          opacity: sky.hazeOpacity,
+        }}
+      />
     </div>
   );
 }

@@ -1406,7 +1406,7 @@ describe.sequential("real contextual question producer", () => {
         amount: 120,
         date: "2026-09-15",
         direction: "expense",
-        merchant: `Unclassified fixture ${randomUUID()}`,
+        merchant: "Unclassified fixture",
       }),
       f.context,
     );
@@ -1470,7 +1470,7 @@ describe.sequential("real contextual question producer", () => {
         amount: 120,
         date: "2026-09-15",
         direction: "expense",
-        merchant: `Unclassified fixture ${randomUUID()}`,
+        merchant: "Unclassified fixture",
       }),
       f.context,
     );
@@ -1610,7 +1610,7 @@ describe.sequential("real contextual question producer", () => {
         amount: 120,
         date: "2026-09-15",
         direction: "expense",
-        merchant: `Unclassified fixture ${randomUUID()}`,
+        merchant: "Unclassified fixture",
       }),
       f.context,
     );
@@ -1670,7 +1670,7 @@ describe.sequential("real contextual question producer", () => {
         amount: 120,
         date: "2026-09-15",
         direction: "expense",
-        merchant: `Unclassified fixture ${randomUUID()}`,
+        merchant: "Unclassified fixture",
       }),
       f.context,
     );
@@ -1739,7 +1739,7 @@ describe.sequential("real contextual question producer", () => {
         amount: 120,
         date: "2026-09-15",
         direction: "expense",
-        merchant: `Unclassified fixture ${randomUUID()}`,
+        merchant: "Unclassified fixture",
       }),
       f.context,
     );
@@ -1822,7 +1822,7 @@ describe.sequential("real contextual question producer", () => {
         amount: 120,
         date: "2026-09-15",
         direction: "expense",
-        merchant: `Unclassified fixture ${randomUUID()}`,
+        merchant: "Unclassified fixture",
       }),
       f.context,
     );
@@ -1939,7 +1939,7 @@ describe.sequential("real contextual question producer", () => {
         amount: 120,
         date: "2026-09-15",
         direction: "expense",
-        merchant: `Unclassified busy fixture ${randomUUID()}`,
+        merchant: "Unclassified busy fixture",
       }),
       f.context,
     );

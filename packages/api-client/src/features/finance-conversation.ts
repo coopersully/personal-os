@@ -1,5 +1,6 @@
 import type {
   FinanceConversationAcknowledgmentInput,
+  FinanceConversationAgentCardInput,
   FinanceConversationBatchPage,
   FinanceConversationChallenge,
   FinanceConversationHistoryPage,
@@ -10,14 +11,58 @@ import type {
   FinanceConversationReadiness,
   FinanceConversationReplyInput,
   FinanceConversationSendInput,
+  FinanceConversationTurnPage,
 } from "@personal-os/domain";
 import type { FinanceRequest } from "./finances.js";
 
-/** Uses the shared authenticated transport; agents have no live history/queue operation. */
+/** Shared authenticated transport; agent access uses bounded immutable batches/turns. */
 export function createFinanceConversationApi(request: FinanceRequest) {
   const root = "/v1/finances/conversation";
   const post = (body: unknown): RequestInit => ({ method: "POST", body: JSON.stringify(body) });
   return {
+    getFinanceAgentChat(
+      query: {
+        after?: string | undefined;
+        before?: string | undefined;
+        latest?: "true" | undefined;
+        limit?: number | undefined;
+      } = {},
+    ) {
+      const params = new URLSearchParams();
+      for (const key of ["after", "before", "latest", "limit"] as const)
+        if (query[key] !== undefined) params.set(key, String(query[key]));
+      return request<FinanceConversationHistoryPage>(
+        `${root}/agent/messages${params.size ? `?${params}` : ""}`,
+      );
+    },
+    async publishFinanceAgentCard(input: FinanceConversationAgentCardInput) {
+      return (
+        await request<{ message: FinanceConversationMessage }>(`${root}/agent/cards`, post(input))
+      ).message;
+    },
+    beginFinanceConversationTurn(scheduleId: string) {
+      return request<FinanceConversationTurnPage>(
+        `${root}/hosts/${encodeURIComponent(scheduleId)}/turns`,
+        post({}),
+      );
+    },
+    acknowledgeFinanceConversationTurn(
+      turnId: string,
+      input: FinanceConversationAcknowledgmentInput,
+    ) {
+      return request<{ acknowledgedMessageIds: string[] }>(
+        `${root}/turns/${encodeURIComponent(turnId)}/acknowledgments`,
+        post(input),
+      );
+    },
+    async replyToFinanceConversationTurn(turnId: string, input: FinanceConversationReplyInput) {
+      return (
+        await request<{ message: FinanceConversationMessage }>(
+          `${root}/turns/${encodeURIComponent(turnId)}/replies`,
+          post(input),
+        )
+      ).message;
+    },
     async getFinanceConversationReadiness() {
       return (await request<{ readiness: FinanceConversationReadiness }>(`${root}/readiness`))
         .readiness;
@@ -29,9 +74,13 @@ export function createFinanceConversationApi(request: FinanceRequest) {
         )
       ).readiness;
     },
-    getFinanceConversationHistory(query: { after?: string; limit?: number } = {}) {
+    getFinanceConversationHistory(
+      query: { after?: string; before?: string; latest?: true; limit?: number } = {},
+    ) {
       const params = new URLSearchParams();
       if (query.after !== undefined) params.set("after", query.after);
+      if (query.before !== undefined) params.set("before", query.before);
+      if (query.latest) params.set("latest", "true");
       if (query.limit !== undefined) params.set("limit", String(query.limit));
       return request<FinanceConversationHistoryPage>(
         `${root}/messages${params.size ? `?${params}` : ""}`,

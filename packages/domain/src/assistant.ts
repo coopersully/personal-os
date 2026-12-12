@@ -3,6 +3,7 @@ import { agentAccountSchema } from "./agent-account.js";
 import { accessScopeSchema } from "./auth.js";
 import { idSchema, isoDateTimeSchema, semanticVersionSchema } from "./common.js";
 import { agentMutationPolicies, materialSourceReferenceSchema } from "./feature-contracts.js";
+import { knowledgeCoreSchema, knowledgeMemoryUnavailableSchema } from "./knowledge-core.js";
 
 export const assistantDomains = [
   "mail",
@@ -286,6 +287,11 @@ export const personalOsAgentContextSchema = z.object({
     recovery: z.url(),
     today: z.url(),
   }),
+  /**
+   * Present when the caller holds `knowledge:read`: the session-start memory core, or an
+   * `unavailable` marker when it could not be built.
+   */
+  memory: z.union([knowledgeCoreSchema, knowledgeMemoryUnavailableSchema]).optional(),
   readiness: assistantSetupStatusSchema,
   time: z.object({
     timestamp: isoDateTimeSchema,
@@ -315,7 +321,7 @@ export const assistantSetupStepSchema = z.object({
   id: assistantSetupStepIdSchema,
   instructions: z.array(z.string().min(1)).max(20),
   order: z.int().positive(),
-  owner: z.enum(["agent", "ilo", "person"]),
+  owner: z.enum(["agent", "nohmi", "person"]),
   requiredTools: z.array(z.string().min(1)).max(20),
   state: z.enum(["blocked", "current", "complete"]),
   title: z.string().min(1),
@@ -365,6 +371,7 @@ export type AgentDomainSupport = z.infer<typeof agentDomainSupportSchema>;
 export const agentConnectionGuideSchema = z.object({
   domains: z.array(agentDomainSupportSchema),
   mcpUrl: z.url(),
+  textingMcpUrl: z.url().optional(),
   skill: z.object({
     displayName: z.string().min(1),
     installPrompt: z.string().min(1),

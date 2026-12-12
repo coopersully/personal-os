@@ -2,7 +2,7 @@ import { hostHeaderValidation } from "@modelcontextprotocol/express";
 import { toNodeHandler } from "@modelcontextprotocol/node";
 import { type AuthInfo, createMcpHandler } from "@modelcontextprotocol/server";
 import { ApiClientError, createApiClient } from "@personal-os/api-client";
-import type { PersonalOsAgentContext } from "@personal-os/domain";
+import { type PersonalOsAgentContext, textingAgentScopes } from "@personal-os/domain";
 import express, { type Request, type Response } from "express";
 import { createPersonalOsAppLinks, resolveAppBaseUrl } from "./app-links.js";
 import {
@@ -37,6 +37,7 @@ const rateLimiter = createFixedWindowRateLimiter({
 
 type PersonalOsAuthExtra = {
   context: PersonalOsAgentContext;
+  resource: URL;
   readOnly: boolean;
   timeZone: string;
 };
@@ -47,7 +48,7 @@ const handler = createMcpHandler(
     const extra = authInfo.extra as PersonalOsAuthExtra | undefined;
     if (!extra?.context) throw new Error("Validated Personal OS context is required.");
     return createPersonalOsMcpServer({
-      api: apiClient(authInfo.token),
+      api: apiClient(authInfo.token, extra.resource),
       appBaseUrl,
       includeCompatibilityTools: process.env.MCP_INCLUDE_COMPATIBILITY_TOOLS === "true",
       readOnly: extra.readOnly,
@@ -80,6 +81,8 @@ const protectedResourceMetadata = {
   resource_documentation: appLinks.agentAccess,
   resource_name: "nohmi",
   scopes_supported: [
+    "knowledge:read",
+    "knowledge:write",
     "tasks:read",
     "tasks:write",
     "tasks:execute",
@@ -112,18 +115,38 @@ app.get("/.well-known/oauth-protected-resource/mcp", (_request, response) =>
   response.json(protectedResourceMetadata),
 );
 
-for (const path of ["/mcp", "/mcp/readonly"]) {
+const textingResource = new URL(`${resourceUrl.href}/texting`);
+app.get("/.well-known/oauth-protected-resource/mcp/texting", (_request, response) =>
+  response.json({
+    ...protectedResourceMetadata,
+    resource: textingResource.href,
+    resource_name: "nohmi Texting",
+    scopes_supported: textingAgentScopes,
+  }),
+);
+
+for (const path of ["/mcp", "/mcp/readonly", "/mcp/texting"]) {
   app.get(path, methodNotAllowed);
   app.delete(path, methodNotAllowed);
 }
 app.post("/mcp", (request, response) => serveMcp(request, response, false));
+app.post("/mcp/texting", (request, response) =>
+  serveMcp(request, response, false, textingResource),
+);
 app.post("/mcp/readonly", (request, response) => serveMcp(request, response, true));
 
 const listener = app.listen(port, host, () => {
   process.stderr.write(`Personal OS MCP listening at http://${host}:${port}/mcp\n`);
 });
 
-async function serveMcp(request: Request, response: Response, readOnly: boolean): Promise<void> {
+async function serveMcp(
+  request: Request,
+  response: Response,
+  readOnly: boolean,
+  resource = resourceUrl,
+): Promise<void> {
+  const metadata =
+    resource === textingResource ? `${resourceMetadataUrl}/texting` : resourceMetadataUrl;
   if (!isAllowedOrigin(request.header("origin"), security.allowedOrigins)) {
     response.status(403).json({
       error: { code: -32_001, message: "This browser origin is not allowed." },
@@ -135,7 +158,7 @@ async function serveMcp(request: Request, response: Response, readOnly: boolean)
 
   const token = bearerToken(request);
   if (!token) {
-    response.setHeader("www-authenticate", `Bearer resource_metadata="${resourceMetadataUrl}"`);
+    response.setHeader("www-authenticate", `Bearer resource_metadata="${metadata}"`);
     response.status(401).json({
       error: "A nohmi bearer token is required.",
       id: null,
@@ -158,12 +181,12 @@ async function serveMcp(request: Request, response: Response, readOnly: boolean)
   }
 
   try {
-    const context = await apiClient(token).getPersonalOsContext();
+    const context = await apiClient(token, resource).getPersonalOsContext();
     const timeZone = request.header("x-personal-os-timezone") ?? context.time.timezone ?? "UTC";
     const auth: AuthInfo = {
       clientId: "personal-os-mcp-client",
-      extra: { context, readOnly, timeZone } satisfies PersonalOsAuthExtra,
-      resource: resourceUrl,
+      extra: { context, readOnly, resource, timeZone } satisfies PersonalOsAuthExtra,
+      resource,
       scopes: context.access.grantedScopes,
       token,
     };
@@ -171,7 +194,7 @@ async function serveMcp(request: Request, response: Response, readOnly: boolean)
     await nodeHandler(request, response, request.body);
   } catch (error) {
     if (error instanceof ApiClientError) {
-      response.setHeader("www-authenticate", `Bearer resource_metadata="${resourceMetadataUrl}"`);
+      response.setHeader("www-authenticate", `Bearer resource_metadata="${metadata}"`);
       response.status(error.status === 403 ? 403 : 401).json({
         error: "The nohmi bearer token could not be authorized.",
         id: null,
@@ -192,12 +215,12 @@ async function serveMcp(request: Request, response: Response, readOnly: boolean)
   }
 }
 
-function apiClient(token: string) {
+function apiClient(token: string, resource: URL) {
   return createApiClient({
     baseUrl: apiUrl,
     headers: {
       "x-personal-os-mcp-key": process.env.MCP_INTERNAL_SECRET ?? "",
-      "x-personal-os-mcp-resource": resourceUrl.href,
+      "x-personal-os-mcp-resource": resource.href,
     },
     token,
   });

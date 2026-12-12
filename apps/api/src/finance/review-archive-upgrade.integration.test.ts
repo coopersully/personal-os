@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { join } from "node:path";
 import {
   createDatabaseClient,
   financeReviewArchives,
@@ -9,12 +9,13 @@ import {
   migrateDatabase,
   users,
 } from "@personal-os/database";
+import { historicalMigrations } from "@personal-os/database/historical-migrations.fixture";
 import { PostgreSqlContainer } from "@testcontainers/postgresql";
 import { eq } from "drizzle-orm";
 import { createInboxService } from "./inbox-service.js";
 
 it("upgrades a database that already applied the first published 0105 archive", async () => {
-  const migrations = resolve(process.cwd(), "packages/database/migrations");
+  const migrations = historicalMigrations();
   const journal = JSON.parse(await readFile(join(migrations, "meta/_journal.json"), "utf8")) as {
     entries: Array<{ tag: string }>;
   };

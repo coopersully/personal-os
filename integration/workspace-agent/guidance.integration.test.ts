@@ -62,7 +62,7 @@ describe("Finance guidance approval provenance", () => {
       approvedProfileApproval: approval,
     });
     const setup = await client.callTool({
-      name: "get_ilo_setup",
+      name: "get_nohmi_setup",
       arguments: { domain: "finances" },
     });
     expect(setup.structuredContent).toMatchObject({ result: { profile: { approval } } });

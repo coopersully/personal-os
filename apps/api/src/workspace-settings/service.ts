@@ -3,6 +3,8 @@ import {
   calendarWorkspaceSettings,
   type Database,
   financeAccounts,
+  financeCategories,
+  financeGoals,
   financesWorkspaceSettings,
   mailWorkspaceSettings,
   taskLists,
@@ -10,6 +12,7 @@ import {
   tasksWorkspaceSettings,
 } from "@personal-os/database";
 import {
+  isFinanceGlanceFlexibleCategory,
   resolveWorkspaceSettings,
   type Workspace,
   type WorkspaceSettings,
@@ -127,12 +130,58 @@ export function createWorkspaceSettingsService(db: Database, now: () => Date = (
                 "Choose your own eligible accounts for this view.",
               );
           }
+          const glanceIds = changes.financeGlanceCategoryIds;
+          if (glanceIds?.length) {
+            const owned = await tx
+              .select({
+                id: financeCategories.id,
+                group: financeCategories.group,
+                slug: financeCategories.slug,
+              })
+              .from(financeCategories)
+              .where(
+                and(eq(financeCategories.userId, userId), inArray(financeCategories.id, glanceIds)),
+              );
+            if (
+              owned.length !== glanceIds.length ||
+              !owned.every((category) => isFinanceGlanceFlexibleCategory(category))
+            )
+              throw new AppError(
+                "invalid_request",
+                "Choose up to four of your own spending categories, not bills or fixed costs.",
+              );
+          }
+          if (changes.financeRolloverLeftoverGoalId) {
+            const [goal] = await tx
+              .select({ id: financeGoals.id })
+              .from(financeGoals)
+              .where(
+                and(
+                  eq(financeGoals.userId, userId),
+                  eq(financeGoals.id, changes.financeRolloverLeftoverGoalId),
+                  eq(financeGoals.status, "active"),
+                ),
+              );
+            if (!goal)
+              throw new AppError(
+                "invalid_request",
+                "Choose one of your active goals for leftover.",
+              );
+          }
         }
         const common = { userId, revision: revision + 1, updatedAt: new Date() };
         // Narrowing on the discriminator keeps each persisted shape domain-owned.
         switch (resolved.workspace) {
           case "calendar": {
-            const values = { ...common, ...resolved.preferences };
+            const values = {
+              ...common,
+              ...resolved.preferences,
+              // Stays unset until the person chooses, so the product default keeps applying.
+              showTasksAndReminders:
+                workspaceSettingsUpdateSchemas.calendar.parse(value).preferences
+                  .showTasksAndReminders ??
+                (row && "showTasksAndReminders" in row ? row.showTasksAndReminders : null),
+            };
             await tx
               .insert(calendarWorkspaceSettings)
               .values(values)

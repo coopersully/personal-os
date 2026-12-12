@@ -1,0 +1,1 @@
+ALTER TABLE "calendar_workspace_settings" ADD COLUMN "show_tasks_and_reminders" boolean;

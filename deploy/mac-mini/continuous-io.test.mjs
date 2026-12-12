@@ -4,7 +4,7 @@ import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { controllerIO, runOwned } from "./continuous-io.mjs";
+import { controllerIO, parseAvailableBytes, retentionPlan, runOwned } from "./continuous-io.mjs";
 import { withLock } from "./safety.mjs";
 
 test("public polling fixes the repository, CI workflow and no-credential request boundary", async () => {
@@ -118,4 +118,153 @@ await withLock(${JSON.stringify(root)}, async()=>{console.log('locked');await ne
     withLock(root, async () => {}),
     /locked/,
   );
+});
+
+const sha = (c) => c.repeat(40);
+const id = (c) => `sha256:${c.repeat(64)}`;
+
+test("retention keeps kept revisions, configured and in-use images, and ignores foreign tags", () => {
+  const images = [
+    { repository: "personal-os-local/api", tag: sha("a"), id: id("1") }, // kept: deployed
+    { repository: "personal-os-local/web", tag: sha("b"), id: id("2") }, // kept: previous
+    { repository: "personal-os-local/mcp", tag: sha("c"), id: id("3") }, // used by a container
+    { repository: "personal-os-local/api", tag: sha("d"), id: id("4") }, // configured image
+    { repository: "personal-os-local/api", tag: sha("e"), id: id("5") }, // removable
+    { repository: "personal-os-local/web", tag: sha("f"), id: id("6") }, // removable
+    { repository: "personal-os-local/api", tag: "latest", id: id("7") }, // not a release tag
+    { repository: "personal-os-local/other", tag: sha("e"), id: id("8") }, // not a release repository
+    { repository: "postgres", tag: sha("e"), id: id("9") }, // never touched
+  ];
+  assert.deepEqual(
+    retentionPlan({ images, protectedIds: [id("3"), id("4")], keep: [sha("a"), sha("b")] }),
+    [`personal-os-local/api:${sha("e")}`, `personal-os-local/web:${sha("f")}`],
+  );
+  assert.throws(() => retentionPlan({ images, protectedIds: [], keep: [undefined] }));
+  assert.throws(() => retentionPlan({ images, protectedIds: ["latest"], keep: [sha("a")] }));
+});
+
+function fakeRuntime(responses) {
+  const calls = [];
+  return {
+    calls,
+    runtime: {
+      // Ancillary images are digest-pinned exactly as the README prescribes.
+      config: {
+        images: {
+          api: id("1"),
+          mcp: id("2"),
+          web: id("5"),
+          postgres: `postgres@${id("0")}`,
+          gateway: `nginxinc/nginx-unprivileged@${id("6")}`,
+          tunnel: `cloudflare/cloudflared@${id("7")}`,
+        },
+      },
+      docker: async (args, options) => {
+        calls.push({ args, options });
+        const key = args.slice(0, 2).join(" ");
+        if (key in responses) return responses[key](args);
+        return "";
+      },
+    },
+  };
+}
+
+test("reclaim safely removes only unused Personal OS release tags", async () => {
+  const container = "f".repeat(64);
+  const { calls, runtime } = fakeRuntime({
+    "image ls": () =>
+      [
+        `personal-os-local/api\t${sha("a")}\t${id("1")}`,
+        `personal-os-local/web\t${sha("c")}\t${id("3")}`,
+        `personal-os-local/mcp\t${sha("d")}\t${id("4")}`,
+        `unrelated-local/mcp\t${sha("e")}\t${id("8")}`,
+        `personal-os-local/api\t${sha("f")}\t${id("9")}`,
+        `personal-os-local/other\t${sha("d")}\t${id("4")}`,
+      ].join("\n"),
+    "container ls": () => container,
+    "container inspect": () => id("3"),
+  });
+  await controllerIO("/private/nohmi-source.git").reclaim(runtime, {
+    revisions: [sha("a")],
+    images: [id("9")],
+  });
+  const removed = calls.filter((c) => c.args[0] === "image" && c.args[1] === "rm");
+  assert.deepEqual(
+    removed.map((c) => c.args),
+    [["image", "rm", `personal-os-local/mcp:${sha("d")}`]],
+  );
+  const imageListing = calls.find(({ args }) => args[0] === "image" && args[1] === "ls");
+  assert.ok(imageListing.args.includes("reference=personal-os-local/*"));
+  assert.equal(imageListing.args.filter((arg) => arg.startsWith("reference=")).length, 1);
+  assert.ok(calls.some((c) => c.args.includes(container)));
+  const prune = calls.at(-1).args;
+  assert.deepEqual(prune, ["builder", "prune", "--force", "--keep-storage", "3GB"]);
+  for (const { args } of calls) {
+    assert.ok(!args.includes("volume") && !args.includes("system"));
+    if (args[1] === "rm") assert.ok(!args.includes("--force") && !args.includes("-f"));
+  }
+});
+
+test("reclaim still prunes build cache but reports a failed image removal", async () => {
+  const { calls, runtime } = fakeRuntime({
+    "image ls": () => `personal-os-local/api\t${sha("d")}\t${id("4")}`,
+    "image rm": () => {
+      throw new Error("conflict");
+    },
+  });
+  await assert.rejects(
+    controllerIO("/private/nohmi-source.git").reclaim(runtime, {
+      revisions: [sha("a")],
+      images: [],
+    }),
+    /could not be removed/,
+  );
+  assert.equal(calls.at(-1).args[0], "builder");
+});
+
+test("Docker headroom is measured offline through the pinned local image", async () => {
+  const { calls, runtime } = fakeRuntime({
+    "run --rm": () =>
+      "Filesystem 1024-blocks Used Available Capacity Mounted on\n/dev/vdb1 25000000 20000000 4194304 83% /probe",
+  });
+  assert.equal(await controllerIO("/private/nohmi-source.git").dockerFree(runtime), 4 * 1024 ** 3);
+  const args = calls[0].args;
+  assert.ok(args.includes("none") && args.includes("--read-only"));
+  assert.equal(args[args.indexOf("--pull") + 1], "never");
+  assert.ok(args.includes("/var/lib/docker:/probe:ro"));
+  assert.ok(args.includes(`postgres@${id("0")}`));
+  for (const output of ["", "garbage", "Filesystem\n/dev/vdb1 1 2 lots 9% /probe"])
+    assert.throws(() => parseAvailableBytes(output));
+});
+
+test("reclaim protects rollback images under any tag and removes the rest in batches", async () => {
+  const lines = [`personal-os-local/api\t${sha("9")}\t${id("8")}`];
+  for (let n = 0; n < 60; n++)
+    lines.push(`personal-os-local/web\t${n.toString(16).padStart(40, "0")}\t${id("4")}`);
+  const { calls, runtime } = fakeRuntime({ "image ls": () => lines.join("\n") });
+  await controllerIO("/private/nohmi-source.git").reclaim(runtime, {
+    revisions: [sha("a")],
+    images: [id("8"), "not-an-id"],
+  });
+  const removed = calls.filter((c) => c.args[0] === "image" && c.args[1] === "rm");
+  assert.deepEqual(
+    removed.map((c) => c.args.length - 2),
+    [50, 10],
+  );
+  assert.ok(!removed.some((c) => c.args.includes(`personal-os-local/api:${sha("9")}`)));
+});
+
+test("an unrecognized container image identity fails closed before any removal", async () => {
+  const { calls, runtime } = fakeRuntime({
+    "image ls": () => `personal-os-local/api\t${sha("d")}\t${id("4")}`,
+    "container ls": () => "f".repeat(64),
+    "container inspect": () => "personal-os-local/api:latest",
+  });
+  await assert.rejects(
+    controllerIO("/private/nohmi-source.git").reclaim(runtime, {
+      revisions: [sha("a")],
+      images: [],
+    }),
+  );
+  assert.ok(!calls.some((c) => c.args[1] === "rm" || c.args[0] === "builder"));
 });

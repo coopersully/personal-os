@@ -9,7 +9,7 @@ import {
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter, useLocation } from "react-router-dom";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, it, onTestFinished, vi } from "vitest";
 import { api } from "@/api";
 import { FinanceSpendingPage } from "./spending-page";
 import { spendingRecoveryDestination } from "./spending-reference";
@@ -259,11 +259,14 @@ it("keeps loading unknown and retries failed spending reads", async () => {
   await screen.findByRole("button", { name: "Groceries" });
 });
 it("queries comparable elapsed Trends periods with identical accounting filters and opens a bin", async () => {
-  const now = new Date();
-  const year = now.getUTCFullYear();
-  const month = String(now.getUTCMonth() + 1).padStart(2, "0");
+  // It is already December in UTC, but November is still the current planning month.
+  vi.useFakeTimers({ toFake: ["Date"] });
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
+  vi.setSystemTime(new Date("2026-12-01T03:00:00Z"));
   mount(
-    `?view=trends&period=month&from=${year}-${month}-01&pending=0&basis=full_outflow&refunds=0&accounts=&categories=food`,
+    "?view=trends&period=month&from=2026-11-01&pending=0&basis=full_outflow&refunds=0&accounts=&categories=food",
   );
   await screen.findByRole("region", { name: "Spending trends" });
   await waitFor(() => expect(api.getFinanceSpending).toHaveBeenCalledTimes(3));
@@ -280,14 +283,7 @@ it("queries comparable elapsed Trends periods with identical accounting filters 
         query.scope.categoryIds?.[0] === "food",
     ),
   ).toBe(true);
-  expect(queries[0]?.scope.through).toBe(
-    new Intl.DateTimeFormat("en-CA", {
-      timeZone: "America/New_York",
-      year: "numeric",
-      month: "2-digit",
-      day: "2-digit",
-    }).format(now),
-  );
+  expect(queries[0]?.scope.through).toBe("2026-11-30");
   expect(queries[1]?.scope.from).not.toBe(queries[0]?.scope.from);
   fireEvent.click(screen.getByRole("button", { name: /\$9.00; Missing coverage/ }));
   expect(await screen.findByRole("dialog")).toHaveTextContent("Market");

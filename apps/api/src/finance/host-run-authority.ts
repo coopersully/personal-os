@@ -5,6 +5,7 @@ import {
   type workspaceMaintenanceRuns,
 } from "@personal-os/database";
 import { and, eq, gt, isNull, or } from "drizzle-orm";
+import { financeHostSchedule } from "../automation-host-grant.js";
 import { AppError } from "../errors.js";
 import type { Principal } from "../types.js";
 
@@ -13,7 +14,10 @@ type Transaction = Parameters<Parameters<Database["transaction"]>[0]>[0];
 /** A saved host run never acquires authority from a different connection. */
 export async function requireHostRunAuthority(
   tx: Transaction,
-  run: typeof workspaceMaintenanceRuns.$inferSelect,
+  run: Pick<
+    typeof workspaceMaintenanceRuns.$inferSelect,
+    "userId" | "automationScheduleId" | "authorizationConnectionId"
+  >,
   principal: Principal,
   now: Date,
 ) {
@@ -32,6 +36,7 @@ export async function requireHostRunAuthority(
     .where(
       and(
         eq(automationHostSchedules.id, run.automationScheduleId),
+        financeHostSchedule,
         eq(automationHostSchedules.userId, run.userId),
       ),
     )

@@ -64,7 +64,7 @@ describe("shared agent account MCP tools", () => {
           },
           inputSchema: { additionalProperties: false },
           outputSchema: { type: "object" },
-          _meta: { "ilo/domain": "assistant" },
+          _meta: { "nohmi/domain": "assistant" },
         });
       }
     } finally {
@@ -85,7 +85,7 @@ describe("shared agent account MCP tools", () => {
         expect(result.isError).not.toBe(true);
         expect(result.structuredContent).toMatchObject({
           result: identity,
-          _ilo: { domain: "assistant", policy: "read_only", readOnly: true, stage: "inspect" },
+          _nohmi: { domain: "assistant", policy: "read_only", readOnly: true, stage: "inspect" },
         });
         expect(result.content).toEqual([{ type: "text", text: JSON.stringify(identity, null, 2) }]);
       }
@@ -111,7 +111,7 @@ describe("shared agent account MCP tools", () => {
         expect(result.isError).not.toBe(true);
         expect(result.structuredContent).toMatchObject({
           result: account,
-          _ilo: { domain: "assistant", readOnly: false, stage: "commit" },
+          _nohmi: { domain: "assistant", readOnly: false, stage: "commit" },
         });
         expect(api.registerCurrentAgentAccount).toHaveBeenLastCalledWith(input);
       }

@@ -1,0 +1,416 @@
+{
+  "account": {
+    "id": "account-1",
+    "name": "Shared checking",
+    "institution": "Example Bank",
+    "balance": 1000,
+    "currencyCode": "USD",
+    "includeInPlanning": true,
+    "kind": "cash",
+    "kindSource": "provider",
+    "ownershipType": "unknown",
+    "ownershipShare": null,
+    "provider": "plaid",
+    "status": "connected",
+    "providerType": "depository",
+    "providerSubtype": "checking",
+    "lastSyncedAt": "2026-09-03T10:00:00.000Z",
+    "updatedAt": "2026-09-03T11:12:13.000Z",
+    "createdAt": "2026-09-01T00:00:00.000Z",
+    "synchronization": {
+      "state": "current",
+      "message": null,
+      "lastSuccessAt": "2026-09-03T10:00:00.000Z",
+      "nextRetryAt": null
+    }
+  },
+  "transaction": {
+    "amount": 24,
+    "category": "Shopping",
+    "categoryId": "22222222-2222-4222-8222-222222222222",
+    "id": "11111111-1111-4111-8111-111111111111",
+    "merchant": "Northside Books",
+    "updatedAt": "2026-08-21T12:00:00.000Z",
+    "currencyCode": "USD",
+    "date": "2026-08-21",
+    "direction": "expense",
+    "pending": false,
+    "accountId": "account-1"
+  },
+  "categories": [
+    {
+      "id": "22222222-2222-4222-8222-222222222222",
+      "name": "Shopping"
+    },
+    {
+      "id": "33333333-3333-4333-8333-333333333333",
+      "name": "Medical"
+    }
+  ],
+  "goal": {
+    "id": "22222222-2222-4222-8222-222222222222",
+    "name": "Reserve",
+    "version": 3,
+    "currentAmount": 0,
+    "targetAmount": 1000,
+    "status": "active",
+    "priority": "high",
+    "deadline": null,
+    "createdAt": "2026-10-18T12:00:00Z",
+    "updatedAt": "2026-10-18T12:00:00Z"
+  },
+  "activity": {
+    "id": "receipt",
+    "occurredAt": "2026-10-18T10:00:00Z",
+    "kind": "financial_action",
+    "status": "applied",
+    "actor": {
+      "type": "agent",
+      "id": null
+    },
+    "action": "Budget approved",
+    "explanation": "Exact approved budget",
+    "caseId": null,
+    "runId": "run",
+    "actionId": "candidate-action",
+    "sourceOperationId": null,
+    "auditEventIds": ["audit"],
+    "targets": [],
+    "recordRefs": [],
+    "sourceMessages": [],
+    "changes": [
+      {
+        "id": "audit",
+        "recordRef": {
+          "kind": "finance_budget_plan",
+          "id": "budget"
+        },
+        "sourceRecordRef": {
+          "kind": "finance_budget_plan",
+          "id": "budget"
+        },
+        "actor": {
+          "type": "user",
+          "id": null
+        },
+        "action": "Budget activated",
+        "before": {
+          "amount": "100.01",
+          "currencyCode": "USD"
+        },
+        "after": {
+          "amount": "125.02",
+          "currencyCode": "USD"
+        },
+        "auditEventIds": ["audit"]
+      }
+    ],
+    "effect": {
+      "candidateId": "candidate",
+      "candidateRevision": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "authorityBasis": "authenticated_owner",
+      "actionFamilies": ["budget_plan"],
+      "significance": "budget_decision",
+      "humanApproval": {
+        "actorId": "owner",
+        "reviewId": "approval-review"
+      }
+    },
+    "evidence": {
+      "loadedChanges": 1,
+      "totalChanges": 2,
+      "nextCursor": "next"
+    }
+  },
+  "claim": {
+    "id": "11111111-1111-4111-8111-111111111111",
+    "allocationId": "22222222-2222-4222-8222-222222222222",
+    "payer": "Casey",
+    "expectedAmount": 120,
+    "receivedAmount": 40,
+    "status": "partially_received",
+    "dueDate": null,
+    "rationale": "Shared meal",
+    "evidence": {
+      "summary": "Shared dinner receipt",
+      "sourceRefs": [
+        {
+          "accountId": null,
+          "provider": "local",
+          "remoteId": "44444444-4444-4444-8444-444444444444",
+          "revision": "1",
+          "sourceType": "finance_transaction"
+        }
+      ]
+    },
+    "revision": 2,
+    "createdAt": "2026-10-18T12:00:00.000Z",
+    "updatedAt": "2026-10-18T12:00:00.000Z",
+    "cancelledAt": null,
+    "cancelledEvidence": null,
+    "cancelledRationale": null,
+    "matches": [
+      {
+        "id": "33333333-3333-4333-8333-333333333333",
+        "reimbursementId": "11111111-1111-4111-8111-111111111111",
+        "creditTransactionId": "33333333-3333-4333-8333-333333333333",
+        "amount": 40,
+        "createdAt": "2026-10-18T12:00:00.000Z",
+        "rationale": "First repayment",
+        "evidence": {
+          "summary": "Repayment evidence",
+          "sourceRefs": [
+            {
+              "accountId": null,
+              "provider": "local",
+              "remoteId": "44444444-4444-4444-8444-444444444444",
+              "revision": "1",
+              "sourceType": "finance_transaction"
+            }
+          ]
+        }
+      }
+    ]
+  },
+  "obligation": {
+    "id": "00000000-0000-4000-8000-000000000002",
+    "accountId": null,
+    "revision": 2,
+    "displayName": "Music",
+    "merchant": "Music",
+    "expectedAmount": 1,
+    "cadence": "monthly",
+    "status": "active",
+    "source": "user",
+    "confidence": 1,
+    "kind": "subscription",
+    "nextExpectedDate": null,
+    "lastObservedDate": null
+  },
+  "review": {
+    "id": "00000000-0000-4000-8000-000000000001",
+    "userId": "00000000-0000-4000-8000-000000000002",
+    "runId": "00000000-0000-4000-8000-000000000003",
+    "createdAt": "2026-09-02T12:00:00.000Z",
+    "cutoff": "2026-09-01T12:00:00.000Z",
+    "period": {
+      "start": "2026-08-01",
+      "end": "2026-08-31"
+    },
+    "status": "completed_with_questions",
+    "challenge": {
+      "checked": [],
+      "findings": 2,
+      "observations": 1
+    },
+    "closeReadiness": {
+      "missingProvenance": 1,
+      "possibleDuplicates": 4,
+      "ready": false,
+      "reconciledThrough": null,
+      "unansweredExceptions": 3,
+      "uncategorized": 2,
+      "unmatchedTransfers": 5
+    },
+    "goalsAndDebt": {
+      "activeGoals": 1,
+      "debt": null,
+      "netWorth": null
+    },
+    "income": null,
+    "monitoring": {
+      "href": "/finances/review",
+      "responsibility": "Review the remaining transfer evidence before closing August."
+    },
+    "position": {
+      "opening": null,
+      "closing": null,
+      "cashLowPoint": null
+    },
+    "recommendations": [
+      {
+        "recommendation": "Confirm the shared-account transfer",
+        "assumptions": ["Ownership is still being confirmed."],
+        "disposition": "needs_input",
+        "evidence": ["The August statement includes two matching transfers."],
+        "tradeoffs": ["Waiting preserves the original recorded balances."]
+      }
+    ],
+    "reimbursements": {
+      "anomalies": 0,
+      "expected": 0,
+      "needsInput": 0,
+      "open": 0,
+      "overdue": 0,
+      "outstanding": 0,
+      "received": 0,
+      "unresolved": 0,
+      "unmatchedCredits": 0
+    },
+    "sourceIds": [],
+    "spending": {
+      "budgetVariance": null,
+      "gross": 0,
+      "personal": 0,
+      "savings": null
+    },
+    "work": {
+      "approvals": 1,
+      "exceptions": 3,
+      "questions": 2,
+      "rulesAndActions": 1
+    }
+  },
+  "message": {
+    "id": "source",
+    "sequence": "9007199254740993",
+    "authorKind": "user",
+    "text": "My source note",
+    "caseId": null,
+    "recordRefs": [],
+    "runId": null,
+    "sourceMessageIds": [],
+    "createdAt": "2026-10-18T12:00:00Z"
+  },
+  "payday": {
+    "schedule": {
+      "from": "2026-10-01",
+      "to": "2026-10-31",
+      "occurrences": [],
+      "matchEvents": [],
+      "unavailableSources": []
+    },
+    "projection": {
+      "status": "estimated",
+      "currencyCode": "USD",
+      "periodStartLocalDate": "2026-10-01",
+      "asOfLocalDate": "2026-10-01",
+      "asOfInstant": "2026-10-01T12:00:00Z",
+      "endLocalDate": "2026-10-31",
+      "selectedIncomeStreamId": "job-a",
+      "nextPaydayOccurrenceId": "payday",
+      "expectedEndPaydayIncomeMinorUnits": 100000,
+      "openingBalanceMinorUnits": 20000,
+      "endingBalanceMinorUnits": 90000,
+      "lowestEndOfDayBalance": {
+        "amountMinorUnits": 10000,
+        "localDate": "2026-10-03",
+        "basis": "end_of_day"
+      },
+      "days": [
+        {
+          "localDate": "2026-10-01",
+          "estimatedEndOfDayBalanceMinorUnits": 20000,
+          "expectedIncomingMinorUnits": 0,
+          "expectedOutgoingMinorUnits": 0,
+          "unreflectedActualNetMinorUnits": 0,
+          "events": []
+        },
+        {
+          "localDate": "2026-10-02",
+          "estimatedEndOfDayBalanceMinorUnits": 20000,
+          "expectedIncomingMinorUnits": 0,
+          "expectedOutgoingMinorUnits": 0,
+          "unreflectedActualNetMinorUnits": 0,
+          "events": []
+        },
+        {
+          "localDate": "2026-10-03",
+          "estimatedEndOfDayBalanceMinorUnits": 20000,
+          "expectedIncomingMinorUnits": 0,
+          "expectedOutgoingMinorUnits": 0,
+          "unreflectedActualNetMinorUnits": 0,
+          "events": []
+        }
+      ],
+      "protectedFloor": {
+        "status": "unknown"
+      },
+      "assumptions": [],
+      "evidence": {
+        "balances": [
+          {
+            "accountId": "cash",
+            "basis": "available",
+            "sourceRevision": "9",
+            "asOfInstant": "2026-10-01T12:00:00Z",
+            "validUntilInstant": "2026-10-01T13:00:00Z"
+          }
+        ],
+        "occurrences": [],
+        "actualMovements": []
+      }
+    }
+  },
+  "spending": {
+    "schemaVersion": 1,
+    "snapshot": {
+      "schemaVersion": 1,
+      "scope": {
+        "from": "2026-03-01",
+        "through": "2026-03-31",
+        "timezone": "America/New_York",
+        "accountIds": ["a"],
+        "categoryIds": [null],
+        "basis": "personal_cost",
+        "includePending": true,
+        "subtractRefunds": true
+      },
+      "asOf": "2026-03-15T12:00:00Z",
+      "coverage": "complete",
+      "contributions": [],
+      "bins": [
+        {
+          "date": "2026-03-01",
+          "netCents": 101,
+          "positiveAreaCents": 101,
+          "negativeAdjustmentCents": 0,
+          "pendingCents": 0,
+          "coverage": "complete",
+          "provisional": false,
+          "future": false,
+          "drillDown": {
+            "scope": {
+              "from": "2026-03-01",
+              "through": "2026-03-01",
+              "timezone": "America/New_York",
+              "accountIds": ["a"],
+              "categoryIds": [null],
+              "basis": "personal_cost",
+              "includePending": true,
+              "subtractRefunds": true
+            },
+            "contributionIds": ["c"],
+            "transactionIds": ["t"]
+          }
+        }
+      ],
+      "netCents": 101,
+      "positiveAreaCents": 101,
+      "negativeAdjustmentCents": 0,
+      "qualifications": [],
+      "budgetComparison": {
+        "status": "unavailable",
+        "reason": "historical_budget_not_resolved"
+      }
+    },
+    "effectiveGrouping": "categories",
+    "groupingFallback": null,
+    "groups": [],
+    "positiveAreaCents": 101,
+    "negativeAdjustmentCents": 0,
+    "excludedUncategorizedCents": 0,
+    "accounts": [],
+    "categories": [],
+    "transactions": [],
+    "source": {
+      "freshness": "current",
+      "lastSyncedAt": null,
+      "reasons": []
+    },
+    "currency": {
+      "supported": "USD",
+      "unsupported": []
+    }
+  }
+}

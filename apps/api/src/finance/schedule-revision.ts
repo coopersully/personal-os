@@ -33,7 +33,8 @@ export function carrySchedule(
     before.accountId !== after.accountId ||
     before.expectedAmount !== after.expectedAmount ||
     before.cadence !== after.cadence ||
-    before.kind !== after.kind
+    before.kind !== after.kind ||
+    (before.payCalendarDays ?? []).join(",") !== (after.payCalendarDays ?? []).join(",")
   )
     return null;
   if (before.nextExpectedDate !== after.nextExpectedDate) {

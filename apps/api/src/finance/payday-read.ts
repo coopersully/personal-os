@@ -20,6 +20,7 @@ import {
   financeSpendingAccount,
   localDateAt,
   localDateToIso,
+  nextPayCalendarDate,
   projectFinanceLeftToSpend,
   selectedBudgetPayday,
 } from "@personal-os/domain";
@@ -72,7 +73,22 @@ export async function readFinanceLeftToSpendRows(
     .where(eq(financeProviderItems.userId, userId));
   const itemMap = new Map(items.map((row) => [row.id, row]));
   const synced = accounts.filter((account) => account.provider !== "manual");
-  const relevant = manual ? accounts : synced;
+  const relevant = (manual ? accounts : synced).filter(
+    (row) =>
+      // An abandoned Link draft has never represented bank funds. A lost
+      // connection with prior evidence must still block the projection.
+      !(
+        row.provider === "plaid" &&
+        row.status === "needs_reauth" &&
+        !row.providerItemRecordId &&
+        !row.providerAccountId &&
+        !row.providerItemId &&
+        !row.lastSyncedAt &&
+        row.balance === null
+      ) &&
+      row.syncErrorCode !== "finance_account_disconnected" &&
+      row.syncErrorCode !== "finance_account_legacy_disconnected",
+  );
   const duplicates = new Set(
     financeProviderDuplicateGroups(relevant.filter((row) => row.includeInPlanning)).flat(),
   );
@@ -110,6 +126,7 @@ export async function readFinanceLeftToSpendRows(
     id: row.id,
     revision: row.revision,
     displayName: row.displayName,
+    payCalendarDays: row.payCalendarDays,
     cadence: row.cadence,
     expectedAmountCents: row.expectedAmount,
     nextExpectedDate: row.nextExpectedDate,
@@ -229,8 +246,9 @@ export async function qualifyPayday(
       if (!row.nextDate || row.nextDate < today || row.cadence === "irregular")
         return unavailable("unconfirmed_schedule");
       if (isPay) {
-        if (row.nextDate <= horizon)
-          income.push({ date: row.nextDate, amount: row.amountCents, kind: "income" });
+        const dates = payDatesThrough(row.nextDate, row.cadence, row.payCalendarDays, horizon);
+        if (!dates) return unavailable("unconfirmed_schedule");
+        for (const date of dates) income.push({ date, amount: row.amountCents, kind: "income" });
       } else {
         for (const date of financeSetupOccurrencesBetween(
           row.nextDate,
@@ -408,6 +426,8 @@ export async function qualifyPayday(
     amountCents: financeOwnedBalanceCents(row.balance, row.ownershipShareBps) ?? 0,
     asOf: (row.lastSyncedAt ?? row.updatedAt).toISOString(),
   }));
+  if (cash !== spending.reduce((sum, row) => sum + row.amountCents, 0))
+    return unavailable("missing_source");
   const verdict: FinanceSetupVerdict = {
     ...left.verdict,
     untilDate: horizon,
@@ -420,4 +440,25 @@ export async function qualifyPayday(
     reflectedCents,
   };
   return { ...base, horizon, forecast, left: { ...left, verdict } };
+}
+
+/** Called only inside the bounded (one year) projection. Never guess a
+ * second payday from a single date or roll a month-end anchor into the 28th. */
+export function payDatesThrough(
+  first: string,
+  cadence: string,
+  days: readonly number[] | null | undefined,
+  horizon: string,
+) {
+  const dates: string[] = [];
+  const anchors = days ?? (cadence === "monthly" ? [Number(first.slice(8))] : null);
+  let date = first;
+  while (date <= horizon) {
+    dates.push(date);
+    if (date === horizon) break;
+    const next = nextPayCalendarDate(date, cadence, anchors);
+    if (!next || next <= date || dates.length > 54) return null;
+    date = next;
+  }
+  return dates;
 }

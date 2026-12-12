@@ -131,7 +131,7 @@ describe("projectFinanceSetupDraft", () => {
     expect(draft.pay).toHaveLength(1);
     expect(draft.bills).toHaveLength(1);
     expect(draft.source).toBe("none");
-    expect(draft.verdict).toEqual({ state: "unknown", reason: "no_balance" });
+    expect(draft.verdict).toEqual({ state: "unknown", reason: "missing_source" });
   });
 
   it("counts only checking as spending money by default", () => {
@@ -732,4 +732,31 @@ describe("financeSetupDraft currency and bill matching", () => {
     );
     expect(draft.plan.setAsides.map((row) => row.name)).toEqual(["Zoo pass", "Alpha", "Bravo"]);
   });
+});
+
+it("does not count a vault when its checking sibling disappears", () => {
+  const missing = { ...checking, connected: false, syncCurrent: false };
+  const vault = {
+    ...checking,
+    id: id(500),
+    providerSubtype: "cash management",
+    balanceCents: 600000,
+  };
+  const other = { ...checking, id: id(501), connectionId: "bank2", balanceCents: 10000 };
+  const draft = projectFinanceSetupDraft(base({ accounts: [missing, vault, other] }));
+  expect(draft.verdict).toEqual({ state: "unknown", reason: "missing_source" });
+  expect(draft.fundingAccounts?.map((row) => row.id)).toEqual([other.id]);
+  expect(financeSetupReserveCents([missing, vault, other])).toBe(600000);
+});
+it("keeps each annual bill identity beyond 200", () => {
+  const obligations = Array.from({ length: 201 }, (_, i) => ({
+    ...rent,
+    id: id(200 + i),
+    cadence: "yearly" as const,
+  }));
+  const draft = financeSetupDraftSchema.parse(projectFinanceSetupDraft(base({ obligations })));
+  expect(draft.plan.setAsides).toHaveLength(201);
+  expect(draft.plan.setAsides.reduce((sum, row) => sum + row.monthlyCents, 0)).toBe(
+    draft.plan.billsMonthlyCents,
+  );
 });

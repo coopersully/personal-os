@@ -26,6 +26,7 @@ import {
   financeSetupPlanningSchema,
   financeSetupReserveCents,
   matchesFinanceBillDate,
+  nextPayCalendarDate,
   projectFinanceSetupDraft,
 } from "@personal-os/domain";
 import { and, desc, eq, gte, inArray, isNotNull, lte, or, sql } from "drizzle-orm";
@@ -135,6 +136,8 @@ export function createFinanceSetupDraftService({ db, now }: { db: Database; now:
         and(
           eq(financeTransactions.userId, userId),
           eq(financeTransactions.direction, "expense"),
+          eq(financeTransactions.pending, false),
+          lte(financeTransactions.transactionDate, asOf),
           isNotNull(financeTransactions.categoryId),
           gte(financeTransactions.transactionDate, isoDaysBefore(asOf, setAsideHistoryDays)),
           or(...ranges),
@@ -727,10 +730,29 @@ export function createFinanceSetupDraftService({ db, now }: { db: Database; now:
               );
             if (input.payReview && decision.nextDate && decision.nextDate <= asOf)
               throw new AppError("invalid_request", "Choose an upcoming payday.");
+            const correctedDays = decision.semimonthlyDays;
+            const anchor = decision.nextDate ?? before.nextExpectedDate;
+            if (
+              (correctedDays && (!input.payReview || before.cadence !== "semimonthly")) ||
+              (input.payReview &&
+                decision.keep &&
+                before.cadence === "semimonthly" &&
+                (!anchor ||
+                  !nextPayCalendarDate(
+                    anchor,
+                    before.cadence,
+                    correctedDays ?? before.payCalendarDays,
+                  )))
+            )
+              throw new AppError(
+                "invalid_request",
+                "Enter both monthly paydays, including the upcoming date.",
+              );
             const review = input.payReview
               ? {
                   setupPayReviewedAt: stamp,
                   ...links.get(before.id),
+                  ...(correctedDays ? { payCalendarDays: correctedDays } : {}),
                   ...(decision.nextDate &&
                   decision.nextDate !== before.nextExpectedDate &&
                   before.cadence === "monthly"
@@ -745,6 +767,7 @@ export function createFinanceSetupDraftService({ db, now }: { db: Database; now:
                 ...review,
                 status: decision.keep ? "active" : "paused",
                 scheduleCarry: carrySchedule(before, {
+                  payCalendarDays: review.payCalendarDays ?? before.payCalendarDays,
                   status: decision.keep ? "active" : "paused",
                   expectedAmount: decision.amountCents ?? before.expectedAmount,
                   nextExpectedDate: decision.nextDate ?? before.nextExpectedDate,

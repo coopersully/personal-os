@@ -22,6 +22,7 @@ import { toast } from "sonner-native";
 import { Icon } from "../../components/icons";
 import { spacing, useTheme } from "../../theme";
 import { useFinancePush } from "../notifications/finance-push-provider";
+import { Field } from "../tasks/ui";
 import { accountStructure, accountsInOrder } from "./account-kind";
 import { amountCents, useCurrentSession } from "./budget-write";
 import { useFinance, useFinanceRead } from "./data";
@@ -46,7 +47,7 @@ import {
 import { FinanceSetupFinished, type FinishedSummary } from "./setup-finished";
 import { MailAccountsStep } from "./setup-mail-accounts";
 import { leaveFinanceSetup as leave } from "./setup-navigation";
-import { reviewedTakeHome, SetupPayReview, SetupPaySummary } from "./setup-pay";
+import { type PayDecision, reviewedTakeHome, SetupPayReview, SetupPaySummary } from "./setup-pay";
 import {
   Chips,
   Choice,
@@ -85,7 +86,7 @@ type Step =
   | "track"
   | "does"
   | "notify";
-type Decision = { keep: boolean; amountCents?: number; nextDate?: string };
+type Decision = PayDecision;
 type Decisions = Record<string, Decision>;
 
 /** One line for money moves left out of spending, or nothing when none were found. */
@@ -888,6 +889,12 @@ export function FinanceSetupFlow({ payOnly = false }: { payOnly?: boolean } = {}
       resources,
       allocations: budgetAllocations(lines.lines, lines.buffer, lines.bufferReason),
     };
+    if (input.allocations.length > 500) {
+      toast.error(
+        "This plan has more than 500 lines. Review your recurring payments and goals before approving.",
+      );
+      return false;
+    }
     const slot = `${owner}:plan:${JSON.stringify(input)}`;
     const id = toast.loading("Approving your budget…");
     try {
@@ -1310,6 +1317,20 @@ function PayCard({
   const [fixing, setFixing] = useState(false);
   const amount = decision?.amountCents ?? row.amountCents;
   const date = decision?.nextDate ?? row.nextDate;
+  const days = decision?.semimonthlyDays ?? row.payCalendarDays;
+  const dayField = (index: 0 | 1) => (
+    <Field
+      label={index ? "Second monthly payday" : "First monthly payday"}
+      value={String(days?.[index] || "")}
+      onChangeText={(value) => {
+        if (!/^\d{0,2}$/.test(value)) return;
+        const next: [number, number] = [days?.[0] ?? 0, days?.[1] ?? 0];
+        next[index] = Number(value);
+        change({ ...decision, keep: true, semimonthlyDays: next });
+      }}
+      placeholder={index ? "15" : "1"}
+    />
+  );
   return (
     <View style={[card(t), { gap: spacing.md }]}>
       <View style={{ gap: 4 }}>
@@ -1357,13 +1378,25 @@ function PayCard({
       </View>
       {decision?.keep &&
         (fixing ? (
-          <Fixes
-            amountLabel="Amount"
-            dateLabel="Next payday"
-            amount={amount}
-            date={date}
-            change={(fix) => change({ ...decision, ...fix })}
-          />
+          <>
+            <Fixes
+              amountLabel="Amount"
+              dateLabel="Next payday"
+              amount={amount}
+              date={date}
+              change={(fix) => change({ ...decision, ...fix })}
+            />
+            {row.cadence === "semimonthly" && (
+              <>
+                {dayField(0)}
+                {dayField(1)}
+                <Hint>
+                  Use 31 for the last day of each month. Your next payday must match one of these
+                  days.
+                </Hint>
+              </>
+            )}
+          </>
         ) : (
           <TextButton label="Fix amount or day" onPress={() => setFixing(true)} />
         ))}

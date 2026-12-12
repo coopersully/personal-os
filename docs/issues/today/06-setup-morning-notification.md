@@ -13,7 +13,7 @@ Sources are [Today decisions 8 and 17 and setup](../../design/pages/today.md),
 - [x] Enforce elapsed grace across DST at discovery and submission. Exercise retries,
       suppression, quiet hours, duplicate passes, lease loss and mixed push traffic.
 - [x] Check mounted setup, accessibility, delivery routing and agent permissions.
-- [ ] Run lint, types and builds, review final changes and update the existing PR.
+- [x] Run lint, types and builds, review final changes and update the existing PR.
 - [x] Verify fresh migrations and the upgrade from 0186.
 - [ ] Before merge, recheck migration order against live main, review and full verification.
 - [ ] Before release, verify real device presentation and routing separately from APNs acceptance.
@@ -29,10 +29,12 @@ Sources are [Today decisions 8 and 17 and setup](../../design/pages/today.md),
   hour. iPhone Settings has a switch and a time picker. Picker changes save one at a time in order;
   pending edits overlay the confirmed account value. Failed edits disappear even offline.
 - **Setup.** A tap-only setup card on the real briefing: Here's your day → the 7:30 briefing → the
-  morning check-in → the evening check-in → You're set up. Before the final tap, choices stay local. Leaving
+  morning check-in → the evening check-in → You're set up. Before the final tap, choices stay local.
+  Leaving
   preserves the existing settings (7:30 and check-ins off for a new account). The last tap
   saves the briefing and then the two check-ins. These are separate writes. If a later one
-  fails, earlier saves stand and the failed question can be answered again. Progress is saved per account. Each new step moves VoiceOver focus to its
+  fails, earlier saves stand and the failed question can be answered again. Progress is saved per
+  account. Each new step moves VoiceOver focus to its
   question, and a step that fails to save gets one Sonner error.
 - **Set up.** Setup is offered, and the briefing sent, only after any one workspace is set up: Mail,
   a provider calendar or a Finances account is connected, or Tasks/Reminders holds at least one
@@ -101,7 +103,18 @@ history and rerun both migration paths. Do not apply competing chains to the sam
   8, 6 and 23 remained unchanged with corresponding briefing minutes 450, 360 and 1380.
   All push submissions used a fake transport.
 - Biome checked 47 changed TypeScript files. Normal and domain import checks, frontend
-  theme, icons and provider network contracts passed. The shared verifier is queued.
+  theme, icons and provider network contracts passed. The exact PR Work map passed
+  `.codex/scripts/check-pr-body.sh` with the original task reference retained. This does
+  not verify tracker state.
+- On published candidate `9169af1c`, the shared verifier passed `pnpm lint` and
+  `pnpm --filter @personal-os/<package> typecheck` for domain, database, api-client,
+  api and mobile. It passed `pnpm --filter @personal-os/api build` and
+  `EXPO_OFFLINE=1 EXPO_NO_TELEMETRY=1 pnpm --filter @personal-os/mobile build --max-workers 1`
+  (iOS and web exports). The focused app integration run with `-t 'composes Today setup'`
+  passed one test, with 71 unrelated cases filtered out.
+- Published in place to the open PR linked above. GitHub showed all 52 expected files.
+  Hosted checks were queued at publication. Recheck the latest head before merge.
+  Full `pnpm verify`, native compilation, simulator and device acceptance remain unverified.
 
 ## What could still fail in production
 

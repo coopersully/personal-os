@@ -1,5 +1,5 @@
 import type { ExchangePlaidTokenInput } from "@personal-os/domain";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { usePlaidLink } from "react-plaid-link";
 import { toast } from "sonner";
@@ -9,6 +9,7 @@ import { api } from "../../api.js";
 import { InlineError } from "../../components/async-state.js";
 import { MutationFeedback } from "../../components/mutation-feedback.js";
 import { useFeedbackMutation } from "../../lib/use-feedback-mutation.js";
+import { sameSession, usePreferenceSession } from "../workspace-settings/account-save-session.js";
 import { isConfirmedFinanceMutationFailure } from "./mutation-retry.js";
 
 export function PlaidConnectButton({
@@ -96,6 +97,34 @@ function AvailablePlaidConnectButton({
 }) {
   const [token, setToken] = useState<string | null>(null);
   const [reconnectKey, setReconnectKey] = useState(() => crypto.randomUUID());
+  const client = useQueryClient();
+  const session = usePreferenceSession(client);
+  const receipts = useQuery({
+    queryKey: ["finance-bank-recovery", session.owner, session.epoch],
+    queryFn: api.listRecoverableFinanceConnections,
+    enabled: !!session.owner && !accountId && !iconOnly,
+    refetchInterval: (query) => (query.state.data?.some((receipt) => receipt.busy) ? 5000 : false),
+  });
+  const refresh = async () => {
+    if (!sameSession(client, session)) return;
+    await Promise.all([receipts.refetch(), onConnected()]);
+  };
+  const resume = useFeedbackMutation({
+    feedback: {
+      action: "finish connecting this bank",
+      pending: "Saving bank accounts…",
+      success: "Bank connected.",
+      safeToRetry: true,
+      form: false,
+    },
+    mutationFn: async (id: string) => {
+      if (!sameSession(client, session)) throw new Error("Sign in again to finish connecting.");
+      const result = await api.completeFinanceAccountConnection(id);
+      if (result.data.status !== "connected")
+        throw new Error("Check this connection before trying again.");
+    },
+    onSettled: refresh,
+  });
   const linkToken = useFeedbackMutation({
     feedback: { action: "open bank connection", safeToRetry: true, form: false },
     mutationFn: () => api.getPlaidLinkToken(accountId),
@@ -105,6 +134,7 @@ function AvailablePlaidConnectButton({
     feedback: { action: "connect this bank", safeToRetry: false, form: false },
     mutationFn: (input: ExchangePlaidTokenInput) => api.exchangePlaidToken(input),
     onSuccess: onConnected,
+    onError: refresh,
   });
   const reconnect = useFeedbackMutation({
     feedback: {
@@ -157,8 +187,27 @@ function AvailablePlaidConnectButton({
 
   return (
     <div className="plaid-connect">
+      {receipts.isError && (
+        <Button variant="outline" size="sm" onClick={() => void receipts.refetch()}>
+          Check saved bank connections
+        </Button>
+      )}
+      {receipts.data?.map((receipt) => (
+        <Button
+          key={receipt.id}
+          variant="outline"
+          size="sm"
+          disabled={receipt.busy || resume.isPending || exchange.isPending || linkToken.isPending}
+          onClick={() => resume.mutate(receipt.id)}
+        >
+          {receipt.busy ? "Saving bank accounts" : "Finish connecting bank"} ·{" "}
+          {new Date(receipt.createdAt).toLocaleString()} · {receipt.id.slice(-8)}
+        </Button>
+      ))}
       <Button
-        disabled={linkToken.isPending || exchange.isPending || reconnect.isPending}
+        disabled={
+          resume.isPending || linkToken.isPending || exchange.isPending || reconnect.isPending
+        }
         onClick={() => {
           linkToken.mutate();
         }}

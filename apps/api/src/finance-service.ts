@@ -4765,6 +4765,7 @@ export function createFinanceService({
       }
     },
     getFinanceAccountConnection: canonicalAccounts.getConnection,
+    listRecoverableFinanceConnections: accountHandoff.listRecoverable,
     listFinanceAccounts: canonicalAccounts.list,
     listFinanceBudgetBuckets: budgetBuckets.list,
     mutateFinanceBudgetBucket: budgetBuckets.mutate,
@@ -6053,7 +6054,14 @@ export function createFinanceService({
               ? error.details
               : {}),
             connectionId,
-            recovery: "complete_connection",
+            recovery:
+              error instanceof AppError &&
+              typeof error.details === "object" &&
+              error.details !== null &&
+              "reason" in error.details &&
+              error.details.reason === "duplicate_bank_accounts"
+                ? "review_existing_accounts"
+                : "complete_connection",
           },
         );
       }
@@ -6193,6 +6201,7 @@ export function createFinanceService({
       return providerItemSync.syncDueItemsForUser(userId, scope, context, onProgress);
     },
     async syncDuePlaidAccounts(): Promise<FinanceSyncBatchResult> {
+      await accountHandoff.expireAbandoned();
       await this.initializeSyncHealth();
       return providerItemSync.syncDueItems();
     },

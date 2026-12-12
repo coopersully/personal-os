@@ -1438,6 +1438,9 @@ export function registerFinanceRoutes({
         result: await finances.syncPlaidAccount(routeId(context), mutationContext(context)),
       }),
   );
+  app.get("/v1/finances/account-connections", async (context) =>
+    context.json(await finances.listRecoverableFinanceConnections(context.get("principal").userId)),
+  );
   app.get("/v1/finances/account-connections/:id", async (context) =>
     context.json(
       await finances.getFinanceAccountConnection(

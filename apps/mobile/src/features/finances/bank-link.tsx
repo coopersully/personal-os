@@ -1,5 +1,5 @@
 import type { FinanceAccount } from "@personal-os/domain";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { randomUUID } from "expo-crypto";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner-native";
@@ -151,21 +151,66 @@ export function useBankLink() {
       void client.invalidateQueries({ queryKey: ["finances", owner] });
     }
   }
-  return { pending, start };
+  async function resume(connectionId: string) {
+    if (!owner || busy.current) return;
+    busy.current = true;
+    began.current = session.epoch();
+    setPending(true);
+    const id = toast.loading("Saving bank accounts…");
+    try {
+      const result = await api.completeFinanceAccountConnection(connectionId);
+      if (stale()) return void toast.dismiss(id);
+      if (result.data.status === "connected") toast.success("Bank connected.", { id });
+      else toast.error("Check this connection before trying again.", { id });
+    } catch (error) {
+      if (stale()) return void toast.dismiss(id);
+      toast.error(
+        confirmedRejection(error)
+          ? `Couldn’t save this bank.${reason(error)}`
+          : "Check Accounts before trying again.",
+        { id },
+      );
+    } finally {
+      busy.current = false;
+      if (mounted.current) setPending(false);
+      void client.invalidateQueries({ queryKey: ["finances", owner] });
+    }
+  }
+  return { pending, start, resume };
 }
 
 /** Accounts tab entry: connect a bank or card through Plaid without leaving the app. */
 export function ConnectBank() {
   const link = useBankLink();
-  if (!canLinkBank()) return null;
+  const { api, owner } = useFinance();
+  const receipts = useQuery({
+    queryKey: ["finances", owner, "bank-recovery"],
+    enabled: Boolean(owner),
+    queryFn: () => api.listRecoverableFinanceConnections(),
+    refetchInterval: (query) => (query.state.data?.some((receipt) => receipt.busy) ? 5000 : false),
+  });
+  if (!canLinkBank() && !receipts.data?.length) return null;
   return (
     <Actions inset={false}>
-      <Action
-        label="Connect a bank"
-        accessibilityLabel="Connect a bank or card with Plaid"
-        disabled={link.pending}
-        onPress={() => void link.start()}
-      />
+      {receipts.isError && (
+        <Action label="Check saved bank connections" onPress={() => void receipts.refetch()} />
+      )}
+      {receipts.data?.map((receipt) => (
+        <Action
+          key={receipt.id}
+          label={`${receipt.busy ? "Saving bank accounts" : "Finish connecting bank"} · ${new Date(receipt.createdAt).toLocaleString()} · ${receipt.id.slice(-8)}`}
+          disabled={receipt.busy || link.pending}
+          onPress={() => void link.resume(receipt.id)}
+        />
+      ))}
+      {canLinkBank() && (
+        <Action
+          label="Connect a bank"
+          accessibilityLabel="Connect a bank or card with Plaid"
+          disabled={link.pending}
+          onPress={() => void link.start()}
+        />
+      )}
     </Actions>
   );
 }

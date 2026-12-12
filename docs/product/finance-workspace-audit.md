@@ -4,6 +4,8 @@ December 11, 2026 · [Source at 409f1dad](https://github.com/coopersully/persona
 
 This document records the original findings. Follow the [reliability specification](../implementation/specs/2026-12-11-finance-reliability.md) and [implementation and regression map](../implementation/plans/2026-12-11-finance-reliability.md#implementation-and-regression-map) for the branch changes, later counterexamples and recovery procedure.
 
+**[December 12 follow-up](#december-12-follow-up)** · The implementation at `8987ce67` still has nine reproducible failure cases and seven additional risks from code review. See [test users](#what-the-ten-test-users-cover) and [local verification](#local-finance-verification) for the gaps in test coverage. The 64 findings below are the original baseline.
+
 ## Where I would start
 
 **64 findings across eight areas.** Start with these five. The first four were reproduced with synthetic database records. The widget issue comes from tracing the error path.
@@ -641,3 +643,121 @@ Direct function probes also covered currency, sync states, payroll dates, the co
 **What remains unverified.** This is a source and synthetic-data audit. It does not establish real bank recovery, production Mail coverage, live push or SMS delivery, host scheduling, device keyboard behavior, widget rendering, accessibility or actual customer impact. Before release, repeat the relevant interruption on a test connection and an actual device, verify account switches and denied scopes, and compare API, UI and tool results for the same dated fixture. No production mutation or release was part of this review.
 
 **Boundaries checked.** Local bank disconnect intentionally preserves history. Limited historical coverage must remain honest. A native visualization fallback, an explicit simulation assumption and an authorized review bypass are not by themselves defects. Today’s separate Finance decision follow-up is already recorded in the [Glance payload notes](../issues/today/02-glance-payload.md). This audit adds no new authority to move money, share evidence or approve changes.
+
+## December 12 follow-up
+
+Rechecked the implementation on `cooper/finance-workspace-audit` at `8987ce67` on December 12, 2026. These are open findings against that version. The original 64 entries and their implementation map remain intact. The numbering below is local to this follow-up.
+
+**Hold release of the payday estimate until the first two cases pass.** An unpaid bill can disappear overnight. A deposit to savings can also end the checking forecast early. Both failures can make a shortfall look safe. Fix the shared calculation first, then protect what a person actually agreed to in setup, review and import. P1 means a misleading amount, loss of evidence or a write without informed consent. P2 means a narrower calculation, recovery or display defect.
+
+### Nine reproduced failures
+
+All amounts below come from synthetic inputs. File locations refer to the revision above. API paths are relative to `apps/api/src/`, domain paths to `packages/domain/src/finance/` and native screen paths to `apps/mobile/src/features/finances/`.
+
+| Priority | Reproduction and observed outcome | Recommended change and regression check |
+| --- | --- | --- |
+| 1 · P1 | **Overdue rent disappears.** Confirm a versioned $1,300 rent schedule for Feb 14, 2027. On Feb 15 in New York, checking has $1,000 and payday is Feb 25. Occurrences still show $1,300 outstanding. Forecast says $1,000 safe, Glance says “You’re okay” and setup lists no remaining bill. Without a confirmed schedule version the estimate is withheld. | In API `finance/payday-read.ts` lines 226–274, include unresolved earlier obligations across the date boundary. Use remaining amounts and verify what is reflected in the balance. Withhold the estimate when that cannot be proved. Assert all three surfaces handle unpaid, partially matched, already reflected and voided occurrences without counting one twice. |
+| 2 · P1 | **Savings shortens the checking forecast.** Confirm an inferred $4,000 Feb 18 paycheck deposited to savings. Checking holds $2,500 and owes rent of $1,300 on Feb 20. Only checking is a funding account. Forecast projects $6,500 and reports $2,500 safe through Feb 18, excluding rent. | In API `finance/payday-read.ts` lines 189–215 and 235–301, use the same spending account IDs for balances, payday selection, active budget selection and deposits. Keep other income in history. Test a savings-only paycheck, a split deposit and a change in account role. With no eligible payday, withhold the amount. |
+| 3 · P1 | **An empty pay field submits $1.** Clear 1200 one digit at a time. “Confirm selected pay” stays enabled and submits 100 cents, the last valid prefix. The request passes schema validation. | In native `setup-flow.tsx` lines 1669–1706, track the visible text and its validity. Require a valid value or an explicit reset before confirmation. Check paste, clear, blur, invalid dates, bills and flexible spending. No request may use an invisible earlier value. |
+| 4 · P1 | **Four unseen bills accepted.** With `qa+finance-setup`, complete the six account steps and choose “Review pay later.” The draft shows “4 bills found” without Rent, Con Edison, Verizon or Figma. “Use these bills” submits all four with `keep: true`, although each needs review. | In native `setup-flow.tsx` lines 394–400, 631–647 and 1327–1331 and API `finance/setup-draft-service.ts` lines 867–886, make every included name, amount and due date inspectable before consent. Preserve unreviewed items on defer. Reject changed or unseen items and test that a skipped step creates no user confirmation. |
+| 5 · P1 | **Maintenance erases review evidence.** Seed three open cases for amount change, refund or reversal, and possible reimbursement. One all-outstanding maintenance pass rewrites each case in place as `unknown_merchant`, replacing its rationale. | In API `finance-service.ts` lines 2776–2839 and 8212–8243, match by reason family as well as transaction, and recheck under lock. Preserve specific evidence and any owner decision. Run twice with classification, correction and reimbursement open together and interleave a human resolution. |
+| 6 · P1 | **An edited note defeats import matching.** Import an anonymous $20 Venmo purchase, change “Lunch” to “Work lunch” and reimport with a stable provider ID. The preview accepts a new row. The unchanged control is ambiguous. The reverse ID transition fails too. | Separate immutable source facts from editable notes in API `finance-csv.ts` lines 127–134 and 196–205 and domain `csv.ts` lines 146–153. Preserve the number of identical purchases. Hold uncertain matches for review across exports, including older rows without source evidence. |
+| 7 · P2 | **Month-end rent drifts.** A Jan 31 monthly charge of $1,300 produces Feb 28 and Mar 28 in the fallback projection through Mar 29. The result is a $100 shortfall instead of $1,200 remaining. | In API `finance/payday-read.ts` lines 248–253 and domain `setup-draft.ts` lines 731–744, calculate each date from the original anchor as in API `finance/confirmed-bill-refresh.ts` lines 29–36. Assert Mar 31 after February, including leap years, for the 29th, 30th and 31st. |
+| 8 · P2 | **Adjudicated duplicates return.** Link two identical $20 posted purchases as one event. Ledger health still counts one possible duplicate despite zero unresolved reviews. Maintenance then opens another duplicate case. | In API `finance/duplicate-postings.ts` line 13, compare representatives of confirmed economic events consistently in health, maintenance and period close. Keep a third unrelated identical posting detectable. Test unlink and rerun. |
+| 9 · P2 | **Opposite transfers collide.** Import same-day anonymous Standard Transfer rows of +$20 and −$20 with the same bank. Reverse their order or reimport just the positive row. Preview reports a conflict. | Include provider direction before assigning anonymous ordinals in domain `csv.ts` lines 146 and 324 and API `finance-csv.ts` line 158. Reconcile older unsigned keys cautiously. Repeat the subset and reordered imports and retain conflicts for genuinely changed stable IDs. |
+
+Cases 1, 2, 5, 7 and 8 used actual services with disposable PostgreSQL 16 databases and repository migrations. Case 5 started with the post-sync records. Cases 3 and 4 used the real React Native component, simulated API calls and the domain request validator. They prove the submitted payload. Persistence and physical keyboard behavior require separate checks. Cases 6 and 9 ran the importer against synthetic stored rows and checked preview results.
+
+### Seven risks from code review
+
+These paths need the following executable checks. Their severity is provisional until reproduced.
+
+| Priority | Path and risk | Recommended change and acceptance case |
+| --- | --- | --- |
+| 10 · P1 | **Wrong currency label.** Web `apps/web/src/features/finances/page.tsx` lines 1648–1674, 3276, 3371, 3440, 3745 and 3805, `format.ts` line 2 and `apps/web/src/components/currency-input.tsx` line 24 use USD where the API can preserve EUR on a manual entry (`finance-service.ts` line 9399). | Carry the selected account currency through entry, list, detail and breakdown. Enter 50 EUR, save and reopen. No dollar sign should appear. Give unknown currency a neutral label and keep incompatible totals separate. |
+| 11 · P1 | **Back navigation can undo ownership.** Native `setup-accounts.tsx` lines 219–248, 300, 319–330 and 510 and `account-preferences.tsx` line 165 can pair a stale enabled switch with the latest revision after “Shared with someone?” excludes an account. | Rebase untouched fields on return, and bind edited fields to the revision originally reviewed. Return and press Done without changing the switch. The account must stay excluded without an assertion of full ownership. Also test a simultaneous second edit. |
+| 12 · P2 | **A confirmed account role is hard to correct.** Native `setup-flow.tsx` lines 185–187 and `account-editor.tsx` lines 144–150, web `accounts-page.tsx` lines 334–345 and API `finance/account-service.ts` line 256 expose broad account kinds while validating a more specific existing role. | Provide a versioned role correction and validate kind and parent together. Switch checking to savings, then test invalid debt and parent combinations. Refresh funding eligibility immediately. |
+| 13 · P2 | **A paycheck can move silently.** Native `setup-pay.tsx` lines 222–225 and 505–515 cannot distinguish two equally named accounts and can substitute the sole remaining account after the chosen ID disappears. | Share the account comparator, add institution and masked suffix, and require reselection on removal. Test two “Checking” accounts, numbered labels, a refresh and a removed selection. Preserve a valid selection by ID. |
+| 14 · P2 | **A paused source can be impossible to resume.** Native `setup-flow.tsx` lines 1470, 1533 and 1696 hide a missing next date while API `finance/setup-draft-service.ts` line 731 requires it for regular pay. | Show an editable empty date for a resumed regular source. Confirm only after a valid future date. Test irregular income separately. |
+| 15 · P2 | **Manual entry visibility differs by client.** Native `accounts.tsx` line 99, `spending.tsx` line 525 and `account-actions.tsx` line 106 can expose creation where web and agent tools honor the visibility preference. | Apply the shared eligibility decision to every creation entry point. Exercise Hide, Auto and explicit visibility with and without a connection. Preserve access to existing manual records. |
+| 16 · P2 | **The Mac widget can be a day ahead.** In `apps/desktop/macos/`, `Widgets/FinanceWidgets.swift` lines 182, 200 and 213 and `Sources/PersonalOsNative/FinanceGlance.swift` lines 183–214 and 309–314 use the device calendar for a planning date. | Carry the owner’s time zone through the snapshot. At 01:00 UTC on Dec 8, 2026 a New York owner with a Tokyo device should see a Dec 8 payday as tomorrow. Test cache reload and daylight saving boundaries. |
+
+### What the ten test users cover
+
+**All ten users are accessible. None provides a healthy confirmed payday out of the box.** In a clean, isolated Compose environment, each login returned the expected owner. The identity endpoint and twelve Finance reads per user succeeded. They covered onboarding, Glance, setup draft, health, accounts, position, snapshot, forecast, income streams, recurring items, profile and budget status. A second load produced the same 105 nonempty table and user counts. That check measures repeatability of counts only.
+
+These are the local parts of the synthetic `@nohmi.test` addresses in `apps/api/src/qa-fixtures.ts` lines 118–210. Counts are for December 12. Coverage means active transaction coverage records. A zero can be intentional.
+
+| Test user | Accounts | Active postings | Coverage | Intended use and observed limits |
+| --- | ---: | ---: | ---: | --- |
+| `demo+full` | 4 | 170 | 4 | Rich ledger, active and proposed plans, four review cases. Finance setup complete, pay unreviewed, no usable payday. |
+| `qa+loaded` | 4 | 9 | 0 | Incomplete plan and limited history. Finance setup complete, pay unreviewed. |
+| `qa+finance-setup` | 6 | 36 | 0 | Linked accounts awaiting Finance setup. One inferred paycheck and four bills needing review. Use for case 4. |
+| `qa+recovery` | 4 | 9 | 0 | One account needs reconnection. Unknown currencies and incomplete synchronization also affect the verdict. Cannot isolate one recovery cause. |
+| `qa+empty` | 0 | 0 | 0 | Ready app with empty Finance. Keep empty. |
+| `qa+onboarding-new` | 0 | 0 | 0 | Welcome step. Keep empty. |
+| `qa+onboarding-google` | 0 | 0 | 0 | Google connection step. Keep empty. |
+| `qa+onboarding-apple` | 0 | 0 | 0 | iCloud connection step. Keep empty. |
+| `qa+onboarding-finances` | 0 | 0 | 0 | App onboarding at the Finances step before linking. Use `qa+finance-setup` for the linked flow. |
+| `qa+onboarding-ready` | 0 | 0 | 0 | App onboarding at the ready step. Keep empty. |
+
+**Calendar check.** Reseeded the full catalog in a disposable PostgreSQL 17 database at four instants. These covered Dec 12, 2026, New Year’s Day 2027 in New York, the March 14, 2027 daylight saving transition and Feb 29, 2028. Read setup, Forecast and Glance for all 40 combinations. Every date had the same twelve gaps.
+
+- **Pay and funding** lacked an amount in both Forecast and Glance for the same user, multiple pay candidates, a confirmed payroll switch, a job change, concurrent jobs and a split deposit. Each populated user had one unreviewed stream.
+- **Ledger and recovery** lacked a known non-USD account, a reimbursement, a transaction with multiple active allocations, an account gap, an occurrence match and a period review. Unknown currency is already present.
+
+These gaps describe the named users. Individual tests construct some of these states independently. The planner reload integration test in `apps/api/src/qa-finance-planning.integration.test.ts` line 22 selects five users and omits linked setup. The routine refresh in `apps/api/src/qa-fixture-clock.ts` targets only the full demo. Re-seeding a date does not prove that an existing, edited account ages correctly.
+
+**What to add first**
+
+1. Provide one fully reviewed, current, funded example with exact expected cents, a known payday, paid and unpaid bills and a matched payment. Compare setup, Forecast, Cash Flow and Glance for the same owner, including the first minute after midnight. Keep a separate deliberately unreviewed example and the six clean starts.
+2. Build reproducible variations on the linked setup fixture. Use identical dates and amounts for a processor change and a new job. Require one explicit choice, retain the right job identity and history, and verify the answer survives refresh, correction and retry. Include concurrent jobs, a split into checking and savings, a final old deposit and a non-pay credit. Assert gross and estimated annual take-home are labeled separately, rounded only for display, and the payday amount stays hidden before confirmation.
+3. Add independently selectable ledger and recovery cases for cases 5–9, partial reimbursements, mixed and unknown currencies, reconnect, missing coverage, schedule matches and period close. Verify exact changes and reversals through API and UI. Avoid layering several blockers on one account when the check depends on a particular recovery action.
+4. Choose a coherent income convention for the full demo. History uses the 1st and 15th in `qa-finance-history.ts` line 50. The active stream uses $4,125 every two weeks in `qa-fixtures.ts` lines 1850–1862. Planning uses $8,250 per month in `qa-finance-planning.ts` lines 104 and 313. A 26-paycheck annual average is $8,937.50 per month. If $8,250 is the conservative two-paycheck baseline, label it and test three-paycheck months explicitly.
+5. Replace dated expectations in `.agents/skills/personal-os-qa/references/finances.md` with a pinned date or computed expectations. The runbook expected $3,064.16 and one judgment. The fresh demo showed $338.16 in partial spending and four review cases. Net worth agreed. Define the scope of each metric before comparing it.
+
+### Local Finance verification
+
+There are fast, useful suites but no checked-in Finance command that combines the user catalog with the product scenarios. Times below are wall clock on this Mac with Node 22 and local Docker, with images cached. They are observations, not budgets.
+
+| Check | Evidence from this audit |
+| --- | --- |
+| Fixture, calendar and planning tests | 13 passed across 6 files in 14.45 seconds. |
+| Finance domain, setup UI, Glance, setup service and payday reads | 720 passed across 44 files in 29.22 seconds. |
+| Isolated fixture checker with calendar dates | 40 combinations in 13.12 seconds. Its strict mode returned exit code 2 for the twelve missing scenarios. |
+| Combined focused tests and fixture checker | 733 passed across 50 files, followed by 40 checks in the same run. Total 73.23 seconds. Default mode reports gaps without failing the run. |
+| Real local sign-in and read requests | 10 logins and 130 successful authenticated reads in 5.06 seconds including logout. |
+| Browser smoke check | Full demo at Overview, Accounts and Cash Flow. Opened a checking account by keyboard. No horizontal overflow observed in the checked Cash Flow views at 1280 × 720 and 390 × 844. Browser console reported import cycles including the accounts page and workspace header. Separate the shared header dependencies and check cold route loading. |
+| Earlier full verification at the same application commit | 12,564 tests and 26 Finance browser cases passed. The full browser run included an unrelated flaky public documentation test and 11 skips. The new negative probes are outside that suite. |
+
+Run the focused checks from the repository root in Bash or Zsh. Use the Docker context line for a local Docker Desktop socket if the test runner cannot find it.
+
+```sh
+export DOCKER_HOST="$(docker context inspect --format '{{.Endpoints.docker.Host}}')"
+export VITE_API_BASE_URL=""
+pnpm exec vitest run apps/api/src/qa-{fixture*,finance*}.test.ts
+pnpm exec vitest run packages/domain/src/finance/ \
+  apps/mobile/src/features/finances/setup-flow.test.tsx \
+  apps/api/src/finance/{glance-service,setup-draft-service}.integration.test.ts \
+  apps/api/src/finance/payday-read.test.ts
+pnpm test:e2e e2e/finance
+```
+
+The standalone `finance-qa.ts` diagnostic supplied with this audit is outside the repository. Run `pnpm exec tsx /path/to/finance-qa.ts --quick --calendar` for the combined check. Omit `--quick` for the fixture check alone. Add `--strict` to fail on missing cases. It migrates a disposable local PostgreSQL database, uses real setup, Forecast and Glance reads and checks basic persona invariants. Presence of a row or amount does not establish the correct outcome. It does not run the separate HTTP, browser or nine failure probes.
+
+**Local startup issue.** The existing worktree failed at `pnpm fixtures:load` after 163 seconds with an unhealthy API. Logs reported a migration history mismatch. The applied checksum for `0189_finance_source_recovery` matched the older branch version at `3ef6a7bf`. The file changed in `7a1894dc`. A fresh detached worktree at `8987ce67` loaded in 35.63 seconds and reloaded in 22.76 seconds. This isolates a local upgrade hazard. It does not establish a production mismatch. The original database was preserved. Only the disposable QA worktree and its own synthetic environment were removed.
+
+Use a new worktree for a clean manual session if local history diverged. Fixture loading resets named users. Choose an unused path and keep the original volume. Stop the temporary runtime from that same new directory when finished.
+
+```sh
+git worktree add --detach ../finance-qa-local HEAD
+cd ../finance-qa-local
+pnpm fixtures:load
+pnpm env:status
+# After the session
+pnpm env:stop
+```
+
+**Recommended verification changes.** Make the first nine cases permanent regression tests. Package the fast suite and date matrix as a repository command, then add a separate signed-in smoke suite for every named user and both web widths. Gate the smoke suite on semantic amounts, ownership, transition identity and review outcomes. Report the first migration mismatch and a safe isolated setup path immediately on startup. Compare applied checksums before promotion and use forward migrations for any shared history. Never rewrite an applied checksum to silence the guard.
+
+**Limits.** This was a local synthetic-data audit. It did not exercise live financial providers, production migrations, physical device keyboards, native widget rendering or every signed-in screen on every device. The browser checks cover selected routes for the full demo. The four dates exercise fresh loads. Provider replay, midnight rollover with user edits, keyboard focus under rotation and assistive technology still need live checks.

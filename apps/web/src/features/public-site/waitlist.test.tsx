@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import "@testing-library/jest-dom/vitest";
-import { render, screen } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { toast } from "sonner";
 import { afterEach, expect, it, vi } from "vitest";
@@ -13,7 +13,8 @@ afterEach(() => {
 });
 
 it("asks for confirmation before consuming the emailed token", async () => {
-  history.replaceState(null, "", "/#waitlist-confirm=sample");
+  const state = { idx: 2, key: "landing" };
+  history.replaceState(state, "", "/?next=%2Ftasks#waitlist-confirm=sample");
   const request = vi.fn().mockResolvedValue(new Response(null, { status: 204 }));
   vi.stubGlobal("fetch", request);
   vi.spyOn(toast, "success");
@@ -26,6 +27,8 @@ it("asks for confirmation before consuming the emailed token", async () => {
     expect.objectContaining({ method: "POST", body: JSON.stringify({ token: "sample" }) }),
   );
   expect(window.location.hash).toBe("#waitlist");
+  expect(window.location.search).toBe("?next=%2Ftasks");
+  expect(history.state).toEqual(state);
   expect(toast.success).toHaveBeenCalledWith("Email confirmed.", expect.anything());
   expect(screen.queryByText("Email confirmed.")).toBeNull();
 });
@@ -94,4 +97,41 @@ it("rejects a successful HTML fallback and lets the visitor retry confirmation",
   await userEvent.click(screen.getByRole("button", { name: "Confirm email" }));
   expect(success).toHaveBeenCalledWith("Email confirmed.", expect.anything());
   expect(location.hash).toBe("#waitlist");
+});
+
+it("clears a spent link without erasing the router entry or reporting success", async () => {
+  const state = { idx: 1, key: "entry" };
+  history.replaceState(state, "", "/#waitlist-confirm=spent");
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(null, { status: 400 })));
+  const failure = vi.spyOn(toast, "error");
+  const success = vi.spyOn(toast, "success");
+  render(<Waitlist />);
+  await userEvent.click(await screen.findByRole("button", { name: "Confirm email" }));
+  expect(await screen.findByLabelText("Email")).toBeEnabled();
+  expect(failure).toHaveBeenCalledWith(
+    "This link has expired or was used. Request a new email.",
+    expect.anything(),
+  );
+  expect(success).not.toHaveBeenCalled();
+  expect(screen.queryByText(/expired or was used/)).toBeNull();
+  expect(location.hash).toBe("#waitlist");
+  expect(history.state).toEqual(state);
+});
+
+it("does not replace a newer destination when a confirmation finishes late", async () => {
+  history.replaceState(null, "", "/#waitlist-confirm=sample");
+  let finish!: (response: Response) => void;
+  const pending = new Promise<Response>((resolve) => {
+    finish = resolve;
+  });
+  vi.stubGlobal("fetch", vi.fn().mockReturnValue(pending));
+  const success = vi.spyOn(toast, "success");
+  const view = render(<Waitlist />);
+  await userEvent.click(await screen.findByRole("button", { name: "Confirm email" }));
+  view.unmount();
+  history.replaceState({ idx: 3 }, "", "/signup#inviteCode=ABCD2345");
+  finish(new Response(null, { status: 204 }));
+  await waitFor(() => expect(success).toHaveBeenCalled());
+  expect(location.pathname + location.hash).toBe("/signup#inviteCode=ABCD2345");
+  expect(history.state).toEqual({ idx: 3 });
 });

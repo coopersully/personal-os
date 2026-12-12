@@ -6,12 +6,15 @@ import { Button } from "../../components/ui/button.js";
 import { Field, FieldGroup, FieldLabel } from "../../components/ui/field.js";
 import { Textarea } from "../../components/ui/textarea.js";
 
+function confirmationToken() {
+  return new URLSearchParams(window.location.hash.slice(1)).get("waitlist-confirm");
+}
+
 export function Waitlist() {
   const [pending, setPending] = useState(false);
   const [token, setToken] = useState("");
   useEffect(() => {
-    const fragment = new URLSearchParams(window.location.hash.slice(1));
-    const pendingToken = fragment.get("waitlist-confirm");
+    const pendingToken = confirmationToken();
     if (pendingToken) {
       setToken(pendingToken);
       document.getElementById("waitlist")?.scrollIntoView?.();
@@ -19,6 +22,12 @@ export function Waitlist() {
   }, []);
   const apiBase = () =>
     new URL(import.meta.env.VITE_API_BASE_URL || "/", window.location.origin).href;
+  function clearConfirmation() {
+    setToken("");
+    // The request may finish after the visitor follows another link.
+    if (window.location.pathname === "/" && confirmationToken() === token)
+      window.history.replaceState(window.history.state, "", "#waitlist");
+  }
   async function confirm() {
     if (pending) return;
     setPending(true);
@@ -27,14 +36,12 @@ export function Waitlist() {
       const response = await confirmWaitlist(apiBase(), token);
       if (response.status !== 204) {
         if (response.status === 400) {
-          setToken("");
-          window.history.replaceState(null, "", "#waitlist");
+          clearConfirmation();
           toast.error("This link has expired or was used. Request a new email.", { id });
         } else toast.error("Couldn’t confirm your email. Try again.", { id });
         return;
       }
-      window.history.replaceState(null, "", "#waitlist");
-      setToken("");
+      clearConfirmation();
       toast.success("Email confirmed.", { id });
     } catch {
       toast.error("Couldn’t confirm your email. Try again.", { id });

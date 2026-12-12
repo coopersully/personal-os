@@ -69,3 +69,10 @@ contract and diff whitespace passed. Focused esbuild bundles passed for the glan
 The shared verification runner returned 75 on repeated admission attempts. Full package
 typechecks and builds are still pending along with hosted checks. These results do not
 establish release readiness.
+
+## Owner approval follow-up
+
+- [x] Reproduce the [Node tests 5/6 failure](https://github.com/coopersully/personal-os/actions/runs/48998849750/job/150712884964) on `e2b59817`. The initial test selection missed effect lineage. The approval path returned `pending_review` before validating a stale item.
+- [x] [PR #564 — Budget owner approval](https://github.com/coopersully/personal-os/pull/564) now validates every prepared item before queueing or applying the turn at `422092d4`. Stale candidates are superseded and their run requeued with no review, effect receipt, budget or profile version. Valid active budget changes still require the owner under bypass.
+- [x] Serial Vitest with a 60-second test timeout passed all 84 action-service tests and 14 lineage tests. After expanding the regression to both bypass settings, all 15 lineage, 11 handoff and 4 conversation-causality tests passed (114 distinct tests). Biome passed on both changed files, diff whitespace passed and the local merge simulation with the balance branch was clean.
+- [ ] Confirm hosted checks on the revised drafts before merge. No additional failures or review comments surfaced on the other splits during this follow-up.

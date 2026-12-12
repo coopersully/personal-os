@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { isDeepStrictEqual } from "node:util";
 import { type Database, workspaceChatMessages as messages } from "@personal-os/database";
 import {
   type SpecialistWorkspace,
@@ -9,6 +10,7 @@ import { and, asc, count, desc, eq, inArray, isNull, lte, notExists, or, sql } f
 import { alias } from "drizzle-orm/pg-core";
 import { AppError } from "./errors.js";
 
+import { validateFinanceChannelLinks } from "./finance/conversation-context.js";
 import { enqueueNativePushEvent } from "./native-push-service.js";
 
 type Tx = Parameters<Parameters<Database["transaction"]>[0]>[0];
@@ -137,7 +139,14 @@ export function workspaceChat(tx: Tx, userId: string, workspace: SpecialistWorks
       const [source] = await tx
         .select()
         .from(messages)
-        .where(and(channel, eq(messages.id, replyTo), isNull(messages.replyTo)))
+        .where(
+          and(
+            channel,
+            eq(messages.id, replyTo),
+            eq(messages.authorKind, "person"),
+            isNull(messages.replyTo),
+          ),
+        )
         .for("update");
       if (!source) throw new AppError("not_found", "Queued message not found.");
       if (source.deliveryId !== deliveryId || source.deliveryHostId !== hostId)
@@ -179,6 +188,11 @@ export function workspaceChat(tx: Tx, userId: string, workspace: SpecialistWorks
     /** The agent posts on its own, such as a run summary or a card. A retry is stored once. */
     async post(input: WorkspaceChatAgentPost) {
       const post = workspaceChatAgentPostSchema.parse(input);
+      if (post.recordRefs.length) {
+        if (workspace !== "finances")
+          throw new AppError("invalid_request", "This channel does not support record links.");
+        await validateFinanceChannelLinks(tx, userId, post.recordRefs);
+      }
       const inserted = await tx
         .insert(messages)
         .values({
@@ -202,7 +216,11 @@ export function workspaceChat(tx: Tx, userId: string, workspace: SpecialistWorks
             eq(messages.idempotencyKey, post.idempotencyKey),
           ),
         );
-      if (!saved || saved.body !== post.text)
+      if (
+        !saved ||
+        saved.body !== post.text ||
+        !isDeepStrictEqual(saved.recordRefs, post.recordRefs)
+      )
         throw new AppError("conflict", "This post key already has a different message.");
       return { id: saved.id, created: false };
     },

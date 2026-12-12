@@ -65,6 +65,61 @@ describe.sequential("schema baseline migration", () => {
     }
   });
 
+  it("preserves Mail messages and deliveries when adding channel authors", async () => {
+    const client = await newDatabase("channel_upgrade");
+    const folder = await mkdtemp(join(tmpdir(), "personal-os-channel-upgrade-"));
+    try {
+      await cp(current, folder, { recursive: true });
+      const path = join(folder, "meta/_journal.json");
+      const journal = JSON.parse(await readFile(path, "utf8")) as { entries: { tag: string }[] };
+      const index = journal.entries.findIndex((entry) =>
+        entry.tag.endsWith("_workspace_chat_authors"),
+      );
+      expect(index).toBeGreaterThan(0);
+      journal.entries = journal.entries.slice(0, index);
+      await writeFile(path, JSON.stringify(journal));
+      await migrateDatabase(client.db, folder);
+      const owner = randomUUID(),
+        question = randomUUID(),
+        reply = randomUUID(),
+        pending = randomUUID(),
+        delivery = randomUUID();
+      await client.pool.query(
+        "INSERT INTO users(id,email,display_name,password_hash) VALUES($1,'channel@example.test','Mail','fixture')",
+        [owner],
+      );
+      await client.pool.query(
+        `INSERT INTO workspace_chat_messages(user_id,workspace,id,body,reply_to,delivery_id)
+        VALUES ($1,'mail',$2,'Question',NULL,NULL),($1,'mail',$3,'Reply',$2,NULL),($1,'mail',$4,'Pending',NULL,$5)`,
+        [owner, question, reply, pending, delivery],
+      );
+      const before = (await client.pool.query("SELECT * FROM workspace_chat_messages ORDER BY id"))
+        .rows;
+      await migrateDatabase(client.db, current);
+      await migrateDatabase(client.db, current);
+      expect(
+        (await client.pool.query("SELECT * FROM workspace_chat_messages ORDER BY id")).rows,
+      ).toEqual(
+        before.map((row) => ({
+          ...row,
+          author_kind: row.id === reply ? "agent" : "person",
+          record_refs: [],
+          idempotency_key: null,
+        })),
+      );
+      // Pre-upgrade writers must be drained before cutover.
+      await expect(
+        client.pool.query(
+          "INSERT INTO workspace_chat_messages(user_id,workspace,body,reply_to) VALUES($1,'mail','Old writer',$2)",
+          [owner, pending],
+        ),
+      ).rejects.toMatchObject({ code: "23514", constraint: "workspace_chat_reply_author_check" });
+    } finally {
+      await client.close();
+      await rm(folder, { recursive: true, force: true });
+    }
+  });
+
   it.each([
     "baseline_complete",
     "baseline_reconciled",

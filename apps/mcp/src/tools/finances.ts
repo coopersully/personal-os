@@ -1304,8 +1304,10 @@ export function registerFinanceTools(server: McpServer, api: PersonalOsApiClient
     {
       annotations: { idempotentHint: true, openWorldHint: false },
       description:
-        "Split one posted transaction across multiple budget categories while preserving the original economic-event lineage. Part amounts must exactly equal the original amount.",
+        "Split one posted transaction across multiple budget categories while preserving the original economic-event lineage. Part amounts must exactly equal the original amount. Include expectedEditRevision and expectedTransactionUpdatedAt from get_finance_transaction.",
       inputSchema: {
+        expectedEditRevision: z.string().optional(),
+        expectedTransactionUpdatedAt: z.string().optional(),
         expectedVersion: z.number().int().positive(),
         idempotencyKey,
         parts: z
@@ -1331,12 +1333,14 @@ export function registerFinanceTools(server: McpServer, api: PersonalOsApiClient
     {
       annotations: { idempotentHint: true, openWorldHint: false },
       description:
-        "Apply reasoned categories to one or more transactions with confidence, meaning, rationale, and agent provenance. Low-confidence uncertainty belongs in the Inbox.",
+        "Apply reasoned categories to one or more transactions with confidence, meaning, rationale, and agent provenance. Include expectedEditRevision and expectedTransactionUpdatedAt for every entry. Low-confidence uncertainty belongs in the Inbox.",
       inputSchema: {
         classifications: z
           .array(
             z.object({
               categoryId: id,
+              expectedEditRevision: z.string().optional(),
+              expectedTransactionUpdatedAt: z.string().optional(),
               confidence: z.number().min(0).max(1),
               meaning: z.string().min(1).max(500),
               rationale: z.string().min(1).max(1000),

@@ -936,16 +936,16 @@ export function registerFinanceRoutes({
       ),
     );
   });
-  app.post("/v1/finances/transactions/split", async (context) =>
-    context.json(
-      await finances.splitFinanceTransaction(
-        await parseBody(context, splitFinanceTransactionInputSchema),
-        await financeContext(context),
-      ),
-    ),
-  );
+  app.post("/v1/finances/transactions/split", async (context) => {
+    const input = await parseBody(context, splitFinanceTransactionInputSchema);
+    requireEditRevision(input);
+    return context.json(
+      await finances.splitFinanceTransaction(input, await financeContext(context)),
+    );
+  });
   app.post("/v1/finances/transactions/classify", async (context) => {
     const input = await parseBody(context, classifyFinanceTransactionsInputSchema);
+    for (const classification of input.classifications) requireEditRevision(classification);
     return context.json(
       await finances.classifyFinanceTransactions(
         input.classifications,

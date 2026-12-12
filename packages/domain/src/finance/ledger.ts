@@ -62,6 +62,11 @@ export const classifyFinanceTransactionsInputSchema = z
     classifications: z
       .array(
         z.object({
+          expectedEditRevision: z
+            .string()
+            .regex(/^[0-9a-f]{64}$/)
+            .optional(),
+          expectedTransactionUpdatedAt: isoDateTimeSchema.optional(),
           categoryId: idSchema,
           confidence: z.number().min(0).max(1),
           meaning: z.string().trim().min(1).max(500),
@@ -88,6 +93,11 @@ export type LinkFinanceTransactionsInput = z.infer<typeof linkFinanceTransaction
 
 export const splitFinanceTransactionInputSchema = z
   .object({
+    expectedEditRevision: z
+      .string()
+      .regex(/^[0-9a-f]{64}$/)
+      .optional(),
+    expectedTransactionUpdatedAt: isoDateTimeSchema.optional(),
     parts: z
       .array(
         z.object({

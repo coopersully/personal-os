@@ -13,10 +13,12 @@ import {
   financeProfileVersions,
   financeReviewArchives,
   financeReviewCases,
+  financeTransactionRelationships,
   financeTransactions,
   migrateDatabase,
   users,
 } from "@personal-os/database";
+import { financeProvenanceSchema } from "@personal-os/domain";
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import { eq } from "drizzle-orm";
 import { createFinanceService } from "../finance-service.js";
@@ -858,6 +860,7 @@ describe.sequential("transaction-backed Finance Inbox", () => {
         {
           accountId: account.id,
           amount: 2500,
+          currencyCode: "USD",
           direction: "expense",
           merchant: "Expense",
           transactionDate: "2026-08-26",
@@ -866,6 +869,7 @@ describe.sequential("transaction-backed Finance Inbox", () => {
         {
           accountId: account.id,
           amount: 2500,
+          currencyCode: "USD",
           direction: "income",
           merchant: "Reimbursement",
           transactionDate: "2026-08-26",
@@ -962,6 +966,11 @@ describe.sequential("transaction-backed Finance Inbox", () => {
     ).resolves.toMatchObject({
       changes: [expect.objectContaining({ type: "finance_review_resolved" })],
     });
+    const [relationship] = await database.db
+      .select()
+      .from(financeTransactionRelationships)
+      .where(eq(financeTransactionRelationships.economicEventId, linkEvent.id));
+    expect(financeProvenanceSchema.safeParse(relationship?.provenance).success).toBe(true);
     await expect(
       service.answerFinanceReview(
         linkReview.id,

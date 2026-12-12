@@ -2,7 +2,6 @@ import {
   type Database,
   financeAccounts,
   financeCategories,
-  financeClassificationDecisions,
   financeContextualAnswers,
   financeContextualQuestions,
   financeEventTransactions,
@@ -10,7 +9,6 @@ import {
   financeReviewAnswers,
   financeReviewArchives,
   financeReviewCases,
-  financeTransactionRelationships,
   financeTransactionRevisions,
   financeTransactions,
 } from "@personal-os/database";
@@ -30,6 +28,8 @@ import { AppError } from "../errors.js";
 import { lockReimbursementTopology } from "../finance-reimbursement-locks.js";
 import { decimalToCents } from "./amounts.js";
 import { executeFinanceIdempotently, type FinanceMutationContext } from "./context.js";
+import { classifyOwnedTransaction } from "./ledger-allocations.js";
+import { linkLedgerTransactions, provenance } from "./ledger-relationships.js";
 import {
   financeMaintenanceLineage,
   lockFinanceMaintenanceLineage,
@@ -720,70 +720,33 @@ export function createInboxService({ db, now }: Options) {
                 throw new AppError("not_found", "The reviewed transaction was not found.");
               await tx.insert(financeTransactionRevisions).values({
                 changes: { category: { after: category.name, before: transaction.category } },
-                provenance: {
-                  actorId: context.actorId,
-                  actorType: context.actorType,
-                  requestId: context.requestId,
-                  source: "inbox_answer",
-                },
+                provenance: { ...provenance(context, now()), source: "inbox_answer" },
                 transactionId: transaction.id,
                 userId: context.userId,
                 version: revisionVersion,
               });
-              await tx
-                .update(financeTransactions)
-                .set({
-                  category: category.name,
-                  categoryConfidence: 10_000,
-                  categoryDecidedAt: now(),
-                  categoryId: category.id,
-                  categoryRationale: input.answer,
-                  categorySource: context.actorType,
-                  needsReview: false,
-                  updatedAt: now(),
-                })
-                .where(eq(financeTransactions.id, transaction.id));
-              await tx.insert(financeClassificationDecisions).values({
-                categoryId: category.id,
-                categoryName: category.name,
-                confidence: 10_000,
-                outcome: "confirmed",
-                rationale: input.answer,
-                source: context.actorType,
-                transactionId: transaction.id,
-                userId: context.userId,
-              });
+              await classifyOwnedTransaction(
+                tx,
+                transaction,
+                category,
+                context,
+                { confidence: 1, rationale: input.answer },
+                now,
+              );
             } else if (input.resolution.type === "link_transactions") {
               if (!review.economicEventId)
                 throw new AppError("invalid_request", "The review has no economic event.");
-              const related = await tx.query.financeTransactions.findFirst({
-                where: and(
-                  eq(financeTransactions.id, input.resolution.relatedTransactionId),
-                  eq(financeTransactions.userId, context.userId),
-                ),
-              });
-              if (!related)
-                throw new AppError("invalid_request", "The related transaction was not found.");
-              await tx.insert(financeTransactionRelationships).values({
-                economicEventId: review.economicEventId,
-                provenance: {
-                  actorId: context.actorId,
-                  actorType: context.actorType,
-                  requestId: context.requestId,
+              await linkLedgerTransactions(
+                tx,
+                context,
+                {
+                  relationship: input.resolution.relationship,
+                  rationale: input.answer,
+                  transactionIds: [review.transactionId, input.resolution.relatedTransactionId],
                 },
-                rationale: input.answer,
-                relationship: input.resolution.relationship,
-                transactionIds: [review.transactionId, related.id],
-                userId: context.userId,
-              });
-              await tx
-                .insert(financeEventTransactions)
-                .values({
-                  economicEventId: review.economicEventId,
-                  transactionId: related.id,
-                  userId: context.userId,
-                })
-                .onConflictDoNothing();
+                now(),
+                review.economicEventId,
+              );
             } else if (input.resolution.type === "update_profile") {
               await appendFinanceProfile(
                 tx,

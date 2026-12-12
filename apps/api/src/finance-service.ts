@@ -178,6 +178,11 @@ import type { FinanceExecutionFence } from "./finance/execution-binding.js";
 import { assertFinanceDerivedCompletionClaim } from "./finance/execution-claim-fence.js";
 import { guardFinanceExecutionTransaction } from "./finance/execution-owner-guard.js";
 import { createInboxService } from "./finance/inbox-service.js";
+import {
+  assertAllocationsMayBeReplaced,
+  assertSimpleClassification,
+  prepareBreakdown,
+} from "./finance/ledger-allocations.js";
 import { createFinanceLedgerService } from "./finance/ledger-service.js";
 import { supersedeFinanceMaintenanceLineage } from "./finance/maintenance-rebuild.js";
 import { normalizedMerchant, titleCaseMerchant } from "./finance/merchant-identity.js";
@@ -3475,7 +3480,7 @@ export function createFinanceService({
         );
       }
       if (!current.pending) {
-        await assertAllocationsMayBeReplaced(tx, context.principal.userId, current.id);
+        await assertSimpleClassification(tx, current, now);
       }
       const outstandingReviews = batchScope
         ? await tx
@@ -3608,91 +3613,6 @@ export function createFinanceService({
     };
     const value = executor ? await apply(executor) : await db.transaction(apply);
     return { applied: true, replayed: false, threshold, transaction: value };
-  }
-
-  /**
-   * Allocation lifecycle changes use this guard before replacing an active
-   * breakdown. Reimbursements are locked before the dependent allocations and
-   * their matches, so callers never fall through to a raw foreign-key error.
-   * Reconciliation/cancellation remains the only way to retire that ledger
-   * evidence.
-   */
-  async function assertAllocationsMayBeReplaced(
-    tx: FinanceActionWriteExecutor,
-    userId: string,
-    transactionId: string,
-  ) {
-    const allocationRows = await tx
-      .select({ id: financeTransactionAllocations.id })
-      .from(financeTransactionAllocations)
-      .where(
-        and(
-          eq(financeTransactionAllocations.userId, userId),
-          eq(financeTransactionAllocations.transactionId, transactionId),
-          eq(financeTransactionAllocations.state, "active"),
-        ),
-      )
-      .orderBy(financeTransactionAllocations.id);
-    const allocationIds = allocationRows.map((item) => item.id);
-    if (!allocationIds.length) return;
-    const cases = await tx
-      .select()
-      .from(financeReimbursements)
-      .where(
-        and(
-          eq(financeReimbursements.userId, userId),
-          inArray(financeReimbursements.allocationId, allocationIds),
-        ),
-      )
-      .orderBy(financeReimbursements.id)
-      .for("update");
-    if (!cases.length) return;
-    const matches = await tx
-      .select({ id: financeReimbursementMatches.id })
-      .from(financeReimbursementMatches)
-      .where(
-        and(
-          eq(financeReimbursementMatches.userId, userId),
-          inArray(
-            financeReimbursementMatches.reimbursementId,
-            cases.map((item) => item.id),
-          ),
-        ),
-      )
-      .orderBy(financeReimbursementMatches.id)
-      .for("update");
-    if (
-      !matches.length &&
-      cases.every(
-        (item) =>
-          item.status === "cancelled" && item.cancelledAt !== null && item.receivedAmount === 0,
-      )
-    ) {
-      // Keep historical foreign keys intact. Replacement only deletes active rows.
-      await tx
-        .update(financeTransactionAllocations)
-        .set({
-          state: "invalidated",
-          invalidatedAt: now(),
-          updatedAt: now(),
-          revision: sql`${financeTransactionAllocations.revision}+1`,
-        })
-        .where(
-          and(
-            eq(financeTransactionAllocations.userId, userId),
-            eq(financeTransactionAllocations.state, "active"),
-            inArray(
-              financeTransactionAllocations.id,
-              cases.map((item) => item.allocationId),
-            ),
-          ),
-        );
-      return;
-    }
-    throw new AppError(
-      "conflict",
-      "This transaction has reimbursement evidence. Cancel or adjust the reimbursement before replacing its categorization or breakdown.",
-    );
   }
 
   async function assertAccountMayBeDeleted(
@@ -4788,7 +4708,7 @@ export function createFinanceService({
         throw new AppError("forbidden", "An exact Finance batch is required.");
       await requireWorkspaceExecution(executor, context.principal, "finances", now());
       return restoreFinanceBatchEffect(executor, before, after, context, now(), (id) =>
-        assertAllocationsMayBeReplaced(executor, context.principal.userId, id),
+        assertAllocationsMayBeReplaced(executor, context.principal.userId, id, now),
       );
     },
     async applyVerifiedTransferPair(
@@ -10136,57 +10056,13 @@ export function createFinanceService({
           throw new AppError("conflict", "The transaction changed before its breakdown was saved.");
         }
         await checkEditRevision(tx, before, input);
-        if (before.pending) {
-          throw new AppError(
-            "invalid_request",
-            "Pending transactions cannot receive a final breakdown.",
-          );
-        }
-        const categoryIds = [...new Set(input.allocations.map((item) => item.categoryId))];
-        const categories = await tx
-          .select()
-          .from(financeCategories)
-          .where(
-            and(
-              eq(financeCategories.userId, context.principal.userId),
-              inArray(financeCategories.id, categoryIds),
-            ),
-          )
-          .orderBy(financeCategories.id)
-          .for("update");
-        if (categories.length !== categoryIds.length) {
-          throw new AppError(
-            "not_found",
-            "Every transaction allocation category must belong to you.",
-          );
-        }
-        const amounts = input.allocations.map((item) => toCents(item.amount));
-        if (amounts.reduce((sum, amount) => sum + amount, 0) !== before.amount) {
-          throw new AppError(
-            "invalid_request",
-            "Transaction allocation amounts must sum exactly to the transaction amount.",
-          );
-        }
-        await assertAllocationsMayBeReplaced(tx, context.principal.userId, before.id);
-        const existingAllocations = await tx
-          .select({
-            categoryId: financeTransactionAllocations.categoryId,
-            state: financeTransactionAllocations.state,
-            treatment: financeTransactionAllocations.treatment,
-          })
-          .from(financeTransactionAllocations)
-          .where(eq(financeTransactionAllocations.transactionId, before.id))
-          .orderBy(financeTransactionAllocations.allocationOrder)
-          .for("update");
-        await tx
-          .delete(financeTransactionAllocations)
-          .where(
-            and(
-              eq(financeTransactionAllocations.transactionId, before.id),
-              eq(financeTransactionAllocations.state, "active"),
-            ),
-          );
-        const categoryById = new Map(categories.map((category) => [category.id, category]));
+        const { existingAllocations, categoryById, save } = await prepareBreakdown(
+          tx,
+          before,
+          input,
+          context.principal.actorType === "agent" ? "agent" : "user",
+          now,
+        );
         let priorFutureRule: typeof financeCategoryRules.$inferSelect | null = null;
         let futureRuleEvidence: Record<string, unknown> | null = null;
         if (input.futureRule) {
@@ -10282,36 +10158,7 @@ export function createFinanceService({
             sourceTransactionId: before.id,
           };
         }
-        await tx.insert(financeTransactionAllocations).values(
-          input.allocations.map((allocation, allocationOrder) => ({
-            allocationOrder,
-            amount: amounts[allocationOrder] ?? 0,
-            categoryId: allocation.categoryId,
-            rationale: allocation.rationale,
-            transactionId: before.id,
-            treatment: allocation.treatment ?? "personal",
-            userId: context.principal.userId,
-          })),
-        );
-        const single = input.allocations.length === 1 ? input.allocations[0] : undefined;
-        const [updated] = await tx
-          .update(financeTransactions)
-          .set({
-            category: single ? (categoryById.get(single.categoryId)?.name ?? null) : null,
-            categoryConfidence: 10_000,
-            categoryDecidedAt: now(),
-            categoryId: single?.categoryId ?? null,
-            categoryRationale: input.rationale,
-            categorySource: context.principal.actorType === "user" ? "user" : "agent",
-            needsReview: false,
-            updatedAt: now(),
-          })
-          .where(eq(financeTransactions.id, before.id))
-          .returning();
-        const saved = requireDatabaseRecord(
-          updated,
-          "The transaction breakdown could not be saved.",
-        );
+        const { saved } = await save();
         if (input.futureRule) {
           const category = categoryById.get(input.futureRule.categoryId);
           if (!category) throw new AppError("not_found", "The future rule category was not found.");
@@ -10771,7 +10618,7 @@ export function createFinanceService({
           );
         }
         if (input.category !== undefined && !current.pending) {
-          await assertAllocationsMayBeReplaced(tx, context.principal.userId, current.id);
+          await assertSimpleClassification(tx, current, now);
         }
         if (input.category !== undefined) {
           await tx

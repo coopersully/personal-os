@@ -7,6 +7,7 @@ import {
 } from "@personal-os/database";
 import { and, eq, inArray } from "drizzle-orm";
 import { AppError } from "./errors.js";
+import { activeLinks } from "./finance/ledger-relationships.js";
 
 type Reader = Pick<Database, "select">;
 
@@ -84,9 +85,13 @@ export async function receiptEligibility(
         .orderBy(financeTransactionAllocations.id)
         .for("update")
     : sources;
+  const alreadyLinked = new Set(
+    (await activeLinks(tx, userId, ids)).flatMap((link) => link.transactionIds),
+  );
   const validCurrency = (id: string, kind: "expense" | "income") => {
     const row = rows.get(id);
     if (
+      alreadyLinked.has(id) ||
       !row ||
       row.pending ||
       row.direction !== kind ||

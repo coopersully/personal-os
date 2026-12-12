@@ -128,7 +128,7 @@ Record these fields in the nearest canonical owning document and link that recor
 Expired, unapproved, expanded, or uncontained exceptions block the affected acceptance. Revalidate
 an exception when its behavior or consumers change. Extending one requires a new explicit decision;
 an agent cannot reset expiry to pass a gate. Mark it closed only with evidence of conformance.
-Keep delivery progress in Linear; keep the durable exception contract in the owning document.
+Keep delivery progress in the task checklist; keep the durable exception contract in the owning document.
 
 Migration exceptions cannot authorize cross-user access, missing action authority, secret exposure,
 known data corruption, rewriting published migrations, false success claims, weakened required

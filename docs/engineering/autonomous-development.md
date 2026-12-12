@@ -23,7 +23,7 @@ discovery routes to repository policy and must not become a second editable Nohm
 
 | Role | Owns | Delegates |
 | --- | --- | --- |
-| Automation head | Linear intake, product context, outcome mapping, prioritization within the selected queue, orchestrator assignments, aggregate completion | Every implementation and merge to the appropriate role |
+| Automation head | Checklist intake, product context, outcome mapping, prioritization within the selected queue, orchestrator assignments, aggregate completion | Every implementation and merge to the appropriate role |
 | Orchestrator | One outcome, workstream decomposition, path ownership, dependency order, independent acceptance review, PR gates, final merge | All code, tests, migrations, CI/config fixes, rebases, and conflict resolution to workers |
 | Implementation worker | One bounded workstream, implementation plan, code and docs, tests, self-review, PR creation, review responses and fixes | Merge decisions to its orchestrator |
 
@@ -69,7 +69,7 @@ sections and explicit user-protected names. Reuse the existing section ID when i
 identity and membership match. The head records the epic-to-section mapping; its existing outcome
 lead maintains members. Name oversight chats exactly `👀 - <epic name>` from their verified
 Nohmi epic parent; Cooper’s October 27 exception supersedes issue-prefix names for oversight only.
-Ordinary children retain `ISSUE-ID - Issue name` from their verified direct issue, following the
+Use a short subject for Markdown-only tasks. Children with existing issue keys retain `ISSUE-ID - Issue name` from their verified direct issue, following the
 current oversight contract and repository oversight portfolio checklist. Issue subjects are durable and
 concise: aim for 2–5 context-inclusive words. Keep phases and progress in records;
 multi-slice oversight retains its parent mapping. Preserve later explicit exceptions and
@@ -171,7 +171,7 @@ weaken tests, expand the feature PR, or create duplicate repair issues to bypass
 
 ## Recoverable coordination
 
-Linear owns delivery state; GitHub owns PR/check/merge facts. A private registry supplements them
+The [Markdown checklist](work-context.md) owns delivery state; GitHub owns PR/check/merge facts. A private registry supplements them
 with role, executor kind, parent task/host and task or subagent IDs, worktree, branch, owned paths,
 dependency IDs, dispatch ID, last observed head/base SHAs, last action, evidence links, blocker,
 and next trigger. Never commit the registry.
@@ -188,13 +188,13 @@ that dispatch before retrying. If discovery cannot prove whether creation succee
 stopped, keep the dispatch uncertain; do not create a duplicate writer. Record queued client task
 IDs separately from ready task IDs. Never send a subagent ID or queued client ID to a task tool.
 
-On resume, compare the registry with live tasks/subagents, worktrees, Linear, and GitHub before
+On resume, compare the registry with live tasks/subagents, worktrees, task records and GitHub before
 acting. Reconcile an already merged PR instead of merging again. Transfer ownership explicitly before replacing a worker,
 and prevent both old and new owners from pushing. An expired heartbeat alone is not proof that the
 original worker stopped. Cross-machine coordination without a shared serialized owner must pause
 dispatch for that issue until ownership is established.
 
-Use these network states; map them to existing Linear statuses rather than creating new statuses:
+Use these network states; only for requested Linear sync, map them to existing statuses rather than creating new statuses:
 `intake`, `ready`, `dispatching`, `implementing`, `awaiting_review`, `remediation`, `merge_ready`,
 `merged`, `blocked`, `canceled`. Keep blockers and successful sibling work independently visible.
 
@@ -236,7 +236,7 @@ establish acceptance. Independent review examines the integrated journey and exa
 
 Only the assigned orchestrator merges the assigned PR after verifying:
 
-1. The outcome and acceptance criteria are satisfied, docs and Linear links agree, and independent
+1. The outcome and acceptance criteria are satisfied, docs and task links agree, and independent
    orchestrator review finds no unresolved defect or scope drift. Issue eligibility, acceptance
    packet, and policy revisions are current; a requirement change invalidates an older acceptance.
 2. The PR is open and non-draft, the pushed head is exact, dependencies are merged, the head contains
@@ -270,7 +270,7 @@ references; it does not authenticate them. Ship-it’s read-only collector and p
 replace its role, acceptance, dependency, or cross-host ownership gates.
 
 Immediately before merge, re-read PR head/base, all checks, review surfaces, independent deep-review acceptance,
-rules, and Linear eligibility, requirements, and links. Rebuild the decision if anything changed.
+rules, and task scope, requirements and links. Rebuild the decision if anything changed.
 Merge only the reviewed SHA using
 the provider's expected-head condition (for example `gh pr merge <PR> --squash
 --match-head-commit <SHA>`). Serialize all participating merges into the same base using ship-it checkpoint
@@ -281,7 +281,7 @@ and conversation resolution where available, and pause unattended merging if an 
 cannot be enforced. Do not claim Markdown role instructions create a credential-level boundary.
 
 After an uncertain merge response, read GitHub before retrying. Verify the merged commit and source
-head, then update the direct Linear issues only when their outcomes are complete. A parent is done
+head, then update the direct tasks only when their outcomes are complete. A parent is done
 only when all required child acceptance criteria hold. Merged is not deployed: release-specific
 acceptance needs separate production evidence.
 
@@ -311,7 +311,7 @@ within the user's capacity/budget limits; it must not disable gates to improve t
 Pausing the head stops new intake. Pausing an outcome stops new dispatches and merges for that
 outcome; instruct active workers to checkpoint and stop. Resume from live evidence. Enabling the
 network requires an explicit queue scope, reachable task registry, available host tools, and verified
-GitHub/Linear access and independent review capability. Creating these instructions alone does not start unattended work.
+GitHub access and independent review capability. Creating these instructions alone does not start unattended work.
 
 ## Useful oversight reports
 

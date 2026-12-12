@@ -91,17 +91,11 @@ def ready_state(**overrides):
             "complete": True,
             "newVerifiedFindings": 0,
         },
-        "linear": {
+        "metadata": {
             "headSha": HEAD,
-            "verified": True,
-            "paginationComplete": True,
-            "project": "Nohmi",
-            "directIssueKeys": ["COO-40"],
-            "workMapIssueKeys": ["COO-40"],
-            "structuredBacklinksComplete": True,
-            "statusesCompatible": True,
+            "consistent": True,
+            "body": "## Work map\n- Project: nohmi — test\n- Task: [Test](docs/issues/test.md) — validate",
         },
-        "metadata": {"headSha": HEAD, "consistent": True},
         "merge": {
             "capabilitiesVerified": True,
             "serverGatesVerified": True,
@@ -128,7 +122,7 @@ def ready_state(**overrides):
     value["reviewedProductionPlan"] = acceptance_record()["productionPlan"]
     value["evidence"] = {name: [f"bundle.json#{name}"] for name in
                          ("base", "verification", "ci", "feedback",
-                          "selfReview", "linear", "metadata", "merge")}
+                          "selfReview", "metadata", "merge")}
     for key, override in overrides.items():
         if isinstance(override, dict) and isinstance(value.get(key), dict):
             value[key] = {**value[key], **override}
@@ -506,25 +500,14 @@ class EvaluateReadinessTest(unittest.TestCase):
             with self.subTest(state=state):
                 self.assertEqual(evaluate(state)["decision"], "REMEDIATE")
 
-    def test_fails_closed_for_wrong_or_unverified_linear_coverage(self):
-        blocked = (
-            ready_state(linear={"project": "Portfolio"}),
-            ready_state(linear={"verified": False}),
-            ready_state(linear={"paginationComplete": False}),
-        )
-        for state in blocked:
-            with self.subTest(state=state):
-                self.assertEqual(evaluate(state)["decision"], "BLOCK")
-
-        remediable = (
-            ready_state(linear={"structuredBacklinksComplete": False}),
-            ready_state(linear={"statusesCompatible": False}),
-            ready_state(linear={"workMapIssueKeys": ["COO-999"]}),
-            ready_state(linear={"directIssueKeys": []}),
-        )
-        for state in remediable:
-            with self.subTest(state=state):
-                self.assertEqual(evaluate(state)["decision"], "REMEDIATE")
+    def test_requires_current_work_map_without_external_tracker(self):
+        self.assertEqual(evaluate(ready_state())["decision"], "MERGE")
+        for body in (None, "", "## Work map", "## Work map\n- Task: [NOH-1](https://example.org) — test"):
+            state = ready_state()
+            state["metadata"]["body"] = body
+            decision = evaluate(state)
+            self.assertEqual(decision["decision"], "REMEDIATE")
+            self.assertIn("work_map_invalid", decision["reasonCodes"])
 
     def test_rejects_evidence_from_any_other_head(self):
         for section in (
@@ -533,7 +516,6 @@ class EvaluateReadinessTest(unittest.TestCase):
             "ci",
             "feedback",
             "selfReview",
-            "linear",
             "metadata",
         ):
             state = ready_state()

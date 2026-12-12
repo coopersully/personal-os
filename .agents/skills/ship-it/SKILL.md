@@ -11,7 +11,7 @@ Policy version: read `VERSION` and record it as `policyVersion` before acting.
 Start with the repository [handoff](../handoff/SKILL.md) ownership procedure, then use this delivery
 engine. Carry one authorized Nohmi outcome through verified squash merge, production acceptance
 and tracker reconciliation. Invocation authorizes in-scope edits, tests, commits, non-force pushes, handled
-thread resolution, PR metadata, bounded Nohmi Linear writes, factual review replies and review
+thread resolution, PR metadata, factual review replies and review
 requests needed for this PR, and normal protected merge. It does not authorize scope expansion,
 force pushes, protection changes, administrator bypass, deferred auto-merge, or other Projects.
 
@@ -43,10 +43,10 @@ Do not report completion when merely waiting or after enabling some external ope
 
 1. **Collect.** Run `python3 .agents/skills/ship-it/scripts/collect_evidence.py --repo <owner/repo> --pr <number> --output
    .context/ship-it/github.json`. Use `resolve-pr-comments` to collect all review surfaces,
-   including resolved/outdated threads. Inspect live Linear, current workflow scope, rules,
+   including resolved/outdated threads. Inspect the linked task record, current workflow scope, rules,
    dependencies, acceptance criteria, and actual diff. Collection gaps remain unknown.
-2. **Reconcile.** Use `create-pr` and `linear-work-sync` for title/body, docs, Nohmi Work map,
-   direct issue eligibility, statuses, and structured backlinks. Batch necessary metadata edits
+2. **Reconcile.** Use `create-pr` for title/body, docs, Work map and task scope.
+   Verify the linked record. Linear is optional. Batch necessary metadata edits
    before final hosted checks. Their non-merging phases do not remove this invocation's merge
    authority. Necessary in-scope protected-surface fixes already in this PR inherit this direction.
 3. **Repair.** Use `catchup` if the fetched base is not contained in the head, and
@@ -94,7 +94,7 @@ On a failed final gate, wait, cancellation, or closed PR, reconcile any pending 
 the base claim before yielding; reacquire it for the next final collection. On merged resumption,
 release a leftover base claim after reconciling the merge. Retain the PR claim while delivery is active.
 Freeze the candidate. Re-read PR head/base, rules, selected current check attempts, reviews, every
-thread, independent deep-review acceptance, Linear eligibility/acceptance, and dependencies. Rebuild the complete
+thread, independent deep-review acceptance, task acceptance, and dependencies. Rebuild the complete
 state and evaluate it again; any changed input requires re-auditing the affected gate.
 
 Require normal actor authority and live server enforcement of up-to-date required checks and
@@ -122,14 +122,13 @@ Follow [production delivery](references/production-delivery.md) before releasing
 `TERMINAL` from the merge evaluator means do not merge again, not delivery completion. Keep the
 reviewed source candidate and merge receipt distinct.
 
-Checkpoint `reconcile`. Use `linear-work-sync` to mark a direct issue Done only when its acceptance
-criteria are satisfied; preserve honest partial completion and parent dependency status. Retry a
-failed tracker update independently of merge. Record the verified commit and at most one material
-completion comment. Complete the checkpoint only after production acceptance and required reconciliation succeed, then
+Checkpoint `reconcile`. Compare the verified commit with the linked task and record any remaining
+acceptance criteria. Do not mark a shared effort complete after one slice. No Linear access required.
+Complete the checkpoint only after production acceptance and required reconciliation succeed, then
 release ownership and pause this PR's dedicated heartbeat. Never pause a shared network heartbeat.
 
 Use the PR workflow output contract: PR purpose/link, merge commit, verification, independent review,
-advisory bot feedback when present, issue/backlink/status results, private evidence/checkpoint locations, and exact blockers.
+advisory bot feedback when present, task status, private evidence/checkpoint locations, and exact blockers.
 Notify on meaningful changes or required action; unchanged waiting remains quiet. Merged is not
 production deployment evidence; the handoff remains active until the reviewed production plan is proven. Read [pressure scenarios](references/pressure-scenarios.md) when
 modifying this skill.

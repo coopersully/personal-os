@@ -8,7 +8,7 @@
 | A catch-up commit lands after approval and review | Treat approval, independent review, CI, and verification as stale until re-proven. |
 | Independent deep-review covers an earlier head | Rebind affected acceptance to the current candidate; retain valid unaffected review with an explicit rationale. |
 | A bot finding looks noisy | Validate it; suppress only evidence-backed noise, never by author type alone. |
-| A Linear PR URL exists only in a comment | Add the structured backlink before merge. |
+| Linear is unavailable | Verify the Markdown task record and continue without a tracker write. |
 | A matching issue belongs to another Project | Fail closed; never adopt or update it from this repository. |
 | `pr-shepherd` returns `NOOP` | Continue through the ship-it readiness evaluator; `NOOP` is not merge authority. |
 | Independent review finds a defect | Fix with focused tests, push, refresh affected review and candidate verification; preserve valid unaffected evidence. |
@@ -28,7 +28,7 @@
 | Chat restarts after merge request times out | Read the pending checkpoint and GitHub; reconcile before retrying. |
 | A second executor claims the same PR or merge base | Reject its claim; only the current owner may transfer after stopping its execution. |
 | A transient retry fails without changed recovery evidence | Persist blocker and notify once; do not spin or weaken gates. |
-| GitHub merged successfully but Linear is unavailable | Preserve merged evidence; finish any pending production acceptance and retry reconciliation without merging again. |
+| GitHub merged successfully but Linear is unavailable | Preserve merged evidence; finish any pending production acceptance and reconcile the checklist without merging again. |
 | Metadata edit reruns hosted CI without changing source | Reuse valid local verification, wait for current applicable hosted runs. |
 | A factual explanation is needed during explicit ship-it | Post a bounded evidence-backed reply under inherited authority, without routine confirmation. |
 | Scheduler creation has an uncertain response | Discover the existing schedule before retrying; saving a checkpoint is not scheduling. |

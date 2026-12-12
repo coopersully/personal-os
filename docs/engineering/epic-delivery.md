@@ -20,11 +20,9 @@ orchestrators may maintain coordination records, but tracked product-doc repairs
 ## Plan from the product outcome
 
 Read canonical product documents through `agent-context.md` before fitting branches into a plan.
-Resolve the unique live Nohmi Linear Project before every write. Search for existing parent issues,
-children, completed work, active PRs and owners. An epic is a parent issue with children in Nohmi,
-not a new Project or invented taxonomy. Use `linear-context` and `linear-work-sync` for live metadata,
-bounded writes and readback. Their ambiguity and batch limits apply unless the user explicitly
-approves the concrete batch. Preserve existing assignees, priorities and cycles.
+Use the [tracking lifecycle](work-context.md). A checklist can own the whole epic and
+its named sections can identify assigned child outcomes. Reuse existing owners and PRs.
+Use short subject names when there is no issue key. Linear is optional.
 
 Keep planning in the parent issue linked to child outcomes; host IDs, claims, dispatches and grants
 belong in the existing private network registry. A proposal may remain in the current chat until

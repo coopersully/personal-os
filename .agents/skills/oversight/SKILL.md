@@ -1,6 +1,6 @@
 ---
 name: oversight
-description: Coordinate nohmi epics and delivery across Linear issues, PRs and existing owners. Use when running outcome oversight, adoption, heartbeats or bounded portfolio routing in Codex or Claude Code, not implementation or skill maintenance.
+description: Coordinate nohmi epics and delivery across tracked tasks, PRs and existing owners. Use when running outcome oversight, adoption, heartbeats or bounded portfolio routing in Codex or Claude Code, not implementation or skill maintenance.
 ---
 
 # nohmi oversight
@@ -16,6 +16,13 @@ for role boundaries, tracking, verification and protected merges. Load the lifec
 monitoring for scheduled checks, reporting for substantive status, and portfolio for chat lifecycle.
 Chat, sidebar-section, archive and heartbeat steps are host-neutral; map each to the current host
 with [host tools](references/host-tools.md). An unsupported action is a reported gap, never simulated.
+
+## Task identity
+
+Follow [work context](../../../docs/engineering/work-context.md). Throughout this skill and its
+references, issue and epic identities include Markdown paths and headings. Use a short subject
+for a Markdown-only chat. Skip all Linear steps unless requested. No external identity, status,
+quota or backlink blocks dispatch or delivery. Preserve owner checks and private receipts.
 
 ## Working loop
 
@@ -43,8 +50,8 @@ Completion archival follows the separate standing grant in [portfolio](reference
    live sections and memberships first.
    Reuse the section already serving this outcome; create one only when none matches. Save its actual
    ID and name. A similar title alone does not prove shared ownership.
-3. **Resolve and link work.** Resolve the unique live Nohmi Project; match existing direct issues or
-   create the missing bounded issues before dispatch. Record issue links, human/implementation/
+3. **Resolve and link work.** Reuse the Markdown effort and identify each assigned section.
+   Create a checklist if missing before dispatch. Record issue links, human/implementation/
    acceptance owners, dependencies, related existing scopes and chat identities/links. Preserve
    completed scopes and existing assignments; do not create duplicate tracking or reopen settled work.
 4. **Name and place relevant chats.** Use verified live identities and the host's chat/session
@@ -141,12 +148,11 @@ step. Its offline planner is decision support, not an executor or proof of readi
 Map outcome → direct issue(s) → PR/head/base → actual checkout/branch → human owner → implementation
 executor → acceptance gate. Titles and idle status do not establish ownership or abandonment.
 Distinguish current, historical and superseded slices. Read adjacent shared contracts for collisions
-without absorbing neighboring work. Resolve the unique live Nohmi Project before every tracker write;
-use repository `linear-context` and `linear-work-sync`, deduplicate and verify receipts. The standing
-repository grant covers bounded tracking of assigned durable work, not unrelated taxonomy or owners.
+without absorbing neighboring work. Resolve the unique live Nohmi Project before every optional Linear write;
+use repository `linear-context` and `linear-work-sync`, deduplicate and verify receipts. Keep external sync opt-in and preserve existing owners and taxonomy.
 
 Retain scope, decisions and rationale, acceptance, deadlines with their milestone (merged, deployed
-or accepted), dependencies, grants, source gaps and next triggers in existing Linear/coordination
+or accepted), dependencies, grants, source gaps and next triggers in existing checklist/coordination
 records. Do not create a parallel ledger. Separate facts, inference, targets and measured results.
 For multi-owner admission use [epic delivery](../../../docs/engineering/epic-delivery.md); one coherent
 owner needs no extra composition worker or rolling integration branch.
@@ -205,7 +211,7 @@ verification after review convergence on the frozen candidate. Follow
 path-only planning or speculative evidence reuse never grants that exception. Do not repeat full suites for each reviewer or metadata edit.
 
 Require completed applicable final-file native format/import checks, bundled fixture invariant
-review and validated live-backed Work maps before the worker triggers hosted publication. Follow
+review and validated Work maps before the worker triggers hosted publication. Follow
 the authoring and inventory rules in verification efficiency, including actual verify:pr/Jest
 argv/ancestry and Docker state. Approve finite conditional stages with named bounds and stops once;
 do not add per-stage scheduling questions or fresh unchanged-input lint merely for a new commit/base.

@@ -2,7 +2,7 @@
 
 Create `.context/ship-it/state.json` from freshly re-read, sanitized evidence. All `headSha` fields
 must equal `pr.headSha`; never copy a prior decision forward after a push or base change.
-Use the collector bundle plus live feedback/Linear and recorded local verification. The evaluator
+Use the collector bundle plus live feedback and PR body and recorded local verification. The evaluator
 requires source references but does not authenticate their contents; inspect each referenced record.
 
 ```json
@@ -58,17 +58,11 @@ requires source references but does not authenticate their contents; inspect eac
     "complete": true,
     "newVerifiedFindings": 0
   },
-  "linear": {
+  "metadata": {
     "headSha": "<PR head SHA>",
-    "verified": true,
-    "paginationComplete": true,
-    "project": "Nohmi",
-    "directIssueKeys": ["NOH-123"],
-    "workMapIssueKeys": ["NOH-123"],
-    "structuredBacklinksComplete": true,
-    "statusesCompatible": true
+    "consistent": true,
+    "body": "<exact current PR description including Work map>"
   },
-  "metadata": { "headSha": "<PR head SHA>", "consistent": true },
   "merge": {
     "capabilitiesVerified": true,
     "normalMergeAllowed": true,
@@ -81,7 +75,6 @@ requires source references but does not authenticate their contents; inspect eac
     "ci": ["github.json#sources/checks", "github.json#sources/rules", "selected-scope.json"],
     "feedback": ["feedback.json", "feedback-ledger.json"],
     "selfReview": ["independent-review.json"],
-    "linear": ["linear-audit.json"],
     "metadata": ["metadata-audit.json"],
     "merge": ["github.json#sources/repository", "server-gates.json"]
   }
@@ -128,7 +121,8 @@ identity from timestamps or blindly join all checks to the newest workflow run.
 Evidence references identify saved sanitized records or exact source URLs. Every listed record
 must exist and support the assertion. Verification records include candidate, base, verifier inputs,
 command, exit status, and time; reviews include exact candidate, reviewer, findings and dispositions;
-Linear records include live Project ID, issue IDs, current eligibility and acceptance revision.
+Metadata evidence includes the actual PR body and verified task scope. Refresh after any edit.
+Linear is optional. The evaluator validates the Work map offline, just like CI.
 All counts are actual collected counts, including outdated unresolved threads. Zero actionable
 findings does not imply zero unresolved threads. Missing approvals return WAIT. Required approval
 policy comes from live rules; when no approval is required, explicitly record that evidence.

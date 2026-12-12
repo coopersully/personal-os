@@ -41,7 +41,7 @@ Also inspect:
 
 - the base-to-head diff and changed-file list;
 - live mergeability, draft/review state, head SHA, and checks;
-- linked Nohmi Linear issues, their acceptance criteria, structured PR backlinks, and statuses; and
+- the linked task record, acceptance criteria and remaining work; and
 - resolved threads with `--include-resolved` when checking prior fixes or completing the final audit.
 
 The collector covers inline review threads, top-level PR comments, and non-empty review summaries.

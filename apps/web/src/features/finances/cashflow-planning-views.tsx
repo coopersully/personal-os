@@ -177,17 +177,6 @@ export function CashflowPlanningControls({
           onChange={(value) => onParamChange("timeline", value)}
         />
         <div className="flex flex-wrap items-center gap-2">
-          <WorkspaceHeaderControls label="Cash flow range" placement="title">
-            <p className="whitespace-nowrap font-normal text-muted-foreground">
-              {/^\d{4}-\d{2}-\d{2}$/.test(from)
-                ? formatDateOnly(from, { month: "short", day: "numeric" })
-                : "Choose dates"}{" "}
-              –{" "}
-              {/^\d{4}-\d{2}-\d{2}$/.test(to)
-                ? formatDateOnly(to, { month: "short", day: "numeric" })
-                : "Choose dates"}
-            </p>
-          </WorkspaceHeaderControls>
           <WorkspaceHeaderControls label="Timeline filters">
             <Dialog open={optionsOpen} onOpenChange={setOptionsOpen}>
               <DialogTrigger asChild>

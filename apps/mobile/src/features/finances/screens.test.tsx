@@ -25,6 +25,7 @@ import BudgetCategoryRoute from "../../app/finance-budget-category";
 import BudgetEditRoute from "../../app/finance-budget-edit";
 import { FinanceAccountsScreen } from "./accounts";
 import { FinanceAssistantScreen } from "./assistant";
+import { FinanceBrowserFrame } from "./browser-frame";
 import { FinanceBudgetCategoryScreen, FinanceBudgetEditor } from "./budget-category";
 import { withSourceMessages } from "./conversation";
 import { FinanceConversationReference } from "./conversation-reference";
@@ -35,6 +36,7 @@ import { FinanceOverviewScreen } from "./overview";
 import { FinancePlanScreen } from "./plan";
 import { FinanceSpendingScreen, Transactions } from "./spending";
 import { FinanceTransactionEditor } from "./transaction-editor";
+import { FinanceScreen } from "./ui";
 
 vi.mock("react-native-svg", () => ({
   default: "svg",
@@ -365,6 +367,30 @@ function mount(node: ReactNode) {
   const view = render(<QueryClientProvider client={client}>{node}</QueryClientProvider>);
   return { ...view, client };
 }
+it("leaves the title to the web shell only for workspace pages", () => {
+  mount(
+    <FinanceBrowserFrame.Provider value={{ shellTitle: true, inlineAction: null }}>
+      <FinanceScreen title="Accounts" tabBar>
+        Balances
+      </FinanceScreen>
+      <FinanceScreen title="Everyday checking">Details</FinanceScreen>
+    </FinanceBrowserFrame.Provider>,
+  );
+  expect(screen.queryByText("Accounts")).toBeNull();
+  expect(screen.getByText("Everyday checking")).toBeVisible();
+});
+it("keeps the title and detailed action together on standalone Expo web", () => {
+  mount(
+    <FinanceBrowserFrame.Provider
+      value={{ shellTitle: false, inlineAction: <a href="?layout=expanded">Detailed view</a> }}
+    >
+      <FinanceScreen title="Accounts" tabBar />
+    </FinanceBrowserFrame.Provider>,
+  );
+  expect(screen.getByText("Accounts").parentElement).toContainElement(
+    screen.getByRole("link", { name: "Detailed view" }),
+  );
+});
 beforeEach(() => {
   h.api.getFinanceOnboarding.mockResolvedValue(onboardingFixture());
   vi.clearAllMocks();

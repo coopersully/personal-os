@@ -10,6 +10,7 @@ import { KeyMetrics } from "@/components/key-metrics";
 import { Badge } from "@/components/ui/badge";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/ui/input-group";
 import { WorkspaceHeaderControls } from "@/components/workspace-header-controls";
+import { useMediaQuery } from "@/hooks/use-media-query";
 import {
   accountTypeLabels,
   financeAccountBalance,
@@ -355,53 +356,63 @@ export function FinanceAccountsView({
       ),
     },
   ];
+  const compactHeader = useMediaQuery("(max-width: 767px)");
+  const searchControls = (
+    <InputGroup className="w-full min-w-0">
+      <InputGroupAddon>
+        <SearchIcon aria-hidden="true" />
+      </InputGroupAddon>
+      <InputGroupInput
+        aria-label="Search accounts"
+        placeholder="Search accounts…"
+        value={value("accountSearch")}
+        onChange={(event) => change("accountSearch", event.target.value)}
+      />
+      <SearchDataControls>
+        <FilterBar
+          collapsed
+          filters={filters.map((filter) => ({
+            id: filter.id,
+            label: filter.label,
+            active: !!value(filter.id),
+            control: (
+              <DataChoice
+                label={filter.label}
+                value={value(filter.id)}
+                choices={filter.choices}
+                onChange={(next) => change(filter.id, next)}
+                active={!!value(filter.id)}
+              />
+            ),
+          }))}
+        />
+        <DataChoice
+          label="Sort accounts"
+          ariaLabel="Sort accounts"
+          sorting
+          value={sort}
+          choices={[
+            ["", "Name"],
+            ["institution", "Institution"],
+            ["type", "Account type"],
+            ["balance", "Balance (by currency)"],
+          ]}
+          onChange={(next) => change("accountSort", next)}
+        />
+      </SearchDataControls>
+    </InputGroup>
+  );
   return (
     <>
-      <WorkspaceHeaderControls label="Account search and filters" placement="workspace">
-        <InputGroup className="w-full min-w-0">
-          <InputGroupAddon>
-            <SearchIcon aria-hidden="true" />
-          </InputGroupAddon>
-          <InputGroupInput
-            aria-label="Search accounts"
-            placeholder="Search accounts…"
-            value={value("accountSearch")}
-            onChange={(event) => change("accountSearch", event.target.value)}
-          />
-          <SearchDataControls>
-            <FilterBar
-              collapsed
-              filters={filters.map((filter) => ({
-                id: filter.id,
-                label: filter.label,
-                active: !!value(filter.id),
-                control: (
-                  <DataChoice
-                    label={filter.label}
-                    value={value(filter.id)}
-                    choices={filter.choices}
-                    onChange={(next) => change(filter.id, next)}
-                    active={!!value(filter.id)}
-                  />
-                ),
-              }))}
-            />
-            <DataChoice
-              label="Sort accounts"
-              ariaLabel="Sort accounts"
-              sorting
-              value={sort}
-              choices={[
-                ["", "Name"],
-                ["institution", "Institution"],
-                ["type", "Account type"],
-                ["balance", "Balance (by currency)"],
-              ]}
-              onChange={(next) => change("accountSort", next)}
-            />
-          </SearchDataControls>
-        </InputGroup>
-      </WorkspaceHeaderControls>
+      {compactHeader ? (
+        <fieldset aria-label="Account search and filters" className="min-w-0">
+          {searchControls}
+        </fieldset>
+      ) : (
+        <WorkspaceHeaderControls label="Account search and filters" placement="workspace">
+          {searchControls}
+        </WorkspaceHeaderControls>
+      )}
       {cards.length ? (
         <FinanceSection title="Cards" label="Card accounts">
           <div className="credit-account-rail min-w-0">

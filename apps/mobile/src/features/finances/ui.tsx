@@ -4,6 +4,7 @@ import {
   type PropsWithChildren,
   type ReactNode,
   useCallback,
+  useContext,
   useEffect,
   useId,
   useRef,
@@ -16,6 +17,7 @@ import { Icon, type IconName } from "../../components/icons";
 import { RecordRow } from "../../components/record-row";
 import { Screen } from "../../components/screen";
 import { radius, spacing, useTheme, workspaceColor } from "../../theme";
+import { FinanceBrowserFrame } from "./browser-frame";
 import { useFinanceRefresh } from "./data";
 
 const refreshKeys: Record<string, readonly string[]> = {
@@ -47,14 +49,42 @@ export function FinanceScreen({
 }>) {
   useFinanceRefresh(refreshKeys[title] ?? noKeys);
   const t = useTheme();
+  const frame = useContext(FinanceBrowserFrame);
+  const showHeading = !tabBar || !frame?.shellTitle;
+  const heading = (
+    <Text
+      accessibilityRole="header"
+      style={{ color: t.ink, fontSize: 28, fontWeight: "700", flexShrink: 1 }}
+    >
+      {title}
+    </Text>
+  );
   return (
-    <Screen chrome scroll={scroll} tabBar={tabBar}>
+    <Screen
+      chrome
+      scroll={scroll}
+      tabBar={tabBar}
+      contentMaxWidth={frame?.shellTitle && tabBar ? 944 : undefined}
+    >
       <View
         style={{ gap: spacing.lg, paddingTop: 8, ...(!scroll ? { flex: 1, minHeight: 0 } : {}) }}
       >
-        <Text accessibilityRole="header" style={{ color: t.ink, fontSize: 28, fontWeight: "700" }}>
-          {title}
-        </Text>
+        {showHeading &&
+          (frame?.inlineAction ? (
+            <View
+              style={{
+                flexDirection: "row",
+                alignItems: "center",
+                justifyContent: "space-between",
+                gap: spacing.sm,
+              }}
+            >
+              {heading}
+              {frame.inlineAction}
+            </View>
+          ) : (
+            heading
+          ))}
         {children}
       </View>
     </Screen>
@@ -220,7 +250,7 @@ export function Segments<T extends string>({
             minHeight: 44,
             justifyContent: "center",
             alignItems: "center",
-            paddingHorizontal: 12,
+            paddingHorizontal: options.length >= 4 ? 8 : 12,
             borderRadius: radius.menu,
             backgroundColor: value === option ? t.canvas : "transparent",
           }}

@@ -528,9 +528,7 @@ function SpendingVisit({ origin }: { origin: FinanceSpendingQuery | null }) {
   // Adding needs nothing from the spending read, so it stays reachable while that loads or fails.
   const addAction = add && (
     <SettingsAccentProvider workspace="finances">
-      <Actions inset={false}>
-        <Action label="Add" accessibilityLabel="Add transaction" onPress={add} />
-      </Actions>
+      <Action label="Add" accessibilityLabel="Add transaction" onPress={add} />
     </SettingsAccentProvider>
   );
   // Preferences come first: without them there is no honest period or basis to read.
@@ -547,14 +545,19 @@ function SpendingVisit({ origin }: { origin: FinanceSpendingQuery | null }) {
           onPress={() => router.setParams({ origin: undefined, period: undefined })}
         />
       )}
-      <Segments
-        value={mode}
-        options={["Summary", "Transactions"]}
-        onChange={(next) => {
-          setMode(next);
-          router.setParams({ mode: next });
-        }}
-      />
+      <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
+        <View style={{ flex: 1, minWidth: 0 }}>
+          <Segments
+            value={mode}
+            options={["Summary", "Transactions"]}
+            onChange={(next) => {
+              setMode(next);
+              router.setParams({ mode: next });
+            }}
+          />
+        </View>
+        {!(mode === "Transactions" && listed) && addAction}
+      </View>
       <Segments
         value={periodLabels[period]}
         options={periods.map((item) => periodLabels[item])}
@@ -590,71 +593,66 @@ function SpendingVisit({ origin }: { origin: FinanceSpendingQuery | null }) {
       )}
       {mode === "Transactions" && listed ? (
         <Transactions from={listed.from} through={listed.through} onAdd={add} />
-      ) : (
-        <>
-          {addAction}
-          {waiting ? (
-            <ReadState query={waiting}>{null}</ReadState>
-          ) : mode === "Summary" && !problem ? (
-            <ReadState query={query}>
-              {query.data && saved && request && (
+      ) : waiting ? (
+        <ReadState query={waiting}>{null}</ReadState>
+      ) : mode === "Summary" && !problem ? (
+        <ReadState query={query}>
+          {query.data && saved && request && (
+            <>
+              <Metric
+                accent
+                label={
+                  request.scope.from === request.scope.through
+                    ? formatLocalDate(request.scope.from)
+                    : `${formatLocalDate(request.scope.from)} – ${formatLocalDate(request.scope.through)}`
+                }
+                value={formatMoney(query.data.snapshot.netCents / 100, "USD")}
+                hint={spendingBasisLine(saved)}
+              >
+                {view === "List" && <SpendingChart bins={query.data.snapshot.bins} />}
+              </Metric>
+              <Copy secondary>
+                {financeLabel(query.data.snapshot.coverage)} coverage ·{" "}
+                {query.data.source.freshness === "unknown"
+                  ? "freshness not confirmed"
+                  : financeLabel(query.data.source.freshness)}
+                {query.data.currency.unsupported.length ? " · other currencies excluded" : ""}
+              </Copy>
+              {evidence ? (
                 <>
-                  <Metric
-                    accent
-                    label={
-                      request.scope.from === request.scope.through
-                        ? formatLocalDate(request.scope.from)
-                        : `${formatLocalDate(request.scope.from)} – ${formatLocalDate(request.scope.through)}`
-                    }
-                    value={formatMoney(query.data.snapshot.netCents / 100, "USD")}
-                    hint={spendingBasisLine(saved)}
-                  >
-                    {view === "List" && <SpendingChart bins={query.data.snapshot.bins} />}
-                  </Metric>
-                  <Copy secondary>
-                    {financeLabel(query.data.snapshot.coverage)} coverage ·{" "}
-                    {query.data.source.freshness === "unknown"
-                      ? "freshness not confirmed"
-                      : financeLabel(query.data.source.freshness)}
-                    {query.data.currency.unsupported.length ? " · other currencies excluded" : ""}
-                  </Copy>
-                  {evidence ? (
-                    <>
-                      <FinanceRow
-                        title={view === "List" ? "All categories" : `Back to ${view.toLowerCase()}`}
-                        icon="views"
-                        onPress={() => setEvidence(null)}
-                      />
-                      <Copy>{evidence.title}</Copy>
-                      <Transactions reference={evidence.reference} />
-                    </>
-                  ) : view === "Trends" ? (
-                    <SpendingTrends
-                      dashboard={query.data}
-                      previous={previous}
-                      comparisonLabel={comparison?.label ?? "Previous period"}
-                      onOpen={open}
-                    />
-                  ) : view === "Rhythm" ? (
-                    <SpendingRhythm
-                      dashboard={query.data}
-                      weekStartsOn={saved.weekStartsOn}
-                      onOpen={open}
-                    />
-                  ) : (
-                    <SpendingList
-                      dashboard={query.data}
-                      from={request.scope.from}
-                      through={request.scope.through}
-                      onOpen={open}
-                    />
-                  )}
+                  <FinanceRow
+                    title={view === "List" ? "All categories" : `Back to ${view.toLowerCase()}`}
+                    icon="views"
+                    onPress={() => setEvidence(null)}
+                  />
+                  <Copy>{evidence.title}</Copy>
+                  <Transactions reference={evidence.reference} />
                 </>
+              ) : view === "Trends" ? (
+                <SpendingTrends
+                  dashboard={query.data}
+                  previous={previous}
+                  comparisonLabel={comparison?.label ?? "Previous period"}
+                  onOpen={open}
+                />
+              ) : view === "Rhythm" ? (
+                <SpendingRhythm
+                  dashboard={query.data}
+                  weekStartsOn={saved.weekStartsOn}
+                  onOpen={open}
+                />
+              ) : (
+                <SpendingList
+                  dashboard={query.data}
+                  from={request.scope.from}
+                  through={request.scope.through}
+                  onOpen={open}
+                />
               )}
-            </ReadState>
-          ) : null}
-        </>
-      )}
+            </>
+          )}
+        </ReadState>
+      ) : null}
       {mode === "Summary" && <StatementCoverage />}
     </FinanceScreen>
   );

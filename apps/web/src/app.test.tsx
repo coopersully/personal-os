@@ -3742,6 +3742,26 @@ describe("Personal OS web app", () => {
     ).toBeVisible();
   });
 
+  it.each([
+    ["/finances/plan", "Plan", "page"],
+    ["/finances/assistant", "Assistant", "page"],
+    ["/finances/chat", "Chat", "panes"],
+  ])("names the Expo Finance page at %s in the shared header", async (pathname, title, mode) => {
+    setup(pathname, {
+      pathname,
+      owns: (path) => path === pathname,
+      render: (active) => active && <div>Finance body</div>,
+      wrap: (_account, content) => content,
+      enter: vi.fn(),
+      manager: () => null,
+      onSignedOut: vi.fn(),
+    });
+    expect(await screen.findByText("Finance body")).toBeVisible();
+    const bar = screen.getByRole("navigation", { name: "Top navigation" });
+    expect(bar.querySelector(".workspace-app-bar__title")).toHaveTextContent(title);
+    expect(bar.closest(".workspace")).toHaveAttribute("data-content-mode", mode);
+  });
+
   it("keeps the manager draft when moving between Expo Today and compatibility Settings", async () => {
     const browser = userEvent.setup();
     const expo: ExpoWorkspace = {

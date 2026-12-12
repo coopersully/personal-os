@@ -12,6 +12,7 @@ export function Screen({
   chrome = false,
   scroll = true,
   edgeToEdge = false,
+  contentMaxWidth,
   backgroundColor,
   bounces = true,
   fadingScrollbar = false,
@@ -22,6 +23,7 @@ export function Screen({
   chrome?: boolean;
   scroll?: boolean;
   edgeToEdge?: boolean;
+  contentMaxWidth?: number | undefined;
   backgroundColor?: string;
   bounces?: boolean;
   fadingScrollbar?: boolean;
@@ -31,6 +33,9 @@ export function Screen({
   onRefresh?: () => Promise<unknown>;
 }>) {
   const theme = useTheme();
+  const content = contentMaxWidth
+    ? [styles.content, { maxWidth: contentMaxWidth }]
+    : styles.content;
   const motion = useWorkspaceMotion();
   const insets = useSafeAreaInsets();
   const headerInset = useWorkspaceHeaderInset();
@@ -72,7 +77,7 @@ export function Screen({
                 scrollIndicatorInsets={{ top: headerInset }}
                 contentInsetAdjustmentBehavior={headerInset > 0 ? "never" : "automatic"}
                 contentContainerStyle={[
-                  edgeToEdge ? styles.edgeContent : styles.content,
+                  edgeToEdge ? styles.edgeContent : content,
                   {
                     paddingTop: edgeToEdge ? 0 : headerInset + (chrome ? 4 : 16),
                     paddingBottom: tabBarInset ?? Math.max(insets.bottom, 20),
@@ -84,7 +89,7 @@ export function Screen({
             ) : (
               <View
                 style={[
-                  styles.content,
+                  content,
                   {
                     flex: 1,
                     minHeight: 0,

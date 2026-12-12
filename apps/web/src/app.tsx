@@ -1412,7 +1412,10 @@ function AuthenticatedApp({ user }: { user: User }) {
   const workspaceSettingsActions = useWorkspaceSettingsActions(sidebarMode === "settings");
   const settingsCounts = useSettingsSidebarCounts(sidebarMode === "settings");
   const activeSettingsSection = settingsSectionFromSearch(location.search);
-  const pageTitle = workspaceTitleForLocation(shellPathname, location.search);
+  const pageTitle =
+    shellPathname === "/finances/plan" && expoWorkspace?.owns(shellPathname, location.search)
+      ? "Plan"
+      : workspaceTitleForLocation(shellPathname, location.search);
   const activeFinanceSection = financeSectionFromPath(location.pathname);
   const financeInbox = useQuery({
     enabled: sidebarMode === "finances",
@@ -1599,7 +1602,12 @@ function AuthenticatedApp({ user }: { user: User }) {
         />
         <WorkspaceLayout
           contentMode={
-            !navigationSection && !isMessageView && (isCalendarWorkspace || isMailInbox)
+            !navigationSection &&
+            !isMessageView &&
+            (isCalendarWorkspace ||
+              isMailInbox ||
+              (shellPathname === "/finances/chat" &&
+                expoWorkspace?.owns(shellPathname, location.search)))
               ? "panes"
               : "page"
           }
@@ -3217,6 +3225,7 @@ function workspaceTitleForLocation(pathname: string, search: string): string | n
   if (pathname === "/motives") return "Motives";
   if (pathname === "/finances") return "Overview";
   if (pathname === "/finances/chat") return "Chat";
+  if (pathname === "/finances/assistant") return "Assistant";
   if (pathname === "/finances/automations") return "Automations";
   if (pathname === "/finances/activity") return "Activity";
   if (pathname === "/finances/spending") return "Spending";

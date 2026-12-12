@@ -255,6 +255,9 @@ beforeEach(() => {
 it("uses canonical occurrences once while retaining unconfirmed next dates and undated records", async () => {
   mount();
   const agenda = await screen.findByRole("region", { name: "Upcoming money agenda" });
+  const dateRange = screen.getByRole("heading", { name: "Upcoming money" }).parentElement;
+  expect(dateRange?.querySelector('time[datetime="2026-10-01"]')).toBeVisible();
+  expect(dateRange?.querySelector('time[datetime="2026-10-31"]')).toBeVisible();
   expect(await within(agenda).findByRole("link", { name: "Private salary" })).toBeVisible();
   expect(within(agenda).getAllByRole("link", { name: "Private salary" })).toHaveLength(1);
   expect(within(agenda).getByRole("link", { name: "Private bill" })).toBeVisible();

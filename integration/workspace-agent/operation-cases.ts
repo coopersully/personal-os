@@ -2,6 +2,11 @@
  * A missing ordinary operation must get an adapter; it cannot be waived by the inventory test.
  */
 export const workspaceApiExceptions = {
+  recoverFinanceCreation: {
+    kind: "owner_interaction",
+    reason:
+      "Only a signed-in owner can recover a manual account or transaction created by their form. Agents use their own scoped actions and receipts.",
+  },
   listRecoverableFinanceConnections: {
     kind: "owner_interaction",
     reason:

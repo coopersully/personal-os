@@ -1654,6 +1654,16 @@ export const createFinanceTransactionInputSchema = z.object({
 });
 export type CreateFinanceTransactionInput = z.infer<typeof createFinanceTransactionInputSchema>;
 
+// Manual recovery keys belong to interactive clients. Agent transactions
+// supply confidence in their adapter and use the separate approval workflow.
+export const createFinanceAccountAgentInputSchema = createFinanceAccountInputSchema
+  .omit({ idempotencyKey: true, expectedOwnerId: true })
+  .strict();
+export const createFinanceTransactionAgentInputSchema = createFinanceTransactionInputSchema
+  .omit({ idempotencyKey: true, expectedOwnerId: true, categoryConfidence: true })
+  .extend({ amount: createFinanceTransactionInputSchema.shape.amount.positive() })
+  .strict();
+
 export const updateFinanceTransactionInputSchema = z
   .object({
     category: categorySchema.nullable().optional(),

@@ -198,18 +198,19 @@ Add a manual ledger transaction. Leave category null only when genuinely uncerta
     "accountId": {
       "type": "string",
       "format": "uuid",
-      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
-      "description": "nohmi object identifier"
+      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
     },
     "amount": {
       "type": "number",
-      "exclusiveMinimum": 0
+      "exclusiveMinimum": 0,
+      "maximum": 21474836.47
     },
     "category": {
       "default": null,
       "anyOf": [
         {
           "type": "string",
+          "minLength": 1,
           "maxLength": 80
         },
         {
@@ -255,7 +256,8 @@ Add a manual ledger transaction. Leave category null only when genuinely uncerta
     "direction",
     "merchant"
   ],
-  "$schema": "https://json-schema.org/draft/2020-12/schema"
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false
 }
 ```
 
@@ -3237,9 +3239,15 @@ Create a manually maintained financial account. Balance is a decimal currency am
     },
     "balance": {
       "default": null,
-      "type": [
-        "number",
-        "null"
+      "anyOf": [
+        {
+          "type": "number",
+          "minimum": -21474836.48,
+          "maximum": 21474836.47
+        },
+        {
+          "type": "null"
+        }
       ]
     },
     "institution": {
@@ -3277,7 +3285,8 @@ Create a manually maintained financial account. Balance is a decimal currency am
     "institution",
     "name"
   ],
-  "$schema": "https://json-schema.org/draft/2020-12/schema"
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false
 }
 ```
 

@@ -1,7 +1,7 @@
 import type { McpServer } from "@modelcontextprotocol/server";
 import type { PersonalOsApiClient } from "@personal-os/api-client";
 import {
-  createFinanceAccountInputSchema,
+  createFinanceAccountAgentInputSchema,
   createFinanceCategoryInputSchema,
   disconnectFinanceAccountInputSchema,
   financeBudgetPacePeriodSchema,
@@ -177,7 +177,7 @@ export function registerFinanceManagementTools(server: McpServer, api: PersonalO
       title: "Create finance account",
       description:
         "Create a manually maintained financial account. Balance is a decimal currency amount, not integer cents. Bank authentication uses start_finance_account_connection. Requires finances:write, finances:execute and enabled review bypass for agents.",
-      inputSchema: createFinanceAccountInputSchema,
+      inputSchema: createFinanceAccountAgentInputSchema,
     },
     async (input) => apiResult(() => api.createFinanceAccount(input)),
   );

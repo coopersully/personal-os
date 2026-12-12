@@ -5,6 +5,7 @@ import {
   automationHostPromptIssueInputSchema,
   automationHostPromptPageInputSchema,
   automationHostScheduleObservationInputSchema,
+  createFinanceTransactionAgentInputSchema,
   type FinanceReceiptReview,
   type FinanceToolResult,
   financeAccountRoleSchema,
@@ -1238,15 +1239,7 @@ export function registerFinanceTools(server: McpServer, api: PersonalOsApiClient
       annotations: { openWorldHint: false },
       description:
         "Add a manual ledger transaction. Leave category null only when genuinely uncertain so maintenance can reason about it.",
-      inputSchema: {
-        accountId: id,
-        amount: z.number().positive(),
-        category: z.string().max(80).nullable().default(null),
-        date: z.iso.date(),
-        direction: z.enum(["income", "expense", "transfer"]),
-        merchant: z.string().min(1).max(240),
-        notes: z.string().max(4000).nullable().default(null),
-      },
+      inputSchema: createFinanceTransactionAgentInputSchema,
       title: "Add Finance transaction",
     },
     async (input) =>

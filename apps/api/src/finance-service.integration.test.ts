@@ -2581,18 +2581,16 @@ describe.sequential("finance service", () => {
       merchant: "Venmo",
       currencyCode: "USD",
     };
-    await db
-      .insert(financeTransactions)
-      .values([
-        charge,
-        { ...charge, merchant: "VENMO ", transactionDate: "2026-07-17T03:59:00Z" },
-        { ...charge, merchant: "Cafe #1" },
-        { ...charge, merchant: "Cafe #2" },
-        { ...charge, merchant: "Store" },
-        { ...charge, merchant: "Store", pending: true },
-        { ...charge, merchant: "Trip" },
-        { ...charge, merchant: "Trip", currencyCode: "CAD" },
-      ]);
+    await db.insert(financeTransactions).values([
+      { ...charge, currencyCode: null },
+      { ...charge, merchant: "VENMO ", transactionDate: "2026-07-17T03:59:00Z" },
+      { ...charge, merchant: "Cafe #1" },
+      { ...charge, merchant: "Cafe #2" },
+      { ...charge, merchant: "Store" },
+      { ...charge, merchant: "Store", pending: true },
+      { ...charge, merchant: "Trip" },
+      { ...charge, merchant: "Trip", currencyCode: "CAD" },
+    ]);
     const scope = { type: "all_outstanding" as const };
     expect(await service.getLedgerHealth(userId)).toMatchObject({ possibleDuplicates: 1 });
     expect(
@@ -7985,8 +7983,9 @@ describe.sequential("finance service", () => {
     const auth = await loadFinanceAuthorization({ db, ...context });
     const service = createFinanceService({ db, now: () => now });
     const idempotencyKey = crypto.randomUUID();
-    const intent = { kind: "account" as const, idempotencyKey };
+    const intent = { kind: "account" as const, expectedOwnerId: userId, idempotencyKey };
     const input = {
+      expectedOwnerId: userId,
       idempotencyKey,
       balance: 2400,
       institution: "Test Bank",
@@ -8006,10 +8005,16 @@ describe.sequential("finance service", () => {
     expect(await service.recoverFinanceCreation({ ...intent, kind: "transaction" }, auth)).toEqual({
       state: "unknown",
     });
+    const other = await owner();
+    const otherAuth = await loadFinanceAuthorization({ db, ...other });
+    await expect(service.recoverFinanceCreation(intent, otherAuth)).rejects.toMatchObject({
+      code: "forbidden",
+    });
+    await expect(service.createAccount(input, other)).rejects.toMatchObject({ code: "forbidden" });
     expect(
       await service.recoverFinanceCreation(
-        intent,
-        await loadFinanceAuthorization({ db, ...(await owner()) }),
+        { ...intent, expectedOwnerId: otherAuth.userId },
+        otherAuth,
       ),
     ).toEqual({ state: "unknown" });
     await expect(
@@ -8028,6 +8033,7 @@ describe.sequential("finance service", () => {
     expect(await create()).toMatchObject({ id: first.id, balance: 2750 });
     const transaction = {
       accountId: first.id,
+      expectedOwnerId: userId,
       amount: 21.25,
       category: null,
       categoryConfidence: null,
@@ -8037,11 +8043,17 @@ describe.sequential("finance service", () => {
       notes: null,
       idempotencyKey: crypto.randomUUID(),
     };
+    await expect(service.createTransaction(transaction, other)).rejects.toMatchObject({
+      code: "forbidden",
+    });
     const post = () => service.createTransaction(transaction, context);
     const [saved, replay] = await Promise.all([post(), post()]);
     expect(replay.id).toBe(saved.id);
     const check = (key: string) =>
-      service.recoverFinanceCreation({ kind: "transaction", idempotencyKey: key }, auth);
+      service.recoverFinanceCreation(
+        { kind: "transaction", expectedOwnerId: userId, idempotencyKey: key },
+        auth,
+      );
     expect(await check(transaction.idempotencyKey)).toEqual({ state: "completed", id: saved.id });
     const invalid = {
       ...transaction,
@@ -8075,6 +8087,10 @@ describe.sequential("finance service", () => {
         ),
       );
     expect(writes).toHaveLength(2);
+    await db.delete(financeTransactions).where(eq(financeTransactions.id, saved.id));
+    expect(await check(transaction.idempotencyKey)).toEqual({ state: "removed" });
+    await db.delete(financeAccounts).where(eq(financeAccounts.id, first.id));
+    expect(await service.recoverFinanceCreation(intent, auth)).toEqual({ state: "removed" });
   });
 
   it("keeps the same payroll descriptor on different accounts available as separate review evidence", async () => {

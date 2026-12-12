@@ -2378,14 +2378,18 @@ export function createFinanceService({
   // Only direct interactive creates use these receipts. Prepared actions already
   // carry their own approval, transaction and terminal receipt.
   async function createOnce<T extends { id: string }>(
-    intent: FinanceCreationIntent,
+    intent: Pick<FinanceCreationIntent, "kind" | "idempotencyKey">,
     payload: CreateFinanceAccountInput | CreateFinanceTransactionInput,
     context: MutationContext,
     write: (tx: SourceAdmissionTransaction) => Promise<T>,
     reload: (id: string) => Promise<T>,
   ): Promise<T> {
     const authorization = await loadFinanceAuthorization({ db, ...context });
-    if (authorization.actorType !== "user" || authorization.actorId !== authorization.userId)
+    if (
+      authorization.actorType !== "user" ||
+      authorization.actorId !== authorization.userId ||
+      payload.expectedOwnerId !== authorization.userId
+    )
       throw new AppError("forbidden", "Only the account owner can use this creation key.");
     // Store only an identifier. Subsequent reads must not resurrect old balances,
     // removed accounts or deleted transactions from a cached response.
@@ -8159,8 +8163,12 @@ export function createFinanceService({
       const openByTransaction = new Map(
         reviewsBefore.map((review) => [review.transactionId, review]),
       );
+      const accounts = await db
+        .select()
+        .from(financeAccounts)
+        .where(eq(financeAccounts.userId, userId));
       const duplicateTransactionIds = new Set<string>();
-      for (const group of possibleDuplicatePostings(rows)) {
+      for (const group of possibleDuplicatePostings(rows, accounts)) {
         for (const row of group) duplicateTransactionIds.add(row.id);
         const existingDuplicate = group
           .map((row) => openByTransaction.get(row.id))
@@ -8232,7 +8240,6 @@ export function createFinanceService({
       const trailingHistoryStart = new Date(today);
       trailingHistoryStart.setUTCFullYear(trailingHistoryStart.getUTCFullYear() - 1);
       const [
-        accounts,
         budgets,
         allocations,
         reimbursementRows,
@@ -8240,7 +8247,6 @@ export function createFinanceService({
         obligations,
         trailingHistory,
       ] = await Promise.all([
-        db.select().from(financeAccounts).where(eq(financeAccounts.userId, userId)),
         db.select().from(financeBudgets).where(eq(financeBudgets.userId, userId)),
         db
           .select()
@@ -8928,7 +8934,11 @@ export function createFinanceService({
       context: FinanceMutationContext,
     ): Promise<FinanceCreationReceipt> {
       requireFinanceMutation(context);
-      if (context.actorType !== "user" || context.actorId !== context.userId)
+      if (
+        context.actorType !== "user" ||
+        context.actorId !== context.userId ||
+        intent.expectedOwnerId !== context.userId
+      )
         throw new AppError("forbidden", "Only the account owner can check an earlier creation.");
       return db.transaction(async (tx) => {
         // Wait for a writer that already acquired the key. A missing record is
@@ -8946,7 +8956,14 @@ export function createFinanceService({
         if (!row) return { state: "unknown" } as const;
         if (row.status === "failed") return { state: "failed" } as const;
         if (row.status !== "completed") return { state: "pending" } as const;
-        return { state: "completed", id: idSchema.parse(row.response?.id) } as const;
+        const id = idSchema.parse(row.response?.id);
+        const table = intent.kind === "account" ? financeAccounts : financeTransactions;
+        const [live] = await tx
+          .select({ id: table.id })
+          .from(table)
+          .where(and(eq(table.userId, context.userId), eq(table.id, id)))
+          .limit(1);
+        return live ? ({ state: "completed", id } as const) : ({ state: "removed" } as const);
       });
     },
     async createAccount(input: CreateFinanceAccountInput, context: MutationContext) {
@@ -10082,7 +10099,7 @@ export function createFinanceService({
           (item) => item.category !== null && item.categorySource === null,
         ).length,
         pendingTransactions: transactions.filter((item) => item.pending).length,
-        possibleDuplicates: possibleDuplicatePostings(transactions).length,
+        possibleDuplicates: possibleDuplicatePostings(transactions, accounts).length,
         staleAccounts: synchronizedAccounts.filter(
           (account) =>
             account.status === "connected" &&

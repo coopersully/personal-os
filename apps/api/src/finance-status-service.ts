@@ -919,7 +919,7 @@ export function createFinanceStatusService({ db, now }: Options) {
           })),
         };
         const rulebookVersion = `sha256:${createHash("sha256").update(stableJson(rulebookInput)).digest("hex")}`;
-        const duplicateGroups = possibleDuplicatePostings(scopedTransactions);
+        const duplicateGroups = possibleDuplicatePostings(scopedTransactions, accounts);
         const duplicateIds = new Set(
           duplicateGroups.flatMap((group) => group.map((row) => row.id)),
         );

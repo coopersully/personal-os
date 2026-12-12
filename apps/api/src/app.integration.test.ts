@@ -258,8 +258,13 @@ describe.sequential("Personal OS API", () => {
       }),
     );
     const headers = { authorization: `Session ${owner.sessionToken}` };
-    const intent = { kind: "account", idempotencyKey: crypto.randomUUID() };
+    const intent = {
+      kind: "account",
+      expectedOwnerId: owner.user.id,
+      idempotencyKey: crypto.randomUUID(),
+    };
     const body = {
+      expectedOwnerId: owner.user.id,
       idempotencyKey: intent.idempotencyKey,
       name: "Checking",
       institution: "Example Bank",
@@ -269,6 +274,25 @@ describe.sequential("Personal OS API", () => {
     const create = async () =>
       (await payload(await request("/v1/finances/accounts", { auth: "none", headers, body })))
         .account;
+    const stale = { expectedOwnerId: crypto.randomUUID(), idempotencyKey: crypto.randomUUID() };
+    expect(
+      (
+        await request("/v1/finances/accounts", {
+          auth: "none",
+          headers,
+          body: { ...body, ...stale },
+        })
+      ).status,
+    ).toBe(403);
+    expect(
+      (
+        await request("/v1/finances/creations/recover", {
+          auth: "none",
+          headers,
+          body: { ...intent, ...stale },
+        })
+      ).status,
+    ).toBe(403);
     const first = await create();
     const receipt = await request("/v1/finances/creations/recover", {
       auth: "none",

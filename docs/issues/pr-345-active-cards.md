@@ -7,7 +7,7 @@
 - [x] Apply existing shared Project permissions to creation, edits, reassignment, revocation and delivery. Exercise two accounts.
 - [x] Verify in source and fixtures the settings persistence, item overrides, ritual replay, grouping, audio, fallback, return and acknowledged completion. Keep Focus disabled.
 - [x] Review the integrated diff, test errors, run focused checks and record limits.
-- [ ] Publish in place, check ancestry, state and checks, and record outstanding release gates.
+- [x] Publish in place, check ancestry, state and checks, and record outstanding release gates.
 
 Sources include [desktop behavior](../design/pages/desktop-background.md), [settings](../design/pages/settings.md), [master design](../product/master-design.md) and [migration policy](../engineering/database-migrations.md). Recheck migration ordering against main before integration. Database and API must precede desktop rollout.
 
@@ -32,6 +32,10 @@ Checks ran on the integrated tree, with the original audit evidence retained for
 
 ## Remaining acceptance
 
-- [ ] Confirm hosted verification, API and web types, production build and service-worker sample, native Swift/Rust tests, browser and mobile acceptance, independent review and branch protections. Resolve metadata and security checks before merge. The prior GitGuardian alerts point to historical connector test changes absent from the current main delta.
+- [ ] Confirm hosted verification, API and web types, production build and service-worker sample, native Swift/Rust tests, browser and mobile acceptance, independent review and branch protections. Resolve metadata and security checks before merge. The refreshed GitGuardian check passed on the initial publication. Recheck all gates on the final head.
 - [ ] Repeat the migration-order check at integration. Rehearse against actual preview copies if any exist.
 - [ ] Certify authenticated settings save, creation, away fallback, return and acknowledged completion on installed macOS, including sleep, multiple displays and the minimum supported OS. Focus waiting stays disabled pending eligibility and signed capability evidence.
+
+## Publication
+
+[PR #345 — Active cards](https://github.com/coopersully/personal-os/pull/345) was updated in place by fast-forward from `b8a060eb` to [the integrated candidate](https://github.com/coopersully/personal-os/commit/d913a30cc9ab7ef8494046df61c72ea117a851c6). GitHub confirmed an open, non-draft PR to main without conflicts. All 182 published paths matched the local comparison. GitGuardian passed and 14 checks were queued at that inspection. This checklist-only follow-up records the result. Check the current head before acceptance.

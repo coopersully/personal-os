@@ -6871,7 +6871,14 @@ describe.sequential("finance service", () => {
       ["Savings", 500],
     ] as const) {
       const account = await service.createAccount(
-        { balance: 0, institution: "Bank", kind: "cash", name, provider: "manual" },
+        {
+          currencyCode: "USD",
+          balance: 0,
+          institution: "Bank",
+          kind: "cash",
+          name,
+          provider: "manual",
+        },
         context,
       );
       accounts.push(account.id);
@@ -7140,6 +7147,7 @@ describe.sequential("finance service", () => {
     await database.db.insert(financeTransactions).values([
       ...["2026-07-31", "2026-08-14", "2026-08-28"].map((transactionDate) => ({
         accountId: account.id,
+        currencyCode: "USD",
         amount: 250_000,
         category: "INCOME",
         direction: "income" as const,

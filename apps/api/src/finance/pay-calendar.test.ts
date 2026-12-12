@@ -39,7 +39,10 @@ describe("reviewed payroll calendar", () => {
       scheduleCarry: { from: 2, through: 6 },
     });
     expect(observedPayAdvance({ ...source, ...result?.values }, history)).toBeNull();
-    expect(observedPayAdvance(source, [...history, pay("2026-01-16")])).toBeNull();
+    expect(observedPayAdvance(source, [...history, pay("2026-01-16")])).toMatchObject({
+      state: "ambiguous",
+    });
+    expect(observedPayAdvance({ ...source, sourceCurrencyCode: null }, history)).toBeNull();
     expect(observedPayAdvance(source, [{ ...pay("2026-01-16"), currencyCode: "EUR" }])).toBeNull();
     expect(observedPayAdvance(source, [{ ...pay("2026-01-16"), amount: 50000 }])).toBeNull();
   });

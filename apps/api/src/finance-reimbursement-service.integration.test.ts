@@ -5,6 +5,7 @@ import {
   type DatabaseClient,
   financeAccounts,
   financeCategories,
+  financeIncomeStreams,
   financeReimbursements,
   financeTransactionAllocations,
   financeTransactions,
@@ -14,10 +15,12 @@ import {
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { linkLedgerTransactions } from "./finance/ledger-relationships.js";
 import {
   createFinanceReimbursementService,
   deriveReimbursementStatus,
 } from "./finance-reimbursement-service.js";
+import { createFinanceService } from "./finance-service.js";
 import type { Principal } from "./types.js";
 
 const now = new Date("2026-08-17T12:00:00.000Z");
@@ -127,6 +130,224 @@ describe.sequential("reimbursement lifecycle", () => {
     return { account, allocation, credit, expense, principal };
   }
 
+  function manualSource(accountId: string, userId: string, name = "Acme PAYROLL") {
+    const id = crypto.randomUUID();
+    return {
+      accountId,
+      userId,
+      id,
+      payrollJobId: id,
+      payer: `manual:${id}`,
+      displayName: name,
+      source: "user" as const,
+      sourceCurrencyCode: "USD",
+      status: "active" as const,
+      setupPayReviewedAt: now,
+      cadence: "biweekly" as const,
+      confidence: 10000,
+      expectedAmount: 22000,
+      amountTolerance: 0,
+      nextExpectedDate: "2026-08-18",
+    };
+  }
+  const payrollRefresh = () =>
+    createFinanceService({ db: database.db, now: () => new Date("2026-08-20T12:00:00Z") });
+  it("does not mix foreign or unknown deposits into a final USD payroll observation", async () => {
+    const {
+      account,
+      principal: { userId },
+    } = await fixture();
+    const service = payrollRefresh();
+    const deposit = (transactionDate: string, currencyCode: string | null, amount: number) => ({
+      userId,
+      accountId: account.id,
+      amount,
+      direction: "income" as const,
+      merchant: "Acme Payroll",
+      currencyCode,
+      transactionDate,
+    });
+    await database.db
+      .insert(financeTransactions)
+      .values([
+        deposit("2026-06-23", "EUR", 100000),
+        deposit("2026-07-07", null, 100000),
+        deposit("2026-07-21", "EUR", 100000),
+        deposit("2026-08-04", "USD", 22000),
+        deposit("2026-08-18", "USD", 22000),
+      ]);
+    await service.refreshCashflowInsights(userId);
+    expect(await service.listIncomeStreams(userId)).toEqual([]);
+    await database.db
+      .insert(financeTransactions)
+      .values([deposit("2026-07-21", "USD", 22000), deposit("2026-07-07", "USD", 22000)]);
+    await database.db
+      .update(financeAccounts)
+      .set({ currencyCode: "EUR" })
+      .where(eq(financeAccounts.id, account.id));
+    await service.refreshCashflowInsights(userId);
+    expect(await service.listIncomeStreams(userId)).toEqual([]);
+    await database.db
+      .update(financeAccounts)
+      .set({ currencyCode: "USD" })
+      .where(eq(financeAccounts.id, account.id));
+    await service.refreshCashflowInsights(userId);
+    expect(await service.listIncomeStreams(userId)).toMatchObject([
+      {
+        expectedAmount: 220,
+        cadence: "biweekly",
+        confidence: 0.97,
+        lastObservedDate: "2026-08-18",
+      },
+    ]);
+  });
+  it("reopens review when a deposit is later proven to be a refund", async () => {
+    const {
+      account,
+      credit,
+      expense,
+      principal: { userId },
+    } = await fixture();
+    const source = manualSource(account.id, userId);
+    await database.db.insert(financeIncomeStreams).values(source);
+    await database.db
+      .update(financeTransactions)
+      .set({ merchant: "Acme Payroll", currencyCode: "USD" })
+      .where(eq(financeTransactions.id, credit.id));
+    const service = payrollRefresh();
+    await service.refreshCashflowInsights(userId);
+    expect(await service.listIncomeStreams(userId)).toMatchObject([
+      { id: source.id, status: "active", revision: 2, lastObservedDate: "2026-08-18" },
+    ]);
+    await database.db.transaction((tx) =>
+      linkLedgerTransactions(
+        tx,
+        {
+          userId,
+          actorId: userId,
+          actorType: "user",
+          requestId: crypto.randomUUID(),
+          canMutate: true,
+          canSelfApprove: false,
+          bypassEnabled: false,
+        },
+        {
+          relationship: "refund",
+          transactionIds: [expense.id, credit.id],
+          rationale: "Refund receipt",
+        },
+        now,
+      ),
+    );
+    await service.refreshCashflowInsights(userId);
+    expect(await service.listIncomeStreams(userId)).toMatchObject([
+      { id: source.id, status: "needs_review", revision: 3 },
+    ]);
+  });
+  it("does not strip identifying digits when matching a manual payer", async () => {
+    const {
+      account,
+      credit,
+      principal: { userId },
+    } = await fixture();
+    const source = manualSource(account.id, userId, "Acme Payroll #123");
+    await database.db.insert(financeIncomeStreams).values(source);
+    await database.db
+      .update(financeTransactions)
+      .set({ merchant: "Acme Payroll #456", currencyCode: "USD" })
+      .where(eq(financeTransactions.id, credit.id));
+    const service = payrollRefresh();
+    await service.refreshCashflowInsights(userId);
+    expect(await service.listIncomeStreams(userId)).toMatchObject([
+      { id: source.id, revision: 1, lastObservedDate: null },
+    ]);
+  });
+  it("does not advance a manual payer or infer another from a reimbursement receipt", async () => {
+    const { account, allocation, credit, principal } = await fixture();
+    const { userId } = principal;
+    const service = payrollRefresh();
+    const source = manualSource(account.id, userId);
+    await database.db.insert(financeIncomeStreams).values(source);
+    await database.db
+      .update(financeTransactions)
+      .set({ merchant: "Acme Payroll", currencyCode: "USD" })
+      .where(eq(financeTransactions.id, credit.id));
+    const reimbursements = createFinanceReimbursementService({ db: database.db, now: () => now });
+    const context = { principal, requestId: crypto.randomUUID() };
+    const claim = await reimbursements.reconcile(
+      {
+        allocationId: allocation.id,
+        dueDate: "2026-08-20",
+        evidence: evidence(),
+        expectedAmount: 220,
+        operation: "create",
+        payer: "Acme",
+        rationale: "Work travel",
+      },
+      context,
+    );
+    await reimbursements.reconcile(
+      {
+        creditTransactionId: credit.id,
+        amount: 20,
+        operation: "match_credit",
+        evidence: evidence(),
+        expectedRevision: claim.revision,
+        reimbursementId: claim.id,
+        rationale: "Partial expense repayment",
+      },
+      context,
+    );
+    await service.refreshCashflowInsights(userId);
+    expect(await service.listIncomeStreams(userId)).toMatchObject([
+      { id: source.id, revision: 1, lastObservedDate: null, nextExpectedDate: "2026-08-18" },
+    ]);
+    await database.db.insert(financeTransactions).values(
+      ["2026-07-07", "2026-07-21", "2026-08-04", "2026-08-18"].map((transactionDate) => ({
+        userId,
+        accountId: account.id,
+        amount: 22000,
+        direction: "income" as const,
+        merchant: " ACME   Payroll ",
+        currencyCode: "USD",
+        transactionDate,
+      })),
+    );
+    for (const _ of [1, 2]) await service.refreshCashflowInsights(userId);
+    expect(await service.listIncomeStreams(userId)).toMatchObject([
+      {
+        id: source.id,
+        payer: source.displayName,
+        revision: 2,
+        lastObservedDate: "2026-08-18",
+        nextExpectedDate: "2026-09-01",
+      },
+    ]);
+  });
+  it("returns competing manual pay sources to review without assigning the same deposit twice", async () => {
+    const {
+      account,
+      credit,
+      principal: { userId },
+    } = await fixture();
+    await database.db
+      .insert(financeIncomeStreams)
+      .values([manualSource(account.id, userId), manualSource(account.id, userId, "ACME Payroll")]);
+    await database.db
+      .update(financeTransactions)
+      .set({ merchant: "Acme Payroll", currencyCode: "USD" })
+      .where(eq(financeTransactions.id, credit.id));
+    const service = payrollRefresh();
+    await service.refreshCashflowInsights(userId);
+    await service.refreshCashflowInsights(userId);
+    const review = {
+      revision: 2,
+      lastObservedDate: null,
+      nextExpectedDate: "2026-08-18",
+      status: "needs_review",
+    };
+    expect(await service.listIncomeStreams(userId)).toMatchObject([review, review]);
+  });
   it("keeps foreign and unknown credits out of both suggestions and settlement", async () => {
     const { account, allocation, credit, principal } = await fixture();
     const context = { principal, requestId: crypto.randomUUID() };

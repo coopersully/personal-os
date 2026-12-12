@@ -37,6 +37,7 @@ import {
   SpendingRhythm,
   SpendingTrends,
 } from "./spending-views";
+import { StatementCoverage } from "./statement-coverage";
 import { selectionLimit, useBulkCategorize } from "./transaction-bulk";
 import { ExportTransactions } from "./transaction-export";
 import {
@@ -652,6 +653,7 @@ function SpendingVisit({ origin }: { origin: FinanceSpendingQuery | null }) {
           ) : null}
         </>
       )}
+      {mode === "Summary" && <StatementCoverage />}
     </FinanceScreen>
   );
 }

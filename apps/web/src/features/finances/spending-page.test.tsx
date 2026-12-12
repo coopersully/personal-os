@@ -757,3 +757,49 @@ it("retains every bucket in the focus picker after narrowing and labels the all 
   fireEvent.click(screen.getByRole("menuitemradio", { name: "All buckets" }));
   await waitFor(() => expect(screen.getByTestId("location")).not.toHaveTextContent("categories="));
 });
+
+it("discards stale comparisons before consenting to exact statement coverage", async () => {
+  vi.spyOn(api, "listFinanceAccounts").mockResolvedValue({
+    accounts: [{ id: accountId, name: "Checking", institution: "Bank" }],
+  } as Awaited<ReturnType<typeof api.listFinanceAccounts>>);
+  const call = vi
+    .spyOn(api, "manageFinanceStatementCoverage")
+    .mockImplementation(async (input) => ({
+      statements: [],
+      next: null,
+      preview:
+        input.action === "preview"
+          ? {
+              id: "statement",
+              reviewRevision: "revision",
+              postedCount: 0,
+              debitsCents: 0,
+              creditsCents: 0,
+            }
+          : null,
+    }));
+  mount();
+  fireEvent.click(await screen.findByRole("button", { name: "Check a bank statement" }));
+  fireEvent.click(await screen.findByRole("button", { name: /Checking · Bank/ }));
+  const label = screen.getByLabelText("Statement label");
+  fireEvent.change(label, { target: { value: "July" } });
+  fireEvent.click(screen.getByRole("button", { name: "Compare statement" }));
+  await screen.findByText(/0 posted/);
+  fireEvent.change(label, { target: { value: "August" } });
+  expect(screen.queryByRole("button", { name: "All posted transactions match" })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Compare statement" }));
+  fireEvent.click(await screen.findByRole("button", { name: "All posted transactions match" }));
+  await waitFor(() =>
+    expect(call).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: "confirm",
+        accountId,
+        evidenceRef: "August",
+        allPostingsMatch: true,
+        reviewRevision: "revision",
+        id: "statement",
+      }),
+    ),
+  );
+  expect(screen.queryByText("Statement coverage updated")).toBeNull();
+});

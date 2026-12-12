@@ -10151,22 +10151,24 @@ export function createFinanceService({
     async getLedgerHealth(userId: string): Promise<FinanceLedgerHealth> {
       return db.transaction(
         async (tx) => {
-          const [accounts, transactions, reviews] = await Promise.all([
-            tx.select().from(financeAccounts).where(eq(financeAccounts.userId, userId)),
-            tx
-              .select(ownerTransactionColumns(userId))
-              .from(financeTransactions)
-              .where(eq(financeTransactions.userId, userId)),
-            tx
-              .select()
-              .from(financeReviewCases)
-              .where(
-                and(
-                  eq(financeReviewCases.userId, userId),
-                  inArray(financeReviewCases.status, ["deferred", "open"]),
-                ),
+          // A repeatable-read transaction owns one PostgreSQL connection.
+          const accounts = await tx
+            .select()
+            .from(financeAccounts)
+            .where(eq(financeAccounts.userId, userId));
+          const transactions = await tx
+            .select(ownerTransactionColumns(userId))
+            .from(financeTransactions)
+            .where(eq(financeTransactions.userId, userId));
+          const reviews = await tx
+            .select()
+            .from(financeReviewCases)
+            .where(
+              and(
+                eq(financeReviewCases.userId, userId),
+                inArray(financeReviewCases.status, ["deferred", "open"]),
               ),
-          ]);
+            );
           const synchronizedAccounts = await serializeFinanceAccountRows(tx, accounts, now());
           const cutoff = now().getTime() - 24 * 60 * 60 * 1000;
           return {

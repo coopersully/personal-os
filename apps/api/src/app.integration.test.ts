@@ -242,6 +242,59 @@ describe.sequential("Personal OS API", () => {
     return response.status === 204 ? null : response.json();
   }
 
+  it("rejects stale interactive transaction edits without losing a later save", async () => {
+    const registration = await request("/v1/auth/register", {
+      auth: "none",
+      body: {
+        displayName: "Revision owner",
+        email: "revision-owner@example.test",
+        password: "LocalTestOnly123!",
+        planningTimezone: "UTC",
+      },
+    });
+    expect(registration.status).toBe(201);
+    const headers = { authorization: `Session ${(await payload(registration)).sessionToken}` };
+    const send = (path: string, body: unknown, method = "POST") =>
+      request(path, { auth: "none", headers, body, method });
+    const { account } = await payload(
+      await send("/v1/finances/accounts", {
+        balance: 125,
+        institution: "Cash",
+        name: "Wallet",
+        provider: "manual",
+      }),
+    );
+    const { transaction } = await payload(
+      await send("/v1/finances/transactions", {
+        accountId: account.id,
+        amount: 12.5,
+        category: "Groceries",
+        categoryConfidence: null,
+        date: "2026-07-13",
+        direction: "expense",
+        merchant: "Market",
+        notes: null,
+      }),
+    );
+    const path = `/v1/finances/transactions/${transaction.id}`;
+    const patch = (expectedTransactionUpdatedAt: string, fields: Record<string, unknown>) =>
+      send(path, { expectedTransactionUpdatedAt, ...fields }, "PATCH");
+    const { transaction: saved } = await payload(
+      await patch(transaction.updatedAt, { notes: "First" }),
+    );
+    const { transaction: later } = await payload(
+      await patch(saved.updatedAt, { notes: "Later", category: "Shopping" }),
+    );
+    expect(later.updatedAt).not.toBe(saved.updatedAt);
+    for (const edit of [{ notes: null }, { category: "Groceries" }, { date: "2026-07-12" }]) {
+      expect((await patch(saved.updatedAt, edit)).status).toBe(409);
+    }
+    const { transaction: restored } = await payload(
+      await patch(later.updatedAt, { notes: "First" }),
+    );
+    expect(restored).toMatchObject({ notes: "First", category: "Shopping", date: "2026-07-13" });
+  });
+
   it("composes shared agent identity routes with authentication and owner-only linking", async () => {
     expect((await app.request("/v1/agent-accounts")).status).toBe(401);
     expect((await app.request("/v1/agent-accounts/current")).status).toBe(401);

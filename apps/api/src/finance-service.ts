@@ -10599,11 +10599,12 @@ export function createFinanceService({
           .limit(1);
         if (!current) throw new AppError("not_found", "The transaction was not found.");
         if (
-          (context.financeReviewedExecution || input.date !== undefined) &&
           input.expectedTransactionUpdatedAt !== undefined &&
           current.updatedAt.toISOString() !== input.expectedTransactionUpdatedAt
         )
-          throw new AppError("conflict", "The transaction changed; reload it before editing.");
+          throw new AppError("conflict", "The transaction changed; reload it before editing.", {
+            currentUpdatedAt: current.updatedAt.toISOString(),
+          });
         if (current.pending && input.category !== undefined && input.learnMerchant === true) {
           throw new AppError(
             "invalid_request",
@@ -10660,7 +10661,7 @@ export function createFinanceService({
                       ? "agent"
                       : "user",
                 needsReview: input.category === undefined ? undefined : input.category === null,
-                updatedAt: now(),
+                updatedAt: new Date(Math.max(now().getTime(), current.updatedAt.getTime() + 1)),
               })
               .where(eq(financeTransactions.id, before.id))
               .returning()

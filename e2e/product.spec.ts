@@ -1029,9 +1029,10 @@ test("feedback keeps corrections in context and action failures in toasts", asyn
   });
   await name.fill("Robin");
   await name.press("Enter");
-  const failure = page
-    .locator("[data-sonner-toast]")
-    .filter({ hasText: "Couldn’t save your first name. Try again." });
+  const message = "Couldn’t confirm whether we could save your first name.";
+  const failure = page.locator("[data-sonner-toast]").filter({ hasText: message });
+  await expect(page.getByText(message)).toHaveCount(1);
+  await expect(page.getByRole("main").getByText(message)).toHaveCount(0);
   await expect(failure).toBeVisible();
   await expect(failure).toHaveAttribute("data-mounted", "true");
   await expect(failure).toBeInViewport();

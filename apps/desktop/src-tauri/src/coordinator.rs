@@ -186,9 +186,15 @@ pub fn calendar_now(response: &Value) -> Option<Value> {
     let occurrence = |item: &Value| -> Option<Value> {
         let event = &item["event"];
         let starts = item["startsAt"].as_str()?;
+        // Fail closed if a server returns full details despite the redacted request.
+        let title = if event["visibility"] == "private" {
+            "Busy"
+        } else {
+            event["title"].as_str()?
+        };
         Some(json!({
             "id": format!("{}|{}", event["id"].as_str()?, starts),
-            "title": event["title"].as_str()?.chars().take(240).collect::<String>(),
+            "title": title.chars().take(240).collect::<String>(),
             "startsAt": starts,
             "endsAt": text(&item["endsAt"])?,
             "countsAsNext": item["countsAsNext"].as_bool().unwrap_or(true),
@@ -206,9 +212,11 @@ pub fn calendar_now(response: &Value) -> Option<Value> {
         Value::Null => Value::Null,
         next => {
             let mut value = occurrence(&next["occurrence"])?;
-            value["joinUrl"] = next["joinUrl"]
-                .as_str()
-                .map_or(Value::Null, |url| json!(url));
+            if next["occurrence"]["event"]["visibility"] != "private" {
+                value["joinUrl"] = next["joinUrl"]
+                    .as_str()
+                    .map_or(Value::Null, |url| json!(url));
+            }
             value
         }
     };
@@ -677,6 +685,16 @@ mod tests {
         assert!(value["overload"].is_null());
         let text = value.to_string();
         assert!(!text.contains("secret") && !text.contains("a@example.com"));
+        let mut private = response.clone();
+        let event = &mut private["today"]["next"]["occurrence"]["event"];
+        event["visibility"] = json!("private");
+        event["title"] = json!("Private visit");
+        private["today"]["later"][0]["event"]["visibility"] = json!("private");
+        let redacted = calendar_now(&private).unwrap();
+        assert_eq!(redacted["next"]["title"], "Busy");
+        assert!(redacted["next"]["joinUrl"].is_null());
+        assert_eq!(redacted["later"][0]["title"], "Busy");
+        assert!(!redacted.to_string().contains("Private visit"));
         let mut quiet = response.clone();
         quiet["today"]["next"] = Value::Null;
         quiet["today"]["happeningNow"] = json!([]);

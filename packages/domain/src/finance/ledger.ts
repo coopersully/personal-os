@@ -134,35 +134,38 @@ export type StartFinanceAccountConnectionInput = z.infer<
   typeof startFinanceAccountConnectionInputSchema
 >;
 
-export const updateFinanceAccountInputSchema = z
-  .object({
-    expectedUpdatedAt: isoDateTimeSchema.optional(),
-    balance: z.number().finite().nullable().optional(),
-    /** Owner may identify a previously unqualified export account once. */
-    currencyCode: z
-      .string()
-      .regex(/^[A-Z]{3}$/)
-      .optional(),
-    includeInPlanning: z.boolean().optional(),
-    institution: z.string().trim().min(1).max(160).optional(),
-    kind: z.enum(["cash", "investment", "debt", "other"]).optional(),
-    name: z.string().trim().min(1).max(160).optional(),
-    ownershipShare: z.number().finite().gt(0).max(1).nullable().optional(),
-    ownershipType: z.enum(["individual", "joint", "unknown"]).optional(),
-    /** Confirms what the account is and sets its kind to match; null returns it to nohmi's guess. */
-    role: financeAccountRoleSchema.nullable().optional(),
-    /** Only for a vault: the account it lives inside. */
-    parentAccountId: idSchema.nullable().optional(),
-    purposeCategoryId: idSchema.nullable().optional(),
-    /** Blank clears the notes. */
-    notes: z
-      .string()
-      .trim()
-      .max(2000)
-      .transform((value) => value || null)
-      .nullable()
-      .optional(),
-  })
+const financeAccountChanges = z.object({
+  expectedUpdatedAt: isoDateTimeSchema.optional(),
+  balance: z.number().finite().nullable().optional(),
+  /** Owner may identify a previously unqualified export account once. */
+  currencyCode: z
+    .string()
+    .regex(/^[A-Z]{3}$/)
+    .optional(),
+  includeInPlanning: z.boolean().optional(),
+  institution: z.string().trim().min(1).max(160).optional(),
+  kind: z.enum(["cash", "investment", "debt", "other"]).optional(),
+  name: z.string().trim().min(1).max(160).optional(),
+  ownershipShare: z.number().finite().gt(0).max(1).nullable().optional(),
+  ownershipType: z.enum(["individual", "joint", "unknown"]).optional(),
+  /** Confirms what the account is and sets its kind to match; null returns it to nohmi's guess. */
+  role: financeAccountRoleSchema.nullable().optional(),
+  /** Only for a vault: the account it lives inside. */
+  parentAccountId: idSchema.nullable().optional(),
+  purposeCategoryId: idSchema.nullable().optional(),
+  /** Blank clears the notes. */
+  notes: z
+    .string()
+    .trim()
+    .max(2000)
+    .transform((value) => value || null)
+    .nullable()
+    .optional(),
+});
+export const updateFinanceAccountInputSchema = financeAccountChanges.and(financeMutationMetaSchema);
+/** Only the owner may identify a legacy export's original currency. */
+export const updateFinanceAccountAgentInputSchema = financeAccountChanges
+  .omit({ currencyCode: true })
   .and(financeMutationMetaSchema);
 export type UpdateFinanceAccountInput = z.infer<typeof updateFinanceAccountInputSchema>;
 

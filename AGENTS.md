@@ -5,6 +5,8 @@
 This repository is the `personal-os` monorepo for the user-facing product `nohmi`; it also stores
 personal agent skills and routine definitions. Keep changes small, explicit, and easy to review.
 
+See the [contributor workflow guide](docs/engineering/contributor-agent-workflows.md) for skill selection.
+
 ## Product Spelling
 
 - The internal application name is `Personal OS`. Use `personal-os` for repository, package,

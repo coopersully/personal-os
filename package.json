@@ -18,6 +18,8 @@
     "check": "pnpm check:all",
     "check:all": "pnpm check:repo && pnpm lint && pnpm check:node",
     "check:node": "pnpm typecheck && pnpm test:coverage && pnpm build && node scripts/check-public-brand-contract.mjs --build-output",
+    "check:public-agent-skills": "node scripts/check-public-agent-skills.mjs --yaml",
+    "test:public-agent-skills": "node --test scripts/check-public-agent-skills.test.mjs scripts/check-skill-yaml.test.mjs",
     "check:repo": "bash ./.codex/scripts/check.sh && pnpm test:ci-scope && pnpm test:mac-production && pnpm test:desktop-release && pnpm test:expo-web-host && pnpm test:web-release",
     "dev": "pnpm --parallel --filter @personal-os/api --filter @personal-os/web run dev",
     "env:config": "bash ./.codex/scripts/environment.sh config",
@@ -31,7 +33,7 @@
     "fixtures:list": "tsx scripts/qa-fixtures.ts list",
     "fixtures:load": "bash ./.codex/scripts/environment.sh fixtures",
     "format": "biome format --write .",
-    "lint": "biome check . && pnpm lint:imports && node scripts/check-frontend-theme-contract.mjs && node scripts/check-icon-contract.mjs && node scripts/check-theme-token-contract.mjs && node scripts/check-provider-network-contract.mjs && node scripts/check-agent-skill-release-contract.mjs && node --test scripts/check-public-brand-contract.test.mjs && node scripts/check-public-brand-contract.mjs",
+    "lint": "pnpm check:public-agent-skills && node --test scripts/check-skill-yaml.test.mjs && biome check . && pnpm lint:imports && node scripts/check-frontend-theme-contract.mjs && node scripts/check-icon-contract.mjs && node scripts/check-theme-token-contract.mjs && node scripts/check-provider-network-contract.mjs && node scripts/check-agent-skill-release-contract.mjs && node --test scripts/check-public-brand-contract.test.mjs && node scripts/check-public-brand-contract.mjs",
     "lint:imports": "node --test scripts/check-import-boundaries.test.mjs && node scripts/check-import-boundaries.mjs",
     "lint:domain": "node scripts/check-import-boundaries.mjs --domain",
     "test": "vitest run",
@@ -78,6 +80,7 @@
     "turbo": "2.11.13",
     "typescript": "^5.8.3",
     "vite": "8.2.4",
-    "vitest": "^3.2.4"
+    "vitest": "^3.2.4",
+    "yaml": "2.9.0"
   }
 }

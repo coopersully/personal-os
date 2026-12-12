@@ -9,9 +9,11 @@
 - Task: [NOH-000](<!-- live Linear issue URL -->) — <!-- contribution -->
 - Reference: <!-- link one to three current source-of-truth docs -->
 
-## Why
+## Why this change
 
-<!-- State the problem, constraint, or user value. -->
+- **Problem:** <!-- State the problem and impact. -->
+- **Safety rules:** <!-- Describe the constraints that must hold. -->
+- **Approach:** <!-- Explain the important tradeoff. -->
 
 ## What changed
 
@@ -23,10 +25,32 @@
 
 ## Verification
 
-- `pnpm verify` — <!-- result -->
-- <!-- Focused verification and result. -->
+| Check | What it proves |
+| --- | --- |
+| Focused checks | <!-- Commands, results and gaps --> |
+| `pnpm verify` | <!-- Result or outstanding frozen-candidate verification --> |
 
-## Scope
+<!-- Keep Boundary analysis for changes to external dependencies, callbacks, network paths or scheduled work. -->
 
-- Known risks: <!-- risk or None -->
-- Follow-up: <!-- linked Linear issue or None -->
+## Boundary analysis
+
+- **Durable commit point:**
+- **Production disconfirming case:**
+- **Evidence:**
+- **Remaining proof:**
+
+<!-- Remove the optional sections below when they do not apply. -->
+
+### Manual checks
+
+- <!-- Step and observed result -->
+
+### Not covered locally
+
+- <!-- Gap, risk and next action -->
+
+## Scope and limitations
+
+- <!-- Non-goal, risk or follow-up -->
+
+<!-- Before submitting, check scope, privacy, focused tests, documentation and verification gaps. -->

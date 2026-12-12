@@ -108,6 +108,8 @@ describe.sequential("canonical Finance account and ledger mutations", () => {
       })
       .returning();
     if (!row) throw new Error("Transaction fixture missing.");
+    const original = (await service.getTransaction(userId, row.id)).data;
+    if (!original.editRevision) throw new Error("Missing edit revision.");
     const history = await database.db
       .insert(financeTransactionAllocations)
       .values([
@@ -142,6 +144,17 @@ describe.sequential("canonical Finance account and ledger mutations", () => {
         },
       ])
       .returning();
+    await expect(
+      service.removeTransaction(
+        row.id,
+        {
+          expectedEditRevision: original.editRevision,
+          expectedTransactionUpdatedAt: original.updatedAt,
+          idempotencyKey: "remove-pre-split",
+        },
+        context,
+      ),
+    ).rejects.toMatchObject({ code: "conflict" });
     const loaded = await service.getTransaction(userId, row.id);
     expect(loaded.data).toMatchObject({
       amount: 87,
@@ -685,15 +698,51 @@ describe.sequential("canonical Finance account and ledger mutations", () => {
         .from(financeTransactions)
         .where(eq(financeTransactions.merchant, "Pending split")),
     ).toMatchObject([{ pending: true, currencyCode: "EUR", direction: "expense" }]);
-    await expect(service.removeTransaction(mistake.id, "remove", context)).resolves.toMatchObject({
-      data: { removed: true },
+    const removal = async (id: string) => {
+      const detail = (await service.getTransaction(userId, id)).data;
+      if (!detail.editRevision) throw new Error("Missing edit revision.");
+      return {
+        expectedEditRevision: detail.editRevision,
+        expectedTransactionUpdatedAt: detail.updatedAt,
+        idempotencyKey: `remove-${id}`,
+      };
+    };
+    await expect(
+      service.removeTransaction(lunch.id, await removal(lunch.id), context),
+    ).rejects.toMatchObject({ code: "conflict" });
+    const stale = await removal(mistake.id);
+    await database.db
+      .update(financeTransactions)
+      .set({ notes: "Corrected" })
+      .where(eq(financeTransactions.id, mistake.id));
+    await expect(service.removeTransaction(mistake.id, stale, context)).rejects.toMatchObject({
+      code: "conflict",
+    });
+    const current = { ...(await removal(mistake.id)), idempotencyKey: "remove-after-review" };
+    const removed = await service.removeTransaction(mistake.id, current, context);
+    expect(removed.data).toMatchObject({ removed: true });
+    await expect(service.removeTransaction(mistake.id, current, context)).resolves.toMatchObject({
+      data: removed.data,
+    });
+    await expect(
+      service.removeTransaction(
+        mistake.id,
+        { ...stale, idempotencyKey: current.idempotencyKey },
+        context,
+      ),
+    ).rejects.toMatchObject({
+      code: "invalid_request",
     });
     const providerTransaction = await database.db.query.financeTransactions.findFirst({
       where: (table, { eq }) => eq(table.merchant, "Historical"),
     });
     if (!providerTransaction) throw new Error("Provider transaction fixture missing.");
     await expect(
-      service.removeTransaction(providerTransaction.id, "remove-provider", context),
+      service.removeTransaction(
+        providerTransaction.id,
+        await removal(providerTransaction.id),
+        context,
+      ),
     ).rejects.toThrow("Provider transactions must be linked");
     const accounts = createFinanceAccountService({ db: database.db, now });
     await expect(

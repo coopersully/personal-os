@@ -13,6 +13,7 @@ import type {
   FinanceToolResult,
   FinanceTransaction,
   FinanceTransactionRelationship,
+  RemoveFinanceTransactionInput,
 } from "@personal-os/domain";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { AppError } from "../errors.js";
@@ -25,11 +26,12 @@ import {
 } from "./context.js";
 import { requireFinanceExecutionGuard } from "./execution-owner-guard.js";
 import { classifyOwnedTransaction, prepareBreakdown } from "./ledger-allocations.js";
-import { linkLedgerTransactions, provenance } from "./ledger-relationships.js";
+import { activeLinks, linkLedgerTransactions, provenance } from "./ledger-relationships.js";
 import {
   checkEditRevision,
   hasManualEntryReceipt,
   manualEntryReceipt,
+  requireEditRevision,
   transaction,
   transactionAllocation,
 } from "./transaction-edit.js";
@@ -287,13 +289,22 @@ export function createFinanceLedgerService(input: { db: Database; now: () => Dat
       );
     },
 
-    async removeTransaction(id: string, idempotencyKey: string, context: FinanceMutationContext) {
+    async removeTransaction(
+      id: string,
+      input: RemoveFinanceTransactionInput,
+      context: FinanceMutationContext,
+    ) {
+      const { idempotencyKey, ...revision } = input;
+      requireEditRevision(revision);
       return executeFinanceIdempotently(
         db,
         context,
-        { idempotencyKey, operation: "finance.transaction.remove", payload: { id } },
+        { idempotencyKey, operation: "finance.transaction.remove", payload: { id, ...revision } },
         async (tx) => {
-          const before = await ownedTransaction(context.userId, id, tx);
+          await lockReimbursementTopology(tx, context.userId);
+          await lockFinanceTransactionRevision(tx, id);
+          const before = await ownedTransaction(context.userId, id, tx, true);
+          await checkEditRevision(tx, before, revision);
           const [source] = await tx
             .select({ provider: financeAccounts.provider })
             .from(financeAccounts)
@@ -308,7 +319,13 @@ export function createFinanceLedgerService(input: { db: Database; now: () => Dat
               "Provider transactions must be linked as duplicates or reversals so imported evidence is preserved.",
             );
           }
-          await tx.delete(financeTransactions).where(eq(financeTransactions.id, id));
+          if (before.transferGroupId || (await activeLinks(tx, context.userId, [id])).length)
+            throw new AppError("conflict", "A linked transaction cannot be removed.");
+          await tx
+            .delete(financeTransactions)
+            .where(
+              and(eq(financeTransactions.id, id), eq(financeTransactions.userId, context.userId)),
+            );
           await tx.insert(auditEvents).values({
             action: "finance.transaction_removed",
             actorId: context.actorId,

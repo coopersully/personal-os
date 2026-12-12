@@ -5838,6 +5838,13 @@ describe.sequential("Personal OS API", () => {
       })
       .returning();
     if (!contextualTransaction) throw new Error("Contextual transaction was not created.");
+    const reviewedRevision = async (id: string) => {
+      const detail = (await payload(await request(`/v1/finances/transactions/${id}`))).data;
+      return {
+        expectedEditRevision: detail.editRevision,
+        expectedTransactionUpdatedAt: detail.updatedAt,
+      };
+    };
     const contextualQuestionResponse = await request(
       `/v1/finances/transactions/${contextualTransaction.id}/contextual-question`,
       { body: { operationId: crypto.randomUUID() } },
@@ -5854,7 +5861,10 @@ describe.sequential("Personal OS API", () => {
     expect(
       (
         await request(`/v1/finances/transactions/${contextualTransaction.id}/remove`, {
-          body: { idempotencyKey: `remove-${contextualTransaction.id}` },
+          body: {
+            idempotencyKey: `remove-${contextualTransaction.id}`,
+            ...(await reviewedRevision(contextualTransaction.id)),
+          },
         })
       ).status,
     ).toBe(200);
@@ -6253,6 +6263,16 @@ describe.sequential("Personal OS API", () => {
       (
         await request(`/v1/finances/transactions/${mistakenTransaction.id}/remove`, {
           body: { idempotencyKey: "route-remove" },
+        })
+      ).status,
+    ).toBe(400);
+    expect(
+      (
+        await request(`/v1/finances/transactions/${mistakenTransaction.id}/remove`, {
+          body: {
+            idempotencyKey: "route-remove",
+            ...(await reviewedRevision(mistakenTransaction.id)),
+          },
         })
       ).status,
     ).toBe(200);

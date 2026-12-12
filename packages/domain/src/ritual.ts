@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { isoDateTimeSchema } from "./common.js";
-import { addLocalDays, localDateAt, localDateTimeToUtc, localDateToIso } from "./time.js";
+import { addLocalDays, localDateAt, localDateToIso, scheduledLocalInstant } from "./time.js";
 
 const key = z.string().min(1).max(100);
 const instant = isoDateTimeSchema;
@@ -266,42 +266,9 @@ export type RitualActionResult = { outcome: "applied" | "conflict"; state: Ritua
 /** Skip can be undone for this long, matching the Sonner Undo window. */
 export const ritualSkipUndoMs = 10_000;
 
-// Resolve gaps to the first valid wall minute and overlaps to the earlier instant.
-// A bounded search around the existing zone converter avoids assumed fixed offsets.
-const boundaryCache = new Map<string, string>();
 function boundary(definition: RitualDefinition, date: ReturnType<typeof localDateAt>): string {
-  const dateKey = localDateToIso(date),
-    cacheKey = `${definition.timeZone}/${dateKey}/${definition.time}`;
-  const cached = boundaryCache.get(cacheKey);
-  if (cached) return cached;
   const [hour, minute] = definition.time.split(":").map(Number);
-  const target = (hour ?? 0) * 60 + (minute ?? 0);
-  const approximate = localDateTimeToUtc(date, target, definition.timeZone).getTime();
-  const formatter = new Intl.DateTimeFormat("en-CA", {
-    timeZone: definition.timeZone,
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-    hourCycle: "h23",
-  });
-  let best: number | undefined;
-  let bestMinute = Infinity;
-  for (let t = approximate - 4 * 3600000; t <= approximate + 4 * 3600000; t += 60000) {
-    const parts = Object.fromEntries(formatter.formatToParts(t).map((p) => [p.type, p.value]));
-    if (`${parts.year}-${parts.month}-${parts.day}` !== dateKey) continue;
-    const wall = Number(parts.hour) * 60 + Number(parts.minute);
-    if (wall >= target && wall < bestMinute) {
-      best = t;
-      bestMinute = wall;
-    }
-  }
-  if (best === undefined) throw new Error("Cannot resolve ritual schedule.");
-  const value = new Date(best).toISOString();
-  if (boundaryCache.size > 2048) boundaryCache.clear();
-  boundaryCache.set(cacheKey, value);
-  return value;
+  return scheduledLocalInstant(date, (hour ?? 0) * 60 + (minute ?? 0), definition.timeZone);
 }
 function ritualWindows(definitions: RitualDefinition[], now: string, days: number): RitualWindow[] {
   const windows: (Omit<RitualWindow, "expiresAt"> & { endsAt: string | null })[] = [];

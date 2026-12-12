@@ -15,7 +15,7 @@ export type NativePushPayload = {
     "filter-criteria": NativePushFilterCriteria;
   };
   version: 1;
-  kind: "finance" | "mail";
+  kind: "finance" | "mail" | "today";
   eventId: string;
   audience: string;
 };

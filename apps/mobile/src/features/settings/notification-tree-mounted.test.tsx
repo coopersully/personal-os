@@ -75,6 +75,11 @@ vi.mock("react-native", async () => ({
     },
   },
 }));
+// The briefing setting is tested on its own (briefing/setup.test.tsx); here it only has to be
+// part of the notifications tree.
+vi.mock("../briefing/morning-settings", () => ({
+  MorningBriefingSettings: () => <section aria-label="Morning briefing setting" />,
+}));
 vi.mock("../../components/icons", () => ({ Icon: () => null }));
 vi.mock("../../components/editor-header", () => ({
   editorDismissOptions: (action: NonNullable<typeof h.dismissAction>) => {
@@ -160,6 +165,14 @@ it("places device controls first and links compact summaries to dedicated native
       Node.DOCUMENT_POSITION_FOLLOWING,
   ).toBeTruthy();
   expect(global).toHaveTextContent("On · Quiet Hours");
+  // The morning briefing setting sits in the device notifications tree.
+  const briefing = screen.getByRole("region", { name: "Morning briefing setting" });
+  // After the device controls, before the policy summaries.
+  expect(
+    screen.getByText("iPhone device notifications").compareDocumentPosition(briefing) &
+      Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy();
+  expect(briefing.compareDocumentPosition(global) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   expect(screen.getByRole("button", { name: /Finances Policy/ })).toHaveTextContent(
     "Uses Global Policy",
   );

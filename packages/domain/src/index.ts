@@ -66,6 +66,7 @@ export * from "./texting.js";
 export * from "./time.js";
 export * from "./today-dashboard.js";
 export * from "./today-glance.js";
+export * from "./today-setup.js";
 export * from "./weather.js";
 export * from "./weather-sky.js";
 export * from "./workspace-decision.js";

@@ -372,6 +372,54 @@ verify APNs key authority, host HTTP/2 reachability, signed entitlement/environm
 phone's token registration and visible notification. Missing permission, Focus, device offline state,
 revoked credentials or wrong entitlements can still prevent presentation despite green tests.
 
+## Today morning briefing push
+
+The daily morning briefing reuses the iOS push path above: the same APNs transport, device
+registrations, outbox states, lease recovery and `NATIVE_PUSH_ENABLED` switch. It adds no provider,
+port, credential or agent schedule. The API's existing 30-second native-push pass notices when an
+account's morning time (`today_dashboard_settings.morning_minute`, default 7:30; independent of
+the `morning_hour` that times the dashboard and Mail digest) has arrived in its
+planning time zone and commits one `native_push_events` row of source type `today_briefing` whose
+revision is the local date. Discovery excludes existing dates and unknown PostgreSQL zones.
+Near clock changes it admits additional candidates for the shared scheduling rule. A skipped time
+starts at the first valid minute after the gap. A repeated time starts at the earlier occurrence.
+Both discovery and submission require the same local date and fewer than three elapsed hours
+since that instant. The unique event key prevents another event on retries or restarts.
+Finance and Mail deliveries get their own page of up to 25 before up to 25 briefing deliveries.
+After 20 seconds in the briefing page, no new event read starts in that pass. In-flight work may
+finish later and unclaimed rows stay pending. A failed discovery pass
+is logged as `native_push_morning_discovery_failed` and never blocks Finance discovery or
+dispatch; one account's failure is logged and passed over, then retried on a later pass.
+
+The briefing goes to every live device registered for Finance or Mail notifications; there is no
+separate device opt-in. The body is computed from the Today glance at submission, never stored:
+the verdict line plus at most three counts ("Tasks 2 · Mail 1"), with no titles, senders, amounts
+or event names, because the lock screen shows it. A stale glance says "Last checked 6:10"; a glance
+that cannot be read says nohmi couldn't check the day. An account with no workspace set up is
+suppressed (`not_set_up`): set up means Mail, a provider calendar or a Finances account is
+connected, or Tasks/Reminders holds at least one record. The glance verdict cannot be that signal,
+because Tasks is always readable. A set-up check that fails or times out sends nothing: the
+delivery retries as `pending` (`setup_unknown`) for at most three attempts, then is suppressed;
+"couldn't check" is only for a set-up account whose glance failed. Both reads share a 20-second
+deadline inside the 60-second submission lease, and the result is read once per event per pass.
+The glance is read before the transaction that locks the session, device and then delivery rows;
+every eligibility check runs again inside it, and nothing is sent unless the delivery is still
+`submitting` with an unexpired lease (`lease_expired` retries otherwise). Reads already in flight
+at the deadline keep their pool connections until they finish. A source the background read
+could not reach is logged as `today_briefing_source_failed`, separate from a person's
+`today_glance_source_failed`. Switching the briefing off, or account notifications off, suppresses a
+queued delivery. Whether the quiet window (22:00 to 8:00 by default) holds the briefing is
+the single `MORNING_BRIEFING_QUIET_HOURS` rule in `native-push-service.ts`: `exempt` (current) sends
+at the chosen time like an alarm; `wait` holds it until quiet hours end, within the three-hour
+cutoff. Yesterday's queued briefing is suppressed once the local date changes. Delivery states are the existing `pending`, `submitting`, `accepted` (APNs accepted, not
+shown), `uncertain` (no replay), `failed` and `suppressed`, with redacted outcome codes.
+
+Database integration tests prove scheduling, idempotency, DST, suppression and honest failure
+recording with a stubbed transport. They do not prove APNs authority or reachability, that iOS
+presents the banner (permission, Focus, a sleeping or offline phone, the one-hour APNs expiry) or
+that a TestFlight build routes the tap to Today. Those need the deployment owner's APNs evidence
+and a device smoke at the briefing time.
+
 ## Finance setup Mail look
 
 Finance setup's look through Mail for missed accounts is background work: the setup request commits

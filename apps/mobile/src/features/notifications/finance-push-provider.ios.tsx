@@ -146,6 +146,10 @@ export function FinancePushProvider({ children }: PropsWithChildren) {
       },
       token: nativeToken,
       open: (destination, event) => {
+        if (destination === "today") {
+          router.navigate("/");
+          return;
+        }
         if (destination === "mail_chat") {
           router.navigate("/mail/chat");
           return;

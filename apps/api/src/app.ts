@@ -177,6 +177,7 @@ import { registerTextingAgentRoutes } from "./routes/texting-agent.js";
 import { registerTextingRecoveryRoutes } from "./routes/texting-recovery.js";
 import { registerTodayDashboard } from "./routes/today-dashboard.js";
 import { registerTodayGlance } from "./routes/today-glance.js";
+import { registerTodaySetup, workspaceSetUpSignal } from "./routes/today-setup.js";
 import { registerWeeklyReview } from "./routes/weekly-review.js";
 import { registerWorkspaceSearchRoutes } from "./routes/workspace-search.js";
 import { createSharingService } from "./sharing-service.js";
@@ -194,6 +195,7 @@ import { createTextingService } from "./texting-service.js";
 import { createSmsAdmission, createSmsApprovalAdmission } from "./texting-sms-admission.js";
 import { createDashboardNotices } from "./today-dashboard-notices.js";
 import { createTodayGlanceWiring } from "./today-glance-wiring.js";
+import { createTodayBriefingBody } from "./today-morning-briefing.js";
 import type { AppDependencies, AppEnv, Principal } from "./types.js";
 import { createWeatherService } from "./weather-service.js";
 import { requireWorkspaceSourceExecution } from "./workspace-execution.js";
@@ -957,6 +959,21 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
     topic: "app.personal-os.mobile",
     environment: "production" as const,
   };
+  // Built before the push service: the morning briefing reads the same glance Today shows.
+  const agentAccounts = createAgentAccountService({ db: dependencies.db, now });
+  const financeGlance = createFinanceGlanceService({ db: dependencies.db, now, budgets: finances });
+  const todayGlance = createTodayGlanceWiring({
+    agentAccounts,
+    calendar,
+    db: dependencies.db,
+    financeGlance,
+    finances,
+    log: dependencies.log,
+    mail,
+    now,
+    reminders,
+    tasks,
+  });
   const nativePush = createNativePushService({
     appBaseUrl: dependencies.config.appBaseUrl,
     db: dependencies.db,
@@ -964,11 +981,16 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
     config: pushConfig,
     transport: createApnsTransport(pushConfig),
     ...(dependencies.now ? { now: dependencies.now } : {}),
+    log: dependencies.log,
+    // The briefing reads the glance as the account owner would see it on Today.
+    todayBriefingBody: createTodayBriefingBody(todayGlance),
   });
   const nativePushRuntime = createNativePushRuntime({
     db: dependencies.db,
     enabled: () => pushConfig.enabled,
     dispatch: nativePush.dispatch,
+    now,
+    ...(dependencies.log ? { log: dependencies.log } : {}),
   });
   const dispatchFinanceNotifications = createFinanceNotificationDispatcher({
     db: dependencies.db,
@@ -1758,23 +1780,16 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
     now,
     localManagerDemo?.notifyDashboard ?? dashboardNotices.enqueue,
   );
-  const agentAccounts = createAgentAccountService({ db: dependencies.db, now });
-  const financeGlance = createFinanceGlanceService({ db: dependencies.db, now, budgets: finances });
   registerTodayGlance(app, {
     getTimeZone: async (userId) => (await auth.getUser(userId)).planningTimezone,
-    glance: createTodayGlanceWiring({
-      agentAccounts,
-      calendar,
-      db: dependencies.db,
-      financeGlance,
-      finances,
-      log: dependencies.log,
-      mail,
-      now,
-      reminders,
-      tasks,
-    }),
+    glance: todayGlance,
   });
+  registerTodaySetup(
+    app,
+    dependencies.db,
+    now,
+    workspaceSetUpSignal((userId) => todayGlance.workspaceSetUp(userId), dependencies.log),
+  );
   registerWorkspaceSearchRoutes({
     app,
     now,

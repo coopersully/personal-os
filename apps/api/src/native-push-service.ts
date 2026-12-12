@@ -11,18 +11,21 @@ import {
   nativePushEvents,
   notificationPreferences,
   sessions,
+  todayDashboardSettings,
   users,
   workspaceMaintenanceRuns,
 } from "@personal-os/database";
 import {
   defaultNotificationPreferences,
+  morningBriefingDueDate,
   type NativePushDeviceInput,
   type NativePushDeviceRegistration,
   type NativePushEventDestination,
   type NativePushEventDetail,
   nativePushDeviceInputSchema,
+  TODAY_MORNING_DEFAULT_MINUTE,
 } from "@personal-os/domain";
-import { and, asc, eq, gt, inArray, lte, sql } from "drizzle-orm";
+import { and, asc, eq, gt, inArray, lte, ne, or, sql } from "drizzle-orm";
 import { AppError } from "./errors.js";
 import type {
   ApnsConfig,
@@ -30,7 +33,8 @@ import type {
   NativePushTransport,
 } from "./native-push-transport.js";
 import { decryptJson, encryptJson, hashToken } from "./security.js";
-import type { Principal } from "./types.js";
+import type { TodayBriefingRead } from "./today-morning-briefing.js";
+import type { Principal, RequestLog } from "./types.js";
 
 type Transaction = Parameters<Parameters<Database["transaction"]>[0]>[0];
 type Store = Pick<Database, "insert" | "select" | "execute">;
@@ -67,6 +71,42 @@ function mailAlert(source?: string) {
     ? mailAlerts[source as keyof typeof mailAlerts]
     : undefined;
 }
+/** The daily morning briefing. Its source is the user and its revision is the local date. */
+const TODAY_BRIEFING = "today_briefing";
+const isToday = (source?: string) => source === TODAY_BRIEFING;
+/** How long a claimed delivery owns its submission before a later pass calls it uncertain. */
+const SUBMISSION_LEASE_MS = 60_000;
+/**
+ * How long the morning briefing may spend reading Today, well inside the submission lease so the
+ * send still happens under a live claim. A read that runs out degrades like any failed read.
+ */
+export const MORNING_BRIEFING_READ_TIMEOUT_MS = 20_000;
+const COULD_NOT_CHECK = "nohmi couldn't check your day. Open Today to try again.";
+/** Pending Cooper's call: "exempt" sends at the chosen time; "wait" holds it until quiet hours end. */
+export const MORNING_BRIEFING_QUIET_HOURS: "exempt" | "wait" = "exempt";
+/** Whether the quiet window may hold this notification. Every other kind always waits. */
+export function quietHoursHold(
+  sourceType: string | undefined,
+  morningBriefing: "exempt" | "wait" = MORNING_BRIEFING_QUIET_HOURS,
+) {
+  return !isToday(sourceType) || morningBriefing === "wait";
+}
+/** Any registered device (Finance or Mail opted in) has notifications allowed on that iPhone. */
+function deviceAllows(
+  source: string | undefined,
+  device: { financeEnabled: boolean; mailEnabled: boolean },
+) {
+  if (isToday(source)) return device.financeEnabled || device.mailEnabled;
+  return mailAlert(source) ? device.mailEnabled : device.financeEnabled;
+}
+/** The person's morning setting; an account without a settings row has the default (on). */
+async function morningEnabled(tx: Store, userId: string) {
+  const [settings] = await tx
+    .select({ enabled: todayDashboardSettings.morningBriefingEnabled })
+    .from(todayDashboardSettings)
+    .where(eq(todayDashboardSettings.userId, userId));
+  return settings?.enabled ?? true;
+}
 async function optedIn(
   tx: Store,
   userId: string,
@@ -91,13 +131,15 @@ export async function enqueueNativePushEvent(
       | "maintenance_run"
       | "contextual_question"
       | "review_case"
-      | "action_review";
+      | "action_review"
+      | typeof TODAY_BRIEFING;
     sourceRevision: string;
     createdAt: Date;
   },
 ) {
   const alert = mailAlert(input.sourceType);
   if (alert && !(await optedIn(tx, input.userId, alert))) return;
+  if (isToday(input.sourceType) && !(await morningEnabled(tx, input.userId))) return;
   const [inserted] = await tx
     .insert(nativePushEvents)
     .values({ ...input, sourceType: input.sourceType ?? "conversation_message" })
@@ -112,7 +154,9 @@ export async function enqueueNativePushEvent(
       and(
         eq(nativePushDevices.userId, input.userId),
         eq(sessions.userId, input.userId),
-        eq(alert ? nativePushDevices.mailEnabled : nativePushDevices.financeEnabled, true),
+        isToday(input.sourceType)
+          ? or(eq(nativePushDevices.financeEnabled, true), eq(nativePushDevices.mailEnabled, true))
+          : eq(alert ? nativePushDevices.mailEnabled : nativePushDevices.financeEnabled, true),
         gt(sessions.expiresAt, input.createdAt),
         lte(nativePushDevices.enrolledAt, input.createdAt),
       ),
@@ -145,6 +189,23 @@ export function createNativePushService(options: {
   config: ApnsConfig;
   transport: NativePushTransport;
   now?: () => Date;
+  /**
+   * The morning briefing from the person's current Today glance, read at submission so the
+   * notification reflects the day as it is when it goes out. It rejects only when the glance
+   * itself could not be read; the abort signal fires after `todayBriefingReadTimeoutMs`.
+   */
+  todayBriefingBody?: (
+    userId: string,
+    timeZone: string,
+    signal?: AbortSignal,
+    requestId?: string,
+  ) => Promise<TodayBriefingRead>;
+  /** Records a briefing read that ran out of time. */
+  log?: ((entry: RequestLog) => void) | undefined;
+  /** Overrides MORNING_BRIEFING_READ_TIMEOUT_MS; tests shorten it. */
+  todayBriefingReadTimeoutMs?: number;
+  /** Overrides MORNING_BRIEFING_QUIET_HOURS; tests exercise both values. */
+  morningBriefingQuietHours?: "exempt" | "wait";
 }) {
   const { db } = options;
   const now = options.now ?? (() => new Date());
@@ -163,7 +224,70 @@ export function createNativePushService(options: {
     if (!session) throw new AppError("unauthorized", "The session has expired or been revoked.");
     return session;
   }
+  /**
+   * The morning briefing for a claimed Today delivery. A glance that fails or runs out of time
+   * never falls back to an all-clear: it says plainly that Today could not be checked. Only the
+   * glance can produce that body; a failed set-up check stays `setup_unknown` and sends nothing.
+   */
+  async function readBriefing(userId: string): Promise<TodayBriefingRead> {
+    const [owner] = await db
+      .select({ zone: users.planningTimezone })
+      .from(users)
+      .where(eq(users.id, userId));
+    if (!owner || !options.todayBriefingBody) return { status: "not_set_up" };
+    // Never derived from the user id; the source-failure logs for this read share it.
+    const requestId = `morning-briefing-${randomUUID()}`;
+    const signal = AbortSignal.timeout(
+      options.todayBriefingReadTimeoutMs ?? MORNING_BRIEFING_READ_TIMEOUT_MS,
+    );
+    const started = Date.now();
+    let read: TodayBriefingRead;
+    let failure: unknown = null;
+    try {
+      read = await options.todayBriefingBody(userId, owner.zone, signal, requestId);
+    } catch (error) {
+      failure = error;
+      read = { status: "ready", body: COULD_NOT_CHECK };
+    }
+    // A timed-out set-up check (setup_unknown) or glance ("couldn't check") is logged once.
+    if (signal.aborted && (failure !== null || read.status === "setup_unknown"))
+      options.log?.({
+        durationMs: Date.now() - started,
+        errorName:
+          failure instanceof Error
+            ? failure.name
+            : signal.reason instanceof Error
+              ? signal.reason.name
+              : "TimeoutError",
+        event: "today_briefing_read_timed_out",
+        method: "SCHEDULER",
+        path: "/internal/native-push/today-briefing",
+        requestId,
+        status: 504,
+      });
+    return read;
+  }
   async function sourceCurrent(tx: Store, event: typeof nativePushEvents.$inferSelect) {
+    if (isToday(event.sourceType)) {
+      // Only this morning's briefing, while the person still wants it and inside the same grace
+      // window discovery uses: a held or retried briefing never goes out in the afternoon.
+      const [owner] = await tx
+        .select({
+          zone: users.planningTimezone,
+          minute: todayDashboardSettings.morningMinute,
+          enabled: todayDashboardSettings.morningBriefingEnabled,
+        })
+        .from(users)
+        .leftJoin(todayDashboardSettings, eq(todayDashboardSettings.userId, users.id))
+        .where(eq(users.id, event.userId));
+      return (
+        !!owner &&
+        event.sourceId === event.userId &&
+        (owner.enabled ?? true) &&
+        morningBriefingDueDate(now(), owner.zone, owner.minute ?? TODAY_MORNING_DEFAULT_MINUTE) ===
+          event.sourceRevision
+      );
+    }
     const alert = mailAlert(event.sourceType);
     if (alert) {
       if (!(await optedIn(tx, event.userId, alert))) return false;
@@ -414,11 +538,14 @@ export function createNativePushService(options: {
           );
         if (
           !row ||
-          !(mailAlert(row.event.sourceType) ? row.device.mailEnabled : row.device.financeEnabled) ||
+          !deviceAllows(row.event.sourceType, row.device) ||
           row.event.createdAt.getTime() < now().getTime() - 86_400_000 ||
-          !(await sourceCurrent(tx, row.event))
+          // A tap on an earlier morning's briefing still opens Today; it carries no record.
+          !(isToday(row.event.sourceType) || (await sourceCurrent(tx, row.event)))
         )
           throw new AppError("not_found", "This notification is no longer available.");
+        if (isToday(row.event.sourceType))
+          return { audience: row.device.audience, destination: "today" };
         if (mailAlert(row.event.sourceType))
           return {
             audience: row.device.audience,
@@ -458,32 +585,68 @@ export function createNativePushService(options: {
             lte(nativePushDeliveries.leaseUntil, now()),
           ),
         );
-      const due = await db
-        .select({ id: nativePushDeliveries.id })
-        .from(nativePushDeliveries)
-        .where(
-          and(
-            eq(nativePushDeliveries.state, "pending"),
-            lte(nativePushDeliveries.nextAttemptAt, now()),
-          ),
-        )
-        .orderBy(asc(nativePushDeliveries.nextAttemptAt), asc(nativePushDeliveries.id))
-        .limit(25);
+      // Give ordinary pushes their own page so a backlog of slow Today reads cannot
+      // occupy all delivery slots. Neither queue can starve the other.
+      const page = (today: boolean) =>
+        db
+          .select({
+            id: nativePushDeliveries.id,
+            eventId: nativePushDeliveries.eventId,
+            sourceType: nativePushEvents.sourceType,
+            userId: nativePushEvents.userId,
+          })
+          .from(nativePushDeliveries)
+          .innerJoin(nativePushEvents, eq(nativePushEvents.id, nativePushDeliveries.eventId))
+          .where(
+            and(
+              eq(nativePushDeliveries.state, "pending"),
+              today
+                ? eq(nativePushEvents.sourceType, TODAY_BRIEFING)
+                : ne(nativePushEvents.sourceType, TODAY_BRIEFING),
+              lte(nativePushDeliveries.nextAttemptAt, now()),
+            ),
+          )
+          .orderBy(asc(nativePushDeliveries.nextAttemptAt), asc(nativePushDeliveries.id))
+          .limit(25);
+      const due = [...(await page(false)), ...(await page(true))];
+      let firstReadAt: number | undefined;
+      // One Today read per briefing event in a pass, shared by every device it goes to.
+      const briefings = new Map<string, Promise<TodayBriefingRead>>();
       for (const item of due) {
         if (!shouldContinue()) break;
+        // Yield to the next pass after a slow read. Unclaimed work remains pending.
+        if (isToday(item.sourceType) && !briefings.has(item.eventId)) {
+          firstReadAt ??= now().getTime();
+          if (now().getTime() - firstReadAt >= MORNING_BRIEFING_READ_TIMEOUT_MS) break;
+        }
         const [claimed] = await db
           .update(nativePushDeliveries)
           .set({
             state: "submitting",
-            leaseUntil: new Date(now().getTime() + 60_000),
+            leaseUntil: new Date(now().getTime() + SUBMISSION_LEASE_MS),
             attempts: sql`${nativePushDeliveries.attempts}+1`,
             updatedAt: now(),
           })
           .where(
-            and(eq(nativePushDeliveries.id, item.id), eq(nativePushDeliveries.state, "pending")),
+            and(
+              eq(nativePushDeliveries.id, item.id),
+              eq(nativePushDeliveries.state, "pending"),
+              lte(nativePushDeliveries.nextAttemptAt, now()),
+            ),
           )
           .returning();
         if (!claimed) continue;
+        // The briefing reads the whole Today glance. Do that before the transaction that locks
+        // the device and session rows; every eligibility check still runs inside it.
+        let briefing: TodayBriefingRead | null = null;
+        if (isToday(item.sourceType)) {
+          let read = briefings.get(item.eventId);
+          if (!read) {
+            read = readBriefing(item.userId);
+            briefings.set(item.eventId, read);
+          }
+          briefing = await read;
+        }
         await db.transaction(async (tx) => {
           const [snapshot] = await tx
             .select({ sessionId: nativePushDevices.sessionId })
@@ -516,6 +679,22 @@ export function createNativePushService(options: {
               ),
             )
             .for("update", { of: [nativePushDevices] });
+          // Lock order: session, device, then this delivery. The claim is live only if, when this
+          // row is locked, it is still submitting and its lease has not run out: a pass that found
+          // the lease stale has already called it uncertain, and this one must not send. From
+          // then on the lock keeps the outcome exclusive; a stale-lease sweep waits for it
+          // instead of overwriting it.
+          const [held] = await tx
+            .select({ leaseUntil: nativePushDeliveries.leaseUntil })
+            .from(nativePushDeliveries)
+            .where(
+              and(
+                eq(nativePushDeliveries.id, claimed.id),
+                eq(nativePushDeliveries.state, "submitting"),
+              ),
+            )
+            .for("update");
+          if (!held) return;
           const finish = (
             state: "suppressed" | "pending" | "accepted" | "uncertain" | "failed",
             outcomeCode: string,
@@ -535,13 +714,17 @@ export function createNativePushService(options: {
                   eq(nativePushDeliveries.state, "submitting"),
                 ),
               );
+          if (!held.leaseUntil || held.leaseUntil <= now()) {
+            // The lease ran out before the send, and nothing was sent: retry like a provider
+            // retry, never send under an expired claim.
+            await finish(claimed.attempts < 3 ? "pending" : "failed", "lease_expired");
+            return;
+          }
           if (
             !row ||
             row.event.createdAt.getTime() < now().getTime() - 86_400_000 ||
             !shouldContinue() ||
-            !(mailAlert(row.event.sourceType)
-              ? row.device.mailEnabled
-              : row.device.financeEnabled) ||
+            !deviceAllows(row.event.sourceType, row.device) ||
             row.device.userId !== row.event.userId ||
             row.session.userId !== row.event.userId ||
             row.session.expiresAt <= now() ||
@@ -561,7 +744,9 @@ export function createNativePushService(options: {
                 eq(notificationPreferences.userId, row.event.userId),
                 inArray(
                   notificationPreferences.scope,
-                  mailAlert(row.event.sourceType) ? ["global"] : ["global", "finances"],
+                  mailAlert(row.event.sourceType) || isToday(row.event.sourceType)
+                    ? ["global"]
+                    : ["global", "finances"],
                 ),
               ),
             );
@@ -594,7 +779,9 @@ export function createNativePushService(options: {
           }
           const start = preferences.quietStartMinute,
             end = preferences.quietEndMinute;
+          // Switching notifications off (above) always applies; the quiet window follows the rule.
           if (
+            quietHoursHold(row.event.sourceType, options.morningBriefingQuietHours) &&
             preferences.quietMode === "window" &&
             (start < end ? minute >= start && minute < end : minute >= start || minute < end)
           ) {
@@ -604,6 +791,19 @@ export function createNativePushService(options: {
               .where(eq(nativePushDeliveries.id, claimed.id));
             await finish("pending", "quiet_hours");
             return;
+          }
+          let body = mailAlert(row.event.sourceType)?.body ?? "You have a Finance update.";
+          if (isToday(row.event.sourceType)) {
+            if (briefing?.status === "setup_unknown") {
+              // Unknown is "not yet", never "set up": retry within the morning's window.
+              await finish(claimed.attempts < 3 ? "pending" : "suppressed", "setup_unknown");
+              return;
+            }
+            if (briefing?.status !== "ready") {
+              await finish("suppressed", "not_set_up");
+              return;
+            }
+            body = briefing.body;
           }
           let result: Awaited<ReturnType<NativePushTransport>>;
           try {
@@ -618,13 +818,17 @@ export function createNativePushService(options: {
                 aps: {
                   alert: {
                     title: "nohmi",
-                    body: mailAlert(row.event.sourceType)?.body ?? "You have a Finance update.",
+                    body,
                   },
                   sound: "default",
                   "filter-criteria": mailAlert(row.event.sourceType)?.criteria ?? "finance",
                 },
                 version: 1,
-                kind: mailAlert(row.event.sourceType) ? "mail" : "finance",
+                kind: isToday(row.event.sourceType)
+                  ? "today"
+                  : mailAlert(row.event.sourceType)
+                    ? "mail"
+                    : "finance",
                 eventId: row.event.id,
                 audience: row.device.audience,
               },

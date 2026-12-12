@@ -234,3 +234,40 @@ test("the public sync copies UI assets and skips web-only build output", async (
   for (const folder of ["brand", "about", "privacy"]) await mkdir(join(directory, folder));
   assert.deepEqual(await webPublicEntries(directory), ["brand", "favicon-32.png", "icon.svg"]);
 });
+
+test("resync removes obsolete output and preserves the Expo document", async (t) => {
+  const { mkdtemp, mkdir, readFile, readdir, rename, rm, symlink, writeFile } = await import(
+    "node:fs/promises"
+  );
+  const { tmpdir } = await import("node:os");
+  const { syncPublicAssets } = await import("../scripts/sync-web-public.mjs");
+  const root = await mkdtemp(join(tmpdir(), "expo-assets-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const mobile = join(root, "mobile");
+  const source = join(root, "web/public");
+  const destination = join(mobile, "public");
+  await mkdir(source, { recursive: true });
+  await mkdir(destination, { recursive: true });
+  await writeFile(join(destination, "index.html"), "Expo");
+  await writeFile(join(source, "old.svg"), "icon");
+  await mkdir(join(source, "obsolete"));
+  await writeFile(join(source, "obsolete", "page.html"), "old");
+  await syncPublicAssets(mobile);
+  assert.equal(await readFile(join(destination, "old.svg"), "utf8"), "icon");
+
+  await rename(join(source, "old.svg"), join(source, "new.svg"));
+  await rm(join(source, "obsolete"), { recursive: true });
+  await writeFile(join(source, "index.html"), "Web");
+  await writeFile(join(source, "sw.js"), "excluded");
+  await syncPublicAssets(mobile);
+  assert.deepEqual((await readdir(destination)).sort(), ["index.html", "new.svg"]);
+  assert.equal(await readFile(join(destination, "index.html"), "utf8"), "Expo");
+
+  const redirected = join(root, "redirected");
+  await mkdir(redirected);
+  await symlink(destination, join(redirected, "public"), "junction");
+  await assert.rejects(syncPublicAssets(redirected), /Expected an Expo public directory/);
+  await rename(source, join(root, "missing"));
+  await assert.rejects(syncPublicAssets(mobile), { code: "ENOENT" });
+  assert.equal(await readFile(join(destination, "new.svg"), "utf8"), "icon");
+});
